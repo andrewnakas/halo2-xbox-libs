@@ -335,7 +335,7 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 				stream->spread_size = *(dword *)data;
 			else if (SAME(correction, g_asf_audio_spread))
 			{
-				// As in the original spread_size comes out wrong, but nothing uses it: the second factor should be the size of a
+				// As in the original spread_size comes out wrong, but nothing uses it: the first factor should be the size of a
 				// packet, and this takes the address at which that size stands instead of its value.
 				stream->spread_size = (word)(dword)(data + 1) * data[0];
 				if (data[0] > 1)                  // over how many packets the data is spread

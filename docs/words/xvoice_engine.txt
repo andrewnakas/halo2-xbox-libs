@@ -79,7 +79,7 @@
 33330f c_loopback_mode::check_enabled | Returns 0 if this is the engine's loopback mode, else E_FAIL.
 333330 c_loopback_mode::open_sound | Makes for each port a remote talker that plays the voice of the local one. Returns E_OUTOFMEMORY, also without a sound device; E_FAIL if the title gave no map of its effects; or the error of a stream. The caller frees what was made.
 333456 c_loopback_mode::shut_down | Frees the list, the sound device and the remote talkers.
-3334a2 c_mail_mode::reset_talker | Has the port's remote talker forget what it was to play. c_loopback_mode has the same function; the linker kept one of the two.
+3334a2 c_mail_mode::reset_talker | Resets the port's remote talker. As in the original that does not end a mail: only the first two of the three frames that were decoded last become silent, and it plays on. c_loopback_mode has the same function; the linker kept one of the two.
 3334bb c_loopback_mode::open | Opens the mode with its sound. An error of a step is returned after everything was freed; if it comes from the sound, g_opens_headphones stays set.
 3334ed c_chat_mode::schedule_encoding | Queues the current frame of a local talker for encoding. That counts as two units of time, half a millisecond each.
 333515 c_chat_mode::schedule_decoding | Queues the packet of a remote talker for decoding, which counts as one unit of time.

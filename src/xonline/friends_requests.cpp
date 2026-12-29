@@ -111,7 +111,8 @@ done:
 }
 
 // Waits for one request, copies parts of the answer and frees the request: the run of a friends task of the kind k_friends_task_request, which
-// the game never makes. Returns 0 while it runs or if there is no request; k_online_unexpected if there is no answer or its status is not 200.
+// the game never makes. Returns 0 while it runs or if there is no request, then the error of the request, or if it has none k_online_unexpected
+// if there is no answer or its status is not 200.
 // @retail 0x3b4896
 HRESULT c_client::friends_request_run(s_friends_task *task)
 {
@@ -233,8 +234,8 @@ done:
 }
 
 // Tells the server which users are gone, and runs the task that fetches the lists of the new ones (run function of the task that
-// friends_change_players has made). Returns 0 while one of them is under way, k_online_done when both have ended; an error of either ends it,
-// E_FAIL if the status of the answer is not 200.
+// friends_change_players has made). Returns 0 while one of them is under way, k_online_done when both have ended; an error of either ends it.
+// A request without an error whose status is not 200 counts as one, too: E_FAIL.
 // @retail 0x3b4e51
 HRESULT c_client::friends_leave_run(s_leave_task *task)
 {
@@ -310,8 +311,8 @@ void c_client::friends_leave_end(s_leave_task *task)
 	memory_free(task, k_friends_task_tag);
 }
 
-// Looks at all open requests of a task and frees those that are finished. It stops at the first that has failed (E_FAIL if its status
-// is not 200) and returns the error; else the result is not negative and says nothing about the rest of the list.
+// Looks at all open requests of a task and frees those that are finished. It stops at the first that has failed and returns its error, or
+// E_FAIL if it has none but its status is not 200; else the result is not negative and says nothing about the rest of the list.
 // @retail 0x3b51b7
 HRESULT c_client::friends_check_requests(s_friends_task *task)
 {

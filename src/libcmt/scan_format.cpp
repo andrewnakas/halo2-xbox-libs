@@ -160,7 +160,7 @@ after_sign_f:
 		if (c == '+')
 		{
 after_sign_e:
-			if (!width--)          // no room for a digit after the sign
+			if (!width--)          // no room for the sign itself
 				width++;
 			else
 				c = NEXT();

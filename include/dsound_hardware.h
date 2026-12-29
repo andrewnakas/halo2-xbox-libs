@@ -27,7 +27,7 @@ enum                                           // the numbers of the 16 blocks
 	_shared_notifications,
 	_shared_pages,                 // page table of the voices
 	_shared_pieces,                // the pieces of the streams: 16 for each of the two parts of each voice
-	_shared_7,                     // 7 and 8: as large as 128 head filters, but nothing shows what they are for
+	_shared_7,                     // 7 and 8: as large as 128 pairs of head filters, but nothing shows what they are for
 	_shared_8,
 	_shared_scratch_pages,         // page tables of the first two blocks
 	_shared_ring_pages,

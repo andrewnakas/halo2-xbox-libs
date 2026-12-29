@@ -95,10 +95,10 @@ HRESULT c_client::stats_prepare_file(s_stats_task *task, const byte *answer, lon
 }
 
 // Sends the request the first time, then waits for the answer (run function of a statistics task). If the server wants a file, the task that
-// reports the file is prepared. At the end the result of the server, mostly k_online_done or k_stats_file_wanted. Returns k_online_bad_reply
-// if the request has no buffer with an answer or if the status is not 200, else the error of the request or of stats_prepare_file. As in the
-// original only one call returns the error if the request cannot be started: each further one returns k_online_done, and
-// stats_write_get_result gives 0, as if the statistics had been written. That function gives task->result, which is the result of the request
+// reports the file is prepared. At the end the result of the server, mostly k_online_done or k_stats_file_wanted, or the error of the request.
+// If the request has none, the error is k_online_bad_reply if there is no buffer with an answer or if the status is not 200, or that of
+// stats_prepare_file. As in the original only one call returns the error if the request cannot be started: each further one returns
+// k_online_done, and stats_write_get_result gives 0, which is no error. That function gives task->result, which is the result of the request
 // alone: it does not have the errors that are found in the answer here.
 // @retail 0x3bb26c
 HRESULT c_client::stats_step(s_stats_task *task)

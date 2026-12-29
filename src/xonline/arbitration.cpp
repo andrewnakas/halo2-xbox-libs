@@ -198,8 +198,8 @@ void c_client::arbitration_close(s_arbitration_task *task)
 }
 
 // Waits for the answer to a registration and checks the list of consoles and users in it; no function here hands the list out (run function
-// of the task). Returns 0 while it waits, then k_online_done, k_online_unexpected if the list is damaged or the status is not 200, else the
-// error of the request; each further call the same.
+// of the task). Returns 0 while it waits, then the error of the request, or if it has none k_online_unexpected if the list is damaged or the
+// status is not 200, else k_online_done; each further call the same.
 // @retail 0x3ad7c0
 HRESULT c_client::arbitration_register_step(s_arbitration_task *task)
 {

@@ -634,7 +634,7 @@ struct s_device
 	s_surface buffer_headers[3];
 	s_surface depth_header;
 	void *buffer_memory;
-	void *extra_memory;          // of the pictures to be shown, if the back buffer is of another size
+	void *extra_memory;          // of the pictures to be shown, if every swap is a copy
 	void *depth_memory;
 	s_surface *saved_target;     // while the library draws itself
 	s_surface *saved_depth;
@@ -775,8 +775,8 @@ CHECK_SIZE(s_device, 0x24a0);
 #define k_changed_direct_streams 0x40000000     // not a change: the streams come from the title directly
 #define k_changed_own_matrices 0x80000000       // not a change: the title sends its matrices itself
 
-// ---- render states. 0 to 91: one command each (g_render_state_headers). 92 to 135: only kept, and marked in g_changes. From 136 on each has
-// a function. 0 to 56 are the pixel shader's.
+// ---- render states. 0 to 91: one command each (g_render_state_headers). 92 to 135: only kept, and up to 123 also marked in g_changes. From 136
+// on each has a function. 0 to 56 are the pixel shader's.
 enum e_rs
 {
 	_rs_final_combiner = 8,       // two dwords

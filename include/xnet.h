@@ -605,7 +605,7 @@ struct s_ip_address               // in network order: the low byte is the first
 // @symbol ??0s_ip_address@@QAE@XZ 0x3cd272
 // @symbol ??_H@YGXPAXIHP6EPAX0@Z@Z 0x020670
 
-struct s_service_session          // what the online library has for the servers of a service: a ticket, and numbers for the key exchange
+struct s_service_session          // what the online library has for a service's servers, without the ticket: a key, and numbers for the key exchange
 {
 	byte private_number[k_exchange_size];
 	byte public_number[k_exchange_size];    // 0x60
@@ -957,7 +957,7 @@ struct s_trailer                  // 0xc bytes: at the end of a protected packet
 	};
 
 	// Fills the place of the digest with the upper half of the packet's number, the index and zeros. Then the digest can be made: over
-	// what is after the secret part, up to these fields (signed_size in channel_packets.cpp), and then over the secret part. The index comes by
+	// what is after the secret part, with these fields (signed_size in channel_packets.cpp), and then over the secret part. The index comes by
 	// reference only for the compiler (docs/STEERED.md)
 	__forceinline void begin_digest(dword number, const dword &packet_index)
 	{
@@ -1062,7 +1062,7 @@ enum
 	k_attribute_digest = 0x5881,          // over everything in front of it
 	k_attribute_ticket = 0x5882,          // what the online library has made for the server
 	k_attribute_ticket_answer = 0x5883,   // what it has to check
-	k_attribute_filler = 0x5886,          // random bytes: makes the message as long as the longest possible packet
+	k_attribute_filler = 0x5886,          // random bytes: fills a request to a server up to k_request_size
 	k_attribute_challenge = 0x5887,       // s_challenge
 	// in a channel
 	k_message_close = 0x5300,             // with a dword, the reason
@@ -1326,7 +1326,7 @@ struct s_channel                  // 0x130 bytes: an entry of c_stack::channels
 	{
 		s_console_address console;    // 0xc4
 		struct { byte online_id[k_online_id_size]; dword address; word port; } outside;    // 0xc4: this console, seen by the server
-		struct { byte console_place[0x24]; int64 time; } peer;    // 0xe8: behind `console`: time of the last message
+		struct { byte console_place[0x24]; int64 time; } peer;    // 0xe8: behind `console`: the sender's time in its last key message
 		struct { byte outside_place[0x1c]; dword count; dword unknown_e4; s_block8 times[k_last_tickets]; } server;    // 0xe0: behind `outside`
 	};
 	dword probe_count;            // 0x128: targets of probes that use this channel
@@ -1840,7 +1840,7 @@ struct s_settings                 // 0x1ec bytes, kept on the disk
 	dword random[5];              // 0x0: goes into the random numbers of the next start, see random_start
 	dword field_14;               // 0x14: 0 in new settings; nothing here reads it
 	byte unknown_18[0x10];        // nothing here uses it
-	byte digest[k_digest_size];   // 0x28: over all that follows, with the key of this console
+	byte digest[k_digest_size];   // 0x28: over all that follows and then `magic` once more, with the key of this console
 	dword magic;                  // 0x3c
 	word ways;                    // 0x40: k_ways_...
 	s_mac mac;                    // 0x42
@@ -2449,7 +2449,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	void listener_packet_sent(s_packet *packet);
 };
 
-extern const int64 g_oldest_time;   // January 1, 2002, the oldest date that the clock can have
+extern const int64 g_oldest_time;   // January 1, 2002: a clock or a saved lease with an older date does not count
 extern KINTERRUPT g_chip_interrupt;    // of the network chip
 extern long g_stack_lock;          // taken while the stack is started or stopped
 

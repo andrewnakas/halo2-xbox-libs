@@ -306,7 +306,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 
 // Decides by sample rate and bit rate whether noise takes the place of values that were left out, and from which frequency on. If it does
 // this also allocates the memory for the noise bands and finds the first band that can be one, for each block size. Returns 0, or
-// E_OUTOFMEMORY; codec_free frees what is there by then.
+// E_OUTOFMEMORY; what is there by then is not freed, see decoder_open.
 // @retail 0x390507
 long __stdcall codec_set_up_noise(s_codec *codec)
 {
@@ -407,7 +407,7 @@ long __stdcall codec_set_up_noise(s_codec *codec)
 }
 
 // Allocates the memory of a codec whose format is known, and calculates bands and noise on the way. Returns 0, or E_OUTOFMEMORY;
-// codec_free frees what is there by then.
+// what is there by then is not freed, see decoder_open.
 // @retail 0x38c5d1
 long __stdcall codec_allocate(s_codec *codec)
 {

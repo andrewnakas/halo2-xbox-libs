@@ -12,7 +12,8 @@
 // gives a value of 0 and a run up to the last place, leaves `is_negative` as it was, and ends the loops of channel_read_spectrum.
 // `bits_counted` is not used.
 // Returns k_decoder_no_data if the data has run out, where the call can be repeated, or another error of the reader of bits; any number
-// that is not negative is success.
+// that is not negative is success. As in the original a repeated call reads on at the wrong bit if the data has run out between a code
+// and its sign, which can happen only in streams without superframe headers (bits_peek_some).
 // @retail 0x38f46b
 long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *bits_counted)
 {

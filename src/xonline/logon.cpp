@@ -23,7 +23,7 @@
 #define k_address_failed             0x8000
 
 #define k_key_answer_room            0x400       // bytes for the answer with the signing key
-#define k_exchange_count             (k_exchange_size / 4)   // the same in dwords
+#define k_exchange_count             (k_exchange_size / 4)   // dwords of a number of the key exchange
 #define k_ticket_extra_size          0x118       // room for what goes with a ticket when it is sent
 #define k_session_user_flags         0x1f        // s_service_session.user_bits, for each user: these bits of the flags,
 #define k_session_user_here          0x20        // the user is there,

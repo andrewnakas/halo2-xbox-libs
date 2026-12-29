@@ -799,9 +799,9 @@ HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts
 }
 
 // Finds the code vector of a half frame in the mode with windows and writes its numbers to the packet. `out` gets the vector and `gain` its
-// gain, never negative, which the caller codes. A half with windows gets three or four pulses, one without gets two, see two_pulse_code. The
-// number of either has 12 bits; only in the first half of a frame whose first epoch lies in the second one (`epoch_in_second_half` 1) it has 10.
-// With `add_extra_pulse` an extra pulse follows, with 4, 5 or 6 bits.
+// gain, never negative, which the caller replaces: gain_quantize_pair chooses the one that is coded. A half with windows gets three or four
+// pulses, one without gets two, see two_pulse_code. The number of either has 12 bits; only in the first half of a frame whose first epoch lies
+// in the second one (`epoch_in_second_half` 1) it has 10. With `add_extra_pulse` an extra pulse follows, with 4, 5 or 6 bits.
 //
 // `target` is what the code vector must meet, `unweighted` the same before the synthesis and weighting filters, and `plain`
 // the target with the pitch part still in it. `pitch_code`, `energy` and `cross` belong to the pitch part. search_code_frame

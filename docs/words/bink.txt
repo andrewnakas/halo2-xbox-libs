@@ -195,7 +195,7 @@
 3effd0 rgb16_gray_rows | Converts two rows without colors.
 3f0050 rgb16_color_row | Converts one row with colors.
 3f0120 rgb16_color_rows | Converts two rows with colors.
-3f0230 movie_copy_picture_rgb16 | Copies a part of a picture to a surface with 16 bits for each pixel. That is each such format, k_surface_5551 and k_surface_4444 only if no transparency is decoded; convert_set_surface must have been called for it.
+3f0230 movie_copy_picture_rgb16 | Copies a part of a picture to a surface with 16 bits for each pixel. That is each such format but k_surface_yuy2; k_surface_5551 and k_surface_4444 only if no transparency is decoded. convert_set_surface must have been called for it.
 3f0280 movie_copy_blocks_rgb16 | Copies the blocks that changed in a part of a picture to such a surface, and the edges that whole blocks do not cover, see convert_blocks.
 3f02e0 rgb16_mmx | Converts two rows with colors, 4 pixels at a time.
 3f0530 rgb16_odd_mmx | Converts two rows with colors that begin with an odd column, 4 pixels at a time.

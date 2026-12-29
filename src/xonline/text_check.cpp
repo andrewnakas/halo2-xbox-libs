@@ -84,7 +84,8 @@ void c_client::text_check_free(s_text_check *task)
 }
 
 // Waits for the reply. Returns 0 while the request runs, then k_online_done if all texts are allowed, k_check_refused if one is not,
-// k_online_bad_reply if the answer does not fit, k_online_unexpected if the server reports an error, or the error of the request.
+// k_online_bad_reply if the answer does not fit, or the error of the request, or if it has none k_online_unexpected if there is no answer or
+// its status is not 200.
 // @retail 0x3a5a13
 HRESULT c_client::text_check_continue(s_text_check *task)
 {

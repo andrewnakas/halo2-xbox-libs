@@ -30,7 +30,7 @@ enum format_state { _in_text, _after_percent, _in_flags, _in_width, _after_dot, 
 enum
 {
 	k_format_buffer = 512,          // characters of a number that _output has room for
-	k_float_length = 349,           // printf: room for a floating point number without its decimals; scanf: the largest width of a number
+	k_float_length = 349,           // printf: room for a floating point number without its decimals; scanf: the largest width of such a number
 	k_no_precision = -1,
 	k_usual_precision = 6,          // of e, f and g without one: digits after the point, for g digits in all
 	k_pointer_digits = 8            // of %p

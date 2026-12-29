@@ -175,8 +175,8 @@ static s_converter g_rgb16_converter =
 };
 #pragma data_seg()
 
-// Copies a part of a picture to a surface with 16 bits for each pixel. That is each such format, k_surface_5551 and
-// k_surface_4444 only if no transparency is decoded; convert_set_surface must have been called for it.
+// Copies a part of a picture to a surface with 16 bits for each pixel. That is each such format but k_surface_yuy2; k_surface_5551
+// and k_surface_4444 only if no transparency is decoded. convert_set_surface must have been called for it.
 // @retail 0x3f0230
 void __stdcall movie_copy_picture_rgb16(PICTURE_PARAMETERS)
 {

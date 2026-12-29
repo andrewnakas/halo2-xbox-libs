@@ -162,7 +162,7 @@ void __stdcall sound_3d_reverb(float distance, float room_rolloff, float hf_refe
 			volume = k_volume_silent;
 		else
 			volume = float_to_long((float)log10(distance) * 2000.0f);
-		room = volume + occlusion;    // so the reverb gets more of a voice that is far away
+		room = volume + occlusion;    // makes up for the loss with the distance, which compute_volumes adds
 	}
 	*reverb_volume = float_to_long(room) + values->room;
 	long high_room = float_to_long(high_occlusion) + values->room;   // as in the original not room_hf, which the title can set for each voice: that value has no effect

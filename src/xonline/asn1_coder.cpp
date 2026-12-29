@@ -1,6 +1,6 @@
 // Online library: the coder for the logon messages: encoders and decoders with their buffers, errors and memory, and the calls that
 // code a whole message. Begin with asn1_encode and asn1_decode at the end: they look up the function of a type in the tables of the
-// module (kerberos_read.cpp, kerberos_write.cpp), and that one calls the functions for single values in asn1_read.cpp and asn1_write.cpp.
+// module (kerberos_init_module in kerberos_read.cpp), and that one calls the functions for single values in asn1_read.cpp and asn1_write.cpp.
 // kerberos_begin_coding makes a coder, kerberos_encode and kerberos_decode call these two.
 // The names of the errors are those of the public msasn1.h. A function that returns a long returns 1 if all went well and 0 after an error,
 // which is then in the coder; the functions create, decode and encode return the error itself, and asn1_encoder_set_error and

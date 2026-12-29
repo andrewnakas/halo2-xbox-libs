@@ -595,7 +595,8 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 		switch (target->format_code())      // from 32 to 16 bits
 		{
 		case k_format_r5g6b5:
-		case k_format_linear_a1r5g5b5:      // as in the original, though this format has five bits for green: red and green come out wrong
+		// As in the original linear R5G6B5 has no case: such a target gets the color as it is, in 32 bits. This format has one, but is never a target
+		case k_format_linear_a1r5g5b5:
 			color = (((color >> 3 & 0x1f0000 | color & 0xfc00) >> 2) | color & 0xf8) >> 3;
 			break;
 		case k_format_x1r5g5b5:

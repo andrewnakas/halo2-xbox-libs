@@ -21,7 +21,7 @@ typedef struct s_wave_format
 	u32 bytes_per_second;          // 0x8
 	u16 block_size;                // 0xc: bytes of one sample of all channels
 	u16 bits;                      // 0xe: of a sample
-	u16 extra_size;                // 0x10: bytes that follow after the structure
+	u16 extra_size;                // 0x10: bytes that follow this field
 } s_wave_format;
 CHECK_SIZE(s_wave_format, 0x14);
 

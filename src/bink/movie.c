@@ -800,7 +800,9 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 			movie->preloaded = (u8 *)movie_allocate(movie, size);
 			if (movie->preloaded == 0)
 			{
-				movie_memory_free(local.pictures[0]);          // always null, because their address is in `movie`: as in the original the pictures stay allocated when there is no memory for the file
+				// This frees nothing: the address of the pictures is in `movie`, that in `local` is always null. As in the original the
+				// pictures stay allocated when there is no memory for the file
+				movie_memory_free(local.pictures[0]);
 				goto free_movie;
 			}
 			movie->io.set_ring(&movie->io, 0, 0, movie->file_size + k_uncounted_size, slow_rate);
@@ -1015,8 +1017,10 @@ s32 __stdcall movie_copy_part(s_movie *movie, u8 *to, s32 pitch, u32 to_height, 
 			if (time > movie->two_frames)
 			{
 				movie->late_count++;
+				// After three late pictures this one is copied all the same. As in the original keep_mask stays 1 if pictures were left
+				// out: the next one copies the changes of this one again, which only takes time
 				if (movie->late_count > k_most_late_count)
-					movie->late_count = 0;          // as in the original keep_mask stays 1 if pictures were left out: the next one copies the changes of this one again, which only takes time
+					movie->late_count = 0;
 				else if (!(flags & k_movie_no_skip) && !(movie->flags & k_movie_no_skip))
 				{
 					movie->left_out = 1;

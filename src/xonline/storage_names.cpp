@@ -376,9 +376,10 @@ HRESULT c_client::storage_get_server(void *task, s_service_address *out)
 
 // Runs before the request of a block or a package: waits for the address of the server and, if they had to be asked for, for the teams of the
 // user. Returns 0 while it waits, k_online_done when both are there. In the second case the request was written without the teams
-// (storage_block_start, storage_download): they are put after the name, and head and body are written once more for the new length. Any failure
-// ends the request. Returns k_e_insufficient_buffer if head, name and teams are more than its buffer. As in the original the length of name and
-// teams is tested only after they were copied into the buffer.
+// (storage_block_start, storage_download): they are put after the name, and head and body are written once more for the new length. A failure
+// ends the request, but as in the original not one of network_address_for_server: its errors are above 0, and the request goes on without the
+// address. Returns k_e_insufficient_buffer if head, name and teams are more than its buffer. As in the original the length of name and teams is
+// tested only after they were copied into the buffer.
 // @retail 0x3c77a3
 HRESULT c_client::storage_file_request_run(s_file_request *task)
 {

@@ -15,7 +15,7 @@
 // functions return 1, or 0 on failure. Do not write a file without a signature: XcsWriteSignatureFile then reads far past its table.
 // `folder` of XcsCreateSignatureFile must not be an empty string; nothing else is done with it
 
-#define k_content_has_options 0x80000000       // a flag in the head of the file: the head has a signature of its own
+#define k_content_has_options 0x80000000       // a flag in the head of the file: the file has an s_content_options, with one more signature
 
 // flags of XcsRegisterSignatureWithData
 #define k_signature_of_part 1                  // the signature is for a part of a file

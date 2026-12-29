@@ -11,9 +11,9 @@
 //   a task             a record that stands for work under way. It begins with two pointers to methods: `run` and `cleanup`
 //   run, a step        whoever has started a task calls its `run` again and again (task_continue), and each call does one step, mostly without
 //                      waiting; a few steps run a small task of their own to its end. 0 = not finished, call again; below 0 = it has failed;
-// k_online_done = it has ended well. Other results
-//                      above 0 are listed below with their meaning; most of them are news from a task that goes on, such as
-//                      k_online_logged_on from the logon, which has to be called further on to notice a lost connection
+//                      k_online_done = it has ended well. Other results above 0 are listed below with their meaning; most of them are news
+//                      from a task that goes on, such as k_online_logged_on from the logon, which has to be called further on to notice a
+//                      lost connection
 //   clean-up           `cleanup` ends a task at any time and frees it, or only what it has open if the task is part of another record
 //                      (task_close). Some parts of larger tasks have no `cleanup`; the larger task ends them itself
 //   the event          of a task: is set when calling `run` again can achieve something. An event of the kernel, from the caller
@@ -265,7 +265,7 @@ extern "C" int __cdecl atoi(const char *);
 #define k_service_pending    1           // s_service.result: none yet; the next ticket is asked for it
 #define k_service_error_1101 0x80151101  // a result of the presence service that a ticket can bring; what it means is not visible here
 
-// the servers for presence, notices and teams: places in g_online_presence_paths
+// the servers for presence, notices and teams: places in g_online_message_services, the first two also in g_online_presence_paths
 #define k_presence_server     0
 #define k_notification_server 1
 #define k_teams_server        2
@@ -1211,7 +1211,7 @@ struct s_services_ticket          // 0x6e0 bytes: for the services of a logon
 	int64 request_times[k_ticket_nonces];    // 0x98: when they were made
 	HRESULT status;               // 0xd8: for all services together
 	s_service_session session;    // 0xdc
-	dword address;                // 0x1b8: of all services. The data of its record in the file begin here; what is before is the key
+	dword address;                // 0x1b8: of all services. The data of its record in the file begin here; its key ends before request_count
 	dword send_limits;            // 0x1bc: k_send_rate_bits: bits a second; k_send_wait_bits: seconds ahead of that at which packets are dropped
 	word short_ports[k_short_list_count]; // 0x1c0
 	word long_ports[k_long_list_count]; // 0x1d8
@@ -1324,7 +1324,7 @@ struct s_services_task            // 0x698 bytes: gets the tickets for the servi
 	s_socket_transfer receive;    // 0x74
 	byte reply[k_ticket_message_size];            // 0xac
 	s_query query;                // 0x66c
-	dword store_checked;          // 0x680: the same for the new tickets; they do not go there if a service was refused either
+	dword store_checked;          // 0x680: the new tickets were handed to the file, or that has failed, or a service was refused: then they stay out
 	dword from_file;              // 0x684: the tickets are saved ones
 	dword file_only;              // 0x688: do not ask the servers
 	s_services_ticket *new_ticket;   // 0x68c: empty, takes the place of a saved one that is to be renewed
@@ -2768,7 +2768,7 @@ struct c_client
 	char fallback_serial_key[k_serial_size];   // 0x10: twelve times '9'; with it a console without an identity makes a serial number
 	union { char domain[8]; dword domain_letters[2]; };   // 0x1c: four letters and a zero; "GSRV" selects other sectors for the accounts and other folders
 	s_machine machine;            // 0x24: the account of the console
-	byte country;                 // 0x90: of the console; follows the users
+	byte country;                 // 0x90: of the console; a logon changes it to that of a user if none of them has the same one
 	void *settings;               // 0x94: handle of the part of the hard disk that holds settings and accounts
 	void *heap;                   // 0x98: the library's own
 	long want_new_tickets;        // 0x9c: the next logon does not use saved tickets

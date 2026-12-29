@@ -10,7 +10,7 @@
 
 extern const byte g_online_cipher_key_tail[16], g_online_cipher_key_head[16], g_online_disk_cipher_start[8], g_online_ticket_digest_key[16];
 
-#define k_ticket_data_size 0x4b8     // bytes of an s_ticket from client_name to the end: the data of its record; what is before is the key
+#define k_ticket_data_size 0x4b8     // bytes of an s_ticket from client_name to the end: the data of its record; the key ends before request_count
 
 #pragma pack(push, 4)
 // The start value of the cipher, which it changes; in two halves because the compiler copies it so.

@@ -217,7 +217,7 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 }
 
 // Waits until the chip has done all its work, frees everything that belongs to the device and stops the chip. Also cleans up after a start that
-// failed half way, except in the one case that d3d_open_device tells of.
+// failed half way, except in the cases that d3d_open_device and d3d_create_buffers tell of.
 // @retail 0x3fc530
 void s_device::close()
 {
@@ -411,8 +411,10 @@ __forceinline dword back_buffer_format(dword multisample, dword format)
 
 // Makes the buffers that the parameters ask for, back buffers, front buffer and depth buffer, with their tiles; or uses those that the title
 // brings, of which it copies only the headers. The title must bring all of the back buffers and the front buffer then; the depth buffer may be
-// missing. Returns 0, or E_OUTOFMEMORY if memory is missing; what was made until then stays for d3d_free_buffers. There may be two back buffers
-// at most, which is not checked.
+// missing. Returns 0, or E_OUTOFMEMORY if memory is missing; what was made until then stays for d3d_free_buffers. As in the original that goes
+// wrong if there is memory for the back buffer but not for the rest: the buffers lack the title's reference then, so that d3d_free_buffers gives
+// up the last one and passes their headers, which are part of the device, to XMemFree. There may be two back buffers at most, which is not
+// checked.
 // @retail 0x3fc930
 HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *device)
 {

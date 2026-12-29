@@ -13,8 +13,8 @@
 HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *parameters);    // device.cpp
 
 // Makes the only device: chooses the usual sizes of the push buffer if the title has set none, and opens the device. On failure
-// everything is closed again, except in the one case that d3d_open_device tells of, and the error is returned; `*result` is then null. `result`
-// itself may be null. Of `flags` only k_device_no_copies counts; `adapter`, `type` and `window` are not looked at.
+// everything is closed again (s_device::close tells of the exceptions), and the error is returned; `*result` is then null. `result` itself may
+// be null. Of `flags` only k_device_no_copies counts; `adapter`, `type` and `window` are not looked at.
 // @retail 0x3f5240
 HRESULT __stdcall Direct3D_CreateDevice(dword adapter, dword type, void *window, dword flags, const s_parameters *parameters, s_device **result)
 {

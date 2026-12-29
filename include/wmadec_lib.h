@@ -767,7 +767,7 @@ long __stdcall channel_read_values(s_decoder *decoder, s_channel *channel, dword
 long __stdcall block_read_values(s_decoder *decoder, s_channel *channels, dword *bits_counted);
 long __stdcall channel_read_spectrum(s_codec *codec, s_decoder *decoder, s_channel *channel, dword *bits_counted);
 
-// ---- spectrum.c, and the two functions in src/dsound/audio_decoder.c
+// ---- spectrum.c, the two functions in src/dsound/audio_decoder.c, and channel_band_factor, which is in values.c
 float __stdcall decoder_gain_factor(long gain);
 float __stdcall channel_band_factor(s_codec *codec, s_channel *channel, long band);
 #define k_noise_unit 1.862645149e-9f            // 2 ^ -29: brings the random numbers of get_noise to about -2.5 .. 2.5

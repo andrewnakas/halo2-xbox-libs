@@ -495,7 +495,7 @@ extern "C" int __stdcall XcsCreateSignatureFile(const char *path, const char *fo
 }
 
 // Sets what the caller decides about the head of the file (s_content_header): title, number of the offer, kind bits and k_content_ flags.
-// With k_content_has_options the head gets a signature. Keeps a copy of the description, `size` bytes, which may be 0. Returns 0 if there is
+// With k_content_has_options the file gets an s_content_options. Keeps a copy of the description, `size` bytes, which may be 0. Returns 0 if there is
 // no memory for the copy. Must be called after XcsCreateSignatureFile, because that clears the head.
 // @retail 0x36cb61
 extern "C" int __stdcall XcsSetSignatureFileInformationEx(dword title_id, dword offering_low, dword offering_high, dword kind_bits,

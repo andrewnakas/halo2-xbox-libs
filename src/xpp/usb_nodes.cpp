@@ -403,8 +403,8 @@ long c_node::send_request(s_request *request)
 		if (request->endpoint == 0)
 			request->endpoint = endpoint;
 		// With a new configuration all endpoints begin again with DATA0. As in the original the type of the request is not
-		// compared, so that k_hid_set_report, which has the same number, clears these notes, too: an endpoint that is opened
-		// again after such a report begins with DATA0, even if the device expects DATA1.
+		// compared, so that k_hid_set_report, which has the same number, clears these notes, too: an endpoint that is closed
+		// during such a report begins with DATA0 when it is opened again, even if the device expects DATA1.
 		if (request->setup.request == k_set_configuration)
 			toggle = 0;
 		goto send;

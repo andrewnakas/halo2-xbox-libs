@@ -1,6 +1,6 @@
 ; The entries of sinh, cosh, tanh, exp and fmod. Each function has two: one for arguments on the stack, as in C, and one for calls from
-; compiled code, with the arguments in registers of the floating point unit. The second has a name that begins with __CI; that of exp has
-; none, it is the second jump in _exp. All of them load edx with the description of the function and jump to one of the four functions of
+; compiled code, with the arguments in registers of the floating point unit. The second has a name that begins with __CI; that of exp,
+; __CIexp, is the second jump in _exp. All of them load edx with the description of the function and jump to one of the four functions of
 ; math_finite.asm that open the frame and call the dispatcher. The result comes back in st.
 
 	.686

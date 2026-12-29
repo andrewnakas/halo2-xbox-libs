@@ -248,8 +248,8 @@ void c_loopback_mode::shut_down()
 	}
 }
 
-// Has the port's remote talker forget what it was to play. c_loopback_mode has the same function; the linker kept one of the
-// two.
+// Resets the port's remote talker. As in the original that does not end a mail: only the first two of the three frames that were decoded
+// last become silent, and it plays on. c_loopback_mode has the same function; the linker kept one of the two.
 // @retail 0x3334a2
 void c_mail_mode::reset_talker(c_local_talker *talker)
 {

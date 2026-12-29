@@ -293,7 +293,7 @@ typedef struct s_wmav_postfilter // 0x1c bytes: the settings of the post filter 
 	dword bits_per_second;  // 0x0
 	int speech_only;        // 0x4  the row is for k_wmav_speech_only
 	dword enabled;          // 0x8  1 = there is a post filter
-	dword by_part;          // 0xc  another filter for each part, else for each of four equal steps
+	dword by_part;          // 0xc  another filter for each part, else for each of the equal steps that step_code says
 	word shape;             // 0x10  row of g_post_filter_exponents and g_post_filter_divisors
 	dword tilt;             // 0x14  1 = the tilt is taken out of the filter
 	word high_pass;         // 0x18  the output's high-pass filter, 0 to 15, on if larger than 8
@@ -822,7 +822,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int voiced_count;                       // 0x597c  voiced parts in a row in front of the current one (part_smooth_class)
 	int silence_count;                      // 0x5980  silent parts in a row
 	int pitched_count;                      // 0x5984  parts with a pitch, voiced or transition, in a row in front of the current one
-	float *part_energies;                   // 0x5988  dB, the same for the energies
+	float *part_energies;                   // 0x5988  dB, of the same parts as part_types
 	float last_part_energy;                 // 0x598c  dB
 	byte unknown_5990[4];                   // nothing uses it
 	int history_samples;                    // 0x5994  max_lag + k_lag_margin
@@ -1006,7 +1006,7 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	word music_tail_count;              // 0xf58  samples of it
 	byte pad_f5a[2];
 	void *music_decoder;                // 0xf5c
-	int field_f60;                      // 0xf60  these two likewise: 0 at the start; only the music decoder gets their addresses
+	int field_f60;                      // 0xf60  this one and the next: 0 at the start; only the music decoder gets their addresses
 	int field_f64;                      // 0xf64
 	int music_frame_samples;            // 0xf68  samples of a frame of music, 0: there is no music decoder
 	int music_samples;                  // 0xf6c  samples of the superframe of music that was decoded

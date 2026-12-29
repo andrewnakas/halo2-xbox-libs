@@ -1717,5 +1717,5 @@ extern word g_input_device_count;          // number of records in g_input_devic
 extern word g_input_devices_used;
 extern s_input_device *g_input_devices;
 extern s_input *g_free_inputs;
-extern KTIMER g_attach_timer;              // what an input device has to answer while it is being attached
+extern KTIMER g_attach_timer;              // runs out if an input device takes too long to answer while it is being attached
 extern byte g_more_hubs;                   // set = room for 14 hubs instead of 6, and a hub may sit behind a hub

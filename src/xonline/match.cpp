@@ -332,9 +332,9 @@ void c_client::match_pack_attributes(long changed_only, const void *base, dword 
 }
 
 // Waits for the answer: the run of these tasks. For a session it takes the id and the key, and keeps the id as one of this console; for a
-// search it notes how much has arrived. Returns 0 while it runs, k_online_done at the end. Returns k_match_failed if there is no answer or its
-// status is not 200, else the error of the request. An error is returned only once: the request is gone then, and a further call says
-// k_online_done.
+// search it notes how much has arrived. Returns 0 while it runs, then k_online_done or the error of the request, or if it has none
+// k_match_failed if there is no answer or its status is not 200. An error is returned only once: the request is gone then, and a further call
+// says k_online_done.
 // @retail 0x3b3525
 HRESULT c_client::match_run(s_match_task *task)
 {

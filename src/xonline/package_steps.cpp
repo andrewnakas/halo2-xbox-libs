@@ -253,7 +253,7 @@ HRESULT c_client::package_write_file(s_install *task)
 	return 0;
 }
 
-// Begins to make the folder for the cache file, whose path goes to package->path; state 4 comes when that is done. Goes to `done` if it fails.
+// Begins to make the folder for the cache file, whose path goes to package->path; state 4 goes on with that. Goes to `done` if it fails.
 #define MAKE_CACHE_FOLDER() \
 	size = sizeof(package->path); \
 	result = online_content_get_path(package->title_id, package->id, package->folder_path, k_cache_file, package->place, &size, package->path); \

@@ -52,7 +52,7 @@ leave_row macro
 	endm
 
 ; Loads four pixels: their brightness, already as a level, to mm4, and what the colors add to blue, green and red to mm1, mm2, mm3;
-; mm0 becomes 0. The level is (brightness - 16) * 1.164, or 0 for what is darker than 16: 255 for white, and more for what is
+; mm0 becomes 0. The level is (brightness - 16) * 1.164, or 0 for what is darker than 16: 254 for white, and more for what is
 ; brighter, which is limited only after the colors were added. The brightness is shifted by 2, because `scale` has 14 bits after
 ; the point and pmulhw drops 16. Two pixels share U and V. With `odd` the row begins with the second pixel of a pair, so the four
 ; pixels belong to three pairs.

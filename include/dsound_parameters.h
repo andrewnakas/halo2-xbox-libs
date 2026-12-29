@@ -178,7 +178,7 @@ struct s_voice_space : s_voice_3d // 0xa4 bytes: all that a voice in space needs
 };
 CHECK_SIZE(s_voice_space, 0xa4);
 
-struct s_voice_3d_result          // 0x38 bytes: what the parameters come to in the units of the processor
+struct s_voice_3d_result          // 0x38 bytes: what the parameters come to. The volumes are in hundredths of a decibel
 {
 	dword dirty;                  // k_result_ bits
 	long distance_volume;         // 0x4
