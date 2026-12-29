@@ -8,15 +8,17 @@ extern const float g_exponents_down[];        // [n]: 10 ^ (-n / 16) * 2 ^ (n >>
 #define k_lowest_exponent 71                  // steps below the largest one
 
 // Reads the next value and the number of zeros in front of it into s_codec::level, `is_negative` and `run`. There are three forms: a code
-// that stands for both and a bit for the sign, a code after which both follow in full, and the code for "only zeros from here on".
-// `bits_counted` is not used. Returns k_decoder_no_data if the data has run out, where the call can be repeated, or another error of the
-// reader of bits.
+// that stands for both and a bit for the sign, a code after which both follow in full, and the code for "only zeros from here on". That one
+// gives a value of 0 and a run up to the last place, and ends the loops of channel_read_spectrum. `bits_counted` is not used.
+// Returns k_decoder_no_data if the data has run out, where the call can be repeated, or another error of the reader of bits; any number
+// that is not negative is success.
 // @retail 0x38f46b
 long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *bits_counted)
 {
 	s_codec *codec = decoder->codec;
 	long result = 0;
-	dword rest = 0, code = 0, value;
+	dword rest = 0, code = 0;
+	dword value;                                  // the length of the code, later the level, the run and the sign in full
 	word n;
 
 	switch (decoder->pair_state)
@@ -48,9 +50,8 @@ long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *
 		}
 		else if (code == k_code_end)
 		{
-			// a value of 0 at the very end, and a run up to there. The other two end the loops of channel_read_spectrum
 			codec->level = 0;
-			codec->last_index = -1;
+			codec->last_index = -1;                      // these two are for channel_read_spectrum
 			codec->band_end = -1;
 			codec->run = channel->value_count - codec->value_position - 1;
 		}
@@ -146,9 +147,10 @@ float __stdcall channel_band_factor(s_codec *codec, s_channel *channel, long ban
 }
 
 // Reads the values of a channel straight into its spectrum, each one times the factor of its band. The exponents, and with them the
-// bands, may come from an earlier block of another size. The lines from first_line to before last_line must be 0 already; the others
-// are cleared here. Returns k_decoder_no_data if the data has run out, where the next call goes on at the same place, k_decoder_bad_data
-// if there are no exponents yet or if the block has no size, or another error of channel_read_pair.
+// bands, may come from an earlier block of another size; the names that begin with old_ belong to that one. Before the first call for a
+// channel s_codec::value_position must be first_line - 1, one line in front of the first value, and the lines from first_line to before
+// last_line must be 0; the others are cleared here. Returns k_decoder_no_data if the data has run out, where the next call goes on at the
+// same place, k_decoder_bad_data if there are no exponents yet or if the block has no size, or another error of channel_read_pair.
 // @retail 0x38c180
 long __stdcall channel_read_spectrum(s_codec *codec, s_decoder *decoder, s_channel *channel, dword *bits_counted)
 {
@@ -156,8 +158,8 @@ long __stdcall channel_read_spectrum(s_codec *codec, s_decoder *decoder, s_chann
 	float *spectrum = channel->spectrum;
 	short *position = &codec->value_position;
 	long *band_end = &codec->band_end;
-	long *edges;
-	long ratio, shift, bands, n, i, k;
+	long *old_edges;
+	long ratio, shift, old_band_count, n, old_band, i;
 	float weight, value;
 
 	if (codec->exponents_size <= 0)
@@ -174,40 +176,42 @@ long __stdcall channel_read_spectrum(s_codec *codec, s_decoder *decoder, s_chann
 	ratio = (codec->exponents_size << 12) / codec->this_frame.sizes[codec->block_index];
 	GET_LOG(shift, ratio);
 	GET_LOG(n, codec->frame_samples / codec->exponents_size);
-	edges = codec->all_band_edges + k_band_edges * n;
+	old_edges = codec->all_band_edges + k_band_edges * n;
 	GET_LOG(n, codec->frame_samples / codec->exponents_size);        // the same number again: without it the compiler gives other code
-	bands = codec->band_counts[n];
-	i = 0;                                           // the band
+	old_band_count = codec->band_counts[n];
+	old_band = 0;
 	codec->level = 0;
+	// As in the original this counts from line 0, though the values begin at first_line: so in version 1, where that is line 3 in a whole
+	// frame, the last three values are lost.
 	codec->last_index = channel->value_count - 1;
 	*band_end = -1;
-	while ((*position * ratio) >> 12 >= edges[i + 1])
-		i++;
+	while ((*position * ratio) >> 12 >= old_edges[old_band + 1])
+		old_band++;
 	result = codec->read_pair(decoder, channel, bits_counted);
 	if (result < 0)
 		goto done;
 	*position += (short)codec->run + 1;
-	while (*position < codec->last_index && i < bands)
+	while (*position < codec->last_index && old_band < old_band_count)
 	{
-		while ((*position * ratio) >> 12 >= edges[i + 1])
-			i++;
-		if (i >= bands)
+		while ((*position * ratio) >> 12 >= old_edges[old_band + 1])
+			old_band++;
+		if (old_band >= old_band_count)
 			break;
 		if (*position == *band_end)                      // still a value of the band before, so with the old weight
 		{
 			value = (float)codec->level * weight;
-			weight = channel_band_factor(codec, channel, i);
+			weight = channel_band_factor(codec, channel, old_band);
 		}
 		else
 		{
-			weight = channel_band_factor(codec, channel, i);
+			weight = channel_band_factor(codec, channel, old_band);
 			value = (float)((double)codec->level * weight);
 		}
 		// the end of the band, in lines of this block
 		if (shift > 12)
-			*band_end = (edges[i + 1] + (1 << (shift - 13))) >> (shift - 12);
+			*band_end = (old_edges[old_band + 1] + (1 << (shift - 13))) >> (shift - 12);
 		else
-			*band_end = edges[i + 1] << (12 - shift);
+			*band_end = old_edges[old_band + 1] << (12 - shift);
 		(*band_end)--;
 		if (*band_end > codec->last_index)
 			*band_end = codec->last_index;
@@ -223,25 +227,25 @@ long __stdcall channel_read_spectrum(s_codec *codec, s_decoder *decoder, s_chann
 				break;
 			value = (float)codec->level * weight;
 		}
-		i++;
+		old_band++;
 	}
-	// the value at the very end is left over
+	// A value that stands at the very end is not written yet. After the code for "only zeros" last_index is -1, so there is none.
 	if (*position == codec->last_index)
 	{
 		if (*position >= *band_end)
 		{
-			while (i - 1 < bands && (*position * ratio) >> 12 >= edges[i])
-				i++;
-			i--;
-			if (i <= bands)
-				weight = channel_band_factor(codec, channel, i);
+			while (old_band - 1 < old_band_count && (*position * ratio) >> 12 >= old_edges[old_band])
+				old_band++;
+			old_band--;
+			if (old_band <= old_band_count)
+				weight = channel_band_factor(codec, channel, old_band);
 		}
 		value = (float)codec->level * weight;
 		spectrum[*position] = codec->is_negative ? -value : value;
 	}
 	n = codec->first_line;
-	for (k = 0; k < n; k++)
-		((long *)spectrum)[k] = 0;
+	for (i = 0; i < n; i++)
+		((long *)spectrum)[i] = 0;
 	memset(spectrum + codec->last_line, 0, (codec->block_samples - codec->last_line) * sizeof(float));
 done:
 	return result;

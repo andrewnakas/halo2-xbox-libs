@@ -70,10 +70,11 @@ void __stdcall bits_forget(s_bit_reader *bits)
 	bits->is_first = 1;
 }
 
-// Fetches the next piece of data with `read`, reads the header if a superframe begins with it, and fills `bits`. `left` gets the number of
-// bytes that are left in `data` then. If there is no more data that is no error: it only sets is_at_end. Returns
-// k_decoder_superframe_lost if the number of the superframe does not follow the last one; what comes next is then the first bit after
-// the header all the same. Other errors are those of `read`. All that was in `data` is lost, so it must be used up.
+// Fetches the next piece of data with `read`, reads the header if a superframe begins with it, and fills `bits`. All that was in `data` is
+// lost, so it must be used up. `left` gets the number of bytes that are left in `data` then. If there is no more data that is no error: the
+// result is 0, but is_at_end is set and `left` is 0.
+// Returns k_decoder_superframe_lost if the number of the superframe does not follow the last one. What comes next is the first bit after
+// the header all the same, but `left` is 0, whatever `data` still has. Other errors are those of `read`; `left` stays as it is then.
 // @retail 0x38ce6e
 long __stdcall bits_fetch(s_bit_reader *bits, dword *left)
 {
@@ -319,7 +320,8 @@ long __stdcall bits_read(s_bit_reader *bits, dword count, dword *value)
 
 // Looks up the next code without taking it. `length` gets its number of bits, which the caller has to skip, `value` its value, and `rest`,
 // which may be null, the bits after it, at the upper end. Returns an error of get_bits: that is k_decoder_no_data if there are fewer than
-// 23 bits in a stream with superframe headers, even if the code is shorter. Without headers zeros take the place of missing bits.
+// 23 bits in a stream with superframe headers, even if the code is shorter. Without headers zeros take the place of missing bits, but if
+// there are none at all it looks up old ones (bits_peek_some).
 // An entry of the tree either tells how far it is to the next branch, or, with its highest bit set, holds a value (10 bits) and the length
 // of its code (5 bits). A value of 0x3fc or more says how many places after the entry the real one stands. The first eight steps take two
 // bits each, the others one.

@@ -169,7 +169,7 @@ s_codec *codec_create(void)
 	codec->noise_band = 0;
 	codec->noise_line = 0;
 	codec->noise_bands = 0;
-	codec->all_is_empty = 0;
+	codec->all_noise_flags = 0;
 	codec->all_band_levels = 0;
 	codec->all_band_gains = 0;
 	codec->all_unused_band_values = 0;
@@ -200,7 +200,7 @@ void __stdcall codec_free(s_codec *codec)
 	RELEASE(codec->all_band_edges);
 	RELEASE(codec->all_exponents);
 	RELEASE(codec->noise_bands);
-	RELEASE(codec->all_is_empty);
+	RELEASE(codec->all_noise_flags);
 	RELEASE(codec->all_band_levels);
 	RELEASE(codec->all_band_gains);
 	RELEASE(codec->all_unused_band_values);
@@ -253,11 +253,11 @@ void __stdcall codec_set_up_channels(s_codec *codec)
 			channel->weights = (float *)codec->channels[i].exponents;
 			channel->weights_2 = (float *)codec->channels[i].exponents;
 		}
-		channel->is_empty = 0;
+		channel->noise_flags = 0;
 		channel->band_levels = 0;
 		channel->band_gains = 0;
 		channel->unused_band_values = 0;
-		codec->channels[i].is_empty = codec->all_is_empty + codec->band_count * i;
+		codec->channels[i].noise_flags = codec->all_noise_flags + codec->band_count * i;
 		codec->channels[i].band_levels = codec->all_band_levels + codec->band_count * i;
 		codec->channels[i].band_gains = codec->all_band_gains + codec->band_count * i;
 		codec->channels[i].unused_band_values = codec->all_unused_band_values + codec->band_count * i;

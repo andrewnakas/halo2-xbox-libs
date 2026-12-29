@@ -69,8 +69,9 @@ long __stdcall decoder_begin_superframe(s_decoder_handle *handle)
 }
 
 // Decodes the next block of the superframe (superframe_decode_block); the number of samples is not told. Returns k_superframe_done if
-// it was the last one, another number that is not negative if not, k_decoder_no_data if the data has run out, where the call can be
-// repeated, k_decoder_bad_data or another negative number for an error, and E_INVALIDARG without a decoder.
+// it was the last one or if the superframe has no frame, another number that is not negative if there are more, k_decoder_no_data if the
+// data has run out, where the call can be repeated, k_decoder_bad_data or another negative number for an error, and E_INVALIDARG without
+// a decoder.
 // @retail 0x38a1a7
 long __stdcall decoder_decode_block(s_decoder_handle *handle)
 {
@@ -162,9 +163,10 @@ long __stdcall superframe_reset(s_decoder *decoder)
 }
 
 // Reads the header of the next superframe. If its number does not follow the last one a superframe was lost: then this skips the bits
-// that finish the last frame of that one, clears the overlap, and the next block will not be heard. The same happens at the beginning of
-// a stream and after superframe_reset. Streams without headers have no numbers, so there a loss is not noticed. Returns 0,
-// k_decoder_no_data if the data has run out, where the call can be repeated, or another error of bits_fetch.
+// that finish the last frame of that one and clears the overlap, and as many samples as the next block has will not be heard. The same
+// happens after superframe_reset, and at the beginning of a stream, where codec_drop_first_samples decides how many are not heard. Streams
+// without headers have no numbers, so there a loss is not noticed. Returns 0, k_decoder_no_data if the data has run out, where the call
+// can be repeated, another error of bits_fetch, or E_FAIL if a stream without headers is at its end.
 // @retail 0x38a4e3
 long __stdcall superframe_begin(s_decoder *decoder)
 {
@@ -253,9 +255,9 @@ long __stdcall superframe_begin(s_decoder *decoder)
 }
 
 // Decodes the next block and makes its samples ready; `count` gets their number for each channel. Returns k_superframe_done after the last
-// block of the superframe. Any other number that is not negative is success too (see bits_fetch). Returns k_decoder_no_data if the data
-// has run out, where the next call goes on at the same place, and k_decoder_bad_data for an error in the stream or if the samples of the
-// block before have not all been taken.
+// block of the superframe, and also, with a count of 0, if it has no frame. Any other number that is not negative is success too (see
+// bits_fetch). Returns k_decoder_no_data if the data has run out, where the next call goes on at the same place, k_decoder_bad_data for an
+// error in the stream or if the samples of the block before have not all been taken, or another error of the functions that it calls.
 // @retail 0x38a6bd
 long __stdcall superframe_decode_block(s_decoder *decoder, word *count)
 {
@@ -304,7 +306,7 @@ long __stdcall superframe_decode_block(s_decoder *decoder, word *count)
 						goto done;
 					}
 					channel_save_overlap(codec, channel, 0);
-					codec->channels[i].position = 0x7fff;    // the block is done with
+					codec->channels[i].position = k_block_done;
 				}
 				decoder->state = _block_decodes;
 				decoder->block_state = _block_header;
@@ -574,6 +576,7 @@ long __stdcall decoder_frame_samples(long sample_rate, dword bit_rate, long chan
 
 	if (bit_rate == 0 || version > 2)
 		return 0;
+	// the executable has a test for each usual sample rate, though some of them do the same
 	if (sample_rate <= 8000)
 		samples = 0x200;
 	else if (sample_rate <= 11025)
@@ -608,9 +611,9 @@ long __stdcall decoder_frame_samples(long sample_rate, dword bit_rate, long chan
 }
 
 // Prepares a decoder for a stream: the codec with its memory, the reader of bits, the code tree of the first channel, and the choice of
-// functions that decode. Leaves a decoder that is prepared already and has not finished a block as it is. superframe_samples is not
-// used; `out` may be null and gets 0 at the end. Returns 0, k_decoder_unsupported for a format that is not known, or E_OUTOFMEMORY. As in
-// the original nothing checks whether decoder_frame_samples returns 0, by which codec_set_up then divides.
+// functions that decode. Leaves a decoder that is prepared already and has not finished a block as it is, and returns 0. superframe_samples
+// is not used; `out` may be null and gets 0 at the end. Returns 0, k_decoder_unsupported for a format that is not known, or E_OUTOFMEMORY.
+// As in the original nothing checks whether decoder_frame_samples returns 0, by which codec_set_up then divides.
 // @retail 0x38ae77
 long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superframe_samples, dword sample_rate, word channels,
 	dword byte_rate, dword superframe_size, word options, dword unknown, data_callback read, void *context, dword *out)
@@ -639,6 +642,7 @@ long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superfram
 	if (result < 0)
 		goto done;
 	codec_set_up_channels(codec);
+	// the reader of values, and that of bits with what brings its data
 	if (channels == 1)
 		decoder->read_values = channel_read_values;
 	else
@@ -656,6 +660,7 @@ long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superfram
 		decoder->bits.get_bits = bits_peek;
 	else
 		decoder->bits.get_bits = bits_peek_some;
+	// the code tree of the first channel; the second one gets its tree with each block (channel_choose_tree)
 	if (codec->tree_index == k_tree_high)
 	{
 		codec->channels[0].codes = g_codes_high;
@@ -674,11 +679,12 @@ long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superfram
 		codec->channels[0].runs = g_runs_middle;
 		codec->channels[0].levels = g_levels_middle;
 	}
-	else
+	else                                                       // never: codec_set_up has chosen one of the three
 	{
 		result = E_INVALIDARG;
 		goto done;
 	}
+	// until a superframe says something else a frame is one block, and so are its neighbors
 	codec->last_frame.count = 1;
 	codec->last_frame.sizes[0] = codec->frame_samples;
 	codec->last_frame.starts[0] = 0;

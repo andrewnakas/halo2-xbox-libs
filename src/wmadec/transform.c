@@ -394,10 +394,11 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 {
 	long count = codec->block_samples;
 	long half = count / 2;
-	long bits, quarter, i;
+	long bits, i;
 	const float *table;
 	double gain;
-	float *first, *last, *middle;
+	float *first, *last;
+	float *saved_odd;                             // where a line from the front waits for the second loop
 	float a, b, c, d, cosine, sine, old_cosine, old_sine, twice, next_cosine, next_sine;
 	float old_cosine_2, old_sine_2;               // for the second turn
 
@@ -406,7 +407,7 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 	cosine = (float)gain;
 	first = values;
 	last = &values[count - 1];
-	middle = &values[count - 1];
+	saved_odd = &values[count - 1];
 	if (count >= 64 && count <= 2048)
 	{
 		table = g_sines_by_size[count >> 7];
@@ -435,14 +436,15 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 		old_cosine_2 = (float)cos(angle);
 		old_sine_2 = (float)(twice * -0.5f);
 	}
-	// The first turn. Pairs of values, one from the front and one from the back, become complex numbers and are turned by an angle that
-	// grows from pair to pair. The sines and cosines are already multiplied by `scale`.
+	// The first turn. Complex number i is made of the lines 2i and count - 1 - 2i and turned by an angle that grows with i. The sines and
+	// cosines are already multiplied by `scale`. The first loop does the front half. To make room for number i it moves line 2i + 1 to the
+	// place where line count - 1 - 2i has just been read. The second loop finds it there, right beside the other line that it needs.
 	for (i = 0; i < half / 2; i++)
 	{
 		b = *last;
-		*middle = first[1];
+		*saved_odd = first[1];
 		a = first[0];
-		middle -= 2;
+		saved_odd -= 2;
 		last -= 2;
 		first[0] = (float)(a * cosine) - (float)(b * sine);
 		first[1] = (float)(a * sine) + (float)(b * cosine);

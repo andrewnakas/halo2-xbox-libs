@@ -103,8 +103,9 @@ void __stdcall channel_look_for_lines(float *spectrum, long count, s_channel *ch
 }
 
 // Makes the samples of a decoded block ready to be taken: those from rise_begin to before fall_begin, where the block begins to fade out.
-// `count` gets their number for each channel. If some are not to be heard it moves on past them, and if others are left it moves the
-// windows on by as much. As in the original it does that right only for the whole window or half of it.
+// `count` gets their number for each channel. Samples that are not to be heard are dropped first, at the beginning of the stream and after a
+// loss: it moves on past them, and if others are left it moves the windows on by as much. As in the original it does that right only for
+// the whole window or half of it.
 // @retail 0x38c773
 void __stdcall block_finish(s_codec *codec, word *count)
 {
@@ -115,6 +116,7 @@ void __stdcall block_finish(s_codec *codec, word *count)
 	long is_partial;
 	float turn_sine, turn_cosine, sine, cosine, x, y;
 
+	// where the samples begin, and how many there are
 	for (i = 0; i < codec->channel_count; i++)
 	{
 		channel = &codec->channels[i];
@@ -137,6 +139,7 @@ void __stdcall block_finish(s_codec *codec, word *count)
 	n = codec->size - codec->next_size;           // ... and if the next one is smaller it lasts longer
 	if (n > 0)
 		*count += (word)(n >> 1);
+	// how many of them are dropped; if the block has fewer than it should drop, the next one drops the rest
 	if (codec->status == k_codec_first_block)
 		codec_drop_first_samples(codec);
 	else if (codec->drops_next_block == 1)
@@ -212,7 +215,7 @@ void __stdcall block_finish(s_codec *codec, word *count)
 			channel->fade.old_cosine = turn_cosine * cosine + turn_sine * sine;
 		}
 	}
-	if (is_partial)
+	if (is_partial)                               // the table of the window, which the functions in output_fast.c use
 	{
 		position = codec->channels[0].position;
 		if (position < codec->rise_end)
@@ -266,7 +269,7 @@ long __stdcall channel_write_samples(s_codec *codec, s_channel *channel, short *
 	float old_sine = channel->fade.old_sine;
 	float old_cosine = channel->fade.old_cosine;
 	float step = channel->fade.step;
-	float *spectrum = channel->output_next;
+	float *output = channel->output_next;
 	word *overlap = (word *)channel->overlap_next;
 	long position = channel->position;
 	short *out = to;
@@ -294,7 +297,7 @@ long __stdcall channel_write_samples(s_codec *codec, s_channel *channel, short *
 			is_changed = 1;
 			GET_SIGN
 			wide = -sine;                         // over a double only for the compiler
-			value = (float)wide * *spectrum++ + (*overlap | high);
+			value = (float)wide * *output++ + (*overlap | high);
 			PUT_SAMPLE
 			overlap += channels;
 			out += channels;
@@ -310,7 +313,7 @@ long __stdcall channel_write_samples(s_codec *codec, s_channel *channel, short *
 		{
 			is_changed = 1;
 			GET_SIGN
-			value = (*overlap | high) + sine * *--spectrum;
+			value = (*overlap | high) + sine * *--output;
 			PUT_SAMPLE
 			overlap += channels;
 			out += channels;
@@ -324,7 +327,7 @@ long __stdcall channel_write_samples(s_codec *codec, s_channel *channel, short *
 		n = fall_begin < end ? fall_begin : end;
 		for (; position < n; position++)
 		{
-			value = *--spectrum;
+			value = *--output;
 			PUT_SAMPLE
 			out += channels;
 			(*count)++;
@@ -339,7 +342,7 @@ long __stdcall channel_write_samples(s_codec *codec, s_channel *channel, short *
 		channel->fade.old_sine = old_sine;
 		channel->fade.old_cosine = old_cosine;
 	}
-	channel->output_next = spectrum;
+	channel->output_next = output;
 	channel->position = (short)position;
 	channel->overlap_next = (short *)overlap;
 	return 0;
@@ -395,7 +398,7 @@ long __stdcall codec_take_samples(s_codec *codec, word *count, short *to, dword 
 #define SAVE_BACKWARD \
 	{ \
 		value = *--window; \
-		value = (float)(value * (double)*--spectrum); \
+		value = (float)(value * (double)*--output); \
 		wide = value; \
 		value = (float)wide; \
 		ROUND_SAMPLE(-65536, 65535) \
@@ -408,7 +411,7 @@ long __stdcall codec_take_samples(s_codec *codec, word *count, short *to, dword 
 	{ \
 		wide = -*--window; \
 		value = (float)wide; \
-		value *= *spectrum++; \
+		value *= *output++; \
 		ROUND_SAMPLE(-65536, 65535) \
 		*to = (short)sample; \
 		to += channels; \
@@ -426,7 +429,7 @@ long __stdcall channel_save_overlap(s_codec *codec, s_channel *channel, long unu
 	dword sign_count = 0;
 	long end = codec->fall_end;
 	long position = channel->position;
-	float *spectrum = channel->output_next;
+	float *output = channel->output_next;
 	const float *window = codec->falling_window;
 	short *signs_to = channel->overlap_signs;
 	short *to = channel->overlap;
@@ -446,8 +449,8 @@ long __stdcall channel_save_overlap(s_codec *codec, s_channel *channel, long unu
 		sign_count = 0;
 		*signs_to++ = (short)signs;
 	}
-	// As in the original `rest` grows, so that this would not end. It is always 0 here: `n` is half the length of the overlap, which is 128
-	// or more.
+	// As in the original `rest` grows, so that this would not end. It is always 0 here: `n` is half the length of the overlap, and that is a
+	// power of two from 128 on.
 	for (; rest > 0; rest++, position++)
 	{
 		SAVE_BACKWARD
@@ -466,7 +469,7 @@ long __stdcall channel_save_overlap(s_codec *codec, s_channel *channel, long unu
 	for (i = n; i > 0; i--)
 	{
 		TIMES_16(SAVE_FORWARD)
-		position++;                               // not 16, as in the original; but nothing uses it before it is set anew
+		position++;                               // not 16, as in the original; but the caller puts k_block_done in its place at once
 		sign_count = 0;
 		*signs_to++ = (short)signs;
 	}

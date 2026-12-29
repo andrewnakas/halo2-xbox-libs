@@ -17,44 +17,30 @@
 #define k_send_time_size   6                    // bytes of send time and duration of the packet
 #define k_object_info_size 8                    // bytes of replicated data that are looked at: the size of the object and its time
 
-// Reads a field that is stored as `type` (e_field) says, at position `at` of the file. If there is none `to` keeps its value.
-#define READ_FIELD(type, at, to) \
+// Reads a field that is stored as `type` (e_field) says, at position `at` of the file, and does THEN with its number of bytes. If there is
+// no such field `to` keeps its value.
+#define READ_FIELD(type, at, to, THEN) \
 	switch (type) \
 	{ \
 	case _field_byte: \
 		READ_PACKET(at, 1); \
 		to = *data; \
+		THEN(1) \
 		break; \
 	case _field_word: \
 		READ_PACKET(at, 2); \
 		to = *(word *)data; \
+		THEN(2) \
 		break; \
 	case _field_dword: \
 		READ_PACKET(at, 4); \
 		to = *(dword *)data; \
+		THEN(4) \
 		break; \
 	}
 
-// The same for the next field in the header of the packet; moves parse_offset past it.
-#define READ_NEXT_FIELD(type, to) \
-	switch (type) \
-	{ \
-	case _field_byte: \
-		READ_PACKET(stream->packet + header->parse_offset, 1); \
-		to = *data; \
-		header->parse_offset++; \
-		break; \
-	case _field_word: \
-		READ_PACKET(stream->packet + header->parse_offset, 2); \
-		to = *(word *)data; \
-		header->parse_offset += 2; \
-		break; \
-	case _field_dword: \
-		READ_PACKET(stream->packet + header->parse_offset, 4); \
-		to = *(dword *)data; \
-		header->parse_offset += 4; \
-		break; \
-	}
+#define DO_NOTHING(size)
+#define MOVE_ON(size) header->parse_offset += (size);
 
 // Reads the header of the packet at s_stream::packet: how its fields are stored, its length and padding, when it was sent, and the number
 // of payloads. parse_offset stands at the first payload then. If the packet has opaque data it stops after setting has_correction and
@@ -126,11 +112,11 @@ dword __stdcall asf_read_packet_header(s_stream *stream)
 	header->parse_offset++;
 	// Some forms of these three were turned down above; as in the original the code for them is there all the same.
 	header->length_offset = header->parse_offset;
-	READ_NEXT_FIELD(header->packet_length_type, header->packet_length)
+	READ_FIELD(header->packet_length_type, stream->packet + header->parse_offset, header->packet_length, MOVE_ON)
 	header->sequence_offset = header->parse_offset;
-	READ_NEXT_FIELD(header->sequence_type, header->sequence)
+	READ_FIELD(header->sequence_type, stream->packet + header->parse_offset, header->sequence, MOVE_ON)
 	header->padding_offset = header->parse_offset;
-	READ_NEXT_FIELD(header->padding_type, header->padding)
+	READ_FIELD(header->padding_type, stream->packet + header->parse_offset, header->padding, MOVE_ON)
 	if (READ_PACKET(header->parse_offset + stream->packet, k_send_time_size) != k_send_time_size)
 		return k_asf_read_failed;
 	header->send_time = *(dword *)data;
@@ -169,7 +155,7 @@ dword __stdcall asf_read_payload_header(s_stream *stream)
 	s_payload_header *payload = &stream->payload;
 	byte *data;
 	dword size;
-	word total = 0;
+	word sub_payload_total = 0;
 	dword offset;
 	byte value;
 
@@ -178,9 +164,11 @@ dword __stdcall asf_read_payload_header(s_stream *stream)
 	if (READ_PACKET(stream->packet + header->parse_offset, 2) != 2)
 		return k_asf_read_failed;
 	payload->payload_offset = (word)header->parse_offset;
-	payload->payload_stream = data[0] & 3;        // as in the original only two of seven bits: streams from 4 on are not found
+	// As in the original these are only two of the seven bits of a stream's number: so an audio stream from number 4 on is never found, and
+	// the payloads of other streams from 4 on can be taken for those of the audio stream.
+	payload->payload_stream = data[0] & 3;
 	payload->object_number = data[1];
-	READ_FIELD(header->offset_type, stream->packet + header->parse_offset + 2, payload->object_offset)
+	READ_FIELD(header->offset_type, stream->packet + header->parse_offset + 2, payload->object_offset, DO_NOTHING)
 	offset = header->offset_size + 2;
 	READ_PACKET(stream->packet + header->parse_offset + offset, 1);
 	value = *data;
@@ -192,14 +180,14 @@ dword __stdcall asf_read_payload_header(s_stream *stream)
 		payload->object_time = payload->object_offset;       // the field has the time of the first one here
 		payload->object_offset = 0;
 		payload->is_compressed = 1;
-		// a byte with the time from one sub-payload to the next, then the length of the payload
+		// a byte with the time from one sub-payload to the next, and, if there can be several payloads, the length of this one
 		READ_PACKET(stream->packet + header->parse_offset + offset + 1, 3);
 		if (data[0] > 0)
 		{
 			if (header->has_many_payloads)
-				total = *(word *)(data + 1);      // as in the original a word, also where the length is only a byte
+				sub_payload_total = *(word *)(data + 1);      // as in the original a word, also where the length is only a byte
 			else
-				total = 0;
+				sub_payload_total = 0;
 		}
 	}
 	else if (value >= k_object_info_size)
@@ -212,7 +200,7 @@ dword __stdcall asf_read_payload_header(s_stream *stream)
 	payload->payload_total_size = header->offset_size + payload->replicated_size + 3;    // the three fields that are a byte each
 	if (header->has_many_payloads)
 	{
-		READ_FIELD(header->payload_length_type, stream->packet + header->parse_offset + payload->payload_total_size, size)
+		READ_FIELD(header->payload_length_type, stream->packet + header->parse_offset + payload->payload_total_size, size, DO_NOTHING)
 	}
 	else                                          // the only payload has the rest of the packet
 	{
@@ -221,11 +209,11 @@ dword __stdcall asf_read_payload_header(s_stream *stream)
 		else
 			size = stream->packet_size - header->padding - payload->payload_total_size - header->parse_offset;
 	}
-	if (total == 0)
-		total = (word)size;
+	if (sub_payload_total == 0)
+		sub_payload_total = (word)size;
 	payload->payload_size = (word)size;
 	payload->payload_total_size += (word)(header->payload_length_size + size);
-	payload->sub_payload_total = total;
+	payload->sub_payload_total = sub_payload_total;
 	header->parse_offset += payload->payload_total_size;
 	if (header->parse_offset > stream->packet_size
 		|| (header->parse_offset == stream->packet_size && stream->payload_index < header->payload_count - 1))

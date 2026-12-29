@@ -28,7 +28,8 @@ static __forceinline float times_power(double value, long power)
 	return (float)value * g_gain_powers[power];
 }
 
-// Returns the factor for a gain in decibels: 10 ^ (gain / 20) from 18 on, below that a rough value that doubles with every eight decibels.
+// Returns the factor for a gain in decibels: 10 ^ (gain / 20) from 18 on. Below that it is a rough value, which only changes every eight
+// decibels, by a factor of 2. As in the original it is too small for negative gains: by about 10 dB from -1 to -7.
 // @retail 0x38c0d5
 float __stdcall decoder_gain_factor(long gain)
 {
@@ -58,8 +59,8 @@ __forceinline float exponent_weight(long x)
 	return g_exponents_up[x] * (float)(1 << (x >> 2));
 }
 
-// The exponents may come from an older block of another size. This turns a line of that block into the line of the current one for the same
-// frequency; the other way it is (line << log) >> 6. `log` is s_block_ratio::log.
+// Turns a line of the block that the exponents came with into the line of the current block for the same frequency, rounded to the nearest
+// one if the current block is smaller. `log` is s_block_ratio::log. The other way it is (line << log) >> 6.
 __forceinline long map_line(long line, long log)
 {
 	if (log > 6)
@@ -73,10 +74,10 @@ __forceinline long map_line(long line, long log)
 // @retail 0x3901ab
 void __stdcall channel_noise_levels(s_codec *codec, s_channel *channel, long *edges, long *old_edges, s_block_ratio ratio)
 {
-	float *to = channel->band_levels;
-	byte *bands = channel->is_empty;
+	float *levels = channel->band_levels;
+	byte *noise_flags = channel->noise_flags;
 	long *exponents = channel->exponents;
-	byte *band;
+	byte *noise_flag;
 	long *edge;
 	long band_exponents[k_most_noise_bands];
 	float energies[k_most_noise_bands];           // the mean square of the weights
@@ -97,14 +98,14 @@ void __stdcall channel_noise_levels(s_codec *codec, s_channel *channel, long *ed
 		old_last_line = ((codec->block_samples << ratio.log) >> 6) * codec->frame_last_line / codec->frame_samples;
 	first = codec->noise_line;
 	last = codec->last_line;
-	band = bands + first_band;
+	noise_flag = noise_flags + first_band;
 	edge = edges + first_band;
 	for (;;)
 	{
 		begin = *edge > first ? *edge : first;
 		if (begin >= last)
 			break;
-		if (*band == 1)
+		if (*noise_flag == 1)
 		{
 			old_begin = (begin << ratio.log) >> 6;
 			while (old_edges[old_first_band + 1] <= old_begin)
@@ -136,19 +137,19 @@ void __stdcall channel_noise_levels(s_codec *codec, s_channel *channel, long *ed
 			}
 			count++;
 		}
-		band++;
+		noise_flag++;
 		edge++;
 	}
 	for (k = 0; k < count - 1; k++)
 	{
 		if (uses_one_exponent)
-			to[k] = exponent_weight(band_exponents[k] - band_exponents[count - 1]);
+			levels[k] = exponent_weight(band_exponents[k] - band_exponents[count - 1]);
 		else
-			to[k] = (float)sqrt(energies[k] / energies[count - 1]);
+			levels[k] = (float)sqrt(energies[k] / energies[count - 1]);
 	}
 	if (count > 0)
-		to[count - 1] = 1.0f;
-	*bands = count;
+		levels[count - 1] = 1.0f;
+	*noise_flags = count;
 }
 
 // Returns a random number: 5/16 of the next number of a simple generator (a linear congruential one) less the same of the number before.
@@ -178,16 +179,36 @@ __forceinline long get_end(long band, long *edges, long bands, long log, long li
 	return end;
 }
 
+// Three steps of channel_make_spectrum, on its variables.
+//
+// Moves old_band on to the band in which the current line lies.
+#define FIND_OLD_BAND \
+	position = (line << log) >> 6; \
+	while (position >= old_edges[old_band + 1]) \
+		old_band++;
+
+// Writes the lines up to `end`: each value, with a little noise added, times the factor of old_band.
+#define WRITE_VALUES \
+	scale = channel_band_factor(codec, channel, old_band); \
+	for (; line < end; line++, value_index++) \
+		to[line] = (input[value_index] + get_noise(codec) * (k_noise_unit * k_noise_share)) * scale;
+
+// Moves old_band on if the line after the current one lies in the next band.
+#define LOOK_AHEAD \
+	if (((line + 1) << log) >> 6 >= old_edges[old_band + 1]) \
+		old_band++;
+
 // Turns the values of a channel into its spectrum: each one, with a little noise added, times the factor of its band. Noise bands get
 // noise alone, at the level of the band. The exponents, and with them the factors, may come from an older block with bands of its own: so
 // `band` runs through the bands of the current block and old_band through those of the older one. Returns 0. As in the original it
-// divides by zero if no block with exponents came before; channel_read_spectrum checks that.
+// divides by zero if no block with exponents came before. Only channel_read_spectrum, which takes its place in streams without noise, has
+// a check for that.
 // @retail 0x39091b
 long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *unused)
 {
 	long i, band = 0, old_band = 0, value_index = 0, noise_band = 0, line = 0, log = 0;
 	short *input = channel->values;
-	byte *bands = channel->is_empty;
+	byte *noise_flags = channel->noise_flags;
 	long *gains = channel->band_gains;
 	float *levels = channel->band_levels;
 	long *exponents = channel->exponents;
@@ -219,27 +240,23 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 	{
 		gain = codec->gain_factor;
 		for (; line < codec->first_line; line++)
-			to[line] = (float)(codec->noise_level * (get_noise(codec) * k_noise_unit) * pow(10.0, (exponents[old_band] - largest) * 0.0625f) * gain);
+			to[line] = (float)(codec->noise_level * (get_noise(codec) * k_noise_unit)
+				* pow(10.0, (exponents[old_band] - largest) * 0.0625f) * gain);
 	}
 	// up to noise_line every band has values
 	while (line < codec->noise_line)
 	{
-		position = (line << log) >> 6;
-		while (position >= old_edges[old_band + 1])
-			old_band++;
+		FIND_OLD_BAND
 		end = get_end(old_band, old_edges, ratio.bands, log, codec->noise_line);
-		scale = channel_band_factor(codec, channel, old_band);
-		for (; line < end; line++, value_index++)
-			to[line] = (input[value_index] + get_noise(codec) * (k_noise_unit * k_noise_share)) * scale;
-		if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
-			old_band++;
+		WRITE_VALUES
+		LOOK_AHEAD
 		while (line >= edges[band + 1])
 			band++;
 	}
 	// from noise_line on band by band
 	while (line < codec->last_line)
 	{
-		if (bands[band] == 1)
+		if (noise_flags[band] == 1)
 		{
 			weight = MUL(decoder_gain_factor(gains[noise_band]), levels[noise_band]);
 			edge = &edges[band + 1];
@@ -247,36 +264,28 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 			while (line < stop)
 			{
 				scale = exponent_weight(exponents[old_band] - largest) * weight;
-				position = (line << log) >> 6;
-				while (position >= old_edges[old_band + 1])
-					old_band++;
+				FIND_OLD_BAND
 				end = get_end(old_band, old_edges, ratio.bands, log, stop);
 				for (; line < end; line++)
 					to[line] = scale * (get_noise(codec) * k_noise_unit);
-				if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
-					old_band++;
+				LOOK_AHEAD
 			}
 			noise_band++;
 		}
 		else
 		{
-			position = (line << log) >> 6;
-			while (position >= old_edges[old_band + 1])
-				old_band++;
+			FIND_OLD_BAND
 			end = get_end(old_band, old_edges, ratio.bands, log, codec->last_line);
 			edge = &edges[band + 1];
 			if (end > *edge)
 				end = *edge;
-			scale = channel_band_factor(codec, channel, old_band);
-			for (; line < end; line++, value_index++)
-				to[line] = (input[value_index] + get_noise(codec) * (k_noise_unit * k_noise_share)) * scale;
+			WRITE_VALUES
 		}
-		if (((line + 1) << log) >> 6 >= old_edges[old_band + 1])
-			old_band++;
+		LOOK_AHEAD
 		while (line >= edges[band + 1])
 			band++;
 	}
-	// from last_line on: only noise, at the level of the last band that has values
+	// from last_line on: only noise, with the factor of the older band in which line last_line - 1 lies
 	count = codec->block_samples;
 	if (line < count)
 	{

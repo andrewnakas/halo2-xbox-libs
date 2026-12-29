@@ -180,10 +180,13 @@ void __stdcall make_root_tables(s_codec *codec)
 }
 
 // Calculates the weights at four lines, i, n - i, n + i and 2n - i, for which the same sines and cosines serve: `sine` and `cosine` are
-// those of the angle of line i. The angle goes from 0 at line 0 to pi at line 2n. `filter` has the coefficients of A, already added up in
-// four groups of every fourth one (see filter_to_weights): 0 and 1 for the coefficients 2, 6 and 10, 2 and 3 for 1, 5 and 9, 4 and 5 for
-// 3 and 7, 6 and 7 for 0, 4 and 8. Here they are turned by one, two and three times the angle; real_1 and imaginary_1 are twice the
-// parts of the group that begins with coefficient 1, and so on. The weight is 1 / sqrt(|A|).
+// those of the angle of line i. The angle goes from 0 at line 0 to pi at line 2n. The weight is 1 / sqrt(|A|).
+// `filter` has the coefficients of A, already added up in four groups of every fourth one (filter_to_weights): entries 0 and 1 are for the
+// coefficients 2, 6 and 10, entries 2 and 3 for 1, 5 and 9, 4 and 5 for 3 and 7, 6 and 7 for 0, 4 and 8. The sum of a group is a complex
+// number; its first entry is the real part plus the imaginary part, the second one the real part less the imaginary part.
+// Here each group is turned by the angle times the number of its first coefficient. Adding and subtracting the two entries gives twice
+// the real and the imaginary part, so real_1 and imaginary_1 are twice those of the group that begins with coefficient 1, and so on; the
+// factors 0.5 below take that back.
 // @retail 0x391a77
 void __stdcall filter_weights_at_four(long i, const float *filter, float *to, long n, float sine, float cosine)
 {

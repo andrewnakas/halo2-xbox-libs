@@ -243,8 +243,9 @@ dword __stdcall asf_seek(s_stream *stream, dword time)
 // call goes on with the next one.
 // Returns 0, but there are not always samples then: none if the data has run out for the moment, where the next call goes on at the same
 // place, and none after another error of the decoder, which is reset then. Returns k_asf_end at the end of the stream, k_asf_failed if a
-// superframe cannot be begun, else what asf_next_payload returns. Among these k_asf_wait means that a packet is not there: the first one
-// after asf_open or asf_seek, or one that was missing in the call before already, which returned 0 for it.
+// superframe cannot be begun, else what asf_next_payload returns.
+// So a packet that is not there has two results. If the decoder misses it while it fetches data the call returns 0, and the next call looks
+// for the packet itself. A call that looks for it itself, also after asf_open, asf_seek and bad data, returns k_asf_wait.
 // @retail 0x388533
 dword __stdcall asf_decode_block(s_stream *stream)
 {
@@ -339,10 +340,11 @@ end_of_stream:
 	}
 }
 
-// Hands out samples of the block and returns their number for each channel, 0 if there are none or without a decoder. `count` is the
-// number that is wanted for each channel; only its lower 16 bits are used. The channels alternate in `left`. But if a stereo stream gets
-// a `right` that is neither null nor left + 1, it hands out at most half of `count` and takes the channels apart into the two buffers;
-// `left` must have room for both all the same, because the samples come there first.
+// Hands out samples of the block and returns their number for each channel, 0 if there are none or if the stream, its decoder or `left` is
+// null. `count` is the number that is wanted for each channel, up to 65,535: as in the original only its lower 16 bits limit the samples,
+// while all of it gives the size of the buffer. The channels alternate in `left`. But if a stereo stream gets a `right` that is neither
+// null nor left + 1, it hands out at most half of `count` and takes the channels apart into the two buffers; `left` must have room for
+// both all the same, because the samples come there first.
 // @retail 0x3886b0
 dword __stdcall asf_take_samples(s_stream *stream, short *left, short *right, dword count)
 {
@@ -373,9 +375,10 @@ dword __stdcall asf_take_samples(s_stream *stream, short *left, short *right, dw
 	return got;
 }
 
-// Two parts of asf_feed_decoder that stand in it twice. Macros, because as inline functions they give other code.
-//
-// Begins the next sub-payload: reads the byte with its size and prepares its first superframe.
+// Three parts of asf_feed_decoder that stand in it twice. Macros, because they leave the function or, as inline functions, give other code.
+
+// Begins the next sub-payload: reads the byte with its size and prepares its first superframe. As in the original nothing checks whether
+// the byte is there.
 #define BEGIN_SUB_PAYLOAD \
 	READ_PACKET(stream->read_position, 1); \
 	stream->read_position++; \
@@ -385,6 +388,17 @@ dword __stdcall asf_take_samples(s_stream *stream, short *left, short *right, dw
 	stream->payload.sub_payload_left = stream->payload.sub_payload_size; \
 	if (stream->payload.sub_payload_left > 0) \
 		stream->payload.sub_payload_left -= (word)stream->superframe_left;
+
+// Looks for the next payload of the stream and puts stream->state back to `state`. Leaves the function if its packet is not there yet.
+#define GO_TO_NEXT_PAYLOAD \
+	stream->state = _stream_payload_done; \
+	error = asf_next_payload(stream); \
+	if (error == k_asf_wait) \
+	{ \
+		*size = 0; \
+		return 0; \
+	} \
+	stream->state = state;
 
 // Hands out the next piece of the current superframe and leaves the function.
 #define RETURN_PIECE \
@@ -405,14 +419,16 @@ dword __stdcall asf_take_samples(s_stream *stream, short *left, short *right, dw
 	return 0;
 
 // The data_callback of the decoder: copies the next piece of the current superframe to `copy`, at most 128 bytes, points `out` to it
-// and sets `size` to its bytes. Returns k_data_new_superframe for the first piece of a superframe and 0 for the others. If there is
-// nothing `size` is 0, and the result tells why: 0 = the next packet is not there yet, k_data_new_superframe = the stream has ended or
-// has an error. As in the original it is k_data_new_superframe, too, if the first piece of a superframe is not there yet, and when that
-// piece comes later the result is 0. Returns E_INVALIDARG if one of the first three parameters is null.
+// and sets `size` to its bytes. Returns k_data_new_superframe for the first piece of a superframe and 0 for the others, or E_INVALIDARG
+// if one of the first three parameters is null. `size` is 0 if there is nothing: the data is not there yet, the stream has ended, or it
+// has an error.
 // The two arms of the outer switch do the same for the two kinds of payloads. superframe_left counts what is left of the superframe;
 // after it there may be more superframes in the payload (payload_left) or in the sub-payload (sub_payload_left). When these are used up
 // asf_next_payload looks for the next payload. It moves stream->state on, which belongs to asf_decode_block during this call, so the
 // state is put back afterward; but not if the packet is not there yet, so that asf_decode_block looks for it the next time.
+// As in the original the first piece of a superframe counts as handed out even if it is missing: when it comes the result is 0, and the
+// decoder does not learn that a superframe begins. If an ordinary payload follows on a compressed one, this call, also as in the original,
+// only finds it and brings nothing; the next call brings its data.
 // @retail 0x388777
 long __stdcall asf_feed_decoder(byte **out, dword *size, void *context, byte *copy)
 {
@@ -483,18 +499,11 @@ long __stdcall asf_feed_decoder(byte **out, dword *size, void *context, byte *co
 					stream->payload_left = 0;
 					stream->payload.sub_payload_state = 0;
 					stream->payload.is_compressed = 0;
-					stream->state = _stream_payload_done;
-					error = asf_next_payload(stream);
-					if (error == k_asf_wait)
-					{
-						*size = 0;
-						return 0;
-					}
-					stream->state = state;
+					GO_TO_NEXT_PAYLOAD
 					if (error != 0)
 						return k_data_new_superframe;
 					break;
-				default:
+				default:                                 // 0: the payload found above is an ordinary one
 					return k_data_new_superframe;
 				}
 			}
@@ -504,14 +513,7 @@ long __stdcall asf_feed_decoder(byte **out, dword *size, void *context, byte *co
 				if (stream->payload_left == 0)
 				{
 					state = stream->state;
-					stream->state = _stream_payload_done;
-					error = asf_next_payload(stream);
-					if (error == k_asf_wait)
-					{
-						*size = 0;
-						return 0;
-					}
-					stream->state = state;
+					GO_TO_NEXT_PAYLOAD
 					if (stream->payload.is_compressed == 1)
 						continue;
 					if (error != 0)

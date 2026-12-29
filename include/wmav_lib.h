@@ -10,7 +10,11 @@
 // A frame's mode says how its bits are spent: parts, pitch coding, code book, pulses. The encoder first gives each part and frame a class
 // (k_class_...), then the rate control decides how many bits the frame may have, then the search codes it in some modes that fit and
 // keeps the best result. An epoch is the place of a pitch pulse; in the mode with windows the new pulses stand close to the epochs only.
-// The encoder needs samples after the packet that it codes, the lookahead. The post filter works on the decoded speech and hides noise.
+// The encoder needs samples after the packet that it codes, the lookahead.
+// The residual is what the linear prediction leaves of the speech. For modes with one pitch for the frame the encoder can shift it a little
+// ("warp"), until its pitch follows a straight line. The search compares the speech behind a weighting filter, so that errors count less
+// where the speech itself hides them. The post filter works on the decoded speech and hides noise: it raises the harmonics of the pitch and
+// the formants, which are the peaks that the filter gives the spectrum. Tilt is the slope of a spectrum from low to high frequencies.
 // Begin with speech_encoder_create and speech_encoder_encode, or with speech_decoder_create and speech_decoder_decode.
 #pragma once
 #include "layout_checks.h"
@@ -44,7 +48,7 @@ typedef long HRESULT;
 // prediction and of the mean of the line spectral frequencies at bits 13 and 14, packets of the buffer at bit 15 (4 bits)
 #define k_wmav_flag_post_filter 1
 #define k_wmav_flag_by_part 2                             // the post filter changes from part to part, else in the steps below
-#define k_wmav_flag_tilt 0x40                             // the post filter takes the tilt out
+#define k_wmav_flag_tilt 0x40                             // the tilt is taken out of the post filter
 #define k_wmav_flag_music 0x800
 #define k_wmav_flag_order_16 0x1000                       // linear prediction of order 16, else 10
 #define k_wmav_flag_field_30 0x80000                      // s_wmav_format::field_30 is valid
@@ -80,7 +84,8 @@ typedef long HRESULT;
 #define k_code_pulses_20 6
 
 // The encoder's modes, rows of g_encoder_modes and of s_wmav_encoder::mode_bits. Each sample rate has its own. The names say how a mode codes
-// the excitation: _line_: one pitch for the frame, k_pitch_frame; _lags_: a lag for each part, k_pitch_part; 4x7: four parts with seven pulses each.
+// the excitation: _line_: one pitch for the frame, k_pitch_frame; _lags_: a lag for each part, k_pitch_part; 4x7: four parts with seven
+// pulses each.
 // Rows 2 and 11 have no number, so no stream can name them.
 enum e_encoder_mode
 {
@@ -101,7 +106,8 @@ enum e_encoder_mode
 #define k_silent_part_energy 30.0                          // dB; a part of class silence with less is coded in the cheapest mode
 #define k_pitch_candidates 5                              // pitch lags that the encoder looks at for each part
 
-#define k_work_speech 0                                   // s_wmav_search::work, areas of a frame each; these two have the filter's order in front
+#define k_work_speech 0                                   // s_wmav_search::work: where its areas begin. This one and the next have the
+                                                          // filter's order in front of the frame
 #define k_work_target 352                                 // the weighted speech
 #define k_work_pitch_gains 176                            // gains of the parts
 #define k_work_code_gains 184
@@ -126,8 +132,8 @@ enum e_encoder_mode
 #define k_most_pitch_gain 1.36f                           // of the pitch part
 #define k_lowest_float (-3.402823466e+38f)                // to begin a search for the largest value
 #define k_epoch_codes 0x5e
-#define k_short_epoch_codes 54                            // epochs with a code of 6 bits; the others, in the second half of the frame, have 2 more
-#define k_least_gain_factor 0.05f                         // they are kept within these limits
+#define k_short_epoch_codes 54                            // epochs with a code of 6 bits; those in the second half of the frame have 2 more
+#define k_least_gain_factor 0.05f                         // the gains of k_gain_factors are kept within these limits
 #define k_most_gain_factor 5.0f
 #define k_longest_lag_seconds 0.0185                      // pitch lags of the codec
 #define k_shortest_lag_seconds 0.0025
@@ -171,7 +177,7 @@ typedef struct s_wmav_format    // 0x40 bytes: what a stream is made of, filled 
 	word frame_samples;         // 0x10  samples of a frame, always 160
 	word superframe_frames;     // 0x12  frames of a superframe, always 3
 	word packet_superframes;    // 0x14  superframes of a packet
-	word frame_parts;           // 0x16  parts of a frame for which the encoder analyses the pitch
+	word frame_parts;           // 0x16  parts of a frame for which the encoder analyzes the pitch
 	word buffer_packets;        // 0x18  1 to 5: packets that the decoder's buffer holds; the encoder may save bits over that many
 	word unknown_1a;
 	dword lookahead_samples;    // 0x1c  samples that the encoder must see after a packet before it codes the packet
@@ -187,14 +193,14 @@ typedef struct s_wmav_format    // 0x40 bytes: what a stream is made of, filled 
 } s_wmav_format;
 CHECK_SIZE(s_wmav_format, 0x40);
 
-typedef struct s_wmav_layout    // how a superframe is divided
+typedef struct s_wmav_layout    // 0x10 bytes: how a superframe is divided
 {
-	word frame_samples;     // samples of a frame
-	word superframe_frames; // frames of a superframe
-	word packet_superframes;                // superframes of a packet
-	word frame_parts;                       // parts of a frame for which the encoder analyses the pitch: 1 or 2
-	dword pitch_window;     // samples that are compared to find the pitch
-	word pitch_decimation;  // the pitch is first searched in every n-th sample
+	word frame_samples;         // 0x0  samples of a frame
+	word superframe_frames;     // 0x2  frames of a superframe
+	word packet_superframes;    // 0x4  superframes of a packet
+	word frame_parts;           // 0x6  parts of a frame for which the encoder analyzes the pitch: 1 or 2
+	dword pitch_window;         // 0x8  samples that are compared to find the pitch
+	word pitch_decimation;      // 0xc  the pitch is first searched in every n-th sample
 } s_wmav_layout;
 CHECK_SIZE(s_wmav_layout, 0x10);
 
@@ -238,16 +244,16 @@ typedef struct s_wmav_postfilter // 0x1c bytes
 	dword enabled;          // 0x8  1 = there is a post filter
 	dword by_part;          // 0xc  another filter for each part instead of one for the frame
 	word shape;             // 0x10  row of g_post_filter_exponents and g_post_filter_divisors
-	dword tilt;             // 0x14  take the tilt out of the filter
+	dword tilt;             // 0x14  1 = the tilt is taken out of the filter
 	word high_pass;         // 0x18  the output's high-pass filter, 0 to 15, on if larger than 8
 	word step_code;         // 0x1a  1, 2, 4: steps of an eighth, a quarter, half of a frame in which the filter fades over
 } s_wmav_postfilter;
 CHECK_SIZE(s_wmav_postfilter, 0x1c);
 
-typedef struct s_wmav_mode_bits // how long the code of a mode is
+typedef struct s_wmav_mode_bits // 0x4 bytes: how long the code of a mode is
 {
-	word mode;                              // its number, 0 to 16
-	word length;    // the code has 2 * (length + 1) bits
+	word mode;      // 0x0  its number, 0 to 16
+	word length;    // 0x2  the code has 2 * (length + 1) bits
 } s_wmav_mode_bits;
 CHECK_SIZE(s_wmav_mode_bits, 0x4);
 
@@ -367,9 +373,9 @@ typedef struct s_wmav_stream    // 0x24 bytes: the bit stream of a packet
 	int left;           // 0xc  bytes that are left from `read` on
 	dword bits;         // 0x10  the lowest bit_count bits are taken from the packet and not used yet
 	dword bit_count;    // 0x14
-	int field_18;       // only for the music decoder, which gets their addresses
+	int field_18;       // 0x18  this one and the next are only for the music decoder, which gets their addresses
 	int field_1c;       // 0x1c
-	int is_last;        // no more data follows
+	int is_last;        // 0x20  1 = no more data follows
 } s_wmav_stream;
 CHECK_SIZE(s_wmav_stream, 0x24);
 
@@ -513,7 +519,7 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	};
 	word pitch_coding;                              // 0x1468  k_pitch_...
 	word unknown_146a;
-	union { int weight_in_bits; float weight_in; }; // 0x146c  as the table has it
+	union { int weight_in_bits; float weight_in; }; // 0x146c  factor of the weighting filter's zeros, s_wmav_speech_mode::weight_in
 	union { int weight_out_bits; float weight_out; }; // 0x1470  and of its poles
 	word parts;                         // 0x1474
 	word unknown_1476;
@@ -587,7 +593,7 @@ typedef struct s_shift_limits   // 0x1c bytes: distances in samples, for the sam
 } s_shift_limits;
 CHECK_SIZE(s_shift_limits, 0x1c);
 
-typedef struct s_wmav_packet    // 0x1390 bytes: bits of a frame
+typedef struct s_wmav_packet    // 0x1390 bytes: bits that are put together, of a frame (s_wmav_search) or of a superframe (s_wmav_encoder)
 {
 	byte data[k_wmav_superframe_bytes];   // 0x0
 	int read;                           // 0x1388  how many bits were read
@@ -605,7 +611,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	word frame_samples;                     // 0xe  samples of a frame
 	word superframe_frames;                 // 0x10  frames of a superframe
 	word packet_superframes;                // 0x12  superframes of a packet
-	word frame_parts;                       // 0x14  parts of a frame for which the pitch is analysed
+	word frame_parts;                       // 0x14  parts of a frame for which the pitch is analyzed
 	word buffer_packets;                    // 0x16  s_wmav_format::buffer_packets
 	word lookahead_packets;                 // 0x18  the same as buffer_packets
 	byte unknown_1a[2];

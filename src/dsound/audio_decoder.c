@@ -110,8 +110,8 @@ long __stdcall codec_dequantize_low_rate(s_codec *codec, s_channel *channel, flo
 	float scale = TIMES(inverse_divisor, gain_factor);
 	float *out = channel->output;
 	long band = 0;
-	long value_index = 0;         // of its own, because `values` leaves out the empty bands
-	const byte *is_empty = channel->is_empty;
+	long value_index = 0;         // of its own, because `values` leaves out the noise bands
+	const byte *noise_flags = channel->noise_flags;
 	long i = 0;
 	const long *band_gains = channel->band_gains;
 	const float *band_levels = channel->band_levels;
@@ -124,7 +124,7 @@ long __stdcall codec_dequantize_low_rate(s_codec *codec, s_channel *channel, flo
 	}
 	else
 	{
-		long noise_band;          // of its own, because the levels and gains are only there for the empty bands
+		long noise_band;          // of its own, because the levels and gains are only there for the noise bands
 		float last_scale;
 		float noise_scale = TIMES(codec->noise_level, k_noise_unit);
 		long end = codec->first_line;
@@ -154,7 +154,7 @@ long __stdcall codec_dequantize_low_rate(s_codec *codec, s_channel *channel, flo
 			if (i >= codec->band_edges[band + 1])
 				band++;
 			end = codec->band_edges[band + 1] < codec->last_line ? codec->band_edges[band + 1] : codec->last_line;
-			if (is_empty[band] == 1)
+			if (noise_flags[band] == 1)
 			{
 				float level = TIMES(TIMES(TIMES(decoder_gain_factor(band_gains[noise_band]), band_levels[noise_band]), inverse_divisor), k_noise_unit);
 				for (; i < end; i++)

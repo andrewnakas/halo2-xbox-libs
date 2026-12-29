@@ -130,8 +130,9 @@ dword __stdcall asf_copy_from_header(s_stream *stream, dword position, dword siz
 
 // Copies the five texts of the header (UTF-16). The caller sets the size of each of its buffers in bytes, 0 for a text that it does not
 // want, and gets the size of the text; with a null buffer it gets the size alone. A text that is longer than the buffer is cut, without
-// a zero at its end; the size is then still that of the whole text. An empty text becomes one zero character. If the file has no texts
-// all sizes become 0, and the buffers stay as they are. Returns 0, or k_asf_read_failed if a text cannot be read.
+// a zero at its end; the size is then still that of the whole text. An empty text becomes one zero character, for which a buffer must have
+// two bytes; as in the original nothing checks that. If the file has no texts all sizes become 0, and the buffers stay as they are.
+// Returns 0, or k_asf_read_failed if a text cannot be read.
 // @retail 0x388205
 dword __stdcall asf_get_texts(s_stream *stream, s_texts *texts)
 {
@@ -250,7 +251,8 @@ dword __stdcall asf_read_file_properties(s_stream *stream, dword size, dword loa
 // Reads the properties of a stream. An audio stream becomes the one that is played; of several it is the last one. Its WAVE format says
 // how to decode it. Other streams are passed over. Returns 0, k_asf_failed for a format that is not version 1 or 2 of the codec, for an
 // unknown error correction and for data that is really spread over several packets, or k_asf_read_failed if the object is too short or not
-// there. As in the original a superframe size of 0, or no format at all, leads to a division by zero. `load` is not used.
+// there. An audio stream without a format keeps the numbers of the audio stream before it. As in the original a superframe size of 0 leads
+// to a division by zero, and so does a missing format if there was no audio stream before. `load` is not used.
 // @retail 0x388e8a
 dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword load)
 {
@@ -339,14 +341,17 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 	return 0;
 }
 
-// A part of the object about protection: a size of 4 bytes, and as many bytes, which are copied to `to`.
-#define READ_PROTECTION_PART(to) \
+// The object about protection has parts, each a size of 4 bytes and as many bytes. This reads the size of a part into `count` ...
+#define READ_PART_SIZE \
 	if (offset + 4 > size) \
 		return k_asf_read_failed; \
 	if (READ_HEADER(stream->packet + offset, 4) != 4) \
 		return k_asf_read_failed; \
 	offset += 4; \
-	GET_DWORD(count); \
+	GET_DWORD(count);
+
+// ... and this copies its bytes to `to`.
+#define COPY_PART(to) \
 	if (count != 0) \
 	{ \
 		if (count + offset > size) \
@@ -378,25 +383,13 @@ dword __stdcall asf_read_protection(s_stream *stream, dword size)
 	offset = 4;
 	GET_DWORD(stream->secret_size);
 	count = stream->secret_size;
-	if (count != 0)
-	{
-		if (count + offset > size)
-			return k_asf_read_failed;
-		got = READ_HEADER(stream->packet + offset, count);
-		if (got != count)
-			return k_asf_read_failed;
-		offset += got;
-		memcpy(stream->secret, data, got);
-	}
-	READ_PROTECTION_PART(stream->protection)
-	READ_PROTECTION_PART(stream->key_id)
-	if (offset + 4 > size)
-		return k_asf_read_failed;
-	if (READ_HEADER(stream->packet + offset, 4) != 4)
-		return k_asf_read_failed;
-	offset += 4;
-	GET_DWORD(count);
-	if (count != 0)
+	COPY_PART(stream->secret)
+	READ_PART_SIZE
+	COPY_PART(stream->protection)
+	READ_PART_SIZE
+	COPY_PART(stream->key_id)
+	READ_PART_SIZE
+	if (count != 0)                               // the address, which is passed over
 	{
 		left = count;
 		if (count + offset > size)
@@ -436,12 +429,30 @@ dword __stdcall asf_read_text_sizes(s_stream *stream, dword size)
 	return 0;
 }
 
+// Copies the next `total` bytes of the object to `to`, k_piece_size at a time. `to` should point to bytes, because `done` counts these and
+// is added to it.
+#define COPY_IN_PIECES(to) \
+	done = 0; \
+	do \
+	{ \
+		part = k_piece_size; \
+		if (total <= k_piece_size) \
+			part = total; \
+		got = READ_HEADER(stream->packet + offset, part); \
+		if (got != part) \
+			return k_asf_read_failed; \
+		total -= got; \
+		memcpy((to) + done, data, got); \
+		offset += got; \
+		done += got; \
+	} while (total > 0);
+
 // Reads the list of names with values (extended content description); only the first such object counts. asf_close frees the list.
 // Returns 0, k_asf_no_memory, or k_asf_read_failed if a part is not there.
 // As in the original a name of more than 124 bytes goes wrong. It is copied together with the 4 bytes after it, for which it has no
 // memory. The place of each further piece is counted in words instead of bytes, so it lands twice as far as it should. Type and size of
-// the value are then taken from a wrong place. After an error in the middle of the list, also as in the original, asf_close frees
-// pointers that nobody has set, those of the entries that were not read any more.
+// the value are then taken from a wrong place. After an error, also as in the original, asf_close uses what nobody has set: the pointers of
+// the entries that were not read any more, or the whole list if not even its count could be read.
 // @retail 0x389427
 dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 {
@@ -449,7 +460,7 @@ dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 	byte *data;
 	dword left, offset, total, part, got, done;
 	word i;
-	short value;
+	short stored_count;                           // as the file has it
 	int count;
 
 	if (stream == 0)
@@ -463,11 +474,11 @@ dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 		if (READ_HEADER(stream->packet, 2) != 2)
 			return k_asf_read_failed;
 		left = size - 2;
-		value = *(short *)data;
+		stored_count = *(short *)data;
 		data += 2;
 		offset = 2;
-		count = value;
-		list->count = value;
+		count = stored_count;
+		list->count = stored_count;
 		list->items = (s_attribute *)malloc(count * sizeof(s_attribute));
 		if (list->items == 0)
 			return k_asf_no_memory;
@@ -491,20 +502,7 @@ dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 			total = list->items[i].name_size + 4;
 			if (total > k_piece_size)
 			{
-				done = 0;
-				do
-				{
-					part = k_piece_size;
-					if (total <= k_piece_size)
-						part = total;
-					got = READ_HEADER(stream->packet + offset, part);
-					if (got != part)
-						return k_asf_read_failed;
-					memcpy(list->items[i].name + done, data, got);
-					total -= got;
-					offset += got;
-					done += got;
-				} while (total > 0);
+				COPY_IN_PIECES(list->items[i].name)
 			}
 			else
 			{
@@ -514,7 +512,8 @@ dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 				offset += got;
 				memcpy(list->items[i].name, data, list->items[i].name_size);
 			}
-			// the type and the size stand after the name in the last piece that was read
+			// The type and the size stand after the name. As in the original this counts the whole name from the beginning of the last
+			// piece that was read, which is right only if there was no other piece.
 			data += list->items[i].name_size;
 			left -= list->items[i].name_size;
 			list->items[i].type = *(short *)data;
@@ -532,20 +531,7 @@ dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 			total = list->items[i].value_size;
 			if (total > k_piece_size)
 			{
-				done = 0;
-				do
-				{
-					part = k_piece_size;
-					if (total <= k_piece_size)
-						part = total;
-					got = READ_HEADER(stream->packet + offset, part);
-					if (got != part)
-						return k_asf_read_failed;
-					total -= got;
-					memcpy(list->items[i].value + done, data, got);
-					offset += got;
-					done += got;
-				} while (total > 0);
+				COPY_IN_PIECES(list->items[i].value)
 			}
 			else
 			{

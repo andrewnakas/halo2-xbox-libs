@@ -18,7 +18,7 @@
 #define k_invalid_size       0xffffffff
 #define k_forever            0xffffffff
 #define k_pause_timeout      2000               // ms
-#define k_usual_yield_period 1000               // blocks
+#define k_usual_yield_period 1000               // c_audio_file::yield_period
 #define k_audio_file_takes_output 2             // from c_audio_file::get_status: there is room for a packet
 #define k_reader_is_audio_file 1                // c_audio_file::type, and never c_memory_reader::type
 #define k_spare_bytes        32                 // after the end of a c_memory_reader's ring
@@ -203,7 +203,7 @@ struct c_audio_file               // 0xcc bytes
 	dword keep_file;              // 0xbc: the file is not closed at the end
 	dword needs_block;            // 0xc0: all samples of the last block have been taken, so the next one must be decoded
 	dword is_asynchronous;        // 0xc4: add_packet only queues, and a thread decodes
-	dword yield_period;           // 0xc8: other threads get a chance to run each time that so many blocks were decoded in one call
+	dword yield_period;           // 0xc8: audio_file_decode lets other threads run in front of every so many-th block of a call
 
 	c_audio_file();
 	~c_audio_file();
@@ -227,7 +227,8 @@ struct c_audio_file               // 0xcc bytes
 
 	void wait_for_packets();
 	HRESULT fill_buffer(void *to, dword size, dword is_asynchronous, dword always);
-	// The same as audio_file_sample_rate, which stands below. The executable has both.
+	// Returns the samples per second that an s_stream_info::rate_index stands for, or 0 if it is none of the seven. The executable has
+	// this method and the function audio_file_sample_rate below, which does the same.
 	// @symbol ?sample_rate@c_audio_file@@QAEKK@Z 0x387848
 	dword sample_rate(dword index)
 	{
@@ -330,13 +331,14 @@ HRESULT __stdcall c_audio_file::restart()
 
 // Fills the caller's buffer with samples, block by block. The number of bytes and the result go where the packet says, and its event
 // is signaled; the function itself always returns 0. At the end of the stream there are fewer bytes, and the result is still 0. After
-// an error the result is E_FAIL, and the bytes before it count.
-// Data that is not there yet makes the loop try again and again, without a pause: other threads only get a chance in front of every
-// yield_period-th block. But if it is the header of a packet that is not there, the second try is an error (see asf_decode_block).
+// an error the result is E_FAIL, and the bytes before it count. As in the original the result is written after the event is signaled, so
+// a thread that waits for the event can still find the old one.
+// If asf_decode_block returns 0 but brings no samples, because data is not there yet, the loop tries again at once: other threads only get
+// a chance in front of every yield_period-th try. If it returns k_asf_wait, for a packet that is not there, that is an error like others.
 // @retail 0x387503
 HRESULT __stdcall audio_file_decode(c_audio_file *file, const s_packet *packet)
 {
-	dword blocks = 0;
+	dword tries = 0;                              // to decode a block
 	HRESULT status = 0;
 	dword count = packet->size / (file->info.channels * k_bytes_per_sample);     // samples of each channel, as is `done`
 	dword done = 0;
@@ -347,8 +349,8 @@ HRESULT __stdcall audio_file_decode(c_audio_file *file, const s_packet *packet)
 		if (file->needs_block)
 		{
 			file->needs_block = 0;
-			blocks++;
-			if (blocks % file->yield_period == 0)
+			tries++;
+			if (tries % file->yield_period == 0)
 				SwitchToThread();
 			dword error = asf_decode_block(file->stream);
 			if (error != 0)
@@ -539,7 +541,8 @@ dword c_memory_reader::read(dword position, dword size, byte **out)
 	return count;
 }
 
-// Waits for the queued packets, has the thread end and waits for it, then frees and closes everything.
+// Waits for the queued packets, has the thread end and waits for it. Then frees the parser and the memory and closes the events, and the
+// file too, unless keep_file is set. As in the original the handle of the thread is not closed.
 c_audio_file::~c_audio_file()
 {
 	wait_for_packets();
@@ -635,10 +638,10 @@ HRESULT __stdcall c_audio_file::add_packet(const s_packet *in, const s_packet *o
 	return result;
 }
 
-// Points `out` to `size` bytes at `position` of the stream. With a callback it hands the call on. With a file they come out of the
-// buffer, which moves there if they begin outside of it. Returns the number of bytes, or 0 on failure, which it also is if they begin in
-// the buffer but reach over its end. As in the original it returns 0 without giving back the lock, and it does not notice if a
-// synchronous read fails.
+// Points `out` to `size` bytes at `position` of the stream and returns their number, or 0 on failure. With a callback it hands the call
+// on. With a file they come out of the buffer, which moves there if they begin outside of it. It fails if they are more than the buffer
+// holds, or if they begin in the buffer but reach over its end. As in the original it also fails if they begin exactly at its end, it
+// returns 0 without giving back the lock, and it does not notice if a synchronous read fails.
 // @retail 0x387b41
 dword c_audio_file::read(dword position, dword size, byte **out)
 {
@@ -753,8 +756,8 @@ c_audio_file::c_audio_file()
 	list_initialize(&queued_packets);
 }
 
-// Makes an audio file object that reads through a callback, and opens the stream. `yield_period` says how many blocks one call may
-// decode before other threads get a chance to run, 0 stands for 1,000. `format`, which may be null, gets the format of the samples.
+// Makes an audio file object that reads through a callback, and opens the stream. When the object decodes, other threads get a chance to
+// run in front of every `yield_period`-th block of a call; 0 stands for 1,000. `format`, which may be null, gets the format of the samples.
 // `out` gets the object, which the caller gives back with `release`. Returns 0, or E_FAIL without a callback or if the stream cannot be
 // opened; `out` is null then. If there is no memory it returns E_OUTOFMEMORY, and `out` stays as it is.
 // @retail 0x387db0

@@ -28,10 +28,10 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 {
 	long *edges = codec->all_band_edges;
 	float period = 1.0f / codec->sample_rate;
-	long i, k, n, size, edge, is_known;
+	long i, k, n, double_block, edge, is_known;
 	float scale;
 
-	// line i stands for the frequency i * sample_rate / (twice the block)
+	// line i stands for the frequency i * sample_rate / double_block
 	if (codec->version == 1)
 	{
 		edges[0] = 0;
@@ -52,11 +52,11 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 		for (i = 0; i < codec->size_count; i++)
 		{
 			edges[0] = 0;
-			size = codec->double_frame / (1 << i);               // twice the block: 0x400 is a block of 512 lines
+			double_block = codec->double_frame / (1 << i);       // the edges below are for blocks of half as many lines
 			is_known = 1;
 			if (codec->sample_rate >= 44100)
 			{
-				if (size == 0x400)
+				if (double_block == 0x400)
 				{
 					codec->band_counts[i] = 17;
 					edges[1] = 5;
@@ -77,7 +77,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 					edges[16] = 360;
 					edges[17] = 512;
 				}
-				else if (size == 0x200)
+				else if (double_block == 0x200)
 				{
 					codec->band_counts[i] = 15;
 					edges[1] = 5;
@@ -96,7 +96,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 					edges[14] = 180;
 					edges[15] = 256;
 				}
-				else if (size == 0x100)
+				else if (double_block == 0x100)
 				{
 					codec->band_counts[i] = 12;
 					edges[1] = 4;
@@ -117,7 +117,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 			}
 			else if (codec->sample_rate >= 32000)
 			{
-				if (size == 0x400)
+				if (double_block == 0x400)
 				{
 					codec->band_counts[i] = 16;
 					edges[1] = 6;
@@ -137,7 +137,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 					edges[15] = 496;
 					edges[16] = 512;
 				}
-				else if (size == 0x200)
+				else if (double_block == 0x200)
 				{
 					codec->band_counts[i] = 15;
 					edges[1] = 5;
@@ -156,7 +156,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 					edges[14] = 248;
 					edges[15] = 256;
 				}
-				else if (size == 0x100)
+				else if (double_block == 0x100)
 				{
 					codec->band_counts[i] = 11;
 					edges[1] = 4;
@@ -176,7 +176,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 			}
 			else if (codec->sample_rate >= 22050)
 			{
-				if (size == 0x200)
+				if (double_block == 0x200)
 				{
 					codec->band_counts[i] = 14;
 					edges[1] = 5;
@@ -194,7 +194,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 					edges[13] = 221;
 					edges[14] = 256;
 				}
-				else if (size == 0x100)
+				else if (double_block == 0x100)
 				{
 					codec->band_counts[i] = 10;
 					edges[1] = 5;
@@ -217,7 +217,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 			{
 				// the critical bands to the nearest multiple of 4; those that would have no line are left out
 				n = 1;
-				scale = size * period;
+				scale = double_block * period;
 				k = 0;
 				do
 				{
@@ -227,8 +227,8 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 						edges[n] = edge;
 						n++;
 					}
-				} while (k < k_critical_bands && edges[n - 1] <= size / 2);
-				edges[n - 1] = size / 2;
+				} while (k < k_critical_bands && edges[n - 1] <= double_block / 2);
+				edges[n - 1] = double_block / 2;
 				codec->band_counts[i] = n - 1;
 			}
 			else
@@ -243,6 +243,65 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 	codec->band_count = codec->band_counts[0];
 }
 
+// Where the noise begins at each sample rate, as a part of `half`, the highest frequency that there is. A stream with fewer bits has it
+// begin lower, except at 11,025 and 44,100. With many bits there is no noise at 8,000, 22,050 and 44,100. codec_set_up_noise chooses one of
+// these for each version in its own way.
+#define NOISE_AT_44100 \
+	{ \
+		if (codec->bits_per_line >= 0.61f) \
+			codec->has_noise = 0; \
+		else \
+			codec->noise_frequency = half * 0.4f; \
+	}
+
+#define NOISE_AT_22050 \
+	{ \
+		if (codec->bits_per_line >= 1.16f) \
+			codec->has_noise = 0; \
+		else if (codec->bits_per_line >= 0.72f) \
+			codec->noise_frequency = half * 0.7f; \
+		else \
+			codec->noise_frequency = half * 0.6f; \
+	}
+
+#define NOISE_AT_16000 \
+	{ \
+		if (codec->bits_per_sample <= 0.5f) \
+			codec->noise_frequency = half * 0.3f; \
+		else \
+		{ \
+			codec->field_3c8 = 3; \
+			codec->noise_frequency = half * 0.5f; \
+		} \
+	}
+
+#define NOISE_AT_11025 \
+	{ \
+		codec->noise_frequency = half * 0.7f; \
+		if (codec->bits_per_sample >= 0.9f) \
+			codec->field_3c8 = 3; \
+	}
+
+#define NOISE_AT_8000 \
+	{ \
+		if (codec->bits_per_sample <= 0.625f) \
+			codec->noise_frequency = half * 0.5f; \
+		else if (codec->bits_per_sample <= 0.75f) \
+			codec->noise_frequency = half * 0.65f; \
+		else \
+			codec->has_noise = 0; \
+	}
+
+#define NOISE_AT_OTHER_RATES \
+	{ \
+		if (codec->bits_per_sample >= 0.8f) \
+			codec->noise_frequency = half * 0.75f; \
+		else if (codec->bits_per_sample >= 0.6f) \
+			codec->noise_frequency = half * 0.6f; \
+		else \
+			codec->noise_frequency = half * 0.5f; \
+	}
+
 // Decides by sample rate and bit rate whether noise takes the place of values that were left out, and from which frequency on. If it does
 // this also allocates the memory for the noise bands and finds the first band that can be one, for each block size. Returns 0, or
 // E_OUTOFMEMORY; codec_free frees what is there by then.
@@ -255,122 +314,46 @@ long __stdcall codec_set_up_noise(s_codec *codec)
 	long *edges;
 	long i, j, line;
 
-	// the limits are the same in both versions, but version 1 looks for the usual sample rates themselves and version 2 for ranges
+	// version 1 asks for the usual sample rates themselves, version 2 for ranges
 	codec->has_noise = 1;
 	codec->noise_frequency = half;
 	if (codec->version == 1)
 	{
 		if (rate == 22050)
-		{
-			if (codec->bits_per_line >= 1.16f)
-				codec->has_noise = 0;
-			else if (codec->bits_per_line >= 0.72f)
-				codec->noise_frequency = half * 0.7f;
-			else
-				codec->noise_frequency = half * 0.6f;
-		}
+			NOISE_AT_22050
 		else if (rate == 44100)
-		{
-			if (codec->bits_per_line >= 0.61f)
-				codec->has_noise = 0;
-			else
-				codec->noise_frequency = half * 0.4f;
-		}
+			NOISE_AT_44100
 		else if (rate == 16000)
-		{
-			if (codec->bits_per_sample <= 0.5f)
-				codec->noise_frequency = half * 0.3f;
-			else
-			{
-				codec->field_3c8 = 3;
-				codec->noise_frequency = half * 0.5f;
-			}
-		}
+			NOISE_AT_16000
 		else if (rate == 11025)
-		{
-			codec->noise_frequency = half * 0.7f;
-			if (codec->bits_per_sample >= 0.9f)
-				codec->field_3c8 = 3;
-		}
+			NOISE_AT_11025
 		else if (rate == 8000)
-		{
-			if (codec->bits_per_sample <= 0.625f)
-				codec->noise_frequency = half * 0.5f;
-			else if (codec->bits_per_sample <= 0.75f)
-				codec->noise_frequency = half * 0.65f;
-			else
-				codec->has_noise = 0;
-		}
+			NOISE_AT_8000
 		else
-		{
-			if (codec->bits_per_sample >= 0.8f)
-				codec->noise_frequency = half * 0.75f;
-			else if (codec->bits_per_sample >= 0.6f)
-				codec->noise_frequency = half * 0.6f;
-			else
-				codec->noise_frequency = half * 0.5f;
-		}
+			NOISE_AT_OTHER_RATES
 	}
 	else
 	{
 		if (rate >= 44100)
-		{
-			if (codec->bits_per_line >= 0.61f)
-				codec->has_noise = 0;
-			else
-				codec->noise_frequency = half * 0.4f;
-		}
+			NOISE_AT_44100
 		else if (rate >= 22050)
-		{
-			if (codec->bits_per_line >= 1.16f)
-				codec->has_noise = 0;
-			else if (codec->bits_per_line >= 0.72f)
-				codec->noise_frequency = half * 0.7f;
-			else
-				codec->noise_frequency = half * 0.6f;
-		}
+			NOISE_AT_22050
 		else if (rate >= 16000)
-		{
-			if (codec->bits_per_sample <= 0.5f)
-				codec->noise_frequency = half * 0.3f;
-			else
-			{
-				codec->field_3c8 = 3;
-				codec->noise_frequency = half * 0.5f;
-			}
-		}
+			NOISE_AT_16000
 		else if (rate >= 11025)
-		{
-			codec->noise_frequency = half * 0.7f;
-			if (codec->bits_per_sample >= 0.9f)
-				codec->field_3c8 = 3;
-		}
+			NOISE_AT_11025
 		else if (rate >= 8000)
-		{
-			if (codec->bits_per_sample <= 0.625f)
-				codec->noise_frequency = half * 0.5f;
-			else if (codec->bits_per_sample <= 0.75f)
-				codec->noise_frequency = half * 0.65f;
-			else
-				codec->has_noise = 0;
-		}
+			NOISE_AT_8000
 		else
-		{
-			if (codec->bits_per_sample >= 0.8f)
-				codec->noise_frequency = half * 0.75f;
-			else if (codec->bits_per_sample >= 0.6f)
-				codec->noise_frequency = half * 0.6f;
-			else
-				codec->noise_frequency = half * 0.5f;
-		}
+			NOISE_AT_OTHER_RATES
 	}
 	if (codec->has_noise)
 	{
 		codec->noise_bands = (long *)decoder_allocate_memory(codec->size_count * sizeof(long));
 		if (codec->noise_bands == 0)
 			return E_OUTOFMEMORY;
-		codec->all_is_empty = (byte *)decoder_allocate_memory(codec->channel_count * codec->band_count);
-		if (codec->all_is_empty == 0)
+		codec->all_noise_flags = (byte *)decoder_allocate_memory(codec->channel_count * codec->band_count);
+		if (codec->all_noise_flags == 0)
 			return E_OUTOFMEMORY;
 		codec->all_band_gains = (long *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
 		if (codec->all_band_gains == 0)
@@ -378,7 +361,7 @@ long __stdcall codec_set_up_noise(s_codec *codec)
 		codec->all_unused_band_values = (dword *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
 		if (codec->all_unused_band_values == 0)
 			return E_OUTOFMEMORY;
-		codec->all_band_levels = (float *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
+		codec->all_band_levels = (float *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(float));
 		if (codec->all_band_levels == 0)
 			return E_OUTOFMEMORY;
 		// the first band that can be a noise band is the one in which noise_frequency lies
@@ -478,7 +461,7 @@ long __stdcall codec_allocate(s_codec *codec)
 		goto done;
 	if (codec->has_exponents == 0 && codec->all_weights == 0)
 	{
-		codec->all_weights = (float *)decoder_allocate_memory(codec->channel_count * codec->block_samples * sizeof(long));
+		codec->all_weights = (float *)decoder_allocate_memory(codec->channel_count * codec->block_samples * sizeof(float));
 		if (codec->all_weights == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -506,8 +489,9 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 	dword byte_rate, dword superframe_size, word options, word unknown)
 {
 	long result;
-	long n, half, size, k;
+	long n, size, k;
 
+	// what the options say, and into how many blocks a frame can be cut
 	codec->version = version;
 	codec->has_exponents = options & k_option_exponents;
 	codec->has_weights_by_block = options & k_option_weights_by_block;
@@ -535,12 +519,13 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 		{
 			codec->sample_rate = sample_rate;
 			codec->channel_count = channels;
-			codec->sample_size = 2;
+			codec->sample_size = k_bytes_per_sample;
 			codec->block_samples = frame_samples;
 			// with two channels a line counts as having 1.6 times as many
 			codec->bits_per_line = codec->bits_per_sample = (long)byte_rate * 8.0f / (long)(channels * sample_rate);
 			if (channels > 1)
 				codec->bits_per_line *= 1.6f;
+			// the shape of a frame, first as a single block that has neighbors of its own size
 			codec->double_frame = frame_samples * 2;
 			codec->frame_samples = frame_samples;
 			codec->half_frame = frame_samples / 2;
@@ -551,6 +536,7 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 			codec->fall_begin = codec->frame_samples;
 			codec->fall_end = codec->double_frame;
 			codec->rise_end = codec->frame_samples;
+			// the smallest block, and how many sizes there are from the whole frame down to it
 			codec->smallest_double = codec->double_frame / codec->max_blocks;
 			codec->smallest_block = codec->frame_samples / codec->max_blocks;
 			codec->smallest_half = codec->half_frame / codec->max_blocks;
@@ -558,11 +544,11 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 			codec->size_count = k + 1;
 			GET_LOG(n, codec->block_samples);
 			codec->frame_bits = n;
+			// the lines that have values: not the upper 9%, and in version 1 not the first three
 			if (version == 1)
 				codec->frame_first_line = 3;
 			else
 				codec->frame_first_line = 0;
-			// the upper 9% of the lines have no values
 			codec->last_line = codec->frame_last_line = frame_samples - frame_samples * 9 / 100;
 			codec->first_line = codec->frame_first_line;
 			codec->tree_index = k_tree_high;
@@ -579,6 +565,8 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 			result = codec_allocate(codec);
 			if (result < 0)
 				goto done;
+			// The header of a superframe. The width of its last field, carry_bits + 3, follows from the size of a frame: the field can hold two
+			// to four times as many bits as a frame of one channel has on average.
 			codec->superframe_bits = superframe_size << 3;
 			size = round_float(codec->frame_samples * codec->bits_per_sample * 0.125f);      // bytes of a frame of one channel
 			GET_LOG(n, size);
@@ -588,6 +576,7 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 			codec->header_dwords = codec->header_bits / 32;
 			codec->header_bits_rest = codec->header_bits % 32;
 			make_root_tables(codec);
+			// the functions that do the work
 			if (codec->has_exponents == 1)
 				codec->dequantize = codec->has_noise ? channel_make_spectrum : 0;     // 0: block_decode_directly needs none
 			else
