@@ -21,7 +21,7 @@ heap_segments.cpp: 2d3115-2d3474 2d3d1d-2d3fc2 | The segments of a heap, where i
 heap_blocks.cpp: 2d34a6-2d3845 2d38f0 2d3cee 2d4690-2d4fff | The blocks of a heap. Begin with RtlAllocateHeap and RtlFreeHeap, then RtlReAllocateHeap; in front stand the parts that they share.
 settings.cpp: 2d6f62 2d5813 330310 330339 33039a 3303c7 331385 | The settings of the console, which the owner chose or which were made in the factory. Each function reads one of them.
 sections.cpp: 2d572d-2d5809 | The sections of the executable, parts of the title's file that are loaded only when they are wanted. Begin with XGetSectionHandleA and XLoadSectionByHandle.
-time.cpp: 3313ad-331a0a 331d2b 331d3c | Time: the time zone and summer time, dates, local time, and the two counters. Begin with GetLocalTime and GetTimeZoneInformation. A time is a number of units of 100 ns since the year 1601, a bias is in minutes.
+time.cpp: 3303f3 3313ad-331a0a 331d2b 331d3c | Time: the time zone and summer time, dates, local time, and the two counters. Begin with GetLocalTime and GetTimeZoneInformation. A time is a number of units of 100 ns since the year 1601, a bias is in minutes.
 text.cpp: 2d1404 2d1469 2d6f28 331d50-332019 | Texts: copying and measuring them, and turning them from one code page into another (MultiByteToWideChar, WideCharToMultiByte).
 # code_selector.asm: 2d6434 XapiChangeCodeSelectorLimit. Assembly, so the tool does not see it.
 # heap_blocks.cpp: RtlReAllocateHeap matches only with the body of RtlpGetExtraStuffPointer in front of it.

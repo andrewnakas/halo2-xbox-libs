@@ -376,3 +376,10 @@ extern "C" BOOL WINAPI QueryPerformanceFrequency(LARGE_INTEGER *frequency)
 	frequency->LowPart = k_processor_hertz;
 	return TRUE;
 }
+
+// Gives the time now, by the console's clock. It is the world's time (UTC), not the local one.
+// @retail 0x3303f3
+extern "C" void WINAPI GetSystemTimeAsFileTime(s_file_time *file_time)
+{
+	KeQuerySystemTime((LARGE_INTEGER *)file_time);
+}

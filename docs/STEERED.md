@@ -193,7 +193,7 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 
 ## Functions counted as assembly
 
-310 functions carry `@asm`: 241 as hand-written in retail, 69 as output of Intel's compiler. They are given as assembly (`.asm` files or
+308 functions carry `@asm`: 239 as hand-written in retail, 69 as output of Intel's compiler. They are given as assembly (`.asm` files or
 `__asm`), so they say nothing about the original source. By library (as `config/functions.csv` assigns them):
 
 | library | hand-written | Intel output |
@@ -204,11 +204,11 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 | other libraries | 17 | |
 | d3d8 | 13 | |
 | xnet | 4 | |
-| xapilib | 4 | |
+| xapilib | 2 | |
 | wmadec | 2 | |
-| **all** | **241** | **69** |
+| **all** | **239** | **69** |
 
-15 of the 17 "other" ones and 2 of xapilib are the thunks in `src/imports`.
+15 of the 17 "other" ones are the jumps to the kernel in `src/imports`: the linker made those, nobody wrote them.
 
 ## What this list cannot say
 
