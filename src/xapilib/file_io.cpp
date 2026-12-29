@@ -1,15 +1,16 @@
-// Opening files, reading and writing, positions and sizes. Begin with CreateFileA and ReadFile. GetOverlappedResult, at the end,
-// waits for what was begun with an OVERLAPPED record.
+// Opening files, reading and writing, positions and sizes. Begin with CreateFileA and ReadFile. A call with an OVERLAPPED record
+// names the position itself and can go on after the function has returned. GetOverlappedResult, at the end, waits for such an
+// operation.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
-#define k_no_completion 1                      // the lowest bit of an event's handle: do not tell a completion port
+#define k_no_completion 1                      // the lowest bit of an event's handle: do not report the end of the operation to a completion port
 
 #define k_create_attributes 0x7fa7             // the attributes that a new file may get; the rest of the word are flags
 
-// Opens or makes a file. Returns INVALID_HANDLE_VALUE on failure. On success the last error is ERROR_ALREADY_EXISTS if
-// CREATE_ALWAYS or OPEN_ALWAYS found a file, else 0. TRUNCATE_EXISTING needs GENERIC_WRITE. A folder can be opened only with
-// FILE_FLAG_BACKUP_SEMANTICS. `security` and `model` are ignored.
+// Opens or makes a file and returns its handle, or INVALID_HANDLE_VALUE on failure. On success the last error is
+// ERROR_ALREADY_EXISTS if CREATE_ALWAYS or OPEN_ALWAYS found a file, else 0. TRUNCATE_EXISTING needs GENERIC_WRITE. A folder can
+// be opened only with FILE_FLAG_BACKUP_SEMANTICS. `security` and `model` are ignored.
 // @retail 0x2d2750
 HANDLE WINAPI CreateFileA(const char *path, DWORD access, DWORD share, void *security, DWORD disposition, DWORD flags, HANDLE model)
 {
@@ -18,9 +19,10 @@ HANDLE WINAPI CreateFileA(const char *path, DWORD access, DWORD share, void *sec
 	OBJECT_STRING name;
 	HANDLE file;
 	ULONG create, options;
-	BOOL directory;
+	BOOL ends_with_backslash;
 	NTSTATUS status;
 
+	// what Win32 asks for, in the kernel's numbers
 	switch (disposition)
 	{
 	case TRUNCATE_EXISTING:
@@ -45,9 +47,9 @@ HANDLE WINAPI CreateFileA(const char *path, DWORD access, DWORD share, void *sec
 	}
 	RtlInitAnsiString(&name, path);
 	if (name.Length > 1 && path[name.Length - 1] == '\\')
-		directory = TRUE;
+		ends_with_backslash = TRUE;
 	else
-		directory = FALSE;
+		ends_with_backslash = FALSE;
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
 	options = (flags & FILE_FLAG_WRITE_THROUGH ? FILE_WRITE_THROUGH : 0) | (flags & FILE_FLAG_NO_BUFFERING ? FILE_NO_INTERMEDIATE_BUFFERING : 0)
 		| (flags & FILE_FLAG_SEQUENTIAL_SCAN ? FILE_SEQUENTIAL_ONLY : 0) | (flags & FILE_FLAG_RANDOM_ACCESS ? FILE_RANDOM_ACCESS : 0)
@@ -67,7 +69,7 @@ HANDLE WINAPI CreateFileA(const char *path, DWORD access, DWORD share, void *sec
 			SetLastError(ERROR_FILE_EXISTS);
 		else if (status == STATUS_FILE_IS_A_DIRECTORY)
 		{
-			if (directory)
+			if (ends_with_backslash)
 				SetLastError(ERROR_PATH_NOT_FOUND);
 			else
 				SetLastError(ERROR_ACCESS_DENIED);
@@ -81,9 +83,21 @@ HANDLE WINAPI CreateFileA(const char *path, DWORD access, DWORD share, void *sec
 	return file;
 }
 
-// Reads from a file, with `overlapped` from the position that it names. At the end of the file an ordinary read returns TRUE
-// with 0 bytes, an overlapped one FALSE. An overlapped read that is still running gives FALSE with ERROR_IO_PENDING. `read` may be 0
-// only with `overlapped`.
+// Waits for an ordinary read or write that is still running. Returns its last status; `status` is the one that it began with.
+__forceinline NTSTATUS finished_status(HANDLE file, NTSTATUS status, IO_STATUS_BLOCK *io)
+{
+	if (status == STATUS_PENDING)
+	{
+		status = NtWaitForSingleObject(file, FALSE, 0);
+		if (NT_SUCCESS(status))
+			status = io->Status;
+	}
+	return status;
+}
+
+// Reads `size` bytes from a file, with `overlapped` from the position that it names. At the end of the file an ordinary read
+// returns TRUE with 0 bytes, an overlapped one FALSE. Returns FALSE on failure, and with ERROR_IO_PENDING if an overlapped read
+// is still running. `read` gets the number of bytes and may be 0 only with `overlapped`.
 // @retail 0x2d2241
 BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, OVERLAPPED *overlapped)
 {
@@ -118,12 +132,7 @@ BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, OVERLAP
 	else
 	{
 		status = NtReadFile(file, 0, 0, 0, &io, buffer, size, 0);
-		if (status == STATUS_PENDING)
-		{
-			status = NtWaitForSingleObject(file, FALSE, 0);
-			if (NT_SUCCESS(status))
-				status = io.Status;
-		}
+		status = finished_status(file, status, &io);
 		if (NT_SUCCESS(status))
 		{
 			*read = io.Information;
@@ -141,8 +150,9 @@ BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, OVERLAP
 	}
 }
 
-// Writes to a file, with `overlapped` at the position that it names. FALSE on failure, and with ERROR_IO_PENDING if an
-// overlapped write is still running. `written` may be 0 only with `overlapped`.
+// Writes `size` bytes to a file, with `overlapped` at the position that it names. Returns FALSE on failure, and with
+// ERROR_IO_PENDING if an overlapped write is still running. A warning of the kernel counts as a success for an overlapped write
+// and as a failure for an ordinary one. `written` gets the number of bytes and may be 0 only with `overlapped`.
 // @retail 0x2d232e
 BOOL WINAPI WriteFile(HANDLE file, const void *buffer, DWORD size, DWORD *written, OVERLAPPED *overlapped)
 {
@@ -170,12 +180,7 @@ BOOL WINAPI WriteFile(HANDLE file, const void *buffer, DWORD size, DWORD *writte
 	else
 	{
 		status = NtWriteFile(file, 0, 0, 0, &io, (void *)buffer, size, 0);
-		if (status == STATUS_PENDING)
-		{
-			status = NtWaitForSingleObject(file, FALSE, 0);
-			if (NT_SUCCESS(status))
-				status = io.Status;
-		}
+		status = finished_status(file, status, &io);
 		if (NT_SUCCESS(status))
 		{
 			*written = io.Information;
@@ -188,7 +193,7 @@ BOOL WINAPI WriteFile(HANDLE file, const void *buffer, DWORD size, DWORD *writte
 	}
 }
 
-// Ends the file at its current position and frees the disk space behind it. FALSE on failure.
+// Ends a file at its current position and frees the disk space behind it. Returns FALSE on failure.
 // @retail 0x2d2404
 BOOL WINAPI SetEndOfFile(HANDLE file)
 {
@@ -215,29 +220,31 @@ BOOL WINAPI SetEndOfFile(HANDLE file)
 	return FALSE;
 }
 
-// Moves the position of a file and returns its lower 32 bits. Returns -1 on failure; as -1 can also be a position, the last
-// error is 0 then. Without `distance_high` positions from 4 GB on fail.
+// Moves the position of a file by `distance` and returns the lower 32 bits of the new one. `method` says where the distance
+// starts: FILE_BEGIN, FILE_CURRENT or FILE_END. `distance_high` has the upper 32 bits of the distance and gets those of the
+// position. If it is 0, positions from 4 GB on are refused. Returns INVALID_SET_FILE_POINTER (-1) on failure. The lower half of a
+// good position can have this value too: then the last error is 0.
 // @retail 0x2d2488
 DWORD WINAPI SetFilePointer(HANDLE file, LONG distance, LONG *distance_high, DWORD method)
 {
 	IO_STATUS_BLOCK io;
 	FILE_POSITION_INFORMATION position;
 	FILE_NETWORK_OPEN_INFORMATION information;
-	LARGE_INTEGER large;
+	LARGE_INTEGER distance_64;
 	NTSTATUS status;
 
 	if (distance_high != 0)
 	{
-		large.HighPart = *distance_high;
-		large.LowPart = distance;
+		distance_64.HighPart = *distance_high;
+		distance_64.LowPart = distance;
 	}
 	else
-		large.QuadPart = distance;
+		distance_64.QuadPart = distance;
 
 	switch (method)
 	{
 	case FILE_BEGIN:
-		position.CurrentByteOffset = large;
+		position.CurrentByteOffset = distance_64;
 		break;
 	case FILE_CURRENT:
 		goto current;
@@ -249,7 +256,7 @@ current:
 			XapiSetLastNTError(status);
 			return INVALID_SET_FILE_POINTER;
 		}
-		position.CurrentByteOffset.QuadPart += large.QuadPart;
+		position.CurrentByteOffset.QuadPart += distance_64.QuadPart;
 		break;
 	case FILE_END:
 		status = NtQueryInformationFile(file, &io, &information, sizeof(information), FileNetworkOpenInformation);
@@ -258,7 +265,7 @@ current:
 			XapiSetLastNTError(status);
 			return INVALID_SET_FILE_POINTER;
 		}
-		position.CurrentByteOffset.QuadPart = information.EndOfFile.QuadPart + large.QuadPart;
+		position.CurrentByteOffset.QuadPart = information.EndOfFile.QuadPart + distance_64.QuadPart;
 		break;
 	}
 	if (position.CurrentByteOffset.QuadPart < 0)
@@ -289,7 +296,8 @@ current:
 	}
 }
 
-// The same with 64 bits. FALSE on failure.
+// Moves the position of a file by `distance`, as SetFilePointer does, but with 64 bits. `new_position` gets the new one and may
+// be 0. Returns FALSE on failure.
 // @retail 0x2d2582
 BOOL WINAPI SetFilePointerEx(HANDLE file, LARGE_INTEGER distance, LARGE_INTEGER *new_position, DWORD method)
 {
@@ -341,7 +349,7 @@ current:
 	return FALSE;
 }
 
-// The times of a file, in units of 100 ns since 1601. Each may be left out with 0. FALSE on failure.
+// Reads the times of a file, in units of 100 ns since 1601. A time that is not wanted may be 0. Returns FALSE on failure.
 // @retail 0x2d264a
 BOOL WINAPI GetFileTime(HANDLE file, LARGE_INTEGER *creation, LARGE_INTEGER *access, LARGE_INTEGER *write)
 {
@@ -362,7 +370,7 @@ BOOL WINAPI GetFileTime(HANDLE file, LARGE_INTEGER *creation, LARGE_INTEGER *acc
 	return FALSE;
 }
 
-// Writes to the disk what is still in memory for a file. FALSE on failure.
+// Writes to the disk what is still in memory for a file. Returns FALSE on failure.
 // @retail 0x2d26b0
 BOOL WINAPI FlushFileBuffers(HANDLE file)
 {
@@ -374,7 +382,7 @@ BOOL WINAPI FlushFileBuffers(HANDLE file)
 	return FALSE;
 }
 
-// The size of a file in bytes. FALSE on failure.
+// Reads the size of a file in bytes. Returns FALSE on failure.
 // @retail 0x2d26d7
 BOOL WINAPI GetFileSizeEx(HANDLE file, LARGE_INTEGER *size)
 {
@@ -390,8 +398,8 @@ BOOL WINAPI GetFileSizeEx(HANDLE file, LARGE_INTEGER *size)
 	return TRUE;
 }
 
-// The lower 32 bits of a file's size, and the upper ones if asked. Returns -1 on failure; as -1 can also be a size, the last
-// error is 0 then.
+// Returns the lower 32 bits of a file's size in bytes; `size_high` gets the upper ones and may be 0. Returns INVALID_FILE_SIZE
+// (-1) on failure. The lower half of a good size can have this value too: then the last error is 0.
 // @retail 0x2d2715
 DWORD WINAPI GetFileSize(HANDLE file, DWORD *size_high)
 {
@@ -408,8 +416,9 @@ DWORD WINAPI GetFileSize(HANDLE file, DWORD *size_high)
 	return size.LowPart;
 }
 
-// The number of bytes that an overlapped operation has transferred. FALSE with ERROR_IO_INCOMPLETE if it is still running and
-// `wait` is not set, and FALSE if it has failed.
+// Returns TRUE if an overlapped operation has succeeded, and FALSE with its error if it has failed. In both cases `transferred`
+// gets the number of bytes. If the operation is still running, waits for its end if `wait` is set, else returns FALSE with
+// ERROR_IO_INCOMPLETE. Returns FALSE also if the wait fails.
 // @retail 0x2d1dab
 BOOL WINAPI GetOverlappedResult(HANDLE file, OVERLAPPED *overlapped, DWORD *transferred, BOOL wait)
 {

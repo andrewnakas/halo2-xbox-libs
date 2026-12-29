@@ -1,5 +1,5 @@
 // The start of a title. Begin with mainCRTStartup, the entry of the executable, then mainXapiStartup, which runs as the first
-// thread, and XapiInitProcess, which sets up heap and drives and may restart the console into the title's update.
+// thread, and XapiInitProcess, which makes the heap, connects the drives and may restart the console into the title's update.
 // @flags /O1 /Oi
 #include "xapi_heap.h"
 #include "layout_checks.h"
@@ -13,30 +13,31 @@ extern "C"
 	void __cdecl title_main_012190(int, char **, char **);   // the title's main function
 
 	extern OBJECT_STRING g_drive_d;                           // "\\??\\D:", where the title was started from
-	extern OBJECT_STRING g_cdrom_device;                      // "\\Device\\CdRom0"
-	extern OBJECT_STRING g_data_partition;                    // "\\Device\\Harddisk0\\partition1\\"
+	extern OBJECT_STRING g_cdrom_device;                      // "\\Device\\CdRom0": the disc drive
+	extern OBJECT_STRING g_data_partition;                    // "\\Device\\Harddisk0\\partition1\\": the data of all titles
 	extern HAL_SHUTDOWN_REGISTRATION g_shutdown_registration;  // makes the kernel call XapiShutdownNotification
-	extern HANDLE g_process_heap;                             // the heap behind LocalAlloc
+	extern HANDLE g_process_heap;                             // the heap behind LocalAlloc, which start-up makes
 	extern DWORD g_thread_storage_size;                       // bytes for the variables of a thread, with 4 for the pointer in front
 	extern const s_tls_directory g_tls_directory;             // the first values of the variables that each thread has for itself
 	extern initializer g_floating_point_initializer;          // optional start of the floating point library
-	extern initializer g_runtime_initializers[];              // functions that run first at the start
-	extern initializer g_runtime_initializers_end[];          // end of that table
-	extern initializer g_c_initializers[];                    // functions that start parts of the C library
-	extern initializer g_c_initializers_end[];                // end of that table
-	extern initializer g_cpp_initializers[];                  // constructors of global objects
-	extern initializer g_cpp_initializers_end[];              // end of that table
-	extern qword g_original_code_selector;                    // before its limit was lowered; 0 if it was not
+	extern initializer g_runtime_initializers[];              // functions that _rtinit calls, first of all
+	extern initializer g_runtime_initializers_end[];          // the end of g_runtime_initializers
+	extern initializer g_c_initializers[];                    // functions that start parts of the C library, which _cinit calls
+	extern initializer g_c_initializers_end[];                // the end of g_c_initializers
+	extern initializer g_cpp_initializers[];                  // constructors of global objects, which _cinit calls
+	extern initializer g_cpp_initializers_end[];              // the end of g_cpp_initializers
+	extern qword g_original_code_descriptor;                  // that of the kernel's code segment before its limit was lowered; 0 if it was not
 }
 
-#define k_dashboard_blocks_wanted 16           // with drive 'T': the room that the title needs, probably in blocks of the memory display
+// The second parameter with LDT_LAUNCH_DASHBOARD_REASON_SAVEDATA: how much room the title needs on the drive. The unit does not show.
+#define k_dashboard_room_wanted 16
 
 // The variables of each thread. They stand in errors.cpp as well: the linker joins them.
-__declspec(thread) DWORD thread_index_first;
+__declspec(thread) DWORD thread_unknown_0;     // not used in this library; it only keeps thread_last_error at its place
 __declspec(thread) DWORD thread_last_error;
 
-// The title's first thread: starts the library, runs the initializers and calls the title's main function. If that returns, the
-// console goes back to the dashboard.
+// Starts the library, runs the initializers and calls the title's main function. This is the title's first thread. If the main
+// function returns, the console restarts into the dashboard, which reports an error.
 // @retail 0x2d0a7a
 DWORD WINAPI mainXapiStartup(void *)
 {
@@ -46,6 +47,7 @@ DWORD WINAPI mainXapiStartup(void *)
 	s_debug_monitor::s_monitor_startup *startup = monitor != 0 ? monitor->startup : 0;
 	if (startup != 0)
 	{
+		// tell the debug monitor where each thread keeps its last error
 		startup->tls_offset = (BYTE *)&thread_last_error - (BYTE *)current_thread()->Tcb.TlsData;
 		startup->valid = 1;
 	}
@@ -56,16 +58,17 @@ DWORD WINAPI mainXapiStartup(void *)
 	return 0;
 }
 
-// The entry of the executable: works out how much memory each thread needs for its variables and starts the first thread.
-// Without a thread the console restarts into the dashboard.
+// Works out how much memory each thread needs for its variables and starts the first thread. This is the entry of the executable.
+// If the thread cannot be started, the console restarts into the dashboard.
 // @retail 0x2d0aee
 void __cdecl mainCRTStartup(void)
 {
 	s_executable *executable = EXECUTABLE;
-	DWORD size = executable->headers_size - (DWORD)executable->certificate + k_executable_base;   // what the headers have room for
+	DWORD size = executable->headers_size - (DWORD)executable->certificate + k_executable_base;   // from the certificate to the end of the headers
 	if (size < executable->certificate->size)
 		executable->certificate->size = size;
-	// the variables of a thread stand in front of its record: the index is negative, counted in pointers
+	// Compiled code finds a thread's variables by a pointer, which it reads at the address in fs:[4] + index * 4. The thread's storage ends
+	// at the address in fs:[4] and begins with this pointer, so the index is negative. The 4 bytes more are for the pointer.
 	g_thread_storage_size = (g_tls_directory.data_end - g_tls_directory.data_start + g_tls_directory.zero_size + 15 & ~15) + 4;
 	*g_tls_directory.index = (int)g_thread_storage_size / -4;
 	HANDLE thread = CreateThread(0, 0, mainXapiStartup, 0, 0, 0);
@@ -74,7 +77,7 @@ void __cdecl mainCRTStartup(void)
 	CloseHandle(thread);
 }
 
-// Calls the functions of a table. Entries 0 and -1 are left out.
+// Calls the functions of a table, from `entry` up to `end`, except entries that are 0 or -1.
 __forceinline void run_initializers(initializer *entry, initializer *end)
 {
 	while (entry < end)
@@ -85,7 +88,7 @@ __forceinline void run_initializers(initializer *entry, initializer *end)
 	}
 }
 
-// Starts the C library and then runs the constructors of global objects.
+// Starts the C library and then runs the constructors of the global objects.
 // @retail 0x2d1cbd
 void WINAPI _cinit(void)
 {
@@ -104,31 +107,31 @@ void WINAPI _rtinit(void)
 
 // ---- the kernel image
 
-struct s_selector                            // how the processor wants the description of a segment
+struct s_segment_descriptor                  // a segment of memory as the processor wants it described
 {
 	WORD limit_low;                          // the limit is the last page or byte of the segment
 	WORD base_low;
 	DWORD base_middle : 8;
-	DWORD type : 5;                          // k_code_selector
+	DWORD type : 5;                          // k_code_segment
 	DWORD privilege : 2;
 	DWORD present : 1;
 	DWORD limit_high : 4;
-	DWORD system : 1;
+	DWORD system : 1;                        // free for the system
 	DWORD reserved : 1;
 	DWORD wide : 1;                          // 32 bits
 	DWORD pages : 1;                         // the limit counts pages
 	DWORD base_high : 8;
 };
-CHECK_SIZE(s_selector, 0x8);
+CHECK_SIZE(s_segment_descriptor, 0x8);
 
-#define k_code_selector 0x1b                   // code that may be read, and has been used
+#define k_code_segment 0x1b                    // code that may also be read and that the processor has used already
 
 struct s_image_header                        // of a Windows program (PE), as the kernel is one
 {
 	DWORD magic;
 	WORD machine, section_count;
 	BYTE unknown_08[0xc];
-	WORD optional_size, flags;               // 0x14
+	WORD optional_size, flags;               // 0x14: the bytes of `optional`
 	BYTE optional[1];                        // 0x18; the sections follow behind it
 };
 CHECK_SIZE(s_image_header, 0x1c);
@@ -136,7 +139,7 @@ CHECK_SIZE(s_image_header, 0x1c);
 struct s_image_section                       // 0x28 bytes
 {
 	DWORD name[2];
-	DWORD size, address;                     // 0x8
+	DWORD size, address;                     // 0x8: in memory; the address is counted from the beginning of the image
 	BYTE unknown_10[0x18];
 };
 CHECK_SIZE(s_image_section, 0x28);
@@ -145,40 +148,41 @@ CHECK_SIZE(s_image_section, 0x28);
 #define k_image_header_at 0x3c                 // offset of a number that says where its s_image_header is
 #define k_patch_from 0x20c5048d                // lea eax, [eax * 8 + 0x20]
 #define k_patch_to 0x28c5048d                  // lea eax, [eax * 8 + 0x28]
-#define k_init_name 0x54494e49                 // 'INIT'
+#define k_init_name 0x54494e49                 // 'INIT': the section with the kernel's start-up code
 
-extern "C" qword WINAPI XapiChangeCodeSelectorLimit(s_selector selector);   // code_selector.asm; returns the old one
+extern "C" qword WINAPI XapiChangeCodeSelectorLimit(s_segment_descriptor descriptor);   // code_selector.asm; returns the old one
 
-// Lowers the limit of the kernel's code selector to where its start-up code began, so that nothing behind it can be executed;
-// that code is the last section of the image and is not needed any more. As the limit is the last page that counts, the first page of
-// that section can still be executed.
+// Lowers the limit of the kernel's code segment to where the kernel's start-up code begins, so that nothing behind it can be
+// executed. That code is the last section of the kernel's image and is not needed any more. The limit is counted in pages and the
+// last one still belongs to the segment, so the first page of that section can still be executed. Does nothing if the last
+// section is another one. The old descriptor goes to g_original_code_descriptor.
 // @retail 0x2d1e10
 void WINAPI XapiRestrictCodeSelectorLimit(void)
 {
 	s_image_header *header = (s_image_header *)(k_kernel_image + *(DWORD *)(k_kernel_image + k_image_header_at));
 	s_image_section *section = (s_image_section *)(header->optional + header->optional_size) + (header->section_count - 1);
-	if (section->name[0] == k_init_name)      // the kernel's start-up code
+	if (section->name[0] == k_init_name)
 	{
-		s_selector selector;
+		s_segment_descriptor descriptor;
 		DWORD limit = (k_kernel_image + section->address) >> PAGE_SHIFT;
-		selector.base_low = 0;
-		selector.base_middle = 0;
-		selector.type = k_code_selector;
-		selector.privilege = 0;
-		selector.present = 1;
-		selector.limit_high = (WORD)(limit >> 16);
-		selector.system = 0;
-		selector.reserved = 0;
-		selector.wide = 1;
-		selector.pages = 1;
-		selector.base_high = 0;
-		selector.limit_low = (WORD)limit;
-		g_original_code_selector = XapiChangeCodeSelectorLimit(selector);
+		descriptor.base_low = 0;
+		descriptor.base_middle = 0;
+		descriptor.type = k_code_segment;
+		descriptor.privilege = 0;
+		descriptor.present = 1;
+		descriptor.limit_high = (WORD)(limit >> 16);
+		descriptor.system = 0;
+		descriptor.reserved = 0;
+		descriptor.wide = 1;
+		descriptor.pages = 1;
+		descriptor.base_high = 0;
+		descriptor.limit_low = (WORD)limit;
+		g_original_code_descriptor = XapiChangeCodeSelectorLimit(descriptor);
 	}
 }
 
-// Changes a number in one instruction of four known versions of the kernel from 0x20 to 0x28; what it mends is not known. Then
-// lowers the limit of the code selector, unless a debug monitor runs.
+// Changes the number in one instruction of the kernel from 0x20 to 0x28, in five known builds and only if the instruction is the
+// expected one. What this repairs does not show. Then lowers the limit of the kernel's code segment, unless a debug monitor runs.
 // @retail 0x2d1e74
 void WINAPI XapiApplyKernelPatches(void)
 {
@@ -203,7 +207,7 @@ void WINAPI XapiApplyKernelPatches(void)
 		address = 0;
 		break;
 	}
-	DWORD *code = (DWORD *)address;
+	DWORD *code = (DWORD *)address;          // 0 for a kernel that is not known
 	if (code != 0 && *code == k_patch_from)
 	{
 		ULONG protect = MmQueryAddressProtect(code);
@@ -219,8 +223,8 @@ void WINAPI XapiApplyKernelPatches(void)
 
 // ---- heap and drives
 
-// Connects the drives and checks the rating. FALSE if the title cannot run: the dashboard then gets the reason and its two
-// parameters. A function of its own only for the compiler.
+// Connects the drives of the title and checks its rating. Returns FALSE if the title cannot run: `reason` and the two parameters are then
+// what the dashboard shall be told. A function of its own only for the compiler.
 __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *parameter_2)
 {
 	NTSTATUS status;
@@ -233,6 +237,7 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 		*parameter_1 = k_dashboard_error_general;
 		return FALSE;
 	}
+	// the partition with the data of all titles must be usable; XapiFormatFATVolume only checks it
 	if (!(EXECUTABLE->flags & k_executable_no_disk) && !NT_SUCCESS(XapiFormatFATVolume(&g_data_partition)))
 	{
 		*reason = LDT_LAUNCH_DASHBOARD_REASON_ERROR;
@@ -240,6 +245,7 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 		ready = FALSE;
 		goto done;
 	}
+	// D: is the disc drive, unless the drive is connected already
 	if (!(XboxHardwareInfo.Flags & XBOX_HW_FLAG_ARCADE))
 	{
 		status = IoCreateSymbolicLink(&g_drive_d, &g_cdrom_device);
@@ -250,6 +256,7 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 			return FALSE;
 		}
 	}
+	// T: and U: are the title's own folders
 	if (!(EXECUTABLE->flags & (k_executable_no_disk | k_executable_no_title_drives)))
 	{
 		const WCHAR *title = EXECUTABLE->certificate->title_name;
@@ -260,7 +267,7 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 			{
 				*reason = LDT_LAUNCH_DASHBOARD_REASON_SAVEDATA;
 				*parameter_1 = 'T';
-				*parameter_2 = k_dashboard_blocks_wanted;
+				*parameter_2 = k_dashboard_room_wanted;
 			}
 			else
 			{
@@ -270,11 +277,13 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 			return FALSE;
 		}
 	}
+	// Z: is for temporary files
 	if (!(EXECUTABLE->flags & k_executable_no_disk) && (EXECUTABLE->flags & k_executable_utility_drive))
 	{
 		if (!XMountUtilityDrive(EXECUTABLE->flags & k_executable_format_utility_drive))
 			XapiBootToDash(LDT_LAUNCH_DASHBOARD_REASON_ERROR, k_dashboard_error_disk, 0);
 	}
+	// a lower number is a rating for older players
 	rating = EXECUTABLE->certificate->rating;
 	if (rating < XGetParentalControlSetting())
 	{
@@ -287,8 +296,8 @@ done:
 	return ready;
 }
 
-// Starts the library: the process heap, the drives, and a restart into the title's update if there is one. If the title cannot
-// run here, the console restarts into the dashboard with the reason.
+// Starts the library: makes the process heap, connects the drives, and restarts the console into the title's update if there is
+// one. If the title cannot run here, the console restarts into the dashboard, which is told the reason.
 // @retail 0x2d1b4e
 void WINAPI XapiInitProcess(void)
 {
@@ -308,11 +317,12 @@ void WINAPI XapiInitProcess(void)
 		{
 			page = *LaunchDataPage;
 			s_saved_d_drive *saved = (s_saved_d_drive *)page->Pad;
-			if (saved->valid & 1)                                  // the type of the first launch counts, not that of the update
+			// XapipUpdateSaveDDriveMappingToLaunchPage may have changed the type to keep the page: the saved one is the real one
+			if (saved->valid & 1)
 				page->Header.dwLaunchDataType = saved->type;
 		}
 		XapipUpdateRebootIfNecessary();
-		if (page != 0 && page->Header.dwLaunchDataType == LDT_NONE)
+		if (page != 0 && page->Header.dwLaunchDataType == LDT_NONE)      // the page has no data for the title
 		{
 			*LaunchDataPage = 0;
 			MmFreeContiguousMemory(page);

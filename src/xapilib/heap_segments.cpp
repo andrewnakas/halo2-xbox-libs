@@ -1,11 +1,12 @@
-// The segments of a heap, where it gets memory from the kernel and gives it back. Begin with RtlpExtendHeap, which the allocation
-// calls when nothing is free, and RtlpDeCommitFreeBlock.
+// The segments of a heap, which get memory from the kernel and give it back. Begin with RtlpExtendHeap, which the allocation
+// calls when no free block is long enough, and RtlpDeCommitFreeBlock.
 // @flags /O1 /Oi
 #include "xapi_heap.h"
 
 #define k_range_page_reserve 0x10000           // bytes reserved for records of ranges, which are committed page by page
 
-// Takes an unused record for a range; if none is left, commits another page of them. Returns 0 if there is no memory.
+// Takes a record for a range out of the list of those that are not in use. If the list is empty, it first commits another page of
+// records. Returns 0 if there is no memory.
 // @retail 0x2d3115
 s_heap_range *WINAPI RtlpCreateUnCommittedRange(s_heap_segment *segment)
 {
@@ -63,7 +64,7 @@ done:
 	return range;
 }
 
-// Gives the record of a range back.
+// Puts the record of a range back into the list of those that are not in use.
 // @retail 0x2d3235
 void WINAPI RtlpDestroyUnCommittedRange(s_heap_segment *segment, s_heap_range *range)
 {
@@ -73,8 +74,8 @@ void WINAPI RtlpDestroyUnCommittedRange(s_heap_segment *segment, s_heap_range *r
 	range->size = 0;
 }
 
-// Notes that pages of a segment are only reserved now, and joins them with the ranges beside them. If there is no record for
-// them, they are forgotten.
+// Notes that `size` bytes of a segment from `address` on are only reserved now, and joins them with the ranges beside them. The
+// ranges stand in the order of their addresses. If there is no record for the new range, it is forgotten.
 // @retail 0x2d3256
 void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR address, SIZE_T size)
 {
@@ -121,8 +122,9 @@ void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR addres
 	}
 }
 
-// Commits memory from the first range of a segment that is large enough, or from the one at `wanted`, and makes one block of
-// it, which is in no list yet. `size` is in bytes and is rounded up to pages. Returns 0 if there is no such range or no memory.
+// Commits memory from the first range of a segment that is large enough and makes one block of it, which is in no list yet. If
+// `wanted` is not 0, the range must begin there. `size` is in bytes; the callers give whole pages. Returns 0 if there is no such
+// range or no memory.
 // @retail 0x2d32e9
 s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segment, SIZE_T *size, void *wanted)
 {
@@ -137,6 +139,7 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 	{
 		if (range->size >= *size && (wanted == 0 || range->address == (ULONG_PTR)wanted))
 		{
+			// commits the memory
 			address = (void *)range->address;
 			if (heap->commit != 0)
 				status = heap->commit(heap, &address, size);
@@ -147,6 +150,8 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 			segment->uncommitted_pages -= *size / PAGE_SIZE;
 			if (segment->largest_range == range->size)
 				segment->largest_range = 0;
+			// The block in front of the range loses k_block_last. If segment->last is not that block, looks for it: from the first block
+			// behind the range before, or from the beginning of the segment.
 			last = segment->last;
 			block = (s_heap_block *)address;
 			if (!(last->flags & k_block_last) || (ULONG_PTR)(last + last->size) != range->address)
@@ -173,6 +178,7 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 				last = entry;
 			}
 			last->flags &= ~k_block_last;
+			// takes the memory out of the range, which may be used up
 			range->address += *size;
 			range->size -= *size;
 			if (range->size == 0)
@@ -196,11 +202,13 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 				block->flags = k_block_last;
 				segment->last = block;
 			}
+			// the header of the new block
 			block->segment = last->segment;
 			block->size = (WORD)(*size / k_unit);
 			block->previous_size = last->size;
 			if (!(block->flags & k_block_last))
 				(block + block->size)->previous_size = block->size;
+			// the range was the largest one: looks which is now
 			if (segment->largest_range == 0)
 			{
 				range = segment->ranges;
@@ -219,7 +227,7 @@ s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segmen
 	return 0;
 }
 
-// Frees the memory of a segment, unless the caller of RtlCreateHeap has brought it.
+// Frees the memory of a segment, unless the caller of RtlCreateHeap has brought it. Returns the kernel's status, or 0.
 // @retail 0x2d3474
 NTSTATUS WINAPI RtlpDestroyHeapSegment(s_heap_segment *segment)
 {
@@ -234,8 +242,9 @@ NTSTATUS WINAPI RtlpDestroyHeapSegment(s_heap_segment *segment)
 	return 0;
 }
 
-// Sets up a segment from `base` to `end`, of which the part up to `uncommitted` is committed. FALSE if there is no memory for
-// its first block.
+// Sets up a segment from `base` to `end`, of which the part up to `uncommitted` is committed, and makes one free block of what is
+// committed. `segment` is the place for its record. Returns FALSE if the memory has no room for a block or if no memory can be
+// committed for it.
 // @retail 0x2d3d1d
 BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, UCHAR index, ULONG flags, void *base, void *uncommitted, void *end)
 {
@@ -253,6 +262,7 @@ BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, 
 	else
 		previous_size = 0;
 	size = (WORD)(((BYTE *)first - (BYTE *)segment) >> 4);
+	// the header of the first block must be committed as well
 	if ((void *)(first + 1) >= uncommitted)
 	{
 		if ((void *)(first + 1) >= end)
@@ -287,8 +297,8 @@ BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, 
 	return TRUE;
 }
 
-// Gets a free block of at least `size` bytes from the system: from what a segment has reserved, or from a new segment if the
-// heap may grow. The block is in the free lists already. Returns 0 if both fail.
+// Gets a free block of at least `size` bytes from the kernel: from what a segment has reserved, or from a new segment if the heap
+// may grow. The block is in the free lists already. Returns 0 if both fail.
 // @retail 0x2d3e3b
 s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
 {
@@ -299,6 +309,7 @@ s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
 	BYTE index, unused_index;
 	NTSTATUS status;
 
+	// a segment that has a range of enough pages
 	page_count = (size + (PAGE_SIZE - 1)) / PAGE_SIZE;
 	bytes = page_count * PAGE_SIZE;
 	unused_index = k_heap_segments;
@@ -312,7 +323,7 @@ s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
 				block = RtlpFindAndCommitPages(heap, segment, &bytes, 0);
 				if (block != 0)
 				{
-					bytes = bytes / k_unit;
+					bytes = bytes / k_unit;      // from here on it counts units
 					block = RtlpCoalesceFreeBlocks(heap, block, &bytes, FALSE);
 					RtlpInsertFreeBlock(heap, block, bytes);
 					return block;
@@ -322,6 +333,7 @@ s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
 		else if (unused_index == k_heap_segments)
 			unused_index = index;
 	}
+	// A new segment. If the kernel does not have so much address space, asks for half of it, and so on down to what is needed.
 	if (unused_index != k_heap_segments && (heap->flags & HEAP_GROWABLE))
 	{
 		segment = 0;
@@ -346,7 +358,8 @@ s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
 			else
 				committed = heap->segment_commit;
 			status = NtAllocateVirtualMemory((void **)&segment, 0, &committed, MEM_COMMIT, PAGE_READWRITE);
-			if (NT_SUCCESS(status) && !RtlpInitializeHeapSegment(heap, segment, unused_index, 0, segment, (BYTE *)segment + committed, (BYTE *)segment + reserved))
+			if (NT_SUCCESS(status)
+				&& !RtlpInitializeHeapSegment(heap, segment, unused_index, 0, segment, (BYTE *)segment + committed, (BYTE *)segment + reserved))
 				status = STATUS_NO_MEMORY;
 			if (NT_SUCCESS(status))
 				return segment->first;
@@ -356,8 +369,9 @@ s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
 	return 0;
 }
 
-// Gives the whole pages inside a free block back to the system and puts what is left at both ends into the lists. If nothing
-// can be given back, the whole block goes into the lists.
+// Gives the whole pages inside a free block back to the kernel and puts what is left at both ends into the lists. `units` is the
+// length of the block, which is in no list. If nothing can be given back, or if the heap has its caller's `commit` function, the
+// whole block goes into the lists.
 // @retail 0x2d3fc2
 void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T units)
 {
@@ -374,6 +388,8 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 		RtlpInsertFreeBlock(heap, block, units);
 		return;
 	}
+	// The front end: `address` is the first page that can go, `leading` the units in front of it. A single unit would be too short for a
+	// free block, so one page more stays. If nothing is left in front, `previous` is the block before.
 	previous = 0;
 	segment = heap->segments[block->segment];
 	address = ((ULONG_PTR)block + (PAGE_SIZE - 1)) & ~(PAGE_SIZE - 1);
@@ -385,6 +401,7 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 	}
 	else if (block->previous_size != 0 && address == (ULONG_PTR)block)
 		previous = block - block->previous_size;
+	// The back end in the same way, with `trailing` units and the block `next`. `size` is an address until both ends are known.
 	next = 0;
 	rest = block + units;
 	size = (ULONG_PTR)rest & ~(PAGE_SIZE - 1);
@@ -416,6 +433,7 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 	RtlpDestroyUnCommittedRange(segment, range);
 	if (NT_SUCCESS(status))
 	{
+		// a range for the pages, and free blocks for what is left at the two ends
 		RtlpInsertUnCommittedPages(segment, address, size);
 		segment->uncommitted_pages += size / PAGE_SIZE;
 		if (leading != 0)

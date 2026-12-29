@@ -1,5 +1,5 @@
-// The utility drives Z: and N:, for temporary files. All titles share a number of partitions; a table on the disk says who used
-// which one last (s_cache_table). Begin with XMountUtilityDrive.
+// The utility drives Z: and N:, for temporary files. All titles share a number of partitions of the disk, the cache partitions,
+// and a table on the disk says which title has which one (s_cache_table). Begin with XMountUtilityDrive.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
@@ -9,36 +9,55 @@ extern "C"
 	void *__cdecl memmove(void *, const void *, unsigned int);
 
 	extern DWORD g_utility_drive_entry;                       // the entry of the cache table that drive Z: uses; -1 before it is mounted
-	extern OBJECT_STRING g_whole_disk;                        // "\\Device\\Harddisk0\\partition0"
-	extern DWORD g_secondary_drive_entry;                     // the same for the secondary drive; -1 if there is none
+	extern OBJECT_STRING g_whole_disk;                        // "\\Device\\Harddisk0\\partition0": the whole disk
+	extern DWORD g_secondary_drive_entry;                     // the entry of the cache table that drive N: uses; -1 if it is not mounted
 	extern OBJECT_STRING g_drive_z;                           // "\\??\\Z:", the utility drive
 	extern OBJECT_STRING g_drive_n;                           // "\\??\\N:", the secondary utility drive
 }
 
-#define CLUSTER_SIZE (0x4000 << (EXECUTABLE->flags >> k_executable_cluster_shift))   // of the utility drives, in bytes
+// The bytes in a cluster of a utility drive, as the title's executable wants them
+#define CLUSTER_SIZE (0x4000 << (EXECUTABLE->flags >> k_executable_cluster_shift))
 #define k_partition_path "\\Device\\Harddisk0\\Partition%d\\"
-
 #define k_no_entry 0xffffffff
 
-// Chooses the partition for the utility drive and notes it in the table on the disk. The title keeps the one that it had; else
-// it gets one that no valid entry names, else the one used longest ago. `format` says whether that must be formatted. If the content
-// is `temporary`, the title's entry goes to the end of the table and is not valid, so the partition is the next to be taken.
+// Opens the whole disk, for the table of the cache partitions. The caller closes it. Returns the kernel's status.
+__forceinline NTSTATUS open_whole_disk(HANDLE *disk, IO_STATUS_BLOCK *io)
+{
+	OBJECT_ATTRIBUTES attributes;
+	InitializeObjectAttributes(&attributes, &g_whole_disk, OBJ_CASE_INSENSITIVE, 0, 0);
+	return NtOpenFile(disk, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, io, k_share_read_write, FILE_SYNCHRONOUS_IO_ALERT);
+}
+
+// Says whether one of the `count` entries is valid and names this cache partition.
+__forceinline BOOL is_taken(s_cache_partition *entries, DWORD count, DWORD partition)
+{
+	DWORD i;
+	for (i = 0; i < count; i++)
+		if (entries[i].valid && entries[i].partition == partition)
+			break;
+	return i != count;
+}
+
+// Chooses the cache partition for drive Z: and notes the choice in the table on the disk. The title keeps the partition that it
+// had. Else it gets the last one that no valid entry names, or if there is none, the one of the last entry, which was used
+// longest ago. `result` is the number of the partition on the disk, and `format` says whether it must be formatted because the
+// title did not have it before. With `temporary` the title's entry goes to the end of the table and is not valid, so that another
+// title can take the partition; else it goes to the front. Returns the status of opening and reading the disk. That the table
+// could not be written is not noticed.
 // @retail 0x2d592c
 NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *format)
 {
 	BYTE sector[k_sector_size];
 	s_cache_table *table = (s_cache_table *)sector;
 	s_cache_partition *entries = table->entries;
-	OBJECT_ATTRIBUTES attributes;
 	IO_STATUS_BLOCK io;
 	LARGE_INTEGER offset;
 	HANDLE disk;
 	NTSTATUS status;
 	DWORD title_id = EXECUTABLE->certificate->title_id;
-	DWORD count, last, partition, found, i, p;
+	DWORD count, last, partition, replaced, i, candidate;
 
-	InitializeObjectAttributes(&attributes, &g_whole_disk, OBJ_CASE_INSENSITIVE, 0, 0);
-	status = NtOpenFile(&disk, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, k_share_read_write, FILE_SYNCHRONOUS_IO_ALERT);
+	status = open_whole_disk(&disk, &io);
 	if (NT_SUCCESS(status))
 	{
 		offset.LowPart = k_cache_table_offset;
@@ -46,7 +65,9 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 		status = NtReadFile(disk, 0, 0, 0, &io, sector, sizeof(sector), &offset);
 		if (NT_SUCCESS(status))
 		{
-			found = HalDiskCachePartitionCount - 1;   // the entry that makes room; as in the original not limited to k_cache_partitions
+			// the entry that makes room for the new one: the title's own, or else the last; as in the original not limited to k_cache_partitions
+			replaced = HalDiskCachePartitionCount - 1;
+			// a table that is not right begins anew
 			if (table->magic != k_cache_table_magic || table->end != k_cache_table_end || table->version != k_cache_table_version)
 			{
 				memset(table, 0, sizeof(sector));
@@ -59,26 +80,25 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 			if (count > k_cache_partitions)
 				count = k_cache_partitions;
 			last = count - 1;
-			partition = 0;
+			partition = 0;                   // none yet
+			// the partition that the title has already
 			for (i = 0; i < count; i++)
 			{
 				if (title_id == entries[i].title_id && entries[i].valid)
 				{
 					partition = entries[i].partition + k_first_cache_partition;
-					found = i;
+					replaced = i;
 					*format = FALSE;
 					break;
 				}
 			}
 			if (partition == 0)
 			{
-				for (p = 0; p < count; p++)
+				// the last one that no valid entry names
+				for (candidate = 0; candidate < count; candidate++)
 				{
-					for (i = 0; i < count; i++)
-						if (entries[i].valid && entries[i].partition == p)
-							break;
-					if (i == count)
-						partition = p + k_first_cache_partition;
+					if (!is_taken(entries, count, candidate))
+						partition = candidate + k_first_cache_partition;
 				}
 				if (partition == 0)
 					partition = entries[last].partition + k_first_cache_partition;
@@ -86,11 +106,12 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 			if (partition >= count + k_first_cache_partition)
 				partition = count + k_first_cache_partition - 1;
 			*result = partition;
+			// moves the entries between the two places by one and writes the title's entry into its new place
 			g_utility_drive_entry = temporary ? last : 0;
-			if (g_utility_drive_entry < found)
-				memmove(&entries[1], &entries[0], found * sizeof(entries[0]));
-			else if (g_utility_drive_entry > found)
-				memmove(&entries[found], &entries[found + 1], (last - found) * sizeof(entries[0]));
+			if (g_utility_drive_entry < replaced)
+				memmove(&entries[1], &entries[0], replaced * sizeof(entries[0]));
+			else if (g_utility_drive_entry > replaced)
+				memmove(&entries[replaced], &entries[replaced + 1], (last - replaced) * sizeof(entries[0]));
 			entries[g_utility_drive_entry].title_id = title_id;
 			entries[g_utility_drive_entry].partition = partition - k_first_cache_partition;
 			entries[g_utility_drive_entry].valid = temporary == 0;
@@ -101,8 +122,9 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 	return status;
 }
 
-// Connects drive Z: with a partition for temporary files, which is formatted if `format` is set, if another title had it or if
-// it is not usable. FALSE on failure.
+// Connects drive Z: with a partition for temporary files. The partition is formatted if `format` is set, if the title did not
+// have it before, or if it cannot be used. With `format` the title's entry in the table is only temporary, as the content is not
+// kept anyway. Returns FALSE on failure.
 // @retail 0x2d5b77
 extern "C" BOOL WINAPI XMountUtilityDrive(BOOL format)
 {
@@ -127,7 +149,7 @@ extern "C" BOOL WINAPI XMountUtilityDrive(BOOL format)
 		OBJECT_STRING root, volume;
 		RtlInitAnsiString(&root, path);
 		RtlInitAnsiString(&volume, path);
-		volume.Length--;
+		volume.Length--;                     // the same without the backslash
 		if (format)
 		{
 			result = XapiFormatFATVolumeEx(&volume, cluster_size);
@@ -152,7 +174,7 @@ done:
 	return result;
 }
 
-// Formats drive Z: again. FALSE on failure, and if it is not mounted.
+// Formats drive Z: once more. Returns FALSE on failure, also if the drive is not connected.
 // @retail 0x2d5c7c
 extern "C" BOOL WINAPI XFormatUtilityDrive(void)
 {
@@ -182,8 +204,10 @@ extern "C" BOOL WINAPI XFormatUtilityDrive(void)
 	return XapiFormatFATVolumeEx(&target, CLUSTER_SIZE);
 }
 
-// Connects drive N: with a second partition for temporary files and formats it. Its entry in the table is not valid, so the next title
-// that needs a partition can take it. Drive Z: must be mounted already. FALSE on failure.
+// Connects drive N: with a second partition for temporary files, which is always formatted. It is the last one, other than that
+// of drive Z:, that no valid entry of the table names, or if there is none, the one of the last entry. The new entry is not
+// valid, so that another title can take the partition. Drive Z: must be connected already. Returns FALSE on failure. That the
+// table could not be written is not noticed.
 // @retail 0x2d5d0a
 extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 {
@@ -195,19 +219,17 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 		BYTE sector[k_sector_size];
 		s_cache_table *table = (s_cache_table *)sector;
 		s_cache_partition *entries = table->entries;
-		OBJECT_ATTRIBUTES attributes;
 		LARGE_INTEGER offset;
 		HANDLE disk;
 		DWORD title_id = EXECUTABLE->certificate->title_id;
-		DWORD count, last, primary, p, i;
+		DWORD count, last, primary, candidate, i;   // `primary`: the partition of drive Z:, counted from 0 like `candidate`
 
 		if (g_utility_drive_entry == k_no_entry)
 		{
 			XapiSetLastNTError(STATUS_UNSUCCESSFUL);
 			return FALSE;
 		}
-		InitializeObjectAttributes(&attributes, &g_whole_disk, OBJ_CASE_INSENSITIVE, 0, 0);
-		status = NtOpenFile(&disk, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, k_share_read_write, FILE_SYNCHRONOUS_IO_ALERT);
+		status = open_whole_disk(&disk, &io);
 		if (NT_SUCCESS(status))
 		{
 			offset.LowPart = k_cache_table_offset;
@@ -222,17 +244,15 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 				if (table->magic == k_cache_table_magic && table->end == k_cache_table_end && table->version == k_cache_table_version)
 				{
 					primary = entries[g_utility_drive_entry].partition;
-					for (p = 0; p < count; p++)
+					for (candidate = 0; candidate < count; candidate++)
 					{
-						if (primary != p)
+						if (primary != candidate)
 						{
-							for (i = 0; i < count; i++)
-								if (entries[i].valid && entries[i].partition == p)
-									break;
-							if (i == count)
-								partition = p + k_first_cache_partition;
+							if (!is_taken(entries, count, candidate))
+								partition = candidate + k_first_cache_partition;
 						}
 					}
+					// the last entry is for drive N:, or the one before it if drive Z: has the last
 					if (g_utility_drive_entry == last)
 						g_secondary_drive_entry = last - 1;
 					else
@@ -259,7 +279,7 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 		_snprintf(path, sizeof(path), k_partition_path, partition);
 		RtlInitAnsiString(&root, path);
 		RtlInitAnsiString(&volume, path);
-		volume.Length--;
+		volume.Length--;                     // the same without the backslash
 		if (XapiFormatFATVolumeEx(&volume, cluster_size))
 		{
 			status = XapiValidateDiskPartitionEx(&root, cluster_size);

@@ -1,4 +1,5 @@
-// Finding installed content on the disk: begin with XFindFirstContent. XFindClose also ends a search for saved games.
+// Finding installed content on the disk: begin with XFindFirstContent. The name of a piece of content stands in its signed file
+// in several languages, and XapiGetLocalizedMetadataValue finds the right one. XFindClose also ends a search for saved games.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 #include "layout_checks.h"
@@ -23,10 +24,13 @@ extern "C"
 
 #define k_content_name_length 16               // the folder's name is the content's number in hexadecimal digits
 
-#define k_line_buffer 141                      // characters; longer lines are skipped
-#define k_seen_default 1                       // which sections have come
-#define k_seen_language 2
-#define k_has_value 4
+#define k_line_buffer 141                      // characters; a line that does not fit with its end is skipped
+#define k_language_limit 19                    // as in the original: g_language_codes has only 9 languages
+
+// what XapiGetLocalizedMetadataValue has found so far
+#define k_seen_default 1                       // the section "[Default]" has begun
+#define k_seen_language 2                      // that of the language has begun
+#define k_has_value 4                          // the value is there, but only that of "[Default]"
 
 struct s_find_content                        // 0x114 bytes
 {
@@ -46,28 +50,30 @@ struct s_find_other                          // nothing in this library makes on
 };
 CHECK_SIZE(s_find_other, 0x10);
 
-// Finds the value of `name` in a text with lines "name=value" in the sections "[Default]" and "[<language>]"; the language's
-// value wins. `left` is the text's length in bytes and is counted down, `count` the room in `value` in characters, and language
-// 0 means the owner's. FALSE if the name does not occur; `value` can be written all the same.
+// Finds the value of `name` in a text with lines "name=value" in the sections "[Default]" and "[<language>]". The language's
+// value wins. `left` is the length of the text in bytes and is counted down, `count` the room in `value` in characters, and
+// `language` 0 means the owner's language. Returns FALSE if the name does not occur; `value` can be written all the same. As in
+// the original, returns FALSE also if only "[Default]" has the name and another section follows after both.
 // @retail 0x3303f9
 extern "C" BOOL WINAPI XapiGetLocalizedMetadataValue(HANDLE file, DWORD *left, DWORD language, const WCHAR *name, WCHAR *value, int count)
 {
 	WCHAR buffer[k_line_buffer + 1];
 	WCHAR section[10];
 	DWORD read;
-	DWORD found = 0;
+	DWORD seen = 0;
 	BOOL in_section = FALSE;
 	BOOL cut = FALSE;                        // the beginning of this line is lost
-	BOOL last = FALSE;
+	BOOL at_end = FALSE;
 	const WCHAR *other_section;
 	DWORD name_length;
 	WCHAR *fill, *next, *line, *text;
 	int length;
 	DWORD room;
 
+	// the names of the sections. Without a language only "[Default]" counts, as if it were the language's
 	if (language == 0)
 		language = XGetLanguage();
-	if (language != 0 && language <= 19)     // as in the original: the table has only nine
+	if (language != 0 && language <= k_language_limit)
 	{
 		const WCHAR *code = &g_language_codes[language * 2];
 		section[0] = '[';
@@ -79,13 +85,14 @@ extern "C" BOOL WINAPI XapiGetLocalizedMetadataValue(HANDLE file, DWORD *left, D
 	else
 	{
 		wcscpy(section, L"[Default]");
-		found = k_seen_language;
+		seen = k_seen_language;
 	}
 	other_section = language == k_language_japanese ? L"[JP]" : 0;      // besides "[JA]"
 	name_length = wcslen(name);
 	fill = buffer;
 	for (;;)
 	{
+		// reads on behind what is in the buffer. If no line ended in a full buffer, drops it all
 		room = &buffer[k_line_buffer] - fill;
 		line = buffer;
 		if (room == 0)
@@ -104,9 +111,10 @@ extern "C" BOOL WINAPI XapiGetLocalizedMetadataValue(HANDLE file, DWORD *left, D
 			next = buffer;
 		else
 		{
-			last = TRUE;
+			at_end = TRUE;                   // what is left is the last line
 			next = fill;
 process:
+			// one line: it goes from `line` to `next`, where its end stands
 			*next = 0;
 			length = next - line;
 			next += 2;
@@ -114,18 +122,17 @@ process:
 				cut = FALSE;
 			else if (*line == '[')
 			{
-				// as in the original: FALSE also if "[Default]" had a value and only the language's section did not
-				if ((found & (k_seen_default | k_seen_language)) == (k_seen_default | k_seen_language))
+				if ((seen & (k_seen_default | k_seen_language)) == (k_seen_default | k_seen_language))
 					return FALSE;
 				in_section = FALSE;
 				if (_wcsicmp(line, L"[Default]") == 0)
 				{
-					found |= k_seen_default;
+					seen |= k_seen_default;
 					in_section = TRUE;
 				}
 				else if (_wcsicmp(line, section) == 0 || (other_section != 0 && _wcsicmp(line, other_section) == 0))
 				{
-					found |= k_seen_language;
+					seen |= k_seen_language;
 					in_section = TRUE;
 				}
 			}
@@ -140,27 +147,30 @@ process:
 						length = count - 1;
 					memcpy(value, text, length * 2);
 					value[length] = 0;
-					if (found & k_seen_language)
+					if (seen & k_seen_language)
 						return TRUE;
-					found |= k_has_value;
+					seen |= k_has_value;
 				}
 			}
 		}
-		if (last)
-			return (found >> 2) & 1;
+		if (at_end)
+			return (seen & k_has_value) != 0;
+		// looks for the end of the next line
 		line = next;
 		for (; next <= fill - 2; next++)
 			if (wcsncmp(next, k_line_end, 2) == 0)
 				break;
 		if (next <= fill - 2)
 			goto process;
+		// what is left is the beginning of a line: moves it to the front
 		memmove(buffer, line, (BYTE *)fill - (BYTE *)line);
 		fill -= line - buffer;
 	}
 }
 
-// Adds to a found folder what its signed file says: offering, kind and name. FALSE if this is no usable content, or if none of
-// its bits is in `kind_bits`; 0 accepts all. The signature is not checked.
+// Adds to a found folder what its signed file says: offering, kind and name. `directory` is the path of the folder in which it
+// was found, with a backslash at the end. Returns FALSE if this is no usable content, if it has no name, or if none of its kind
+// bits is in `kind_bits`, where 0 accepts all. The signature is not checked.
 // @retail 0x330659
 extern "C" BOOL WINAPI XapiFillInContentData(s_find_content_data *data, DWORD kind_bits, const char *directory, DWORD directory_length)
 {
@@ -219,8 +229,23 @@ extern "C" BOOL WINAPI XapiFillInContentData(s_find_content_data *data, DWORD ki
 	return valid;
 }
 
-// Finds the first piece of content below `root`, which ends with a backslash. Returns INVALID_HANDLE_VALUE if there is none.
-// XFindClose ends the search.
+// Goes on with a search until a folder is content that fits, and fills in `data`. Returns FALSE if there is none. The numbers
+// come by reference only for the compiler.
+__forceinline BOOL find_next_usable(const HANDLE &find, s_find_content_data *data, const DWORD &kind_bits, const char *directory,
+	const DWORD &directory_length)
+{
+	BOOL more = FindNextFileA(find, &data->file);
+	while (more)
+	{
+		if (XapiFillInContentData(data, kind_bits, directory, directory_length))
+			break;
+		more = FindNextFileA(find, &data->file);
+	}
+	return more;
+}
+
+// Finds the first piece of content below `root`, which ends with a backslash, and fills in `data`. `kind_bits` is as for
+// XapiFillInContentData. Returns a handle for XFindNextContent and XFindClose, or INVALID_HANDLE_VALUE if there is none.
 // @retail 0x33080a
 extern "C" HANDLE WINAPI XFindFirstContent(const char *root, DWORD kind_bits, s_find_content_data *data)
 {
@@ -241,13 +266,7 @@ extern "C" HANDLE WINAPI XFindFirstContent(const char *root, DWORD kind_bits, s_
 	{
 		if (!XapiFillInContentData(data, kind_bits, path, length))
 		{
-			more = FindNextFileA(find, &data->file);
-			while (more)
-			{
-				if (XapiFillInContentData(data, kind_bits, path, length))
-					break;
-				more = FindNextFileA(find, &data->file);
-			}
+			more = find_next_usable(find, data, kind_bits, path, length);
 			if (!more)
 			{
 				CloseHandle(find);
@@ -255,6 +274,7 @@ extern "C" HANDLE WINAPI XFindFirstContent(const char *root, DWORD kind_bits, s_
 				SetLastError(ERROR_NO_MORE_FILES);
 			}
 		}
+		// the handle for the caller is a record with that of the kernel
 		if (find != INVALID_HANDLE_VALUE)
 		{
 			content = (s_find_content *)title_allocate_012280(sizeof(*content), k_memory_attributes);
@@ -278,22 +298,15 @@ extern "C" HANDLE WINAPI XFindFirstContent(const char *root, DWORD kind_bits, s_
 	return find;
 }
 
-// Finds the next piece of content. FALSE if there is none.
+// Finds the next piece of content of a search. Returns FALSE if there is none.
 // @retail 0x33095a
 extern "C" BOOL WINAPI XFindNextContent(s_find_content *content, s_find_content_data *data)
 {
-	BOOL more = FindNextFileA(content->find, &data->file);
-	while (more)
-	{
-		if (XapiFillInContentData(data, content->kind_bits, content->directory, content->directory_length))
-			break;
-		more = FindNextFileA(content->find, &data->file);
-	}
-	return more;
+	return find_next_usable(content->find, data, content->kind_bits, content->directory, content->directory_length);
 }
 
-// Ends a search for content, for saved games, or one of the other two kinds, which nothing in this library begins. FALSE if the
-// handle is of no known kind.
+// Ends a search for content, for saved games, or one of the other two kinds, which nothing in this library begins. Returns FALSE
+// if the handle is of no known kind or cannot be closed.
 // @retail 0x331276
 extern "C" BOOL WINAPI XFindClose(void *find)
 {

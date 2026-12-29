@@ -204,7 +204,7 @@ address,name,what it holds
 411aac,g_content_metadata_name,"\\ContentMeta.xbx": the signed file in each folder of content
 411c84,g_drive_z,"\\??\\Z:"; the utility drive
 411c8c,g_drive_n,"\\??\\N:"; the secondary utility drive
-411cb4,g_whole_disk,"\\Device\\Harddisk0\\partition0"
+411cb4,g_whole_disk,"\\Device\\Harddisk0\\partition0": the whole disk
 411ec8,g_havok_callbacks_members,the settings that CinfoFunctions declares
 411f28,g_havok_descriptor_members,the settings that hkClass declares
 411fa8,g_havok_type_descriptor_callback_table,Lists the callbacks that create type descriptors and export their descriptions
@@ -483,38 +483,38 @@ address,name,what it holds
 452848,g_simulation_entity_device_methods,virtual functions of g_simulation_entity_device
 4536c4,g_text_new_line,
 453760,g_havok_abstract_allocator_methods,virtual functions of the abstract allocator: all of them end the program
-461180,g_runtime_initializers,functions that run first at the start
-46118c,g_runtime_initializers_end,end of that table
-461190,g_cpp_initializers,constructors of global objects
-461810,g_cpp_initializers_end,end of that table
-461814,g_c_initializers,functions that start parts of the C library
-46182c,g_c_initializers_end,end of that table
+461180,g_runtime_initializers,functions that _rtinit calls; first of all
+46118c,g_runtime_initializers_end,the end of g_runtime_initializers
+461190,g_cpp_initializers,constructors of global objects; which _cinit calls
+461810,g_cpp_initializers_end,the end of g_cpp_initializers
+461814,g_c_initializers,functions that start parts of the C library; which _cinit calls
+46182c,g_c_initializers_end,the end of g_c_initializers
 461830,g_c_terminators,functions that end parts of the C library; not called by a quick exit
 461838,g_c_terminators_end,end of that table
 46183c,g_last_terminators,functions that are called at every exit
 461844,g_last_terminators_end,end of that table
-461848,g_launch_hooks,functions that take over XLaunchNewImageA
-461850,g_launch_hooks_end,end of that table
+461848,g_launch_hooks,functions that do the work of XLaunchNewImageA in its place
+461850,g_launch_hooks_end,the end of g_launch_hooks
 461860,g_physical_protections,by k_attribute_protection_shift: read only; writable without cache; writable; writable with write combining
-461870,g_dashboard_partition,"\\Device\\Harddisk0\\Partition2\\"
+461870,g_dashboard_partition,"\\Device\\Harddisk0\\Partition2\\": the partition of the dashboard
 461890,g_update_path_format,"\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
 4618c0,g_drive_y,"\\??\\Y:"; the partition of the dashboard
 4618c8,g_drive_d,"\\??\\D:"; where the title was started from
-4618d0,g_cdrom_device,"\\Device\\CdRom0"
-4618d8,g_data_partition,"\\Device\\Harddisk0\\partition1\\"
+4618d0,g_cdrom_device,"\\Device\\CdRom0": the disc drive
+4618d8,g_data_partition,"\\Device\\Harddisk0\\partition1\\": the data of all titles
 4618e0,g_drive_t,"\\??\\T:"; the title's own data
-4618e8,g_title_data_directory,"\\Device\\Harddisk0\\partition1\\TDATA"
+4618e8,g_title_data_directory,"\\Device\\Harddisk0\\partition1\\TDATA": has a folder with the data of each title
 4618f0,g_drive_u,"\\??\\U:"; the saved games
-4618f8,g_user_data_directory,"\\Device\\Harddisk0\\partition1\\UDATA"
+4618f8,g_user_data_directory,"\\Device\\Harddisk0\\partition1\\UDATA": has a folder with the saved games of each title
 461900,g_thread_notify_lock,guards g_thread_notify_list
 46191c,g_thread_notify_list,the routines that are called when a thread begins or ends
 461924,g_drive_w,"\\??\\W:"; the data of another title
-461d60,g_heap_segment_reserve,default: bytes that a new segment of a heap reserves
-461d64,g_heap_segment_commit,default: bytes of it that are committed at once
-461d68,g_heap_decommit_total_threshold,default: with so many bytes free; freed pages go back to the kernel
-461d6c,g_heap_decommit_block_threshold,default: only from blocks of at least so many bytes
+461d60,g_heap_segment_reserve,default: bytes of address space of a new segment
+461d64,g_heap_segment_commit,default: bytes of a new segment that are committed at once
+461d68,g_heap_decommit_total_threshold,default: pages go back to the kernel only if so many bytes of the heap are free
+461d6c,g_heap_decommit_block_threshold,default: only a free block of at least so many bytes gives pages back to the kernel
 461d80,g_utility_drive_entry,the entry of the cache table that drive Z: uses; -1 before it is mounted
-461d84,g_secondary_drive_entry,the same for the secondary drive; -1 if there is none
+461d84,g_secondary_drive_entry,the entry of the cache table that drive N: uses; -1 if it is not mounted
 461d88,g_shutdown_registration,makes the kernel call XapiShutdownNotification
 461d98,g_disk_idle_event,set when the disk channel has come to rest
 461de0,g_havok_base_type_descriptor_name,Type name string passed to the root Havok type descriptor
@@ -577,9 +577,9 @@ address,name,what it holds
 462de8,g_utf16_last,0x10ffff; the last character of UTF-16
 462dec,g_utf16_half_shift,10: bits in each half of a pair
 462df0,g_utf16_pair_base,0x10000; the first character that needs a pair
-462df4,g_utf16_half_mask,0x3ff
-462df8,g_utf16_first_half,0xd800
-462dfc,g_utf16_second_half,0xdc00
+462df4,g_utf16_half_mask,0x3ff: the bits of one half
+462df8,g_utf16_first_half,0xd800: the marks of the first half of a pair
+462dfc,g_utf16_second_half,0xdc00: the marks of the second half of a pair
 462fd0,g_low_pass_8k,low-pass filters in front of the pitch search
 462fe4,g_low_pass_11k,
 462ff8,g_low_pass_16k,
@@ -1325,12 +1325,12 @@ address,name,what it holds
 55f0e0,g_power_down_dpc,runs XapiAutoPowerDownTimeout
 55f100,g_power_down_timer,time until the console switches itself off
 55f128,g_power_down_wanted,the owner has chosen that the console switches itself off
-55f12c,g_power_down_setting_failed,that setting could not be read
-55f130,g_heap_debug_flags,HEAP_DEBUG_ flags; nothing in this library sets them
-55f134,g_unhandled_exception_filter,the title's filter; or 0
+55f12c,g_power_down_setting_failed,the setting for g_power_down_wanted could not be read
+55f130,g_heap_debug_flags,k_heap_debug_ flags; nothing in this library sets them
+55f134,g_unhandled_exception_filter,the title's filter for exceptions that nobody handles; or 0
 55f138,g_thread_storage_size,bytes for the variables of a thread; with 4 for the pointer in front
-55f140,g_original_code_selector,before its limit was lowered; 0 if it was not
-55f148,g_process_heap,the heap behind LocalAlloc
+55f140,g_original_code_descriptor,that of the kernel's code segment before its limit was lowered; 0 if it was not
+55f148,g_process_heap,the heap behind LocalAlloc; which start-up makes
 55f160,g_root_exponents,x ^ (-1/4) for each exponent of a float; made by make_root_tables
 55f560,g_root_mantissas,x ^ (-1/4) for the upper 12 bits of the mantissa; made by make_root_tables
 563560,g_transform_without_sse,not 0 = the codec takes fourier_transform instead of fourier_transform_sse

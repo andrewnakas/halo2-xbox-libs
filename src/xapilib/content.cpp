@@ -10,21 +10,22 @@ extern "C"
 	extern const char g_content_metadata_name[];              // "\\ContentMeta.xbx": the signed file in each folder of content
 }
 
-#define k_read_at_once 512
-#define k_copy_at_once 0x4000
+#define k_read_at_once 512                     // bytes
+#define k_copy_at_once 0x4000                  // bytes
 
 #define k_content_options_version 1
 #define k_title_id_at 0x24                     // in an s_content_header
-#define k_options_signed 12                    // bytes
+#define k_options_signed 12                    // so many bytes of the options are part of their digest
 
 #define k_install_unchecked 1                  // flags of XInstallContentSignaturesEx: do not check the signature that is there
 #define k_install_usable 2                     // the content is complete: sets k_content_usable
 
-#define k_loaded_content_head 0x98             // bytes of an s_loaded_content in front of the signatures
+#define k_loaded_content_head 0x98             // bytes of an s_loaded_content in front of files_data
 
-#define k_first_read 0x1c                      // bytes of the head that are read first: up to the length of the rest
+#define k_first_read 0x1c                      // bytes of an s_content_header that are read first: up to header_size
 
-// The path of the signed file of a folder of content. `path` must have room for 16 characters more than `directory`.
+// Writes the path of the signed file of a folder of content to `path`, which must have room for 16 characters more than
+// `directory`.
 // @retail 0x2d28db
 void WINAPI XapiComputeContentMetadataFileName(const char *directory, char *path)
 {
@@ -33,16 +34,17 @@ void WINAPI XapiComputeContentMetadataFileName(const char *directory, char *path
 	strcpy(path + length, g_content_metadata_name);
 }
 
-// The key for the signatures of a title's content, k_digest_size bytes. It is made from the key of the console's disk, so content
-// works on this console only.
+// Makes the key for the signatures of a title's content, k_digest_size bytes. It is made from the key of the console's disk, so
+// signed content works on this console only.
 // @retail 0x2d2919
 void WINAPI XComputeContentSignatureKey(DWORD title_id, BYTE *key)
 {
 	XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), &title_id, sizeof(title_id), 0, 0, key);
 }
 
-// Signs the head of a signed file, from `magic` on; what is longer than an s_content_header is read from the file, from its
-// present position on. `title_id` 0 means the title that the head names. FALSE if reading fails.
+// Computes the signature of the head of a signed file and writes it to `digest`. It covers the head from `magic` on. What is
+// longer than an s_content_header is read from the file, from its present position on; with `file` 0 only the record counts.
+// `title_id` 0 means the title that the head names. Returns FALSE if reading fails.
 // @retail 0x2d2938
 BOOL WINAPI XapiComputeContentHeaderSignature(HANDLE file, DWORD title_id, s_content_header *header, BYTE *digest)
 {
@@ -85,9 +87,9 @@ BOOL WINAPI XapiComputeContentHeaderSignature(HANDLE file, DWORD title_id, s_con
 	return TRUE;
 }
 
-// Reads the head of a signed file and, if `verify` is set, checks its signature. A head shorter than an s_content_header is filled
-// up with 0. FALSE on failure: ERROR_INVALID_DATA if the magic number is wrong, ERROR_ACCESS_DENIED if the signature is wrong,
-// another error if the file is too short or cannot be read.
+// Reads the head of a signed file and, if `verify` is set, checks its signature. A head shorter than an s_content_header is
+// filled up with 0. Returns FALSE on failure: with ERROR_INVALID_DATA if the magic number is wrong, with ERROR_ACCESS_DENIED if
+// the signature is wrong, and with another error if the file is too short or cannot be read.
 // @retail 0x2d2a1d
 BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL verify, s_content_header *header)
 {
@@ -142,8 +144,9 @@ done:
 	return result;
 }
 
-// Reads the options of content, if it has any, and calculates a digest over the head from the title id on and the first 12 bytes of
-// them. FALSE with ERROR_INVALID_DATA if they cannot be read or are not as expected; TRUE without options.
+// Reads the options of content, if it has any, and calculates a digest over the head from the title id on and the first
+// k_options_signed bytes of the options. Returns TRUE also without options, and FALSE with ERROR_INVALID_DATA if they cannot be
+// read or are not as expected.
 // @retail 0x2d2afe
 extern "C" BOOL WINAPI XapiVerifyAndLoadOptionalSectionData(HANDLE file, s_content_header *header, s_loaded_content *content)
 {
@@ -175,8 +178,8 @@ failed:
 	return FALSE;
 }
 
-// The title whose data drive W: shows: the last eight digits of the folder that the drive is connected with. 0 if there is
-// none.
+// Returns the id of the title whose data drive W: shows. The drive is connected with a folder that is named by the eight
+// hexadecimal digits of the id. Returns 0 if there is no such drive or if the folder has another name.
 // @retail 0x2d2bbf
 extern "C" DWORD WINAPI XapipGetAlternateTitleID(void)
 {
@@ -217,9 +220,8 @@ extern "C" DWORD WINAPI XapipGetAlternateTitleID(void)
 	return 0;
 }
 
-// The folder for a piece of content, on T: for this title (or `title_id` 0) and on W: for the one that is connected there. `path`
-// needs 23 bytes.
-// FALSE with ERROR_ACCESS_DENIED for any other title.
+// Writes the path of the folder for a piece of content to `path`, which needs 23 bytes. It is on T: for this title (or `title_id`
+// 0) and on W: for the title that is connected there. Returns FALSE with ERROR_ACCESS_DENIED for any other title.
 // @retail 0x2d2c8f
 extern "C" BOOL WINAPI XGetContentInstallLocationFromIDs(DWORD title_id, ULARGE_INTEGER offering, char *path)
 {
@@ -238,9 +240,9 @@ extern "C" BOOL WINAPI XGetContentInstallLocationFromIDs(DWORD title_id, ULARGE_
 	return TRUE;
 }
 
-// Copies a signed file and signs it again for this console and for `title_id`, where 0 means this title; without `source_path` the
-// target itself is signed again. `flags` are k_install_ flags. FALSE on failure; a copy that was begun is deleted then, unless the
-// signing itself failed.
+// Signs a signed file again for this console and for `title_id`, where 0 means this title. With `source_path` that file is copied
+// to `target_path` first, else the target itself is signed. `flags` are k_install_ flags. Returns FALSE on failure. A copy that
+// was begun is deleted then, unless the signing itself failed.
 // @retail 0x2d2ce1
 extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, const char *source_path, const char *target_path, DWORD flags)
 {
@@ -254,6 +256,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 	void *buffer = 0;
 	BOOLEAN remove;
 
+	// copies the file, or opens the one that is there
 	if (source_path != 0)
 	{
 		source = CreateFileA(source_path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
@@ -293,6 +296,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 		if (target == INVALID_HANDLE_VALUE)
 			goto leave;
 	}
+	// the new head: title, flag and signature
 	if (!XapiLoadContentMetadataHeader(target, 0, ~flags & k_install_unchecked, &header))
 		goto remove;
 	header.title_id = title_id != 0 ? title_id : EXECUTABLE->certificate->title_id;
@@ -305,6 +309,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 	if (!XapiComputeContentHeaderSignature(target, 0, &header, header.signature))
 		return FALSE;                        // as in the original: the target stays open
 	{
+		// writes it over the old one
 		offset.QuadPart = 0;
 		DWORD size = header.header_size;
 		if (size > sizeof(header))
@@ -319,6 +324,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 	NtClose(target);
 	target = INVALID_HANDLE_VALUE;
 	result = TRUE;
+	// closes what is still open; a target that is open here is not finished
 done:
 	if (source != INVALID_HANDLE_VALUE)
 		CloseHandle(source);
@@ -327,7 +333,7 @@ done:
 remove:
 	if (target != INVALID_HANDLE_VALUE)
 	{
-		if (source_path != 0)
+		if (source_path != 0)                // only a copy is deleted; whether that works is not looked at
 		{
 			remove = TRUE;
 			NtSetInformationFile(target, &io, &remove, sizeof(remove), FileDispositionInformation);
@@ -338,7 +344,7 @@ leave:
 	return result;
 }
 
-// The same for the signed file of a folder.
+// Signs the signed file in the folder `directory` again, as XInstallContentSignaturesWithFileName does with a path.
 // @retail 0x2d2ef9
 extern "C" BOOL WINAPI XInstallContentSignaturesEx(DWORD title_id, const char *source_path, const char *directory, DWORD flags)
 {
@@ -347,7 +353,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesEx(DWORD title_id, const char *s
 	return XInstallContentSignaturesWithFileName(title_id, source_path, path, flags);
 }
 
-// Deletes a folder of content, its signed file first. FALSE if the folder could not be deleted.
+// Deletes a folder of content, its signed file first. Returns FALSE if the folder could not be deleted.
 // @retail 0x2d2f2a
 extern "C" BOOL WINAPI XRemoveContent(const char *directory)
 {
@@ -361,9 +367,9 @@ extern "C" BOOL WINAPI XRemoveContent(const char *directory)
 	return FALSE;
 }
 
-// Loads the signatures of a piece of content and checks them; `title_id` 0 means this title. Returns 0 on failure:
-// ERROR_FILE_NOT_FOUND if the content is not usable or has no signatures; if their digest is wrong, no error is set. The caller
-// frees them with XCloseContentSignatures.
+// Checks a signed file and loads the signatures of its content. `title_id` 0 means this title. The caller frees the result with
+// XCloseContentSignatures. Returns 0 on failure: with ERROR_FILE_NOT_FOUND if the content is not usable or has no signatures, and
+// without setting an error if their digest is wrong.
 // @retail 0x2d2f6d
 extern "C" s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD title_id, const char *path)
 {
@@ -384,6 +390,7 @@ extern "C" s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD tit
 		SetLastError(ERROR_FILE_NOT_FOUND);
 		goto failed;
 	}
+	// one block for the options and the signatures
 	content = (s_loaded_content *)title_allocate_012280(header.files.size + k_loaded_content_head, k_memory_attributes);
 	if (content == 0)
 	{
@@ -400,7 +407,7 @@ extern "C" s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD tit
 	overlapped.Offset = header.files.offset;
 	if (!ReadFile(file, content->files, header.files.size, &read, &overlapped) || header.files.size != read)
 		goto failed;
-	content->field_4 = (BYTE *)content->files + content->files[2];
+	content->field_4 = (BYTE *)content->files + content->files[2];      // see s_loaded_content
 	content->field_8 = (BYTE *)content->files + content->files[2];
 	CloseHandle(file);
 	XcSHAInit_2d6f90(context);
@@ -420,7 +427,8 @@ release:
 	return 0;
 }
 
-// The same for the signed file of a folder.
+// Checks the signed file in the folder `directory` and loads the signatures, as XLoadContentSignaturesWithFileName does with a
+// path.
 // @retail 0x2d30d5
 extern "C" s_loaded_content *WINAPI XLoadContentSignaturesEx(DWORD title_id, const char *directory)
 {
@@ -429,7 +437,7 @@ extern "C" s_loaded_content *WINAPI XLoadContentSignaturesEx(DWORD title_id, con
 	return XLoadContentSignaturesWithFileName(title_id, path);
 }
 
-// Frees the signatures of a piece of content.
+// Frees the signatures of a piece of content, which must not be 0.
 // @retail 0x2d3100
 extern "C" void WINAPI XCloseContentSignatures(s_loaded_content *content)
 {

@@ -1,5 +1,5 @@
-// Memory: by attributes (XMemAllocDefault), from the process heap (LocalAlloc), virtual memory, and the question whether an
-// address can be used. Physical memory stands in physical_memory.cpp, the heap itself in heap_blocks.cpp.
+// Memory for the title: by attributes (XMemAllocDefault), from the process heap (LocalAlloc), and virtual memory. At the end
+// stand the tests whether an address can be used. Physical memory is in physical_memory.cpp, the heap itself in heap_blocks.cpp.
 // @flags /O1 /Oi
 #include "xapi_heap.h"
 #include "layout_checks.h"
@@ -8,15 +8,15 @@ extern "C"
 {
 	// by the bits at k_attribute_protection_shift: read only; writable without cache; writable; writable with write combining
 	extern DWORD g_physical_protections[4];
-	extern HANDLE g_process_heap;                             // the heap behind LocalAlloc
+	extern HANDLE g_process_heap;                             // the heap behind LocalAlloc, which start-up makes
 }
 
-#define k_address_space 0x7ffe0000             // bytes that a program can address
+#define k_address_space 0x7ffe0000             // bytes of address space for a title
 
 struct s_memory_status
 {
-	DWORD length;
-	DWORD load;
+	DWORD length;                            // of this record
+	DWORD load;                              // always 0 here
 	SIZE_T physical, physical_free;          // 0x8
 	SIZE_T page_file, page_file_free;        // 0x10
 	SIZE_T address_space, address_space_free;   // 0x18
@@ -25,21 +25,24 @@ CHECK_SIZE(s_memory_status, 0x20);
 
 #define k_page_mask ~(PAGE_SIZE - 1)
 
-// Allocates memory by the attributes: from the process heap, or physical memory with k_attribute_physical. Alignment and page
-// protection count for physical memory only. Returns 0 on failure.
+// Allocates `size` bytes as the attributes say: from the process heap, or physical memory with k_attribute_physical. Alignment
+// and page protection count for physical memory only. Returns 0 on failure.
 // @retail 0x2d09c0
 void *WINAPI XMemAllocDefault(SIZE_T size, DWORD attributes)
 {
 	void *memory;
 	if (attributes & k_attribute_physical)
 	{
-		if ((attributes & 0xf << k_attribute_alignment_shift) == 0)
-			attributes = attributes & 0xfcffffff | k_alignment_page << k_attribute_alignment_shift;
-		DWORD alignment = attributes >> k_attribute_alignment_shift & 0xf;
+		if ((attributes & k_attribute_alignment_mask << k_attribute_alignment_shift) == 0)
+			// the `and` clears two of the four bits, which are all 0 here anyway
+			attributes = attributes & ~(3 << k_attribute_alignment_shift) | k_alignment_page << k_attribute_alignment_shift;
+		DWORD alignment = attributes >> k_attribute_alignment_shift & k_attribute_alignment_mask;
 		if (alignment == k_alignment_low_memory)
-			memory = XPhysicalAllocEx(size, 0, 0xffffff, PAGE_SIZE, g_physical_protections[attributes >> k_attribute_protection_shift & 3]);
+			memory = XPhysicalAllocEx(size, 0, k_low_memory_last, PAGE_SIZE,
+				g_physical_protections[attributes >> k_attribute_protection_shift & k_attribute_protection_mask]);
 		else
-			memory = XPhysicalAlloc(size, k_any_address, 1 << alignment, g_physical_protections[attributes >> k_attribute_protection_shift & 3]);
+			memory = XPhysicalAlloc(size, k_any_address, 1 << alignment,
+				g_physical_protections[attributes >> k_attribute_protection_shift & k_attribute_protection_mask]);
 		if (memory != 0 && (attributes & k_attribute_zero))
 			memset(memory, 0, size);
 	}
@@ -48,7 +51,7 @@ void *WINAPI XMemAllocDefault(SIZE_T size, DWORD attributes)
 	return memory;
 }
 
-// Frees memory of XMemAllocDefault. The attributes must say again whether it is physical memory.
+// Frees memory of XMemAllocDefault. `attributes` must say again whether it is physical memory; the rest of them does not count.
 // @retail 0x2d0a60
 void WINAPI XMemFreeDefault(void *memory, DWORD attributes)
 {
@@ -58,7 +61,8 @@ void WINAPI XMemFreeDefault(void *memory, DWORD attributes)
 		LocalFree(memory);
 }
 
-// Makes a heap; without a maximum it can grow. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
+// Makes a heap of at most `maximum` bytes, `initial` of them committed. With `maximum` 0 the heap can grow. Of `options` only
+// HEAP_NO_SERIALIZE and HEAP_GENERATE_EXCEPTIONS count. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
 // @retail 0x2d14a7
 HANDLE WINAPI HeapCreate(DWORD options, SIZE_T initial, SIZE_T maximum)
 {
@@ -81,7 +85,8 @@ create:
 	return heap;
 }
 
-// Frees a heap with everything in it. The branch for a failure is never taken, because RtlDestroyHeap always returns 0.
+// Frees a heap with everything in it. Always returns TRUE: the branch for a failure is never taken, because RtlDestroyHeap always
+// returns 0.
 // @retail 0x2d14f6
 BOOL WINAPI HeapDestroy(HANDLE heap)
 {
@@ -91,21 +96,21 @@ BOOL WINAPI HeapDestroy(HANDLE heap)
 	return FALSE;
 }
 
-// Frees a block of a heap. FALSE if the system did not take the memory back.
+// Frees a block of a heap. Returns FALSE if the kernel did not take the memory back.
 // @retail 0x2d1512
 BOOL WINAPI HeapFree(HANDLE heap, DWORD flags, void *memory)
 {
 	return RtlFreeHeap(heap, flags, memory);
 }
 
-// The heap of the title, which start-up makes.
+// Returns the process heap, which start-up makes.
 // @retail 0x2d1529
 extern "C" HANDLE WINAPI GetProcessHeap(void)
 {
 	return g_process_heap;
 }
 
-// Allocates from the process heap, cleared if LMEM_ZEROINIT is given. Returns 0 if there is no memory.
+// Allocates `size` bytes from the process heap, cleared if LMEM_ZEROINIT is given. Returns 0 if there is no memory.
 // @retail 0x2d152f
 void *WINAPI LocalAlloc(UINT flags, SIZE_T size)
 {
@@ -119,7 +124,7 @@ void *WINAPI LocalFree(void *memory)
 	return RtlFreeHeap(g_process_heap, 0, memory) ? 0 : memory;
 }
 
-// Reserves or commits memory. Returns 0 on failure.
+// Reserves or commits virtual memory. `address` 0 leaves the place to the kernel. Returns the address, or 0 on failure.
 // @retail 0x3312cc
 extern "C" void *WINAPI VirtualAlloc(void *address, SIZE_T size, DWORD type, DWORD protect)
 {
@@ -130,7 +135,8 @@ extern "C" void *WINAPI VirtualAlloc(void *address, SIZE_T size, DWORD type, DWO
 	return 0;
 }
 
-// Decommits or releases memory; a release takes the whole range, so `size` must be 0. FALSE on failure.
+// Decommits or releases virtual memory. A release frees all that was reserved together, so `size` must be 0 then. Returns FALSE
+// on failure.
 // @retail 0x3312fa
 extern "C" BOOL WINAPI VirtualFree(void *address, SIZE_T size, DWORD type)
 {
@@ -147,7 +153,7 @@ extern "C" BOOL WINAPI VirtualFree(void *address, SIZE_T size, DWORD type)
 	return FALSE;
 }
 
-// How much memory there is and how much of it is free, in bytes. There is no page file.
+// Writes how much memory there is and how much of it is free, in bytes. There is no page file.
 // @retail 0x331336
 extern "C" void WINAPI GlobalMemoryStatus(s_memory_status *status)
 {
@@ -164,7 +170,8 @@ extern "C" void WINAPI GlobalMemoryStatus(s_memory_status *status)
 	status->address_space_free = k_address_space - statistics.VirtualMemoryBytesReserved;
 }
 
-// TRUE if one of the pages cannot be read. Reads one byte of each.
+// Tests whether `size` bytes can be read, by reading one byte of each page. Returns TRUE if they cannot, also if `memory` is 0 or
+// the range goes beyond the end of the address space. With `size` 0 returns FALSE.
 // @retail 0x3320e1
 extern "C" BOOL WINAPI IsBadReadPtr(const void *memory, UINT size)
 {
@@ -195,7 +202,8 @@ extern "C" BOOL WINAPI IsBadReadPtr(const void *memory, UINT size)
 	return FALSE;
 }
 
-// TRUE if one of the pages cannot be written. Writes one byte of each back.
+// Tests whether `size` bytes can be written, by reading one byte of each page and writing it back. Returns TRUE if they cannot,
+// also if `memory` is 0 or the range goes beyond the end of the address space. With `size` 0 returns FALSE.
 // @retail 0x332146
 extern "C" BOOL WINAPI IsBadWritePtr(void *memory, UINT size)
 {
@@ -226,7 +234,7 @@ extern "C" BOOL WINAPI IsBadWritePtr(void *memory, UINT size)
 	return FALSE;
 }
 
-// TRUE if the address cannot be read. Whether it can be executed is not tested.
+// Tests whether the byte at an address can be read. Returns TRUE if not. Whether it can be executed is not tested.
 // @retail 0x3321af
 extern "C" BOOL WINAPI IsBadCodePtr(const void *code)
 {

@@ -9,20 +9,21 @@ extern "C"
 	unsigned long __cdecl _exception_code(void);
 
 	extern DWORD g_heap_debug_flags;                          // k_heap_debug_ flags; nothing in this library sets them
-	extern SIZE_T g_heap_segment_reserve;                     // default: bytes that a new segment of a heap reserves
-	extern SIZE_T g_heap_segment_commit;                      // default: bytes of it that are committed at once
-	extern SIZE_T g_heap_decommit_total_threshold;            // default: with so many bytes free, freed pages go back to the kernel
-	extern SIZE_T g_heap_decommit_block_threshold;            // default: only from blocks of at least so many bytes
+	extern SIZE_T g_heap_segment_reserve;                     // default: bytes of address space of a new segment
+	extern SIZE_T g_heap_segment_commit;                      // default: bytes of a new segment that are committed at once
+	extern SIZE_T g_heap_decommit_total_threshold;            // default: pages go back to the kernel only if so many bytes of the heap are free
+	extern SIZE_T g_heap_decommit_block_threshold;            // default: only a free block of at least so many bytes gives pages back to the kernel
 }
 
 #define k_maximum_direct_threshold (k_maximum_units * k_unit)
-#define k_highest_address 0x7ffdefff
-#define k_reserve_granularity 0x10000
-#define k_tag_records_size 0x60c
+#define k_default_reserve (64 * PAGE_SIZE)     // bytes of address space for a new heap, if the caller does not say
+#define k_highest_address 0x7ffdefff           // the default of maximum_size
+#define k_reserve_granularity 0x10000          // bytes: a `reserve` that is worked out from `commit` is rounded up to this
+#define k_tag_records_size 0x60c               // bytes
 #define k_first_ranges 8                       // records of ranges that stand behind the heap's own record
 #define k_own_lock ((void *)-1)                // the lock will stand behind the heap's own record
 
-// a setting that is not given gets its default; what follows is written into both arms
+// Gives a setting that is 0 its default and goes on with `next`, which stands in both arms only for the compiler.
 #define DEFAULT_THEN(field, value, next) \
 	if (settings.field == 0) \
 	{ \
@@ -37,9 +38,10 @@ extern "C"
 	if (settings.direct_threshold == 0 || settings.direct_threshold > k_maximum_direct_threshold) \
 		settings.direct_threshold = k_maximum_direct_threshold;
 
-// Makes a heap, in memory of its own or in memory that the caller brings (`base`). Sizes are in bytes; 0 means a default. `lock` is
-// the caller's critical section, or 0 for one of the heap's own; with HEAP_NO_SERIALIZE it must be 0. `parameters` may be 0, and
-// count only if their length is right. Returns 0 on failure.
+// Makes a heap, in memory of its own or in memory that the caller brings (`base`). Sizes are in bytes, and 0 means a default.
+// `lock` is the caller's critical section, or 0 for one of the heap's own; with HEAP_NO_SERIALIZE it must be 0. `parameters` may
+// be 0. With a `commit` function in them, the caller must bring the memory and both initial sizes, and the heap cannot be
+// HEAP_GROWABLE. Returns 0 on failure.
 // @retail 0x2d426c
 HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T commit, void *lock, s_heap_parameters *parameters)
 {
@@ -55,6 +57,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	DWORD i;
 	NTSTATUS status = 0;
 
+	// the settings and their defaults
 	memset(&settings, 0, sizeof(settings));
 	if (parameters != 0)
 	{
@@ -83,7 +86,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	{
 		commit = PAGE_SIZE;
 		if (reserve == 0)
-			reserve = 64 * PAGE_SIZE;
+			reserve = k_default_reserve;
 		else
 			reserve = reserve + (PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 	}
@@ -95,6 +98,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 		else
 			reserve = reserve + (PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 	}
+	// `size` counts the heap's record and what stands behind it: the lock, some ranges and the tags
 	size = sizeof(s_heap);
 	if (!(flags & HEAP_NO_SERIALIZE))
 	{
@@ -109,6 +113,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	else if (lock != 0)
 		return 0;
 
+	// The first segment: memory from `committed` to `uncommitted` can be used, `reserve` bytes from `committed` on belong to it.
 	if (base != 0)
 	{
 		if (settings.commit != 0)
@@ -133,6 +138,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 		}
 		else
 		{
+			// asks the kernel what the caller has brought
 			if (!NT_SUCCESS(NtQueryVirtualMemory(base, &information)))
 				return 0;
 			if (information.BaseAddress != base)
@@ -184,6 +190,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 		uncommitted = (BYTE *)uncommitted + commit;
 	}
 
+	// the records behind the heap's own: ranges that are not in use yet, and the tags
 	range = (s_heap_range *)((ULONG_PTR)(heap + 1) + 7 & ~7);
 	size += k_first_ranges * sizeof(s_heap_range);
 	link = &heap->unused_ranges;
@@ -202,6 +209,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 		size += k_tag_records_size;
 		header_end = (BYTE *)heap->tag_records + k_tag_records_size;
 	}
+	// the heap's own record, with empty lists
 	size = size + (k_unit - 1) & ~(k_unit - 1);
 	heap->entry.size = (WORD)(size >> 4);
 	heap->entry.flags = k_block_busy;
@@ -240,7 +248,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	return heap;
 }
 
-// Gives all memory of a heap back to the system, except what the caller of RtlCreateHeap has brought. Returns 0 always.
+// Gives all memory of a heap back to the kernel, except what the caller of RtlCreateHeap has brought. Always returns 0.
 // @retail 0x2d3861
 HANDLE WINAPI RtlDestroyHeap(HANDLE handle)
 {

@@ -6,12 +6,16 @@
 //
 // Words that all comments use:
 //   the title         the game
-//   a status          a result of the kernel (NTSTATUS), 0 or positive if all is well. XapiSetLastNTError turns it into an error code
-//   an error code     a number of Win32, 0 if all is well. GetLastError returns the last one of the thread
+//   the owner         whoever has set up the console: the settings that can be chosen in the dashboard are the owner's
+//   a status          a result of the kernel (NTSTATUS), negative if something failed. XapiSetLastNTError turns it into an error code
+//   an error code     a number of Win32, 0 if all is well
+//   the last error    the error code that the thread has set last; GetLastError returns it
 //   the dashboard     the console's own program, which runs when no title does
+//   a debug monitor   a program that watches the title. On an ordinary console there is none
 //   content           what was added to a title later. It has a signed file, whose head is an s_content_header
 //   the title's update   newer programs of the title, in the folder T:\$U of the disk
-//   a utility drive   a partition of the disk for temporary files, which titles share (see s_cache_table)
+//   a utility drive   a drive for temporary files (Z: and N:). It stands for a cache partition, one of a number that all titles share
+//   a time            units of 100 ns since the year 1601, if nothing else is said
 #pragma once
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -45,10 +49,10 @@ struct s_certificate                         // 0x1ec bytes
 	DWORD time;                              // in seconds since 1970
 	DWORD title_id;                          // 0x8
 	WCHAR title_name[40];                    // 0xc
-	DWORD alternate_title_ids[k_alternate_titles];   // 0x5c: other titles whose data this one may use; the list ends with 0
+	DWORD alternate_title_ids[k_alternate_titles];   // 0x5c: other titles whose data this one may use; a 0 ends the list if it is not full
 	DWORD allowed_media;                     // 0x9c
 	DWORD region;                            // 0xa0
-	DWORD rating;                            // 0xa4
+	DWORD rating;                            // 0xa4: the lower the number, the older the players that the title is for
 	DWORD disk_number;                       // 0xa8
 	DWORD version;                           // 0xac
 	BYTE keys[0x1ec - 0xb0];
@@ -71,18 +75,18 @@ struct s_executable
 	DWORD magic;
 	BYTE signature[0x100];
 	DWORD base;                              // 0x104
-	DWORD headers_size;                      // 0x108
+	DWORD headers_size;                      // 0x108: bytes of this header with everything that belongs to it, such as the certificate
 	DWORD image_size;                        // 0x10c
 	DWORD image_header_size;                 // 0x110
-	DWORD time;                              // 0x114
+	DWORD time;                              // 0x114: in seconds since 1970
 	s_certificate *certificate;              // 0x118
 	DWORD section_count;                     // 0x11c
 	XBE_SECTION_HEADER *sections;            // 0x120
 	DWORD flags;                             // 0x124: k_executable_ flags
 	void *entry;                             // 0x128
 	s_tls_directory *tls;                    // 0x12c
-	DWORD stack_size;                        // 0x130
-	DWORD heap_reserve;                      // 0x134
+	DWORD stack_size;                        // 0x130: bytes, for each thread that does not ask for another size
+	DWORD heap_reserve;                      // 0x134: bytes, for the process heap
 	DWORD heap_commit;                       // 0x138
 	BYTE unknown_13c[0x184 - 0x13c];         // not used in this library
 };
@@ -95,18 +99,18 @@ CHECK_SIZE(s_executable, 0x184);
 #define k_executable_format_utility_drive 2    // and formatted each time
 #define k_executable_no_disk 8                 // the title does without the disk
 #define k_executable_no_title_drives 0x10      // no drives T: and U:
-#define k_executable_cluster_shift 30          // the upper two bits: a cluster of a utility drive has 16,384 bytes, shifted by them
+#define k_executable_cluster_shift 30          // the upper two bits, 0 to 3: a cluster of a utility drive has 16, 32, 64 or 128 KB
 
 #define k_dashboard_title_id 0xfffe0000
 
-// ---- the processor block behind fs
+// ---- the kernel's block for the processor, which the segment register fs points to
 
-struct s_debug_monitor                       // only on consoles for developers
+struct s_debug_monitor                       // how the library talks to a debug monitor
 {
 	BYTE unknown_00[0x14];
 	int (__stdcall *notify)(DWORD code, void *data);   // 0x14: a k_monitor_ code
 	BYTE unknown_18[0x24 - 0x18];
-	struct s_monitor_startup { BOOLEAN valid; DWORD tls_offset; } *startup;   // 0x24: where in a thread's variables its last error is
+	struct s_monitor_startup { BOOLEAN valid; DWORD tls_offset; } *startup;   // 0x24: where a thread's last error is, in bytes from its TlsData on
 };
 CHECK_SIZE(s_debug_monitor, 0x28);
 
@@ -119,11 +123,12 @@ struct s_processor
 {
 	KTHREAD *thread;
 	BYTE unknown_04[0x250 - 4];
-	s_debug_monitor *monitor;                // 0x250
+	s_debug_monitor *monitor;                // 0x250: 0 if there is none
 };
 CHECK_SIZE(s_processor, 0x254);
 
 __forceinline s_processor *current_processor() { __asm mov eax, fs:[0x20] }
+// The interrupt level: from DISPATCH_LEVEL on the kernel does not change to another thread
 __forceinline KIRQL current_irql() { __asm movzx eax, byte ptr fs:[0x24] }
 __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 
@@ -135,13 +140,13 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 #define WAIT_FAILED 0xffffffff
 #define INVALID_SET_FILE_POINTER 0xffffffff
 #define INVALID_FILE_SIZE 0xffffffff
-#define k_any_address 0xffffffff               // XPhysicalAlloc may choose the address
-#define CREATE_NEW 1                         // what CreateFileA does if the file is there or missing
-#define CREATE_ALWAYS 2
-#define OPEN_EXISTING 3
-#define OPEN_ALWAYS 4
-#define TRUNCATE_EXISTING 5
-#define FILE_BEGIN 0
+#define k_any_address 0xffffffff               // for XPhysicalAlloc: the memory may be anywhere
+#define CREATE_NEW 1                         // for CreateFileA: the file must be missing
+#define CREATE_ALWAYS 2                      // makes it, or empties the one that is there
+#define OPEN_EXISTING 3                      // it must be there
+#define OPEN_ALWAYS 4                        // opens it, or makes it if it is missing
+#define TRUNCATE_EXISTING 5                  // it must be there and is emptied
+#define FILE_BEGIN 0                         // for SetFilePointer: where the distance starts
 #define FILE_CURRENT 1
 #define FILE_END 2
 #define EXCEPTION_EXECUTE_HANDLER 1
@@ -199,14 +204,19 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 #define k_misc_power_down 1                    // the console switches itself off
 #define k_misc_no_auto_logon 4
 
-// attributes of XMemAllocDefault and of the title's allocator
-#define k_attribute_physical 0x80000000        // memory that is contiguous in physical memory too
+// attributes of XMemAllocDefault and of the title's allocator: how memory shall be, in one double word
+#define k_attribute_physical 0x80000000        // contiguous in physical memory too; without this bit it comes from the process heap
 #define k_attribute_zero 0x40000000            // cleared
 #define k_attribute_protection_shift 28        // two bits: the index in g_physical_protections
+#define k_attribute_protection_mask 3
 #define k_attribute_alignment_shift 24         // four bits: the power of 2 to which physical memory is aligned; 0 stands for a page
+#define k_attribute_alignment_mask 0xf
 #define k_alignment_page 12
 #define k_alignment_low_memory 1               // not an alignment: a page in the first 16 megabytes
-#define k_memory_attributes 0x24830000         // of all memory that this library takes from the title: from its heap, not cleared
+#define k_low_memory_last 0xffffff             // the last byte of these
+// Of all memory that this library takes from the title: from the process heap, not cleared. The third byte, 0x83, says who asks: the title's
+// allocator may treat the libraries differently.
+#define k_memory_attributes 0x24830000
 
 typedef struct _OVERLAPPED
 {
@@ -223,8 +233,8 @@ typedef DWORD (WINAPI *thread_start)(void *);
 #define k_launch_update_dashboard 1            // flags of XapipLaunchNewImageInternal and of a launch hook: a hook may update the dashboard first
 #define k_launch_drive_y 2                     // the path may be on drive Y:
 
-#define k_ldt_for_any_title 3                  // type of launch data that whatever title comes next may take, as with LDT_FROM_DASHBOARD
-#define k_launch_path_size sizeof((*LaunchDataPage)->Header.szLaunchPath)   // 520
+#define k_ldt_for_any_title 3                  // a type of launch data: whatever title comes next may take them, as with LDT_FROM_DASHBOARD
+#define k_launch_path_size sizeof((*LaunchDataPage)->Header.szLaunchPath)   // 520 bytes
 #define k_disc_drive "\\Device\\Cdrom0"
 
 #define k_dashboard_error_general 1            // first parameter of XapiBootToDash with LDT_LAUNCH_DASHBOARD_REASON_ERROR
@@ -233,8 +243,8 @@ typedef DWORD (WINAPI *thread_start)(void *);
 
 struct s_saved_d_drive                       // stands behind the header of the launch data, where the page has room (Pad)
 {
-	WORD valid;                              // 1 if it is there
-	WORD length;                             // of the first of the two texts, with its 0
+	WORD valid;                              // 1 if the record is there
+	WORD length;                             // bytes of the first of the two texts, with its 0
 	DWORD type;                              // of the launch data
 	char text[1];                            // 0x8: the target of drive D:, then the path of the program
 };
@@ -249,6 +259,7 @@ __forceinline void tell_monitor_restart()
 }
 
 // ---- the signed file of content (ContentMeta.xbx). The title's update has one as well
+// A digest is the SHA-1 checksum of some data; a signature is a digest made with a key, so that only who has the key can make it.
 
 #define k_digest_size 20                       // of SHA-1
 #define k_key_size XBOX_KEY_LENGTH             // 16
@@ -303,7 +314,7 @@ CHECK_SIZE(s_loaded_content, 0x9c);
 
 #define k_loaded_content_magic 0x66736378      // 'xcsf'
 
-typedef BYTE sha_context[0x74];
+typedef BYTE sha_context[0x74];                // the state of a SHA-1 digest between two pieces of data
 
 struct s_thread_notify                       // whoever wants to know when a thread begins or ends brings this record
 {
@@ -347,7 +358,8 @@ extern "C"
 	NTSTATUS WINAPI XapiValidateDiskPartitionEx(OBJECT_STRING *name, ULONG cluster_size);
 	NTSTATUS WINAPI XapiFormatFATVolume(OBJECT_STRING *name);
 	NTSTATUS WINAPI XapiCopySectionToFile(HANDLE section, char *path, DWORD size, const char *name);
-	NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *directory, const char *name, BOOL create, const WCHAR *title, BOOL touch);
+	NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *directory, const char *name, BOOL create, const WCHAR *title,
+		BOOL touch);
 	NTSTATUS WINAPI XapiSetupPerTitleDriveLetters(DWORD title_id, const WCHAR *title);
 	void WINAPI XapiBootToDash(DWORD reason, DWORD parameter_1, DWORD parameter_2);
 	void WINAPI XapiInitProcess(void);
@@ -414,7 +426,7 @@ struct s_signature_context                   // 0x7c bytes
 {
 	DWORD flags;                             // a k_signature_ number
 	const BYTE *key;                         // 0x4: k_key_size bytes; 0 for content
-	BYTE sha[0x74];                          // 0x8
+	sha_context sha;                         // 0x8
 };
 CHECK_SIZE(s_signature_context, 0x7c);
 
@@ -422,15 +434,16 @@ CHECK_SIZE(s_signature_context, 0x7c);
 #define k_signature_local 1                    // of a saved game; good on this console only
 #define k_signature_content 2                  // a digest without a key
 #define k_signature_content_4 4                // the same; what the difference is does not show
-#define k_signature_online 8                   // XOnline makes it (g_online_signature_begin_call and the two others)
+#define k_signature_online 8                   // the online library makes it (g_online_signature_begin_call and the two others)
 
-// ---- the utility drives: sector 4 of the disk says which title owns which cache partition, the one mounted last first
+// ---- the utility drives. A table in sector 4 of the disk says which title has which cache partition. The title that mounted one last
+// stands first; entries that are only temporary stand at the end
 
 struct s_cache_partition
 {
 	DWORD title_id;
 	DWORD partition;                         // counted from 0; the first is partition 3 of the disk
-	DWORD valid;                             // 0: the partition may be taken
+	DWORD valid;                             // 0 if another title may take the partition
 };
 CHECK_SIZE(s_cache_partition, 0xc);
 
@@ -440,7 +453,7 @@ CHECK_SIZE(s_cache_partition, 0xc);
 #define k_cache_table_offset 0x800             // on the disk, in bytes
 #define k_sector_size 512
 #define k_cache_partitions 41
-#define k_first_cache_partition 3
+#define k_first_cache_partition 3              // its number on the disk
 
 struct s_cache_table                         // 0x200 bytes
 {
@@ -453,7 +466,7 @@ struct s_cache_table                         // 0x200 bytes
 };
 CHECK_SIZE(s_cache_table, 0x200);
 
-struct s_file_time { DWORD low, high; };     // the 64-bit time as two halves, 4-byte aligned
+struct s_file_time { DWORD low, high; };     // a time as two halves, 4-byte aligned
 CHECK_SIZE(s_file_time, 0x8);
 
 struct s_file_attribute_data                 // 0x24 bytes
@@ -471,7 +484,7 @@ extern "C"
 	DWORD WINAPI XQueryValue(ULONG index, ULONG *type, void *value, ULONG size, ULONG *length);
 	NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INFORMATION *buffer);
 	NTSTATUS WINAPI ExQueryNonVolatileSetting_2d6f9c(ULONG index, ULONG *type, void *value, ULONG size, ULONG *length);
-	// the title's allocator, from which its libraries take all memory; 0 if there is none
+	// the title's allocator, from which its libraries take their memory. Returns 0 if there is none; the attributes are k_memory_attributes here
 	void *WINAPI title_allocate_012280(SIZE_T size, DWORD attributes);
 	void WINAPI title_free_0122c0(void *memory, DWORD attributes);
 	BOOL WINAPI GetDiskFreeSpaceExA(const char *path, ULARGE_INTEGER *available, ULARGE_INTEGER *total, ULARGE_INTEGER *free);
@@ -480,10 +493,11 @@ extern "C"
 
 // ---- finding files, content and saved games
 
-#define k_find_content 0x434f4e54              // 'CONT': what a handle for XFindClose begins with
-#define k_find_save 0x53425645                 // 'SBVE'
-#define k_find_nick 0x4e49434b                 // 'NICK': has no handle of the kernel, only memory; nothing in this library makes one
-#define k_find_other 0xbe4bea00                // the same, but with a handle
+// the first field of what a handle for XFindClose points to
+#define k_find_content 0x434f4e54              // 'CONT': an s_find_content
+#define k_find_save 0x53425645                 // 'SBVE': an s_find_save
+#define k_find_nick 0x4e49434b                 // 'NICK': only memory, without a handle of the kernel; nothing in this library makes one
+#define k_find_other 0xbe4bea00                // an s_find_other; nothing in this library makes one either
 
 #define k_name_key L"Name"                     // the files with names are texts with lines "Name=value"
 #define k_line_end L"\r\n"
@@ -496,13 +510,13 @@ CHECK_SIZE(s_system_time, 0x10);
 
 struct s_time_zone                           // 0xac bytes
 {
-	LONG bias;                               // minutes: the world's time less the local time
+	LONG bias;                               // minutes: what must be taken from the world's time to get the local time
 	WCHAR standard_name[32];                 // 0x4
-	s_system_time standard_date;             // 0x44
-	LONG standard_bias;                      // 0x54: added to it in winter
+	s_system_time standard_date;             // 0x44: when winter time begins, see RtlpCutoverTimeToSystemTime
+	LONG standard_bias;                      // 0x54: is added to `bias` in winter
 	WCHAR daylight_name[32];                 // 0x58
-	s_system_time daylight_date;             // 0x98
-	LONG daylight_bias;                      // 0xa8: added to it in summer
+	s_system_time daylight_date;             // 0x98: when summer time begins
+	LONG daylight_bias;                      // 0xa8: is added to `bias` in summer
 };
 CHECK_SIZE(s_time_zone, 0xac);
 

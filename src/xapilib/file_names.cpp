@@ -1,19 +1,19 @@
-// Files and folders by their names: making and deleting folders, finding files (FindFirstFileA), attributes, deleting files.
-// XapiNukeDirectory deletes a folder with everything in it.
+// Files and folders by their names: making and deleting folders, finding files, attributes, deleting files. Begin with
+// FindFirstFileA. XapiNukeDirectory deletes a folder with everything in it.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
-#define k_entry_size 0x146                     // bytes of a folder's entry with the longest name
-
 #define FILE_ATTRIBUTE_OFFLINE 0x1000
 #define FILE_ATTRIBUTE_NOT_CONTENT_INDEXED 0x2000
-// the attributes that can be set, besides FILE_ATTRIBUTE_READONLY
+// The attributes that can be set, besides FILE_ATTRIBUTE_READONLY
 #define KEPT_ATTRIBUTES (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM | FILE_ATTRIBUTE_ARCHIVE | FILE_ATTRIBUTE_TEMPORARY \
 	| FILE_ATTRIBUTE_OFFLINE | FILE_ATTRIBUTE_NOT_CONTENT_INDEXED)
 
-#define k_directory_buffer 0x148               // bytes: one entry with the longest name
+// Bytes for one entry of a folder: a FILE_DIRECTORY_INFORMATION with the name
+#define k_directory_buffer 0x148               // when files are looked for
+#define k_nuke_buffer 0x146                    // when a folder is deleted with everything in it
 
-// Makes a folder. FALSE on failure, and if it exists already.
+// Makes a folder. Returns FALSE on failure, also if it exists already. `security` is ignored.
 // @retail 0x331a35
 BOOL WINAPI CreateDirectoryA(const char *path, void *security)
 {
@@ -35,7 +35,7 @@ BOOL WINAPI CreateDirectoryA(const char *path, void *security)
 	return FALSE;
 }
 
-// Deletes a folder, which must be empty. FALSE on failure.
+// Deletes a folder, which must be empty. Returns FALSE on failure.
 // @retail 0x331aa1
 BOOL WINAPI RemoveDirectoryA(const char *path)
 {
@@ -63,7 +63,7 @@ BOOL WINAPI RemoveDirectoryA(const char *path)
 	return FALSE;
 }
 
-// Turns the kernel's entry of a folder into that of Win32. There is no short name.
+// Turns the kernel's entry of a folder into that of Win32. The short name stays empty.
 // @retail 0x331b2f
 extern "C" void WINAPI XapiDirectoryInformationToFindData(const FILE_DIRECTORY_INFORMATION *information, s_find_data *data)
 {
@@ -78,8 +78,8 @@ extern "C" void WINAPI XapiDirectoryInformationToFindData(const FILE_DIRECTORY_I
 	data->short_name[0] = 0;
 }
 
-// Finds the first file that fits; only the last part of the path may hold wildcards. Returns INVALID_HANDLE_VALUE if there is
-// none. The handle is that of the folder, so CloseHandle ends the search.
+// Finds the first file that fits `path`. Only its last part may hold wildcards. Returns a handle for FindNextFileA, or
+// INVALID_HANDLE_VALUE if there is no such file. The handle is that of the folder, so CloseHandle ends the search.
 // @retail 0x331b9b
 HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data)
 {
@@ -93,6 +93,7 @@ HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data)
 
 	RtlInitAnsiString(&name, path);
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
+	// divides the path behind the last backslash: `name` becomes the folder, `pattern` the rest
 	length = name.Length;
 	while (length > 0)
 	{
@@ -111,7 +112,7 @@ HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data)
 		return INVALID_HANDLE_VALUE;
 	}
 	if (pattern.Length == 3 && pattern.Buffer[0] == '*' && pattern.Buffer[1] == '.' && pattern.Buffer[2] == '*')
-		pattern.Length = 0;                  // all files, also those without a dot
+		pattern.Length = 0;                  // *.* stands for all files, also those without a dot
 	status = NtOpenFile(&directory, k_read_directory, &attributes, &io, k_share_read_write, k_open_directory);
 	if (!NT_SUCCESS(status))
 	{
@@ -129,7 +130,7 @@ HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data)
 	return directory;
 }
 
-// Finds the next file. FALSE if there is none.
+// Finds the next file of a search. Returns FALSE if there is none.
 // @retail 0x331ca8
 BOOL WINAPI FindNextFileA(HANDLE find, s_find_data *data)
 {
@@ -145,8 +146,10 @@ BOOL WINAPI FindNextFileA(HANDLE find, s_find_data *data)
 	return TRUE;
 }
 
-// Deletes everything in a folder and then the folder. `buffer` holds one entry of it and serves the folders in it as well.
-// Stops at the first file that cannot be opened or deleted and returns its status.
+// Deletes everything in a folder and then the folder itself. `buffer` holds one entry of a folder (k_nuke_buffer bytes) and
+// serves the folders below as well. Stops at the first entry that cannot be opened and at the first file that cannot be deleted,
+// and returns that status. As in the original, a failure inside a folder below is not noticed; this folder is not empty then and
+// cannot be deleted either.
 // @retail 0x2d680c
 NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INFORMATION *buffer)
 {
@@ -159,10 +162,11 @@ NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INF
 	BOOLEAN restart, is_directory;
 	NTSTATUS status;
 
+	// opens one entry after the other and deletes it
 	restart = TRUE;
 	do
 	{
-		status = NtQueryDirectoryFile(directory, 0, 0, 0, &io, buffer, k_entry_size, FileDirectoryInformation, 0, restart);
+		status = NtQueryDirectoryFile(directory, 0, 0, 0, &io, buffer, k_nuke_buffer, FileDirectoryInformation, 0, restart);
 		restart = FALSE;
 		if (!NT_SUCCESS(status))
 			break;
@@ -175,7 +179,7 @@ NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INF
 		if (!NT_SUCCESS(status))
 			break;
 		if (is_directory)
-			XapiNukeDirectoryFromHandle(file, buffer);          // as in the original: a failure in there is not noticed
+			XapiNukeDirectoryFromHandle(file, buffer);          // its status is not looked at
 		else
 		{
 			if (buffer->FileAttributes & FILE_ATTRIBUTE_READONLY)
@@ -194,8 +198,9 @@ NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INF
 	} while (NT_SUCCESS(status));
 	if (status == STATUS_NO_MORE_FILES || status == STATUS_NO_SUCH_FILE)
 	{
-		// the folder may be read only itself. As in the original the attributes are not its own but those of the last file in it, or
-		// what stood in the buffer before if it was empty
+		// All entries are gone: now the folder, which may be read only itself. As in the original, the attributes that it gets for this are not
+		// its own but what is left in the buffer: those of the last entry that was read here or in a folder below, or for an empty folder
+		// what stood there before.
 		memset(&basic, 0, sizeof(basic));
 		basic.FileAttributes = (buffer->FileAttributes & KEPT_ATTRIBUTES) | FILE_ATTRIBUTE_NORMAL;
 		NtSetInformationFile(directory, &io, &basic, sizeof(basic), FileBasicInformation);
@@ -205,11 +210,12 @@ NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INF
 	return status;
 }
 
-// Deletes a folder with everything in it. `path` starts at `root`. Returns the status of the step that failed.
+// Deletes a folder with everything in it. `path` starts at the folder `root`; with `root` 0 it is a full path of the kernel.
+// Returns 0, or the status of what failed, see XapiNukeDirectoryFromHandle.
 // @retail 0x2d6989
 NTSTATUS WINAPI XapiNukeDirectory(const char *path, HANDLE root)
 {
-	BYTE buffer[k_entry_size];
+	BYTE buffer[k_nuke_buffer];
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING name;
 	IO_STATUS_BLOCK io;
@@ -227,7 +233,7 @@ NTSTATUS WINAPI XapiNukeDirectory(const char *path, HANDLE root)
 	return status;
 }
 
-// Sets the attributes of a file. FALSE on failure.
+// Sets the attributes of a file or folder; only KEPT_ATTRIBUTES and FILE_ATTRIBUTE_READONLY count. Returns FALSE on failure.
 // @retail 0x2d69f8
 extern "C" BOOL WINAPI SetFileAttributesA(const char *path, DWORD file_attributes)
 {
@@ -257,7 +263,7 @@ extern "C" BOOL WINAPI SetFileAttributesA(const char *path, DWORD file_attribute
 	return FALSE;
 }
 
-// The attributes of a file; INVALID_FILE_ATTRIBUTES on failure.
+// Returns the attributes of a file or folder, or INVALID_FILE_ATTRIBUTES on failure.
 // @retail 0x2d6a9e
 extern "C" DWORD WINAPI GetFileAttributesA(const char *path)
 {
@@ -275,7 +281,7 @@ extern "C" DWORD WINAPI GetFileAttributesA(const char *path)
 	return INVALID_FILE_ATTRIBUTES;
 }
 
-// Attributes, times and size of a file. `level` is ignored. FALSE on failure.
+// Reads the attributes, times and size of a file or folder. `level` is ignored. Returns FALSE on failure.
 // @retail 0x2d6ae9
 extern "C" BOOL WINAPI GetFileAttributesExA(const char *path, int level, s_file_attribute_data *data)
 {
@@ -301,7 +307,7 @@ extern "C" BOOL WINAPI GetFileAttributesExA(const char *path, int level, s_file_
 	return FALSE;
 }
 
-// Deletes a file. FALSE on failure.
+// Deletes a file. Returns FALSE on failure.
 // @retail 0x2d6b6b
 BOOL WINAPI DeleteFileA(const char *path)
 {

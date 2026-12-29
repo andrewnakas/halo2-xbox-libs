@@ -5,41 +5,41 @@
 411aac content_metadata_name | "\\ContentMeta.xbx": the signed file in each folder of content
 411c84 drive_z | "\\??\\Z:", the utility drive
 411c8c drive_n | "\\??\\N:", the secondary utility drive
-411cb4 whole_disk | "\\Device\\Harddisk0\\partition0"
+411cb4 whole_disk | "\\Device\\Harddisk0\\partition0": the whole disk
 416ef4 found_content_metadata_name | "\\ContentMeta.xbx" once more, for the search
 416f34 find_content_pattern | "$C\\*"
 416f40 content_directory | "$C\\"
 416f84 language_codes | two letters for each of the languages 1 to 9
 416fb8 saved_game_metadata_name | "\\SaveMeta.xbx": the file that holds the name of a saved game
 417040 find_all_pattern | "*"
-461180 runtime_initializers | functions that run first at the start
-46118c runtime_initializers_end | end of that table
-461190 cpp_initializers | constructors of global objects
-461810 cpp_initializers_end | end of that table
-461814 c_initializers | functions that start parts of the C library
-46182c c_initializers_end | end of that table
-461848 launch_hooks | functions that take over XLaunchNewImageA
-461850 launch_hooks_end | end of that table
+461180 runtime_initializers | functions that _rtinit calls, first of all
+46118c runtime_initializers_end | the end of g_runtime_initializers
+461190 cpp_initializers | constructors of global objects, which _cinit calls
+461810 cpp_initializers_end | the end of g_cpp_initializers
+461814 c_initializers | functions that start parts of the C library, which _cinit calls
+46182c c_initializers_end | the end of g_c_initializers
+461848 launch_hooks | functions that do the work of XLaunchNewImageA in its place
+461850 launch_hooks_end | the end of g_launch_hooks
 461860 physical_protections | by k_attribute_protection_shift: read only; writable without cache; writable; writable with write combining
-461870 dashboard_partition | "\\Device\\Harddisk0\\Partition2\\"
+461870 dashboard_partition | "\\Device\\Harddisk0\\Partition2\\": the partition of the dashboard
 461890 update_path_format | "\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
 4618c0 drive_y | "\\??\\Y:", the partition of the dashboard
 4618c8 drive_d | "\\??\\D:", where the title was started from
-4618d0 cdrom_device | "\\Device\\CdRom0"
-4618d8 data_partition | "\\Device\\Harddisk0\\partition1\\"
+4618d0 cdrom_device | "\\Device\\CdRom0": the disc drive
+4618d8 data_partition | "\\Device\\Harddisk0\\partition1\\": the data of all titles
 4618e0 drive_t | "\\??\\T:", the title's own data
-4618e8 title_data_directory | "\\Device\\Harddisk0\\partition1\\TDATA"
+4618e8 title_data_directory | "\\Device\\Harddisk0\\partition1\\TDATA": has a folder with the data of each title
 4618f0 drive_u | "\\??\\U:", the saved games
-4618f8 user_data_directory | "\\Device\\Harddisk0\\partition1\\UDATA"
+4618f8 user_data_directory | "\\Device\\Harddisk0\\partition1\\UDATA": has a folder with the saved games of each title
 461900 thread_notify_lock | guards g_thread_notify_list
 46191c thread_notify_list | the routines that are called when a thread begins or ends
 461924 drive_w | "\\??\\W:", the data of another title
-461d60 heap_segment_reserve | default: bytes that a new segment of a heap reserves
-461d64 heap_segment_commit | default: bytes of it that are committed at once
-461d68 heap_decommit_total_threshold | default: with so many bytes free, freed pages go back to the kernel
-461d6c heap_decommit_block_threshold | default: only from blocks of at least so many bytes
+461d60 heap_segment_reserve | default: bytes of address space of a new segment
+461d64 heap_segment_commit | default: bytes of a new segment that are committed at once
+461d68 heap_decommit_total_threshold | default: pages go back to the kernel only if so many bytes of the heap are free
+461d6c heap_decommit_block_threshold | default: only a free block of at least so many bytes gives pages back to the kernel
 461d80 utility_drive_entry | the entry of the cache table that drive Z: uses; -1 before it is mounted
-461d84 secondary_drive_entry | the same for the secondary drive; -1 if there is none
+461d84 secondary_drive_entry | the entry of the cache table that drive N: uses; -1 if it is not mounted
 461d88 shutdown_registration | makes the kernel call XapiShutdownNotification
 461d98 disk_idle_event | set when the disk channel has come to rest
 461fa8 floating_point_initializer | optional start of the floating point library
@@ -50,188 +50,188 @@
 462de8 utf16_last | 0x10ffff, the last character of UTF-16
 462dec utf16_half_shift | 10: bits in each half of a pair
 462df0 utf16_pair_base | 0x10000, the first character that needs a pair
-462df4 utf16_half_mask | 0x3ff
-462df8 utf16_first_half | 0xd800
-462dfc utf16_second_half | 0xdc00
+462df4 utf16_half_mask | 0x3ff: the bits of one half
+462df8 utf16_first_half | 0xd800: the marks of the first half of a pair
+462dfc utf16_second_half | 0xdc00: the marks of the second half of a pair
 55f0c0 saved_floating_point_state | what floating_point_save saved
 55f0e0 power_down_dpc | runs XapiAutoPowerDownTimeout
 55f100 power_down_timer | time until the console switches itself off
 55f128 power_down_wanted | the owner has chosen that the console switches itself off
-55f12c power_down_setting_failed | that setting could not be read
-55f130 heap_debug_flags | HEAP_DEBUG_ flags; nothing in this library sets them
-55f134 unhandled_exception_filter | the title's filter, or 0
+55f12c power_down_setting_failed | the setting for g_power_down_wanted could not be read
+55f130 heap_debug_flags | k_heap_debug_ flags; nothing in this library sets them
+55f134 unhandled_exception_filter | the title's filter for exceptions that nobody handles, or 0
 55f138 thread_storage_size | bytes for the variables of a thread, with 4 for the pointer in front
-55f140 original_code_selector | before its limit was lowered; 0 if it was not
-55f148 process_heap | the heap behind LocalAlloc
+55f140 original_code_descriptor | that of the kernel's code segment before its limit was lowered; 0 if it was not
+55f148 process_heap | the heap behind LocalAlloc, which start-up makes
 # --- start of another title, updates
-2d07f2 XLaunchNewImageA | Starts another title, or the dashboard if `path` is 0. The first entry in the table of launch hooks takes over, if there is one (XOnline has one). Returns only on failure, with an error code.
-2d0834 XWriteTitleInfoNoReboot | Writes into the launch data page what is to be started next: the path, with the target of drive D: and a semicolon in front if `with_d_drive` is set, and 3,072 bytes of data unless `type` is LDT_NONE. Without `d_drive` the disc drive is the target; a path that is too long is cut. The page outlives the restart. STATUS_NO_MEMORY if there is no page.
-2d0915 XGetLaunchInfo | Takes the data that the title before this one has left, 3,072 bytes, and frees their page. ERROR_NOT_FOUND if there are none, or if they are for another title; the page stays then.
+2d07f2 XLaunchNewImageA | Starts another title, or the dashboard if `path` is 0. The first entry in the table of launch hooks that is not 0 does the work, if there is one. The online library puts one there. Returns only on failure, with an error code.
+2d0834 XWriteTitleInfoNoReboot | Writes into the launch data page what is to be started next. The page outlives the restart. It gets the path, and the 3,072 bytes of `data` unless `type` is LDT_NONE. If `with_d_drive` is set, the target of drive D: and a semicolon stand in front of the path; without `d_drive` the target is the disc drive. A path that is too long is cut. Returns 0, or STATUS_NO_MEMORY if there is no page.
+2d0915 XGetLaunchInfo | Takes the data that the title before this one has left, 3,072 bytes, and frees their page. Returns 0, or ERROR_NOT_FOUND if there are none or if they are for another title. The page stays then.
 2d0979 XWriteTitleInfoAndRebootA | Writes the launch data page and restarts the console. Returns only if there is no memory for the page, with an error code.
-2d09c0 XMemAllocDefault | Allocates memory by the attributes: from the process heap, or physical memory with k_attribute_physical. Alignment and page protection count for physical memory only. Returns 0 on failure.
-2d0a60 XMemFreeDefault | Frees memory of XMemAllocDefault. The attributes must say again whether it is physical memory.
-2d0a7a mainXapiStartup | The title's first thread: starts the library, runs the initializers and calls the title's main function. If that returns, the console goes back to the dashboard.
-2d0aee mainCRTStartup | The entry of the executable: works out how much memory each thread needs for its variables and starts the first thread. Without a thread the console restarts into the dashboard.
-2d0b60 BuildUpdateFilePath | Writes the path of a file of the title's update. If `path` is too short, returns FALSE with ERROR_INSUFFICIENT_BUFFER, and `size` says how many bytes are needed. As in the original, a path that fits only without its 0 is taken as well.
-2d0baa XapipUpdateMountDashPartition | Connects drive Y: with the partition of the dashboard. Fails if that has no usable file system.
-2d0c29 XoUpdateLoadXBEInfo | Reads the certificate of an executable file; its last bytes, from k_certificate_read on, are not read. Fails if the file cannot be read, or with ERROR_INVALID_DATA if it is too short.
-2d0cf5 XoRebootToUpdaterWhilePreservingDDrive | Restarts the console into a program on drive D:, and drive D: stays connected with what it is now. `path` begins with "D:\", which is cut off. Returns only on failure.
-2d0dae XoUpdateGetSavedDataFromLaunchPage | Reads what XapipUpdateSaveDDriveMappingToLaunchPage has saved: the target of drive D:, the type of the launch data and the data. Returns FALSE if nothing was saved; type and data are then those of an ordinary launch, or `type` is LDT_NONE. `d_drive` points into the page.
-2d0e12 XapipUpdateGetCurrentDDriveMapping | Copies the target of drive D:, or the name of the disc drive if D: cannot be asked.
-2d0ea4 XapipUpdateSaveDDriveMappingToLaunchPage | Saves the target of drive D: and the path of the program in the unused part of the launch data page, so that the next title finds its drive D: again. Does nothing if both are too long for it.
-2d0f25 XapipUpdateDetectAndVerify | Looks whether drive T: has an update for this version of the title: the signed file must be right and usable and list the version, and the program `name` must have the same title id. Any failure gives ERROR_INVALID_DATA.
-2d10a7 XapipUpdateDashIfNecessary | Restarts into the disc's dashupdate.xbe if the dashboard or its online part is missing or older. Returns if there is nothing to do.
-2d111e XapipLaunchNewImageInternal | Restarts the console into a program on drive D:, of the title's update (T:\$U\) or, with k_launch_drive_y, on the partition of the dashboard; into the dashboard if `path` is 0. `type` counts only with `data`. Returns only on failure: ERROR_INVALID_PARAMETER for any other path.
-2d129f XapipUpdateRebootIfNecessary | At the start of a title: restarts into its update, if there is a valid one with the same file name. Only a program that was started from drive D: looks for one, so the update itself does not. Else, if a launch has saved the target of drive D:, connects the drive with it again. Returns 0 always.
+2d09c0 XMemAllocDefault | Allocates `size` bytes as the attributes say: from the process heap, or physical memory with k_attribute_physical. Alignment and page protection count for physical memory only. Returns 0 on failure.
+2d0a60 XMemFreeDefault | Frees memory of XMemAllocDefault. `attributes` must say again whether it is physical memory; the rest of them does not count.
+2d0a7a mainXapiStartup | Starts the library, runs the initializers and calls the title's main function. This is the title's first thread. If the main function returns, the console restarts into the dashboard, which reports an error.
+2d0aee mainCRTStartup | Works out how much memory each thread needs for its variables and starts the first thread. This is the entry of the executable. If the thread cannot be started, the console restarts into the dashboard.
+2d0b60 BuildUpdateFilePath | Writes the path of a file of the title's update to `path`, which has room for `size` bytes, and sets `size` to the length with the 0. If the room is too small, returns FALSE with ERROR_INSUFFICIENT_BUFFER, and `size` says how many bytes are needed. As in the original, a path that fits only without its 0 is taken as well.
+2d0baa XapipUpdateMountDashPartition | Connects drive Y: with the partition of the dashboard. Fails if that partition cannot be used.
+2d0c29 XoUpdateLoadXBEInfo | Reads the certificate of an executable file, except its last bytes: only k_certificate_read bytes are written. Fails if the file cannot be opened or read, and with ERROR_INVALID_DATA if it is too short.
+2d0cf5 XoRebootToUpdaterWhilePreservingDDrive | Restarts the console into a program on drive D:, and drive D: keeps the target that it has now. If the target cannot be read, it is the disc drive. `path` must begin with "D:\", which is cut off. Returns only on failure.
+2d0dae XoUpdateGetSavedDataFromLaunchPage | Reads what XapipUpdateSaveDDriveMappingToLaunchPage has saved. `d_drive` then points to the target of drive D: in the page, `type` is the type of the launch data, and the data are copied to `data`. Returns FALSE if nothing was saved: `d_drive` is 0 then, and type and data are those that stand in the page. `type` is LDT_NONE if there are no data.
+2d0e12 XapipUpdateGetCurrentDDriveMapping | Copies the target of drive D: to `d_drive`, which has room for `size` bytes. If the drive has no target that can be read, the name of the disc drive is copied.
+2d0ea4 XapipUpdateSaveDDriveMappingToLaunchPage | Saves the target of drive D: and the path of the program in the unused part of the launch data page, as an s_saved_d_drive, so that the program that starts next can connect its drive D: again. Without launch data the page gets the type LDT_TITLE, because start-up frees a page of the type LDT_NONE; the saved record keeps the real type, and XapiInitProcess puts it back. Does nothing if the record with both texts does not fit.
+2d0f25 XapipUpdateDetectAndVerify | Checks whether drive T: has an update for this version of the title. The update's signed file must be right and usable and list the version, and the program `name` must have the same title id. The last parameter is not used. Any failure gives ERROR_INVALID_DATA.
+2d10a7 XapipUpdateDashIfNecessary | Restarts into the program dashupdate.xbe of the disc if the dashboard or its online part is missing or older than that program, which then gets `data`. Returns if there is nothing to do or if the restart fails.
+2d111e XapipLaunchNewImageInternal | Restarts the console into a program. `path` may name one on drive D:, one of the title's update (T:\$U\) or, with k_launch_drive_y, one on the partition of the dashboard (Y:). If `path` is 0 the dashboard starts. `type` counts only if there is `data`. Returns only on failure, with an error code: ERROR_INVALID_PARAMETER for any other path.
+2d129f XapipUpdateRebootIfNecessary | Restarts the title into its update if there is a valid one with the same file name. Start-up calls this. Only a program that was started from the target of drive D: looks for an update, so the update itself does not. If the title goes on and a launch has saved the target of drive D:, the drive is connected with it again. The dashboard has no update. Always returns 0.
 # --- strings, heaps, memory
-2d1404 lstrcpynA | Copies at most size - 1 characters and ends the text with 0. Returns `to`, or 0 if memory was not accessible.
-2d1469 lstrlenA | The length of a text in characters; 0 for a null pointer or memory that is not accessible.
-2d14a7 HeapCreate | Makes a heap; without a maximum it can grow. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
-2d14f6 HeapDestroy | Frees a heap with everything in it. The branch for a failure is never taken, because RtlDestroyHeap always returns 0.
-2d1512 HeapFree | Frees a block of a heap. FALSE if the system did not take the memory back.
-2d1529 GetProcessHeap | The heap of the title, which start-up makes.
-2d152f LocalAlloc | Allocates from the process heap, cleared if LMEM_ZEROINIT is given. Returns 0 if there is no memory.
+2d1404 lstrcpynA | Copies a text, at most size - 1 characters of it, and ends it with 0. Returns `to`, or 0 if memory was not accessible.
+2d1469 lstrlenA | Returns the length of a text in characters, or 0 for a null pointer or memory that is not accessible.
+2d14a7 HeapCreate | Makes a heap of at most `maximum` bytes, `initial` of them committed. With `maximum` 0 the heap can grow. Of `options` only HEAP_NO_SERIALIZE and HEAP_GENERATE_EXCEPTIONS count. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
+2d14f6 HeapDestroy | Frees a heap with everything in it. Always returns TRUE: the branch for a failure is never taken, because RtlDestroyHeap always returns 0.
+2d1512 HeapFree | Frees a block of a heap. Returns FALSE if the kernel did not take the memory back.
+2d1529 GetProcessHeap | Returns the process heap, which start-up makes.
+2d152f LocalAlloc | Allocates `size` bytes from the process heap, cleared if LMEM_ZEROINIT is given. Returns 0 if there is no memory.
 2d154c LocalFree | Frees a block of the process heap. Returns 0, or the block itself on failure.
-2d156a XPhysicalAlloc | Allocates memory that is contiguous in physical memory too, at `address`, or anywhere if that is k_any_address; only then `alignment` counts. Both are in bytes. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
-2d15ad XPhysicalAllocEx | The same, between two physical addresses; `highest` is the last byte that may be used. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
-2d15da XPhysicalProtect | Changes the protection of pages.
+2d156a XPhysicalAlloc | Allocates `size` bytes of physical memory at the physical address `address`, or anywhere if that is k_any_address. Only then `alignment` counts, which is in bytes. `protect` is a page protection of the kernel (PAGE_). Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
+2d15ad XPhysicalAllocEx | Allocates `size` bytes of physical memory between two physical addresses; `highest` is the last byte that may be used. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
+2d15da XPhysicalProtect | Changes the protection of the pages from `address` on. Does nothing if `size` is 0.
 2d15ea physical_memory_free | Frees memory of XPhysicalAlloc and XPhysicalAllocEx.
 # --- drives at the start
-2d15f0 XapiValidateDiskPartitionEx | Checks that a volume can be opened and that its clusters have this size in bytes; STATUS_UNRECOGNIZED_VOLUME if they have another one.
-2d1668 XapiCopySectionToFile | Writes a section of the executable into a new file of the folder `path`, whose buffer has `size` bytes. A file that has a content already stays as it is. A section that cannot be loaded is no failure.
-2d174f XapiMapLetterToDirectory | Connects a drive letter with the folder `name` below `directory`. `directory` is made if it is missing, `name` only if `create` is set; `touch` sets the time of its last change to now. If `title` is given, the title's name and pictures are written into the folder too, unless they are there. Returns the status of the step that failed.
-2d1a83 XapiSetupPerTitleDriveLetters | Connects T: and U: with the title's folders for its data and for saved games. The title's name and pictures go into the second.
-2d1ad8 XapiBootToDash | Restarts into the dashboard, which gets a reason (a number LDT_LAUNCH_DASHBOARD_REASON_) and two parameters. If this is the dashboard itself, the console restarts with an error. Returns only if the page for the reason cannot be made.
-2d1b3d XapiFormatFATVolume | Despite its name formats nothing: checks that a volume is usable and has clusters of 16,384 bytes.
-2d1b4e XapiInitProcess | Starts the library: the process heap, the drives, and a restart into the title's update if there is one. If the title cannot run here, the console restarts into the dashboard with the reason.
+2d15f0 XapiValidateDiskPartitionEx | Checks that a volume can be opened and that its clusters have this size in bytes. Returns 0 if so, STATUS_UNRECOGNIZED_VOLUME if they have another one, or the status of what failed.
+2d1668 XapiCopySectionToFile | Writes a section of the executable into the file `name` of the folder `path`. `size` is the room in `path` in bytes: the name is put behind the folder and cut off again. A new or empty file is written; one that has a content already stays as it is, and that is no failure. A section that cannot be loaded is no failure either, but leaves the file empty.
+2d174f XapiMapLetterToDirectory | Connects a drive letter with the folder `name` below `directory`. `directory` is made if it is missing, `name` only if `create` is set. `touch` sets the time of its last change to now; a failure of that is ignored. If `title` is not 0, the title's name and pictures are written into the folder too, unless they are there. Returns the status of the step that failed, or 0.
+2d1a83 XapiSetupPerTitleDriveLetters | Connects T: with the title's folder for its data and U: with its folder for saved games. The title's name and pictures go into the second. Returns the status of the step that failed, or 0.
+2d1ad8 XapiBootToDash | Restarts into the dashboard, which gets a reason (a number LDT_LAUNCH_DASHBOARD_REASON_) and two parameters. If the title is the dashboard itself, the console restarts with an error. Returns only if there is no memory for the launch data page.
+2d1b3d XapiFormatFATVolume | Checks that a volume can be used and has clusters of 16,384 bytes. Formats nothing, in spite of its name.
+2d1b4e XapiInitProcess | Starts the library: makes the process heap, connects the drives, and restarts the console into the title's update if there is one. If the title cannot run here, the console restarts into the dashboard, which is told the reason.
 # --- start, last error, handles, threads
-2d1cbd _cinit | Starts the C library and then runs the constructors of global objects.
+2d1cbd _cinit | Starts the C library and then runs the constructors of the global objects.
 2d1d15 _rtinit | Runs the initializers that must come before those of _cinit.
-2d1d3e GetLastError | The error code that this thread has set last.
-2d1d66 SetLastError | Sets the error code of this thread.
+2d1d3e GetLastError | Returns the error code that this thread has set last.
+2d1d66 SetLastError | Sets the last error of this thread.
 2d1d94 XapiSetLastNTError | Turns a status of the kernel into an error code, makes it the last error and returns it.
-2d1dab GetOverlappedResult | The number of bytes that an overlapped operation has transferred. FALSE with ERROR_IO_INCOMPLETE if it is still running and `wait` is not set, and FALSE if it has failed.
-2d1e10 XapiRestrictCodeSelectorLimit | Lowers the limit of the kernel's code selector to where its start-up code began, so that nothing behind it can be executed; that code is the last section of the image and is not needed any more. As the limit is the last page that counts, the first page of that section can still be executed.
-2d1e74 XapiApplyKernelPatches | Changes a number in one instruction of four known versions of the kernel from 0x20 to 0x28; what it mends is not known. Then lowers the limit of the code selector, unless a debug monitor runs.
-2d1f3a CloseHandle | Closes a handle. FALSE on failure; GetLastError then says why.
-2d1f58 DuplicateHandle | Makes a second handle for the same object. Processes, access rights and inheritance are ignored: there is only one process. FALSE on failure.
-2d1f7e XapiCallThreadNotifyRoutines | Tells all registered routines that a thread begins (`create` is TRUE) or ends.
-2d1fb6 SetThreadPriority | Sets the priority of a thread relative to that of the title. 15 and -15 become 16 and -16, which for the kernel are the highest and the lowest of all. FALSE on failure.
-2d2008 ResumeThread | Lets a suspended thread run again. Returns how often the thread was suspended, or -1 on failure.
-2d202e RaiseException | Raises an exception with at most 15 parameters; what is more is left out. Of `flags` only EXCEPTION_NONCONTINUABLE counts.
-2d2084 SwitchToThread | Lets another thread run. FALSE if none was ready.
-2d2097 SetUnhandledExceptionFilter | Sets the title's function for exceptions that nobody handles, and returns the one before.
-2d20a9 XRegisterThreadNotifyRoutine | Adds a routine that is called when a thread begins or ends, or takes it away again.
-2d20f2 UnhandledExceptionFilter | Asks the debug monitor first and, unless that has dealt with the exception, the title's filter. Returns -1 if the filter wants to go on where the exception happened, else 0: the search for a handler goes on, also if the monitor has dealt with it.
-2d212e XapiThreadStartup | The first function of every thread: sets the thread's variables to their first values, tells the registered routines, runs the thread and ends it.
-2d21c6 CreateThread | Starts a thread. `stack_size` is in bytes, 0 means that of the title; `id` may be 0. Returns 0 on failure; but at a raised interrupt level, or in a thread without variables of its own, a failure leaves the result undefined, as in the original.
-2d2234 GetCurrentThreadId | The number of the running thread.
+2d1dab GetOverlappedResult | Returns TRUE if an overlapped operation has succeeded, and FALSE with its error if it has failed. In both cases `transferred` gets the number of bytes. If the operation is still running, waits for its end if `wait` is set, else returns FALSE with ERROR_IO_INCOMPLETE. Returns FALSE also if the wait fails.
+2d1e10 XapiRestrictCodeSelectorLimit | Lowers the limit of the kernel's code segment to where the kernel's start-up code begins, so that nothing behind it can be executed. That code is the last section of the kernel's image and is not needed any more. The limit is counted in pages and the last one still belongs to the segment, so the first page of that section can still be executed. Does nothing if the last section is another one. The old descriptor goes to g_original_code_descriptor.
+2d1e74 XapiApplyKernelPatches | Changes the number in one instruction of the kernel from 0x20 to 0x28, in five known builds and only if the instruction is the expected one. What this repairs does not show. Then lowers the limit of the kernel's code segment, unless a debug monitor runs.
+2d1f3a CloseHandle | Closes a handle. Returns FALSE on failure, with the reason as the last error.
+2d1f58 DuplicateHandle | Makes a second handle for the same object. The parameters for processes, access rights and inheritance are ignored: there is only one process. Returns FALSE on failure.
+2d1f7e XapiCallThreadNotifyRoutines | Calls all registered routines, because a thread begins (`create` is TRUE) or ends.
+2d1fb6 SetThreadPriority | Sets the priority of a thread relative to that of the title. 15 and -15 become 16 and -16, which for the kernel are the highest and the lowest of all. Returns FALSE on failure.
+2d2008 ResumeThread | Takes back one suspension of a thread, which runs again when none is left. Returns how often the thread was suspended before, or -1 on failure.
+2d202e RaiseException | Raises an exception with `count` parameters. More than 15 are left out. Of `flags` only EXCEPTION_NONCONTINUABLE counts.
+2d2084 SwitchToThread | Lets another thread run. Returns FALSE if none was ready.
+2d2097 SetUnhandledExceptionFilter | Sets the title's filter for exceptions that nobody handles and returns the one before.
+2d20a9 XRegisterThreadNotifyRoutine | Registers a routine that is called when a thread begins or ends, or with `add` FALSE takes it out of the list. The record belongs to the caller and must stay as long as it is registered.
+2d20f2 UnhandledExceptionFilter | Decides what happens to an exception that nobody handles. A debug monitor is asked first and, unless it has dealt with the exception, the title's filter. Returns EXCEPTION_CONTINUE_EXECUTION (-1) if the filter wants to go on where the exception happened, else EXCEPTION_CONTINUE_SEARCH (0). The search for a handler goes on then, also if the monitor has dealt with the exception.
+2d212e XapiThreadStartup | Runs a thread from its beginning to its end: sets the thread's variables to their first values, tells the registered routines, calls `start` and ends the thread with its result. The kernel calls this first in every thread that CreateThread starts.
+2d21c6 CreateThread | Starts a thread, which waits for ResumeThread if `flags` has CREATE_SUSPENDED. `stack_size` is in bytes, and 0 means the size that the title's executable names. `security` is ignored and `id` may be 0. Returns the handle, or 0 on failure. As in the original, a failure leaves the result undefined if the interrupt level is DISPATCH_LEVEL or higher or if the calling thread has no variables of its own.
+2d2234 GetCurrentThreadId | Returns the number of the running thread.
 # --- files by handle
-2d2241 ReadFile | Reads from a file, with `overlapped` from the position that it names. At the end of the file an ordinary read returns TRUE with 0 bytes, an overlapped one FALSE. An overlapped read that is still running gives FALSE with ERROR_IO_PENDING. `read` may be 0 only with `overlapped`.
-2d232e WriteFile | Writes to a file, with `overlapped` at the position that it names. FALSE on failure, and with ERROR_IO_PENDING if an overlapped write is still running. `written` may be 0 only with `overlapped`.
-2d2404 SetEndOfFile | Ends the file at its current position and frees the disk space behind it. FALSE on failure.
-2d2488 SetFilePointer | Moves the position of a file and returns its lower 32 bits. Returns -1 on failure; as -1 can also be a position, the last error is 0 then. Without `distance_high` positions from 4 GB on fail.
-2d2582 SetFilePointerEx | The same with 64 bits. FALSE on failure.
-2d264a GetFileTime | The times of a file, in units of 100 ns since 1601. Each may be left out with 0. FALSE on failure.
-2d26b0 FlushFileBuffers | Writes to the disk what is still in memory for a file. FALSE on failure.
-2d26d7 GetFileSizeEx | The size of a file in bytes. FALSE on failure.
-2d2715 GetFileSize | The lower 32 bits of a file's size, and the upper ones if asked. Returns -1 on failure; as -1 can also be a size, the last error is 0 then.
-2d2750 CreateFileA | Opens or makes a file. Returns INVALID_HANDLE_VALUE on failure. On success the last error is ERROR_ALREADY_EXISTS if CREATE_ALWAYS or OPEN_ALWAYS found a file, else 0. TRUNCATE_EXISTING needs GENERIC_WRITE. A folder can be opened only with FILE_FLAG_BACKUP_SEMANTICS. `security` and `model` are ignored.
+2d2241 ReadFile | Reads `size` bytes from a file, with `overlapped` from the position that it names. At the end of the file an ordinary read returns TRUE with 0 bytes, an overlapped one FALSE. Returns FALSE on failure, and with ERROR_IO_PENDING if an overlapped read is still running. `read` gets the number of bytes and may be 0 only with `overlapped`.
+2d232e WriteFile | Writes `size` bytes to a file, with `overlapped` at the position that it names. Returns FALSE on failure, and with ERROR_IO_PENDING if an overlapped write is still running. A warning of the kernel counts as a success for an overlapped write and as a failure for an ordinary one. `written` gets the number of bytes and may be 0 only with `overlapped`.
+2d2404 SetEndOfFile | Ends a file at its current position and frees the disk space behind it. Returns FALSE on failure.
+2d2488 SetFilePointer | Moves the position of a file by `distance` and returns the lower 32 bits of the new one. `method` says where the distance starts: FILE_BEGIN, FILE_CURRENT or FILE_END. `distance_high` has the upper 32 bits of the distance and gets those of the position. If it is 0, positions from 4 GB on are refused. Returns INVALID_SET_FILE_POINTER (-1) on failure. The lower half of a good position can have this value too: then the last error is 0.
+2d2582 SetFilePointerEx | Moves the position of a file by `distance`, as SetFilePointer does, but with 64 bits. `new_position` gets the new one and may be 0. Returns FALSE on failure.
+2d264a GetFileTime | Reads the times of a file, in units of 100 ns since 1601. A time that is not wanted may be 0. Returns FALSE on failure.
+2d26b0 FlushFileBuffers | Writes to the disk what is still in memory for a file. Returns FALSE on failure.
+2d26d7 GetFileSizeEx | Reads the size of a file in bytes. Returns FALSE on failure.
+2d2715 GetFileSize | Returns the lower 32 bits of a file's size in bytes; `size_high` gets the upper ones and may be 0. Returns INVALID_FILE_SIZE (-1) on failure. The lower half of a good size can have this value too: then the last error is 0.
+2d2750 CreateFileA | Opens or makes a file and returns its handle, or INVALID_HANDLE_VALUE on failure. On success the last error is ERROR_ALREADY_EXISTS if CREATE_ALWAYS or OPEN_ALWAYS found a file, else 0. TRUNCATE_EXISTING needs GENERIC_WRITE. A folder can be opened only with FILE_FLAG_BACKUP_SEMANTICS. `security` and `model` are ignored.
 # --- content
-2d28db XapiComputeContentMetadataFileName | The path of the signed file of a folder of content. `path` must have room for 16 characters more than `directory`.
-2d2919 XComputeContentSignatureKey | The key for the signatures of a title's content, k_digest_size bytes. It is made from the key of the console's disk, so content works on this console only.
-2d2938 XapiComputeContentHeaderSignature | Signs the head of a signed file, from `magic` on; what is longer than an s_content_header is read from the file, from its present position on. `title_id` 0 means the title that the head names. FALSE if reading fails.
-2d2a1d XapiLoadContentMetadataHeader | Reads the head of a signed file and, if `verify` is set, checks its signature. A head shorter than an s_content_header is filled up with 0. FALSE on failure: ERROR_INVALID_DATA if the magic number is wrong, ERROR_ACCESS_DENIED if the signature is wrong, another error if the file is too short or cannot be read.
-2d2afe XapiVerifyAndLoadOptionalSectionData | Reads the options of content, if it has any, and calculates a digest over the head from the title id on and the first 12 bytes of them. FALSE with ERROR_INVALID_DATA if they cannot be read or are not as expected; TRUE without options.
-2d2bbf XapipGetAlternateTitleID | The title whose data drive W: shows: the last eight digits of the folder that the drive is connected with. 0 if there is none.
-2d2c8f XGetContentInstallLocationFromIDs | The folder for a piece of content, on T: for this title (or `title_id` 0) and on W: for the one that is connected there. `path` needs 23 bytes. FALSE with ERROR_ACCESS_DENIED for any other title.
-2d2ce1 XInstallContentSignaturesWithFileName | Copies a signed file and signs it again for this console and for `title_id`, where 0 means this title; without `source_path` the target itself is signed again. `flags` are k_install_ flags. FALSE on failure; a copy that was begun is deleted then, unless the signing itself failed.
-2d2ef9 XInstallContentSignaturesEx | The same for the signed file of a folder.
-2d2f2a XRemoveContent | Deletes a folder of content, its signed file first. FALSE if the folder could not be deleted.
-2d2f6d XLoadContentSignaturesWithFileName | Loads the signatures of a piece of content and checks them; `title_id` 0 means this title. Returns 0 on failure: ERROR_FILE_NOT_FOUND if the content is not usable or has no signatures; if their digest is wrong, no error is set. The caller frees them with XCloseContentSignatures.
-2d30d5 XLoadContentSignaturesEx | The same for the signed file of a folder.
-2d3100 XCloseContentSignatures | Frees the signatures of a piece of content.
+2d28db XapiComputeContentMetadataFileName | Writes the path of the signed file of a folder of content to `path`, which must have room for 16 characters more than `directory`.
+2d2919 XComputeContentSignatureKey | Makes the key for the signatures of a title's content, k_digest_size bytes. It is made from the key of the console's disk, so signed content works on this console only.
+2d2938 XapiComputeContentHeaderSignature | Computes the signature of the head of a signed file and writes it to `digest`. It covers the head from `magic` on. What is longer than an s_content_header is read from the file, from its present position on; with `file` 0 only the record counts. `title_id` 0 means the title that the head names. Returns FALSE if reading fails.
+2d2a1d XapiLoadContentMetadataHeader | Reads the head of a signed file and, if `verify` is set, checks its signature. A head shorter than an s_content_header is filled up with 0. Returns FALSE on failure: with ERROR_INVALID_DATA if the magic number is wrong, with ERROR_ACCESS_DENIED if the signature is wrong, and with another error if the file is too short or cannot be read.
+2d2afe XapiVerifyAndLoadOptionalSectionData | Reads the options of content, if it has any, and calculates a digest over the head from the title id on and the first k_options_signed bytes of the options. Returns TRUE also without options, and FALSE with ERROR_INVALID_DATA if they cannot be read or are not as expected.
+2d2bbf XapipGetAlternateTitleID | Returns the id of the title whose data drive W: shows. The drive is connected with a folder that is named by the eight hexadecimal digits of the id. Returns 0 if there is no such drive or if the folder has another name.
+2d2c8f XGetContentInstallLocationFromIDs | Writes the path of the folder for a piece of content to `path`, which needs 23 bytes. It is on T: for this title (or `title_id` 0) and on W: for the title that is connected there. Returns FALSE with ERROR_ACCESS_DENIED for any other title.
+2d2ce1 XInstallContentSignaturesWithFileName | Signs a signed file again for this console and for `title_id`, where 0 means this title. With `source_path` that file is copied to `target_path` first, else the target itself is signed. `flags` are k_install_ flags. Returns FALSE on failure. A copy that was begun is deleted then, unless the signing itself failed.
+2d2ef9 XInstallContentSignaturesEx | Signs the signed file in the folder `directory` again, as XInstallContentSignaturesWithFileName does with a path.
+2d2f2a XRemoveContent | Deletes a folder of content, its signed file first. Returns FALSE if the folder could not be deleted.
+2d2f6d XLoadContentSignaturesWithFileName | Checks a signed file and loads the signatures of its content. `title_id` 0 means this title. The caller frees the result with XCloseContentSignatures. Returns 0 on failure: with ERROR_FILE_NOT_FOUND if the content is not usable or has no signatures, and without setting an error if their digest is wrong.
+2d30d5 XLoadContentSignaturesEx | Checks the signed file in the folder `directory` and loads the signatures, as XLoadContentSignaturesWithFileName does with a path.
+2d3100 XCloseContentSignatures | Frees the signatures of a piece of content, which must not be 0.
 # --- the heap
-2d3115 RtlpCreateUnCommittedRange | Takes an unused record for a range; if none is left, commits another page of them. Returns 0 if there is no memory.
-2d3235 RtlpDestroyUnCommittedRange | Gives the record of a range back.
-2d3256 RtlpInsertUnCommittedPages | Notes that pages of a segment are only reserved now, and joins them with the ranges beside them. If there is no record for them, they are forgotten.
-2d32e9 RtlpFindAndCommitPages | Commits memory from the first range of a segment that is large enough, or from the one at `wanted`, and makes one block of it, which is in no list yet. `size` is in bytes and is rounded up to pages. Returns 0 if there is no such range or no memory.
-2d3474 RtlpDestroyHeapSegment | Frees the memory of a segment, unless the caller of RtlCreateHeap has brought it.
-2d34a6 RtlpCoalesceFreeBlocks | Joins a free block with the free blocks before and behind it, which leave their lists. `size` is in units and grows; `listed` says that the block itself is in a list. Returns where the joined block begins; it is in no list and not counted in `total_free`, except if `listed` was set and there was nothing to join.
-2d374b RtlpInsertFreeBlock | Puts free memory into the lists, as several blocks if it is longer than one block may be. Counts it in `total_free`.
-2d3845 RtlpGetExtraStuffPointer | Where the extra facts of a block stand: in front of the block for memory straight from the kernel, else in its last unit.
-2d3861 RtlDestroyHeap | Gives all memory of a heap back to the system, except what the caller of RtlCreateHeap has brought. Returns 0 always.
-2d38f0 RtlpGrowBlockInPlace | Makes a block longer if the memory behind it is free or can be committed; what is left over becomes a free block. `bytes` is what the caller wants to use, `units` the new length of the whole block. FALSE if that is not possible.
-2d3cee RtlSizeHeap | The size in bytes that was asked for when the block was allocated, or -1 if it is not in use.
-2d3d1d RtlpInitializeHeapSegment | Sets up a segment from `base` to `end`, of which the part up to `uncommitted` is committed. FALSE if there is no memory for its first block.
-2d3e3b RtlpExtendHeap | Gets a free block of at least `size` bytes from the system: from what a segment has reserved, or from a new segment if the heap may grow. The block is in the free lists already. Returns 0 if both fail.
-2d3fc2 RtlpDeCommitFreeBlock | Gives the whole pages inside a free block back to the system and puts what is left at both ends into the lists. If nothing can be given back, the whole block goes into the lists.
-2d426c RtlCreateHeap | Makes a heap, in memory of its own or in memory that the caller brings (`base`). Sizes are in bytes; 0 means a default. `lock` is the caller's critical section, or 0 for one of the heap's own; with HEAP_NO_SERIALIZE it must be 0. `parameters` may be 0, and count only if their length is right. Returns 0 on failure.
-2d4690 RtlAllocateHeap | Allocates a block: from the list of its size, else from the next larger one, from the large blocks, or from the system. Very large blocks come straight from the kernel, if the heap may grow. Returns 0 if there is no memory, or raises STATUS_NO_MEMORY with HEAP_GENERATE_EXCEPTIONS.
-2d4e0b RtlFreeHeap | Frees a block and joins it with its free neighbours; `memory` may be 0. Whether the block is in use at all is not checked. FALSE only if the kernel does not take memory back that came straight from it.
-2d4fff RtlReAllocateHeap | Changes the size of a block: in its place if possible, else the block moves, unless HEAP_REALLOC_IN_PLACE_ONLY forbids it. Returns where the block is now, or 0 on failure; the old block then stays as it was. 0 also for more than 2 GB and if `memory` is 0. A block that is not in use comes back unchanged, as if all were well.
+2d3115 RtlpCreateUnCommittedRange | Takes a record for a range out of the list of those that are not in use. If the list is empty, it first commits another page of records. Returns 0 if there is no memory.
+2d3235 RtlpDestroyUnCommittedRange | Puts the record of a range back into the list of those that are not in use.
+2d3256 RtlpInsertUnCommittedPages | Notes that `size` bytes of a segment from `address` on are only reserved now, and joins them with the ranges beside them. The ranges stand in the order of their addresses. If there is no record for the new range, it is forgotten.
+2d32e9 RtlpFindAndCommitPages | Commits memory from the first range of a segment that is large enough and makes one block of it, which is in no list yet. If `wanted` is not 0, the range must begin there. `size` is in bytes; the callers give whole pages. Returns 0 if there is no such range or no memory.
+2d3474 RtlpDestroyHeapSegment | Frees the memory of a segment, unless the caller of RtlCreateHeap has brought it. Returns the kernel's status, or 0.
+2d34a6 RtlpCoalesceFreeBlocks | Joins a free block with the free blocks before and behind it, which leave their lists. `size` is in units and grows. `listed` says that the block itself is in a list. Returns where the joined block begins. It is in no list and not counted in `total_free`, except if `listed` was set and there was nothing to join.
+2d374b RtlpInsertFreeBlock | Puts free memory of `size` units into the lists, as several blocks if it is longer than one block may be. Counts it in `total_free`.
+2d3845 RtlpGetExtraStuffPointer | Returns where the s_heap_extra of a block stands: in front of a direct block, else in the last unit of the block.
+2d3861 RtlDestroyHeap | Gives all memory of a heap back to the kernel, except what the caller of RtlCreateHeap has brought. Always returns 0.
+2d38f0 RtlpGrowBlockInPlace | Makes a block longer if the memory behind it is free or can be committed. `bytes` is what the caller wants to use, `units` the new length of the whole block. Up to two units that are left over stay with the block, more become a free block. Returns FALSE if the block cannot grow in its place.
+2d3cee RtlSizeHeap | Returns the size in bytes that was asked for when the block was allocated, or -1 if it is not in use.
+2d3d1d RtlpInitializeHeapSegment | Sets up a segment from `base` to `end`, of which the part up to `uncommitted` is committed, and makes one free block of what is committed. `segment` is the place for its record. Returns FALSE if the memory has no room for a block or if no memory can be committed for it.
+2d3e3b RtlpExtendHeap | Gets a free block of at least `size` bytes from the kernel: from what a segment has reserved, or from a new segment if the heap may grow. The block is in the free lists already. Returns 0 if both fail.
+2d3fc2 RtlpDeCommitFreeBlock | Gives the whole pages inside a free block back to the kernel and puts what is left at both ends into the lists. `units` is the length of the block, which is in no list. If nothing can be given back, or if the heap has its caller's `commit` function, the whole block goes into the lists.
+2d426c RtlCreateHeap | Makes a heap, in memory of its own or in memory that the caller brings (`base`). Sizes are in bytes, and 0 means a default. `lock` is the caller's critical section, or 0 for one of the heap's own; with HEAP_NO_SERIALIZE it must be 0. `parameters` may be 0. With a `commit` function in them, the caller must bring the memory and both initial sizes, and the heap cannot be HEAP_GROWABLE. Returns 0 on failure.
+2d4690 RtlAllocateHeap | Allocates a block of at least `size` bytes: from the list of its size, else from the list of the next larger size that has a block, from the list of the large blocks, or from new memory of the kernel. A block above direct_threshold comes straight from the kernel, if the heap may grow. Returns 0 if there is no memory, or raises STATUS_NO_MEMORY with HEAP_GENERATE_EXCEPTIONS.
+2d4e0b RtlFreeHeap | Frees a block and joins it with its free neighbors. If enough is free, whole pages go back to the kernel. `memory` may be 0. Whether the block is in use at all is not checked. Returns FALSE only if the kernel does not take the memory of a direct block back.
+2d4fff RtlReAllocateHeap | Changes the size of a block: in its place if possible. Else the block moves, unless HEAP_REALLOC_IN_PLACE_ONLY forbids it. Returns where the block is now, or 0 on failure; the old block then stays as it was. Returns 0 also if `memory` is 0 or `size` is 2 GB or more. A block that is not in use comes back unchanged, as if all were well.
 # --- sections, disks, utility drives
-2d572d XGetSectionHandleA | Finds a section of the executable by its name, in upper or lower case. INVALID_HANDLE_VALUE with ERROR_NOT_FOUND if there is none.
-2d5794 XLoadSectionByHandle | Loads a section, or counts one more user of it, and returns its address. Returns 0 on failure.
-2d57b5 XFreeSectionByHandle | Takes back one use of a section; without users it is unloaded. FALSE on failure.
-2d57d3 section_load | Loads a section by its name. Returns its address, or 0 on failure.
-2d57ee section_free | Takes back one use of a section, by its name. FALSE on failure.
-2d5809 XGetSectionSize | The size of a section in memory, in bytes.
-2d5813 XGetParentalControlSetting | The lowest rating that the owner allows; the lower the number, the older the players that a game is for. 0 allows all, also if the setting cannot be read.
-2d5838 GetDiskFreeSpaceExA | The free and the whole space of a disk in bytes; what may be used and what is free are the same here. Each result may be left out with 0. FALSE on failure; the results are not written then.
-2d592c XapiSelectCachePartition | Chooses the partition for the utility drive and notes it in the table on the disk. The title keeps the one that it had; else it gets one that no valid entry names, else the one used longest ago. `format` says whether that must be formatted. If the content is `temporary`, the title's entry goes to the end of the table and is not valid, so the partition is the next to be taken.
-2d5b77 XMountUtilityDrive | Connects drive Z: with a partition for temporary files, which is formatted if `format` is set, if another title had it or if it is not usable. FALSE on failure.
-2d5c7c XFormatUtilityDrive | Formats drive Z: again. FALSE on failure, and if it is not mounted.
-2d5d0a XMountSecondaryUtilityDrive | Connects drive N: with a second partition for temporary files and formats it. Its entry in the table is not valid, so the next title that needs a partition can take it. Drive Z: must be mounted already. FALSE on failure.
-2d5f65 XGetDiskClusterSizeA | The bytes in a cluster of a disk; 0 on failure.
+2d572d XGetSectionHandleA | Finds a section of the executable by its name, in upper or lower case, and returns its handle. Returns INVALID_HANDLE_VALUE with ERROR_NOT_FOUND if there is none.
+2d5794 XLoadSectionByHandle | Loads a section, or counts one more user if it is loaded already, and returns its address. Returns 0 on failure.
+2d57b5 XFreeSectionByHandle | Takes back one use of a section, which is unloaded when nobody uses it any more. Returns FALSE on failure.
+2d57d3 section_load | Loads a section by its name, as XLoadSectionByHandle does. Returns its address, or 0 on failure.
+2d57ee section_free | Takes back one use of a section, by its name. Returns FALSE on failure.
+2d5809 XGetSectionSize | Returns the size of a section in memory, in bytes.
+2d5813 XGetParentalControlSetting | Returns the lowest rating that the owner allows. The lower the number, the older the players that a game is for. 0 allows all, and is also the result if the setting cannot be read.
+2d5838 GetDiskFreeSpaceExA | Writes the free and the whole space of a disk, in bytes. What the caller may use (`available`) and what is free are the same here. A result that is not wanted may be 0. Returns FALSE on failure; the results are not written then.
+2d592c XapiSelectCachePartition | Chooses the cache partition for drive Z: and notes the choice in the table on the disk. The title keeps the partition that it had. Else it gets the last one that no valid entry names, or if there is none, the one of the last entry, which was used longest ago. `result` is the number of the partition on the disk, and `format` says whether it must be formatted because the title did not have it before. With `temporary` the title's entry goes to the end of the table and is not valid, so that another title can take the partition; else it goes to the front. Returns the status of opening and reading the disk. That the table could not be written is not noticed.
+2d5b77 XMountUtilityDrive | Connects drive Z: with a partition for temporary files. The partition is formatted if `format` is set, if the title did not have it before, or if it cannot be used. With `format` the title's entry in the table is only temporary, as the content is not kept anyway. Returns FALSE on failure.
+2d5c7c XFormatUtilityDrive | Formats drive Z: once more. Returns FALSE on failure, also if the drive is not connected.
+2d5d0a XMountSecondaryUtilityDrive | Connects drive N: with a second partition for temporary files, which is always formatted. It is the last one, other than that of drive Z:, that no valid entry of the table names, or if there is none, the one of the last entry. The new entry is not valid, so that another title can take the partition. Drive Z: must be connected already. Returns FALSE on failure. That the table could not be written is not noticed.
+2d5f65 XGetDiskClusterSizeA | Returns the number of bytes in a cluster of a disk, or 0 on failure.
 # --- switching off
-2d6004 XAutoPowerDownResetTimer | Starts the six hours again after which the console switches itself off. Input calls it.
-2d601f XapiAutoPowerDownTimeout | After six hours without input: switches the console off if the owner has chosen that.
-2d6031 XapiInitAutoPowerDown | Reads the setting and starts the timer. The console stays on if the setting cannot be read, and always if it is an arcade machine.
-2d60a5 XapiShutdownChannelStartNextPacket | Stands in for the disk channel's own function during the shutdown: the last request is done, and no other one follows.
-2d60be XapiShutdownNotification | Before the console restarts: lets the disk finish its request, starts no other one, and gives the kernel its code selector back.
+2d6004 XAutoPowerDownResetTimer | Starts the six hours again after which the console switches itself off. The input library calls this when a player does something.
+2d601f XapiAutoPowerDownTimeout | Switches the console off if the owner has chosen that. The timer calls this after six hours without input.
+2d6031 XapiInitAutoPowerDown | Reads whether the owner wants the console to switch itself off, and starts the timer. The console stays on if the setting cannot be read, and always if it is an arcade machine.
+2d60a5 XapiShutdownChannelStartNextPacket | Notes that the last request of the disk is done, and starts no other one. During the shutdown this stands in for the disk channel's own function.
+2d60be XapiShutdownNotification | Prepares the console for a restart or for switching off: keeps new requests from the disk, waits until the present one is done, and gives the kernel's code segment the limit back that XapiRestrictCodeSelectorLimit has lowered.
 # --- kernel objects
-2d6114 XapiFormatObjectAttributes | Fills in the attributes of an object with a name; one that has the name already is opened.
-2d613c XapiFormatTimeOut | Milliseconds as the kernel wants them: units of 100 ns, negative because they count from now. Returns 0, which means forever, for INFINITE.
-2d616a CreateEventA | Makes an event, or opens the one with this name; the last error is ERROR_ALREADY_EXISTS then, else 0. Returns 0 on failure.
-2d61cb SetEvent | Signals an event. FALSE if that fails; GetLastError then says why.
-2d61eb CreateSemaphoreA | Makes a semaphore, or opens the one with this name; the last error is ERROR_ALREADY_EXISTS then, else 0. Returns 0 on failure.
-2d6246 ReleaseSemaphore | Adds to the count of a semaphore. FALSE on failure.
-2d626c CreateMutexA | Makes a mutex, or opens the one with this name; the last error is ERROR_ALREADY_EXISTS then, else 0. Returns 0 on failure.
-2d62c4 ReleaseMutex | Gives a mutex back. FALSE if that fails, for example because another thread owns it.
-2d62e4 WaitForSingleObjectEx | Waits for an object, at most so many milliseconds. Returns WAIT_FAILED on failure, else the kernel's status: 0, STATUS_TIMEOUT, STATUS_ABANDONED if the thread that owned a mutex has ended, or STATUS_USER_APC if an asynchronous call ended the wait; that needs `alertable`. If the thread is alerted meanwhile, the whole time begins again.
-2d6328 WaitForMultipleObjectsEx | Waits for one or for all of at most 64 objects. Returns WAIT_FAILED on failure, else the kernel's status: the index of the object (for a mutex whose owner has ended STATUS_ABANDONED + the index), or as WaitForSingleObjectEx.
-2d63a8 SleepEx | Lets the thread sleep. Returns 0, or STATUS_USER_APC if an asynchronous call woke it; that needs `alertable`.
-2d63fa WaitForSingleObject | The same as WaitForSingleObjectEx, but asynchronous calls do not end it.
-2d640c WaitForMultipleObjects | The same as WaitForMultipleObjectsEx, but asynchronous calls do not end it.
+2d6114 XapiFormatObjectAttributes | Fills in the attributes of an object with a name and returns them. If there is an object with this name already, that one is opened.
+2d613c XapiFormatTimeOut | Turns milliseconds into what the kernel wants: units of 100 ns, negative because they count from now. Returns `timeout`, or 0 for INFINITE, which for the kernel means forever.
+2d616a CreateEventA | Makes an event, or opens the one with this name. A `manual` event stays set until it is reset, any other one lets one thread go on and is reset. The last error is ERROR_ALREADY_EXISTS if the event was there, else 0. Returns 0 on failure.
+2d61cb SetEvent | Sets an event, so that threads that wait for it go on. Returns FALSE on failure, with the reason as the last error.
+2d61eb CreateSemaphoreA | Makes a semaphore, or opens the one with this name. `count` is its first value, `maximum` the highest that it may reach. The last error is ERROR_ALREADY_EXISTS if the semaphore was there, else 0. Returns 0 on failure.
+2d6246 ReleaseSemaphore | Adds `count` to the value of a semaphore; `previous` gets the old value and may be 0. Returns FALSE on failure.
+2d626c CreateMutexA | Makes a mutex, or opens the one with this name. If it is new and `owned` is set, it belongs to this thread at once. The last error is ERROR_ALREADY_EXISTS if the mutex was there, else 0. Returns 0 on failure.
+2d62c4 ReleaseMutex | Gives a mutex back. Returns FALSE on failure, for example if another thread owns it.
+2d62e4 WaitForSingleObjectEx | Waits for an object, at most so many milliseconds. Returns WAIT_FAILED on failure, else the kernel's status: 0 if the object was signaled, STATUS_TIMEOUT, STATUS_ABANDONED if the thread that owned a mutex has ended, or STATUS_USER_APC if an asynchronous call ended the wait. Only an `alertable` wait can end that way. If the thread is alerted meanwhile, it waits once more for the whole time.
+2d6328 WaitForMultipleObjectsEx | Waits for one of at most 64 objects, or with `all` for all of them. Returns WAIT_FAILED on failure, else the kernel's status: the index of the object, STATUS_ABANDONED + the index for a mutex whose owner has ended, or what WaitForSingleObjectEx returns for the other cases.
+2d63a8 SleepEx | Lets the thread sleep for so many milliseconds. Returns 0, or STATUS_USER_APC if an asynchronous call woke it. That needs `alertable`. Unlike the other functions, this one does not set the last error.
+2d63fa WaitForSingleObject | Waits for an object like WaitForSingleObjectEx, but asynchronous calls do not end the wait.
+2d640c WaitForMultipleObjects | Waits for objects like WaitForMultipleObjectsEx, but asynchronous calls do not end the wait.
 2d6426 Sleep | Lets the thread sleep for so many milliseconds.
 # 2d6434 XapiChangeCodeSelectorLimit stands in code_selector.asm.
 # --- digests and signatures
-2d6459 XShaHmacInitialize | Begins a keyed digest (HMAC with SHA-1). Of a key longer than 64 bytes only the first 64 count; the standard would take its digest.
+2d6459 XShaHmacInitialize | Begins a keyed digest. Of a key longer than 64 bytes only the first 64 count; the standard would take the digest of such a key.
 2d64bb sha_hmac_update | Adds data to a keyed digest.
-2d64c0 XShaHmacComputeFinal | Ends a keyed digest; needs the key once more. `digest` gets 20 bytes.
-2d6532 XapiConvertSignatureToNonRoamable | Binds a signature to this console: signs it once more, with the key of the console's disk. If that key is all 0, 16 bytes of the console's settings stand in for it. Returns TRUE always.
-2d65a7 XapipCalculateSaveGameSignatureBegin | Begins the signature of a saved game, for this title or for one of those that its certificate names. INVALID_HANDLE_VALUE with ERROR_ACCESS_DENIED for any other title.
-2d6627 XapipCalculateSaveGameSignatureEnd | Ends the signature of a saved game and frees the context; without `signature` it only frees. Returns 0 or an error code.
-2d6689 XapipCalculateContentSignatureBegin | Begins the digest of a file of content, which is not keyed. INVALID_HANDLE_VALUE if there is no memory.
-2d66bf XapipCalculateSaveGameSignatureUpdate | Adds data to the signature. Returns 0 always.
-2d66d9 XapipCalculateContentSignatureEnd | Ends the digest of a file of content and frees the context; without `signature` it only frees. Returns 0 always.
-2d6703 XCalculateSignatureGetSize | The size in bytes of a signature with these flags; 0 for unknown flags.
-2d6724 XCalculateSignatureBeginEx | Begins a signature for the data of a title; `flags` says of which kind. INVALID_HANDLE_VALUE on failure.
-2d6765 XCalculateSignatureBegin | The same for this title.
+2d64c0 XShaHmacComputeFinal | Ends a keyed digest and writes its 20 bytes to `digest`. Needs the key once more.
+2d6532 XapiConvertSignatureToNonRoamable | Binds a signature to this console: signs it once more, with the key of the console's disk. If that key is all 0, 16 bytes of the console's settings stand in for it. Always returns TRUE.
+2d65a7 XapipCalculateSaveGameSignatureBegin | Begins the signature of a saved game, for this title or for one of the alternate titles of its certificate. `flags` is k_signature_roamable or k_signature_local. Returns the context, or INVALID_HANDLE_VALUE with ERROR_NOT_ENOUGH_MEMORY, or with ERROR_ACCESS_DENIED for any other title.
+2d6627 XapipCalculateSaveGameSignatureEnd | Ends the signature of a saved game and frees the context. With `signature` 0 it only frees. Returns 0 or an error code.
+2d6689 XapipCalculateContentSignatureBegin | Begins the digest of a file of content, which has no key. Returns the context, or INVALID_HANDLE_VALUE with ERROR_NOT_ENOUGH_MEMORY.
+2d66bf XapipCalculateSaveGameSignatureUpdate | Adds data to the signature of a saved game. Always returns 0.
+2d66d9 XapipCalculateContentSignatureEnd | Ends the digest of a file of content and frees the context. With `signature` 0 it only frees. Always returns 0.
+2d6703 XCalculateSignatureGetSize | Returns the size in bytes of a signature of this kind, a k_signature_ number. Returns 0 for an unknown kind.
+2d6724 XCalculateSignatureBeginEx | Begins a signature for the data of a title; `flags` is a k_signature_ number and says of which kind. Returns a handle for XCalculateSignatureUpdate and XCalculateSignatureEnd, or INVALID_HANDLE_VALUE on failure, with ERROR_NOT_SUPPORTED for an unknown kind.
+2d6765 XCalculateSignatureBegin | Begins a signature for the data of this title, as XCalculateSignatureBeginEx does for any.
 2d6779 XCalculateSignatureUpdate | Adds data to a signature. Returns 0 or an error code.
-2d67c7 XCalculateSignatureEnd | Ends a signature, writes it and frees the context; with `signature` 0 those of this library only free it. XCalculateSignatureGetSize says how many bytes are written. Returns 0 or an error code.
+2d67c7 XCalculateSignatureEnd | Ends a signature, writes it and frees the context. XCalculateSignatureGetSize says how many bytes are written. With `signature` 0 it only frees the context. Returns 0 or an error code.
 # --- files by name
-2d680c XapiNukeDirectoryFromHandle | Deletes everything in a folder and then the folder. `buffer` holds one entry of it and serves the folders in it as well. Stops at the first file that cannot be opened or deleted and returns its status.
-2d6989 XapiNukeDirectory | Deletes a folder with everything in it. `path` starts at `root`. Returns the status of the step that failed.
-2d69f8 SetFileAttributesA | Sets the attributes of a file. FALSE on failure.
-2d6a9e GetFileAttributesA | The attributes of a file; INVALID_FILE_ATTRIBUTES on failure.
-2d6ae9 GetFileAttributesExA | Attributes, times and size of a file. `level` is ignored. FALSE on failure.
-2d6b6b DeleteFileA | Deletes a file. FALSE on failure.
-2d6c00 lowest_bit_number | The number of the lowest set bit; undefined if none is set.
-2d6c04 XapiFormatFATVolumeEx | Formats a volume: writes the header, an allocation table and an empty root folder, then makes the kernel forget what it knows of it. The size of a cluster is in bytes, a multiple of 4,096; less than that counts as 4,096. FALSE on failure: ERROR_DISK_FULL if the volume is too small.
-2d6f28 lstrlenW | The length of a text in characters; 0 for a null pointer or memory that is not accessible.
-2d6f62 XQueryValue | Reads a setting of the console (one of the XC_ numbers). Returns 0 or an error code.
+2d680c XapiNukeDirectoryFromHandle | Deletes everything in a folder and then the folder itself. `buffer` holds one entry of a folder (k_nuke_buffer bytes) and serves the folders below as well. Stops at the first entry that cannot be opened and at the first file that cannot be deleted, and returns that status. As in the original, a failure inside a folder below is not noticed; this folder is not empty then and cannot be deleted either.
+2d6989 XapiNukeDirectory | Deletes a folder with everything in it. `path` starts at the folder `root`; with `root` 0 it is a full path of the kernel. Returns 0, or the status of what failed, see XapiNukeDirectoryFromHandle.
+2d69f8 SetFileAttributesA | Sets the attributes of a file or folder; only KEPT_ATTRIBUTES and FILE_ATTRIBUTE_READONLY count. Returns FALSE on failure.
+2d6a9e GetFileAttributesA | Returns the attributes of a file or folder, or INVALID_FILE_ATTRIBUTES on failure.
+2d6ae9 GetFileAttributesExA | Reads the attributes, times and size of a file or folder. `level` is ignored. Returns FALSE on failure.
+2d6b6b DeleteFileA | Deletes a file. Returns FALSE on failure.
+2d6c00 lowest_bit_number | Returns the number of the lowest bit that is set, counted from 0. Undefined if none is set.
+2d6c04 XapiFormatFATVolumeEx | Formats a volume: writes a header, an allocation table and an empty root folder, then makes the kernel forget what it knows of the volume. The allocation table has an entry for each cluster, which says where a file goes on. `cluster_size` is in bytes and must be a multiple of 4,096; less than that counts as 4,096. Returns FALSE on failure, with ERROR_DISK_FULL if the volume is too small.
+2d6f28 lstrlenW | Returns the length of a text in characters, or 0 for a null pointer or memory that is not accessible.
+2d6f62 XQueryValue | Reads a setting of the console, one of the XC_ numbers, into `value`, which has room for `size` bytes. `length` gets the size of the setting. Returns 0 or an error code.
 # --- stubs in assembly (src/imports): the kernel's name and the address
 2d6f84 XcSHAFinal_2d6f84 |
 2d6f8a XcSHAUpdate_2d6f8a |
@@ -239,61 +239,61 @@
 2d6f96 XcHMAC_2d6f96 |
 2d6f9c ExQueryNonVolatileSetting_2d6f9c |
 # --- settings
-330310 XGetVideoStandard | The television standard of the console: 1 for America, 2 for Japan, 3 for PAL; 0 if it cannot be read.
-330339 XGetVideoFlags | What the owner has chosen for the picture, as bits. Those of high definition count only with the high definition cable and outside of the countries with PAL. 0 if the setting cannot be read.
-330382 floating_point_save | Saves the floating point registers in the library's one record; for code that runs at a raised interrupt level.
-33038e floating_point_restore | Brings back what floating_point_save has saved.
-33039a XGetLanguage | The owner's language: 1 English, 2 Japanese, up to 9. English for a higher number; 0 if it cannot be read.
-3303c7 XGetAutoLogonFlag | 1 if the owner wants to be logged on without being asked, 2 if not or if the setting cannot be read.
+330310 XGetVideoStandard | Returns the television standard of the console: 1 for America, 2 for Japan, 3 for PAL, or 0 if it cannot be read.
+330339 XGetVideoFlags | Returns what the owner has chosen for the picture, as bits, or 0 if the setting cannot be read. The bits of high definition count only with the high definition cable, and not on a console for PAL.
+330382 floating_point_save | Saves the floating point registers, for code that interrupts a thread and uses them itself. There is one record for the whole library, so a second save before floating_point_restore overwrites the first.
+33038e floating_point_restore | Restores the floating point registers that floating_point_save has saved.
+33039a XGetLanguage | Returns the owner's language: 1 for English, 2 for Japanese, up to 9. A higher number counts as English. Returns 0 if the setting cannot be read.
+3303c7 XGetAutoLogonFlag | Returns k_auto_logon_wanted if the owner wants to be logged on without being asked, else k_auto_logon_not_wanted, also if the setting cannot be read.
 # 3303f3 is get_system_time_3303f3: a stub in assembly, so its address stays in the name. The time in units of 100 ns since 1601, UTC.
 # --- content and saved games on the disk
-3303f9 XapiGetLocalizedMetadataValue | Finds the value of `name` in a text with lines "name=value" in the sections "[Default]" and "[<language>]"; the language's value wins. `left` is the text's length in bytes and is counted down, `count` the room in `value` in characters, and language 0 means the owner's. FALSE if the name does not occur; `value` can be written all the same.
-330659 XapiFillInContentData | Adds to a found folder what its signed file says: offering, kind and name. FALSE if this is no usable content, or if none of its bits is in `kind_bits`; 0 accepts all. The signature is not checked.
-33080a XFindFirstContent | Finds the first piece of content below `root`, which ends with a backslash. Returns INVALID_HANDLE_VALUE if there is none. XFindClose ends the search.
-33095a XFindNextContent | Finds the next piece of content. FALSE if there is none.
-3309a4 HexDigitToChar | A number up to 15 as a hexadecimal digit, with capital letters.
-3309b8 XapiSaveGameHashEncode | The folder name of a saved game: 12 hexadecimal digits, a hash of its name. The room in `text` is given, but nothing checks it.
-330a4a XapiValidateAndSkipUnicodeSignature | Reads the mark 0xfeff at the beginning of a text; `rewind` goes to the beginning first. Meant to return FALSE if it is missing; but any two bytes that can be read are accepted, as in the original.
-330a92 XapiFindValueInMetaFile | Finds "name=value", also in the middle of a line, and copies the value, at most count - 1 characters. The file's position is behind that line then. FALSE if there is none, or if the line does not end within the buffer. As in the original, no 0 is put behind what was read, so the search can run into what stood in the buffer before; and lines that are in the buffer when the file has ended are not searched if a line was skipped in front of them.
-330c15 XapiFillInSaveGameData | Adds the name of a saved game to a found folder. FALSE if the folder has none.
-330d16 XapiVerifyGameName | Checks that a file belongs to the saved game with this name. Returns 0, ERROR_NO_MATCH if it is another one or has no name, or why the file cannot be opened. A missing file is made, and stays empty.
+3303f9 XapiGetLocalizedMetadataValue | Finds the value of `name` in a text with lines "name=value" in the sections "[Default]" and "[<language>]". The language's value wins. `left` is the length of the text in bytes and is counted down, `count` the room in `value` in characters, and `language` 0 means the owner's language. Returns FALSE if the name does not occur; `value` can be written all the same. As in the original, returns FALSE also if only "[Default]" has the name and another section follows after both.
+330659 XapiFillInContentData | Adds to a found folder what its signed file says: offering, kind and name. `directory` is the path of the folder in which it was found, with a backslash at the end. Returns FALSE if this is no usable content, if it has no name, or if none of its kind bits is in `kind_bits`, where 0 accepts all. The signature is not checked.
+33080a XFindFirstContent | Finds the first piece of content below `root`, which ends with a backslash, and fills in `data`. `kind_bits` is as for XapiFillInContentData. Returns a handle for XFindNextContent and XFindClose, or INVALID_HANDLE_VALUE if there is none.
+33095a XFindNextContent | Finds the next piece of content of a search. Returns FALSE if there is none.
+3309a4 HexDigitToChar | Returns a number up to 15 as a hexadecimal digit, with capital letters.
+3309b8 XapiSaveGameHashEncode | Writes the folder name of a saved game to `text`: 12 hexadecimal digits, a hash of the game's name. The third parameter is the room in `text`, but nothing checks it.
+330a4a XapiValidateAndSkipUnicodeSignature | Reads the mark 0xfeff at the beginning of a text; `rewind` goes to the beginning first. Meant to return FALSE if the mark is missing. But as in the original, any two bytes that can be read are accepted; only if they cannot be read, what stands in `signature` is compared.
+330a92 XapiFindValueInMetaFile | Finds "name=value", also in the middle of a line, and copies the value, at most count - 1 characters. The file's position is behind that line then. Returns FALSE if there is none, or if the line does not end within the buffer. As in the original, no 0 is put behind what was read, so the search can run into what stood in the buffer before; and lines that are in the buffer when the file has ended are not searched if a line was skipped in front of them.
+330c15 XapiFillInSaveGameData | Adds the name of a saved game to a found folder. `directory` is the path of the folder in which it was found, with a backslash at the end. Returns FALSE if the folder has no such name.
+330d16 XapiVerifyGameName | Checks that a file belongs to the saved game with this name. Returns 0 if so, ERROR_NO_MATCH if the file has another name or none, or the error if it cannot be opened. A missing file is made and stays empty.
 330d96 XapiTouchDirectoryTimestamp | Sets the time of a folder's last change to now. A failure is ignored.
-330df2 XCreateSaveGame | Makes or opens the folder of a saved game and writes the file with its name. With `disposition` OPEN_EXISTING the folder must be there, with CREATE_NEW it must not (ERROR_ALREADY_EXISTS); all other numbers accept both. `result` may be 0; it gets the path with a backslash. Returns 0 or an error code: ERROR_CANNOT_MAKE if the folder is there but not known to belong to this name.
-331055 XDeleteSaveGame | Deletes a saved game. Returns 0 or an error code: ERROR_NO_MATCH if the folder belongs to another name.
-331125 XFindFirstSaveGame | Finds the first saved game below `root`, which ends with a backslash. Returns INVALID_HANDLE_VALUE if there is none. XFindClose ends the search.
-33122f XFindNextSaveGame | Finds the next saved game. FALSE if there is none.
-331276 XFindClose | Ends a search for content, for saved games, or one of the other two kinds, which nothing in this library begins. FALSE if the handle is of no known kind.
+330df2 XCreateSaveGame | Makes or opens the folder of a saved game. A new folder gets a file with the game's name, and with the flag k_save_no_copy a line that forbids copies. With `disposition` OPEN_EXISTING the folder must be there, with CREATE_NEW it must not (ERROR_ALREADY_EXISTS); all other numbers accept both. `result` gets the path, with a backslash if there is room, and may be 0. Returns 0 or an error code. If the folder is there but belongs to another name, that is ERROR_NO_MATCH with OPEN_EXISTING, else ERROR_CANNOT_MAKE.
+331055 XDeleteSaveGame | Deletes a saved game. Returns 0 or an error code, ERROR_NO_MATCH if the folder belongs to another name.
+331125 XFindFirstSaveGame | Finds the first saved game below `root`, which ends with a backslash, and fills in `data`. Returns a handle for XFindNextSaveGame and XFindClose, or INVALID_HANDLE_VALUE if there is none.
+33122f XFindNextSaveGame | Finds the next saved game of a search. Returns FALSE if there is none.
+331276 XFindClose | Ends a search for content, for saved games, or one of the other two kinds, which nothing in this library begins. Returns FALSE if the handle is of no known kind or cannot be closed.
 # --- virtual memory, time
-3312cc VirtualAlloc | Reserves or commits memory. Returns 0 on failure.
-3312fa VirtualFree | Decommits or releases memory; a release takes the whole range, so `size` must be 0. FALSE on failure.
-331336 GlobalMemoryStatus | How much memory there is and how much of it is free, in bytes. There is no page file.
-331385 XGetGameRegion | The region of the console, as bits; 0 if it cannot be read.
-3313ad XboxTimeZoneNameToWstr | The four letters of a time zone's name in the settings as a text.
-3313ce XboxTimeZoneDateToSystemTime | A date of the settings for the change to or from summer time. The year stays 0: it comes back every year.
-331406 XapipQueryTimeZoneInformation | The time zone from the console's settings; `daylight` says whether the owner wants summer time. Returns 0 or an error code.
-3314b0 GetTickCount | Milliseconds since the console started.
-3314b8 FileTimeToSystemTime | Turns a time in units of 100 ns since 1601 into a date. Returns TRUE always.
-331523 SystemTimeToFileTime | Turns a date into a time in units of 100 ns since 1601. FALSE if there is no such date.
-331598 CompareFileTime | -1 if the first time is earlier, 1 if it is later, 0 if both are equal.
-3315cf RtlpCutoverTimeToSystemTime | When the clocks change: at a fixed date if `cutover` has a year, else on the n-th weekday of a month, where 5 means the last one. With `this_year` that of this year, else the next one from now on. FALSE for a date that does not exist or, with a year, is past.
-3317d9 GetTimeZoneInformation | The time zone. Returns whether it is summer time now: 2 if so, 1 if not, 0 if there is none here; -1 on failure.
-331935 XapipGetTimeZoneBias | What must be taken from the world's time to get the local time now, in units of 100 ns. 0 if the time zone cannot be read.
-33198b GetLocalTime | The local date and time.
-331a0a FileTimeToLocalFileTime | Turns a time into local time. It takes the difference that holds now, not at that time. Returns TRUE always.
-331a35 CreateDirectoryA | Makes a folder. FALSE on failure, and if it exists already.
-331aa1 RemoveDirectoryA | Deletes a folder, which must be empty. FALSE on failure.
-331b2f XapiDirectoryInformationToFindData | Turns the kernel's entry of a folder into that of Win32. There is no short name.
-331b9b FindFirstFileA | Finds the first file that fits; only the last part of the path may hold wildcards. Returns INVALID_HANDLE_VALUE if there is none. The handle is that of the folder, so CloseHandle ends the search.
-331ca8 FindNextFileA | Finds the next file. FALSE if there is none.
+3312cc VirtualAlloc | Reserves or commits virtual memory. `address` 0 leaves the place to the kernel. Returns the address, or 0 on failure.
+3312fa VirtualFree | Decommits or releases virtual memory. A release frees all that was reserved together, so `size` must be 0 then. Returns FALSE on failure.
+331336 GlobalMemoryStatus | Writes how much memory there is and how much of it is free, in bytes. There is no page file.
+331385 XGetGameRegion | Returns the region of the console, as bits, or 0 if it cannot be read.
+3313ad XboxTimeZoneNameToWstr | Writes the four letters of a time zone's name in the settings to `text`, with a 0 behind them.
+3313ce XboxTimeZoneDateToSystemTime | Turns a date of the settings, the one for the change to or from summer time, into an s_system_time. The year stays 0: the date comes back every year. `day` is then not a day but says which one of the month's weekdays is meant.
+331406 XapipQueryTimeZoneInformation | Reads the time zone from the console's settings. `daylight` says whether the owner wants summer time, and may be 0. Returns 0 or an error code.
+3314b0 GetTickCount | Returns the milliseconds since the console started.
+3314b8 FileTimeToSystemTime | Turns a time into a date. Always returns TRUE.
+331523 SystemTimeToFileTime | Turns a date into a time. Returns FALSE if there is no such date. The day of the week is not looked at.
+331598 CompareFileTime | Compares two times. Returns -1 if the first is earlier, 1 if it is later, 0 if both are equal.
+3315cf RtlpCutoverTimeToSystemTime | Finds the time at which the clocks change. If `cutover` has a year, that is a fixed date, which must not be past. Else it is a weekday of a month: `day` says which one, and 5 stands for the last. With `this_year` the result is the change of this year, even if it is past, else the next one from now on. Returns FALSE if there is no such date.
+3317d9 GetTimeZoneInformation | Reads the time zone and says whether it is summer time now. Returns TIME_ZONE_ID_DAYLIGHT if so and TIME_ZONE_ID_STANDARD if not. Returns TIME_ZONE_ID_UNKNOWN if there is no summer time here, if the owner does not want it, or if a date for its change is wrong, and TIME_ZONE_ID_INVALID if the settings cannot be read.
+331935 XapipGetTimeZoneBias | Works out what must be taken from the world's time to get the local time now, in units of 100 ns. The result is 0 if the time zone cannot be read.
+33198b GetLocalTime | Writes the local date and time to `local`.
+331a0a FileTimeToLocalFileTime | Turns a time into local time. It takes the difference that holds now, not the one at that time. Always returns TRUE.
+331a35 CreateDirectoryA | Makes a folder. Returns FALSE on failure, also if it exists already. `security` is ignored.
+331aa1 RemoveDirectoryA | Deletes a folder, which must be empty. Returns FALSE on failure.
+331b2f XapiDirectoryInformationToFindData | Turns the kernel's entry of a folder into that of Win32. The short name stays empty.
+331b9b FindFirstFileA | Finds the first file that fits `path`. Only its last part may hold wildcards. Returns a handle for FindNextFileA, or INVALID_HANDLE_VALUE if there is no such file. The handle is that of the folder, so CloseHandle ends the search.
+331ca8 FindNextFileA | Finds the next file of a search. Returns FALSE if there is none.
 331cf9 OutputDebugStringA | Sends a text to the debugger, by an interrupt that the kernel understands.
-331d2b QueryPerformanceCounter | The processor's cycles since the start. Returns TRUE always.
-331d3c QueryPerformanceFrequency | The processor's cycles in a second: 733,333,333. Returns TRUE always.
+331d2b QueryPerformanceCounter | Reads how many cycles the processor has done since the start. Always returns TRUE.
+331d3c QueryPerformanceFrequency | Says how many cycles the processor does in a second: 733,333,333. Always returns TRUE.
 # --- texts
-331d50 UTF8ToUnicode | Turns UTF-8 into UTF-16. `size` is in bytes, or -1 for a text that ends with 0; that 0 is converted too. Returns the number of words, which is all it does if `result_size` is 0. Returns 0 with ERROR_INSUFFICIENT_BUFFER if they have no room; what fits is written all the same. A character that is cut off at the end is left out.
-331ea6 UnicodeToUTF8 | Turns UTF-16 into UTF-8. `size` is in words, or -1 for a text that ends with 0; that 0 is converted too. Returns the number of bytes, which is all it does if `result_size` is 0, or 0 with ERROR_INSUFFICIENT_BUFFER if they have no room. The two halves of a pair become three bytes each, which is not proper UTF-8.
-331f5e MultiByteToWideChar | Turns a text into UTF-16. UTF-8 goes to UTF8ToUnicode, UTF-7 is refused, and all other code pages count as the kernel's own. Returns the number of words with the 0 at the end, also if `size` did not count it, unlike Windows; 0 on failure. With `result_size` 0 it only counts.
-332019 WideCharToMultiByte | Turns UTF-16 into another code page, with the same rules. A letter for what cannot be shown is refused. Returns the number of bytes with the 0 at the end, or 0 on failure.
+331d50 UTF8ToUnicode | Turns UTF-8 into UTF-16. `size` is in bytes, or -1 for a text that ends with 0; that 0 is converted too. Returns the number of words. With `result_size` 0 it only counts them. If they have no room, writes what fits and returns 0 with ERROR_INSUFFICIENT_BUFFER. A character that is cut off at the end is left out. As in the original, one that lacks only its last byte is not: it is made with the byte that stands behind the text.
+331ea6 UnicodeToUTF8 | Turns UTF-16 into UTF-8. `size` is in words, or -1 for a text that ends with 0; that 0 is converted too. Returns the number of bytes. With `result_size` 0 it only counts them. If they have no room, writes what fits and returns 0 with ERROR_INSUFFICIENT_BUFFER. Each half of a pair becomes three bytes, which is not proper UTF-8.
+331f5e MultiByteToWideChar | Turns a text into UTF-16. UTF-8 goes to UTF8ToUnicode, UTF-7 is refused, and all other code pages count as the kernel's own. `size` is in bytes, or -1 for a text that ends with 0. Returns the number of words, or 0 on failure. With `result_size` 0 it only counts them. Except for UTF-8, the number counts a 0 at the end even if `size` did not, unlike on Windows.
+332019 WideCharToMultiByte | Turns UTF-16 into another code page, with the same rules as MultiByteToWideChar. Returns the number of bytes, or 0 on failure. `default_letter`, a letter for what cannot be shown, is refused, except for UTF-8, which does not look at it.
 # --- can this memory be used?
-3320e1 IsBadReadPtr | TRUE if one of the pages cannot be read. Reads one byte of each.
-332146 IsBadWritePtr | TRUE if one of the pages cannot be written. Writes one byte of each back.
-3321af IsBadCodePtr | TRUE if the address cannot be read. Whether it can be executed is not tested.
+3320e1 IsBadReadPtr | Tests whether `size` bytes can be read, by reading one byte of each page. Returns TRUE if they cannot, also if `memory` is 0 or the range goes beyond the end of the address space. With `size` 0 returns FALSE.
+332146 IsBadWritePtr | Tests whether `size` bytes can be written, by reading one byte of each page and writing it back. Returns TRUE if they cannot, also if `memory` is 0 or the range goes beyond the end of the address space. With `size` 0 returns FALSE.
+3321af IsBadCodePtr | Tests whether the byte at an address can be read. Returns TRUE if not. Whether it can be executed is not tested.

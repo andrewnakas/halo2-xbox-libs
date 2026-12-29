@@ -7,7 +7,7 @@ and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in 
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**108 entries** in groups A to F, which name 128 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
+**111 entries** in groups A to F, which name 134 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -84,7 +84,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fecc0 `d3d8/interrupts.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/hardware_voice.cpp`: the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
-## E. Spellings chosen by trial (52)
+## E. Spellings chosen by trial (57)
 
 Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -189,6 +189,9 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 - `__declspec(noinline)` on the bodies in `dsound_lib.h` (379c90, 379cb2, 379cc9, 379cee) and on two empty constructors in `xnet.h` (3cd272): kept from being inlined by hand. That the bodies are visible to their callers is needed; the attribute is our way to have both.
 - 350490 `xvoice/speech_lsf_quantizer.c`, 35159d, 3518d8 `xvoice/speech_lsf_reader.c`: several names for one address (`g_lsf_16_low_stages` and `g_lsf_16_middle_stages` for 42d4d8, ..). Explained as constants with equal contents that the linker folded; the compiler must not know that they are the same. An inference.
 - 38467b, 37e9ab, 37ba6f `dsound/hardware.cpp`, `processor.cpp`, `effect_parameters.cpp`: a number that is known when the program is compiled stands in a static that an inline function sets at the first call. Retail does so, and it has one address (385768) for the three statics, though each has a bit of its own that says whether it was set. Presumably the linker has folded three constants that were all 0 in the file.
+- 2d0ea4, 2d0dae `xapilib/launch.cpp`, `xapilib/title_update.cpp`: the fields of an `s_saved_d_drive` through a `BYTE *` that moves from one to the next. Plausible. Why: with `saved->length` and so on 24 and 3 rows differ.
+- 2d38f0, 2d3e3b, 2d3fc2 `xapilib/heap_blocks.cpp`, `xapilib/heap_segments.cpp`: one variable that counts bytes first and units later, or holds an address first and a size later. Plausible. Why: with a variable for each 202, 15 and 48 rows differ.
+- 2d426c `xapilib/heap_create.cpp`: the macro `DEFAULT_THEN` writes what follows a default into both arms of its `if`. Why: with four plain `if`s 115 rows differ.
 - 37daca, 3808a8 `dsound/memory.cpp`, `dsound/shared_heap.cpp`, with `dsound_lib.h`: a file-scope object whose constructor calls an inline function that returns 0 and otherwise prints an invented text. An explanation for start-up code that sets references; the original is unknown.
 
 ## Functions counted as assembly

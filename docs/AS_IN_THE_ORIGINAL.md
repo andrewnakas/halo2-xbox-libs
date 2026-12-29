@@ -142,13 +142,15 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `3901ab` `channel_noise_levels` ([spectrum.c](../src/wmadec/spectrum.c)): The line of this block at which a band of the older one ends, at most `limit`. As in the original it returns the number of bands if there is no such band.
 - `39091b` `channel_make_spectrum` ([spectrum.c](../src/wmadec/spectrum.c)): As in the original it divides by zero if no block with exponents came before; channel_read_spectrum checks that.
 
-## xapilib (25)
+## xapilib (27)
 
-- `2d0b60` `BuildUpdateFilePath` ([title_update.cpp](../src/xapilib/title_update.cpp)): If `path` is too short, returns FALSE with ERROR_INSUFFICIENT_BUFFER, and `size` says how many bytes are needed. As in the original, a path that fits only without its 0 is taken as well.
-- `2d111e` `XapipLaunchNewImageInternal` ([launch.cpp](../src/xapilib/launch.cpp)): As in the original: `status` is looked at only afterwards, so without memory for the page this writes through a null pointer.
-- `2d174f` `XapiMapLetterToDirectory` ([drive_letters.cpp](../src/xapilib/drive_letters.cpp)): At `directory->Length--;`: as in the original: this changes the caller's text.
+- the whole file ([find_content.cpp](../src/xapilib/find_content.cpp)): At `#define k_language_limit 19`: as in the original: g_language_codes has only 9 languages.
+- `2d0b60` `BuildUpdateFilePath` ([title_update.cpp](../src/xapilib/title_update.cpp)): If the room is too small, returns FALSE with ERROR_INSUFFICIENT_BUFFER, and `size` says how many bytes are needed. As in the original, a path that fits only without its 0 is taken as well.
+- `2d0c29` `XoUpdateLoadXBEInfo` ([title_update.cpp](../src/xapilib/title_update.cpp)): As in the original: SetFilePointer returns -1 on failure, not 0, so a failure is not noticed here.
+- `2d111e` `XapipLaunchNewImageInternal` ([launch.cpp](../src/xapilib/launch.cpp)): As in the original: `status` is looked at only afterwards, so if there was no memory for the page, this writes through a null pointer.
+- `2d174f` `XapiMapLetterToDirectory` ([drive_letters.cpp](../src/xapilib/drive_letters.cpp)): At `directory->Length--;`: as in the original: this changes the caller's record, whose text is one character shorter then.
 - `2d1d3e` `GetLastError` ([errors.cpp](../src/xapilib/errors.cpp)): At `current_thread();`: its result is not used, as in the original.
-- `2d21c6` `CreateThread` ([threads.cpp](../src/xapilib/threads.cpp)): Returns 0 on failure; but at a raised interrupt level, or in a thread without variables of its own, a failure leaves the result undefined, as in the original.
+- `2d21c6` `CreateThread` ([threads.cpp](../src/xapilib/threads.cpp)): As in the original, a failure leaves the result undefined if the interrupt level is DISPATCH_LEVEL or higher or if the calling thread has no variables of its own.
 - `2d2a1d` `XapiLoadContentMetadataHeader` ([content.cpp](../src/xapilib/content.cpp)): As in the original: a header_size below k_first_read is not refused, and the length to read wraps around.
 - `2d2afe` `XapiVerifyAndLoadOptionalSectionData` ([content.cpp](../src/xapilib/content.cpp)): As in the original: for a head longer than an s_content_header this reads past the record.
 - `2d2ce1` `XInstallContentSignaturesWithFileName` ([content.cpp](../src/xapilib/content.cpp)): As in the original: if the old signature was checked, the file's position is behind the whole head already, so of a head longer than an s_content_header the wrong bytes are signed.
@@ -157,18 +159,18 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `2d38f0` `RtlpGrowBlockInPlace` ([heap_blocks.cpp](../src/xapilib/heap_blocks.cpp)): At `heap->total_free += free_units;`: as in the original: RtlpInsertFreeBlock has counted them already.
 - `2d426c` `RtlCreateHeap` ([heap_create.cpp](../src/xapilib/heap_create.cpp)): At `return 0;`: as in the original: the heap's own memory is not given back.
 - `2d4690` `RtlAllocateHeap` ([heap_blocks.cpp](../src/xapilib/heap_blocks.cpp)): As in the original: a size less than 32 bytes below 4 GB is not refused, and the sum wraps around.
-- `2d592c` `XapiSelectCachePartition` ([utility_drive.cpp](../src/xapilib/utility_drive.cpp)): At `found = HalDiskCachePartitionCount - 1;`: the entry that makes room; as in the original not limited to k_cache_partitions.
+- `2d592c` `XapiSelectCachePartition` ([utility_drive.cpp](../src/xapilib/utility_drive.cpp)): The entry that makes room for the new one: the title's own, or else the last; as in the original not limited to k_cache_partitions.
 - `2d5d0a` `XMountSecondaryUtilityDrive` ([utility_drive.cpp](../src/xapilib/utility_drive.cpp)): At `last = count - 1;`: as in the original: before the count is limited.
+- `2d65a7` `XapipCalculateSaveGameSignatureBegin` ([signatures.cpp](../src/xapilib/signatures.cpp)): As in the original: this compares with the 64 bytes of the list, not with its 16 titles, so it is never true.
 - `2d65a7` `XapipCalculateSaveGameSignatureBegin` ([signatures.cpp](../src/xapilib/signatures.cpp)): At `SetLastError(ERROR_ACCESS_DENIED);`: as in the original: the context is not freed.
-- `2d65a7` `XapipCalculateSaveGameSignatureBegin` ([signatures.cpp](../src/xapilib/signatures.cpp)): At `if (i >= sizeof(certificate->alternate_title_ids))`: as in the original: 64, the bytes, not 16, so this is never true: with 16 titles in the list, any other title gets a key behind the end of the table.
-- `2d680c` `XapiNukeDirectoryFromHandle` ([file_names.cpp](../src/xapilib/file_names.cpp)): As in the original the attributes are not its own but those of the last file in it, or what stood in the buffer before if it was empty.
-- `2d680c` `XapiNukeDirectoryFromHandle` ([file_names.cpp](../src/xapilib/file_names.cpp)): At `XapiNukeDirectoryFromHandle(file, buffer);`: as in the original: a failure in there is not noticed.
+- `2d680c` `XapiNukeDirectoryFromHandle` ([file_names.cpp](../src/xapilib/file_names.cpp)): As in the original, a failure inside a folder below is not noticed; this folder is not empty then and cannot be deleted either.
+- `2d680c` `XapiNukeDirectoryFromHandle` ([file_names.cpp](../src/xapilib/file_names.cpp)): As in the original, the attributes that it gets for this are not its own but what is left in the buffer: those of the last entry that was read here or in a folder below, or for an empty folder what stood there before.
 - `2d6c04` `XapiFormatFATVolumeEx` ([disk.cpp](../src/xapilib/disk.cpp)): At `block[2] = (UCHAR)(cluster_size >> sector_shift);`: sectors in a cluster; as in the original one byte: 256 sectors become 0.
-- `3303f9` `XapiGetLocalizedMetadataValue` ([find_content.cpp](../src/xapilib/find_content.cpp)): As in the original: FALSE also if "[Default]" had a value and only the language's section did not.
-- `3303f9` `XapiGetLocalizedMetadataValue` ([find_content.cpp](../src/xapilib/find_content.cpp)): At `if (language != 0 && language <= 19)`: as in the original: the table has only nine.
-- `330a4a` `XapiValidateAndSkipUnicodeSignature` ([saved_games.cpp](../src/xapilib/saved_games.cpp)): Meant to return FALSE if it is missing; but any two bytes that can be read are accepted, as in the original.
+- `3303f9` `XapiGetLocalizedMetadataValue` ([find_content.cpp](../src/xapilib/find_content.cpp)): As in the original, returns FALSE also if only "[Default]" has the name and another section follows after both.
+- `330a4a` `XapiValidateAndSkipUnicodeSignature` ([saved_games.cpp](../src/xapilib/saved_games.cpp)): Meant to return FALSE if the mark is missing. But as in the original, any two bytes that can be read are accepted; only if they cannot be read, what stands in `signature` is compared.
 - `330a92` `XapiFindValueInMetaFile` ([saved_games.cpp](../src/xapilib/saved_games.cpp)): As in the original, no 0 is put behind what was read, so the search can run into what stood in the buffer before; and lines that are in the buffer when the file has ended are not searched if a line was skipped in front of them.
 - `330df2` `XCreateSaveGame` ([saved_games.cpp](../src/xapilib/saved_games.cpp)): At `RemoveDirectoryA(path);`: as in the original: the file is still in the folder, which should be empty for this.
+- `331d50` `UTF8ToUnicode` ([text.cpp](../src/xapilib/text.cpp)): As in the original, one that lacks only its last byte is not: it is made with the byte that stands behind the text.
 
 ## xnet (1)
 

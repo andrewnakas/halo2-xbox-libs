@@ -1,25 +1,27 @@
 // Updates of the title and of the dashboard. Begin with XapipUpdateRebootIfNecessary, which start-up calls: if there is a valid
-// update of the title, the console restarts into it.
+// update of the title, the console restarts into it. XapipUpdateDashIfNecessary does the same for the dashboard. The online
+// library calls it before it starts the dashboard.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
 extern "C"
 {
-	extern char g_dashboard_partition[];                      // "\\Device\\Harddisk0\\Partition2\\"
+	extern char g_dashboard_partition[];                      // "\\Device\\Harddisk0\\Partition2\\": the partition of the dashboard
 	extern OBJECT_STRING g_drive_y;                           // "\\??\\Y:", the partition of the dashboard
 	extern OBJECT_STRING g_drive_d;                           // "\\??\\D:", where the title was started from
 }
 
 #define k_update_path "t:\\$u\\"
-#define k_update_versions 16
+#define k_update_versions 16                   // an update can be for so many versions of the title
 
 #define k_header_read 0x178                    // bytes of an executable's header, as much as is needed
 #define k_certificate_read 0x1d0               // bytes of its certificate, all but the end
 
 #define k_short_path_size 360
 
-// Writes the path of a file of the title's update. If `path` is too short, returns FALSE with ERROR_INSUFFICIENT_BUFFER, and
-// `size` says how many bytes are needed. As in the original, a path that fits only without its 0 is taken as well.
+// Writes the path of a file of the title's update to `path`, which has room for `size` bytes, and sets `size` to the length with
+// the 0. If the room is too small, returns FALSE with ERROR_INSUFFICIENT_BUFFER, and `size` says how many bytes are needed. As in
+// the original, a path that fits only without its 0 is taken as well.
 // @retail 0x2d0b60
 BOOL WINAPI BuildUpdateFilePath(const char *name, char *path, DWORD *size)
 {
@@ -34,7 +36,7 @@ BOOL WINAPI BuildUpdateFilePath(const char *name, char *path, DWORD *size)
 	return TRUE;
 }
 
-// Connects drive Y: with the partition of the dashboard. Fails if that has no usable file system.
+// Connects drive Y: with the partition of the dashboard. Fails if that partition cannot be used.
 // @retail 0x2d0baa
 HRESULT WINAPI XapipUpdateMountDashPartition(void)
 {
@@ -43,7 +45,7 @@ HRESULT WINAPI XapipUpdateMountDashPartition(void)
 	RtlInitAnsiString(&volume, g_dashboard_partition);
 	RtlInitAnsiString(&device, g_dashboard_partition);
 	device.Length--;                         // without the backslash
-	NTSTATUS status = XapiFormatFATVolume(&volume);
+	NTSTATUS status = XapiFormatFATVolume(&volume);      // only checks the partition
 	if (NT_SUCCESS(status))
 	{
 		IoDeleteSymbolicLink(&g_drive_y);
@@ -54,7 +56,8 @@ HRESULT WINAPI XapipUpdateMountDashPartition(void)
 	return result;
 }
 
-// Reads the certificate of an executable file; its last bytes, from k_certificate_read on, are not read. Fails if the file cannot be read, or with ERROR_INVALID_DATA if it is too short.
+// Reads the certificate of an executable file, except its last bytes: only k_certificate_read bytes are written. Fails if the
+// file cannot be opened or read, and with ERROR_INVALID_DATA if it is too short.
 // @retail 0x2d0c29
 HRESULT WINAPI XoUpdateLoadXBEInfo(const char *path, s_certificate *certificate)
 {
@@ -66,7 +69,8 @@ HRESULT WINAPI XoUpdateLoadXBEInfo(const char *path, s_certificate *certificate)
 		goto error;
 	if (size != k_header_read || (DWORD)header.certificate < header.base)
 		goto bad;
-	size = (DWORD)header.certificate - header.base;
+	size = (DWORD)header.certificate - header.base;            // where the certificate stands in the file
+	// as in the original: SetFilePointer returns -1 on failure, not 0, so a failure is not noticed here
 	if (!SetFilePointer(file, size, 0, FILE_BEGIN) || !ReadFile(file, certificate, k_certificate_read, &size, 0))
 		goto error;
 	if (size != k_certificate_read)
@@ -81,8 +85,8 @@ error:
 	return result;
 }
 
-// Restarts the console into a program on drive D:, and drive D: stays connected with what it is now. `path` begins with "D:\",
-// which is cut off. Returns only on failure.
+// Restarts the console into a program on drive D:, and drive D: keeps the target that it has now. If the target cannot be read,
+// it is the disc drive. `path` must begin with "D:\", which is cut off. Returns only on failure.
 // @retail 0x2d0cf5
 void WINAPI XoRebootToUpdaterWhilePreservingDDrive(const char *path, DWORD type, void *data)
 {
@@ -111,9 +115,9 @@ void WINAPI XoRebootToUpdaterWhilePreservingDDrive(const char *path, DWORD type,
 	XWriteTitleInfoAndRebootA(path + sizeof("D:\\") - 1, d_drive, type, EXECUTABLE->certificate->title_id, data);
 }
 
-// Reads what XapipUpdateSaveDDriveMappingToLaunchPage has saved: the target of drive D:, the type of the launch data and the
-// data. Returns FALSE if nothing was saved; type and data are then those of an ordinary launch, or `type` is LDT_NONE.
-// `d_drive` points into the page.
+// Reads what XapipUpdateSaveDDriveMappingToLaunchPage has saved. `d_drive` then points to the target of drive D: in the page,
+// `type` is the type of the launch data, and the data are copied to `data`. Returns FALSE if nothing was saved: `d_drive` is 0
+// then, and type and data are those that stand in the page. `type` is LDT_NONE if there are no data.
 // @retail 0x2d0dae
 BOOL WINAPI XoUpdateGetSavedDataFromLaunchPage(char **d_drive, DWORD *type, void *data)
 {
@@ -124,13 +128,13 @@ BOOL WINAPI XoUpdateGetSavedDataFromLaunchPage(char **d_drive, DWORD *type, void
 	if (LaunchDataPage != 0 && *LaunchDataPage != 0)
 	{
 		page = *LaunchDataPage;
-		BYTE *saved = page->Pad;
-		if (*(WORD *)saved & 1)              // the page has an s_saved_d_drive; it is read piece by piece
+		BYTE *saved = page->Pad;             // an s_saved_d_drive, if there is one; the moving pointer is there only for the compiler
+		if (*(WORD *)saved & 1)              // valid
 		{
 			saved += 2 * sizeof(WORD);
-			*type = *(DWORD *)saved;
+			*type = *(DWORD *)saved;         // type
 			saved += sizeof(DWORD);
-			*d_drive = (char *)saved;
+			*d_drive = (char *)saved;        // text
 			found = TRUE;
 		}
 		else
@@ -141,8 +145,9 @@ BOOL WINAPI XoUpdateGetSavedDataFromLaunchPage(char **d_drive, DWORD *type, void
 	return found;
 }
 
-// Looks whether drive T: has an update for this version of the title: the signed file must be right and usable and list the version,
-// and the program `name` must have the same title id. Any failure gives ERROR_INVALID_DATA.
+// Checks whether drive T: has an update for this version of the title. The update's signed file must be right and usable and list
+// the version, and the program `name` must have the same title id. The last parameter is not used. Any failure gives
+// ERROR_INVALID_DATA.
 // @retail 0x2d0f25
 HRESULT WINAPI XapipUpdateDetectAndVerify(const char *name, DWORD title_id, DWORD version, DWORD)
 {
@@ -163,10 +168,12 @@ HRESULT WINAPI XapipUpdateDetectAndVerify(const char *name, DWORD title_id, DWOR
 	file = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
 	if (file == INVALID_HANDLE_VALUE)
 		goto bad;
+	// the head of the signed file, with its signature
 	if (!XapiLoadContentMetadataHeader(file, title_id, TRUE, &header))
 		goto bad;
 	if (!(header.flags & k_content_usable))
 		goto bad;
+	// the versions, whose digest stands in the head
 	memset(&overlapped, 0, sizeof(overlapped));
 	overlapped.Offset = header.description.offset;
 	if (header.description.size != sizeof(known))
@@ -185,10 +192,11 @@ HRESULT WINAPI XapipUpdateDetectAndVerify(const char *name, DWORD title_id, DWOR
 			break;
 	if (i == known.count)
 		goto bad;
+	// the program itself
 	size = sizeof(path);
 	if (!BuildUpdateFilePath(name, path, &size))
 	{
-		result = HRESULT_FROM_WIN32(GetLastError());   // is replaced at once
+		result = HRESULT_FROM_WIN32(GetLastError());   // without effect: `bad` sets it again
 		goto bad;
 	}
 	result = XoUpdateLoadXBEInfo(path, &certificate);
@@ -202,8 +210,8 @@ bad:
 	return result;
 }
 
-// Restarts into the disc's dashupdate.xbe if the dashboard or its online part is missing or older. Returns if there is nothing
-// to do.
+// Restarts into the program dashupdate.xbe of the disc if the dashboard or its online part is missing or older than that program,
+// which then gets `data`. Returns if there is nothing to do or if the restart fails.
 // @retail 0x2d10a7
 void WINAPI XapipUpdateDashIfNecessary(void *data)
 {
@@ -218,9 +226,9 @@ void WINAPI XapipUpdateDashIfNecessary(void *data)
 	}
 }
 
-// At the start of a title: restarts into its update, if there is a valid one with the same file name. Only a program that was
-// started from drive D: looks for one, so the update itself does not. Else, if a launch has saved the target of drive D:, connects the
-// drive with it again. Returns 0 always.
+// Restarts the title into its update if there is a valid one with the same file name. Start-up calls this. Only a program that
+// was started from the target of drive D: looks for an update, so the update itself does not. If the title goes on and a launch
+// has saved the target of drive D:, the drive is connected with it again. The dashboard has no update. Always returns 0.
 // @retail 0x2d129f
 int WINAPI XapipUpdateRebootIfNecessary(void)
 {
@@ -244,14 +252,15 @@ int WINAPI XapipUpdateRebootIfNecessary(void)
 	}
 	else
 		d_drive = saved_drive;
+	// XeImageFileName is the full path of the running program: does it begin with the target of drive D:?
 	DWORD length = strlen(d_drive);
 	if (XeImageFileName->Length > length && _strnicmp(XeImageFileName->Buffer, d_drive, length) == 0)
 	{
-		length++;
+		length++;                            // the backslash
 		strncpy(name, XeImageFileName->Buffer + length, XeImageFileName->Length - length);
 		name[XeImageFileName->Length - length] = 0;
 		if (_snprintf(path, sizeof(path), "%s%s", k_update_path, name) < 0)
-			return 0;
+			return 0;                        // the path is too long. Drive D: stays as it is then
 		if (SUCCEEDED(XapipUpdateDetectAndVerify(name, title_id, EXECUTABLE->certificate->version, 0)))
 			XapipLaunchNewImageInternal(path, type == LDT_NONE ? 0 : data, 0, type);
 	}
