@@ -284,7 +284,9 @@ struct s_content_options                     // 0x70 bytes
 {
 	WORD size;                               // of this record: 0x70
 	WORD version;                            // 1
-	BYTE unknown_04[0x6c];
+	DWORD unknown_4;                         // src/xonlines/signature_file.cpp, which writes this record, puts 0 into these two
+	DWORD unknown_8;
+	BYTE signature[0x64];                    // 0xc: of the head from the title id on and the 12 bytes in front, with the key of the logon
 };
 CHECK_SIZE(s_content_options, 0x70);
 

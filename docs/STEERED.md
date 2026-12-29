@@ -7,7 +7,7 @@ and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in 
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**108 entries** in groups A to F, which name 128 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
+**110 entries** in groups A to F, which name 130 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -84,7 +84,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fecc0 `d3d8/interrupts.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/hardware_voice.cpp`: the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
-## E. Spellings chosen by trial (52)
+## E. Spellings chosen by trial (54)
 
 Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -126,6 +126,8 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3d3c01 `xnet/logon.cpp`: `s_watch *watch = (s_watch *)users`, the users and the member behind them as one structure. Why: the array behind them is reached through the pointer to the users (22 rows).
 - 3d6e80, 3d6b8c `xnet/lookup.cpp`: `part - end == 0`, `found - k_lookup_address_count == 0`, `end - in == 0` for comparisons with `==`. Why: retail subtracts (2, 18 and 6 rows). In 3d6b8c also `count <= 0` for `== 0`, of a byte without a sign (1 row).
 - 3d03ea, 3cfd9b `xnet/packets.cpp`: `HAS_FLAG(flags, k_packet_ppp) << 3` for `* k_ppp_head_size`, and `fields_size <<= 1` for `*= 2`. Why: retail shifts (8 rows); other registers (28 rows).
+- 36c7f3 `xonlines/signature_file.cpp`: the inline function `set_name` takes the length by reference and stores it through a pointer to the member. Why: retail loads the address of the record again behind that store (13 rows when written plainly).
+- 36cef2 `xonlines/signature_file.cpp`: the address of the first `s_given_signature` is written out at each of its three uses, by the macro `GIVEN_SIGNATURES`. Plausible as a macro. Why: retail computes it again each time; with one pointer 67 rows differ.
 - 3da4de `xnet/address.cpp`: `SECONDS(parameters.guess_time) / SECONDS(1)` for a time that is given in ticks, twice. Plausible (a number of seconds in fifths). Why: retail multiplies by 5 and divides by 5 (6 rows).
 - 3d1664 `xnet/channels.cpp`: `address == 0 || (byte)address != 0` for `!is_made_up()`. Why: the order of two exits (6 rows).
 - 3d298f, 3d52d8, 3d16ad `xnet/channel_packets.cpp`: `channel->is_server`, a bit field, for the flag that all other places test with a mask; `units << 8` for `PACKET_SET_SECRET_SIZE(secret_size)`. Why: retail shifts the flag, and has no mask for the size (4 and 1 rows). In 3d16ad the inline function `has_right_digest` takes numbers by reference, and the room for the old digest from its caller. Why: when the values are read (46 rows with plain values, 2 with a room of its own).
