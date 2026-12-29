@@ -659,7 +659,7 @@ s_position_event.value event
 # --- the audio decoder: its two functions in this library, and what they use of src/wmadec
 3321d5 codec_choose_windows | Chooses the windows with which a block fades in and out, and sets the oscillators that calculate the same curves. Where two blocks meet the smaller one gives the size. Returns 0, or k_decoder_bad_data for a size that no window has: only 64, 128 and so on up to 2048 samples have one.
 332368 codec_dequantize_low_rate | Turns the values of a channel into its spectrum: each value times the weight of its line and the gain, divided by the largest weight. If the block has noise, every line gets some, and a band without values gets noise alone, at a level of its own. If it has none, the lines outside of the range from first_line to before last_line are 0. Always returns 0.
-38c0d5 decoder_gain_factor | Returns the factor of a gain in decibels: 10 ^ (step / 20) from 18 on, below that a rough value for each eight decibels.
+38c0d5 decoder_gain_factor | Returns the factor for a gain in decibels: 10 ^ (gain / 20) from 18 on. Below that it is a rough value, which only changes every eight decibels, by a factor of 2. As in the original it is too small for negative gains: by about 10 dB from -1 to -7.
 39b200 sines_by_size | sines and cosines for the windows and transforms of the audio decoder; by the number of samples / 128
 # --- a global of the reverb
 386b14 prepare_before_conversion | a switch that nothing in the executable sets; see reverb_convert

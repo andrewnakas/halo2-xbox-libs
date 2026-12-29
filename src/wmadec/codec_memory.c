@@ -1,4 +1,5 @@
-// The memory of the decoder: begin with codec_create. codec_allocate stands in codec_setup.c, because codec_set_up must see it.
+// Allocates and frees the memory of the decoder, and hands out its parts to the channels. Begin with codec_create. codec_allocate stands
+// in codec_setup.c, because codec_set_up must see it.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
@@ -8,7 +9,7 @@
 		decoder_free_memory(memory); \
 	(memory) = 0
 
-// Frees memory of decoder_allocate_aligned. Null is allowed.
+// Frees memory of decoder_allocate_aligned; `memory` may be null.
 // @retail 0x38b167
 void __stdcall decoder_free_aligned(void *memory)
 {
@@ -18,20 +19,20 @@ void __stdcall decoder_free_aligned(void *memory)
 		free(bytes - bytes[-1]);
 }
 
-// Returns 0. What the value would mean is not known; decoder_set_up hands it to its caller.
+// Returns 0. What the number would mean is not known; decoder_set_up hands it to its caller.
 // @retail 0x38b17f
 dword decoder_return_zero(void)
 {
 	return 0;
 }
 
-// Does nothing. The decoder calls it when it is made (0), when it has been set up (1) and when it is freed (2).
+// Does nothing. It is called when a decoder is made, set up and freed (`event` is an e_notice).
 // @retail 0x38b182
-void __stdcall decoder_notice(dword event, dword a, dword b)
+void __stdcall decoder_notice(dword event, dword unused, dword unused_2)
 {
 }
 
-// Allocates memory; null if there is none.
+// Allocates `size` bytes. Returns null if there is no memory.
 // @retail 0x38b185
 void *__stdcall decoder_allocate_memory(dword size)
 {
@@ -45,8 +46,8 @@ void __stdcall decoder_free_memory(void *memory)
 	free(memory);
 }
 
-// Allocates memory at a multiple of `alignment`, a power of two up to 128. The byte in front of it says how far it was moved.
-// Null if there is no memory.
+// Allocates `size` bytes at a multiple of `alignment`, which must be a power of two up to 128. The byte in front of the result says how
+// far it was moved, for decoder_free_aligned. Returns null if there is no memory.
 // @retail 0x38c594
 void *__stdcall decoder_allocate_aligned(dword size, dword alignment)
 {
@@ -62,7 +63,8 @@ void *__stdcall decoder_allocate_aligned(dword size, dword alignment)
 	return aligned;
 }
 
-// Allocates the state of a codec and clears it. Null if there is no memory. codec_free frees it.
+// Allocates the state of a codec and gives most of its fields their first values, nearly all of them 0. The others, such as sample_size
+// and the functions for the output, have none before codec_set_up. Returns null if there is no memory. codec_free frees it.
 // @retail 0x38b19f
 s_codec *codec_create(void)
 {
@@ -95,7 +97,7 @@ s_codec *codec_create(void)
 	codec->sample_rate = 0;
 	codec->channel_count = 0;
 	codec->block_samples = 0;
-	codec->has_superframe_heads = 0;
+	codec->has_superframe_headers = 0;
 	codec->has_block_sizes = 0;
 	codec->block_index = 0;
 	codec->reads_three_sizes = 1;
@@ -167,7 +169,7 @@ s_codec *codec_create(void)
 	codec->noise_band = 0;
 	codec->noise_line = 0;
 	codec->noise_bands = 0;
-	codec->all_is_empty = 0;
+	codec->all_noise_flags = 0;
 	codec->all_band_levels = 0;
 	codec->all_band_gains = 0;
 	codec->all_unused_band_values = 0;
@@ -185,7 +187,7 @@ s_codec *codec_create(void)
 	return codec;
 }
 
-// Frees the state of a codec and all its memory. Null is not allowed.
+// Frees the state of a codec and all its memory. `codec` must not be null.
 // @retail 0x38b43f
 void __stdcall codec_free(s_codec *codec)
 {
@@ -198,7 +200,7 @@ void __stdcall codec_free(s_codec *codec)
 	RELEASE(codec->all_band_edges);
 	RELEASE(codec->all_exponents);
 	RELEASE(codec->noise_bands);
-	RELEASE(codec->all_is_empty);
+	RELEASE(codec->all_noise_flags);
 	RELEASE(codec->all_band_levels);
 	RELEASE(codec->all_band_gains);
 	RELEASE(codec->all_unused_band_values);
@@ -206,13 +208,13 @@ void __stdcall codec_free(s_codec *codec)
 	decoder_free_memory(codec);
 }
 
-// Gives each channel its parts of the memory that all channels share, and clears the rest. codec_allocate must have been there.
+// Gives each channel its parts of the memory that codec_allocate has allocated for all channels, and its other fields their first values.
 // @retail 0x38a2d3
 void __stdcall codec_set_up_channels(s_codec *codec)
 {
 	s_channel *channel;
 	word frame = (word)codec->frame_samples;
-	short *signs = codec->overlap_memory + frame * codec->channel_count;
+	short *signs = codec->overlap_memory + frame * codec->channel_count;       // after the overlap of all channels
 	short i;
 
 	for (i = 0; i < codec->channel_count; i++)
@@ -231,7 +233,7 @@ void __stdcall codec_set_up_channels(s_codec *codec)
 		channel->position = codec->block_size;
 		channel->output_next = channel->spectrum + codec->block_samples / 2;
 		channel->overlap = codec->overlap_memory + i;
-		channel->overlap_signs = signs + (frame >> 4) * i;
+		channel->overlap_signs = signs + (frame >> 4) * i;                     // 16 signs in a word
 		channel->overlap_next = channel->overlap;
 		// zeros as integers, only for the compiler
 		*(dword *)&channel->fade.sine = 0;
@@ -251,11 +253,11 @@ void __stdcall codec_set_up_channels(s_codec *codec)
 			channel->weights = (float *)codec->channels[i].exponents;
 			channel->weights_2 = (float *)codec->channels[i].exponents;
 		}
-		channel->is_empty = 0;
+		channel->noise_flags = 0;
 		channel->band_levels = 0;
 		channel->band_gains = 0;
 		channel->unused_band_values = 0;
-		codec->channels[i].is_empty = codec->all_is_empty + codec->band_count * i;
+		codec->channels[i].noise_flags = codec->all_noise_flags + codec->band_count * i;
 		codec->channels[i].band_levels = codec->all_band_levels + codec->band_count * i;
 		codec->channels[i].band_gains = codec->all_band_gains + codec->band_count * i;
 		codec->channels[i].unused_band_values = codec->all_unused_band_values + codec->band_count * i;

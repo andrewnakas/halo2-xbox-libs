@@ -1,9 +1,12 @@
-// The decoder: superframes, frames and blocks. Begin with superframe_decode_block and block_decode.
+// The decoder: superframes, frames and blocks. The parser of the file calls the first functions, decoder_..., in this order:
+// decoder_open; for each superframe decoder_begin_superframe, then decoder_decode_block and decoder_take_samples until a block is the
+// last one; at the end decoder_close. To understand the decoding begin with superframe_decode_block and block_decode.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
-// Makes a decoder for a format; decoder_close frees it. E_OUTOFMEMORY, k_decoder_unsupported, or E_FAIL for all other errors,
-// also for a lack of memory further down. `out` stays as it is then, and as in the original the memory is not given back.
+// Makes a decoder for a format; decoder_close frees it. `read` with `context` will bring the data. Rates are per second, sizes in
+// bytes; `unknown` must be 0. Returns 0, E_OUTOFMEMORY, k_decoder_unsupported, or E_FAIL for all other errors, also for a lack of
+// memory further down. After an error `out` stays as it is, and as in the original the memory is not given back.
 // @retail 0x38a0c5
 long __stdcall decoder_open(s_decoder_handle **out, void *context, data_callback read, word version, word superframe_samples,
 	word sample_rate, word channels, word byte_rate, word superframe_size, word options, dword unknown)
@@ -26,7 +29,7 @@ long __stdcall decoder_open(s_decoder_handle **out, void *context, data_callback
 	return 0;
 }
 
-// Closes a decoder and sets the pointer to null. Null is allowed. Returns 0.
+// Closes a decoder and sets `*out` to null, which it may be already. Returns 0.
 // @retail 0x38a13f
 long __stdcall decoder_close(s_decoder_handle **out)
 {
@@ -45,7 +48,8 @@ long __stdcall decoder_close(s_decoder_handle **out)
 	return 0;
 }
 
-// See superframe_reset. E_INVALIDARG without a decoder.
+// Forgets the data that was not decoded yet, for use after a seek or an error (superframe_reset). Returns 0, or E_INVALIDARG without a
+// decoder.
 // @retail 0x38a16b
 long __stdcall decoder_reset(s_decoder_handle *handle)
 {
@@ -54,7 +58,8 @@ long __stdcall decoder_reset(s_decoder_handle *handle)
 	return superframe_reset(handle->decoder);
 }
 
-// See superframe_begin. E_INVALIDARG without a decoder.
+// Reads the header of the next superframe (superframe_begin). Returns 0, E_INVALIDARG without a decoder, k_decoder_no_data if the data
+// has run out, where the call can be repeated, or another negative number for an error.
 // @retail 0x38a189
 long __stdcall decoder_begin_superframe(s_decoder_handle *handle)
 {
@@ -63,7 +68,10 @@ long __stdcall decoder_begin_superframe(s_decoder_handle *handle)
 	return superframe_begin(handle->decoder);
 }
 
-// See superframe_decode_block. The number of samples is dropped here. E_INVALIDARG without a decoder.
+// Decodes the next block of the superframe (superframe_decode_block); the number of samples is not told. Returns k_superframe_done if
+// it was the last one or if the superframe has no frame, another number that is not negative if there are more, k_decoder_no_data if the
+// data has run out, where the call can be repeated, k_decoder_bad_data or another negative number for an error, and E_INVALIDARG without
+// a decoder.
 // @retail 0x38a1a7
 long __stdcall decoder_decode_block(s_decoder_handle *handle)
 {
@@ -74,7 +82,8 @@ long __stdcall decoder_decode_block(s_decoder_handle *handle)
 	return superframe_decode_block(handle->decoder, &count);
 }
 
-// See superframe_take_samples. E_INVALIDARG without a decoder.
+// Hands out samples of the block (superframe_take_samples): up to `count` for each channel, as many as fit into `size` bytes. `count`
+// gets their number. Returns 0, or E_INVALIDARG without a decoder.
 // @retail 0x38a1cc
 long __stdcall decoder_take_samples(s_decoder_handle *handle, word *count, short *to, dword size)
 {
@@ -93,13 +102,13 @@ void __stdcall decoder_free(s_decoder *decoder)
 	decoder_free_memory(decoder);
 }
 
-// Allocates a decoder and clears it. Null if there is no memory. The two parameters only go to decoder_notice.
+// Allocates a decoder and clears it. Returns null if there is no memory. The two parameters only go to decoder_notice, which does nothing.
 // @retail 0x38a21a
-s_decoder *__stdcall decoder_allocate(dword a, dword b)
+s_decoder *__stdcall decoder_allocate(dword unused, dword unused_2)
 {
 	s_decoder *decoder;
 
-	decoder_notice(_notice_made, a, b);
+	decoder_notice(_notice_made, unused, unused_2);
 	decoder = (s_decoder *)decoder_allocate_memory(sizeof(s_decoder));
 	if (decoder == 0)
 		return 0;
@@ -134,8 +143,8 @@ s_decoder *__stdcall decoder_allocate(dword a, dword b)
 	return decoder;
 }
 
-// Forgets the bits that were read, after a seek or an error. The next superframe may have any number. Returns 0, also without a
-// decoder.
+// Forgets the data that was not decoded yet, for use after a seek or an error. The next superframe may have any number. Returns 0, also
+// without a decoder.
 // @retail 0x38a4af
 long __stdcall superframe_reset(s_decoder *decoder)
 {
@@ -145,34 +154,36 @@ long __stdcall superframe_reset(s_decoder *decoder)
 	{
 		codec = decoder->codec;
 		bits_forget(&decoder->bits);
-		decoder->bits.head = 0;
+		decoder->bits.header = 0;
 		if (codec->status == 5)                          // nothing here sets it
 			codec->status = k_codec_running;
-		codec->superframe_number = -2;
+		codec->superframe_number = k_no_superframe;
 	}
 	return 0;
 }
 
-// Reads the head of the next superframe. If its number does not follow the last one, something was lost: then it skips the bits
-// that finish a frame of the superframe before, clears the overlap, and the next block will not be heard. So it also is at the
-// beginning of a stream and after superframe_reset. Streams without heads have no numbers, there a loss is not noticed.
-// k_decoder_no_data if the data has run out; the call can be repeated.
+// Reads the header of the next superframe. If its number does not follow the last one a superframe was lost: then this skips the bits
+// that finish the last frame of that one and clears the overlap, and as many samples as the next block has will not be heard. The same
+// happens after superframe_reset, and at the beginning of a stream, where codec_drop_first_samples decides how many are not heard. Streams
+// without headers have no numbers, so there a loss is not noticed. Returns 0, k_decoder_no_data if the data has run out, where the call
+// can be repeated, another error of bits_fetch, or E_FAIL if a stream without headers is at its end.
 // @retail 0x38a4e3
 long __stdcall superframe_begin(s_decoder *decoder)
 {
 	s_codec *codec;
-	dword size;
-	dword number, head;
+	dword size;                              // for bits_fetch, which needs a place for a number that is not used; then bytes of the overlap
+	dword number, header;
 	long skip = 0, result;
-	long channels, samples, overlap;
+	long channels, samples, signs_size;
 	short i;
 
 	decoder->state = _superframe_begins;
 	decoder->is_superframe_lost = 0;
 	decoder->frames_left = 1;
-	if (decoder->codec->has_superframe_heads)
+	if (decoder->codec->has_superframe_headers)
 	{
-		while (decoder->bits.head == 0)
+		// while the last frame was read the reader may have come to the new superframe already; if not, fetch it
+		while (decoder->bits.header == 0)
 		{
 			bits_forget(&decoder->bits);
 			result = bits_fetch(&decoder->bits, &size);
@@ -181,28 +192,29 @@ long __stdcall superframe_begin(s_decoder *decoder)
 			if (decoder->is_at_end)
 				return k_decoder_no_data;
 		}
-		number = decoder->bits.head >> 28;
+		number = decoder->bits.header >> 28;
 		if (number - decoder->codec->superframe_number != 1 && number - decoder->codec->superframe_number + 16 != 1)
 			decoder->is_superframe_lost = 1;
 		else
 			decoder->is_superframe_lost = 0;
 		decoder->codec->superframe_number = number;
-		// from the top: the number (4 bits), the frames (4 bits), and how many bits finish a frame of the superframe before
-		head = decoder->bits.head;
-		decoder->frames_left = (word)((head >> 24) & 0xf);
-		skip = (head << 8) >> (29 - decoder->codec->carry_bits);
+		// from the top: the number (4 bits), the frames (4 bits), and how many bits finish the last frame of the superframe before
+		// (carry_bits and 3 more)
+		header = decoder->bits.header;
+		decoder->frames_left = (word)((header >> 24) & 0xf);
+		skip = (header << 8) >> (29 - decoder->codec->carry_bits);
 		if (skip == 0)
 			bits_rewind(&decoder->bits);
-		decoder->bits.head = 0;
+		decoder->bits.header = 0;
 	}
 	else
 	{
-		// without heads bits_fetch counts the superframes
+		// without headers `header` is a number that bits_fetch counts up for each superframe
 		if (decoder->codec->superframe_number < 0)
-			decoder->codec->superframe_number = decoder->bits.head;
-		if (decoder->bits.head - decoder->codec->superframe_number != 0)
+			decoder->codec->superframe_number = decoder->bits.header;
+		if (decoder->bits.header - decoder->codec->superframe_number != 0)
 			bits_rewind(&decoder->bits);
-		while (decoder->bits.head == decoder->codec->superframe_number)
+		while (decoder->bits.header == decoder->codec->superframe_number)
 		{
 			bits_forget(&decoder->bits);
 			result = bits_fetch(&decoder->bits, &size);
@@ -211,7 +223,7 @@ long __stdcall superframe_begin(s_decoder *decoder)
 			if (decoder->is_at_end)
 				return k_decoder_no_data;
 		}
-		decoder->codec->superframe_number = decoder->bits.head;
+		decoder->codec->superframe_number = decoder->bits.header;
 		if (decoder->is_at_end)
 			return E_FAIL;
 	}
@@ -220,9 +232,9 @@ long __stdcall superframe_begin(s_decoder *decoder)
 		codec = decoder->codec;
 		channels = codec->channel_count;
 		samples = channels * codec->frame_samples;
-		size = samples * 2;
-		overlap = samples / 8 + channels * 2;            // the signs, see codec_allocate
-		while (skip > 24)
+		size = samples * k_bytes_per_sample;
+		signs_size = samples / 8 + channels * 2;         // as codec_allocate calculates it
+		while (skip > 24)                                // bits_skip can do 25 at once
 		{
 			result = bits_skip(&decoder->bits, 24);
 			if (result < 0)
@@ -233,25 +245,25 @@ long __stdcall superframe_begin(s_decoder *decoder)
 		if (result < 0)
 			return result;
 		for (i = 0; i < codec->channel_count; i++)
-			codec->channels[i].position = (short)codec->fall_begin;
+			codec->channels[i].position = (short)codec->fall_begin;      // as if all samples had been taken
 		if (codec->overlap_memory != 0)
-			memset(codec->overlap_memory, 0, overlap + size);
+			memset(codec->overlap_memory, 0, signs_size + size);
 		codec->drops_next_block = 1;
 		codec->field_4c = 1;
 	}
 	return 0;
 }
 
-// Decodes the next block and makes its samples ready; `count` gets their number for each channel. All samples of the block before
-// must have been taken, else k_decoder_bad_data, which is also the result of an error in the stream. Returns k_superframe_done
-// behind the last block of the superframe, k_decoder_no_data if the data has run out: then the next call goes on at the same
-// place. Any other result that is not negative means success (see bits_fetch).
+// Decodes the next block and makes its samples ready; `count` gets their number for each channel. Returns k_superframe_done after the last
+// block of the superframe, and also, with a count of 0, if it has no frame. Any other number that is not negative is success too (see
+// bits_fetch). Returns k_decoder_no_data if the data has run out, where the next call goes on at the same place, k_decoder_bad_data for an
+// error in the stream or if the samples of the block before have not all been taken, or another error of the functions that it calls.
 // @retail 0x38a6bd
 long __stdcall superframe_decode_block(s_decoder *decoder, word *count)
 {
 	s_codec *codec = decoder->codec;
 	long result = 0;
-	dword size = 0;
+	dword bits_counted = 0;
 	dword left;
 	short i;
 
@@ -264,7 +276,7 @@ long __stdcall superframe_decode_block(s_decoder *decoder, word *count)
 	}
 	for (;;)
 	{
-		// each case goes on into the next one, unless the data has run out
+		// The state says where a call begins. A case goes on into the next one; only _frame_begins goes once more through the switch.
 		switch (decoder->state)
 		{
 		case _superframe_begins:
@@ -284,6 +296,7 @@ long __stdcall superframe_decode_block(s_decoder *decoder, word *count)
 		case _block_begins:
 			if (decoder->is_frame_done == 0)
 			{
+				// the end of the block before is kept for the overlap, because the new block will be decoded over it
 				for (i = 0; i < codec->channel_count; i++)
 				{
 					s_channel *channel = &codec->channels[i];
@@ -293,7 +306,7 @@ long __stdcall superframe_decode_block(s_decoder *decoder, word *count)
 						goto done;
 					}
 					channel_save_overlap(codec, channel, 0);
-					codec->channels[i].position = 0x7fff;    // has been saved
+					codec->channels[i].position = k_block_done;
 				}
 				decoder->state = _block_decodes;
 				decoder->block_state = _block_header;
@@ -304,7 +317,7 @@ long __stdcall superframe_decode_block(s_decoder *decoder, word *count)
 			else
 				decoder->state = _block_finished;
 		case _block_decodes:
-			result = decoder->decode_block(decoder, &size);
+			result = decoder->decode_block(decoder, &bits_counted);
 			if (result < 0)
 				goto done;
 			if (decoder->block_state == _block_spectrum)
@@ -315,7 +328,7 @@ long __stdcall superframe_decode_block(s_decoder *decoder, word *count)
 		case _block_finished:
 			if (decoder->is_frame_done != 0)
 			{
-				if (codec->has_superframe_heads)
+				if (codec->has_superframe_headers)
 				{
 					memcpy(&codec->last_frame, &codec->this_frame, sizeof(s_blocks));
 					memcpy(&codec->this_frame, &codec->next_frame, sizeof(s_blocks));
@@ -334,7 +347,8 @@ done:
 	return result;
 }
 
-// Hands out samples of the block, see codec_take_samples; `count` gets 0 while a block is half decoded.
+// Hands out up to `count` samples of the block for each channel, as many as fit into `size` bytes, with the channels alternating (see
+// codec_take_samples). `count` gets their number, 0 while a block is only decoded in part. Returns 0.
 // @retail 0x38a855
 long __stdcall superframe_take_samples(s_decoder *decoder, word *count, short *to, dword size)
 {
@@ -347,10 +361,48 @@ long __stdcall superframe_take_samples(s_decoder *decoder, word *count, short *t
 	return result;
 }
 
-// Decodes a block in three steps, each of which can be repeated when the data runs out: its head, its values, and then, without
-// reading, the spectrum and the transform. For all streams but those of block_decode_directly.
+// Two steps that both ways of decoding a block have. Macros, because as inline functions they give other code.
+//
+// Turns the first `lines` lines of two channels that are half the sum and half the difference of left and right into left and right.
+#define RESTORE_STEREO(lines) \
+	if (codec->channel_count == 2 && codec->is_sum_difference == 1 && (codec->channels[0].is_coded || codec->channels[1].is_coded)) \
+	{ \
+		left = codec->channels[0].spectrum; \
+		right = codec->channels[1].spectrum; \
+		for (n = (lines); n > 0; n--) \
+		{ \
+			a = *left; \
+			b = *right; \
+			*left++ = a + b; \
+			*right++ = a - b; \
+		} \
+		codec->channels[0].is_coded = 1; \
+		codec->channels[1].is_coded = 1; \
+	}
+
+// Turns the spectrum of each channel into samples, and sets its window back to the beginning.
+#define TRANSFORM_CHANNELS \
+	if (codec->version == 1) \
+		scale = codec->scale; \
+	else \
+		scale = 2.0f / codec->block_samples; \
+	for (i = 0; i < codec->channel_count; i++) \
+	{ \
+		channel = &codec->channels[i]; \
+		if (channel->is_coded) \
+			codec->transform(codec, channel->output, scale, 0); \
+		channel->fade.sine = codec->rising.sine; \
+		channel->fade.cosine = codec->rising.cosine; \
+		channel->fade.old_sine = codec->rising.old_sine; \
+		channel->fade.old_cosine = codec->rising.old_cosine; \
+		channel->fade.step = codec->rising.step; \
+	}
+
+// Decodes a block in three steps: it reads the header, reads the values, and turns them into the spectrum and this into samples. If the
+// data runs out in one of the first two it returns k_decoder_no_data, and the next call goes on there. Returns a number that is not
+// negative for success, else an error. For all streams but those of block_decode_directly.
 // @retail 0x38a886
-long __stdcall block_decode(s_decoder *decoder, dword *size)
+long __stdcall block_decode(s_decoder *decoder, dword *bits_counted)
 {
 	long result = 0;
 	s_codec *codec = decoder->codec;
@@ -362,7 +414,7 @@ long __stdcall block_decode(s_decoder *decoder, dword *size)
 	switch (decoder->block_state)
 	{
 	case _block_header:
-		result = block_read_header(decoder, size);
+		result = block_read_header(decoder, bits_counted);
 		if (result < 0)
 			break;
 		if (decoder->header_state != _header_done)
@@ -372,11 +424,12 @@ long __stdcall block_decode(s_decoder *decoder, dword *size)
 		decoder->channel = 0;
 		decoder->pair_state = k_pair_code;
 	case _block_values:
-		result = decoder->read_values(decoder, codec->channels, size);
+		result = decoder->read_values(decoder, codec->channels, bits_counted);
 		if (result < 0)
 			break;
 		decoder->block_state = _block_spectrum;
 	case _block_spectrum:
+		// codec_drop_first_samples wants to know whether a stream begins with nothing but zeros
 		if (codec->status == k_codec_first_block)
 		{
 			for (i = 0; i < codec->channel_count; i++)
@@ -398,52 +451,24 @@ long __stdcall block_decode(s_decoder *decoder, dword *size)
 					goto done;
 			}
 		}
-		// half the sum and half the difference become left and right
-		if (codec->channel_count == 2 && codec->is_sum_difference == 1 && (codec->channels[0].is_coded || codec->channels[1].is_coded))
-		{
-			left = codec->channels[0].spectrum;
-			right = codec->channels[1].spectrum;
-			for (n = codec->block_samples; n > 0; n--)
-			{
-				a = *left;
-				b = *right;
-				*left++ = a + b;
-				*right++ = a - b;
-			}
-			codec->channels[0].is_coded = 1;
-			codec->channels[1].is_coded = 1;
-		}
-		if (codec->has_noise == 0)
+		RESTORE_STEREO(codec->block_samples)
+		if (codec->has_noise == 0)                       // the lines from last_line on have no values
 		{
 			n = (codec->block_samples - codec->last_line) * sizeof(float);
 			for (i = 0; i < codec->channel_count; i++)
 				memset(codec->channels[i].spectrum + codec->last_line, 0, n);
 		}
-		if (codec->version == 1)
-			scale = codec->scale;
-		else
-			scale = 2.0f / codec->block_samples;
-		for (i = 0; i < codec->channel_count; i++)
-		{
-			channel = &codec->channels[i];
-			if (channel->is_coded)
-				codec->transform(codec, channel->output, scale, 0);
-			channel->fade.sine = codec->rising.sine;
-			channel->fade.cosine = codec->rising.cosine;
-			channel->fade.old_sine = codec->rising.old_sine;
-			channel->fade.old_cosine = codec->rising.old_cosine;
-			channel->fade.step = codec->rising.step;
-		}
+		TRANSFORM_CHANNELS
 		break;
 	}
 done:
 	return result;
 }
 
-// The same for streams with exponents and without noise. The values go into the spectrum as soon as they are read, without a
-// list of them.
+// Decodes a block of a stream with exponents and without noise, in the same steps and with the same results as block_decode. But each
+// value goes into the spectrum as soon as it is read, so there is no list of them.
 // @retail 0x38abac
-long __stdcall block_decode_directly(s_decoder *decoder, dword *size)
+long __stdcall block_decode_directly(s_decoder *decoder, dword *bits_counted)
 {
 	long result = 0;
 	s_codec *codec = decoder->codec;
@@ -456,7 +481,7 @@ long __stdcall block_decode_directly(s_decoder *decoder, dword *size)
 	switch (decoder->block_state)
 	{
 	case _block_header:
-		result = block_read_header(decoder, size);
+		result = block_read_header(decoder, bits_counted);
 		if (result < 0)
 			break;
 		codec->gain_factor = decoder_gain_factor(codec->gain);
@@ -474,13 +499,13 @@ long __stdcall block_decode_directly(s_decoder *decoder, dword *size)
 			channel = &codec->channels[decoder->channel];
 			if (channel->is_coded)
 			{
-				result = channel_read_spectrum(decoder->codec, decoder, channel, size);
+				result = channel_read_spectrum(decoder->codec, decoder, channel, bits_counted);
 				if (result < 0)
 					return result;
 			}
 			if (codec->version == 1)                         // there the values of each channel end with a whole byte
 			{
-				*size += decoder->bits.bits_left & 7;
+				*bits_counted += decoder->bits.bits_left & 7;
 				decoder->bits.bits_left -= decoder->bits.bits_left & 7;
 			}
 			decoder->codec->value_position = (short)codec->first_line - 1;
@@ -493,7 +518,7 @@ long __stdcall block_decode_directly(s_decoder *decoder, dword *size)
 			channel = &codec->channels[i];
 			if (channel->is_coded)
 			{
-				channel->has_values = 0;
+				channel->has_values = 0;                         // see block_decode
 				if (codec->status == k_codec_first_block)
 					channel_look_for_lines(channel->spectrum, codec->block_samples, channel, codec->status);
 			}
@@ -503,43 +528,16 @@ long __stdcall block_decode_directly(s_decoder *decoder, dword *size)
 				channel->has_values = 0;
 			}
 		}
-		// half the sum and half the difference become left and right
-		if (codec->channel_count == 2 && codec->is_sum_difference == 1 && (codec->channels[0].is_coded || codec->channels[1].is_coded))
-		{
-			left = codec->channels[0].spectrum;
-			right = codec->channels[1].spectrum;
-			for (n = codec->last_line; n > 0; n--)
-			{
-				a = *left;
-				b = *right;
-				*left++ = a + b;
-				*right++ = a - b;
-			}
-			codec->channels[0].is_coded = 1;
-			codec->channels[1].is_coded = 1;
-		}
-		if (codec->version == 1)
-			scale = codec->scale;
-		else
-			scale = 2.0f / codec->block_samples;
-		for (i = 0; i < codec->channel_count; i++)
-		{
-			channel = &codec->channels[i];
-			if (channel->is_coded)
-				codec->transform(codec, channel->output, scale, 0);
-			channel->fade.sine = codec->rising.sine;
-			channel->fade.cosine = codec->rising.cosine;
-			channel->fade.old_sine = codec->rising.old_sine;
-			channel->fade.old_cosine = codec->rising.old_cosine;
-			channel->fade.step = codec->rising.step;
-		}
+		RESTORE_STEREO(codec->last_line)
+		TRANSFORM_CHANNELS
 		break;
 	}
 	return result;
 }
 
-// The reader if the caller gives none: hands out the data that the decoder itself holds, once. It does not fill `copy`, but
-// bits_fetch reads only that; so it could not work, and nothing here uses it.
+// The data_callback if the caller gives none: hands out the data that the decoder itself holds, once. It does not fill `copy`, but
+// bits_fetch reads only that; so it could not work, and nothing here uses it. Returns k_data_new_superframe, or E_INVALIDARG if one of
+// the first three parameters is null.
 // @retail 0x38ae2a
 long __stdcall decoder_read_own_data(byte **data, dword *size, void *context, byte *copy)
 {
@@ -563,9 +561,13 @@ long __stdcall decoder_read_own_data(byte **data, dword *size, void *context, by
 	return k_data_new_superframe;
 }
 
-// Returns the number of samples in a frame: 512 up to 16,000 a second, 1,024 or 2,048 above; twice as many, and so on, until a
-// frame has at least one byte. 0 for a version above 2, for more than 48,000 a second or without a bit rate. `channels` is not
-// used.
+// The bytes that the stream has for so many samples of all channels: the bits, rounded to the nearest number, and these rounded up to
+// bytes.
+#define FRAME_BYTES(samples) ((((samples) * bit_rate + sample_rate / 2) / sample_rate + 7) / 8)
+
+// Returns the number of samples in a frame: 512 for up to 16,000 samples a second, 1,024 or 2,048 above. If a frame of that length would
+// have no byte the number is doubled until it has one. Returns 0 for a version above 2, for more than 48,000 samples a second and
+// without a bit rate. `channels` is not used.
 // @retail 0x38b086
 long __stdcall decoder_frame_samples(long sample_rate, dword bit_rate, long channels, long version)
 {
@@ -574,6 +576,7 @@ long __stdcall decoder_frame_samples(long sample_rate, dword bit_rate, long chan
 
 	if (bit_rate == 0 || version > 2)
 		return 0;
+	// the executable has a test for each usual sample rate, though some of them do the same
 	if (sample_rate <= 8000)
 		samples = 0x200;
 	else if (sample_rate <= 11025)
@@ -590,27 +593,27 @@ long __stdcall decoder_frame_samples(long sample_rate, dword bit_rate, long chan
 		samples = 0x800;
 	else
 		return 0;
-	size = ((samples * bit_rate + sample_rate / 2) / sample_rate + 7) / 8;   // bytes of a frame
+	size = FRAME_BYTES(samples);
 	if (size == 0 && samples * bit_rate == 0)
 	{
 		bit_rate = sample_rate;
-		size = ((samples * bit_rate + sample_rate / 2) / sample_rate + 7) / 8;
+		size = FRAME_BYTES(samples);
 	}
 	if (size <= 1)
 	{
 		while (size == 0)
 		{
 			samples *= 2;
-			size = ((samples * bit_rate + sample_rate / 2) / sample_rate + 7) / 8;
+			size = FRAME_BYTES(samples);
 		}
 	}
 	return samples;
 }
 
-// Prepares a decoder for a stream: the codec with its memory, the reader of bits, the code tree of the first channel, and which
-// functions decode. superframe_samples is not used; `out` may be null and gets 0. Does nothing if the decoder is prepared already
-// and has not finished a block. k_decoder_unsupported for a format that is not known, E_OUTOFMEMORY. As in the original nothing
-// checks the number of samples for 0 (see decoder_frame_samples), by which codec_set_up then divides.
+// Prepares a decoder for a stream: the codec with its memory, the reader of bits, the code tree of the first channel, and the choice of
+// functions that decode. Leaves a decoder that is prepared already and has not finished a block as it is, and returns 0. superframe_samples
+// is not used; `out` may be null and gets 0 at the end. Returns 0, k_decoder_unsupported for a format that is not known, or E_OUTOFMEMORY.
+// As in the original nothing checks whether decoder_frame_samples returns 0, by which codec_set_up then divides.
 // @retail 0x38ae77
 long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superframe_samples, dword sample_rate, word channels,
 	dword byte_rate, dword superframe_size, word options, dword unknown, data_callback read, void *context, dword *out)
@@ -639,11 +642,12 @@ long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superfram
 	if (result < 0)
 		goto done;
 	codec_set_up_channels(codec);
+	// the reader of values, and that of bits with what brings its data
 	if (channels == 1)
 		decoder->read_values = channel_read_values;
 	else
 		decoder->read_values = block_read_values;
-	bits_initialize(&decoder->bits, codec->has_superframe_heads);
+	bits_initialize(&decoder->bits, codec->has_superframe_headers);
 	decoder->bits.decoder = decoder;
 	if (read == 0)
 	{
@@ -652,10 +656,11 @@ long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superfram
 	}
 	decoder->bits.read = read;
 	decoder->bits.context = context;
-	if (codec->has_superframe_heads)
+	if (codec->has_superframe_headers)
 		decoder->bits.get_bits = bits_peek;
 	else
 		decoder->bits.get_bits = bits_peek_some;
+	// the code tree of the first channel; the second one gets its tree with each block (channel_choose_tree)
 	if (codec->tree_index == k_tree_high)
 	{
 		codec->channels[0].codes = g_codes_high;
@@ -674,11 +679,12 @@ long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superfram
 		codec->channels[0].runs = g_runs_middle;
 		codec->channels[0].levels = g_levels_middle;
 	}
-	else
+	else                                                       // never: codec_set_up has chosen one of the three
 	{
 		result = E_INVALIDARG;
 		goto done;
 	}
+	// until a superframe says something else a frame is one block, and so are its neighbors
 	codec->last_frame.count = 1;
 	codec->last_frame.sizes[0] = codec->frame_samples;
 	codec->last_frame.starts[0] = 0;
@@ -687,7 +693,7 @@ long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superfram
 	memcpy(&codec->this_frame, &codec->last_frame, sizeof(s_blocks));
 	memcpy(&codec->next_frame, &codec->last_frame, sizeof(s_blocks));
 	codec->status = k_codec_first_block;
-	codec->superframe_number = -2;
+	codec->superframe_number = k_no_superframe;
 	if (codec->has_exponents != 0 && codec->has_noise == 0)
 		decoder->decode_block = block_decode_directly;
 	else
