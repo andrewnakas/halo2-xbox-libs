@@ -776,7 +776,7 @@ address,name,what it holds
 46fbd0,g_actor_behavior_cover_regroup_mask,Holds the allowed actor state bitmask for the joint cover regroup behavior
 46fbd4,g_actor_behavior_support_ally_mask,Holds the allowed actor state bitmask for the support-ally behavior
 46fbd8,g_actor_behavior_vehicle_board_mask,Holds the allowed actor state bitmask for the vehicle boarding behavior
-46fbe0,g_actor_behavior_prop_spacing_mask,Holds the allowed actor state bitmask for g_actor_behavior_keep_distance
+46fbe0,g_actor_behavior_close_approach_mask,Holds the allowed actor state bitmask for g_actor_behavior_close_approach
 470a5c,g_game_engine_ctf_assault,Points to the shared CTF and Assault game engine instance placed in the engine table at startup
 470b48,g_actor_behavior_smash_obstacle_mask,Holds the startup capability bitmask copied into the smash obstacle behavior trigger handler
 470b54,g_actor_behavior_aggression_mask,Holds the startup capability bitmask copied into the melee aggression trigger handler
@@ -888,7 +888,7 @@ address,name,what it holds
 47eda8,g_actor_behavior_cover_regroup,Defines the joint behavior for nearby allies to coordinate leaving cover together
 47ee68,g_actor_behavior_support_ally,Defines the behavior that provides covering fire for an ally against a shared target
 47eeb8,g_actor_behavior_vehicle_board,Defines the behavior that boards an enemy vehicle to strike or eject the rider
-47efa8,g_actor_behavior_keep_distance,Defines the behavior that brings an actor close to its target and lets it crouch there; the name says the opposite
+47efa8,g_actor_behavior_close_approach,Defines the behavior that brings an actor close to its target and lets it crouch there
 47f7dc,g_actor_behavior_smash_obstacle,Defines the trigger that requests a melee smash against a blocking obstacle in reach
 47f7f0,g_actor_behavior_aggression,Defines the trigger that enables aggressive melee pursuit without threat evasion
 47f858,g_actor_behavior_swarm_scatter,Defines the swarm behavior that scatters creatures away after heavy losses
@@ -954,7 +954,7 @@ address,name,what it holds
 480b90,g_havok_constraint_type,Describes the base class of constraints
 480bb8,g_havok_shared_deactivator,Holds the one deactivator shared by all entities that never go to sleep
 480bc0,g_havok_joint_base_type,Describes the class between constraints and the six kinds of joints
-480be8,g_havok_entity_deactivator_type,Describes the parent class of the motion deactivator and the shared deactivator
+480be8,g_havok_rigid_body_deactivator_type,Describes the parent class of the motion deactivator and the shared deactivator
 480c10,g_havok_deactivator_base_type,Describes the class at the root of the deactivators
 480c38,g_havok_shared_deactivator_type,Describes the class of the deactivator that never lets a body sleep
 480c80,g_no_memory_exception,the std::bad_alloc that operator new throws
@@ -980,8 +980,8 @@ address,name,what it holds
 480ef0,g_heap_area_page_size,what c_area_source::get_page_size returns; 0 before the first call
 480ef8,g_heap_shared_find,room for the page table that heaps can share (a c_find)
 480f78,g_heap_shared_find_users,heaps that use that table now
-480f7c,g_heap_table_lock,guards the table that all heaps share
-480f90,g_heap_table_guard,what that table itself uses as its lock
+480f7c,g_heap_table_lock,taken to make or destroy the table that heaps share; protects the count of these heaps too
+480f90,g_heap_table_guard,the own lock of the table that heaps share
 480fb8,g_heap_spinlock_semaphore_makers,threads that make a semaphore for a c_spinlock now
 480fbc,g_heap_system_limits_users,living objects with the base class c_system_limits; the first one fills in the four values behind
 480fc0,g_heap_area_alignment,0x10000 bytes. Never read
@@ -1081,38 +1081,38 @@ address,name,what it holds
 484b30,g_slow_row,converts one row; any number of pixels
 484b34,g_height_times,the state of compare_heights: another entry
 484b4c,g_havok_default_filter_type,Describes the class of the default collision filter
-509438,g_placement_visible_node_count,Holds the number of octree cells found in view for the placed models
+509438,g_placement_visible_node_count,Holds the number of octree leaves found in view for the placements
 51f0f0,g_shader_cache,
 51f400,g_transparent_plane_table,Maps cluster and instanced geometry parts to their transparent sorting planes
 5234c8,g_visibility_slot_byte_scale,Converts a stored visibility byte to a fraction between zero and one
 5234cc,g_octree_leaf_radius_1,half the edge of a leaf: 4 units; copy 1; nothing reads it
 5234d0,g_octree_leaf_scale_1,one over the edge of a leaf; copy 1; nothing reads it
-5234d4,g_octree_leaf_diagonal_1,half the diagonal of a face of a leaf; copy 1; nothing reads it
+5234d4,g_octree_leaf_half_face_diagonal_1,half the diagonal of a face of a leaf; copy 1; nothing reads it
 5234d8,g_octree_search_radius_1,how far around the camera the tree is searched: 40 units; copy 1; nothing reads it
 5234dc,g_view_default_horizontal_fov,Supplies the base field of view when no camera placement is provided
 5234e0,g_minimum_fov_1,1 degrees; copy 1; nothing reads it
 5234e4,g_maximum_fov_1,110 degrees; copy 1; nothing reads it
 525908,g_octree_leaf_radius_2,half the edge of a leaf: 4 units; copy 2; nothing reads it
 52590c,g_octree_leaf_scale_2,one over the edge of a leaf; copy 2; nothing reads it
-525910,g_octree_leaf_diagonal_2,half the diagonal of a face of a leaf; copy 2; nothing reads it
+525910,g_octree_leaf_half_face_diagonal_2,half the diagonal of a face of a leaf; copy 2; nothing reads it
 525914,g_octree_search_radius_2,how far around the camera the tree is searched: 40 units; copy 2; nothing reads it
 525918,g_default_fov_2,70 degrees; copy 2; nothing reads it
 52591c,g_minimum_fov_2,1 degrees; copy 2; nothing reads it
 525920,g_maximum_fov_2,110 degrees; copy 2; nothing reads it
 525924,g_placement_octree_leaf_radius,Sets the node radius at which the placement octree search tests and collects leaves
 525928,g_octree_leaf_scale_3,one over the edge of a leaf; copy 3; nothing reads it
-52592c,g_octree_leaf_diagonal_3,half the diagonal of a face of a leaf; copy 3; nothing reads it
+52592c,g_octree_leaf_half_face_diagonal_3,half the diagonal of a face of a leaf; copy 3; nothing reads it
 525930,g_placement_octree_search_radius,Limits the octree search bounds around the camera when gathering visible placements
 525934,g_default_fov_3,70 degrees; copy 3; nothing reads it
 525938,g_minimum_fov_3,1 degrees; copy 3; nothing reads it
 52593c,g_maximum_fov_3,110 degrees; copy 3; nothing reads it
 525940,g_octree_leaf_radius_4,half the edge of a leaf: 4 units; copy 4; nothing reads it
 525944,g_octree_leaf_scale_4,one over the edge of a leaf; copy 4; nothing reads it
-525948,g_octree_leaf_diagonal_4,half the diagonal of a face of a leaf; copy 4; nothing reads it
+525948,g_octree_leaf_half_face_diagonal_4,half the diagonal of a face of a leaf; copy 4; nothing reads it
 52594c,g_octree_search_radius_4,how far around the camera the tree is searched: 40 units; copy 4; nothing reads it
 525950,g_octree_leaf_radius_5,half the edge of a leaf: 4 units; copy 5; nothing reads it
 525954,g_octree_leaf_scale_5,one over the edge of a leaf; copy 5; nothing reads it
-525958,g_octree_leaf_diagonal_5,half the diagonal of a face of a leaf; copy 5; nothing reads it
+525958,g_octree_leaf_half_face_diagonal_5,half the diagonal of a face of a leaf; copy 5; nothing reads it
 52595c,g_near_detail_fade_start,where near detail begins to fade
 525960,g_middle_detail_fade_start,where middle detail begins to fade
 525964,g_far_detail_fade_start,where far detail begins to fade
@@ -1125,9 +1125,9 @@ address,name,what it holds
 525998,g_placement_fade_bias_table,Stores the far distance divided by the fade interval for each detail class
 5259a4,g_octree_leaf_radius_6,half the edge of a leaf: 4 units; copy 6; nothing reads it
 5259a8,g_octree_leaf_scale_6,one over the edge of a leaf; copy 6; nothing reads it
-5259ac,g_octree_leaf_diagonal_6,half the diagonal of a face of a leaf; copy 6; nothing reads it
+5259ac,g_octree_leaf_half_face_diagonal_6,half the diagonal of a face of a leaf; copy 6; nothing reads it
 5259b0,g_octree_search_radius_6,how far around the camera the tree is searched: 40 units; copy 6; nothing reads it
-5259b4,g_placement_full_turn_radians,Scales a packed model rotation from a fraction of a turn to radians
+5259b4,g_placement_full_turn_radians,Scales the packed rotation of a placement from a fraction of a turn to radians
 525a00,g_voice_channels,Holds per-player chat channels used to queue; send and receive voice packets
 52731c,g_voice_processing_mode_table,Maps voice mode indices to the processing modes selected for headset ports
 527330,g_session_lifecycle_state,Tracks the party and match sessions and the state of joining; matchmaking and play
@@ -1158,7 +1158,7 @@ address,name,what it holds
 5476cc,g_math_empty_bounds,Provides inverted limits for building two- or three-dimensional bounds from points
 5476e4,g_octree_leaf_radius_7,half the edge of a leaf: 4 units; copy 7; nothing reads it
 5476e8,g_octree_leaf_scale_7,one over the edge of a leaf; copy 7; nothing reads it
-5476ec,g_octree_leaf_diagonal_7,half the diagonal of a face of a leaf; copy 7; nothing reads it
+5476ec,g_octree_leaf_half_face_diagonal_7,half the diagonal of a face of a leaf; copy 7; nothing reads it
 5476f0,g_octree_search_radius_7,how far around the camera the tree is searched: 40 units; copy 7; nothing reads it
 547f08,g_default_fov_8,70 degrees; copy 8; nothing reads it
 547f0c,g_minimum_fov_8,1 degrees; copy 8; nothing reads it
@@ -1171,7 +1171,7 @@ address,name,what it holds
 547f80,g_fog_default_blend_distance,Sets the distance over which fog fades when a cluster or sky supplies no positive blend distance
 54d548,g_octree_leaf_radius_8,half the edge of a leaf: 4 units; copy 8; nothing reads it
 54d54c,g_octree_leaf_scale_8,one over the edge of a leaf; copy 8; nothing reads it
-54d550,g_octree_leaf_diagonal_8,half the diagonal of a face of a leaf; copy 8; nothing reads it
+54d550,g_octree_leaf_half_face_diagonal_8,half the diagonal of a face of a leaf; copy 8; nothing reads it
 54d554,g_octree_search_radius_8,how far around the camera the tree is searched: 40 units; copy 8; nothing reads it
 54d558,g_default_fov_10,70 degrees; copy 10; nothing reads it
 54d55c,g_minimum_fov_10,1 degrees; copy 10; nothing reads it
@@ -1203,7 +1203,7 @@ address,name,what it holds
 54e840,g_maximum_fov_16,110 degrees; copy 16; nothing reads it
 54e844,g_octree_leaf_radius_9,half the edge of a leaf: 4 units; copy 9; nothing reads it
 54e848,g_octree_leaf_scale_9,one over the edge of a leaf; copy 9; nothing reads it
-54e84c,g_octree_leaf_diagonal_9,half the diagonal of a face of a leaf; copy 9; nothing reads it
+54e84c,g_octree_leaf_half_face_diagonal_9,half the diagonal of a face of a leaf; copy 9; nothing reads it
 54e850,g_octree_search_radius_9,how far around the camera the tree is searched: 40 units; copy 9; nothing reads it
 54e854,g_camera_default_fov,Supplies the default 70-degree field of view in radians for camera setup and projection
 54e858,g_camera_minimum_fov,Sets the lower field of view limit to one degree in radians
@@ -1271,8 +1271,8 @@ address,name,what it holds
 55e478,g_minimum_fov_31,1 degrees; copy 31; nothing reads it
 55e47c,g_maximum_fov_31,110 degrees; copy 31; nothing reads it
 55e480,g_default_fov_32,70 degrees; copy 32; nothing reads it
-55e484,g_camera_minimum_field_of_view,Holds the narrowest first person field of view; 1 degree
-55e488,g_camera_maximum_field_of_view,Holds the widest first person field of view; 110 degrees
+55e484,g_first_person_camera_minimum_fov,Holds the narrowest first person field of view; 1 degree
+55e488,g_first_person_camera_maximum_fov,Holds the widest first person field of view; 110 degrees
 55e48c,g_default_fov_33,70 degrees; copy 33; nothing reads it
 55e490,g_minimum_fov_33,1 degrees; copy 33; nothing reads it
 55e494,g_maximum_fov_33,110 degrees; copy 33; nothing reads it
@@ -1303,14 +1303,14 @@ address,name,what it holds
 55e5d8,g_maximum_fov_38,110 degrees; copy 38; nothing reads it
 55e5dc,g_octree_leaf_radius_10,half the edge of a leaf: 4 units; copy 10; nothing reads it
 55e5e0,g_octree_leaf_scale_10,one over the edge of a leaf; copy 10; nothing reads it
-55e5e4,g_octree_leaf_diagonal_10,half the diagonal of a face of a leaf; copy 10; nothing reads it
+55e5e4,g_octree_leaf_half_face_diagonal_10,half the diagonal of a face of a leaf; copy 10; nothing reads it
 55e5e8,g_octree_search_radius_10,how far around the camera the tree is searched: 40 units; copy 10; nothing reads it
 55e5ec,g_default_fov_39,70 degrees; copy 39; nothing reads it
 55e5f0,g_minimum_fov_39,1 degrees; copy 39; nothing reads it
 55e5f4,g_maximum_fov_39,110 degrees; copy 39; nothing reads it
 55e5f8,g_octree_leaf_radius_11,half the edge of a leaf: 4 units; copy 11; nothing reads it
 55e5fc,g_octree_leaf_scale_11,one over the edge of a leaf; copy 11; nothing reads it
-55e600,g_octree_leaf_diagonal_11,half the diagonal of a face of a leaf; copy 11; nothing reads it
+55e600,g_octree_leaf_half_face_diagonal_11,half the diagonal of a face of a leaf; copy 11; nothing reads it
 55e604,g_octree_search_radius_11,how far around the camera the tree is searched: 40 units; copy 11; nothing reads it
 55e608,g_unused_zero,nothing reads it
 55e60c,g_default_fov_40,70 degrees; copy 40; nothing reads it

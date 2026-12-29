@@ -1,15 +1,14 @@
 // Constructs the type descriptors of Havok, the physics library: 46 records. Each describes a class to the code that makes an object from
 // a record of settings, or writes the settings of an object into such a record. It has the name of the class, its parent class,
 // callbacks, and the settings that the class adds to those of its parent.
-// Begin with the constructor of c_havok_type_descriptor, then read construct_havok_world_type, which uses all that a descriptor can have.
+// Begin with c_havok_type_descriptor. Its constructor, which stands in halo2-decompiled, puts its arguments into the fields. Then read
+// construct_havok_world_type, which uses all that a descriptor can have.
 // The names in quotes are in the executable. The comment above each function gives the settings of the class, or the first ones of many.
 // Other objects of Havok are in havok_objects.cpp.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"
-
-#pragma warning(disable: 4291)
-inline void *__cdecl operator new(unsigned int, void *address) { return address; }     // builds an object in memory that is there already
+#include "placement_new.h"
 
 // The table of callbacks of a class has six, whose real types differ: make an object from a record of settings, fill a record with the
 // usual settings, free what a record holds, write the settings of an object into a record, set an object from a record, and list the
@@ -29,12 +28,24 @@ struct s_havok_type_member              // one setting: a field of the record wi
 };
 CHECK_SIZE(s_havok_type_member, 0x10);
 
-struct c_havok_type_descriptor          // 0x28 bytes, the vtable first
+struct c_havok_type_descriptor          // 0x28 bytes
 {
-	long unknown_0[10];
+	const t_method *methods;        // 0x0
+	word size;                      // 0x4: bytes, for the allocator. 0 here: no allocator made these. The top bit is set if the
+	                                // registry has a name for the object
+	word references;                // 0x6: 1 from the start
+	const char *name;               // 0x8: of the class. This and all that follows comes from the arguments of the constructor
+	c_havok_type_descriptor *parent;                // 0xc
+	const t_descriptor_callback *callbacks;         // 0x10: six, see t_descriptor_callback
+	long settings_size;             // 0x14: bytes of the record with the settings, those of the parents included
+	const s_havok_enum *const *enums;               // 0x18: the enumerations that the class declares
+	long enum_count;                // 0x1c
+	const s_havok_type_member *members;             // 0x20: the settings that the class adds to those of its parents
+	long member_count;              // 0x24
+
 	c_havok_type_descriptor(const char *name, c_havok_type_descriptor *parent, const t_descriptor_callback *callbacks,
-		long settings_size,     // bytes of the record with the settings, those of the parents included
-		const s_havok_enum *const *enums, long enum_count, const s_havok_type_member *members, long member_count);
+		long settings_size, const s_havok_enum *const *enums, long enum_count, const s_havok_type_member *members,
+		long member_count);
 	~c_havok_type_descriptor();     // that of the base class: takes the object out of the registry of names, if it is there
 };
 CHECK_SIZE(c_havok_type_descriptor, 0x28);
@@ -58,7 +69,7 @@ extern c_havok_type_descriptor g_havok_base_type_descriptor, g_havok_callbacks_t
 	g_havok_ragdoll_type, g_havok_limited_hinge_type, g_havok_hinge_type, g_havok_ball_socket_type,
 	g_havok_motion_deactivator_type, g_havok_spring_type, g_havok_prismatic_type, g_havok_property_type,
 	g_havok_world_object_type, g_havok_query_volume_type, g_havok_placed_shape_type, g_havok_entity_type,
-	g_havok_action_type, g_havok_constraint_type, g_havok_joint_base_type, g_havok_entity_deactivator_type,
+	g_havok_action_type, g_havok_constraint_type, g_havok_joint_base_type, g_havok_rigid_body_deactivator_type,
 	g_havok_deactivator_base_type, g_havok_shared_deactivator_type, g_havok_default_filter_type;
 
 extern const t_descriptor_callback g_havok_type_descriptor_callback_table[], g_havok_swept_shape_callback_table[],
@@ -611,7 +622,7 @@ void destroy_havok_motion_deactivator_type()
 // @retail 0x379290
 void construct_havok_motion_deactivator_type()
 {
-	new (&g_havok_motion_deactivator_type) c_havok_type_descriptor("hkSpatialRigidBodyDeactivator", &g_havok_entity_deactivator_type,
+	new (&g_havok_motion_deactivator_type) c_havok_type_descriptor("hkSpatialRigidBodyDeactivator", &g_havok_rigid_body_deactivator_type,
 		g_havok_motion_deactivator_callback_table, SETTINGS_SIZE(20), k_no_list, LIST(g_havok_motion_deactivator_members));
 	atexit(destroy_havok_motion_deactivator_type);
 }
@@ -783,18 +794,18 @@ void construct_havok_joint_base_type()
 
 // Destroys the descriptor of hkRigidBodyDeactivator: takes it out of the registry of names, if it is there.
 // @retail 0x379bd0
-void destroy_havok_entity_deactivator_type()
+void destroy_havok_rigid_body_deactivator_type()
 {
-	g_havok_entity_deactivator_type.~c_havok_type_descriptor();
+	g_havok_rigid_body_deactivator_type.~c_havok_type_descriptor();
 }
 
 // Constructs the descriptor of hkRigidBodyDeactivator, the parent of the two classes of deactivators for rigid bodies.
 // @retail 0x379570
-void construct_havok_entity_deactivator_type()
+void construct_havok_rigid_body_deactivator_type()
 {
-	new (&g_havok_entity_deactivator_type) c_havok_type_descriptor("hkRigidBodyDeactivator", &g_havok_deactivator_base_type,
+	new (&g_havok_rigid_body_deactivator_type) c_havok_type_descriptor("hkRigidBodyDeactivator", &g_havok_deactivator_base_type,
 		k_no_callbacks, SETTINGS_SIZE(1), k_no_list, k_no_list);
-	atexit(destroy_havok_entity_deactivator_type);
+	atexit(destroy_havok_rigid_body_deactivator_type);
 }
 
 // Destroys the descriptor of hkEntityDeactivator: takes it out of the registry of names, if it is there.
@@ -824,7 +835,7 @@ void destroy_havok_shared_deactivator_type()
 // @retail 0x3795d0
 void construct_havok_shared_deactivator_type()
 {
-	new (&g_havok_shared_deactivator_type) c_havok_type_descriptor("hkFakeRigidBodyDeactivator", &g_havok_entity_deactivator_type,
+	new (&g_havok_shared_deactivator_type) c_havok_type_descriptor("hkFakeRigidBodyDeactivator", &g_havok_rigid_body_deactivator_type,
 		g_havok_shared_deactivator_callback_table, SETTINGS_SIZE(1), k_no_list, k_no_list);
 	atexit(destroy_havok_shared_deactivator_type);
 }

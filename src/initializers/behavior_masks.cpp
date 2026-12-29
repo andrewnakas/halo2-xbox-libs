@@ -47,7 +47,7 @@ extern s_slot_handler g_actor_behavior_default, g_actor_behavior_rally_group, g_
 	g_actor_behavior_vehicle_exit, g_actor_behavior_vehicle_escape, g_actor_behavior_vehicle_combat, g_actor_behavior_wait,
 	g_actor_behavior_vehicle_flip, g_actor_behavior_shoot_obstacle, g_actor_behavior_shoot_blocker,
 	g_actor_behavior_blocker_leap, g_actor_behavior_cover_regroup, g_actor_behavior_support_ally,
-	g_actor_behavior_vehicle_board, g_actor_behavior_keep_distance, g_actor_behavior_smash_obstacle,
+	g_actor_behavior_vehicle_board, g_actor_behavior_close_approach, g_actor_behavior_smash_obstacle,
 	g_actor_behavior_aggression, g_actor_behavior_swarm_scatter, g_actor_behavior_swarm_attack,
 	g_actor_behavior_swarm_hold_distance, g_actor_behavior_swarm_claim_body, g_actor_behavior_provoke_ally;
 
@@ -76,7 +76,7 @@ extern long g_actor_behavior_default_mask, g_actor_behavior_rally_mask, g_actor_
 	g_actor_behavior_vehicle_combat_mask, g_actor_behavior_wait_mask, g_actor_behavior_vehicle_flip_mask,
 	g_actor_behavior_shoot_obstacle_mask, g_actor_behavior_shoot_blocker_mask, g_actor_behavior_blocker_leap_mask,
 	g_actor_behavior_cover_regroup_mask, g_actor_behavior_support_ally_mask, g_actor_behavior_vehicle_board_mask,
-	g_actor_behavior_prop_spacing_mask, g_actor_behavior_smash_obstacle_mask, g_actor_behavior_aggression_mask,
+	g_actor_behavior_close_approach_mask, g_actor_behavior_smash_obstacle_mask, g_actor_behavior_aggression_mask,
 	g_actor_behavior_swarm_scatter_mask, g_actor_behavior_swarm_attack_mask, g_actor_behavior_swarm_hold_distance_mask,
 	g_actor_behavior_swarm_claim_body_mask, g_actor_behavior_provoke_ally_mask;
 
@@ -573,12 +573,12 @@ void set_actor_behavior_vehicle_board_mask()
 	g_actor_behavior_vehicle_board.mask = g_actor_behavior_vehicle_board_mask;
 }
 
-// Sets the states for the behavior that brings an actor close to its target and lets it crouch there. The name says the opposite of what it
-// does.
+// Sets the states for the behavior that brings an actor close to its target and lets it crouch there. In halo2-decompiled it has the name
+// keep_distance, which says the opposite.
 // @retail 0x377df0
-void set_actor_behavior_keep_distance_mask()
+void set_actor_behavior_close_approach_mask()
 {
-	g_actor_behavior_keep_distance.mask = g_actor_behavior_prop_spacing_mask;
+	g_actor_behavior_close_approach.mask = g_actor_behavior_close_approach_mask;
 }
 
 // Sets the states for the trigger that asks for a blow against an obstacle in the actor's way.

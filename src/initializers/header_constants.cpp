@@ -1,32 +1,35 @@
 // Sets constants of the game that the executable has more than once, because a header defines them for each source that includes it or
-// because several sources define the same: the octree of the placed models, turns in radians, the delay of sound, the golden ratio. Those
-// of the field of view stand in field_of_view.cpp.
-// The copies that the game reads have names of their own; the others have a number, and nothing outside of this file reads them. Begin
-// with set_placement_octree_leaf_radius: in the octree the game reads two constants of copy 3.
+// because several sources define the same: the octree of the placements, turns in radians, the delay of sound, the golden ratio. Those of
+// the field of view stand in field_of_view.cpp.
+// A copy that the game reads has a name that says what for. The other copies have a number, and nothing outside of this file reads them;
+// nor does anything read the quarter of a turn and the corners of the icosahedron.
+// Begin with set_placement_octree_leaf_radius: in the octree the game reads two constants of copy 3.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"
 
-// ---- the octree of the placed models, 11 copies, in world units; the fifth has no search radius.
-// Placed models are small ones that a level repeats in many places. An octree finds those near the camera: a tree of cubes, each divided
-// into eight smaller ones. The smallest cubes are its leaves. Half the edge of a cube is called its radius
+// ---- the octree of the placements, 11 copies, in world units; the fifth has no search radius.
+// Placements are small models and flat pieces that a level repeats in many places. An octree finds those near the camera: a tree of cubes,
+// each divided into eight smaller ones. The smallest cubes are its leaves. Half the edge of a cube is called its radius.
+// game_constants.cpp says how far away placements are drawn
 
 #define k_octree_leaf_radius 4.0f
 #define k_octree_leaf_scale (1.0f / (2.0f * k_octree_leaf_radius))      // one over the edge of a leaf
 #define k_octree_search_radius 40.0f          // half the edge of the cube around the camera in which leaves are looked for
 #define k_square_root_of_2 1.41421354f
 
-extern float g_octree_leaf_radius_1, g_octree_leaf_scale_1, g_octree_leaf_diagonal_1, g_octree_search_radius_1;
-extern float g_octree_leaf_radius_2, g_octree_leaf_scale_2, g_octree_leaf_diagonal_2, g_octree_search_radius_2;
-extern float g_placement_octree_leaf_radius, g_octree_leaf_scale_3, g_octree_leaf_diagonal_3, g_placement_octree_search_radius;
-extern float g_octree_leaf_radius_4, g_octree_leaf_scale_4, g_octree_leaf_diagonal_4, g_octree_search_radius_4;
-extern float g_octree_leaf_radius_5, g_octree_leaf_scale_5, g_octree_leaf_diagonal_5;
-extern float g_octree_leaf_radius_6, g_octree_leaf_scale_6, g_octree_leaf_diagonal_6, g_octree_search_radius_6;
-extern float g_octree_leaf_radius_7, g_octree_leaf_scale_7, g_octree_leaf_diagonal_7, g_octree_search_radius_7;
-extern float g_octree_leaf_radius_8, g_octree_leaf_scale_8, g_octree_leaf_diagonal_8, g_octree_search_radius_8;
-extern float g_octree_leaf_radius_9, g_octree_leaf_scale_9, g_octree_leaf_diagonal_9, g_octree_search_radius_9;
-extern float g_octree_leaf_radius_10, g_octree_leaf_scale_10, g_octree_leaf_diagonal_10, g_octree_search_radius_10;
-extern float g_octree_leaf_radius_11, g_octree_leaf_scale_11, g_octree_leaf_diagonal_11, g_octree_search_radius_11;
+extern float g_octree_leaf_radius_1, g_octree_leaf_scale_1, g_octree_leaf_half_face_diagonal_1, g_octree_search_radius_1;
+extern float g_octree_leaf_radius_2, g_octree_leaf_scale_2, g_octree_leaf_half_face_diagonal_2, g_octree_search_radius_2;
+extern float g_placement_octree_leaf_radius, g_octree_leaf_scale_3,
+	g_octree_leaf_half_face_diagonal_3, g_placement_octree_search_radius;
+extern float g_octree_leaf_radius_4, g_octree_leaf_scale_4, g_octree_leaf_half_face_diagonal_4, g_octree_search_radius_4;
+extern float g_octree_leaf_radius_5, g_octree_leaf_scale_5, g_octree_leaf_half_face_diagonal_5;
+extern float g_octree_leaf_radius_6, g_octree_leaf_scale_6, g_octree_leaf_half_face_diagonal_6, g_octree_search_radius_6;
+extern float g_octree_leaf_radius_7, g_octree_leaf_scale_7, g_octree_leaf_half_face_diagonal_7, g_octree_search_radius_7;
+extern float g_octree_leaf_radius_8, g_octree_leaf_scale_8, g_octree_leaf_half_face_diagonal_8, g_octree_search_radius_8;
+extern float g_octree_leaf_radius_9, g_octree_leaf_scale_9, g_octree_leaf_half_face_diagonal_9, g_octree_search_radius_9;
+extern float g_octree_leaf_radius_10, g_octree_leaf_scale_10, g_octree_leaf_half_face_diagonal_10, g_octree_search_radius_10;
+extern float g_octree_leaf_radius_11, g_octree_leaf_scale_11, g_octree_leaf_half_face_diagonal_11, g_octree_search_radius_11;
 
 // Sets copy 1 of half the edge of a leaf.
 // @retail 0x376330
@@ -44,9 +47,9 @@ void set_octree_leaf_scale_1()
 
 // Sets copy 1 of half the diagonal of a leaf's face.
 // @retail 0x376370
-void set_octree_leaf_diagonal_1()
+void set_octree_leaf_half_face_diagonal_1()
 {
-	g_octree_leaf_diagonal_1 = g_octree_leaf_radius_1 * k_square_root_of_2;
+	g_octree_leaf_half_face_diagonal_1 = g_octree_leaf_radius_1 * k_square_root_of_2;
 }
 
 // Sets copy 1 of the search radius.
@@ -72,9 +75,9 @@ void set_octree_leaf_scale_2()
 
 // Sets copy 2 of half the diagonal of a leaf's face.
 // @retail 0x3764a0
-void set_octree_leaf_diagonal_2()
+void set_octree_leaf_half_face_diagonal_2()
 {
-	g_octree_leaf_diagonal_2 = g_octree_leaf_radius_2 * k_square_root_of_2;
+	g_octree_leaf_half_face_diagonal_2 = g_octree_leaf_radius_2 * k_square_root_of_2;
 }
 
 // Sets copy 2 of the search radius.
@@ -100,9 +103,9 @@ void set_octree_leaf_scale_3()
 
 // Sets copy 3 of half the diagonal of a leaf's face.
 // @retail 0x376590
-void set_octree_leaf_diagonal_3()
+void set_octree_leaf_half_face_diagonal_3()
 {
-	g_octree_leaf_diagonal_3 = g_placement_octree_leaf_radius * k_square_root_of_2;
+	g_octree_leaf_half_face_diagonal_3 = g_placement_octree_leaf_radius * k_square_root_of_2;
 }
 
 // Sets copy 3 of the search radius: the search looks at the leaves in a cube around the camera, half of whose edge this is.
@@ -128,9 +131,9 @@ void set_octree_leaf_scale_4()
 
 // Sets copy 4 of half the diagonal of a leaf's face.
 // @retail 0x376670
-void set_octree_leaf_diagonal_4()
+void set_octree_leaf_half_face_diagonal_4()
 {
-	g_octree_leaf_diagonal_4 = g_octree_leaf_radius_4 * k_square_root_of_2;
+	g_octree_leaf_half_face_diagonal_4 = g_octree_leaf_radius_4 * k_square_root_of_2;
 }
 
 // Sets copy 4 of the search radius.
@@ -156,9 +159,9 @@ void set_octree_leaf_scale_5()
 
 // Sets copy 5 of half the diagonal of a leaf's face.
 // @retail 0x3766f0
-void set_octree_leaf_diagonal_5()
+void set_octree_leaf_half_face_diagonal_5()
 {
-	g_octree_leaf_diagonal_5 = g_octree_leaf_radius_5 * k_square_root_of_2;
+	g_octree_leaf_half_face_diagonal_5 = g_octree_leaf_radius_5 * k_square_root_of_2;
 }
 
 // Sets copy 6 of half the edge of a leaf.
@@ -177,9 +180,9 @@ void set_octree_leaf_scale_6()
 
 // Sets copy 6 of half the diagonal of a leaf's face.
 // @retail 0x376960
-void set_octree_leaf_diagonal_6()
+void set_octree_leaf_half_face_diagonal_6()
 {
-	g_octree_leaf_diagonal_6 = g_octree_leaf_radius_6 * k_square_root_of_2;
+	g_octree_leaf_half_face_diagonal_6 = g_octree_leaf_radius_6 * k_square_root_of_2;
 }
 
 // Sets copy 6 of the search radius.
@@ -205,9 +208,9 @@ void set_octree_leaf_scale_7()
 
 // Sets copy 7 of half the diagonal of a leaf's face.
 // @retail 0x376fd0
-void set_octree_leaf_diagonal_7()
+void set_octree_leaf_half_face_diagonal_7()
 {
-	g_octree_leaf_diagonal_7 = g_octree_leaf_radius_7 * k_square_root_of_2;
+	g_octree_leaf_half_face_diagonal_7 = g_octree_leaf_radius_7 * k_square_root_of_2;
 }
 
 // Sets copy 7 of the search radius.
@@ -233,9 +236,9 @@ void set_octree_leaf_scale_8()
 
 // Sets copy 8 of half the diagonal of a leaf's face.
 // @retail 0x377190
-void set_octree_leaf_diagonal_8()
+void set_octree_leaf_half_face_diagonal_8()
 {
-	g_octree_leaf_diagonal_8 = g_octree_leaf_radius_8 * k_square_root_of_2;
+	g_octree_leaf_half_face_diagonal_8 = g_octree_leaf_radius_8 * k_square_root_of_2;
 }
 
 // Sets copy 8 of the search radius.
@@ -261,9 +264,9 @@ void set_octree_leaf_scale_9()
 
 // Sets copy 9 of half the diagonal of a leaf's face.
 // @retail 0x377630
-void set_octree_leaf_diagonal_9()
+void set_octree_leaf_half_face_diagonal_9()
 {
-	g_octree_leaf_diagonal_9 = g_octree_leaf_radius_9 * k_square_root_of_2;
+	g_octree_leaf_half_face_diagonal_9 = g_octree_leaf_radius_9 * k_square_root_of_2;
 }
 
 // Sets copy 9 of the search radius.
@@ -289,9 +292,9 @@ void set_octree_leaf_scale_10()
 
 // Sets copy 10 of half the diagonal of a leaf's face.
 // @retail 0x378760
-void set_octree_leaf_diagonal_10()
+void set_octree_leaf_half_face_diagonal_10()
 {
-	g_octree_leaf_diagonal_10 = g_octree_leaf_radius_10 * k_square_root_of_2;
+	g_octree_leaf_half_face_diagonal_10 = g_octree_leaf_radius_10 * k_square_root_of_2;
 }
 
 // Sets copy 10 of the search radius.
@@ -317,9 +320,9 @@ void set_octree_leaf_scale_11()
 
 // Sets copy 11 of half the diagonal of a leaf's face.
 // @retail 0x378840
-void set_octree_leaf_diagonal_11()
+void set_octree_leaf_half_face_diagonal_11()
 {
-	g_octree_leaf_diagonal_11 = g_octree_leaf_radius_11 * k_square_root_of_2;
+	g_octree_leaf_half_face_diagonal_11 = g_octree_leaf_radius_11 * k_square_root_of_2;
 }
 
 // Sets copy 11 of the search radius.
@@ -336,7 +339,7 @@ extern float g_placement_full_turn_radians, g_angle_wrap_period, g_angle_wrap_li
 	g_full_turn_5, g_half_turn_4, g_full_turn_6, g_half_turn_5,
 	g_polygon2d_full_turn_radians;
 
-// Sets copy 1 of a full turn: the renderer turns the packed rotation of a placed model into radians with it.
+// Sets copy 1 of a full turn: the renderer turns the packed rotation of a placement into radians with it.
 // @retail 0x3769a0
 void set_placement_full_turn_radians()
 {

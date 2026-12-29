@@ -4,15 +4,15 @@
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"
-
-inline void *__cdecl operator new(unsigned int, void *address) { return address; }     // builds an object in memory that is there already
+#include "placement_new.h"
 
 // ---- services: objects that the library makes when the game starts it, one of each. Until then a service is only a record in a list, with
 // the function that will make it. The compiler has filled in the records; the functions here put them into the list
 
 struct s_havok_registration             // 0xc bytes
 {
-	void *create;                   // 0x0: the function that makes the service
+	void *(__cdecl *create)();      // 0x0: makes the service. While another service that it needs is missing it returns 0 and is
+	                                // called again later
 	s_havok_registration *next;     // 0x4: the next record of the list, or 0
 	void **storage;                 // 0x8: the global that then points to it
 };
@@ -57,7 +57,7 @@ void register_havok_processor_clock()
 	register_service(&g_havok_processor_clock_registration);
 }
 
-// Registers the service for arrays.
+// Registers the owner of a list of records of eight bytes. Nothing uses the list.
 // @retail 0x378c00
 void register_havok_array_service()
 {
@@ -71,14 +71,14 @@ void register_havok_solver_workspace()
 	register_service(&g_havok_solver_workspace_registration);
 }
 
-// Registers the owner of a list of pointers.
+// Registers the owner of a list of pointers. Nothing uses the list.
 // @retail 0x379650
 void register_havok_pointer_array()
 {
 	register_service(&g_havok_pointer_array_registration);
 }
 
-// Registers the owner of a list of records with texts.
+// Registers the owner of a list of records with texts. Nothing uses the list.
 // @retail 0x379670
 void register_havok_text_record()
 {
@@ -89,7 +89,7 @@ void register_havok_text_record()
 
 struct c_game_havok_memory              // only its beginning
 {
-	const void *methods;
+	const t_method *methods;        // 0x0
 	void havok_allocator_set_stack_buffer(void *buffer, long size);         // the memory for the stack, and its size in bytes
 };
 CHECK_SIZE(c_game_havok_memory, 0x4);
@@ -118,21 +118,43 @@ void construct_havok_game_allocator()
 // 0x110 bytes, but the library only needs their tables of virtual functions: a real contact takes over the table of one of them. That is
 // why the names of these globals end in "table"
 
-struct c_havok_empty_pair_agent { long unknown_0[3]; c_havok_empty_pair_agent(); ~c_havok_empty_pair_agent(); };
-CHECK_SIZE(c_havok_empty_pair_agent, 0xc);
-struct c_havok_mass_scaled_contact { byte unknown_0[0x110]; c_havok_mass_scaled_contact(); ~c_havok_mass_scaled_contact(); };
-CHECK_SIZE(c_havok_mass_scaled_contact, 0x110);
-struct c_havok_velocity_bias_contact { byte unknown_0[0x110]; c_havok_velocity_bias_contact(); ~c_havok_velocity_bias_contact(); };
-CHECK_SIZE(c_havok_velocity_bias_contact, 0x110);
-struct c_havok_default_contact_constraint
+struct c_havok_empty_pair_agent
 {
-	byte unknown_0[0x110];
+	const t_method *methods;        // 0x0
+	long unknown_4;                 // 0x4
+	void *contact_manager;          // 0x8: 0, for there are no contacts
+	c_havok_empty_pair_agent();
+	~c_havok_empty_pair_agent();
+};
+CHECK_SIZE(c_havok_empty_pair_agent, 0xc);
+
+struct s_havok_contact                  // what the three contacts have in common
+{
+	const t_method *methods;        // 0x0: what a real contact takes over
+	byte unknown_4[0x10c];          // the two bodies, the points where they touch, and more
+};
+CHECK_SIZE(s_havok_contact, 0x110);
+struct c_havok_mass_scaled_contact : s_havok_contact { c_havok_mass_scaled_contact(); ~c_havok_mass_scaled_contact(); };
+CHECK_SIZE(c_havok_mass_scaled_contact, 0x110);
+struct c_havok_velocity_bias_contact : s_havok_contact { c_havok_velocity_bias_contact(); ~c_havok_velocity_bias_contact(); };
+CHECK_SIZE(c_havok_velocity_bias_contact, 0x110);
+struct c_havok_default_contact_constraint : s_havok_contact
+{
 	c_havok_default_contact_constraint();
 	~c_havok_default_contact_constraint();
 };
 CHECK_SIZE(c_havok_default_contact_constraint, 0x110);
-struct c_havok_shared_deactivator { long unknown_0[2]; c_havok_shared_deactivator(); ~c_havok_shared_deactivator(); };
+
+struct c_havok_shared_deactivator
+{
+	const t_method *methods;        // 0x0
+	word size;                      // 0x4: bytes, for the allocator. 0 here: no allocator made this
+	word references;                // 0x6: 1 from the start
+	c_havok_shared_deactivator();
+	~c_havok_shared_deactivator();
+};
 CHECK_SIZE(c_havok_shared_deactivator, 0x8);
+
 // @symbol ??0c_havok_empty_pair_agent@@QAE@XZ 0x301a50
 // @symbol ??1c_havok_empty_pair_agent@@QAE@XZ 0x318970
 // @symbol ??0c_havok_mass_scaled_contact@@QAE@XZ 0x315700
@@ -171,7 +193,7 @@ void destroy_havok_mass_scaled_contact_table()
 	g_havok_mass_scaled_contact_table.~c_havok_mass_scaled_contact();
 }
 
-// Constructs the contact that counts the masses of the two bodies with a factor.
+// Constructs the contact that counts the mass of each of the two bodies with a factor.
 // @retail 0x379350
 void construct_havok_mass_scaled_contact_table()
 {
@@ -186,7 +208,7 @@ void destroy_havok_velocity_bias_contact_table()
 	g_havok_velocity_bias_contact_table.~c_havok_velocity_bias_contact();
 }
 
-// Constructs the contact that adds a velocity between the two bodies.
+// Constructs the contact that adds a velocity between the surfaces of the two bodies.
 // @retail 0x379370
 void construct_havok_velocity_bias_contact_table()
 {
@@ -201,7 +223,7 @@ void destroy_havok_unmodified_contact_table()
 	g_havok_unmodified_contact_table.~c_havok_default_contact_constraint();
 }
 
-// Constructs the plain contact.
+// Constructs the plain contact, which has neither.
 // @retail 0x379390
 void construct_havok_unmodified_contact_table()
 {
@@ -216,7 +238,8 @@ void destroy_havok_shared_deactivator()
 	g_havok_shared_deactivator.~c_havok_shared_deactivator();
 }
 
-// Constructs the one deactivator of all bodies that never go to sleep.
+// Constructs the deactivator that all bodies share which must stay awake. A deactivator decides whether a body may go to sleep, so that the
+// physics skips it; this one always says no.
 // @retail 0x379520
 void construct_havok_shared_deactivator()
 {

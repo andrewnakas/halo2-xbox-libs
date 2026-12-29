@@ -1,6 +1,6 @@
 // Constructs and destroys objects of two libraries: the exception that operator new of the C library throws, and three objects of the heap
-// library (src/other). Its header, other_lib.h, explains the words area, heap and lock. Two of these objects are made only when they are
-// needed, by other files; here stand only their destructors.
+// library (src/other). Its header, other_lib.h, explains the words area and find; the shared table below is such a find. Two of these
+// objects are made only when they are needed, by other files; here stand only their destructors.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "other_lib.h"
@@ -52,8 +52,10 @@ void destroy_heap_table_lock()
 	g_heap_table_lock.~c_spinlock();
 }
 
-// Constructs the lock around the table that heaps share. The semaphore on which threads wait counts up to 0x100. The other number, how
-// often a thread may try before it waits, is stored but never used.
+// Constructs the lock for making and destroying the shared table, in which heaps look up the page of an address. The first heap that uses
+// the table makes it and the last one destroys it; this lock also protects the count of these heaps. The table itself has a lock of its
+// own, g_heap_table_guard. The semaphore on which threads wait counts up to 0x100. The other number, how often a thread may try before it
+// waits, is stored but never used.
 // @retail 0x379610
 void construct_heap_table_lock()
 {
@@ -61,7 +63,7 @@ void construct_heap_table_lock()
 	atexit(destroy_heap_table_lock);
 }
 
-// Destroys the guard that this table uses as its own lock. The first heap that uses the table makes the guard and registers this
+// Destroys the guard, the shared table's own lock. The first heap that uses the table makes the guard and registers this
 // (src/other/heap_front_end.cpp).
 // @retail 0x379c30
 void destroy_heap_table_guard()

@@ -58,17 +58,20 @@ void set_camera_axis_defaults_table()
 	SET_AXIS_WITHOUT_LIMITS(3, true)
 }
 
-// the kinds of multiplayer games: places in the table of engines. An engine is the object with the rules of one kind. 0 means that no
-// multiplayer game runs, and no kind has the number 5 or 6
-#define k_engine_capture_the_flag 1
-#define k_engine_slayer           2
-#define k_engine_oddball          3
-#define k_engine_king_of_the_hill 4
-#define k_engine_juggernaut       7
-#define k_engine_territories      8
-#define k_engine_assault          9
-#define k_engine_invalid          10
-#define k_engine_count            11
+// the kinds of multiplayer games: places in the table of engines. An engine is the object with the rules of one kind
+enum e_engine
+{
+	_engine_none,                   // no multiplayer game runs
+	_engine_capture_the_flag,
+	_engine_slayer,
+	_engine_oddball,
+	_engine_king_of_the_hill,
+	_engine_juggernaut = 7,         // no kind has the number 5 or 6
+	_engine_territories,
+	_engine_assault,
+	_engine_invalid,
+	k_engine_count
+};
 
 struct s_game_engine;
 extern s_game_engine *g_game_engine_ctf_assault, *g_kill_scoring_mode_engine, *g_ball_possession_mode_engine,
@@ -79,14 +82,14 @@ extern s_game_engine *g_game_engine_table[k_engine_count];
 // @retail 0x378500
 void set_game_engine_table()
 {
-	g_game_engine_table[k_engine_capture_the_flag] = g_game_engine_ctf_assault;
-	g_game_engine_table[k_engine_slayer] = g_kill_scoring_mode_engine;
-	g_game_engine_table[k_engine_oddball] = g_ball_possession_mode_engine;
-	g_game_engine_table[k_engine_king_of_the_hill] = g_game_engine_hill;
-	g_game_engine_table[k_engine_juggernaut] = g_juggernaut_game_engine;
-	g_game_engine_table[k_engine_territories] = g_territories_mode_engine;
-	g_game_engine_table[k_engine_assault] = g_game_engine_ctf_assault;
-	g_game_engine_table[k_engine_invalid] = 0;
+	g_game_engine_table[_engine_capture_the_flag] = g_game_engine_ctf_assault;
+	g_game_engine_table[_engine_slayer] = g_kill_scoring_mode_engine;
+	g_game_engine_table[_engine_oddball] = g_ball_possession_mode_engine;
+	g_game_engine_table[_engine_king_of_the_hill] = g_game_engine_hill;
+	g_game_engine_table[_engine_juggernaut] = g_juggernaut_game_engine;
+	g_game_engine_table[_engine_territories] = g_territories_mode_engine;
+	g_game_engine_table[_engine_assault] = g_game_engine_ctf_assault;
+	g_game_engine_table[_engine_invalid] = 0;
 }
 
 // what the headset at a controller is used for
@@ -163,27 +166,38 @@ CHECK_SIZE(s_tag_reference, 0x8);
 struct s_bounds { float lower, upper; };
 CHECK_SIZE(s_bounds, 0x8);
 
-#define k_response_detonate 0
+enum e_response
+{
+	_response_detonate,
+	_response_vanish,
+	_response_pass_through,
+	_response_attach,               // it sticks to what it has hit
+	_response_bounce,
+	_response_bounce_with_minimum_damage_afterward,
+	_response_vanish_with_bounce_effects
+};
+
+enum { _scale_effects_by_damage, _scale_effects_by_angle };
 
 // what a projectile does when it hits one kind of material
 struct s_material_response              // 0x58 bytes
 {
 	word flags;                     // 0x0
-	short response;                 // 0x2: k_response_detonate; others are to vanish, to go through, to stick and to bounce
+	short response;                 // 0x2: an e_response
 	s_tag_reference effect;         // 0x4
 	long unknown_c;                 // 0xc
 	short material_index;           // 0x10: the material
 	short unknown_12;
 	struct                          // another response, taken by chance and for some angles and speeds only
 	{
-		short response;         // 0x14
+		short response;         // 0x14: an e_response
 		word flags;             // 0x16: 1 only for a hit on a character or vehicle, 2 only for any other
 		float chance;           // 0x18: 0 never, 1 always
 		s_bounds angle;         // 0x1c: between the path and the surface, in radians. An upper bound of 0 allows all
 		s_bounds velocity;      // 0x24: in world units a second. The same
 		s_tag_reference effect; // 0x2c
 	} potential;
-	short scale_effects_by;         // 0x34: 0 the damage, 1 the angle
+	short scale_effects_by;         // 0x34: what sets the strength of the effects, _scale_effects_by_damage or _by_angle
 	short unknown_36;
 	float angular_noise;            // 0x38: the most by which chance changes the angle, in radians
 	float velocity_noise;           // 0x3c: the most by which chance changes the speed
@@ -197,18 +211,19 @@ CHECK_SIZE(s_material_response, 0x58);
 extern s_material_response g_projectile_impact_fallback;
 extern short g_havok_default_material_index;
 
-// Sets what a projectile does when it hits a material for which its tag has no response: it detonates, and the response adds no effects.
+// Sets what a projectile does when its tag has no response for the material that it hits, nor for a parent of that material: it
+// detonates, and the response adds no effects.
 // @retail 0x376dd0
 void construct_projectile_impact_fallback()
 {
 	g_projectile_impact_fallback.flags = 0;
-	g_projectile_impact_fallback.response = k_response_detonate;
+	g_projectile_impact_fallback.response = _response_detonate;
 	g_projectile_impact_fallback.effect.group = k_effect_tag;
 	g_projectile_impact_fallback.effect.index = k_none;
 	g_projectile_impact_fallback.unknown_c = 0;
 	g_projectile_impact_fallback.material_index = g_havok_default_material_index;
 	g_projectile_impact_fallback.unknown_12 = 0;
-	g_projectile_impact_fallback.potential.response = k_response_detonate;
+	g_projectile_impact_fallback.potential.response = _response_detonate;
 	g_projectile_impact_fallback.potential.flags = 0;
 	g_projectile_impact_fallback.potential.chance = 0.0f;
 	g_projectile_impact_fallback.potential.angle.lower = 0.0f;
@@ -217,7 +232,7 @@ void construct_projectile_impact_fallback()
 	g_projectile_impact_fallback.potential.velocity.upper = 0.0f;
 	g_projectile_impact_fallback.potential.effect.group = k_effect_tag;
 	g_projectile_impact_fallback.potential.effect.index = k_none;
-	g_projectile_impact_fallback.scale_effects_by = 0;
+	g_projectile_impact_fallback.scale_effects_by = _scale_effects_by_damage;
 	g_projectile_impact_fallback.unknown_36 = 0;
 	g_projectile_impact_fallback.angular_noise = 0.0f;
 	g_projectile_impact_fallback.velocity_noise = 0.0f;

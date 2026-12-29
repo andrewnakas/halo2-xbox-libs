@@ -114,8 +114,8 @@ void construct_firing_position_owners()
 	atexit(destroy_firing_position_owners);
 }
 
-// ---- unknown objects. These pairs of functions are all that is left of them: neither the constructors nor the destructors have any code,
-// so nothing tells which globals they were
+// ---- unknown objects. The constructors of these five left no code and their destructors are empty, so in each pair
+// construct_.. only registers destroy_.., which does nothing. Neither refers to its object, so nothing tells which globals they were
 
 // Does nothing.
 // @retail 0x3796c0

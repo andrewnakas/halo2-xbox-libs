@@ -1,5 +1,5 @@
 # Start-up and exit code of the game's file-scope objects and constants (3762e0..379c4a). The names of the globals are those of
-# halo2-decompiled where it has one; "ours" stands at the others. The sources are written with these names; the list was not applied.
+# halo2-decompiled where it has one that fits; "ours" stands at the others. The sources are written with these names; the list was not applied.
 # --- functions
 3762e0 construct_unknown_object_1 | Registers the empty destructor above.
 3762f0 construct_shader_cache | Constructs the renderer's cache of vertex programs and vertex streams.
@@ -7,7 +7,7 @@
 376310 set_visibility_slot_byte_scale | Sets the factor that turns a visibility kept in a byte, 0 to 255, into a fraction from 0 to 1.
 376330 set_octree_leaf_radius_1 | Sets copy 1 of half the edge of a leaf.
 376350 set_octree_leaf_scale_1 | Sets copy 1 of one over the edge of a leaf.
-376370 set_octree_leaf_diagonal_1 | Sets copy 1 of half the diagonal of a leaf's face.
+376370 set_octree_leaf_half_face_diagonal_1 | Sets copy 1 of half the diagonal of a leaf's face.
 376390 set_octree_search_radius_1 | Sets copy 1 of the search radius.
 3763b0 set_view_default_horizontal_fov | Sets copy 1 of the default field of view: the one for a view that has no camera.
 3763d0 set_minimum_fov_1 | Sets copy 1 of the smallest field of view.
@@ -17,26 +17,26 @@
 376430 set_numbered_records | Gives four records the numbers 250 to 253. Nothing else in the executable refers to them.
 376460 set_octree_leaf_radius_2 | Sets copy 2 of half the edge of a leaf.
 376480 set_octree_leaf_scale_2 | Sets copy 2 of one over the edge of a leaf.
-3764a0 set_octree_leaf_diagonal_2 | Sets copy 2 of half the diagonal of a leaf's face.
+3764a0 set_octree_leaf_half_face_diagonal_2 | Sets copy 2 of half the diagonal of a leaf's face.
 3764c0 set_octree_search_radius_2 | Sets copy 2 of the search radius.
-3764e0 set_placement_visible_node_count | Sets the number of cells of the ground detail that are in view: none yet.
+3764e0 set_placement_visible_node_count | Sets how many leaves of the octree of the placements are in view: none yet.
 3764f0 set_default_fov_2 | Sets copy 2 of the default field of view.
 376510 set_minimum_fov_2 | Sets copy 2 of the smallest field of view.
 376530 set_maximum_fov_2 | Sets copy 2 of the largest field of view.
 376550 set_placement_octree_leaf_radius | Sets copy 3 of half the edge of a leaf: the size by which the search knows that a cube is a leaf.
 376570 set_octree_leaf_scale_3 | Sets copy 3 of one over the edge of a leaf.
-376590 set_octree_leaf_diagonal_3 | Sets copy 3 of half the diagonal of a leaf's face.
+376590 set_octree_leaf_half_face_diagonal_3 | Sets copy 3 of half the diagonal of a leaf's face.
 3765b0 set_placement_octree_search_radius | Sets copy 3 of the search radius: the search looks at the leaves in a cube around the camera, half of whose edge this is.
 3765d0 set_default_fov_3 | Sets copy 3 of the default field of view.
 3765f0 set_minimum_fov_3 | Sets copy 3 of the smallest field of view.
 376610 set_maximum_fov_3 | Sets copy 3 of the largest field of view.
 376630 set_octree_leaf_radius_4 | Sets copy 4 of half the edge of a leaf.
 376650 set_octree_leaf_scale_4 | Sets copy 4 of one over the edge of a leaf.
-376670 set_octree_leaf_diagonal_4 | Sets copy 4 of half the diagonal of a leaf's face.
+376670 set_octree_leaf_half_face_diagonal_4 | Sets copy 4 of half the diagonal of a leaf's face.
 376690 set_octree_search_radius_4 | Sets copy 4 of the search radius.
 3766b0 set_octree_leaf_radius_5 | Sets copy 5 of half the edge of a leaf.
 3766d0 set_octree_leaf_scale_5 | Sets copy 5 of one over the edge of a leaf.
-3766f0 set_octree_leaf_diagonal_5 | Sets copy 5 of half the diagonal of a leaf's face.
+3766f0 set_octree_leaf_half_face_diagonal_5 | Sets copy 5 of half the diagonal of a leaf's face.
 376710 set_near_detail_fade_start | Sets the distance at which near detail begins to fade.
 376730 set_middle_detail_fade_start | Sets the distance at which middle detail begins to fade.
 376750 set_far_detail_fade_start | Sets the distance at which far detail begins to fade.
@@ -45,13 +45,13 @@
 3767b0 set_far_detail_distance | Sets the distance up to which far detail is drawn.
 3767d0 set_placement_fade_start_table | Puts the three distances at which detail begins to fade into a table. Nothing reads this table.
 376810 set_placement_draw_distance_table | Puts the three distances up to which detail is drawn into a table.
-376850 set_placement_fade_scale_table | Sets the scale of the fade for each class: one over its length. At the distance d the detail is drawn with the opacity bias - d * scale.
+376850 set_placement_fade_scale_table | Sets the scale of the fade for each class: one over the distance over which it fades out. A placement that is d units away is drawn with the opacity bias - d * scale.
 3768c0 set_placement_fade_bias_table | Sets the bias that goes with the scale, for each class: with it the opacity is 1 where the fade starts and 0 where it ends.
 376920 set_octree_leaf_radius_6 | Sets copy 6 of half the edge of a leaf.
 376940 set_octree_leaf_scale_6 | Sets copy 6 of one over the edge of a leaf.
-376960 set_octree_leaf_diagonal_6 | Sets copy 6 of half the diagonal of a leaf's face.
+376960 set_octree_leaf_half_face_diagonal_6 | Sets copy 6 of half the diagonal of a leaf's face.
 376980 set_octree_search_radius_6 | Sets copy 6 of the search radius.
-3769a0 set_placement_full_turn_radians | Sets copy 1 of a full turn: the renderer turns the packed rotation of a placed model into radians with it.
+3769a0 set_placement_full_turn_radians | Sets copy 1 of a full turn: the renderer turns the packed rotation of a placement into radians with it.
 3769c0 construct_voice_channels | Marks the voice channels of all players as closed. They are opened when the voice chat starts.
 3769f0 set_voice_processing_mode_table | Sets which mode of the voice library belongs to each use of a headset.
 376a20 construct_session_lifecycle_state | Constructs the sessions of the party and of the match, with all the states that they pass through.
@@ -66,11 +66,11 @@
 376af0 construct_simulation_entity_territories_globals | Registers the destructor of the definition for the state of a Territories game.
 376b00 construct_simulation_entity_juggernaut_globals | Registers the destructor of the definition for the state of a Juggernaut game.
 376b10 construct_simulation_entity_game_engine_player | Registers the destructor of the definition for a player in a multiplayer game.
-376b20 construct_simulation_entity_statborg | Registers the destructor of the definition for the table with the scores and statistics of the players and teams, called the statborg.
+376b20 construct_simulation_entity_statborg | Registers the destructor of the definition for the statborg, the table with the scores and statistics of the players and teams.
 376b30 construct_simulation_entity_breakable_surface_group | Registers the destructor of the definition for a group of surfaces that can break.
 376b40 construct_simulation_entity_unit | Registers the destructor of the definition for a unit, which here is a character.
 376b50 construct_simulation_entity_item | Registers the destructor of the definition for an item that is not a weapon.
-376b60 construct_simulation_entity_generic | Registers the destructor of the definition for other objects: crates and movable scenery.
+376b60 construct_simulation_entity_generic | Registers the destructor of the definition for crates, and for scenery that can break or has joints.
 376b70 construct_simulation_entity_vehicle | Registers the destructor of the definition for a vehicle.
 376b80 construct_simulation_entity_projectile | Registers the destructor of the definition for a projectile.
 376b90 construct_simulation_entity_weapon | Registers the destructor of the definition for a weapon.
@@ -87,12 +87,12 @@
 376cd0 set_default_fov_5 | Sets copy 5 of the default field of view.
 376cf0 set_minimum_fov_5 | Sets copy 5 of the smallest field of view.
 376d10 set_maximum_fov_5 | Sets copy 5 of the largest field of view.
-376d30 set_unit_animation_periodic_weight_scale | Sets the factor that turns a weight kept in a signed byte, in units of 1/128, into a number. For the animation that moves the lips with a sound.
-376d50 set_unit_animation_channel_weight_scale | Sets the same factor for weights kept in unsigned bytes. For the named poses between which a unit fades, its channels.
+376d30 set_unit_animation_periodic_weight_scale | Sets the factor that turns a weight kept in a signed byte, in units of 1/128, into a number: for the animation that moves the lips with a sound.
+376d50 set_unit_animation_channel_weight_scale | Sets the same factor for weights kept in unsigned bytes: for the channels, the 13 named poses between which a unit fades.
 376d70 set_default_fov_6 | Sets copy 6 of the default field of view.
 376d90 set_minimum_fov_6 | Sets copy 6 of the smallest field of view.
 376db0 set_maximum_fov_6 | Sets copy 6 of the largest field of view.
-376dd0 construct_projectile_impact_fallback | Sets what a projectile does when it hits a material for which its tag has no response: it detonates, and the response adds no effects.
+376dd0 construct_projectile_impact_fallback | Sets what a projectile does when its tag has no response for the material that it hits, nor for a parent of that material: it detonates, and the response adds no effects.
 376ea0 set_default_fov_7 | Sets copy 7 of the default field of view.
 376ec0 set_minimum_fov_7 | Sets copy 7 of the smallest field of view.
 376ee0 set_maximum_fov_7 | Sets copy 7 of the largest field of view.
@@ -101,7 +101,7 @@
 376f70 set_vector_half_turn_radians | Sets copy 2 of half a turn: for the angle between two vectors, and the largest angle of a rotation about an axis.
 376f90 set_octree_leaf_radius_7 | Sets copy 7 of half the edge of a leaf.
 376fb0 set_octree_leaf_scale_7 | Sets copy 7 of one over the edge of a leaf.
-376fd0 set_octree_leaf_diagonal_7 | Sets copy 7 of half the diagonal of a leaf's face.
+376fd0 set_octree_leaf_half_face_diagonal_7 | Sets copy 7 of half the diagonal of a leaf's face.
 376ff0 set_octree_search_radius_7 | Sets copy 7 of the search radius.
 377010 set_default_fov_8 | Sets copy 8 of the default field of view.
 377030 set_minimum_fov_8 | Sets copy 8 of the smallest field of view.
@@ -116,7 +116,7 @@
 377140 construct_unknown_object_5 | Registers the empty destructor above.
 377150 set_octree_leaf_radius_8 | Sets copy 8 of half the edge of a leaf.
 377170 set_octree_leaf_scale_8 | Sets copy 8 of one over the edge of a leaf.
-377190 set_octree_leaf_diagonal_8 | Sets copy 8 of half the diagonal of a leaf's face.
+377190 set_octree_leaf_half_face_diagonal_8 | Sets copy 8 of half the diagonal of a leaf's face.
 3771b0 set_octree_search_radius_8 | Sets copy 8 of the search radius.
 3771d0 set_default_fov_10 | Sets copy 10 of the default field of view.
 3771f0 set_minimum_fov_10 | Sets copy 10 of the smallest field of view.
@@ -150,7 +150,7 @@
 3775d0 set_maximum_fov_16 | Sets copy 16 of the largest field of view.
 3775f0 set_octree_leaf_radius_9 | Sets copy 9 of half the edge of a leaf.
 377610 set_octree_leaf_scale_9 | Sets copy 9 of one over the edge of a leaf.
-377630 set_octree_leaf_diagonal_9 | Sets copy 9 of half the diagonal of a leaf's face.
+377630 set_octree_leaf_half_face_diagonal_9 | Sets copy 9 of half the diagonal of a leaf's face.
 377650 set_octree_search_radius_9 | Sets copy 9 of the search radius.
 377670 set_camera_default_fov | Sets copy 17 of the default field of view: the one that the cameras start with.
 377690 set_camera_minimum_fov | Sets copy 17 of the smallest field of view: the lower limit for all cameras.
@@ -248,7 +248,7 @@
 377dc0 set_actor_behavior_cover_regroup_mask | Sets the states for the joint behavior in which actors wait for one another and leave cover together.
 377dd0 set_actor_behavior_support_ally_mask | Sets the states for the behavior that gives an ally covering fire against the target of both.
 377de0 set_actor_behavior_vehicle_board_mask | Sets the states for the behavior that boards the vehicle of a target and throws its rider out.
-377df0 set_actor_behavior_keep_distance_mask | Sets the states for the behavior that brings an actor close to its target and lets it crouch there. The name says the opposite of what it does.
+377df0 set_actor_behavior_close_approach_mask | Sets the states for the behavior that brings an actor close to its target and lets it crouch there. In halo2-decompiled it has the name keep_distance, which says the opposite.
 377e00 set_default_fov_23 | Sets copy 23 of the default field of view.
 377e20 set_minimum_fov_23 | Sets copy 23 of the smallest field of view.
 377e40 set_maximum_fov_23 | Sets copy 23 of the largest field of view.
@@ -289,8 +289,8 @@
 378240 set_minimum_fov_31 | Sets copy 31 of the smallest field of view.
 378260 set_maximum_fov_31 | Sets copy 31 of the largest field of view.
 378280 set_default_fov_32 | Sets copy 32 of the default field of view.
-3782a0 set_camera_minimum_field_of_view | Sets copy 32 of the smallest field of view: the lower limit for the first person camera.
-3782c0 set_camera_maximum_field_of_view | Sets copy 32 of the largest field of view: the upper limit for the first person camera.
+3782a0 set_first_person_camera_minimum_fov | Sets copy 32 of the smallest field of view: the lower limit for the first person camera.
+3782c0 set_first_person_camera_maximum_fov | Sets copy 32 of the largest field of view: the upper limit for the first person camera.
 3782e0 set_default_fov_33 | Sets copy 33 of the default field of view.
 378300 set_minimum_fov_33 | Sets copy 33 of the smallest field of view.
 378320 set_maximum_fov_33 | Sets copy 33 of the largest field of view.
@@ -320,7 +320,7 @@
 3785f0 set_ai_outward_ring_angles | Sets the angles between straight ahead and two rings around that cone. The same table has eight directions on each ring.
 378620 set_actor_idle_look_pitch_limit | Sets the greatest pitch, up or down, of the direction that an idle actor chooses around the way it faces.
 378640 set_unused_idle_look_angle_1 | Sets an angle among those of the idle looks. Nothing reads it.
-378660 set_unused_idle_look_angle_2 | Sets another one. Nothing reads it.
+378660 set_unused_idle_look_angle_2 | Sets a second angle among those of the idle looks. Nothing reads it.
 378680 set_actor_idle_look_yaw_range | Sets how far to each side the glance of an idle actor may stray from the direction in which it aims.
 3786a0 set_actor_idle_look_pitch_range | Sets how far up and down such a glance may stray.
 3786c0 set_default_fov_38 | Sets copy 38 of the default field of view.
@@ -328,20 +328,20 @@
 378700 set_maximum_fov_38 | Sets copy 38 of the largest field of view.
 378720 set_octree_leaf_radius_10 | Sets copy 10 of half the edge of a leaf.
 378740 set_octree_leaf_scale_10 | Sets copy 10 of one over the edge of a leaf.
-378760 set_octree_leaf_diagonal_10 | Sets copy 10 of half the diagonal of a leaf's face.
+378760 set_octree_leaf_half_face_diagonal_10 | Sets copy 10 of half the diagonal of a leaf's face.
 378780 set_octree_search_radius_10 | Sets copy 10 of the search radius.
 3787a0 set_default_fov_39 | Sets copy 39 of the default field of view.
 3787c0 set_minimum_fov_39 | Sets copy 39 of the smallest field of view.
 3787e0 set_maximum_fov_39 | Sets copy 39 of the largest field of view.
 378800 set_octree_leaf_radius_11 | Sets copy 11 of half the edge of a leaf.
 378820 set_octree_leaf_scale_11 | Sets copy 11 of one over the edge of a leaf.
-378840 set_octree_leaf_diagonal_11 | Sets copy 11 of half the diagonal of a leaf's face.
+378840 set_octree_leaf_half_face_diagonal_11 | Sets copy 11 of half the diagonal of a leaf's face.
 378860 set_octree_search_radius_11 | Sets copy 11 of the search radius.
 378880 set_unused_zero | Sets a zero that stands among constants of headers. Nothing reads it.
 378890 set_default_fov_40 | Sets copy 40 of the default field of view.
 3788b0 set_minimum_fov_40 | Sets copy 40 of the smallest field of view.
 3788d0 set_maximum_fov_40 | Sets copy 40 of the largest field of view.
-3788f0 set_particle_collision_sweep_fraction | Sets which part of a sweep counts as a hit for a particle. The game tests a way of twelve steps that begins one step behind the particle; a step is what it moves in one update. A hit in the first two steps happens now, a later one is tested again.
+3788f0 set_particle_collision_sweep_fraction | Sets how much of a collision test counts at once. The test follows a line that begins one step behind the particle and is twelve steps long; a step is the way that the particle goes in one update. A particle bounces only off what the first two steps meet. If something is farther along the line, the game tests again in the next update.
 378910 set_golden_ratio_2_again | Sets a second constant to the value of the first. Here too, set_golden_ratio_2 has run by then.
 378930 set_icosahedron_corners | Sets the 12 corners of an icosahedron, a body with 20 equal triangles, around the origin: (0, +-g, +-1) with the golden ratio g, and the same with x, y and z exchanged in a circle. Nothing reads them.
 378a80 set_golden_ratio_2 | Sets copy 2 of the golden ratio.
@@ -353,7 +353,7 @@
 378b60 construct_havok_descriptor_type | Constructs the descriptor of hkClass, the class of these descriptors themselves. 8 settings: name, cinfoFunctions, parent, sizeCinfo and others.
 378ba0 register_havok_processor_clock | Registers the clock that counts the processor's cycles.
 378bc0 construct_havok_swept_shape_type | Constructs the descriptor of hkConvexSweepShape, the class of swept shapes. Settings: childShape, maxLinearVelocity, linearVelocityClipDiff.
-378c00 register_havok_array_service | Registers the service for arrays.
+378c00 register_havok_array_service | Registers the owner of a list of records of eight bytes. Nothing uses the list.
 378c20 construct_havok_rounded_shape_type | Constructs the descriptor of hkConvexShape, the class of convex shapes with a radius, the parent of box, capsule, hull, sphere, triangle and swept shape. Settings: radius.
 378c50 construct_havok_rounded_shape_parent_type | Constructs the descriptor of hkSphereRepShape, the class between all shapes and those with a radius; multispheres derive from it too.
 378c80 construct_havok_shape_base_type | Constructs the descriptor of hkShape, the class that all shapes derive from. Settings: userData.
@@ -375,7 +375,7 @@
 379030 construct_havok_filter_type | Constructs the descriptor of hkCollisionFilter, the base class of collision filters; the world takes such an object as its filter.
 379060 construct_havok_empty_pair_agent | Constructs the agent for pairs of shapes that a filter excludes. An agent finds the contacts of two shapes; this one does nothing.
 379080 set_cosine_of_2_degrees_1 | Sets the cosine of two degrees. Nothing reads it.
-379090 set_cosine_of_2_degrees_2 | Sets the same once more. Nothing reads it.
+379090 set_cosine_of_2_degrees_2 | Sets a second copy of the cosine of two degrees. Nothing reads it.
 3790a0 construct_havok_transform_volume_type | Constructs the descriptor of hkSimpleShapePhantom, the class of query volumes with a shape and a transform.
 3790d0 construct_havok_world_type | Constructs the descriptor of hkWorld, the class of physics worlds. 26 settings: gravity, enableSimulationIslands, broadPhaseQuerySize, broadPhaseWorldMin and others. It also declares an enumeration: SolverType.
 379110 construct_havok_rigid_body_type | Constructs the descriptor of hkRigidBody, the class of rigid bodies; the world takes them as entities. 13 settings: position, rotation, linearVelocity, angularVelocity and others. It also declares two enumerations: DeactivatorType and MotionType.
@@ -387,9 +387,9 @@
 379290 construct_havok_motion_deactivator_type | Constructs the descriptor of hkSpatialRigidBodyDeactivator, the class of deactivators that put a body to sleep when it moves little. A body that sleeps is not simulated. 5 settings: radiusSqrd, minHighFrequencyTranslation, minHighFrequencyRotation, minLowFrequencyTranslation and others.
 3792d0 construct_havok_spring_type | Constructs the descriptor of hkStiffSpringConstraint, the class of joints that act like a stiff spring between two points. Settings: pivotInA, pivotInB, springLength.
 379310 construct_havok_prismatic_type | Constructs the descriptor of hkPrismaticConstraint, the class of joints that slide along one axis. 9 settings: pivotInA, pivotInB, shaftInA, shaftInB and others.
-379350 construct_havok_mass_scaled_contact_table | Constructs the contact that counts the masses of the two bodies with a factor.
-379370 construct_havok_velocity_bias_contact_table | Constructs the contact that adds a velocity between the two bodies.
-379390 construct_havok_unmodified_contact_table | Constructs the plain contact.
+379350 construct_havok_mass_scaled_contact_table | Constructs the contact that counts the mass of each of the two bodies with a factor.
+379370 construct_havok_velocity_bias_contact_table | Constructs the contact that adds a velocity between the surfaces of the two bodies.
+379390 construct_havok_unmodified_contact_table | Constructs the plain contact, which has neither.
 3793b0 construct_havok_property_type | Constructs the descriptor of Property, the record of a property that an object keeps under a key. Settings: key, value.
 3793e0 construct_havok_world_object_type | Constructs the descriptor of hkWorldObject, the base class of the entities and query volumes in a world. Settings: collisionFilterInfo, shape, broadPhaseType, properties. It also declares an enumeration: BroadPhaseType.
 379420 construct_havok_query_volume_type | Constructs the descriptor of hkPhantom, the base class of query volumes, which keep track of what overlaps them.
@@ -397,16 +397,16 @@
 379480 construct_havok_entity_type | Constructs the descriptor of hkEntity, the class of physics entities, the parent of rigid bodies. Settings: collisionResponse, processContactCallbackDelay. It also declares an enumeration: ResponseType.
 3794c0 construct_havok_action_type | Constructs the descriptor of hkAction, the base class of actions in a world. Settings: userData.
 3794f0 construct_havok_constraint_type | Constructs the descriptor of hkConstraint, the base class of constraints between two bodies. Settings: bodyA, bodyB, userData.
-379520 construct_havok_shared_deactivator | Constructs the one deactivator of all bodies that never go to sleep.
+379520 construct_havok_shared_deactivator | Constructs the deactivator that all bodies share which must stay awake. A deactivator decides whether a body may go to sleep, so that the physics skips it; this one always says no.
 379540 construct_havok_joint_base_type | Constructs the descriptor of hkRigidConstraint, the class between constraints and the six kinds of joints.
-379570 construct_havok_entity_deactivator_type | Constructs the descriptor of hkRigidBodyDeactivator, the parent of the two classes of deactivators for rigid bodies.
+379570 construct_havok_rigid_body_deactivator_type | Constructs the descriptor of hkRigidBodyDeactivator, the parent of the two classes of deactivators for rigid bodies.
 3795a0 construct_havok_deactivator_base_type | Constructs the descriptor of hkEntityDeactivator, the class at the root of the deactivators, which decide whether a body may sleep.
 3795d0 construct_havok_shared_deactivator_type | Constructs the descriptor of hkFakeRigidBodyDeactivator, the class of the deactivator that never lets a body sleep.
 379600 construct_heap_area_source | Registers the destructor of an area source of the plain kind, which takes memory from the kernel. The compiler has filled in the object, and nothing else in the executable refers to it.
-379610 construct_heap_table_lock | Constructs the lock around the table that heaps share. The semaphore on which threads wait counts up to 0x100. The other number, how often a thread may try before it waits, is stored but never used.
+379610 construct_heap_table_lock | Constructs the lock for making and destroying the shared table, in which heaps look up the page of an address. The first heap that uses the table makes it and the last one destroys it; this lock also protects the count of these heaps. The table itself has a lock of its own, g_heap_table_guard. The semaphore on which threads wait counts up to 0x100. The other number, how often a thread may try before it waits, is stored but never used.
 379630 register_havok_solver_workspace | Registers the working memory of the solver, the part that works out how bodies in contact move.
-379650 register_havok_pointer_array | Registers the owner of a list of pointers.
-379670 register_havok_text_record | Registers the owner of a list of records with texts.
+379650 register_havok_pointer_array | Registers the owner of a list of pointers. Nothing uses the list.
+379670 register_havok_text_record | Registers the owner of a list of records with texts. Nothing uses the list.
 379690 construct_havok_default_filter_type | Constructs the descriptor of hkNullCollisionFilter, the class of the default collision filter, which lets everything collide.
 3796c0 destroy_unknown_object_1 | Does nothing.
 3796d0 destroy_transparent_plane_table | Frees the table of the planes, if there is one.
@@ -416,23 +416,23 @@
 379720 destroy_network_runtime_objects | Destroys the parts of the network objects.
 379730 destroy_bungienet_user_settings_request | Does nothing.
 379740 destroy_online_daily_message_request | Does nothing.
-379750 destroy_simulation_entity_slayer_globals | Destroys the definition for the state of a Slayer game: sets its pointer once more.
-379760 destroy_simulation_entity_ctf_globals | Destroys the definition for the state of a game of Capture the Flag or Assault: sets its pointer once more.
-379770 destroy_simulation_entity_oddball_globals | Destroys the definition for the state of an Oddball game: sets its pointer once more.
-379780 destroy_simulation_entity_king_globals | Destroys the definition for the state of a King of the Hill game: sets its pointer once more.
-379790 destroy_simulation_entity_territories_globals | Destroys the definition for the state of a Territories game: sets its pointer once more.
-3797a0 destroy_simulation_entity_juggernaut_globals | Destroys the definition for the state of a Juggernaut game: sets its pointer once more.
-3797b0 destroy_simulation_entity_game_engine_player | Destroys the definition for a player in a multiplayer game: sets its pointer once more.
-3797c0 destroy_simulation_entity_statborg | Destroys the definition for the table with the scores and statistics of the players and teams, called the statborg: sets its pointer once more.
-3797d0 destroy_simulation_entity_breakable_surface_group | Destroys the definition for a group of surfaces that can break: sets its pointer once more.
-3797e0 destroy_simulation_entity_unit | Destroys the definition for a unit, which here is a character: sets its pointer once more.
-3797f0 destroy_simulation_entity_item | Destroys the definition for an item that is not a weapon: sets its pointer once more.
-379800 destroy_simulation_entity_generic | Destroys the definition for other objects: crates and movable scenery: sets its pointer once more.
-379810 destroy_simulation_entity_vehicle | Destroys the definition for a vehicle: sets its pointer once more.
-379820 destroy_simulation_entity_projectile | Destroys the definition for a projectile: sets its pointer once more.
-379830 destroy_simulation_entity_weapon | Destroys the definition for a weapon: sets its pointer once more.
-379840 destroy_simulation_entity_turret | Destroys the definition for a turret: sets its pointer once more.
-379850 destroy_simulation_entity_device | Destroys the definition for a device (a machine, a switch or a light): sets its pointer once more.
+379750 destroy_simulation_entity_slayer_globals | Destroys the definition for the state of a Slayer game.
+379760 destroy_simulation_entity_ctf_globals | Destroys the definition for the state of a game of Capture the Flag or Assault.
+379770 destroy_simulation_entity_oddball_globals | Destroys the definition for the state of an Oddball game.
+379780 destroy_simulation_entity_king_globals | Destroys the definition for the state of a King of the Hill game.
+379790 destroy_simulation_entity_territories_globals | Destroys the definition for the state of a Territories game.
+3797a0 destroy_simulation_entity_juggernaut_globals | Destroys the definition for the state of a Juggernaut game.
+3797b0 destroy_simulation_entity_game_engine_player | Destroys the definition for a player in a multiplayer game.
+3797c0 destroy_simulation_entity_statborg | Destroys the definition for the statborg, the table with the scores and statistics of the players and teams.
+3797d0 destroy_simulation_entity_breakable_surface_group | Destroys the definition for a group of surfaces that can break.
+3797e0 destroy_simulation_entity_unit | Destroys the definition for a unit, which here is a character.
+3797f0 destroy_simulation_entity_item | Destroys the definition for an item that is not a weapon.
+379800 destroy_simulation_entity_generic | Destroys the definition for crates, and for scenery that can break or has joints.
+379810 destroy_simulation_entity_vehicle | Destroys the definition for a vehicle.
+379820 destroy_simulation_entity_projectile | Destroys the definition for a projectile.
+379830 destroy_simulation_entity_weapon | Destroys the definition for a weapon.
+379840 destroy_simulation_entity_turret | Destroys the definition for a turret.
+379850 destroy_simulation_entity_device | Destroys the definition for a device (a machine, a switch or a light).
 379860 destroy_unknown_object_4 | Does nothing.
 379870 destroy_unknown_object_5 | Does nothing.
 379880 destroy_font_glyph_lookup_table | Frees the table of the characters, if there is one.
@@ -486,13 +486,13 @@
 379ba0 destroy_havok_constraint_type | Destroys the descriptor of hkConstraint: takes it out of the registry of names, if it is there.
 379bb0 destroy_havok_shared_deactivator | Destroys the deactivator: takes it out of the registry of names, if it is there.
 379bc0 destroy_havok_joint_base_type | Destroys the descriptor of hkRigidConstraint: takes it out of the registry of names, if it is there.
-379bd0 destroy_havok_entity_deactivator_type | Destroys the descriptor of hkRigidBodyDeactivator: takes it out of the registry of names, if it is there.
+379bd0 destroy_havok_rigid_body_deactivator_type | Destroys the descriptor of hkRigidBodyDeactivator: takes it out of the registry of names, if it is there.
 379be0 destroy_havok_deactivator_base_type | Destroys the descriptor of hkEntityDeactivator: takes it out of the registry of names, if it is there.
 379bf0 destroy_havok_shared_deactivator_type | Destroys the descriptor of hkFakeRigidBodyDeactivator: takes it out of the registry of names, if it is there.
 379bfa destroy_no_memory_exception | Destroys the exception for "no memory" of operator new. The function that throws it for the first time makes it and registers this (std::_Nomemory in src/libcmt/exception_objects.cpp).
 379c10 destroy_heap_area_source | Destroys the area source: that only sets the pointer to its virtual functions once more.
 379c20 destroy_heap_table_lock | Destroys the lock: closes its semaphore, if a thread ever had to wait.
-379c30 destroy_heap_table_guard | Destroys the guard that this table uses as its own lock. The first heap that uses the table makes the guard and registers this (src/other/heap_front_end.cpp).
+379c30 destroy_heap_table_guard | Destroys the guard, the shared table's own lock. The first heap that uses the table makes the guard and registers this (src/other/heap_front_end.cpp).
 379c40 destroy_havok_default_filter_type | Destroys the descriptor of hkNullCollisionFilter: takes it out of the registry of names, if it is there.
 # --- globals
 411ec8 havok_callbacks_members | the settings that CinfoFunctions declares (ours)
@@ -659,7 +659,7 @@
 46fbd0 actor_behavior_cover_regroup_mask | Holds the allowed actor state bitmask for the joint cover regroup behavior
 46fbd4 actor_behavior_support_ally_mask | Holds the allowed actor state bitmask for the support-ally behavior
 46fbd8 actor_behavior_vehicle_board_mask | Holds the allowed actor state bitmask for the vehicle boarding behavior
-46fbe0 actor_behavior_prop_spacing_mask | Holds the allowed actor state bitmask for g_actor_behavior_keep_distance
+46fbe0 actor_behavior_close_approach_mask | Holds the allowed actor state bitmask for g_actor_behavior_close_approach (ours)
 470a5c game_engine_ctf_assault | Points to the shared CTF and Assault game engine instance placed in the engine table at startup
 470b48 actor_behavior_smash_obstacle_mask | Holds the startup capability bitmask copied into the smash obstacle behavior trigger handler
 470b54 actor_behavior_aggression_mask | Holds the startup capability bitmask copied into the melee aggression trigger handler
@@ -766,7 +766,7 @@
 47eda8 actor_behavior_cover_regroup | Defines the joint behavior for nearby allies to coordinate leaving cover together
 47ee68 actor_behavior_support_ally | Defines the behavior that provides covering fire for an ally against a shared target
 47eeb8 actor_behavior_vehicle_board | Defines the behavior that boards an enemy vehicle to strike or eject the rider
-47efa8 actor_behavior_keep_distance | Defines the behavior that brings an actor close to its target and lets it crouch there; the name says the opposite
+47efa8 actor_behavior_close_approach | Defines the behavior that brings an actor close to its target and lets it crouch there (ours)
 47f7dc actor_behavior_smash_obstacle | Defines the trigger that requests a melee smash against a blocking obstacle in reach
 47f7f0 actor_behavior_aggression | Defines the trigger that enables aggressive melee pursuit without threat evasion
 47f858 actor_behavior_swarm_scatter | Defines the swarm behavior that scatters creatures away after heavy losses
@@ -825,45 +825,45 @@
 480b90 havok_constraint_type | Describes the base class of constraints
 480bb8 havok_shared_deactivator | Holds the one deactivator shared by all entities that never go to sleep
 480bc0 havok_joint_base_type | Describes the class between constraints and the six kinds of joints
-480be8 havok_entity_deactivator_type | Describes the parent class of the motion deactivator and the shared deactivator
+480be8 havok_rigid_body_deactivator_type | Describes the parent class of the motion deactivator and the shared deactivator (ours)
 480c10 havok_deactivator_base_type | Describes the class at the root of the deactivators
 480c38 havok_shared_deactivator_type | Describes the class of the deactivator that never lets a body sleep
 480c80 no_memory_exception | the std::bad_alloc that operator new throws (ours)
-480f7c heap_table_lock | guards the table that all heaps share (ours)
-480f90 heap_table_guard | what that table itself uses as its lock (ours)
+480f7c heap_table_lock | taken to make or destroy the table that heaps share; protects the count of these heaps too (ours)
+480f90 heap_table_guard | the own lock of the table that heaps share (ours)
 484b4c havok_default_filter_type | Describes the class of the default collision filter
-509438 placement_visible_node_count | Holds the number of octree cells found in view for the placed models
+509438 placement_visible_node_count | Holds the number of octree leaves found in view for the placements
 51f0f0 shader_cache | 
 51f400 transparent_plane_table | Maps cluster and instanced geometry parts to their transparent sorting planes
 5234c8 visibility_slot_byte_scale | Converts a stored visibility byte to a fraction between zero and one
 5234cc octree_leaf_radius_1 | half the edge of a leaf: 4 units; copy 1; nothing reads it (ours)
 5234d0 octree_leaf_scale_1 | one over the edge of a leaf; copy 1; nothing reads it (ours)
-5234d4 octree_leaf_diagonal_1 | half the diagonal of a face of a leaf; copy 1; nothing reads it (ours)
+5234d4 octree_leaf_half_face_diagonal_1 | half the diagonal of a face of a leaf; copy 1; nothing reads it (ours)
 5234d8 octree_search_radius_1 | how far around the camera the tree is searched: 40 units; copy 1; nothing reads it (ours)
 5234dc view_default_horizontal_fov | Supplies the base field of view when no camera placement is provided
 5234e0 minimum_fov_1 | 1 degrees; copy 1; nothing reads it (ours)
 5234e4 maximum_fov_1 | 110 degrees; copy 1; nothing reads it (ours)
 525908 octree_leaf_radius_2 | half the edge of a leaf: 4 units; copy 2; nothing reads it (ours)
 52590c octree_leaf_scale_2 | one over the edge of a leaf; copy 2; nothing reads it (ours)
-525910 octree_leaf_diagonal_2 | half the diagonal of a face of a leaf; copy 2; nothing reads it (ours)
+525910 octree_leaf_half_face_diagonal_2 | half the diagonal of a face of a leaf; copy 2; nothing reads it (ours)
 525914 octree_search_radius_2 | how far around the camera the tree is searched: 40 units; copy 2; nothing reads it (ours)
 525918 default_fov_2 | 70 degrees; copy 2; nothing reads it (ours)
 52591c minimum_fov_2 | 1 degrees; copy 2; nothing reads it (ours)
 525920 maximum_fov_2 | 110 degrees; copy 2; nothing reads it (ours)
 525924 placement_octree_leaf_radius | Sets the node radius at which the placement octree search tests and collects leaves
 525928 octree_leaf_scale_3 | one over the edge of a leaf; copy 3; nothing reads it (ours)
-52592c octree_leaf_diagonal_3 | half the diagonal of a face of a leaf; copy 3; nothing reads it (ours)
+52592c octree_leaf_half_face_diagonal_3 | half the diagonal of a face of a leaf; copy 3; nothing reads it (ours)
 525930 placement_octree_search_radius | Limits the octree search bounds around the camera when gathering visible placements
 525934 default_fov_3 | 70 degrees; copy 3; nothing reads it (ours)
 525938 minimum_fov_3 | 1 degrees; copy 3; nothing reads it (ours)
 52593c maximum_fov_3 | 110 degrees; copy 3; nothing reads it (ours)
 525940 octree_leaf_radius_4 | half the edge of a leaf: 4 units; copy 4; nothing reads it (ours)
 525944 octree_leaf_scale_4 | one over the edge of a leaf; copy 4; nothing reads it (ours)
-525948 octree_leaf_diagonal_4 | half the diagonal of a face of a leaf; copy 4; nothing reads it (ours)
+525948 octree_leaf_half_face_diagonal_4 | half the diagonal of a face of a leaf; copy 4; nothing reads it (ours)
 52594c octree_search_radius_4 | how far around the camera the tree is searched: 40 units; copy 4; nothing reads it (ours)
 525950 octree_leaf_radius_5 | half the edge of a leaf: 4 units; copy 5; nothing reads it (ours)
 525954 octree_leaf_scale_5 | one over the edge of a leaf; copy 5; nothing reads it (ours)
-525958 octree_leaf_diagonal_5 | half the diagonal of a face of a leaf; copy 5; nothing reads it (ours)
+525958 octree_leaf_half_face_diagonal_5 | half the diagonal of a face of a leaf; copy 5; nothing reads it (ours)
 52595c near_detail_fade_start | where near detail begins to fade (ours)
 525960 middle_detail_fade_start | where middle detail begins to fade (ours)
 525964 far_detail_fade_start | where far detail begins to fade (ours)
@@ -876,9 +876,9 @@
 525998 placement_fade_bias_table | Stores the far distance divided by the fade interval for each detail class
 5259a4 octree_leaf_radius_6 | half the edge of a leaf: 4 units; copy 6; nothing reads it (ours)
 5259a8 octree_leaf_scale_6 | one over the edge of a leaf; copy 6; nothing reads it (ours)
-5259ac octree_leaf_diagonal_6 | half the diagonal of a face of a leaf; copy 6; nothing reads it (ours)
+5259ac octree_leaf_half_face_diagonal_6 | half the diagonal of a face of a leaf; copy 6; nothing reads it (ours)
 5259b0 octree_search_radius_6 | how far around the camera the tree is searched: 40 units; copy 6; nothing reads it (ours)
-5259b4 placement_full_turn_radians | Scales a packed model rotation from a fraction of a turn to radians
+5259b4 placement_full_turn_radians | Scales the packed rotation of a placement from a fraction of a turn to radians
 525a00 voice_channels | Holds per-player chat channels used to queue, send and receive voice packets
 52731c voice_processing_mode_table | Maps voice mode indices to the processing modes selected for headset ports
 527330 session_lifecycle_state | Tracks the party and match sessions and the state of joining, matchmaking and play
@@ -909,7 +909,7 @@
 5476cc math_empty_bounds | Provides inverted limits for building two- or three-dimensional bounds from points
 5476e4 octree_leaf_radius_7 | half the edge of a leaf: 4 units; copy 7; nothing reads it (ours)
 5476e8 octree_leaf_scale_7 | one over the edge of a leaf; copy 7; nothing reads it (ours)
-5476ec octree_leaf_diagonal_7 | half the diagonal of a face of a leaf; copy 7; nothing reads it (ours)
+5476ec octree_leaf_half_face_diagonal_7 | half the diagonal of a face of a leaf; copy 7; nothing reads it (ours)
 5476f0 octree_search_radius_7 | how far around the camera the tree is searched: 40 units; copy 7; nothing reads it (ours)
 547f08 default_fov_8 | 70 degrees; copy 8; nothing reads it (ours)
 547f0c minimum_fov_8 | 1 degrees; copy 8; nothing reads it (ours)
@@ -922,7 +922,7 @@
 547f80 fog_default_blend_distance | Sets the distance over which fog fades when a cluster or sky supplies no positive blend distance
 54d548 octree_leaf_radius_8 | half the edge of a leaf: 4 units; copy 8; nothing reads it (ours)
 54d54c octree_leaf_scale_8 | one over the edge of a leaf; copy 8; nothing reads it (ours)
-54d550 octree_leaf_diagonal_8 | half the diagonal of a face of a leaf; copy 8; nothing reads it (ours)
+54d550 octree_leaf_half_face_diagonal_8 | half the diagonal of a face of a leaf; copy 8; nothing reads it (ours)
 54d554 octree_search_radius_8 | how far around the camera the tree is searched: 40 units; copy 8; nothing reads it (ours)
 54d558 default_fov_10 | 70 degrees; copy 10; nothing reads it (ours)
 54d55c minimum_fov_10 | 1 degrees; copy 10; nothing reads it (ours)
@@ -954,7 +954,7 @@
 54e840 maximum_fov_16 | 110 degrees; copy 16; nothing reads it (ours)
 54e844 octree_leaf_radius_9 | half the edge of a leaf: 4 units; copy 9; nothing reads it (ours)
 54e848 octree_leaf_scale_9 | one over the edge of a leaf; copy 9; nothing reads it (ours)
-54e84c octree_leaf_diagonal_9 | half the diagonal of a face of a leaf; copy 9; nothing reads it (ours)
+54e84c octree_leaf_half_face_diagonal_9 | half the diagonal of a face of a leaf; copy 9; nothing reads it (ours)
 54e850 octree_search_radius_9 | how far around the camera the tree is searched: 40 units; copy 9; nothing reads it (ours)
 54e854 camera_default_fov | Supplies the default 70-degree field of view in radians for camera setup and projection
 54e858 camera_minimum_fov | Sets the lower field of view limit to one degree in radians
@@ -1022,8 +1022,8 @@
 55e478 minimum_fov_31 | 1 degrees; copy 31; nothing reads it (ours)
 55e47c maximum_fov_31 | 110 degrees; copy 31; nothing reads it (ours)
 55e480 default_fov_32 | 70 degrees; copy 32; nothing reads it (ours)
-55e484 camera_minimum_field_of_view | Holds the narrowest first person field of view, 1 degree
-55e488 camera_maximum_field_of_view | Holds the widest first person field of view, 110 degrees
+55e484 first_person_camera_minimum_fov | Holds the narrowest first person field of view, 1 degree (ours)
+55e488 first_person_camera_maximum_fov | Holds the widest first person field of view, 110 degrees (ours)
 55e48c default_fov_33 | 70 degrees; copy 33; nothing reads it (ours)
 55e490 minimum_fov_33 | 1 degrees; copy 33; nothing reads it (ours)
 55e494 maximum_fov_33 | 110 degrees; copy 33; nothing reads it (ours)
@@ -1054,14 +1054,14 @@
 55e5d8 maximum_fov_38 | 110 degrees; copy 38; nothing reads it (ours)
 55e5dc octree_leaf_radius_10 | half the edge of a leaf: 4 units; copy 10; nothing reads it (ours)
 55e5e0 octree_leaf_scale_10 | one over the edge of a leaf; copy 10; nothing reads it (ours)
-55e5e4 octree_leaf_diagonal_10 | half the diagonal of a face of a leaf; copy 10; nothing reads it (ours)
+55e5e4 octree_leaf_half_face_diagonal_10 | half the diagonal of a face of a leaf; copy 10; nothing reads it (ours)
 55e5e8 octree_search_radius_10 | how far around the camera the tree is searched: 40 units; copy 10; nothing reads it (ours)
 55e5ec default_fov_39 | 70 degrees; copy 39; nothing reads it (ours)
 55e5f0 minimum_fov_39 | 1 degrees; copy 39; nothing reads it (ours)
 55e5f4 maximum_fov_39 | 110 degrees; copy 39; nothing reads it (ours)
 55e5f8 octree_leaf_radius_11 | half the edge of a leaf: 4 units; copy 11; nothing reads it (ours)
 55e5fc octree_leaf_scale_11 | one over the edge of a leaf; copy 11; nothing reads it (ours)
-55e600 octree_leaf_diagonal_11 | half the diagonal of a face of a leaf; copy 11; nothing reads it (ours)
+55e600 octree_leaf_half_face_diagonal_11 | half the diagonal of a face of a leaf; copy 11; nothing reads it (ours)
 55e604 octree_search_radius_11 | how far around the camera the tree is searched: 40 units; copy 11; nothing reads it (ours)
 55e608 unused_zero | nothing reads it (ours)
 55e60c default_fov_40 | 70 degrees; copy 40; nothing reads it (ours)

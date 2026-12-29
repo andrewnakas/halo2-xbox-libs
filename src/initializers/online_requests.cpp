@@ -10,7 +10,7 @@
 // the beginning of a request: 8 of its 0x30 bytes
 struct s_pending_request
 {
-	long unknown_0;
+	const void *definition;         // 0x0: the file's name and version, and what to do when it has come
 	byte flags;                     // 0x4: k_request_initialized; the game sets others later
 };
 CHECK_SIZE(s_pending_request, 0x8);

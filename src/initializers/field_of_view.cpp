@@ -2,6 +2,7 @@
 // three constants, and 40 of its sources include that header, so there are 40 copies of each, with a function for every copy.
 // The game reads only six of them, and these have names of their own: the default of copy 1, for a view that has no camera; all three
 // of copy 17, for the cameras in general; and the two limits of copy 32, for the camera of the first person. The others have a number.
+// Begin with the three values below, then read set_camera_default_fov and the two functions behind it: they set copy 17.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 
@@ -40,7 +41,7 @@ extern float g_default_fov_28, g_minimum_fov_28, g_maximum_fov_28;
 extern float g_default_fov_29, g_minimum_fov_29, g_maximum_fov_29;
 extern float g_default_fov_30, g_minimum_fov_30, g_maximum_fov_30;
 extern float g_default_fov_31, g_minimum_fov_31, g_maximum_fov_31;
-extern float g_default_fov_32, g_camera_minimum_field_of_view, g_camera_maximum_field_of_view;
+extern float g_default_fov_32, g_first_person_camera_minimum_fov, g_first_person_camera_maximum_fov;
 extern float g_default_fov_33, g_minimum_fov_33, g_maximum_fov_33;
 extern float g_default_fov_34, g_minimum_fov_34, g_maximum_fov_34;
 extern float g_default_fov_35, g_minimum_fov_35, g_maximum_fov_35;
@@ -710,16 +711,16 @@ void set_default_fov_32()
 
 // Sets copy 32 of the smallest field of view: the lower limit for the first person camera.
 // @retail 0x3782a0
-void set_camera_minimum_field_of_view()
+void set_first_person_camera_minimum_fov()
 {
-	g_camera_minimum_field_of_view = k_minimum_fov;
+	g_first_person_camera_minimum_fov = k_minimum_fov;
 }
 
 // Sets copy 32 of the largest field of view: the upper limit for the first person camera.
 // @retail 0x3782c0
-void set_camera_maximum_field_of_view()
+void set_first_person_camera_maximum_fov()
 {
-	g_camera_maximum_field_of_view = k_maximum_fov;
+	g_first_person_camera_maximum_fov = k_maximum_fov;
 }
 
 // Sets copy 33 of the default field of view.

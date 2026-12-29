@@ -3,8 +3,9 @@
 //
 // The linker of the original saw the whole game at once. A function that only one other calls could take its arguments in any register, and
 // so it was with these constructors. To make the same calls, the compiler has to see functions here that use their object in the same
-// way. The real ones are the game's and stand in halo2-decompiled; the eight bodies here are made up. The checker calls them "near", which
-// means nothing. They must stay in one file with their callers. (Only for the compiler; see docs/STEERED.md.)
+// way. The real ones are the game's and stand in halo2-decompiled; the eight bodies here are made up and only stand in for them. So the
+// checker finds that their code differs from the original and calls them "near": that is as it should be. Only the seven functions behind
+// them have to match. The stand-ins must stay in one file with their callers. (Only for the compiler; see docs/STEERED.md.)
 // @flags /O2 /arch:SSE /d2inlT-60
 // @ltcg
 // @nopin
@@ -21,7 +22,7 @@ struct s_upload_storage
 	void *buffer;                   // 0x0
 	long capacity;                  // 0x4: bytes in the buffer
 	long bytes_written;             // 0x8: of them, those that are used
-	long upload_pending;            // 0xc: not 0 while a file waits to be sent
+	long upload_pending;            // 0xc: not 0 while a file waits to be sent. The game uses only the first byte
 	long attempt_count;             // 0x10: attempts to send it that have failed
 	dword expires;                  // 0x14: when the game gives up, in milliseconds, as GetTickCount counts them
 };

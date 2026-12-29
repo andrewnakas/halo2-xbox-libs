@@ -21,7 +21,7 @@ extern const t_method g_simulation_entity_slayer_globals_methods[], g_simulation
 	g_simulation_entity_item_methods[], g_simulation_entity_generic_methods[], g_simulation_entity_vehicle_methods[],
 	g_simulation_entity_projectile_methods[], g_simulation_entity_turret_methods[], g_simulation_entity_device_methods[];
 
-// Destroys the definition for the state of a Slayer game: sets its pointer once more.
+// Destroys the definition for the state of a Slayer game.
 // @retail 0x379750
 void destroy_simulation_entity_slayer_globals()
 {
@@ -35,7 +35,7 @@ void construct_simulation_entity_slayer_globals()
 	atexit(destroy_simulation_entity_slayer_globals);
 }
 
-// Destroys the definition for the state of a game of Capture the Flag or Assault: sets its pointer once more.
+// Destroys the definition for the state of a game of Capture the Flag or Assault.
 // @retail 0x379760
 void destroy_simulation_entity_ctf_globals()
 {
@@ -49,7 +49,7 @@ void construct_simulation_entity_ctf_globals()
 	atexit(destroy_simulation_entity_ctf_globals);
 }
 
-// Destroys the definition for the state of an Oddball game: sets its pointer once more.
+// Destroys the definition for the state of an Oddball game.
 // @retail 0x379770
 void destroy_simulation_entity_oddball_globals()
 {
@@ -63,7 +63,7 @@ void construct_simulation_entity_oddball_globals()
 	atexit(destroy_simulation_entity_oddball_globals);
 }
 
-// Destroys the definition for the state of a King of the Hill game: sets its pointer once more.
+// Destroys the definition for the state of a King of the Hill game.
 // @retail 0x379780
 void destroy_simulation_entity_king_globals()
 {
@@ -77,7 +77,7 @@ void construct_simulation_entity_king_globals()
 	atexit(destroy_simulation_entity_king_globals);
 }
 
-// Destroys the definition for the state of a Territories game: sets its pointer once more.
+// Destroys the definition for the state of a Territories game.
 // @retail 0x379790
 void destroy_simulation_entity_territories_globals()
 {
@@ -91,7 +91,7 @@ void construct_simulation_entity_territories_globals()
 	atexit(destroy_simulation_entity_territories_globals);
 }
 
-// Destroys the definition for the state of a Juggernaut game: sets its pointer once more.
+// Destroys the definition for the state of a Juggernaut game.
 // @retail 0x3797a0
 void destroy_simulation_entity_juggernaut_globals()
 {
@@ -105,7 +105,7 @@ void construct_simulation_entity_juggernaut_globals()
 	atexit(destroy_simulation_entity_juggernaut_globals);
 }
 
-// Destroys the definition for a player in a multiplayer game: sets its pointer once more.
+// Destroys the definition for a player in a multiplayer game.
 // @retail 0x3797b0
 void destroy_simulation_entity_game_engine_player()
 {
@@ -119,22 +119,21 @@ void construct_simulation_entity_game_engine_player()
 	atexit(destroy_simulation_entity_game_engine_player);
 }
 
-// Destroys the definition for the table with the scores and statistics of the players and teams, called the statborg: sets its pointer once
-// more.
+// Destroys the definition for the statborg, the table with the scores and statistics of the players and teams.
 // @retail 0x3797c0
 void destroy_simulation_entity_statborg()
 {
 	g_simulation_entity_statborg.methods = g_simulation_entity_statborg_methods;
 }
 
-// Registers the destructor of the definition for the table with the scores and statistics of the players and teams, called the statborg.
+// Registers the destructor of the definition for the statborg, the table with the scores and statistics of the players and teams.
 // @retail 0x376b20
 void construct_simulation_entity_statborg()
 {
 	atexit(destroy_simulation_entity_statborg);
 }
 
-// Destroys the definition for a group of surfaces that can break: sets its pointer once more.
+// Destroys the definition for a group of surfaces that can break.
 // @retail 0x3797d0
 void destroy_simulation_entity_breakable_surface_group()
 {
@@ -148,7 +147,7 @@ void construct_simulation_entity_breakable_surface_group()
 	atexit(destroy_simulation_entity_breakable_surface_group);
 }
 
-// Destroys the definition for a unit, which here is a character: sets its pointer once more.
+// Destroys the definition for a unit, which here is a character.
 // @retail 0x3797e0
 void destroy_simulation_entity_unit()
 {
@@ -162,7 +161,7 @@ void construct_simulation_entity_unit()
 	atexit(destroy_simulation_entity_unit);
 }
 
-// Destroys the definition for an item that is not a weapon: sets its pointer once more.
+// Destroys the definition for an item that is not a weapon.
 // @retail 0x3797f0
 void destroy_simulation_entity_item()
 {
@@ -176,21 +175,21 @@ void construct_simulation_entity_item()
 	atexit(destroy_simulation_entity_item);
 }
 
-// Destroys the definition for other objects: crates and movable scenery: sets its pointer once more.
+// Destroys the definition for crates, and for scenery that can break or has joints.
 // @retail 0x379800
 void destroy_simulation_entity_generic()
 {
 	g_simulation_entity_generic.methods = g_simulation_entity_generic_methods;
 }
 
-// Registers the destructor of the definition for other objects: crates and movable scenery.
+// Registers the destructor of the definition for crates, and for scenery that can break or has joints.
 // @retail 0x376b60
 void construct_simulation_entity_generic()
 {
 	atexit(destroy_simulation_entity_generic);
 }
 
-// Destroys the definition for a vehicle: sets its pointer once more.
+// Destroys the definition for a vehicle.
 // @retail 0x379810
 void destroy_simulation_entity_vehicle()
 {
@@ -204,7 +203,7 @@ void construct_simulation_entity_vehicle()
 	atexit(destroy_simulation_entity_vehicle);
 }
 
-// Destroys the definition for a projectile: sets its pointer once more.
+// Destroys the definition for a projectile.
 // @retail 0x379820
 void destroy_simulation_entity_projectile()
 {
@@ -218,7 +217,7 @@ void construct_simulation_entity_projectile()
 	atexit(destroy_simulation_entity_projectile);
 }
 
-// Destroys the definition for a weapon: sets its pointer once more.
+// Destroys the definition for a weapon.
 // @retail 0x379830
 void destroy_simulation_entity_weapon()
 {
@@ -232,7 +231,7 @@ void construct_simulation_entity_weapon()
 	atexit(destroy_simulation_entity_weapon);
 }
 
-// Destroys the definition for a turret: sets its pointer once more.
+// Destroys the definition for a turret.
 // @retail 0x379840
 void destroy_simulation_entity_turret()
 {
@@ -246,7 +245,7 @@ void construct_simulation_entity_turret()
 	atexit(destroy_simulation_entity_turret);
 }
 
-// Destroys the definition for a device (a machine, a switch or a light): sets its pointer once more.
+// Destroys the definition for a device (a machine, a switch or a light).
 // @retail 0x379850
 void destroy_simulation_entity_device()
 {
