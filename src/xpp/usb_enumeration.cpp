@@ -1,18 +1,19 @@
-// Enumeration: gets to know new devices, one at a time, and hands them to their drivers; and what happens when a device is
-// taken out. Begin with c_node::device_connected in usb_nodes.cpp, which starts the timer of the enumeration. From then on each
-// step ends with a request or a timer that calls the next one:
+// Enumeration: gives each new device an address, reads its descriptors and hands it to its driver, one device at a time. Also
+// the removal of devices. Begin with c_node::device_connected in usb_nodes.cpp, which starts the timer of the enumeration. From
+// then on each step ends with a request or a timer that calls the next one:
 //   usb_reset_port                  resets the port, and usb_port_reset_done waits a little
 //   usb_ask_packet_size             asks address 0 for the first bytes of the device descriptor
 //   usb_packet_size_read            gives the device an address of its own
 //   usb_close_enumeration_endpoint  closes the endpoint at address 0, and usb_address_zero_closed waits a little
-//   usb_ask_configuration           a device with a class of its own: goes on with attach_driver. Else asks for the configuration
+//   usb_ask_configuration           asks for the configuration; a device with a class of its own goes to attach_driver at once
 //   usb_configuration_read          selects the configuration
-//   usb_configuration_set           makes nodes for the interfaces
-//   c_node::attach_driver           calls the driver, for one interface after the other; it answers with c_node::attach_done
+//   usb_configuration_set           makes the nodes for the interfaces
+//   c_node::attach_driver           calls the driver, for one interface after the other. The driver answers with attach_done
 //   usb_enumerate_next              takes the next device
-// After a failure: usb_disable_port, c_node::port_disabled, c_node::give_up_or_retry. A removal begins with
-// c_node::device_removed, and the driver ends it with c_node::detach_done. A device that is taken out while it is being
-// enumerated is only marked, and the next step sees that.
+// After a failure usb_disable_port, c_node::port_disabled and c_node::give_up_or_retry follow. A removal begins with
+// c_node::device_removed, and the driver ends it with c_node::detach_done. If the device is just being enumerated,
+// device_removed only takes it from its hub and sets current_removed; a later step of the enumeration sees that and ends the
+// removal.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
@@ -38,7 +39,6 @@ CHECK_SIZE(u_driver_key, 0x4);
 	(r)->setup.type = (setup_type_), (r)->setup.request = (setup_request_), (r)->setup.value = (value_), (r)->setup.index = (index_), \
 	(r)->setup.length = (setup_length_))
 
-
 // The descriptor of the interface whose driver is asked.
 #define CURRENT_INTERFACE ((s_interface_descriptor *)g_usb_nodes.interface_descriptor)
 
@@ -54,7 +54,7 @@ __forceinline void attach_interface(c_node *node)
 	node->attach_driver(key.value);
 }
 
-// Gives a request of the enumeration five seconds. Then it is cancelled, which counts as a failure of the device.
+// Gives a request of the enumeration five seconds. After that usb_enumeration_timer cancels it, and the device has failed.
 // @retail 0x40c359
 void __fastcall usb_start_enumeration_timer()
 {
@@ -62,8 +62,8 @@ void __fastcall usb_start_enumeration_timer()
 	start_timer(&g_usb_nodes.timer, -MILLISECONDS(5000), &g_usb_nodes.dpc);
 }
 
-// Gives a device 10 ms after the reset of its port; then usb_ask_packet_size has its turn. `status` tells how the reset went:
-// k_usb_reset_low_speed if the device is a slow one, 0 if it is not. If the reset has failed, the port is disabled.
+// Lets a device rest for 10 ms after the reset of its port; then usb_ask_packet_size goes on. `status` is the result of the
+// reset: k_usb_reset_low_speed for a slow device, 0 for any other, below 0 for a failure, after which the port is disabled.
 // @retail 0x40c37b
 void __stdcall usb_port_reset_done(long status, void *context)
 {
@@ -79,8 +79,8 @@ void __stdcall usb_port_reset_done(long status, void *context)
 	}
 }
 
-// Gives the device 2 ms to take its new address, now that the endpoint of address 0 is closed. Then usb_ask_configuration has
-// its turn.
+// Gives the device 2 ms to take its new address, now that the endpoint at address 0 is closed. Then usb_ask_configuration goes
+// on.
 // @retail 0x40c3cc
 void __stdcall usb_address_zero_closed(s_request *, void *)
 {
@@ -89,7 +89,7 @@ void __stdcall usb_address_zero_closed(s_request *, void *)
 	start_timer(&g_usb_nodes.timer, -MILLISECONDS(2), &g_usb_nodes.dpc);
 }
 
-// Takes a free device address, 1 to 127, and returns it; 0 if there is none.
+// Takes a free device address, 1 to 127, and returns it; 0 if there is none, for which the caller does not test.
 // @retail 0x40c3f7
 byte __fastcall usb_take_address(s_controller *controller)
 {
@@ -142,7 +142,7 @@ void usb_hub_count_idle()
 	g_usb_nodes.active_hubs--;
 }
 
-// Has a device enumerated that was connected to a port of the root hub.
+// Enumerates a device that was connected to a port of the root hub.
 // @retail 0x40c46a
 void __stdcall usb_root_port_connected(s_host *host, byte port)
 {
@@ -169,16 +169,16 @@ void usb_reset_port()
 		usb_hub_set_port(hub, node->port & ~k_node_low_speed, node, 0);     // 0 = reset it
 }
 
-// Tells the enumeration that an external hub has reset the port of the device `node`, or that this has failed.
+// Goes on with the enumeration of `node` when an external hub has reset its port, or has failed to. Hubs call this.
 // @retail 0x40c4e1
 void c_node::hub_reset_done(long status, c_node *node)
 {
 	usb_port_reset_done(status, node);
 }
 
-// Ends the removal of a device: the driver calls this when it has closed everything. Notes the change for the title and frees
-// the node and the address. Interfaces share the node and the address of their device, so these are freed with the last
-// interface.
+// Ends the removal of a device or an interface: the driver calls this when it has closed everything. Notes the change for the
+// title and frees the node and the address of the device. An interface has a node of its own below that of its device; the node
+// and the address of the device are freed with the last interface.
 // @retail 0x40c4e6
 void c_node::detach_done()
 {
@@ -202,8 +202,8 @@ void c_node::detach_done()
 	g_usb_nodes.free_node(this);
 }
 
-// Tells the drivers of a device that it is gone. They answer with detach_done when they have closed everything. What has no
-// driver is freed at once.
+// Tells the driver of a device, or those of its interfaces, that the device is gone. Each driver answers with detach_done when
+// it has closed everything. A node without a driver is freed at once.
 // @retail 0x40c55c
 void __stdcall usb_detach(c_node *node)
 {
@@ -226,9 +226,9 @@ void __stdcall usb_detach(c_node *node)
 		node->detach_done();
 }
 
-// Ends the enumeration of the current device, `context`, after a success as after a failure, and takes the next one from the
-// queue. If the current one was taken out meanwhile, its drivers are told first. The next one begins with the reset of its
-// port, at once if its k_settle_time is over already.
+// Ends the enumeration of the current device, `context`, whether it has succeeded or failed, and takes the next one from the
+// queue. If the current device was taken out meanwhile, its drivers are told first. The next device begins with the reset of its
+// port when its k_settle_time is over, which may be at once.
 // @retail 0x40c5ae
 void __stdcall usb_enumerate_next(s_request *, void *context)
 {
@@ -261,9 +261,9 @@ void __stdcall usb_enumerate_next(s_request *, void *context)
 	}
 }
 
-// Removes the device behind a port of this hub. One that still waits for its enumeration is only taken out of the queue; one
-// that is being enumerated is marked, and the enumeration drops it at its next step; the drivers of any other are told. Does
-// nothing if no device is known at the port.
+// Removes the device behind a port of this hub, or does nothing if none is known there. The device is taken out of the tree in
+// any case. If it waits for its enumeration, it leaves the queue and its node is freed. If it is being enumerated,
+// current_removed is set, and the enumeration ends the removal. Otherwise its drivers are told.
 // @retail 0x40c65d
 void c_node::device_removed(byte in_port)
 {
@@ -292,8 +292,8 @@ void c_node::device_removed(byte in_port)
 	}
 }
 
-// Enumerates a device anew that no longer answers, as if it was taken out and put in again. For an interface this is done with
-// the whole device. Drivers call this when they give up.
+// Enumerates a device again that no longer answers, as if it had been taken out and put back in. For an interface this is done
+// with the whole device. Drivers call this when they give up. Does nothing if the device was taken out already.
 // @retail 0x40c6d4
 void c_node::reset_device()
 {
@@ -311,8 +311,8 @@ void c_node::reset_device()
 	}
 }
 
-// Ends the enumeration of a device that has failed: frees its node and its address. If tries are left and it is still there, it
-// is connected again with one try less. Then the next device has its turn.
+// Ends the enumeration of a device that has failed: frees its node and its address. If it is still there and tries are left, it
+// is connected again with one try less. Then the next device in the queue has its turn.
 // @retail 0x40c719
 void c_node::give_up_or_retry()
 {
@@ -346,9 +346,9 @@ void __stdcall usb_root_port_removed(s_host *host, byte port)
 	CONTROLLER(host)->root->device_removed(port);
 }
 
-// Gives a device that has failed another try, or gives it up; its port is disabled now, or `status` says that this has failed
-// as well. In that case the device may still answer to its address, which must not be given to another one: the node forgets
-// it, so that give_up_or_retry does not free it. A device that was taken out gets no more tries.
+// Tries a device again that has failed, or gives it up, after its port was disabled. `status` is below 0 if that has failed,
+// too. Then the device may still answer to its address, which must not go to another one: the node forgets the address, so that
+// give_up_or_retry does not free it. A device that was taken out gets no more tries.
 // @retail 0x40c7ad
 void c_node::port_disabled(long status, c_node *node)
 {
@@ -360,8 +360,8 @@ void c_node::port_disabled(long status, c_node *node)
 	node->give_up_or_retry();
 }
 
-// Disables the port of a device whose enumeration has failed. Then port_disabled tries it again or gives up. If the device was
-// taken out there is nothing to disable, and it is given up at once.
+// Disables the port of a device whose enumeration has failed; then port_disabled tries the device again or gives it up. If the
+// device was taken out there is nothing to disable, and it is given up at once.
 // @retail 0x40c7e0
 void __stdcall usb_disable_port(s_request *, void *context)
 {
@@ -385,9 +385,9 @@ void __stdcall usb_disable_port(s_request *, void *context)
 	}
 }
 
-// Closes the control endpoint of the enumeration. This is the next step after a new address was sent, because the endpoint
-// belongs to address 0; then usb_address_zero_closed goes on. It is also the first step after each failure, and then the port
-// is disabled.
+// Closes the control endpoint of the enumeration. After the new address was sent to the device this is the next step, because the
+// endpoint belongs to address 0; then usb_address_zero_closed goes on. If the request before has failed or the device is gone,
+// usb_disable_port goes on instead.
 // @retail 0x40c84d
 void __stdcall usb_close_enumeration_endpoint(s_request *request, void *context)
 {
@@ -398,16 +398,16 @@ void __stdcall usb_close_enumeration_endpoint(s_request *request, void *context)
 	else
 		g_usb_nodes.request.done = usb_disable_port;
 	c_node *node = (c_node *)context;
-	// The endpoint is still in the request. As in the original close.toggle is not set: after a failure it is the buffer of the last
-	// transfer, and one bit of what stands there is changed. By then nobody needs that any more.
+	// The endpoint is still in the request. As in the original close.toggle is not set. The buffer of the last transfer stands in the same
+	// place; if there was one, the closing changes a bit of its contents, which nobody needs any more.
 	g_usb_nodes.request.size = sizeof(s_close_request);
 	g_usb_nodes.request.function = k_usb_close;
 	ohci_dispatch_request(HOST(node->controller), &g_usb_nodes.request);
 	node->endpoint = 0;
 }
 
-// Takes the driver's answer: 0 = it has taken the device or interface, below 0 = it has refused it, and with
-// k_usb_not_supported another try is no use. This ends in one of these ways:
+// Takes the driver's answer: 0 if it has taken the device or interface, below 0 if it has refused it. After k_usb_not_supported
+// another try is no use. The enumeration goes on in one of these ways:
 //   an interface with others behind it     their turn comes, one after the other. One that was refused loses its node
 //   all interfaces were refused            the port is disabled, without another try
 //   it was the last interface              the control endpoint of the enumeration is closed, then the next device begins
@@ -418,13 +418,13 @@ void __stdcall usb_close_enumeration_endpoint(s_request *request, void *context)
 // @retail 0x40c8b2
 void c_node::attach_done(long status)
 {
-	long again = 1;
+	long may_retry = 1;
 	g_usb_nodes.stage = k_stage_attached;
-	// a device that is taken is noted for the title
+	// a device that a driver has taken is noted for the title
 	if (status < 0)
 	{
 		if (status == k_usb_not_supported)
-			again = 0;
+			may_retry = 0;
 		driver = 0;
 	}
 	else if (type_index != k_type_index_none)
@@ -473,7 +473,7 @@ void c_node::attach_done(long status)
 		}
 		else if (status < 0)
 		{
-			if (!again)
+			if (!may_retry)
 				g_usb_nodes.retries_left = 0;
 			done = usb_disable_port;
 		}
@@ -483,7 +483,7 @@ void c_node::attach_done(long status)
 	}
 	else if (status < 0)
 	{
-		if (!again)
+		if (!may_retry)
 			g_usb_nodes.retries_left = 0;
 		usb_disable_port(0, this);
 	}
@@ -491,8 +491,8 @@ void c_node::attach_done(long status)
 		usb_enumerate_next(0, this);
 }
 
-// Finds the driver for a class and hands it this node; the driver answers with attach_done. Without a driver, or at a place
-// that is not for devices, the answer is k_usb_not_supported. `key` is the value of a u_driver_key.
+// Finds the driver for a class and hands it this node; the driver answers with attach_done. If there is no driver, or the node
+// has no slot, this gives the answer itself, k_usb_not_supported. `key` is the value of a u_driver_key.
 // @retail 0x40ca3e
 void c_node::attach_driver(dword key)
 {
@@ -511,8 +511,8 @@ void c_node::attach_driver(dword key)
 		attach_done(k_usb_not_supported);
 }
 
-// Notes the size of a packet, which the first 8 bytes of the device descriptor tell, and sends the device its address. After an
-// error, or if the descriptor makes no sense, the endpoint is closed and the port disabled.
+// Notes the packet size of the control endpoint, which stands in the first 8 bytes of the device descriptor, and sends the
+// device its address. After an error, or if the descriptor makes no sense, the endpoint is closed and the port disabled.
 // @retail 0x40ca72
 void __stdcall usb_packet_size_read(s_request *request, void *context)
 {
@@ -537,9 +537,10 @@ void __stdcall usb_packet_size_read(s_request *request, void *context)
 	usb_close_enumeration_endpoint(request, context);
 }
 
-// Finds the first interface of the device, which is configured now, and looks for its driver. attach_done does the same for the
-// others. A device with one interface keeps its node for that, and so does each device if no driver has asked for more
-// interfaces. Otherwise each interface gets a node of its own below that of the device, up to most_interfaces of them.
+// Finds the first interface of the device, whose configuration is selected now, and looks for its driver; attach_done goes on
+// with the others. If the device has only one interface, or no driver has asked for interfaces, the node of the device stands for
+// the first one. Otherwise each interface gets a node of its own below that of the device, up to most_interfaces of them. A
+// device without an interface is given up.
 // @retail 0x40cb4d
 void __stdcall usb_configuration_set(s_request *request, c_node *node)
 {
@@ -548,7 +549,7 @@ void __stdcall usb_configuration_set(s_request *request, c_node *node)
 	if (request->status >= 0 && !g_usb_nodes.current_removed)
 	{
 		node->toggle = 0;                 // with a new configuration all endpoints begin with DATA0
-		// the first interface; without one the device is given up
+		// the first interface
 		byte *descriptor = g_usb_nodes.configuration;
 		do
 		{
@@ -582,7 +583,7 @@ void __stdcall usb_configuration_set(s_request *request, c_node *node)
 				node->add_child(child);
 			}
 			node->endpoint = 0;
-			node = node->get_child();
+			node = node->get_child();         // as in the original a null pointer if the device claims to have 0 interfaces
 		}
 		else
 			node->type = k_node_single;
@@ -592,8 +593,8 @@ void __stdcall usb_configuration_set(s_request *request, c_node *node)
 		usb_close_enumeration_endpoint(request, node);
 }
 
-// Asks the device for the first 8 bytes of its device descriptor, which tell the size of a packet. It has address 0, to which
-// each device answers after a reset; that is why only one is enumerated at a time.
+// Asks the device for the first 8 bytes of its device descriptor, with the packet size of the control endpoint. After a reset
+// each device answers to address 0; that is why only one is enumerated at a time.
 // @retail 0x40cc94
 void __fastcall usb_ask_packet_size(c_node *node)
 {
@@ -617,8 +618,8 @@ void __fastcall usb_ask_packet_size(c_node *node)
 	ohci_dispatch_request(host, request);
 }
 
-// Selects the configuration whose descriptor has arrived. A device whose descriptor has more bytes than we have room for is not
-// supported, and is not tried again.
+// Selects the configuration whose descriptor has arrived. If the descriptor is longer than our room for it, the device is not
+// supported and not tried again. After an error, or if not all of the descriptor has come, the device has failed.
 // @retail 0x40cd94
 void __stdcall usb_configuration_read(s_request *request, void *context)
 {
@@ -648,8 +649,8 @@ void __stdcall usb_configuration_read(s_request *request, void *context)
 		usb_close_enumeration_endpoint(request, context);
 }
 
-// Looks for the driver of a device that has a class as a whole. Any other device is asked for the descriptor of its
-// configuration, which comes with those of its interfaces and endpoints. This is the first step at the new address.
+// Asks the device for the descriptor of its configuration, which comes with those of its interfaces and endpoints. If the device
+// has a class as a whole, this looks for its driver instead. It is the first step at the new address.
 // @retail 0x40ce4d
 void __fastcall usb_ask_configuration(s_request *, c_node *node)
 {
@@ -682,8 +683,8 @@ void __fastcall usb_ask_configuration(s_request *, c_node *node)
 	ohci_dispatch_request(HOST(node->controller), request);
 }
 
-// Begins the next step of the enumeration when its timer has run out after a pause. If the timer was for a request, that has
-// taken too long and is cancelled.
+// Begins the next step of the enumeration when the timer has run out after a pause. If the timer was for a request, the request
+// has taken too long and is canceled.
 // @retail 0x40cf98
 void __stdcall usb_enumeration_timer(KDPC *, void *, void *, void *)
 {

@@ -1,42 +1,43 @@
 // USB, input devices, memory units and headsets: the section XPP of the executable.
 //
 // USB in a few words. The console is the host: devices and hubs only answer when it asks them.
-//   frame               the millisecond that USB divides time into
-//   endpoint            a source or a target of data in a device. A device has several, told apart by their numbers
-//   control endpoint    number 0, which each device has: takes orders and answers questions
-//   bulk endpoint       for much data, which moves when a frame has time left
-//   interrupt endpoint  for small reports: the host asks for them every few frames
+//   frame                 a millisecond. USB divides time into frames
+//   endpoint              a source or a target of data in a device. A device has several, each with a number
+//   control endpoint      number 0, which each device has: takes orders and answers questions
+//   bulk endpoint         for large amounts of data, which moves when a frame has time left
+//   interrupt endpoint    for small reports: the host asks for them every few frames, which is called polling
 //   isochronous endpoint  for sound: has a fixed share of each frame, and a lost packet is not sent again
-//   endpoint address    the number of an endpoint, plus k_endpoint_in if its data goes to the console
-//   DATA0, DATA1        the two names that the packets of an endpoint have by turns, so that a repeated packet is noticed. The data
-//                       toggle says which one is next
-//   halt                the state of an endpoint after an error: nothing moves until the halt is cleared, in the device with a request
-//                       to it and on our side with k_usb_set_state
-//   enumeration         what happens to a new device: it gets an address, tells about itself, and is given to a driver
+//   endpoint address      the number of an endpoint, plus k_endpoint_in if its data goes to the console
+//   interface             a part of a device with a purpose and endpoints of its own. A device may have several, each with its own driver
+//   DATA0, DATA1          the packets of an endpoint are marked with these two in turn, so that a repeated packet is noticed. The data
+//                         toggle says which one is next
+//   halt                  the state of an endpoint after an error: nothing moves until the halt is cleared, in the device with a request
+//                         to it and on our side with k_usb_set_state
+//   enumeration           what is done with a new device: it gets an address, is asked for its descriptors and is given to a driver
 //
 // Other words that all comments use:
-//   the title           the game
-//   the controller      the USB host controller, a chip that follows a public standard, OHCI (Open Host Controller Interface). What a
-//                       player holds is called a gamepad here
-//   the root hub        the part of the controller that has the console's own ports
-//   a socket            one of the two places in a gamepad for a memory unit or a headset
-//   a slot              the place of a device as one number, see k_slot_second_socket
-//   a node              our record of a hub, a device or an interface of a device (c_node)
-//   a device type       a kind of device as the title knows it (s_device_type)
-//   a descriptor        in the ohci_ files a transfer descriptor, which tells the controller what to move: one packet, or up to eight of
-//                       an isochronous endpoint. Elsewhere a record in which a device tells about itself
+//   the title             the game
+//   the controller        the USB host controller, a chip that follows a public standard, OHCI (Open Host Controller Interface). What a
+//                         player holds is called a gamepad here
+//   the root hub          the part of the controller that has the console's own ports
+//   a socket              one of the two places in a gamepad for a memory unit or a headset
+//   a slot                the place of a device as one number, see k_slot_second_socket
+//   a node                our record of a hub, a device or an interface of a device (c_node)
+//   a device type         a kind of device as the title knows it (s_device_type)
+//   a descriptor          in the ohci_ files a transfer descriptor, which tells the controller what to move: one packet, or up to eight of
+//                         an isochronous endpoint. Elsewhere a record with which a device describes itself
 //   to finish a request   to set its status and call its callback
-//   a deferred procedure  a function that the kernel calls soon after an interrupt or when a timer has run out. No other one runs
-//                       meanwhile, and no thread; code that raises the interrupt level to DPC level (deferred procedure call) is
-//                       safe from them in the same way
+//   a deferred procedure  a function that the kernel calls soon after an interrupt or when a timer has run out. Until it returns, no other
+//                         one runs and no thread. Code that raises the interrupt level to DPC level (deferred procedure call) is not
+//                         interrupted by them either
 //
-// Begin with s_request: each thing that a driver wants from USB is such a record. This is its way:
-//   a driver            fills it with one of the SET_ macros at the end of this header, and calls
+// Begin with s_request: a driver asks for everything that it wants from USB with such a record. This is the way of a request:
+//   a driver               fills it with one of the SET_ macros at the end of this header and calls
 //   c_node::send_request   (usb_nodes.cpp), which adds what the node knows, such as the address of the device, and hands it to
 //   ohci_dispatch_request  (ohci_requests.cpp), which calls the function for its kind; a transfer goes on to
-//   ohci_transfer       (ohci_transfers.cpp), which puts it into a queue and cuts it into descriptors for the controller.
-//   ohci_interrupt_dpc  (ohci_interrupt.cpp) finds the descriptors that are done, and usb_finish_request calls the driver's callback.
-// How a new device finds its driver stands in usb_enumeration.cpp.
+//   ohci_transfer          (ohci_transfers.cpp), which puts it into a queue and cuts it into descriptors for the controller.
+//   ohci_interrupt_dpc     (ohci_interrupt.cpp) finds the descriptors that are done, and usb_finish_request calls the driver's callback.
+// usb_enumeration.cpp shows how a new device gets its driver.
 #pragma once
 #include <xboxkrnl/xboxkrnl.h>
 #include "layout_checks.h"
@@ -86,7 +87,7 @@ extern "C"
 #define k_usb_condition            0xc0000000
 #define k_usb_reset_low_speed      0x01000000    // a success: the port is reset, and its device is a slow one
 #define k_usb_pending              0x40000000
-#define k_usb_cancelling           0x40020000    // is being cancelled; the callback is still to come
+#define k_usb_canceling           0x40020000    // is being canceled; the callback is still to come
 #define k_usb_wrong_length         0x80000000
 #define k_usb_no_memory            0x80000100
 #define k_usb_unknown_function     0x80000200
@@ -97,7 +98,7 @@ extern "C"
 #define k_usb_device_gone          0x80000700
 #define k_usb_no_bandwidth         0x80000800
 #define k_usb_halted               0xc0000004    // condition 4: the device has halted the endpoint
-#define k_usb_cancelled            0xc000000f    // condition 15, k_condition_cancelled
+#define k_usb_canceled            0xc000000f    // condition 15, k_condition_canceled
 #define k_usb_bad_frame            0xc0000b00
 #define k_usb_ring_full            0xc0000d00
 #define k_usb_already_running      0xc0000e00
@@ -110,7 +111,7 @@ extern "C"
 #define k_node_device              2       // with one driver for the whole device
 #define k_node_single              3       // stands for a device and for its only interface, or the only one that is used
 #define k_node_composite           4       // a device with several interfaces; they are its children
-#define k_node_interface           5
+#define k_node_interface           5       // one interface of a k_node_composite
 #define k_node_current             0xfd    // being enumerated
 #define k_node_waiting             0xfe    // in the queue of the enumeration
 #define k_node_free                0xff
@@ -138,7 +139,7 @@ extern "C"
 #define k_stage_close              3       // the control endpoint is closed: for the new address, or for good
 #define k_stage_configuration      4       // the device has its address: its driver or its configuration descriptor is looked for
 #define k_stage_select             5       // the descriptor has come, or has failed to; the configuration is selected
-#define k_stage_interfaces         6       // that is over; after a success the interfaces are looked at
+#define k_stage_interfaces         6       // that is over; after a success the drivers of the interfaces are looked for
 #define k_stage_attached           7       // a driver has answered
 #define k_stage_disable            8       // the enumeration has failed: the port is being disabled
 #define k_stage_disabled           9
@@ -168,13 +169,13 @@ extern "C"
 #define k_direction_out            1       // to the device
 #define k_direction_in             2       // to the console
 
-// the first byte of a control transfer (s_setup::type, USB): one of each group is added up
-#define k_setup_in                 0x80    // the answer of the device follows
-#define k_setup_class              0x20    // the request belongs to the class of the device
-#define k_setup_vendor             0x40    // the request belongs to the maker of the device
-#define k_setup_interface          1       // it is for an interface; without one of these three it is for the device
+// the first byte of a control transfer (s_setup::type, USB): a sum of up to three values, one for each question
+#define k_setup_in                 0x80    // which way does the data go? To the console; without it to the device
+#define k_setup_class              0x20    // who has defined the request? The class of the device; without one of these two USB itself
+#define k_setup_vendor             0x40    // the maker of the device
+#define k_setup_interface          1       // what is it for? An interface; without one of these three the device
 #define k_setup_endpoint           2
-#define k_setup_port               3       // for a port of a hub
+#define k_setup_port               3       // a port of a hub
 
 // requests to a device (s_setup::request, USB)
 #define k_get_status               0
@@ -279,8 +280,8 @@ CHECK_SIZE(s_setup, 0x8);
 #define k_request_size_open        0x20    // and for one that opens an endpoint. The others have records of their own, or use all of it
 
 // s_request::flags, of a transfer
-#define k_request_is_cancelled     1
-#define k_request_is_queued        2       // waits in a queue of ours
+#define k_request_is_canceled     1
+#define k_request_is_queued        2       // waits in a queue, so the controller does not know it yet
 #define k_request_is_started       4       // the controller has its descriptors
 #define k_request_is_finished      8
 
@@ -357,7 +358,7 @@ struct s_request
 };
 CHECK_SIZE(s_request, 0x30);
 
-struct s_transfer_request         // the first 0x28 bytes, enough for a transfer
+struct s_transfer_request         // the first 0x28 bytes of a request, enough for a transfer
 {
 	byte size;                    // 0x0
 	byte function;                // 0x1
@@ -381,6 +382,14 @@ struct s_close_request            // the first 0x1c bytes of a request, enough t
 };
 CHECK_SIZE(s_close_request, 0x1c);
 
+// Tags of memory: four characters that the kernel's pool keeps with each block, to show where it belongs. They are written backwards here,
+// because the last character of such a constant comes first in memory.
+#define k_pool_tag_usb             'DBSU'  // "USBD" in memory
+#define k_pool_tag_hubs            'HBSU'  // "USBH"
+#define k_pool_tag_input           '_DIX'  // "XID_"
+#define k_pool_tag_memory_units    '__UM'  // "MU__"
+#define k_pool_tag_headsets        'kwah'  // "hawk"
+
 // ---- what the drivers ask for before the memory of the host stack is allocated
 
 // Where the devices of a need sit (s_need::place), ours.
@@ -391,7 +400,7 @@ CHECK_SIZE(s_close_request, 0x1c);
 struct s_need                     // what a driver needs for its devices
 {
 	byte place;                   // 0x0: k_need_at_port ..
-	byte count;                   // 0x1: so many devices at a time. The next numbers are for one of them
+	byte count;                   // 0x1: how many devices there may be at a time. The numbers that follow are for one of them
 	byte interfaces;
 	byte control_endpoints;
 	byte bulk_endpoints;
@@ -418,10 +427,10 @@ struct s_pool_need                // what the host controller has to allocate fo
 };
 CHECK_SIZE(s_pool_need, 0x10);
 
-#define k_needs_kept 4                     // so many values of each kind count: one for each port of the console
+#define k_needs_kept 4                     // how many values of each kind count: one for each port of the console
 #define k_needs_per_list (k_needs_kept + 1)
 
-struct s_preallocation { void *type; dword count; };    // the title's wish: so many devices of this device type
+struct s_preallocation { void *type; dword count; };    // how many devices of this device type the title wants
 CHECK_SIZE(s_preallocation, 0x8);
 
 // @symbol ??0c_needs@@QAE@KPAUs_preallocation@@@Z 0x40af96
@@ -435,7 +444,7 @@ struct c_needs                    // counts what all drivers need
 	dword type_count;             // 0x98
 	s_preallocation *types;       // 0x9c: the title's list, or 0
 	byte node_count;              // 0xa0
-	byte most_interfaces;         // so many interfaces of one device are looked at
+	byte most_interfaces;         // 0xa1: how many interfaces of one device are used at most
 	s_pool_need pool;             // 0xa4
 
 	c_needs(dword count, s_preallocation *types);
@@ -609,8 +618,9 @@ CHECK_SIZE(c_nodes, 0xe8);
 #define PAGE_SHIFT               12
 #define k_page_offset              (PAGE_SIZE - 1)
 
-// The controller reads memory by physical addresses. All that it shares with us lies in one block, g_host_memory.areas[0], so the two
-// kinds of address differ by a constant there. The low bits of a link are flags, k_link_flags.
+// The controller uses physical addresses. The s_shared, the endpoints and the descriptors lie in one block of memory,
+// g_host_memory.areas[0], in which the physical and the virtual address differ by a constant. (For the buffers of the transfers the kernel
+// is asked, MmGetPhysicalAddress.) The low bits of a link are flags, k_link_flags.
 #define PHYSICAL(p) ((dword)(p) - g_host_memory.to_physical)
 #define VIRTUAL(type, address) ((type *)(g_host_memory.to_physical + (address)))
 #define LINK_ADDRESS(x) ((x) & ~k_link_flags)
@@ -663,7 +673,7 @@ CHECK_SIZE(c_nodes, 0xe8);
 #define k_condition_data_overrun   8       // the device sent more than was asked for
 #define k_condition_data_underrun  9       // it sent less
 #define k_condition_not_accessed   14      // what we write: the controller has not been there yet
-#define k_condition_cancelled      15      // ours: the request was cancelled
+#define k_condition_canceled      15      // ours: the request was canceled
 
 #define k_delay_no_interrupt       7       // s_transfer_descriptor::control.delay: do not report the end of this one
 #define k_toggle_data0             2       // s_transfer_descriptor::control.toggle. Below 2: as the endpoint says
@@ -802,7 +812,7 @@ struct s_transfer_descriptor      // one packet. The first 16 bytes are for the 
 	};
 	s_request *request;           // 0x18
 	byte flags;                   // 0x1c: k_last_of_request or 0
-	byte length;                  // 0x1d: bytes of the packet
+	byte length;                  // 0x1d: bytes of the request's data in it; 0 for a setup packet or a status packet
 	byte kind;                    // 0x1e: k_kind_data ..
 	byte allocation_tag;          // 0x1f: number of the host; 0xfe less that number for the bytes of a k_kind_setup; 0xff free
 };
@@ -917,7 +927,7 @@ struct s_host                     // the state of a host controller
 	s_request *control_queue_end; // 0x420
 	s_request *bulk_queue;        // 0x424
 	s_request *bulk_queue_end;    // 0x428
-	s_request *cancelled;         // 0x42c: lists of what waits for the end of a frame: requests to cancel,
+	s_request *canceled;         // 0x42c: lists of what waits for the end of a frame: requests to cancel,
 	s_request *flushed;           // 0x430: to flush an endpoint
 	s_request *closed;            // 0x434: and to close one
 	dword interrupts;             // 0x438: those that ohci_interrupt has left to ohci_interrupt_dpc
@@ -934,9 +944,9 @@ struct s_host                     // the state of a host controller
 	byte unknown_4bc[4];
 	HAL_SHUTDOWN_REGISTRATION shutdown;   // 0x4c0
 	// for ohci_follow_sound_clock:
-	long clock_offset;            // 0x4d0: how far the sound clock was behind at the first look, in samples
-	long clock_drift;             // 0x4d4: how much more it was behind at the last change, in frames
-	dword clock_frame;            // 0x4d8: when that was
+	long clock_offset;            // 0x4d0: how far the sound clock was behind when it was measured, in samples; 0 = not measured yet
+	long clock_drift;             // 0x4d4: how much more it was behind at the last change of that, in whole frames
+	dword clock_frame;            // 0x4d8: number of the frame in which one of the two, or the length of a frame, was set last
 	dword unknown_4dc;
 };
 CHECK_SIZE(s_host, 0x4e0);
@@ -962,6 +972,29 @@ struct s_host_globals             // the memory shared with the controller, and 
 };
 CHECK_SIZE(s_host_globals, 0xb0);
 extern s_host_globals g_host_memory;
+
+// Puts an endpoint into the free list. ohci_take_endpoint takes it out again.
+__forceinline void free_endpoint(s_endpoint *endpoint)
+{
+	endpoint->next = g_host_memory.endpoints;
+	g_host_memory.endpoints = endpoint;
+}
+
+// The same for the block of an isochronous endpoint and ohci_take_isochronous_block. The first bytes of a free block are the link.
+__forceinline void free_isochronous_block(void *block)
+{
+	*(void **)block = g_host_memory.isochronous_endpoints;
+	g_host_memory.isochronous_endpoints = block;
+}
+
+// Returns the bit of an endpoint in c_node::toggle.
+__forceinline dword toggle_bit(s_endpoint *endpoint)
+{
+	dword mask = 1 << endpoint->control.endpoint_number;
+	if (endpoint->control.direction == k_direction_in)
+		mask <<= k_in_toggle_shift;
+	return mask;
+}
 
 // ---- hubs
 
@@ -1017,7 +1050,7 @@ struct s_driver                   // a driver for a class of devices or interfac
 {
 	byte kind;                    // k_driver_of_devices or k_driver_of_interfaces
 	byte class_code;              // 0x1
-	byte unknown_02;              // these two are not looked at
+	byte unknown_02;              // nothing here reads these two
 	byte unknown_03;
 	void (__stdcall *start)(c_needs *);    // 0x4: called once at the start; tells what the driver needs
 	void (__stdcall *attach)(c_node *);    // 0x8: a new device; the driver answers with c_node::attach_done
@@ -1036,8 +1069,14 @@ CHECK_SIZE(s_driver, 0x18);
 struct s_input;
 struct s_input_device;
 
-// The slots that have a device of a type, one bit for each slot. The address of this record stands for the type in the title's calls.
-struct s_device_type { dword current; dword changed; dword previous; };    // now; changed since the title looked; when it looked
+// The slots that have a device of a type, one bit for each slot. The title looks at them with input_get_device_changes. The address of this
+// record stands for the type in the title's calls.
+struct s_device_type
+{
+	dword current;                // 0x0: the slots that have a device now
+	dword changed;                // 0x4: those in which one was put in or taken out since the title has looked
+	dword previous;               // 0x8: those that had one when it looked
+};
 CHECK_SIZE(s_device_type, 0xc);
 
 #define k_input_header_size        2       // a report begins with its number and its size, a byte each
@@ -1060,7 +1099,7 @@ CHECK_SIZE(s_device_type, 0xc);
 #define k_input_device_removed     2       // was taken out
 #define k_input_device_ready       8       // is attached and may be opened
 
-#define k_input_failed_polls       4       // so many in a row reset the device
+#define k_input_failed_polls       4       // after this many in a row the device is reset
 
 // s_input::flags, ours
 #define k_input_closed             1       // by the title, which waits for the event `closed`
@@ -1117,8 +1156,8 @@ struct s_input_device             // an input device that is put in
 	byte out_endpoint_address;    // 0x9: 0 = there is no such endpoint
 	byte type_index;              // 0xa: as in c_node
 	byte subtype;                 // 0xb: from its descriptor
-	byte in_size;                 // 0xc: bytes of its report, with the header
-	byte out_size;                // 0xd: the same of the report to it
+	byte in_size;                 // 0xc: bytes of its report as it sends it: with the header, if it has one
+	byte out_size;                // 0xd: the same of a report to it; 0 = it takes none
 	s_input_type *type;           // 0xe
 	s_input *input;               // 0x12: 0 = not open
 };
@@ -1182,8 +1221,8 @@ CHECK_SIZE(s_feedback, 0x44);
 // s_unit::flags, ours
 #define k_unit_unmounting          1
 #define k_unit_removed             2       // was taken out
-#define k_unit_free                4
-#define k_unit_gone                (k_unit_removed | k_unit_free)
+#define k_unit_empty               4       // no memory unit belongs to it: it is free, or the title has not unmounted it since the removal
+#define k_unit_gone                (k_unit_removed | k_unit_empty)
 #define k_unit_timer_runs          0x100
 #define k_unit_request_1_runs      0x200   // `request` is under way
 #define k_unit_request_2_runs      0x400   // `second_request` is
@@ -1220,8 +1259,8 @@ struct s_command                  // a SCSI command in its wrapper (USB mass sto
 	dword tag;                    // the answer has it again
 	dword length;                 // bytes of data that follow
 	byte flags;                   // 0x80 = the data goes to the console
-	byte lun;                     // logical unit; a memory unit has only number 0
-	byte size;                    // bytes of the command, which begins here
+	byte lun;                     // number of a part of the device (logical unit); a memory unit has only 0
+	byte size;                    // bytes of the command, which begins with `code`
 	byte code[2];                 // 0xf: k_scsi_read .., and a byte of options, always 0
 	dword address;                // 0x11: the first block, high byte first
 	byte unknown_15;
@@ -1279,8 +1318,8 @@ struct s_unit                     // a mounted memory unit: the extension of its
 	s_command_status status;      // 0x5f
 	union
 	{
-		dword moved;              // 0x6c: bytes of the command's data that were asked for or sent so far
-		long first_error;         // 0x6c: during the recovery: the error that began it
+		dword bytes_started;      // 0x6c: bytes of the command's data in the pieces that were started so far
+		long recovery_error;      // 0x6c: during the recovery: the error that began it
 	};
 	KTIMER timer;                 // 0x70
 	KDPC dpc;                     // 0x98
@@ -1300,6 +1339,11 @@ struct s_unit                     // a mounted memory unit: the extension of its
 CHECK_SIZE(s_unit, 0x170);
 #pragma pack(pop)
 
+struct s_verify { LARGE_INTEGER offset; dword length; };    // the range that a request wants verified, in bytes
+CHECK_SIZE(s_verify, 0x10);
+
+#define k_io_complete_address      0x80    // s_io_stack::flags: there is an address in `buffer` and not an offset
+
 struct s_io_stack                 // what a disk request of the kernel (IRP) is about: its current stack location
 {
 	byte major;                   // 0x0: IRP_MJ_READ ..
@@ -1307,7 +1351,12 @@ struct s_io_stack                 // what a disk request of the kernel (IRP) is 
 	byte flags;                   // 0x2
 	byte control;                 // 0x3
 	dword length;                 // 0x4: bytes
-	dword buffer_offset;          // 0x8: in the caller's buffer
+	union
+	{
+		dword buffer_offset;      // 0x8: of the data in the caller's buffer
+		byte *buffer;             // 0x8: with k_io_complete_address, and once memory_unit_read_write has begun: the address of the data
+		s_verify *verify;         // 0x8: of k_ioctl_disk_verify: what is to be verified
+	};
 	dword offset;                 // 0xc: on the unit, in bytes; the high half follows
 	union
 	{
@@ -1381,7 +1430,7 @@ struct s_voice_transfer           // up to eight frames of sound, which the cont
 	c_communicator *owner;        // 0x0
 	s_packet_entry *packet;       // 0x4
 	byte *data;                   // 0x8: its part of the packet
-	dword length;                 // 0xc: bytes of this packet
+	dword length;                 // 0xc: bytes of this part. Those of a split transfer in the next packet are s_voice_stream::next_bytes
 	byte split;                   // 0x10: its last frame goes on in the next packet; so all of it goes through s_voice_stream::block
 	signed char phase;            // 0x11: s_voice_stream::phase at its first frame
 	byte bit;                     // 0x12: its bit in s_voice_stream::idle
@@ -1399,7 +1448,7 @@ struct s_voice_stream             // what an open communicator needs
 	s_packet_list waiting;        // 0x4: packets of the title
 	s_packet_list free;           // 0xc: entries without a packet
 	signed char frame_size;       // 0x14: bytes in a millisecond
-	signed char period;           // 0x15: one frame in so many has a sample more, 0 = none
+	signed char period;           // 0x15: after how many frames one has a sample more than frame_size, 0 = none has
 	signed char phase;            // 0x16: frames since the last one with a sample more
 	byte idle;                    // 0x17: one bit for each transfer: it is not under way
 	s_voice_transfer transfers[2];    // 0x18: one runs while the other one is refilled
@@ -1441,7 +1490,7 @@ public:
 		};
 	};
 	long references;              // 0xc
-	void *callback;               // 0x10: of the title, with its context: hears of each packet that is done
+	void *callback;               // 0x10: of the title, with its context: is called for each packet that is done
 	void *context;                // 0x14
 	s_voice_stream *stream;       // 0x18: 0 = not open
 
@@ -1589,7 +1638,7 @@ void __fastcall ohci_request_done(s_host *host, s_endpoint *endpoint, s_request 
 void __fastcall ohci_descriptor_freed(s_host *host, s_endpoint *endpoint);
 void __fastcall ohci_descriptor_failed(s_host *host, s_transfer_descriptor *descriptor);
 void __fastcall ohci_descriptor_done(s_host *host, s_transfer_descriptor *descriptor);
-byte __fastcall ohci_finish_cancelled(s_host *host, dword frame);
+byte __fastcall ohci_finish_canceled(s_host *host, dword frame);
 void __fastcall ohci_cancel_running(s_host *host, s_endpoint *endpoint);
 byte __fastcall ohci_finish_flushed(s_host *host, dword frame);
 byte __fastcall ohci_finish_closed(s_host *host, dword frame);

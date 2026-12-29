@@ -1,6 +1,6 @@
-// Input devices: the start, which slots have a device, and the entries for the title. The title begins with input_init_devices,
-// which starts USB and with that input_start. It asks input_get_device_changes from time to time what was put in or taken out,
-// and opens a device with input_open. Then it reads with input_get_state, sends with input_set_state (both in
+// Input devices: the start, the slots that have a device, and the functions for the title. The title begins with
+// input_init_devices, which starts USB and with it input_start. From time to time it asks input_get_device_changes what was put
+// in or taken out, and opens a device with input_open. Then it reads with input_get_state, sends with input_set_state (both in
 // input_polling.cpp) and ends with input_close_device.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
@@ -25,12 +25,11 @@ CHECK_SIZE(s_capabilities, 0x19);
 #pragma pack(pop)
 
 #define k_ports 4                         // of the console, each for a gamepad with two sockets
-#define k_types_most 20                   // so many types may be linked in; this is not checked
+#define k_types_most 20                   // how many types may be linked in; that is not checked
 #define k_input_get_capabilities 1        // a request with k_setup_vendor; the value says of which report, as with k_hid_get_report
 
-// Driver start of the input devices: counts how many may be open at once, allocates their records and tells what they need of
-// USB. It is the start of two drivers, one for each class that input devices come with, and is called for both; the second call
-// does nothing.
+// Driver start of the input devices: works out how many may be open at once, allocates their records and reports what they need
+// of USB. Two drivers have this start, one for each class that input devices come with; the second call does nothing.
 // @retail 0x408a4c
 void __stdcall input_start(c_needs *needs)
 {
@@ -43,7 +42,7 @@ void __stdcall input_start(c_needs *needs)
 	if (g_input_started)
 		return;
 	g_input_started = 1;
-	// How many devices the title wants, added up by where they sit. Without its list free_count stays as it is linked in.
+	// How many devices the title wants, added up by where they sit. Without a list free_count of each type keeps the value that is linked in.
 	long all = needs->no_preallocation();
 	for (s_input_type **type = g_input_types_begin; type < g_input_types_end; type++)
 	{
@@ -62,14 +61,15 @@ void __stdcall input_start(c_needs *needs)
 				at_port_count += (*type)->free_count;
 		}
 	}
-	// Records for all devices that may be put in, whether the title wants them or not: one at each port, and one or two in its sockets.
+	// Records for the devices that may be put in: one for each port of the console, and one or two more for the sockets of the gamepad there
+	// if the title wants types that sit in them.
 	if (two_sockets_count)
 		g_input_device_count = k_ports * 3;
 	else if (one_socket_count)
 		g_input_device_count = k_ports * 2;
 	else
 		g_input_device_count = k_ports;
-	// Records for open devices: as many as the title wants, but not more than there are places.
+	// Records for open devices: as many as the title wants, but no more than there are places.
 	if (at_port_count > k_ports)
 		at_port_count = k_ports;
 	if (one_socket_count > k_ports)
@@ -78,9 +78,9 @@ void __stdcall input_start(c_needs *needs)
 	if (inputs > k_ports * 2)
 		inputs = k_ports * 2;
 	inputs += at_port_count;
-	// One block of memory: the table of the device types, the records for open devices, those for devices.
+	// One block of memory for the table of the device types, the records for open devices and those for the devices that are put in.
 	dword size = inputs * sizeof(s_input) + g_input_device_count * sizeof(s_input_device) + type_count * sizeof(types[0]);
-	byte *memory = (byte *)usb_allocate_at_start(size, '_DIX');
+	byte *memory = (byte *)usb_allocate_at_start(size, k_pool_tag_input);
 	g_input_driver.type_count = type_count;
 	g_input_driver_b.type_count = type_count;
 	g_input_driver.types_memory = memory;
@@ -120,8 +120,8 @@ void __stdcall input_start(c_needs *needs)
 	KeInitializeTimerEx(&g_attach_timer, NotificationTimer);
 }
 
-// Finds the type of input device with this number; 0 if it is not linked in. `index` gets its place among the types that are,
-// which is also its place in s_driver::types.
+// Finds the type of input device with this number; 0 if it is not linked in. `index` gets its place among the types that are
+// linked in, which is also its place in s_driver::types.
 // @retail 0x409800
 s_input_type *__fastcall input_find_type_by_id(byte id, byte *index)
 {
@@ -142,7 +142,7 @@ s_input_type *__fastcall input_find_type_by_id(byte id, byte *index)
 	return 0;
 }
 
-// Finds the type of input device behind a device type; 0 if it is not linked in.
+// Finds the type of input device that belongs to a device type; 0 if it is not linked in.
 // @retail 0x409837
 s_input_type *__fastcall input_find_type_by_device_type(s_device_type *device_type)
 {
@@ -152,8 +152,8 @@ s_input_type *__fastcall input_find_type_by_device_type(s_device_type *device_ty
 	return 0;
 }
 
-// Notes for the title that a device was put into a slot, or taken out if `connected` is 0. The other libraries' device types
-// come here, too.
+// Notes for the title that a device was put into a slot, or taken out if `connected` is 0. The enumeration calls this for all
+// device types, also for those of memory units and headsets.
 // @retail 0x409862
 void __stdcall input_device_changed(s_device_type *type, dword slot, byte connected)
 {
@@ -165,9 +165,9 @@ void __stdcall input_device_changed(s_device_type *type, dword slot, byte connec
 		type->current &= ~bit;
 }
 
-// Returns the slots that have a device now, one bit for each. `previous`, if it is not 0, gets those that had one when the
-// title looked the last time with input_get_device_changes, and `exchanged` those whose device was exchanged since then. This
-// only reads: it does not count as such a look.
+// Returns the slots that have a device now, one bit for each. If they are not 0, `previous` gets those that had one at the last
+// input_get_device_changes, and `exchanged` those whose device was exchanged since then. This changes nothing: the next
+// input_get_device_changes still reports these changes.
 // @retail 0x409884
 dword __stdcall input_get_devices(s_device_type *type, dword *previous, dword *exchanged)
 {
@@ -181,16 +181,16 @@ dword __stdcall input_get_devices(s_device_type *type, dword *previous, dword *e
 	return current;
 }
 
-// Starts USB for the title, with its list of device types, see usb_start.
+// Starts USB for the title. The parameters are its list of device types, see usb_start.
 // @retail 0x4098c0
 void __stdcall input_init_devices(dword count, s_preallocation *types)
 {
 	usb_start(count, types);
 }
 
-// Tells the title into which slots a device was put since the last call, and out of which one was taken. Returns 1 if there are
-// any, else 0. A slot whose device was exchanged is in both. A device that was put in and taken out again between two calls
-// does not show.
+// Tells the title into which slots a device was put since the last call (`insertions`) and out of which one was taken
+// (`removals`), one bit for each slot. Returns 1 if there are any, else 0. A slot whose device was exchanged is in both. A device
+// that was put in and taken out again between two calls is not reported.
 // @retail 0x4098c5
 long __stdcall input_get_device_changes(s_device_type *type, dword *insertions, dword *removals)
 {
@@ -214,8 +214,8 @@ long __stdcall input_get_device_changes(s_device_type *type, dword *insertions, 
 }
 
 // Opens the input device in a port of the console for the title, or, for a type that sits in the sockets of a gamepad, the one
-// in socket 0 or 1 there. If `polling` is 0 the usual settings of the type are taken. Returns 0 after a failure, with the
-// reason in SetLastError.
+// in socket 0 or 1 there. If `polling` is 0 the usual settings of the type are taken. After a failure it returns 0 and sets the
+// thread's last error to the reason.
 // @retail 0x409932
 s_input *__stdcall input_open(s_device_type *device_type, dword port, dword socket_index, s_polling *polling)
 {
@@ -245,8 +245,8 @@ void __stdcall input_close_device(s_input *input)
 }
 
 // Asks a device which bits of its reports it uses, first those of the output report, then those of the input report. Returns 0
-// or a Win32 error: ERROR_ACCESS_DENIED if devices of this type cannot be asked, ERROR_DEVICE_NOT_CONNECTED if it was taken
-// out. The device has 50 ms for each answer.
+// or a Win32 error: ERROR_ACCESS_DENIED if devices of this type cannot be asked, ERROR_DEVICE_NOT_CONNECTED if the device was
+// taken out, or that of a request that has failed. The device has 50 ms for each answer.
 // @retail 0x409994
 dword __stdcall input_get_capabilities(s_input *input, s_capabilities *capabilities)
 {

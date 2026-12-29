@@ -1,6 +1,6 @@
-// Memory units: the helpers of memory_unit_disk.cpp. The most important one is memory_unit_run_command, the way of all commands
-// to the memory unit. They stand in a file of their own because the callers must not see their bodies: the compiler would use
-// what it learns from them and make other code.
+// Memory units: the helpers of memory_unit_disk.cpp. Begin with memory_unit_run_command, through which all commands go to the
+// memory unit. The functions stand in a file of their own because the compiler must not see their bodies when it compiles the
+// callers: it would use what it learns from them and make other code.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
@@ -17,8 +17,8 @@ dword __stdcall memory_unit_swap_dword(dword value)
 	return swapped;
 }
 
-// Starts the next write that needs the shared block, by calling its transfer.done as if a step of it had just gone well. Does
-// nothing if none waits.
+// Starts the next write that waits for the shared block, by calling its transfer.done as if a step of it had just succeeded.
+// Does nothing if none waits.
 // @retail 0x40b710
 void __stdcall memory_unit_start_next_partial_write()
 {
@@ -30,7 +30,8 @@ void __stdcall memory_unit_start_next_partial_write()
 	}
 }
 
-// Writes k_corrupt_mark into each sector of data that could not be read, so that a later read knows it (memory_unit_read_done).
+// Writes k_corrupt_mark into the buffer at the beginning of each sector whose data could not be read. When such a sector is read
+// later, memory_unit_read_done finds the mark.
 // @retail 0x40b72c
 void __fastcall memory_unit_mark_corrupt(s_transfer *transfer)
 {
@@ -38,8 +39,7 @@ void __fastcall memory_unit_mark_corrupt(s_transfer *transfer)
 		memcpy(transfer->buffer + i, k_corrupt_mark, sizeof(k_corrupt_mark));
 }
 
-// Returns 1 if a number has exactly one bit set, but not for the number 1; else 0. So blocks of a single byte are not
-// supported.
+// Returns 1 if a number is a power of two greater than 1, else 0. So blocks of a single byte are not supported.
 // @retail 0x40b753
 long __stdcall memory_unit_is_power_of_two_above_one(dword value)
 {

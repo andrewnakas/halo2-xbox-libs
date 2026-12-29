@@ -4870,7 +4870,7 @@ address	name	file	former file
 0x40f2c5	ohci_descriptor_freed	xpp/ohci_interrupt.cpp	xpp/40ea9c.cpp
 0x40f2f7	ohci_descriptor_failed	xpp/ohci_interrupt.cpp	xpp/40ea9c.cpp
 0x40f3eb	ohci_descriptor_done	xpp/ohci_interrupt.cpp	xpp/40ea9c.cpp
-0x40f497	ohci_finish_cancelled	xpp/ohci_interrupt.cpp	xpp/40ea9c.cpp
+0x40f497	ohci_finish_canceled	xpp/ohci_interrupt.cpp	xpp/40ea9c.cpp
 0x40f599	ohci_cancel_running	xpp/ohci_interrupt.cpp	xpp/40ea9c.cpp
 0x40f5ef	ohci_finish_flushed	xpp/ohci_interrupt.cpp	xpp/40ea9c.cpp
 0x40f676	ohci_finish_closed	xpp/ohci_interrupt.cpp	xpp/40ea9c.cpp

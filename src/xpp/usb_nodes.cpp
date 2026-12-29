@@ -1,18 +1,20 @@
 // The tree of hubs, devices and interfaces, and the way of their requests to the host controller. Begin with
-// c_node::send_request: all requests of the drivers pass it. c_node::device_connected is where a new device enters the tree,
-// and c_node::set_slot works out for the drivers at which port of the console it sits. usb_allocate_at_start gives the memory
-// for everything that is made once.
+// c_node::send_request, through which all requests of the drivers go. A new device enters the tree with
+// c_node::device_connected, and c_node::set_slot works out where on the console it sits. usb_allocate_at_start gives the memory
+// for everything that is allocated only once.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-// The errors that the controller itself can report, as cases of a switch: each condition but k_usb_cancelled, and 16, which it does not have.
+// Cases of a switch: a request that has ended with a condition code of the controller. k_usb_canceled, number 15, is not among them, but
+// 16 is, though such a code has only four bits.
 #define CONTROLLER_ERRORS \
 	case k_usb_condition: case k_usb_condition | 1: case k_usb_condition | 2: case k_usb_condition | 3: case k_usb_halted: \
 	case k_usb_condition | 5: case k_usb_condition | 6: case k_usb_condition | 7: case k_usb_condition | 8: case k_usb_condition | 9: \
 	case k_usb_condition | 10: case k_usb_condition | 11: case k_usb_condition | 12: case k_usb_condition | 13: case k_usb_condition | 14: \
 	case k_usb_condition | 16
 
+// Returns 1 for a hub in port 1 of the hub above it. Below the root hub that is the one that is built into some consoles.
 __forceinline long is_built_in_hub(c_node *node) { return node->type == k_node_hub && (node->port & k_node_port) == 1; }
 
 // Physical memory begins at address 0x80000000. The last g_start_page_left bytes of its first page are free for
@@ -20,17 +22,18 @@ __forceinline long is_built_in_hub(c_node *node) { return node->type == k_node_h
 #define k_start_page_end 0x80001000
 extern dword g_start_page_left;
 
-// Time of a packet: a byte takes 8 bits, and USB puts in one more bit for six of them at worst: 8 * 7 / 6 bit times.
+// Time of a packet: a byte has 8 bits, and at worst USB inserts one more after every six: 8 * 7 / 6 bit times for a byte.
 #define BIT_TIMES(bytes) ((bytes) * 56 / 6)
 #define k_isochronous_overhead 9          // bytes that go with each packet besides its data
 #define k_interrupt_overhead 13
 #define k_low_speed_factor 8
 
-#define k_root_ports_usual 4              // ports of the root hub, or of the built-in hub, that are ports of the console
-#define k_second_socket_port 3            // of the hub in a gamepad
+#define k_console_port_count 4            // the first four ports of the root hub, or of the built-in hub, are those of the console
+#define k_gamepad_port_count 4            // only the first four ports of the hub in a gamepad are places for devices
+#define k_second_socket_port 3            // the port of the hub in a gamepad that is its second socket
 #define k_path_most 5                     // from the root hub down to a device
 
-// Makes a free node, which has no place in the tree.
+// Makes a free node without a place in the tree.
 c_node::c_node()
 {
 	type = k_node_free;
@@ -39,8 +42,8 @@ c_node::c_node()
 	sibling = k_node_none;
 }
 
-// Takes a node out of the free list and clears its links. It does not notice an empty list: c_needs::sum_needs has to count
-// enough nodes.
+// Takes a node out of the free list and clears its links. It does not notice an empty list and never returns 0, though its
+// callers test for that; c_needs::sum_needs has to count enough nodes.
 // @retail 0x40aff0
 c_node *c_nodes::take_node()
 {
@@ -62,8 +65,8 @@ void __stdcall usb_finish_request(s_request *request)
 		request->done(request, request->context);
 }
 
-// Returns how much of a frame a packet of `size` bytes takes, in bit times. A slow device needs eight times as much. Only
-// isochronous and interrupt packets count; the others give 0, because they get what is left of a frame.
+// Returns how much of a frame a packet of `size` bytes takes, in bit times. For a slow device that is eight times as much. For a
+// control or bulk endpoint it is 0, because these only get what the others leave of a frame.
 // @retail 0x40b054
 word __stdcall usb_bus_time(word size, byte type, byte low_speed)
 {
@@ -125,7 +128,8 @@ void c_node::set_type_index(byte value)
 	type_index = value;
 }
 
-// Turns the status of a request into a Win32 error: 0 for a success, ERROR_IO_PENDING if the request is not over yet.
+// Turns the status of a request into a Win32 error. A success gives 0, k_usb_pending ERROR_IO_PENDING. k_usb_canceling counts as
+// an error, ERROR_GEN_FAILURE, though the callback is still to come.
 // @retail 0x40b149
 long __stdcall usb_win32_error(long status)
 {
@@ -138,7 +142,7 @@ long __stdcall usb_win32_error(long status)
 		return ERROR_NO_SYSTEM_RESOURCES;
 	case k_usb_no_memory:
 		return ERROR_OUTOFMEMORY;
-	case k_usb_cancelled:
+	case k_usb_canceled:
 		return ERROR_CANCELLED;
 	default:
 		return ERROR_GEN_FAILURE;
@@ -149,7 +153,8 @@ long __stdcall usb_win32_error(long status)
 	}
 }
 
-// Turns the status of a request into a status of the kernel: 0 for a success, STATUS_PENDING if the request is not over yet.
+// Turns the status of a request into a status of the kernel. A success gives 0, k_usb_pending STATUS_PENDING. k_usb_canceling
+// counts as an error, STATUS_UNSUCCESSFUL, though the callback is still to come.
 // @retail 0x40b1b7
 long __stdcall usb_nt_status(long status)
 {
@@ -161,7 +166,7 @@ long __stdcall usb_nt_status(long status)
 	case k_usb_no_bandwidth:
 	case k_usb_no_memory:
 		return STATUS_INSUFFICIENT_RESOURCES;
-	case k_usb_cancelled:
+	case k_usb_canceled:
 		return STATUS_CANCELLED;
 	default:
 		return STATUS_UNSUCCESSFUL;
@@ -180,9 +185,9 @@ void *c_node::get_interface_descriptor()
 	return g_usb_nodes.interface_descriptor;
 }
 
-// Finds an endpoint descriptor of the interface that is being attached: the first one with this type and direction (`in` is not
-// 0: to the console), or a later one if `skip` says how many to leave out. 0 if there is none before the next interface begins.
-// Control endpoints are never found.
+// Finds an endpoint descriptor of the interface that is being attached, by its type and direction (`in` is 1 for data to the
+// console, else 0). `skip` tells how many that fit are passed over first. Returns 0 if there is none before the next interface
+// begins. Control endpoints are never found.
 // @retail 0x40b229
 void *c_node::find_endpoint(byte in_type, byte in, byte skip)
 {
@@ -213,8 +218,8 @@ dword c_node::get_slot()
 	return slot;
 }
 
-// Opens the control endpoint of the device and returns the status. The interfaces of a device share it: if one of them has it
-// open already, the request is finished at once. After a failure the node has no control endpoint.
+// Opens the control endpoint of the device, notes it in the node and returns the status. The interfaces of a device share the
+// endpoint: if one of them has opened it already, the request is finished at once. After a failure nothing is noted.
 // @retail 0x40b2a3
 long c_node::open_control_endpoint(s_request *request)
 {
@@ -248,8 +253,8 @@ long c_node::open_control_endpoint(s_request *request)
 	return result;
 }
 
-// Closes the control endpoint, unless another interface of the device still uses it; then the request is finished at once with
-// 0.
+// Closes the control endpoint and returns the status. If another interface of the device still uses the endpoint it stays open,
+// and the request is finished at once with 0.
 // @retail 0x40b329
 long c_node::close_control_endpoint(s_request *request)
 {
@@ -274,7 +279,7 @@ long c_node::close_control_endpoint(s_request *request)
 	return ohci_dispatch_request(HOST(controller), request);
 }
 
-// Finds the node of the device behind a port of this hub; 0 if there is none.
+// Finds the device behind a port of this hub and returns its node; 0 if there is none.
 // @retail 0x40b395
 c_node *c_node::find_child(byte in_port)
 {
@@ -330,14 +335,16 @@ byte c_node::remove_child(c_node *node)
 	return more;
 }
 
-// Works out the slot from the ports on the way to the device: 0 to 3 for ports 3, 4, 1, 2 of the root hub, in this order, and
-// k_slot_second_socket more for what sits in port 3 of the hub there, a gamepad's second socket. k_slot_none for what is behind
-// port 5 or higher of either, and for a hub that is too deep in the tree. path[0] is the root hub, path[depth] this node.
+// Works out the slot of this node from the ports on the way to it. path[0] is the root hub, path[depth] this node. The port of
+// the root hub gives the slot: 0, 1, 2 and 3 for port 3, 4, 1 and 2, and k_slot_none for port 5 and higher. A hub keeps this slot
+// if it sits directly in the port or, with g_more_hubs, behind one hub; further down it gets k_slot_none. For a device behind a
+// hub the port of that hub counts, too: port 3, the second socket of a gamepad, adds k_slot_second_socket, and port 5 and higher
+// give k_slot_none.
 // @retail 0x40b46a
 void c_node::find_slot(c_node **path, dword depth)
 {
 	slot = (path[1]->port & k_node_port) - 1;
-	if ((long)slot >= k_root_ports_usual)
+	if ((long)slot >= k_console_port_count)
 	{
 		slot = k_slot_none;
 		return;
@@ -345,24 +352,24 @@ void c_node::find_slot(c_node **path, dword depth)
 	slot ^= 2;                            // ports 1 and 2 change places with 3 and 4
 	if (path[depth]->type == k_node_hub)
 	{
-		// a hub may sit in a port of the console, with g_more_hubs also behind one that does
 		if (depth != 1 && !(g_more_hubs && depth == 2))
 			slot = k_slot_none;
 	}
 	else if (depth > 1)
 	{
+		// As in the original path[2] may also be an interface of a device that sits directly in the port; then its number counts as the port.
 		dword number = (path[2]->port & k_node_port) - 1;
-		if (number > 3)
+		if (number > k_gamepad_port_count - 1)
 			slot = k_slot_none;
 		else if (number == k_second_socket_port - 1)
 			slot += k_slot_second_socket;
 	}
 }
 
-// Sends a request to the host controller and returns its status. Adds the address and the speed of the device when an endpoint
-// is opened, and the control endpoint to a control transfer without one. If the answer may come later and the request has no
-// callback, this waits for it. A callback is called in any case, also after a failure, and perhaps before this returns; for
-// some requests even twice, see ohci_dispatch_request.
+// Sends a request to the host controller and returns its status. When an endpoint is opened this adds the address and the speed
+// of the device, and a control transfer without an endpoint gets the control endpoint of the node. If the answer may come later
+// and the request has no callback, this waits for it. A callback is called in any case, also after a failure, and perhaps before
+// this returns; for some requests even twice, see ohci_dispatch_request.
 // @retail 0x40b4df
 long c_node::send_request(s_request *request)
 {
@@ -391,7 +398,7 @@ long c_node::send_request(s_request *request)
 	case k_usb_control:
 		if (request->endpoint == 0)
 			request->endpoint = endpoint;
-		// With a new configuration all endpoints begin again with DATA0. As in the original the type of the request is not looked at, so
+		// With a new configuration all endpoints begin again with DATA0. As in the original the type of the request is not compared, so
 		// k_hid_set_report, which has the same number, clears the notes of the closed endpoints, too.
 		if (request->setup.request == k_set_configuration)
 			toggle = 0;
@@ -421,9 +428,9 @@ send:
 	return result;
 }
 
-// Works out the slot on a console whose ports belong to a built-in hub in the first port of the root hub. That hub is left out
-// of the way, so that its ports count like those of the root hub in find_slot. It gets slot 0 itself, and what sits at the
-// other ports of the root hub gets k_slot_none.
+// Works out the slot on a console whose ports belong to a built-in hub in the first port of the root hub. For find_slot that hub
+// is taken out of the path, so that its ports count like those of the root hub. The built-in hub itself gets slot 0, and
+// everything at the other ports of the root hub k_slot_none.
 // @retail 0x40b5c9
 void c_node::find_slot_behind_hub(c_node **path, dword depth)
 {
@@ -439,12 +446,12 @@ void c_node::find_slot_behind_hub(c_node **path, dword depth)
 	}
 }
 
-// Finds the way from the root hub to this node and works out its slot from that. There may be at most four hubs between the
-// two, which is not checked; find_slot gives no place to hubs so far down, so no driver looks for devices behind them.
+// Finds the path from the root hub to this node and works out the slot from it. There is room for four nodes between the two,
+// which is not checked but enough: a hub below the second one gets no slot from find_slot, so no driver looks behind it.
 // @retail 0x40b60b
 void c_node::set_slot()
 {
-	// filled from its end, because the way is found from below
+	// the path, filled from its end, because the way goes up from this node
 	c_node *path[k_path_most + 1];
 	dword i = k_path_most;
 	path[i] = this;
@@ -462,8 +469,9 @@ void c_node::set_slot()
 		find_slot(start, depth);
 }
 
-// Allocates memory that is never freed: from the rest of the first page of memory, or from the kernel's pool if that rest is
-// too small. Returns 0 if the pool has none either. The memory is not cleared: from the page it is filled with 0xcc.
+// Allocates memory that is never freed: from the rest of the first page of memory, or from the kernel's pool, with this tag, if
+// that rest is too small. Returns 0 if the pool has none either. The memory is not cleared; that of the first page is filled
+// with 0xcc.
 // @retail 0x40c1e9
 void *__stdcall usb_allocate_at_start(dword size, dword tag)
 {
@@ -495,9 +503,9 @@ void c_nodes::free_node(c_node *node)
 	first_free = index;
 }
 
-// Makes a node for a device that was connected to a port of this hub, and starts its enumeration, or puts it into the queue if
-// another device is being enumerated. Either way it gets k_settle_time first. `retries_left` is how often it may be tried again
-// after a failure.
+// Makes a node for a device that was connected to a port of this hub and starts its enumeration, or puts it into the queue if
+// another device is being enumerated. Either way the device gets k_settle_time first. `retries_left` is how often it may be tried
+// again after a failure.
 // @retail 0x40c295
 void c_node::device_connected(byte in_port, byte retries_left)
 {

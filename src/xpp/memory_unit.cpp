@@ -1,8 +1,8 @@
 // Memory units: start, attaching, mounting, unmounting and removal. There is a record for each socket in which a memory unit
-// may be put (s_unit_socket), and one for each that may be mounted (s_unit). Begin with memory_unit_attach, which notes a new
-// memory unit in its socket, and memory_unit_mount, which gives it an s_unit and opens its endpoints. The other way round,
-// memory_unit_unmount and memory_unit_detach both close the endpoints with memory_unit_begin_close. Reading and writing stands
-// in memory_unit_disk.cpp.
+// may be put (s_unit_socket) and one for each memory unit that may be mounted (s_unit). Begin with memory_unit_attach, which
+// notes a new memory unit in its socket, and memory_unit_mount, which gives it an s_unit and opens its endpoints. In the other
+// direction, memory_unit_unmount and memory_unit_detach both close the endpoints with memory_unit_begin_close. Reading and
+// writing are in memory_unit_disk.cpp.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
@@ -18,8 +18,9 @@ extern "C" void __stdcall memory_unit_timed_out(KDPC *, void *, void *, void *);
 #define k_device_name_length 12
 
 // Driver start of the memory units: makes a device object, with an s_unit in it, for each memory unit that may be mounted at
-// the same time. That is one more than the title wants, at most k_memory_unit_socket_count, which it also is if the title gave
-// no list. If a device object cannot be made, there are only those before it; what they need of USB is still counted for all.
+// the same time, and reports what these need of USB. Their number is one more than the title wants, but at most
+// k_memory_unit_socket_count; without a list of the title it is that number. If the kernel cannot make one of the device objects, there
+// are only those before it; the needs are reported for all of them all the same.
 // @retail 0x408940
 void __stdcall memory_unit_start(c_needs *needs)
 {
@@ -29,21 +30,21 @@ void __stdcall memory_unit_start(c_needs *needs)
 
 	memset(&g_unit_globals, 0, sizeof(g_unit_globals));
 	InitializeListHead(&g_unit_globals.waiting);
-	g_unit_globals.sockets = (s_unit_socket *)usb_allocate_at_start(k_memory_unit_socket_count * sizeof(s_unit_socket), '__UM');
+	g_unit_globals.sockets = (s_unit_socket *)usb_allocate_at_start(k_memory_unit_socket_count * sizeof(s_unit_socket), k_pool_tag_memory_units);
 	memset(g_unit_globals.sockets, 0, k_memory_unit_socket_count * sizeof(s_unit_socket));
 	if (needs->no_preallocation() || (count = needs->preallocated_count(&g_memory_unit_type) + 1) > k_memory_unit_socket_count)
 		count = k_memory_unit_socket_count;
 	RtlInitAnsiString(&name, k_device_name "0");
 	for (dword i = 0; i < count; i++)
 	{
-		name.Buffer[k_device_name_length - 1] = (char)(i > 9 ? i + 'A' : i + '0');
+		name.Buffer[k_device_name_length - 1] = (char)(i > 9 ? i + 'A' : i + '0');     // there are at most 8, so it is always a digit
 		if (IoCreateDevice(&g_memory_unit_driver, sizeof(s_unit), &name, k_memory_unit_device_type, 0, &device) < 0)
 			break;
 		s_unit *unit = (s_unit *)device->DeviceExtension;
 		memset(unit, 0, sizeof(*unit));
 		unit->device = device;
 		unit->index = i;
-		unit->flags = k_unit_free;
+		unit->flags = k_unit_empty;
 		device->StackSize = 1;
 		// what these two flags of the kernel mean does not show here
 		device->Flags |= 4;
@@ -56,7 +57,7 @@ void __stdcall memory_unit_start(c_needs *needs)
 	needs->add_need(&g_memory_unit_need);
 }
 
-// Takes an s_unit out of the free list; 0 if all are mounted.
+// Takes an s_unit out of the free list and returns it; 0 if all are in use.
 // @retail 0x409c12
 s_unit *__stdcall memory_unit_take()
 {
@@ -70,14 +71,14 @@ s_unit *__stdcall memory_unit_take()
 	return unit;
 }
 
-#define k_unit_kept 0x10                  // the first bytes of s_unit, which are not cleared: device object, index, `next` and flags
+#define k_unit_kept 0x10                  // the first bytes of an s_unit, which are not cleared: device object, index, `next` and flags
 
-// Clears an s_unit, but not its device object and its index, and puts it into the free list.
+// Clears an s_unit, except for its device object and its index, and puts it into the free list.
 // @retail 0x409c2d
 void __stdcall memory_unit_free(s_unit *unit)
 {
 	memset(&unit->irp, 0, sizeof(s_unit) - k_unit_kept);
-	unit->flags = k_unit_free;
+	unit->flags = k_unit_empty;
 	unit->next = g_unit_globals.free;
 	g_unit_globals.free = unit;
 }
@@ -87,7 +88,7 @@ void __stdcall memory_unit_free(s_unit *unit)
 // @retail 0x409c55
 void __stdcall memory_unit_attach(c_node *node)
 {
-	dword port = node->get_slot();        // the slot; the next lines make the two numbers of it
+	dword port = node->get_slot();        // the slot; the next lines turn it into a port and a socket
 	dword socket_index = 0;
 	if (port >= k_slot_second_socket)
 	{
@@ -124,7 +125,8 @@ void __stdcall memory_unit_attach(c_node *node)
 	node->attach_done(k_usb_not_supported);
 }
 
-// Returns the device object of the memory unit that is mounted in a socket. There must be one, which is not checked.
+// Returns the device object of the memory unit that is mounted in a socket. It does not check that one is
+// mounted.
 // @retail 0x409ceb
 DEVICE_OBJECT *__stdcall memory_unit_device(dword port, dword socket_index)
 {
@@ -132,7 +134,7 @@ DEVICE_OBJECT *__stdcall memory_unit_device(dword port, dword socket_index)
 }
 
 // Closes one endpoint of a memory unit; when it is closed this is called again for the next one. When none is left, those who
-// wait are told: the thread in memory_unit_unmount, and the enumeration if the memory unit was taken out, or both.
+// wait for that are told: the thread in memory_unit_unmount, the enumeration if the memory unit was taken out, or both.
 // @retail 0x409d08
 void __stdcall memory_unit_close_next_endpoint(s_request *, void *context)
 {
@@ -171,7 +173,7 @@ void __stdcall memory_unit_close_next_endpoint(s_request *, void *context)
 		{
 			socket->node->detach_done();
 			socket->node = 0;
-			unit->flags = unit->flags & ~k_unit_removed | k_unit_free;
+			unit->flags = unit->flags & ~k_unit_removed | k_unit_empty;
 		}
 		return;
 	}
@@ -190,14 +192,14 @@ void __fastcall memory_unit_begin_close(s_unit *unit)
 }
 
 // Driver detach: takes back a memory unit that was taken out. If it is mounted, its endpoints are closed first, and
-// memory_unit_close_next_endpoint ends the removal; otherwise the removal ends here. The s_unit stays with the socket until the
+// memory_unit_close_next_endpoint ends the removal. Otherwise the removal ends here. The s_unit stays with the socket until the
 // title unmounts it.
 // @retail 0x409df4
 void __stdcall memory_unit_detach(c_node *node)
 {
 	s_unit_socket *socket = (s_unit_socket *)node->get_extension();
 	s_unit *unit = socket->unit;
-	if (unit != 0 && !(unit->flags & k_unit_free))
+	if (unit != 0 && !(unit->flags & k_unit_empty))
 	{
 		unit->flags |= k_unit_removed;
 		memory_unit_begin_close(unit);
@@ -209,8 +211,8 @@ void __stdcall memory_unit_detach(c_node *node)
 	}
 }
 
-// Unmounts the memory unit in a socket: closes its endpoints, waits for that and frees its s_unit. If it was taken out, the
-// endpoints may be closed already. There must be a mounted one, which is not checked.
+// Unmounts the memory unit in a socket: closes its endpoints, waits for that and frees its s_unit. If the memory unit was taken
+// out, the endpoints may be closed already. It does not check that one is mounted.
 // @retail 0x409e29
 void __stdcall memory_unit_unmount(dword port, dword socket_index)
 {
@@ -233,9 +235,9 @@ void __stdcall memory_unit_unmount(dword port, dword socket_index)
 }
 
 // Mounts the memory unit in a socket: takes an s_unit for it, opens its endpoints and writes the name of its device object into
-// `name`, whose buffer must have room for 13 characters. Returns 0 or a status of the kernel: STATUS_NO_MEMORY if as many as
-// possible are mounted already, STATUS_DEVICE_NOT_CONNECTED if there is no memory unit, or the error of an endpoint; then
-// everything is undone. It does not check whether the memory unit is mounted already.
+// `name`, whose buffer must have room for 13 characters. Returns 0 or a status of the kernel: STATUS_NO_MEMORY if no s_unit is
+// free, STATUS_DEVICE_NOT_CONNECTED if there is no memory unit, or the error of an endpoint; then everything is undone. It does
+// not check whether the memory unit is mounted already.
 // @retail 0x409e96
 long __stdcall memory_unit_mount(dword port, dword socket_index, STRING *name)
 {
@@ -296,8 +298,8 @@ long __stdcall memory_unit_mount(dword port, dword socket_index, STRING *name)
 	return result;
 }
 
-// Fills the table of the driver object with the kernel's refusal for all kinds of requests that memory units do not support.
-// The supported ones, reading, writing and control requests, stand in the table from the start.
+// Fills in the driver object of the memory units: requests of the kinds that they do not support go to the function with which
+// the kernel refuses a request. The entries for reading, writing and control requests are in the table from the start.
 // @retail 0x40a04a
 void __stdcall memory_unit_init_driver()
 {

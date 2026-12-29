@@ -1,12 +1,11 @@
-// Memory units: the disk requests of the kernel. They come in through memory_unit_queue_request; when their turn comes, the
-// kernel calls memory_unit_start_request, which hands them to memory_unit_control or memory_unit_read_write.
-// A memory unit can write only whole erase blocks. So a write is cut into the whole blocks, which are written first, and what
-// is left of a block at each end. For such a part the rest of its block is read into the shared block g_unit_globals.block, and
-// then the whole block is written. memory_unit_begin_partial_write leads to one of these two:
+// Memory units: the disk requests of the kernel. They come in through memory_unit_queue_request. When it is the turn of one, the
+// kernel calls memory_unit_start_request, which hands it to memory_unit_control or memory_unit_read_write.
+// A memory unit can write only whole erase blocks. So a write is cut up: the whole blocks in it are written first, then the part
+// of a block at each end. For such a part the rest of its block is read into the shared block, g_unit_globals.block, and then the
+// block is written as a whole. memory_unit_begin_partial_write starts one of these two:
 //   memory_unit_partial_write_step   the write has a part of a first block, of a last block, or of both
-//   memory_unit_small_write_step     it lies inside one block, with something to keep in front of it and behind it
-// There is only one shared block. The writes that need it stand in the list g_unit_globals.waiting, and the first of them has
-// it.
+//   memory_unit_small_write_step     the write lies inside one block, and there is something to keep in front of it and behind it
+// There is only one shared block. The writes that need it are in the list g_unit_globals.waiting, and the first of them has it.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
@@ -29,9 +28,6 @@ struct s_capacity                 // as the memory unit sends it, high byte firs
 };
 CHECK_SIZE(s_capacity, 0x8);
 
-struct s_verify { LARGE_INTEGER offset; dword length; };    // the range that a request wants verified, in bytes
-CHECK_SIZE(s_verify, 0x10);
-
 #define k_mark_bytes sizeof(k_corrupt_mark)
 #define k_mark_words (k_mark_bytes / sizeof(dword))
 #define MARK ((const dword *)k_corrupt_mark)
@@ -45,11 +41,9 @@ CHECK_SIZE(s_verify, 0x10);
 
 #define k_read_write_time 8               // transfer.timeout_10ms: 80 ms
 #define k_capacity_time 10                // 100 ms
-#define k_verify_time 100                 // 1 s, for each whole 64 KB. As in the original a smaller range gets no time at all
+#define k_verify_time 100                 // 1 s for each whole 64 KB. As in the original a smaller range gets no time at all
 
-#define k_io_complete_address 0x80        // s_io_stack::flags: buffer_offset is an address and not an offset in the caller's buffer
-
-// Steps of a partial write: a number in the high four bits of s_unit::flags (k_unit_step). Each is the one that is going on.
+// Steps of a partial write: a number in the high four bits of s_unit::flags (k_unit_step), the step that is going on.
 #define k_one_step 0x10000000
 #define k_step_waits (1 * k_one_step)           // for the shared block
 // of memory_unit_partial_write_step
@@ -64,8 +58,8 @@ CHECK_SIZE(s_verify, 0x10);
 #define k_inside_write (4 * k_one_step)
 #define k_inside_done (5 * k_one_step)
 
-// Ends a write that needed the shared block: gives that to the next one, completes the request and has the kernel start the
-// next one.
+// Ends a write that needed the shared block: completes the request, starts the next write that waits for the shared block, and
+// has the kernel start the next request of this memory unit.
 __forceinline void finish_partial_write(s_unit *unit, IRP *irp, s_io_stack *stack, long status)
 {
 	unit->flags &= ~k_unit_step;
@@ -77,8 +71,8 @@ __forceinline void finish_partial_write(s_unit *unit, IRP *irp, s_io_stack *stac
 	IoStartNextPacket(unit->device);
 }
 
-// Sends the command of unit->transfer for the bytes from `offset` on; transfer.length tells how many. (The length is read
-// through `unit` only for the compiler.)
+// Sends the command of unit->transfer for transfer.length bytes from `offset` on. (The length is read through `unit` only for the
+// compiler.)
 __forceinline void run_transfer(s_unit *unit, dword offset)
 {
 	s_transfer *transfer = &unit->transfer;
@@ -87,8 +81,9 @@ __forceinline void run_transfer(s_unit *unit, dword offset)
 	memory_unit_run_command(unit);
 }
 
-// Puts a disk request into the queue of the memory unit and returns STATUS_PENDING. The kernel calls this through the table of
-// the driver object. If the memory unit was taken out, the request is completed at once with STATUS_DEVICE_NOT_CONNECTED.
+// Puts a disk request into the queue of the memory unit and returns STATUS_PENDING. If the memory unit was taken out, the
+// request is completed at once, and the result is STATUS_DEVICE_NOT_CONNECTED. The kernel calls this through the table of the
+// driver object.
 // @retail 0x40b676
 long __stdcall memory_unit_queue_request(DEVICE_OBJECT *device, IRP *irp)
 {
@@ -110,7 +105,8 @@ long __stdcall memory_unit_queue_request(DEVICE_OBJECT *device, IRP *irp)
 	return result;
 }
 
-// Completes the current disk request with `status` and has the kernel start the next one. After an error it counts as 0 bytes.
+// Completes the current disk request with `status` and has the kernel start the next one. The number of bytes that the request
+// reports is transfer.length, or 0 after an error.
 // @retail 0x40b6d0
 void __stdcall memory_unit_finish_request(s_unit *unit, long status)
 {
@@ -124,9 +120,9 @@ void __stdcall memory_unit_finish_request(s_unit *unit, long status)
 	IoStartNextPacket(unit->device);
 }
 
-// Completes a request for the geometry or the partition when the memory unit has told its capacity: works out both, notes them
-// for later requests and answers. Ends the request with STATUS_UNRECOGNIZED_VOLUME if the capacity makes no sense, or with the
-// error of the command.
+// Completes a request for the geometry or the partition when the capacity of the memory unit has arrived: works out both, notes
+// them for later requests and gives the answer. If the capacity makes no sense, the request ends with STATUS_UNRECOGNIZED_VOLUME;
+// if the command has failed, with its error.
 // @retail 0x40b783
 void __stdcall memory_unit_capacity_read(s_unit *unit, long status)
 {
@@ -190,13 +186,14 @@ void __stdcall memory_unit_capacity_read(s_unit *unit, long status)
 	IoStartNextPacket(unit->device);
 }
 
-// Has the memory unit check a range of its blocks by itself; no data moves. The disk request gives the address of the range.
+// Tells the memory unit to check a range of its blocks by itself; no data is moved. The disk request has a pointer to the range,
+// an s_verify.
 // @retail 0x40b969
 void __fastcall memory_unit_verify(s_unit *unit, IRP *irp)
 {
 	s_transfer *transfer = &unit->transfer;
-	s_verify *verify = *(s_verify **)&STACK(irp)->buffer_offset;
-	transfer->command.code[0] = k_scsi_verify;    // without effect, because it is cleared below; the bytes ask for it
+	s_verify *verify = STACK(irp)->verify;
+	transfer->command.code[0] = k_scsi_verify;    // without effect, because it is cleared below; only for the compiler
 	dword block = (dword)(verify->offset.QuadPart >> unit->block_shift);
 	dword blocks = verify->length >> unit->block_shift;
 	transfer->buffer = 0;
@@ -212,9 +209,9 @@ void __fastcall memory_unit_verify(s_unit *unit, IRP *irp)
 	memory_unit_run_command(unit);
 }
 
-// Completes a read. If a sector begins with k_corrupt_mark, its data was lost by an earlier write: the mark is overwritten with
-// "FAIL" again and again, and the read ends with STATUS_DATA_ERROR if it went well otherwise. The caller's memory may be write
-// protected, so that is lifted for the moment.
+// Completes a read. If a sector begins with k_corrupt_mark, its data was lost in an earlier write: the mark is overwritten with
+// the word "FAIL", over and over, and the read ends with STATUS_DATA_ERROR unless it has failed anyway. If the caller's memory is
+// write protected, the protection is lifted for that moment.
 // @retail 0x40b9ea
 void __stdcall memory_unit_read_done(s_unit *unit, long status)
 {
@@ -251,10 +248,10 @@ void __stdcall memory_unit_read_done(s_unit *unit, long status)
 	memory_unit_finish_request(unit, status);
 }
 
-// Does the next step of a write that has a part of a first or a last erase block; the step before is over with `status`. For
-// each of the two: reads what is to be kept of the block, then writes the block with that and the new data. An end where the
-// write has only whole blocks is left out. If the old data cannot be read (STATUS_DATA_ERROR), it is marked as corrupt and
-// written like that; any other error ends the request.
+// Does the next step of a write that has a part of a first or a last erase block. `status` is the result of the step before. For
+// each of the two parts this reads what is to be kept of the block, then writes the block with that and the new data. An end at
+// which the write has only whole blocks is left out. If the old data cannot be read (STATUS_DATA_ERROR), it is marked as
+// corrupt and written like that; any other error ends the request.
 // @retail 0x40bab8
 void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 {
@@ -303,7 +300,7 @@ void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 			transfer->direction = k_unit_direction_out | k_unit_shared_ends;
 			transfer->buffer_to = unit->last_part;
 			transfer->command.code[0] = k_scsi_write;
-			transfer->buffer = (byte *)(stack->buffer_offset - unit->last_part + stack->length);
+			transfer->buffer = stack->buffer - unit->last_part + stack->length;
 			transfer->length = unit->erase_block_bytes;
 			offset = stack->offset - unit->last_part + stack->length;
 		}
@@ -314,7 +311,7 @@ void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 			transfer->buffer_from = transfer->length;    // as much as was read
 			transfer->direction = k_unit_direction_out | k_unit_shared_ends;
 			transfer->buffer_to = unit->erase_block_bytes;
-			transfer->buffer = (byte *)stack->buffer_offset;
+			transfer->buffer = stack->buffer;
 			transfer->length = unit->erase_block_bytes;
 			transfer->command.code[0] = k_scsi_write;
 			offset = stack->offset - transfer->buffer_from;
@@ -336,9 +333,9 @@ void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 	run_transfer(unit, offset);
 }
 
-// Does the next step of a write that lies inside one erase block; the step before is over with `status`. Reads what is in front
-// of the new data, then what is behind it, both into the shared block, and writes the whole block. If old data cannot be read
-// (STATUS_DATA_ERROR), it is marked as corrupt and written like that; any other error ends the request.
+// Does the next step of a write that lies inside one erase block. `status` is the result of the step before. The steps read what
+// is in front of the new data, then what is behind it, both into the shared block, and write the whole block. If old data
+// cannot be read (STATUS_DATA_ERROR), it is marked as corrupt and written like that; any other error ends the request.
 // @retail 0x40bc9e
 void __stdcall memory_unit_small_write_step(s_unit *unit, long status)
 {
@@ -369,7 +366,7 @@ void __stdcall memory_unit_small_write_step(s_unit *unit, long status)
 			transfer->direction = k_unit_direction_out | k_unit_shared_ends;
 			transfer->buffer_from = unit->erase_block_bytes - unit->first_part;
 			transfer->buffer_to = unit->erase_block_bytes - unit->behind;
-			transfer->buffer = (byte *)stack->buffer_offset;
+			transfer->buffer = stack->buffer;
 			unit->transfer.length = unit->erase_block_bytes;
 			offset = stack->offset - transfer->buffer_from;
 		}
@@ -399,13 +396,13 @@ void __stdcall memory_unit_small_write_step(s_unit *unit, long status)
 	run_transfer(unit, offset);
 }
 
-// Asks the memory unit for its capacity and returns STATUS_PENDING; memory_unit_capacity_read completes the request. Returns
-// STATUS_INSUFFICIENT_RESOURCES if there is no memory for the answer. The second parameter is not used.
+// Asks the memory unit for its capacity and returns STATUS_PENDING; memory_unit_capacity_read then completes the request.
+// Returns STATUS_INSUFFICIENT_RESOURCES if there is no memory for the answer. The second parameter is not used.
 // @retail 0x40be19
 long __fastcall memory_unit_read_capacity(s_unit *unit, IRP *)
 {
 	s_transfer *transfer = &unit->transfer;
-	void *capacity = ExAllocatePoolWithTag(sizeof(s_capacity), '__UM');
+	void *capacity = ExAllocatePoolWithTag(sizeof(s_capacity), k_pool_tag_memory_units);
 	if (capacity == 0)
 	{
 		unit->irp->IoStatus.Information = 0;
@@ -423,9 +420,9 @@ long __fastcall memory_unit_read_capacity(s_unit *unit, IRP *)
 	return STATUS_PENDING;
 }
 
-// Puts a write into the list of those that need the shared block, once its whole blocks are written, or if it has none. If the
-// shared block is free the first step begins at once, else memory_unit_start_next_partial_write gets to it. If writing the
-// whole blocks has failed, `status` is an error, and the request ends with it.
+// Puts a write into the list of those that need the shared block, after its whole blocks were written or because it has none. If
+// the shared block is free, the first step begins at once; otherwise memory_unit_start_next_partial_write starts it later.
+// `status` is the result of writing the whole blocks; the request ends with it if it is an error.
 // @retail 0x40be76
 void __stdcall memory_unit_begin_partial_write(s_unit *unit, long status)
 {
@@ -459,8 +456,8 @@ void __stdcall memory_unit_begin_partial_write(s_unit *unit, long status)
 	}
 }
 
-// Answers a request for the partition or the geometry, or starts to verify a range. If the capacity of the memory unit is not
-// known yet, it is asked first. Any other control request ends with STATUS_INVALID_DEVICE_REQUEST.
+// Answers a request for the partition or the geometry, or starts to verify a range. For the first two the memory unit is asked
+// for its capacity if that is not known yet. Any other control request ends with STATUS_INVALID_DEVICE_REQUEST.
 // @retail 0x40bf18
 void __stdcall memory_unit_control(s_unit *unit, IRP *irp)
 {
@@ -512,8 +509,9 @@ void __stdcall memory_unit_control(s_unit *unit, IRP *irp)
 }
 
 // Starts a read or a write. The request must consist of whole sectors and must not reach beyond the end of the memory unit,
-// else it ends with STATUS_INVALID_PARAMETER; one for 0 bytes ends with a success. Of a write this starts the whole erase
-// blocks and notes the parts at its ends, see the head of this file.
+// otherwise it ends with STATUS_INVALID_PARAMETER. As long as the capacity is not known, that happens to each request with data. A
+// request for 0 bytes ends with a success. Of a write only the whole erase blocks are started here; the parts at its ends are
+// noted, see the head of this file.
 // @retail 0x40bfe8
 void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 {
@@ -530,10 +528,10 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 	else
 	{
 		if (stack->flags & k_io_complete_address)
-			buffer = (byte *)stack->buffer_offset;
+			buffer = stack->buffer;
 		else
 			buffer = (byte *)irp->UserBuffer + stack->buffer_offset;
-		stack->buffer_offset = (dword)buffer;
+		stack->buffer = buffer;
 	}
 	if (buffer == 0)
 	{
@@ -600,8 +598,8 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 	memory_unit_run_command(unit);
 }
 
-// Starts the next disk request of a memory unit when the kernel says so. If the console is about to be restarted or switched
-// off, the request ends with STATUS_REQUEST_ABORTED.
+// Starts a disk request of a memory unit; the kernel calls this when it is the turn of the request. If the console is about to be
+// restarted or switched off, the request ends with STATUS_REQUEST_ABORTED.
 // @retail 0x40c178
 void __stdcall memory_unit_start_request(DEVICE_OBJECT *device, IRP *irp)
 {
