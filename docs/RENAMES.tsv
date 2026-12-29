@@ -1119,7 +1119,7 @@ address	name	file	former file
 0x33f910	rate_control_superframe_bits	xvoice/speech_rate_control.c	xvoice/33f3aa.c
 0x33fab3	rate_control_adjust_levels	xvoice/speech_rate_control.c	xvoice/33f3aa.c
 0x33fe36	encoder_keep_last_superframe	xvoice/speech_rate_control.c	xvoice/33f3aa.c
-0x33fe5c	encoder_music_buffer_room	xvoice/speech_rate_control.c	xvoice/33f3aa.c
+0x33fe5c	encoder_update_music_buffer_bytes	xvoice/speech_rate_control.c	xvoice/33f3aa.c
 0x33ff42	rate_control_expected_bits	xvoice/speech_rate_control.c	xvoice/33f3aa.c
 0x33ffbb	rate_control_choose_modes	xvoice/speech_rate_control.c	xvoice/33f3aa.c
 0x34077e	encoder_cut_superframes	xvoice/speech_rate_control.c	xvoice/34077e.c
@@ -1311,7 +1311,7 @@ address	name	file	former file
 0x34d60e	encoder_try_next_mode	xvoice/speech_modes.c	xvoice/34d4e1.c
 0x34d66d	encoder_list_modes	xvoice/speech_modes.c	xvoice/34d4e1.c
 0x34dc2e	search_code_frame	xvoice/speech_code_frame.c	xvoice/34dc2e.c
-0x34e7b7	weighting_zero_input	xvoice/speech_weighting.c	xvoice/34e7b7.c
+0x34e7b7	weighting_apply	xvoice/speech_weighting.c	xvoice/34e7b7.c
 0x34e8c4	weighting_undo	xvoice/speech_weighting.c	xvoice/34e7b7.c
 0x34e98a	weighting_impulse_response	xvoice/speech_weighting.c	xvoice/34e7b7.c
 0x34ea44	search_make_residual	xvoice/speech_weighting.c	xvoice/34e7b7.c

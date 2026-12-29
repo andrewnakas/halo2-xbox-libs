@@ -1,4 +1,4 @@
-// Chat codec: finds the peaks of a spectrum.
+// Chat codec: finds the peaks of a spectrum: spectrum_find_peaks for the envelope, peaks_select for the pitch.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
@@ -6,21 +6,23 @@ double ceil(double);
 void *memcpy(void *, const void *, unsigned int);
 void *memset(void *, int, unsigned int);
 
-#define k_low_levels 97                  // values of the spectrum in which peaks_select looks, up to 1500 Hz
-#define k_max_low_peaks 48
-#define k_no_peak 0x7fff                 // a place behind all others, for the loops of pitch_rate
+#define k_no_peak 0x7fff                 // a place after all others, for the loops of pitch_rate
+#define k_short_order 6                  // the envelope of peaks_select is made with transforms of 2^6 = 64 values
+#define k_short_circle 64
+#define k_most_order 7                   // of its filter
 
-// Finds the peaks of a spectrum with their exact frequencies, at most 100. `envelope` gets the energies. If there are fewer
-// than four, 36 at equal distances are taken.
+// Finds the peaks of a spectrum, at most 100, with their height and their place between the 256 frequencies, from a parabola
+// through each peak and its neighbors. `envelope` gets the energies. If there are fewer than four peaks, 36 places at equal
+// distances are taken.
 // @retail 0x34a900
-void spectrum_find_peaks(const float *magnitude, const float *phase, float *envelope, float *heights, float *frequencies, int *count)
+void spectrum_find_peaks(const float *real, const float *imaginary, float *envelope, float *heights, float *frequencies, int *count)
 {
-	int peaks[100];
+	int peaks[k_max_peaks];
 	float frequency;
 	int i, at;
 
-	spectrum_energies(magnitude, phase, 256, envelope);
-	peaks_pick(envelope, 0, 256, 100, peaks, count);
+	spectrum_energies(real, imaginary, k_spectrum_size, envelope);
+	peaks_pick(envelope, 0, k_spectrum_size, k_max_peaks, peaks, count);
 	for (i = 0; i < *count; i++)
 	{
 		at = peaks[i];
@@ -41,7 +43,8 @@ void spectrum_find_peaks(const float *magnitude, const float *phase, float *enve
 	}
 }
 
-// The places of the values that are larger than their neighbours, at most `limit`.
+// Finds the places of the values that are larger than their right neighbor and not smaller than their left one, between
+// `from` and `to`, at most `limit`. `count` gets their number.
 // @retail 0x357d90
 void peaks_pick(const float *values, int from, int to, int limit, int *peaks, int *count)
 {
@@ -62,13 +65,14 @@ void peaks_pick(const float *values, int from, int to, int limit, int *peaks, in
 	*count = number;
 }
 
-// The autocorrelation of a spectrum of energies, from 32 of its values.
+// Makes the autocorrelation, `order` + 1 values, that belongs to a spectrum of `count` energies, from 31 of them at equal
+// distances.
 // @retail 0x3568b0
-static void spectrum_to_correlation(const float *magnitudes, int count, float *correlation, int order)
+static void spectrum_to_correlation(const float *energies, int count, float *correlation, int order)
 {
-	float data[66];
+	float data[k_short_circle + 2];
 	float width = count / 32.0f;
-	int step = round_to_int(width * 32768.0f);
+	int step = TO_FIXED(width);
 	int n, i;
 
 	data[0] = 0.0f;
@@ -76,68 +80,71 @@ static void spectrum_to_correlation(const float *magnitudes, int count, float *c
 	n = 2;
 	for (i = 1; i < 32; i++)
 	{
-		data[n++] = magnitudes[(i * step + 0x4000) >> 15];
+		data[n++] = energies[ROUND_FIXED(i * step)];
 		data[n++] = 0.0f;
 	}
 	data[n++] = 0.0f;
 	data[n] = 0.0f;
-	fft_inverse(data, 6, k_fft_divide_inverse);
+	fft_inverse(data, k_short_order, k_fft_divide_inverse);
 	memcpy(correlation, data, (order + 1) * sizeof(float));
 }
 
-// What a prediction filter leaves of each value of the spectrum, as energy.
+// The energy of the complex value at `at`.
+#define TAKE_ENERGY \
+	value = data[at]; \
+	envelope[i] = value * value; \
+	value = data[at + 1]; \
+	envelope[i] += value * value;
+
+// Tells what a prediction filter leaves of the energy at each of `count` places of the spectrum: `envelope` gets the factors. They
+// are small where the filter has its resonances.
 // @retail 0x356aa0
 static void filter_get_response(const float *filter, int order, float *envelope, int count)
 {
-	float data[66];
+	float data[k_short_circle + 2];
 	int step, i, at;
 	float value, width;
 	int used;
 
 	memcpy(data, filter, (order + 1) * sizeof(float));
 	used = order + 1;
-	memset(&data[used], 0, (66 - used) * sizeof(float));
-	fft_forward(data, 6);
+	memset(&data[used], 0, (k_short_circle + 2 - used) * sizeof(float));
+	fft_forward(data, k_short_order);
 	width = 32.0f / count;
-	step = round_to_int(width * 32768.0f);
+	step = TO_FIXED(width);
 	for (i = 0; i < count - 1; i++)
 	{
-		at = ((i * step + 0x4000) >> 15) * 2;
-		value = data[at];
-		envelope[i] = value * value;
-		value = data[at + 1];
-		envelope[i] += value * value;
+		at = ROUND_FIXED(i * step) * 2;
+		TAKE_ENERGY
 	}
-	at = ((i * step + 0x4000) >> 15) * 2;
-	if (at >= 64)
+	at = ROUND_FIXED(i * step) * 2;
+	if (at >= k_short_circle)
 		envelope[i] = envelope[i - 1];
 	else
 	{
-		value = data[at];
-		envelope[i] = value * value;
-		value = data[at + 1];
-		envelope[i] += value * value;
+		TAKE_ENERGY
 	}
 }
 
-// Finds the peaks that stand out from a smooth envelope of order 7 at most, among the first `count` values. Four times k_no_peak
-// follows behind the last one. `value` is the largest value of the spectrum; peaks far below it do not count.
+// Finds the peaks among the first 97 values of the spectrum, and keeps those below place `count` that stand out from a smooth
+// envelope, that of a short prediction filter. `peaks` gets their places and after the last one four times k_no_peak, for
+// pitch_rate; `peak_count` gets their number. `value` is the largest energy of the spectrum; peaks far below it do not count.
 // @retail 0x356cd0
-void peaks_select(const float *magnitudes, int count, int *peaks, int *peak_count, float value)
+void peaks_select(const float *energies, int count, int *peaks, int *peak_count, float value)
 {
 	float envelope[k_low_levels];
-	float reflections[7];
-	float correlation[8];
-	float filter[7];
+	float reflections[k_most_order];
+	float correlation[k_most_order + 1];
+	float filter[k_most_order];                // one too few for order 7; but with `count` up to 97 the order is at most 6
 	float error, minimum;
 	int order, i, n, at;
 
-	peaks_pick(magnitudes, 0, k_low_levels, k_max_low_peaks, peaks, peak_count);
-	order = (int)ceil(count * 0.052083332f);
-	if (order > 7)
-		order = 7;
-	spectrum_to_correlation(magnitudes, count, correlation, order);
-	correlation[0] *= 1.000000954f;
+	peaks_pick(energies, 0, k_low_levels, k_max_low_peaks, peaks, peak_count);
+	order = (int)ceil(count * 0.052083332f);   // 5 / 96
+	if (order > k_most_order)
+		order = k_most_order;
+	spectrum_to_correlation(energies, count, correlation, order);
+	correlation[0] *= 1.000000954f;            // as if a trace of noise were added: the filter stays stable
 	filter_from_correlation(correlation, order, filter, reflections, &error);
 	filter_widen(filter, filter, order, 0.98f);
 	filter_get_response(filter, order, envelope, count);
@@ -147,7 +154,8 @@ void peaks_select(const float *magnitudes, int count, int *peaks, int *peak_coun
 	for (i = 0; i < *peak_count; i++)
 	{
 		at = peaks[i];
-		if (at < count && envelope[at] * magnitudes[at] >= error && magnitudes[at] > minimum)
+		// the envelope is `error` divided by envelope[at]: a peak must have a fifth of it
+		if (at < count && envelope[at] * energies[at] >= error && energies[at] > minimum)
 			peaks[n++] = at;
 	}
 	peaks[n] = k_no_peak;

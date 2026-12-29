@@ -1,4 +1,5 @@
-// Makes and frees an encoder: begin with speech_encoder_create, then speech_encoder_set_up, which gives it its format and all buffers.
+// Makes and frees an encoder: begin with speech_encoder_create, then speech_encoder_set_up, which gives it its format, all
+// buffers and the start values.
 // @flags /O1 /Oi
 // @symbol __CIexp 0x372ffc
 #include "wmav_lib.h"
@@ -9,22 +10,30 @@ double exp(double);
 
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define k_history_samples 0x400                           // samples kept in front of the encoder's input
+#define k_first_pitch_seconds 0.005f                      // the pitch before the first part: 200 Hz
+#define k_spare_output 0x600                              // samples of the output buffer after the packet; what for, is not known
 #define FREE(p) if (p) speech_free(p)
 
-int encoder_make_mode_codes(void *table, const s_wmav_mode_bits *modes, dword samples_per_second);
+// Allocates a buffer of the encoder; without memory the function ends.
+#define ALLOCATE(buffer, size) \
+	encoder->buffer = speech_allocate(size); \
+	if (encoder->buffer == 0) \
+		return k_wmav_no_memory;
+
+HRESULT encoder_make_mode_codes(void *table, const s_wmav_mode_bits *modes, dword samples_per_second);
 void lsf_to_lpc(float *lsf, float *filter, int order);
 void search_memory_init(void *memory, word order);
 HRESULT rate_control_init(s_wmav_encoder *encoder);
-int pitch_analysis_init(s_wmav_pitch_analysis *pitch, dword samples_per_second, word samples, word parts, int mode, dword filtered_count, int step, word max_lag);
-void part_analysis_init(s_wmav_part *part, s_wmav_pitch_analysis *pitch, dword samples_per_second, word min_lag, int step);
+HRESULT pitch_analysis_init(s_wmav_pitch_analysis *analysis, dword samples_per_second, word samples, word parts, int mode, dword filtered_count, int step, word max_lag);
+void part_analysis_init(s_wmav_part *part, s_wmav_pitch_analysis *analysis, dword samples_per_second, word min_lag, int step);
 void fourier_transform_real();
 void fourier_inverse_real();
-void pitch_analysis_free(s_wmav_pitch_analysis *pitch);
+void pitch_analysis_free(s_wmav_pitch_analysis *analysis);
 
 extern const word g_encoder_mode_count;
 
-// Allocates an encoder, all zero. k_wmav_bad_argument without a place for the pointer, k_wmav_no_memory; speech_encoder_set_up must
-// follow.
+// Allocates an encoder, clears it and gives it both Fourier transforms; speech_encoder_set_up must follow.
+// k_wmav_bad_argument if `out` is null, k_wmav_no_memory if there is no room.
 // @retail 0x337f15
 HRESULT __stdcall speech_encoder_create(s_wmav_encoder **out)
 {
@@ -43,9 +52,12 @@ HRESULT __stdcall speech_encoder_create(s_wmav_encoder **out)
 	return k_wmav_ok;
 }
 
-// Gives a new encoder its format, buffers and start values. k_wmav_bad_format for a format that the tables do not have, k_wmav_no_memory
-// (k_wmav_fail for the first three buffers), k_wmav_fail for an encoder that is set up already. After a failure what is allocated stays
-// with the encoder, and speech_encoder_delete frees it.
+// Gives a new encoder its format, buffers and start values. k_wmav_bad_format for a format that speech_check_format does not
+// accept; k_wmav_no_memory if a buffer cannot be allocated, but k_wmav_fail for the first three; k_wmav_fail for a null pointer,
+// for an encoder that was set up before, or if the steps of the post filter, the mode codes or the rate control make no sense.
+// As in the original `ready` is set at once, so after any error a second try fails too, and only speech_encoder_delete is left;
+// but that frees the encoder safely only if `superframes` and `time_stamps` were allocated before the error, since it moves
+// both back by one entry in any case.
 // @retail 0x337f67
 HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 {
@@ -58,7 +70,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 
 	if (encoder == 0 || format == 0 || encoder->ready)
 		return k_wmav_fail;
-	// no buffer yet, for speech_encoder_delete
+	// 1. No buffer yet, for speech_encoder_delete
 	encoder->ready = 1;
 	encoder->raw_input_buffer = 0;
 	encoder->input_buffer = 0;
@@ -88,7 +100,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	encoder->unused_music_values = 0;
 	encoder->mode_bits = 0;
 	encoder->time_stamps = 0;
-	// the format
+	// 2. The format, the settings of the post filter, and the widths of the numbers in a packet's head
 	if (speech_check_format(format))
 		return k_wmav_bad_format;
 	rate = speech_find_rate(format->samples_per_second, format->channels, format->bytes_per_second);
@@ -112,8 +124,8 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		encoder->filter_order = 16;
 	else
 		encoder->filter_order = 10;
-	encoder->prediction_kind = (word)((format->flags >> 13) & 1);
-	encoder->mean_kind = (word)((format->flags >> 14) & 1);
+	encoder->prediction_kind = (word)((format->flags >> k_wmav_prediction_bit) & 1);
+	encoder->mean_kind = (word)((format->flags >> k_wmav_mean_bit) & 1);
 	if (format->flags & k_wmav_flag_post_filter)
 	{
 		encoder->post_filter_enabled = 1;
@@ -143,15 +155,14 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 			else
 				return k_wmav_fail;
 		}
-		encoder->post_filter_shape = (word)((format->flags >> 2) & 0xf);
+		encoder->post_filter_shape = (word)((format->flags >> k_wmav_shape_bit) & 0xf);
 		encoder->post_filter_tilt = (format->flags & k_wmav_flag_tilt) == k_wmav_flag_tilt;
-		encoder->post_filter_high_pass = (byte)((format->flags >> 7) & 0xf);
+		encoder->post_filter_high_pass = (byte)((format->flags >> k_wmav_high_pass_bit) & 0xf);
 	}
 	else
 		encoder->post_filter_enabled = 0;
 	encoder->post_filter_unused = 127.0f / format->samples_per_second * 100.0f;
 	encoder->post_filter_overlap_left = 0;
-	// widths of the numbers in a packet's head
 	encoder->packet_number_width = 4;
 	encoder->joint_lsf_width = 1;
 	encoder->end_bit_width = 1;
@@ -160,7 +171,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	encoder->header_bits = encoder->superframe_count_width + encoder->left_bits_width + encoder->packet_number_width + encoder->joint_lsf_width;
 	encoder->wants_output = 1;
 	encoder->state = k_encoder_new;
-	// the input, three times: as it came, faded at music, and filtered; each with a history in front
+	// 3. The input, three times: as it came, faded where music and speech meet, and filtered. Each has a history in front
 	encoder->packet_samples = encoder->frame_samples * encoder->packet_superframes * encoder->superframe_frames;
 	encoder->history = k_history_samples;
 	encoder->input_size = encoder->packet_samples + encoder->lookahead_samples + encoder->history;
@@ -186,25 +197,16 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		encoder->filtered_buffer[i] = 0.0f;
 	memset(encoder->high_pass_state, 0, sizeof(encoder->high_pass_state));
 	encoder->filtered = encoder->filtered_buffer + encoder->history;
-	// the linear prediction: a filter, its line spectral frequencies and so on for each frame
+	// 4. The linear prediction: for each frame a filter, its reflection coefficients and its line spectral frequencies, and the filter and the
+	// frequencies once more as the decoder will know them (quantized)
 	encoder->lag_window_bandwidth = rate->analysis->lag_window_bandwidth;
 	encoder->order = encoder->filter_order;
 	encoder->window_size = rate->analysis->window_size;
-	encoder->filters = speech_allocate(encoder->superframe_frames * sizeof(float *));
-	if (encoder->filters == 0)
-		return k_wmav_no_memory;
-	encoder->quantized_filters = speech_allocate(encoder->superframe_frames * sizeof(float *));
-	if (encoder->quantized_filters == 0)
-		return k_wmav_no_memory;
-	encoder->reflections = speech_allocate(encoder->superframe_frames * sizeof(float *));
-	if (encoder->reflections == 0)
-		return k_wmav_no_memory;
-	encoder->quantized_lsfs = speech_allocate(encoder->superframe_frames * sizeof(float *));
-	if (encoder->quantized_lsfs == 0)
-		return k_wmav_no_memory;
-	encoder->lsfs = speech_allocate(encoder->superframe_frames * sizeof(float *));
-	if (encoder->lsfs == 0)
-		return k_wmav_no_memory;
+	ALLOCATE(filters, encoder->superframe_frames * sizeof(float *))
+	ALLOCATE(quantized_filters, encoder->superframe_frames * sizeof(float *))
+	ALLOCATE(reflections, encoder->superframe_frames * sizeof(float *))
+	ALLOCATE(quantized_lsfs, encoder->superframe_frames * sizeof(float *))
+	ALLOCATE(lsfs, encoder->superframe_frames * sizeof(float *))
 	for (i = 0; i < encoder->superframe_frames; i++)
 	{
 		encoder->filters[i] = 0;
@@ -215,23 +217,14 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	}
 	for (i = 0; i < encoder->superframe_frames; i++)
 	{
-		encoder->filters[i] = speech_allocate(encoder->filter_order * sizeof(float));
-		if (encoder->filters[i] == 0)
-			return k_wmav_no_memory;
-		encoder->quantized_filters[i] = speech_allocate(encoder->filter_order * sizeof(float));
-		if (encoder->quantized_filters[i] == 0)
-			return k_wmav_no_memory;
-		encoder->reflections[i] = speech_allocate(encoder->filter_order * sizeof(float));
-		if (encoder->reflections[i] == 0)
-			return k_wmav_no_memory;
-		encoder->quantized_lsfs[i] = speech_allocate(encoder->filter_order * sizeof(float));
-		if (encoder->quantized_lsfs[i] == 0)
-			return k_wmav_no_memory;
-		encoder->lsfs[i] = speech_allocate(encoder->filter_order * sizeof(float));
-		if (encoder->lsfs[i] == 0)
-			return k_wmav_no_memory;
+		ALLOCATE(filters[i], encoder->filter_order * sizeof(float))
+		ALLOCATE(quantized_filters[i], encoder->filter_order * sizeof(float))
+		ALLOCATE(reflections[i], encoder->filter_order * sizeof(float))
+		ALLOCATE(quantized_lsfs[i], encoder->filter_order * sizeof(float))
+		ALLOCATE(lsfs[i], encoder->filter_order * sizeof(float))
 	}
-	// a Hamming window; the lag window is a Gaussian that widens the peaks of the spectrum by lag_window_bandwidth
+	// The window of the samples is a Hamming window; the one of the autocorrelation is a Gaussian that widens the peaks of the spectrum by
+	// lag_window_bandwidth
 	for (i = 0; i < (int)encoder->window_size; i++)
 		encoder->window[i] = 0.54f - 0.46f * (float)cos(2 * i * 3.141592741f / encoder->window_size);
 	for (i = 1; i < encoder->filter_order + 1; i++)
@@ -240,18 +233,18 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 
 		encoder->lag_window[i] = (float)exp(x * x * -0.5);
 	}
-	// a little noise, so that the filter stays stable
+	// as if a little noise were added, so that the filter stays stable
 	encoder->lag_window[0] = 1.00003f;
 	for (i = 0; i < encoder->filter_order; i++)
 		encoder->last_quantized_lsf[i] = encoder->last_lsf[i] = (float)(i + 1) / (float)(encoder->order * 2 + 2);
 	lsf_to_lpc(encoder->last_lsf, encoder->last_filter, encoder->filter_order);
-	// pitch and class
+	// 5. Pitch and class
 	encoder->max_lag = (int)((float)(encoder->samples_per_second * k_longest_lag_seconds) + 0.2f);
 	encoder->history_samples = encoder->max_lag + k_lag_margin;
 	encoder->min_lag = (int)((float)(encoder->samples_per_second * k_shortest_lag_seconds) + 0.2f);
 	encoder->part_analysis_count = (encoder->input_size - encoder->history) * encoder->frame_parts / encoder->frame_samples - 1;
 	encoder->last_part_type = encoder->pitched_count = encoder->silence_count = encoder->voiced_count = 0;
-	encoder->last_part_pitch = encoder->samples_per_second * 0.005f;
+	encoder->last_part_pitch = encoder->samples_per_second * k_first_pitch_seconds;
 	encoder->last_part_correlation = 0.1f;
 	encoder->last_part_energy = 30.0f;
 	encoder->average_pitches[0] = encoder->last_part_pitch;
@@ -259,63 +252,38 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		encoder->average_pitches[i] = encoder->average_pitches[0];
 	encoder->last_frame_pitch = encoder->average_pitches[0];
 	encoder->last_frame_type = k_class_silence;
-	encoder->frame_pitches = speech_allocate(encoder->superframe_frames * sizeof(int));
-	if (encoder->frame_pitches == 0)
-		return k_wmav_no_memory;
-	encoder->frame_types = speech_allocate(encoder->superframe_frames * sizeof(int));
-	if (encoder->frame_types == 0)
-		return k_wmav_no_memory;
-	encoder->frame_correlations = speech_allocate(encoder->superframe_frames * sizeof(int));
-	if (encoder->frame_correlations == 0)
-		return k_wmav_no_memory;
+	ALLOCATE(frame_pitches, encoder->superframe_frames * sizeof(float))
+	ALLOCATE(frame_types, encoder->superframe_frames * sizeof(int))
+	ALLOCATE(frame_correlations, encoder->superframe_frames * sizeof(float))
 	encoder->part_samples = encoder->frame_samples / encoder->frame_parts;
-	encoder->unused_part_values = speech_allocate(encoder->part_samples * sizeof(int));
-	if (encoder->unused_part_values == 0)
-		return k_wmav_no_memory;
-	// the codes of the modes
-	encoder->mode_bits = speech_allocate(g_encoder_mode_count * sizeof(s_wmav_bits));
-	if (encoder->mode_bits == 0)
-		return k_wmav_no_memory;
+	ALLOCATE(unused_part_values, encoder->part_samples * sizeof(int))
+	// 6. The codes of the modes, the buffer of coded bits for all packets that may be saved up, and the bits that the rate control gives out
+	ALLOCATE(mode_bits, g_encoder_mode_count * sizeof(s_wmav_bits))
 	tree = speech_find_mode_tree(encoder->samples_per_second, encoder->bytes_per_second, encoder->mode);
 	if (tree == 0)
 		return k_wmav_fail;
 	if (encoder_make_mode_codes(encoder->mode_bits, tree->modes, encoder->samples_per_second))
 		return k_wmav_fail;
-	// the buffer of coded bits, bytes for all packets that may be saved up
 	encoder->buffer_size = (encoder->lookahead_packets + encoder->buffer_packets + 1) * encoder->frame_samples * encoder->packet_superframes * encoder->superframe_frames
 		* encoder->bytes_per_second / encoder->samples_per_second;
 	encoder->buffer_bits = 0;
 	encoder->packet_number = 0;
-	encoder->buffer = speech_allocate(encoder->buffer_size);
-	if (encoder->buffer == 0)
-		return k_wmav_no_memory;
-	encoder->frame_bit_limits = speech_allocate(encoder->superframe_frames * sizeof(int));
-	if (encoder->frame_bit_limits == 0)
-		return k_wmav_no_memory;
-	encoder->frame_bits = speech_allocate(encoder->superframe_frames * sizeof(int));
-	if (encoder->frame_bits == 0)
-		return k_wmav_no_memory;
-	encoder->most_frame_bits = speech_allocate(encoder->superframe_frames * sizeof(int));
-	if (encoder->most_frame_bits == 0)
-		return k_wmav_no_memory;
-	encoder->unused_frame_values = speech_allocate(encoder->superframe_frames * sizeof(int));
-	if (encoder->unused_frame_values == 0)
-		return k_wmav_no_memory;
+	ALLOCATE(buffer, encoder->buffer_size)
+	ALLOCATE(frame_bit_limits, encoder->superframe_frames * sizeof(int))
+	ALLOCATE(frame_bits, encoder->superframe_frames * sizeof(int))
+	ALLOCATE(most_frame_bits, encoder->superframe_frames * sizeof(int))
+	ALLOCATE(unused_frame_values, encoder->superframe_frames * sizeof(int))
 	encoder->left_bits = 0;
 	encoder->left_samples = 0;
 	encoder->left_size = (1 << encoder->left_bits_width) / 8 + 1;
-	encoder->left_buffer = speech_allocate(encoder->left_size);
-	if (encoder->left_buffer == 0)
-		return k_wmav_no_memory;
+	ALLOCATE(left_buffer, encoder->left_size)
 	for (i = 0; i < k_wmav_most_superframes; i++)
 		encoder->superframe_bits[i] = -1;
 	encoder->superframe_count = 0;
 	encoder->packets = 0;
-	// the search for the excitation: at 8000 Hz one state for the frame and three for the modes that are tried, else one
+	// 7. The search for the excitation. At 8000 Hz there is a state for the frame and one for each of three modes that are tried, else only one
 	search_memory_init(encoder->memory, encoder->order);
-	encoder->searches = speech_allocate(format->samples_per_second == 8000 ? 4 * sizeof(s_wmav_search) : sizeof(s_wmav_search));
-	if (encoder->searches == 0)
-		return k_wmav_no_memory;
+	ALLOCATE(searches, format->samples_per_second == 8000 ? 4 * sizeof(s_wmav_search) : sizeof(s_wmav_search))
 	encoder->enough_signal_to_noise = 0.0f;
 	if (encoder->samples_per_second == 8000)
 	{
@@ -324,7 +292,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		else if (encoder->bytes_per_second == 625)
 			encoder->enough_signal_to_noise = 13.0f;
 	}
-	// the music encoder, which this build does not have
+	// 8. The music encoder, which this build does not have: speech_check_format only lets k_wmav_speech_only pass, so this never runs
 	if (encoder->mode != k_wmav_speech_only)
 	{
 		int delay, value;
@@ -361,9 +329,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		}
 		if (encoder->unused_music_value_count > 0)
 		{
-			encoder->unused_music_values = speech_allocate(encoder->unused_music_value_count * sizeof(int));
-			if (encoder->unused_music_values == 0)
-				return k_wmav_no_memory;
+			ALLOCATE(unused_music_values, encoder->unused_music_value_count * sizeof(int))
 		}
 		count = encoder->music_buffer_size;
 		encoder->most_music_buffer_bytes = MAX((int)(encoder->frame_samples * encoder->superframe_frames * encoder->packet_superframes * encoder->bytes_per_second
@@ -376,14 +342,12 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	encoder->unused_music_samples = (word)music_delay;
 	for (i = 0; i < 32; i++)
 		encoder->field_91b0[i] = 0;
-	// the output, with what the filters need in front
+	// 9. The output, with the past that the filters need in front
 	encoder->superframe_length = encoder->frame_samples * encoder->superframe_frames;
 	encoder->music_samples = music_delay;
 	encoder->music_superframe_blocks = superframe_blocks;
-	encoder->output_size = encoder->frame_samples * encoder->superframe_frames * encoder->packet_superframes + MAX(encoder->order + encoder->history_samples, music_delay) + 0x600;
-	encoder->output_buffer = speech_allocate(encoder->output_size * sizeof(float));
-	if (encoder->output_buffer == 0)
-		return k_wmav_no_memory;
+	encoder->output_size = encoder->frame_samples * encoder->superframe_frames * encoder->packet_superframes + MAX(encoder->order + encoder->history_samples, music_delay) + k_spare_output;
+	ALLOCATE(output_buffer, encoder->output_size * sizeof(float))
 	encoder->output = encoder->output_buffer + MAX(encoder->order + encoder->history_samples, music_delay);
 	encoder->first_type = k_superframe_speech;
 	encoder->speech_started = 1;
@@ -404,18 +368,15 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	default:
 		return k_wmav_bad_format;
 	}
-	encoder->unused_lookahead_values = speech_allocate(count * sizeof(int));
-	if (encoder->unused_lookahead_values == 0)
-		return k_wmav_no_memory;
+	ALLOCATE(unused_lookahead_values, count * sizeof(int))
 	encoder->input_position = 0;
 	encoder->output_position = 0;
-	// the list of superframes, one more in front and one behind
+	// 10. The list of superframes for the packet and the lookahead, with one more in front and one after; the rate control; the analysis of
+	// pitch and class for the parts of the whole input
 	count = encoder->lookahead_samples / (encoder->superframe_frames * encoder->frame_samples) + encoder->packet_superframes;
-	if (encoder->mode == k_wmav_music_mode_2 || encoder->mode == 0 || encoder->mode == 4)
+	if (encoder->mode == k_wmav_music_mode_2 || encoder->mode == k_wmav_music_mode_0 || encoder->mode == k_wmav_music_mode_4)
 		count = count * 3 / 2;
-	encoder->superframes = speech_allocate((count + 2) * sizeof(s_wmav_superframe));
-	if (encoder->superframes == 0)
-		return k_wmav_no_memory;
+	ALLOCATE(superframes, (count + 2) * sizeof(s_wmav_superframe))
 	encoder->superframes++;
 	encoder->superframes[-1].is_transition = 0;
 	encoder->superframes[-1].music_offset = -1;
@@ -430,25 +391,19 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		encoder->silence_at_music_level = 0;
 		encoder->unvoiced_at_music_level = 0;
 	}
-	encoder->rate_control = speech_allocate(sizeof(s_wmav_rate_control));
-	if (encoder->rate_control == 0)
-		return k_wmav_no_memory;
+	ALLOCATE(rate_control, sizeof(s_wmav_rate_control))
 	if (rate_control_init(encoder))
 		return k_wmav_fail;
 	if (pitch_analysis_init(&encoder->pitch_analysis, encoder->samples_per_second, encoder->frame_samples, encoder->frame_parts, encoder->mode,
 		rate->layout->pitch_window, rate->layout->pitch_decimation, (word)encoder->max_lag))
 		return k_wmav_no_memory;
-	encoder->part_analyses = speech_allocate(encoder->part_analysis_count * sizeof(s_wmav_part));
-	if (encoder->part_analyses == 0)
-		return k_wmav_no_memory;
+	ALLOCATE(part_analyses, encoder->part_analysis_count * sizeof(s_wmav_part))
 	memset(encoder->part_analyses, 0, sizeof(encoder->part_analyses));     // as in the original: only the size of the pointer
 	for (part = 0; part < encoder->part_analysis_count; part++)
 		part_analysis_init(&encoder->part_analyses[part], &encoder->pitch_analysis, encoder->samples_per_second, (word)encoder->min_lag, rate->layout->pitch_decimation);
-	// times of the input, one more in front: as if the input had begun a superframe earlier at time 0
+	// 11. The noted times of the input, and one more in front for a superframe before sample 0
 	encoder->time_stamp_capacity = (word)(encoder->lookahead_samples / (encoder->superframe_frames * encoder->frame_samples) + encoder->packet_superframes);
-	encoder->time_stamps = speech_allocate((encoder->time_stamp_capacity + 1) * sizeof(s_wmav_time_stamp));
-	if (encoder->time_stamps == 0)
-		return k_wmav_no_memory;
+	ALLOCATE(time_stamps, (encoder->time_stamp_capacity + 1) * sizeof(s_wmav_time_stamp))
 	memset(encoder->time_stamps, 0, (encoder->time_stamp_capacity + 1) * sizeof(s_wmav_time_stamp));
 	encoder->time_stamps++;
 	encoder->time_stamps[-1].sample = -(encoder->superframe_frames * encoder->frame_samples);
@@ -457,7 +412,8 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	return k_wmav_ok;
 }
 
-// Frees an encoder and all of its buffers, as many as there are. Does nothing for a null pointer.
+// Frees an encoder and its buffers; those that are missing are left out, but for `superframes` and `time_stamps`: both are moved
+// back by one entry before the test, so a null pointer among them is no longer one. For `encoder` itself null is allowed.
 // @retail 0x338e15
 void __stdcall speech_encoder_delete(s_wmav_encoder *encoder)
 {
@@ -501,7 +457,7 @@ void __stdcall speech_encoder_delete(s_wmav_encoder *encoder)
 	FREE(encoder->unused_lookahead_values);
 	if (encoder->mode != k_wmav_speech_only)
 	{
-		// these belong to the search for music; nothing in this build allocates them
+		// these belong to modes with music; nothing in this build allocates them
 		int count = encoder->part_analysis_count + 1;
 
 		FREE(encoder->field_4664);

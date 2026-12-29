@@ -1,6 +1,8 @@
-; Intel's signal processing library: smallest and largest element of a vector, and the index of an element of known value.
-; Hand-written assembly: `nop`s behind `align` shift the loops, an MMX comparison loop without an end condition, x87 values kept on the
-; stack over a jump into the middle of the loop. .._of_blocks: SSE; .._x87: with `fcomi`.
+; Intel's signal processing library: the smallest or largest element of a vector, and the index of an element of known value. Three macros
+; make the first ones: extreme_16s (MMX) and extreme_32f (SSE) for whole blocks (.._of_blocks), index_of_extreme (.._x87, with `fcomi`) for
+; value and index.
+; Hand-written assembly: `nop`s after `align` shift the loops, an MMX comparison loop without an end condition, x87 values kept on the
+; stack over a jump into the middle of the loop.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -13,8 +15,8 @@
 
 	extern _g_first_set_bits:dword	; index of the lowest bit that is set, for 4 bits
 
-; int name(const short *vector, int count): count is a multiple of 16 and not 0; take: pminsw or pmaxsw. The result is in the low 16 bits, the
-; upper ones hold another element
+; int name(const short *vector, int count): count is a multiple of 16 and not 0; take: pminsw or pmaxsw. Both halves of the result hold the
+; element
 extreme_16s	macro name, take
 	public name
 name	proc near
@@ -61,7 +63,7 @@ last:
 name	endp
 	endm
 
-; float name(const float *vector, int count): count is a multiple of 8 and not 0, vector at a multiple of 16
+; float name(const float *vector, int count): count is a multiple of 8 and not 0, vector at a multiple of 16 bytes; take: minps or maxps
 extreme_32f	macro name, take
 	public name
 name	proc near
@@ -261,7 +263,8 @@ _find_short	endp
 	nop
 	nop
 
-; int find_dword(const long *vector, long value): the same with elements of 4 bytes (float vectors too: compared as bits)
+; int find_dword(const long *vector, long value): index of the first element of 4 bytes equal to value, which must be there, as for find_short;
+; 8 elements are read at a time. Also for float vectors, since it compares the bits
 ; @asm 0x366e03
 	public _find_dword
 _find_dword	proc near

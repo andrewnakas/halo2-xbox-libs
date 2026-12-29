@@ -1,5 +1,7 @@
-// The decoder from bytes to samples: begin with speech_decoder_decode, at the end, then speech_decoder_get_samples. decoder_decode_next goes
-// on by steps (k_step_...), as far as the packet allows.
+// Turns packets into samples: begin with speech_decoder_decode, at the end, then speech_decoder_get_samples. The first one
+// reads the stream until a superframe is complete and tells how many samples it gives; the second one decodes the speech and
+// copies it out. decoder_decode_next goes through the superframe in steps (k_step_...), as far as the packet allows.
+// Superframes of music go to a music decoder through a table of functions. This build has none, so they fail.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -22,9 +24,12 @@ HRESULT decoder_read_superframe_kind(s_wmav_decoder *decoder, int *stop);
 void decoder_take_packet_time(s_wmav_decoder *decoder);
 HRESULT __stdcall speech_decoder_reset(s_wmav_decoder *decoder);
 
-// Copies decoded samples to the caller, speech or music, as many as fit into `size` bytes; `samples` is how many are wanted and then, for
-// music, how many it became. `time` (may be null) is the time of the first one. For music it asks the music decoder for the next samples
-// when the last ones are used up. k_wmav_fail if none are there or the music decoder is missing; else hands errors on.
+// Copies decoded samples to the caller, speech or music, as many as fit into `size` bytes. `samples` is how many are wanted;
+// for music it becomes how many were copied, for speech only `written`, in bytes, tells that. `time`, which may be null, gets
+// the time of the first sample in units of 100 ns. As in the original the time goes on by `samples` for speech, too, also if
+// fewer were copied, so it is right only if the caller never asks for more than there are.
+// If all music is copied, the music decoder is asked for more. k_wmav_fail if it is missing or has nothing. Other errors come
+// from the steps.
 // @retail 0x33a289
 HRESULT speech_take_samples(s_wmav_decoder *decoder, dword *samples, short *out, dword size, dword *written, int64 *time)
 {
@@ -58,7 +63,7 @@ HRESULT speech_take_samples(s_wmav_decoder *decoder, dword *samples, short *out,
 				goto fail;
 			decoder->sample_read = 0;
 			decoder->sample_count = produced;
-			// behind speech: fade over
+			// The first music after speech is blended with it
 			if (decoder->music_begins != 0 || decoder->after_speech == 1)
 			{
 				decoder->blend_blocks = 0;
@@ -70,7 +75,7 @@ HRESULT speech_take_samples(s_wmav_decoder *decoder, dword *samples, short *out,
 			if (result < 0)
 				goto done;
 			length = decoder->music_length;
-			// the last superframe of music may count less samples; the rest is kept for the fade to speech
+			// Of the last superframe of music only the first samples may count; the others are kept for the fade to speech
 			if (length > 0)
 			{
 				if (decoder->sample_count < length)
@@ -110,7 +115,8 @@ done:
 	return result;
 }
 
-// Copies decoded samples to the caller. k_wmav_bad_argument without a decoder; an access violation is caught and gives k_wmav_fail.
+// Copies decoded samples to the caller, as speech_take_samples does; ask for the count that speech_decoder_decode gave.
+// k_wmav_bad_argument without a decoder; an access violation is caught and gives k_wmav_fail.
 // @retail 0x33ab15
 HRESULT __stdcall speech_decoder_get_samples(s_wmav_decoder *decoder, dword *samples, short *out, dword size, dword *written, int64 *time)
 {
@@ -126,8 +132,9 @@ HRESULT __stdcall speech_decoder_get_samples(s_wmav_decoder *decoder, dword *sam
 	}
 }
 
-// The packets are at their end: k_wmav_need_data if speech_decoder_decode shall be called once more, because samples wait or a
-// superframe is not done, k_wmav_nothing_left if all is out. k_wmav_fail for bits without a superframe or the reverse.
+// Tells the decoder that no packet follows. k_wmav_need_data if speech_decoder_decode must be called further, because samples
+// wait or superframes are not decoded yet; k_wmav_nothing_left if everything is out. k_wmav_fail if bits are left without a
+// superframe, or the reverse; k_wmav_bad_argument without a decoder.
 // @retail 0x33ab7a
 HRESULT __stdcall speech_decoder_begin_flush(s_wmav_decoder *decoder)
 {
@@ -156,9 +163,12 @@ HRESULT __stdcall speech_decoder_begin_flush(s_wmav_decoder *decoder)
 	return k_wmav_fail;
 }
 
-// Decodes a superframe of speech: first from the bits left over, then from the packet. `samples` is 0 as long as it is not complete, `stop`
-// ends the round of steps, which happens always here. k_wmav_need_data if the superframe goes on in the next packet, k_wmav_fail if its
-// bits make no sense.
+// Collects a superframe of speech, first from the bits that were already taken from the packet, then from the packet itself;
+// it is decoded later, when the caller asks for samples. `samples` tells how many it will give, 0 as long as it is not
+// complete.
+// `stop` is 1 if the caller has to end its round of steps, which is so after every superframe of speech, but as in the
+// original it stays 0 if the bits make no sense (k_wmav_fail). k_wmav_need_data if the superframe goes on in the next packet;
+// else the error of stream_skip_to.
 // @retail 0x33b6a4
 HRESULT decoder_step_speech(s_wmav_decoder *decoder, int *stop, dword *samples)
 {
@@ -166,7 +176,7 @@ HRESULT decoder_step_speech(s_wmav_decoder *decoder, int *stop, dword *samples)
 	HRESULT result, error;
 
 	*stop = 0;
-	// the bits that were already taken from the packet, as bytes
+	// 1. The bits that wait in the stream, as bytes
 	if (decoder->stream.bit_count > 0)
 	{
 		dword position = 0;
@@ -188,7 +198,7 @@ HRESULT decoder_step_speech(s_wmav_decoder *decoder, int *stop, dword *samples)
 		if (*samples != 0)
 			goto done;
 	}
-	// then the packet itself, and the stream behind the superframe
+	// 2. The packet itself; then the stream moves past the superframe
 	result = decoder_collect_superframe(decoder, decoder->stream.data, used, decoder->stream.size * 8, samples);
 	if (result == k_wmav_fail)
 		return k_wmav_fail;
@@ -219,7 +229,8 @@ done:
 	return result;
 }
 
-// Reads how many samples count in a last superframe of music, coded in units of 32. k_wmav_need_data at the end of the packet.
+// Reads how many samples count in the last superframe of music before speech; the packet has the number in units of 32.
+// `stop` is 1 on any failure. k_wmav_need_data at the end of the packet.
 // @retail 0x33b7a7
 HRESULT decoder_step_last_music(s_wmav_decoder *decoder, int *stop)
 {
@@ -245,6 +256,7 @@ HRESULT decoder_step_last_music(s_wmav_decoder *decoder, int *stop)
 	}
 	if (decoder->stream.bit_count >= decoder->music_length_width)
 	{
+		// times k_music_length_unit
 		decoder->music_length = (word)(decoder->stream.bits << (32 - decoder->stream.bit_count) >> (32 - decoder->music_length_width) << 5);
 		decoder->stream.bit_count -= decoder->music_length_width;
 		*stop = 0;
@@ -254,7 +266,8 @@ HRESULT decoder_step_last_music(s_wmav_decoder *decoder, int *stop)
 	return k_wmav_fail;
 }
 
-// Reads the bit that marks the last superframe of music before speech. k_wmav_need_data at the end of the packet.
+// Reads the bit that marks the last superframe of music before speech, and counts the bits that it takes from the packet in
+// `used`. k_wmav_need_data at the end of the packet.
 // @retail 0x33b82e
 HRESULT decoder_read_last_music_bit(s_wmav_decoder *decoder, dword *used)
 {
@@ -280,8 +293,10 @@ HRESULT decoder_read_last_music_bit(s_wmav_decoder *decoder, dword *used)
 	return k_wmav_fail;
 }
 
-// Counts off the superframes of music that began in the packet before; after the last one the bits of the new packet are next.
-// k_wmav_fail if the music decoder read farther than that.
+// Counts down the superframes that began in an earlier packet, while the music decoder uses up its bits (music_flush); it is
+// called after each of them. When there are none left the bits of the new packet, which waited in next_bits, are next.
+// k_wmav_fail if the count is below 0 already, or if bits_used is not at the start of a byte, which cannot happen after
+// decoder_begin_packet.
 // @retail 0x33b88c
 HRESULT decoder_check_music_flush(s_wmav_decoder *decoder)
 {
@@ -315,7 +330,8 @@ HRESULT decoder_check_music_flush(s_wmav_decoder *decoder)
 	return k_wmav_fail;
 }
 
-// Begins a superframe of music. k_wmav_fail without a music decoder.
+// Begins a superframe of music: reads whether it is the last one before speech, and tells the music decoder. k_wmav_fail
+// without a music decoder; else the error of that step.
 // @retail 0x33babe
 HRESULT decoder_step_music(s_wmav_decoder *decoder, int *stop)
 {
@@ -334,8 +350,9 @@ HRESULT decoder_step_music(s_wmav_decoder *decoder, int *stop)
 	return k_wmav_fail;
 }
 
-// Goes through the steps of the bit stream until a superframe is decoded or the data ends. If samples still wait, it only tells their
-// count. k_wmav_bad_argument for a null pointer, k_wmav_fail for music without a music decoder; else what the steps say.
+// Goes through the steps of the stream until a superframe is complete or the data ends, and tells in `samples` how many
+// samples the caller can have. If decoded samples still wait, it only gives their count. k_wmav_bad_argument for a null
+// pointer, k_wmav_fail for music without a music decoder; else what the steps return.
 // @retail 0x33bb13
 HRESULT decoder_decode_next(s_wmav_decoder *decoder, dword *samples)
 {
@@ -371,7 +388,7 @@ HRESULT decoder_decode_next(s_wmav_decoder *decoder, dword *samples)
 			result = decoder_step_speech(decoder, &stop, samples);
 			if (result < 0)
 				goto done;
-			// the superframe began in the packet before: the time of this packet belongs to its end
+			// The superframe began in an earlier packet, so the time of this packet is that of its end: count back to its start
 			if (decoder->has_packet_time && decoder->begins_inside && *samples > 0)
 			{
 				decoder->samples_since_time = -(int)*samples;
@@ -401,7 +418,8 @@ HRESULT decoder_decode_next(s_wmav_decoder *decoder, dword *samples)
 	}
 decode:
 	{
-		// music: the music decoder reads the stream itself
+		// The music decoder reads the stream by itself. After a packet was lost, it tells with its first superframe how many samples it left
+		// out, which gives the time again. If only a part of the last superframe counts (music_length), the caller hears only of that part
 		short skipped;
 
 		if (decoder->functions.decode)
@@ -452,9 +470,12 @@ done:
 	return result;
 }
 
-// Takes bytes of the stream and decodes the next superframe; `new_packet` says that a packet begins with them, `time` is its time. Gives
-// back how many bytes it used and how many samples wait. k_wmav_need_data if the superframe goes on in the next packet, k_wmav_nothing_left
-// if none is left in this one, k_wmav_bad_argument for a null pointer.
+// Takes bytes of the stream and reads the next superframe from them. `new_packet` says that a packet begins with these bytes,
+// `time` is then its time in units of 100 ns. `used` tells how many bytes were taken and `samples` how many samples
+// speech_decoder_get_samples can give.
+// k_wmav_need_data if the superframe goes on in the next packet, k_wmav_nothing_left if this one has no more,
+// k_wmav_bad_argument if `decoder`, `samples` or `used` is null. After k_wmav_lost, which only the music decoder may return,
+// the decoder is reset and the call succeeds; other errors go to the caller.
 // @retail 0x33bd5f
 HRESULT __stdcall speech_decoder_decode(s_wmav_decoder *decoder, byte *data, dword size, dword *used, int new_packet, int64 time, dword *samples)
 {
@@ -475,7 +496,7 @@ HRESULT __stdcall speech_decoder_decode(s_wmav_decoder *decoder, byte *data, dwo
 		else
 			decoder->has_packet_time = 0;
 		decoder->packets++;
-		// as in the original: never true
+		// as in the original: this is never true
 		if (decoder->packets > 0xffffffff)
 			decoder->packets = 0xffffffff;
 	}
@@ -485,7 +506,7 @@ HRESULT __stdcall speech_decoder_decode(s_wmav_decoder *decoder, byte *data, dwo
 	decoder->stream.left = size;
 	decoder->bits_used = 0;
 	*used = 0;
-	// bits that belong to a lost packet
+	// The rest of a superframe whose start was lost
 	if (decoder->skip_bits != 0)
 	{
 		dword count = MIN(decoder->skip_bits, (dword)(decoder->stream.size * 8));
@@ -496,7 +517,7 @@ HRESULT __stdcall speech_decoder_decode(s_wmav_decoder *decoder, byte *data, dwo
 		if (result != 0)
 			goto done;
 	}
-	// A new packet is begun first; then all states decode
+	// A new packet begins with its head; then all states go on to the next superframe
 	switch (decoder->state)
 	{
 	case k_decoder_new_packet:

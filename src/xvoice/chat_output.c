@@ -4,9 +4,8 @@
 
 void *memcpy(void *, const void *, unsigned int);
 
-// Gives out the samples that were held back by the last call.
-// @retail 0x34b370
-void output_give_held(const float *in, int count, short *out)
+// Rounds samples to 16 bits.
+static __forceinline void samples_round(const float *in, int count, short *out)
 {
 	int i, k;
 	float x;
@@ -19,13 +18,20 @@ void output_give_held(const float *in, int count, short *out)
 	}
 }
 
-// Gives out the new samples when 160 are there, and holds the rest back. `written` gets 160, or 0 if there are not enough.
+// Gives out the samples that were held back by the last call.
+// @retail 0x34b370
+void output_give_held(const float *in, int count, short *out)
+{
+	samples_round(in, count, out);
+}
+
+// Completes the frame of 160 samples that output_give_held has begun, and holds the rest of the new ones back. `written` gets
+// 160, or 0 if there are not enough.
 // @retail 0x34b3b0
 void output_give_new(float *buffer, int *held, int count, short *out, short *written)
 {
 	int old = *held;
-	int room, i, k, rest;
-	float x;
+	int room, i, rest;
 
 	if (old + count < k_chat_codec_frame)     // never: every call brings 160
 	{
@@ -41,12 +47,7 @@ void output_give_new(float *buffer, int *held, int count, short *out, short *wri
 		*written = k_chat_codec_frame;
 		out += old;
 		room = k_chat_codec_frame - old;
-		for (i = 0; i < room; i++)
-		{
-			x = buffer[i];
-			ROUND(k, x)
-			out[i] = (short)k;
-		}
+		samples_round(buffer, room, out);
 		rest = count - room;
 		memcpy(buffer, buffer + room, rest * sizeof(float));
 	}

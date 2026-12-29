@@ -144,7 +144,7 @@ radix4_step_values macro re, im, distance
 	store_turned xmm2, xmm0, xmm7, sub_j, add_j, im + distance, im + 3*distance
 	endm
 
-; One radix-4 pass over ebx blocks at esi; the parts of a group stand one behind the other, 32 bytes. ebp: twiddle table. distance: bytes
+; One radix-4 pass over ebx blocks at esi; the parts of a group stand one after the other, 32 bytes. ebp: twiddle table. distance: bytes
 ; between the quarters of a block, steps: groups in a quarter, factors: offset of the pass in the table, ahead: read_factors_ahead for
 ; the longest
 radix4_blocks macro distance, steps, factors, ahead

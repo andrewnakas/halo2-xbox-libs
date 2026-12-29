@@ -1,5 +1,5 @@
-// The Fourier transforms of the post filter: fourier_transform_real turns 128 real values into the lower half of their spectrum,
-// fourier_inverse_real turns it back; fourier_transform_complex does the work.
+// The Fourier transforms of the post filter: fourier_transform_real turns 128 real values into the lower half of their
+// spectrum, fourier_inverse_real turns it back, and fourier_transform_complex does the work for both.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -7,12 +7,13 @@ double cos(double);
 double sin(double);
 void *memcpy(void *, const void *, unsigned int);
 
-#define k_count 128
+#define k_count 128                                       // values of the inverse transform
+#define k_most_samples 1024                               // of the forward one; g_fourier_turns has as many steps for a circle
 
 extern const float g_fourier_turns[];      // pairs: cosine, sine
 
-// Fourier transform of 1 << log_count complex numbers in place, forward or inverse (1); the inverse divides by their count. `a` holds the
-// real parts, `b` the imaginary ones; the inverse is the same with both exchanged.
+// Transforms 1 << log_count complex numbers in place, forward (`inverse` 0) or inverse (1). `a` holds the real parts, `b` the
+// imaginary ones. The inverse is the same calculation with both exchanged, divided by the count.
 // @retail 0x33dc2e
 void fourier_transform_complex(float *a, float *b, int log_count, int inverse)
 {
@@ -31,7 +32,7 @@ void fourier_transform_complex(float *a, float *b, int log_count, int inverse)
 		im = a;
 	}
 	n = 1 << log_count;
-	// into the order of turned-around bits
+	// 1. Into the order in which the bits of each place are reversed
 	j = 0;
 	for (i = 0; i < n - 1; i++)
 	{
@@ -52,7 +53,8 @@ void fourier_transform_complex(float *a, float *b, int log_count, int inverse)
 		}
 		j += k;
 	}
-	// butterflies
+	// 2. The levels: two values, `distance` apart, become their sum and their difference after the second one is turned. The distance doubles
+	// from level to level.
 	for (level = 0; level < log_count; level++)
 	{
 		distance = 1 << level;
@@ -84,14 +86,16 @@ void fourier_transform_complex(float *a, float *b, int log_count, int inverse)
 	}
 }
 
-// Fourier transform of real samples, 1 << log_count of them: gives the lower half of the spectrum, two values more than there are samples.
-// k_wmav_bad_argument for more than 1024 samples or a single one.
+// Transforms 1 << log_count real samples into the lower half of their spectrum: pairs of a real and an imaginary part, from
+// frequency 0 to half the sample rate. That is two floats more than there are samples, so `data` must have room for them.
+// k_wmav_bad_argument for more than 1024 samples or a single one; but as in the original the number of samples is a word when it
+// is tested, so a log_count of 16 or more gets through and divides by 0. The only caller has 7.
 // @retail 0x33ddd6
 HRESULT fourier_transform_real(float *data, word log_count)
 {
-	float im[512];
-	float re[512];
-	float out[1026];
+	float im[k_most_samples / 2];
+	float re[k_most_samples / 2];
+	float out[k_most_samples + 2];
 	word n, half;
 	word step;
 	short i, k;
@@ -99,11 +103,11 @@ HRESULT fourier_transform_real(float *data, word log_count)
 	float ar, ai, br, bi, x;
 
 	n = (word)(1 << log_count);
-	if (n > 1024 || n == 1)
+	if (n > k_most_samples || n == 1)
 		return k_wmav_bad_argument;
 	half = (word)(n >> 1);
-	step = (word)(1024 / n);
-	// even samples as real parts, odd ones as imaginary parts of half as many numbers
+	step = (word)(k_most_samples / n);
+	// 1. Half as many complex numbers: the even samples as real parts, the odd ones as imaginary parts
 	for (i = 0; i < half; i++)
 	{
 		re[i] = data[i * 2];
@@ -115,7 +119,7 @@ HRESULT fourier_transform_real(float *data, word log_count)
 		data[i * 2] = re[i];
 		data[i * 2 + 1] = im[i];
 	}
-	// take the two spectra apart and join them
+	// 2. Take the spectra of both apart and join them to that of all samples
 	out[0] = data[1] + data[0];
 	out[1] = 0.0f;
 	out[n] = data[0] - data[1];
@@ -143,7 +147,9 @@ HRESULT fourier_transform_real(float *data, word log_count)
 	return k_wmav_ok;
 }
 
-// From the lower half of a spectrum back to samples. k_wmav_bad_argument unless there are 128 and the direction is inverse.
+// Turns the lower half of a spectrum (65 pairs of a real and an imaginary part) back into 128 samples. The upper half is the
+// lower one reversed, with the sign of the imaginary parts changed. k_wmav_bad_argument for another count or if `inverse` is
+// not 1.
 // @retail 0x33dffe
 HRESULT fourier_inverse_half_spectrum(float *data, word log_count, word inverse)
 {
@@ -171,7 +177,7 @@ HRESULT fourier_inverse_half_spectrum(float *data, word log_count, word inverse)
 	return k_wmav_ok;
 }
 
-// From the lower half of a spectrum back to 128 samples.
+// Turns the lower half of a spectrum back into 128 samples, as fourier_inverse_half_spectrum.
 // @retail 0x33e0d8
 HRESULT fourier_inverse_real(float *data, word log_count)
 {

@@ -17,35 +17,40 @@ extern s_fft_spec *g_fft_64_plain;
 extern byte *g_fft_work;               // work space for the longest
 extern int g_fft_users;
 
-// Transforms 2^`order` real values in place, `order` 6 to 9. The result is one complex value more than half as many.
+#define k_fft_error_memory (-9)        // what the library's own functions return without memory
+
+// Makes `size` as large as the work space that a transform needs.
+#define NEED_WORK_OF(spec) \
+	result += ippsFFTGetBufSize_R_32f(spec, &need); \
+	if (need > size) \
+		size = need;
+
+// Transforms `data` of 2^`order` = `size` values with one of the tables, and copies the result back.
+#define TRANSFORM(function, spec, size) \
+	{ \
+		function(data, out, spec, g_fft_work); \
+		ippsCopy_16sc(out, data, size + 2); \
+	}
+
+// Transforms 2^`order` real values in place, `order` 6 to 9; with another order nothing happens. The result is one complex value
+// more than half as many, so `data` must have room for two values more.
 // @retail 0x3481c0
 void fft_forward(float *data, int order)
 {
 	float out[1026];
 
 	if (order == 9)
-	{
-		ippsFFTFwd_RToCCS_32f(data, out, g_fft_512, g_fft_work);
-		ippsCopy_16sc(out, data, 512 + 2);
-	}
+		TRANSFORM(ippsFFTFwd_RToCCS_32f, g_fft_512, 512)
 	else if (order == 8)
-	{
-		ippsFFTFwd_RToCCS_32f(data, out, g_fft_256, g_fft_work);
-		ippsCopy_16sc(out, data, 256 + 2);
-	}
+		TRANSFORM(ippsFFTFwd_RToCCS_32f, g_fft_256, 256)
 	else if (order == 7)
-	{
-		ippsFFTFwd_RToCCS_32f(data, out, g_fft_128, g_fft_work);
-		ippsCopy_16sc(out, data, 128 + 2);
-	}
+		TRANSFORM(ippsFFTFwd_RToCCS_32f, g_fft_128, 128)
 	else if (order == 6)
-	{
-		ippsFFTFwd_RToCCS_32f(data, out, g_fft_64, g_fft_work);
-		ippsCopy_16sc(out, data, 64 + 2);
-	}
+		TRANSFORM(ippsFFTFwd_RToCCS_32f, g_fft_64, 64)
 }
 
-// The way back. With k_fft_divide_inverse the result is divided by 2^`order`, with k_fft_no_division it is not.
+// Transforms a spectrum of fft_forward back into 2^`order` real values, in place. With k_fft_divide_inverse the result is
+// divided by their number, with k_fft_no_division it is not. `data` must have room for two values more.
 // @retail 0x3482c0
 void fft_inverse(float *data, int order, int flag)
 {
@@ -54,53 +59,29 @@ void fft_inverse(float *data, int order, int flag)
 	if (flag == k_fft_divide_inverse)
 	{
 		if (order == 9)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_512, g_fft_work);
-			ippsCopy_16sc(out, data, 512 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_512, 512)
 		else if (order == 8)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_256, g_fft_work);
-			ippsCopy_16sc(out, data, 256 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_256, 256)
 		else if (order == 7)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_128, g_fft_work);
-			ippsCopy_16sc(out, data, 128 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_128, 128)
 		else if (order == 6)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_64, g_fft_work);
-			ippsCopy_16sc(out, data, 64 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_64, 64)
 	}
 	else
 	{
 		if (order == 9)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_512_plain, g_fft_work);
-			ippsCopy_16sc(out, data, 512 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_512_plain, 512)
 		else if (order == 8)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_256_plain, g_fft_work);
-			ippsCopy_16sc(out, data, 256 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_256_plain, 256)
 		else if (order == 7)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_128_plain, g_fft_work);
-			ippsCopy_16sc(out, data, 128 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_128_plain, 128)
 		else if (order == 6)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_64_plain, g_fft_work);
-			ippsCopy_16sc(out, data, 64 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_64_plain, 64)
 	}
 }
 
-// Makes the tables of the transforms, once for all codecs, and counts their users. 0, or not 0 if something failed; the caller is
-// counted then, too, and must call fft_free_tables.
+// Makes the tables of the transforms, once for all codecs, and counts their users. Returns 0, or not 0 if something failed;
+// the caller is counted then, too, and must call fft_free_tables.
 // @retail 0x3484d0
 int fft_create_tables(void)
 {
@@ -122,36 +103,22 @@ int fft_create_tables(void)
 		result += ippsFFTInitAlloc_R_32f(&g_fft_64_plain, 6, k_fft_no_division, 1);
 		size = 0;
 		result += ippsFFTGetBufSize_R_32f(g_fft_512, &size);
-		result += ippsFFTGetBufSize_R_32f(g_fft_256, &need);
-		if (need > size)
-			size = need;
-		result += ippsFFTGetBufSize_R_32f(g_fft_128, &need);
-		if (need > size)
-			size = need;
-		result += ippsFFTGetBufSize_R_32f(g_fft_64, &need);
-		if (need > size)
-			size = need;
-		result += ippsFFTGetBufSize_R_32f(g_fft_512_plain, &need);
-		if (need > size)
-			size = need;
-		result += ippsFFTGetBufSize_R_32f(g_fft_256_plain, &need);
-		if (need > size)
-			size = need;
-		result += ippsFFTGetBufSize_R_32f(g_fft_128_plain, &need);
-		if (need > size)
-			size = need;
-		result += ippsFFTGetBufSize_R_32f(g_fft_64_plain, &need);
-		if (need > size)
-			size = need;
+		NEED_WORK_OF(g_fft_256)
+		NEED_WORK_OF(g_fft_128)
+		NEED_WORK_OF(g_fft_64)
+		NEED_WORK_OF(g_fft_512_plain)
+		NEED_WORK_OF(g_fft_256_plain)
+		NEED_WORK_OF(g_fft_128_plain)
+		NEED_WORK_OF(g_fft_64_plain)
 		g_fft_work = chat_codec_allocate(size, k_chat_memory_shared);
 		if (g_fft_work == 0)
-			result -= 9;
+			result += k_fft_error_memory;
 	}
 	g_fft_users++;
 	return result;
 }
 
-// Frees them when the last user is gone.
+// Counts a user out, and frees the tables when it was the last one.
 // @retail 0x348720
 void fft_free_tables(void)
 {
@@ -181,7 +148,9 @@ void fft_free_tables(void)
 	}
 }
 
-// Transforms `count` samples whose middle becomes time 0. The rest up to 2^`order` is 0.
+// Transforms `count` samples whose middle becomes time 0: the second half stands at the beginning, the first one at the end,
+// and between them all is 0. `out` gets the spectrum as pairs of real and imaginary part, and needs room for 2^`order` + 2
+// values.
 // @retail 0x3497e0
 void fft_centered(const float *in, int count, float *out, int order)
 {
@@ -194,7 +163,7 @@ void fft_centered(const float *in, int count, float *out, int order)
 	fft_forward(out, order);
 }
 
-// Splits pairs into two vectors.
+// Splits pairs into two vectors: the first values of all pairs and the second ones.
 // @retail 0x349970
 void pairs_split(const float *in, float *a, float *b, int count)
 {
@@ -205,19 +174,19 @@ void pairs_split(const float *in, float *a, float *b, int count)
 	}
 }
 
-// Squared levels of a spectrum given as two vectors.
+// Gives the energy at each frequency of a spectrum whose real and imaginary parts are two vectors.
 // @retail 0x357060
-void spectrum_energies(const float *re, const float *im, int count, float *out)
+void spectrum_energies(const float *real, const float *imaginary, int count, float *out)
 {
 	for (; count > 0; count--)
 	{
-		*out++ = *re * *re + *im * *im;
-		re++;
-		im++;
+		*out++ = *real * *real + *imaginary * *imaginary;
+		real++;
+		imaginary++;
 	}
 }
 
-// Squared levels of a spectrum given as pairs.
+// Gives the energy at each frequency of a spectrum of complex values, as pairs.
 // @retail 0x357120
 void spectrum_energies_of_pairs(const float *in, int count, float *out)
 {

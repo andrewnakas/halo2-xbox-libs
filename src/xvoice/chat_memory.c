@@ -1,4 +1,5 @@
-// Chat codec: memory from the pool of the kernel.
+// Chat codec: memory, through XMemAlloc and XMemFree, which the title may replace. All blocks carry a tag of the voice
+// library.
 // @flags /O2
 #include "chat_codec.h"
 

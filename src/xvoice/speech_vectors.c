@@ -1,5 +1,6 @@
-// Sums, products, copies and convolutions of vectors. Each function does one small thing; speech_muladd, speech_convolve and
-// speech_dot_product only hand over to their twins or are twins themselves.
+// Sums, products, copies and convolutions of vectors: one small thing in each function, and at the end the step from one seed of
+// the noise to the next. Some stand here twice under two names (convolve_start and speech_convolve, float_muladd and
+// speech_muladd, float_dot_product and speech_dot_product); the callers use both.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -7,13 +8,13 @@ double fabs(double);
 void *memcpy(void *, const void *, unsigned int);
 #pragma intrinsic(memcpy, fabs)
 
-#define k_noise_seeds 0xffff
-
 int cpu_has_sse(void);
 float float_dot_product(const float *a, const float *b, word count);
 
-// The first `count` samples of a convolution. The SSE code needs a count that is a multiple of 4 and at least 8, and computes the first
-// four of each block with the processor's stack of floats.
+// Gives the first `count` samples of the convolution of `a` with `b`, the output of the filter `b` for the input `a`; the C
+// code at the end shows it best. The code for SSE needs a count that is a multiple of 4 and at least 8, and makes four sums at a
+// time (`block`): the products with the last four values of `a` that they need come from the processor's stack of floats, those
+// with each earlier value of `a` are added to all four at once (`next`).
 // @retail 0x342263
 void convolve_start(float *to, const float *a, const float *b, short count)
 {
@@ -131,14 +132,14 @@ void convolve_start(float *to, const float *a, const float *b, short count)
 	}
 }
 
-// The same as convolve_start.
+// Does the same as convolve_start.
 // @retail 0x3423b6
 void speech_convolve(float *out, const float *a, const float *b, short count)
 {
 	convolve_start(out, a, b, count);
 }
 
-// Sum of some values.
+// Adds up some values.
 // @retail 0x3423bb
 float float_sum(const float *values, word count)
 {
@@ -149,7 +150,7 @@ float float_sum(const float *values, word count)
 	return sum;
 }
 
-// The largest value and its place; the last one of equals.
+// Finds the largest value and its place, the last one of equals. Without values it gives k_lowest_float and place 0.
 // @retail 0x3423db
 float float_max_signed(const float *values, short count, short *index)
 {
@@ -168,7 +169,7 @@ float float_max_signed(const float *values, short count, short *index)
 	return most;
 }
 
-// The largest value and its place, the last one of equals. Reads the first value even if there are none; else as float_max_signed.
+// Does the same as float_max_signed, but there must be at least one value: it is read in any case.
 // @retail 0x342413
 float float_max(const float *values, short count, short *index)
 {
@@ -195,7 +196,7 @@ void float_sub(const float *a, const float *b, float *out, word count)
 		*out++ = *a++ - *b++;
 }
 
-// A multiple of a vector plus another one: out = factor * a + b.
+// Adds a multiple of a vector to another one: out = factor * a + b.
 // @retail 0x342479
 void float_muladd(const float *a, float factor, const float *b, float *out, word count)
 {
@@ -211,7 +212,7 @@ void float_muladd(const float *a, float factor, const float *b, float *out, word
 	}
 }
 
-// The same as float_muladd.
+// Does the same as float_muladd.
 // @retail 0x3424db
 void speech_muladd(const float *a, float factor, const float *b, float *out, word count)
 {
@@ -235,7 +236,7 @@ void short_copy(const short *from, short *to, word count)
 		*to++ = *from++;
 }
 
-// Mean of the magnitudes of `size` values, at least 1.
+// Gives the mean of the magnitudes of `size` values in `mean`, or 1 if it is less. `size` must not be 0.
 // @retail 0x342562
 void mean_magnitude(const float *values, float *mean, word size)
 {
@@ -252,7 +253,7 @@ void mean_magnitude(const float *values, float *mean, word size)
 		*mean = 1.0f;
 }
 
-// The same as float_dot_product.
+// Does the same as float_dot_product.
 // @retail 0x3425b3
 float speech_dot_product(const float *a, const float *b, word count)
 {
@@ -275,7 +276,7 @@ void float_clear(float *values, word count)
 		*values++ = 0.0f;
 }
 
-// The magnitude of a number.
+// Returns the magnitude of a number.
 // @retail 0x3425f6
 float float_magnitude(float value)
 {
@@ -284,7 +285,8 @@ float float_magnitude(float value)
 	return -value;
 }
 
-// The first `count` samples of a convolution with a vector `b` that is mostly 0.
+// Gives the first `count` samples of the convolution of `a` with `b`, like convolve_start, but fast if most values of `b` are
+// 0.
 // @retail 0x342674
 void convolve_sparse(float *out, const float *a, const float *b, short count)
 {
@@ -304,7 +306,7 @@ void convolve_sparse(float *out, const float *a, const float *b, short count)
 	}
 }
 
-// Sum of the products of two vectors.
+// Returns the sum of the products of two vectors.
 // @asm 0x3476eb
 // @retail 0x3476eb
 float float_dot_product(const float *a, const float *b, short count)
@@ -411,7 +413,7 @@ void float_fill(float *to, float value, word count)
 		*to++ = value;
 }
 
-// Turns samples into 16-bit values: cuts the fraction off and limits them.
+// Turns floats into 16-bit samples: limits them and cuts the fraction off.
 // @retail 0x3454c6
 void samples_to_short(const float *from, short *to, int count)
 {
@@ -429,7 +431,7 @@ void samples_to_short(const float *from, short *to, int count)
 	}
 }
 
-// The next seed of the noise.
+// Moves the seed of the noise on to the next one.
 // @retail 0x341f4d
 void noise_next_seed(word *seed)
 {

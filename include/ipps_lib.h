@@ -19,8 +19,10 @@ int __stdcall ippsFFTFwd_RToCCS_32f(const float *in, float *out, const s_fft_spe
 int __stdcall ippsFFTInv_CCSToR_32f(const float *in, float *out, const s_fft_spec *spec, unsigned char *work);
 int __stdcall ippsCopy_16sc(const void *in, void *out, int count);     // elements of 4 bytes
 int __stdcall ippsDotProd_32f(const float *a, const float *b, int count, float *sum);
-// As retail's symbols have it, this one is called MinIndx; but it finds the largest element, the first of several. index: 0 if it is not wanted.
+// Finds the largest element, the first of several. index: 0 if it is not wanted. The table of functions names it MinIndx, which would be the
+// smallest; so the callers here use a name that is true.
 int __stdcall ippsMinIndx_32f(const float *values, int count, float *value, int *index);
+#define vector_find_largest ippsMinIndx_32f
 
 // For the checker: the functions of the .asm files.
 // @symbol _ippsCopy_16sc@12 0x352998

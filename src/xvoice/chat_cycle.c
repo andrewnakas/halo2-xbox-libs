@@ -4,13 +4,19 @@
 
 void *memset(void *, int, unsigned int);
 
-extern const float g_spline_weights[64][4];       // four values for each of 64 positions
+#define k_spline_bits 6
+#define k_spline_positions 64                     // between two samples: 2^k_spline_bits
+#define k_fraction_bits 16                        // of a position in the period
+#define k_one_sample 65536.0f                     // 2^k_fraction_bits
 
-// Makes one period of the voice from the levels and phases of its harmonics.
+extern const float g_spline_weights[k_spline_positions][4]; // of the four neighbors
+
+// Makes one period of the voice, 2^`order` samples, from the levels and phases of its harmonics; `out` needs room for two values
+// more. `phases` are places in the tables of `sines` and `cosines`. `corrections` makes the upper harmonics louder, by as much
+// as the spline in cycle_resample takes from them.
 // @retail 0x367b60
-void cycle_from_harmonics(const float *amplitudes, const int *phases, int count, float *out, int order, const float *table,
-	const float *sines,
-	const float *cosines)
+void cycle_from_harmonics(const float *amplitudes, const int *phases, int count, float *out, int order, const float *corrections,
+	const float *sines, const float *cosines)
 {
 	int size = 1 << order;
 	int i, j;
@@ -19,20 +25,21 @@ void cycle_from_harmonics(const float *amplitudes, const int *phases, int count,
 	memset(out, 0, (size + 2) * sizeof(float));
 	for (i = 0, j = 2; i < count; i++, j += 2)
 	{
-		value = amplitudes[i] * table[i];
+		value = amplitudes[i] * corrections[i];
 		out[j] = value * sines[phases[i]];
 		out[j + 1] = -(value * cosines[phases[i]]);
 	}
 	fft_inverse(out, order, k_fft_no_division);
 }
 
-// Reads a period of 2^`order` samples again and again, `step` further each time, with a cubic B-spline between them. Returns
-// where it ended, as a part of the period. `cycle` needs room for one more value in front and three behind; they are filled in here.
+// Reads a period of 2^`order` samples again and again, `step` samples further each time, with a cubic B-spline between them.
+// `start` is a part of the period; returns where it ended, as such a part. `cycle` needs room for one more value in front and
+// three after; they are filled in here.
 // @retail 0x367920
 float cycle_resample(float *out, int count, float *cycle, int order, float step, float start)
 {
 	int size = 1 << order;
-	int mask = (1 << (order + 16)) - 1;
+	int mask = (1 << (order + k_fraction_bits)) - 1;
 	int increment, position;
 	float value;
 	const float *from, *factors;
@@ -41,21 +48,22 @@ float cycle_resample(float *out, int count, float *cycle, int order, float step,
 	cycle[size + 1] = cycle[1];
 	cycle[size + 2] = cycle[2];
 	cycle[-1] = cycle[size - 1];
-	increment = (int)(step * 65536.0f);
-	position = (int)(size * start * 65536.0f) & mask;
+	increment = (int)(step * k_one_sample);
+	position = (int)(size * start * k_one_sample) & mask;
 	while (count-- > 0)
 	{
-		factors = g_spline_weights[(position >> 10) & 63];
-		from = cycle + (position >> 16) - 1;
+		factors = g_spline_weights[(position >> (k_fraction_bits - k_spline_bits)) & (k_spline_positions - 1)];
+		from = cycle + (position >> k_fraction_bits) - 1;
 		value = (float)(*from++ * *factors++);
 		value += (float)(*from++ * *factors++);
 		*out++ = (value + (float)(from[0] * factors[0])) + (float)(from[1] * factors[1]);
 		position = (position + increment) & mask;
 	}
-	return (position >> order) * 1.52587891e-05f;
+	return (position >> order) * (1.0f / k_one_sample);
 }
 
-// Fades from the end of one block to the begin of the next and adds that to `out`.
+// Fades from the end of one block to the beginning of the next and adds that to `out`. Of `size` samples `count` in the
+// middle are faded; those in front are taken from `a` alone, those after from `b`.
 // @retail 0x3676f0
 void overlap_add(const float *a, const float *b, int count, int size, float *out)
 {

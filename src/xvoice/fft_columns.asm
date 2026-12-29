@@ -1,9 +1,13 @@
-; Intel's signal processing library: Fourier transforms of long vectors, for which the vector is seen as a matrix with `count` rows of
-; `stride` elements. Four columns at a time are cut out and turned into rows of a buffer (fft_columns_to_rows, with the twiddle factors), transformed
-; there and put back (fft_rows_to_columns). fft_.._join_halves is the last radix-2 step that joins the transforms of two halves.
-; Hand-written assembly: seven general registers, the same loop written out for aligned and unaligned vectors and for both directions, MASM's
-; own filler. The numbers stand in groups of 4 real and 4 imaginary parts (32 bytes), those of fft_split_.. in two arrays. `count` is a multiple
-; of 4, for the joining steps of 16, and is not checked; factors and buffer stand at multiples of 16.
+; Intel's signal processing library: the parts of the Fourier transform of a long vector, which is seen as a matrix with `count` rows of
+; `stride` elements. fft_columns_to_rows cuts out four columns at a time, multiplies them by the twiddle factors (complex numbers of
+; magnitude 1, which turn each element by an angle of its own) and writes them as rows of a buffer, there as pairs of a real and an
+; imaginary part. The caller in fft_tables.asm transforms these rows, which leaves them in groups of 4 (see below), and
+; fft_rows_to_columns puts them back.
+; fft_.._join_halves is the last radix-2 step, which joins the transforms of two halves: the sums of the first half and the turned second
+; half go to the first half, the differences to the second.
+; Hand-written assembly: seven general registers, the same loop written out for aligned and unaligned vectors and for both directions,
+; MASM's own filler. The numbers stand in groups of 4 real and 4 imaginary parts (32 bytes), those of fft_split_.. in two arrays. `count` is
+; a multiple of 4, for the joining steps of 16, and is not checked; factors and buffer stand at multiples of 16.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -46,7 +50,7 @@ multiply_4 macro re, v, g, im, factor_re, factor_im, from_re, from_im, load, min
 
 ; ---- four columns to rows ----
 
-; numbers 0 and 1 in low, 2 and 3 in high, from real parts in re and imaginary parts in im
+; Weaves real parts (re) and imaginary parts (im) into pairs: numbers 0 and 1 go to re, 2 and 3 to high.
 weave	macro re, im, high
 	movaps high, re
 	unpcklps re, im
@@ -123,7 +127,7 @@ rows:
 _TEXT	segment para public 'CODE'
 
 ; void fft_columns_to_rows(const float *source, complex *dest, const float *factors, int direction, int stride, int count)
-; factors: for each row four real parts, then four imaginary parts. dest: the four columns one behind the other, as pairs, `count` elements each.
+; factors: for each row four real parts, then four imaginary parts. dest: the four columns one after the other, as pairs, `count` elements each.
 ; direction 1 is forward, otherwise the factors are conjugated
 ; @asm 0x36a180
 	public _fft_columns_to_rows

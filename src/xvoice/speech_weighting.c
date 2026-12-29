@@ -1,6 +1,8 @@
-// The weighting filter, which lets the search make its errors where the speech hides them; and what the prediction leaves of a frame. Begin
-// with search_make_residual and search_weight_target. The weighting filter is A(z / weight_in) / A(z / weight_out), where A is the prediction
-// filter; "synthesis" is the filter 1 / A of the decoder, with the quantised coefficients.
+// The weighting filter, which lets the search make its errors where the speech hides them: begin with search_make_residual
+// and search_weight_target.
+// The filter is A(z / weight_in) / A(z / weight_out). A is the prediction filter with its leading 1, and A(z / w) means that
+// coefficient n is multiplied by w to the power of n (lpc_weight). In front of it stands the synthesis filter, 1 / A: that of the
+// decoder with the quantized coefficients (`synthesis`), or for noise the same A as in the weighting filter.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -12,17 +14,19 @@ void lpc_weight(float *out, const float *in, float weight, word order);
 void lsf_interpolate(float *out, const float *from, const float *to, float weight, word order);
 void lsf_to_lpc(const float *lsf, float *filter, int order);
 
-// With `save` synthesis and weighting filter over an excitation; their ends stay in the histories (16 values each: synthesis, zeros,
-// poles). Without it, what the filters still give from the past if nothing comes in; the histories stay. Returns 0.
+// Runs the synthesis filter and the weighting filter. With `save` over an excitation: `out` is the weighted speech, and the
+// ends of the three filters go to `history` (16 values each: synthesis, zeros, poles). Without `save` over silence: `out` is
+// what the filters still give from earlier samples, and the histories stay as they are. In front of `out` there must be room
+// for `order` values. Always 0.
 // @retail 0x34e7b7
-int weighting_zero_input(float *out, const float *filter, const float *synthesis, const float *excitation, short count, int save, float *history,
+int weighting_apply(float *out, const float *filter, const float *synthesis, const float *excitation, short count, int save, float *history,
 	float weight_in, float weight_out, short order)
 {
-	float work[16];
-	float poles[16];
-	float zeros[16];
-	float *in_history = history + 16;
-	float *out_history = history + 32;
+	float work[k_most_order];
+	float poles[k_most_order];
+	float zeros[k_most_order];
+	float *in_history = history + k_most_order;
+	float *out_history = history + 2 * k_most_order;
 	int result;
 
 	lpc_weight(zeros, filter, weight_in, order);
@@ -39,7 +43,7 @@ int weighting_zero_input(float *out, const float *filter, const float *synthesis
 	{
 		float_clear(out, count);
 		synthesis_filter(out, out, synthesis, history, count, order, 1, 0);
-		if (order <= 16)
+		if (order <= k_most_order)
 			float_copy(in_history, work, order);
 		result = prediction_filter(out, out, zeros, work, count, order);
 		if (result != 0)
@@ -49,13 +53,13 @@ int weighting_zero_input(float *out, const float *filter, const float *synthesis
 	return 0;
 }
 
-// From the weighted signal back to the excitation: all three filters turned around, with empty histories. The first sample goes through
-// unchanged. Returns 0.
+// Turns the weighted signal back into the excitation that would give it: runs all three filters in reverse, with empty
+// histories. The first sample stays as it is. In front of `out` there must be room for `order` values. Always 0.
 // @retail 0x34e8c4
 int weighting_undo(float *out, const float *in, const float *filter, const float *synthesis, short count, float weight_in, float weight_out, short order)
 {
-	float weighted[16];
-	float history[16];
+	float weighted[k_most_order];
+	float history[k_most_order];
 	float first;
 	int result;
 
@@ -78,12 +82,13 @@ int weighting_undo(float *out, const float *in, const float *filter, const float
 	return 0;
 }
 
-// Impulse response of synthesis and weighting filter, `count` samples. In front of `out` must be room for `order` values. Returns 0.
+// Gives the first `count` samples of the impulse response of the synthesis filter and the weighting filter together. In front
+// of `out` there must be room for `order` values. Always 0.
 // @retail 0x34e98a
 int weighting_impulse_response(float *out, const float *filter, const float *synthesis, short count, float weight_in, float weight_out, short order)
 {
-	float weighted[16];
-	float history[16];
+	float weighted[k_most_order];
+	float history[k_most_order];
 	int result;
 
 	float_clear(out - order, (word)(count + order));
@@ -100,8 +105,9 @@ int weighting_impulse_response(float *out, const float *filter, const float *syn
 	return 0;
 }
 
-// The filters of each part, between those of the last frame and of this one, and what the prediction leaves of the speech, with 80 samples
-// before the frame and 80 behind it: residual_before, plain_residual. Fails if prediction_filter does, which it never does.
+// Makes the filters of each part and the residual of the frame, which is what the prediction leaves of the speech. The filters
+// come from line spectral frequencies on a line between those of the last frame and of this one. The residual also covers 80 samples in front of the
+// frame (residual_before) and 80 after it (at the end of plain_residual). Always k_wmav_ok.
 // @retail 0x34ea44
 HRESULT search_make_residual(s_wmav_search *search)
 {
@@ -114,8 +120,8 @@ HRESULT search_make_residual(s_wmav_search *search)
 	word order = search->order;
 	word parts = search->parts;
 	word count = search->frame_samples;
-	float history[16];
-	float lsf[16];
+	float history[k_most_order];
+	float lsf[k_most_order];
 	float *before, *residual;
 	float weight;
 	word i;
@@ -131,14 +137,14 @@ HRESULT search_make_residual(s_wmav_search *search)
 		lsf_interpolate(lsf, quantized_from, quantized_to, weight, order);
 		lsf_to_lpc(lsf, search->quantized_filters[i], order);
 	}
-	// 80 samples in front of the frame, the frame part by part, and 80 samples behind it, each with its own filter
+	// 80 samples in front of the frame with the last filter, the frame part by part, and 80 samples after it with the next filter
 	before = search->residual_before;
-	float_copy(input - 80, before, 80);
-	residual = before + 80;
-	float_copy(input, residual, (word)(count + 80));
-	if (order <= 16)
+	float_copy(input - k_residual_margin, before, k_residual_margin);
+	residual = before + k_residual_margin;
+	float_copy(input, residual, (word)(count + k_residual_margin));
+	if (order <= k_most_order)
 		lsf_to_lpc(lsf_from, lsf, order);
-	result = prediction_filter(before, before, lsf, history, 80, order);
+	result = prediction_filter(before, before, lsf, history, k_residual_margin, order);
 	if (result != 0)
 		return result;
 	at = residual;
@@ -149,15 +155,16 @@ HRESULT search_make_residual(s_wmav_search *search)
 			return result;
 		at += search->part_samples[i];
 	}
-	return prediction_filter(at, at, next_filter, history, 80, order);
+	return prediction_filter(at, at, next_filter, history, k_residual_margin, order);
 }
 
-// The speech that the search shall hit (work[k_work_speech]), through the weighting filter to work[k_work_target].
+// Makes the target of the search: runs the speech that it must meet (at k_work_speech) through the weighting filter to
+// k_work_target. In both areas the samples stand after `order` other values. Always k_wmav_ok.
 // @retail 0x34ec1f
 HRESULT search_weight_target(s_wmav_search *search)
 {
-	float zeros_out[160];
-	float weighted[16];
+	float zeros_out[k_most_frame_samples];
+	float weighted[k_most_order];
 	float *in = &search->work[k_work_speech + search->order];
 	float *out = &search->work[k_work_target + search->order];
 	float *filter;

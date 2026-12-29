@@ -1,5 +1,6 @@
-; Intel's signal processing library: products of vectors, a part of the Fourier transform.
-; Hand-written assembly: MASM's filler in front of the loops, loops that run backwards with ecx as counter and index, no saved frame.
+; Intel's signal processing library: two products of vectors for the Fourier transform. scale_floats multiplies a vector by a number,
+; multiply_complex two complex vectors with each other.
+; Hand-written assembly: MASM's filler in front of the loops, loops that run backward with ecx as counter and index, no saved frame.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -10,8 +11,9 @@
 	.model flat
 	option scoped
 
-; element ecx of a and b (edx, ebx) and the next three, real parts apart from imaginary parts, their product to eax.
-; ahead: distance of the cache lines that are fetched, 0 for none; store_4: how the result is written
+; Multiplies four complex numbers of a (edx) and b (ebx), from index ecx on, and writes them to the same places at eax. In memory each
+; number has its real part first; for the multiplication the real parts stand apart from the imaginary parts.
+; ahead: how many bytes ahead a cache line is fetched, 0 for none; store_4: how the result is written.
 multiply_4 macro ahead, store_4
 	if ahead
 	prefetcht0 byte ptr [ebx + ecx*8 - ahead]
@@ -140,7 +142,7 @@ count	textequ <[esp + 20]>
 	test eax, 0fh
 	mov eax, dest
 	jne loop_long
-	jmp loop_other
+	jmp loop_streaming
 	align 16
 loop_short:
 	multiply_4 0, store_halves
@@ -154,10 +156,10 @@ loop_long:
 	jge loop_long
 	jmp rest
 	align 16
-loop_other:
+loop_streaming:
 	multiply_4 32, store_around_cache
 	sub ecx, 4
-	jge loop_other
+	jge loop_streaming
 	sfence
 rest:
 	add ecx, 3

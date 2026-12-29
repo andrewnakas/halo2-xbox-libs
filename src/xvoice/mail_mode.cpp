@@ -1,17 +1,17 @@
-// The mail mode of the voice engine: recording and playing voice mail. record_mail and play_mail begin, process_frame queues the work
-// every 20 ms, and do_work does it.
+// The mail mode of the voice engine: recording and playing voice mail. record_mail and play_mail begin, process_frame queues
+// the work every 20 ms, and do_work, in the title's thread, does it.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;
 
-// See c_local_talker::prepare_mail.
+// Makes what a local talker needs to record: the mail encoder and its buffers. E_OUTOFMEMORY.
 // @retail 0x3340db
 HRESULT c_mail_mode::prepare_talker(c_local_talker *talker)
 {
 	return talker->prepare_mail();
 }
 
-// See c_local_talker::shut_down_mail.
+// Deletes the mail encoder of a local talker.
 // @retail 0x3340e7
 void c_mail_mode::release_talker(c_local_talker *talker)
 {
@@ -29,14 +29,15 @@ BOOL c_mail_mode::is_queued(DWORD type, void *value)
 	return i != work_count;
 }
 
-// 0 if this is the engine's mail mode, else E_FAIL.
+// Returns 0 if this is the engine's mail mode, else E_FAIL.
 // @retail 0x334127
 HRESULT c_mail_mode::check_enabled()
 {
 	return this == g_voice_engine->GetProcessingMode(k_mode_mail) ? 0 : E_FAIL;
 }
 
-// Makes for each port a remote talker that plays mails in its headphone. Fails as the one of the loopback mode does.
+// Makes for each port a remote talker that plays mails in its headphone. E_OUTOFMEMORY, also without a sound device; E_FAIL
+// if the title gave no map of its effects; or the error of a stream. The caller frees what was made.
 // @retail 0x334148
 HRESULT c_mail_mode::open_sound()
 {
@@ -54,7 +55,7 @@ HRESULT c_mail_mode::open_sound()
 			_DSEFFECTMAP *map = g_voice_engine->GetEffectMap(i);
 			if (map == 0)
 				return E_FAIL;
-			pairs[i].mixbin = MIXBIN_AT(map->state->output_offset);
+			pairs[i].mixbin = MIXBIN_AT(map->state->mixbin_offset);
 			pairs[i].volume = 0;
 		}
 		mixbins.count = 1;
@@ -90,8 +91,8 @@ void c_mail_mode::shut_down()
 	}
 }
 
-// Does what process_frame has queued: encodes frames, finishes mails, and tells the title about mails that have ended. If a talker was
-// unregistered meanwhile, _mail_work_stopped gives the title k_not_used as the port.
+// Does the queued work: encodes frames, finishes mails, and tells the title about mails that have ended. process_frame has queued it, or
+// stop_mail or remove_talker. If a talker was unregistered meanwhile, _mail_work_stopped gives the title k_not_used as the port.
 // @retail 0x33426e
 void c_mail_mode::do_work()
 {
@@ -125,14 +126,14 @@ void c_mail_mode::do_work()
 	}
 }
 
-// k_mode_mail.
+// The number of this mode.
 // @retail 0x334304
 DWORD c_mail_mode::get_id()
 {
 	return k_mode_mail;
 }
 
-// True.
+// True: mails are heard in the headphone, whatever the title wanted for the inactive mode.
 // @retail 0x334308
 BOOL c_mail_mode::uses_headphone()
 {
@@ -147,8 +148,8 @@ void c_mail_mode::add_talker(c_local_talker *talker)
 	talker->mail_state = _mail_idle;
 }
 
-// Ends what the port does and begins to record into `buffer`, see c_local_talker::start_mail. A mail that was being recorded is
-// finished first. The title is not told that the old one was stopped, but it gets the finished mail.
+// Ends what the port does and begins to record into `buffer`, see c_local_talker::start_mail. A mail that was being recorded
+// is finished first. The title is not told that the old one was stopped, but it gets the finished mail.
 // @retail 0x334322
 HRESULT c_mail_mode::record_mail(c_local_talker *talker, DWORD duration, DWORD size, byte *buffer)
 {
@@ -161,8 +162,9 @@ HRESULT c_mail_mode::record_mail(c_local_talker *talker, DWORD duration, DWORD s
 	return result;
 }
 
-// Ends what the port does and begins to play a mail, see c_remote_talker::play_mail. If the mail goes to the speakers, a
-// recording goes on; a mail that this port is still playing goes on too, and the new one fails with E_FAIL.
+// Ends what the port does and begins to play a mail, see c_remote_talker::play_mail. As in the original a recording that ends
+// by that is never finished: its header keeps the size 0, and the title does not hear of it. If the mail goes to the
+// speakers, a recording goes on; a mail that this port is still playing goes on too, and the new one fails with E_FAIL.
 // @retail 0x334363
 HRESULT c_mail_mode::play_mail(c_local_talker *talker, DWORD size, const byte *data, BOOL speakers)
 {
@@ -176,7 +178,8 @@ HRESULT c_mail_mode::play_mail(c_local_talker *talker, DWORD size, const byte *d
 	return remotes[talker->port].play_mail(size, data, speakers);
 }
 
-// Queues the end of a mail that was played. If the queue is full, process_frame tries again. All other work is lost then.
+// Queues the end of a mail that was played. If the queue is full, process_frame tries again in the next frame; for all other
+// kinds of work a full queue means that the new entry is lost.
 // @retail 0x3343ae
 void c_mail_mode::queue_playback_end(DWORD port)
 {
@@ -191,8 +194,9 @@ void c_mail_mode::queue_playback_end(DWORD port)
 	}
 }
 
-// Queues the end of a mail that was recorded. As in the original it is lost if the queue is full, that is if the title has not called
-// DoWork for 160 ms: the mail is not finished then, and the title does not hear of it.
+// Queues the end of a mail that was recorded. As in the original it is lost if the queue is full: then the mail is never
+// finished, and the title does not hear of it. The eight places are for all ports; one recording fills them in 160 ms if the
+// title does not call DoWork.
 // @retail 0x3343ec
 void c_mail_mode::queue_recording_end(c_local_talker *talker)
 {
@@ -207,7 +211,8 @@ void c_mail_mode::queue_recording_end(c_local_talker *talker)
 	}
 }
 
-// Opens the mode with its sound. An error of a step is returned after everything was freed.
+// Opens the mode with its sound. An error of a step is returned after everything was freed; if it comes from the sound,
+// g_opens_headphones stays set.
 // @retail 0x33442a
 HRESULT c_mail_mode::open()
 {
@@ -225,7 +230,8 @@ HRESULT c_mail_mode::open()
 	return result;
 }
 
-// Queues a frame for encoding, or ends the mail if it has reached its duration.
+// Queues a frame for encoding, or ends the mail if it has reached its duration. If the queue is full the frame is dropped, but it
+// counts for the duration.
 // @retail 0x334476
 void c_mail_mode::queue_frame(c_local_talker *talker)
 {
@@ -245,8 +251,9 @@ void c_mail_mode::queue_frame(c_local_talker *talker)
 	}
 }
 
-// Queues what is to be done when the title ends a mail: the title is told, and a recording is finished. If nothing is recorded the
-// title hears of the end of a played mail, whether there was one or not.
+// Queues what is to be done when the title ends a mail. If the talker records, the title is told that the mail was stopped,
+// and then the recording is finished; else the title hears that a played mail has ended, whether there was one or not. The
+// two steps of a recording are two entries: if the queue has room for one only, the recording is never finished.
 // @retail 0x3344bc
 void c_mail_mode::queue_stop(c_local_talker *talker)
 {
@@ -284,8 +291,8 @@ void c_mail_mode::remove_talker(c_local_talker *talker)
 	c_mode::remove_talker(talker);
 }
 
-// Ends recording and playing at a port. With `notify` the title is told by do_work, and do_work finishes a recording; without it the
-// caller does. Returns 0.
+// Ends recording and playing at a port. With `notify` do_work finishes a recording and tells the title, if the queue has room;
+// without it the caller must finish a recording with c_local_talker::finish_mail. Returns 0.
 // @retail 0x334563
 HRESULT c_mail_mode::stop_mail(c_local_talker *talker, BOOL notify)
 {
@@ -299,7 +306,8 @@ HRESULT c_mail_mode::stop_mail(c_local_talker *talker, BOOL notify)
 	return result;
 }
 
-// Takes a frame of all who record, and looks which mails have been played to their end.
+// Takes the next frame of all talkers in the mode and queues those that belong to a recording; then looks which mails have been
+// played to their end.
 // @retail 0x3345b5
 void c_mail_mode::process_frame()
 {
