@@ -1,4 +1,5 @@
-// Threads. Begin with CreateThread, and XapiThreadStartup, where each thread begins and ends.
+// Threads. Begin with CreateThread, then XapiThreadStartup, where each thread begins and ends. At the end stand two functions
+// that save and restore the floating point registers.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
@@ -18,7 +19,7 @@ extern "C"
 
 #define CREATE_SUSPENDED 4
 
-// Tells all registered routines that a thread begins (`create` is TRUE) or ends.
+// Calls all registered routines, because a thread begins (`create` is TRUE) or ends.
 // @retail 0x2d1f7e
 void WINAPI XapiCallThreadNotifyRoutines(BOOL create)
 {
@@ -33,8 +34,8 @@ void WINAPI XapiCallThreadNotifyRoutines(BOOL create)
 	RtlLeaveCriticalSection(&g_thread_notify_lock);
 }
 
-// Sets the priority of a thread relative to that of the title. 15 and -15 become 16 and -16, which for the kernel are the
-// highest and the lowest of all. FALSE on failure.
+// Sets the priority of a thread relative to that of the title. 15 and -15 become 16 and -16, which for the kernel are the highest
+// and the lowest of all. Returns FALSE on failure.
 // @retail 0x2d1fb6
 BOOL WINAPI SetThreadPriority(HANDLE thread, int priority)
 {
@@ -54,7 +55,8 @@ BOOL WINAPI SetThreadPriority(HANDLE thread, int priority)
 	return FALSE;
 }
 
-// Lets a suspended thread run again. Returns how often the thread was suspended, or -1 on failure.
+// Takes back one suspension of a thread, which runs again when none is left. Returns how often the thread was suspended before,
+// or -1 on failure.
 // @retail 0x2d2008
 DWORD WINAPI ResumeThread(HANDLE thread)
 {
@@ -68,14 +70,15 @@ DWORD WINAPI ResumeThread(HANDLE thread)
 	return count;
 }
 
-// Lets another thread run. FALSE if none was ready.
+// Lets another thread run. Returns FALSE if none was ready.
 // @retail 0x2d2084
 BOOL WINAPI SwitchToThread(void)
 {
 	return NtYieldExecution() != STATUS_NO_YIELD_PERFORMED;
 }
 
-// Adds a routine that is called when a thread begins or ends, or takes it away again.
+// Registers a routine that is called when a thread begins or ends, or with `add` FALSE takes it out of the list. The record
+// belongs to the caller and must stay as long as it is registered.
 // @retail 0x2d20a9
 void WINAPI XRegisterThreadNotifyRoutine(s_thread_notify *notify, BOOL add)
 {
@@ -87,8 +90,8 @@ void WINAPI XRegisterThreadNotifyRoutine(s_thread_notify *notify, BOOL add)
 	RtlLeaveCriticalSection(&g_thread_notify_lock);
 }
 
-// The first function of every thread: sets the thread's variables to their first values, tells the registered routines, runs
-// the thread and ends it.
+// Runs a thread from its beginning to its end: sets the thread's variables to their first values, tells the registered routines,
+// calls `start` and ends the thread with its result. The kernel calls this first in every thread that CreateThread starts.
 // @retail 0x2d212e
 void WINAPI XapiThreadStartup(thread_start start, void *parameter)
 {
@@ -112,8 +115,10 @@ void WINAPI XapiThreadStartup(thread_start start, void *parameter)
 	PsTerminateSystemThread(result);
 }
 
-// Starts a thread. `stack_size` is in bytes, 0 means that of the title; `id` may be 0. Returns 0 on failure; but at a raised interrupt level, or in a thread without variables of its own, a
-// failure leaves the result undefined, as in the original.
+// Starts a thread, which waits for ResumeThread if `flags` has CREATE_SUSPENDED. `stack_size` is in bytes, and 0 means the size
+// that the title's executable names. `security` is ignored and `id` may be 0. Returns the handle, or 0 on failure. As in the
+// original, a failure leaves the result undefined if the interrupt level is DISPATCH_LEVEL or higher or if the calling thread has
+// no variables of its own.
 // @retail 0x2d21c6
 HANDLE WINAPI CreateThread(void *security, DWORD stack_size, thread_start start, void *parameter, DWORD flags, DWORD *id)
 {
@@ -127,24 +132,25 @@ HANDLE WINAPI CreateThread(void *security, DWORD stack_size, thread_start start,
 		XapiSetLastNTError(status);
 		return 0;
 	}
-	return thread;                           // undefined after a failure that was not caught above
+	return thread;                           // undefined after a failure in one of the two cases
 }
 
-// The number of the running thread.
+// Returns the number of the running thread.
 // @retail 0x2d2234
 DWORD WINAPI GetCurrentThreadId(void)
 {
 	return (DWORD)current_thread()->UniqueThread;
 }
 
-// Saves the floating point registers in the library's one record; for code that runs at a raised interrupt level.
+// Saves the floating point registers, for code that interrupts a thread and uses them itself. There is one record for the whole
+// library, so a second save before floating_point_restore overwrites the first.
 // @retail 0x330382
 extern "C" void WINAPI floating_point_save(void)
 {
 	KeSaveFloatingPointState(&g_saved_floating_point_state);
 }
 
-// Brings back what floating_point_save has saved.
+// Restores the floating point registers that floating_point_save has saved.
 // @retail 0x33038e
 extern "C" void WINAPI floating_point_restore(void)
 {

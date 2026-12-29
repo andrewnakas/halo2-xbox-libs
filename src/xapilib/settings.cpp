@@ -1,24 +1,30 @@
-// The settings of the console, which the owner chose or which were made in the factory. Each function reads one of them.
+// The settings of the console, which the owner chose or which were made in the factory. XQueryValue reads any of them; each of
+// the other functions reads the one that it is named for. Only XGetVideoFlags also looks at the video cable and at the television
+// standard.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
 #define k_video_standard_pal 3
 #define k_video_cable_high_definition 1
-#define k_video_flags 0x5f
-#define k_video_flags_high_definition 0xe      // the three modes with more lines
+#define k_video_flags 0x5f                     // the bits that the title gets
+#define k_video_flags_high_definition 0xe      // 720 lines, 1080 lines, and 480 lines that are all drawn in each picture
 
 #define k_languages 9
 #define k_language_english 1
 
-// Reads a setting of the console (one of the XC_ numbers). Returns 0 or an error code.
+#define k_auto_logon_wanted 1                  // results of XGetAutoLogonFlag
+#define k_auto_logon_not_wanted 2
+
+// Reads a setting of the console, one of the XC_ numbers, into `value`, which has room for `size` bytes. `type` gets what kind of
+// value it is, a REG_ number, and `length` its size in bytes; `length` may be 0. Returns 0 or an error code.
 // @retail 0x2d6f62
 DWORD WINAPI XQueryValue(ULONG index, ULONG *type, void *value, ULONG size, ULONG *length)
 {
 	return RtlNtStatusToDosError(ExQueryNonVolatileSetting_2d6f9c(index, type, value, size, length));
 }
 
-// The lowest rating that the owner allows; the lower the number, the older the players that a game is for. 0 allows all, also
-// if the setting cannot be read.
+// Returns the lowest rating that the owner allows. The lower the number, the older the players that a game is for. 0 allows all,
+// and is also the result if the setting cannot be read.
 // @retail 0x2d5813
 DWORD WINAPI XGetParentalControlSetting(void)
 {
@@ -28,7 +34,7 @@ DWORD WINAPI XGetParentalControlSetting(void)
 	return 0;
 }
 
-// The television standard of the console: 1 for America, 2 for Japan, 3 for PAL; 0 if it cannot be read.
+// Returns the television standard of the console: 1 for America, 2 for Japan, 3 for PAL, or 0 if it cannot be read.
 // @retail 0x330310
 extern "C" DWORD WINAPI XGetVideoStandard(void)
 {
@@ -38,8 +44,8 @@ extern "C" DWORD WINAPI XGetVideoStandard(void)
 	return 0;
 }
 
-// What the owner has chosen for the picture, as bits. Those of high definition count only with the high definition cable and
-// outside of the countries with PAL. 0 if the setting cannot be read.
+// Returns what the owner has chosen for the picture, as bits, or 0 if the setting cannot be read. The bits of high definition
+// count only with the high definition cable, and not on a console for PAL.
 // @retail 0x330339
 extern "C" DWORD WINAPI XGetVideoFlags(void)
 {
@@ -59,7 +65,8 @@ extern "C" DWORD WINAPI XGetVideoFlags(void)
 	return value;
 }
 
-// The owner's language: 1 English, 2 Japanese, up to 9. English for a higher number; 0 if it cannot be read.
+// Returns the owner's language: 1 for English, 2 for Japanese, up to 9. A higher number counts as English. Returns 0 if the
+// setting cannot be read.
 // @retail 0x33039a
 int WINAPI XGetLanguage(void)
 {
@@ -73,17 +80,19 @@ int WINAPI XGetLanguage(void)
 	return 0;
 }
 
-// 1 if the owner wants to be logged on without being asked, 2 if not or if the setting cannot be read.
+// Returns k_auto_logon_wanted if the owner wants to be logged on without being asked, else k_auto_logon_not_wanted, also if the
+// setting cannot be read.
 // @retail 0x3303c7
 extern "C" DWORD WINAPI XGetAutoLogonFlag(void)
 {
 	ULONG type, value;
 	if (NT_SUCCESS(ExQueryNonVolatileSetting_2d6f9c(XC_MISC, &type, &value, sizeof(value), 0)) && !(value & k_misc_no_auto_logon))
-		return 1;
-	return 2;
+		return k_auto_logon_wanted;
+	return k_auto_logon_not_wanted;
 }
 
-// The region of the console, as bits; 0 if it cannot be read.
+// Returns the region for which the console was made: 1 for America, 2 for Japan, 4 for the rest of the world, or 0 if it cannot
+// be read.
 // @retail 0x331385
 extern "C" DWORD WINAPI XGetGameRegion(void)
 {

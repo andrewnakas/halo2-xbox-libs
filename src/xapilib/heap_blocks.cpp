@@ -1,4 +1,4 @@
-// The blocks of a heap. Begin with RtlAllocateHeap and RtlFreeHeap, then RtlReAllocateHeap; in front stand the parts that they
+// The blocks of a heap. Begin with RtlAllocateHeap and RtlFreeHeap, then RtlReAllocateHeap. In front stand the parts that they
 // share.
 // @flags /O1 /Oi
 #include "xapi_heap.h"
@@ -10,7 +10,8 @@ extern "C"
 	unsigned long __cdecl _exception_code(void);
 }
 
-#define k_long_tag 0x3c000000                  // a tag above 255, for which the header of a block has no room
+#define k_long_tag 0x3c000000                  // a tag above 255 has one of these bits set; the header of a block has no room for it
+#define k_fill_at 0x18                         // bytes from the beginning of a free block to what is filled with k_fill_pattern
 
 // Takes a free block of any length out of its list; a list that becomes empty loses its bit.
 #define REMOVE_ANY_BLOCK(heap, block) \
@@ -23,21 +24,22 @@ extern "C"
 			CLEAR_FREE_BIT(heap, block) \
 	}
 
-// The same, and looks whether a block that was filled still is; what comes out is not used.
+// Takes a free block of any length out of its list in the same way. A block with k_block_filled is also compared with k_fill_pattern, but
+// nothing looks at what comes out.
 #define REMOVE_FREE_BLOCK(heap, block) \
 	{ \
 		REMOVE_ANY_BLOCK(heap, block) \
 		if ((block)->flags & k_block_filled) \
 		{ \
-			SIZE_T fill_size = ((block)->size << 4) - 0x18; \
+			SIZE_T fill_size = ((block)->size << k_unit_shift) - k_fill_at; \
 			SIZE_T fill_found; \
 			if (((block)->flags & k_block_extra) && fill_size > 4) \
 				fill_size -= 4; \
-			fill_found = RtlCompareMemoryUlong((BYTE *)(block) + 0x18, fill_size, k_fill_pattern); \
+			fill_found = RtlCompareMemoryUlong((BYTE *)(block) + k_fill_at, fill_size, k_fill_pattern); \
 		} \
 	}
 
-// The same for a block of fewer than k_free_lists units.
+// Takes a free block of fewer than k_free_lists units out of its list; a list that becomes empty loses its bit.
 #define REMOVE_SMALL_BLOCK(heap, block) \
 	{ \
 		LIST_ENTRY *next_entry = (block)->free.Flink; \
@@ -48,7 +50,8 @@ extern "C"
 			CLEAR_FREE_BIT(heap, block) \
 	}
 
-// Puts a free block into a list, by its length in units. Like INSERT_FREE_BLOCK, but clears all flags except k_block_last.
+// The next three put a free block into its list, by its length in units. Unlike INSERT_FREE_BLOCK they clear all flags except k_block_last.
+// This one is for a block of fewer than k_free_lists units.
 #define INSERT_SMALL_BLOCK(heap, block, units) \
 	{ \
 		LIST_ENTRY *list; \
@@ -59,6 +62,7 @@ extern "C"
 		InsertTailList(list, &(block)->free) \
 	}
 
+// For a longer block, which goes in front of the first block that is not shorter.
 #define INSERT_LARGE_BLOCK(heap, block, units) \
 	{ \
 		LIST_ENTRY *list, *place; \
@@ -76,6 +80,7 @@ extern "C"
 		InsertTailList(place, &(block)->free) \
 	}
 
+// For a block of any length.
 #define INSERT_ANY_BLOCK(heap, block, units) \
 	{ \
 		if ((units) < k_free_lists) \
@@ -84,7 +89,7 @@ extern "C"
 			INSERT_LARGE_BLOCK(heap, block, units) \
 	}
 
-// Tells a debug monitor that a block was allocated or freed.
+// Tells a debug monitor that a block was allocated or freed: `code` is k_monitor_allocated or k_monitor_freed.
 __forceinline void notify_monitor(DWORD code, void *memory, SIZE_T size)
 {
 	s_heap_notify notify;
@@ -96,14 +101,15 @@ __forceinline void notify_monitor(DWORD code, void *memory, SIZE_T size)
 		monitor->notify(code, &notify);
 }
 
-// Joins a free block with the free blocks before and behind it, which leave their lists. `size` is in units and grows; `listed`
-// says that the block itself is in a list. Returns where the joined block begins; it is in no list and not counted in `total_free`,
-// except if `listed` was set and there was nothing to join.
+// Joins a free block with the free blocks before and behind it, which leave their lists, as long as the whole is not longer than
+// one block may be. `size` is in units and grows. `listed` says that the block itself is in a list. Returns where the joined
+// block begins. It is in no list and not counted in `total_free`, except if `listed` was set and there was nothing to join.
 // @retail 0x2d34a6
 s_heap_block *WINAPI RtlpCoalesceFreeBlocks(s_heap *heap, s_heap_block *block, SIZE_T *size, BOOLEAN listed)
 {
 	s_heap_block *other;
 
+	// the block in front
 	other = block - block->previous_size;
 	if (other != block && !(other->flags & k_block_busy) && *size + other->size <= k_maximum_units)
 	{
@@ -124,6 +130,7 @@ s_heap_block *WINAPI RtlpCoalesceFreeBlocks(s_heap *heap, s_heap_block *block, S
 		if (!(other->flags & k_block_last))
 			(other + *size)->previous_size = (WORD)*size;
 	}
+	// the block behind
 	if (!(block->flags & k_block_last))
 	{
 		other = block + *size;
@@ -149,7 +156,8 @@ s_heap_block *WINAPI RtlpCoalesceFreeBlocks(s_heap *heap, s_heap_block *block, S
 	return block;
 }
 
-// Puts free memory into the lists, as several blocks if it is longer than one block may be. Counts it in `total_free`.
+// Puts free memory of `size` units into the lists, as several blocks if it is longer than one block may be. Counts it in
+// `total_free`.
 // @retail 0x2d374b
 void WINAPI RtlpInsertFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T size)
 {
@@ -190,7 +198,7 @@ void WINAPI RtlpInsertFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T size)
 		block->previous_size = previous_size;
 }
 
-// Where the extra facts of a block stand: in front of the block for memory straight from the kernel, else in its last unit.
+// Returns where the s_heap_extra of a block stands: in front of a direct block, else in the last unit of the block.
 // @retail 0x2d3845
 void *WINAPI RtlpGetExtraStuffPointer(s_heap_block *block)
 {
@@ -199,8 +207,9 @@ void *WINAPI RtlpGetExtraStuffPointer(s_heap_block *block)
 	return block + block->size - 1;
 }
 
-// Makes a block longer if the memory behind it is free or can be committed; what is left over becomes a free block. `bytes` is what
-// the caller wants to use, `units` the new length of the whole block. FALSE if that is not possible.
+// Makes a block longer if the memory behind it is free or can be committed. `bytes` is what the caller wants to use, `units` the
+// new length of the whole block. Up to two units that are left over stay with the block, more become a free block. Returns FALSE
+// if the block cannot grow in its place.
 // @retail 0x2d38f0
 BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *block, SIZE_T bytes, SIZE_T units)
 {
@@ -214,7 +223,8 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	next = block + block->size;
 	if (block_flags & k_block_last)
 	{
-		free_units = (units - block->size) << 4;
+		// commits the pages behind the block; up to that call `free_units` counts bytes
+		free_units = (units - block->size) << k_unit_shift;
 		free_units = free_units + (PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 		next = RtlpFindAndCommitPages(heap, heap->segments[block->segment], &free_units, next);
 		if (next == 0)
@@ -232,6 +242,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	}
 	else
 	{
+		// takes the block behind, if it is free and long enough
 		next_flags = next->flags;
 		if (next_flags & k_block_busy)
 			return FALSE;
@@ -241,13 +252,15 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 		REMOVE_FREE_BLOCK(heap, next)
 		heap->total_free -= next->size;
 	}
+	// `free_units` was the length of both together; now it is what is left over
 	free_units -= units;
-	old_bytes = (block->size << 4) - block->unused_bytes;
+	old_bytes = (block->size << k_unit_shift) - block->unused_bytes;
 	if (free_units <= 2)
 	{
 		units += free_units;
 		free_units = 0;
 	}
+	// the extra record moves to the new last unit
 	if (block_flags & k_block_extra)
 	{
 		s_heap_extra *old_extra = (s_heap_extra *)(block + block->size - 1);
@@ -259,7 +272,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 		block->size = (WORD)units;
 		BYTE last = next_flags & k_block_last;
 		block->flags |= last;
-		block->unused_bytes = (BYTE)((units << 4) - bytes);
+		block->unused_bytes = (BYTE)((units << k_unit_shift) - bytes);
 		if (!last)
 			(block + block->size)->previous_size = block->size;
 		else
@@ -268,7 +281,8 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	else
 	{
 		block->size = (WORD)units;
-		block->unused_bytes = (BYTE)((units << 4) - bytes);
+		block->unused_bytes = (BYTE)((units << k_unit_shift) - bytes);
+		// `rest` becomes a free block, joined with a free block behind it
 		rest = block + units;
 		rest->previous_size = (WORD)units;
 		rest->segment = block->segment;
@@ -316,11 +330,11 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	if ((flags & HEAP_ZERO_MEMORY) && bytes > old_bytes)
 		memset((BYTE *)(block + 1) + old_bytes, 0, bytes - old_bytes);
 	block->flags &= ~k_block_user_flags;
-	block->flags |= flags >> 4 & k_block_user_flags;
+	block->flags |= flags >> k_user_flags_shift & k_block_user_flags;
 	return TRUE;
 }
 
-// The size in bytes that was asked for when the block was allocated, or -1 if it is not in use.
+// Returns the size in bytes that was asked for when the block was allocated, or -1 if it is not in use.
 // @retail 0x2d3cee
 SIZE_T WINAPI RtlSizeHeap(HANDLE, ULONG, void *memory)
 {
@@ -329,12 +343,14 @@ SIZE_T WINAPI RtlSizeHeap(HANDLE, ULONG, void *memory)
 		return (SIZE_T)-1;
 	if (block->flags & k_block_direct)
 		return CONTAINING_RECORD(block, s_heap_direct, block)->committed - block->size;
-	return (block->size << 4) - block->unused_bytes;
+	return (block->size << k_unit_shift) - block->unused_bytes;
 }
 
-// Allocates a block: from the list of its size, else from the next larger one, from the large blocks, or from the system. Very
-// large blocks come straight from the kernel, if the heap may grow. Returns 0 if there is no memory, or raises STATUS_NO_MEMORY with
-// HEAP_GENERATE_EXCEPTIONS.
+// Allocates a block of at least `size` bytes. One of fewer than k_free_lists units comes from the list of its size, else from the
+// list of the next larger size that has a block. If there is none, and for a longer block, the large blocks are searched, and
+// then the kernel gives new memory. Only a block of at least k_free_lists units that is also longer than direct_threshold comes
+// straight from the kernel, or is refused if the heap may not grow. Returns 0 if there is no memory, or raises STATUS_NO_MEMORY
+// with HEAP_GENERATE_EXCEPTIONS.
 // @retail 0x2d4690
 void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 {
@@ -349,12 +365,12 @@ void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 	DWORD *words;
 	s_heap_segment *segment;
 	EXCEPTION_RECORD record;
-	NTSTATUS status;
+	NTSTATUS status;                         // of a direct block; what the other branches set is not looked at
 
 	flags |= heap->forced_flags;
 	// as in the original: a size less than 32 bytes below 4 GB is not refused, and the sum wraps around
 	bytes = ((size != 0 ? size : 1) + k_unit + (k_unit - 1)) & ~(k_unit - 1);
-	units = bytes >> 4;
+	units = bytes >> k_unit_shift;
 	__try
 	{
 		if (!(flags & HEAP_NO_SERIALIZE))
@@ -364,6 +380,7 @@ void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 		}
 		if (units < k_free_lists)
 		{
+			// a block of just this size, if there is one
 			list = &heap->free_lists[units];
 			if (!IsListEmpty(list))
 			{
@@ -378,6 +395,8 @@ void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 			}
 			else
 			{
+				// The next larger size: looks for the first bit that is set in free_bits, 32 in each word, from the bit for this size on.
+				// Then `list` is the first of the word's lists. Each case goes on with the next word if its own has no bit set.
 				word_index = units >> 5;
 				words = (DWORD *)heap->free_bits + word_index;
 				word = *words++ & ~((1 << (units & 31)) - 1);
@@ -417,6 +436,8 @@ void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 				block = CONTAINING_RECORD(list->Blink, s_heap_block, free);
 				REMOVE_SMALL_BLOCK(heap, block)
 found:
+				// A block that is long enough, already out of its list. What is left over behind it becomes a free block, joined with a free
+				// block behind it. A single unit stays with the block.
 				block_flags = block->flags;
 				heap->total_free -= block->size;
 				busy = block;
@@ -471,7 +492,7 @@ found:
 									RtlpInsertFreeBlock(heap, rest, free_units);
 							}
 						}
-						block_flags = 0;
+						block_flags = 0;             // now it is `rest` that may be the last block
 						if (rest->flags & k_block_last)
 						{
 							segment = heap->segments[rest->segment];
@@ -495,6 +516,7 @@ found:
 		else if (units <= heap->direct_threshold)
 		{
 large:
+			// the large blocks, the shortest first: is the last one long enough, and which is the first that is?
 			list = &heap->free_lists[0];
 			entry = list->Blink;
 			if (list != entry)
@@ -515,6 +537,7 @@ large:
 					}
 				}
 			}
+			// new memory of the kernel
 			block = RtlpExtendHeap(heap, bytes);
 			if (block != 0)
 			{
@@ -525,9 +548,10 @@ large:
 		}
 		else if (heap->flags & HEAP_GROWABLE)
 		{
+			// too long for a segment
 			s_heap_direct *direct;
 			direct = 0;
-			bytes += sizeof(s_heap_direct) - k_unit;
+			bytes += sizeof(s_heap_direct) - k_unit;      // the block's header is counted already
 			status = NtAllocateVirtualMemory((void **)&direct, 0, &bytes, MEM_COMMIT | (flags & HEAP_ZERO_MEMORY ? 0 : MEM_NOZERO), PAGE_READWRITE);
 			if (NT_SUCCESS(status))
 			{
@@ -566,8 +590,9 @@ done:
 	return result;
 }
 
-// Frees a block and joins it with its free neighbours; `memory` may be 0. Whether the block is in use at all is not checked. FALSE
-// only if the kernel does not take memory back that came straight from it.
+// Frees a block and joins it with its free neighbors. If enough is free, whole pages go back to the kernel. `memory` may be 0.
+// Whether the block is in use at all is not checked. Returns FALSE only if the kernel does not take the memory of a direct block
+// back.
 // @retail 0x2d4e0b
 BOOLEAN WINAPI RtlFreeHeap(HANDLE handle, ULONG flags, void *memory)
 {
@@ -619,7 +644,7 @@ BOOLEAN WINAPI RtlFreeHeap(HANDLE handle, ULONG flags, void *memory)
 				RtlLeaveCriticalSection(heap->lock);
 				locked = FALSE;
 			}
-			units = 0;
+			units = 0;                       // for the kernel, the size: 0 releases all of it
 			status = NtFreeVirtualMemory((void **)&direct, &units, MEM_RELEASE);
 			if (!NT_SUCCESS(status))
 				result = FALSE;
@@ -633,9 +658,10 @@ BOOLEAN WINAPI RtlFreeHeap(HANDLE handle, ULONG flags, void *memory)
 	return result;
 }
 
-// Changes the size of a block: in its place if possible, else the block moves, unless HEAP_REALLOC_IN_PLACE_ONLY forbids it.
-// Returns where the block is now, or 0 on failure; the old block then stays as it was. 0 also for more than 2 GB and if `memory` is
-// 0. A block that is not in use comes back unchanged, as if all were well.
+// Changes the size of a block: in its place if possible. Else the block moves, unless HEAP_REALLOC_IN_PLACE_ONLY forbids it.
+// Returns where the block is now. On failure the old block stays in use, and the function returns 0, or raises STATUS_NO_MEMORY
+// with HEAP_GENERATE_EXCEPTIONS. Returns 0 also if `memory` is 0 or `size` is 2 GB or more. A block that is not in use comes back
+// unchanged, as if all were well.
 // @retail 0x2d4fff
 void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T size)
 {
@@ -656,6 +682,7 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 	flags |= heap->forced_flags;
 	if (size > 0x7fffffff)
 		return 0;
+	// what the block needs with its header, and with one more unit for an s_heap_extra
 	bytes = ((size != 0 ? size : 1) + heap->alignment_round) & heap->alignment_mask;
 	if ((flags & (k_long_tag | k_heap_settable_user_value)) || heap->tag_records != 0 || (((s_heap_block *)memory - 1)->flags & k_block_extra))
 		bytes += k_unit;
@@ -665,29 +692,31 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 		{
 			RtlEnterCriticalSection(heap->lock);
 			locked = TRUE;
-			flags ^= HEAP_NO_SERIALIZE;
+			flags ^= HEAP_NO_SERIALIZE;      // sets it: the calls below need not take the lock again
 		}
 		__try
 		{
 			block = (s_heap_block *)memory - 1;
 			if (block->flags & k_block_busy)
 			{
+				// the old size: `old_bytes` is what the caller asked for, `old_units` the whole block
 				if (block->flags & k_block_direct)
 				{
 					s_heap_direct *direct = CONTAINING_RECORD(block, s_heap_direct, block);
 					old_bytes = direct->committed - block->size;
-					old_units = (block->size + old_bytes) >> 4;
+					old_units = (block->size + old_bytes) >> k_unit_shift;
 					bytes += sizeof(s_heap_direct) - k_unit;
 					bytes = (bytes + (PAGE_SIZE - 1)) & ~(PAGE_SIZE - 1);
 				}
 				else
 				{
 					old_units = block->size;
-					old_bytes = (old_units << 4) - block->unused_bytes;
+					old_bytes = (old_units << k_unit_shift) - block->unused_bytes;
 				}
-				units = bytes >> 4;
+				units = bytes >> k_unit_shift;
 				if (units <= old_units)
 				{
+					// There is room enough. A single unit that would be left over stays with the block.
 					if (units + 1 == old_units)
 					{
 						units++;
@@ -706,6 +735,8 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 						block->unused_bytes = (BYTE)(bytes - size);
 					if (size > old_bytes && (flags & HEAP_ZERO_MEMORY))
 						memset((BYTE *)memory + old_bytes, 0, size - old_bytes);
+					// What is left over: a direct block gives its pages back to the kernel, any other makes a free block of it. As in the original, if
+					// the kernel does not take the pages, `committed` stays as it was, and RtlSizeHeap then says too much.
 					if (units != old_units)
 					{
 						free_flags = block->flags & ~k_block_busy;
@@ -713,7 +744,7 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 						{
 							s_heap_direct *direct = CONTAINING_RECORD(block, s_heap_direct, block);
 							free_address = (BYTE *)direct + bytes;
-							free_size = (old_units << 4) - bytes;
+							free_size = (old_units << k_unit_shift) - bytes;
 							status = NtFreeVirtualMemory(&free_address, &free_size, MEM_RELEASE);
 							if (NT_SUCCESS(status))
 								direct->committed -= free_size;
@@ -777,15 +808,16 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 						memory = 0;
 					else
 					{
+						// The block moves. Its tag and its user flags are handed to RtlAllocateHeap, which makes no use of them here.
 						flags &= ~k_heap_tag_mask;
 						if (block->flags & k_block_extra)
 						{
 							flags &= ~k_heap_settable_user_flags;
-							flags |= ((block->flags & k_block_user_flags) | k_heap_settable_user_value >> 4) << 4;
+							flags |= ((block->flags & k_block_user_flags) | k_heap_settable_user_value >> k_user_flags_shift) << k_user_flags_shift;
 							old_extra = (s_heap_extra *)RtlpGetExtraStuffPointer(block);
 							__try
 							{
-								if (old_extra->tag != 0 && !(old_extra->tag & 0x8000))
+								if (old_extra->tag != 0 && !(old_extra->tag & k_extra_tag_stays))
 									flags |= old_extra->tag << k_heap_tag_shift;
 							}
 							__except (EXCEPTION_EXECUTE_HANDLER)
@@ -839,6 +871,7 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 		if (locked)
 			RtlLeaveCriticalSection(heap->lock);
 	}
+	// if the block has moved, RtlAllocateHeap and RtlFreeHeap have told the debug monitor already
 	if (old_memory == memory)
 	{
 		notify_monitor(k_monitor_freed, memory, 0);

@@ -1,12 +1,14 @@
 // Time: the time zone and summer time, dates, local time, and the two counters. Begin with GetLocalTime and
-// GetTimeZoneInformation. A time is a number of units of 100 ns since the year 1601, a bias is in minutes.
+// GetTimeZoneInformation. A time is a number of units of 100 ns since the year 1601. A bias is a number of minutes, which must be
+// taken from the world's time to get the local time.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 #include "layout_checks.h"
 
-#define k_last_week 5                          // of a month
+#define k_last_week 5                          // stands for the last one of a month
 
-struct s_user_settings                       // 0x100 bytes: all settings of the owner at once, in the order of the XC_ numbers
+// All settings of the owner at once, as the kernel gives them for XC_MAX_OS. They do not stand in the order of the XC_ numbers.
+struct s_user_settings                       // 0x100 bytes
 {
 	DWORD unknown_0;
 	LONG bias;                               // 0x4: minutes, as in s_time_zone
@@ -18,13 +20,13 @@ struct s_user_settings                       // 0x100 bytes: all settings of the
 	DWORD unknown_20[2];
 	LONG standard_bias;                      // 0x28
 	LONG daylight_bias;                      // 0x2c
-	DWORD unknown_30[10];                    // XC_LANGUAGE to XC_ONLINE_SUBNET_ADDRESS
+	DWORD unknown_30[10];                    // 0x30: XC_LANGUAGE to XC_ONLINE_SUBNET_ADDRESS
 	DWORD flags;                             // 0x58: XC_MISC
 	DWORD unknown_5c[41];
 };
 CHECK_SIZE(s_user_settings, 0x100);
 
-#define TIME_ZONE_ID_UNKNOWN 0               // there is no summer time
+#define TIME_ZONE_ID_UNKNOWN 0               // results of GetTimeZoneInformation: there is no summer time
 #define TIME_ZONE_ID_STANDARD 1
 #define TIME_ZONE_ID_DAYLIGHT 2
 #define TIME_ZONE_ID_INVALID 0xffffffff
@@ -33,7 +35,7 @@ CHECK_SIZE(s_user_settings, 0x100);
 
 #define MINUTES(x) ((__int64)((x) * 60) * 10000000)      // in units of 100 ns
 
-// The four letters of a time zone's name in the settings as a text.
+// Writes the four letters of a time zone's name in the settings to `text`, with a 0 behind them.
 // @retail 0x3313ad
 extern "C" void WINAPI XboxTimeZoneNameToWstr(const BYTE *name, WCHAR *text)
 {
@@ -42,7 +44,8 @@ extern "C" void WINAPI XboxTimeZoneNameToWstr(const BYTE *name, WCHAR *text)
 	*text = 0;
 }
 
-// A date of the settings for the change to or from summer time. The year stays 0: it comes back every year.
+// Turns a date of the settings, the one for the change to or from summer time, into an s_system_time. The year stays 0: the date
+// comes back every year. `day` is then not a day but says which one of the month's weekdays is meant.
 // @retail 0x3313ce
 extern "C" void WINAPI XboxTimeZoneDateToSystemTime(const BYTE *date, s_system_time *time)
 {
@@ -53,7 +56,8 @@ extern "C" void WINAPI XboxTimeZoneDateToSystemTime(const BYTE *date, s_system_t
 	time->hour = date[3];
 }
 
-// The time zone from the console's settings; `daylight` says whether the owner wants summer time. Returns 0 or an error code.
+// Reads the time zone from the console's settings. `daylight` says whether the owner wants summer time, and may be 0. Returns 0
+// or an error code.
 // @retail 0x331406
 DWORD WINAPI XapipQueryTimeZoneInformation(s_time_zone *zone, BOOL *daylight)
 {
@@ -77,14 +81,14 @@ DWORD WINAPI XapipQueryTimeZoneInformation(s_time_zone *zone, BOOL *daylight)
 	return 0;
 }
 
-// Milliseconds since the console started.
+// Returns the milliseconds since the console started.
 // @retail 0x3314b0
 extern "C" DWORD WINAPI GetTickCount(void)
 {
 	return KeTickCount;
 }
 
-// Turns a time in units of 100 ns since 1601 into a date. Returns TRUE always.
+// Turns a time into a date. Always returns TRUE.
 // @retail 0x3314b8
 BOOL WINAPI FileTimeToSystemTime(const s_file_time *file_time, s_system_time *system_time)
 {
@@ -104,7 +108,7 @@ BOOL WINAPI FileTimeToSystemTime(const s_file_time *file_time, s_system_time *sy
 	return TRUE;
 }
 
-// Turns a date into a time in units of 100 ns since 1601. FALSE if there is no such date.
+// Turns a date into a time. Returns FALSE if there is no such date. The day of the week is not looked at.
 // @retail 0x331523
 BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_file_time *file_time)
 {
@@ -127,7 +131,7 @@ BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_file_time *
 	return TRUE;
 }
 
-// -1 if the first time is earlier, 1 if it is later, 0 if both are equal.
+// Compares two times. Returns -1 if the first is earlier, 1 if it is later, 0 if both are equal.
 // @retail 0x331598
 extern "C" LONG WINAPI CompareFileTime(const s_file_time *a, const s_file_time *b)
 {
@@ -143,16 +147,29 @@ extern "C" LONG WINAPI CompareFileTime(const s_file_time *a, const s_file_time *
 	return 0;
 }
 
-// When the clocks change: at a fixed date if `cutover` has a year, else on the n-th weekday of a month, where 5 means the last
-// one. With `this_year` that of this year, else the next one from now on. FALSE for a date that does not exist or, with a year,
-// is past.
+// Sets `fields` to the first day of a month, at the time of day of `time`.
+__forceinline void set_first_day(TIME_FIELDS *fields, WORD year, WORD month, const s_system_time *time)
+{
+	fields->Year = year;
+	fields->Month = month;
+	fields->Day = 1;
+	fields->Hour = time->hour;
+	fields->Minute = time->minute;
+	fields->Second = time->second;
+	fields->Milliseconds = time->milliseconds;
+	fields->Weekday = 0;
+}
+
+// Finds the time at which the clocks change. If `cutover` has a year, that is a fixed date, which must not be past. Else it is a
+// weekday of a month: `day` says which one, and 5 stands for the last. With `this_year` the result is the change of this year,
+// even if it is past, else the next one from now on. Returns FALSE if there is no such date.
 // @retail 0x3315cf
 BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_INTEGER *result, const LARGE_INTEGER *now, BOOLEAN this_year)
 {
 	s_system_time today;
 	TIME_FIELDS wanted, actual;
 	LARGE_INTEGER time;
-	SHORT number, week, best;
+	SHORT wanted_week, week, found_day;      // weeks are counted from 1; `found_day` is a day of the month
 	WORD weekday, month, year;
 	BOOLEAN same_month;
 	BOOLEAN ok;
@@ -167,9 +184,10 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 		ok = TRUE;
 		goto done;
 	}
-	number = cutover->day;
-	if (number > k_last_week || number == 0)
+	wanted_week = cutover->day;
+	if (wanted_week > k_last_week || wanted_week == 0)
 		return FALSE;
+	// the year: this one, or the next one if the month is over. In the month itself it depends on the day, see below
 	weekday = cutover->day_of_week;
 	month = cutover->month;
 	same_month = FALSE;
@@ -187,54 +205,43 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 	}
 	else
 		year = today.year;
-	wanted.Year = year;
-	wanted.Month = month;
-	wanted.Day = 1;
-	wanted.Hour = cutover->hour;
-	wanted.Minute = cutover->minute;
-	wanted.Second = cutover->second;
-	wanted.Milliseconds = cutover->milliseconds;
-	wanted.Weekday = 0;
+	set_first_day(&wanted, year, month, cutover);
 	while (RtlTimeFieldsToTime(&wanted, &time))
 	{
+		// from the first day of the month to its first such weekday
 		RtlTimeToTimeFields(&time, &actual);
 		if (actual.Weekday > (SHORT)weekday)
 		{
 			wanted.Day += weekday - actual.Weekday + 7;
-			best = wanted.Day;
+			found_day = wanted.Day;
 		}
 		else if (actual.Weekday < (SHORT)weekday)
 		{
 			wanted.Day += weekday - actual.Weekday;
-			best = wanted.Day;
+			found_day = wanted.Day;
 		}
 		else
-			best = wanted.Day;
+			found_day = wanted.Day;
+		// on by weeks, as long as there is such a day in the month
 		week = 1;
-		while (week < number)
+		while (week < wanted_week)
 		{
 			wanted.Day += 7;
 			if (!RtlTimeFieldsToTime(&wanted, &time))
 				break;
 			RtlTimeToTimeFields(&time, &actual);
 			week++;
-			best = actual.Day;
+			found_day = actual.Day;
 		}
-		wanted.Day = best;
+		wanted.Day = found_day;
 		if (!RtlTimeFieldsToTime(&wanted, &time))
 			return FALSE;
+		// past already: once more with the next year
 		if (same_month && (wanted.Day < today.day || (wanted.Day == today.day && time.QuadPart < now->QuadPart)))
 		{
 			same_month = FALSE;
 			year++;
-			wanted.Year = year;
-			wanted.Month = month;
-			wanted.Day = 1;
-			wanted.Hour = cutover->hour;
-			wanted.Minute = cutover->minute;
-			wanted.Second = cutover->second;
-			wanted.Milliseconds = cutover->milliseconds;
-			wanted.Weekday = 0;
+			set_first_day(&wanted, year, month, cutover);
 			continue;
 		}
 		*result = time;
@@ -245,7 +252,9 @@ done:
 	return ok;
 }
 
-// The time zone. Returns whether it is summer time now: 2 if so, 1 if not, 0 if there is none here; -1 on failure.
+// Reads the time zone and says whether it is summer time now. Returns TIME_ZONE_ID_DAYLIGHT if so and TIME_ZONE_ID_STANDARD if
+// not. Returns TIME_ZONE_ID_UNKNOWN if there is no summer time here, if the owner does not want it, or if a date for its change
+// is wrong, and TIME_ZONE_ID_INVALID if the settings cannot be read.
 // @retail 0x3317d9
 extern "C" DWORD WINAPI GetTimeZoneInformation(s_time_zone *zone)
 {
@@ -274,6 +283,7 @@ extern "C" DWORD WINAPI GetTimeZoneInformation(s_time_zone *zone)
 		&& RtlpCutoverTimeToSystemTime(&zone->standard_date, &standard, &now, TRUE)
 		&& RtlpCutoverTimeToSystemTime(&zone->daylight_date, &summer, &now, TRUE))
 	{
+		// both changes in the world's time: the settings name each in the local time that ends with it
 		bias = MINUTES(zone->bias);
 		summer_start = summer.QuadPart + (MINUTES(zone->standard_bias) + bias);
 		standard_start = standard.QuadPart + (MINUTES(zone->daylight_bias) + bias);
@@ -295,7 +305,8 @@ extern "C" DWORD WINAPI GetTimeZoneInformation(s_time_zone *zone)
 	return result;
 }
 
-// What must be taken from the world's time to get the local time now, in units of 100 ns. 0 if the time zone cannot be read.
+// Works out what must be taken from the world's time to get the local time now, in units of 100 ns. The result is 0 if the time
+// zone cannot be read.
 // @retail 0x331935
 extern "C" void WINAPI XapipGetTimeZoneBias(LARGE_INTEGER *result)
 {
@@ -320,7 +331,7 @@ extern "C" void WINAPI XapipGetTimeZoneBias(LARGE_INTEGER *result)
 	result->QuadPart = MINUTES(bias);
 }
 
-// The local date and time.
+// Writes the local date and time to `local`.
 // @retail 0x33198b
 extern "C" void WINAPI GetLocalTime(s_system_time *local)
 {
@@ -341,7 +352,7 @@ extern "C" void WINAPI GetLocalTime(s_system_time *local)
 	local->milliseconds = fields.Milliseconds;
 }
 
-// Turns a time into local time. It takes the difference that holds now, not at that time. Returns TRUE always.
+// Turns a time into local time. It takes the difference that holds now, not the one at that time. Always returns TRUE.
 // @retail 0x331a0a
 extern "C" BOOL WINAPI FileTimeToLocalFileTime(const s_file_time *file_time, s_file_time *local)
 {
@@ -354,7 +365,7 @@ extern "C" BOOL WINAPI FileTimeToLocalFileTime(const s_file_time *file_time, s_f
 	return TRUE;
 }
 
-// The processor's cycles since the start. Returns TRUE always.
+// Reads how many cycles the processor has done since the start. Always returns TRUE.
 // @retail 0x331d2b
 extern "C" BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER *counter)
 {
@@ -368,7 +379,7 @@ extern "C" BOOL WINAPI QueryPerformanceCounter(LARGE_INTEGER *counter)
 	return TRUE;
 }
 
-// The processor's cycles in a second: 733,333,333. Returns TRUE always.
+// Says how many cycles the processor does in a second: 733,333,333. Always returns TRUE.
 // @retail 0x331d3c
 extern "C" BOOL WINAPI QueryPerformanceFrequency(LARGE_INTEGER *frequency)
 {

@@ -1,20 +1,21 @@
 // The drives T: and U: of a title: begin with XapiSetupPerTitleDriveLetters, which start-up calls. A drive letter is a symbolic
-// link of the kernel to a folder of the disk.
+// link of the kernel, that is, a name that stands for a folder of the disk.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
 extern "C"
 {
 	extern OBJECT_STRING g_drive_t;                           // "\\??\\T:", the title's own data
-	extern OBJECT_STRING g_title_data_directory;              // "\\Device\\Harddisk0\\partition1\\TDATA"
+	extern OBJECT_STRING g_title_data_directory;              // "\\Device\\Harddisk0\\partition1\\TDATA": one folder of data for each title
 	extern OBJECT_STRING g_drive_u;                           // "\\??\\U:", the saved games
-	extern OBJECT_STRING g_user_data_directory;               // "\\Device\\Harddisk0\\partition1\\UDATA"
+	extern OBJECT_STRING g_user_data_directory;               // "\\Device\\Harddisk0\\partition1\\UDATA": one folder of saved games for each title
 }
 
 #define k_title_text_size 142                  // characters of the file with the title's name
 
-// Writes a section of the executable into a new file of the folder `path`, whose buffer has `size` bytes. A file that has a
-// content already stays as it is. A section that cannot be loaded is no failure.
+// Writes a section of the executable into the file `name` of the folder `path`. `size` is the room in `path` in bytes: the name
+// is put behind the folder and cut off again. A new or empty file is written; one that has a content already stays as it is, and
+// that is no failure. A section that cannot be loaded is no failure either, but leaves the file empty.
 // @retail 0x2d1668
 NTSTATUS WINAPI XapiCopySectionToFile(HANDLE section, char *path, DWORD size, const char *name)
 {
@@ -52,10 +53,13 @@ NTSTATUS WINAPI XapiCopySectionToFile(HANDLE section, char *path, DWORD size, co
 }
 
 // Connects a drive letter with the folder `name` below `directory`. `directory` is made if it is missing, `name` only if `create`
-// is set; `touch` sets the time of its last change to now. If `title` is given, the title's name and pictures are written into the
-// folder too, unless they are there. Returns the status of the step that failed.
+// is set. `touch` sets the time of the last change of `name` to now; a failure of that is ignored. If `title`, the title's name,
+// is not 0, the folder also gets three files, each only if it is missing or empty: TitleMeta.xbx with the name, and
+// TitleImage.xbx and SaveImage.xbx with the pictures, if the executable has sections with these. Returns the status of the step
+// that failed, or 0.
 // @retail 0x2d174f
-NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *directory, const char *name, BOOL create, const WCHAR *title, BOOL touch)
+NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *directory, const char *name, BOOL create, const WCHAR *title,
+	BOOL touch)
 {
 	HANDLE handle;
 	OBJECT_ATTRIBUTES attributes;
@@ -64,6 +68,7 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 	char path[k_path_size];
 	NTSTATUS status;
 
+	// the folder of all titles
 	InitializeObjectAttributes(&attributes, directory, OBJ_CASE_INSENSITIVE, 0, 0);
 	status = NtCreateFile(&handle, k_read_directory, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL, k_share_read_write, FILE_OPEN_IF, k_open_directory);
 	if (NT_SUCCESS(status))
@@ -72,11 +77,12 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 		status = 0;                          // the next step will tell
 	if (NT_SUCCESS(status))
 	{
+		// the title's folder in it
 		strcpy(path, directory->Buffer);
 		if (path[directory->Length - 1] != '\\')
 			path[directory->Length] = '\\';
 		else
-			directory->Length--;             // as in the original: this changes the caller's text
+			directory->Length--;             // as in the original: this changes the length in the caller's record
 		strcpy(path + directory->Length + 1, name);
 		RtlInitAnsiString(&path_string, path);
 		InitializeObjectAttributes(&attributes, &path_string, OBJ_CASE_INSENSITIVE, 0, 0);
@@ -96,6 +102,7 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 				HANDLE info = XGetSectionHandleA("$$XTINFO");
 				HANDLE title_image = XGetSectionHandleA("$$XTIMAGE");
 				HANDLE save_image = XGetSectionHandleA("$$XSIMAGE");
+				// TitleMeta.xbx: the section of the executable if it can be loaded, else a text with the title's name
 				if (info != INVALID_HANDLE_VALUE || *title != 0)
 				{
 					HANDLE file;
@@ -123,7 +130,8 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 							else
 							{
 								WCHAR text[k_title_text_size];
-								int length = _snwprintf(text, k_title_text_size, L"%lc%ls%lc%ls%ls", k_unicode_mark, L"TitleName", '=', title, L"\r\n") * sizeof(WCHAR);
+								int length = _snwprintf(text, k_title_text_size, L"%lc%ls%lc%ls%ls", k_unicode_mark, L"TitleName", '=', title,
+									L"\r\n") * sizeof(WCHAR);
 								status = NtWriteFile(file, 0, 0, 0, &io, text, length, 0);
 							}
 						}
@@ -145,8 +153,8 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 	return status;
 }
 
-// Connects T: and U: with the title's folders for its data and for saved games. The title's name and pictures go into the
-// second.
+// Connects T: with the title's folder for its data and U: with its folder for saved games. The title's name and pictures go into
+// the second. Returns the status of the step that failed, or 0.
 // @retail 0x2d1a83
 NTSTATUS WINAPI XapiSetupPerTitleDriveLetters(DWORD title_id, const WCHAR *title)
 {

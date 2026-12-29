@@ -1,5 +1,6 @@
-// Saved games. Each has a folder, named by a hash of the game's name, and in it a file with the name itself, which is always
-// compared. Begin with XCreateSaveGame and XFindFirstSaveGame.
+// Saved games. Each has a folder, which is named by a hash of the game's name, and in it a file with the name itself. As two
+// names can have one hash, that name is compared before a saved game is opened or deleted. Begin with XCreateSaveGame and
+// XFindFirstSaveGame.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 #include "layout_checks.h"
@@ -32,17 +33,19 @@ struct s_find_save                           // 0x110 bytes
 };
 CHECK_SIZE(s_find_save, 0x110);
 
-#define k_meta_buffer 140                      // characters of a line that are looked at
+#define k_meta_buffer 140                      // characters of the file that are looked at together
+#define k_line_end_bytes 4                     // of k_line_end
+#define k_metadata_name_length 13              // characters of g_saved_game_metadata_name
 
-// A number up to 15 as a hexadecimal digit, with capital letters.
+// Returns a number up to 15 as a hexadecimal digit, with capital letters.
 // @retail 0x3309a4
 extern "C" char WINAPI HexDigitToChar(int digit)
 {
 	return (char)(digit <= 9 ? digit + '0' : digit + ('A' - 10));
 }
 
-// The folder name of a saved game: 12 hexadecimal digits, a hash of its name. The room in `text` is given, but nothing checks
-// it.
+// Writes the folder name of a saved game to `text`: 12 hexadecimal digits, a hash of the game's name. The third parameter is the
+// room in `text`, but nothing checks it.
 // @retail 0x3309b8
 extern "C" void WINAPI XapiSaveGameHashEncode(const WCHAR *name, char *text, DWORD)
 {
@@ -56,8 +59,9 @@ extern "C" void WINAPI XapiSaveGameHashEncode(const WCHAR *name, char *text, DWO
 	text[k_hash_digits] = 0;
 }
 
-// Reads the mark 0xfeff at the beginning of a text; `rewind` goes to the beginning first. Meant to return FALSE if it is
-// missing; but any two bytes that can be read are accepted, as in the original.
+// Reads the mark 0xfeff at the beginning of a text; `rewind` goes to the beginning first. Meant to return FALSE if the mark is
+// missing. But as in the original, any two bytes that can be read are accepted; only if they cannot be read, what stands in
+// `signature` is compared.
 // @retail 0x330a4a
 extern "C" BOOL WINAPI XapiValidateAndSkipUnicodeSignature(HANDLE file, BOOL rewind)
 {
@@ -74,16 +78,16 @@ extern "C" BOOL WINAPI XapiValidateAndSkipUnicodeSignature(HANDLE file, BOOL rew
 	return result;
 }
 
-// Finds "name=value", also in the middle of a line, and copies the value, at most count - 1 characters. The file's position is behind
-// that line then. FALSE if there is none, or if the line does not end within the buffer.
-// As in the original, no 0 is put behind what was read, so the search can run into what stood in the buffer before; and lines that are
-// in the buffer when the file has ended are not searched if a line was skipped in front of them.
+// Finds "name=value", also in the middle of a line, and copies the value, at most count - 1 characters. The file's position is
+// behind that line then. Returns FALSE if there is none, or if reading fails. A line that does not end within the buffer is
+// skipped. As in the original, no 0 is put behind what was read, so the search can run into what stood in the buffer before; and
+// lines that are in the buffer when the file has ended are not searched if a line was skipped in front of them.
 // @retail 0x330a92
 extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, WCHAR *value, int count)
 {
 	WCHAR buffer[k_meta_buffer + 1];
 	DWORD read, room, offset, bytes, name_length;
-	BOOL skip_line, found, full;
+	BOOL skip_line, found, keep_buffer;
 	WCHAR *fill, *text, *end;
 	int length;
 	DWORD rest;
@@ -92,18 +96,21 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 	found = FALSE;
 	fill = buffer;
 	room = k_meta_buffer;
-	full = FALSE;
+	keep_buffer = FALSE;
 	name_length = wcslen(name);
 	buffer[k_meta_buffer] = 0;
 	for (;;)
 	{
-		if (!full)
+		// reads on, unless the buffer still has text that was not looked at. `bytes` is how much it holds
+		if (!keep_buffer)
 		{
 			if (!ReadFile(file, fill, room * 2, &read, 0) || read == 0)
 				break;
 		}
 		bytes = read + (fill - buffer) * 2;
-		full = FALSE;
+		keep_buffer = FALSE;
+		// The line at the front is done with: drops it up to its end and moves what is behind it to the front. If its end is not in the
+		// buffer, drops everything and goes on with the next part of the file.
 		if (skip_line)
 		{
 			end = wcsstr(buffer, k_line_end);
@@ -111,7 +118,7 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 			room = k_meta_buffer;
 			if (end == 0)
 				continue;
-			offset = (BYTE *)end - (BYTE *)buffer + 4;
+			offset = (BYTE *)end - (BYTE *)buffer + k_line_end_bytes;
 			if (offset < bytes)
 			{
 				rest = bytes - offset;
@@ -134,22 +141,24 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 				room = k_meta_buffer;
 				continue;
 			}
+			// found: copies the value and sets the file back to the end of the line
 			length = count - 1 < end - text ? count - 1 : end - text;
 			wcsncpy(value, text, length);
 			value[length] = 0;
-			offset = (BYTE *)end - (BYTE *)buffer + 4;
+			offset = (BYTE *)end - (BYTE *)buffer + k_line_end_bytes;
 			if (offset < bytes)
 				SetFilePointer(file, offset - bytes, 0, FILE_CURRENT);
 			found = TRUE;
 			break;
 		}
 		skip_line = TRUE;
-		full = TRUE;
+		keep_buffer = TRUE;
 	}
 	return found;
 }
 
-// Adds the name of a saved game to a found folder. FALSE if the folder has none.
+// Fills in the rest of a search's record for a found folder: its path and the name of the saved game. `directory` is the path of
+// the folder in which it was found, with a backslash at the end. Returns FALSE if it is no folder or has no such name.
 // @retail 0x330c15
 extern "C" BOOL WINAPI XapiFillInSaveGameData(s_find_save_data *data, const char *directory, DWORD directory_length)
 {
@@ -169,7 +178,7 @@ extern "C" BOOL WINAPI XapiFillInSaveGameData(s_find_save_data *data, const char
 		data->directory[name_length + directory_length] = '\\';
 		data->directory[name_length + directory_length + 1] = 0;
 	}
-	if (length < k_path_size - 13)               // room for g_saved_game_metadata_name
+	if (length < k_path_size - k_metadata_name_length)
 	{
 		strcpy(data->directory + name_length + directory_length, g_saved_game_metadata_name);
 		file = CreateFileA(data->directory, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, 0);
@@ -185,8 +194,8 @@ extern "C" BOOL WINAPI XapiFillInSaveGameData(s_find_save_data *data, const char
 	return found;
 }
 
-// Checks that a file belongs to the saved game with this name. Returns 0, ERROR_NO_MATCH if it is another one or has no name, or why
-// the file cannot be opened. A missing file is made, and stays empty.
+// Checks that a file belongs to the saved game with this name. Returns 0 if so, ERROR_NO_MATCH if the file has another name or
+// none, or the error if it cannot be opened. A missing file is made and stays empty.
 // @retail 0x330d16
 extern "C" DWORD WINAPI XapiVerifyGameName(const char *path, const WCHAR *name)
 {
@@ -222,9 +231,11 @@ extern "C" void WINAPI XapiTouchDirectoryTimestamp(const char *path)
 	}
 }
 
-// Makes or opens the folder of a saved game and writes the file with its name. With `disposition` OPEN_EXISTING the folder must be
-// there, with CREATE_NEW it must not (ERROR_ALREADY_EXISTS); all other numbers accept both. `result` may be 0; it gets the path with a
-// backslash. Returns 0 or an error code: ERROR_CANNOT_MAKE if the folder is there but not known to belong to this name.
+// Makes or opens the folder of a saved game. A new folder gets a file with the game's name, and with the flag k_save_no_copy a
+// line that forbids copies. With `disposition` OPEN_EXISTING the folder must be there, with CREATE_NEW it must not
+// (ERROR_ALREADY_EXISTS); all other numbers accept both. `result` gets the path, with a backslash if there is room, and may be 0.
+// Returns 0 or an error code. If the folder is there but belongs to another name, that is ERROR_NO_MATCH with OPEN_EXISTING, else
+// ERROR_CANNOT_MAKE.
 // @retail 0x330df2
 extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWORD disposition, DWORD flags, char *result, UINT result_size)
 {
@@ -237,12 +248,13 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 	HANDLE file;
 	DWORD length, left;
 	NTSTATUS status;
-	DWORD error = 0, wrong;
+	DWORD error = 0, name_error;
 
 	strcpy(path, root);
 	length = strlen(path);
-	XapiSaveGameHashEncode(name, path + length, k_path_size - 13 - length);
+	XapiSaveGameHashEncode(name, path + length, k_path_size - k_metadata_name_length - length);
 	length = strlen(path);
+	// opens a saved game, makes the folder of a new one, or finds that there is one already
 	if (disposition == OPEN_EXISTING)
 	{
 		strcpy(path + length, g_saved_game_metadata_name);
@@ -253,24 +265,26 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 	}
 	else if (!CreateDirectoryA(path, 0))
 	{
+		// `name_error` is 0 if the folder that is there belongs to this name
 		error = GetLastError();
-		wrong = ERROR_NO_MATCH;
+		name_error = ERROR_NO_MATCH;
 		if (error == ERROR_ALREADY_EXISTS)
 		{
 			strcpy(path + length, g_saved_game_metadata_name);
-			wrong = XapiVerifyGameName(path, name);
+			name_error = XapiVerifyGameName(path, name);
 			path[length] = 0;
-			if (wrong == 0)
+			if (name_error == 0)
 				XapiTouchDirectoryTimestamp(path);
 			else
 				return ERROR_CANNOT_MAKE;
 		}
-		if (disposition == CREATE_NEW || wrong != 0)
+		if (disposition == CREATE_NEW || name_error != 0)
 			goto done;
 		error = 0;
 	}
 	else
 	{
+		// the folder is new: writes the file with the name
 		strcpy(path + length, g_saved_game_metadata_name);
 		RtlInitAnsiString(&string, path);
 		InitializeObjectAttributes(&attributes, &string, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
@@ -284,9 +298,10 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 			RemoveDirectoryA(path);
 			return error;
 		}
+		// one line with the name, and one that forbids copies
 		_snwprintf(text, k_save_text_size, flags & k_save_no_copy ? L"%lc%ls%lc%ls%ls%ls" : L"%lc%ls%lc%ls%ls",
 			k_unicode_mark, k_name_key, '=', name, k_line_end, L"NoCopy=1\r\n");
-		left = wcslen(text) * 2;
+		left = wcslen(text) * sizeof(WCHAR);
 		while (left != 0)
 		{
 			DWORD written;
@@ -301,6 +316,7 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 		}
 		CloseHandle(file);
 	}
+	// the path for the caller
 	if (error == 0)
 	{
 		if (result != 0)
@@ -318,11 +334,11 @@ done:
 	return error;
 }
 
-// Deletes a saved game. Returns 0 or an error code: ERROR_NO_MATCH if the folder belongs to another name.
+// Deletes a saved game. Returns 0 or an error code, ERROR_NO_MATCH if the folder belongs to another name.
 // @retail 0x331055
 extern "C" DWORD WINAPI XDeleteSaveGame(const char *root, const WCHAR *name)
 {
-	char path[k_path_size + 64];
+	char path[k_path_size + 64];             // of the kernel: "\??\" in front of the drive letter
 	DWORD start;
 	DWORD length, error;
 
@@ -330,7 +346,7 @@ extern "C" DWORD WINAPI XDeleteSaveGame(const char *root, const WCHAR *name)
 	start = strlen(path);
 	strcpy(path + start, root);
 	length = strlen(path);
-	XapiSaveGameHashEncode(name, path + length, sizeof(path) - 13 - length);
+	XapiSaveGameHashEncode(name, path + length, sizeof(path) - k_metadata_name_length - length);
 	length = strlen(path);
 	strcpy(path + length, g_saved_game_metadata_name);
 	error = XapiVerifyGameName(path + start, name);
@@ -344,8 +360,22 @@ extern "C" DWORD WINAPI XDeleteSaveGame(const char *root, const WCHAR *name)
 	return error;
 }
 
-// Finds the first saved game below `root`, which ends with a backslash. Returns INVALID_HANDLE_VALUE if there is none.
-// XFindClose ends the search.
+// Goes on with a search until a folder is a saved game, and fills in `data`. Returns FALSE if there is none. Handle and length
+// come by reference only for the compiler.
+__forceinline BOOL find_next_usable(const HANDLE &find, s_find_save_data *data, const char *directory, const DWORD &directory_length)
+{
+	BOOL more = FindNextFileA(find, &data->file);
+	while (more)
+	{
+		if (XapiFillInSaveGameData(data, directory, directory_length))
+			break;
+		more = FindNextFileA(find, &data->file);
+	}
+	return more;
+}
+
+// Finds the first saved game below `root`, which ends with a backslash, and fills in `data`. Returns a handle for
+// XFindNextSaveGame and XFindClose, or INVALID_HANDLE_VALUE if there is none or no memory for the record of the search.
 // @retail 0x331125
 extern "C" HANDLE WINAPI XFindFirstSaveGame(const char *root, s_find_save_data *data)
 {
@@ -363,13 +393,7 @@ extern "C" HANDLE WINAPI XFindFirstSaveGame(const char *root, s_find_save_data *
 	{
 		if (!XapiFillInSaveGameData(data, root, length))
 		{
-			more = FindNextFileA(find, &data->file);
-			while (more)
-			{
-				if (XapiFillInSaveGameData(data, root, length))
-					break;
-				more = FindNextFileA(find, &data->file);
-			}
+			more = find_next_usable(find, data, root, length);
 			if (!more)
 			{
 				CloseHandle(find);
@@ -377,6 +401,7 @@ extern "C" HANDLE WINAPI XFindFirstSaveGame(const char *root, s_find_save_data *
 				SetLastError(ERROR_NO_MORE_FILES);
 			}
 		}
+		// the handle for the caller is a record with that of the kernel
 		if (find != INVALID_HANDLE_VALUE)
 		{
 			save = (s_find_save *)title_allocate_012280(sizeof(*save), k_memory_attributes);
@@ -399,16 +424,9 @@ extern "C" HANDLE WINAPI XFindFirstSaveGame(const char *root, s_find_save_data *
 	return find;
 }
 
-// Finds the next saved game. FALSE if there is none.
+// Finds the next saved game of a search. Returns FALSE if there is none.
 // @retail 0x33122f
 extern "C" BOOL WINAPI XFindNextSaveGame(s_find_save *save, s_find_save_data *data)
 {
-	BOOL more = FindNextFileA(save->find, &data->file);
-	while (more)
-	{
-		if (XapiFillInSaveGameData(data, save->directory, save->directory_length))
-			break;
-		more = FindNextFileA(save->find, &data->file);
-	}
-	return more;
+	return find_next_usable(save->find, data, save->directory, save->directory_length);
 }

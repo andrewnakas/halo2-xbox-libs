@@ -1,10 +1,11 @@
 // The sections of the executable, parts of the title's file that are loaded only when they are wanted. Begin with
-// XGetSectionHandleA and XLoadSectionByHandle.
+// XGetSectionHandleA and XLoadSectionByHandle. The handle of a section is the address of its record in the header of the
+// executable.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
-// Finds a section of the executable by its name, in upper or lower case. INVALID_HANDLE_VALUE with ERROR_NOT_FOUND if there is
-// none.
+// Finds a section of the executable by its name, in upper or lower case, and returns its handle. Returns INVALID_HANDLE_VALUE
+// with ERROR_NOT_FOUND if there is none.
 // @retail 0x2d572d
 HANDLE WINAPI XGetSectionHandleA(const char *name)
 {
@@ -24,33 +25,27 @@ HANDLE WINAPI XGetSectionHandleA(const char *name)
 	return INVALID_HANDLE_VALUE;
 }
 
-// Loads a section, or counts one more user of it, and returns its address. Returns 0 on failure.
+// Loads a section, or counts one more user if it is loaded already, and returns its address. Returns 0 on failure.
 // @retail 0x2d5794
 void *WINAPI XLoadSectionByHandle(HANDLE section)
 {
 	NTSTATUS status = XeLoadSection((XBE_SECTION_HEADER *)section);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return 0;
-	}
 	return (void *)((XBE_SECTION_HEADER *)section)->VirtualAddress;
 }
 
-// Takes back one use of a section; without users it is unloaded. FALSE on failure.
+// Takes back one use of a section, which is unloaded when nobody uses it any more. Returns FALSE on failure.
 // @retail 0x2d57b5
 BOOL WINAPI XFreeSectionByHandle(HANDLE section)
 {
 	NTSTATUS status = XeUnloadSection((XBE_SECTION_HEADER *)section);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return FALSE;
-	}
 	return TRUE;
 }
 
-// Loads a section by its name. Returns its address, or 0 on failure.
+// Loads a section by its name, as XLoadSectionByHandle does. Returns its address, or 0 on failure.
 // @retail 0x2d57d3
 extern "C" void *WINAPI section_load(const char *name)
 {
@@ -60,7 +55,7 @@ extern "C" void *WINAPI section_load(const char *name)
 	return 0;
 }
 
-// Takes back one use of a section, by its name. FALSE on failure.
+// Takes back one use of a section, by its name. Returns FALSE on failure.
 // @retail 0x2d57ee
 extern "C" BOOL WINAPI section_free(const char *name)
 {
@@ -70,7 +65,7 @@ extern "C" BOOL WINAPI section_free(const char *name)
 	return FALSE;
 }
 
-// The size of a section in memory, in bytes.
+// Returns the size of a section in memory, in bytes.
 // @retail 0x2d5809
 DWORD WINAPI XGetSectionSize(HANDLE section)
 {
