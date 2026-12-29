@@ -25,14 +25,14 @@ extern "C" wchar_t __cdecl towlower(wchar_t c)
 // @retail 0x32188d
 extern "C" int __cdecl tolower(int c)
 {
-	return IS_CLASS(c, _UPPER) ? c + 0x20 : c;
+	return IS_CLASS(c, _UPPER) ? c + ('a' - 'A') : c;
 }
 
 // Returns the capital letter of a small letter, any other character as it is.
 // @retail 0x3218be
 extern "C" int __cdecl toupper(int c)
 {
-	return IS_CLASS(c, _LOWER) ? c - 0x20 : c;
+	return IS_CLASS(c, _LOWER) ? c - ('a' - 'A') : c;
 }
 
 // ---- bytes and wide characters

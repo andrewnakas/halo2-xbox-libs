@@ -7,6 +7,10 @@
 //                    functions of the printf family print into memory with such a one
 //   a text file      a file that was not opened as binary. Each line in it ends in CR LF ("\r\n"), but the program sees only the LF;
 //                    and the character k_text_end ends the text
+//
+// The members of FILE: _base is the buffer and _bufsiz its size in bytes; _ptr is the next place in it, and _cnt how many bytes are left
+// there to be read, or how many there is still room for. _file is the file handle, _flag has the flags, _charbuf is the room for a
+// buffer inside of the stream, and _tmpfname a file name that _fclose_lk frees; nobody here sets it.
 #pragma once
 #include "crt_lib.h"
 #include <errno.h>
@@ -30,7 +34,7 @@ enum                              // s_file_handle::flags
 	_file_open = 1,
 	_file_at_end = 2,              // k_text_end was read; reading gives nothing more until the position is set
 	_file_begins_with_newline = 4, // what was read last began with a line feed: its carriage return may have been read before that
-	_file_kind_8 = 8,              // a kind that has no position either, like the console; nobody here sets it
+	_file_no_position = 8,         // the file has no position to set, like the console; nobody here sets this flag
 	_file_append = 0x20,           // every write goes to the end
 	_file_console = 0x40,
 	_file_text = 0x80
@@ -67,9 +71,9 @@ extern "C"
 	extern s_file_handle *g_file_handles[];             // blocks of handles
 	extern unsigned int g_file_handle_count;
 	extern s_file_handle g_no_file_handle;              // stands for handle -1
-	extern FILE **g_streams;
-	extern int g_stream_count;
-	extern int g_stream_changes;
+	extern FILE **g_streams;                            // the table of streams; 0: a place without a stream
+	extern int g_stream_count;                          // its entries
+	extern int g_stream_changes;                        // grows when a stream is opened or gets a buffer; nobody here reads it
 
 	FILE *__cdecl _getstream();
 	FILE *__cdecl _openfile(const char *, const char *, int, FILE *);

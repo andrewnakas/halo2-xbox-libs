@@ -34,10 +34,10 @@ extern "C"
 	void __cdecl _NMSG_WRITE(unsigned int);
 	void __cdecl _FF_MSGBANNER();
 	void __cdecl exit_program(int quick, int go_on);
-	extern int g_program_ends;
+	extern int g_program_ends;          // nobody here reads it
 	extern exit_function g_c_terminators[], g_c_terminators_end[];          // __endstdio
 	extern exit_function g_last_terminators[], g_last_terminators_end[];    // remove_exception_filter
-	extern void (__cdecl *g_purecall_handler)();
+	extern void (__cdecl *g_purecall_handler)();        // this one and the next are functions of the program; it sets none here
 	extern void (__cdecl *g_message_hook)();
 	extern void (__cdecl *g_fatal_exit)(int code);
 	extern s_fatal_message g_fatal_messages[k_fatal_messages];
@@ -153,7 +153,7 @@ extern "C" void __cdecl exit_program(int quick, int go_on)
 }
 
 // Ends the program at once, without the exit list. Does not return. g_fatal_exit points here; the exit code that _amsg_exit passes
-// is ignored.
+// is ignored. The name is that of config/functions.csv: no buffer plays a part here.
 // @retail 0x3243ac
 extern "C" void __cdecl __buffer_overrun()
 {
@@ -183,8 +183,8 @@ extern "C" void __cdecl _amsg_exit(int message)
 	g_fatal_exit(255);            // __buffer_overrun, which ignores the code
 }
 
-// Prints the text of a fatal message for the debugger. Prints nothing for a number that is not in the table; but, as in the
-// original, such a number is compared once more with what stands behind the table.
+// Prints the text of a fatal message for the debugger, or nothing if the number is not in the table. As in the original, such a number
+// is compared with the place behind the table too; if it were equal, what stands there would be taken for a text.
 // @retail 0x328235
 extern "C" void __cdecl _NMSG_WRITE(unsigned int number)
 {

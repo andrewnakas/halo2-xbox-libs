@@ -16,8 +16,13 @@ extern "C"
 enum
 {
 	k_max_printed_digits = 21,
-	k_double_digits = 17,           // so many tell every double from its neighbours
-	k_digits_are_decimals = 1
+	k_double_digits = 17,           // so many tell every double from its neighbors
+	k_digits_are_decimals = 1,
+
+	// for the estimate of a power of ten, in units of 1/65536
+	k_log_of_2 = 0x4d10,            // the decimal logarithm of 2: ten to this power is 2
+	k_log_of_2_rest = 0x4d,         // what k_log_of_2 lacks, in 1/256 of a unit
+	k_estimate_offset = 0x134312f4  // takes off k_long_double_bias, and makes the estimate right or one too low, never too high
 };
 
 // ---- small helpers of printf and scanf, reached through the pointers of install_float_conversions
@@ -323,7 +328,7 @@ extern "C" void __cdecl __dtold(s_long_double_10 *to, s_double_bits *from)
 }
 
 // Finds up to 17 decimal digits of a double, its sign and its exponent. `digits` is memory for them, to which number->digits points
-// afterwards. Returns `number`. For an infinite number or a NaN is_number is 0, and the digits are a text such as "1#INF".
+// afterward. Returns `number`. For an infinite number or a NaN is_number is 0, and the digits are a text such as "1#INF".
 // @retail 0x329382
 extern "C" s_decimal *__cdecl _fltout2(s_double_bits value, s_decimal *number, char *digits)
 {
@@ -380,28 +385,33 @@ extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned 
 		if ((value.high != k_fraction_top_bit || value.low != 0) && !(value.high & k_fraction_quiet_bit))
 		{
 			strcpy(out->digits, "1#SNAN");
-			out->length = 6; result = 0;
+			out->length = 6;
+			result = 0;
 		}
 		else if (sign && value.high == (k_fraction_top_bit | k_fraction_quiet_bit) && value.low == 0)
 		{
 			strcpy(out->digits, "1#IND");
-			out->length = 5; result = 0;
+			out->length = 5;
+			result = 0;
 		}
 		else if (value.high == k_fraction_top_bit && value.low == 0)
 		{
 			strcpy(out->digits, "1#INF");
-			out->length = 5; result = 0;
+			out->length = 5;
+			result = 0;
 		}
 		else
 		{
 			strcpy(out->digits, "1#QNAN");
-			out->length = 6; result = 0;
+			out->length = 6;
+			result = 0;
 		}
 	}
 	else
 	{
-		// an estimate of the power of ten, from the exponent and the first bits: 0x4d10 / 65536 is the logarithm of 2
-		power = (short)((int)(exponent * 0x4d10 + ((exponent >> 8) + (value.high >> 24) * 2) * 0x4d - 0x134312f4) >> 16);
+		// an estimate of the power of ten: the power of two times the logarithm of 2. A fraction 1.xxx counts as that much of a power of
+		// two; its first 8 bits are enough
+		power = (short)((int)(exponent * k_log_of_2 + ((exponent >> 8) + (value.high >> 24) * 2) * k_log_of_2_rest - k_estimate_offset) >> 16);
 		number.number.exponent = exponent;
 		number.number.high = value.high;
 		number.number.low = value.low;
@@ -451,7 +461,7 @@ zero:
 		{
 			while (p >= out->digits && *p == '9')
 				*p-- = '0';
-			if (p < out->digits)                                // all were 9: 999 becomes 1000
+			if (p < out->digits)                                // all were 9: a single 1 is left, and the exponent grows by one
 			{
 				p++;
 				out->exponent++;

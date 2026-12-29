@@ -47,8 +47,9 @@ aligned:
 	push esi
 	or ebx, eax
 ; Has the word a byte that is c, or one that is zero? For the first question c is taken off with xor: then such a byte is zero too. A
-; zero byte is found by adding 7efefeffh: the sum carries out of every byte that is not zero, and the bits 8, 16, 24 and 31 show the
-; carries. Where one is missing there is a zero, or 80h in the highest byte
+; zero byte is found by adding 7efefeffh. Then the lowest byte passes a carry on to the next unless it is zero, and so does each byte
+; that gets one; in the highest byte the carry goes from its lower seven bits into bit 31. The bits 8, 16, 24 and 31 show the carries:
+; where one has come in, the sum differs from the word. The lowest that is missing belongs to a zero byte, or to 80h in the highest byte
 next_word:
 	mov ecx, [edx]
 	mov edi, 7efefeffh

@@ -221,9 +221,9 @@ address	name	file	former file
 0x3213d4	function_3213d4	libcmt/print.cpp	libcmt/3202bb.cpp
 0x3213f0	selection_sort	libcmt/sort.cpp	libcmt/3213f0.cpp
 0x321460	qsort	libcmt/sort.cpp	libcmt/3213f0.cpp
-0x3216e3	atol	libcmt/numbers_and_time.cpp	libcmt/3202bb.cpp
-0x32173b	atoi	libcmt/numbers_and_time.cpp	libcmt/3202bb.cpp
-0x321740	_atoi64	libcmt/numbers_and_time.cpp	libcmt/3202bb.cpp
+0x3216e3	atol	libcmt/integers_from_text.cpp	libcmt/3202bb.cpp
+0x32173b	atoi	libcmt/integers_from_text.cpp	libcmt/3202bb.cpp
+0x321740	_atoi64	libcmt/integers_from_text.cpp	libcmt/3202bb.cpp
 0x3217c0	_strstr	libcmt/strstr.asm	libcmt/3217c0.asm
 0x321846	towlower	libcmt/characters.cpp	libcmt/3217c0.cpp
 0x32188d	tolower	libcmt/characters.cpp	libcmt/3217c0.cpp
@@ -232,7 +232,7 @@ address	name	file	former file
 0x321940	_strpbrk	libcmt/strings.cpp	libcmt/3217c0_asm.cpp
 0x321980	_vsnprintf	libcmt/print.cpp	libcmt/3217c0.cpp
 0x3219e0	function_3219e0	libcmt/strchr.asm	libcmt/3219e0.asm
-0x321aae	time	libcmt/numbers_and_time.cpp	libcmt/3217c0.cpp
+0x321aae	time	libcmt/time.cpp	libcmt/3217c0.cpp
 0x321ae6	_fsopen	libcmt/streams.cpp	libcmt/3217c0.cpp
 0x321b38	$L17877	libcmt/streams.cpp	libcmt/3217c0.cpp
 0x321b42	fopen	libcmt/streams.cpp	libcmt/3217c0.cpp
@@ -251,8 +251,8 @@ address	name	file	former file
 0x321e23	iswalnum	libcmt/character_classes.cpp	libcmt/3217c0.cpp
 0x321e34	_putwc_lk	libcmt/stream_data.cpp	libcmt/3217c0.cpp
 0x321ef9	_vsnwprintf	libcmt/print.cpp	libcmt/3217c0.cpp
-0x321f68	srand	libcmt/numbers_and_time.cpp	libcmt/3217c0.cpp
-0x321f75	rand	libcmt/numbers_and_time.cpp	libcmt/3217c0.cpp
+0x321f68	srand	libcmt/random_numbers.cpp	libcmt/3217c0.cpp
+0x321f75	rand	libcmt/random_numbers.cpp	libcmt/3217c0.cpp
 0x321fa0	_strrchr	libcmt/strings.cpp	libcmt/3217c0_asm.cpp
 0x321fcd	wcsncat	libcmt/wide_strings.cpp	libcmt/3217c0.cpp
 0x32200a	_JumpToContinuation	libcmt/frame_jumps.cpp	libcmt/32200a.cpp

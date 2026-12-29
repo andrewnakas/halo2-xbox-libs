@@ -7,8 +7,9 @@
 //   the system         the console's kernel and, on top of it, src/xapilib, whose functions look like those of Windows
 //   ..._lk             a function whose name ends so works on a stream or file that its caller has locked. The function without this
 //                      ending takes the lock, calls it and releases the lock
-//   a start function   src/xapilib/startup.cpp calls it before the program's main function, by way of a table. In this order: _mtinit,
-//                      _ioinit, _fpmath, __onexitinit, __initstdio, __initmbctable, install_exception_filter. Nobody looks at its result
+//   a start function   src/xapilib/startup.cpp calls it before the program's main function: by way of its tables of initializers, and
+//                      _fpmath by way of g_floating_point_initializer. In this order: _mtinit, _ioinit, _fpmath, __onexitinit,
+//                      __initstdio, __initmbctable, install_exception_filter. Nobody looks at the results
 //   a fatal message    the number of a text in g_fatal_messages, for an error that ends the program
 //   the new handler    a function of the program that is called when there is no memory and may free some. This program sets none
 //   the locale         whose rules for characters hold. Nothing in this program sets another than "C", the one that C begins with
@@ -73,7 +74,7 @@ struct s_thread_data              // 0x88 bytes, from _getptd
 	void (__cdecl *translator)(unsigned int, void *);   // 0x70: turns exceptions of the system into C++ ones
 	int unknown_74;
 	EHExceptionRecord *current_exception;               // 0x78: that of the innermost catch block
-	void *current_context;        // 0x7c
+	void *current_context;        // 0x7c: the processor's registers at the time of that exception, see crt_eh.h
 	int unwinding;                // 0x80: number of unwinds under way
 	FrameInfo *frame_chain;       // 0x84: the exceptions that are being handled
 };
@@ -93,7 +94,7 @@ enum
 	k_lock_first_stream = 16,       // one for each of the first 20 streams
 	k_lock_count = 36,
 
-	k_critical_section_size = 0x1c,
+	k_critical_section_size = 0x1c, // in bytes; the kernel knows what is in it
 	k_spins = 4000                  // how often a lock is tried before the thread waits; the kernel has no use for it
 };
 
@@ -183,4 +184,4 @@ enum { k_set_size = 32 };
 #define IN_SET(set, c) ((set)[(c) >> 3] & (1 << ((c) & 7)))
 
 // the small letter of A..Z, any other character as it is; evaluates its argument several times
-#define ASCII_LOWER(c) ((c) >= 'A' && (c) <= 'Z' ? (c) + 0x20 : (c))
+#define ASCII_LOWER(c) ((c) >= 'A' && (c) <= 'Z' ? (c) + ('a' - 'A') : (c))

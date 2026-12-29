@@ -127,7 +127,8 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 		a->parts[0] = 0;
 		return;
 	}
-	if (exponent <= k_long_double_bias - 64)           // so small that no bit would be left
+	// so small that none of the upper 64 bits would be left; as in the original, the 16 below them are not counted
+	if (exponent <= k_long_double_bias - 64)
 	{
 		a->parts[2] = 0;
 		a->parts[1] = 0;

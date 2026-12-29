@@ -1,6 +1,9 @@
 // Memory from the process heap: new and delete, malloc, calloc, realloc, free. Begin with malloc. The heap itself is in
-// src/xapilib/heap_blocks.cpp. With g_heap_kind _heap_small_blocks a heap for small blocks would be asked first. That heap is not
-// linked in: what is left of it here takes a lock, does nothing under it and goes on with the process heap.
+// src/xapilib/heap_blocks.cpp.
+//
+// Nobody sets g_heap_kind, so it is 0: then malloc rounds a size up to a multiple of 16 bytes, while calloc and realloc ask for the
+// size as it is. With _heap_small_blocks a heap for small blocks would be asked first. That heap is not linked in: what is left of it
+// takes a lock, does nothing under it and goes on with the process heap.
 // @flags /O1
 #include "crt_lib.h"
 
@@ -84,8 +87,9 @@ extern "C" int __cdecl _callnewh(size_t size)
 
 #pragma auto_inline(off)
 
-// Changes the size of a block and keeps what is in it. Returns its new address, or null on failure; the old block stays valid then.
-// With a null block it does what malloc does. With size 0 it frees the block and returns null.
+// Changes the size of a block and keeps as much of its contents as fits. Returns its new address, or null on failure; the old block
+// stays valid then. For a null block it does what malloc does, whatever the size. For any other block size 0 means to free it, and null
+// comes back.
 // @retail 0x3241e9
 extern "C" void *__cdecl realloc(void *block, size_t size)
 {
@@ -133,7 +137,7 @@ extern "C" void *__cdecl realloc(void *block, size_t size)
 			result = 0;
 			if (size <= k_max_block_size)
 			{
-				if (size == 0)
+				if (size == 0)                    // never, as above
 					size = 1;
 				result = RtlReAllocateHeap(GetProcessHeap(), 0, block, size);
 			}

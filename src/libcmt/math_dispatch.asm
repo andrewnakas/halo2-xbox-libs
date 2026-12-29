@@ -59,7 +59,9 @@ control_known:
 	jmp dword ptr [ebx]
 __trandisp1	endp
 
-; The same for a function of two arguments, in st(1) and st. Sets ch and cl to their signs.
+; Jumps to the code of a function for the classes of its two arguments, in st(1) and st. edx is the address of the description: in its
+; jump table the class of the first argument selects a group of four entries, and that of the second an entry of the group. Sets the
+; control word for the calculation, ch to the sign of the first argument and cl to that of the second.
 ; @asm 0x327dcb
 	public __trandisp2
 __trandisp2	proc near
@@ -157,24 +159,24 @@ _math_one::
 	ret
 _math_one_of_two	endp
 
-; Returns the argument, which is a NaN. A quiet one is noted as ERROR_NOT_A_NUMBER; a signalling one becomes quiet and is a domain error.
+; Returns the argument, which is a NaN. A quiet one is noted as ERROR_NOT_A_NUMBER; a signaling one becomes quiet and is a domain error.
 ; @asm 0x327e76
 	public __tosnan1
 __tosnan1	proc near
 	fstp number
 	fld number
 	test number_byte_7, QUIET
-	je signalling
+	je signaling
 	mov outcome, ERROR_NOT_A_NUMBER
 	ret
-signalling:
+signaling:
 	mov outcome, ERROR_DOMAIN
 	fadd _g_dispatch_one
 	ret
 __tosnan1	endp
 
 ; Returns a NaN because the first of two arguments is one; the jump tables enter behind the fxch if it is the second. A quiet one is noted
-; as ERROR_NOT_A_NUMBER, a signalling one is a domain error. The sum of both arguments is a quiet NaN.
+; as ERROR_NOT_A_NUMBER, a signaling one is a domain error. The sum of both arguments is a quiet NaN.
 ; @asm 0x327ea1
 	public _math_first_not_a_number
 _math_first_not_a_number	proc near
@@ -215,7 +217,8 @@ add_both:
 __nan2	endp
 
 ; Returns a NaN, the result of an invalid operation, for a function of two arguments, and notes a domain error unless another error is
-; noted already. The second entry, _math_invalid, is for one argument; the third, _math_note_invalid, only notes the error.
+; noted already. The second entry, _math_invalid, is for one argument. The third, _math_note_invalid, only notes the error, also in place
+; of another.
 ; @asm 0x327f0a
 	public _math_invalid_of_two
 _math_invalid_of_two	proc near
@@ -234,7 +237,7 @@ test_sign:
 	ret
 _math_invalid_of_two	endp
 
-; Gives the result in st the sign of the argument.
+; Changes the sign of the result in st if cl says that the argument is negative.
 ; @asm 0x327f27
 	public __rtchsifneg
 __rtchsifneg	proc near

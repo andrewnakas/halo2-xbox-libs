@@ -3,6 +3,7 @@
 // explained in crt_eh.h.
 // @flags /O1
 #include "crt_eh.h"
+#include <excpt.h>
 #include "layout_checks.h"
 
 // @symbol ?_CallMemberFunction1@@YGXPAX00@Z 0x32203a
@@ -58,7 +59,7 @@ struct s_catch                    // 0x10 bytes: one catch block
 {
 	unsigned int flags;           // 0x0: _catch_..
 	const s_type_name *type;      // 0x4: 0, or an empty name: catch (...)
-	int object_offset;            // 0x8: in the frame, 0: the object has no name
+	int object_offset;            // 0x8: in the frame; 0: the object has no name, unless _catch_into_node is set
 	void *address;                // 0xc: of its code
 };
 CHECK_SIZE(s_catch, 0x10);
@@ -94,14 +95,14 @@ void __stdcall _CallMemberFunction2(void *object, void *function, void *, int);
 #define CAN_COPY(record, to) (can_read((record)->object, 1) && can_write(to, 1))
 #define UNWIND_MAP(info) ((const s_unwind_entry *)(info)->unwind_map)
 
-// Returns 1 if the exception comes from `throw;`, which throws a C++ exception without a description, else 0. A filter of __except.
+// Takes the exception if it comes from `throw;`, which throws a C++ exception without a description. A filter of __except.
 __forceinline int is_rethrow(_EXCEPTION_POINTERS *pointers)
 {
 	EHExceptionRecord *record = pointers->record;
 	if (IS_CXX(record) && record->throw_info == 0)
-		return 1;
+		return EXCEPTION_EXECUTE_HANDLER;
 	else
-		return 0;
+		return EXCEPTION_CONTINUE_SEARCH;
 }
 
 #pragma auto_inline(off)
@@ -124,19 +125,19 @@ static int type_matches(const s_catch *catch_block, const s_catchable_type *type
 	return 1;
 }
 
-// Ends the program if a destructor that runs because of an exception throws a C++ exception itself. Returns 0 for any other, which
-// then goes on its way. A filter of __except.
+// Ends the program if a destructor that runs because of an exception throws a C++ exception itself. Any other goes on its way. A filter
+// of __except.
 // @retail 0x326c32
 static int unwind_filter(_EXCEPTION_POINTERS *pointers)
 {
 	if (pointers->record->code != k_cxx_exception)
-		return 0;
+		return EXCEPTION_CONTINUE_SEARCH;
 	_getptd()->unwinding = 0;
 	terminate();
 }
 
-// Destroys the objects of a frame, state by state outward, from its current state to `target`. A state that is not in the tables ends
-// the program.
+// Destroys the objects of a frame, state by state outward, from its current state to `target`; -1 leaves all of them. If it comes to a
+// state that is not in the tables, the program ends.
 // @retail 0x326c50
 extern "C" void __cdecl __FrameUnwindToState(EHRegistrationNode *node, void *, const _s_FuncInfo *info, int target)
 {
@@ -316,7 +317,7 @@ static void build_catch_object(EHExceptionRecord *record, EHRegistrationNode *no
 				_inconsistency();
 		}
 	}
-	__except (1)
+	__except (EXCEPTION_EXECUTE_HANDLER)
 	{
 		terminate();
 	}
@@ -345,7 +346,8 @@ static void catch_exception(EHExceptionRecord *record, EHRegistrationNode *node,
 }
 
 // Looks for a catch block for an exception that is not from C++, and enters it. Offers the exception to the thread's translator
-// first, then to every catch (...) around the state. Returns if nobody takes it. A breakpoint is left alone.
+// first, then to every catch (...) around the state. Returns if nobody takes it, or if the translator has thrown a C++ exception that
+// this function does not catch. A breakpoint is left alone.
 // @retail 0x32710c
 static void find_foreign_catch(EHExceptionRecord *record, EHRegistrationNode *node, void *context, void *dispatcher,
 	const _s_FuncInfo *info, int state, int depth, EHRegistrationNode *marker)
@@ -430,9 +432,10 @@ next_entry:	;
 	}
 }
 
-// Does the work of a function's exception handler: during an unwind it destroys the objects of the frame, else it looks for a catch
-// block. Returns _continue_search if there is none; if there is one it does not return. An exception of a newer form can bring a
-// function of its own for all of this, whose result is returned then.
+// Does the work of a function's exception handler. During an unwind it destroys the objects of the frame, unless it is called for the
+// guard of a catch block (`depth` above 0). Otherwise it looks for a catch block. If one takes the exception and ends normally, the
+// function goes on behind it and nothing returns here. Returns _continue_search if none takes it, or if those that did have thrown it
+// again. An exception of a newer form can bring a function of its own for the search, whose result is returned then.
 // @retail 0x3273a9
 extern "C" int __cdecl __InternalCxxFrameHandler(EHExceptionRecord *record, EHRegistrationNode *node, void *context,
 	void *dispatcher, const _s_FuncInfo *info, int depth, EHRegistrationNode *marker, int recursive)

@@ -161,8 +161,8 @@ extern "C" int __cdecl _flush(FILE *stream)
 	return result;
 }
 
-// Does what _flush does. If the stream was opened with the letter 'c' (_stream_commit), the system writes its own buffers too. The
-// caller has locked the stream. Returns 0, or EOF on failure.
+// Flushes a stream that the caller has locked: writes what its buffer still holds, or drops the rest of what was read (_flush). If the
+// stream was opened with the letter 'c' (_stream_commit), the system writes its own buffers too. Returns 0, or EOF on failure.
 // @retail 0x322964
 extern "C" int __cdecl _fflush_lk(FILE *stream)
 {

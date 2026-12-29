@@ -33,7 +33,8 @@ extern "C" int __cdecl _ioinit()
 }
 
 // Finds a file handle that is not used, and locks it. If all are used it makes a block of 32 more and takes the first one. Returns its
-// number, or -1 if there is no memory, if a lock cannot be made, or if all 2048 are used. The caller marks it as open and unlocks it.
+// number, or -1 if there is no memory, if a lock cannot be made, or if all 2048 are used. The caller marks it as open if the file opens,
+// and unlocks it in any case.
 // @retail 0x3266ba
 extern "C" int __cdecl _alloc_osfhnd()
 {

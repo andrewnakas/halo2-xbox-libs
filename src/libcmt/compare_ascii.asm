@@ -24,7 +24,7 @@ ___ascii_strnicmp	proc near
 	mov edi, [ebp + 12]
 	mov bh, 'A'
 	mov bl, 'Z'
-	mov dh, 20h
+	mov dh, 20h   ; from a capital letter to the small one
 	align 4
 next:
 	mov ah, [esi]   ; ah: from a, al: from b
@@ -97,7 +97,7 @@ next:
 	sub al, 'A'   ; to lower case without a jump
 	cmp al, 'Z' - 'A' + 1
 	sbb cl, cl
-	and cl, 20h
+	and cl, 20h   ; what a capital letter lacks to the small one; 0 for any other character
 	add al, cl
 	add al, 'A'
 	xchg ah, al

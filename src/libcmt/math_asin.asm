@@ -36,7 +36,6 @@ __CIasin	proc near
 __CIasin	endp
 
 ; Returns the angle whose sine is x, in radians: atan2(x, sqrt((1 + x) * (1 - x))). An x below -1 or above 1 is a domain error.
-; double asin(double x)
 ; @asm 0x373028
 	public _asin
 _asin	proc near
@@ -68,14 +67,14 @@ finish:
 	mov edx, OPERATION_ASIN
 	lea ecx, _g_asin_name
 	jmp __math_exit
-not_below_1:   ; eax has only the exponent of x: equal is -2..-1 and 1..2, above is beyond
+not_below_1:   ; eax has only the exponent of x. Equal: 1 <= |x| < 2, above: |x| >= 2
 	ja out_of_range
 	mov eax, [esp + 0ch]
 	mov ecx, eax
 	and eax, FRACTION_BITS
 	or eax, [esp + 8]
 	jne out_of_range
-	and ecx, 80000000h
+	and ecx, SIGN_BIT
 	fstp st(0)
 	fld _g_half_pi
 	je finish

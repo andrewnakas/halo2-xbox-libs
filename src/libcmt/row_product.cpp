@@ -1,5 +1,5 @@
 // The sum of the products of two rows of numbers, for the speech codec of src/xvoice. It stands here because the table of
-// functions (config/functions.csv) counts it among those of the C library, under the name of another function that has the same code.
+// functions (config/functions.csv) counts it among those of the C++ library, as __Stof, another function that has the same code.
 // @flags /O1
 
 extern "C" float __cdecl float_dot_product(const float *a, const float *b, short count);          // src/xvoice/speech_vectors.c

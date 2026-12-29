@@ -8,8 +8,8 @@
 
 extern "C"
 {
-	extern int g_default_file_mode;
-	extern int g_withheld_permissions;
+	extern int g_default_file_mode;     // _O_BINARY: files are binary unless they are opened as text; 0, as here: the other way round
+	extern int g_withheld_permissions;  // _S_.., what a new file may not get; 0 here
 
 	long __stdcall CreateFileA(const char *name, unsigned long access, unsigned long share, void *security,
 		unsigned long creation, unsigned long attributes, void *pattern);
@@ -42,16 +42,18 @@ enum                              // for CreateFileA, with their public names
 	FILE_FLAG_RANDOM_ACCESS = 0x10000000
 };
 
+enum { INVALID_SET_FILE_POINTER = 0xffffffff };     // from SetFilePointer, with its public name: a failure, but only if GetLastError is not 0
+
 enum { k_text_chunk = 1024 };       // so many bytes of a text are written at once, or one more
 
 #pragma auto_inline(off)
 
 // ---- opening and closing
 
-// Opens a file. Returns its file handle, or -1 on failure. The caller sets *opened to 0 first. As soon as a file handle is taken,
-// *opened becomes 1 and *result the file handle: the caller must unlock it then, on failure too.
+// Opens a file. Returns its file handle, or -1 on failure. The caller sets *locked to 0 first. As soon as a file handle is taken,
+// *locked becomes 1 and *result the file handle: the caller must unlock it then, on failure too.
 // @retail 0x328354
-static int __cdecl open_file(int *opened, int *result, const char *name, int flags, int sharing, int mode)
+static int __cdecl open_file(int *locked, int *result, const char *name, int flags, int sharing, int mode)
 {
 	unsigned long access, share, creation, attributes;
 	long position, handle;
@@ -64,10 +66,10 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 		if (text)
 			handle_flags = _file_text;
 	}
-	// what CreateFileA has to know
+	// for CreateFileA: what the program wants to do with the file
 	switch (flags & (_O_WRONLY | _O_RDWR))
 	{
-	case 0:
+	case _O_RDONLY:
 		access = GENERIC_READ;
 		break;
 	case _O_WRONLY:
@@ -81,6 +83,7 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 		*__doserrno() = 0;
 		return -1;
 	}
+	// ... what others may do with it meanwhile
 	switch (sharing)
 	{
 	case _SH_DENYRW:
@@ -100,6 +103,7 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 		*__doserrno() = 0;
 		return -1;
 	}
+	// ... whether a file that is there is taken, emptied or refused, and whether a new one is made
 	switch (flags & (_O_CREAT | _O_TRUNC | _O_EXCL))
 	{
 	case 0:
@@ -125,6 +129,7 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 		*__doserrno() = 0;
 		return -1;
 	}
+	// ... and how the system is to treat the file
 	attributes = FILE_ATTRIBUTE_NORMAL;
 	if (flags & _O_CREAT)
 	{
@@ -150,7 +155,7 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 		*__doserrno() = 0;
 		return -1;
 	}
-	*opened = 1;
+	*locked = 1;
 	*result = file;
 	if ((handle = CreateFileA(name, access, share, 0, creation, attributes, 0)) == -1)
 	{
@@ -161,7 +166,7 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 	_set_osfhnd(file, handle);
 	handle_flags |= _file_open;
 	FILE_HANDLE(file)->flags = handle_flags;
-	if (!(handle_flags & (_file_console | _file_kind_8)) && (handle_flags & _file_text) && (flags & _O_RDWR))
+	if (!(handle_flags & (_file_console | _file_no_position)) && (handle_flags & _file_text) && (flags & _O_RDWR))
 	{
 		// a text may end with k_text_end: that is cut off, so that something can be appended. _read_lk returns 0 for it, as at the end of
 		// a file, but it stands in `last`. An empty file has no last character: ERROR_NEGATIVE_SEEK
@@ -191,7 +196,7 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 			}
 		}
 	}
-	if (!(handle_flags & (_file_console | _file_kind_8)) && (flags & _O_APPEND))
+	if (!(handle_flags & (_file_console | _file_no_position)) && (flags & _O_APPEND))
 		FILE_HANDLE(file)->flags |= _file_append;
 	return file;
 }
@@ -201,16 +206,16 @@ static int __cdecl open_file(int *opened, int *result, const char *name, int fla
 // @retail 0x3285ea
 extern "C" int __cdecl _sopen(const char *name, int flags, int sharing, int mode)
 {
-	int opened = 0;
+	int locked = 0;
 	int file;
 	int result;
 	__try
 	{
-		result = open_file(&opened, &file, name, flags, sharing, mode);
+		result = open_file(&locked, &file, name, flags, sharing, mode);
 	}
 	__finally
 	{
-		if (opened)
+		if (locked)
 			_unlock_fhandle(file);
 	}
 	return result;
@@ -269,8 +274,9 @@ extern "C" int __cdecl _close(int file)
 
 // ---- reading and writing
 
-// Reads up to `count` bytes from a file that the caller has locked. In a text file CR LF becomes LF, and k_text_end ends the file.
-// Returns the number of bytes in the buffer, 0 at the end of the file, or -1 on failure.
+// Reads up to `count` bytes from a file that the caller has locked. Returns the number of bytes in the buffer, 0 at the end of the file,
+// or -1 on failure. In a text file CR LF becomes LF, and k_text_end counts as the end of the file: every later read returns 0 too, until
+// the position is set. On the console it ends only this read.
 // @retail 0x32750c
 extern "C" int __cdecl _read_lk(int file, void *buffer, unsigned int count)
 {
@@ -281,7 +287,7 @@ extern "C" int __cdecl _read_lk(int file, void *buffer, unsigned int count)
 	char *from, *end;
 	if (count == 0 || (FILE_HANDLE(file)->flags & _file_at_end))
 		return 0;
-	if ((FILE_HANDLE(file)->flags & (_file_console | _file_kind_8)) && FILE_HANDLE(file)->peeked != '\n')
+	if ((FILE_HANDLE(file)->flags & (_file_console | _file_no_position)) && FILE_HANDLE(file)->peeked != '\n')
 	{
 		*to++ = FILE_HANDLE(file)->peeked;
 		size++;
@@ -339,7 +345,7 @@ extern "C" int __cdecl _read_lk(int file, void *buffer, unsigned int count)
 				from++;            // the last character is CR: read one more, to see whether LF follows in the file
 				if ((!ReadFile(FILE_HANDLE(file)->os_handle, &next, 1, &done, 0) && GetLastError() != 0) || done == 0)
 					*to++ = '\r';
-				else if (FILE_HANDLE(file)->flags & (_file_console | _file_kind_8))
+				else if (FILE_HANDLE(file)->flags & (_file_console | _file_no_position))
 				{
 					if (next == '\n')
 						*to++ = '\n';
@@ -396,9 +402,9 @@ extern "C" int __cdecl _read(int file, void *buffer, unsigned int count)
 }
 
 // Writes to a file that the caller has locked. In a text file each LF gets a CR in front. Returns how many of the `count` bytes were
-// written, or -1 on failure; if some bytes got through before that, their number. A disk that takes nothing without an error counts as
-// a failure too (errno ENOSPC), but not a console and a text that begins with k_text_end: then the result is 0. As in the original,
-// the number is too small when a text file fails in the middle, because the CRs of the piece that failed are taken off too.
+// written, or -1 if it failed before any got through. If the system takes nothing and reports no error, the disk counts as full: -1,
+// errno ENOSPC. The console may do so if the first byte is k_text_end: that gives 0. As in the original, the number is too small when a
+// text file fails in the middle, because the CRs of the piece that failed are taken off too.
 // @retail 0x326836
 extern "C" int __cdecl _write_lk(int file, const void *buffer, unsigned int count)
 {
@@ -559,7 +565,7 @@ extern "C" long __cdecl _lseek_lk(int file, long offset, int origin)
 		*_errno() = EBADF;
 		return -1;
 	}
-	if ((position = SetFilePointer(handle, offset, 0, origin)) == -1)
+	if ((position = SetFilePointer(handle, offset, 0, origin)) == INVALID_SET_FILE_POINTER)
 		error = GetLastError();
 	else
 		error = 0;
@@ -616,7 +622,7 @@ extern "C" __int64 __cdecl _lseeki64_lk(int file, __int64 offset, int origin)
 		*_errno() = EBADF;
 		return -1;
 	}
-	if ((position.part.low = SetFilePointer(handle, position.part.low, &position.part.high, origin)) == 0xffffffff
+	if ((position.part.low = SetFilePointer(handle, position.part.low, &position.part.high, origin)) == INVALID_SET_FILE_POINTER
 		&& (error = GetLastError()) != 0)
 	{
 		_dosmaperr(error);
@@ -627,7 +633,7 @@ extern "C" __int64 __cdecl _lseeki64_lk(int file, __int64 offset, int origin)
 }
 
 // Sets the length of a file that the caller has locked to `size` bytes: cuts it, or appends zeros. Goes back to the old position at the
-// end. Returns 0, or -1 on failure; it does not notice if a change of the position on the way fails.
+// end. Returns 0, or -1 on failure. It does not notice if going to the place of the cut or back to the old position fails.
 // @retail 0x3294cd
 extern "C" int __cdecl _chsize_lk(int file, long size)
 {

@@ -134,9 +134,9 @@ __forceinline int resolve_code_page(int code_page)
 	return code_page;
 }
 
-// Sets the code page: 0, one of g_code_pages, or k_code_page_of_locale. The threads get a copy of the tables, g_multibyte_data. If a
-// thread still uses the old copy, that one stays until its last user ends (_freefls), and a new one is allocated. Returns 0, or -1 if
-// the code page is unknown or there is no memory.
+// Sets the code page: 0, one of g_code_pages, or that of the locale (k_code_page_of_locale). Returns 0, or -1 if the code page is unknown
+// or there is no memory; an unknown one of the locale counts as 0. Also puts a copy of the tables into g_multibyte_data, which threads
+// can share. If a thread still uses the old copy, that one stays until its last user ends (_freefls), and a new one is allocated.
 // @retail 0x328813
 extern "C" int __cdecl _setmbcp(int code_page)
 {
@@ -179,7 +179,7 @@ extern "C" int __cdecl _setmbcp(int code_page)
 	return result;
 }
 
-// Sets code page 0 at the start of the program. Returns 0.
+// Sets code page 0 at the start of the program. Returns 0, also if that fails.
 // @retail 0x328934
 extern "C" int __cdecl __initmbctable()
 {

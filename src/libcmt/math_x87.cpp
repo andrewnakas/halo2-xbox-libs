@@ -67,14 +67,14 @@ extern "C" __declspec(naked) double __cdecl acos(double)
 		mov edx, _operation_acos
 		lea ecx, g_acos_name
 		jmp _math_exit
-	not_below_1:                       // eax has only the exponent of x: equal is -2..-1 and 1..2, above is beyond
+	not_below_1:                       // eax has only the exponent of x. Equal: 1 <= |x| < 2, above: |x| >= 2
 		ja out_of_range
 		mov eax, [esp + 12]
 		mov ecx, eax
 		and eax, k_double_high_fraction
 		or eax, [esp + 8]
 		jne out_of_range
-		and ecx, 80000000h
+		and ecx, 80000000h             // the sign
 		fstp st(0)
 		je is_1
 		fldpi
@@ -124,7 +124,7 @@ extern "C" __declspec(naked) void __cdecl fmod_finite()
 	}
 }
 
-// Returns the number in st as a whole number of 64 bits in edx:eax, rounded towards zero. fistp rounds as the control word says, usually
+// Returns the number in st as a whole number of 64 bits in edx:eax, rounded toward zero. fistp rounds as the control word says, usually
 // to the nearest number; if that went away from zero, the result is taken back by one. The compiler calls this for (int)x.
 // @asm 0x322b0c
 extern "C" __declspec(naked) void __cdecl _ftol2()

@@ -1,6 +1,6 @@
-; The hand-written functions that go through a dispatcher: sinh, cosh, tanh and exp. Begin with __ctrandisp1, which math_entries.asm jumps
-; to: it opens the frame, calls the dispatcher (math_dispatch.asm), which jumps to the code for the class of the argument, and calls
-; _math_finish, where errors are reported.
+; The hand-written functions that go through a dispatcher: sinh, cosh, tanh, exp, and the frame of fmod, whose calculation is in
+; math_x87.cpp. Begin with __ctrandisp1, which math_entries.asm jumps to: it opens the frame, calls the dispatcher (math_dispatch.asm),
+; which jumps to the code for the class of the argument, and calls _math_finish, where errors are reported.
 ;
 ; A label that nothing here jumps to is an entry of a jump table; those tables lie among the data. The arguments are where
 ; math_dispatch.asm says: in st and st(1), with their signs in cl and ch. The code for log and for a pow of this kind came along with the
@@ -139,8 +139,9 @@ tanh_infinite:
 	jmp give_sign
 _tanh_is_one	endp
 
-; Returns e to the power of st. For a small st, where e^x is near to 1, returns e^x - 1, because that keeps more digits. bh is 0 then, else
-; not 0. bl is 0 if the exponent was too large, else not 0: then st is infinity or 0, see _exponent_too_large.
+; Returns e to the power of st. bl and bh say what is in st. bl is 0 if the exponent was too large: then st is infinity, or 0 if the
+; exponent was negative, see _exponent_too_large. If bl is not 0, st is e^x, with a bh that is not 0; or for a small x, where e^x is near
+; to 1, st is e^x - 1, because that keeps more digits, and bh is 0.
 ; @asm 0x373378
 	public _power_of_e
 _power_of_e	proc near
@@ -281,9 +282,10 @@ __ctrandisp2	endp
 ; Ends a function whose result is in st: looks for errors, reports one to __87except, which may change the result, and restores the control
 ; word. The second entry, look_for_errors, is for calls with the arguments in registers.
 ;
-; `outcome` says what to do: report an error that the function has noted, or test whether the result is too large, or too large or too
-; small, for a double. Without either, an inexact result is reported if the caller has not masked that. In a report of a result that is too
-; large or too small its exponent is 1536 less or more, as IEEE 754 says, so that it fits.
+; `outcome` says what to do. An error (ERROR_..) that the function has noted is reported. TEST_LARGE asks for a test whether the result is
+; too large for a double, TEST_SIZE whether it is too large or too small. If there is no such error, an inexact result is reported, unless
+; the caller has masked that. In a report of a result that is too large or too small its exponent is 1536 less or more, as IEEE 754 says,
+; so that it fits.
 ; @asm 0x37348f
 	public _math_finish
 _math_finish	proc near
@@ -299,7 +301,7 @@ look_for_errors::
 	je look_at_large
 	cmp al, TEST_SIZE
 	je look_at_size
-	or al, al
+	or al, al   ; never 0 here: that went to look_at_precision
 	je leave_function
 	movsx eax, al
 	mov error_kind, eax
@@ -422,8 +424,9 @@ __ctrandisp1	proc near
 	ret
 __ctrandisp1	endp
 
-; Loads a double from the stack into st. An infinite number or a NaN is loaded by way of 80 bits, because that keeps a signalling NaN as it
-; is.
+; Loads a double from the stack into st. An infinite number or a NaN is loaded by way of 80 bits, because that keeps a signaling NaN a
+; signaling one. As in the original, the low half of its fraction is not shifted into its place, as __fload_withFB does it: the last digits
+; of a NaN change.
 ; @asm 0x373610
 	public __fload
 __fload	proc near
@@ -493,7 +496,7 @@ negative_base:
 	or eax, eax
 	je invalid
 	xor ch, ch
-	cmp eax, 2
+	cmp eax, INTEGER_EVEN
 	je power_of_size
 	not ch
 power_of_size:
@@ -569,7 +572,7 @@ log_common:
 	or cl, cl
 	jne zero_to_negative
 	fldz
-	cmp eax, 1
+	cmp eax, INTEGER_ODD
 	jne zero_done
 	or ch, ch
 	je zero_done
@@ -579,7 +582,7 @@ zero_done:
 zero_to_negative:
 	mov outcome, ERROR_DIVISION
 	fld _g_dispatch_infinity_80
-	cmp eax, 1
+	cmp eax, INTEGER_ODD
 	jne zero_done
 	or ch, ch
 	je zero_done
@@ -674,8 +677,7 @@ __ffexpm1	proc near
 	ret
 __ffexpm1	endp
 
-; Is st a whole number? Returns _integer_kind_none (0), _integer_kind_odd (1) or _integer_kind_even (2) in eax, and leaves st as it is. Is
-; not used here.
+; Is st a whole number? Returns INTEGER_NONE, INTEGER_ODD or INTEGER_EVEN in eax, and leaves st as it is. Is not used here.
 ; @asm 0x3737dd
 	public _math_integer_kind
 _math_integer_kind	proc near
@@ -695,14 +697,14 @@ _math_integer_kind	proc near
 	fnstsw ax
 	sahf
 	je even_number
-	mov eax, 1
+	mov eax, INTEGER_ODD
 type_known:
 	ret
 no_whole_number:
-	mov eax, 0
+	mov eax, INTEGER_NONE
 	jmp type_known
 even_number:
-	mov eax, 2
+	mov eax, INTEGER_EVEN
 	jmp type_known
 _math_integer_kind	endp
 
@@ -712,7 +714,7 @@ _math_integer_kind	endp
 	public _pow_of_infinity
 _pow_of_infinity	proc near
 	push esi
-	sub esp, 74h
+	sub esp, RESULT_AND_STATE
 	mov esi, esp
 	push esi
 	sub esp, 8
@@ -725,7 +727,7 @@ _pow_of_infinity	proc near
 	add esp, 14h
 	frstor dword ptr [esi + 8]
 	fld qword ptr [esi]
-	add esp, 74h
+	add esp, RESULT_AND_STATE
 	pop esi
 	test eax, eax
 	je pow_done

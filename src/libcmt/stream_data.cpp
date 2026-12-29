@@ -13,8 +13,9 @@ extern "C" extern char *g_console_buffers[2];            // of stdout and stderr
 // ---- blocks and lines
 
 // Reads `count` items of `size` bytes from a stream that the caller has locked. Large parts go past the buffer. Returns the number of
-// whole items that were read. As in the original, nobody notices if size * count does not fit into 32 bits: less is read then, and
-// `count` comes back all the same. The same is true of _fwrite_lk.
+// whole items that were read; 0 for a size of 0. As in the original, nobody notices if size * count does not fit into 32 bits: then
+// only as many bytes are read as the low 32 bits say, and `count` comes back all the same, or 0 if these bits are 0. The same is true
+// of _fwrite_lk.
 // @retail 0x3223e5
 extern "C" size_t __cdecl _fread_lk(void *buffer, size_t size, size_t count, FILE *stream)
 {
@@ -67,8 +68,8 @@ extern "C" size_t __cdecl _fread_lk(void *buffer, size_t size, size_t count, FIL
 	return count;
 }
 
-// Reads `count` items of `size` bytes. Returns the number of whole items that were read; if it is smaller than `count`, feof and
-// ferror tell why.
+// Reads `count` items of `size` bytes. Returns the number of whole items that were read; 0 for a size of 0. If the input ended or failed
+// before that, feof and ferror tell which.
 // @retail 0x3224dd
 extern "C" size_t __cdecl fread(void *buffer, size_t size, size_t count, FILE *stream)
 {
@@ -86,7 +87,7 @@ extern "C" size_t __cdecl fread(void *buffer, size_t size, size_t count, FILE *s
 }
 
 // Writes `count` items of `size` bytes to a stream that the caller has locked. Large parts go past the buffer. Returns the number of
-// whole items that were written; if it is smaller than `count` there was an error.
+// whole items that were written; 0 for a size of 0. Otherwise a number below `count` means an error.
 // @retail 0x3227a4
 extern "C" size_t __cdecl _fwrite_lk(const void *buffer, size_t size, size_t count, FILE *stream)
 {
@@ -142,8 +143,8 @@ extern "C" size_t __cdecl _fwrite_lk(const void *buffer, size_t size, size_t cou
 	return count;
 }
 
-// Writes `count` items of `size` bytes. Returns the number of whole items that were written; if it is smaller than `count` there was an
-// error.
+// Writes `count` items of `size` bytes. Returns the number of whole items that were written; 0 for a size of 0. Otherwise a number below
+// `count` means an error.
 // @retail 0x3228bb
 extern "C" size_t __cdecl fwrite(const void *buffer, size_t size, size_t count, FILE *stream)
 {
@@ -354,8 +355,9 @@ extern "C" int __cdecl _flswbuf(int c, FILE *stream)
 	return c & 0xffff;
 }
 
-// Writes a wide character to a stream that the caller has locked. Into a text file it goes as a character of one byte, or of several
-// in a locale that has such; elsewhere as it is, 16 bits. Returns the character, or WEOF on failure (errno EILSEQ if it has no bytes).
+// Writes a wide character to a stream that the caller has locked. Into a text file it goes as the bytes that wctomb makes of it, which
+// is one here; elsewhere as it is, 16 bits. Returns the character, or WEOF on failure (errno EILSEQ in a text file for a character above
+// 255).
 // @retail 0x321e34
 extern "C" wchar_t __cdecl _putwc_lk(wchar_t c, FILE *stream)
 {

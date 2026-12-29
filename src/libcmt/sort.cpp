@@ -42,8 +42,9 @@ static void selection_sort(char *low, char *high, size_t width, compare_function
 // Sorts an array of `count` elements of `width` bytes. `compare` returns less than 0, 0 or more than 0, as its first element belongs
 // in front of the second, equals it or belongs behind it. Elements that are equal may change their order.
 //
-// A range is divided by the value of its middle element: smaller and equal ones go to the front, larger ones to the back. The larger
-// part waits on the stack of ranges, the smaller one is divided further. Up to eight elements go to selection_sort.
+// A range of more than eight elements is divided by one of them, that which lies between the other two among the first, the middle and
+// the last: in the front part none is larger than it, in the back part none is smaller. The larger part waits on the stack of ranges,
+// the smaller one is sorted next. A shorter range goes to selection_sort.
 // @retail 0x321460
 extern "C" void __cdecl qsort(void *base, size_t count, size_t width, compare_function compare)
 {
@@ -65,7 +66,7 @@ sort:
 		selection_sort(low, high, width, compare);
 	else
 	{
-		// the first, the middle and the last element are put in order, so that the value of the middle one lies between the others
+		// the first, the middle and the last element are put in order, so that the middle one lies between the others
 		middle = low + (size / 2) * width;
 		if (compare(low, middle) > 0)
 			swap_elements(low, middle, width);

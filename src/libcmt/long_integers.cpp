@@ -94,7 +94,7 @@ extern "C" __declspec(naked) void __cdecl _aulldiv()
 	}
 }
 
-// Returns a / b with sign, rounded towards zero.
+// Returns a / b with sign, rounded toward zero.
 // @asm 0x320d70
 extern "C" __declspec(naked) void __cdecl _alldiv()
 {

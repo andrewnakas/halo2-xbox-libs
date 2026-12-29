@@ -1,6 +1,7 @@
-// C++ exceptions: the functions that change registers and handler frames: entering a catch block and going on behind it, unwinding,
-// and calling a translator. Begin with __CxxFrameHandler, the exception handler of every function with C++ states. The words are
-// explained in crt_eh.h.
+// C++ exceptions: the functions that change registers and handler frames, to enter a catch block and go on behind it, to unwind, and to
+// call a translator; the search for the try blocks around a state (_GetRangeOfTrysToCheck); and the thread's list of the exceptions that
+// are being handled (_CreateFrameInfo). Begin with __CxxFrameHandler, the exception handler of every function with C++ states. The
+// words are explained in crt_eh.h.
 // @flags /O1
 #include "crt_eh.h"
 
@@ -128,9 +129,10 @@ int __cdecl catch_guard_handler(EHExceptionRecord *record, s_catch_guard *guard,
 
 #pragma optimize("g", off)
 
-// Calls the thread's translator, with a guard around it. Returns 0 if the translator just returns. If it throws a C++ exception and
-// this function has a catch block for that one, does not return; if not, returns 1: translator_guard_handler jumps to `go_on` then. How
-// does it know the address? With k_only_tell_address for the record this function only stores the address of `go_on` through `node`.
+// Calls the thread's translator, with a guard around it. Returns 0 if the translator just returns; the caller tries catch (...) then.
+// If the translator throws a C++ exception, translator_guard_handler looks for a catch block in the function that `node` belongs to. If
+// one takes it, nothing returns here. If not, the handler jumps to `go_on`, and this function returns 1. How does the handler know that
+// address? With k_only_tell_address for the record this function only stores it through `node`.
 // @retail 0x322104
 int __cdecl _CallSETranslator(EHExceptionRecord *record, EHRegistrationNode *node, void *context, void *,
 	const _s_FuncInfo *info, int depth, EHRegistrationNode *marker)

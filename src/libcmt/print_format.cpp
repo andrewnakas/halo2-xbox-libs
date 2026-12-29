@@ -51,8 +51,9 @@ static void print_text(const char *text, int length, FILE *stream, int *written)
 	}
 }
 
-// Interprets a format string and prints to a stream that the caller has locked. Returns the number of characters, or -1 if printing
-// fails. A wide character that has no byte in the locale is no failure: %C leaves it out, and a wide string ends there.
+// Interprets a format string and prints to a stream, which the caller has locked if others can use it too. Returns the number of
+// characters, or -1 if printing fails. As in the original, a failure is forgotten if a later character of the same conversion gets
+// through. A wide character that has no byte in the locale is no failure: %C leaves it out, and a wide string ends there.
 //
 // The state says which part of the format string a character belongs to; it follows from the state before and from the class of the
 // character (g_format_table). At the letter of the type everything is known: the argument becomes a text, which is then printed.
@@ -63,7 +64,7 @@ extern "C" int __cdecl _output(FILE *stream, const char *format, va_list argumen
 	char c;
 	int flags;
 	format_state state;
-	int kind;
+	int character_class;
 	int radix;
 	int written;
 	int width;
@@ -87,8 +88,8 @@ extern "C" int __cdecl _output(FILE *stream, const char *format, va_list argumen
 	while ((c = *format++) != 0 && written >= 0)
 	{
 		// every character belongs to one part of a conversion, or to the text between two of them
-		kind = FORMAT_CLASS(c);
-		state = NEXT_STATE(kind, state);
+		character_class = FORMAT_CLASS(c);
+		state = NEXT_STATE(character_class, state);
 		switch (state)
 		{
 		case _in_text:             // is printed as it is
@@ -188,7 +189,7 @@ plain:
 			switch (c)
 			{
 			case 'C':              // %C is %c for a wide character, %S is %s for a wide string
-				if (!(flags & (_format_short | _format_long | _format_wide)))
+				if (!(flags & k_text_sizes))
 					flags |= _format_wide;
 			case 'c':
 				if (flags & (_format_long | _format_wide))
@@ -230,7 +231,7 @@ plain:
 			}
 
 			case 'S':
-				if (!(flags & (_format_short | _format_long | _format_wide)))
+				if (!(flags & k_text_sizes))
 					flags |= _format_wide;
 			case 's':
 			{
@@ -269,6 +270,8 @@ plain:
 				break;
 			}
 
+			// floating point numbers: g_format_float writes the text into `buffer`, or into memory of its own if there are many decimals.
+			// A minus is taken off again, so that zeros can stand behind it
 			case 'E':
 			case 'G':
 				upper_case = 1;
@@ -311,6 +314,7 @@ plain:
 				break;
 			}
 
+			// whole numbers: here the radix and the prefix, behind `integer` the value and its digits
 			case 'd':
 			case 'i':
 				flags |= _format_signed;
@@ -344,6 +348,7 @@ integer:
 				unsigned __int64 number;
 				int digit;
 				__int64 value;
+				// the value, in 64 bits whatever its size was
 				if (flags & _format_64)
 					value = va_arg(arguments, __int64);
 				else if (flags & _format_short)
@@ -430,7 +435,7 @@ integer:
 				{
 					wchar_t *p = text.wide;
 					int left = length;
-					char bytes[MB_LEN_MAX + 1];       // one too many only so it matches
+					char bytes[MB_LEN_MAX + 1];       // MB_LEN_MAX would do for wctomb; one more only so it matches
 					while (left--)
 					{
 						int size = wctomb(bytes, *p++);

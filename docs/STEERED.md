@@ -95,6 +95,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 391ca6 `wmadec/filter_weights.c`: `TIMES` macro. Why: comment: sums of products are sorted another way without the parentheses.
 - 320fc6, 321099 `libcmt/math.cpp`: `round_to_whole(double &x, ..)`, the parameter by reference. Why: by value the inlined copy has a stack slot of its own (9 rows).
 - 321b9f `libcmt/stream_data.cpp`: `stream = from;`, a copy of the parameter that is used instead of it. Why: with the parameter itself 12 rows are wrong.
+- 328d85 `libcmt/text_to_float.cpp`: the state `_after_zero` repeats the cases of `after_digits`. Why: with a call of it, as in `_in_number` and `_in_decimals`, 13 rows are wrong.
 - 347840 `libcmt/row_product.cpp`: `float sum = float_dot_product(a, b, count); return sum;`. Why: `return float_dot_product(a, b, count);` becomes a jump, retail calls.
 - 3582a0 `xvoice/chat_envelope.c`: `product *= (1.0f - (r[i] * r[i]))`. Why: place of one constant load behind the unrolled loop.
 - 358bf8 `xvoice/speech_gains.c`: `(f(..) * 2.0f)` in parentheses, three times. Why: place of the pushes against an `fstp`.

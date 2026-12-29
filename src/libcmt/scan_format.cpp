@@ -2,19 +2,20 @@
 // @flags /O1
 #include "crt_files.h"
 #include "crt_format.h"
+#include <excpt.h>
 // @symbol __alloca_probe 0x320560
-#undef isspace
+#undef isspace                    // a macro of ctype.h; the function is called here
 
 #pragma intrinsic(memset)
 
 extern "C" int __cdecl isspace(int);
 
-// Returns the character that stands as far behind '0' as the hexadecimal digit `c` is worth: '0'..'9' for themselves, the characters
-// behind '9' for A..F and a..f.
+// Returns a character whose distance from '0' is the value of the hexadecimal digit `c`. '0'..'9' come back as they are; for A..F and
+// a..f it is one of the six characters that follow '9'.
 // @retail 0x32528c
 static int hex_digit(int c)
 {
-	return IS_CLASS(c, _DIGIT) ? c : (c & ~0x20) - 7;
+	return IS_CLASS(c, _DIGIT) ? c : (c & ~('a' - 'A')) - ('A' - '9' - 1);
 }
 
 // Reads the next character of the input. Returns it, or EOF at the end.
@@ -31,7 +32,8 @@ static void put_back(int c, FILE *stream)
 		_ungetc_lk(c, stream);
 }
 
-// Reads up to the next character that is not a space, and adds what it reads to *position. Returns that character, or EOF at the end.
+// Reads up to the next character that is not white space. Returns that character, or EOF at the end. Adds 1 to *position for each read,
+// also for the last one, whatever it gives.
 static int skip_space(int *position, FILE *stream)
 {
 	int c;
@@ -62,7 +64,8 @@ __forceinline void read_sign(int &c, char &negative, char &done, int width_given
 }
 
 // Reads a whole number, whose first digit is in `c`, into `value`: with hexadecimal digits for the types x and p, octal ones for o, else
-// decimal ones. It ends in front of the first character that is no such digit, or when the width is used up. `started` counts the digits.
+// decimal ones. It ends in front of the first character that is no such digit, or when the width is used up. Adds 1 to `started` for
+// each digit.
 template <class number> __forceinline void read_digits(number &value, int &c, int type, char &done, int &started, int width_given,
 	int &width, int &position, FILE *stream)
 {
@@ -109,7 +112,7 @@ template <class number> __forceinline void read_digits(number &value, int &c, in
 // Interprets a format string and reads values from a stream that the caller has locked. Returns how many values were stored, without
 // those of %n. Returns EOF if the input ended before any conversion found something, be it only to drop it (%*d).
 //
-// One round of the loop handles spaces, a conversion, or a plain character, which must stand in the input too. A conversion takes the
+// One round of the loop handles white space, a conversion, or a plain character, which must stand in the input too. A conversion takes the
 // first character that it can use into `c` and then goes to one of three pieces of code: read_text for %c, %s and %[, read_number for
 // whole numbers, and the last one collects the text of a floating point number. It ends the whole function if it finds nothing.
 // @retail 0x3252d4
@@ -128,7 +131,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 	unsigned long number;
 	unsigned __int64 number_64;
 	unsigned char previous;
-	int started;                   // digits found
+	int started;                   // not 0: a digit was found; a 0 at the start of a %x number counts twice
 	int width_given, width, is_64;
 	char inverted;                 // -1: [^...], all characters but these
 	char negative;
@@ -146,7 +149,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 
 	while (*format)
 	{
-		if (IS_CLASS(*format, _SPACE))         // any number of spaces, also none
+		if (IS_CLASS(*format, _SPACE))         // stands for any white space, also none
 		{
 			position--;
 			put_back(skip_space(&position, stream), stream);
@@ -250,12 +253,12 @@ unknown:
 						to_wide = 1;
 					goto read_text;
 
-				case 's':                      // up to the next space
+				case 's':                      // up to the next white space
 					if (wide > 0)
 						to_wide = 1;
 					goto read_text;
 
-				case '{':                      // %[: as long as the characters belong to the set
+				case '{':                      // %[: as long as the characters belong to the set, which is made first
 					if (wide > 0)
 						to_wide = 1;
 					listed = ++format;
@@ -270,7 +273,7 @@ unknown:
 						{
 							set = (char *)_alloca(k_set_size);
 						}
-						__except (1)
+						__except (EXCEPTION_EXECUTE_HANDLER)
 						{
 							if ((set = (char *)malloc(k_set_size)) == 0)
 								goto finish;
@@ -278,7 +281,7 @@ unknown:
 						}
 					}
 					memset(set, 0, k_set_size);
-					if (type == '{')
+					if (type == '{')           // always so here, and once more below
 					{
 						if (*listed == ']')        // as the first one it belongs to the set
 						{
@@ -307,12 +310,13 @@ unknown:
 							previous = 0;
 						}
 					}
-					if (!*listed)
+					if (!*listed)              // never: the loop ends only at a ']'
 						goto finish;
 					if (type == '{')
 						format = listed;
 read_text:
-					// `start` moves along for %*, so that it differs from `target` as soon as something was found
+					// the text itself, up to the width. `target` moves along, or for %* `start`: so the two differ as soon as something
+					// was found
 					start = target;
 					PUT_BACK(c);
 					while (!width_given || width--)
@@ -442,8 +446,9 @@ store_number:
 
 				case 'e':
 				case 'f':
-				case 'g':                      // sign, digits, point, digits, exponent: g_parse_float reads this text
+				case 'g':                      // collects the text of a number, which g_parse_float reads then
 					text = number_text;
+					// sign, digits, point, digits
 					if (c == '-')
 					{
 						*text++ = '-';
@@ -474,6 +479,7 @@ after_sign_f:
 							c = NEXT();
 						}
 					}
+					// the exponent, only behind a digit
 					if (started && (c == 'e' || c == 'E') && width--)
 					{
 						*text++ = 'e';

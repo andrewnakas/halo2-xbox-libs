@@ -19,7 +19,8 @@ enum                              // flags of a conversion
 	_format_negative = 0x100,      // the number is negative
 	_format_octal_zero = 0x200,    // the octal number has to begin with 0
 	_format_wide = 0x800,          // 'w'
-	_format_64 = 0x8000            // "I64"
+	_format_64 = 0x8000,           // "I64"
+	k_text_sizes = _format_short | _format_long | _format_wide    // those that say whether %c and %s mean bytes or wide characters
 };
 
 // which part of the format string a character belongs to
@@ -56,5 +57,5 @@ extern "C"
 // The class of a character, from the low half of a byte: %, point, *, 0, 1..9, the other flags, letter of a size, letter of a type; or
 // 0 for all the rest. The table begins with ' '.
 #define FORMAT_CLASS(c) ((c) < ' ' || (c) > 'x' ? 0 : g_format_table[(c) - ' '] & 0xf)
-// The state of a character of class `kind` that follows one of state `state`, from the high half of a byte.
-#define NEXT_STATE(kind, state) ((format_state)(g_format_table[(kind) * 8 + (state)] >> 4))
+// The state of a character of this class that follows one of state `state`, from the high half of a byte.
+#define NEXT_STATE(character_class, state) ((format_state)(g_format_table[(character_class) * 8 + (state)] >> 4))

@@ -31,8 +31,8 @@ extern "C"
 	extern long g_unwind_notice[];     // for a debugger: signature, address, code (_notice_..), frame
 }
 
-// Opens the frame of a function with __try, which calls it at its start after two pushes: the scope table and the size of its locals
-// in bytes. Saves ebx, esi and edi.
+// Opens the frame of a function with __try. The function calls it at its start, after it has pushed the size of its locals in bytes and
+// then the address of its scope table. Saves ebx, esi and edi.
 // @asm 0x3205e4
 extern "C" __declspec(naked) void __cdecl _SEH_prolog()
 {
@@ -185,7 +185,7 @@ extern "C" __declspec(naked) int __cdecl _except_handler3()
 		call _local_unwind2
 		add esp, 8
 		pop ebp
-		mov eax, 1
+		mov eax, _continue_search
 	finish:
 		pop ebp
 		pop edi

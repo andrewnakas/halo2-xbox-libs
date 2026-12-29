@@ -6,7 +6,7 @@
 //   the control word says how the unit rounds, how many bits a result has (the precision), and which exceptions are masked: with a
 //                    masked one the unit goes on with a result of its own, else the system raises an exception
 //   a NaN            "not a number": the result of an invalid operation, such as 0 / 0. A quiet one goes through further calculations, a
-//                    signalling one makes each of them invalid
+//                    signaling one makes each of them invalid
 //   a domain error   the argument is one for which the function has no value, such as acos(2)
 //   matherr          a function that a program can have to hear of errors and to change results. This one has none (g_no_matherr)
 //
@@ -99,7 +99,7 @@ enum                              // the rest of the control word
 	k_x87_nearest = 0,
 	k_x87_down = 0x400,
 	k_x87_up = 0x800,
-	k_x87_towards_zero = 0xc00,
+	k_x87_toward_zero = 0xc00,
 	k_x87_affine = 0x1000,          // there are two infinities, with signs; newer units know nothing else
 	k_x87_whole_word = 0xffff,
 	k_x87_usual = 0x27f             // what a program normally has: 53 bits, rounding to the nearest number, all exceptions masked
@@ -118,7 +118,7 @@ enum                              // the exceptions once more, with the numbers 
 
 enum                              // kinds of error beside those of math.h (_DOMAIN .. _PLOSS)
 {
-	_error_kind_not_a_number = 7,  // the argument was a quiet NaN
+	_error_kind_not_a_number = 7,  // the argument was a quiet NaN; pow says so of a signaling one, see math_pow.asm
 	_error_kind_inexact = 8        // the result had to be rounded
 };
 
@@ -138,7 +138,7 @@ enum                              // special numbers, from _sptype
 	_special_infinite = 1,
 	_special_minus_infinite = 2,
 	_special_quiet_nan = 3,
-	_special_signalling_nan = 4
+	_special_signaling_nan = 4
 };
 
 enum                              // from _d_inttype and its relatives in assembly
@@ -171,6 +171,13 @@ enum                              // the parts of a double. The bit of the fract
 	k_double_high_1 = 0x3ff00000,   // the high half of 1.0
 	k_double_bias = 0x3ff,          // is added to the exponent when it is stored
 	k_double_special = 0x7ff        // the exponent, as it is stored, of what is infinite or a NaN
+};
+
+enum                              // exponents of a double as _decomp gives them: for a fraction of 0.5 or more and less than 1
+{
+	k_smallest_normal_exponent = -1021,
+	k_smallest_exponent = -1074,    // of a denormal number; below it nothing is left
+	k_double_half_exponent = 1022   // is added to such an exponent when it is stored
 };
 
 #define IS_SPECIAL(x) ((TOP_WORD(x) & k_double_exponent) == k_double_exponent)       // infinite or a NaN

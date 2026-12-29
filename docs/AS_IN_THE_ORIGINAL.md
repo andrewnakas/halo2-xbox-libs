@@ -78,20 +78,23 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 
 - `378170` `set_impact_matching_normal_cosine` ([game_constants.cpp](../src/initializers/game_constants.cpp)): The number was surely meant as 45 degrees, but cos takes radians: the result is 0.525, the cosine of 58 degrees. As in the original.
 
-## libcmt (28)
+## libcmt (32)
 
 - the whole file ([mul_div.cpp](../src/libcmt/mul_div.cpp)): As in the original, -2147483648 counts as not fitting, although it does, and as c it spoils the rounding, because its half comes out wrong: MulDiv(0, 1, -2147483648) is -1.
-- the whole file ([math_pow.asm](../src/libcmt/math_pow.asm)): As in the original, a quiet one is reported as a domain error then, and a signalling one as ERROR_NOT_A_NUMBER: everywhere else it is the other way round.
+- the whole file ([math_pow.asm](../src/libcmt/math_pow.asm)): As in the original, a quiet one is reported as a domain error then, and a signaling one as ERROR_NOT_A_NUMBER: everywhere else it is the other way round.
 - the whole file ([math_exits.asm](../src/libcmt/math_exits.asm)): As in the original, that is reported if the caller has masked the exception, and not if it is unmasked; __check_overflow_exit does it the right way round.
 - the whole file ([math_finite.asm](../src/libcmt/math_finite.asm)): As in the original, the arguments of a call with registers are missing in it if the program has no matherr, although the handler of an exception gets them too.
+- the whole file ([math_finite.asm](../src/libcmt/math_finite.asm)): As in the original, the low half of its fraction is not shifted into its place, as __fload_withFB does it: the last digits of a NaN change.
 - the whole file ([math_entries.asm](../src/libcmt/math_entries.asm)): Returns the remainder of x / y with the sign of x, both on the stack. As in the original, an infinite y is a domain error; the C standard asks for x then.
 - the whole file ([try_frames.cpp](../src/libcmt/try_frames.cpp)): There is a second entry, _NLG_Notify, for calls without a code in ecx: as in the original, it takes the first argument of the function that the frame belongs to, [ebp + 8], and not the code on the stack.
 - `321846` `towlower` ([characters.cpp](../src/libcmt/characters.cpp)): As in the original, this holds only for the locale "C": in any other every character comes back as it is.
 - `32227d` `_GetRangeOfTrysToCheck` ([frame_jumps.cpp](../src/libcmt/frame_jumps.cpp)): The borders are the try blocks one of whose catch blocks `state` lies in, and the start of the table. As in the original, the place in front of the table is read before the test for that.
-- `3223e5` `_fread_lk` ([stream_data.cpp](../src/libcmt/stream_data.cpp)): As in the original, nobody notices if size * count does not fit into 32 bits: less is read then, and `count` comes back all the same.
+- `3223e5` `_fread_lk` ([stream_data.cpp](../src/libcmt/stream_data.cpp)): As in the original, nobody notices if size * count does not fit into 32 bits: then only as many bytes are read as the low 32 bits say, and `count` comes back all the same, or 0 if these bits are 0.
 - `322529` `_fseek_lk` ([stream_position.cpp](../src/libcmt/stream_position.cpp)): As in the original, a failure of _ftell_lk or _flush is not noticed, and the -1 of the first is even added to `offset`.
 - `322af8` `_fpmath` ([float_control.cpp](../src/libcmt/float_control.cpp)): As in the original, its caller, _cinit in src/xapilib/startup.cpp, passes nothing for `set_precision`: what lies on the stack there decides.
 - `322d61` `construct_array` ([exception_objects.cpp](../src/libcmt/exception_objects.cpp)): As in the original, an object that had no memory for its text counts as the owner too, and copying it reads address 0.
+- `323158` `_output` ([print_format.cpp](../src/libcmt/print_format.cpp)): As in the original, a failure is forgotten if a later character of the same conversion gets through.
+- `323a25` `_woutput` ([print_format_wide.cpp](../src/libcmt/print_format_wide.cpp)): As in the original, a failure is forgotten if a later character of the same conversion gets through. %c and %s stand for wide text here, %C and %S for bytes; in _output it is the other way round.  The state says which part of the format string a character belongs to; it follows from the state before and from the class of the character (g_format_table).
 - `324411` `_raise_exc` ([math_errors.cpp](../src/libcmt/math_errors.cpp)): At `switch (record->Precision)`: as in the original, clears the bits of the rounding just set, and not those of the precision.
 - `3246b5` `_handle_exc` ([math_errors.cpp](../src/libcmt/math_errors.cpp)): For a result that is too large that is infinity or the largest double, as the rounding says; for one that is too small a denormal number or 0. As in the original, that one is cut off and not rounded.
 - `3252d4` `_input` ([scan_format.cpp](../src/libcmt/scan_format.cpp)): At `char size;`: 0: short; 1: int, float; 2: long, double; -1 (%hh): int, as in the original.
@@ -102,12 +105,13 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `326216` `_mtinit` ([thread_data.cpp](../src/libcmt/thread_data.cpp)): As in the original, the test of the new data is the wrong way round: with memory begin_thread_data is left out, so the random numbers of the first thread start from 0, and without memory it writes through a null pointer.
 - `326836` `_write_lk` ([files.cpp](../src/libcmt/files.cpp)): As in the original, the number is too small when a text file fails in the middle, because the CRs of the piece that failed are taken off too.
 - `326d82` `call_catch_block` ([frame_handler.cpp](../src/libcmt/frame_handler.cpp)): At `int rethrown = 0;`: never set, as in the original; next = 0 says the same.
-- `328235` `_NMSG_WRITE` ([program_end.cpp](../src/libcmt/program_end.cpp)): Prints nothing for a number that is not in the table; but, as in the original, such a number is compared once more with what stands behind the table.
+- `328235` `_NMSG_WRITE` ([program_end.cpp](../src/libcmt/program_end.cpp)): As in the original, such a number is compared with the place behind the table too; if it were equal, what stands there would be taken for a text.
 - `328283` `calloc` ([heap.cpp](../src/libcmt/heap.cpp)): As in the original, a product that does not fit into 32 bits is not noticed: the block is too small then.
 - `328a86` `_RoundMan` ([text_to_float.cpp](../src/libcmt/text_to_float.cpp)): Rounds a fraction to `precision` bits, to the nearest number. As in the original, from the middle it always goes down, not to the even number.
 - `328d85` `__strgtold12` ([text_to_float.cpp](../src/libcmt/text_to_float.cpp)): At `if (digits[k_max_read_digits - 2] >= 5)`: as in the original: not the digit that is dropped decides.
 - `329249` `_fptostr` ([float_to_text.cpp](../src/libcmt/float_to_text.cpp)): As in the original, the text of an infinite number is rounded too, since nobody looks at is_number: "%.2f" makes 1.#J of 1#INF.
 - `3292c8` `__dtold` ([float_to_text.cpp](../src/libcmt/float_to_text.cpp)): No bit of the fraction is lost. As in the original, -0.0 becomes 0.
+- `329798` `__ld12mul` ([float_80_bits.cpp](../src/libcmt/float_80_bits.cpp)): So small that none of the upper 64 bits would be left; as in the original, the 16 below them are not counted.
 
 ## other (11)
 

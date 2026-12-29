@@ -5,7 +5,7 @@
 extern "C"
 {
 	long __stdcall ExQueryNonVolatileSetting_2d6f9c(unsigned long index, unsigned long *type, void *data, unsigned long size,
-		unsigned long *result_size);                    // ExQueryNonVolatileSetting
+		unsigned long *result_size);                    // src/imports: the jump to the kernel's ExQueryNonVolatileSetting
 	unsigned long __cdecl video_cable_kind();            // src/dsound/video_cable.cpp
 }
 

@@ -2,6 +2,7 @@
 // exceptions. Begin with terminate. At the end stand the tests of addresses that frame_handler.cpp makes.
 // @flags /O1
 #include "crt_eh.h"
+#include <excpt.h>
 #include "layout_checks.h"
 
 typedef long (__stdcall *exception_filter)(_EXCEPTION_POINTERS *);
@@ -30,7 +31,7 @@ void __cdecl terminate()
 		{
 			_getptd()->terminate_handler();
 		}
-		__except (1)
+		__except (EXCEPTION_EXECUTE_HANDLER)
 		{
 		}
 	}
@@ -48,7 +49,7 @@ void __cdecl _inconsistency()
 		{
 			handler();
 		}
-		__except (1)
+		__except (EXCEPTION_EXECUTE_HANDLER)
 		{
 		}
 	}
@@ -56,7 +57,7 @@ void __cdecl _inconsistency()
 }
 
 // Is called by the system for an exception that nobody has handled. One from C++ ends the program. For any other it calls the filter
-// that was set before this one and returns its answer. Returns 0 (the search goes on) if there is none or its address cannot be read.
+// that was set before this one and returns its answer. Returns EXCEPTION_CONTINUE_SEARCH if there is none or its address cannot be read.
 // @retail 0x328110
 long __stdcall __CxxUnhandledExceptionFilter(_EXCEPTION_POINTERS *pointers)
 {
@@ -65,7 +66,7 @@ long __stdcall __CxxUnhandledExceptionFilter(_EXCEPTION_POINTERS *pointers)
 		terminate();
 	if (g_previous_exception_filter != 0 && _ValidateExecute((int (__stdcall *)())g_previous_exception_filter))
 		return g_previous_exception_filter(pointers);
-	return 0;
+	return EXCEPTION_CONTINUE_SEARCH;
 }
 
 // Sets __CxxUnhandledExceptionFilter at the start of the program and keeps the filter that was set before. Returns 0.

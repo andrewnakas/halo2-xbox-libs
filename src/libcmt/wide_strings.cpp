@@ -63,8 +63,8 @@ extern "C" int __cdecl wcscmp(const wchar_t *a, const wchar_t *b)
 	return order;
 }
 
-// Compares two strings without regard to case. Returns 0 if they are equal, else the difference, a - b, of the first two small letters
-// that differ.
+// Compares two strings without regard to case: capital letters count as small ones. Returns 0 if they are equal, else the difference,
+// a - b, of the first two characters that differ.
 // @retail 0x320e4c
 extern "C" int __cdecl _wcsicmp(const wchar_t *a, const wchar_t *b)
 {

@@ -5,11 +5,16 @@
 #include "crt_files.h"
 #include "crt_format.h"
 
-enum { k_unlimited = 0x7fffffff };
+enum
+{
+	k_unlimited = 0x7fffffff,
+	k_place_of_stdout = 1           // in the table of streams
+};
 
 // ---- into memory
 
-// What the four functions below share: prints into a buffer of `size` characters, by way of a stream without a file.
+// Prints into a buffer of `size` characters, by way of a stream without a file, and puts a 0 behind the text if there is room for it.
+// Returns the length without the 0, or a negative number if the text does not fit. Without a buffer the length is only counted.
 __forceinline int print_into(char *buffer, int size, const char *format, va_list arguments)
 {
 	FILE stream;
@@ -58,8 +63,9 @@ extern "C" int __cdecl vsprintf(char *buffer, const char *format, va_list argume
 
 // ---- into memory, wide characters
 
-// What the three functions below share: prints into a buffer of `size` bytes, by way of a stream without a file. The 0 at the end has
-// two bytes.
+// Prints wide characters into a buffer of `size` bytes, by way of a stream without a file, and puts a 0 behind the text, two bytes, if
+// there is room for it. Returns the length in characters without the 0, or a negative number if the text does not fit. The buffer must
+// exist unless `size` is 0.
 __forceinline int print_wide_into(wchar_t *buffer, int size, const wchar_t *format, va_list arguments)
 {
 	FILE stream;
@@ -110,7 +116,7 @@ extern "C" int __cdecl printf(const char *format, ...)
 	int buffered;
 	int length;
 	va_start(arguments, format);
-	lock_stream_number(1, stdout);
+	lock_stream_number(k_place_of_stdout, stdout);
 	__try
 	{
 		buffered = _stbuf(stdout);
@@ -119,7 +125,7 @@ extern "C" int __cdecl printf(const char *format, ...)
 	}
 	__finally
 	{
-		unlock_stream_number(1, stdout);
+		unlock_stream_number(k_place_of_stdout, stdout);
 	}
 	return length;
 }

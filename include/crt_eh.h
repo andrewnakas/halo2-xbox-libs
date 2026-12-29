@@ -5,6 +5,11 @@
 // it finds a catch block, unwinds and runs it (frame_handler.cpp). That of a function with __try is _except_handler3 (try_frames.cpp).
 //
 // Words:
+//   __try            how a C program handles exceptions of the system, an extension of the compiler. __try { } __finally { }: the second
+//                    block runs in any case, also when an unwind leaves the first. __try { } __except (filter) { }: the second block,
+//                    the handler, runs if the filter takes an exception out of the first
+//   a filter         the expression in __except, with constants from excpt.h: EXCEPTION_EXECUTE_HANDLER (1) takes the exception,
+//                    EXCEPTION_CONTINUE_SEARCH (0) leaves it to somebody further outward
 //   a handler frame  a record on the stack with the address of a handler. fs:[0] points to the newest one, and each one to the one
 //                    before it. A function with catch blocks, with objects to destroy or with __try has one in its frame
 //   to unwind        to leave functions before their end. The system calls the handlers of their frames once more, with a flag in the

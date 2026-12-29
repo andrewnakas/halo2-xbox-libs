@@ -4,6 +4,7 @@
 #include "crt_lib.h"
 #include "crt_exception.h"
 #include "crt_eh.h"
+#include <excpt.h>
 
 #pragma intrinsic(strlen, strcpy)
 
@@ -37,8 +38,8 @@ namespace std
 struct __single_inheritance s_element;              // of any class; the keyword makes a pointer to a member function a plain address
 typedef void (s_element::*element_function)();      // a constructor or destructor
 
-// Ends the program if a destructor that runs because of an exception throws a C++ exception itself. Returns 0 for any other, which
-// then goes on its way. A filter of __except.
+// Ends the program if a destructor that runs because of an exception throws a C++ exception itself. Any other goes on its way. A filter
+// of __except.
 __forceinline int array_unwind_filter(_EXCEPTION_POINTERS *pointers)
 {
 	EHExceptionRecord *record = pointers->record;
@@ -47,7 +48,7 @@ __forceinline int array_unwind_filter(_EXCEPTION_POINTERS *pointers)
 	case k_cxx_exception:
 		terminate();
 	default:
-		return 0;
+		return EXCEPTION_CONTINUE_SEARCH;
 	}
 }
 

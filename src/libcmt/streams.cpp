@@ -8,7 +8,7 @@
 
 extern "C"
 {
-	extern int g_new_stream_flags;
+	extern int g_new_stream_flags;     // that every stream begins with; nobody sets any here
 }
 
 enum { k_new_file_permissions = 0x1a4 };                // in octal 644, as in Unix; only the owner's right to write has a meaning here
@@ -47,8 +47,8 @@ extern "C" FILE *__cdecl fopen(const char *name, const char *mode)
 }
 
 // Opens the file for a stream that is free. `mode` begins with r, w or a, and letters behind it add to that. The first of these that
-// is unknown, or contradicts one before it, ends the mode, but is no error. Returns the stream, or null on failure; if the mode does
-// not begin with one of the three, errno stays as it was.
+// is unknown, or repeats or contradicts one before it, ends the mode, but is no error. Returns the stream, or null on failure; if the
+// mode does not begin with one of the three, errno stays as it was.
 // @retail 0x324f7d
 extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int sharing, FILE *stream)
 {

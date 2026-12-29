@@ -35,7 +35,10 @@ extern "C"
 	extern void (__cdecl *g_thread_ends)();
 }
 
-__declspec(thread) unsigned long thread_unknown[2];     // belongs to somebody else; it is here for the place of the next one
+// The variables that each thread has for itself. The first two belong to src/xapilib/errors.cpp. They stand here because the place of
+// thread_data is behind them; the linker joins the two pairs.
+__declspec(thread) unsigned long thread_index_first;
+__declspec(thread) unsigned long thread_last_error;
 __declspec(thread) s_thread_data *thread_data;
 
 // The processor block, the kernel's record of the running processor, starts at fs:[0]: at 0x24 the interrupt level, at 0x28 the record
@@ -44,7 +47,7 @@ __forceinline unsigned char current_irql() { __asm movzx eax, byte ptr fs:[0x24]
 __forceinline char *current_thread() { __asm mov eax, fs:[0x28] }
 
 // Returns the place where the pointer to this thread's data stands. All threads without variables of their own share one place.
-// At a raised interrupt level the console stops.
+// At the interrupt level DISPATCH_LEVEL or above it stops the console.
 __forceinline s_thread_data **thread_data_place()
 {
 	if (current_irql() >= DISPATCH_LEVEL)
@@ -121,7 +124,7 @@ extern "C" void __stdcall _freefls(void *data)
 	}
 }
 
-// Frees the data of a thread, or with null that of the running thread. In both cases the running thread has no data afterwards.
+// Frees the data of a thread, or with null that of the running thread. In both cases the running thread has no data afterward.
 // @retail 0x3261c4
 extern "C" void __cdecl _freeptd(s_thread_data *thread)
 {
@@ -156,7 +159,9 @@ extern "C" int __cdecl _mtinit()
 	return 0;
 }
 
-// Is called in every thread when it begins (`starts` is 1) and when it ends (0). An ending thread loses its data.
+// Is called in each thread when it begins (`starts` is 1) and when it ends (0), and passes that on to g_thread_begins and
+// g_thread_ends. An ending thread loses its data. For the first thread there is no call at the beginning: it runs already when _mtinit
+// asks for these calls.
 // @retail 0x32895c
 extern "C" void __stdcall _mtxthreadnotification(int starts)
 {

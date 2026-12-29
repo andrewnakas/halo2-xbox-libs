@@ -26,7 +26,7 @@ enum number_state                 // what the text has shown so far
 enum
 {
 	k_max_read_digits = 25,             // one more than are used
-	k_max_exponent = 5200,              // of ten: beyond it a number is infinite or 0 in any case
+	k_max_exponent = 5200,              // of ten: a number beyond it counts as infinite or 0. A larger exponent in the text is read as 5201
 	k_number_underflow = 1,             // the results of __strgtold12; 0: all is well
 	k_number_overflow = 2,
 	k_no_number = 4,
@@ -96,6 +96,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 	unsigned long low, high;
 	char c;
 
+	// step 1: the text
 	fallback = p = text;
 	while (*p == ' ' || *p == '\t' || *p == '\n' || *p == '\r')
 		p++;
@@ -146,7 +147,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 				state = _in_decimals;
 			else
 			{
-				switch (c)
+				switch (c)             // beside the 0 this is after_digits, written out only so it matches
 				{
 				case '+':
 				case '-':
@@ -350,6 +351,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 	}
 	*end = p;
 
+	// step 2: the number
 	if (any_digits)
 	{
 		if (digit_count > k_max_read_digits - 1)          // the last digit goes, and the one in front of it is rounded
@@ -368,6 +370,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 				shift++;
 			}
 			__mtold12(digits, digit_count, (u_long_double *)&parsed);
+			// all that asks for a power of ten: the exponent, the digits behind the point, those left out, and the caller's two numbers
 			if (exponent_sign < 0)
 				exponent = -exponent;
 			exponent += shift;

@@ -1,5 +1,6 @@
 // Strings of bytes: comparing without regard to case, cutting a text into parts (strtok), and, written by hand, copying, comparing and
-// searching. The rest of the hand-written functions are assembly files: memcpy.asm, strchr.asm, strstr.asm, compare_ascii.asm.
+// searching. Begin with _strnicmp, and with strncpy for the hand-written functions. The rest of those are assembly files: memcpy.asm,
+// strchr.asm, strstr.asm, compare_ascii.asm.
 // @flags /O1
 #include "crt_lib.h"
 
@@ -171,8 +172,9 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, u
 		sub ecx, 1
 		je last_bytes
 	copy_words:
-		// Is one of the four bytes zero? The sum carries out of every byte that is not; the bits 8, 16, 24 and 31 show the carries.
-		// Where one is missing there is a zero, or 80h in the highest byte: so each byte is tested then
+		// Is one of the four bytes zero? With 7efefeffh added, each byte that is not zero passes a carry on, and the bits 8, 16, 24
+		// and 31 show the carries; strchr.asm tells more. If one is missing there is a zero, or 80h in the highest byte: so each byte
+		// is tested then
 		mov edx, 7efefeffh
 		mov eax, [esi]
 		add edx, eax
@@ -311,7 +313,7 @@ extern "C" __declspec(naked) unsigned int __cdecl strspn(const char *text, const
 		jc next
 	finish:
 		mov eax, ecx
-		add esp, 32
+		add esp, k_set_size
 		pop esi
 		leave
 		ret
@@ -357,7 +359,7 @@ extern "C" __declspec(naked) char *__cdecl strpbrk(const char *text, const char 
 		jnc next
 		lea eax, [esi - 1]
 	finish:
-		add esp, 32
+		add esp, k_set_size
 		pop esi
 		leave
 		ret

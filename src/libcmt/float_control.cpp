@@ -35,7 +35,7 @@ static unsigned int control_from_x87(unsigned short control)
 	case k_x87_nearest: result |= _RC_NEAR; break;
 	case k_x87_down: result |= _RC_DOWN; break;
 	case k_x87_up: result |= _RC_UP; break;
-	case k_x87_towards_zero: result |= _RC_CHOP; break;
+	case k_x87_toward_zero: result |= _RC_CHOP; break;
 	}
 	switch (control & k_x87_precision)
 	{
@@ -62,7 +62,7 @@ static unsigned int control_to_x87(unsigned int control)
 	case _RC_NEAR: result |= k_x87_nearest; break;
 	case _RC_DOWN: result |= k_x87_down; break;
 	case _RC_UP: result |= k_x87_up; break;
-	case _RC_CHOP: result |= k_x87_towards_zero; break;
+	case _RC_CHOP: result |= k_x87_toward_zero; break;
 	}
 	switch (control & _MCW_PC)
 	{
@@ -177,7 +177,7 @@ extern "C" void __cdecl _set_statfp(unsigned int flags)
 	{
 		__asm
 		{
-			fstsw ax
+			fstsw ax               // nobody looks at ax, here and below
 			fld tbyte ptr g_too_large_for_double
 			fstp number
 			fwait
@@ -229,7 +229,7 @@ extern "C" void __cdecl _setdefaultprecision()
 // @retail 0x322ac0
 void install_float_conversions()
 {
-	void (__cdecl **functions)() = (void (__cdecl **)())&g_format_float;  // the first of six pointers in a row; see crt_format.h
+	void (__cdecl **functions)() = (void (__cdecl **)())&g_format_float;  // six pointers in a row, see crt_format.h; the last two are never used
 	functions[0] = _cfltcvt;
 	functions[1] = _cropzeros;
 	functions[2] = _fassign;

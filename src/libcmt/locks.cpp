@@ -117,7 +117,7 @@ static int __stdcall initialize_critical_section(void *lock, unsigned long)
 }
 
 // Makes a critical section with g_create_lock. Returns 1, or 0 on failure. An exception counts as a failure; if it is
-// STATUS_NO_MEMORY, GetLastError gives ERROR_NOT_ENOUGH_MEMORY afterwards.
+// STATUS_NO_MEMORY, GetLastError gives ERROR_NOT_ENOUGH_MEMORY afterward.
 // @retail 0x32864f
 extern "C" int __cdecl __crtInitCritSecAndSpinCount(void *lock, unsigned long spin_count)
 {
@@ -129,7 +129,7 @@ extern "C" int __cdecl __crtInitCritSecAndSpinCount(void *lock, unsigned long sp
 	{
 		result = g_create_lock(lock, spin_count);
 	}
-	__except (code = _exception_code(), 1)
+	__except (code = _exception_code(), EXCEPTION_EXECUTE_HANDLER)      // takes every exception
 	{
 		if (code == STATUS_NO_MEMORY)
 			SetLastError(ERROR_NOT_ENOUGH_MEMORY);

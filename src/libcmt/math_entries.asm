@@ -11,7 +11,6 @@
 	~
 
 	extern __cintrindisp1:near
-
 	extern __cintrindisp2:near
 	extern __ctrandisp1:near
 	extern __ctrandisp2:near

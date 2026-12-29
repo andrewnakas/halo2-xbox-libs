@@ -79,8 +79,8 @@ __startTwoArgErrorHandling	endp
 _TEXT	ends
 
 _TEXT2	segment para public 'CODE'   ; at an address of its own, as in the original
-; Returns 2 to the power of st. f2xm1 can do that only for a number between -1 and 1: it gets the fraction, and fscale adds the rest to
-; the exponent.
+; Returns 2 to the power of st. The instruction f2xm1 gives 2^f - 1, and only for an f between -1 and 1. So it gets the fraction f of st;
+; then the 1 is added, and fscale adds the whole part of st to the exponent.
 ; @asm 0x327f84
 	public __twoToTOS
 __twoToTOS	proc near
@@ -111,22 +111,22 @@ __load_CW	proc near
 __load_CW	endp
 
 ; Makes the NaN in st a quiet one. Its high half is in eax. Returns the error in eax: ERROR_NOT_A_NUMBER if it was quiet already,
-; ERROR_DOMAIN if it was a signalling one.
+; ERROR_DOMAIN if it was a signaling one.
 ; @asm 0x327fb0
 	public __convertTOStoQNaN
 __convertTOStoQNaN	proc near
 	test eax, 80000h   ; quiet
-	je signalling
+	je signaling
 	mov eax, ERROR_NOT_A_NUMBER
 	ret
-signalling:
+signaling:
 	fadd _g_exit_one
 	mov eax, ERROR_DOMAIN
 	ret
 __convertTOStoQNaN	endp
 
 ; Loads the double at edx into st. The flags say "equal" if it is infinite or a NaN: then eax is its high half; else eax is only its
-; exponent, without the sign. Such a number is loaded by way of 80 bits, because that keeps a signalling NaN as it is.
+; exponent, without the sign. Such a number is loaded by way of 80 bits, because that keeps a signaling NaN as it is.
 ; @asm 0x327fc9
 	public __fload_withFB
 __fload_withFB	proc near
@@ -239,7 +239,7 @@ test_high_half:
 	je restore_control_2
 	mov eax, ERROR_INEXACT
 report:
-	cmp edx, _operation_pow
+	cmp edx, OPERATION_POW
 	je two_arguments
 	call _math_report_error
 	pop edx

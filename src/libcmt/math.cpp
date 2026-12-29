@@ -9,11 +9,9 @@ extern "C"
 	int __cdecl _d_inttype(double);
 }
 
-enum { k_double_half_exponent = 1022 };                   // the exponent, as a double stores it, of 0.5 up to 1
-
-// What ceil and floor share: rounds x to a whole number, with a control word that says in which direction. An infinite number comes back
-// as it is; a NaN is a domain error. If x was not whole the result is inexact, which is an exception only if the program has not masked
-// it. (x is a reference only so it matches.)
+// Rounds x to a whole number, for ceil and floor. `rounding_control` is the control word for that and says in which direction. An
+// infinite number comes back as it is; a NaN is a domain error. If x was not whole the result is inexact, which is an exception only if
+// the program has not masked it. (x is a reference only so it matches.)
 __forceinline double round_to_whole(double &x, unsigned int rounding_control, int operation)
 {
 	double result;
@@ -103,7 +101,7 @@ extern "C" int __cdecl _sptype(double x)
 		return _special_quiet_nan;
 	if ((TOP_WORD(x) & (k_double_exponent | k_double_quiet)) == k_double_exponent
 		&& ((HIGH_LONG(x) & (k_double_high_fraction >> 1)) || LOW_LONG(x)))
-		return _special_signalling_nan;
+		return _special_signaling_nan;
 	return 0;
 }
 
@@ -122,7 +120,7 @@ extern "C" double __cdecl _decomp(double x, int *exponent_out)
 	else if (IS_DENORMAL(x))
 	{
 		int negative;
-		exponent = -1021;             // that of the smallest normal number; shift until the highest bit of the fraction is in its place
+		exponent = k_smallest_normal_exponent;                  // shift until the highest bit of the fraction is in its place
 		negative = x < 0.0;
 		while (!(TOP_WORD(x) & k_double_unstored))
 		{
@@ -199,12 +197,12 @@ extern "C" int __cdecl _d_inttype(double x)
 extern "C" int __cdecl _powhlp(double x, double y, double *result)
 {
 	int error = 0;
-	double size = x < 0.0 ? -x : x;
+	double magnitude = x < 0.0 ? -x : x;
 	if (IS_INFINITE(y))
 	{
-		if (size > 1.0)
+		if (magnitude > 1.0)
 			*result = g_infinity;
-		else if (size < 1.0)
+		else if (magnitude < 1.0)
 			*result = 0.0;
 		else
 		{
@@ -214,9 +212,9 @@ extern "C" int __cdecl _powhlp(double x, double y, double *result)
 	}
 	else if (IS_MINUS_INFINITE(y))
 	{
-		if (size > 1.0)
+		if (magnitude > 1.0)
 			*result = 0.0;
-		else if (size < 1.0)
+		else if (magnitude < 1.0)
 			*result = g_infinity;
 		else
 		{
