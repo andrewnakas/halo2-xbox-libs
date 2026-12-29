@@ -61,8 +61,9 @@ void WINAPI XMemFreeDefault(void *memory, DWORD attributes)
 		LocalFree(memory);
 }
 
-// Makes a heap of at most `maximum` bytes, `initial` of them committed. With `maximum` 0 the heap can grow. Of `options` only
-// HEAP_NO_SERIALIZE and HEAP_GENERATE_EXCEPTIONS count. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
+// Makes a heap with `initial` bytes committed, or one page for 0. `maximum` is how long the heap may become, but at least one
+// page and at least `initial`; with 0 the heap has no such limit and grows when it must. Both are rounded up to whole pages. Of
+// `options` only HEAP_NO_SERIALIZE and HEAP_GENERATE_EXCEPTIONS count. Returns 0 with ERROR_NOT_ENOUGH_MEMORY on failure.
 // @retail 0x2d14a7
 HANDLE WINAPI HeapCreate(DWORD options, SIZE_T initial, SIZE_T maximum)
 {
@@ -96,7 +97,8 @@ BOOL WINAPI HeapDestroy(HANDLE heap)
 	return FALSE;
 }
 
-// Frees a block of a heap. Returns FALSE if the kernel did not take the memory back.
+// Frees a block of a heap. Returns FALSE only if the block had memory of its own straight from the kernel and the kernel did not
+// take it back.
 // @retail 0x2d1512
 BOOL WINAPI HeapFree(HANDLE heap, DWORD flags, void *memory)
 {
@@ -147,10 +149,7 @@ extern "C" BOOL WINAPI VirtualFree(void *address, SIZE_T size, DWORD type)
 		return FALSE;
 	}
 	status = NtFreeVirtualMemory(&address, &size, type);
-	if (NT_SUCCESS(status))
-		return TRUE;
-	XapiSetLastNTError(status);
-	return FALSE;
+	return win32_result(status);
 }
 
 // Writes how much memory there is and how much of it is free, in bytes. There is no page file.

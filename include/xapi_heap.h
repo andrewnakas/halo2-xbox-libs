@@ -8,13 +8,14 @@
 // Free blocks hang in lists. There is one for each size below 128 units, and a bit for each of these says whether it has blocks.
 // All longer blocks are in the first list, the shortest first, which needs no bit.
 //
-// A block that is longer than direct_threshold gets memory of its own straight from the kernel, if the heap may grow; else it is
-// refused. Such a direct block has an s_heap_direct in front.
+// A block of 128 units or more that is also longer than direct_threshold gets memory of its own straight from the kernel, if the heap
+// may grow; else it is refused. Such a direct block has an s_heap_direct in front.
 #pragma once
 #include "xapi_lib.h"
 #include "layout_checks.h"
 
 #define k_unit 16                              // bytes
+#define k_unit_shift 4                         // turns bytes into units and back
 #define k_free_lists 128                       // a block of fewer units is in the list of its size, a longer one in the first list
 #define k_heap_segments 64
 #define k_maximum_units 0xff00                 // of one block
@@ -30,6 +31,7 @@
 #define HEAP_DISABLE_COALESCE_ON_FREE 0x80
 #define k_heap_settable_user_value 0x100       // a caller may keep a value with the block, which gets an s_heap_extra for it
 #define k_heap_settable_user_flags 0xe00       // three bits that a caller may keep with a block, see k_block_user_flags
+#define k_user_flags_shift 4                   // so many bits lower they stand in the flags of the block
 #define k_heap_private 0x1000                  // the class of heaps that HeapCreate makes
 #define k_heap_lock_from_caller 0x80000000
 #define k_heap_tag_shift 18                    // twelve bits: a number that groups blocks for debugging
@@ -63,7 +65,7 @@ CHECK_SIZE(s_heap_parameters, 0x30);
 #define k_block_filled 4                       // free, and filled with k_fill_pattern
 #define k_block_direct 8                       // memory straight from the kernel
 #define k_block_last 0x10                      // the last one before memory that is not committed, or before the end of the segment
-#define k_block_user_flags 0xe0                // k_heap_settable_user_flags, four bits lower
+#define k_block_user_flags 0xe0                // k_heap_settable_user_flags, k_user_flags_shift bits lower
 
 struct s_heap_block                          // one unit
 {

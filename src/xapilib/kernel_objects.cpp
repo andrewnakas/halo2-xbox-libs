@@ -1,5 +1,5 @@
 // Handles, events, semaphores and mutexes, waiting and sleeping. Begin with CreateEventA and WaitForSingleObjectEx. The kernel
-// does the work; most functions here only turn its status into TRUE or FALSE and the last error.
+// does the work; most functions here only turn its status into TRUE or FALSE and the last error (win32_result).
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
@@ -10,11 +10,7 @@
 // @retail 0x2d1f3a
 BOOL WINAPI CloseHandle(HANDLE object)
 {
-	NTSTATUS status = NtClose(object);
-	if (NT_SUCCESS(status))
-		return TRUE;
-	XapiSetLastNTError(status);
-	return FALSE;
+	return win32_result(NtClose(object));
 }
 
 // Makes a second handle for the same object. The parameters for processes, access rights and inheritance are ignored: there is
@@ -22,11 +18,7 @@ BOOL WINAPI CloseHandle(HANDLE object)
 // @retail 0x2d1f58
 BOOL WINAPI DuplicateHandle(HANDLE, HANDLE source, HANDLE, HANDLE *target, DWORD access, BOOL inherit, DWORD options)
 {
-	NTSTATUS status = NtDuplicateObject(source, target, options);
-	if (NT_SUCCESS(status))
-		return TRUE;
-	XapiSetLastNTError(status);
-	return FALSE;
+	return win32_result(NtDuplicateObject(source, target, options));
 }
 
 // Fills in the attributes of an object with a name and returns them. If there is an object with this name already, that one is
@@ -87,11 +79,7 @@ extern "C" HANDLE WINAPI CreateEventA(void *security, BOOL manual, BOOL set, con
 // @retail 0x2d61cb
 extern "C" BOOL WINAPI SetEvent(HANDLE event)
 {
-	NTSTATUS status = NtSetEvent(event, 0);
-	if (NT_SUCCESS(status))
-		return TRUE;
-	XapiSetLastNTError(status);
-	return FALSE;
+	return win32_result(NtSetEvent(event, 0));
 }
 
 // Makes a semaphore, or opens the one with this name. `count` is its first value, `maximum` the highest that it may reach. The
@@ -114,11 +102,7 @@ extern "C" HANDLE WINAPI CreateSemaphoreA(void *security, LONG count, LONG maxim
 // @retail 0x2d6246
 extern "C" BOOL WINAPI ReleaseSemaphore(HANDLE semaphore, LONG count, LONG *previous)
 {
-	NTSTATUS status = NtReleaseSemaphore(semaphore, count, previous);
-	if (NT_SUCCESS(status))
-		return TRUE;
-	XapiSetLastNTError(status);
-	return FALSE;
+	return win32_result(NtReleaseSemaphore(semaphore, count, previous));
 }
 
 // Makes a mutex, or opens the one with this name. If it is new and `owned` is set, it belongs to this thread at once. The last
@@ -141,17 +125,13 @@ extern "C" HANDLE WINAPI CreateMutexA(void *security, BOOL owned, const char *na
 // @retail 0x2d62c4
 extern "C" BOOL WINAPI ReleaseMutex(HANDLE mutex)
 {
-	NTSTATUS status = NtReleaseMutant(mutex, 0);
-	if (NT_SUCCESS(status))
-		return TRUE;
-	XapiSetLastNTError(status);
-	return FALSE;
+	return win32_result(NtReleaseMutant(mutex, 0));
 }
 
 // Waits for an object, at most so many milliseconds. Returns WAIT_FAILED on failure, else the kernel's status: 0 if the object
 // was signaled, STATUS_TIMEOUT, STATUS_ABANDONED if the thread that owned a mutex has ended, or STATUS_USER_APC if an
-// asynchronous call ended the wait. Only an `alertable` wait can end that way. If the thread is alerted meanwhile, it waits once
-// more for the whole time.
+// asynchronous call ended the wait. Only an `alertable` wait can end that way. Each time that such a wait is alerted
+// (STATUS_ALERTED), it begins anew with the whole time, so it can last longer than `milliseconds`.
 // @retail 0x2d62e4
 extern "C" DWORD WINAPI WaitForSingleObjectEx(HANDLE object, DWORD milliseconds, BOOL alertable)
 {
@@ -175,7 +155,7 @@ extern "C" DWORD WINAPI WaitForSingleObjectEx(HANDLE object, DWORD milliseconds,
 
 // Waits for one of at most 64 objects, or with `all` for all of them. Returns WAIT_FAILED on failure, else the kernel's status:
 // the index of the object, STATUS_ABANDONED + the index for a mutex whose owner has ended, or what WaitForSingleObjectEx returns
-// for the other cases.
+// for the other cases. An `alertable` wait can last longer in the same way.
 // @retail 0x2d6328
 extern "C" DWORD WINAPI WaitForMultipleObjectsEx(DWORD count, const HANDLE *objects, BOOL all, DWORD milliseconds, BOOL alertable)
 {
@@ -207,7 +187,8 @@ extern "C" DWORD WINAPI WaitForMultipleObjectsEx(DWORD count, const HANDLE *obje
 }
 
 // Lets the thread sleep for so many milliseconds. Returns 0, or STATUS_USER_APC if an asynchronous call woke it. That needs
-// `alertable`. Unlike the other functions, this one does not set the last error.
+// `alertable`, and such a sleep begins anew each time that the thread is alerted. Unlike the other functions, this one does not
+// set the last error.
 // @retail 0x2d63a8
 extern "C" DWORD WINAPI SleepEx(DWORD milliseconds, BOOL alertable)
 {

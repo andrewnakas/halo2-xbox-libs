@@ -12,6 +12,8 @@
 //   the last error    the error code that the thread has set last; GetLastError returns it
 //   the dashboard     the console's own program, which runs when no title does
 //   a debug monitor   a program that watches the title. On an ordinary console there is none
+//   a path            begins with a drive letter (D:\name) and is looked up in the kernel's folder of these letters, ObDosDevicesDirectory().
+//                     A path of the kernel begins with \Device or with \?? and needs no such folder
 //   content           what was added to a title later. It has a signed file, whose head is an s_content_header
 //   the title's update   newer programs of the title, in the folder T:\$U of the disk
 //   a utility drive   a drive for temporary files (Z: and N:). It stands for a cache partition, one of a number that all titles share
@@ -50,12 +52,12 @@ struct s_certificate                         // 0x1ec bytes
 	DWORD title_id;                          // 0x8
 	WCHAR title_name[40];                    // 0xc
 	DWORD alternate_title_ids[k_alternate_titles];   // 0x5c: other titles whose data this one may use; a 0 ends the list if it is not full
-	DWORD allowed_media;                     // 0x9c
-	DWORD region;                            // 0xa0
+	DWORD allowed_media;                     // 0x9c: bits, for the kinds of disc and disk that the title may start from
+	DWORD region;                            // 0xa0: the regions in which the title may run, as bits (the numbers of XGetGameRegion)
 	DWORD rating;                            // 0xa4: the lower the number, the older the players that the title is for
 	DWORD disk_number;                       // 0xa8
 	DWORD version;                           // 0xac
-	BYTE keys[0x1ec - 0xb0];
+	BYTE keys[0x1ec - 0xb0];                 // not used in this library
 };
 CHECK_SIZE(s_certificate, 0x1ec);
 
@@ -87,7 +89,7 @@ struct s_executable
 	s_tls_directory *tls;                    // 0x12c
 	DWORD stack_size;                        // 0x130: bytes, for each thread that does not ask for another size
 	DWORD heap_reserve;                      // 0x134: bytes, for the process heap
-	DWORD heap_commit;                       // 0x138
+	DWORD heap_commit;                       // 0x138: how much of these is committed at once
 	BYTE unknown_13c[0x184 - 0x13c];         // not used in this library
 };
 CHECK_SIZE(s_executable, 0x184);
@@ -103,7 +105,8 @@ CHECK_SIZE(s_executable, 0x184);
 
 #define k_dashboard_title_id 0xfffe0000
 
-// ---- the kernel's block for the processor, which the segment register fs points to
+// ---- the kernel's block for the processor. The segment register fs points to a record of the kernel that holds, among other things, the
+// address of this block (0x20), the interrupt level (0x24) and the running thread (0x28)
 
 struct s_debug_monitor                       // how the library talks to a debug monitor
 {
@@ -121,7 +124,7 @@ CHECK_SIZE(s_debug_monitor, 0x28);
 
 struct s_processor
 {
-	KTHREAD *thread;
+	KTHREAD *thread;                         // the running one
 	BYTE unknown_04[0x250 - 4];
 	s_debug_monitor *monitor;                // 0x250: 0 if there is none
 };
@@ -146,12 +149,12 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 #define OPEN_EXISTING 3                      // it must be there
 #define OPEN_ALWAYS 4                        // opens it, or makes it if it is missing
 #define TRUNCATE_EXISTING 5                  // it must be there and is emptied
-#define FILE_BEGIN 0                         // for SetFilePointer: where the distance starts
-#define FILE_CURRENT 1
-#define FILE_END 2
-#define EXCEPTION_EXECUTE_HANDLER 1
-#define EXCEPTION_CONTINUE_SEARCH 0
-#define EXCEPTION_CONTINUE_EXECUTION -1
+#define FILE_BEGIN 0                         // for SetFilePointer, where the distance starts: at the beginning of the file
+#define FILE_CURRENT 1                       // at the present position
+#define FILE_END 2                           // at the end
+#define EXCEPTION_EXECUTE_HANDLER 1          // what a filter returns: this handler deals with the exception
+#define EXCEPTION_CONTINUE_SEARCH 0          // another one may
+#define EXCEPTION_CONTINUE_EXECUTION -1      // goes on where the exception happened
 #define LMEM_ZEROINIT 0x40
 #define k_path_size 260                        // characters of a path, with the 0 at the end
 #define k_unicode_mark 0xfeff                  // stands in front of a text in UTF-16
@@ -235,6 +238,7 @@ typedef DWORD (WINAPI *thread_start)(void *);
 
 #define k_ldt_for_any_title 3                  // a type of launch data: whatever title comes next may take them, as with LDT_FROM_DASHBOARD
 #define k_launch_path_size sizeof((*LaunchDataPage)->Header.szLaunchPath)   // 520 bytes
+#define k_short_path_size 360                  // bytes of the paths that launches and updates put together
 #define k_disc_drive "\\Device\\Cdrom0"
 
 #define k_dashboard_error_general 1            // first parameter of XapiBootToDash with LDT_LAUNCH_DASHBOARD_REASON_ERROR
@@ -418,6 +422,45 @@ extern "C"
 	void WINAPI XcSHAUpdate_2d6f8a(BYTE *context, const void *data, DWORD size);
 	void WINAPI XcSHAInit_2d6f90(BYTE *context);
 	void WINAPI XcHMAC_2d6f96(const void *key, DWORD key_size, const void *data, DWORD size, const void *data_2, DWORD size_2, BYTE *digest);
+}
+
+// ---- what several files would else write out
+
+// Turns a status of the kernel into the result of a Win32 function: TRUE for a success, else FALSE with the last error set.
+__forceinline BOOL win32_result(NTSTATUS status)
+{
+	if (NT_SUCCESS(status))
+		return TRUE;
+	XapiSetLastNTError(status);
+	return FALSE;
+}
+
+extern "C" OBJECT_STRING g_drive_d;            // "\\??\\D:", where the title was started from
+
+// Copies the target of drive D: to `d_drive`, which has room for `size` bytes, or the name of the disc drive if the target cannot be read.
+__forceinline void copy_d_drive_target(char *d_drive, DWORD size)
+{
+	char target[k_launch_path_size];
+	OBJECT_ATTRIBUTES attributes;
+	OBJECT_STRING link;
+	HANDLE handle;
+	NTSTATUS status;
+
+	d_drive[0] = 0;
+	InitializeObjectAttributes(&attributes, &g_drive_d, OBJ_CASE_INSENSITIVE, 0, 0);
+	status = NtOpenSymbolicLinkObject(&handle, &attributes);
+	if (NT_SUCCESS(status))
+	{
+		link.Length = 0;
+		link.MaximumLength = sizeof(target);
+		link.Buffer = target;
+		status = NtQuerySymbolicLinkObject(handle, &link, 0);
+		NtClose(handle);
+	}
+	if (NT_SUCCESS(status))
+		lstrcpynA(d_drive, target, size < link.Length + 1 ? size : link.Length + 1);
+	else
+		lstrcpynA(d_drive, k_disc_drive, size);
 }
 
 // ---- signatures of saved games and content

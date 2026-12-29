@@ -123,8 +123,9 @@ void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR addres
 }
 
 // Commits memory from the first range of a segment that is large enough and makes one block of it, which is in no list yet. If
-// `wanted` is not 0, the range must begin there. `size` is in bytes; the callers give whole pages. Returns 0 if there is no such
-// range or no memory.
+// `wanted` is not 0, the range must begin there. `size` is in bytes: the callers give whole pages, and it comes back as what was
+// committed. Returns 0 if there is no such range or no memory. As in the original, returns 0 also if the block in front of the
+// range is not found, and the memory then stays committed though no block has it.
 // @retail 0x2d32e9
 s_heap_block *WINAPI RtlpFindAndCommitPages(s_heap *heap, s_heap_segment *segment, SIZE_T *size, void *wanted)
 {
@@ -242,9 +243,10 @@ NTSTATUS WINAPI RtlpDestroyHeapSegment(s_heap_segment *segment)
 	return 0;
 }
 
-// Sets up a segment from `base` to `end`, of which the part up to `uncommitted` is committed, and makes one free block of what is
-// committed. `segment` is the place for its record. Returns FALSE if the memory has no room for a block or if no memory can be
-// committed for it.
+// Sets up a segment from `base` to `end`, of which the part up to `uncommitted` is committed, and puts the committed memory
+// behind its record into the heap's free lists. `segment` is the place for the record, `index` its place in the heap, and `flags`
+// can be k_segment_from_caller. If there is no memory behind the record yet, commits some. Returns FALSE if that fails or if the
+// segment has no room for a block.
 // @retail 0x2d3d1d
 BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, UCHAR index, ULONG flags, void *base, void *uncommitted, void *end)
 {
@@ -261,7 +263,7 @@ BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, 
 		previous_size = heap->entry.size;
 	else
 		previous_size = 0;
-	size = (WORD)(((BYTE *)first - (BYTE *)segment) >> 4);
+	size = (WORD)(((BYTE *)first - (BYTE *)segment) >> k_unit_shift);
 	// the header of the first block must be committed as well
 	if ((void *)(first + 1) >= uncommitted)
 	{
@@ -304,28 +306,28 @@ s_heap_block *WINAPI RtlpExtendHeap(s_heap *heap, SIZE_T size)
 {
 	s_heap_segment *segment;
 	s_heap_block *block;
-	SIZE_T needed, reserved, committed, bytes;
+	SIZE_T needed, reserved, committed, length;
 	DWORD page_count;
 	BYTE index, unused_index;
 	NTSTATUS status;
 
 	// a segment that has a range of enough pages
 	page_count = (size + (PAGE_SIZE - 1)) / PAGE_SIZE;
-	bytes = page_count * PAGE_SIZE;
+	length = page_count * PAGE_SIZE;
 	unused_index = k_heap_segments;
 	for (index = 0; index < k_heap_segments; index++)
 	{
 		segment = heap->segments[index];
 		if (segment != 0)
 		{
-			if (page_count <= segment->uncommitted_pages && bytes <= segment->largest_range)
+			if (page_count <= segment->uncommitted_pages && length <= segment->largest_range)
 			{
-				block = RtlpFindAndCommitPages(heap, segment, &bytes, 0);
+				block = RtlpFindAndCommitPages(heap, segment, &length, 0);
 				if (block != 0)
 				{
-					bytes = bytes / k_unit;      // from here on it counts units
-					block = RtlpCoalesceFreeBlocks(heap, block, &bytes, FALSE);
-					RtlpInsertFreeBlock(heap, block, bytes);
+					length = length / k_unit;      // in bytes until here, from here on in units
+					block = RtlpCoalesceFreeBlocks(heap, block, &length, FALSE);
+					RtlpInsertFreeBlock(heap, block, length);
 					return block;
 				}
 			}
@@ -388,8 +390,8 @@ void WINAPI RtlpDeCommitFreeBlock(s_heap *heap, s_heap_block *block, SIZE_T unit
 		RtlpInsertFreeBlock(heap, block, units);
 		return;
 	}
-	// The front end: `address` is the first page that can go, `leading` the units in front of it. A single unit would be too short for a
-	// free block, so one page more stays. If nothing is left in front, `previous` is the block before.
+	// The front end: `address` is the first page that can go, `leading` the units in front of it. A single unit is of no use,
+	// as the shortest block has two, so one page more stays. If nothing is left in front, `previous` is the block before.
 	previous = 0;
 	segment = heap->segments[block->segment];
 	address = ((ULONG_PTR)block + (PAGE_SIZE - 1)) & ~(PAGE_SIZE - 1);

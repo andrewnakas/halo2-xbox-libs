@@ -8,9 +8,9 @@ extern "C"
 {
 	void *__cdecl memmove(void *, const void *, unsigned int);
 
-	extern DWORD g_utility_drive_entry;                       // the entry of the cache table that drive Z: uses; -1 before it is mounted
+	extern DWORD g_utility_drive_entry;                       // the entry of the cache table that was chosen for drive Z:; -1 before that
 	extern OBJECT_STRING g_whole_disk;                        // "\\Device\\Harddisk0\\partition0": the whole disk
-	extern DWORD g_secondary_drive_entry;                     // the entry of the cache table that drive N: uses; -1 if it is not mounted
+	extern DWORD g_secondary_drive_entry;                     // the entry of the cache table that was chosen for drive N:; -1 if there is none
 	extern OBJECT_STRING g_drive_z;                           // "\\??\\Z:", the utility drive
 	extern OBJECT_STRING g_drive_n;                           // "\\??\\N:", the secondary utility drive
 }
@@ -26,6 +26,21 @@ __forceinline NTSTATUS open_whole_disk(HANDLE *disk, IO_STATUS_BLOCK *io)
 	OBJECT_ATTRIBUTES attributes;
 	InitializeObjectAttributes(&attributes, &g_whole_disk, OBJ_CASE_INSENSITIVE, 0, 0);
 	return NtOpenFile(disk, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, io, k_share_read_write, FILE_SYNCHRONOUS_IO_ALERT);
+}
+
+// Reads the table of the cache partitions from the whole disk into `sector`, which is k_sector_size bytes long. `offset` gets its place,
+// for writing it back. Returns the kernel's status.
+__forceinline NTSTATUS read_cache_table(HANDLE disk, IO_STATUS_BLOCK *io, BYTE *sector, LARGE_INTEGER *offset)
+{
+	offset->LowPart = k_cache_table_offset;
+	offset->HighPart = 0;
+	return NtReadFile(disk, 0, 0, 0, io, sector, k_sector_size, offset);
+}
+
+// Says whether the sector holds a table of cache partitions, by its two marks and its version.
+__forceinline BOOL is_cache_table(const s_cache_table *table)
+{
+	return table->magic == k_cache_table_magic && table->end == k_cache_table_end && table->version == k_cache_table_version;
 }
 
 // Says whether one of the `count` entries is valid and names this cache partition.
@@ -60,15 +75,13 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 	status = open_whole_disk(&disk, &io);
 	if (NT_SUCCESS(status))
 	{
-		offset.LowPart = k_cache_table_offset;
-		offset.HighPart = 0;
-		status = NtReadFile(disk, 0, 0, 0, &io, sector, sizeof(sector), &offset);
+		status = read_cache_table(disk, &io, sector, &offset);
 		if (NT_SUCCESS(status))
 		{
 			// the entry that makes room for the new one: the title's own, or else the last; as in the original not limited to k_cache_partitions
 			replaced = HalDiskCachePartitionCount - 1;
-			// a table that is not right begins anew
-			if (table->magic != k_cache_table_magic || table->end != k_cache_table_end || table->version != k_cache_table_version)
+			// if there is no table, begins an empty one
+			if (!is_cache_table(table))
 			{
 				memset(table, 0, sizeof(sector));
 				table->magic = k_cache_table_magic;
@@ -103,6 +116,7 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 				if (partition == 0)
 					partition = entries[last].partition + k_first_cache_partition;
 			}
+			// the table may name a partition that this disk does not have
 			if (partition >= count + k_first_cache_partition)
 				partition = count + k_first_cache_partition - 1;
 			*result = partition;
@@ -187,27 +201,22 @@ extern "C" BOOL WINAPI XFormatUtilityDrive(void)
 
 	InitializeObjectAttributes(&attributes, &g_drive_z, OBJ_CASE_INSENSITIVE, 0, 0);
 	status = NtOpenSymbolicLinkObject(&link, &attributes);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return FALSE;
-	}
 	target.Buffer = path;
 	target.MaximumLength = sizeof(path);
 	status = NtQuerySymbolicLinkObject(link, &target, &length);
 	NtClose(link);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return FALSE;
-	}
 	return XapiFormatFATVolumeEx(&target, CLUSTER_SIZE);
 }
 
-// Connects drive N: with a second partition for temporary files, which is always formatted. It is the last one, other than that
-// of drive Z:, that no valid entry of the table names, or if there is none, the one of the last entry. The new entry is not
-// valid, so that another title can take the partition. Drive Z: must be connected already. Returns FALSE on failure. That the
-// table could not be written is not noticed.
+// Connects drive N: with a second partition for temporary files, which is always formatted. Drive N: gets the last entry of the
+// table, or the one before it if drive Z: has the last. Its partition is the last one, other than that of drive Z:, that no valid
+// entry names, or if there is none, the one that its entry names already. The entry becomes not valid, so that another title can
+// take the partition. Returns FALSE on failure, also if no partition was chosen for drive Z: yet or if the disk has no table.
+// That the table could not be written is not noticed.
 // @retail 0x2d5d0a
 extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 {
@@ -222,7 +231,7 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 		LARGE_INTEGER offset;
 		HANDLE disk;
 		DWORD title_id = EXECUTABLE->certificate->title_id;
-		DWORD count, last, primary, candidate, i;   // `primary`: the partition of drive Z:, counted from 0 like `candidate`
+		DWORD count, last, primary, candidate;   // `primary`: the partition of drive Z:, counted from 0 like `candidate`
 
 		if (g_utility_drive_entry == k_no_entry)
 		{
@@ -232,16 +241,14 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 		status = open_whole_disk(&disk, &io);
 		if (NT_SUCCESS(status))
 		{
-			offset.LowPart = k_cache_table_offset;
-			offset.HighPart = 0;
-			status = NtReadFile(disk, 0, 0, 0, &io, sector, sizeof(sector), &offset);
+			status = read_cache_table(disk, &io, sector, &offset);
 			if (NT_SUCCESS(status))
 			{
 				count = HalDiskCachePartitionCount;
 				last = count - 1;                // as in the original: before the count is limited
 				if (count > k_cache_partitions)
 					count = k_cache_partitions;
-				if (table->magic == k_cache_table_magic && table->end == k_cache_table_end && table->version == k_cache_table_version)
+				if (is_cache_table(table))
 				{
 					primary = entries[g_utility_drive_entry].partition;
 					for (candidate = 0; candidate < count; candidate++)

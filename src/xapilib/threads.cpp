@@ -1,4 +1,5 @@
-// Threads. Begin with CreateThread, then XapiThreadStartup, where each thread begins and ends.
+// Threads. Begin with CreateThread, then XapiThreadStartup, where each thread begins and ends. At the end stand two functions
+// that save and restore the floating point registers.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 

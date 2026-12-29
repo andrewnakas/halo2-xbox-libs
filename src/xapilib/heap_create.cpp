@@ -21,6 +21,7 @@ extern "C"
 #define k_reserve_granularity 0x10000          // bytes: a `reserve` that is worked out from `commit` is rounded up to this
 #define k_tag_records_size 0x60c               // bytes
 #define k_first_ranges 8                       // records of ranges that stand behind the heap's own record
+#define k_record_alignment 8                   // bytes, for these records and for the tags
 #define k_own_lock ((void *)-1)                // the lock will stand behind the heap's own record
 
 // Gives a setting that is 0 its default and goes on with `next`, which stands in both arms only for the compiler.
@@ -191,7 +192,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	}
 
 	// the records behind the heap's own: ranges that are not in use yet, and the tags
-	range = (s_heap_range *)((ULONG_PTR)(heap + 1) + 7 & ~7);
+	range = (s_heap_range *)((ULONG_PTR)(heap + 1) + (k_record_alignment - 1) & ~(k_record_alignment - 1));
 	size += k_first_ranges * sizeof(s_heap_range);
 	link = &heap->unused_ranges;
 	i = k_first_ranges;
@@ -205,13 +206,13 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	*link = 0;
 	if (g_heap_debug_flags & k_heap_debug_tags)
 	{
-		heap->tag_records = (void *)((ULONG_PTR)header_end + 7 & ~7);
+		heap->tag_records = (void *)((ULONG_PTR)header_end + (k_record_alignment - 1) & ~(k_record_alignment - 1));
 		size += k_tag_records_size;
 		header_end = (BYTE *)heap->tag_records + k_tag_records_size;
 	}
 	// the heap's own record, with empty lists
 	size = size + (k_unit - 1) & ~(k_unit - 1);
-	heap->entry.size = (WORD)(size >> 4);
+	heap->entry.size = (WORD)(size >> k_unit_shift);
 	heap->entry.flags = k_block_busy;
 	heap->signature = k_heap_signature;
 	heap->flags = flags;
@@ -238,10 +239,10 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	heap->field_38 = 0;
 	heap->segment_reserve = settings.segment_reserve;
 	heap->segment_commit = settings.segment_commit;
-	heap->decommit_block_threshold = settings.decommit_block_threshold >> 4;
-	heap->decommit_total_threshold = settings.decommit_total_threshold >> 4;
+	heap->decommit_block_threshold = settings.decommit_block_threshold >> k_unit_shift;
+	heap->decommit_total_threshold = settings.decommit_total_threshold >> k_unit_shift;
 	heap->maximum_size = settings.maximum_size;
-	heap->direct_threshold = settings.direct_threshold + (k_unit - 1) >> 4;
+	heap->direct_threshold = settings.direct_threshold + (k_unit - 1) >> k_unit_shift;
 	heap->commit = settings.commit;
 	heap->alignment_round = k_unit + (k_unit - 1);
 	heap->alignment_mask = ~(k_unit - 1);
@@ -280,6 +281,7 @@ HANDLE WINAPI RtlDestroyHeap(HANDLE handle)
 		size = 0;
 		NtFreeVirtualMemory(&base, &size, MEM_RELEASE);
 	}
+	// the first segment comes last, because the heap's own record stands in it
 	i = k_heap_segments;
 	while (i--)
 	{

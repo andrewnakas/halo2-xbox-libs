@@ -4,6 +4,15 @@
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
+// Allocates physical memory between two physical addresses, for the two functions below.
+__forceinline void *allocate_between(SIZE_T size, ULONG_PTR lowest, ULONG_PTR highest, ULONG_PTR alignment, DWORD protect)
+{
+	void *memory = MmAllocateContiguousMemoryEx(size, lowest, highest, alignment, protect);
+	if (memory == 0)
+		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
+	return memory;
+}
+
 // Allocates `size` bytes of physical memory at the physical address `address`, or anywhere if that is k_any_address. Only then
 // `alignment` counts, which is in bytes. `protect` is a page protection of the kernel (PAGE_). Returns 0 with
 // ERROR_NOT_ENOUGH_MEMORY on failure.
@@ -22,10 +31,7 @@ void *WINAPI XPhysicalAlloc(SIZE_T size, ULONG_PTR address, ULONG_PTR alignment,
 		lowest = 0;
 		highest = 0xffffffff;
 	}
-	void *memory = MmAllocateContiguousMemoryEx(size, lowest, highest, alignment, protect);
-	if (memory == 0)
-		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-	return memory;
+	return allocate_between(size, lowest, highest, alignment, protect);
 }
 
 // Allocates `size` bytes of physical memory between two physical addresses; `highest` is the last byte that may be used. Returns
@@ -33,10 +39,7 @@ void *WINAPI XPhysicalAlloc(SIZE_T size, ULONG_PTR address, ULONG_PTR alignment,
 // @retail 0x2d15ad
 void *WINAPI XPhysicalAllocEx(SIZE_T size, ULONG_PTR lowest, ULONG_PTR highest, ULONG_PTR alignment, DWORD protect)
 {
-	void *memory = MmAllocateContiguousMemoryEx(size, lowest, highest, alignment, protect);
-	if (memory == 0)
-		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-	return memory;
+	return allocate_between(size, lowest, highest, alignment, protect);
 }
 
 // Changes the protection of the pages from `address` on. Does nothing if `size` is 0.

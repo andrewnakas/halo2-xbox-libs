@@ -12,10 +12,7 @@ extern "C"
 	extern launch_hook g_launch_hooks_end[];                  // the end of g_launch_hooks
 	extern char g_dashboard_partition[];                      // "\\Device\\Harddisk0\\Partition2\\": the partition of the dashboard
 	extern char g_update_path_format[];                       // "\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
-	extern OBJECT_STRING g_drive_d;                           // "\\??\\D:", where the title was started from
 }
-
-#define k_short_path_size 360
 
 // Starts another title, or the dashboard if `path` is 0. The first entry in the table of launch hooks that is not 0 does the
 // work, if there is one. The online library puts one there. Returns only on failure, with an error code.
@@ -29,9 +26,9 @@ int WINAPI XLaunchNewImageA(const char *path, void *data)
 }
 
 // Writes into the launch data page what is to be started next. The page outlives the restart. It gets the path, and the 3,072
-// bytes of `data` unless `type` is LDT_NONE. If `with_d_drive` is set, the target of drive D: and a semicolon stand in front of
-// the path; without `d_drive` the target is the disc drive. A path that is too long is cut. Returns 0, or STATUS_NO_MEMORY if
-// there is no page.
+// bytes of `data` unless `type` is LDT_NONE. `title_id` is the title that may take the data. If `with_d_drive` is set, the target
+// of drive D: and a semicolon stand in front of the path; without `d_drive` the target is the disc drive. A path that is too long
+// is cut. With `path` 0 the page names no program, and the dashboard starts. Returns 0, or STATUS_NO_MEMORY if there is no page.
 // @retail 0x2d0834
 NTSTATUS WINAPI XWriteTitleInfoNoReboot(const char *path, const char *d_drive, BOOL with_d_drive, DWORD type, DWORD title_id, void *data)
 {
@@ -63,8 +60,8 @@ NTSTATUS WINAPI XWriteTitleInfoNoReboot(const char *path, const char *d_drive, B
 	return 0;
 }
 
-// Takes the data that the title before this one has left, 3,072 bytes, and frees their page. Returns 0, or ERROR_NOT_FOUND if
-// there are none or if they are for another title. The page stays then.
+// Takes the data that the title before this one has left, 3,072 bytes, with their type (an LDT_ number), and frees their page.
+// Returns 0. If there is no page, or if its data are for another title, returns ERROR_NOT_FOUND and leaves everything as it is.
 // @retail 0x2d0915
 DWORD WINAPI XGetLaunchInfo(DWORD *type, void *data)
 {
@@ -103,33 +100,13 @@ DWORD WINAPI XWriteTitleInfoAndRebootA(const char *path, const char *d_drive, DW
 // @retail 0x2d0e12
 void WINAPI XapipUpdateGetCurrentDDriveMapping(char *d_drive, DWORD size)
 {
-	char target[k_launch_path_size];
-	OBJECT_ATTRIBUTES attributes;
-	OBJECT_STRING link;
-	HANDLE handle;
-	NTSTATUS status;
-
-	d_drive[0] = 0;
-	InitializeObjectAttributes(&attributes, &g_drive_d, OBJ_CASE_INSENSITIVE, 0, 0);
-	status = NtOpenSymbolicLinkObject(&handle, &attributes);
-	if (NT_SUCCESS(status))
-	{
-		link.Length = 0;
-		link.MaximumLength = sizeof(target);
-		link.Buffer = target;
-		status = NtQuerySymbolicLinkObject(handle, &link, 0);
-		NtClose(handle);
-	}
-	if (NT_SUCCESS(status))
-		lstrcpynA(d_drive, target, size < link.Length + 1 ? size : link.Length + 1);
-	else
-		lstrcpynA(d_drive, k_disc_drive, size);
+	copy_d_drive_target(d_drive, size);
 }
 
 // Saves the target of drive D: and the path of the program in the unused part of the launch data page, as an s_saved_d_drive, so
-// that the program that starts next can connect its drive D: again. Without launch data the page gets the type LDT_TITLE, because
-// start-up frees a page of the type LDT_NONE; the saved record keeps the real type, and XapiInitProcess puts it back. Does
-// nothing if the record with both texts does not fit.
+// that the program that starts next can connect its drive D: again. Without launch data the page gets the type LDT_TITLE; the
+// record keeps the real type, and XapiInitProcess puts it back. What that is good for does not show: XapiInitProcess frees a page
+// of the type LDT_NONE only after the record has been read. Does nothing if the record with both texts does not fit.
 // @retail 0x2d0ea4
 void WINAPI XapipUpdateSaveDDriveMappingToLaunchPage(const char *d_drive, const char *path)
 {
@@ -154,8 +131,9 @@ void WINAPI XapipUpdateSaveDDriveMappingToLaunchPage(const char *d_drive, const 
 }
 
 // Restarts the console into a program. `path` may name one on drive D:, one of the title's update (T:\$U\) or, with
-// k_launch_drive_y, one on the partition of the dashboard (Y:). If `path` is 0 the dashboard starts. `type` counts only if there
-// is `data`. Returns only on failure, with an error code: ERROR_INVALID_PARAMETER for any other path.
+// k_launch_drive_y, one on the partition of the dashboard (Y:). If `path` is 0 the dashboard starts. `type`, an LDT_ number,
+// counts only for a program that gets `data`. Returns only on failure, with an error code: ERROR_INVALID_PARAMETER if the path is
+// another one or too long, else that there is no memory for the launch data page.
 // @retail 0x2d111e
 DWORD WINAPI XapipLaunchNewImageInternal(const char *path, void *data, DWORD flags, DWORD type)
 {
@@ -201,7 +179,8 @@ DWORD WINAPI XapipLaunchNewImageInternal(const char *path, void *data, DWORD fla
 	}
 	NTSTATUS status;
 	status = XWriteTitleInfoNoReboot(launch_path, launch_drive, with_d_drive, data != 0 ? type : LDT_NONE, title_id, data);
-	// as in the original: `status` is looked at only afterwards, so if there was no memory for the page, this writes through a null pointer
+	// A program on drive D: that gets no data does without the record: its path in the page names the target already. As in the original,
+	// `status` is looked at only afterwards: if there was no memory for the page, the record is written through a null pointer.
 	if (!on_d_drive || data != 0)
 		XapipUpdateSaveDDriveMappingToLaunchPage(d_drive, path);
 	if (NT_SUCCESS(status))

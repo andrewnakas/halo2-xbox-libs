@@ -7,7 +7,8 @@
 
 #define k_last_week 5                          // stands for the last one of a month
 
-struct s_user_settings                       // 0x100 bytes: all settings of the owner at once, in the order of the XC_ numbers
+// All settings of the owner at once, as the kernel gives them for XC_MAX_OS. They do not stand in the order of the XC_ numbers.
+struct s_user_settings                       // 0x100 bytes
 {
 	DWORD unknown_0;
 	LONG bias;                               // 0x4: minutes, as in s_time_zone

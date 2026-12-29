@@ -4,7 +4,8 @@
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
-#define k_no_completion 1                      // the lowest bit of an event's handle: do not report the end of the operation to a completion port
+// A completion port is a queue of the kernel that gets a record when an overlapped call ends.
+#define k_no_completion 1                      // the lowest bit of an event's handle: do not tell the completion port
 
 #define k_create_attributes 0x7fa7             // the attributes that a new file may get; the rest of the word are flags
 
@@ -83,7 +84,8 @@ HANDLE WINAPI CreateFileA(const char *path, DWORD access, DWORD share, void *sec
 	return file;
 }
 
-// Waits for an ordinary read or write that is still running. Returns its last status; `status` is the one that it began with.
+// Returns the last status of an ordinary read or write that began with `status`. If it is still running, waits for its end; if
+// the wait fails, returns the status of the wait.
 __forceinline NTSTATUS finished_status(HANDLE file, NTSTATUS status, IO_STATUS_BLOCK *io)
 {
 	if (status == STATUS_PENDING)
@@ -93,6 +95,20 @@ __forceinline NTSTATUS finished_status(HANDLE file, NTSTATUS status, IO_STATUS_B
 			status = io->Status;
 	}
 	return status;
+}
+
+// Notes in the record of an overlapped call that it is running, and takes the position from it.
+__forceinline void begin_overlapped(OVERLAPPED *overlapped, LARGE_INTEGER *offset)
+{
+	offset->LowPart = overlapped->Offset;
+	offset->HighPart = overlapped->OffsetHigh;
+	overlapped->Internal = STATUS_PENDING;
+}
+
+// Returns what the kernel hands to a completion port when an overlapped call ends: the record, or 0 if the port shall not hear of it.
+__forceinline void *completion_context(OVERLAPPED *overlapped)
+{
+	return (ULONG_PTR)overlapped->hEvent & k_no_completion ? 0 : overlapped;
 }
 
 // Reads `size` bytes from a file, with `overlapped` from the position that it names. At the end of the file an ordinary read
@@ -108,10 +124,8 @@ BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, OVERLAP
 		*read = 0;
 	if (overlapped != 0)
 	{
-		offset.LowPart = overlapped->Offset;
-		offset.HighPart = overlapped->OffsetHigh;
-		overlapped->Internal = STATUS_PENDING;
-		status = NtReadFile(file, overlapped->hEvent, 0, (ULONG_PTR)overlapped->hEvent & k_no_completion ? 0 : overlapped,
+		begin_overlapped(overlapped, &offset);
+		status = NtReadFile(file, overlapped->hEvent, 0, completion_context(overlapped),
 			(PIO_STATUS_BLOCK)overlapped, buffer, size, &offset);
 		if (NT_SUCCESS(status) && status != STATUS_PENDING)
 		{
@@ -163,10 +177,8 @@ BOOL WINAPI WriteFile(HANDLE file, const void *buffer, DWORD size, DWORD *writte
 		*written = 0;
 	if (overlapped != 0)
 	{
-		offset.LowPart = overlapped->Offset;
-		offset.HighPart = overlapped->OffsetHigh;
-		overlapped->Internal = STATUS_PENDING;
-		status = NtWriteFile(file, overlapped->hEvent, 0, (ULONG_PTR)overlapped->hEvent & k_no_completion ? 0 : overlapped,
+		begin_overlapped(overlapped, &offset);
+		status = NtWriteFile(file, overlapped->hEvent, 0, completion_context(overlapped),
 			(PIO_STATUS_BLOCK)overlapped, (void *)buffer, size, &offset);
 		if (!NT_ERROR(status) && status != STATUS_PENDING)
 		{
@@ -202,11 +214,8 @@ BOOL WINAPI SetEndOfFile(HANDLE file)
 	FILE_END_OF_FILE_INFORMATION end;
 	FILE_ALLOCATION_INFORMATION allocation;
 	NTSTATUS status = NtQueryInformationFile(file, &io, &position, sizeof(position), FilePositionInformation);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return FALSE;
-	}
 	end.EndOfFile = position.CurrentByteOffset;
 	status = NtSetInformationFile(file, &io, &end, sizeof(end), FileEndOfFileInformation);
 	if (NT_SUCCESS(status))
@@ -247,24 +256,18 @@ DWORD WINAPI SetFilePointer(HANDLE file, LONG distance, LONG *distance_high, DWO
 		position.CurrentByteOffset = distance_64;
 		break;
 	case FILE_CURRENT:
-		goto current;
+		goto current;                        // the jump is there only for the compiler
 	default:
 current:
 		status = NtQueryInformationFile(file, &io, &position, sizeof(position), FilePositionInformation);
-		if (!NT_SUCCESS(status))
-		{
-			XapiSetLastNTError(status);
+		if (!win32_result(status))
 			return INVALID_SET_FILE_POINTER;
-		}
 		position.CurrentByteOffset.QuadPart += distance_64.QuadPart;
 		break;
 	case FILE_END:
 		status = NtQueryInformationFile(file, &io, &information, sizeof(information), FileNetworkOpenInformation);
-		if (!NT_SUCCESS(status))
-		{
-			XapiSetLastNTError(status);
+		if (!win32_result(status))
 			return INVALID_SET_FILE_POINTER;
-		}
 		position.CurrentByteOffset.QuadPart = information.EndOfFile.QuadPart + distance_64.QuadPart;
 		break;
 	}
@@ -312,24 +315,18 @@ BOOL WINAPI SetFilePointerEx(HANDLE file, LARGE_INTEGER distance, LARGE_INTEGER 
 		position.CurrentByteOffset = distance;
 		break;
 	case FILE_CURRENT:
-		goto current;
+		goto current;                        // the jump is there only for the compiler
 	default:
 current:
 		status = NtQueryInformationFile(file, &io, &position, sizeof(position), FilePositionInformation);
-		if (!NT_SUCCESS(status))
-		{
-			XapiSetLastNTError(status);
+		if (!win32_result(status))
 			return FALSE;
-		}
 		position.CurrentByteOffset.QuadPart += distance.QuadPart;
 		break;
 	case FILE_END:
 		status = NtQueryInformationFile(file, &io, &information, sizeof(information), FileNetworkOpenInformation);
-		if (!NT_SUCCESS(status))
-		{
-			XapiSetLastNTError(status);
+		if (!win32_result(status))
 			return FALSE;
-		}
 		position.CurrentByteOffset.QuadPart = information.EndOfFile.QuadPart + distance.QuadPart;
 		break;
 	}
@@ -376,10 +373,7 @@ BOOL WINAPI FlushFileBuffers(HANDLE file)
 {
 	IO_STATUS_BLOCK io;
 	NTSTATUS status = NtFlushBuffersFile(file, &io);
-	if (NT_SUCCESS(status))
-		return TRUE;
-	XapiSetLastNTError(status);
-	return FALSE;
+	return win32_result(status);
 }
 
 // Reads the size of a file in bytes. Returns FALSE on failure.
@@ -389,11 +383,8 @@ BOOL WINAPI GetFileSizeEx(HANDLE file, LARGE_INTEGER *size)
 	IO_STATUS_BLOCK io;
 	FILE_NETWORK_OPEN_INFORMATION information;
 	NTSTATUS status = NtQueryInformationFile(file, &io, &information, sizeof(information), FileNetworkOpenInformation);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return FALSE;
-	}
 	*size = information.EndOfFile;
 	return TRUE;
 }

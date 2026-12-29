@@ -7,7 +7,7 @@ and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in 
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**111 entries** in groups A to F, which name 134 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
+**111 entries** in groups A to F, which name 134 different functions (a few entries are about whole files or libraries); 23 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -170,7 +170,7 @@ These may well be genuine; the evidence is only that the compiled code reads or 
 Left out as genuine: registers of the graphics, sound, network and USB chips, the push buffer, memory shared with the sound processor, delay
 loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr` (`xapilib/memory.cpp`), which must touch memory.
 
-## G. Fragile for other reasons (17)
+## G. Fragile for other reasons (23)
 
 - 3df3b2 `xnet/udp.cpp`: the declaration of `udp_packet_sent` stands at a chosen place among the methods of `c_stack` in `xnet.h`. The number of declarations before it, modulo 64, decides the order in which two registers are loaded. If declarations are added or taken away in front of it, two rows may come back; then another place in the class has to be found (with the header of 2026-12-27 about one place in five is good). For the same reason the `CHECK_SIZE` lines of `xnet.h` and `xonline_lib.h` stand at the end of these headers, and `xl.h` has none.
 - 3d5b66 `xnet/ip.cpp`: the same with the declarations of `reassembly_free` and `reassembly_timed_out` (most places are good). 3c8ab3 `xonline/storage_lookup.cpp`: the same cause, or one more inline helper in the class. Check them when a header grows.
@@ -191,6 +191,8 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 - 38467b, 37e9ab, 37ba6f `dsound/hardware.cpp`, `processor.cpp`, `effect_parameters.cpp`: a number that is known when the program is compiled stands in a static that an inline function sets at the first call. Retail does so, and it has one address (385768) for the three statics, though each has a bit of its own that says whether it was set. Presumably the linker has folded three constants that were all 0 in the file.
 - 2d0ea4, 2d0dae `xapilib/launch.cpp`, `xapilib/title_update.cpp`: the fields of an `s_saved_d_drive` through a `BYTE *` that moves from one to the next. Plausible. Why: with `saved->length` and so on 24 and 3 rows differ.
 - 2d38f0, 2d3e3b, 2d3fc2 `xapilib/heap_blocks.cpp`, `xapilib/heap_segments.cpp`: one variable that counts bytes first and units later, or holds an address first and a size later. Plausible. Why: with a variable for each 202, 15 and 48 rows differ.
+- 2d2488, 2d2582 `xapilib/file_io.cpp`: `case FILE_CURRENT: goto current;` in front of `default: current:`, for two labels that could stand together. Why: with the labels together 34 rows of each differ.
+- 2d616a, 2d61eb, 2d626c `xapilib/kernel_objects.cpp`, 33095a `xapilib/find_content.cpp`, 33122f `xapilib/saved_games.cpp`, 2d6459, 2d64c0 `xapilib/signatures.cpp`: parameters of inline helpers that come by reference. Plausible: the original may have had macros. Why: by value 8, 6, 6, 30, 28, 5 and 8 rows differ.
 - 2d426c `xapilib/heap_create.cpp`: the macro `DEFAULT_THEN` writes what follows a default into both arms of its `if`. Why: with four plain `if`s 115 rows differ.
 - 37daca, 3808a8 `dsound/memory.cpp`, `dsound/shared_heap.cpp`, with `dsound_lib.h`: a file-scope object whose constructor calls an inline function that returns 0 and otherwise prints an invented text. An explanation for start-up code that sets references; the original is unknown.
 

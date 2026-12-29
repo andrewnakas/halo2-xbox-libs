@@ -30,11 +30,8 @@ HANDLE WINAPI XGetSectionHandleA(const char *name)
 void *WINAPI XLoadSectionByHandle(HANDLE section)
 {
 	NTSTATUS status = XeLoadSection((XBE_SECTION_HEADER *)section);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return 0;
-	}
 	return (void *)((XBE_SECTION_HEADER *)section)->VirtualAddress;
 }
 
@@ -43,11 +40,8 @@ void *WINAPI XLoadSectionByHandle(HANDLE section)
 BOOL WINAPI XFreeSectionByHandle(HANDLE section)
 {
 	NTSTATUS status = XeUnloadSection((XBE_SECTION_HEADER *)section);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return FALSE;
-	}
 	return TRUE;
 }
 

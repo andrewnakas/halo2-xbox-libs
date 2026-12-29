@@ -14,15 +14,15 @@ extern "C"
 #define k_copy_at_once 0x4000                  // bytes
 
 #define k_content_options_version 1
-#define k_title_id_at 0x24                     // in an s_content_header
+#define k_title_id_at offsetof(s_content_header, title_id)
 #define k_options_signed 12                    // so many bytes of the options are part of their digest
 
 #define k_install_unchecked 1                  // flags of XInstallContentSignaturesEx: do not check the signature that is there
 #define k_install_usable 2                     // the content is complete: sets k_content_usable
 
-#define k_loaded_content_head 0x98             // bytes of an s_loaded_content in front of files_data
+#define k_loaded_content_head offsetof(s_loaded_content, files_data)
 
-#define k_first_read 0x1c                      // bytes of an s_content_header that are read first: up to header_size
+#define k_first_read offsetof(s_content_header, content_type)      // bytes of the head that are read first: up to header_size
 
 // Writes the path of the signed file of a folder of content to `path`, which must have room for 16 characters more than
 // `directory`.
@@ -144,9 +144,9 @@ done:
 	return result;
 }
 
-// Reads the options of content, if it has any, and calculates a digest over the head from the title id on and the first
-// k_options_signed bytes of the options. Returns TRUE also without options, and FALSE with ERROR_INVALID_DATA if they cannot be
-// read or are not as expected.
+// Reads the options of content, if it has any, and calculates `content->digest`: over the head from the title id on and the first
+// k_options_signed bytes of the options. Returns TRUE also without options. Returns FALSE with ERROR_INVALID_DATA if they cannot
+// be read or are not as expected.
 // @retail 0x2d2afe
 extern "C" BOOL WINAPI XapiVerifyAndLoadOptionalSectionData(HANDLE file, s_content_header *header, s_loaded_content *content)
 {
@@ -241,8 +241,8 @@ extern "C" BOOL WINAPI XGetContentInstallLocationFromIDs(DWORD title_id, ULARGE_
 }
 
 // Signs a signed file again for this console and for `title_id`, where 0 means this title. With `source_path` that file is copied
-// to `target_path` first, else the target itself is signed. `flags` are k_install_ flags. Returns FALSE on failure. A copy that
-// was begun is deleted then, unless the signing itself failed.
+// to `target_path` first, else the target itself is signed. `flags` are k_install_ flags. Returns FALSE on failure. Then it also
+// tries to delete a copy that was begun, except if the new signature cannot be computed.
 // @retail 0x2d2ce1
 extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, const char *source_path, const char *target_path, DWORD flags)
 {
@@ -360,11 +360,7 @@ extern "C" BOOL WINAPI XRemoveContent(const char *directory)
 	char path[k_path_size];
 	XapiComputeContentMetadataFileName(directory, path);
 	DeleteFileA(path);
-	NTSTATUS status = XapiNukeDirectory(directory, ObDosDevicesDirectory());
-	if (NT_SUCCESS(status))
-		return TRUE;
-	XapiSetLastNTError(status);
-	return FALSE;
+	return win32_result(XapiNukeDirectory(directory, ObDosDevicesDirectory()));
 }
 
 // Checks a signed file and loads the signatures of its content. `title_id` 0 means this title. The caller frees the result with

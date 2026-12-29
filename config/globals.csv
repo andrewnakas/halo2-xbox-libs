@@ -503,9 +503,9 @@ address,name,what it holds
 4618d0,g_cdrom_device,"\\Device\\CdRom0": the disc drive
 4618d8,g_data_partition,"\\Device\\Harddisk0\\partition1\\": the data of all titles
 4618e0,g_drive_t,"\\??\\T:"; the title's own data
-4618e8,g_title_data_directory,"\\Device\\Harddisk0\\partition1\\TDATA": has a folder with the data of each title
+4618e8,g_title_data_directory,"\\Device\\Harddisk0\\partition1\\TDATA": one folder of data for each title
 4618f0,g_drive_u,"\\??\\U:"; the saved games
-4618f8,g_user_data_directory,"\\Device\\Harddisk0\\partition1\\UDATA": has a folder with the saved games of each title
+4618f8,g_user_data_directory,"\\Device\\Harddisk0\\partition1\\UDATA": one folder of saved games for each title
 461900,g_thread_notify_lock,guards g_thread_notify_list
 46191c,g_thread_notify_list,the routines that are called when a thread begins or ends
 461924,g_drive_w,"\\??\\W:"; the data of another title
@@ -513,8 +513,8 @@ address,name,what it holds
 461d64,g_heap_segment_commit,default: bytes of a new segment that are committed at once
 461d68,g_heap_decommit_total_threshold,default: pages go back to the kernel only if so many bytes of the heap are free
 461d6c,g_heap_decommit_block_threshold,default: only a free block of at least so many bytes gives pages back to the kernel
-461d80,g_utility_drive_entry,the entry of the cache table that drive Z: uses; -1 before it is mounted
-461d84,g_secondary_drive_entry,the entry of the cache table that drive N: uses; -1 if it is not mounted
+461d80,g_utility_drive_entry,the entry of the cache table that was chosen for drive Z:; -1 before that
+461d84,g_secondary_drive_entry,the entry of the cache table that was chosen for drive N:; -1 if there is none
 461d88,g_shutdown_registration,makes the kernel call XapiShutdownNotification
 461d98,g_disk_idle_event,set when the disk channel has come to rest
 461de0,g_havok_base_type_descriptor_name,Type name string passed to the root Havok type descriptor
@@ -1325,7 +1325,7 @@ address,name,what it holds
 55f0e0,g_power_down_dpc,runs XapiAutoPowerDownTimeout
 55f100,g_power_down_timer,time until the console switches itself off
 55f128,g_power_down_wanted,the owner has chosen that the console switches itself off
-55f12c,g_power_down_setting_failed,the setting for g_power_down_wanted could not be read
+55f12c,g_power_down_setting_failed,that setting could not be read; nothing in the library looks at this
 55f130,g_heap_debug_flags,k_heap_debug_ flags; nothing in this library sets them
 55f134,g_unhandled_exception_filter,the title's filter for exceptions that nobody handles; or 0
 55f138,g_thread_storage_size,bytes for the variables of a thread; with 4 for the pointer in front

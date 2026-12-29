@@ -35,6 +35,14 @@ BOOL WINAPI CreateDirectoryA(const char *path, void *security)
 	return FALSE;
 }
 
+// Asks the kernel to delete an open file or folder as soon as its handles are closed. Returns the kernel's status.
+__forceinline NTSTATUS mark_deleted(HANDLE file, IO_STATUS_BLOCK *io)
+{
+	FILE_DISPOSITION_INFORMATION disposition;
+	disposition.DeleteFile = TRUE;
+	return NtSetInformationFile(file, io, &disposition, sizeof(disposition), FileDispositionInformation);
+}
+
 // Deletes a folder, which must be empty. Returns FALSE on failure.
 // @retail 0x331aa1
 BOOL WINAPI RemoveDirectoryA(const char *path)
@@ -43,24 +51,16 @@ BOOL WINAPI RemoveDirectoryA(const char *path)
 	OBJECT_STRING name;
 	IO_STATUS_BLOCK io;
 	HANDLE directory;
-	FILE_DISPOSITION_INFORMATION disposition;
 	NTSTATUS status;
 
 	RtlInitAnsiString(&name, path);
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
 	status = NtOpenFile(&directory, DELETE | SYNCHRONIZE, &attributes, &io, k_share_all, k_open_directory);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return FALSE;
-	}
-	disposition.DeleteFile = TRUE;
-	status = NtSetInformationFile(directory, &io, &disposition, sizeof(disposition), FileDispositionInformation);
+	status = mark_deleted(directory, &io);
 	NtClose(directory);
-	if (NT_SUCCESS(status))
-		return TRUE;
-	XapiSetLastNTError(status);
-	return FALSE;
+	return win32_result(status);
 }
 
 // Turns the kernel's entry of a folder into that of Win32. The short name stays empty.
@@ -114,11 +114,8 @@ HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data)
 	if (pattern.Length == 3 && pattern.Buffer[0] == '*' && pattern.Buffer[1] == '.' && pattern.Buffer[2] == '*')
 		pattern.Length = 0;                  // *.* stands for all files, also those without a dot
 	status = NtOpenFile(&directory, k_read_directory, &attributes, &io, k_share_read_write, k_open_directory);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return INVALID_HANDLE_VALUE;
-	}
 	status = NtQueryDirectoryFile(directory, 0, 0, 0, &io, buffer, sizeof(buffer), FileDirectoryInformation, &pattern, FALSE);
 	if (!NT_SUCCESS(status))
 	{
@@ -137,24 +134,21 @@ BOOL WINAPI FindNextFileA(HANDLE find, s_find_data *data)
 	BYTE buffer[k_directory_buffer];
 	IO_STATUS_BLOCK io;
 	NTSTATUS status = NtQueryDirectoryFile(find, 0, 0, 0, &io, buffer, sizeof(buffer), FileDirectoryInformation, 0, FALSE);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return FALSE;
-	}
 	XapiDirectoryInformationToFindData((FILE_DIRECTORY_INFORMATION *)buffer, data);
 	return TRUE;
 }
 
 // Deletes everything in a folder and then the folder itself. `buffer` holds one entry of a folder (k_nuke_buffer bytes) and
-// serves the folders below as well. Stops at the first entry that cannot be opened and at the first file that cannot be deleted,
-// and returns that status. As in the original, a failure inside a folder below is not noticed; this folder is not empty then and
-// cannot be deleted either.
+// serves the folders below as well. Stops at the first entry that cannot be read or opened and at the first file that cannot be
+// deleted, and returns that status. But STATUS_NO_MORE_FILES and STATUS_NO_SUCH_FILE count as the end of the folder, whatever
+// gave them. As in the original, a failure inside a folder below is not noticed; this folder is not empty then and cannot be
+// deleted either.
 // @retail 0x2d680c
 NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INFORMATION *buffer)
 {
 	FILE_BASIC_INFORMATION basic;
-	FILE_DISPOSITION_INFORMATION disposition;
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING name;
 	IO_STATUS_BLOCK io;
@@ -190,8 +184,7 @@ NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INF
 			}
 			if (NT_SUCCESS(status))
 			{
-				disposition.DeleteFile = TRUE;
-				status = NtSetInformationFile(file, &io, &disposition, sizeof(disposition), FileDispositionInformation);
+				status = mark_deleted(file, &io);
 			}
 		}
 		NtClose(file);
@@ -204,8 +197,7 @@ NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INF
 		memset(&basic, 0, sizeof(basic));
 		basic.FileAttributes = (buffer->FileAttributes & KEPT_ATTRIBUTES) | FILE_ATTRIBUTE_NORMAL;
 		NtSetInformationFile(directory, &io, &basic, sizeof(basic), FileBasicInformation);
-		disposition.DeleteFile = TRUE;
-		status = NtSetInformationFile(directory, &io, &disposition, sizeof(disposition), FileDispositionInformation);
+		status = mark_deleted(directory, &io);
 	}
 	return status;
 }
@@ -248,19 +240,13 @@ extern "C" BOOL WINAPI SetFileAttributesA(const char *path, DWORD file_attribute
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
 	status = NtOpenFile(&file, SYNCHRONIZE | FILE_WRITE_ATTRIBUTES, &attributes, &io, k_share_all,
 		FILE_OPEN_FOR_BACKUP_INTENT | FILE_SYNCHRONOUS_IO_NONALERT);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return FALSE;
-	}
 	memset(&basic, 0, sizeof(basic));
 	basic.FileAttributes = (file_attributes & (KEPT_ATTRIBUTES | FILE_ATTRIBUTE_READONLY)) | FILE_ATTRIBUTE_NORMAL;
 	status = NtSetInformationFile(file, &io, &basic, sizeof(basic), FileBasicInformation);
 	NtClose(file);
-	if (NT_SUCCESS(status))
-		return TRUE;
-	XapiSetLastNTError(status);
-	return FALSE;
+	return win32_result(status);
 }
 
 // Returns the attributes of a file or folder, or INVALID_FILE_ATTRIBUTES on failure.
@@ -315,22 +301,14 @@ BOOL WINAPI DeleteFileA(const char *path)
 	OBJECT_STRING name;
 	IO_STATUS_BLOCK io;
 	HANDLE file;
-	FILE_DISPOSITION_INFORMATION disposition;
 	NTSTATUS status;
 
 	RtlInitAnsiString(&name, path);
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, ObDosDevicesDirectory(), 0);
 	status = NtOpenFile(&file, DELETE, &attributes, &io, k_share_all, FILE_OPEN_FOR_BACKUP_INTENT | FILE_NON_DIRECTORY_FILE);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
+	if (!win32_result(status))
 		return FALSE;
-	}
-	disposition.DeleteFile = TRUE;
-	status = NtSetInformationFile(file, &io, &disposition, sizeof(disposition), FileDispositionInformation);
+	status = mark_deleted(file, &io);
 	NtClose(file);
-	if (NT_SUCCESS(status))
-		return TRUE;
-	XapiSetLastNTError(status);
-	return FALSE;
+	return win32_result(status);
 }

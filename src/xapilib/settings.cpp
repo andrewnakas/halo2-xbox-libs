@@ -1,5 +1,6 @@
 // The settings of the console, which the owner chose or which were made in the factory. XQueryValue reads any of them; each of
-// the other functions reads one.
+// the other functions reads the one that it is named for. Only XGetVideoFlags also looks at the video cable and at the television
+// standard.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
@@ -14,8 +15,8 @@
 #define k_auto_logon_wanted 1                  // results of XGetAutoLogonFlag
 #define k_auto_logon_not_wanted 2
 
-// Reads a setting of the console, one of the XC_ numbers, into `value`, which has room for `size` bytes. `length` gets the size
-// of the setting. Returns 0 or an error code.
+// Reads a setting of the console, one of the XC_ numbers, into `value`, which has room for `size` bytes. `type` gets what kind of
+// value it is, a REG_ number, and `length` its size in bytes; `length` may be 0. Returns 0 or an error code.
 // @retail 0x2d6f62
 DWORD WINAPI XQueryValue(ULONG index, ULONG *type, void *value, ULONG size, ULONG *length)
 {
@@ -90,7 +91,8 @@ extern "C" DWORD WINAPI XGetAutoLogonFlag(void)
 	return k_auto_logon_not_wanted;
 }
 
-// Returns the region of the console, as bits, or 0 if it cannot be read.
+// Returns the region for which the console was made: 1 for America, 2 for Japan, 4 for the rest of the world, or 0 if it cannot
+// be read.
 // @retail 0x331385
 extern "C" DWORD WINAPI XGetGameRegion(void)
 {

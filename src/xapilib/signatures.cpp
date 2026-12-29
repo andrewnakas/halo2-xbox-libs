@@ -20,17 +20,24 @@ extern "C"
 #define k_settings_key_at 0x36                 // by the public layout of that chip the end of the serial number and the network address
 #define k_online_signature_size 100            // bytes
 
-// Begins a keyed digest. Of a key longer than 64 bytes only the first 64 count; the standard would take the digest of such a key.
-// @retail 0x2d6459
-void WINAPI XShaHmacInitialize(const BYTE *key, DWORD key_size, BYTE *context)
+// Fills a block with a key and zeros behind it, and combines it with one of the two numbers of HMAC. Of a key longer than the block, 64
+// bytes, only the first 64 count; the standard would take the digest of such a key. `key_size` comes by reference only for the compiler.
+__forceinline void fill_key_block(DWORD (&block)[k_hmac_block], const BYTE *key, DWORD &key_size, DWORD number)
 {
-	DWORD block[k_hmac_block];
 	if (key_size > sizeof(block))
 		key_size = sizeof(block);
 	memset(block, 0, sizeof(block));
 	memcpy(block, key, key_size);
 	for (DWORD i = 0; i < k_hmac_block; i++)
-		block[i] ^= k_hmac_inner;
+		block[i] ^= number;
+}
+
+// Begins a keyed digest. The key must be given again at its end.
+// @retail 0x2d6459
+void WINAPI XShaHmacInitialize(const BYTE *key, DWORD key_size, BYTE *context)
+{
+	DWORD block[k_hmac_block];
+	fill_key_block(block, key, key_size, k_hmac_inner);
 	XcSHAInit_2d6f90(context);
 	XcSHAUpdate_2d6f8a(context, block, sizeof(block));
 }
@@ -42,7 +49,7 @@ void WINAPI sha_hmac_update(BYTE *context, const void *data, DWORD size)
 	XcSHAUpdate_2d6f8a(context, data, size);
 }
 
-// Ends a keyed digest and writes its 20 bytes to `digest`. Needs the key once more.
+// Ends a keyed digest and writes its 20 bytes to `digest`. The key must be the one that XShaHmacInitialize got.
 // @retail 0x2d64c0
 void WINAPI XShaHmacComputeFinal(BYTE *context, const BYTE *key, DWORD key_size, BYTE *digest)
 {
@@ -51,12 +58,7 @@ void WINAPI XShaHmacComputeFinal(BYTE *context, const BYTE *key, DWORD key_size,
 		DWORD block[k_hmac_block];
 		BYTE digest[k_digest_size];
 	} outer;
-	if (key_size > sizeof(outer.block))
-		key_size = sizeof(outer.block);
-	memset(outer.block, 0, sizeof(outer.block));
-	memcpy(outer.block, key, key_size);
-	for (DWORD i = 0; i < k_hmac_block; i++)
-		outer.block[i] ^= k_hmac_outer;
+	fill_key_block(outer.block, key, key_size, k_hmac_outer);
 	XcSHAFinal_2d6f84(context, outer.digest);
 	XcSHAInit_2d6f90(context);
 	XcSHAUpdate_2d6f8a(context, &outer, sizeof(outer));
@@ -90,8 +92,8 @@ extern "C" BOOL WINAPI XapiConvertSignatureToNonRoamable(s_signature_context *co
 }
 
 // Begins the signature of a saved game, for this title or for one of the alternate titles of its certificate. `flags` is
-// k_signature_roamable or k_signature_local. Returns the context, or INVALID_HANDLE_VALUE with ERROR_NOT_ENOUGH_MEMORY, or with
-// ERROR_ACCESS_DENIED for any other title.
+// k_signature_roamable or k_signature_local. Returns the context, or INVALID_HANDLE_VALUE on failure: with
+// ERROR_NOT_ENOUGH_MEMORY, or with ERROR_ACCESS_DENIED for any other title, but see below for a full list of alternate titles.
 // @retail 0x2d65a7
 extern "C" HANDLE WINAPI XapipCalculateSaveGameSignatureBegin(DWORD flags, DWORD title_id)
 {
@@ -239,7 +241,7 @@ extern "C" HANDLE WINAPI XCalculateSignatureBeginEx(DWORD flags, DWORD title_id)
 	}
 }
 
-// Begins a signature for the data of this title, as XCalculateSignatureBeginEx does for any.
+// Begins a signature for the data of this title, as XCalculateSignatureBeginEx does for the title that it is given.
 // @retail 0x2d6765
 extern "C" HANDLE WINAPI XCalculateSignatureBegin(DWORD flags)
 {
@@ -266,7 +268,8 @@ extern "C" DWORD WINAPI XCalculateSignatureUpdate(s_signature_context *context, 
 }
 
 // Ends a signature, writes it and frees the context. XCalculateSignatureGetSize says how many bytes are written. With `signature`
-// 0 it only frees the context. Returns 0 or an error code.
+// 0 it only frees the context. Returns 0 or an error code. With ERROR_NOT_SUPPORTED, for an unknown kind, the context is not
+// freed, nor with ERROR_NOT_READY, which online_signature_end returns if the online library has no key any more.
 // @retail 0x2d67c7
 extern "C" DWORD WINAPI XCalculateSignatureEnd(s_signature_context *context, BYTE *signature)
 {

@@ -1,5 +1,7 @@
-// The start of a title. Begin with mainCRTStartup, the entry of the executable, then mainXapiStartup, which runs as the first
-// thread, and XapiInitProcess, which makes the heap, connects the drives and may restart the console into the title's update.
+// The start of a title, and what the library changes in the running kernel. Begin with mainCRTStartup, the entry of the
+// executable, then mainXapiStartup, which runs as the first thread, and XapiInitProcess, which makes the heap, connects the
+// drives and may restart the console into the title's update. In the middle stand XapiApplyKernelPatches and
+// XapiRestrictCodeSelectorLimit, which change the kernel.
 // @flags /O1 /Oi
 #include "xapi_heap.h"
 #include "layout_checks.h"
@@ -12,7 +14,6 @@ extern "C"
 	void WINAPI _rtinit(void);
 	void __cdecl title_main_012190(int, char **, char **);   // the title's main function
 
-	extern OBJECT_STRING g_drive_d;                           // "\\??\\D:", where the title was started from
 	extern OBJECT_STRING g_cdrom_device;                      // "\\Device\\CdRom0": the disc drive
 	extern OBJECT_STRING g_data_partition;                    // "\\Device\\Harddisk0\\partition1\\": the data of all titles
 	extern HAL_SHUTDOWN_REGISTRATION g_shutdown_registration;  // makes the kernel call XapiShutdownNotification
@@ -63,8 +64,9 @@ DWORD WINAPI mainXapiStartup(void *)
 // @retail 0x2d0aee
 void __cdecl mainCRTStartup(void)
 {
+	// the certificate must not claim more bytes than the headers still have behind its beginning
 	s_executable *executable = EXECUTABLE;
-	DWORD size = executable->headers_size - (DWORD)executable->certificate + k_executable_base;   // from the certificate to the end of the headers
+	DWORD size = executable->headers_size - (DWORD)executable->certificate + k_executable_base;
 	if (size < executable->certificate->size)
 		executable->certificate->size = size;
 	// Compiled code finds a thread's variables by a pointer, which it reads at the address in fs:[4] + index * 4. The thread's storage ends
@@ -231,7 +233,7 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 	DWORD rating;
 	BOOL ready = TRUE;
 
-	if (g_process_heap == 0)
+	if (g_process_heap == 0)                 // there was no memory for the heap
 	{
 		*reason = LDT_LAUNCH_DASHBOARD_REASON_ERROR;
 		*parameter_1 = k_dashboard_error_general;
@@ -317,7 +319,7 @@ void WINAPI XapiInitProcess(void)
 		{
 			page = *LaunchDataPage;
 			s_saved_d_drive *saved = (s_saved_d_drive *)page->Pad;
-			// XapipUpdateSaveDDriveMappingToLaunchPage may have changed the type to keep the page: the saved one is the real one
+			// XapipUpdateSaveDDriveMappingToLaunchPage may have changed the type; its record has the real one
 			if (saved->valid & 1)
 				page->Header.dwLaunchDataType = saved->type;
 		}

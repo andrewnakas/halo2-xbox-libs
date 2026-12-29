@@ -12,7 +12,7 @@ extern "C"
 	extern KDPC g_power_down_dpc;                             // runs XapiAutoPowerDownTimeout
 	extern KTIMER g_power_down_timer;                         // time until the console switches itself off
 	extern BOOL g_power_down_wanted;                          // the owner has chosen that the console switches itself off
-	extern BOOL g_power_down_setting_failed;                  // the setting for g_power_down_wanted could not be read
+	extern BOOL g_power_down_setting_failed;                  // that setting could not be read; nothing in the library looks at this
 	extern unsigned __int64 g_original_code_descriptor;       // that of the kernel's code segment before its limit was lowered; 0 if it was not
 }
 

@@ -39,7 +39,8 @@ DWORD WINAPI XapiSetLastNTError(NTSTATUS status)
 	return error;
 }
 
-// Raises an exception with `count` parameters. More than 15 are left out. Of `flags` only EXCEPTION_NONCONTINUABLE counts.
+// Raises an exception with `count` parameters, which stand in `arguments`; more than 15 are left out. Without `arguments` there
+// are none, whatever `count` says. Of `flags` only EXCEPTION_NONCONTINUABLE counts.
 // @retail 0x2d202e
 void WINAPI RaiseException(DWORD code, DWORD flags, DWORD count, const ULONG_PTR *arguments)
 {
@@ -72,10 +73,10 @@ exception_filter WINAPI SetUnhandledExceptionFilter(exception_filter filter)
 	return previous;
 }
 
-// Decides what happens to an exception that nobody handles. A debug monitor is asked first and, unless it has dealt with the
-// exception, the title's filter. Returns EXCEPTION_CONTINUE_EXECUTION (-1) if the filter wants to go on where the exception
-// happened, else EXCEPTION_CONTINUE_SEARCH (0). The search for a handler goes on then, also if the monitor has dealt with the
-// exception.
+// Decides what happens to an exception that nobody handles. `pointers` lead to its record and to the registers of the processor.
+// A debug monitor is asked first and, unless it has dealt with the exception, the title's filter. Returns
+// EXCEPTION_CONTINUE_EXECUTION (-1) if the filter wants to go on where the exception happened, else EXCEPTION_CONTINUE_SEARCH
+// (0). The search for a handler goes on then, also if the monitor has dealt with the exception.
 // @retail 0x2d20f2
 LONG WINAPI UnhandledExceptionFilter(void *pointers)
 {

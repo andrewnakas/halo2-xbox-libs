@@ -22,7 +22,16 @@ extern "C"
 #define CP_UTF7 65000
 #define CP_UTF8 65001
 
-// Copies a text, at most size - 1 characters of it, and ends it with 0. Returns `to`, or 0 if memory was not accessible.
+// UTF-8 writes a character up to 0x7f as it is, up to 0x7ff in two bytes, and up to 0xffff in three. Of these two or three bytes each has a
+// mark in its upper bits.
+#define k_utf8_first_of_two 0xc0
+#define k_utf8_first_of_three 0xe0
+#define k_utf8_following 0x80                  // each byte behind the first
+#define k_utf8_shift 6                         // so many bits of the character stand in such a byte
+#define k_utf8_mask 0x3f                       // these bits
+
+// Copies a text, at most size - 1 characters of it, and ends it with 0. With `size` 0 writes nothing. Returns `to`, or 0 if
+// memory was not accessible.
 // @retail 0x2d1404
 char *WINAPI lstrcpynA(char *to, const char *from, int size)
 {
@@ -126,23 +135,23 @@ extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, i
 			case 5:
 				letter += *from++;
 				used++;
-				letter <<= 6;
+				letter <<= k_utf8_shift;
 			case 4:
 				letter += *from++;
 				used++;
-				letter <<= 6;
+				letter <<= k_utf8_shift;
 			case 3:
 				letter += *from++;
 				used++;
-				letter <<= 6;
+				letter <<= k_utf8_shift;
 			case 2:
 				letter += *from++;
 				used++;
-				letter <<= 6;
+				letter <<= k_utf8_shift;
 			case 1:
 				letter += *from++;
 				used++;
-				letter <<= 6;
+				letter <<= k_utf8_shift;
 			case 0:
 				letter += *from++;
 				used++;
@@ -203,14 +212,14 @@ extern "C" int WINAPI UnicodeToUTF8(const WCHAR *text, int size, char *result, i
 		}
 		else if (*text <= 0x7ff)
 		{
-			PUT_BYTE(((*text >> 6) & 0x1f) | 0xc0)
-			PUT_BYTE((*text & 0x3f) | 0x80)
+			PUT_BYTE(((*text >> k_utf8_shift) & 0x1f) | k_utf8_first_of_two)
+			PUT_BYTE((*text & k_utf8_mask) | k_utf8_following)
 		}
 		else
 		{
-			PUT_BYTE(((*text >> 12) & 0xf) | 0xe0)
-			PUT_BYTE(((*text >> 6) & 0x3f) | 0x80)
-			PUT_BYTE((*text & 0x3f) | 0x80)
+			PUT_BYTE(((*text >> 2 * k_utf8_shift) & 0xf) | k_utf8_first_of_three)
+			PUT_BYTE(((*text >> k_utf8_shift) & k_utf8_mask) | k_utf8_following)
+			PUT_BYTE((*text & k_utf8_mask) | k_utf8_following)
 		}
 		text++;
 		size--;
@@ -263,12 +272,15 @@ extern "C" int WINAPI MultiByteToWideChar(UINT code_page, DWORD flags, const cha
 	status = RtlAnsiStringToUnicodeString(&to, &from, FALSE);
 	if (NT_SUCCESS(status))
 		return count;
-	SetLastError(RtlNtStatusToDosError(status));
+	SetLastError(RtlNtStatusToDosError(status));     // what XapiSetLastNTError does; here it is written out
 	return 0;
 }
 
-// Turns UTF-16 into another code page, with the same rules as MultiByteToWideChar. Returns the number of bytes, or 0 on failure.
-// `default_letter`, a letter for what cannot be shown, is refused, except for UTF-8, which does not look at it.
+// Turns UTF-16 into another code page. UTF-8 goes to UnicodeToUTF8, UTF-7 is refused, and all other code pages count as the
+// kernel's own. `size` is in words, or -1 for a text that ends with 0. Returns the number of bytes, or 0 on failure. With
+// `result_size` 0 it only counts them. Except for UTF-8, the number counts a 0 at the end even if `size` did not;
+// `default_letter`, a letter for what cannot be shown, is refused; and `used_default`, which may be 0, gets FALSE. For UTF-8
+// nothing looks at these two.
 // @retail 0x332019
 extern "C" int WINAPI WideCharToMultiByte(UINT code_page, DWORD flags, const WCHAR *text, int size, char *result, int result_size,
 	const char *default_letter, BOOL *used_default)

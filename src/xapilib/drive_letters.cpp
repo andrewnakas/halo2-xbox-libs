@@ -6,9 +6,9 @@
 extern "C"
 {
 	extern OBJECT_STRING g_drive_t;                           // "\\??\\T:", the title's own data
-	extern OBJECT_STRING g_title_data_directory;              // "\\Device\\Harddisk0\\partition1\\TDATA": has a folder with the data of each title
+	extern OBJECT_STRING g_title_data_directory;              // "\\Device\\Harddisk0\\partition1\\TDATA": one folder of data for each title
 	extern OBJECT_STRING g_drive_u;                           // "\\??\\U:", the saved games
-	extern OBJECT_STRING g_user_data_directory;               // "\\Device\\Harddisk0\\partition1\\UDATA": has a folder with the saved games of each title
+	extern OBJECT_STRING g_user_data_directory;               // "\\Device\\Harddisk0\\partition1\\UDATA": one folder of saved games for each title
 }
 
 #define k_title_text_size 142                  // characters of the file with the title's name
@@ -53,8 +53,10 @@ NTSTATUS WINAPI XapiCopySectionToFile(HANDLE section, char *path, DWORD size, co
 }
 
 // Connects a drive letter with the folder `name` below `directory`. `directory` is made if it is missing, `name` only if `create`
-// is set. `touch` sets the time of its last change to now; a failure of that is ignored. If `title` is not 0, the title's name
-// and pictures are written into the folder too, unless they are there. Returns the status of the step that failed, or 0.
+// is set. `touch` sets the time of the last change of `name` to now; a failure of that is ignored. If `title`, the title's name,
+// is not 0, the folder also gets three files, each only if it is missing or empty: TitleMeta.xbx with the name, and
+// TitleImage.xbx and SaveImage.xbx with the pictures, if the executable has sections with these. Returns the status of the step
+// that failed, or 0.
 // @retail 0x2d174f
 NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *directory, const char *name, BOOL create, const WCHAR *title,
 	BOOL touch)
@@ -80,7 +82,7 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 		if (path[directory->Length - 1] != '\\')
 			path[directory->Length] = '\\';
 		else
-			directory->Length--;             // as in the original: this changes the caller's record, whose text is one character shorter then
+			directory->Length--;             // as in the original: this changes the length in the caller's record
 		strcpy(path + directory->Length + 1, name);
 		RtlInitAnsiString(&path_string, path);
 		InitializeObjectAttributes(&attributes, &path_string, OBJ_CASE_INSENSITIVE, 0, 0);
