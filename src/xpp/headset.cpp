@@ -1,50 +1,53 @@
-// The headset: attaching, opening and closing, streams of voice. A headset has two devices in one, a microphone and an earphone; each is a
-// c_communicator. Begin with headset_open. The title then hands over packets with c_communicator::queue_packet. A packet's way has two
-// halves: fill_transfers cuts the waiting packets into transfers of up to 8 ms for the isochronous endpoint, and
-// headset_voice_transfer_done takes them back, returns the packets that are through and calls fill_transfers again.
-// headset_attach and headset_detach are called when a headset is put in or taken out.
+// Headsets: attaching, opening and closing, streams of voice. A headset is two devices in one, a microphone and an earphone,
+// and each is a c_communicator. Begin with headset_open. The title then hands over packets of sound with
+// c_communicator::queue_packet. fill_transfers cuts the packets that wait into transfers of up to 8 ms for the isochronous
+// endpoint. When a transfer is done, headset_voice_transfer_done returns the packet to the title if it is complete and calls
+// fill_transfers again. headset_attach and headset_detach are called when a headset is put in or taken out.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 #include "layout_checks.h"
 
-extern word g_earphones_left;            // how many may still be opened
+#define k_headsets 4                      // one for each port of the console
+
+extern word g_earphones_left;             // how many may still be opened
 extern word g_microphones_left;
 extern s_voice_stream *g_free_voice_streams;
-extern byte g_headset_rates[4];          // the rate of each headset
-extern byte g_headset_open_counts[4];    // how many directions of it are open
-extern byte g_microphone_type[], g_earphone_type[], g_wide_microphone_type[];   // public types
+extern byte g_headset_rates[k_headsets];          // the rate of each headset, a place in g_voice_rates
+extern byte g_headset_open_counts[k_headsets];    // how many directions of it are open; may be wrong, see headset_create
+extern s_device_type g_microphone_type, g_earphone_type, g_wide_microphone_type;
 extern s_need g_communicator_need;
-extern long g_communicators_started;
-struct s_voice_rate { word hertz; signed char frame_size; signed char period; };   // as in s_voice_stream
-CHECK_SIZE(s_voice_rate, 0x4);
+extern long g_communicators_started;      // set once headset_start has run
 
+struct s_voice_rate { word hertz; signed char frame_size; signed char period; };   // a sample rate; the last two as in s_voice_stream
+CHECK_SIZE(s_voice_rate, 0x4);
 #define k_rate_count 8
-#define k_rate_16000 2                    // places in g_voice_rates
-#define k_rate_none k_rate_count            // not one of the eight
-#define k_rates_ordinary 0x1f             // one bit for each rate: 8000, 11025, 16000, 22050, 24000
-#define k_rates_wide 0xb5                 // 8000, 16000, 24000, 32000, 48000
+#define k_rate_16000 2                    // its place in g_voice_rates
+#define k_rate_none k_rate_count          // not one of the eight
+#define k_rates_ordinary 0x1f             // one bit for each rate that is allowed: 8000, 11025, 16000, 22050, 24000
+#define k_rates_wide 0xb5                 // for a wide microphone: 8000, 16000, 24000, 32000, 48000
 extern const s_voice_rate g_voice_rates[k_rate_count];
 
-#define k_headsets 4                      // one for each port of the console
-#define k_frames_per_transfer 8           // a frame of a transfer is a millisecond of voice
-#define k_shortest_packet 10              // ms
-#define k_idle_1 1                        // s_voice_stream::idle
-#define k_idle_2 2
+#define k_frames_per_transfer k_isochronous_packets_most     // a frame is a millisecond of voice
+#define k_shortest_packet 10              // milliseconds of voice
+#define k_idle_1 1                        // s_voice_stream::idle: the first transfer is not under way
+#define k_idle_2 2                        // the second one is not
 #define k_sample_bytes 2
-#define k_type_index_microphone 0         // places of the public types in the table of the driver
+#define k_type_index_microphone 0         // places of the device types in s_driver::types
 #define k_type_index_earphone 1
 #define k_type_index_wide_microphone 2
+#define k_subclass_ordinary 0             // s_interface_descriptor::subclass of a headset
+#define k_subclass_wide 1
 
-// Requests of the headset itself: number 3, the index says which setting.
+// The request with which a headset gets a setting (k_setup_vendor). The index says which setting, the value is the setting.
 #define k_headset_set 3
 #define k_setting_rate 0
 #define k_setting_option 1
-#define k_setting_rate_value 0x100        // and the place in g_voice_rates
+#define k_setting_rate_value 0x100        // plus the place in g_voice_rates
 
 #define k_headset_not_connected HRESULT_FROM_WIN32(ERROR_DEVICE_NOT_CONNECTED)
 
-// c_communicator::get_info, first number: which way the packets go
+// s_communicator_info::kind
 #define k_info_gives_packets 9            // a microphone
 #define k_info_takes_packets 5            // an earphone
 // c_communicator::get_status
@@ -57,11 +60,12 @@ extern const s_voice_rate g_voice_rates[k_rate_count];
 #define k_packet_data_underrun (k_condition_data_underrun << 12)
 #define k_packet_bytes 0xfff
 
-// in dsound: tell the title that a packet was taken, and that it is through
+// In the sound library. The first one notes in a packet that it is under way. The second one ends it: puts the number of bytes and the
+// status where the title wants them, and calls the title's callback or, if there is none, signals the event in packet->context.
 void __stdcall sound_packet_begin(const s_media_packet *packet);
 void __stdcall sound_packet_finish(const s_media_packet *packet, dword done, void *callback, void *context, dword status);
 
-// Adds one to a number that several threads or interrupts change, in one step; returns the new number.
+// Adds one to a number and returns the new number. This is one step, so that other threads and interrupts may do the same.
 inline long increment(long *number)
 {
 	__asm
@@ -73,7 +77,19 @@ inline long increment(long *number)
 	}
 }
 
-struct s_short_request            // 0x1c bytes: for the isochronous endpoints
+// Subtracts one in the same way and returns the new number.
+inline long decrement(long *number)
+{
+	__asm
+	{
+		mov eax, 0xffffffff
+		mov ecx, number
+		xadd [ecx], eax
+		dec eax
+	}
+}
+
+struct s_short_request            // the first 0x1c bytes of an s_request, enough for the isochronous endpoints
 {
 	byte size;                    // 0x0
 	byte function;                // 0x1
@@ -84,17 +100,18 @@ struct s_short_request            // 0x1c bytes: for the isochronous endpoints
 	void *endpoint;               // 0x10
 	union
 	{
-		struct { byte address; byte number; word packet_size; word repeat; } open;    // 0x14
+		struct { byte device_address; byte endpoint_address; word packet_size; word repeat; } open;    // 0x14
 		struct { dword frame; dword at_once; } start;
 		struct { byte delay; s_isochronous_buffer *buffer; } attach;
 	};
 };
 CHECK_SIZE(s_short_request, 0x1c);
 
+// Fills the head of a request for an isochronous endpoint, without a callback.
 #define SET_SHORT(r, function_) \
 	((r)->size = sizeof(s_short_request), (r)->function = (function_), (r)->done = 0, (r)->context = 0)
 
-// Takes one of the two transfers that is not under way; 0 if both are.
+// Takes one of the two transfers that is not under way and marks it as busy; 0 if both are under way.
 __forceinline s_voice_transfer *idle_transfer(c_communicator *communicator)
 {
 	if (communicator->stream->idle & k_idle_1)
@@ -112,91 +129,83 @@ __forceinline s_voice_transfer *idle_transfer(c_communicator *communicator)
 
 void __stdcall headset_voice_transfer_done(void *result, void *context);
 
-// volatile only for the compiler (docs/STEERED.md)
-struct s_isochronous_result { dword condition; dword count; volatile word status[8]; };
+// The same record as in ohci_isochronous.cpp. Volatile only for the compiler (docs/STEERED.md).
+struct s_isochronous_result { dword condition; dword count; volatile word status[k_isochronous_packets_most]; };
 CHECK_SIZE(s_isochronous_result, 0x18);
 
-struct s_wave_format { word format; word channels; dword samples_per_second; };
+struct s_wave_format { word format; word channels; dword samples_per_second; };     // the beginning of Windows' WAVEFORMATEX
 CHECK_SIZE(s_wave_format, 0x8);
 
-// Takes one off in the same way; returns the new number.
-inline long decrement(long *number)
-{
-	__asm
-	{
-		mov eax, 0xffffffff
-		mov ecx, number
-		xadd [ecx], eax
-		dec eax
-	}
-}
-
+// The compiler makes a start-up function for each array, with these names.
 // @symbol _$E1 0x41130f
 // @symbol _$E3 0x41133f
 c_communicator g_microphones[k_headsets];
 c_communicator g_earphones[k_headsets];
 
-// Makes the list of free voice streams, one for each communicator that may be open. It does not check whether it got the memory.
+// Allocates the voice streams, one for each communicator that may be open, and links them into the free list. It does not check
+// whether there was memory.
 // @retail 0x4096f6
-void __stdcall headset_allocate_voice_streams(dword inputs, dword outputs)
+void __stdcall headset_allocate_voice_streams(dword microphones, dword earphones)
 {
 	s_voice_stream *streams;
-	dword count = inputs + outputs;
+	dword count = microphones + earphones;
 	if (count)
-		streams = (s_voice_stream *)ExAllocatePoolWithTag(count * sizeof(s_voice_stream), 'kwah');
+		streams = (s_voice_stream *)ExAllocatePoolWithTag(count * sizeof(s_voice_stream), k_pool_tag_headsets);
 	g_free_voice_streams = 0;
 	for (dword i = 0; i < count; i++)
 	{
 		streams[i].next = g_free_voice_streams;
 		g_free_voice_streams = &streams[i];
 	}
-	g_microphones_left = (word)inputs;
+	g_microphones_left = (word)microphones;
 	memset(&g_headset_open_counts, 0, sizeof(g_headset_open_counts));
-	g_earphones_left = (word)outputs;
+	g_earphones_left = (word)earphones;
 }
 
-// Driver start of the headsets: at most four microphones, ordinary and wide ones together, and four earphones. It is the driver of two
-// classes and is called for both; the second call does nothing.
+// Driver start of the headsets: works out how many microphones and earphones may be open at a time, at most four of each,
+// reports what they need of USB and allocates their voice streams. Ordinary and wide microphones count together. Two drivers
+// have this start; the second call does nothing.
 // @retail 0x40975d
 void __stdcall headset_start(c_needs *needs)
 {
 	if (g_communicators_started)
 		return;
 	g_communicators_started = 1;
-	dword inputs, outputs;
+	dword microphones, earphones;
 	if (needs->no_preallocation())
-		inputs = outputs = k_headsets;
+		microphones = earphones = k_headsets;
 	else
 	{
-		dword both = needs->preallocated_count(g_wide_microphone_type);
-		inputs = needs->preallocated_count(g_microphone_type);
-		outputs = needs->preallocated_count(g_earphone_type);
-		inputs += both;
-		if (inputs > k_headsets)
-			inputs = k_headsets;
-		if (outputs > k_headsets)
-			outputs = k_headsets;
+		dword wide_microphones = needs->preallocated_count(&g_wide_microphone_type);
+		microphones = needs->preallocated_count(&g_microphone_type);
+		earphones = needs->preallocated_count(&g_earphone_type);
+		microphones += wide_microphones;
+		if (microphones > k_headsets)
+			microphones = k_headsets;
+		if (earphones > k_headsets)
+			earphones = k_headsets;
 	}
-	g_communicator_need.count = (byte)inputs;
+	g_communicator_need.count = (byte)microphones;
 	needs->add_need(&g_communicator_need);
-	g_communicator_need.count = (byte)outputs;
+	g_communicator_need.count = (byte)earphones;
 	needs->add_need(&g_communicator_need);
-	headset_allocate_voice_streams(inputs, outputs);
+	headset_allocate_voice_streams(microphones, earphones);
 }
 
-// Driver attach: an interface of a headset, either the microphone or the earphone, whichever isochronous endpoint it has. Refuses unknown
-// subclasses, a wide earphone, and what sits in the second socket of a controller.
+// Driver attach: accepts one interface of a headset. It is a microphone if it has an isochronous endpoint to the console, or
+// else an earphone if it has one from the console. Refuses unknown subclasses, a wide earphone, and a headset in the second
+// socket of a gamepad.
 // @retail 0x4104a8
 void __stdcall headset_attach(c_node *node)
 {
-	dword port = node->get_slot();
+	dword port = node->get_slot();        // in the first socket the slot is the port
 	if (port < k_slot_second_socket)
 	{
 		dword wide;
 		s_interface_descriptor *descriptor = (s_interface_descriptor *)node->get_interface_descriptor();
-		if (descriptor->subclass == 0)
+		if (descriptor->subclass == k_subclass_ordinary)
 			wide = 0;
-		else if (descriptor->subclass == 1)
+		else if (descriptor->subclass == k_subclass_wide)
 			wide = 1;
 		else
 		{
@@ -225,7 +234,7 @@ void __stdcall headset_attach(c_node *node)
 		communicator->connected = 1;
 		node->set_extension(communicator);
 		communicator->node = node;
-		communicator->number = endpoint->address;
+		communicator->endpoint_address = endpoint->address;
 		communicator->packet_size = endpoint->packet_size;
 		node->set_type_index(communicator->input ? wide ? k_type_index_wide_microphone : k_type_index_microphone : k_type_index_earphone);
 		node->attach_done(0);
@@ -234,50 +243,50 @@ void __stdcall headset_attach(c_node *node)
 		node->attach_done(k_usb_not_supported);
 }
 
-// One more user; returns their number.
+// Counts one more user of the communicator and returns how many there are now.
 // @retail 0x41058f
 dword __stdcall c_communicator::add_reference()
 {
 	return increment(&references);
 }
 
-// Whether the packets come from the communicator or go to it, and the bytes of the smallest packet, 10 ms: info[1] for one that takes
-// packets, info[2] for one that gives them. It must be open.
+// Tells the title whether the communicator gives or takes packets, and the size of the smallest one, 10 ms of voice. Always
+// returns 0. The communicator must be open.
 // @retail 0x4105ab
-long __stdcall c_communicator::get_info(dword *info)
+long __stdcall c_communicator::get_info(s_communicator_info *info)
 {
 	if (input)
 	{
-		info[0] = k_info_gives_packets;
-		info[2] = stream->frame_size * k_shortest_packet;
-		info[1] = 0;
+		info->kind = k_info_gives_packets;
+		info->smallest_out = stream->frame_size * k_shortest_packet;
+		info->smallest_in = 0;
 	}
 	else
 	{
-		info[0] = k_info_takes_packets;
-		info[1] = stream->frame_size * k_shortest_packet;
-		info[2] = 0;
+		info->kind = k_info_takes_packets;
+		info->smallest_in = stream->frame_size * k_shortest_packet;
+		info->smallest_out = 0;
 	}
-	info[3] = 0;
+	info->unknown_0c = 0;
 	return 0;
 }
 
-// A method that communicators do not have.
+// Stands for a method that communicators do not have.
 // @retail 0x4105f6
 long __stdcall c_communicator::not_supported()
 {
 	return E_NOTIMPL;
 }
 
-// A method that has nothing to do here; succeeds.
+// Does nothing and succeeds: stands for a method that has no work here.
 // @retail 0x4105fe
 long __stdcall c_communicator::do_nothing()
 {
 	return 0;
 }
 
-// Whether another packet can be queued: k_can_give_packet for a microphone, k_can_take_packet for an earphone, 0 if the queue is full or the
-// headset is gone.
+// Tells the title whether another packet can be queued: `status` gets k_can_give_packet for a microphone or k_can_take_packet
+// for an earphone, or 0 if the queue is full or the communicator is not open any more. Always returns 0.
 // @retail 0x410603
 long __stdcall c_communicator::get_status(dword *status)
 {
@@ -290,9 +299,10 @@ long __stdcall c_communicator::get_status(dword *status)
 	return 0;
 }
 
-// Tells the headset a setting. `irql` is what the caller had before he raised it: waiting for the answer needs that. The headset may be
-// taken out meanwhile; headset_detach has then left the removal to this function.
-// SEND_SETTING leaves the function that uses it with an error if the headset is not there. (A macro for that reason.)
+// The body of set_rate and set_option: sends a setting to the headset and waits until that is over. `after` is a statement that
+// may change `status` then. The caller has raised the interrupt level from `irql`; during the wait it is `irql` again. If the
+// headset is taken out meanwhile, headset_detach leaves the end of the removal to this code. (A macro, because it returns from
+// the function that uses it.)
 #define SEND_SETTING(value, setting, after) \
 	if (!connected) \
 		return k_headset_not_connected; \
@@ -303,7 +313,7 @@ long __stdcall c_communicator::get_status(dword *status)
 	{ \
 		busy = 1; \
 		KfLowerIrql(irql); \
-		SET_CONTROL(&request, 0, 0, 0, 0, 0, 0, k_setup_vendor | k_setup_interface, k_headset_set, value, setting, 0); \
+		SET_CONTROL_NO_DATA(&request, 0, 0, k_setup_vendor | k_setup_interface, k_headset_set, value, setting); \
 		status = node->send_request(&request); \
 		SET_CLOSE_CONTROL(&request, 0, 0); \
 		node->send_request(&request); \
@@ -321,14 +331,15 @@ long __stdcall c_communicator::get_status(dword *status)
 	} \
 	return HRESULT_FROM_WIN32(usb_win32_error(status));
 
-// Tells the headset its sample rate, a place in g_voice_rates. If the headset refuses 16000 Hz, that is no error.
+// Tells the headset its sample rate, a place in g_voice_rates. Returns an HRESULT. For 16000 Hz it is a success even if the
+// headset refuses the setting.
 // @retail 0x410646
 long c_communicator::set_rate(byte rate, KIRQL irql)
 {
 	SEND_SETTING(k_setting_rate_value | rate, k_setting_rate, if (rate == k_rate_16000) status = 0;)
 }
 
-// Changes setting 1 of the headset; what the setting means does not show here. Opening a headset sets it to 0.
+// Changes setting 1 of the headset. What it means does not show here; headset_create sets it to 0. Returns an HRESULT.
 // @retail 0x410755
 long c_communicator::set_option(byte value, KIRQL irql)
 {
@@ -362,14 +373,15 @@ s_packet_entry *s_packet_list::take_first()
 	return 0;
 }
 
-// Takes a voice stream with places for `count` packets, opens the isochronous endpoint and starts it at once; without packets it gives
-// nothing to the controller. If memory or the endpoint fails, the stream is given back. There must be a free one: that is not checked
-// here, headset_create has counted them.
+// Opens the stream of a communicator, with entries for `count` packets, and starts its isochronous endpoint. That runs from now
+// on, though there is nothing to move until the first packet comes. `rate` is a place in g_voice_rates. Returns an HRESULT;
+// after a failure the voice stream is free again. It does not check that there is a free one, because headset_create has
+// counted them.
 // @retail 0x41088c
 long c_communicator::open_stream(dword count, dword rate)
 {
 	dword size = count * sizeof(s_packet_entry);
-	s_packet_entry *entries = (s_packet_entry *)ExAllocatePoolWithTag(size, 'kwah');
+	s_packet_entry *entries = (s_packet_entry *)ExAllocatePoolWithTag(size, k_pool_tag_headsets);
 	if (entries == 0)
 		return HRESULT_FROM_WIN32(ERROR_OUTOFMEMORY);
 	memset(entries, 0, size);
@@ -387,7 +399,7 @@ long c_communicator::open_stream(dword count, dword rate)
 	opened->transfers[1].bit = k_idle_2;
 	s_short_request request;
 	SET_SHORT(&request, k_usb_open_isochronous);
-	request.open.number = number;
+	request.open.endpoint_address = endpoint_address;
 	request.open.packet_size = packet_size;
 	request.open.repeat = 0;
 	long status = node->send_request((s_request *)&request);
@@ -400,7 +412,7 @@ long c_communicator::open_stream(dword count, dword rate)
 	}
 	opened->endpoint = request.endpoint;
 	s_short_request start;
-	SET_SHORT(&start, k_usb_start);
+	SET_SHORT(&start, k_usb_start_isochronous);
 	start.endpoint = opened->endpoint;
 	start.start.frame = 0;
 	start.start.at_once = 1;
@@ -409,15 +421,16 @@ long c_communicator::open_stream(dword count, dword rate)
 	return 0;
 }
 
-// Hands the waiting packets to the controller, up to k_frames_per_transfer ms in each transfer, as long as there are packets and one of the
-// two transfers is idle. A transfer has data of one packet; a frame at its end that goes on in the next packet makes it go through the
-// block of the stream. If there is no next packet, an earphone gets silence for the rest of the frame.
+// Hands packets that wait to the controller, as long as one of the two transfers is idle. Each transfer has up to
+// k_frames_per_transfer frames, all from one packet. Only its last frame may go on in the next packet; then the transfer is
+// split, and all of it goes through the block of the stream. For an earphone the data of the two packets is put together there,
+// with silence if no other packet waits. For a microphone headset_voice_transfer_done copies the data to the two packets.
 // @retail 0x4109de
 void c_communicator::fill_transfers()
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	s_isochronous_buffer buffer;
-	s_voice_transfer *transfer = 0;       // as in idle_transfer; with a call of it here the code is not the same
+	s_voice_transfer *transfer = 0;       // the same as idle_transfer; it is written out here only for the compiler
 	if (stream->idle & k_idle_1)
 	{
 		stream->idle &= ~k_idle_1;
@@ -431,6 +444,7 @@ void c_communicator::fill_transfers()
 	buffer.done = headset_voice_transfer_done;
 	while (transfer != 0)
 	{
+		// the next packet; if none waits the transfer stays idle
 		s_packet_entry *packet = stream->waiting.first;
 		if (packet == 0)
 		{
@@ -460,7 +474,8 @@ void c_communicator::fill_transfers()
 			transfer->length += buffer.lengths[i];
 			if (transfer->length > packet->size)
 			{
-				stream->rest = transfer->length - packet->size;
+				// this frame goes on in the next packet
+				stream->next_bytes = transfer->length - packet->size;
 				transfer->length = packet->size;
 				transfer->split = 1;
 				if (!input)
@@ -474,7 +489,7 @@ void c_communicator::fill_transfers()
 			}
 		}
 		while (i < k_frames_per_transfer);
-		// The packet: moves on by what this transfer has of it, and leaves the list after its last one.
+		// `data` and `size` of the packet move on by what this transfer takes. After its last transfer the packet leaves the list.
 		packet->size -= transfer->length;
 		buffer.context = transfer;
 		buffer.count = i;
@@ -482,7 +497,7 @@ void c_communicator::fill_transfers()
 		packet->data += transfer->length;
 		if (transfer->last)
 			stream->waiting.take_first();
-		// A frame that crosses into the next packet: takes the missing bytes from there.
+		// A split transfer goes through the block. The rest of its last frame comes from the next packet, which gets shorter by that.
 		if (transfer->split)
 		{
 			s_voice_stream *voice = stream;
@@ -493,16 +508,16 @@ void c_communicator::fill_transfers()
 				voice->next_packet = next;
 				voice->next_data = next->data;
 				if (!input)
-					memcpy(voice->block + transfer->length, voice->next_data, voice->rest);
-				next->data = voice->next_data + voice->rest;
-				next->size -= voice->rest;
+					memcpy(voice->block + transfer->length, voice->next_data, voice->next_bytes);
+				next->data = voice->next_data + voice->next_bytes;
+				next->size -= voice->next_bytes;
 			}
 			else
 			{
 				voice->next_packet = 0;
 				voice->next_data = 0;
 				if (!input)
-					memset(voice->block + transfer->length, 0, voice->rest);
+					memset(voice->block + transfer->length, 0, voice->next_bytes);
 			}
 		}
 		// to the controller
@@ -517,34 +532,35 @@ void c_communicator::fill_transfers()
 	KfLowerIrql(irql);
 }
 
-// A transfer is through. For a microphone the data is put in order first: a frame that came short is filled up with its last sample, an
-// empty one with silence, and what went through the block is copied to its packets. Then the bytes are added to what the packets count as
-// completed; if this was the last transfer of its packet, the packet goes back to the title, always as a success. As long as the
-// communicator is open, the next packets are handed over.
+// Takes back a transfer that is done. The voice of a microphone is mended first: a frame that came short is filled up with its
+// last sample, an empty one with silence, and what went through the block is copied to its packets. Then the bytes are added to
+// what the packets count as completed. If the transfer had the end of its packet, the packet goes back to the title, always as a
+// success. As long as the communicator is open, fill_transfers goes on with the next packets.
 // @retail 0x410c10
-void __stdcall headset_voice_transfer_done(void *result_, void *context)
+void __stdcall headset_voice_transfer_done(void *transfer_result, void *context)
 {
-	s_isochronous_result *result = (s_isochronous_result *)result_;
+	s_isochronous_result *result = (s_isochronous_result *)transfer_result;
 	s_voice_transfer *transfer = (s_voice_transfer *)context;
 	s_packet_entry *packet = transfer->packet;
 	c_communicator *communicator = transfer->owner;
 	s_voice_stream *stream = communicator->stream;
-	signed char period = stream->period;
-	if (period)
-		period--;
+	signed char extra_phase = stream->period;     // the phase of the frame that has a sample more, 0 = none has
+	if (extra_phase)
+		extra_phase--;
 	if (communicator->input)
 	{
 		byte *data = transfer->split ? stream->block : transfer->data;
 		for (dword i = 0; i < result->count; i++)
 		{
-			long size = stream->frame_size;
-			if (period && transfer->phase + i == period)
+			long size = stream->frame_size;        // what the frame should have
+			if (extra_phase && transfer->phase + i == extra_phase)
 				size += k_sample_bytes;
 			word status = result->status[i];
 			if ((status & k_packet_condition) == k_packet_data_underrun)
 			{
 				if (status & k_packet_bytes)
 				{
+					// it came short: the last sample again and again
 					dword got = result->status[i]; got &= k_packet_bytes;
 					size -= got;
 					size = (dword)size >> 1;      // from here on in samples
@@ -565,21 +581,22 @@ void __stdcall headset_voice_transfer_done(void *result_, void *context)
 			}
 			else
 				data += size;
-			// The headset had the frame with one sample more earlier or later than expected: counts from there.
-			if (period && (result->status[i] & k_packet_condition) == k_packet_data_overrun)
-				stream->phase += (signed char)(period - transfer->phase - i);
+			// More bytes than were asked for: this frame has the extra sample, and not the one that was expected to have it. `phase` is moved so
+			// that the next extra sample is expected stream->period frames after this one.
+			if (extra_phase && (result->status[i] & k_packet_condition) == k_packet_data_overrun)
+				stream->phase += (signed char)(extra_phase - transfer->phase - i);
 		}
 		if (transfer->split)
 		{
 			memcpy(transfer->data, stream->block, transfer->length);
 			if (stream->next_packet != 0)
-				memcpy(stream->next_data, stream->block + transfer->length, stream->rest);
+				memcpy(stream->next_data, stream->block + transfer->length, stream->next_bytes);
 		}
 	}
 	if (packet->bytes_completed != 0)
 		*packet->bytes_completed += transfer->length;
 	if (transfer->split && stream->next_packet != 0 && stream->next_packet->bytes_completed != 0)
-		*stream->next_packet->bytes_completed += stream->rest;
+		*stream->next_packet->bytes_completed += stream->next_bytes;
 	dword last = transfer->last;
 	stream->idle |= transfer->bit;
 	if (last != 0)
@@ -595,8 +612,9 @@ void __stdcall headset_voice_transfer_done(void *result_, void *context)
 		communicator->fill_transfers();
 }
 
-// Gives all packets back to the caller with E_ABORT and 0 bytes: first one that has left the list of waiting packets already, because its
-// last transfer is under way, then those that wait. (Of two such packets only one comes back.)
+// Gives packets back to the title with E_ABORT and 0 bytes: all that wait, and before them one whose last transfer is under
+// way, because that packet is not in the list any more. As in the original only one such packet comes back, even if there are
+// two.
 // @retail 0x410df6
 void c_communicator::return_packets()
 {
@@ -613,9 +631,10 @@ void c_communicator::return_packets()
 	}
 }
 
-// Queues a packet of voice: a microphone fills the packet `out`, an earphone plays the packet `in`; the other one is not looked at. The
-// title hears of the end through the packet and the callback. If the communicator is not open or all places are taken, the packet comes
-// back at once with E_FAIL, and the result says why.
+// Queues a packet of voice for the title: a microphone fills the packet `out`, an earphone plays the packet `in`; the other
+// parameter is not used. When the packet is done, sound_packet_finish tells the title. Returns 0, k_headset_not_connected if the
+// communicator is not open, or the HRESULT of ERROR_BUSY if the queue is full. After such an error sound_packet_finish is called
+// at once, with E_FAIL.
 // @retail 0x410e77
 long __stdcall c_communicator::queue_packet(const s_media_packet *in, const s_media_packet *out)
 {
@@ -643,12 +662,15 @@ done:
 	return result;
 }
 
-// Opens a headset direction with one of the eight sample rates; without a format with 16000 Hz. Both directions of a headset must have the
-// same one, but a wide microphone stands alone. A rate that is not in the table or not allowed is not refused here: the headset gets its
-// number, k_rate_none, and has to refuse it. After a failure `out` is 0, or is not written if the reason is found at the beginning or the
-// rates differ. (In that last case the count of open directions stays one too high.)
+// Opens one direction of a headset. `format` gives the sample rate; without it that is 16000 Hz. Both directions of a headset
+// must have the same rate; a wide microphone has its own. Returns an HRESULT. After a failure `out` is 0, but it is not written
+// if as many as possible are open already, if the headset has the other kind of microphone, or if the two rates differ.
+// Oddities, as in the original: a rate that is not in the table or not allowed becomes k_rate_none, which is sent to the headset
+// like any other. If the headset does not refuse it, open_stream reads behind the end of g_voice_rates. If the two rates differ,
+// the count of open directions stays one too high. A wide microphone is not counted when it is opened, but the count goes down
+// when it is closed, and also when its rate or its stream cannot be set up.
 // @retail 0x410f0c
-long __stdcall headset_create(void *type, dword port, dword count, const s_wave_format *format, c_communicator **out)
+long __stdcall headset_create(s_device_type *type, dword port, dword count, const s_wave_format *format, c_communicator **out)
 {
 	c_communicator *communicator = 0;
 	long result;
@@ -656,7 +678,7 @@ long __stdcall headset_create(void *type, dword port, dword count, const s_wave_
 	byte allowed = k_rates_ordinary;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	// which one it is, and whether another one may be open
-	if (type == g_microphone_type || type == g_wide_microphone_type)
+	if (type == &g_microphone_type || type == &g_wide_microphone_type)
 	{
 		if (g_microphones_left == 0)
 		{
@@ -664,7 +686,7 @@ long __stdcall headset_create(void *type, dword port, dword count, const s_wave_
 			return HRESULT_FROM_WIN32(ERROR_OUTOFMEMORY);
 		}
 		communicator = &g_microphones[port];
-		if (type == g_wide_microphone_type)
+		if (type == &g_wide_microphone_type)
 		{
 			if (!communicator->wide)
 			{
@@ -679,7 +701,7 @@ long __stdcall headset_create(void *type, dword port, dword count, const s_wave_
 			return k_headset_not_connected;
 		}
 	}
-	else if (type == g_earphone_type)
+	else if (type == &g_earphone_type)
 	{
 		if (g_earphones_left == 0)
 		{
@@ -710,7 +732,7 @@ long __stdcall headset_create(void *type, dword port, dword count, const s_wave_
 	{
 		if (communicator->connected)
 		{
-			// The rate: the first direction sets it, the second one must have the same.
+			// The rate: the first direction sets it, the second one must have the same. A wide microphone sets its own and is not counted.
 			if (communicator->wide)
 				result = communicator->set_rate(rate, irql);
 			else if (g_headset_open_counts[port])
@@ -763,8 +785,9 @@ long __stdcall headset_create(void *type, dword port, dword count, const s_wave_
 	return result;
 }
 
-// The isochronous endpoint is closed: gives the packets back that have not been played or filled. If the headset was taken out, its removal
-// is complete now; if a thread waits in close(), it is woken.
+// Goes on with the closing of a stream when its isochronous endpoint is closed: gives back the packets that are not done, see
+// return_packets for the exception. If the headset was taken out, this ends its removal. If a thread waits in close(), it is
+// woken.
 // @retail 0x4110c7
 void __stdcall headset_communicator_closed(s_request *, void *context)
 {
@@ -792,10 +815,10 @@ void __stdcall headset_communicator_closed(s_request *, void *context)
 	communicator->closing = 0;
 }
 
-// Public entry: opens a headset direction and sets its callback. `count` is how many packets may wait at a time. After a failure `out` has
-// nothing to use, see headset_create.
+// Opens one direction of a headset for the title, see headset_create, and notes the title's callback, which is called for each
+// packet that is done. `count` is how many packets may be queued at a time. Returns an HRESULT.
 // @retail 0x411143
-long __stdcall headset_open(void *type, dword port, dword count, const s_wave_format *format, void *callback, void *context, c_communicator **out)
+long __stdcall headset_open(s_device_type *type, dword port, dword count, const s_wave_format *format, void *callback, void *context, c_communicator **out)
 {
 	long result = headset_create(type, port, count, format, out);
 	if (result >= 0)
@@ -807,8 +830,8 @@ long __stdcall headset_open(void *type, dword port, dword count, const s_wave_fo
 	return result;
 }
 
-// Begins to close the stream: takes no more packets and closes the endpoint; a second call only does the first of the two.
-// headset_communicator_closed does the rest.
+// Begins to close the stream: takes no more packets and closes the endpoint, unless that has begun already. Then
+// headset_communicator_closed goes on.
 // @retail 0x411173
 void c_communicator::begin_close()
 {
@@ -825,7 +848,8 @@ void c_communicator::begin_close()
 	}
 }
 
-// Closes the stream, waits for that and frees it. If the headset was taken out, the endpoint may be closed already, or is being closed.
+// Closes the stream, waits until that is over and frees it. If the headset was taken out, the endpoint is closed already or is
+// just being closed.
 // @retail 0x4111ce
 void c_communicator::close()
 {
@@ -854,8 +878,9 @@ void c_communicator::close()
 	stream = 0;
 }
 
-// Driver detach: the headset was taken out. If it is open, its stream is closed, and headset_communicator_closed completes the removal; if a
-// setting is being sent, set_rate or set_option does that; otherwise it is complete at once.
+// Driver detach: takes back one direction of a headset that was taken out. If it is open, its stream is closed first, and
+// headset_communicator_closed ends the removal. If a thread is in the middle of closing it or of changing a setting,
+// headset_communicator_closed, set_rate or set_option ends the removal. Otherwise it ends here.
 // @retail 0x411295
 void __stdcall headset_detach(c_node *node)
 {
@@ -873,7 +898,8 @@ void __stdcall headset_detach(c_node *node)
 	}
 }
 
-// One user less; the last one closes it. Returns how many are left.
+// Counts one user of the communicator less and returns how many are left. When the last one is gone, this closes the
+// communicator.
 // @retail 0x4112dc
 dword __stdcall c_communicator::release()
 {

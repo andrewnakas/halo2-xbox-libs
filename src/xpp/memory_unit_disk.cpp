@@ -1,16 +1,17 @@
-// Memory units: the disk requests of the kernel. They come in through memory_unit_queue_request; when their turn comes, the kernel calls
-// memory_unit_start_request, which hands them to memory_unit_control or memory_unit_read_write.
-// The unit can write only whole erase blocks. A write that does not begin and end with one goes through memory_unit_begin_partial_write:
-//   memory_unit_partial_write_step   it covers parts of a first and a last block (the whole blocks between them are written before)
-//   memory_unit_small_write_step     it lies inside one block
-// Both read what has to stay of the block into the shared block g_unit_globals.block and then write the whole block. There is only one
-// shared block, so these writes stand in the list g_unit_globals.waiting, and the first of them has it.
+// Memory units: the disk requests of the kernel. They come in through memory_unit_queue_request. When it is the turn of one, the
+// kernel calls memory_unit_start_request, which hands it to memory_unit_control or memory_unit_read_write.
+// A memory unit can write only whole erase blocks. So a write is cut up: the whole blocks in it are written first, then the part
+// of a block at each end. For such a part the rest of its block is read into the shared block, g_unit_globals.block, and then the
+// block is written as a whole. memory_unit_begin_partial_write starts one of these two:
+//   memory_unit_partial_write_step   the write has a part of a first block, of a last block, or of both
+//   memory_unit_small_write_step     the write lies inside one block, and there is something to keep in front of it and behind it
+// There is only one shared block. The writes that need it are in the list g_unit_globals.waiting, and the first of them has it.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 #include "layout_checks.h"
 
-// Exchanges the two bytes of a word.
+// Returns the two bytes of a word in reverse order.
 __forceinline word swap_word(word value)
 {
 	word swapped;
@@ -19,7 +20,7 @@ __forceinline word swap_word(word value)
 	return swapped;
 }
 
-struct s_capacity                 // as the unit sends it, high byte first
+struct s_capacity                 // as the memory unit sends it, high byte first
 {
 	dword last_block;
 	word blocks_per_erase_block;
@@ -27,47 +28,41 @@ struct s_capacity                 // as the unit sends it, high byte first
 };
 CHECK_SIZE(s_capacity, 0x8);
 
-struct s_verify { LARGE_INTEGER offset; dword length; };
-CHECK_SIZE(s_verify, 0x10);
-
 #define k_mark_bytes sizeof(k_corrupt_mark)
 #define k_mark_words (k_mark_bytes / sizeof(dword))
 #define MARK ((const dword *)k_corrupt_mark)
 #define k_fail_text 'LIAF'                // "FAIL" in memory
-#define k_protection_unknown 0xffffffff
-
+#define k_protection_unknown 0xffffffff   // the protection of the memory was not changed
 
 #define k_sector_offset (k_sector_bytes - 1)
 #define k_sector_shift 12
-#define k_erase_block_default 0x2000      // if the unit does not say
-#define k_erase_block_most 0x4000         // larger ones are not supported. The shared block has 0x3000 bytes: at least a sector is new
+#define k_erase_block_default 0x2000      // if the memory unit does not say
 #define k_partition_most 0x100000000      // the offsets have 32 bits
 
 #define k_read_write_time 8               // transfer.timeout_10ms: 80 ms
 #define k_capacity_time 10                // 100 ms
-#define k_verify_time 100                 // 1 s, for each whole 64 KB; a smaller range gets no time at all
+#define k_verify_time 100                 // 1 s for each whole 64 KB. As in the original a smaller range gets no time at all
 
-#define k_io_complete_address 0x80        // s_io_stack::flags: buffer_offset is an address and not an offset in the caller's buffer
-
-// Steps of a partial write, in the high four bits of s_unit::flags (k_unit_state). Each is the one that is going on.
-#define k_step 0x10000000
-#define k_step_waits (1 * k_step)           // for the shared block
+// Steps of a partial write: a number in the high four bits of s_unit::flags (k_unit_step), the step that is going on.
+#define k_one_step 0x10000000
+#define k_step_waits (1 * k_one_step)           // for the shared block
 // of memory_unit_partial_write_step
-#define k_ends_read_first (2 * k_step)      // what stands in front of the data in the first block
-#define k_ends_write_first (3 * k_step)
-#define k_ends_read_last (4 * k_step)       // what stands behind the data in the last block
-#define k_ends_write_last (5 * k_step)
-#define k_ends_done (6 * k_step)
+#define k_ends_read_first (2 * k_one_step)      // what stands in front of the new data in the first block
+#define k_ends_write_first (3 * k_one_step)
+#define k_ends_read_last (4 * k_one_step)       // what stands behind the new data in the last block
+#define k_ends_write_last (5 * k_one_step)
+#define k_ends_done (6 * k_one_step)
 // of memory_unit_small_write_step
-#define k_inside_read_front (2 * k_step)    // what stands in front of the data
-#define k_inside_read_back (3 * k_step)     // what stands behind it
-#define k_inside_write (4 * k_step)
-#define k_inside_done (5 * k_step)
+#define k_inside_read_front (2 * k_one_step)    // what stands in front of the new data
+#define k_inside_read_back (3 * k_one_step)     // what stands behind it
+#define k_inside_write (4 * k_one_step)
+#define k_inside_done (5 * k_one_step)
 
-// Ends a partial write: gives the shared block to the next one, completes the request and has the kernel start the next one.
+// Ends a write that needed the shared block: completes the request, starts the next write that waits for the shared block, and
+// has the kernel start the next request of this memory unit.
 __forceinline void finish_partial_write(s_unit *unit, IRP *irp, s_io_stack *stack, long status)
 {
-	unit->flags &= ~k_unit_state;
+	unit->flags &= ~k_unit_step;
 	RemoveEntryList(g_unit_globals.waiting.Flink);
 	irp->IoStatus.Information = stack->length;
 	irp->IoStatus.Status = status;
@@ -76,8 +71,8 @@ __forceinline void finish_partial_write(s_unit *unit, IRP *irp, s_io_stack *stac
 	IoStartNextPacket(unit->device);
 }
 
-// Sends the command of unit->transfer for the bytes from `offset`; transfer.length tells how many. (The length is read through `unit` only
-// for the compiler.)
+// Sends the command of unit->transfer for transfer.length bytes from `offset` on. (The length is read through `unit` only for the
+// compiler.)
 __forceinline void run_transfer(s_unit *unit, dword offset)
 {
 	s_transfer *transfer = &unit->transfer;
@@ -86,8 +81,9 @@ __forceinline void run_transfer(s_unit *unit, dword offset)
 	memory_unit_run_command(unit);
 }
 
-// Dispatch function: puts a disk request into the queue of the unit and returns STATUS_PENDING. If the unit is gone, the request is
-// completed at once with STATUS_DEVICE_NOT_CONNECTED.
+// Puts a disk request into the queue of the memory unit and returns STATUS_PENDING. If the memory unit was taken out, the
+// request is completed at once, and the result is STATUS_DEVICE_NOT_CONNECTED. The kernel calls this through the table of the
+// driver object.
 // @retail 0x40b676
 long __stdcall memory_unit_queue_request(DEVICE_OBJECT *device, IRP *irp)
 {
@@ -109,7 +105,8 @@ long __stdcall memory_unit_queue_request(DEVICE_OBJECT *device, IRP *irp)
 	return result;
 }
 
-// Completes the current disk request with `status` and starts the next one. After an error it counts as 0 bytes.
+// Completes the current disk request with `status` and has the kernel start the next one. The number of bytes that the request
+// reports is transfer.length, or 0 after an error.
 // @retail 0x40b6d0
 void __stdcall memory_unit_finish_request(s_unit *unit, long status)
 {
@@ -123,8 +120,9 @@ void __stdcall memory_unit_finish_request(s_unit *unit, long status)
 	IoStartNextPacket(unit->device);
 }
 
-// The unit has told its capacity, or has failed to: works out its geometry and answers the request that asked for it. A capacity that makes
-// no sense gives STATUS_UNRECOGNIZED_VOLUME.
+// Completes a request for the geometry or the partition when the capacity of the memory unit has arrived: works out both, notes
+// them for later requests and gives the answer. If the capacity makes no sense, the request ends with STATUS_UNRECOGNIZED_VOLUME;
+// if the command has failed, with its error.
 // @retail 0x40b783
 void __stdcall memory_unit_capacity_read(s_unit *unit, long status)
 {
@@ -142,7 +140,7 @@ void __stdcall memory_unit_capacity_read(s_unit *unit, long status)
 		dword logical_block_bytes = swap_word(capacity->block_bytes);
 		dword erase_block_bytes = swap_word(capacity->blocks_per_erase_block) * logical_block_bytes;
 		dword blocks = memory_unit_swap_dword(capacity->last_block) + 1;
-		qword total = (qword)blocks * logical_block_bytes;
+		qword total = (qword)blocks * logical_block_bytes;     // bytes
 		if (erase_block_bytes == 0)
 			erase_block_bytes = k_erase_block_default;
 		if (memory_unit_is_power_of_two_above_one(logical_block_bytes) && logical_block_bytes <= k_sector_bytes
@@ -152,12 +150,13 @@ void __stdcall memory_unit_capacity_read(s_unit *unit, long status)
 			unit->partition_size.QuadPart = total;
 			unit->erase_block_bytes = erase_block_bytes;
 			unit->block_shift = memory_unit_lowest_bit(logical_block_bytes);
+			// for the kernel an erase block is a track, and there is one on each cylinder
 			unit->geometry.MediaType = FixedMedia;
 			unit->geometry.Cylinders.QuadPart = total / erase_block_bytes;
 			unit->geometry.TracksPerCylinder = 1;
 			unit->geometry.SectorsPerTrack = erase_block_bytes >> k_sector_shift;
 			unit->geometry.BytesPerSector = k_sector_bytes;
-			switch (stack->offset_high)
+			switch (stack->control_code)
 			{
 			case IOCTL_DISK_GET_PARTITION_INFO:
 				{
@@ -187,13 +186,14 @@ void __stdcall memory_unit_capacity_read(s_unit *unit, long status)
 	IoStartNextPacket(unit->device);
 }
 
-// Lets the unit check a range of blocks itself; no data is transferred. The request that asks for it gives the address of the range.
+// Tells the memory unit to check a range of its blocks by itself; no data is moved. The disk request has a pointer to the range,
+// an s_verify.
 // @retail 0x40b969
 void __fastcall memory_unit_verify(s_unit *unit, IRP *irp)
 {
 	s_transfer *transfer = &unit->transfer;
-	s_verify *verify = *(s_verify **)&STACK(irp)->buffer_offset;
-	transfer->command.code[0] = k_scsi_verify;      // without effect, it is cleared below; retail has it as well
+	s_verify *verify = STACK(irp)->verify;
+	transfer->command.code[0] = k_scsi_verify;    // without effect, because it is cleared below; only for the compiler
 	dword block = (dword)(verify->offset.QuadPart >> unit->block_shift);
 	dword blocks = verify->length >> unit->block_shift;
 	transfer->buffer = 0;
@@ -209,9 +209,9 @@ void __fastcall memory_unit_verify(s_unit *unit, IRP *irp)
 	memory_unit_run_command(unit);
 }
 
-// A read is done: completes the request. If a sector carries the mark of memory_unit_mark_corrupt, its data was lost by an earlier write:
-// the mark is overwritten with "FAIL" again and again, and a read that went well ends with STATUS_DATA_ERROR. The caller's memory may be
-// write protected, so that is lifted for the moment.
+// Completes a read. If a sector begins with k_corrupt_mark, its data was lost in an earlier write: the mark is overwritten with
+// the word "FAIL", over and over, and the read ends with STATUS_DATA_ERROR unless it has failed anyway. If the caller's memory is
+// write protected, the protection is lifted for that moment.
 // @retail 0x40b9ea
 void __stdcall memory_unit_read_done(s_unit *unit, long status)
 {
@@ -224,6 +224,7 @@ void __stdcall memory_unit_read_done(s_unit *unit, long status)
 		{
 			if (++i == k_mark_words)
 			{
+				// the whole mark stands here
 				dword old = MmQueryAddressProtect(sector);
 				dword writable = k_protection_unknown;
 				if (status >= 0)
@@ -247,35 +248,37 @@ void __stdcall memory_unit_read_done(s_unit *unit, long status)
 	memory_unit_finish_request(unit, status);
 }
 
-// A step of a write whose first or last erase block is not whole is over with `status`; does the next one. For each of the two blocks:
-// reads the part that is not to be written, then writes the block with that and the new data. A block that is whole is left out. If the
-// old part cannot be read, it is marked as corrupt and written like that; after any other error the request ends with it.
+// Does the next step of a write that has a part of a first or a last erase block. `status` is the result of the step before. For
+// each of the two parts this reads what is to be kept of the block, then writes the block with that and the new data. An end at
+// which the write has only whole blocks is left out. If the old data cannot be read (STATUS_DATA_ERROR), it is marked as
+// corrupt and written like that; any other error ends the request.
 // @retail 0x40bab8
 void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 {
-	dword state = unit->flags & k_unit_state;
+	dword step = unit->flags & k_unit_step;
 	IRP *irp = unit->irp;
 	s_io_stack *stack = STACK(irp);
 	dword offset;
 
 	if (status >= 0)
 	{
-		state += k_step;
-		if (state == k_ends_read_first && !(unit->flags & k_unit_part_first))
-			state = k_ends_read_last;
-		if (state == k_ends_read_last && !(unit->flags & k_unit_part_last))
-			state = k_ends_done;
+		// the next step, without those for an end that has only whole blocks
+		step += k_one_step;
+		if (step == k_ends_read_first && !(unit->flags & k_unit_part_first))
+			step = k_ends_read_last;
+		if (step == k_ends_read_last && !(unit->flags & k_unit_part_last))
+			step = k_ends_done;
 	}
-	else if ((state == k_ends_read_first || state == k_ends_read_last) && status == STATUS_DATA_ERROR)
+	else if ((step == k_ends_read_first || step == k_ends_read_last) && status == STATUS_DATA_ERROR)
 	{
 		memory_unit_mark_corrupt(&unit->transfer);
 		status = 0;
-		state += k_step;
+		step += k_one_step;
 	}
 	else
-		state = k_ends_done;
-	unit->flags = unit->flags & ~k_unit_state | state;
-	switch (state)
+		step = k_ends_done;
+	unit->flags = unit->flags & ~k_unit_step | step;
+	switch (step)
 	{
 	case k_ends_done:
 		finish_partial_write(unit, irp, stack, status);
@@ -284,7 +287,7 @@ void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 		{
 			s_transfer *transfer = &unit->transfer;
 			transfer->buffer = g_unit_globals.block;
-			transfer->length = unit->erase_block_bytes - unit->tail;
+			transfer->length = unit->erase_block_bytes - unit->last_part;
 			transfer->direction = k_unit_direction_in;
 			transfer->command.code[0] = k_scsi_read;
 			offset = stack->offset + stack->length;
@@ -293,32 +296,32 @@ void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 	case k_ends_write_last:
 		{
 			s_transfer *transfer = &unit->transfer;
-			transfer->skip_head = 0;
+			transfer->buffer_from = 0;
 			transfer->direction = k_unit_direction_out | k_unit_shared_ends;
-			transfer->skip_tail = unit->tail;
+			transfer->buffer_to = unit->last_part;
 			transfer->command.code[0] = k_scsi_write;
-			transfer->buffer = (byte *)(stack->buffer_offset - unit->tail + stack->length);
+			transfer->buffer = stack->buffer - unit->last_part + stack->length;
 			transfer->length = unit->erase_block_bytes;
-			offset = stack->offset - unit->tail + stack->length;
+			offset = stack->offset - unit->last_part + stack->length;
 		}
 		break;
 	case k_ends_write_first:
 		{
 			s_transfer *transfer = &unit->transfer;
-			transfer->skip_head = transfer->length;       // as much as was read
+			transfer->buffer_from = transfer->length;    // as much as was read
 			transfer->direction = k_unit_direction_out | k_unit_shared_ends;
-			transfer->skip_tail = unit->erase_block_bytes;
-			transfer->buffer = (byte *)stack->buffer_offset;
+			transfer->buffer_to = unit->erase_block_bytes;
+			transfer->buffer = stack->buffer;
 			transfer->length = unit->erase_block_bytes;
 			transfer->command.code[0] = k_scsi_write;
-			offset = stack->offset - transfer->skip_head;
+			offset = stack->offset - transfer->buffer_from;
 		}
 		break;
 	case k_ends_read_first:
 		{
 			s_transfer *transfer = &unit->transfer;
 			transfer->buffer = g_unit_globals.block;
-			transfer->length = unit->erase_block_bytes - unit->head;
+			transfer->length = unit->erase_block_bytes - unit->first_part;
 			transfer->direction = k_unit_direction_in;
 			transfer->command.code[0] = k_scsi_read;
 			offset = stack->offset - transfer->length;
@@ -330,28 +333,28 @@ void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 	run_transfer(unit, offset);
 }
 
-// A step of a write that lies inside one erase block is over with `status`; does the next one: reads what is before the data, then what is
-// behind it, both into the shared block, and writes the whole block. If an old part cannot be read, it is marked as corrupt and written
-// like that; after any other error the request ends with it.
+// Does the next step of a write that lies inside one erase block. `status` is the result of the step before. The steps read what
+// is in front of the new data, then what is behind it, both into the shared block, and write the whole block. If old data
+// cannot be read (STATUS_DATA_ERROR), it is marked as corrupt and written like that; any other error ends the request.
 // @retail 0x40bc9e
 void __stdcall memory_unit_small_write_step(s_unit *unit, long status)
 {
 	IRP *irp = unit->irp;
-	dword state = unit->flags & k_unit_state;
+	dword step = unit->flags & k_unit_step;
 	s_io_stack *stack = STACK(irp);
 	dword offset;
 	if (status >= 0)
-		state += k_step;
-	else if ((state == k_inside_read_front || state == k_inside_read_back) && status == STATUS_DATA_ERROR)
+		step += k_one_step;
+	else if ((step == k_inside_read_front || step == k_inside_read_back) && status == STATUS_DATA_ERROR)
 	{
 		memory_unit_mark_corrupt(&unit->transfer);
 		status = 0;
-		state += k_step;
+		step += k_one_step;
 	}
 	else
-		state = k_inside_done;
-	unit->flags = unit->flags & ~k_unit_state | state;
-	switch (state)
+		step = k_inside_done;
+	unit->flags = unit->flags & ~k_unit_step | step;
+	switch (step)
 	{
 	case k_inside_done:
 		finish_partial_write(unit, irp, stack, status);
@@ -361,18 +364,18 @@ void __stdcall memory_unit_small_write_step(s_unit *unit, long status)
 			s_transfer *transfer = &unit->transfer;
 			transfer->command.code[0] = k_scsi_write;
 			transfer->direction = k_unit_direction_out | k_unit_shared_ends;
-			transfer->skip_head = unit->erase_block_bytes - unit->head;
-			transfer->skip_tail = unit->erase_block_bytes - unit->tail;
-			transfer->buffer = (byte *)stack->buffer_offset;
+			transfer->buffer_from = unit->erase_block_bytes - unit->first_part;
+			transfer->buffer_to = unit->erase_block_bytes - unit->behind;
+			transfer->buffer = stack->buffer;
 			unit->transfer.length = unit->erase_block_bytes;
-			offset = stack->offset - transfer->skip_head;
+			offset = stack->offset - transfer->buffer_from;
 		}
 		break;
 	case k_inside_read_back:
 		{
 			s_transfer *transfer = &unit->transfer;
 			transfer->buffer = g_unit_globals.block + unit->transfer.length;
-			transfer->length = unit->tail;
+			transfer->length = unit->behind;
 			offset = stack->offset + stack->length;
 		}
 		break;
@@ -382,7 +385,7 @@ void __stdcall memory_unit_small_write_step(s_unit *unit, long status)
 			transfer->direction = k_unit_direction_in;
 			transfer->command.code[0] = k_scsi_read;
 			transfer->buffer = g_unit_globals.block;
-			dword part = unit->erase_block_bytes - unit->head;
+			dword part = unit->erase_block_bytes - unit->first_part;
 			unit->transfer.length = part;
 			offset = stack->offset - part;
 		}
@@ -393,13 +396,13 @@ void __stdcall memory_unit_small_write_step(s_unit *unit, long status)
 	run_transfer(unit, offset);
 }
 
-// Asks the unit for its capacity and returns STATUS_PENDING; memory_unit_capacity_read completes the request.
-// STATUS_INSUFFICIENT_RESOURCES if there is no memory for the answer.
+// Asks the memory unit for its capacity and returns STATUS_PENDING; memory_unit_capacity_read then completes the request.
+// Returns STATUS_INSUFFICIENT_RESOURCES if there is no memory for the answer. The second parameter is not used.
 // @retail 0x40be19
 long __fastcall memory_unit_read_capacity(s_unit *unit, IRP *)
 {
 	s_transfer *transfer = &unit->transfer;
-	void *capacity = ExAllocatePoolWithTag(sizeof(s_capacity), '__UM');
+	void *capacity = ExAllocatePoolWithTag(sizeof(s_capacity), k_pool_tag_memory_units);
 	if (capacity == 0)
 	{
 		unit->irp->IoStatus.Information = 0;
@@ -417,14 +420,14 @@ long __fastcall memory_unit_read_capacity(s_unit *unit, IRP *)
 	return STATUS_PENDING;
 }
 
-// The whole blocks of a write are written, with `status`, or there are none: puts the request into the list of those that need the shared
-// block. If that is free, the first step begins at once, otherwise memory_unit_start_next_partial_write gets to it. If the whole blocks
-// have failed, the request ends here.
+// Puts a write into the list of those that need the shared block, after its whole blocks were written or because it has none. If
+// the shared block is free, the first step begins at once; otherwise memory_unit_start_next_partial_write starts it later.
+// `status` is the result of writing the whole blocks; the request ends with it if it is an error.
 // @retail 0x40be76
 void __stdcall memory_unit_begin_partial_write(s_unit *unit, long status)
 {
 	s_transfer *transfer = &unit->transfer;
-	unit->flags &= ~k_unit_state;
+	unit->flags &= ~k_unit_step;
 	IRP *irp = unit->irp;
 	if (IS_ERROR(status))
 	{
@@ -453,13 +456,13 @@ void __stdcall memory_unit_begin_partial_write(s_unit *unit, long status)
 	}
 }
 
-// Control requests: geometry, partition and verify. The first two are answered at once if the capacity of the unit is known, else the unit
-// is asked for it first. Others end with STATUS_INVALID_DEVICE_REQUEST.
+// Answers a request for the partition or the geometry, or starts to verify a range. For the first two the memory unit is asked
+// for its capacity if that is not known yet. Any other control request ends with STATUS_INVALID_DEVICE_REQUEST.
 // @retail 0x40bf18
 void __stdcall memory_unit_control(s_unit *unit, IRP *irp)
 {
 	long result;
-	switch (STACK(irp)->offset_high)
+	switch (STACK(irp)->control_code)
 	{
 	default:
 		irp->IoStatus.Information = 0;
@@ -505,9 +508,10 @@ void __stdcall memory_unit_control(s_unit *unit, IRP *irp)
 	}
 }
 
-// Reads and writes. If the unit does not answer well, the request ends with that error after k_memory_unit_retries more tries. A write is
-// split into whole erase blocks, which are written first, and incomplete ones at its ends. A request that does not consist of whole
-// sectors or reaches beyond the end ends with STATUS_INVALID_PARAMETER, one for 0 bytes with success.
+// Starts a read or a write. The request must consist of whole sectors and must not reach beyond the end of the memory unit,
+// otherwise it ends with STATUS_INVALID_PARAMETER. As long as the capacity is not known, that happens to each request with data. A
+// request for 0 bytes ends with a success. Of a write only the whole erase blocks are started here; the parts at its ends are
+// noted, see the head of this file.
 // @retail 0x40bfe8
 void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 {
@@ -516,6 +520,7 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 	dword offset = stack->offset;
 	dword length = stack->length;
 
+	// The checks. After them `buffer` is the address of the caller's data; 0 = the request ends here.
 	if ((offset & k_sector_offset) || (length & k_sector_offset) || *(int64 *)&stack->offset + length > unit->partition_size.QuadPart)
 		irp->IoStatus.Status = STATUS_INVALID_PARAMETER;
 	else if (length == 0)
@@ -523,10 +528,10 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 	else
 	{
 		if (stack->flags & k_io_complete_address)
-			buffer = (byte *)stack->buffer_offset;
+			buffer = stack->buffer;
 		else
 			buffer = (byte *)irp->UserBuffer + stack->buffer_offset;
-		stack->buffer_offset = (dword)buffer;
+		stack->buffer = buffer;
 	}
 	if (buffer == 0)
 	{
@@ -538,21 +543,22 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 	memset(unit->transfer.command.code, 0, k_scsi_command_room);
 	if (stack->major == IRP_MJ_WRITE)
 	{
+		// The parts at the two ends are noted. From here on offset, buffer and length are those of the whole erase blocks between them.
 		unit->flags &= ~k_unit_parts;
 		dword part = offset % unit->erase_block_bytes;
 		if (part != 0)
 		{
-			unit->head = unit->erase_block_bytes - part;
-			if (unit->head > length)
+			unit->first_part = unit->erase_block_bytes - part;
+			if (unit->first_part > length)
 			{
 				unit->flags |= k_unit_part_inside;
-				unit->tail = unit->head - length;
+				unit->behind = unit->first_part - length;
 				memory_unit_begin_partial_write(unit, 0);
 				return;
 			}
-			offset += unit->head;
-			buffer += unit->head;
-			length -= unit->head;
+			offset += unit->first_part;
+			buffer += unit->first_part;
+			length -= unit->first_part;
 			unit->flags |= k_unit_part_first;
 		}
 		part = length % unit->erase_block_bytes;
@@ -560,7 +566,7 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 		{
 			length -= part;
 			unit->flags |= k_unit_part_last;
-			unit->tail = part;
+			unit->last_part = part;
 		}
 		if (length == 0)
 		{
@@ -580,6 +586,7 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 		unit->transfer.direction = k_unit_direction_in;
 		unit->transfer.command.code[0] = k_scsi_read;
 	}
+	// the command
 	dword shift = unit->block_shift;
 	s_transfer *transfer = &unit->transfer;
 	transfer->buffer = buffer;
@@ -591,8 +598,8 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 	memory_unit_run_command(unit);
 }
 
-// Starts the next disk request of a unit; the kernel calls it. If the console is about to be reset or switched off, the request ends with
-// STATUS_REQUEST_ABORTED.
+// Starts a disk request of a memory unit; the kernel calls this when it is the turn of the request. If the console is about to be
+// restarted or switched off, the request ends with STATUS_REQUEST_ABORTED.
 // @retail 0x40c178
 void __stdcall memory_unit_start_request(DEVICE_OBJECT *device, IRP *irp)
 {

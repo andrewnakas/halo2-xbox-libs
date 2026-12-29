@@ -1,51 +1,55 @@
 // Input devices: attaching, opening, polling, feedback, closing. There are three ways in:
-//   input_attach          a device was put in: it is asked for its descriptor, or tried as a standard keyboard or mouse
-//   input_open_at         the title opens it. From then on each report comes in through input_report_done, which hands it to the
-//                         function of the type (input_new_gamepad_data or input_new_data); input_get_state gives the title the newest
-//   input_send_feedback   the title sends a report; input_feedback_sent tells it the result
-// An open device is closed by input_close, or by input_detach when it is taken out.
+//   input_attach          a device was put in. It is asked for its descriptor, or tried as a standard keyboard or mouse
+//   input_open_at         the title opens it. From then on input_report_done takes each report and hands it to the function of the type,
+//                         input_new_gamepad_data or input_new_data. input_get_state gives the title the newest data
+//   input_send_feedback   the title sends a report to it. input_feedback_sent tells the title the result
+// input_close closes an open device for the title. input_detach closes its endpoints when it is taken out.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 #include "layout_checks.h"
 
 #pragma pack(push, 1)
-struct s_input_descriptor         // 0x10 bytes
+// The descriptor of the console's own input devices.
+struct s_input_descriptor
 {
 	byte length;                  // 0x0
-	byte type;                    // 0x1
+	byte type;                    // 0x1: k_descriptor_input
 	word version;                 // 0x2
-	byte id;                      // 0x4
+	byte id;                      // 0x4: as in s_input_type
 	byte subtype;                 // 0x5
-	byte in_size;                 // 0x6
-	byte out_size;                // 0x7
-	word alternate[4];
+	byte in_size;                 // 0x6: bytes of a report from the device, with its header
+	byte out_size;                // 0x7: the same of a report to it
+	word unknown_08[4];
 };
 CHECK_SIZE(s_input_descriptor, 0x10);
 #pragma pack(pop)
 
-#define ATTACH_TIME MILLISECONDS(5000)  // what a device has for each answer while it is being attached
-#define REQUEST_TIME MILLISECONDS(50)   // what an open one has for a request that somebody waits for
+#define k_attach_time MILLISECONDS(5000)  // what a device has for each answer while it is being attached
+#define k_request_time MILLISECONDS(50)   // what an open one has for a request that somebody waits for
 #define k_descriptor_least 8              // bytes of an s_input_descriptor that must have come
 
-#define k_keyboard_in_size 8              // reports of the boot protocol: the keys, and the lights
+#define k_keyboard_in_size 8              // bytes of the reports of the boot protocol: the keys, and the lights
 #define k_keyboard_out_size 1
 #define k_hid_boot_protocol 0
 
-#define k_gamepad_buttons_at 2            // the data of a gamepad: two bytes of digital buttons, then eight analog ones
+// The data of a gamepad: two bytes with a bit for each digital button, then a byte for each of eight analog buttons, then the sticks.
+#define k_gamepad_buttons_at 2            // where the analog buttons begin
 #define k_gamepad_button_count 8
-#define k_gamepad_button_least 0x20       // less does not count as pressed
-#define k_gamepad_digital_buttons 0x3f    // of the first byte: these keep the console from switching itself off
+#define k_gamepad_button_least 0x20       // an analog button with less does not count as pressed
+#define k_gamepad_digital_buttons 0x3f    // the digital buttons of the first byte that count as use of the gamepad
 
+// only one device is attached at a time
 extern s_input_descriptor g_attach_descriptor;
-extern s_request g_attach_request;     // only one device is attached at a time
-extern byte g_attach_index;
+extern s_request g_attach_request;
+extern byte g_attach_index;               // the number of its record; nothing reads it
 extern KDPC g_attach_timer_dpc;
 
 void __stdcall input_halt_cleared(s_request *request, void *context);
 
-// Copies the newest data of an input device. If it was taken out, the old data is copied and the result is ERROR_DEVICE_NOT_CONNECTED;
-// for a type without such data nothing is copied, and it is ERROR_INVALID_PARAMETER.
+// Gives the title the newest data of an input device. Returns 0, or ERROR_DEVICE_NOT_CONNECTED if the device was taken out; then
+// the title gets the last data that came. For a type with k_input_type_no_state nothing is copied, and the result is
+// ERROR_INVALID_PARAMETER.
 // @retail 0x409b6c
 dword __stdcall input_get_state(s_input *input, s_state *state)
 {
@@ -58,7 +62,7 @@ dword __stdcall input_get_state(s_input *input, s_state *state)
 	{
 		if (input->device == 0 || input->device->flags & k_input_device_removed)
 			error = ERROR_DEVICE_NOT_CONNECTED;
-		state->packet = input->packet;
+		state->packet_number = input->packet_number;
 		input->flags &= ~k_input_new_data;
 		memcpy(state->data, input->data, input->type->in->size);
 		result = error;
@@ -67,35 +71,35 @@ dword __stdcall input_get_state(s_input *input, s_state *state)
 	return result;
 }
 
-// Sends an output report, such as the motor speeds. Returns what input_send_feedback returns, or ERROR_INVALID_PARAMETER for a type that
-// takes none in this way.
+// Sends a report of the title to an input device. The title has put its data into feedback->data, for example the speeds of a
+// gamepad's motors. Returns what input_send_feedback returns, or ERROR_INVALID_PARAMETER for a type with k_input_type_no_output.
 // @retail 0x409bdf
 dword __stdcall input_set_state(s_input *input, s_feedback *feedback)
 {
 	if (input->type->flags & k_input_type_no_output)
 		return ERROR_INVALID_PARAMETER;
-	feedback->report[0] = 0;
-	feedback->report[1] = input->type->out->size + k_input_header_size;
+	feedback->report_header[0] = 0;       // its number
+	feedback->report_header[1] = input->type->out->size + k_input_header_size;
 	return input_send_feedback(input, feedback);
 }
 
-// Gives the device that is being attached five seconds to answer; then its request is cancelled.
+// Gives the device that is being attached five seconds to answer. After that input_attach_timed_out cancels the request.
 // @retail 0x40a082
 void __fastcall input_start_attach_timer()
 {
-	start_timer(&g_attach_timer, -ATTACH_TIME, &g_attach_timer_dpc);
+	start_timer(&g_attach_timer, -k_attach_time, &g_attach_timer_dpc);
 }
 
-// Timer: cancels the request of the device that is being attached.
+// Cancels the request of the device that is being attached, which has taken too long.
 // @retail 0x40a09d
 void __stdcall input_attach_timed_out(KDPC *, void *context, void *, void *)
 {
 	((c_node *)context)->cancel_request(&g_attach_request);
 }
 
-// Forgets a device that was taken out and tells the enumeration that its removal is complete.
+// Ends the removal of a device: frees its record and tells the enumeration.
 // @retail 0x40a0ae
-void __fastcall input_free(s_input_device *device)
+void __fastcall input_free_device(s_input_device *device)
 {
 	device->node->set_extension(0);
 	device->node->detach_done();
@@ -104,23 +108,23 @@ void __fastcall input_free(s_input_device *device)
 	g_input_devices_used--;
 }
 
-// The ready device of a type at a port; 0 if there is none.
+// Finds the device of a type in a slot that is attached and still there, whether it is open or not; 0 if there is none.
 // @retail 0x40a0d1
-s_input_device *__fastcall input_find(s_input_type *type, dword port)
+s_input_device *__fastcall input_find_device(s_input_type *type, dword slot)
 {
 	s_input_device *result = 0;
 	for (byte i = 0; i < g_input_device_count; i++)
 	{
-		if (g_input_devices[i].flags & k_input_device_used && g_input_devices[i].node->get_slot() == port && g_input_devices[i].type == type
+		if (g_input_devices[i].flags & k_input_device_used && g_input_devices[i].node->get_slot() == slot && g_input_devices[i].type == type
 			&& g_input_devices[i].flags & k_input_device_ready && !(g_input_devices[i].flags & k_input_device_removed))
 			result = &g_input_devices[i];
 	}
 	return result;
 }
 
-// Opens the control endpoint and the interrupt endpoint for reports from the device, and the one to the device if `polling` asks for it
-// and the device has one. Stops at the first that fails and returns its status; what is open by then stays open and is closed by
-// input_close_next_endpoint.
+// Opens the endpoints of a device: the control endpoint, the interrupt endpoint for reports from the device, and the one for
+// reports to it if `polling` asks for that and the device has one. Returns 0, or the status of the first one that cannot be
+// opened. Those that are open by then stay open; the caller closes them with input_close.
 // @retail 0x40a13b
 long __fastcall input_open_endpoints(s_input *input, s_polling *polling)
 {
@@ -130,14 +134,14 @@ long __fastcall input_open_endpoints(s_input *input, s_polling *polling)
 	if (status >= 0)
 	{
 		input->flags |= k_input_control_open;
-		SET_OPEN(&input->request, device->in_number, k_endpoint_interrupt, polling->in_interval, k_input_report_most);
+		SET_OPEN(&input->request, device->in_endpoint_address, k_endpoint_interrupt, polling->in_interval, k_input_report_most);
 		status = device->node->send_request(&input->request);
 		if (status >= 0)
 		{
 			input->in_endpoint = input->request.endpoint;
-			if (polling->flags & k_polling_out_endpoint && device->out_number != 0)
+			if (polling->flags & k_polling_out_endpoint && device->out_endpoint_address != 0)
 			{
-				SET_OPEN(&input->request, device->out_number, k_endpoint_interrupt, polling->out_interval, k_input_report_most);
+				SET_OPEN(&input->request, device->out_endpoint_address, k_endpoint_interrupt, polling->out_interval, k_input_report_most);
 				status = device->node->send_request(&input->request);
 				if (status >= 0)
 					input->out_endpoint = input->request.endpoint;
@@ -147,8 +151,9 @@ long __fastcall input_open_endpoints(s_input *input, s_polling *polling)
 	return status;
 }
 
-// Closes one endpoint after the other; each finished request calls it again. When all are closed, the device and its open side let go of
-// each other, and those who wait are told: the enumeration if the device was taken out, and the thread in input_close.
+// Closes one endpoint; when it is closed this is called again for the next one. When none is left, the device and its open
+// record forget each other, and those who wait for that are told: the enumeration if the device was taken out, and the thread in
+// input_close.
 // @retail 0x40a1e6
 void __stdcall input_close_next_endpoint(s_request *request, void *context)
 {
@@ -175,7 +180,7 @@ void __stdcall input_close_next_endpoint(s_request *request, void *context)
 		device->input = 0;
 		input->device = 0;
 		if (device->flags & k_input_device_removed)
-			input_free(device);
+			input_free_device(device);
 		if (input->flags & k_input_closed)
 			KeSetEvent(input->closed, 0, 0);
 		return;
@@ -183,8 +188,9 @@ void __stdcall input_close_next_endpoint(s_request *request, void *context)
 	node->send_request(request);
 }
 
-// A report has arrived: hands it to the type and, with k_input_polls, asks for the next one. After an error the halt of the endpoint is
-// cleared; the fourth error in a row resets the device. Does nothing if the device is being closed or was taken out.
+// Takes a report from the device: hands it to the function of the type and, with k_input_polls, asks for the next one. After an
+// error the device is told to clear the halt of the endpoint, but the fourth error in a row resets the device. Does nothing if
+// the title is closing the device or if it was taken out.
 // @retail 0x40a297
 void __stdcall input_report_done(s_request *request, void *context)
 {
@@ -197,7 +203,7 @@ void __stdcall input_report_done(s_request *request, void *context)
 		device->errors = 0;
 		device->type->new_data(input);
 		input->flags |= k_input_new_data;
-		input->packet++;
+		input->packet_number++;
 		input->field_4 = 0;
 		request->length = device->in_size;
 		if (input->flags & k_input_polls)
@@ -205,7 +211,7 @@ void __stdcall input_report_done(s_request *request, void *context)
 	}
 	else
 	{
-		SET_CONTROL(request, 0, 0, 0, 0, input_halt_cleared, input, k_setup_endpoint, k_clear_feature, k_feature_endpoint_halt, device->in_number, 0);
+		SET_CONTROL_NO_DATA(request, input_halt_cleared, input, k_setup_endpoint, k_clear_feature, k_feature_endpoint_halt, device->in_endpoint_address);
 		device->errors++;
 		if (device->errors == k_input_failed_polls)
 			device->node->reset_device();
@@ -214,8 +220,8 @@ void __stdcall input_report_done(s_request *request, void *context)
 	}
 }
 
-// The halt of the endpoint is cleared: polls again. If that has failed, the device is reset. Does nothing if the device is being closed or
-// was taken out.
+// Polls again when the device has cleared the halt of the endpoint. If it has not, the device is reset. Does nothing if the
+// title is closing the device or if it was taken out.
 // @retail 0x40a353
 void __stdcall input_halt_cleared(s_request *request, void *context)
 {
@@ -227,15 +233,16 @@ void __stdcall input_halt_cleared(s_request *request, void *context)
 	{
 		SET_STATE(request, input->in_endpoint, k_endpoint_state_data0);
 		device->node->send_request(request);
-		SET_TRANSFER(&input->request, input->in_endpoint, input->report, device->in_size, k_direction_in, 1, input_report_done, input);
-		device->node->send_request(request);
+		SET_TRANSFER(&input->request, input->in_endpoint, input->report_header, device->in_size, k_direction_in, 1, input_report_done, input);
+		device->node->send_request(request);     // which is input->request
 	}
 	else
 		device->node->reset_device();
 }
 
-// Takes over the data of a gamepad. Analog buttons below k_gamepad_button_least count as not pressed. A pressed button, also a digital one,
-// keeps the console from switching itself off; the sticks do not. An empty report changes nothing.
+// Takes over the data of a gamepad's report. An analog button below k_gamepad_button_least becomes 0. While an analog button or
+// one of k_gamepad_digital_buttons is pressed the console does not switch itself off; the rest of the data does not count for
+// that. A report shorter than its header changes nothing.
 // @retail 0x40a3dd
 void __fastcall input_new_gamepad_data(s_input *input)
 {
@@ -256,8 +263,8 @@ void __fastcall input_new_gamepad_data(s_input *input)
 	}
 }
 
-// Takes over the data as they are; any report keeps the console from switching itself off. A report shorter than its header is not expected:
-// its length is not checked here, and less than two bytes would copy far too much.
+// Takes over the data of a report as it is. Each report keeps the console from switching itself off for a while. It does not
+// check that the report is at least as long as its header; otherwise the number of bytes to copy would become far too large.
 // @retail 0x40a42f
 void __fastcall input_new_data(s_input *input)
 {
@@ -265,7 +272,8 @@ void __fastcall input_new_data(s_input *input)
 	XAutoPowerDownResetTimer();
 }
 
-// Stores the result of an output report, good or bad, and wakes the caller if he waits.
+// Tells the title how a report to the device has ended: puts 0 or the error into feedback->status and signals the event, if there
+// is one.
 // @retail 0x40a453
 void __fastcall input_feedback_done(s_request *request, s_feedback *feedback)
 {
@@ -278,8 +286,9 @@ void __fastcall input_feedback_done(s_request *request, s_feedback *feedback)
 	}
 }
 
-// The order to clear the halt of the output endpoint has ended; only if it went well our side of the endpoint is cleared as well. The
-// report itself counts as failed in any case: with k_usb_halted, or k_usb_device_gone if the device was closed or taken out meanwhile.
+// Ends a report that has halted the output endpoint, after the device was told to clear the halt. If the device has cleared it,
+// this clears it on our side, too. The report has failed in any case: with k_usb_halted, or with k_usb_device_gone if the device
+// was closed or taken out meanwhile.
 // @retail 0x40a480
 void __stdcall input_output_halt_cleared(s_request *request, void *context)
 {
@@ -300,20 +309,21 @@ void __stdcall input_output_halt_cleared(s_request *request, void *context)
 	input_feedback_done(request, feedback);
 }
 
-// Callback of requests that somebody waits for: signals the event that was given as the context. Whether the request went well stands in
-// its status.
+// Signals the event that was given as the context. This is the callback of requests for which somebody waits; the status of the
+// request tells how it has ended.
 // @retail 0x40a4e6
 void __stdcall input_set_event_when_done(s_request *, void *event)
 {
 	KeSetEvent((KEVENT *)event, 0, 0);
 }
 
-// Waits for a request whose callback signals `event`; after 50 ms cancels it and waits for its end. The status tells how it went.
+// Waits for a request whose callback signals `event`. After 50 ms it cancels the request and waits for the end of that. The status
+// of the request tells how it has ended.
 // @retail 0x40a4f7
 void __fastcall input_wait_for_request(c_node *node, s_request *request, KEVENT *event)
 {
 	LARGE_INTEGER timeout;
-	timeout.QuadPart = -REQUEST_TIME;
+	timeout.QuadPart = -k_request_time;
 	if (KeWaitForSingleObject(event, Executive, KernelMode, 0, &timeout) == STATUS_TIMEOUT)
 	{
 		node->cancel_request(request);
@@ -321,7 +331,15 @@ void __fastcall input_wait_for_request(c_node *node, s_request *request, KEVENT 
 	}
 }
 
-// Gives the place of a device back and refuses it.
+// Accepts a new device, which may be opened from now on.
+__forceinline void input_accept_attach(s_input_device *device)
+{
+	device->node->set_type_index(device->type_index);
+	device->node->attach_done(0);
+	device->flags |= k_input_device_ready;
+}
+
+// Refuses a new device and frees its record.
 __forceinline void input_reject_attach(s_input_device *device)
 {
 	c_node *node = device->node;
@@ -332,39 +350,36 @@ __forceinline void input_reject_attach(s_input_device *device)
 	node->attach_done(k_usb_not_supported);
 }
 
-// Last step of a keyboard: it was told its idle rate, and whether it has listened is not looked at. Makes the device ready with fixed
-// sizes of its reports. Refuses it if the title has no keyboards linked in, or there is one at this place already.
+// Accepts a keyboard, with reports of fixed sizes. Refuses it if the title has no keyboards linked in, or if there is one in this
+// slot already. This is the callback of the order that sets the idle rate; whether that has worked makes no difference.
 // @retail 0x40a544
 void __stdcall input_keyboard_ready(s_request *, void *context)
 {
 	s_input_device *device = (s_input_device *)context;
 	KeCancelTimer(&g_attach_timer);
-	s_input_type *type = input_find_type(k_input_id_keyboard, &device->type_index);
-	if (type != 0 && input_find(type, device->node->get_slot()) == 0)
+	s_input_type *type = input_find_type_by_id(k_input_id_keyboard, &device->type_index);
+	if (type != 0 && input_find_device(type, device->node->get_slot()) == 0)
 	{
 		device->subtype = 0;
 		device->type = type;
 		device->in_size = k_keyboard_in_size;
 		device->out_size = k_keyboard_out_size;
-		device->node->set_type_index(device->type_index);
-		device->node->attach_done(0);
-		device->flags |= k_input_device_ready;
+		input_accept_attach(device);
 	}
 	else
-	{
 		input_reject_attach(device);
-	}
 }
 
-// Last step of a mouse: it was told its idle rate, and whether it has listened is not looked at. Makes the device ready; its reports are as
-// large as a packet, but not larger than the type allows. Refuses it as input_keyboard_ready does.
+// Accepts a mouse. Its reports are as large as a packet of its endpoint, but no larger than those of the type. Refuses it if the
+// title has no mice linked in, or if there is one in this slot already. This is the callback of the order that sets the idle
+// rate; whether that has worked makes no difference.
 // @retail 0x40a5ce
 void __stdcall input_mouse_ready(s_request *, void *context)
 {
 	s_input_device *device = (s_input_device *)context;
 	KeCancelTimer(&g_attach_timer);
-	s_input_type *type = input_find_type(k_input_id_mouse, &device->type_index);
-	if (type != 0 && input_find(type, device->node->get_slot()) == 0)
+	s_input_type *type = input_find_type_by_id(k_input_id_mouse, &device->type_index);
+	if (type != 0 && input_find_device(type, device->node->get_slot()) == 0)
 	{
 		device->type = type;
 		device->subtype = 0;
@@ -374,17 +389,13 @@ void __stdcall input_mouse_ready(s_request *, void *context)
 		else
 			device->in_size = size;
 		device->out_size = 0;
-		device->node->set_type_index(device->type_index);
-		device->node->attach_done(0);
-		device->flags |= k_input_device_ready;
+		input_accept_attach(device);
 	}
 	else
-	{
 		input_reject_attach(device);
-	}
 }
 
-// Begins to close the endpoints of an input device; a second call does nothing.
+// Begins to close the endpoints of an open input device. Does nothing if that has begun already.
 // @retail 0x40a66b
 void __fastcall input_begin_close(s_input *input)
 {
@@ -395,8 +406,8 @@ void __fastcall input_begin_close(s_input *input)
 	}
 }
 
-// An output report was sent, or has failed: tells the caller. If the output endpoint has halted, that is cleared first, for the next
-// report; this one is not sent again.
+// Tells the title that a report was sent to the device, or that it has failed. If it has halted the output endpoint, the device
+// is first told to clear the halt, for the next report; this one is not sent again.
 // @retail 0x40a689
 void __stdcall input_feedback_sent(s_request *request, void *context)
 {
@@ -407,7 +418,7 @@ void __stdcall input_feedback_sent(s_request *request, void *context)
 		request->status = k_usb_device_gone;
 	if (request->status == k_usb_halted && request->function == k_usb_transfer)
 	{
-		SET_CONTROL(request, 0, 0, 0, 0, input_output_halt_cleared, feedback, k_setup_endpoint, k_clear_feature, k_feature_endpoint_halt, device->out_number, 0);
+		SET_CONTROL_NO_DATA(request, input_output_halt_cleared, feedback, k_setup_endpoint, k_clear_feature, k_feature_endpoint_halt, device->out_endpoint_address);
 		device->node->send_request(request);
 	}
 	else
@@ -422,8 +433,8 @@ __forceinline void set_idle(s_input_device *device, request_callback done)
 	device->node->send_request(&g_attach_request);
 }
 
-// The keyboard was asked to use the simple reports of the boot protocol; whether it does is not looked at. Tells it to report only
-// changes.
+// Tells a keyboard to report only changes. This is the callback of the order to use the boot protocol; whether that has worked
+// makes no difference.
 // @retail 0x40a70d
 void __stdcall input_set_keyboard_idle(s_request *, void *context)
 {
@@ -432,7 +443,7 @@ void __stdcall input_set_keyboard_idle(s_request *, void *context)
 	set_idle(device, input_keyboard_ready);
 }
 
-// Tells the mouse to report only changes.
+// Tells a mouse to report only changes. input_try_keyboard_or_mouse calls this directly, and not as a callback.
 // @retail 0x40a798
 void __stdcall input_set_mouse_idle(s_request *, void *context)
 {
@@ -441,8 +452,8 @@ void __stdcall input_set_mouse_idle(s_request *, void *context)
 	set_idle(device, input_mouse_ready);
 }
 
-// Driver detach: the device was taken out. If it is open, its type is told and its endpoints are closed, and the removal is complete when
-// they are (input_close_next_endpoint); otherwise it is complete at once.
+// Driver detach: takes back an input device that was taken out. If it is open, the function `removed` of its type is called and
+// its endpoints are closed; then input_close_next_endpoint ends the removal. Otherwise the removal ends here.
 // @retail 0x40a823
 void __stdcall input_detach(c_node *node)
 {
@@ -455,11 +466,11 @@ void __stdcall input_detach(c_node *node)
 		input_begin_close(device->input);
 	}
 	else
-		input_free(device);
+		input_free_device(device);
 }
 
-// Closes an input device and waits until its endpoints are closed; if it was taken out, they may be closed already. Then the record of the
-// open device is free for another one.
+// Closes an open input device for the title and waits until its endpoints are closed. If the device was taken out, that may have
+// happened already. Then the record is free for another device.
 // @retail 0x40a85e
 void __fastcall input_close(s_input *input)
 {
@@ -483,9 +494,11 @@ void __fastcall input_close(s_input *input)
 	g_free_inputs = input;
 }
 
-// Sends an output report through the interrupt endpoint for that, or as a control request if it is not open: because the device has none, or
-// because it was opened without k_polling_out_endpoint. Returns ERROR_IO_PENDING, or the reason why it cannot be sent. When it is sent,
-// input_feedback_sent puts the result into feedback->status and signals the caller's event, if he gave one.
+// Sends a report to an input device, through the output endpoint if that is open, else through the control endpoint. Returns
+// ERROR_IO_PENDING while the report is under way; `feedback` must stay in memory until feedback->status becomes something else.
+// Then input_feedback_sent has put the result there and signaled the event of the handle feedback->event. A handle that is no
+// event is ignored. Returns another Win32 error if the report cannot be sent: ERROR_NOT_SUPPORTED if the device takes none and
+// ERROR_DEVICE_NOT_CONNECTED if it was taken out, both without signaling the event, or the error of USB, after signaling it.
 // @retail 0x40a8f2
 dword __fastcall input_send_feedback(s_input *input, s_feedback *feedback)
 {
@@ -507,17 +520,18 @@ dword __fastcall input_send_feedback(s_input *input, s_feedback *feedback)
 			}
 			else
 				feedback->event_object = 0;
-			byte *report = feedback->report;
+			// The report: number, size, data. With the number 0 it may be no larger than the device takes.
+			byte *report = feedback->report_header;
 			byte id = *report;
-			if (id == 0 && device->out_size < feedback->report[1])
-				feedback->report[1] = device->out_size;
+			if (id == 0 && device->out_size < feedback->report_header[1])
+				feedback->report_header[1] = device->out_size;
 			if (device->type->flags & k_input_type_bare_output)
 				report = feedback->data;
 			if (input->out_endpoint != 0)
-				SET_TRANSFER(&feedback->request, input->out_endpoint, report, feedback->report[1], k_direction_out, 0, input_feedback_sent, feedback);
+				SET_TRANSFER(&feedback->request, input->out_endpoint, report, feedback->report_header[1], k_direction_out, 0, input_feedback_sent, feedback);
 			else
-				SET_CONTROL(&feedback->request, report, feedback->report[1], k_direction_out, 0, input_feedback_sent, feedback,
-					k_setup_class | k_setup_interface, k_hid_set_report, k_hid_output_report | id, device->interface_number, feedback->report[1]);
+				SET_CONTROL(&feedback->request, report, feedback->report_header[1], k_direction_out, 0, input_feedback_sent, feedback,
+					k_setup_class | k_setup_interface, k_hid_set_report, k_hid_output_report | id, device->interface_number, feedback->report_header[1]);
 			feedback->input = input;
 			feedback->status = usb_win32_error(device->node->send_request(&feedback->request));
 		}
@@ -528,8 +542,8 @@ dword __fastcall input_send_feedback(s_input *input, s_feedback *feedback)
 	return feedback->status;
 }
 
-// The device has not given a descriptor of the console's own kind that makes sense: perhaps it is a standard keyboard or mouse. A keyboard
-// is asked to use the boot protocol, a mouse goes on with its idle rate; everything else is refused.
+// Tries a device as a standard keyboard or mouse, because it has no descriptor of the console's own kind. A keyboard is told to
+// use the simple reports of the boot protocol; a mouse goes on with input_set_mouse_idle at once. Any other device is refused.
 // @retail 0x40aa20
 void __stdcall input_try_keyboard_or_mouse(s_request *request, void *context)
 {
@@ -548,13 +562,11 @@ void __stdcall input_try_keyboard_or_mouse(s_request *request, void *context)
 		input_set_mouse_idle(request, device);
 	}
 	else
-	{
 		input_reject_attach(device);
-	}
 }
 
-// The descriptor of an input device has arrived: looks up its type and checks the sizes of the reports. A type that is not linked in or
-// sizes that do not fit the endpoints are refused. If there was an error, or this is no such descriptor, input_try_keyboard_or_mouse goes on.
+// Accepts a new input device after its descriptor has arrived, or refuses it if its type is not linked in or its reports do not
+// fit into the packets of its endpoints. After an error, or if this is no such descriptor, input_try_keyboard_or_mouse goes on.
 // @retail 0x40aafe
 void __stdcall input_descriptor_read(s_request *request, void *context)
 {
@@ -563,44 +575,41 @@ void __stdcall input_descriptor_read(s_request *request, void *context)
 		&& g_attach_descriptor.type == k_descriptor_input && g_attach_descriptor.version != 0)
 	{
 		s_input_device *device = (s_input_device *)context;
-		device->type = input_find_type(g_attach_descriptor.id, &device->type_index);
+		device->type = input_find_type_by_id(g_attach_descriptor.id, &device->type_index);
 		device->subtype = g_attach_descriptor.subtype;
 		device->in_size = g_attach_descriptor.in_size;
 		device->out_size = g_attach_descriptor.out_size;
 		if (device->type != 0 && g_attach_descriptor.in_size >= k_input_header_size && g_attach_descriptor.in_size <= k_input_report_most
 			&& device->in_size <= device->in_packet
-			&& (device->out_number == 0 || device->out_size <= device->out_packet))
+			&& (device->out_endpoint_address == 0 || device->out_size <= device->out_packet))
 		{
-			device->node->set_type_index(device->type_index);
-			device->node->attach_done(0);
-			device->flags |= k_input_device_ready;
+			input_accept_attach(device);
 		}
 		else
-		{
 			input_reject_attach(device);
-		}
 	}
 	else
 		input_try_keyboard_or_mouse(request, context);
 }
 
-// Opens the device of a type at a port, reads its first report and, with k_polling_automatic, starts to poll. Returns a Win32 error, 0 if all
-// is well: ERROR_DEVICE_NOT_CONNECTED, ERROR_SHARING_VIOLATION if the device is open already, ERROR_OUTOFMEMORY if as many are open as
-// the title asked for. After a failure `out` is 0 and everything is closed again. If only the first report does not come, the data
-// stays as the type has it.
+// Opens the device of a type in a slot, asks for its first report and, with k_polling_automatic, starts to poll it. If the first
+// report does not come, or the type has k_input_type_no_first_report, the first data is that of the type; this is no failure.
+// Returns 0 or a Win32 error: ERROR_DEVICE_NOT_CONNECTED, ERROR_SHARING_VIOLATION if the device is open already,
+// ERROR_OUTOFMEMORY if the title has as many open as it asked for or the function `open` of the type has failed, or the error of
+// an endpoint. After a failure `out` is 0 and everything is closed again.
 // @retail 0x40abf2
-dword __fastcall input_open_at(s_input_type *type, dword port, s_input **out, s_polling *polling)
+dword __fastcall input_open_at(s_input_type *type, dword slot, s_input **out, s_polling *polling)
 {
 	dword result = 0;
-	long failed = 0;
+	long must_close = 0;                  // there is something to close if the opening fails
 	s_input *input;
-	s_input *abandoned;
+	s_input *abandoned;                   // the same as `input`; only for the compiler
 	*out = 0;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	s_input_device *device = input_find(type, port);
+	// the device
+	s_input_device *device = input_find_device(type, slot);
 	if (device == 0)
 	{
-gone:
 		result = ERROR_DEVICE_NOT_CONNECTED;
 		goto done;
 	}
@@ -614,6 +623,7 @@ gone:
 		result = ERROR_OUTOFMEMORY;
 		goto done;
 	}
+	// a record for it
 	type->free_count--;
 	input = g_free_inputs;
 	g_free_inputs = input->next;
@@ -621,9 +631,10 @@ gone:
 	memset(input, 0, sizeof(*input));
 	input->device = device;
 	input->type = type;
-	input->flags = input->flags & ~(k_input_polls | k_input_new_data) | (polling->flags & k_polling_automatic) << 3;    // to k_input_polls
+	input->flags = input->flags & ~(k_input_polls | k_input_new_data) | (polling->flags & k_polling_automatic) << 3;    // makes k_input_polls of it
 	device->input = input;
-	failed = 1;
+	must_close = 1;
+	// the endpoints
 	long status;
 	status = input_open_endpoints(input, polling);
 	if (status >= 0)
@@ -632,6 +643,7 @@ gone:
 			status = type->open(input) ? 0 : k_usb_no_memory;
 		if (status >= 0)
 		{
+			// the first data: that of the type, then that of the device, if it answers
 			memcpy(input->report_data, type->in->initial, type->in->size);
 			memcpy(input->data, input->report_data, sizeof(input->data));
 			if (!(type->flags & k_input_type_no_first_report))
@@ -639,7 +651,7 @@ gone:
 				KEVENT event;
 				INIT_EVENT(&event, SynchronizationEvent, 0);
 				dword size = device->in_size;
-				SET_CONTROL(&input->request, input->report, size, k_direction_in, 1, input_set_event_when_done, &event,
+				SET_CONTROL(&input->request, input->report_header, size, k_direction_in, 1, input_set_event_when_done, &event,
 					k_setup_in | k_setup_class | k_setup_interface, k_hid_get_report, k_hid_input_report, device->interface_number, (word)size);
 				device->node->send_request(&input->request);
 				KfLowerIrql(irql);
@@ -653,11 +665,12 @@ gone:
 				if (input->request.status >= 0)
 					type->new_data(input);
 			}
-			SET_TRANSFER(&input->request, input->in_endpoint, input->report, device->in_size, k_direction_in, 1, input_report_done, input);
+			// the polling
+			SET_TRANSFER(&input->request, input->in_endpoint, input->report_header, device->in_size, k_direction_in, 1, input_report_done, input);
 			device->errors = 0;
 			if (input->flags & k_input_polls)
 				device->node->send_request(&input->request);
-			failed = 0;
+			must_close = 0;
 			*out = input;
 			goto done;
 		}
@@ -665,13 +678,14 @@ gone:
 	result = usb_win32_error(status);
 done:
 	KfLowerIrql(irql);
-	if (failed)
+	if (must_close)
 		input_close(abandoned);
 	return result;
 }
 
-// Driver attach: takes a free place and asks the new device for its descriptor. Refuses it if there is no place. The device must have an
-// interrupt endpoint for its reports: that is not checked.
+// Driver attach: takes a free record for a new input device and asks the device for its descriptor. Refuses the device if all
+// records are used. It does not check that the device has an interrupt endpoint for its reports; without one it uses a null
+// pointer.
 // @retail 0x40ae42
 void __stdcall input_attach(c_node *node)
 {
@@ -689,17 +703,17 @@ void __stdcall input_attach(c_node *node)
 		device->interface_number = node->interface_number();
 		device->input = 0;
 		s_endpoint_descriptor *descriptor = (s_endpoint_descriptor *)node->find_endpoint(k_endpoint_interrupt, 1, 0);
-		device->in_number = descriptor->address;
+		device->in_endpoint_address = descriptor->address;
 		device->in_packet = (byte)descriptor->packet_size;
 		descriptor = (s_endpoint_descriptor *)node->find_endpoint(k_endpoint_interrupt, 0, 0);
 		if (descriptor != 0)
 		{
-			device->out_number = descriptor->address;
+			device->out_endpoint_address = descriptor->address;
 			device->out_packet = (byte)descriptor->packet_size;
 		}
 		else
 		{
-			device->out_number = 0;
+			device->out_endpoint_address = 0;
 			device->out_packet = 0;
 		}
 		SET_CONTROL(&g_attach_request, &g_attach_descriptor, sizeof(g_attach_descriptor), k_direction_in, 1, input_descriptor_read, device,

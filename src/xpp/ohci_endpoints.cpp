@@ -1,28 +1,36 @@
-// Host controller: the lists of endpoints that the controller walks, and the bandwidth of those that are polled. Begin with
-// ohci_link_periodic_endpoint. There are two kinds:
-//   control and bulk         one plain list each, worked off with what is left of a frame: ohci_link_endpoint, ohci_unlink_endpoint
-//   interrupt, isochronous   a tree of lists, one for each interval of polling: ohci_link_periodic_endpoint and
-//                            ohci_unlink_periodic_endpoint
-// The tree: place 1 is polled in each frame, 2 and 3 in each second, 4 to 7 in each fourth, up to 32 to 63 for each of 32 frames; the
-// places below n are 2n and 2n + 1. Place 0, for isochronous endpoints, comes behind place 1. The controller begins with a leaf and goes
-// on towards the root, so each list ends with a link to the next list above it that has an endpoint.
+// Host controller: the lists of endpoints that the controller walks through, and the bandwidth of those endpoints that have a
+// fixed share of the frames. Begin with ohci_link_periodic_endpoint. There are two kinds of lists:
+//   control and bulk         one plain list each, for what is left of a frame: ohci_link_endpoint, ohci_unlink_endpoint
+//   interrupt, isochronous   a tree of lists: ohci_link_periodic_endpoint, ohci_unlink_periodic_endpoint
+// The tree: each place in it has a list of endpoints, and the branches of place n are the places 2n and 2n + 1. An endpoint that
+// is polled every n frames (1, 2, 4 .. 32) stands in one of the places n to 2n - 1, and the lists of these places are used in
+// every n-th frame: that of place 1 in all frames, those of 2 and 3 by turns, and so on down to the leaves, 32 to 63, each of
+// which has one of 32 frames. In each frame the controller begins with the list of a leaf and goes on up to place 1; so each list
+// ends with a link to the next list above it that has an endpoint. Place 0 is for isochronous endpoints: it comes after place 1,
+// in each frame.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-// Returns the interval with this number.
-__forceinline s_interval *at(s_interval *intervals, byte index)
+// Bandwidth used at a place and in the fuller one of its two branches, in bit times.
+#define LOAD(place) ((place).below + (place).own)
+
+// Returns the nearest place above this one whose list has an endpoint, or place 0 if none has.
+__forceinline byte place_above(s_host *host, byte index)
 {
-	return &intervals[index];
+	while (1)
+	{
+		index >>= 1;
+		if (host->intervals[index].first != 0)
+			break;
+		if (index == 0)
+			break;
+	}
+	return index;
 }
 
-// bandwidth used at a place and in the fuller one of its two branches
-__forceinline long load(s_interval *interval)
-{
-	return interval->below + interval->own;
-}
-
-// The list for a control or a bulk endpoint: ours, and the register in which the controller looks for the first one.
+// Finds the list for a control or a bulk endpoint: `list` gets the place of our link to its first endpoint, `head` the register
+// that has the same for the controller.
 #define SELECT_LIST(host, endpoint, list, head) \
 	if ((endpoint)->type == k_endpoint_control) \
 	{ \
@@ -51,7 +59,7 @@ void __fastcall ohci_link_endpoint(s_host *host, s_endpoint *endpoint)
 	*head = endpoint->address;
 }
 
-// Takes a control or bulk endpoint out of its list. It must be in it: the end of the search is not checked.
+// Takes a control or bulk endpoint out of its list. It must be there: if the search does not find it, a null pointer is used.
 // @retail 0x40ec4a
 void __fastcall ohci_unlink_endpoint(s_host *host, s_endpoint *endpoint)
 {
@@ -80,9 +88,11 @@ void __fastcall ohci_unlink_endpoint(s_host *host, s_endpoint *endpoint)
 	}
 }
 
-// Makes the lists that lead to place `index` go on at `address`, because its list has a new first endpoint. In each branch below that is
-// the nearest list with an endpoint, whose last one gets the new link; where there is none down to the leaf, the controller's own table of
-// 32 frames gets it. The leaves stand in that table with their bits in reverse order, which spreads the frames of an interval evenly.
+// Links all lists that lead to place `index` to `address`, where the controller has to go on after them. That is the new first
+// endpoint of this place, or, if its list has become empty, the first one of the next list above, or 0. In each branch below, the
+// nearest list with an endpoint gets the link at its end. Where there is none down to a leaf, the controller's own table of 32
+// frames gets it. The place of a leaf in that table is its number with the bits in reverse order, which spreads the frames of
+// each place evenly.
 // @retail 0x40ecb0
 void __fastcall ohci_link_interval(s_host *host, dword address, byte index)
 {
@@ -99,21 +109,22 @@ void __fastcall ohci_link_interval(s_host *host, dword address, byte index)
 			else
 				interval->last->next_address = address;
 			below = index << 1;
-			if (below == 0)           // below place 0 there is only place 1
+			if (below == 0)           // of place 0 there is only one branch, place 1
 				break;
 		}
 	}
 }
 
-// Puts an interrupt or isochronous endpoint into the tree of intervals. An interrupt endpoint goes where the least bandwidth is used
-// among the places with its interval, or the next shorter one there is; an isochronous one always to place 0. k_usb_no_bandwidth if the frame
-// would be too full; the tree is not changed then.
+// Puts an interrupt or isochronous endpoint into the tree and counts its bandwidth. The caller has set next_address to 0. An
+// interrupt endpoint goes to the place with the least load among those of its interval; the interval is rounded down to a power
+// of 2, at most 32 frames. An isochronous endpoint goes to place 0. Returns 0, or k_usb_no_bandwidth if a frame would be too
+// full; then nothing is changed.
 // @retail 0x40ed27
 long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 {
 	byte index, last, end, i;
 	word best;
-	// the place
+	// The place, and the load of the fullest one of its frames: its own endpoints, those above it, and the fuller branch below.
 	if (endpoint->type == k_endpoint_interrupt)
 	{
 		s_interval *tree = host->intervals;
@@ -140,8 +151,8 @@ long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 	}
 	if (endpoint->bandwidth + best > host->periodic_limit)
 		return k_usb_no_bandwidth;
-	// the bandwidth: here, `above` for all places below, and `below` upwards as long as this branch is the fuller one
-	s_interval *interval = at(host->intervals, index);
+	// The bandwidth: added here, and to `above` of all places below, row by row of the tree, each from i to last.
+	s_interval *interval = &host->intervals[index];
 	endpoint->interval_index = index;
 	interval->own += endpoint->bandwidth;
 	if (index == 0)
@@ -158,38 +169,29 @@ long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 	while (last <= k_interval_count)
 	{
 		for (byte j = i; j <= last; j++)
-			at(host->intervals, j)->above += endpoint->bandwidth;
+			host->intervals[j].above += endpoint->bandwidth;
 		i <<= 1;
 		last = last * 2 + 1;
 	}
+	// also to `below` of the places above, as long as this branch is the fuller one of the two
 	i = index;
 	s_interval *tree = host->intervals;
 	while (i > 1)
 	{
 		// volatile only for the compiler: retail reads the byte twice (docs/STEERED.md)
 		byte beside = *(volatile byte *)&i ^ 1;
-		s_interval *other = &host->intervals[beside];
-		s_interval *one = &host->intervals[i];
-		if (load(one) <= load(other))
+		if (LOAD(tree[i]) <= LOAD(tree[beside]))
 			break;
 		byte parent = i >> 1;
-		tree[parent].below = (word)load(one);
+		tree[parent].below = (word)LOAD(tree[i]);
 		i = parent;
 	}
 	if (i == 1)
-		host->intervals[0].below = load(&host->intervals[1]);
-	// The lists. The first endpoint of a place gets the link to the next list above, a further one goes in front.
+		host->intervals[0].below = LOAD(host->intervals[1]);
+	// The lists. The first endpoint of a place gets the link to the next list above; a further one goes in front of the others.
 	if (interval->first == 0)
 	{
-		byte above = index;
-		while (1)
-		{
-			above >>= 1;
-			if (host->intervals[above].first != 0)
-				break;
-			if (above == 0)
-				break;
-		}
+		byte above = place_above(host, index);
 		s_endpoint *next = host->intervals[above].first;
 		if (next != 0)
 			endpoint->next_address = next->address;
@@ -206,7 +208,8 @@ long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 	return 0;
 }
 
-// Takes an endpoint out of the tree of intervals and gives its bandwidth back. It must be in it: the end of the search is not checked.
+// Takes an interrupt or isochronous endpoint out of the tree and gives its bandwidth back. It must be there: if the search does
+// not find it, a null pointer is used.
 // @retail 0x40ef03
 void __fastcall ohci_unlink_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 {
@@ -225,7 +228,7 @@ void __fastcall ohci_unlink_periodic_endpoint(s_host *host, s_endpoint *endpoint
 		entry = entry->next;
 	}
 	while (entry != 0);
-	// where the lists go on without it: at the next one here, else at the first one of the next list above
+	// What led to it now leads to the next one in this list, or else to the first one of the next list above.
 	dword address;
 	s_endpoint *after = entry->next;
 	if (after == 0)
@@ -234,16 +237,7 @@ void __fastcall ohci_unlink_periodic_endpoint(s_host *host, s_endpoint *endpoint
 		address = 0;
 		if (index != 0)
 		{
-			last = index;
-			while (1)
-			{
-				last >>= 1;
-				if (at(host->intervals, last)->first != 0)
-					break;
-				if (last == 0)
-					break;
-			}
-			after = at(host->intervals, last)->first;
+			after = host->intervals[place_above(host, index)].first;
 			if (after != 0)
 				address = after->address;
 		}
@@ -260,7 +254,7 @@ void __fastcall ohci_unlink_periodic_endpoint(s_host *host, s_endpoint *endpoint
 		before->next = entry->next;
 		before->next_address = address;
 	}
-	// the bandwidth, as in ohci_link_periodic_endpoint
+	// The bandwidth: here, and in `above` of all places below, row by row.
 	interval->own -= bandwidth;
 	if (index == 0)
 	{
@@ -276,25 +270,26 @@ void __fastcall ohci_unlink_periodic_endpoint(s_host *host, s_endpoint *endpoint
 	while (last <= k_interval_count)
 	{
 		for (byte i = first; i <= last; i++)
-			at(host->intervals, i)->above -= endpoint->bandwidth;
+			host->intervals[i].above -= endpoint->bandwidth;
 		last <<= 1;
 		first <<= 1;
 		last++;
 	}
+	// On the way up the other branch may be the fuller one now. If `below` of a place does not change, those further up do not either.
 	s_interval *tree = host->intervals;
 	while (index > 1)
 	{
 		byte beside = index ^ 1;
-		first = index >> 1;
-		if ((tree[index].below + tree[index].own) <= (tree[beside].below + tree[beside].own))
+		first = index >> 1;               // the place above
+		if (LOAD(tree[index]) <= LOAD(tree[beside]))
 		{
-			if ((tree[beside].below + tree[beside].own) == tree[first].below)
+			if (LOAD(tree[beside]) == tree[first].below)
 				break;
 			index = beside;
 		}
-		tree[first].below = (word)(tree[index].below + tree[index].own);
+		tree[first].below = (word)LOAD(tree[index]);
 		index = first;
 	}
 	if (index == 1)
-		host->intervals[0].below = load(&host->intervals[1]);
+		host->intervals[0].below = LOAD(host->intervals[1]);
 }
