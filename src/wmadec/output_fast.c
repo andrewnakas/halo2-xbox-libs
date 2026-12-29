@@ -1,20 +1,13 @@
-// The same as channel_write_samples, 16 samples at a time, for a stereo stream with SSE: begin with write_samples_16 and
-// stereo_write_samples_16. The window comes from a table here. As in the original the oscillators of s_channel::fade are not
-// moved along: if write_samples takes over in the middle of a window, it begins that window again.
+// Faster versions of write_samples and channel_write_samples (output.c). Where blocks overlap they do 16 samples at a time and take the
+// window from a table. Begin with write_samples_16, for one channel, and stereo_write_samples_16, for two, with SSE. If a number of
+// samples is wanted there that is no multiple of 16 they hand over to write_samples for the rest of the stream. As in the original
+// s_channel::fade is not moved along with the table: if write_samples takes over in the middle of a window it begins that window again.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
-// Rounds `value` and cuts it to 16 bits.
-#define PUT_SAMPLE \
-		sample = round_float(value); \
-		if (sample < -32768) \
-			sample = -32768; \
-		else if (sample > 32767) \
-			sample = 32767; \
-		*out = (short)sample;
-
-// One sample where the blocks overlap: the output upwards, up to the middle of the block ...
-#define FADE_IN \
+// One sample where the blocks overlap: the value kept from the block before, whose sign is bit 31 of `signs`, plus the output times the
+// window. FADE_FORWARD reads the output upward, FADE_BACKWARD downward (see s_channel). The first half of the window is negative.
+#define FADE_FORWARD \
 	{ \
 		old = (signs >> 15) & 0xffff0000 | *overlap; \
 		signs <<= 1; \
@@ -24,8 +17,7 @@
 		out += channels; \
 	}
 
-// ... and downwards from there on.
-#define FADE_BACK \
+#define FADE_BACKWARD \
 	{ \
 		old = (signs >> 15) & 0xffff0000 | *overlap; \
 		signs <<= 1; \
@@ -35,11 +27,12 @@
 		out += channels; \
 	}
 
-// The same as channel_write_samples, but with a window from a table, and only 16 samples at a time where the blocks overlap.
-// Returns 1 if another number is wanted, and `count` is a multiple of 16 then; the caller begins again with write_samples. As in
-// the original that is 0 if fewer than 16 are wanted, which looks as if the block had no more samples.
+// Writes up to `count` samples of one channel like channel_write_samples; `count` gets how many were written. Returns 0, or 1 if it cannot
+// go on because the number that is wanted of an overlap is no multiple of 16. Then `count` is the number before that place, and nothing
+// is noted in `channel`: the caller has to begin again with write_samples, for as many. As in the original `count` is 0 if fewer than 16
+// samples are wanted there, which looks as if the block had no more.
 // @retail 0x38ddff
-long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, short *to, short *count, dword size)
+long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, short *to, short *count, dword unused)
 {
 	float *spectrum;
 	const float *window;
@@ -69,6 +62,7 @@ long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, shor
 		signs = *bits++;
 	else
 		signs = bits[-1];
+	// fading in, the output upward
 	if (position < half)
 	{
 		n = half < end ? half : end;
@@ -84,7 +78,7 @@ long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, shor
 			for (i = blocks; i > 0; i--)
 			{
 				signs <<= 16;
-				TIMES_16(FADE_IN)
+				TIMES_16(FADE_FORWARD)
 				signs = *bits++;
 			}
 			left = 16;
@@ -92,6 +86,7 @@ long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, shor
 				return 1;
 		}
 	}
+	// fading in, the output downward
 	if (position < rise_end)
 	{
 		n = rise_end < end ? rise_end : end;
@@ -107,7 +102,7 @@ long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, shor
 			for (i = blocks; i > 0; i--)
 			{
 				signs <<= 16;
-				TIMES_16(FADE_BACK)
+				TIMES_16(FADE_BACKWARD)
 				signs = *bits++;
 			}
 			left = 16;
@@ -115,6 +110,7 @@ long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, shor
 				return 1;
 		}
 	}
+	// without overlap, the output downward
 	if (position < fall_begin)
 	{
 		n = fall_begin < end ? fall_begin : end;
@@ -131,6 +127,7 @@ long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, shor
 	}
 	if (left != 0)
 		bits[-1] = (word)signs;
+	// the last channel moves the window on
 	if (codec->channel_count < 2 || (codec->channel_count == 2 && channel == &codec->channels[1]))
 		codec->rising_window = window;
 	channel->output_next = spectrum;
@@ -139,9 +136,10 @@ long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, shor
 	return 0;
 }
 
-// Four samples of both channels: the output times the window, plus the overlap, whose signs stand in mm0. Registers: ebx the
-// window, ecx and edx the output of the channels (upwards), esi the overlap, edi the samples that come out.
-#define FADE_IN_4(n) \
+// Four samples of both channels where the blocks overlap: the output times the window, plus the overlap. Registers: ebx the window, ecx
+// and edx the output of the left and the right channel, read upward, esi the overlap, edi the samples that come out. mm0 has the signs of
+// the overlap: those of the left channel in its lowest word, those of the right one in the word above it, in each the next one highest.
+#define FADE_FORWARD_4(n) \
 	__asm movups xmm3, xmmword ptr [ebx] \
 	__asm movq mm5, mm0 \
 	__asm add ebx, 0x10 \
@@ -193,8 +191,8 @@ long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, shor
 	__asm packssdw mm1, mm3 \
 	__asm movq qword ptr [edi + n * 16 + 8], mm1
 
-// The same with the output of the channels downwards.
-#define FADE_BACK_4(n) \
+// The same with the output of the channels read downward: ecx and edx go down, and `shufps ..., 0x1b` turns the order of four values.
+#define FADE_BACKWARD_4(n) \
 	__asm movups xmm3, xmmword ptr [ebx] \
 	__asm movq mm5, mm0 \
 	__asm add ebx, 0x10 \
@@ -248,13 +246,14 @@ long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, shor
 	__asm packssdw mm1, mm3 \
 	__asm movq qword ptr [edi + n * 16 + 8], mm1
 
-// The same for both channels at once, four samples at a time with SSE. If the number is no multiple of 16 where the blocks
-// overlap, write_samples takes over from then on. As in the original two things would go wrong in that case: with less than 16
-// samples the loop would not end, because it counts down from 0, and there is no `emms` before the floating-point code of
+// Writes up to `count` samples of both channels of a stereo stream to `to`, left and right alternating; `count` gets the number for each.
+// SSE does four of each channel at once. If the number that is wanted of an overlap is no multiple of 16, write_samples does the samples
+// before that place once more and all later calls. Returns 0. As in the original two things would go wrong in that case: with fewer than
+// 16 samples the loop would not end, because it counts down from 0, and there is no `emms` before the floating-point code of
 // write_samples.
 // @asm 0x38ea85
 // @retail 0x38ea85
-long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, dword size)
+long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, dword unused)
 {
 	long half = codec->half_block;
 	long rise_end = codec->rise_end;
@@ -273,6 +272,7 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 	float value;
 	long done, room, i, sample, n;
 
+	// where the signs of the overlap are, for each channel: 16 in each word, the first one highest
 	*count = 0;
 	done = (overlap - codec->channels[0].overlap) >> (channels - 1);
 	left_bits = (word *)codec->channels[0].overlap_signs + ((dword)(done + 15) >> 4);
@@ -287,6 +287,7 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 		right_signs = *right_bits++;
 	else
 		right_signs = right_bits[-1];
+	// fading in, the output upward
 	if (position < half)
 	{
 		n = half < end ? half : end;
@@ -311,10 +312,10 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 			fade_in:
 				punpcklwd mm0, mm1
 			}
-			FADE_IN_4(0)
-			FADE_IN_4(1)
-			FADE_IN_4(2)
-			FADE_IN_4(3)
+			FADE_FORWARD_4(0)
+			FADE_FORWARD_4(1)
+			FADE_FORWARD_4(2)
+			FADE_FORWARD_4(3)
 			__asm
 			{
 				add esi, 64
@@ -348,6 +349,7 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 				goto general;
 		}
 	}
+	// fading in, the output downward
 	if (position < rise_end)
 	{
 		n = rise_end < end ? rise_end : end;
@@ -372,10 +374,10 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 			fade_back:
 				punpcklwd mm0, mm1
 			}
-			FADE_BACK_4(0)
-			FADE_BACK_4(1)
-			FADE_BACK_4(2)
-			FADE_BACK_4(3)
+			FADE_BACKWARD_4(0)
+			FADE_BACKWARD_4(1)
+			FADE_BACKWARD_4(2)
+			FADE_BACKWARD_4(3)
 			__asm
 			{
 				add esi, 64
@@ -409,10 +411,11 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 			{
 			general:
 				codec->write_samples = write_samples;
-				return write_samples(codec, to, count, size);
+				return write_samples(codec, to, count, unused);
 			}
 		}
 	}
+	// without overlap, the output downward: four samples of each channel at a time, then the rest one by one
 	if (position < fall_begin)
 	{
 		long blocks, rest;
@@ -430,7 +433,7 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 				mov ecx, left
 				mov edx, right
 				mov edi, out
-			copy:                                         // four samples of each channel, downwards
+			copy:
 				sub ecx, 16
 				movups xmm4, xmmword ptr [ecx]
 				sub edx, 16
@@ -461,18 +464,10 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 			for (i = rest; i > 0; i--)
 			{
 				value = *--left;
-				sample = round_float(value);
-				if (sample < -32768)
-					sample = -32768;
-				else if (sample > 32767)
-					sample = 32767;
+				ROUND_SAMPLE(-32768, 32767)
 				out[0] = (short)sample;
 				value = *--right;
-				sample = round_float(value);
-				if (sample < -32768)
-					sample = -32768;
-				else if (sample > 32767)
-					sample = 32767;
+				ROUND_SAMPLE(-32768, 32767)
 				out[1] = (short)sample;
 				out += channels;
 				(*count)++;
@@ -495,21 +490,21 @@ long __stdcall stereo_write_samples_16(s_codec *codec, short *to, short *count, 
 	return 0;
 }
 
-// Writes the samples of all channels with channel_write_samples_16. If the number does not fit that, write_samples takes over
-// from then on. Returns 0.
+// Writes up to `count` samples of each channel to `to`, with the channels alternating; `count` gets their number. If
+// channel_write_samples_16 cannot do that number, write_samples does this call and all later ones. Returns 0.
 // @retail 0x38f400
-long __stdcall write_samples_16(s_codec *codec, short *to, short *count, dword size)
+long __stdcall write_samples_16(s_codec *codec, short *to, short *count, dword unused)
 {
 	long result;
 	long i;
 
 	for (i = 0; i < codec->channel_count; i++)
 	{
-		result = channel_write_samples_16(codec, &codec->channels[i], to + i, count, size);
+		result = channel_write_samples_16(codec, &codec->channels[i], to + i, count, unused);
 		if (result != 0)
 		{
 			codec->write_samples = write_samples;
-			return write_samples(codec, to, count, size);
+			return write_samples(codec, to, count, unused);
 		}
 	}
 	return result;

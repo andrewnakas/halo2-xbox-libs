@@ -3,11 +3,11 @@
 A list for readers and reviewers of the places in `src/` and `include/` where the source is written the way it is because the compiler
 then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
 all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling),
-and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4, 379d4b, 37c0e9, 382a9f and 38467b, and on wmadec at 38a2d3.
+and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4, 379d4b, 37c0e9, 382a9f and 38467b, and on wmadec at 38a2d3, 38c180 and 38caf0.
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**108 entries** in groups A to F, which name 128 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
+**110 entries** in groups A to F, which name 131 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -52,7 +52,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fa5e0 `d3d8/push_buffer.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
 - 401690 `d3d8/film.cpp`: `const dword &size = SECTORS(bytes)`. Why: the same cause.
 
-## C. Tests, branches and stores without effect (19)
+## C. Tests, branches and stores without effect (20)
 
 ### Invented, or without any sense as they stand
 
@@ -76,6 +76,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 349c50 `xvoice/chat_window.c`: five endings that all return 161, the last behind a test. Plausible (a table). Why: retail has a comparison left over whose jump is gone.
 - 32116c, 3211fe `libcmt/float_control.cpp`: `case k_x87_nearest: result |= _RC_NEAR; break;`, both of them 0. Plausible (the original may name the constant too). Why: an empty case would vanish, retail tests for it.
 - 388777 `wmadec/asf_stream.c`: `if (stream->superframe_left == 0)` twice inside itself. Plausible if the inner part was a macro or an inline function. Why: reason not recorded.
+- 38c180, 39091b `wmadec/values.c`, `wmadec/spectrum.c`: `GET_LOG` twice in a row with the same numbers. Plausible (a macro for each of two look-ups in tables). Why: without the second one 118 and 29 rows are wrong.
 - 332368 `dsound/audio_decoder.c`: `if (codec->last_line < end) end = codec->last_line;` a few lines after `end` was cut to `last_line` already. Why: retail tests it twice.
 - 37cc6a `dsound/settings.cpp`: `listener.dirty` and `reverb.dirty` get the same value twice. Why: retail stores them twice.
 
@@ -84,7 +85,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fecc0 `d3d8/interrupts.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/hardware_voice.cpp`: the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
-## E. Spellings chosen by trial (52)
+## E. Spellings chosen by trial (53)
 
 Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -97,6 +98,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 358bf8 `xvoice/speech_gains.c`: `(f(..) * 2.0f)` in parentheses, three times. Why: place of the pushes against an `fstp`.
 - 35a4a8 `xvoice/speech_window_search.c`: `twice = (x * 2.0f)` and `twice = (-(x * 2.0f))`. Why: a node without code at the end of both arms delays one `push`.
 - 38a2d3 and 38b19f `wmadec/codec_memory.c`: five floats set to 0 as integers (`*(dword *)&channel->fade.sine = 0;`), and two neighboring fields through a `dword *`. Why: written plainly, 116 rows of 38a2d3 and 3 of 38b19f are wrong.
+- 38caf0 `wmadec/codec_setup.c`: `unknown` is a `word` in the definition and a `dword` in `wmadec_lib.h`. Why: with a `dword` in both 8 rows are wrong.
 - 38d3c3 `wmadec/output.c`: `wide = value; value = (float)wide;` with `double wide`, in macros used 34 times. Why: no instruction, but moves the float code by a row or two (230 rows).
 - 3825a3 `dsound/hardware_buffer_samples.cpp`: `dword *control = &format_bits; *control |= ..;` and a second name for `settings`. Why: the order of the loads.
 - 382303 `dsound/hardware_voice.cpp`: `flags;` as the last statement. The member is volatile, so it is a read whose value nobody uses. Why: retail has the load.

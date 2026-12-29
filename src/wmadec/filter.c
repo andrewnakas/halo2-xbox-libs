@@ -1,19 +1,24 @@
-// From the ten numbers that a block brings to the filter whose gain gives the weights: begin with filter_from_indices.
-// filter_weights.c goes on from there.
+// Turns the ten numbers that a block brings into the filter whose gain gives the weights. Begin with filter_from_indices;
+// filter_to_weights (filter_weights.c) goes on from there.
+//
+// The filter is one of linear prediction. Its gain at a frequency is 1 / |A|, where A = 1 - c1 * z - c2 * z ^ 2 ... - c10 * z ^ 10, and
+// z is the complex number of size 1 whose angle stands for the frequency. The stream does not have the ten coefficients c but a line
+// spectrum: ten frequencies between 0 and half the sample rate, each as the number of an entry in a table. They are the zeros of two
+// polynomials, the sum and the difference of A and its mirror image, so these can be made from them, and A is half the sum of the two.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
 double __cdecl sqrt(double);
 #pragma intrinsic(sqrt)
 
-extern const float g_line_spectrum[k_filter_order][16];    // rows 0, 8 and 9 have only 8 entries
-extern float g_root_mantissas[k_mantissas];
-extern float g_root_exponents[k_exponents];
+extern const float g_line_spectrum[k_filter_order][16];    // -2 * cos(frequency) for each number of the block; rows 0, 8 and 9 have only 8
+extern float g_root_mantissas[k_mantissas];                // x ^ (-1/4) for the upper 12 bits of a mantissa
+extern float g_root_exponents[k_exponents];                // and for an exponent
 
 // Worded for the compiler: a product in parentheses. Without them it sorts sums of products another way.
 #define TIMES(a, b) ((a) * (b))
 
-// x ^ (-1/4), from the two tables of make_root_tables.
+// Returns x ^ (-1/4), from the two tables of make_root_tables. Not for 0.
 __forceinline float get_root(float x)
 {
 	long bits = *(long *)&x;
@@ -21,8 +26,8 @@ __forceinline float get_root(float x)
 	return TIMES(g_root_mantissas[(bits >> 11) & 0xfff], g_root_exponents[(bits >> 23) & 0xff]);
 }
 
-// Stretches or shrinks the weights of the block before to the size of the current one, by repeating or leaving out some. Not for
-// the first block of a frame.
+// Stretches or shrinks the weights of the block before to the size of the current one, by repeating or leaving out some. Must not be
+// called for the first block of a frame, because it looks for the block before in the same frame.
 // @retail 0x390887
 void __stdcall channel_stretch_weights(s_codec *codec, s_channel *channel)
 {
@@ -46,7 +51,8 @@ void __stdcall channel_stretch_weights(s_codec *codec, s_channel *channel)
 	}
 }
 
-// Joins the sum and the difference polynomial to the `count` coefficients of the filter. `count` must be even.
+// Joins the sum and the difference polynomial to the `count` coefficients of the filter. Both have entries 1 to count / 2; the others
+// follow from their symmetry. `count` must be even.
 // @retail 0x391656
 void __stdcall filter_from_polynomials(s_codec *codec, float *sums, float *differences, float *to, long count)
 {
@@ -59,66 +65,55 @@ void __stdcall filter_from_polynomials(s_codec *codec, float *sums, float *diffe
 	}
 }
 
-// Multiplies two symmetrical polynomials whose product has an odd number of coefficients, at most 199. Only one half is
-// calculated, the other one is its mirror image. `count` gets the number of coefficients; `to` may be one of the factors.
+// The part that the next two functions have in common: calculates the first half of the coefficients and writes it forward to the beginning
+// of `to` and backward to its end.
+#define MULTIPLY_MIRRORED \
+	for (i = 0; i < a_count && i < b_count; i++) \
+	{ \
+		product[i] = 0.0f; \
+		for (j = 0; j <= i; j++) \
+			product[i] += a[j] * b[i - j]; \
+	} \
+	total = a_count + b_count; \
+	for (i = a_count; i < total / 2; i++) \
+	{ \
+		product[i] = 0.0f; \
+		for (j = 0; j < a_count; j++) \
+			product[i] += a[j] * b[i - j]; \
+	} \
+	*count = total - 1; \
+	for (i = 0; i < *count / 2; i++) \
+	{ \
+		to[i] = product[i]; \
+		to[*count - i - 1] = product[i]; \
+	}
+
+// Multiplies two symmetrical polynomials, given by their coefficients, whose product has an odd number of them, 199 at most. a_count must
+// not be larger than b_count. `count` gets the number of coefficients; `to` may be one of the factors.
 // @retail 0x3916ae
 void __stdcall polynomial_multiply_odd(s_codec *codec, float *a, long a_count, float *b, long b_count, float *to, long *count)
 {
 	float product[100];
 	long i, j, total;
 
-	for (i = 0; i < a_count && i < b_count; i++)
-	{
-		product[i] = 0.0f;
-		for (j = 0; j <= i; j++)
-			product[i] += a[j] * b[i - j];
-	}
-	total = a_count + b_count;
-	for (i = a_count; i < total / 2; i++)
-	{
-		product[i] = 0.0f;
-		for (j = 0; j < a_count; j++)
-			product[i] += a[j] * b[i - j];
-	}
-	*count = total - 1;
-	for (i = 0; i < *count / 2; i++)
-	{
-		to[i] = product[i];
-		to[*count - i - 1] = product[i];
-	}
+	MULTIPLY_MIRRORED
 	to[*count / 2] = product[*count / 2];
 }
 
-// The same for an even number of coefficients.
+// Multiplies two symmetrical polynomials whose product has an even number of coefficients, 200 at most, so there is none in the middle.
+// a_count may be larger than b_count by 1. `count` gets the number of coefficients; `to` may be one of the factors.
 // @retail 0x3917c1
 void __stdcall polynomial_multiply_even(s_codec *codec, float *a, long a_count, float *b, long b_count, float *to, long *count)
 {
 	float product[100];
 	long i, j, total;
 
-	for (i = 0; i < a_count && i < b_count; i++)
-	{
-		product[i] = 0.0f;
-		for (j = 0; j <= i; j++)
-			product[i] += a[j] * b[i - j];
-	}
-	total = a_count + b_count;
-	for (i = a_count; i < total / 2; i++)
-	{
-		product[i] = 0.0f;
-		for (j = 0; j < a_count; j++)
-			product[i] += a[j] * b[i - j];
-	}
-	*count = total - 1;
-	for (i = 0; i < *count / 2; i++)
-	{
-		to[i] = product[i];
-		to[*count - i - 1] = product[i];
-	}
+	MULTIPLY_MIRRORED
 }
 
-// Makes the two polynomials of a line spectrum. Each of the `count` numbers chooses from a table a line's -2 * cos(frequency),
-// which is a factor of three coefficients.
+// Makes the sum and the difference polynomial of a line spectrum. Each of the `count` numbers in `indices` chooses a value v from a table,
+// which stands for the factor 1 + v * x + x ^ 2. The numbers with an even index give the sum, together with the factor 1 + x, the others
+// give the difference, with 1 - x. Only the coefficients 1 to count / 2 are written.
 // @retail 0x3918c0
 void __stdcall filter_make_polynomials(s_codec *codec, byte *indices, float *sums, float *differences, long count)
 {
@@ -153,7 +148,7 @@ void __stdcall filter_make_polynomials(s_codec *codec, byte *indices, float *sum
 		differences[i] = product[i] - product[i - 1];
 }
 
-// Turns the numbers of a line spectrum into the coefficients of the filter.
+// Turns the `count` numbers of a line spectrum into as many coefficients of the filter. `count` must be k_filter_order here.
 // @retail 0x3919e6
 void __stdcall filter_from_indices(s_codec *codec, byte *indices, float *to, long count)
 {
@@ -164,8 +159,8 @@ void __stdcall filter_from_indices(s_codec *codec, byte *indices, float *to, lon
 	filter_from_polynomials(codec, sums, differences, to, count);
 }
 
-// Makes the tables of x ^ (-1/4), one for the mantissa and one for the exponent of a float. The first and the last exponent,
-// those of 0 and of infinity, get no entry.
+// Makes the tables of x ^ (-1/4), one for the mantissa and one for the exponent of a float; get_root multiplies the two. The first and the
+// last exponent, those of 0 and of infinity, get no entry.
 // @retail 0x391a1c
 void __stdcall make_root_tables(s_codec *codec)
 {
@@ -184,42 +179,46 @@ void __stdcall make_root_tables(s_codec *codec)
 	}
 }
 
-// Calculates the weights at four lines, i, n - i, n + i and 2n - i, for which the same sines and cosines serve.
+// Calculates the weights at four lines, i, n - i, n + i and 2n - i, for which the same sines and cosines serve: `sine` and `cosine` are
+// those of the angle of line i. The angle goes from 0 at line 0 to pi at line 2n. `filter` has the coefficients of A, already added up in
+// four groups of every fourth one (see filter_to_weights): 0 and 1 for the coefficients 2, 6 and 10, 2 and 3 for 1, 5 and 9, 4 and 5 for
+// 3 and 7, 6 and 7 for 0, 4 and 8. Here they are turned by one, two and three times the angle; real_1 and imaginary_1 are twice the
+// parts of the group that begins with coefficient 1, and so on. The weight is 1 / sqrt(|A|).
 // @retail 0x391a77
 void __stdcall filter_weights_at_four(long i, const float *filter, float *to, long n, float sine, float cosine)
 {
-	float difference, sum, a, b, c, d, f, g, h, k, l;
-	float double_sine, double_cosine, plus, minus, real, imaginary, last;
+	float difference, sum, real_0, imaginary_0, real_1, imaginary_1, real_2, imaginary_2, real_3, imaginary_3;
+	float double_sine, double_cosine, triple_cosine, plus, minus, real, imaginary, last;
 
 	difference = cosine - sine;
 	sum = sine + cosine;
-	a = TIMES(difference, filter[2]) + TIMES(sum, filter[3]);
-	b = TIMES(sum, filter[2]) - TIMES(difference, filter[3]);
+	real_1 = TIMES(difference, filter[2]) + TIMES(sum, filter[3]);
+	imaginary_1 = TIMES(sum, filter[2]) - TIMES(difference, filter[3]);
 	double_sine = TIMES(TIMES(sine, cosine), 2);
 	double_cosine = 1.0f - TIMES(TIMES(sine, sine), 2);
 	minus = double_cosine - double_sine;
 	plus = double_cosine + double_sine;
-	c = TIMES(plus, filter[1]) + TIMES(minus, filter[0]);
-	d = TIMES(plus, filter[0]) - TIMES(minus, filter[1]);
-	plus = TIMES(double_cosine, sine) + TIMES(double_sine, cosine);
-	f = TIMES(double_cosine, cosine) - TIMES(double_sine, sine);
-	difference = f - plus;
-	sum = f + plus;
-	g = TIMES(difference, filter[4]) + TIMES(sum, filter[5]);
-	h = TIMES(sum, filter[4]) - TIMES(difference, filter[5]);
-	k = filter[6] + filter[7];
-	l = filter[6] - filter[7];
+	real_2 = TIMES(plus, filter[1]) + TIMES(minus, filter[0]);
+	imaginary_2 = TIMES(plus, filter[0]) - TIMES(minus, filter[1]);
+	plus = TIMES(double_cosine, sine) + TIMES(double_sine, cosine);      // the sine of three times the angle
+	triple_cosine = TIMES(double_cosine, cosine) - TIMES(double_sine, sine);
+	difference = triple_cosine - plus;
+	sum = triple_cosine + plus;
+	real_3 = TIMES(difference, filter[4]) + TIMES(sum, filter[5]);
+	imaginary_3 = TIMES(sum, filter[4]) - TIMES(difference, filter[5]);
+	real_0 = filter[6] + filter[7];
+	imaginary_0 = filter[6] - filter[7];
 
-	real = (k + g + c + a) * 0.5f;
-	imaginary = (l + h + d + b) * 0.5f;
+	real = (real_0 + real_3 + real_2 + real_1) * 0.5f;
+	imaginary = (imaginary_0 + imaginary_3 + imaginary_2 + imaginary_1) * 0.5f;
 	to[i] = get_root(TIMES(imaginary, imaginary) + TIMES(real, real));
-	real = TIMES(b - c - h + k, 0.5f);
-	imaginary = TIMES(d + a - g - l, 0.5f);
+	real = TIMES(imaginary_1 - real_2 - imaginary_3 + real_0, 0.5f);
+	imaginary = TIMES(imaginary_2 + real_1 - real_3 - imaginary_0, 0.5f);
 	to[n - i] = get_root(TIMES(imaginary, imaginary) + TIMES(real, real));
-	real = (k - (c + b) + h) * 0.5f;
-	imaginary = (a - d - g + l) * 0.5f;
+	real = (real_0 - (real_2 + imaginary_1) + imaginary_3) * 0.5f;
+	imaginary = (real_1 - imaginary_2 - real_3 + imaginary_0) * 0.5f;
 	to[n + i] = get_root(TIMES(imaginary, imaginary) + TIMES(real, real));
-	imaginary = (h - d + b - l) * 0.5f;
-	last = TIMES(c - a - g + k, 0.5f);
+	imaginary = (imaginary_3 - imaginary_2 + imaginary_1 - imaginary_0) * 0.5f;
+	last = TIMES(real_2 - real_1 - real_3 + real_0, 0.5f);
 	to[n * 2 - i] = get_root(TIMES(last, last) + TIMES(imaginary, imaginary));
 }

@@ -1,4 +1,5 @@
-// What the format of a stream decides: begin with codec_set_up, at the end.
+// Sets up a codec for the format of a stream: sizes of frames and blocks, bands, noise, memory, and which functions do the work. Begin
+// with codec_set_up, at the end.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
@@ -9,18 +10,19 @@ extern const word g_critical_bands[k_critical_bands];   // upper edges in Hz
 extern const float g_window_2048[], g_window_1024[], g_window_512[], g_window_256[], g_window_128[], g_window_64[];
 extern dword g_transform_without_sse;
 
-#define k_alignment      32                     // bytes, of the spectra, for SSE
-#define k_smallest_block 128                    // samples
+#define k_alignment      32                     // bytes: the spectra begin at a multiple of it, as fourier_transform_sse needs (16)
+#define k_smallest_block 128                    // samples; no stream has smaller blocks
 
-// Turns a number into an integer and cuts the fraction off. A number that does not fit becomes 0x80000000.
+// Turns a number into an integer and cuts the fraction off. The processor gives 0x80000000 for a number that does not fit.
 // @retail 0x3901a2
 dword __stdcall float_truncate(float value)
 {
 	__asm cvttss2si eax, value
 }
 
-// Makes the edges of the bands for each block size: after tables for some rates and sizes, else after the critical bands of
-// hearing. All edges but those of version 1 are multiples of 4.
+// Makes the edges of the bands: the numbers of the lines at which they begin, and the end of the last one. Version 1 has only edges for
+// blocks that are whole frames; they follow the critical bands of hearing. In version 2 each block size has edges of its own: fixed ones
+// for some sample rates and sizes, while the others follow the critical bands too. There all edges are multiples of 4.
 // @retail 0x38b555
 void __stdcall codec_set_band_edges(s_codec *codec)
 {
@@ -29,6 +31,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 	long i, k, n, size, edge, is_known;
 	float scale;
 
+	// line i stands for the frequency i * sample_rate / (twice the block)
 	if (codec->version == 1)
 	{
 		edges[0] = 0;
@@ -49,7 +52,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 		for (i = 0; i < codec->size_count; i++)
 		{
 			edges[0] = 0;
-			size = codec->double_frame / (1 << i);               // twice the block
+			size = codec->double_frame / (1 << i);               // twice the block: 0x400 is a block of 512 lines
 			is_known = 1;
 			if (codec->sample_rate >= 44100)
 			{
@@ -212,6 +215,7 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 				is_known = 0;
 			if (is_known == 0)
 			{
+				// the critical bands to the nearest multiple of 4; those that would have no line are left out
 				n = 1;
 				scale = size * period;
 				k = 0;
@@ -239,8 +243,9 @@ void __stdcall codec_set_band_edges(s_codec *codec)
 	codec->band_count = codec->band_counts[0];
 }
 
-// Decides by sample rate and bit rate whether noise takes the place of values that were left out, and above which frequency;
-// allocates memory for the noise bands. Returns 0, or E_OUTOFMEMORY; codec_free frees what is there by then.
+// Decides by sample rate and bit rate whether noise takes the place of values that were left out, and from which frequency on. If it does
+// this also allocates the memory for the noise bands and finds the first band that can be one, for each block size. Returns 0, or
+// E_OUTOFMEMORY; codec_free frees what is there by then.
 // @retail 0x390507
 long __stdcall codec_set_up_noise(s_codec *codec)
 {
@@ -250,6 +255,7 @@ long __stdcall codec_set_up_noise(s_codec *codec)
 	long *edges;
 	long i, j, line;
 
+	// the limits are the same in both versions, but version 1 looks for the usual sample rates themselves and version 2 for ranges
 	codec->has_noise = 1;
 	codec->noise_frequency = half;
 	if (codec->version == 1)
@@ -375,6 +381,7 @@ long __stdcall codec_set_up_noise(s_codec *codec)
 		codec->all_band_levels = (float *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(long));
 		if (codec->all_band_levels == 0)
 			return E_OUTOFMEMORY;
+		// the first band that can be a noise band is the one in which noise_frequency lies
 		scale = 1.0f / codec->sample_rate;
 		edges = codec->all_band_edges;
 		i = 0;
@@ -413,8 +420,8 @@ long __stdcall codec_set_up_noise(s_codec *codec)
 	return 0;
 }
 
-// Allocates the memory of a codec whose format is known, and calculates bands and noise. Returns 0, or E_OUTOFMEMORY; codec_free
-// frees what is there by then.
+// Allocates the memory of a codec whose format is known, and calculates bands and noise on the way. Returns 0, or E_OUTOFMEMORY;
+// codec_free frees what is there by then.
 // @retail 0x38c5d1
 long __stdcall codec_allocate(s_codec *codec)
 {
@@ -422,7 +429,7 @@ long __stdcall codec_allocate(s_codec *codec)
 	long channels = codec->channel_count;
 	long samples = codec->frame_samples * channels;
 	long size = codec->sample_size * samples;
-	long overlap = codec->sample_size * channels + samples / 8;     // the signs: a bit for each sample, and a word in reserve
+	long signs_size = codec->sample_size * channels + samples / 8;  // a bit for each sample, and a word for each channel in reserve
 
 	codec->channels = (s_channel *)decoder_allocate_memory(channels * sizeof(s_channel));
 	if (codec->channels == 0)
@@ -430,7 +437,7 @@ long __stdcall codec_allocate(s_codec *codec)
 		result = E_OUTOFMEMORY;
 		goto done;
 	}
-	size += overlap;
+	size += signs_size;
 	codec->overlap_memory = (short *)decoder_allocate_memory(size);
 	if (codec->overlap_memory == 0)
 	{
@@ -489,9 +496,11 @@ done:
 	return result;
 }
 
-// Sets up a codec for a format: what the options say, the sizes of frames and blocks, which code trees, and which functions do
-// the work. byte_rate is in bytes per second, superframe_size in bytes. k_decoder_unsupported for more than two channels or if
-// `unknown` is not 0, E_OUTOFMEMORY. frame_samples must be 128 at least: below that it divides by zero.
+// Sets up a codec for a format: what the options say, the sizes of frames and blocks, the memory, which code trees and which functions do
+// the work. sample_rate is in samples and byte_rate in bytes per second, superframe_size in bytes; frame_samples counts one channel.
+// Returns 0, k_decoder_unsupported for more than two channels or if `unknown` is not 0, or E_OUTOFMEMORY. As in the original it does not
+// check for what makes it divide by zero: no channel, a sample rate of 0, or fewer than 128 samples in a frame.
+// `unknown` is a word here and a dword in wmadec_lib.h. Worded for the compiler.
 // @retail 0x38caf0
 long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, dword sample_rate, word channels,
 	dword byte_rate, dword superframe_size, word options, word unknown)
@@ -504,8 +513,8 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 	codec->has_weights_by_block = options & k_option_weights_by_block;
 	if (channels <= 2)
 	{
-		codec->has_superframe_heads = (options >> 1) & 1;   // k_option_superframe_heads
-		codec->has_block_sizes = codec->has_superframe_heads && (options & k_option_block_sizes);
+		codec->has_superframe_headers = (options >> 1) & 1;   // k_option_superframe_headers
+		codec->has_block_sizes = codec->has_superframe_headers && (options & k_option_block_sizes);
 		if (codec->has_block_sizes)
 		{
 			codec->max_blocks = (options >> 3) & 3;              // 0 to 3: how often the number below is doubled
@@ -528,6 +537,7 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 			codec->channel_count = channels;
 			codec->sample_size = 2;
 			codec->block_samples = frame_samples;
+			// with two channels a line counts as having 1.6 times as many
 			codec->bits_per_line = codec->bits_per_sample = (long)byte_rate * 8.0f / (long)(channels * sample_rate);
 			if (channels > 1)
 				codec->bits_per_line *= 1.6f;
@@ -552,7 +562,7 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 				codec->frame_first_line = 3;
 			else
 				codec->frame_first_line = 0;
-			// the upper 9 % of the lines are left out
+			// the upper 9% of the lines have no values
 			codec->last_line = codec->frame_last_line = frame_samples - frame_samples * 9 / 100;
 			codec->first_line = codec->frame_first_line;
 			codec->tree_index = k_tree_high;
@@ -570,16 +580,16 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 			if (result < 0)
 				goto done;
 			codec->superframe_bits = superframe_size << 3;
-			size = round_float(codec->frame_samples * codec->bits_per_sample * 0.125f);
-			GET_LOG(n, size);                                    // of the bytes of a frame
+			size = round_float(codec->frame_samples * codec->bits_per_sample * 0.125f);      // bytes of a frame of one channel
+			GET_LOG(n, size);
 			codec->superframe_number = 0;
 			codec->carry_bits = n + 2;
-			codec->header_bits = codec->carry_bits + k_fixed_head_bits;
+			codec->header_bits = codec->carry_bits + k_fixed_header_bits;
 			codec->header_dwords = codec->header_bits / 32;
 			codec->header_bits_rest = codec->header_bits % 32;
 			make_root_tables(codec);
 			if (codec->has_exponents == 1)
-				codec->dequantize = codec->has_noise ? channel_make_spectrum : 0;
+				codec->dequantize = codec->has_noise ? channel_make_spectrum : 0;     // 0: block_decode_directly needs none
 			else
 				codec->dequantize = codec_dequantize_low_rate;
 			codec->frame_count = 0;

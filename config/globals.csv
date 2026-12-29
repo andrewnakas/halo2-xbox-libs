@@ -94,8 +94,8 @@ address,name,what it holds
 39adc8,g_window_128,the same for 128 samples
 39afc8,g_window_64,the same for 64 samples
 39b200,g_sines_by_size,sines and cosines for the windows and transforms of the audio decoder; by the number of samples / 128
-39b248,g_exponents_down,10 ^ (-n / 16) * 2 ^ (n / 4 without the fraction)
-39b364,g_exponents_up,10 ^ (n / 16) / 2 ^ (n / 4 without the fraction)
+39b248,g_exponents_down,10 ^ (-n / 16) * 2 ^ (n / 4 without the fraction) for n from 0 to 71
+39b364,g_exponents_up,10 ^ (n / 16) / 2 ^ (n / 4 without the fraction) for n from 1 to 50; entry 0 is the last one of g_exponents_down
 39b430,g_gain_fractions,10 ^ ((n + 18) / 20) divided by a power of two from g_gain_powers
 39b630,g_gain_powers,powers of two from 16 on
 39b67c,g_critical_bands,upper edges of the critical bands of hearing in Hz
