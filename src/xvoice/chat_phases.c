@@ -5,7 +5,10 @@
 double atan2(double, double);
 void *memset(void *, int, unsigned int);
 
-// Makes the state of harmonics_make_phases. 1 without memory.
+#define k_half_step_angle 0.00613592332f // pi / 512: half the angle by which a sine of the lowest of 512 frequencies goes on in a sample
+#define k_last_frequency 192.0f          // in steps of a spectrum with 512 values: 3000 Hz
+
+// Makes the state of harmonics_make_phases. 1 without memory, else 0.
 // @retail 0x34ac50
 short harmonic_phases_create(s_harmonic_phases **out)
 {
@@ -20,7 +23,7 @@ short harmonic_phases_create(s_harmonic_phases **out)
 	return result;
 }
 
-// Frees it.
+// Frees the state of harmonics_make_phases.
 // @retail 0x34ac80
 void harmonic_phases_free(s_harmonic_phases **state)
 {
@@ -28,9 +31,9 @@ void harmonic_phases_free(s_harmonic_phases **state)
 		chat_codec_free(*state, k_chat_memory_phases);
 }
 
-// By how much the phase grows from harmonic to harmonic, estimated from neighbours and next neighbours.
+// Estimates by how much the phase grows from harmonic to harmonic, from neighbors and next neighbors.
 // @retail 0x34aca0
-static float harmonics_get_step(int count, const float *x, const float *y)
+static float harmonics_get_step(int count, const float *cosines, const float *sines)
 {
 	float imaginary[8];
 	float real[8];
@@ -44,8 +47,8 @@ static float harmonics_get_step(int count, const float *x, const float *y)
 	{
 		for (j = i + 1, k = 1; j < count; j++, k++)
 		{
-			real[k] += y[j] * y[i] + x[j] * x[i];
-			imaginary[k] += y[j] * x[i] - x[j] * y[i];
+			real[k] += sines[j] * sines[i] + cosines[j] * cosines[i];
+			imaginary[k] += sines[j] * cosines[i] - cosines[j] * sines[i];
 		}
 	}
 	first = (float)atan2(imaginary[1], real[1]);
@@ -55,7 +58,7 @@ static float harmonics_get_step(int count, const float *x, const float *y)
 	return ((n * circle + second) * 0.5f + first) * 0.5f;
 }
 
-// The phase that the harmonics have in common when `step` for each is taken away.
+// Finds the phase that the harmonics have in common when `step` for each is taken away.
 // @retail 0x34af00
 static float harmonics_get_offset(int count, const float *phases, const float *weights, float step)
 {
@@ -77,16 +80,16 @@ static float harmonics_get_offset(int count, const float *phases, const float *w
 	return (float)atan2(sines, cosines);
 }
 
-// Splits the phases of the first eight harmonics into a step, a common part and a rest. Only for `keep` 0, which the codec does
-// not use.
+// Splits the phases of the first eight harmonics into a step from one to the next, a common part and a rest, which stays in
+// `phases`. Only for `keep_phase` 0, which the codec does not use.
 // @retail 0x34afa0
 static void harmonics_split_phases(s_harmonic_phases *state, float *phases, int count, float frequency, int steps, int restart,
 	const float *levels,
 	const float *offsets, float *phase, float *offset)
 {
 	float weights[8];
-	float x[8];
-	float y[8];
+	float cosines[8];
+	float sines[8];
 	float f, step, common, sum;
 	int number, used, i, k;
 
@@ -98,7 +101,7 @@ static void harmonics_split_phases(s_harmonic_phases *state, float *phases, int 
 	f = frequency;
 	for (i = 0; i < number; i++)
 	{
-		if (f > 192.0f)
+		if (f > k_last_frequency)
 			break;
 		f += frequency;
 	}
@@ -110,10 +113,10 @@ static void harmonics_split_phases(s_harmonic_phases *state, float *phases, int 
 		ROUND(k, f)
 		k &= 0xff;
 		weights[i] = exp2_fast(levels[i] * 0.25f);
-		x[i] = g_cosine_table[k] * weights[i];
-		y[i] = g_sine_table[k] * weights[i];
+		cosines[i] = g_cosine_table[k] * weights[i];
+		sines[i] = g_sine_table[k] * weights[i];
 	}
-	step = harmonics_get_step(used, x, y);
+	step = harmonics_get_step(used, cosines, sines);
 	common = harmonics_get_offset(used, phases, weights, step);
 	sum = common;
 	for (i = 0; i < number; i++)
@@ -123,7 +126,7 @@ static void harmonics_split_phases(s_harmonic_phases *state, float *phases, int 
 	}
 	if (restart)
 	{
-		state->phase_change = (frequency + state->spacing) * steps * 0.00613592332f + state->phase - step;
+		state->phase_change = (frequency + state->spacing) * steps * k_half_step_angle + state->phase - step;
 		state->offset_change = state->offset - common;
 	}
 	common += state->offset_change;
@@ -132,19 +135,20 @@ static void harmonics_split_phases(s_harmonic_phases *state, float *phases, int 
 	*offset = common;
 }
 
-// The phase of the fundamental at the end of this block, so that it goes on without a jump: the mean of old and new frequency
-// times `steps` samples.
+// Finds the phase of the fundamental at the end of this block, so that it goes on without a jump: it grows by the mean of old
+// and new frequency for `steps` samples. `offset_out` gets what all harmonics have in common, the same as before. With
+// `keep_phase` 0 both come from the phases of the harmonics.
 // @retail 0x34b2c0
 void harmonics_make_phases(s_harmonic_phases *state, float *phases, float frequency, const float *levels, const float *offsets, int count,
-	float *phase_out, float *offset_out, int keep, int steps, int restart)
+	float *phase_out, float *offset_out, int keep_phase, int steps, int restart)
 {
 	float phase, offset, x;
 	int turns;
 
-	if (keep == 1)
+	if (keep_phase == 1)
 	{
 		offset = state->offset;
-		phase = (frequency + state->spacing) * steps * 0.00613592332f + state->phase;
+		phase = (frequency + state->spacing) * steps * k_half_step_angle + state->phase;
 	}
 	else
 		harmonics_split_phases(state, phases, count, frequency, steps, restart, levels, offsets, &phase, &offset);
@@ -186,7 +190,8 @@ void phases_disperse(float pitch, float *phases, int regenerated, int count)
 	}
 }
 
-// Adds the phase of the pulses, which grows by `step` with each harmonic.
+// Adds the phase of the pulses, which grows by `step` with each harmonic. The first `regenerated` ones also get their own
+// rest from `work`.
 // @retail 0x3675a0
 void phases_add_excitation(float step, float phase, float *work, float *phases, int count, int regenerated)
 {

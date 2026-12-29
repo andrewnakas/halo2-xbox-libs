@@ -39,7 +39,8 @@ static __inline void turn_back(const float *from, const float *rotation, float *
 	to[1] = y;
 }
 
-// The pair for two numbers: one from the first table, plus one from the second, turned by the angle that belongs to the first.
+// Makes the pair for two numbers: one from the first table, plus one from the second, turned by the angle that belongs to the
+// first number.
 // @retail 0x352570
 void pair_dequantize(int *codes, float *values, int count, const float *table, const float *rotations, int count_2, const float *table_2,
 	const float *special_table_2, int special_count, const int *special)
@@ -54,7 +55,7 @@ void pair_dequantize(int *codes, float *values, int count, const float *table, c
 	values[1] += turned[1];
 }
 
-// The places of the `kept` nearest pairs in a table, the nearest first. `kept` is at most 2.
+// Finds the places of the `kept` nearest pairs in a table, the nearest first. `kept` is at most 2.
 // @retail 0x352640
 static void pair_find_best(const float *values, const float *table, int count, int kept, int *indices)
 {
@@ -84,8 +85,8 @@ static void pair_find_best(const float *values, const float *table, int count, i
 	}
 }
 
-// Finds the two numbers for a pair of values: tries the `kept` best ones of the first table, each with its best one of the
-// second. `values` is then what the decoder will have.
+// Finds the two numbers for a pair of values: tries the `kept` nearest pairs of the first table (1 or 2 of them), each with
+// the best one of the second. `values` is then what the decoder will have.
 // @retail 0x3527e0
 void pair_quantize(int *codes, float *values, int kept, int count, const float *table, const float *rotations, int count_2,
 	const float *table_2, const float *special_table_2, int special_count, const int *special)
@@ -105,6 +106,7 @@ void pair_quantize(int *codes, float *values, int kept, int count, const float *
 	{
 		code = indices[i];
 		pair_get(code, table, count, vector);
+		// what the first table left over, turned by the angle; there the second table is searched
 		a = values[0] - vector[0];
 		b = values[1] - vector[1];
 		rest[0] = a * rotations[code * 2] + b * rotations[code * 2 + 1];

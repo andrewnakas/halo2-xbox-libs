@@ -1,10 +1,14 @@
-; Intel's signal processing library: tables of the Fourier transforms (order of the elements, twiddle factors), memory at multiples of 32,
-; and the recursion that cuts a long transform into blocks that fit the cache.
+; Intel's signal processing library: the tables of the Fourier transforms, and the recursion that cuts a long transform into blocks that fit
+; the cache. A transform of order n has 2^n elements. fft_make_long_tables makes the factors of a long transform, the macro start_large runs
+; one; both look in g_column_orders whether the vector is halved or taken as a matrix.
+; The order tables say which elements change places. The twiddle factors are complex numbers of magnitude 1, which turn the elements when
+; smaller transforms are joined.
 ;
-; Output of Intel's C compiler, not of VC and not written by hand: every function aligns the stack to 16 through ebx (`mov ebx, esp;
-; and esp, -16`) and reads its arguments there, even where it needs no alignment; arguments of calls are stored to the bottom of the frame,
-; not pushed; x*8 is three additions, x/2 rounded towards zero adds 80000000h with carry; negation is `xorps; subss`; and the filler in
-; front of aligned labels has the forms of that compiler. So it stands here as assembly with the compiler's own registers and slots.
+; Output of Intel's C compiler, not of VC and not written by hand: every function aligns the stack to 16 through ebx (`mov ebx, esp; and
+; esp, -16`) and reads its arguments there, even where it needs no alignment; arguments are pushed only for functions that take them off,
+; for all others they are stored to the bottom of the frame; x*8 is three additions, x/2 rounded toward zero adds 80000000h with carry;
+; negation is `xorps; subss`; and the filler in front of aligned labels has the forms of that compiler. So it stands here as assembly with
+; the compiler's own registers and slots.
 ;
 ; spec: the description of a transform. 8, 12: the forward, the inverse result is multiplied by the number at 16; 24: bytes needed for the
 ; buffer; 32: factors of the radix-4 passes for up to 1024 elements; 36: factors of the radix-2 steps above that; 52 and 64, one for each
@@ -35,8 +39,9 @@
 	extern _g_minus_half:dword	; -0.5
 	extern _g_fft_half:dword	; 0.5
 
-; n bytes of filler in front of a label at a multiple of 16, as Intel's compiler writes them. They are data because MASM has no
-; spelling for these forms of `lea esi, [esi]` and `lea edi, [edi]` (an index byte without an index, or a displacement of 0)
+; n bytes of filler, as Intel's compiler writes them between functions and in front of loops, so that what follows stands where retail has
+; it. They are data because MASM has no spelling for these forms of `lea esi, [esi]` and `lea edi, [edi]` (an index byte without an index,
+; or a displacement of 0).
 fill	macro n
 	if n eq 1
 	db 90h
@@ -966,8 +971,12 @@ _fft_make_joining_factors	endp
 	start_l2 _fft_inverse_by_halves, _fft_inverse_halves
 	fill 15
 
-; int fft_make_matrix_factors(spec *spec, int order, const float *sine, int sine_order, int level): tables of a long transform and of all levels
-; below it, and the largest buffer that its columns need (spec 24); returns 0 or -9 (no memory). row_count is the length of a column
+; Makes the factors of a long transform and of all levels below it.
+; int fft_make_matrix_factors(spec *spec, int order, const float *sine, int sine_order, int level)
+; First the tables for the rows, which may be cut into rows and columns themselves; then the radix-4 factors for a column, whose length is
+; row_count; then, for four columns at a time, the factors between rows and columns: each column in bit-reversed order, four real parts and
+; four imaginary parts for each row. spec 24 becomes the largest buffer, in bytes, that four columns of any level need. Returns 0, or -9
+; without memory
 ; @asm 0x35d584 intel
 	public _fft_make_matrix_factors
 _fft_make_matrix_factors	proc near
@@ -1129,11 +1138,11 @@ this_level:
 	mov factors, esi
 	mov step, edi
 	mov whole, ebp
-loop_row:
+loop_four_columns:
 	xor esi, esi
 	xor ebp, ebp
 	mov [esp + 72], edx
-loop_quarter:
+loop_column_of_four:
 	xor ecx, ecx
 	mov eax, row_count
 	test eax, eax
@@ -1149,7 +1158,7 @@ loop_quarter:
 	mov [esp + 96], esi
 	fill 5
 	; cosine and negated sine of the angle row * column, by its quadrant
-loop_column:
+loop_row_of_column:
 	lea ebp, [eax + edx]
 	mov esi, [esp + 68]
 	cmp ebp, esi
@@ -1235,7 +1244,7 @@ next_column:
 	mov ebp, row_count
 	add eax, [esp + 96]
 	cmp ecx, ebp
-	jl loop_column
+	jl loop_row_of_column
 	mov edi, [esp + 6ch]
 	mov ebp, [esp + 88]
 	mov esi, [esp + 96]
@@ -1249,7 +1258,7 @@ reorder:
 	add ebp, [esp + 48]
 	inc esi
 	cmp esi, 4
-	jl loop_quarter
+	jl loop_column_of_four
 	mov edx, [esp + 72]
 	xor ecx, ecx
 	mov eax, row_count
@@ -1301,7 +1310,7 @@ next_rows:
 	add edx, 4
 	mov eax, row_length
 	cmp edx, eax
-	jl loop_row
+	jl loop_four_columns
 	mov ebp, whole
 regroup:
 	mov edx, level
@@ -1361,8 +1370,9 @@ no_memory:
 _fft_make_matrix_factors	endp
 	fill 7
 
-; int fft_make_long_tables(spec *spec, int order, const float *sine, int sine_order): all tables of a transform of order 11 and more;
-; returns 0 or -9
+; Makes the factors of a transform of order 11 and more; the caller makes the table that puts the elements in order.
+; int fft_make_long_tables(spec *spec, int order, const float *sine, int sine_order)
+; Returns 0, or -9 without memory
 ; @asm 0x35da74 intel
 	public _fft_make_long_tables
 _fft_make_long_tables	proc near
@@ -1428,8 +1438,11 @@ _fft_make_long_tables	endp
 	start_large _fft_inverse_long, _fft_inverse_by_halves, _fft_inverse_matrix
 	fill 5
 
-; float *fft_make_pass_factors(int order, const float *sine, int sine_order): factors of the radix-4 passes (include/ipps_fft.inc), the shortest
-; pass first: for each group of 4 the third, the second and the fourth quarter's. The angles k, 2k, 3k are looked up by quadrant.
+; Makes the factors of the radix-4 passes (include/ipps_fft.inc), the shortest pass first.
+; float *fft_make_pass_factors(int order, const float *sine, int sine_order)
+; The passes begin at order 4 or 5, as `order` is even or odd, and go up by 2. In a pass of n elements, element k of the third, the second
+; and the fourth quarter is turned by k, 2k and 3k n-ths of a circle: for each group of four k the table has four cosines and four negated
+; sines for each of these quarters, in this order. The angles are looked up by quadrant.
 ; Orders up to 3 need none and get memory without values. 0 if there is no memory
 ; @asm 0x35e1d4 intel
 	public _fft_make_pass_factors
@@ -1874,8 +1887,10 @@ done:
 _ippsFree@4	endp
 	fill 15
 
-; float *fft_make_real_factors(int order, const float *sine): factors for fft_recombine_real, halved: cos/2 and 1/2 - sin/2 of
-; k/2^order turns, 2^order/4 of each. Up to order 3 in pairs from k = 0 on, above it in groups of 4 each from k = 1 on. 0 if there is no memory
+; Makes the factors for fft_recombine_real, which are halved: cos/2 and 1/2 - sin/2 of k/2^order turns, 2^order/4 of each.
+; float *fft_make_real_factors(int order, const float *sine)
+; Up to order 3 they stand in pairs from k = 0 on, above it in groups of 4 each from k = 1 on. 0 if there is no memory. loop_three is never
+; used: it is for pairs, of which there are 2 at most
 ; @asm 0x35e764 intel
 	public _fft_make_real_factors
 _fft_make_real_factors	proc near
@@ -2022,7 +2037,9 @@ no_memory:
 _fft_make_real_factors	endp
 	fill 2
 
-; float *fft_make_spectrum_factors(int order, const float *sine): the same for fft_recombine_real_to: cos and -sin, not halved
+; Makes the factors for fft_recombine_real_to: cos and -sin of k/2^order turns, not halved, in the order of fft_make_real_factors.
+; float *fft_make_spectrum_factors(int order, const float *sine)
+; 0 if there is no memory. loop_three is never used here either
 ; @asm 0x35e994 intel
 	public _fft_make_spectrum_factors
 _fft_make_spectrum_factors	proc near

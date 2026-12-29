@@ -59,14 +59,14 @@ void voicing_dequantize(int code, float previous, float *first, float *second)
 		*first = *second;
 }
 
-// The number of the nearest of 64 gains.
+// Returns the number of the nearest of 64 gains.
 // @retail 0x33d3b0
 int frame_gain_quantize(float gain)
 {
 	return table_find_nearest(gain, g_gains, 64);
 }
 
-// The gain with this number.
+// Returns the gain with this number.
 // @retail 0x33d3d0
 float frame_gain_dequantize(int index)
 {

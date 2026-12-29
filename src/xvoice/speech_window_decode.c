@@ -1,4 +1,6 @@
-// The decoder's side of speech_window_search.c: begin with window_decode, at the end.
+// Makes the code vector of a half frame in the mode with windows from its two numbers in the packet: begin with
+// window_decode, at the end. The first number stands for the pulses in the windows, the second for one extra pulse. The
+// encoder chooses them in speech_window_search.c, whose head explains epoch, window and train.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -8,9 +10,9 @@ void *memset(void *, int, unsigned int);
 void short_fill(short *to, short value, short count);
 void float_clear(float *values, short count);
 
-// Adds the pulse outside of the windows to the code vector of a half frame and repeats it at the pitch. The places are listed as in
-// window_search_extra_pulse; index / 2 is the number in the list, an odd one gives a negative pulse. `next` is where the train goes on in
-// the next half frame.
+// Adds the extra pulse to the code vector of a half frame and repeats it at the pitch. index / 2 is the number of its place
+// in the list of LIST_EXTRA_PLACES, an odd index means a negative pulse. `next` is the place where the train goes on, counted
+// from the start of the next half frame; the second half also reads it, to find its list.
 // @retail 0x351b77
 void window_add_pulse(short part, short width, float *out, short index, short start, short pitch, short samples, short *next, short no_first_window)
 {
@@ -22,70 +24,8 @@ void window_add_pulse(short part, short width, float *out, short index, short st
 	if (start != k_no_epoch)
 		while (start + width - 1 < 0)
 			start += pitch;
-	// how many places, and where to begin
-	if (no_first_window == 0 && part == 0)
-	{
-		place_count = 32;
-		allowed_in_window = 0;
-		if (start != k_no_epoch)
-			candidate_start = start - 16;
-		else
-			candidate_start = 0;
-	}
-	else if (no_first_window == 0 && part == 1)
-	{
-		place_count = 8;
-		allowed_in_window = 1;
-		if (start != k_no_epoch)
-			candidate_start = *next - 4;
-		else
-			candidate_start = 0;
-	}
-	else
-	{
-		place_count = 16;
-		allowed_in_window = 0;
-		if (start != k_no_epoch)
-			candidate_start = start - 8;
-		else
-			candidate_start = 0;
-	}
-	// places in the windows are not allowed, but for the case above
-	short_fill(allowed, 1, samples);
-	if (start != k_no_epoch)
-	{
-		for (i = 0; i < 10; i++)
-		{
-			for (j = 0; j < width; j++)
-				if (start + j >= 0 && start + j < samples)
-					allowed[start + j] = allowed_in_window;
-			start += pitch;
-		}
-	}
-	// the list, up to the last place
-	memset(positions, 0, sizeof(positions));
-	found_count = 0;
-	tries = 0;
-	while (found_count < place_count && tries < 500)
-	{
-		tries++;
-		place = candidate_start;
-		while (place < 0)
-			place += pitch;
-		if (place >= samples)
-		{
-			for (i = 0; i < samples && allowed[i] == 0; i++)
-				;
-			place = i;
-		}
-		if (place < samples && allowed[place] != 0)
-		{
-			positions[found_count] = place;
-			allowed[place] = 0;
-			found_count++;
-		}
-		candidate_start++;
-	}
+	// The place with that number
+	LIST_EXTRA_PLACES(no_first_window, width, samples)
 	place = positions[index / 2];
 	sign = index % 2 == 0 ? 1.0f : -1.0f;
 	for (; place < samples; place += pitch)
@@ -93,8 +33,10 @@ void window_add_pulse(short part, short width, float *out, short index, short st
 	*next = place - samples;
 }
 
-// Two pulses anywhere, for a half frame without a window, the reverse of two_pulse_code: bit 9 turns both around, the other bits count
-// through the pairs. As in the original it starts again at distance 2 if the pairs run out.
+// Makes the code vector of a half frame without a window: two pulses anywhere, as two_pulse_code numbers them in the encoder.
+// Bit 9 of the code turns both around, the lower ones count through the pairs: distance 1 first, every place, then distance
+// 3, 5 and so on, each pair with equal and then with opposite signs. As in the original it goes on at distance 2 when the odd
+// distances run out.
 // @retail 0x351d1b
 void window_two_pulses(short code, short size, float *out)
 {
@@ -131,9 +73,24 @@ void window_two_pulses(short code, short size, float *out)
 	out[second] = (short)((number % 2 ? -1 : 1) * sign);
 }
 
-// The code vector of a half frame: three pulses in a window of 24 places or four in one of 16, or two anywhere if there is no window, and
-// one more outside; all but the two are repeated at the pitch. `codes` holds the two numbers of the packet. The lowest bits belong to the
-// last pulse.
+// Puts the `pulses` pulses of a window and their repetitions into the vector, the last pulse first. The code has for each of them the sign
+// above its place, a number of `place_width` bits; the places of a pulse are `pulses` samples apart.
+#define PUT_PULSES(pulses, place_width) \
+	for (i = 0; i < pulses; i++) \
+	{ \
+		place = (code & ((1 << place_width) - 1)) * pulses - i + start + (pulses - 1); \
+		code >>= place_width; \
+		sign_bit = code & 1; \
+		code >>= 1; \
+		sign = sign_bit == 1 ? -1.0f : 1.0f; \
+		for (; place < size; place += pitch) \
+			if (place >= 0) \
+				out[place] = sign; \
+	}
+
+// Makes the code vector of a half frame from the two numbers of the packet, `codes`. A window gets three pulses if it is wide
+// (24 places) and four if it is narrow (16), all repeated at the pitch; a half without a window gets two single pulses. With
+// `has_extra` one more train is added. `start` is the first place of the first window and may lie before the half frame.
 // @retail 0x351f1b
 void window_decode(short part, short has_window, short width, float *out, const short *codes, int has_extra, short start, short size, short pitch,
 	short *next, short no_first_window)
@@ -145,33 +102,13 @@ void window_decode(short part, short has_window, short width, float *out, const 
 	if (has_window != 0)
 	{
 		code = codes[0];
-		if (width == 24)
+		if (width == k_wide_window)
 		{
-			for (i = 0; i < 3; i++)
-			{
-				place = (code & 7) * 3 - i + start + 2;
-				code >>= 3;
-				sign_bit = code & 1;
-				code >>= 1;
-				sign = sign_bit == 1 ? -1.0f : 1.0f;
-				for (; place < size; place += pitch)
-					if (place >= 0)
-						out[place] = sign;
-			}
+			PUT_PULSES(3, 3)
 		}
 		else
 		{
-			for (i = 0; i < 4; i++)
-			{
-				place = (code & 3) * 4 - i + start + 3;
-				code >>= 2;
-				sign_bit = code & 1;
-				code >>= 1;
-				sign = sign_bit == 1 ? -1.0f : 1.0f;
-				for (; place < size; place += pitch)
-					if (place >= 0)
-						out[place] = sign;
-			}
+			PUT_PULSES(4, 2)
 		}
 	}
 	else

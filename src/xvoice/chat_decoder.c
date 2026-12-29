@@ -10,6 +10,7 @@ void *memcpy(void *, const void *, unsigned int);
 #define k_frame_lost 0xfffe
 
 // Makes the state of a decoder. 1 without memory, k_chat_codec_error_tables without SSE; the caller must free what was made.
+// `value` is kept, but nothing reads it.
 // @retail 0x33cde0
 word decoder_state_create(s_decoder_state **out, int value, int want_parameters)
 {
@@ -51,7 +52,8 @@ word decoder_state_create(s_decoder_state **out, int value, int want_parameters)
 	return 0;
 }
 
-// Frees it. Returns 0. As in the original it always counts one user of the transforms' tables out, see encoder_state_free.
+// Frees the state of a decoder. Returns 0. As in the original it always counts one user of the transforms' tables out, see
+// encoder_state_free.
 // @retail 0x33cef0
 word decoder_state_free(s_decoder_state **out)
 {
@@ -70,7 +72,8 @@ word decoder_state_free(s_decoder_state **out)
 	return 0;
 }
 
-// Prepares the state for a new frame of parameters.
+// Prepares the state for a new frame of parameters, if the last one is used up. The phases start anew if that was requested,
+// or behind the last of several marked frames; nothing ever does either, so they never do.
 // @retail 0x33cf60
 static void decoder_begin_frame(s_decoder_state *decoder)
 {
@@ -78,21 +81,21 @@ static void decoder_begin_frame(s_decoder_state *decoder)
 	{
 		decoder->time_scale = decoder->next_time_scale;
 		decoder->last_restart_requested = decoder->restart_requested;
-		if (decoder->restart_requested == 0 && (decoder->field_78 == 0 || decoder->field_74 != 0))
+		if (decoder->restart_requested == 0 && (decoder->marked_frames == 0 || decoder->next_frame_marked != 0))
 			decoder->restarts_phases = 0;
 		else
 			decoder->restarts_phases = 1;
-		if (decoder->field_74 != 0)
-			decoder->field_78++;
+		if (decoder->next_frame_marked != 0)
+			decoder->marked_frames++;
 		else
-			decoder->field_78 = 0;
+			decoder->marked_frames = 0;
 		decoder->restart_requested = 0;
-		decoder->field_74 = 0;
+		decoder->next_frame_marked = 0;
 		decoder->needs_frame = 0;
 	}
 }
 
-// Keeps the parameters of a frame that is used up, for the way to the next one.
+// Keeps the parameters of a frame that is used up: the levels of the next one start from them.
 // @retail 0x33cfb0
 static void decoder_keep_frame(s_decoder_state *decoder, const s_frame_parameters *params, const float *magnitude, const float *phase)
 {
@@ -151,29 +154,16 @@ void code_bits_copy(byte *data, word *position, byte *bit, int size, dword count
 	code_bits_read(&bits, out, (short)count);
 }
 
-// Finds the end of the next `count` frames in the caller's ring and puts it into `position` and `bit`; the ring's own position stays.
-// Returns 0, a k_chat_codec_error_... for a wrong argument, k_chat_codec_error_no_frame if the ring does not hold as many,
-// k_chat_codec_error_lost if no end was found.
+// Finds the end of the next `count` frames in the caller's ring and puts it into `position` and `bit`; the ring's own
+// position stays. Returns 0; a k_chat_codec_error_... for a wrong argument; k_chat_codec_error_no_frame if the ring does not
+// hold as many; k_chat_codec_error_lost if no end was found.
 // @retail 0x33d150
 dword chat_codec_seek(s_chat_codec *codec, s_chat_codec_io *io, word count, word *position, byte *bit)
 {
 	int *steps = 0;
 	word found;
 
-	if (io == 0)
-		return k_chat_codec_error_pointer;
-	if (io->bits == 0)
-		return k_chat_codec_error_bits;
-	if (io->samples == 0)
-		return k_chat_codec_error_samples;
-	if (io->read_byte >= io->size)
-		return k_chat_codec_error_read_byte;
-	if (io->write_byte >= io->size)
-		return k_chat_codec_error_write_byte;
-	if (io->read_bit > 7)
-		return k_chat_codec_error_read_bit;
-	if (io->write_bit > 7)
-		return k_chat_codec_error_write_bit;
+	CHECK_IO(io)
 	if (codec != 0 && codec->magic == k_chat_codec_magic)
 	{
 		if (codec->setup != 0 && codec->setup->steps != 0)
@@ -190,29 +180,31 @@ dword chat_codec_seek(s_chat_codec *codec, s_chat_codec_io *io, word count, word
 	return k_chat_codec_error_handle;
 }
 
-// Whether the parameters of the last frame are used up.
+// Returns 1 if the parameters of the last frame are used up, else 0.
 // @retail 0x33d240
 byte decoder_needs_frame(s_decoder_state *decoder)
 {
 	return (byte)decoder->needs_frame;
 }
 
-// The voicing at the end of the last frame.
+// Returns the voicing at the end of the last frame.
 // @retail 0x33d250
 float decoder_get_last_voicing(s_decoder_state *decoder)
 {
 	return decoder->last_half[1];
 }
 
-// The pitch at the end of the last frame.
+// Returns the pitch at the end of the last frame, in samples.
 // @retail 0x33d260
 float decoder_get_last_pitch(s_decoder_state *decoder)
 {
 	return decoder->last_half[0];
 }
 
-// Goes on by `count` frames in a ring and returns the new position. A frame ends where the highest bit of a byte is 0; `steps`
-// are the distances to try, 0 at the end. k_frame_not_there if the ring does not hold as many, k_frame_lost if no distance fits.
+// Goes on by `count` frames in a ring and returns the new position. A frame ends behind a byte whose highest bit is 0. For
+// each frame the function goes on by the first of `steps`, in bytes; if no frame ends there, by the next one from that place,
+// and so on up to the 0 at the end of the list. k_frame_not_there if the ring does not hold as many frames, k_frame_lost if
+// none of the steps came to an end of a frame.
 // @retail 0x33d270
 word ring_find_frame_end(byte *data, int read, int write, int size, int count, int *steps)
 {

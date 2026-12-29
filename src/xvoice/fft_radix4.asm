@@ -1,5 +1,6 @@
-; Intel's signal processing library: fast Fourier transform of complex float vectors, radix 4. The result is in natural order; the elements of
-; the source are already in bit-reversed order (fft_radix4_forward, fft_radix4_inverse) or are read through the table of bit-reversed indexes (.._to).
+; Intel's signal processing library: fast Fourier transforms of complex float vectors, radix 4, forward and inverse. Begin with
+; cfft_ordered, which reads the elements of the source through the table of bit-reversed indexes (.._to), or with cfft_in_place, whose
+; elements are already in bit-reversed order; the four functions are made from them at the end. The result is in natural order.
 ; The length is a power of two from 8 to 1024; nothing checks it, and a longer transform stays unfinished. Nothing is divided by the length.
 ;
 ; Hand-written assembly: seven general registers with ebp among them, all of xmm0 to xmm7 with the same roles in every pass, and the
@@ -135,7 +136,8 @@ restore_all macro
 	ret
 	endm
 
-; an element from each quarter of the source, chosen by eax: x from the first two quarters (esi, edi), y from the others (ecx, edx)
+; an element from each quarter of the source: x from the first two quarters (esi, edi), y from the others (ecx, edx). eax comes from the
+; order table, twice the index of an element, so four times that is its place in bytes
 load_ordered macro x, y
 	movlps x, qword ptr [esi + eax*4]
 	movhps x, qword ptr [edi + eax*4]
@@ -155,9 +157,11 @@ quarters_of_source macro
 	align 16
 	endm
 
+; Transforms a vector whose elements stand in natural order, and gives the result as pairs in natural order.
 ; void name(const complex *source, complex *dest, int count, const float *factors, const int *order, float *buffer)
+; order: from fft_make_order_table; it begins with a 0 for the first element and ends with another 0. factors: from fft_make_pass_factors.
 ; Works in `dest`; in `buffer` (8 bytes for an element, at a multiple of 16) where dest is the source or stands at no multiple of 16.
-; order: from fft_make_order_table, factors: from fft_make_pass_factors. The result is in pairs.
+; The mask 0aaaaaaaah has the odd bits: it tells the powers of 4, whose only bit is an even one, from the other powers of two.
 cfft_ordered macro name
 	public name
 name	proc near
@@ -249,9 +253,10 @@ load_straight macro x, y, from
 	movhps y, qword ptr [esi + from + 24]
 	endm
 
+; Transforms a vector of pairs in bit-reversed order; the result stands in the same place in natural order.
 ; void name(complex *vector, int count, const float *factors, float *buffer, int interleaved)
-; In place, or in `buffer` where the vector stands at no multiple of 16. interleaved 1: the result is in pairs, otherwise it stays in groups of 4
-; real and 4 imaginary parts (for the next step of a longer transform).
+; Works in `buffer` (as above) where the vector stands at no multiple of 16, and copies the result back. interleaved 1: the result is in
+; pairs, otherwise it stays in groups of 4 real and 4 imaginary parts, for the next step of a longer transform.
 cfft_in_place macro name
 	public name
 name	proc near
@@ -330,19 +335,19 @@ finish:
 	mov esi, work
 	mov edi, vector
 	test edi, 7
-	jne odd_address
+	jne loop_unaligned
 	align 16
-copy_8:
+loop_aligned_8:
 	movaps xmm0, [esi]
 	movlps qword ptr [edi], xmm0
 	movhps qword ptr [edi + 8], xmm0
 	add esi, 16
 	add edi, 16
 	sub ebx, 4
-	jg copy_8
+	jg loop_aligned_8
 	jmp copied
 	align 16
-odd_address:
+loop_unaligned:
 	movlps xmm0, qword ptr [esi + 4]
 	movlps qword ptr [edi + 4], xmm0
 	mov ecx, [esi]
@@ -352,7 +357,7 @@ odd_address:
 	add esi, 16
 	add edi, 16
 	sub ebx, 4
-	jg odd_address
+	jg loop_unaligned
 copied:
 	jmp done
 pairs:
@@ -367,7 +372,7 @@ name	endp
 
 _TEXT	segment para public 'CODE'
 
-; forward, from another vector whose elements are read through the table
+; forward, through the order table; dest may be the source
 ; @asm 0x35fba0
 	forward
 	cfft_ordered _fft_radix4_forward_to
@@ -378,7 +383,7 @@ _TEXT	segment para public 'CODE'
 	cfft_in_place _fft_radix4_forward
 
 	align 16
-; inverse, from another vector
+; inverse, through the order table; dest may be the source
 ; @asm 0x3612c0
 	inverse
 	cfft_ordered _fft_radix4_inverse_to

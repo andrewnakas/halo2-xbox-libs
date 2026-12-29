@@ -1,5 +1,6 @@
-// The decoder's way through a packet: its head (decoder_begin_packet), its time, and the bit that says whether a superframe is speech or
-// music.
+// Reads what surrounds the superframes in the stream: the head of a packet (decoder_begin_packet), its time, and the bit that
+// tells whether a superframe is speech or music (decoder_read_superframe_kind). The functions stream_... take the bits out of
+// the packet.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -9,7 +10,7 @@ void *memset(void *, int, unsigned int);
 
 HRESULT __stdcall speech_decoder_reset(s_wmav_decoder *decoder);
 
-// Restarts the music decoder, if there is one; fails as that does.
+// Restarts the music decoder, if there is one, and returns its error.
 // @retail 0x33a75a
 HRESULT decoder_restart_music(s_wmav_decoder *decoder)
 {
@@ -26,9 +27,11 @@ HRESULT decoder_restart_music(s_wmav_decoder *decoder)
 	return result;
 }
 
-// Reads the head of a packet: its number, whether the frames share their spectrum, count of superframes (a number with all bits set is
-// added to the next one), count of bits that end the packet before. Then counts the packets itself, to see whether one is missing
-// (in_sequence). `bit` is the position and moves behind the head. k_wmav_need_data if the packet is too short.
+// Reads the head of a packet: its number, whether the frames of a superframe share their line spectral frequencies, how many
+// superframes begin in the packet (a count with all bits set goes on in the next count), and how many bits at its start still
+// belong to a superframe before. Then compares the number with the one that must come next (in_sequence).
+// `bit` is the position in the packet and moves behind the head. k_wmav_need_data if the packet is too short; the decoder is
+// then as before.
 // @retail 0x33a788
 HRESULT decoder_read_packet_header(s_wmav_decoder *decoder, byte *data, int *bit, int size)
 {
@@ -74,7 +77,7 @@ HRESULT decoder_read_packet_header(s_wmav_decoder *decoder, byte *data, int *bit
 	return k_wmav_ok;
 }
 
-// How many decoded samples wait for the caller.
+// Tells how many decoded samples wait for the caller.
 // @retail 0x33a8d6
 void decoder_waiting_samples(s_wmav_decoder *decoder, dword *count)
 {
@@ -91,7 +94,7 @@ void decoder_waiting_samples(s_wmav_decoder *decoder, dword *count)
 	}
 }
 
-// From here on times are counted from the time of the packet, if the caller gave one.
+// Takes over the time of the packet, if the caller gave one: from here on samples are counted from it.
 // @retail 0x33a914
 void decoder_take_packet_time(s_wmav_decoder *decoder)
 {
@@ -103,8 +106,9 @@ void decoder_take_packet_time(s_wmav_decoder *decoder)
 	decoder->time_pending = 0;
 }
 
-// Reads the lengths of the modes' codes from the format: k_tree_modes numbers of three bits. mode_tree gets the mode for each code, three
-// for each length and four for the longest. k_wmav_bad_format if more modes have the same length.
+// Reads the code lengths of the modes from the format, and gives each mode a place in mode_tree, where the decoder looks its
+// code up. The format has a number of three bits for each of the k_tree_modes modes: n stands for a code of 2 * (n + 1) bits.
+// Each length has three codes, the longest four. k_wmav_bad_format if more modes have the same length.
 // @retail 0x33a94d
 HRESULT decoder_read_mode_tree(s_wmav_decoder *decoder, s_wmav_format *format)
 {
@@ -139,7 +143,8 @@ HRESULT decoder_read_mode_tree(s_wmav_decoder *decoder, s_wmav_format *format)
 	return k_wmav_ok;
 }
 
-// Takes bytes of the packet until more than 24 bits are ready or the packet is empty; tells how many bits came in.
+// Takes bytes of the packet until more than 24 bits are ready or the packet is empty; `added` tells how many bits came in.
+// k_wmav_fail if the stream makes no sense: less than 0 bytes left, or more than 32 bits ready.
 // @retail 0x33a9e9
 HRESULT stream_fetch_bits(s_wmav_stream *stream, dword *added)
 {
@@ -158,8 +163,9 @@ HRESULT stream_fetch_bits(s_wmav_stream *stream, dword *added)
 	return k_wmav_ok;
 }
 
-// Places the stream behind the given number of bits of the packet; the rest of a byte that was begun is taken in, and `used` counts it.
-// k_wmav_fail behind its end.
+// Moves the stream to a position in the packet, `used`, which counts bits. If it lies within a byte, the rest of that byte is
+// made ready, and `used` moves on to the end of it. k_wmav_fail behind the end of the packet; as in the original, a position
+// within the first byte behind the end still reads that byte.
 // @retail 0x33aa44
 HRESULT stream_skip_to(s_wmav_stream *stream, dword *used)
 {
@@ -187,9 +193,11 @@ HRESULT stream_skip_to(s_wmav_stream *stream, dword *used)
 	return k_wmav_ok;
 }
 
-// Begins a packet: reads its head, joins its first bits to the ones left over from the last packet, and resets the decoder if a packet is
-// missing in between. Then the bits that belong to the lost packet are skipped. k_wmav_fail without `new_packet`, for a head that is cut
-// off, or if more than 32 bits are left over.
+// Begins a packet: reads its head and joins its first bits to the ones left over from the packet before. If a packet is
+// missing in between, the decoder is reset, and the bits of the superframe that cannot be completed are skipped. The packet
+// must already stand in decoder->stream; nothing reads `data` and `size`.
+// k_wmav_fail without `new_packet`, for a head that is cut off, or if more than 32 bits come together; else the result of
+// stream_skip_to.
 // @retail 0x33b3e8
 HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, int new_packet, dword *used)
 {
@@ -217,7 +225,7 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, in
 		speech_decoder_reset(decoder);
 		decoder->was_reset = 1;
 	}
-	// 2. A fresh start: the end of an unknown superframe is of no use; it may go on into later packets (skip_bits)
+	// 2. A fresh start: the end of a superframe that began before is of no use. It may fill this packet and go on (skip_bits)
 	if (decoder->state == k_decoder_new)
 	{
 		if (decoder->was_reset == 0 && decoder->left_bits == 0 && decoder->received_packet_number == 0)
@@ -251,7 +259,8 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, in
 		result = stream_skip_to(&decoder->stream, used);
 		goto done;
 	}
-	// 4. Only bits of music are left: the music decoder must use them up first, the packet waits in next_bits
+	// 4. The packet begins with a superframe, but bits of music are left over: the music decoder uses them up first, and the start of the
+	// packet waits in next_bits
 	if (decoder->music == 1 && decoder->left_bits == 0 && decoder->stream.bit_count != 0)
 	{
 		decoder->music_flush = 1;
@@ -266,7 +275,7 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, in
 		decoder->stream.read = stream.read;
 		goto done;
 	}
-	// 5. The packet begins within a superframe: join both ends
+	// 5. The packet begins within a superframe: join its bits up to the next whole byte to the ones left over
 	decoder->begins_inside = 1;
 	decoder_take_packet_time(decoder);
 	stream = decoder->stream;
@@ -289,8 +298,9 @@ done:
 	return result;
 }
 
-// Reads the bit that tells speech from music and chooses the next step. k_wmav_need_data at the end of the packet,
-// k_wmav_nothing_left when it has no superframe left.
+// Reads the bit that tells music (0) from speech (1), and chooses the next step. `stop` is 1 if the caller must not take
+// another step: always when this does not return k_wmav_ok. k_wmav_need_data at the end of the packet, k_wmav_nothing_left if
+// no superframe begins in it any more, k_wmav_fail if the stream makes no sense.
 // @retail 0x33b5ba
 HRESULT decoder_read_superframe_kind(s_wmav_decoder *decoder, int *stop)
 {
@@ -326,7 +336,7 @@ HRESULT decoder_read_superframe_kind(s_wmav_decoder *decoder, int *stop)
 				decoder->after_speech = bit;
 				decoder->first_kind_pending = 0;
 			}
-			if (bit == 0)
+			if (bit == k_superframe_music)
 			{
 				decoder->next_step = k_step_music;
 				if (decoder->music == 0)

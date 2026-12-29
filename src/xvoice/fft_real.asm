@@ -1,5 +1,6 @@
-; Intel's signal processing library: Fourier transforms of real numbers, the functions that are called from outside: making and releasing the
-; description of a transform, forward, inverse; and the checked entry of the dot product.
+; Intel's signal processing library: Fourier transforms of real numbers, the functions that are called from outside. ippsFFTInitAlloc_R_32f
+; makes the description of a transform and ippsFFTFree_R_32f releases it; ippsFFTFwd_RToCCS_32f goes forward, ippsFFTInv_CCSToR_32f back;
+; ippsFFTGetBufSize_R_32f tells the size of the work space. The checked entry of the dot product stands here too.
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function aligns the stack to 16 through ebx (`push ebx; mov ebx, esp;
 ; and esp, -16`) and reads its arguments at [ebx + 8] on; arguments of functions that take them off are pushed, all others are stored to the bottom of
@@ -12,7 +13,8 @@
 ;  16  factor: 1/n or 1/sqrt(n)              20  hint of the caller, not used here
 ;  24  bytes needed for the work space, 0 for lengths up to 8
 ;  28  order of the elements (fft_make_swap_table, fft_make_order_table)      32  factors of the radix-4 passes
-;  44  factors of the step from n/2 complex to n real numbers, 48: of the step back; 36 to 72: more tables for long transforms
+;  44  factors of the step from n/2 complex numbers to the spectrum of n real ones (fft_recombine_real), 48: of the step back
+;  36 to 72: also the tables for long transforms, see fft_tables.asm
 ; The spectrum has n/2 + 1 complex numbers, the first and the last of them real.
 ; Results: 0, -6 bad length, -8 null pointer, -9 no memory, -15 bad order, -16 bad flag, -17 no such description.
 
@@ -44,7 +46,7 @@
 	extern _fft_radix4_inverse:near
 	extern _scale_floats:near
 	extern _fft_recombine_real:near
-	extern _fft_recombine_real_to:near	; void (const float *from, float *to, int count, int step, const float *factors)
+	extern _fft_recombine_real_to:near	; void (const float *from, float *to, int count, int direction, const float *factors)
 	extern _sum_products_float:near
 	extern _g_short_forward_scaled:dword	; for n = 1, 2, 4, 8: the transforms that are written out (fft_short.asm), with a factor
 	extern _g_short_forward:dword	; without
@@ -52,8 +54,9 @@
 	extern _g_short_inverse:dword
 	extern _g_fft_one:dword	; 1
 
-; n bytes of filler in front of a label at a multiple of 16, as Intel's compiler writes them. They are data because MASM has no
-; spelling for these forms of `lea esi, [esi]` and `lea edi, [edi]` (an index byte without an index, or a displacement of 0)
+; n bytes of filler, as Intel's compiler writes them between functions and in front of loops, so that what follows stands where retail has
+; it. They are data because MASM has no spelling for these forms of `lea esi, [esi]` and `lea edi, [edi]` (an index byte without an index,
+; or a displacement of 0).
 fill	macro n
 	if n eq 1
 	db 90h
@@ -78,8 +81,11 @@ fill	macro n
 
 _TEXT	segment para public 'CODE'
 
-; int fft_make_complex_tables(spec *spec, int order, const float *sine, int sine_order): the tables of a complex transform of length 2^order and the
-; size of its work space. sine: table of sines, 0: one is made here and released again. 0, or -9 without memory; what was made then stays in the spec
+; Makes the tables of a complex transform of length 2^order and works out how many bytes of work space it needs.
+; int fft_make_complex_tables(spec *spec, int order, const float *sine, int sine_order)
+; sine: table of sines; if it is 0, one is made here and released again. Up to order 10 the work space holds the whole vector, above it 1024
+; elements and the buffer for the columns, each with 16 bytes to reach a multiple of 16. Returns 0, or -9 without memory; what was made by
+; then stays in the spec.
 ; @asm 0x3552d8 intel
 	public _fft_make_complex_tables
 _fft_make_complex_tables	proc near
@@ -505,9 +511,16 @@ no_memory:
 _ippsFFTInitAlloc_R_32f@16	endp
 	fill 7
 
-; int __stdcall ippsFFTFwd_RToCCS_32f(const float *from, float *to, const spec *spec, byte *work): n real numbers to n/2 + 1 complex ones.
-; Element k is the sum of from[i] * exp(-2*pi*j*i*k/n), times the factor of the spec. to may be from, with room for n + 2 floats.
-; work: work space at any address, or 0, then it is allocated; not used up to n = 8. edi: order, later n; esi: the work space at a multiple of 16
+; Transforms n real numbers to their spectrum, n/2 + 1 complex numbers.
+; int __stdcall ippsFFTFwd_RToCCS_32f(const float *from, float *to, const spec *spec, byte *work)
+; Element k is the sum of from[i] * exp(-2*pi*j*i*k/n), times the factor if the spec has the flag for this direction. `to` may be `from`,
+; with room for n + 2 floats. work: work space at any address, or 0, then it is allocated here; up to n = 8 it is not used.
+; The steps for a longer vector: each even number and the odd one behind it count as one complex number, and these n/2 numbers are
+; transformed. Up to 512 of them are read through the order table; more are put in order first, then 1024 go through fft_radix4_forward and
+; longer vectors through fft_forward_long. Then (recombine) the first element gives both real ends of the spectrum, fft_recombine_real makes
+; all between them, and the last end moves from to[1] to its place.
+; The jump to one_long is never taken, since n is above 8 there; as in the original.
+; edi: order, later n; esi: the work space at a multiple of 16.
 ; @asm 0x355708 intel
 	public _ippsFFTFwd_RToCCS_32f@16
 _ippsFFTFwd_RToCCS_32f@16	proc near
@@ -768,10 +781,15 @@ null_pointer:
 _ippsFFTFwd_RToCCS_32f@16	endp
 	fill 6
 
-; int __stdcall ippsFFTInv_CCSToR_32f(const float *from, float *to, const spec *spec, byte *work): the way back, n/2 + 1 complex
-; numbers to n real ones; without a factor in either direction they come back n times as large. to may be from. The imaginary parts of the first
-; and the last number are not read.
-; Short lengths: the spectrum is packed into the result first (re n/2 goes to place 1), then transformed there. ebp: order, later n
+; Transforms a spectrum of n/2 + 1 complex numbers back to n real ones.
+; int __stdcall ippsFFTInv_CCSToR_32f(const float *from, float *to, const spec *spec, byte *work)
+; Without a factor in either direction they come back n times as large. `to` may be `from`. The imaginary parts of the first and the last
+; number are not read.
+; Up to n = 8 the spectrum is packed into the result first (re n/2 goes to place 1) and transformed there; the loop copy_8 is never used,
+; since it wants 14 numbers and more, as in the original.
+; The steps for a longer vector are those of the forward transform in reverse: both real ends give the first of n/2 complex numbers,
+; fft_recombine_real_to makes the others, and the complex inverse transform leaves the real numbers one after the other.
+; ebp: order, later n.
 ; @asm 0x3559f8 intel
 	public _ippsFFTInv_CCSToR_32f@16
 _ippsFFTInv_CCSToR_32f@16	proc near
@@ -1042,7 +1060,9 @@ null_pointer:
 _ippsFFTInv_CCSToR_32f@16	endp
 	fill 5
 
-; int __stdcall ippsFFTGetBufSize_R_32f(const spec *spec, int *bytes): how much work space the transform needs, 0 up to n = 8
+; Tells how many bytes of work space a transform needs, 0 up to n = 8. Returns 0, or -8 for a null pointer and -17 for a wrong description,
+; and then writes nothing.
+; int __stdcall ippsFFTGetBufSize_R_32f(const spec *spec, int *bytes)
 ; @asm 0x355cf8 intel
 	public _ippsFFTGetBufSize_R_32f@8
 _ippsFFTGetBufSize_R_32f@8	proc near

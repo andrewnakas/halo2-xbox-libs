@@ -1,4 +1,4 @@
-// Chat codec: finds the peaks of a spectrum.
+// Chat codec: finds the peaks of a spectrum: spectrum_find_peaks for the envelope, peaks_select for the pitch.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
@@ -10,17 +10,18 @@ void *memset(void *, int, unsigned int);
 #define k_max_low_peaks 48
 #define k_no_peak 0x7fff                 // a place behind all others, for the loops of pitch_rate
 
-// Finds the peaks of a spectrum with their exact frequencies, at most 100. `envelope` gets the energies. If there are fewer
-// than four, 36 at equal distances are taken.
+// Finds the peaks of a spectrum, at most 100, with their height and their place between the 256 frequencies, from a parabola
+// through each peak and its neighbors. `envelope` gets the energies. If there are fewer than four peaks, 36 places at equal
+// distances are taken.
 // @retail 0x34a900
-void spectrum_find_peaks(const float *magnitude, const float *phase, float *envelope, float *heights, float *frequencies, int *count)
+void spectrum_find_peaks(const float *real, const float *imaginary, float *envelope, float *heights, float *frequencies, int *count)
 {
-	int peaks[100];
+	int peaks[k_max_peaks];
 	float frequency;
 	int i, at;
 
-	spectrum_energies(magnitude, phase, 256, envelope);
-	peaks_pick(envelope, 0, 256, 100, peaks, count);
+	spectrum_energies(real, imaginary, 256, envelope);
+	peaks_pick(envelope, 0, 256, k_max_peaks, peaks, count);
 	for (i = 0; i < *count; i++)
 	{
 		at = peaks[i];
@@ -41,7 +42,8 @@ void spectrum_find_peaks(const float *magnitude, const float *phase, float *enve
 	}
 }
 
-// The places of the values that are larger than their neighbours, at most `limit`.
+// Finds the places of the values that are larger than their right neighbor and not smaller than their left one, between
+// `from` and `to`, at most `limit`. `count` gets their number.
 // @retail 0x357d90
 void peaks_pick(const float *values, int from, int to, int limit, int *peaks, int *count)
 {
@@ -62,7 +64,7 @@ void peaks_pick(const float *values, int from, int to, int limit, int *peaks, in
 	*count = number;
 }
 
-// The autocorrelation of a spectrum of energies, from 32 of its values.
+// Makes the autocorrelation, `order` + 1 values, that belongs to a spectrum of energies, from 31 of its values.
 // @retail 0x3568b0
 static void spectrum_to_correlation(const float *magnitudes, int count, float *correlation, int order)
 {
@@ -85,7 +87,14 @@ static void spectrum_to_correlation(const float *magnitudes, int count, float *c
 	memcpy(correlation, data, (order + 1) * sizeof(float));
 }
 
-// What a prediction filter leaves of each value of the spectrum, as energy.
+// The square of the magnitude of the complex value at `at`.
+#define TAKE_POWER \
+	value = data[at]; \
+	envelope[i] = value * value; \
+	value = data[at + 1]; \
+	envelope[i] += value * value;
+
+// Tells what a prediction filter leaves of the energy at each of `count` frequencies.
 // @retail 0x356aa0
 static void filter_get_response(const float *filter, int order, float *envelope, int count)
 {
@@ -103,25 +112,20 @@ static void filter_get_response(const float *filter, int order, float *envelope,
 	for (i = 0; i < count - 1; i++)
 	{
 		at = ((i * step + 0x4000) >> 15) * 2;
-		value = data[at];
-		envelope[i] = value * value;
-		value = data[at + 1];
-		envelope[i] += value * value;
+		TAKE_POWER
 	}
 	at = ((i * step + 0x4000) >> 15) * 2;
 	if (at >= 64)
 		envelope[i] = envelope[i - 1];
 	else
 	{
-		value = data[at];
-		envelope[i] = value * value;
-		value = data[at + 1];
-		envelope[i] += value * value;
+		TAKE_POWER
 	}
 }
 
-// Finds the peaks that stand out from a smooth envelope of order 7 at most, among the first `count` values. Four times k_no_peak
-// follows behind the last one. `value` is the largest value of the spectrum; peaks far below it do not count.
+// Finds the peaks that stand out from a smooth envelope, that of a filter of order 7 at most, among the first `count` values.
+// Four times k_no_peak follows behind the last one, for pitch_rate. `value` is the largest value of the spectrum; peaks far
+// below it do not count.
 // @retail 0x356cd0
 void peaks_select(const float *magnitudes, int count, int *peaks, int *peak_count, float value)
 {

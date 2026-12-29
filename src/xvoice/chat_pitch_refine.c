@@ -5,11 +5,11 @@
 
 double sqrt(double);
 
-#define k_max_peaks 100
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 
 // Looks near a pitch, up to `share` of it and at most 4 samples away, for the one with which the samples resemble themselves
-// most, and returns it. `peak` gets how much, up to about 1. With a `share` of 0 it only measures the given pitch.
+// most, and returns it. `peak` gets how much, up to about 1. With a `share` of 0 it only measures the given pitch, rounded to
+// whole samples.
 // @retail 0x34a160
 float pitch_refine_in_time(const float *samples, int count, float pitch, float *peak, float share)
 {
@@ -26,10 +26,10 @@ float pitch_refine_in_time(const float *samples, int count, float pitch, float *
 	ROUND(first, x)
 	x = width + pitch;
 	ROUND(end, x)
-	if (first < 8)
-		first = 8;
-	if (end > 160)
-		end = 160;
+	if (first < (int)k_pitch_minimum)
+		first = (int)k_pitch_minimum;
+	if (end > (int)k_pitch_maximum)
+		end = (int)k_pitch_maximum;
 	best = -3.402823466e+38f;
 	best_i = 0;
 	near_peak[0] = near_peak[1] = near_peak[2] = 0.0f;
@@ -63,13 +63,25 @@ float pitch_refine_in_time(const float *samples, int count, float pitch, float *
 	return result;
 }
 
-// Tries pitches around the given one in two rounds, the second one finer. `refined` gets the best one, `error` the share of the peaks
-// that it explains, 0 to 1, and `sum` the sum of all heights. Returns 0.
+// A round of pitch_refine_in_spectrum: tries the pitches `width` times the spacing around `center`, in steps of `fine` times the spacing.
+#define SEARCH_AROUND(fine, width) \
+	step = spacing * fine; \
+	range = spacing * width; \
+	low = center - range; \
+	if (low < k_pitch_minimum) \
+		low = k_pitch_minimum; \
+	high = center + range; \
+	if (high > k_pitch_maximum) \
+		high = k_pitch_maximum; \
+	pitch_search(step, low, high, &best, count, heights, total, fixed, &center);
+
+// Tries pitches around the given one in two rounds, the second one finer. `refined` gets the best one, `explained` the share
+// of the peaks that it explains, 0 to 1, and `sum` the sum of all heights. Returns 0.
 // @retail 0x3571e0
 short pitch_refine_in_spectrum(float pitch, const float *heights, const float *frequencies, int count, float *sum, float *refined,
-	float *error)
+	float *explained)
 {
-	int fixed[100];
+	int fixed[k_max_peaks];
 	const float *table;
 	int table_count;
 	float spacing, total, best, low, high, range, step;
@@ -94,27 +106,11 @@ short pitch_refine_in_spectrum(float pitch, const float *heights, const float *f
 	for (i = 0; i < count; i++)
 		total += heights[i];
 	best = 0.0f;
-	step = spacing * 0.375f;
-	range = spacing * 0.75f;
-	low = center - range;
-	if (low < k_pitch_minimum)
-		low = k_pitch_minimum;
-	high = center + range;
-	if (high > k_pitch_maximum)
-		high = k_pitch_maximum;
-	pitch_search(step, low, high, &best, count, heights, total, fixed, &center);
-	step = spacing * 0.125f;
-	range = spacing * 0.25f;
-	low = center - range;
-	if (low < k_pitch_minimum)
-		low = k_pitch_minimum;
-	high = center + range;
-	if (high > k_pitch_maximum)
-		high = k_pitch_maximum;
-	pitch_search(step, low, high, &best, count, heights, total, fixed, &center);
+	SEARCH_AROUND(0.375f, 0.75f)
+	SEARCH_AROUND(0.125f, 0.25f)
 	*sum = total;
 	best *= 0.5f;
-	*error = best / total;
+	*explained = best / total;
 	*refined = center;
 	return 0;
 }

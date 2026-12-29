@@ -1,5 +1,6 @@
-; Intel's signal processing library: the Fourier transforms of 1, 2, 4 and 8 numbers that are written out. fft_split_..: complex
-; numbers, real and imaginary parts in two arrays; fft_real_..: 2, 4 or 8 real numbers and the packed half of their spectrum (1: fft_real.asm).
+; Intel's signal processing library: the Fourier transforms of 1, 2, 4 and 8 numbers, written out. fft_split_..: complex numbers, real and
+; imaginary parts in two arrays; begin with fft_split_forward_4. fft_real_..: 2, 4 or 8 real numbers and the packed half of their spectrum;
+; begin with fft_real_forward_4 (a single number: fft_real.asm).
 ; scaled: the result is multiplied by a factor; without one, forward and inverse together multiply by the length. Each may work in place.
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function aligns the stack to 16 through ebx (`push ebx; mov ebx, esp;
@@ -7,9 +8,11 @@
 ; alignment; values are copied with `movss` between registers (VC takes `movaps`), and a scheduler has moved the stores between the
 ; sums. VC 7.1 makes an ebp frame or none for the same C. So it stands here as assembly with the compiler's own registers.
 ;
-; A transform of four begins with a0 +- a2 and a1 +- a3; forward, element 1 is (a0 - a2) - i (a1 - a3), inverse with + i. A transform of eight
-; is one of the elements with even index (to elements 0, 2, 4, 6 of the result), one of those with odd index (to 1, 3, 5, 7), and the sums
-; of both, the odd ones turned by an eighth for each step: that is the multiplication by sqrt(0.5).
+; A transform of four begins with a0 +- a2 and a1 +- a3; forward, element 1 is (a0 - a2) - i (a1 - a3), inverse with + i.
+; A transform of eight does this twice and keeps the results in the destination: that of elements 0, 2, 4, 6 as results 0, 2, 1, 3 at places
+; 0, 2, 4, 6, and that of elements 1, 3, 5, 7 in the same order at places 1, 3, 5, 7. Then result k of the odd ones is turned by k eighths
+; of a circle, clockwise forward and the other way for the inverse, which for k = 1 and 3 is a multiplication by sqrt(0.5); the sum with
+; result k of the even ones is element k, the difference element k + 4.
 ; The spectrum of real numbers is packed as re 0, re n/2, re 1, im 1, re 2, im 2, ..
 
 	comment ~ for the checker: this file has the addresses of the functions
@@ -26,8 +29,9 @@
 	extern _g_minus_root_two:dword	; -sqrt(2)
 	extern _g_root_two:dword	; sqrt(2)
 
-; n bytes of filler in front of a label at a multiple of 16, as Intel's compiler writes them. They are data because MASM has no
-; spelling for these forms of `lea esi, [esi]` and `lea edi, [edi]` (an index byte without an index, or a displacement of 0)
+; n bytes of filler, as Intel's compiler writes them between functions and in front of loops, so that what follows stands where retail has
+; it. They are data because MASM has no spelling for these forms of `lea esi, [esi]` and `lea edi, [edi]` (an index byte without an index,
+; or a displacement of 0).
 fill	macro n
 	if n eq 1
 	db 90h
@@ -444,7 +448,8 @@ factor	textequ <[ebx + 24]>
 _fft_split_inverse_scaled_4	endp
 	fill 9
 
-; void fft_split_forward_8(const float *from_re, const float *from_im, float *to_re, float *to_im): eight numbers, forward; the halves are written to the result and read back from there
+; eight numbers, forward; the reads from [edi] and [eax] begin the last step, see the head of the file
+; void fft_split_forward_8(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x3540b8 intel
 	public _fft_split_forward_8
 _fft_split_forward_8	proc near
@@ -616,7 +621,8 @@ to_im	textequ <[ebx + 20]>
 _fft_split_forward_8	endp
 	fill 5
 
-; void fft_split_inverse_8(const float *from_re, const float *from_im, float *to_re, float *to_im): eight numbers, inverse
+; eight numbers, inverse
+; void fft_split_inverse_8(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x354368 intel
 	public _fft_split_inverse_8
 _fft_split_inverse_8	proc near
@@ -788,7 +794,8 @@ to_im	textequ <[ebx + 20]>
 _fft_split_inverse_8	endp
 	fill 5
 
-; void fft_split_forward_scaled_8(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor): eight numbers, forward, with a factor
+; eight numbers, forward, with a factor on the sums and differences of the first step
+; void fft_split_forward_scaled_8(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x354618 intel
 	public _fft_split_forward_scaled_8
 _fft_split_forward_scaled_8	proc near
@@ -977,7 +984,8 @@ factor	textequ <[ebx + 24]>
 	ret
 _fft_split_forward_scaled_8	endp
 
-; void fft_split_inverse_scaled_8(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor): eight numbers, inverse, with a factor
+; eight numbers, inverse, with a factor on the sums and differences of the first step
+; void fft_split_inverse_scaled_8(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x354908 intel
 	public _fft_split_inverse_scaled_8
 _fft_split_inverse_scaled_8	proc near
@@ -1440,7 +1448,11 @@ to	textequ <[ebx + 12]>
 _fft_real_forward_8	endp
 	fill 2
 
-; void fft_real_inverse_8(const float *from, float *to): back to eight real numbers; even_3: the last of the four sums of the elements with even index
+; Back to eight real numbers.
+; void fft_real_inverse_8(const float *from, float *to)
+; The frequencies 0, 2 and 4 give four values that repeat in the second half; even_3 is the last of them, for numbers 3 and 7. The
+; frequencies 1 and 3 give values whose sign changes in the second half. Each of these stands for a pair of frequencies, so they are
+; multiplied by twice sqrt(0.5), which is sqrt(2)
 ; @asm 0x354f28 intel
 	public _fft_real_inverse_8
 _fft_real_inverse_8	proc near
@@ -1598,7 +1610,8 @@ factor	textequ <[ebx + 16]>
 _fft_real_forward_scaled_8	endp
 	fill 10
 
-; void fft_real_inverse_scaled_8(const float *from, float *to, float factor): inverse with a factor
+; the same with a factor
+; void fft_real_inverse_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x355188 intel
 	public _fft_real_inverse_scaled_8
 _fft_real_inverse_scaled_8	proc near

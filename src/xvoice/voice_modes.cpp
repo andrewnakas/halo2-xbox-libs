@@ -1,72 +1,74 @@
-// What all modes of the voice engine have in common, and the two simple ones: the inactive mode, and loopback, in which
-// players hear themselves.
+// What all modes of the voice engine have in common, c_mode, and the two simple ones: the inactive mode, and loopback, in
+// which players hear themselves. The first functions of c_mode are for modes that cannot do what is asked; the modes that can
+// have their own.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;
 
-// Fails with E_FAIL. Only the chat mode has remote talkers, and has its own function; so it is with most of the functions below.
+// Fails with E_FAIL: only the chat mode has remote talkers.
 // @retail 0x3330fd
 HRESULT c_mode::register_remote(_XUID)
 {
 	return E_FAIL;
 }
 
-// Does nothing.
+// Does nothing: the modes that play something in the talker's headphone have their own function.
 // @retail 0x333105
 void c_mode::reset_talker(c_local_talker *)
 {
 }
 
-// k_mode_inactive.
+// The number of the inactive mode, which has no function of its own for it.
 // @retail 0x333108
 DWORD c_mode::get_id()
 {
 	return k_mode_inactive;
 }
 
-// False.
+// False: only the chat mode plays remote talkers.
 // @retail 0x33310b
 BOOL c_mode::is_talking(_XUID)
 {
 	return 0;
 }
 
-// Fails.
+// Fails with E_FAIL: only the chat mode takes packets.
 // @retail 0x333110
 HRESULT c_mode::submit_packets(_XUID, void *, DWORD)
 {
 	return E_FAIL;
 }
 
-// Fails. The meaning of this place in the table is not known.
+// Fails with E_FAIL. No mode has a function of its own at this place of the table, and nothing calls it, so its purpose is
+// not known.
 // @retail 0x333118
 HRESULT c_mode::unknown_40(DWORD)
 {
 	return E_FAIL;
 }
 
-// Fails.
+// Fails with E_FAIL: only the chat mode has remote talkers with volumes.
 // @retail 0x333120
 HRESULT c_mode::set_mixbin_volumes(_XUID, const _DSMIXBINS *)
 {
 	return E_FAIL;
 }
 
-// Fails.
+// Fails with E_FAIL: only the chat mode has remote talkers.
 // @retail 0x333128
 HRESULT c_mode::get_remotes(DWORD *, _XUID *)
 {
 	return E_FAIL;
 }
 
-// Whether the engine plays through the headphones in this mode: here as the title wanted it.
+// True if the engine feeds the headphones in this mode: here if the title wanted that, see _XHV_RUNTIME_PARAMS::headphone.
 // @retail 0x333130
 BOOL c_mode::uses_headphone()
 {
 	return g_voice_engine->params.headphone;
 }
 
-// A local talker enters the mode: puts it into the list and starts the headphone anew.
+// Puts a local talker who enters the mode into the list, and starts the headphone anew.
 // @retail 0x333139
 void c_mode::add_talker(c_local_talker *talker)
 {
@@ -82,7 +84,7 @@ void c_mode::add_talker(c_local_talker *talker)
 	talker->start_headphone();
 }
 
-// A local talker leaves the mode: takes it from the list. Nothing happens if it is not there.
+// Takes a local talker who leaves the mode from the list. Nothing happens if it is not there.
 // @retail 0x333171
 void c_mode::remove_talker(c_local_talker *talker)
 {
@@ -102,7 +104,7 @@ void c_mode::remove_talker(c_local_talker *talker)
 	}
 }
 
-// Makes the list of the local talkers that are in the mode. E_OUTOFMEMORY.
+// Makes the list of the local talkers that are in the mode, still empty. E_OUTOFMEMORY.
 // @retail 0x3331cc
 HRESULT c_mode::open()
 {
@@ -127,14 +129,14 @@ void c_mode::shut_down()
 	talkers = 0;
 }
 
-// See c_local_talker::prepare.
+// Makes what a local talker needs in any mode, see c_local_talker::prepare. E_OUTOFMEMORY.
 // @retail 0x333224
 HRESULT c_inactive_mode::prepare_talker(c_local_talker *talker)
 {
 	return talker->prepare();
 }
 
-// Only counts the frame; what comes from the microphones is not used.
+// Counts the frame of each talker; what comes from the microphones is not used.
 // @retail 0x333230
 void c_inactive_mode::process_frame()
 {
@@ -142,28 +144,28 @@ void c_inactive_mode::process_frame()
 		talkers[i]->skip_frame();
 }
 
-// See c_local_talker::shut_down.
+// Closes the headset of a local talker and frees its buffers, see c_local_talker::shut_down.
 // @retail 0x33324f
 void c_inactive_mode::release_talker(c_local_talker *talker)
 {
 	talker->shut_down();
 }
 
-// 0 if this is the engine's inactive mode, else E_FAIL.
+// Returns 0 if this is the engine's inactive mode, else E_FAIL.
 // @retail 0x33325b
 HRESULT c_inactive_mode::check_enabled()
 {
 	return this == g_voice_engine->GetProcessingMode(k_mode_inactive) ? 0 : E_FAIL;
 }
 
-// See c_local_talker::prepare_loopback.
+// Makes what a local talker needs for the loopback, see c_local_talker::prepare_loopback. E_OUTOFMEMORY.
 // @retail 0x3332be
 HRESULT c_loopback_mode::prepare_talker(c_local_talker *talker)
 {
 	return talker->prepare_loopback();
 }
 
-// See c_local_talker::shut_down_loopback.
+// Deletes the encoder of a local talker, see c_local_talker::shut_down_loopback.
 // @retail 0x3332ca
 void c_loopback_mode::release_talker(c_local_talker *talker)
 {
@@ -182,15 +184,15 @@ void c_loopback_mode::process_frame()
 	}
 }
 
-// 0 if this is the engine's loopback mode, else E_FAIL.
+// Returns 0 if this is the engine's loopback mode, else E_FAIL.
 // @retail 0x33330f
 HRESULT c_loopback_mode::check_enabled()
 {
 	return this == g_voice_engine->GetProcessingMode(k_mode_loopback) ? 0 : E_FAIL;
 }
 
-// Makes for each port a remote talker that plays the voice of the local one. E_OUTOFMEMORY, also without a sound device, E_FAIL
-// if the title gave no map of its effects, or the error of the stream. The caller frees what was made.
+// Makes for each port a remote talker that plays the voice of the local one. E_OUTOFMEMORY, also without a sound device;
+// E_FAIL if the title gave no map of its effects; or the error of a stream. The caller frees what was made.
 // @retail 0x333330
 HRESULT c_loopback_mode::open_sound()
 {
@@ -208,7 +210,7 @@ HRESULT c_loopback_mode::open_sound()
 			_DSEFFECTMAP *map = g_voice_engine->GetEffectMap(i);
 			if (map == 0)
 				return E_FAIL;
-			pairs[i].mixbin = MIXBIN_AT(map->state->output_offset);
+			pairs[i].mixbin = MIXBIN_AT(map->state->mixbin_offset);
 			pairs[i].volume = 0;
 		}
 		mixbins.count = 1;
@@ -244,14 +246,16 @@ void c_loopback_mode::shut_down()
 	}
 }
 
-// The port's remote talker forgets what it was to play. c_loopback_mode has the same function; the linker kept one of the two.
+// Has the port's remote talker forget what it was to play. c_loopback_mode has the same function; the linker kept one of the
+// two.
 // @retail 0x3334a2
 void c_mail_mode::reset_talker(c_local_talker *talker)
 {
 	remotes[talker->port].reset();
 }
 
-// Opens the mode with its sound. An error of a step is returned after everything was freed; g_opens_headphones stays set.
+// Opens the mode with its sound. An error of a step is returned after everything was freed; if it comes from the sound,
+// g_opens_headphones stays set.
 // @retail 0x3334bb
 HRESULT c_loopback_mode::open()
 {

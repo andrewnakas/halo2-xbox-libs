@@ -1,7 +1,9 @@
-; Intel's signal processing library: smallest and largest element of a vector, for processors with SSE; the result goes through a pointer.
-; The count is at least 1; for 0 the first element is read all the same (double: the result is 0). Nothing checks it here.
-; Hand-written assembly: double compared as pairs of integers with the rare cases (equal high halves) as blocks behind the `ret`, `test` written
-; as `and r, r`, epilogue in the middle, MASM's own filler.
+; Intel's signal processing library: the smallest or the largest element of a vector, for processors with SSE; the result goes through a
+; pointer. Three macros, for float, double and short, make the six functions at the end.
+; The count is at least 1; nothing checks it here. For 0 the float and short functions read the first element all the same, those for double
+; give 0.
+; Hand-written assembly: double compared as pairs of integers with the rare cases (equal high halves) as blocks behind the `ret`, `test`
+; written as `and r, r`, epilogue in the middle, MASM's own filler.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -12,7 +14,7 @@
 	.model flat
 	option scoped
 
-; void name(const float *vector, int count, float *result)
+; void name(const float *vector, int count, float *result): take_1 (minss or maxss) compares one element, take_4 four at once
 extreme_32f	macro name, take_1, take_4
 	public name
 name	proc near
@@ -111,8 +113,10 @@ loop_4_unaligned:
 name	endp
 	endm
 
-; void name(const double *vector, int count, double *result): by integers, high halves first. if_winning_sign: jl (negative) for the
-; smallest, jge for the largest; if_worse: jumps where the element compared is worse. -0 counts as smaller than 0
+; void name(const double *vector, int count, double *result)
+; Compares by integers, high halves first; -0 counts as smaller than 0. The sign that wins is minus for the smallest and plus for the
+; largest. As long as no element with it was found, the smaller magnitude wins (if_worse jumps where the element compared is worse); from
+; then on (if_winning_sign jumps there: jl or jge) only elements with that sign count, and the larger magnitude wins (if_worse_2).
 extreme_64f	macro name, if_winning_sign, if_worse, if_worse_2
 	public name
 name	proc near
@@ -172,7 +176,8 @@ one_3:
 	je equal_4
 	mov edi, [esi + 24]
 	mov edx, ecx
-	;; the best element has the other sign now: below, the same four are looked at once more, since negative numbers compare the other way round
+	;; if the best element has the winning sign now, the same four are looked at once more in the other loop, since with that sign the larger
+	;; magnitude wins
 one_4:
 	and edx, edx
 	if_winning_sign other_loop_4
@@ -322,7 +327,7 @@ other_equal_5:
 name	endp
 	endm
 
-; void name(const short *vector, int count, short *result)
+; void name(const short *vector, int count, short *result): take (pminsw or pmaxsw) compares four elements at once
 extreme_16s	macro name, take
 	public name
 name	proc near

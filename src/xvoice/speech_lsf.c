@@ -1,6 +1,6 @@
-// Line spectral frequencies: from a prediction filter to them and back, between two sets, in order; and their use by the encoder. The roots of
-// two polynomials in cos(x) are looked for in steps over a table of cosines, one polynomial after the other in turn; two secant steps make
-// each root exact.
+// Line spectral frequencies, another form of a prediction filter that can be interpolated and coded without making the filter
+// unstable: lpc_to_lsf turns a filter into them, lsf_to_lpc turns them back. The other functions interpolate them, keep them
+// in order, and use them for the encoder.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -26,7 +26,7 @@ extern const float g_lsf_means[4][16];  // line spectral frequencies to start fr
 extern const float g_cosines_10[k_steps_10][5];  // cosines for order 10
 extern const float g_cosines_16[k_steps_16][8];  // for order 16
 
-// Line spectral frequencies between those of two frames; `weight` is the share of `to`, 0 to 1.
+// Interpolates between the line spectral frequencies of two frames; `weight` is the share of `to`, 0 to 1.
 // @retail 0x343193
 void lsf_interpolate(float *out, const float *from, const float *to, float weight, word order)
 {
@@ -36,8 +36,9 @@ void lsf_interpolate(float *out, const float *from, const float *to, float weigh
 		out[i] = (float)(1.0 - weight) * from[i] + weight * to[i];
 }
 
-// Keeps the line spectral frequencies in order and apart, so that the filter is stable: at least 1/160 of the sample rate from one to the
-// next, and within 0.00075 and 0.49925 of it.
+// Keeps line spectral frequencies in order and apart, so that the filter is stable. The first one is at least 0.00075 of the
+// sample rate, each next one at least 1/160 above the one before, and the last one at most 0.49925. That last limit comes
+// after the distances, so it may break them and the order; then they are only sorted.
 // @retail 0x3432e8
 void lsf_stabilize(float *lsf, dword samples_per_second, word count)
 {
@@ -58,7 +59,7 @@ void lsf_stabilize(float *lsf, dword samples_per_second, word count)
 	hertz[order - 1] = MIN(hertz[order - 1], highest);
 	for (i = 0; i < order; i++)
 		lsf[i] = 1.0f / rate * hertz[i];
-	// cutting the highest one may have broken the order: then sort them
+	// The limit of the last one may have broken the order: then sort them
 	for (i = 1; i < order; i++)
 	{
 		if (lsf[i] < lsf[i - 1])
@@ -75,8 +76,8 @@ void lsf_stabilize(float *lsf, dword samples_per_second, word count)
 	}
 }
 
-// One of the two polynomials whose roots are the line spectral frequencies: the product of 1 - 2 * cosine * z + z * z over `count` cosines,
-// its lower half without the leading 1.
+// Multiplies the factors 1 - 2 * cosine * z + z * z over `count` cosines, which gives one of the two polynomials of
+// lsf_to_lpc. The product is symmetric, so only its lower half is written, without the leading 1.
 // @retail 0x3431d5
 static void lsf_expand_polynomial(const float *cosines, float *coefficients, int count)
 {
@@ -99,8 +100,8 @@ static void lsf_expand_polynomial(const float *cosines, float *coefficients, int
 	}
 }
 
-// From line spectral frequencies to the prediction filter: the even ones and the odd ones give a polynomial each, the filter is half of
-// their sum. Does nothing for an odd order.
+// Turns line spectral frequencies into a prediction filter. The first, third and so on give one polynomial, the others the
+// second one; the filter is half of their sum. Does nothing for an odd order.
 // @retail 0x343441
 void lsf_to_lpc(const float *lsf, float *filter, int order)
 {
@@ -133,7 +134,7 @@ void lsf_to_lpc(const float *lsf, float *filter, int order)
 	}
 }
 
-// The value of a polynomial at the cosine `x`, by Chebyshev's recurrence.
+// Computes the value of a polynomial at an angle whose cosine is `x`, by the recurrence of Chebyshev's polynomials.
 // @asm 0x34f788
 // @retail 0x34f788
 float chebyshev_value(float x, const float *polynomial, int order)
@@ -167,8 +168,35 @@ float chebyshev_value(float x, const float *polynomial, int order)
 	}
 }
 
-// From a prediction filter to its line spectral frequencies, as fractions of the sample rate. If not all are found, the ones before
-// (`previous`) stand in; `previous` is then what was found. k_wmav_unexpected for an order that is neither 10 nor 16, else 0.
+// Finds the root between the last two steps in lpc_to_lsf: where a straight line between the two values crosses 0, and then, if the value
+// there is not 0 yet, the same once more between that place and the end on the other side. `angle` becomes the root.
+#define FIND_ROOT(order) \
+	value_magnitude = (float)fabs(value); \
+	first_magnitude = (float)fabs(first); \
+	distance_back = step * value_magnitude / (first_magnitude + value_magnitude); \
+	interval_end = (i - 1) * step; \
+	angle = interval_end - distance_back; \
+	last = chebyshev_value((float)cos(angle), polynomial, order); \
+	if (fabs(last) > 0.00001f) \
+	{ \
+		if (last * first > 0.0f) \
+		{ \
+			first = last; \
+			middle_magnitude = (float)fabs(last); \
+			angle = interval_end - ((value_magnitude * distance_back) / (middle_magnitude + value_magnitude)); \
+		} \
+		else \
+		{ \
+			value = last; \
+			middle_magnitude = (float)fabs(last); \
+			angle = (((step - distance_back) * first_magnitude) / (middle_magnitude + first_magnitude)) + (i - 2) * step; \
+		} \
+	}
+
+// Turns a prediction filter into its line spectral frequencies, as fractions of the sample rate. They are the angles at which
+// one of two polynomials is 0, taken in turn; the search goes over a table of cosines in small steps. If not all of them are
+// found, `lsf` gets the ones of the call before (`previous`); else `previous` becomes the new ones. k_wmav_unexpected for an
+// order that is neither 10 nor 16, else 0.
 // @retail 0x34f7c2
 int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 {
@@ -202,7 +230,8 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 	distance_back = k_pi;
 	step = distance_back / steps;
 	// 2. Step by step from angle 0 to pi. `first` is the value at the last step, `value` at this one, `last` the one whose sign counts. A
-	// change of sign means a root in between; the next root belongs to the other polynomial.
+	// change of sign means a root in between; the next root belongs to the other polynomial. Each step has a row of the table: the cosines of
+	// the angle's multiples, 5 floats (20 bytes) for order 10 and 8 (32 bytes, a shift by 5) for order 16.
 	if (order == 10)
 	{
 		last = first = chebyshev_value(1.0f, polynomial, order);
@@ -239,28 +268,7 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 				first = value;
 			else
 			{
-				value_magnitude = (float)fabs(value);
-				first_magnitude = (float)fabs(first);
-				// the root on a straight line between the two values, then once more with the value found there
-				distance_back = step * value_magnitude / (first_magnitude + value_magnitude);
-				interval_end = (i - 1) * step;
-				angle = interval_end - distance_back;
-				last = chebyshev_value((float)cos(angle), polynomial, 10);
-				if (fabs(last) > 0.00001f)
-				{
-					if (last * first > 0.0f)
-					{
-						first = last;
-						middle_magnitude = (float)fabs(last);
-						angle = interval_end - ((value_magnitude * distance_back) / (middle_magnitude + value_magnitude));
-					}
-					else
-					{
-						value = last;
-						middle_magnitude = (float)fabs(last);
-						angle = (((step - distance_back) * first_magnitude) / (middle_magnitude + first_magnitude)) + (i - 2) * step;
-					}
-				}
+				FIND_ROOT(10)
 				lsf[found++] = (float)(angle * k_one_by_two_pi);
 				if (found >= 10)
 					break;
@@ -338,28 +346,7 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 				first = value;
 			else
 			{
-				value_magnitude = (float)fabs(value);
-				first_magnitude = (float)fabs(first);
-				// as above
-				distance_back = step * value_magnitude / (first_magnitude + value_magnitude);
-				interval_end = (i - 1) * step;
-				angle = interval_end - distance_back;
-				last = chebyshev_value((float)cos(angle), polynomial, order);
-				if (fabs(last) > 0.00001f)
-				{
-					if (last * first > 0.0f)
-					{
-						first = last;
-						middle_magnitude = (float)fabs(last);
-						angle = interval_end - ((value_magnitude * distance_back) / (middle_magnitude + value_magnitude));
-					}
-					else
-					{
-						value = last;
-						middle_magnitude = (float)fabs(last);
-						angle = (((step - distance_back) * first_magnitude) / (middle_magnitude + first_magnitude)) + (i - 2) * step;
-					}
-				}
+				FIND_ROOT(order)
 				lsf[found++] = (float)(angle * k_one_by_two_pi);
 				if (found >= order)
 					break;
@@ -415,8 +402,8 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 	return 0;
 }
 
-// Quantises the line spectral frequencies of a superframe and makes the filters that the decoder will have. k_wmav_bad_format for an
-// unknown sample rate, k_wmav_fail if the format wants tables that do not exist, else the result of lsf_quantize.
+// Codes the line spectral frequencies of a superframe and makes the filters that the decoder will have. k_wmav_bad_format for
+// an unknown sample rate, k_wmav_fail if the format wants tables that do not exist, else the result of lsf_quantize.
 // @retail 0x343748
 HRESULT encoder_quantize_lsf(s_wmav_encoder *encoder)
 {
@@ -449,8 +436,8 @@ HRESULT encoder_quantize_lsf(s_wmav_encoder *encoder)
 		encoder->lsfs, encoder->quantized_lsfs, encoder->filters, encoder->quantized_filters, encoder->last_quantized_lsf);
 }
 
-// Forgets the line spectral frequencies of the superframe before: the mean stands in for them. k_wmav_bad_format for an unknown
-// sample rate, k_wmav_fail if the format wants tables that do not exist.
+// Forgets the line spectral frequencies of the superframe before: the mean stands in for them. k_wmav_bad_format for an
+// unknown sample rate, k_wmav_fail if the format wants tables that do not exist.
 // @retail 0x3437f1
 HRESULT encoder_reset_last_lsf(s_wmav_encoder *encoder)
 {

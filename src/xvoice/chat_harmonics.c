@@ -7,14 +7,16 @@ void *memset(void *, int, unsigned int);
 void *memcpy(void *, const void *, unsigned int);
 
 #define k_loudest_sample 32767.0f
+#define k_max_harmonics 100              // sines that are added up at most
+#define k_quarter_circle 1.57079637f     // radians
 
 extern const float g_cycle_correction[];         // levels for the interpolation in cycle_resample
 extern const float g_unvoiced_levels[6];
 extern const float g_unvoiced_level_pitches[5];
 
-// Makes 80 samples twice: the first ones with the first half of the frame, half way between the levels of the last frame and its own,
-// the others with its second half. The second half of the last frame would be used only at a position that does not happen. `count`
-// grows by the samples made.
+// Makes 80 samples twice: the first ones with the first half of the frame, half way between the levels of the last frame and
+// its own, the others with its second half. The second half of the last frame would be used only at a position that does not
+// happen. `count` grows by the samples made.
 // @retail 0x34b4e0
 void decoder_synthesize_halves(s_decoder_state *decoder, s_frame_parameters *params, float *output, float *magnitude, float *phase,
 	int *count)
@@ -55,7 +57,7 @@ void decoder_synthesize_halves(s_decoder_state *decoder, s_frame_parameters *par
 				}
 				restart = decoder->restarts_phases;
 			}
-			counts[1]++;
+			counts[1]++;              // the four counts lie one behind the other: this is the one behind the place that was chosen above
 			if (restart > 0)
 			{
 				begins = 1;
@@ -76,13 +78,14 @@ void decoder_synthesize_halves(s_decoder_state *decoder, s_frame_parameters *par
 }
 
 // Makes 80 samples as a sum of all harmonics of the pitch. Above the part that `voicing` calls voiced each harmonic becomes a
-// group of neighbours with random phases.
+// group of neighbors with random phases. `output` gets the samples and `from` what fades out in the next block. The decoder
+// always passes `keep_phase` 1; with 0 the phases of up to eight harmonics would be made from those in `phase`.
 // @retail 0x357e00
-void harmonics_synthesize(s_harmonic_phases *state, int keep, float *output, float *work, float *from, float pitch, float voicing,
+void harmonics_synthesize(s_harmonic_phases *state, int keep_phase, float *output, float *work, float *from, float pitch, float voicing,
 	float *magnitude, float *old_magnitude, float *phase, float *old_phase, float position, int restart, int *seed)
 {
-	float amplitudes[100];
-	float phases[100];
+	float amplitudes[k_max_harmonics];
+	float phases[k_max_harmonics];
 	float spacing = 512.0f / pitch;
 	float limit, edge, step, factor, common, offset;
 	int count = (int)(pitch * 0.5f);
@@ -90,10 +93,11 @@ void harmonics_synthesize(s_harmonic_phases *state, int keep, float *output, flo
 
 	if (round_to_int(count * spacing) >= 256)
 		count--;
-	if (count > 100)
-		count = 100;
+	if (count > k_max_harmonics)
+		count = k_max_harmonics;
+	// how many harmonics are voiced, and how many sines each unvoiced one becomes
 	limit = voicing * 256.0f;
-	if (keep == 1)
+	if (keep_phase == 1)
 	{
 		regenerated = 0;
 		edge = limit;
@@ -107,16 +111,17 @@ void harmonics_synthesize(s_harmonic_phases *state, int keep, float *output, flo
 		edge = edge > limit ? edge : limit;
 	}
 	if (limit < 256.0f)
-		parts = 100 / count;
+		parts = k_max_harmonics / count;
 	else
 		parts = 1;
 	total = parts * count;
 	step = spacing / parts;
 	voiced = (int)(edge * pitch * 0.001953125f);
 	voiced_total = voiced * parts;
+	// levels and phases, first of the harmonics, then of all sines
 	factor = unvoiced_get_level(pitch, step);
 	harmonics_get_levels(factor, spacing, amplitudes, phases, count, voiced, magnitude, old_magnitude, phase, old_phase, position);
-	harmonics_make_phases(state, work, spacing, amplitudes, phases, count, &common, &offset, keep, k_chat_codec_block, restart);
+	harmonics_make_phases(state, work, spacing, amplitudes, phases, count, &common, &offset, keep_phase, k_chat_codec_block, restart);
 	phases_add_excitation(common, offset, work, phases, count, regenerated);
 	phases_disperse(pitch, phases, regenerated, count);
 	for (i = 0; i < count; i++)
@@ -126,14 +131,14 @@ void harmonics_synthesize(s_harmonic_phases *state, int keep, float *output, flo
 	harmonics_overlap_add(amplitudes, step, phases, total, k_chat_codec_block, output, from);
 }
 
-// Phases as places in a circle of 256.
+// Turns phases into places in g_sine_table and g_cosine_table, a quarter of a circle further on.
 // @retail 0x358090
 static void phases_to_indices(const float *phases, int *indices, int count)
 {
 	int i;
 
 	for (i = 0; i < count; i++)
-		indices[i] = round_to_int((phases[i] + 1.57079637f) * 40.7436638f) & 0xff;
+		indices[i] = round_to_int((phases[i] + k_quarter_circle) * k_circle_per_radian) & 0xff;
 }
 
 // Makes the levels smaller if their sum could be too loud for 16 bits.
@@ -151,18 +156,19 @@ static void harmonics_limit(float *amplitudes, int count)
 	vector_scale(amplitudes, count, factor, amplitudes);
 }
 
-// Makes one period of the voice with 256 samples and reads it with the right speed.
+// Makes one period of the voice with 256 samples and reads it `length` samples long, at the speed that `spacing` asks for.
+// The middle of `out` is the beginning of the period.
 // @retail 0x358160
 static void harmonics_make_cycle(const float *phases, int count, int length, float spacing, const float *amplitudes, float *out)
 {
-	int indices[101];
-	float cycle[259];
+	int indices[k_max_harmonics];
+	float cycle[1 + 256 + 3];              // cycle_resample wants one value in front of the period and three behind it
 	float step;
 
 	phases_to_indices(phases, indices, count);
-	cycle_from_harmonics(amplitudes, indices, count, cycle, 8, g_cycle_correction, g_sine_table, g_cosine_table);
+	cycle_from_harmonics(amplitudes, indices, count, cycle + 1, 8, g_cycle_correction, g_sine_table, g_cosine_table);
 	step = spacing * 0.001953125f;
-	cycle_resample(out, length, cycle, 8, step * 256.0f, -(length >> 1) * step);
+	cycle_resample(out, length, cycle + 1, 8, step * 256.0f, -(length >> 1) * step);
 }
 
 // Makes twice the samples that are needed: the first half is faded in over what the last call has left in `from`, the second
@@ -181,8 +187,8 @@ void harmonics_overlap_add(float *amplitudes, float spacing, float *phases, int 
 	memcpy(from, buffer + length, length * sizeof(float));
 }
 
-// Level and phase of each harmonic, between those of the last and of this frame by `position`. The unvoiced ones are multiplied
-// by 2^`factor`.
+// Finds level and phase of each harmonic: between those of the last and of this frame by `position`, from 0 to 1. The
+// unvoiced levels, binary logarithms as all of them, are changed by `factor`.
 // @retail 0x3671f0
 void harmonics_get_levels(float factor, float spacing, float *levels, float *phases, int count, int voiced, float *magnitude,
 	const float *old_magnitude, float *phase, const float *old_phase, float position)
@@ -210,7 +216,8 @@ void harmonics_get_levels(float factor, float spacing, float *levels, float *pha
 		levels[i] += factor;
 }
 
-// Puts `parts` neighbours in place of each harmonic: for a voiced one only one of them sounds.
+// Puts `parts` neighbors in place of each harmonic. All have its level if it is unvoiced; of a voiced one only the last
+// sounds.
 // @retail 0x367350
 void harmonics_split(float *amplitudes, float *phases, int count, int total, int parts, int voiced)
 {
@@ -240,7 +247,7 @@ void harmonics_split(float *amplitudes, float *phases, int count, int total, int
 	}
 }
 
-// By how much, as a binary logarithm, the levels of unvoiced harmonics must be changed for their distance and pitch.
+// Tells by how much, as a binary logarithm, the levels of unvoiced harmonics must be changed for their distance and pitch.
 // @retail 0x3676b0
 float unvoiced_get_level(float pitch, float spacing)
 {

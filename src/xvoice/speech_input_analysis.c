@@ -1,5 +1,5 @@
-// What the encoder finds out about its new input before it codes: high-pass filter, linear prediction, pitch and class of every part, then of
-// every frame. Begin with encoder_analyse_parts and encoder_classify_frames.
+// Finds out what the encoder must know about its new input before it codes: high-pass filter, linear prediction, pitch and
+// class of every part, then of every frame. Begin with encoder_analyze_parts and encoder_classify_frames.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -13,7 +13,7 @@ void *memset(void *, int, unsigned int);
 
 double absolute(double value);
 void pitch_prime_energy_levels(s_wmav_pitch_analysis *pitch, const float *samples, int parts);
-void part_analyse(s_wmav_pitch_analysis *pitch, const float *samples, s_wmav_part *part);
+void part_analyze(s_wmav_pitch_analysis *pitch, const float *samples, s_wmav_part *part);
 void pitch_track_energy_levels(s_wmav_pitch_analysis *pitch, float energy);
 void part_classify(s_wmav_pitch_analysis *pitch, s_wmav_part *sub);
 void find_two_lowest(const float *values, int count, int *best, int *second);
@@ -42,8 +42,8 @@ extern const float g_high_pass_zeros_22k[][5], g_high_pass_poles_22k[5], g_high_
 	g_high_pass_zeros_11k[][5], g_high_pass_poles_11k[5], g_high_pass_zeros_8k[][5],
 	g_high_pass_poles_8k[5];                     // high-pass filters that fade in and out
 
-// Runs the high-pass filter over the new input, from raw_input to filtered: over a packet of samples behind the lookahead, the first time
-// over the lookahead too.
+// Runs the high-pass filter over the new input, from raw_input to `filtered`: over a packet of samples behind the lookahead,
+// the first time over the lookahead too.
 // @retail 0x343573
 void encoder_filter_input(s_wmav_encoder *encoder)
 {
@@ -57,9 +57,9 @@ void encoder_filter_input(s_wmav_encoder *encoder)
 			encoder->samples_per_second);
 }
 
-// Where speech and music meet: runs the high-pass filter once more, with coefficients that change step by step, so that the filter comes in
-// or goes out without a click, and puts the result into the encoder's input. encoder_cut_superframes marks no superframe as music or
-// transition in this build, so nothing happens here.
+// Lets the high-pass filter come in or go out without a click where speech and music meet: runs it once more, with
+// coefficients that change step by step, and puts the result into the encoder's input. encoder_cut_superframes marks no
+// superframe as music or transition in this build, so nothing happens here.
 // @retail 0x344c54
 void encoder_blend_input_at_transitions(s_wmav_encoder *encoder)
 {
@@ -75,7 +75,7 @@ void encoder_blend_input_at_transitions(s_wmav_encoder *encoder)
 	int both, direction, count;
 	int i, j, n, index;
 
-	// tables of steps + 1 rows, from no filter to the full one
+	// 1. The tables, with steps + 1 rows, from no filter to the full one
 	switch (encoder->samples_per_second)
 	{
 	case 22050:
@@ -104,9 +104,10 @@ void encoder_blend_input_at_transitions(s_wmav_encoder *encoder)
 		steps = 32;
 		break;
 	}
-	// samples for each row; what the division leaves is worked out, but not used
+	// The samples for each row. The rest of the division is not used
 	step = speech_samples / steps;
 	rest = speech_samples % steps;
+	// 2. Each superframe: where the filter begins, and with which row
 	for (i = 0; i < encoder->ready_superframes; i++)
 	{
 		const s_wmav_superframe *here = &encoder->superframes[i];
@@ -128,12 +129,12 @@ void encoder_blend_input_at_transitions(s_wmav_encoder *encoder)
 		{
 			int after_music, next;
 
-			// no music in it
+			// No music in it
 			if (here->music_offset < 0)
 				continue;
 			after_music = here[-1].is_transition == 1;
 			next = here[1].type;
-			// between two pieces of speech the filter just stays
+			// Between two pieces of speech the filter just stays
 			if (after_music == 1 && next == k_superframe_speech)
 			{
 				converted = encoder->input + here->input_position;
@@ -147,12 +148,12 @@ void encoder_blend_input_at_transitions(s_wmav_encoder *encoder)
 				count = music_samples * 2 - here[1].samples;
 			else
 				count = music_samples * 2 - here->samples;
-			// the filter goes out, from the full row back
+			// The filter goes out, from the full row back
 			index = i;
 			filter = zeros + steps * (k_high_pass_order + 1);
 			direction = -(k_high_pass_order + 1);
 		}
-		// half a superframe in front of the place, only to fill the state of the filter
+		// 3. Half a superframe in front of the place, only to fill the state of the filter; then another row for each step
 		begin = &encoder->superframes[index];
 		in = encoder->raw_input + (begin->input_position + begin->music_offset) - speech_samples / 2;
 		out = encoder->filtered + (begin->input_position + begin->music_offset);
@@ -160,7 +161,6 @@ void encoder_blend_input_at_transitions(s_wmav_encoder *encoder)
 		lattice_filter(in, out, state, poles, filter, speech_samples / 2, k_high_pass_order);
 		in += speech_samples / 2;
 		converted = encoder->input + (begin->input_position + begin->music_offset);
-		// now with another row for each step
 		filter += direction;
 		for (n = 0; n < steps; n++)
 		{
@@ -183,8 +183,8 @@ convert:
 	}
 }
 
-// Takes prediction filter, line spectral frequencies and reflection coefficients of a superframe's frames from the analysis of the parts:
-// those of the second part if a frame has two.
+// Takes the prediction filter, the line spectral frequencies and the reflection coefficients of each frame of a superframe
+// from the analysis of its parts. If a frame has two parts, those of the second one count.
 // @retail 0x3435d2
 void encoder_collect_filters(s_wmav_encoder *encoder, int superframe)
 {
@@ -213,8 +213,19 @@ void encoder_collect_filters(s_wmav_encoder *encoder, int superframe)
 	}
 }
 
-// Makes a voiced or transition frame unvoiced if the linear prediction leaves much of its energy: at 16000 Hz if it is quiet or has no
-// clear pitch, at 8000 Hz with 500 or 625 bytes a second if it is quiet and has no sharp peaks. At other rates nothing happens.
+// `residual_share` becomes what the linear prediction leaves of the energy of a frame, 0 to 1.
+#define FIND_RESIDUAL_SHARE \
+	residual_share = 1.0f; \
+	for (i = 0; i < encoder->filter_order; i++) \
+	{ \
+		value = encoder->reflections[frame][i]; \
+		residual_share = (float)(residual_share * (1.0f - value * value)); \
+	}
+
+// Makes a voiced or transition frame unvoiced if it does not look like one. At 16000 Hz that is a frame of whose energy the
+// linear prediction leaves much, and which is quiet or has no clear pitch. At 8000 Hz with 500 or 625 bytes a second it is a
+// quiet frame without sharp peaks of which the prediction leaves much, or which crosses zero often. At other rates nothing
+// happens.
 // @retail 0x34388b
 void encoder_check_unvoiced(s_wmav_encoder *encoder, int superframe, int frame)
 {
@@ -227,15 +238,9 @@ void encoder_check_unvoiced(s_wmav_encoder *encoder, int superframe, int frame)
 		int first_part = superframe * encoder->superframe_frames + frame;
 
 		part = &encoder->part_analyses[first_part];
-		// where the energy lies between the levels of noise (0) and speech (1)
+		// How loud the part is, from the level of noise (0) to that of speech (1)
 		level = (part->energy - encoder->pitch_analysis.noise_level) / (encoder->pitch_analysis.speech_level - encoder->pitch_analysis.noise_level);
-		// what the prediction leaves of the energy, 0 to 1
-		residual_share = 1.0f;
-		for (i = 0; i < encoder->filter_order; i++)
-		{
-			value = encoder->reflections[frame][i];
-			residual_share = (float)(residual_share * (1.0f - value * value));
-		}
+		FIND_RESIDUAL_SHARE
 		if (residual_share > 0.2f && (level < 0.2f || encoder->part_analyses[first_part].correlation < 0.9f))
 			encoder->frame_types[frame] = k_class_unvoiced;
 	}
@@ -247,12 +252,7 @@ void encoder_check_unvoiced(s_wmav_encoder *encoder, int superframe, int frame)
 		level = (energy - encoder->pitch_analysis.noise_level) / (encoder->pitch_analysis.speech_level - encoder->pitch_analysis.noise_level);
 		if (level < 0.5f)
 		{
-			residual_share = 1.0f;
-			for (i = 0; i < encoder->filter_order; i++)
-			{
-				value = encoder->reflections[frame][i];
-				residual_share = (float)(residual_share * (1.0f - value * value));
-			}
+			FIND_RESIDUAL_SHARE
 			crossings = MIN(encoder->part_analyses[first_part].zero_crossings, encoder->part_analyses[first_part + 1].zero_crossings);
 			value = MAX(encoder->part_analyses[first_part].peakiness, encoder->part_analyses[first_part + 1].peakiness);
 			if ((residual_share > 0.6f || crossings > 0.5f) && value < 1.4f)
@@ -261,9 +261,9 @@ void encoder_check_unvoiced(s_wmav_encoder *encoder, int superframe, int frame)
 	}
 }
 
-// Corrects the class of a part (part[0]) by the part before and by those behind it, of which part[1] to part[5] are read. Keeps count of
-// the voiced parts in front and of the silent ones for the next call; the energy and the class of the part before come from
-// part_smooth_pitch.
+// Corrects the class of a part, part[0], by the one before and by those behind it; it reads part[1] to part[5]. The energy
+// and the class of the part before come from part_smooth_pitch. The counts of the voiced parts before and of the silent ones
+// are kept for the next call.
 // @retail 0x3440cd
 void part_smooth_class(s_wmav_encoder *encoder, s_wmav_part *part)
 {
@@ -300,7 +300,7 @@ void part_smooth_class(s_wmav_encoder *encoder, s_wmav_part *part)
 		voiced_before = k_most_counted_parts;
 	if (silent_before > 20 && type != k_class_silence)
 	{
-		// after a long silence: a part that is not loud, with silence behind it, is silence too
+		// After a long silence: a part that is not loud, with silence behind it, is silence too
 		count = 0;
 		for (i = 1; i <= 5; i++)
 		{
@@ -310,12 +310,12 @@ void part_smooth_class(s_wmav_encoder *encoder, s_wmav_part *part)
 		if (count >= 4 && energy < encoder->pitch_analysis.noise_level * 0.6f + encoder->pitch_analysis.speech_level * 0.4f)
 			type = k_class_silence;
 	}
-	// speech does not break off at once
+	// Speech does not break off at once
 	if (IS_VOICED(last_type) && type == k_class_silence)
 		type = k_class_unvoiced;
 	if (last_type == k_class_voiced && next_type == k_class_voiced && type == k_class_unvoiced)
 		type = k_class_voiced;
-	// speech begins: the energy goes up three times in a row, or once by much
+	// Speech begins: the energy goes up three times in a row, or once by much
 	if (voiced_before <= 1 && (IS_VOICED(next_type) || IS_VOICED(part[2].type)))
 	{
 		if ((energy - last_energy > 0.0f && next_energy - energy > 0.0f && third_energy - next_energy > 0.0f &&
@@ -323,14 +323,14 @@ void part_smooth_class(s_wmav_encoder *encoder, s_wmav_part *part)
 			next_energy - energy > large_rise)
 			type = k_class_transition;
 	}
-	// speech ends: the energy goes down three times in a row
+	// Speech ends: the energy goes down three times in a row
 	if (IS_VOICED(last_type) && !(IS_VOICED(next_type) && IS_VOICED(part[2].type)))
 	{
 		if (energy - last_energy < 0.0f && next_energy - energy < 0.0f && third_energy - next_energy < 0.0f &&
 			(next_energy - last_energy < -rise || third_energy - energy < -rise))
 			type = k_class_transition;
 	}
-	// a single voiced part between parts without pitch
+	// A single voiced part between parts without pitch
 	if ((last_type == k_class_silence || last_type == k_class_unvoiced) && (next_type == k_class_silence || next_type == k_class_unvoiced) && type == k_class_voiced)
 		type = k_class_transition;
 	part[0].type = type;
@@ -344,9 +344,17 @@ void part_smooth_class(s_wmav_encoder *encoder, s_wmav_part *part)
 	encoder->silence_count = silent_before;
 }
 
-// Chooses the pitch of a part (part[0]) among its candidates so that it runs evenly from the part before to the two behind it. Sets pitch,
-// the pitch as it goes on from its neighbours, and single_pitch, the best candidate without multiples; both are lags in samples. Remembers
-// the part for the next call.
+// The two choices of part_smooth_pitch: a candidate becomes the pitch, or the second opinion.
+#define TAKE_PITCH(candidate) \
+	pitch = part[0].candidates[candidate]; \
+	value = part[0].candidate_values[candidate];
+#define TAKE_OTHER(candidate) \
+	other_pitch = part[0].candidates[candidate]; \
+	other_value = part[0].candidate_values[candidate];
+
+// Sets the two pitches of a part, part[0], both as lags in samples. `pitch` runs evenly from the part before to the two
+// behind it: one of the part's candidates, or at the end of speech the last pitch. single_pitch is the best candidate that is
+// no multiple of another good one, or the average pitch if the part hardly has any. The part is kept for the next call.
 // @retail 0x34434a
 void part_smooth_pitch(s_wmav_encoder *encoder, s_wmav_part *part)
 {
@@ -427,54 +435,44 @@ void part_smooth_pitch(s_wmav_encoder *encoder, s_wmav_part *part)
 	else if (!IS_VOICED(next_type) || !IS_VOICED(third_type) || (energy - last_energy < 0.0f && next_energy - energy < 0.0f &&
 		third_energy - next_energy < 0.0f && (next_energy - last_energy < -8.0f || third_energy - energy < -8.0f)))
 		trend = _trend_ending;
-	// 3. Two candidates to choose from: `pitch` with the correlation `value`, and `other_pitch` as a second opinion. At a beginning
-	// next_best leads, at an end last_best, in between the one on which most of the measures agree.
-	pitch = part[0].candidates[best];
-	value = part[0].candidate_values[best];
-	other_pitch = part[0].candidates[second];
-	other_value = part[0].candidate_values[second];
+	// 3. Two candidates to choose from: `pitch` with the correlation `value`, and `other_pitch` as a second opinion. Where speech begins,
+	// next_best leads and the way on counts most
+	TAKE_PITCH(best)
+	TAKE_OTHER(second)
 	if (trend == _trend_beginning)
 	{
 		if (next_best < 0)
 		{
-			pitch = part[0].candidates[best];
-			value = part[0].candidate_values[best];
+			TAKE_PITCH(best)
 			if (last_best < 0)
 			{
-				other_pitch = part[0].candidates[second];
-				other_value = part[0].candidate_values[second];
+				TAKE_OTHER(second)
 			}
 			else
 			{
-				other_pitch = part[0].candidates[last_best];
-				other_value = part[0].candidate_values[last_best];
+				TAKE_OTHER(last_best)
 				goto done;                      // this and the two below change nothing, they are for the compiler only
 			}
 		}
 		else
 		{
-			pitch = part[0].candidates[next_best];
-			value = part[0].candidate_values[next_best];
+			TAKE_PITCH(next_best)
 			if (best != next_best)
 			{
-				other_pitch = part[0].candidates[best];
-				other_value = part[0].candidate_values[best];
+				TAKE_OTHER(best)
 			}
 			else if (last_best >= 0)
 			{
-				other_pitch = part[0].candidates[last_best];
-				other_value = part[0].candidate_values[last_best];
+				TAKE_OTHER(last_best)
 			}
 			else
 			{
-				other_pitch = part[0].candidates[next_second];
-				other_value = part[0].candidate_values[next_second];
+				TAKE_OTHER(next_second)
 				if (part[0].candidate_values[next_best] - part[0].candidate_values[next_second] > 0.35f)
 				{
 					if (part[0].candidate_values[next_best] - part[0].candidate_values[second] < 0.35f)
 					{
-						other_pitch = part[0].candidates[second];
-						other_value = part[0].candidate_values[second];
+						TAKE_OTHER(second)
 					}
 					else
 					{
@@ -486,47 +484,40 @@ void part_smooth_pitch(s_wmav_encoder *encoder, s_wmav_part *part)
 			}
 		}
 	}
+	// Where speech ends, last_best leads: the way from the last pitch counts most
 	else if (trend == _trend_ending)
 	{
 		if (last_best < 0)
 		{
-			pitch = part[0].candidates[best];
-			value = part[0].candidate_values[best];
+			TAKE_PITCH(best)
 			if (next_best < 0)
 			{
-				other_pitch = part[0].candidates[second];
-				other_value = part[0].candidate_values[second];
+				TAKE_OTHER(second)
 			}
 			else
 			{
-				other_pitch = part[0].candidates[next_best];
-				other_value = part[0].candidate_values[next_best];
+				TAKE_OTHER(next_best)
 			}
 		}
 		else
 		{
-			pitch = part[0].candidates[last_best];
-			value = part[0].candidate_values[last_best];
+			TAKE_PITCH(last_best)
 			if (best != last_best)
 			{
-				other_pitch = part[0].candidates[best];
-				other_value = part[0].candidate_values[best];
+				TAKE_OTHER(best)
 			}
 			else if (next_best >= 0)
 			{
-				other_pitch = part[0].candidates[next_best];
-				other_value = part[0].candidate_values[next_best];
+				TAKE_OTHER(next_best)
 			}
 			else
 			{
-				other_pitch = part[0].candidates[last_second];
-				other_value = part[0].candidate_values[last_second];
+				TAKE_OTHER(last_second)
 				if (part[0].candidate_values[last_best] - part[0].candidate_values[last_second] > 0.35)
 				{
 					if (part[0].candidate_values[last_best] - part[0].candidate_values[second] < 0.35)
 					{
-						other_pitch = part[0].candidates[second];
-						other_value = part[0].candidate_values[second];
+						TAKE_OTHER(second)
 					}
 					else
 					{
@@ -538,16 +529,15 @@ void part_smooth_pitch(s_wmav_encoder *encoder, s_wmav_part *part)
 			}
 		}
 	}
+	// In between last_best leads too, if it is also next_best or one of the two best correlations; else the candidate that two measures share
 	else if (voiced_before > 0)
 	{
 		if (next_best == last_best)
 		{
-			pitch = part[0].candidates[last_best];
-			value = part[0].candidate_values[last_best];
+			TAKE_PITCH(last_best)
 			if (best != last_best)
 			{
-				other_pitch = part[0].candidates[best];
-				other_value = part[0].candidate_values[best];
+				TAKE_OTHER(best)
 			}
 			else
 			{
@@ -557,89 +547,69 @@ void part_smooth_pitch(s_wmav_encoder *encoder, s_wmav_part *part)
 		}
 		else if (last_best == best)
 		{
-			pitch = part[0].candidates[last_best];
-			value = part[0].candidate_values[last_best];
+			TAKE_PITCH(last_best)
 			if (next_best >= 0)
 			{
-				other_pitch = part[0].candidates[next_best];
-				other_value = part[0].candidate_values[next_best];
+				TAKE_OTHER(next_best)
 				if (part[0].candidate_values[last_best] - part[0].candidate_values[next_best] > 0.35 &&
 					part[0].candidate_values[last_best] - part[0].candidate_values[last_second] < 0.35)
 				{
-					other_pitch = part[0].candidates[last_second];
-					other_value = part[0].candidate_values[last_second];
+					TAKE_OTHER(last_second)
 				}
 			}
 			else if (part[0].candidate_values[last_second] > part[0].candidate_values[second])
 			{
-				other_pitch = part[0].candidates[last_second];
-				other_value = part[0].candidate_values[last_second];
+				TAKE_OTHER(last_second)
 			}
 			else
 			{
-				other_pitch = part[0].candidates[second];
-				other_value = part[0].candidate_values[second];
+				TAKE_OTHER(second)
 			}
 		}
 		else if (last_best == second)
 		{
-			pitch = part[0].candidates[last_best];
-			value = part[0].candidate_values[last_best];
+			TAKE_PITCH(last_best)
 			if (next_best == best)
 			{
-				other_pitch = part[0].candidates[next_best];
-				other_value = part[0].candidate_values[next_best];
+				TAKE_OTHER(next_best)
 			}
 			else if (next_best == last_second)
 			{
-				other_pitch = part[0].candidates[next_best];
-				other_value = part[0].candidate_values[next_best];
+				TAKE_OTHER(next_best)
 			}
 			else if (next_best == second)
 			{
-				other_pitch = part[0].candidates[next_best];
-				other_value = part[0].candidate_values[next_best];
+				TAKE_OTHER(next_best)
 			}
 			else
 			{
-				other_pitch = part[0].candidates[best];
-				other_value = part[0].candidate_values[best];
+				TAKE_OTHER(best)
 			}
 		}
 		else if (last_best == next_second)
 		{
-			pitch = part[0].candidates[last_best];
-			value = part[0].candidate_values[last_best];
-			other_pitch = part[0].candidates[next_best];
-			other_value = part[0].candidate_values[next_best];
+			TAKE_PITCH(last_best)
+			TAKE_OTHER(next_best)
 		}
 		else if (next_best == best)
 		{
-			pitch = part[0].candidates[next_best];
-			value = part[0].candidate_values[next_best];
-			other_pitch = part[0].candidates[last_best];
-			other_value = part[0].candidate_values[last_best];
+			TAKE_PITCH(next_best)
+			TAKE_OTHER(last_best)
 		}
 		else if (last_best >= 0)
 		{
-			pitch = part[0].candidates[last_best];
-			value = part[0].candidate_values[last_best];
-			other_pitch = part[0].candidates[best];
-			other_value = part[0].candidate_values[best];
+			TAKE_PITCH(last_best)
+			TAKE_OTHER(best)
 		}
 		else if (next_best >= 0)
 		{
-			pitch = part[0].candidates[next_best];
-			value = part[0].candidate_values[next_best];
-			other_pitch = part[0].candidates[best];
-			other_value = part[0].candidate_values[best];
+			TAKE_PITCH(next_best)
+			TAKE_OTHER(best)
 		}
 		else
 		{
-			pitch = part[0].candidates[best];
-			value = part[0].candidate_values[best];
-			other_pitch = part[0].candidates[second];
-			other_value = part[0].candidate_values[second];
+			TAKE_PITCH(best)
+			TAKE_OTHER(second)
 		}
 	}
 done:
@@ -676,8 +646,8 @@ done:
 	encoder->last_part_correlation = result_value;
 	encoder->pitched_count = voiced_before;
 	part[0].pitch = result;
-	// 6. single_pitch: the best candidate, unless another one of which it is a multiple is nearly as good; near the average pitch a
-	// candidate needs less
+	// 6. single_pitch: the best correlation, unless it is a multiple of another candidate that is nearly as good. A candidate near the average
+	// pitch needs less, and need not divide it
 	part[0].single_pitch = part[0].candidates[0];
 	best_value = part[0].candidate_values[0];
 	for (i = 1; i < k_pitch_candidates; i++)
@@ -741,10 +711,36 @@ done:
 		part[0].single_pitch = encoder->average_pitches[0];
 }
 
-// Linear prediction, pitch and class of all parts of the new input. The first time that is the whole input, later the last packet's worth
-// of parts. The last three parts get their linear prediction only with the next packet. Returns 0, or the error of lpc_to_lsf.
+// Two steps of encoder_analyze_parts for part i. Linear prediction with a window that begins at `start`: the filter, how much it leaves of
+// the energy, and the line spectral frequencies. The function ends if that fails.
+#define PREDICT_PART(start) \
+	autocorrelate_windowed(encoder->filtered + (start), correlation, encoder->filter_order + 1, \
+		encoder->window_size, encoder->lag_window, encoder->window); \
+	levinson_durbin(correlation, encoder->part_analyses[i].filter, encoder->part_analyses[i].reflections, encoder->last_filter, encoder->filter_order); \
+	encoder->part_analyses[i].residual_share = 1.0f; \
+	for (k = 0; k < encoder->filter_order; k++) \
+	{ \
+		encoder->part_analyses[i].residual_share *= 1.0f - encoder->part_analyses[i].reflections[k] * encoder->part_analyses[i].reflections[k]; \
+	} \
+	result = lpc_to_lsf(encoder->part_analyses[i].filter, encoder->part_analyses[i].lsf, encoder->last_lsf, encoder->order); \
+	if (result) \
+		return result;
+// Pitch and class.
+#define CLASSIFY_PART \
+	part_analyze(&encoder->pitch_analysis, encoder->filtered + i * part_samples, &encoder->part_analyses[i]); \
+	pitch_track_energy_levels(&encoder->pitch_analysis, encoder->part_analyses[i].power); \
+	part_classify(&encoder->pitch_analysis, &encoder->part_analyses[i]); \
+	if (encoder->mode == k_wmav_music_mode_2) \
+	{ \
+		encoder->part_types[i] = (byte)encoder->part_analyses[i].type; \
+		encoder->part_energies[i] = encoder->part_analyses[i].energy; \
+	}
+
+// Finds linear prediction, pitch and class of all parts of the new input. The first time that is the whole input, later the
+// parts of the newest packet. The last three parts get their linear prediction only with the next packet, since its window
+// reaches beyond them. Returns 0, or the error of lpc_to_lsf.
 // @retail 0x343aab
-int encoder_analyse_parts(s_wmav_encoder *encoder)
+int encoder_analyze_parts(s_wmav_encoder *encoder)
 {
 	int part_samples = encoder->frame_samples / encoder->frame_parts;
 	float correlation[20];
@@ -752,27 +748,17 @@ int encoder_analyse_parts(s_wmav_encoder *encoder)
 	float value;
 
 	if (encoder->frame_parts == 1)
-		// a frame with one part: the window lies a quarter of a part later
+		// In a frame with one part the window lies a quarter of a part later
 		quarter = part_samples / 4;
 	else
 		quarter = 0;
 	if (encoder->state == k_encoder_new)
 	{
 		pitch_prime_energy_levels(&encoder->pitch_analysis, encoder->filtered, encoder->part_analysis_count);
-		// the first part
+		// The first part
 		i = 0;
-		autocorrelate_windowed(encoder->filtered + (part_samples / 2 - encoder->window_size / 2 + quarter), correlation, encoder->filter_order + 1,
-			encoder->window_size, encoder->lag_window, encoder->window);
-		levinson_durbin(correlation, encoder->part_analyses[i].filter, encoder->part_analyses[i].reflections, encoder->last_filter, encoder->filter_order);
-		encoder->part_analyses[i].residual_share = 1.0f;
-		for (k = 0; k < encoder->filter_order; k++)
-		{
-			encoder->part_analyses[i].residual_share *= 1.0f - encoder->part_analyses[i].reflections[k] * encoder->part_analyses[i].reflections[k];
-		}
-		result = lpc_to_lsf(encoder->part_analyses[i].filter, encoder->part_analyses[i].lsf, encoder->last_lsf, encoder->order);
-		if (result)
-			return result;
-		part_analyse(&encoder->pitch_analysis, encoder->filtered, &encoder->part_analyses[i]);
+		PREDICT_PART(part_samples / 2 - encoder->window_size / 2 + quarter)
+		part_analyze(&encoder->pitch_analysis, encoder->filtered, &encoder->part_analyses[i]);
 		pitch_track_energy_levels(&encoder->pitch_analysis, encoder->part_analyses[i].power);
 		part_classify(&encoder->pitch_analysis, &encoder->part_analyses[i]);
 		if (encoder->mode == k_wmav_music_mode_2)
@@ -785,38 +771,21 @@ int encoder_analyse_parts(s_wmav_encoder *encoder)
 			encoder->part_types[0] = (byte)encoder->part_analyses[0].type;
 			encoder->part_energies[0] = encoder->part_analyses[0].energy;
 		}
-		// the other parts: first the filters, then pitch and class
+		// The other parts: first the filters, then pitch and class
 		for (i = 1; i < encoder->part_analysis_count - k_unseen_parts; i++)
 		{
-			autocorrelate_windowed(encoder->filtered + (part_samples / 2 - encoder->window_size / 2 + i * part_samples + quarter), correlation, encoder->filter_order + 1,
-				encoder->window_size, encoder->lag_window, encoder->window);
-			levinson_durbin(correlation, encoder->part_analyses[i].filter, encoder->part_analyses[i].reflections, encoder->last_filter, encoder->filter_order);
-			encoder->part_analyses[i].residual_share = 1.0f;
-			for (k = 0; k < encoder->filter_order; k++)
-			{
-				encoder->part_analyses[i].residual_share *= 1.0f - encoder->part_analyses[i].reflections[k] * encoder->part_analyses[i].reflections[k];
-			}
-			result = lpc_to_lsf(encoder->part_analyses[i].filter, encoder->part_analyses[i].lsf, encoder->last_lsf, encoder->order);
-			if (result)
-				return result;
+			PREDICT_PART(part_samples / 2 - encoder->window_size / 2 + i * part_samples + quarter)
 		}
 		for (i = 1; i < encoder->part_analysis_count; i++)
 		{
-			part_analyse(&encoder->pitch_analysis, encoder->filtered + i * part_samples, &encoder->part_analyses[i]);
-			pitch_track_energy_levels(&encoder->pitch_analysis, encoder->part_analyses[i].power);
-			part_classify(&encoder->pitch_analysis, &encoder->part_analyses[i]);
-			if (encoder->mode == k_wmav_music_mode_2)
-			{
-				encoder->part_types[i] = (byte)encoder->part_analyses[i].type;
-				encoder->part_energies[i] = encoder->part_analyses[i].energy;
-			}
+			CLASSIFY_PART
 		}
 	}
 	else
 	{
 		int frames = encoder->packet_superframes * encoder->superframe_frames;
 
-		// the parts of the packet before have moved down (speech_encoder_encode); new are those from first_new on
+		// The parts of the packet before have moved down (speech_encoder_encode); new are those from first_new on
 		first_new = encoder->part_analysis_count - encoder->frame_parts * frames;
 		if (encoder->mode == k_wmav_music_mode_2)
 		{
@@ -828,36 +797,19 @@ int encoder_analyse_parts(s_wmav_encoder *encoder)
 		}
 		for (i = first_new - k_unseen_parts; i < encoder->part_analysis_count - k_unseen_parts; i++)
 		{
-			autocorrelate_windowed(encoder->filtered + (part_samples / 2 - encoder->window_size / 2 + i * part_samples + quarter), correlation, encoder->filter_order + 1,
-				encoder->window_size, encoder->lag_window, encoder->window);
-			levinson_durbin(correlation, encoder->part_analyses[i].filter, encoder->part_analyses[i].reflections, encoder->last_filter, encoder->filter_order);
-			encoder->part_analyses[i].residual_share = 1.0f;
-			for (k = 0; k < encoder->filter_order; k++)
-			{
-				encoder->part_analyses[i].residual_share *= 1.0f - encoder->part_analyses[i].reflections[k] * encoder->part_analyses[i].reflections[k];
-			}
-			result = lpc_to_lsf(encoder->part_analyses[i].filter, encoder->part_analyses[i].lsf, encoder->last_lsf, encoder->order);
-			if (result)
-				return result;
+			PREDICT_PART(part_samples / 2 - encoder->window_size / 2 + i * part_samples + quarter)
 		}
 		for (i = first_new; i < encoder->part_analysis_count; i++)
 		{
-			part_analyse(&encoder->pitch_analysis, encoder->filtered + i * part_samples, &encoder->part_analyses[i]);
-			pitch_track_energy_levels(&encoder->pitch_analysis, encoder->part_analyses[i].power);
-			part_classify(&encoder->pitch_analysis, &encoder->part_analyses[i]);
-			if (encoder->mode == k_wmav_music_mode_2)
-			{
-				encoder->part_types[i] = (byte)encoder->part_analyses[i].type;
-				encoder->part_energies[i] = encoder->part_analyses[i].energy;
-			}
+			CLASSIFY_PART
 		}
 	}
 	return 0;
 }
 
-// Class, pitch and correlation of each frame of a superframe from those of its parts. First class and pitch of the parts are smoothed, for
-// the superframe that lies a packet later (so the next packet is known), at the start of a stream for this one too. k_wmav_unexpected
-// unless a frame has one or two parts.
+// Finds class, pitch and correlation of each frame of a superframe from those of its parts. First it smooths class and pitch
+// of the parts of the superframe that lies a packet later, so the next packet is known by then; at the start of a stream it
+// does so for this superframe too. k_wmav_unexpected if a frame does not have one or two parts.
 // @retail 0x344ef5
 HRESULT encoder_classify_frames(s_wmav_encoder *encoder, int superframe)
 {
@@ -909,7 +861,7 @@ HRESULT encoder_classify_frames(s_wmav_encoder *encoder, int superframe)
 			encoder->frame_pitches[frame] = encoder->part_analyses[first_part].pitch;
 			encoder->frame_correlations[frame] = encoder->part_analyses[first_part].correlation;
 		}
-		// two parts: the pitch of the second one, unless the first correlates much better; then that one, or the mean if both are close
+		// Two parts: the pitch of the second one, unless the first correlates much better; then that one, or the mean if both are close
 		else if (encoder->frame_parts == 2)
 		{
 			encoder->frame_pitches[frame] = encoder->part_analyses[first_part + 1].pitch;
@@ -932,8 +884,8 @@ HRESULT encoder_classify_frames(s_wmav_encoder *encoder, int superframe)
 		else
 			return k_wmav_unexpected;
 		encoder_check_unvoiced(encoder, superframe, frame);
-		// A voiced frame whose pitch jumps, by a fifth behind a voiced frame, by a tenth in any case, is a transition. The second test
-		// includes the first.
+		// A voiced frame is a transition if its pitch jumps by more than a tenth behind a voiced frame or a transition. The test for a fifth
+		// comes first, but the second one includes it
 		if (encoder->last_frame_type == k_class_voiced && encoder->frame_types[frame] == k_class_voiced)
 		{
 			longer = MAX(encoder->last_frame_pitch, encoder->frame_pitches[frame]);
@@ -951,7 +903,7 @@ HRESULT encoder_classify_frames(s_wmav_encoder *encoder, int superframe)
 		for (i = 0; i < encoder->frame_parts; i++)
 			encoder->part_analyses[first_part + i].type = encoder->frame_types[frame];
 	}
-	// the search of the frames goes through them once more
+	// The search goes through the frames once more and begins with the old values
 	encoder->last_frame_type = old_frame_type;
 	encoder->last_frame_pitch = old_frame_pitch;
 	return k_wmav_ok;

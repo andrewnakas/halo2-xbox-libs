@@ -16,8 +16,9 @@
 	extern _find_dword:near	; int (const float *vector, float value): the first element of this value
 	extern _find_largest_float_x87:near
 
-; n bytes of filler in front of a label at a multiple of 16, as Intel's compiler writes them. They are data because MASM has no
-; spelling for these forms of `lea esi, [esi]` and `lea edi, [edi]` (an index byte without an index, or a displacement of 0)
+; n bytes of filler, as Intel's compiler writes them between functions and in front of loops, so that what follows stands where retail has
+; it. They are data because MASM has no spelling for these forms of `lea esi, [esi]` and `lea edi, [edi]` (an index byte without an index,
+; or a displacement of 0).
 fill	macro n
 	if n eq 3
 	db 8dh, 76h, 0
@@ -30,9 +31,10 @@ fill	macro n
 
 _TEXT	segment para public 'CODE'
 
-; int __stdcall ippsMinIndx_32f(const float *vector, int count, float *result, int *index): 0, -8 (null pointer) or -6 (count below 1).
-; index: of the first one if several are the largest; a null pointer if only the value is wanted.
-; The variant for large vectors wants 34 elements at a multiple of 4
+; Finds the largest element, *result, and the index of the first one that is as large, *index; a null pointer if only the value is wanted.
+; int __stdcall ippsMinIndx_32f(const float *vector, int count, float *result, int *index)
+; 0, or -8 for a null pointer (vector, result), -6 for a count below 1. The search in blocks takes over from 34 elements on, if the vector
+; stands at a multiple of 4 bytes
 ; @asm 0x356e24 intel
 	public _ippsMinIndx_32f@16
 _ippsMinIndx_32f@16	proc near
@@ -112,10 +114,11 @@ bad_count:
 _ippsMinIndx_32f@16	endp
 	fill 4
 
-; float find_largest_float(const float *vector, int count, int *index): returns the largest element, index gets its place.
-; Single elements up to a multiple of 16, blocks of 800h elements, whose
-; largest is found with the processor's SSE unit and looked up only if it beats the one before, a last block of a multiple of 8, the tail.
-; esi: index of the largest so far; edi: elements done
+; Returns the largest element; *index gets the place of the first one.
+; float find_largest_float(const float *vector, int count, int *index)
+; Single elements up to a multiple of 16 bytes; then blocks of 800h elements, whose largest is found with the SSE unit and looked up only if
+; it beats the one before; a last block of a multiple of 8, which has 1 to 800h elements; and the last 0 to 7 alone.
+; edi: elements done; esi: index of the largest so far, but in the loop over the blocks their address, while the index waits in saved_best
 ; @asm 0x356ec4 intel
 	public _find_largest_float
 _find_largest_float	proc near

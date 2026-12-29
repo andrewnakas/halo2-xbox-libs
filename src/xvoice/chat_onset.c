@@ -1,13 +1,21 @@
-// Chat codec: finds where the voice changes near the middle of the analysis window, and moves the window away from there.
+// Chat codec: finds where the voice changes near the middle of the analysis window (onset_find), and tells how far the window
+// should move away from there.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
 double fabs(double);
 void *memset(void *, int, unsigned int);
 
-// Finds where the voice changes most in the 160 samples around the middle of the window, which lies `offset` before the newest one, by
-// comparing neighbouring samples. Returns by how many samples the window of `count` should be moved so that it does not cover both
-// sides, -40 to 40; a positive number means to an earlier place. `samples` is work space for 161 values.
+#define k_new_share 0.031005859f         // of each pair of samples in the smoothed energy and correlation
+#define k_old_share 0.968994141f         // 1 - k_new_share
+#define k_least_change 0.16f             // a smaller change does not count
+#define k_least_distance 10              // samples between the change of the last frame and that of this one
+#define k_most_shift 40                  // samples
+
+// Finds where the voice changes most in the 160 samples around the middle of the window, which lies `offset` before the
+// newest one. Returns by how many samples the window of `count` should be moved away from there, so that it covers as little
+// as possible of the other side: -40 to 40, a positive number means to an earlier place. What counts is how much two
+// neighboring samples resemble each other, compared with the last four pairs. `samples` is work space for 161 values.
 // @retail 0x3488c0
 int onset_find(s_onset_finder *state, s_sample_ring *buffer, int offset, int count, float *samples)
 {
@@ -18,12 +26,12 @@ int onset_find(s_onset_finder *state, s_sample_ring *buffer, int offset, int cou
 	float correlation = correlations[index];
 	float energy_sum = state->energy_sum;
 	int best = 0;
-	int last = state->best - 150;
+	int first = state->best - (k_chat_codec_frame - k_least_distance); // the place of the last frame, as counted in this one, and some more
 	float correlation_sum = state->correlation_sum;
 	float best_level = 1.0f;
-	float best_change = 0.16f;
+	float best_change = k_least_change;
 	int i, shift;
-	float x;
+	float exact_shift;
 
 	sample_ring_get(buffer, offset, 161, samples);
 
@@ -32,20 +40,20 @@ int onset_find(s_onset_finder *state, s_sample_ring *buffer, int offset, int cou
 		float change, level, a, b, scaled;
 
 		index = (index + 1) % 4;
-		scaled = samples[0] * 0.031005859f;
-		energy = scaled * samples[0] + energy * 0.968994141f;
-		correlation = scaled * samples[1] + correlation * 0.968994141f;
+		scaled = samples[0] * k_new_share;
+		energy = scaled * samples[0] + energy * k_old_share;
+		correlation = scaled * samples[1] + correlation * k_old_share;
 		change = (float)fabs(energy_sum * correlation - correlation_sum * energy);
 		level = energy_sum * energy;
 		energy_sum = energy_sum + energy - energies[index];
 		correlation_sum = correlation_sum + correlation - correlations[index];
 		energies[index] = energy;
 		correlations[index] = correlation;
-		if (i >= last)
+		if (i >= first)
 		{
 			a = change * best_level;
 			b = best_change * level;
-			if (*(int *)&a > *(int *)&b)
+			if (*(int *)&a > *(int *)&b)       // change / level > best_change / best_level; positive numbers compare as their bits do
 			{
 				best_level = level;
 				best = i;
@@ -61,23 +69,23 @@ int onset_find(s_onset_finder *state, s_sample_ring *buffer, int offset, int cou
 
 	if (best > 80)
 	{
-		x = (float)(offset - (count >> 1)) * (160 - best) * 0.0125f;
-		ROUND(shift, x)
-		if (shift > 40)
-			shift = 40;
+		exact_shift = (float)(offset - (count >> 1)) * (160 - best) * 0.0125f;
+		ROUND(shift, exact_shift)
+		if (shift > k_most_shift)
+			shift = k_most_shift;
 	}
 	else
 	{
-		x = (offset - (count >> 1)) * best * 0.0125f;
-		ROUND(shift, x)
+		exact_shift = (offset - (count >> 1)) * best * 0.0125f;
+		ROUND(shift, exact_shift)
 		shift = -shift;
-		if (shift < -40)
-			shift = -40;
+		if (shift < -k_most_shift)
+			shift = -k_most_shift;
 	}
 	return shift;
 }
 
-// Makes the state of onset_find. 1 without memory.
+// Makes the state of onset_find. 1 without memory, else 0.
 // @retail 0x348a80
 short onset_finder_create(s_onset_finder **out)
 {
@@ -95,7 +103,7 @@ short onset_finder_create(s_onset_finder **out)
 	return 0;
 }
 
-// Frees it. Returns 0.
+// Frees the state of onset_find. Returns 0.
 // @retail 0x348ad0
 short onset_finder_free(s_onset_finder **state)
 {

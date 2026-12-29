@@ -1,14 +1,15 @@
-; Intel's signal processing library: copy, clear and fill of vectors, and reading ahead. Two sets: MMX with plain stores, and one for
-; long vectors with `movntq`, which writes around the cache (Katmai instructions; names with `stream_`). Any address will do; a count of 0 writes
-; nothing. The fills return dest, the copies the number of bytes.
+; Intel's signal processing library: copies, clears and fills vectors, and reads them ahead into the cache. Two sets: MMX with plain stores,
+; and one for long vectors with `movntq`, which writes around the cache (Katmai instructions; names with `stream_`). Begin with fill_bytes
+; and copy_bytes; the macros set_64s, set_64sc and prefetch_vector make the functions for 8 and 16 bytes and for reading ahead.
+; Any address will do; a count of 0 writes nothing. The fills return dest, the copies the number of bytes.
 ;
-; Hand-written assembly: arguments are read once into registers, `nop`s behind `align` shift single loops by hand, the tails are ladders of
-; blocks that no compiler lays out like this, and MASM's own long filler (`lea esp, [esp + 0]`, `add eax, 0`) stands between them.
-; `near ptr`: retail has the long form of a jump that would reach short.
+; Hand-written assembly: `nop`s behind `align` shift single loops by hand, the tails are ladders of blocks that no compiler lays out like
+; this, and MASM's own long filler (`lea esp, [esp + 0]`, `add eax, 0`) stands between them. `near ptr`: retail has the long form of a jump
+; that would reach short.
 ;
-; The tail of a fill: 32, 16, 8, 4 bytes and the rest, one store each at most. Behind a store control goes to did_N, which moves the pointer on
-; and tries the next size; without one it goes to no_N, which takes the subtraction back. ecx is the number of bytes left, less the size
-; just tried.
+; The tail of a fill: blocks of 32, 16, 8 and 4 bytes, each at most once, then the rest. ecx is the number of bytes left, less the size just
+; tried. If the block fitted and something is left, control goes to did_N, which moves the pointer on and tries the next size; if it did not
+; fit, to no_N, which leaves the pointer and adds the difference to the next size (no_32 adds 16).
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -89,7 +90,8 @@ tail:
 	store [eax + 24], mm0
 	jne did_32
 	jmp done
-	;; no multiple of 8: the first and the last value alone, between them the value turned by the missing bytes
+	;; no multiple of 8: the first and the last value are written alone. Between them the pointer goes on to a multiple of 8, and the value is
+	;; turned by as many bytes, so that the stores there repeat the bytes that they share with both ends
 odd:
 	sub ecx, 8
 	movq mm1, mm0
@@ -179,7 +181,8 @@ tail:
 	store [eax + 24], mm1
 	jne did_32
 	jmp done
-	;; no multiple of 8: the first and the last value alone, between them the pair turned by the missing bytes on the stack
+	;; no multiple of 8: the same with the pair, which is turned on the stack: two copies of it stand there, and 16 bytes are read from between
+	;; them
 odd:
 	sub ecx, 16
 	jl done
@@ -210,8 +213,8 @@ done:
 name	endp
 	endm
 
-; void name(const byte *address, int bytes): reads a vector ahead into the cache, a page (4096 bytes) at a time; the first and the last byte
-; of each page are loaded so that its translation is known
+; void name(const byte *address, int bytes): reads a vector ahead into the cache, 4096 bytes at a time from `address` on. The first and the
+; last byte of each such piece are loaded, so that the translation of the pages that it touches is known
 prefetch_vector	macro name, ahead
 	public name
 name	proc near
@@ -325,7 +328,7 @@ source_odd:
 	; the source at a multiple of 8; the destination at one of 16, or anywhere behind source_odd
 by_8:
 	sub ecx, 64
-loop_8_8:
+loop_source_at_8:
 	movq mm0, [eax]
 	movq [edx], mm0
 	add eax, 64
@@ -345,7 +348,7 @@ loop_8_8:
 	movq mm0, [eax - 8]
 	movq [edx - 8], mm0
 	sub ecx, 64
-	jge loop_8_8
+	jge loop_source_at_8
 	add ecx, 64
 	je done
 	jmp near ptr tail
@@ -936,7 +939,7 @@ tail:
 	movq [eax + 24], mm0
 	jne did_32
 	jmp done
-	; no multiple of 4: the first and the last value alone, between them the value turned by the missing bytes
+	; no multiple of 4: the first and the last value are written alone, and between them the value turned by the bytes that the pointer goes on
 odd:
 	sub ecx, 4
 	movq mm1, mm0
@@ -970,22 +973,24 @@ _fill_dwords	endp
 	set_64s _fill_qwords, movq, <>
 	align 16
 
-; void *fill_qword_pairs(__int64 value_re, __int64 value_im, void *dest, int count): the same with pairs of them
+; void *fill_qword_pairs(__int64 value_re, __int64 value_im, void *dest, int count): fills with `count` pairs of 8-byte values, value_re
+; first; returns dest
 ; @asm 0x35c3a0
 	set_64sc _fill_qword_pairs, movq, <>
 	align 16
 
-; reads ahead what is needed only once
+; reads ahead what is needed only once (prefetchnta)
 ; @asm 0x35c4a0
 	prefetch_vector _prefetch_for_one_use, prefetchnta
 	align 16
 
-; the same into all caches
+; the same for what is needed again, into all caches (prefetcht0)
 ; @asm 0x35c4f0
 	prefetch_vector _prefetch_to_all_caches, prefetcht0
 	align 16
 
-; int stream_copy_bytes(const byte *source, byte *dest, int bytes): the same as copy_bytes for long vectors: `movntq` stores; returns `bytes`
+; int stream_copy_bytes(const byte *source, byte *dest, int bytes): copies, the areas must not overlap; returns `bytes`. Like copy_bytes,
+; but for long vectors: whole blocks of 64 bytes go around the cache by `movntq`
 ; @asm 0x35c540
 	public _stream_copy_bytes
 _stream_copy_bytes	proc near
@@ -1605,7 +1610,7 @@ tail:
 	movntq [eax + 24], mm0
 	jne did_32
 	jmp done
-	; no multiple of 4: the first and the last value alone, between them the value turned by the missing bytes
+	; no multiple of 4: the first and the last value are written alone, and between them the value turned by the bytes that the pointer goes on
 odd:
 	sub ecx, 4
 	movq mm1, mm0

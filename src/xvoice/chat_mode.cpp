@@ -1,11 +1,11 @@
-// The chat mode of the voice engine: who is heard, and the queue of frames to encode and to decode. Begin with process_frame, which
-// fills the queue every 20 ms, and run_work, which empties it.
+// The chat mode of the voice engine: who is heard, and the queue of frames to encode and to decode. Begin with process_frame,
+// which fills the queue every 20 ms, and run_work, which empties it. Local talkers are encoded for the title, which sends the
+// packets; remote talkers are decoded for the headphones.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;
 
-
-// Queues the current frame of a local talker for encoding. It counts as two units of time, a frame to be decoded as one.
+// Queues the current frame of a local talker for encoding. That counts as two units of time, half a millisecond each.
 // @retail 0x3334ed
 void c_chat_mode::schedule_encoding(c_local_talker *talker)
 {
@@ -15,7 +15,7 @@ void c_chat_mode::schedule_encoding(c_local_talker *talker)
 	work_time += 2;
 }
 
-// Queues the packet of a remote talker for decoding.
+// Queues the packet of a remote talker for decoding, which counts as one unit of time.
 // @retail 0x333515
 void c_chat_mode::schedule_decoding(c_remote_talker *talker)
 {
@@ -25,7 +25,8 @@ void c_chat_mode::schedule_decoding(c_remote_talker *talker)
 	work_time++;
 }
 
-// See c_local_talker::prepare_chat.
+// Makes what a local talker needs for the chat, see c_local_talker::prepare_chat. E_FAIL if the title wants no packets, else
+// E_OUTOFMEMORY.
 // @retail 0x33353c
 HRESULT c_chat_mode::prepare_talker(c_local_talker *talker)
 {
@@ -33,15 +34,15 @@ HRESULT c_chat_mode::prepare_talker(c_local_talker *talker)
 	return talker->prepare_chat();
 }
 
-// See c_local_talker::shut_down_chat.
+// Deletes the encoder of a local talker and frees its ring of packets.
 // @retail 0x333553
 void c_chat_mode::release_talker(c_local_talker *talker)
 {
 	talker->shut_down_chat();
 }
 
-// Queues those who speak for encoding, but at most two in one frame. These move to the end of the list, so that all have their
-// turn.
+// Queues the local talkers who speak for encoding, but at most two in one frame. These two move to the end of the list, so
+// that all have their turn.
 // @retail 0x33355f
 void c_chat_mode::schedule_local_talkers()
 {
@@ -64,7 +65,8 @@ void c_chat_mode::schedule_local_talkers()
 	}
 }
 
-// Queues the packets of the first max_streams remote talkers that have one for decoding. For all others the frame is silence.
+// Queues the remote talkers that have a packet for decoding, but at most max_streams of them, from the front of the list. For
+// all others the frame is silence.
 // @retail 0x3335e0
 void c_chat_mode::schedule_remote_talkers()
 {
@@ -81,26 +83,24 @@ void c_chat_mode::schedule_remote_talkers()
 		}
 		else
 		{
-			memset(talker->samples, 0, k_stream_packet_size);
-			talker->talking = 0;
+			talker->prepare_silence();
 		}
 	}
 	for (; i < remote_count; i++)
 	{
 		c_remote_talker *talker = remotes[i];
-		memset(talker->samples, 0, k_stream_packet_size);
-		talker->talking = 0;
+		talker->prepare_silence();
 	}
 }
 
-// 0 if this is the engine's chat mode, else E_FAIL.
+// Returns 0 if this is the engine's chat mode, else E_FAIL.
 // @retail 0x33363e
 HRESULT c_chat_mode::check_enabled()
 {
 	return this == g_voice_engine->GetProcessingMode(k_mode_chat) ? 0 : E_FAIL;
 }
 
-// The remote talker with this user id, null if there is none.
+// Finds the remote talker with this user id. Null if there is none.
 // @retail 0x33365f
 c_remote_talker *c_chat_mode::find_remote(_XUID xuid)
 {
@@ -114,7 +114,7 @@ c_remote_talker *c_chat_mode::find_remote(_XUID xuid)
 	return result;
 }
 
-// The place of a remote talker in the list, max_remotes if there is none with this user id.
+// Finds the place of a remote talker in the list. max_remotes if there is none with this user id.
 // @retail 0x3336a2
 DWORD c_chat_mode::find_remote_index(_XUID xuid)
 {
@@ -128,7 +128,7 @@ DWORD c_chat_mode::find_remote_index(_XUID xuid)
 	return result;
 }
 
-// Takes a remote talker that is not in use; null if all are.
+// Takes a remote talker that is not in use. Null if all are.
 // @retail 0x3336d9
 c_remote_talker *c_chat_mode::take_free_remote()
 {
@@ -144,8 +144,8 @@ c_remote_talker *c_chat_mode::take_free_remote()
 	return result;
 }
 
-// Adds a remote talker and starts his stream. Nobody hears him before set_playback_priority. E_FAIL if he is there already or
-// no place is free.
+// Adds a remote talker and starts its stream. Nobody hears it before set_playback_priority. E_FAIL if it is there already or
+// if no place is free.
 // @retail 0x33370e
 HRESULT c_chat_mode::register_remote(_XUID xuid)
 {
@@ -183,7 +183,9 @@ HRESULT c_chat_mode::get_remotes(DWORD *count, _XUID *xuids)
 	return 0;
 }
 
-// Moves a remote talker whose priority has changed to his place in the list, the lowest number first.
+// Moves a remote talker whose priority has changed to its place in the list: first to the end, then forward past all with a
+// higher number. As in the original it changes places with the last one, which then stands too far in front; so the list is
+// not always in order.
 // @retail 0x3337bc
 void c_chat_mode::sort_remote(DWORD index)
 {
@@ -209,7 +211,8 @@ void c_chat_mode::sort_remote(DWORD index)
 	}
 }
 
-// Sets how important a remote talker is for a port, see c_remote_talker::set_playback_priority. E_FAIL if he is not registered.
+// Sets how important a remote talker is for a port, see c_remote_talker::set_playback_priority. E_FAIL if it is not
+// registered.
 // @retail 0x333833
 HRESULT c_chat_mode::set_playback_priority(_XUID xuid, DWORD port, DWORD priority)
 {
@@ -225,8 +228,9 @@ HRESULT c_chat_mode::set_playback_priority(_XUID xuid, DWORD port, DWORD priorit
 	return result;
 }
 
-// Sets how many remote talkers are decoded in each frame. Returns 0. As in the original the number is not checked: `work` has room
-// for k_usual_streams of them, and is overrun if more than these have a packet at the same time.
+// Sets how many remote talkers are decoded in each frame. Returns 0. As in the original the number is not checked: `work` has
+// 18 places, for k_usual_streams of them and two local talkers, and is overrun if more than that have to be decoded and
+// encoded in a frame.
 // @retail 0x333884
 HRESULT c_chat_mode::set_max_streams(DWORD count)
 {
@@ -234,9 +238,9 @@ HRESULT c_chat_mode::set_max_streams(DWORD count)
 	return 0;
 }
 
-// Opens the streams of all remote talkers. Each has five outputs, the headphones of the four ports and the center speaker, and
-// is silent on all of them at first. E_OUTOFMEMORY, also without a sound device, E_FAIL if the title gave no map of its
-// effects, or the error of a stream.
+// Opens the streams of all remote talkers. Each has five outputs, the headphones of the four ports and the center speaker,
+// and is silent on all of them at first. E_OUTOFMEMORY, also without a sound device; E_FAIL if the title gave no map of its
+// effects; or the error of a stream. The caller frees what was made.
 // @retail 0x333890
 HRESULT c_chat_mode::open_sound()
 {
@@ -257,7 +261,7 @@ HRESULT c_chat_mode::open_sound()
 			if (map == 0)
 				return E_FAIL;
 			s_effect_state *state = map->state;
-			pairs[i].mixbin = MIXBIN_AT(state->output_offset);
+			pairs[i].mixbin = MIXBIN_AT(state->mixbin_offset);
 			pairs[i].volume = k_volume_silent;
 			sound_device_set_mixbin_headroom(device, pairs[i].mixbin, 0);
 			state->field_1c = 3;
@@ -270,7 +274,7 @@ HRESULT c_chat_mode::open_sound()
 	return result;
 }
 
-// Stops the timer and frees everything.
+// Stops the timer and frees the lists, the remote talkers with their streams, and the sound device.
 // @retail 0x333965
 void c_chat_mode::shut_down()
 {
@@ -306,7 +310,7 @@ HRESULT c_chat_mode::detect_voices()
 	return result;
 }
 
-// Makes the frame that was decoded last the one that is played next.
+// Moves the frame that was decoded last to the place from which the stream takes the next one.
 // @retail 0x3339f7
 void c_chat_mode::move_samples()
 {
@@ -314,8 +318,7 @@ void c_chat_mode::move_samples()
 		memcpy(remotes[i]->samples + k_stream_packet_size, remotes[i]->samples, k_stream_packet_size);
 }
 
-// Takes the next packet from the queues of all remote talkers, as soon as one of them has waited long enough. E_FAIL if there
-// is nothing to do.
+// Takes the packets that are due from the queues of all remote talkers. E_FAIL if there is none.
 // @retail 0x333a1f
 HRESULT c_chat_mode::fetch_packets()
 {
@@ -334,7 +337,7 @@ HRESULT c_chat_mode::fetch_packets()
 	return result;
 }
 
-// Gives packets to the queue of a remote talker. E_FAIL if he is not registered; else see c_remote_talker::submit_packets.
+// Gives packets to the queue of a remote talker, see c_remote_talker::submit_packets. E_FAIL if it is not registered.
 // @retail 0x333a70
 HRESULT c_chat_mode::submit_packets(_XUID xuid, void *data, DWORD size)
 {
@@ -355,7 +358,8 @@ HRESULT c_chat_mode::set_headphone_gain(DWORD port, float gain)
 	return sound_device_set_effect_data(device, first + port, k_effect_gain, &value, sizeof(value), 0);
 }
 
-// True while the voice of the remote talker is played; false also if he is not registered.
+// True if the last frame of a remote talker was decoded, false if it was silence or if the talker is not registered. The
+// frame is played after this one, and an error of the decoder is not noticed.
 // @retail 0x333ae3
 BOOL c_chat_mode::is_talking(_XUID xuid)
 {
@@ -366,7 +370,9 @@ BOOL c_chat_mode::is_talking(_XUID xuid)
 	return result;
 }
 
-// See c_remote_talker::set_mixbin_mapping. E_FAIL if he is not registered.
+// Chooses the mix bins and volumes of a remote talker for one port or for the speakers, see
+// c_remote_talker::set_mixbin_mapping. E_FAIL if it is not registered, or for a wrong number of mix bins; or the error of the
+// sound library.
 // @retail 0x333b08
 HRESULT c_chat_mode::set_mixbin_mapping(_XUID xuid, DWORD port, const _DSMIXBINS *mixbins)
 {
@@ -377,7 +383,8 @@ HRESULT c_chat_mode::set_mixbin_mapping(_XUID xuid, DWORD port, const _DSMIXBINS
 	return result;
 }
 
-// Sets the volumes of a remote talker's outputs. E_FAIL if he is not registered.
+// Sets the volumes of a remote talker's outputs. E_FAIL if it is not registered, or the error of the sound library. The next
+// change of a priority or a mix bin sets the volumes of `pairs` again.
 // @retail 0x333b3e
 HRESULT c_chat_mode::set_mixbin_volumes(_XUID xuid, const _DSMIXBINS *mixbins)
 {
@@ -391,9 +398,10 @@ HRESULT c_chat_mode::set_mixbin_volumes(_XUID xuid, const _DSMIXBINS *mixbins)
 	return result;
 }
 
-// Does queued work, the last entry first: all of it, or as much as fits into a millisecond, that is two frames to decode or one
-// to encode. The timer brings the rest a millisecond later. As in the original a single entry that is left is not done without
-// `all`, so the timer only comes again until the next frame does it.
+// Does queued work, the last entry first: all of it, or with `all` = 0 as much as fits into a millisecond, that is two
+// entries, or one if one of the two is a frame to encode. The timer brings the rest a millisecond later. As in the original a
+// single entry that is left is not done without `all`, so the timer only comes again and again until process_frame or do_work
+// does it.
 // @retail 0x333b72
 void c_chat_mode::run_work(BOOL all)
 {
@@ -439,9 +447,8 @@ void c_chat_mode::run_work(BOOL all)
 	}
 }
 
-// Takes a local talker out of the queue of work.
-// @retail 0x333c3c
-void c_chat_mode::unschedule_encoding(c_local_talker *talker)
+// Takes a talker out of the queue of work; `time` is what schedule_encoding or schedule_decoding added for it.
+__forceinline void c_chat_mode::unschedule(void *talker, DWORD time)
 {
 	if (work_count)
 	{
@@ -456,31 +463,23 @@ void c_chat_mode::unschedule_encoding(c_local_talker *talker)
 			work_count--;
 			work[work_count].type = 0;
 			work[work_count].talker = 0;
-			work_time -= 2;
+			work_time -= time;
 		}
 	}
 }
 
-// Takes a remote talker out of the queue of work.
+// Takes a local talker out of the queue of work; nothing happens if it is not there.
+// @retail 0x333c3c
+void c_chat_mode::unschedule_encoding(c_local_talker *talker)
+{
+	unschedule(talker, 2);
+}
+
+// Takes a remote talker out of the queue of work; nothing happens if it is not there.
 // @retail 0x333cb7
 void c_chat_mode::unschedule_decoding(c_remote_talker *talker)
 {
-	if (work_count)
-	{
-		DWORD i;
-		for (i = 0; i < work_count; i++)
-			if (talker == work[i].talker)
-				break;
-		for (DWORD j = i; j < work_count - 1; j++)
-			work[j] = work[j + 1];
-		if (i < work_count)
-		{
-			work_count--;
-			work[work_count].type = 0;
-			work[work_count].talker = 0;
-			work_time--;
-		}
-	}
+	unschedule(talker, 1);
 }
 
 // Makes all remote talkers silent in the headphone of a local talker.
@@ -491,7 +490,7 @@ void c_chat_mode::mute_port(c_local_talker *talker)
 		remotes[i]->mute_port(talker->port);
 }
 
-// Gives all remote talkers their volume in that headphone back.
+// Has all remote talkers heard again in the headphone of a local talker, see c_remote_talker::unmute_port.
 // @retail 0x333d58
 void c_chat_mode::unmute_port(c_local_talker *talker)
 {
@@ -499,7 +498,7 @@ void c_chat_mode::unmute_port(c_local_talker *talker)
 		remotes[i]->unmute_port(talker->port);
 }
 
-// See c_local_talker::set_voice_mask.
+// Changes the voice of a local talker, see c_microphone_input::set_voice_mask.
 // @retail 0x333d7f
 HRESULT c_chat_mode::set_voice_mask(c_local_talker *talker, const _XHV_VOICE_MASK *mask)
 {
@@ -523,8 +522,9 @@ void c_chat_mode::remove_talker(c_local_talker *talker)
 	c_mode::remove_talker(talker);
 }
 
-// Finishes the work of the last frame and queues that of this one. The timer begins with it as late as possible: it needs half
-// a millisecond for a unit of time and has 19 ms. If no remote talker's packet is due, the frames decoded last are played once more.
+// Finishes the work of the last frame and queues that of this one. The timer begins with it as late as possible: a unit of
+// time is half a millisecond, and all must be done after 19 ms. If no packet of a remote talker is due, the frames decoded
+// last are played once more.
 // @retail 0x333dcb
 void c_chat_mode::process_frame()
 {
@@ -541,8 +541,8 @@ void c_chat_mode::process_frame()
 	KeSetTimer(&timer, time, &dpc);
 }
 
-// Finishes the queued work and gives the title the encoded packets. Sets the headphones: the longer somebody has spoken, up to
-// 340 ms, the softer the others are for him, from 1/8 down to 1/32.
+// Finishes the queued work and gives the title the encoded packets. Sets how loud the headphones are: the longer a local
+// talker has spoken, up to 340 ms, the softer the others are heard there, from 1/8 down to 1/32.
 // @retail 0x333e43
 void c_chat_mode::do_work()
 {
@@ -555,7 +555,7 @@ void c_chat_mode::do_work()
 		set_headphone_gain(talkers[i]->port, 0.125f - talkers[i]->voice_time * ((0.125f - 0.03125f) / (float)k_max_voice_time));
 }
 
-// Removes a remote talker and ends his stream; his outputs become silent. E_FAIL if he is not registered.
+// Removes a remote talker and ends its stream; all its outputs become silent. E_FAIL if it is not registered.
 // @retail 0x333eae
 HRESULT c_chat_mode::unregister_remote(_XUID xuid)
 {
@@ -583,7 +583,7 @@ HRESULT c_chat_mode::unregister_remote(_XUID xuid)
 		mixbins.pairs = pairs;
 		for (DWORD i = 0; i < k_port_count; i++)
 		{
-			pairs[i].mixbin = MIXBIN_AT(g_voice_engine->GetEffectMap(i)->state->output_offset);
+			pairs[i].mixbin = MIXBIN_AT(g_voice_engine->GetEffectMap(i)->state->mixbin_offset);
 			pairs[i].volume = k_volume_silent;
 		}
 		sound_stream_set_mixbins(talker->stream, &mixbins);
@@ -592,7 +592,7 @@ HRESULT c_chat_mode::unregister_remote(_XUID xuid)
 	return E_FAIL;
 }
 
-// Deferred call of the timer: does a part of the work.
+// Deferred call of the timer: does a part of the work, see run_work.
 // @retail 0x333f93
 void __stdcall c_chat_mode::timer_expired(_KDPC *, void *mode, void *, void *)
 {

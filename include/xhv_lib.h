@@ -2,6 +2,7 @@
 // mail. The title drives it: CXHVEngine::DoWork must be called often, a timer does the rest every 20 ms.
 //
 // Words used here:
+//   title            the game, the program that uses this library
 //   port             a controller, 0 to 3, with a headset: a microphone and a headphone
 //   local talker     the player at a port
 //   remote talker    a player on another console, known by its XUID
@@ -9,10 +10,16 @@
 //                    (chat) or voice mail. The title enables modes, and puts each local talker into one of them.
 //   frame            20 ms of sound, the step of all work
 //   packet           a frame, as sound or encoded; to the network go 10 bytes: 2 of numbers and 8 of the codec
-//   spurt            the packets from the begin of speech to the next silence. The receiver makes up for the network's delay
-//                    anew at each spurt, because silence can be made longer or shorter without being heard.
+//   spurt            the packets from the beginning of speech to the next silence. The receiver changes its delay between two
+//                    spurts, because silence can be made longer or shorter without being heard.
 //   delay            how long the receiver keeps a packet before it plays it, so that late packets are still in time
 //   mix bin          one of the sound processor's inputs for mixing; each headphone has one for itself, the speakers have others
+//   effect           a program for the sound processor, from an image that the title has loaded. One for each headphone takes what
+//                    was mixed for it, 48,000 samples a second, and writes it to a ring in memory at the 16,000 of the headset;
+//                    from there the engine copies it to the headphone.
+//
+// A result of type HRESULT is 0 when all went well and negative after an error; the comments name the errors. "Returns 0" means
+// that there are none. "The error of a step" is the one that the function called there has returned.
 //
 // The code runs in two places: DoWork in the title's thread, and deferred procedure calls: that of the engine's timer every 20 ms
 // (DoDPCWork), and in between that of the chat mode's own timer (c_chat_mode::run_work), which decodes and encodes on a stack of its
@@ -94,8 +101,8 @@ extern "C"
 #define k_max_chat_work (k_max_encoded_talkers + k_usual_streams)
 #define k_max_voice_time 340           // ms of voice after which a player's own headphone is quietest
 
-// The output of an effect goes to a mix bin; MIXBIN_AT gives its number. The mix bins lie behind the first 0x1400 bytes of the
-// sound processor's memory, each has 32 samples.
+// The number of a mix bin from its address in the sound processor's memory. The mix bins lie behind the first 0x1400 bytes there,
+// each has 32 samples.
 #define MIXBIN_AT(offset) (((offset) - 0x1400) >> 5)
 #define k_effect_gain 0x20             // offset of the loudness in the data of the headphone's effect
 #define k_effect_one 8388607.0f        // 1 as a number of 24 bits
@@ -110,7 +117,13 @@ CHECK_SIZE(_XUID, 0xc);
 #pragma pack(pop)
 
 // How a voice is changed, each from 0 to 1; a negative number leaves it as it is.
-struct _XHV_VOICE_MASK { float values[4]; };   // width of the spectrum, pitch, share of whispering, robot (always the same pitch)
+struct _XHV_VOICE_MASK          // s_voice_mask of chat_codec.h
+{
+	float spectrum;              // where the resonances of the voice lie, as with a larger or smaller head
+	float pitch;
+	float whisper;               // how much of the voicing is left: 0 is a pure whisper
+	float robot;                 // the one pitch that a robot always speaks with
+};
 CHECK_SIZE(_XHV_VOICE_MASK, 0x10);
 struct _XHV_LOCAL_TALKER_STATUS { BOOL removed; BOOL talking; };
 CHECK_SIZE(_XHV_LOCAL_TALKER_STATUS, 0x8);
@@ -123,11 +136,11 @@ CHECK_SIZE(_DSMIXBINS, 0x8);
 struct s_effect_state           // the parameter block of one effect in the sound processor's image
 {
 	byte unknown_00[0x14];
-	DWORD output_offset;         // 0x14
+	DWORD mixbin_offset;         // 0x14  address of the mix bin that the voices for this headphone are played into, see MIXBIN_AT
 	byte unknown_18[4];
 	DWORD field_1c;              // set to 3 for the effects of the headphones; nothing here reads it
 	byte unknown_20[0x14];
-	DWORD position;              // 0x34
+	DWORD position;              // 0x34  where in its ring the effect writes next, bytes
 };
 CHECK_SIZE(s_effect_state, 0x38);
 
@@ -139,8 +152,8 @@ struct _DSEFFECTMAP             // 0x20 bytes
 	DWORD state_size;
 	void *unknown_10;
 	DWORD unknown_14;
-	void *buffer;                // 0x18
-	DWORD buffer_size;           // 0x1c
+	void *buffer;                // 0x18  the ring that the effect writes, 32 bits for a sample
+	DWORD buffer_size;           // 0x1c  bytes
 };
 CHECK_SIZE(_DSEFFECTMAP, 0x20);
 
@@ -151,13 +164,13 @@ struct _XHV_RUNTIME_PARAMS      // 0x24 bytes
 {
 	DWORD max_remote_talkers;    // 0x0
 	DWORD max_local_talkers;     // 0x4
-	DWORD max_packets;           // 0x8
+	DWORD max_packets;           // 0x8  encoded packets that are kept for the title between two calls of DoWork, for each port
 	DWORD unknown_0c;            // the game gives 0; nothing reads it
 	s_effect_image *effects;     // 0x10
-	DWORD first_effect;          // 0x14
+	DWORD first_effect;          // 0x14  number of the headphones' effects in `effects`: this one for port 0, the next for port 1 and so on
 	DWORD max_out_of_range;      // see s_queue_settings
-	BOOL custom_detection;       // 0x1c
-	BOOL headphone;              // 0x20
+	BOOL custom_detection;       // 0x1c  the title says whether somebody speaks, see ITitleXHV::microphone_data
+	BOOL headphone;              // 0x20  play through the headphones in the inactive mode too
 };
 CHECK_SIZE(_XHV_RUNTIME_PARAMS, 0x24);
 
@@ -248,15 +261,17 @@ struct s_chat_codec;
 struct s_chat_codec_io       // 0x18 bytes
 {
 	void *samples;               // read by the encoder, written by the decoder
-	DWORD sample_count;          // written by the decoder
+	DWORD sample_count;          // the decoder writes the lower half only, so the caller clears it before
 	void *bits;                  // 0x8  the encoded frame
 	word size;                   // of `bits`, bytes
-	word read_byte, read_bit;    // 0 to 7
+	word read_byte, read_bit;    // where the decoder reads; the bit is 0 to 7
 	word write_byte;             // where the encoder writes, and where the data for the decoder ends
 	DWORD write_bit;             // 0 to 7
 };
 CHECK_SIZE(s_chat_codec_io, 0x18);
-struct s_voice_effect_block { DWORD values[21]; };    // 0x54 bytes
+// How the encoder changes a voice; all 0 = not at all. The engine only keeps it: chat_codec_make_voice_effect fills it, and
+// chat_codec.h says what is in it. The codec uses the first 0x48 bytes.
+struct s_voice_effect_block { DWORD values[21]; };
 CHECK_SIZE(s_voice_effect_block, 0x54);
 
 struct s_wma_format             // 0x40 bytes; the same as s_wmav_format in wmav_lib.h
@@ -334,7 +349,9 @@ void __stdcall chat_encoder_close(s_chat_codec **);
 void __stdcall chat_decoder_close(s_chat_codec **);
 HRESULT __stdcall speech_encoder_set_up(s_wma_encoder *, s_wma_format *);
 
-// interlocked helpers
+// The next four change a value in one step that no other thread or deferred call can interrupt.
+
+// Stores `value` and returns the old one.
 inline LONG exchange(volatile LONG *target, LONG value)
 {
 	__asm
@@ -348,12 +365,13 @@ again:
 	}
 }
 
-// not zero while a deferred procedure call runs on this processor
+// Not zero while a deferred procedure call runs on this processor.
 inline DWORD in_deferred_call()
 {
 	__asm mov eax, fs:[0x58]
 }
 
+// Adds 1 and returns the new value.
 inline LONG increment(volatile LONG *target)
 {
 	__asm
@@ -365,6 +383,7 @@ inline LONG increment(volatile LONG *target)
 	}
 }
 
+// Subtracts 1 and returns the new value.
 inline LONG decrement(volatile LONG *target)
 {
 	__asm
@@ -376,6 +395,7 @@ inline LONG decrement(volatile LONG *target)
 	}
 }
 
+// Stores `value` if the slot is null. Returns what was there before, so null means that it was stored.
 inline void *set_if_empty(void **slot, void *value)
 {
 	__asm
@@ -431,12 +451,12 @@ struct s_encoder_input      // 0x68 bytes
 {
 	s_encoder_input();
 	byte spurt;                  // 0x0  number of the spurt; four bits of it go into a packet
-	word packet_number;          // 0x2  of the last packet, 12 bits; nothing reads it
+	word packet_number;          // 0x2  number of the frame in the last packet, 12 bits; nothing reads it
 	DWORD spurt_time;            // 0x4  milliseconds of voice in this spurt
 	BOOL talking;                // 0x8
 	BOOL was_talking;            // 0xc
-	DWORD silence_time;          // 0x10
-	s_voice_effect_block voice_effect; // 0x14  how the encoder changes the voice, all 0 = not at all
+	DWORD silence_time;          // 0x10  milliseconds since the last loud packet
+	s_voice_effect_block voice_effect; // 0x14
 };
 CHECK_SIZE(s_encoder_input, 0x68);
 
@@ -447,7 +467,7 @@ public:
 	c_chat_encoder();
 	~c_chat_encoder() { close(); }
 	HRESULT open();
-	HRESULT encode(byte *in, DWORD time, byte *out);
+	HRESULT encode(byte *in, DWORD frame_number, byte *out);
 	HRESULT set_voice_mask(const _XHV_VOICE_MASK *);
 	BOOL detect_voice(byte *);
 	void close();
@@ -475,7 +495,7 @@ public:
 
 	s_wma_encoder *codec;        // 0x0
 	s_wma_format format;         // 0x4
-	short samples[0xa0];         // 0x44
+	short samples[k_headset_packet_samples / 2]; // 0x44  a frame at half the headset's rate
 };
 CHECK_SIZE(c_mail_encoder, 0x184);
 
@@ -522,11 +542,11 @@ public:
 	class c_packet_buffer                  // 0xc bytes
 	{
 	public:
-		c_packet_buffer() : data(0), time(0), size(0) {}
+		c_packet_buffer() : data(0), frame_number(0), size(0) {}
 		~c_packet_buffer() { voice_engine_free(data, k_tag_buffers); }
 		HRESULT allocate(DWORD bytes);
 		byte *data;
-		DWORD time;              // number of the frame
+		DWORD frame_number;      // 12 bits
 		DWORD size;
 	};
 	c_microphone_input(BOOL custom_detection);
@@ -559,7 +579,7 @@ public:
 	c_chat_encoder *encoder;     // 0x20
 	c_packet_buffer output;      // 0x24
 	c_packet_buffer encoded;     // 0x30
-	DWORD frame;                 // 0x3c  its number, 12 bits
+	DWORD frame_number;          // 0x3c  of the next frame, 12 bits
 	BOOL talking;                // 0x40
 	BOOL custom_detection;       // 0x44
 	c_mail_encoder *mail_encoder; // 0x48
@@ -613,6 +633,13 @@ public:
 	static void __stdcall microphone_callback(void *talker, void *packet, DWORD status);
 	static void __stdcall headphone_callback(void *talker, void *packet, DWORD status);
 private:
+	// Allocates the buffer of the headphone, if there is none yet. False if there is no memory.
+	__forceinline BOOL allocate_headphone_buffer()
+	{
+		if (headphone_buffer == 0)
+			headphone_buffer = (byte *)voice_engine_allocate(k_headset_buffer_size, k_tag_buffers);
+		return headphone_buffer != 0;
+	}
 	HRESULT get_microphone_packet(s_media_packet *, DWORD index);
 	HRESULT get_headphone_packet(s_media_packet *, DWORD index);
 	void microphone_packet_done(void *);
@@ -629,12 +656,12 @@ public:
 	c_mode *previous_mode;       // 0x20
 	volatile BOOL removed;       // 0x24
 	volatile DWORD change;       // 0x28  _change_...
-	DWORD source_offset;         // 0x2c  where to read next in the output of the headphone's effect
+	DWORD source_offset;         // 0x2c  where to read next in the ring of the headphone's effect, bytes
 	DWORD voice_time;            // 0x30  ms, grows with voice and falls with silence; the longer, the quieter the headphone
 	byte *packets;               // 0x34  encoded ones for the title, a ring
-	DWORD max_packets;           // 0x38
-	volatile LONG packet_index;  // 0x3c
-	volatile LONG packet_count;  // 0x40
+	DWORD max_packets;           // 0x38  size of the ring
+	volatile LONG packet_index;  // 0x3c  the place that is written next
+	volatile LONG packet_count;  // 0x40  packets written since the ring was emptied, also when it is full
 	DWORD field_44, field_48, field_4c;    // from here to 0x60: cleared at the start; nothing else uses them
 	DWORD field_50, field_54, field_58, field_5c, field_60;
 	DWORD mail_state;            // 0x64  _mail_...
@@ -686,7 +713,7 @@ class c_packet_queue             // 0xb0 bytes
 {
 public:
 	XHV_HEAP(0x8024)
-	enum e_packet_state { packet_valid, packet_late, packet_out_of_range };
+	enum e_packet_state { _packet_valid, _packet_late, _packet_out_of_range };
 	c_packet_queue() :
 		records(0), memory(0), free_list(0), first(0), last(0), output_time(0), start_time(0), start_index(0xffff), in_use(0),
 		started(0), losses(0), synchronized(1), out_of_range(0), max_out_of_range(0)
@@ -711,14 +738,24 @@ protected:
 	HRESULT insert(s_queued_packet *);
 	s_queued_packet *take_due_packet(BOOL *);
 	void add_free(s_queued_packet *);
+	// Moves all waiting packets to the list of free ones.
+	__forceinline void free_waiting_packets()
+	{
+		while (in_use)
+		{
+			s_queued_packet *record = take_first(&first, &last);
+			in_use--;
+			add_free(record);
+		}
+	}
 	void adapt_delay();
 	void shut_down();
 	void restart(DWORD);
 	s_queued_packet *take_free();
 public:
-	s_queued_packet *records;    // 0x0  buffer_count of them
+	s_queued_packet *records;    // 0x0  record_count of them
 	byte *memory;                // 0x4
-	DWORD buffer_count;          // 0x8
+	DWORD record_count;          // 0x8
 	DWORD packet_time;           // 0xc
 	DWORD packet_size;           // 0x10
 	s_queued_packet *free_list;  // 0x14
@@ -768,9 +805,18 @@ public:
 	}
 	~c_remote_talker() {}
 	void reset();
+	// Waits until the stream has given back all its packets. `status` gets its last status.
+	__forceinline void wait_until_stopped(DWORD *status)
+	{
+		do
+		{
+			sound_run_events();
+			stream->get_status(status);
+		} while (*status & k_stream_playing);
+	}
 	void start_stream();
 	void close_stream();
-	HRESULT open_stream(_DSMIXBINS *, DWORD max_pairs, DWORD buffer_count);
+	HRESULT open_stream(_DSMIXBINS *, DWORD max_pairs, DWORD record_count);
 	HRESULT prepare_loopback(_DSMIXBINS *);
 	void process_loopback_frame();
 	HRESULT prepare_chat(_DSMIXBINS *);
@@ -781,6 +827,8 @@ public:
 	void get_stream_packet(s_media_packet *, DWORD index);
 	void fetch_packet();
 	void decode_packet();
+	// In place of decode_packet: the next frame is silence.
+	__forceinline void prepare_silence() { memset(samples, 0, k_stream_packet_size); talking = 0; }
 	void mail_packet_done(void *);
 	void chat_packet_done(void *);
 	DWORD get_first_priority();
@@ -804,7 +852,7 @@ public:
 	byte *samples;               // 0x24
 	DWORD priorities[k_port_count + 1]; // 0x28  for each headphone and for the speakers
 	s_mixbin_volume *pairs;      // 0x3c
-	_DSMIXBINS mixbins;          // 0x40  the first four of `pairs` are the headphones, then the speakers
+	_DSMIXBINS mixbins;          // 0x40  the outputs, `pairs`: in the chat mode the four headphones, then the speakers; else one headphone
 	BOOL has_received;           // a packet was taken from the queue since `reset`; nothing reads it
 	volatile BOOL talking;       // 0x4c
 	DWORD index;                 // 0x50  k_not_used, or the place in c_chat_mode::remotes or the port
@@ -916,6 +964,7 @@ private:
 	void schedule_decoding(c_remote_talker *);
 	void unschedule_encoding(c_local_talker *);
 	void unschedule_decoding(c_remote_talker *);
+	__forceinline void unschedule(void *talker, DWORD time);
 	void schedule_local_talkers();
 	void schedule_remote_talkers();
 	c_remote_talker *find_remote(_XUID);
@@ -927,11 +976,11 @@ private:
 	void move_samples();
 	static void __stdcall timer_expired(_KDPC *, void *, void *, void *);
 public:
-	enum { _work_encode = 1, _work_decode = 2 };
+	enum e_work { _work_encode = 1, _work_decode = 2 };
 	struct s_work { DWORD type; void *talker; }; // _work_encode a c_local_talker, _work_decode a c_remote_talker
 
 	c_remote_talker *remote_memory; // 0x10
-	DWORD remote_count;          // 0x14
+	DWORD remote_count;          // 0x14  how many are registered
 	DWORD max_remotes;           // 0x18  size of remote_memory
 	DWORD max_streams;           // 0x1c
 	c_remote_talker **remotes;   // 0x20  those who are registered, the most important ones first
@@ -940,7 +989,7 @@ public:
 	KDPC dpc;                    // 0x50
 	s_work work[k_max_chat_work]; // 0x6c
 	DWORD work_count;            // 0xfc
-	DWORD work_time;             // 0x100  ms the work may still take
+	DWORD work_time;             // 0x100  how long the queued work takes: in half milliseconds while process_frame queues it, then in ms
 };
 CHECK_SIZE(c_chat_mode, 0x108);
 
@@ -983,7 +1032,7 @@ public:
 	s_device *device;            // 0x10
 	c_remote_talker *remotes;    // 0x14  one for each port
 	s_work work[k_max_mail_work];  // 0x18
-	s_work done[k_max_mail_work];  // 0x58
+	s_work done[k_max_mail_work];  // 0x58  the copy that do_work goes through
 	DWORD work_count;            // 0x98
 };
 CHECK_SIZE(c_mail_mode, 0x9c);
@@ -1036,7 +1085,7 @@ public:
 	c_mode *modes[k_mode_count];   // 0x40  by mode id
 	DWORD microphones;           // 0x54  bits by port
 	DWORD headphones;            // 0x58
-	DWORD last_microphones;      // 0x5c  as the title knows them
+	DWORD last_microphones;      // 0x5c  these two: what the check before the last one found
 	DWORD last_headphones;       // 0x60
 	DWORD field_64;              // set to 0, nothing reads it
 	LARGE_INTEGER next_time;     // 0x68  when the timer goes off next

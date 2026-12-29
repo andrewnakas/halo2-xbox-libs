@@ -29,19 +29,19 @@ int weighting_undo(float *out, const float *in, const float *filter, const float
 	word order);
 void search_interpolate_pitch(s_wmav_search *search);
 HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts, short *mode);
-HRESULT lag_search(const float *target, const float *excitation, const float *filter, short again, word count, const float *limits, float *lag,
+HRESULT lag_search(const float *target, const float *excitation, const float *filter, short near_guess, word count, const float *limits, float *lag,
 	short *index, float *out, word range);
 void adaptive_code_along_lags(float *excitation, short count, const float *lags);
 void adaptive_gain(float energy, float cross, float *gain);
 void noise_code_for_silence(word seed, short count, float *out, const float *target, float *gain, short frame);
 void noise_code_search(const float *target, const float *filter, short count, float *out, float *gain, short *index);
-void window_code_search(float *plain, const float *signal, const float *target, const float *filter, short count, float *out, short *starts,
+void window_code_search(float *plain, const float *unweighted, const float *target, const float *filter, short count, float *out, short *starts,
 	short pitch, word window, short *counts, short part, float *gain, float *pitch_code, float energy, float cross, int one_pulse, int no_pitch, short *last,
 	byte *packet, short few_bits);
-int pulse_code_search(const float *target, const float *filter, word pulse_count, short count, float *out, float *gain, byte *packet, word effort);
+int pulse_code_search(const float *target, const float *impulse, word pulse_count, short count, float *out, float *gain, byte *packet, word effort);
 void gain_quantize_silence(float *gain, short *index);
 void gain_quantize_unvoiced(float *gain, short *index);
-void gain_quantize_pair(float energy, const float *pitch, const float *code, const float *target, const float *filter, short count,
+void gain_quantize_pair(float energy, const float *pitch, const float *impulse, const float *target, const float *code, short count,
 	float *pitch_gain, float *code_gain, short *index, float *match, float scale, float *factor);
 
 // The predicted root of the mean square of a code vector with its gain; the decoder has it in g_mean_code_level.
@@ -49,16 +49,26 @@ void gain_quantize_pair(float energy, const float *pitch, const float *code, con
 
 extern const float g_gain_prediction[k_gain_factors];      // weights of the last gain factors; the last two are 0, and the decoder leaves them out
 
-// Codes the excitation of a frame in one mode: for each part the pitch part (the old excitation), the code vector and their gains. The bits
-// go to the search's packet, the excitation to its history, which has moved on by a frame at the end; signal_to_noise tells how well it
-// fits. k_wmav_fail for an unknown code book or a part whose length is no multiple of 4; else hands the error of a step on.
+// Finds the best gain of the pitch part behind the filter, and takes it out of `target`.
+#define TAKE_PITCH_PART_AWAY \
+	speech_convolve(filtered, pitch_code, impulse, count); \
+	energy = speech_dot_product(filtered, filtered, count); \
+	cross = speech_dot_product(target, filtered, count); \
+	adaptive_gain(energy, cross, &pitch_gain); \
+	speech_muladd(filtered, -pitch_gain, target, target, count);
+
+// Codes the excitation of a frame in one mode: for each part the pitch part (the old excitation), the code vector and their
+// gains. The bits go to the search's packet; the excitation goes to its history, which has moved on by a frame at the end.
+// With measure_noise, signal_to_noise tells in decibels how well the result fits; as in the original it is computed without
+// it too, from two sums that are 0. k_wmav_fail for an unknown code book or a part whose length is not a multiple of 4; else
+// the error of a step.
 // @retail 0x34dc2e
 HRESULT search_code_frame(s_wmav_search *search)
 {
 	float old_excitation[k_most_history + k_most_frame_samples];
-	float plain_buffer[k_most_order + k_most_frame_samples];
+	float unweighted_buffer[k_most_order + k_most_frame_samples];
 	float synthesis[k_most_frame_samples];
-	float windowed[k_most_frame_samples];
+	float no_pitch_part[k_most_frame_samples];
 	float memory_buffer[k_most_order + k_most_frame_samples];
 	float code[k_most_frame_samples];
 	float pitch_target[k_most_frame_samples];
@@ -69,7 +79,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 	short indices[10];
 	short starts[8];
 	short counts[8];
-	float *plain = plain_buffer + k_most_order;
+	float *unweighted = unweighted_buffer + k_most_order;
 	float *memory_response = memory_buffer + k_most_order;
 	float *impulse = impulse_buffer + k_most_order;
 	float lag_limits[4];
@@ -79,7 +89,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 	const float *weighted_target;
 	const float *filter, *quantized_filter;
 	short part_start = 0, window_mode = 0, last_lag_code = 0;
-	short index, lag_code, joint_index, difference, pitch, unused;
+	short index, lag_code, joint_index, difference, pitch, window_next;
 	short frame_samples, count, part_gain_factors, lowest_difference, highest_difference, lag_codes;
 	word difference_range;
 	short i, k;
@@ -96,12 +106,12 @@ HRESULT search_code_frame(s_wmav_search *search)
 	frame_samples = search->frame_samples;
 	weighted_target = &search->work[k_work_target + search->order];
 	part_gain_factors = k_gain_factors / search->parts;
-	// Lags: quarters of a sample from the shortest lag to lag_limits[1], halves to lag_limits[2], whole ones to the longest. The first part
-	// codes its lag, the others the difference from the part before.
-	lag_range_128th = (search->max_lag - search->min_lag) * 0.0078125f;
+	// The codes of the lags go up in quarters of a sample from the shortest lag to lag_limits[1], in halves to lag_limits[2] and in whole
+	// samples to the longest one. The first part has its code in full, the others the difference from the code before.
+	lag_range_128th = (search->max_lag - search->min_lag) * (1.0f / 128.0f);
 	lag_limits[0] = (float)search->min_lag;
-	lag_limits[1] = (float)(int)(50.0f * lag_range_128th);
-	lag_limits[2] = (float)(int)(88.0f * lag_range_128th);
+	lag_limits[1] = (float)(int)(k_quarter_lags_end * lag_range_128th);
+	lag_limits[2] = (float)(int)(k_half_lags_end * lag_range_128th);
 	lag_limits[3] = (float)(search->max_lag - 1);
 	difference_range = (word)lag_range_128th * 32;
 	lag_codes = (short)((float)((int)((lag_limits[1] - lag_limits[0]) * 4.0f) + (int)(lag_limits[2] - lag_limits[1]) * 2) + ((float)(int)(lag_limits[3] - lag_limits[2]) + 1.0f));
@@ -123,7 +133,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 	}
 	for (i = 0; i < search->parts; i++)
 	{
-		// 2. The target of the part: the weighted speech without what the filters still give from the part before
+		// 2. The target of the part: the weighted speech without what the filters still give from earlier samples
 		count = search->part_samples[i];
 		quantized_filter = search->quantized_filters[i];
 		filter = search->filters[i];
@@ -152,11 +162,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 			adaptive_code_along_lags(excitation, count, &search->lags[part_start]);
 			if (count <= k_most_frame_samples)
 				float_copy(excitation, pitch_code, count);
-			speech_convolve(filtered, pitch_code, impulse, count);
-			energy = speech_dot_product(filtered, filtered, count);
-			cross = speech_dot_product(target, filtered, count);
-			adaptive_gain(energy, cross, &pitch_gain);
-			speech_muladd(filtered, -pitch_gain, target, target, count);
+			TAKE_PITCH_PART_AWAY
 			break;
 		case k_pitch_part:
 			float_copy(excitation - k_most_history, old_excitation, k_most_history);
@@ -165,11 +171,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 			if (result != 0)
 				return result;
 			search->part_pitches[i] = (word)lag;
-			speech_convolve(filtered, pitch_code, impulse, count);
-			energy = speech_dot_product(filtered, filtered, count);
-			cross = speech_dot_product(target, filtered, count);
-			adaptive_gain(energy, cross, &pitch_gain);
-			speech_muladd(filtered, -pitch_gain, target, target, count);
+			TAKE_PITCH_PART_AWAY
 			if (i == 0)
 				packet_put_numbers(search->packet, &lag_code, 0, lag_codes - 1, 1);
 			else
@@ -177,6 +179,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 				difference = lag_code - last_lag_code;
 				packet_put_numbers(search->packet, &difference, lowest_difference, highest_difference, 1);
 			}
+			// The decoder limits the code in the same way, so that every difference leads to a valid code
 			last_lag_code = lag_code;
 			if (last_lag_code < -lowest_difference)
 				last_lag_code = -lowest_difference;
@@ -184,10 +187,11 @@ HRESULT search_code_frame(s_wmav_search *search)
 				last_lag_code = lag_codes - highest_difference - 1;
 			break;
 		}
-		// 4. The code vector. `plain` is the target before the weighting filter, only for the search in windows.
+		// 4. The code vector. The search in windows also wants the target before the weighting filter (`unweighted`); the pitch part is out of
+		// the target already, so it gets zeros for it
 		if (search->samples_per_second == 8000)
 		{
-			result = weighting_undo(plain, target, filter, quantized_filter, count, search->weight_in, search->weight_out, search->order);
+			result = weighting_undo(unweighted, target, filter, quantized_filter, count, search->weight_in, search->weight_out, search->order);
 			if (result != 0)
 				return result;
 		}
@@ -198,12 +202,12 @@ HRESULT search_code_frame(s_wmav_search *search)
 			break;
 		case k_code_noise:
 			noise_code_search(target, impulse, count, code, &gain, indices);
-			packet_put_numbers(search->packet, indices, 0, 255, 1);
+			packet_put_numbers(search->packet, indices, 0, k_noise_places - 1, 1);
 			break;
 		case k_code_windows:
-			float_clear(windowed, k_most_frame_samples);
-			window_code_search(windowed, plain, target, impulse, count, &search->work[k_work_code + part_start], starts, search->half_pitches[i],
-				search->window_width, counts, i, &gain, windowed, 0.0f, 0.0f, 1, 1, &unused, search->packet, window_mode);
+			float_clear(no_pitch_part, k_most_frame_samples);
+			window_code_search(no_pitch_part, unweighted, target, impulse, count, &search->work[k_work_code + part_start], starts, search->half_pitches[i],
+				search->window_width, counts, i, &gain, no_pitch_part, 0.0f, 0.0f, 1, 1, &window_next, search->packet, window_mode);
 			break;
 		case k_code_unfinished:
 			break;
@@ -218,16 +222,16 @@ HRESULT search_code_frame(s_wmav_search *search)
 		default:
 			return k_wmav_fail;
 		}
-		// 5. The gains. For pulses the gain is coded as a factor of a predicted one, together with the pitch gain.
+		// 5. The gains. For pulses the packet has the factor by which the gain differs from the predicted one, together with the pitch gain
 		switch (search->code_books[i])
 		{
 		case k_code_silence:
 			gain_quantize_silence(&gain, &index);
-			packet_put_numbers(search->packet, &index, 0, 255, 1);
+			packet_put_numbers(search->packet, &index, 0, k_silence_gains - 1, 1);
 			break;
 		case k_code_noise:
 			gain_quantize_unvoiced(&gain, &index);
-			packet_put_numbers(search->packet, &index, 0, 63, 1);
+			packet_put_numbers(search->packet, &index, 0, k_unvoiced_gains - 1, 1);
 			break;
 		case k_code_unfinished:            // no mode uses it: the number that is written was never set
 			packet_put_numbers(search->packet, &joint_index, 0, 511, 1);
@@ -243,12 +247,12 @@ HRESULT search_code_frame(s_wmav_search *search)
 				predicted = (float)(power(search->gain_factors[k], g_gain_prediction[k]) * predicted);
 			gain_quantize_pair(energy, filtered, impulse, pitch_target, &search->work[k_work_code + part_start], count, &pitch_gain, &gain, &joint_index, &unused_match,
 				predicted, &factor);
-			packet_put_numbers(search->packet, &joint_index, 0, 127, 1);
+			packet_put_numbers(search->packet, &joint_index, 0, k_gain_pairs - 1, 1);
 			break;
 		default:
 			return k_wmav_fail;
 		}
-		// 6. Remember the factor for each eighth of a frame, and put the excitation together
+		// 6. Remember the factor, once for each eighth of a frame, and put the excitation together
 		for (k = k_gain_factors - 1; k >= part_gain_factors; k--)
 			search->gain_factors[k] = search->gain_factors[k - part_gain_factors];
 		for (k = 0; k < part_gain_factors; k++)
@@ -298,7 +302,7 @@ HRESULT search_code_frame(s_wmav_search *search)
 				signal_energy += sample * sample;
 			}
 		}
-		// the filters go on with this excitation
+		// The histories of the filters move on with this excitation
 		result = weighting_zero_input(memory_response, filter, quantized_filter, excitation, count, 1, search->weighting_histories, search->weight_in, search->weight_out, search->order);
 		if (result != 0)
 			return result;

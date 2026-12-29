@@ -36,6 +36,7 @@ typedef unsigned long dword;
 #define k_chat_codec_order 12            // coefficients of the prediction filter
 #define k_chat_codec_levels 65           // levels or phases of the decoder's spectrum, both ends included
 #define k_pitch_window 291               // samples in which the pitch is searched
+#define k_max_peaks 100                  // of a spectrum, that are looked at
 #define k_pitch_count 89                 // pitches that are tried
 #define k_pitch_minimum 8.0f             // samples: 1000 Hz
 #define k_pitch_maximum 160.0f           // samples: 50 Hz
@@ -90,7 +91,7 @@ enum
 typedef struct s_chat_codec_io         // 0x18 bytes: one call of the encoder or decoder
 {
 	void *samples;                     // 0x0   read by the encoder, written by the decoder
-	dword sample_count;                // 0x4   written by the decoder
+	dword sample_count;                // 0x4   the decoder writes the lower half only, so the caller clears it before
 	byte *bits;                        // 0x8   the encoded frames, a ring
 	word size;                         // 0xc   of `bits`, bytes
 	word read_byte;                    // 0xe   where the decoder reads
@@ -101,6 +102,23 @@ typedef struct s_chat_codec_io         // 0x18 bytes: one call of the encoder or
 	byte unknown_15[3];
 } s_chat_codec_io;
 CHECK_SIZE(s_chat_codec_io, 0x18);
+
+// Leaves the function with an error if a member of an s_chat_codec_io is wrong.
+#define CHECK_IO(io) \
+	if ((io) == 0) \
+		return k_chat_codec_error_pointer; \
+	if ((io)->bits == 0) \
+		return k_chat_codec_error_bits; \
+	if ((io)->samples == 0) \
+		return k_chat_codec_error_samples; \
+	if ((io)->read_byte >= (io)->size) \
+		return k_chat_codec_error_read_byte; \
+	if ((io)->write_byte >= (io)->size) \
+		return k_chat_codec_error_write_byte; \
+	if ((io)->read_bit > 7) \
+		return k_chat_codec_error_read_bit; \
+	if ((io)->write_bit > 7) \
+		return k_chat_codec_error_write_bit;
 
 typedef struct s_chat_codec_info       // 0x4c bytes: what the codec is. Unnamed fields: constants, see chat_codec_get_info
 {
@@ -122,10 +140,10 @@ CHECK_SIZE(s_chat_codec_info, 0x4c);
 
 typedef struct s_voice_effect          // 0x54 bytes: a voice effect as the encoder uses it
 {
-	word field_0;                      // 0x1811; this and the next two are constants, which nothing compares
+	word kind;                         // 0x0   0x1811; this and `version` are constants, which nothing compares
 	word unknown_2;
-	dword check_sum;                   // 0x4   of field_0, field_8 and field_a
-	word field_8, field_a;             // 0x100, 3
+	dword check_sum;                   // 0x4   the sum of `kind` and the two numbers of `version`
+	word version[2];                   // 0x8   0x100, 3
 	float pitch_factor;                // 0xc   0.5 to 3.5: the voice's frequency is multiplied by it
 	float field_10, field_14, field_18, field_1c, field_20, field_24, field_28;    // copied, but never set or used
 	dword unknown_2c[3];
@@ -143,10 +161,10 @@ CHECK_SIZE(s_voice_effect, 0x54);
 
 typedef struct s_voice_effect_block    // 0x48 bytes: the same as the caller keeps it
 {
-	word field_0;                      // the head as in s_voice_effect
+	word kind;                         // 0x0   this, check_sum and `version` as in s_voice_effect
 	word unknown_2;
 	dword check_sum;                   // 0x4
-	word field_8, field_a;
+	word version[2];                   // 0x8
 	float pitch_factor;                // 0xc
 	float field_10;                    // this and those from 0x1c on: copied, but never set or used
 	float stretch;                     // 0x14
@@ -196,8 +214,8 @@ typedef struct s_frame_parameters      // 0xb4 bytes: how a frame sounds
 	float pitch;                       // 0x28  the second half, an s_half_frame
 	float voicing[9];                  // 0x2c
 	float gain;                        // 0x50
-	float spectrum[12];                // 0x54  arc sines of 12 reflection coefficients
-	float exact_spectrum[12];          // 0x84  `spectrum` before it was quantized; nothing reads it
+	float spectrum[k_chat_codec_order]; // 0x54  arc sines of the reflection coefficients
+	float exact_spectrum[k_chat_codec_order]; // 0x84  `spectrum` before it was quantized; nothing reads it
 } s_frame_parameters;
 CHECK_SIZE(s_frame_parameters, 0xb4);
 
@@ -226,15 +244,15 @@ CHECK_SIZE(s_high_pass, 0xc);
 typedef struct s_pitch_finder          // 8 bytes
 {
 	float pitch;                       // 0x0   of the last frame
-	float rate;                        // 0x4   how well it explained that frame
+	float score;                       // 0x4   how well it explained that frame, see pitch_rate
 } s_pitch_finder;
 CHECK_SIZE(s_pitch_finder, 0x8);
 
 typedef struct s_creak_detector        // 0xc bytes
 {
 	float pitch;                       // 0x0   of the last frame, smoothed
-	float count;                       // 0x4   for how many frames the pitch has been steady
-	float *cepstrum;                   // 0x8   13 values
+	float steadiness;                  // 0x4   how long the pitch has been the same: 1 for each frame, 2 if both halves had it
+	float *cepstrum;                   // 0x8   13 values: the gain and the shape of the spectrum, see filter_to_cepstrum
 } s_creak_detector;
 CHECK_SIZE(s_creak_detector, 0xc);
 
@@ -297,7 +315,7 @@ CHECK_SIZE(s_harmonic_phases, 0x14);
 typedef struct s_decoder_state         // 0x94 bytes
 {
 	s_concealment *fade;               // 0x0
-	byte *packet;                      // 0x4   the frame that is decoded, 8 bytes
+	byte *packet;                      // 0x4   the frame that is decoded: 8 bytes, and one that code_bits_copy writes without need
 	s_harmonic_phases *phases;         // 0x8
 	float *overlap;                    // 0xc   80 samples that fade out in the next block
 	float *output;                     // 0x10  160 samples
@@ -312,16 +330,16 @@ typedef struct s_decoder_state         // 0x94 bytes
 	float next_time_scale;             // 0x58  always 1; another value would make the voice slower or faster
 	float time_scale;                  // 0x5c
 	int needs_frame;                   // 0x60  the parameters are used up
-	float position;                    // 0x64  in the frame, samples: the end of the block that is made next, 80 at the begin
+	float position;                    // 0x64  in the frame, samples: the end of the block that is made next, at first 80
 	int unknown_68;
 	int restart_requested;             // 0x6c  the phases start anew with the next frame; never set
 	int last_restart_requested;        // 0x70  its value for this frame; nothing reads it
-	int field_74;                      // never set: a mark of the next frame. After the last of several such frames the phases start anew
-	int field_78;                      // so many frames in a row had the mark
+	int next_frame_marked;             // 0x74  a mark that nothing sets. After the last of several marked frames the phases start anew
+	int marked_frames;                 // 0x78  so many frames in a row had the mark
 	int restarts_phases;               // 0x7c  the next block does not go on where the last one ended
 	int gives_parameters;              // 0x80  see chat_codec_decode
-	int last_block_counts[2];          // 0x84  blocks made with each half of the last frame, and of this one; nothing reads them
-	int block_counts[2];               // 0x8c
+	int last_block_counts[2];          // 0x84  blocks made with each half of the last frame,
+	int block_counts[2];               // 0x8c  and of this one; nothing reads them
 } s_decoder_state;
 CHECK_SIZE(s_decoder_state, 0x94);
 
@@ -459,8 +477,8 @@ void conceal_frame(s_concealment *fade, s_frame_parameters *frame);
 word concealment_create(s_concealment **out);
 word concealment_free(s_concealment **fade);
 int concealment_is_frame_good(s_concealment *fade);
-void concealment_note_frame(s_concealment *fade, int good);
-word decoder_state_create(s_decoder_state **out, int mode, int want_parameters);
+void concealment_note_frame(s_concealment *fade, int needs_frame);
+word decoder_state_create(s_decoder_state **out, int value, int want_parameters);
 word decoder_state_free(s_decoder_state **out);
 void decoder_synthesize_frame(s_decoder_state *decoder, s_frame_parameters *params, short *out, dword *written, float *reflections,
 	float *filter);
@@ -489,7 +507,7 @@ void window_cosine(float *samples, int count, float a, float b);
 void window_hamming(float *samples, int count);
 void vector_scale(const float *in, int count, float factor, float *out);
 int window_length_for_pitch(float pitch);
-void spectrum_energies(const float *re, const float *im, int count, float *out);
+void spectrum_energies(const float *real, const float *imaginary, int count, float *out);
 void spectrum_energies_of_pairs(const float *in, int count, float *out);
 void vector_compress(const float *in, int count, float scale, float *out);
 float log2_fast(float value);
@@ -519,16 +537,16 @@ short pitch_finder_free(s_pitch_finder **state);
 float pitch_find(const float *spectrum, s_pitch_finder *state);
 float voicing_of_pitch(float pitch, const s_complex *spectrum, int band);
 int voicing_get_band(int count, float pitch);
-int pitch_list_candidates(const float *magnitudes, int count, const int *peaks, int peak_count, float *pitches, float *values,
-	float pitch, float value, int *chosen);
+int pitch_list_candidates(const float *magnitudes, int count, const int *peaks, int peak_count, float *pitches, float *pitch_scores,
+	float last_pitch, float last_score, int *chosen);
 float spectrum_compress(float value);
 void peaks_select(const float *magnitudes, int count, int *peaks, int *peak_count, float value);
 float pitch_rate(float pitch, const int *peaks, int peak_count, const float *magnitudes, int count, float scale);
-void pitch_rate_all(float *costs, const int *peaks, int peak_count, const float *magnitudes, int count, float scale);
+void pitch_rate_all(float *scores, const int *peaks, int peak_count, const float *magnitudes, int count, float scale);
 float pitch_between(float previous_pitch, float pitch, float previous_voicing, float voicing);
 float pitch_refine_in_time(const float *samples, int count, float pitch, float *peak, float share);
 short pitch_refine_in_spectrum(float pitch, const float *heights, const float *frequencies, int count, float *sum, float *refined,
-	float *error);
+	float *explained);
 void peaks_add_differences(const float *heights, const float *frequencies, int count, float limit, float *out_heights,
 	float *out_frequencies, int *out_count);
 void pitch_search(float step, float low, float high, float *best, int count, const float *heights, float total, const int *frequencies,
@@ -543,7 +561,7 @@ void encoder_find_first_half(s_encoder_state *encoder, s_frame_parameters *param
 void envelope_to_filter(float *envelope, int order, float *gain, float *coefficients, float *reflections);
 void envelope_interpolate(float spacing, float *envelope, int count);
 void envelope_from_peaks(const float *in, const float *heights, const float *frequencies, int count, float *out, float spacing);
-void spectrum_find_peaks(const float *magnitude, const float *phase, float *envelope, float *heights, float *frequencies, int *count);
+void spectrum_find_peaks(const float *real, const float *imaginary, float *envelope, float *heights, float *frequencies, int *count);
 float parabola_find_peak(float before, float middle, float after, float *height);
 void spectrum_warp(const float *in, float *out);
 float frequency_warp(float frequency);
@@ -562,13 +580,13 @@ void filter_widen(const float *in, float *out, int order, float factor);
 short harmonic_phases_create(s_harmonic_phases **out);
 void harmonic_phases_free(s_harmonic_phases **state);
 void harmonics_make_phases(s_harmonic_phases *state, float *phases, float frequency, const float *levels, const float *offsets,
-	int count, float *phase_out, float *offset_out, int keep, int steps, int restart);
+	int count, float *phase_out, float *offset_out, int keep_phase, int steps, int restart);
 void output_give_held(const float *in, int count, short *out);
 void output_give_new(float *buffer, int *held, int count, short *out, short *written);
 void decoder_synthesize_halves(s_decoder_state *decoder, s_frame_parameters *params, float *output, float *magnitude, float *phase,
 	int *count);
-void harmonics_synthesize(void *state, int keep, float *output, float *work, float *from, float pitch, float voicing, float *magnitude,
-	float *old_magnitude, float *phase, float *old_phase, float position, int restart, int *first);
+void harmonics_synthesize(void *state, int keep_phase, float *output, float *work, float *from, float pitch, float voicing,
+	float *magnitude, float *old_magnitude, float *phase, float *old_phase, float position, int restart, int *seed);
 void harmonics_overlap_add(float *amplitudes, float spacing, float *phases, int count, int length, float *output, float *from);
 void phases_randomize(float *phases, int total, int voiced, int *seed);
 void harmonics_get_levels(float factor, float spacing, float *levels, float *phases, int count, int voiced, float *magnitude,
@@ -579,7 +597,7 @@ void phases_add_excitation(float step, float phase, float *work, float *phases, 
 float unvoiced_get_level(float pitch, float spacing);
 void overlap_add(const float *a, const float *b, int count, int size, float *out);
 float cycle_resample(float *out, int count, float *cycle, int order, float step, float start);
-void cycle_from_harmonics(const float *amplitudes, const int *phases, int count, float *out, int order, const float *table,
+void cycle_from_harmonics(const float *amplitudes, const int *phases, int count, float *out, int order, const float *corrections,
 	const float *sines, const float *cosines);
 int random_next(int *seed);
 

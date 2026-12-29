@@ -1,4 +1,6 @@
-// Chat codec: finds the parameters of a frame. Begin with encoder_analyze_frame at the end.
+// Chat codec: finds the parameters of a frame. Begin with encoder_analyze_frame at the end; it takes these steps: the pitch,
+// the spectrum of a window that fits the pitch, envelope and voicing of the second half, then pitch and voicing of the first
+// half, and last the voice effect.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
@@ -9,8 +11,9 @@ void *memcpy(void *, const void *, unsigned int);
 
 extern const float g_pitch_window[];   // first half of a window for 291 samples, its middle too
 
-// Makes the state of an encoder. 1 without memory, k_chat_codec_error_tables without SSE; the caller must free what was made. As in the
-// original it is not noticed if the memory for pitch_state, creak or onset is missing. `mode` is not used.
+// Makes the state of an encoder. 1 without memory, k_chat_codec_error_tables without SSE; the caller must free what was made.
+// As in the original it is not noticed if the memory for pitch_state, creak or onset is missing. `value` is kept, but nothing
+// reads it; `mode` is not used.
 // @retail 0x33c190
 short encoder_state_create(s_encoder_state **out, dword value, dword mode)
 {
@@ -46,8 +49,8 @@ short encoder_state_create(s_encoder_state **out, dword value, dword mode)
 	return 0;
 }
 
-// Frees it. Returns 0. As in the original it always counts one user of the transforms' tables out, also if encoder_state_create failed
-// before it had counted one in; other codecs can lose their tables by that.
+// Frees the state of an encoder. Returns 0. As in the original it always counts one user of the transforms' tables out, also
+// if encoder_state_create failed before it had counted one in; other codecs can lose their tables by that.
 // @retail 0x33c270
 short encoder_state_free(s_encoder_state **state)
 {
@@ -67,7 +70,16 @@ short encoder_state_free(s_encoder_state **state)
 	return 0;
 }
 
-// The pitch of the frame, found in the spectrum of 291 samples. `energy` gets their mean square.
+// Gets `count` samples around the middle of the encoder's window, `position` samples earlier, as they are analyzed: twice as loud, and
+// fading out at both ends.
+static __inline void samples_get_window(s_sample_ring *input, int position, int count, float *samples)
+{
+	sample_ring_get(input, position + k_chat_codec_delay, count, samples);
+	vector_scale(samples, count, 2.0f, samples);
+	window_hamming(samples, count);
+}
+
+// Finds the pitch of the frame in the spectrum of 291 samples. `energy` gets their mean square.
 // @retail 0x33c2d0
 static float encoder_find_pitch(s_sample_ring *input, s_pitch_finder *pitch_state, float *energy)
 {
@@ -80,10 +92,10 @@ static float encoder_find_pitch(s_sample_ring *input, s_pitch_finder *pitch_stat
 	return pitch_find(samples, pitch_state);
 }
 
-// The spectrum, 256 real parts in `spectrum` and 256 imaginary parts in `phase`, of a window that is as long as the pitch needs, moved
-// away from the place where the voice changes. `width` gets its length and `position` how far it was moved, in samples.
+// Makes the spectrum, 256 real and 256 imaginary parts, of a window that is as long as the pitch needs, moved away from the
+// place where the voice changes. `width` gets its length and `position` how far it was moved to an earlier place, in samples.
 // @retail 0x33c360
-static void encoder_get_spectrum(s_sample_ring *input, float *spectrum, float pitch, s_onset_finder *onset_state, float *phase,
+static void encoder_get_spectrum(s_sample_ring *input, float *real, float pitch, s_onset_finder *onset_state, float *imaginary,
 	int *width, int *position)
 {
 	float samples[261];
@@ -91,18 +103,18 @@ static void encoder_get_spectrum(s_sample_ring *input, float *spectrum, float pi
 	int onset = onset_find(onset_state, input, k_chat_codec_delay, count, samples);
 
 	*position = onset;
-	sample_ring_get(input, onset + k_chat_codec_delay, count, samples);
-	vector_scale(samples, count, 2.0f, samples);
-	window_hamming(samples, count);
-	fft_centered(samples, count, spectrum, 9);
-	pairs_split(spectrum, spectrum, phase, 256);
+	samples_get_window(input, onset, count, samples);
+	fft_centered(samples, count, real, 9);              // pairs, for the moment, and one more than 256
+	pairs_split(real, real, imaginary, 256);
 	*width = count;
 }
 
 // Finds envelope, voicing and the final pitch of the second half of the frame. The envelope is stretched here if the effect
-// wants it. `creak` gets 1 if the voice creaks; the pitch is halved then. `magnitude` and `phase` come from encoder_get_spectrum.
+// wants it. `creak` gets 1 if the voice creaks; the pitch is halved then. `peak` gets how much the samples resemble
+// themselves one period later. `real` and `imaginary` come from encoder_get_spectrum. Two arrays serve twice: first
+// `coefficients` has the heights of the peaks and `reflections` their frequencies, then they have what their names say.
 // @retail 0x33c400
-static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *input, float *magnitude, float *phase,
+static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *input, float *real, float *imaginary,
 	s_frame_parameters *params,
 	int width, int position, int *creak, float *peak)
 {
@@ -121,7 +133,7 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 		coefficients[k] = 0.0f;
 	for (k = 0; k < 100; k++)
 		reflections[k] = 0.0f;
-	spectrum_find_peaks(magnitude, phase, envelope, coefficients, reflections, &count);
+	spectrum_find_peaks(real, imaginary, envelope, coefficients, reflections, &count);
 	spacing = 512.0f / half->pitch;
 	envelope_from_peaks(envelope, coefficients, reflections, count, envelope, spacing);
 	voicing_find(&encoder->voicing_state, envelope, &half->pitch, half->voicing, coefficients, reflections, count);
@@ -142,7 +154,7 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 		{
 			short from = (short)(i * scale);
 
-			*out = envelope[(short)(i * scale)];
+			*out = envelope[(short)(i * scale)];    // stands here for the compiler only: the next lines store again
 			if (from < 256)
 				*out = envelope[from];
 			else
@@ -156,9 +168,7 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 	if (encoder->uses_effect)
 		effect->gain_change = params->gain / gain;
 	reflections_to_angles(k_chat_codec_order, reflections, params->spectrum);
-	sample_ring_get(input, position + k_chat_codec_delay, width, samples);
-	vector_scale(samples, width, 2.0f, samples);
-	window_hamming(samples, width);
+	samples_get_window(input, position, width, samples);
 	pitch_refine_in_time(samples, width, half->pitch, peak, 0.0f);
 	half->voicing[0] = voicing_correct(*peak, half->voicing[0], encoder->last_voicing, half->pitch, encoder->last_pitch);
 	// the original took creak_detect for a function that returns a short
@@ -167,8 +177,9 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 		half->pitch *= 0.5f;
 }
 
-// Changes voicing or pitch: whispering takes voicing away and leaves the pitch alone, a robot has always the same pitch, else the pitch
-// is multiplied. A changed pitch lies between 50 and 1000 Hz.
+// Changes voicing or pitch. Whispering takes voicing away and leaves the pitch alone. A robot always has the same frequency
+// (and a share of the real one, but that is 0 in all effects that chat_effect.c makes), else the frequency is multiplied. A
+// changed one lies between 50 and 1000 Hz.
 // @retail 0x33c6e0
 static void voice_effect_apply(s_voice_effect *effect, float *voicing, float *pitch)
 {
@@ -197,15 +208,16 @@ static void voice_effect_apply(s_voice_effect *effect, float *voicing, float *pi
 	*pitch = 8000.0f / *pitch;
 }
 
-// Finds the parameters of the next frame. The result belongs to samples that came in about 18 ms before. 1 if the encoder is
-// not ready, which does not happen, else 0. With an effect the gain, which is already that of the stretched envelope, is multiplied by
-// its change once more, as in the original; that makes the change larger instead of taking it back.
+// Finds the parameters of the next frame. The result belongs to samples that came in about 18 ms before. Returns 1 if the
+// encoder is not ready, which does not happen, else 0. With an effect the gain, which is already that of the stretched
+// envelope, is multiplied by its change once more, as in the original; that makes the change larger instead of taking it
+// back.
 // @retail 0x33c750
 short encoder_analyze_frame(const void *input, s_encoder_state *encoder, s_frame_parameters *params, int halve)
 {
 	s_sample_ring *buffer = encoder->input;
 	s_voice_effect *effect = encoder->effect;
-	float magnitude[514];
+	float real[514];
 	s_half_frame *half = (s_half_frame *)&params->pitch;
 	int creak = 0;
 	int position = 0;
@@ -221,11 +233,11 @@ short encoder_analyze_frame(const void *input, s_encoder_state *encoder, s_frame
 		sample_ring_put(buffer, 0, k_chat_codec_frame, samples);
 	}
 	{
-		float phase[256];
+		float imaginary[256];
 
 		half->pitch = encoder_find_pitch(buffer, encoder->pitch_state, &encoder->energy);
-		encoder_get_spectrum(buffer, magnitude, half->pitch, encoder->onset, phase, &width, &position);
-		encoder_find_parameters(encoder, buffer, magnitude, phase, params, width, position, &creak, &peak);
+		encoder_get_spectrum(buffer, real, half->pitch, encoder->onset, imaginary, &width, &position);
+		encoder_find_parameters(encoder, buffer, real, imaginary, params, width, position, &creak, &peak);
 	}
 	encoder_find_first_half(encoder, params, k_chat_codec_delay + k_chat_codec_block, (short)encoder->field_28, peak, creak);
 	creak_note_frame(params, encoder->creak);

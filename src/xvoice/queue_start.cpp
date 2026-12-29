@@ -1,8 +1,10 @@
-// The start time that all packet queues share. Not in packet_queue.cpp, or the compiler puts the function into its caller.
+// The time from which all packet queues count their periods. Not in packet_queue.cpp, or the compiler puts the function into
+// its caller.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 
-// Notes when the first of all queues has started, and its period, both in ms; the later ones follow it.
+// Notes the time and the packet time of the first queue that starts, both in ms; for all later queues it does nothing. Each
+// queue then moves its own start to a multiple of that packet time, see round_to_common_start.
 // @retail 0x336236
 void __stdcall c_packet_queue::set_common_start(ULONGLONG time, DWORD period)
 {

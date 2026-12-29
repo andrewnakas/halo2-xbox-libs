@@ -3,11 +3,11 @@
 A list for readers and reviewers of the places in `src/` and `include/` where the source is written the way it is because the compiler
 then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
 all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling),
-and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4, 379d4b, 37c0e9, 382a9f and 38467b, and on wmadec at 38a2d3.
+and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4, 379d4b, 37c0e9, 382a9f and 38467b, on wmadec at 38a2d3, and on xvoice at 33c400, 357ab0, 34f706 and 369d4b.
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**108 entries** in groups A to F, which name 128 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
+**112 entries** in groups A to F, which name 132 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -25,7 +25,7 @@ A read or write is forced to happen, or to happen at its place, for data that ne
 - 2d32e9 `xapilib/heap_segments.cpp`: `((s_heap_range *volatile &)previous)->address`, one of two reads of the local `previous`. Why: reason not recorded.
 - 328b2c `libcmt/text_to_float.cpp`: `volatile unsigned long lost`, a local of the shift loop. Why: retail stores the value and loads it again at once, while a less used value has a register. The caller 328ba7 depends on this match (IDIOMS: 31 rows).
 - 329798 `libcmt/float_80_bits.cpp`: `*(volatile unsigned long *)(p - 4)` as an argument of `__addl`. Why: the sum is read through the pointer that is passed as well, with the product already in eax.
-- 33f2e8 `xvoice/speech_pitch.c`: `volatile int *closest = &nearest`, used in the loop only. Why: retail reads the index from its slot at every use although registers are free.
+- 33f2e8 `xvoice/speech_pitch.c`: `volatile int *nearest_slot = &nearest`, used in the loop only. Why: retail reads the index from its slot at every use although registers are free.
 - 3564c0 `xvoice/chat_pitch_list.c`: `found[i] = *(volatile int *)&index` on a parameter. Why: a second read from memory, so that the parameter is pushed and not passed in ebx. (See also C.)
 - 3834f3 `dsound/reverb.cpp`: `*(volatile long *)&high_volume != 0` on a parameter. Why: retail reads the parameter from the stack twice.
 - 3acd01 `xonline/storage_memory.cpp`: `byte *volatile body` with a helper `next`. Why: retail stores the pointer to its slot and adds to the register; ours computed the sum again at the use.
@@ -52,7 +52,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fa5e0 `d3d8/push_buffer.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
 - 401690 `d3d8/film.cpp`: `const dword &size = SECTORS(bytes)`. Why: the same cause.
 
-## C. Tests, branches and stores without effect (19)
+## C. Tests, branches and stores without effect (22)
 
 ### Invented, or without any sense as they stand
 
@@ -73,6 +73,9 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 38c069 `wmadec/block_header.c`: a table of limits by `if`: the first two steps give 13 both times, the last test (`gain < 55`) has equal arms. Plausible. Why: reason not recorded.
 - 3df8d3 `xnet/udp.cpp`: `found`, which notes that a socket has got the packet, though nothing depends on it. Plausible (it may once have been counted). Why: retail stores it (2 rows).
 - 3d05e3 `xnet/ip.cpp`: `else if (value == k_address_everybody) *mask = 0; else *mask = 0;`. Plausible (the broadcast address as a case of its own). Why: retail has the test (17 rows).
+- 33c400 `xvoice/chat_encoder.c`: `*out = envelope[(short)(i * scale)];` in front of lines that store there again. Plausible. Why: the read is still there in retail (90 rows without it).
+- 357ab0 `xvoice/chat_filter.c`: `j = i + 1;`, which nothing uses. Plausible. Why: decides registers of the loop (22 rows without it).
+- 34f706 `xvoice/speech_epochs.c`: the same two lines for silence and unvoiced and once more as `default`. Plausible. Why: retail has both (3 rows with one of them).
 - 349c50 `xvoice/chat_window.c`: five endings that all return 161, the last behind a test. Plausible (a table). Why: retail has a comparison left over whose jump is gone.
 - 32116c, 3211fe `libcmt/float_control.cpp`: `case k_x87_nearest: result |= _RC_NEAR; break;`, both of them 0. Plausible (the original may name the constant too). Why: an empty case would vanish, retail tests for it.
 - 388777 `wmadec/asf_stream.c`: `if (stream->superframe_left == 0)` twice inside itself. Plausible if the inner part was a macro or an inline function. Why: reason not recorded.
@@ -84,7 +87,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fecc0 `d3d8/interrupts.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/hardware_voice.cpp`: the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
-## E. Spellings chosen by trial (52)
+## E. Spellings chosen by trial (55)
 
 Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -112,12 +115,13 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 347bf0 `xvoice/chat_spectrum_codes.c`: `residual[i] = spectrum[i] - (double)mean[i]`. Why: shifts the numbers by which factors are sorted.
 - 349a10 `xvoice/chat_window.c`: `(float)(y * cosine) - x`. Why: takes a place in the scheduler, no instruction.
 - 348af0 `xvoice/chat_creak.c`: `(float)(0.8f * pitch)` in one of two like comparisons. Why: the same.
-- 367d6e `xvoice/speech_pulse_search.c`: `(float)(a[p] * 2.0f)` in all equal blocks. Why: place of single instructions; in one block alone it turned the registers of the whole function.
+- 367d6e `xvoice/speech_pulse_search.c`: `(float)(target[p] * 2.0f)` in all equal blocks (the macro ADD_SAME). Why: place of single instructions; in one block alone it turned the registers of the whole function.
+- 369d4b `xvoice/speech_pulse_search.c`: `row = i * (k_most_part * 2) / 2` for `i * k_most_part`. Why: the way the product is computed (5 rows).
 - 34fdb6 `xvoice/speech_lsf_quantizer.c`: three arrays cleared by nested loops, while the same function uses `memset` for the same array later. Why: more temporaries (0 rows with two such loops).
-- 350490 `xvoice/speech_lsf_quantizer.c`: which of its 28 loops share an index variable was found by random trial (IDIOMS: about 1 in 100 assignments fits).
+- 350490 `xvoice/speech_lsf_quantizer.c`: which of its 28 loops share an index variable was found by random trial (IDIOMS: about 1 in 100 assignments fits); in one of them `frame` counts coefficients.
 - 34434a `xvoice/speech_input_analysis.c`: three `goto done;` in a long if/else tree that would arrive there anyway; the places were found by script. Why: which of the equal blocks is kept.
-- 33e9a1 `xvoice/speech_pitch.c`: `energy = &part->energy;` in every arm of the chain of sample rates, and the code behind the chain written out in every arm (more than 100 lines each). Plausible as a macro or as copied code. Why: the names of the variables count once per copy; the pointer stays in a register.
-- 34685d `xvoice/speech_decode_frame.c`: `short unused` and `short codes[9]`, sizes chosen to fit the frame; `scale = 1.0f` set before `gain = 0.0f`, and `(float)(gain * scale)`. Why: place of slots, order of a product.
+- 33e9a1 `xvoice/speech_pitch.c`: `energy = &part->energy;` in every arm of the chain of sample rates, and the code behind the chain in every arm too (more than 100 lines each; the source has them in the macros CLASSIFY_ALONE and CLASSIFY_BEHIND_SOUND). Plausible as macros or as copied code. Why: the names of the variables count once per copy; the pointer stays in a register.
+- 34685d `xvoice/speech_decode_frame.c`: `short codes[9]`, a size chosen to fit the frame; `gain_factor = 1.0f` set before `gain = 0.0f`, and `(float)(gain * gain_factor)`. Why: place of slots, order of a product.
 - 3c0af3 `xonline/cache_tasks.cpp`: `else state = 1;` twice in nested ifs in place of one condition. Plausible. Why: the registers of the constants 0 and 1.
 - 3d63fb `xnet/chip.cpp`: `s_mac *current = &mac; .. *current = copy;` for `mac = copy`. Plausible. Why: changed the code of the *other* branch (8 rows).
 - 3d430a `xnet/channel_messages.cpp`: `channel->remote_port = (word)(dword &)port;` for a parameter of 16 bits. Why: retail loads the whole dword (1 row).
@@ -170,7 +174,7 @@ These may well be genuine; the evidence is only that the compiled code reads or 
 Left out as genuine: registers of the graphics, sound, network and USB chips, the push buffer, memory shared with the sound processor, delay
 loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr` (`xapilib/memory.cpp`), which must touch memory.
 
-## G. Fragile for other reasons (17)
+## G. Fragile for other reasons (18)
 
 - 3df3b2 `xnet/udp.cpp`: the declaration of `udp_packet_sent` stands at a chosen place among the methods of `c_stack` in `xnet.h`. The number of declarations before it, modulo 64, decides the order in which two registers are loaded. If declarations are added or taken away in front of it, two rows may come back; then another place in the class has to be found (with the header of 2026-12-27 about one place in five is good). For the same reason the `CHECK_SIZE` lines of `xnet.h` and `xonline_lib.h` stand at the end of these headers, and `xl.h` has none.
 - 3d5b66 `xnet/ip.cpp`: the same with the declarations of `reassembly_free` and `reassembly_timed_out` (most places are good). 3c8ab3 `xonline/storage_lookup.cpp`: the same cause, or one more inline helper in the class. Check them when a header grows.

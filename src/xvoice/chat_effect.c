@@ -2,9 +2,9 @@
 // @flags /O2
 #include "chat_codec.h"
 
-// head of an effect: field_0, and field_8 with field_a
+// Head of an effect: two constants, whose names are only a guess. Nothing compares them.
 #define k_effect_kind 0x1811
-#define k_effect_version 0x30100
+#define k_effect_version 0x30100       // both numbers of `version`
 
 // Makes the effect for a mask and writes it in the caller's form, with its check sum. k_chat_codec_error_effect or
 // k_chat_codec_error_mask for a null pointer, else 0.
@@ -20,16 +20,17 @@ word voice_effect_from_mask(s_voice_effect_block *effect, const s_voice_mask *ma
 		result = k_chat_codec_error_mask;
 	else
 	{
-		local.field_0 = k_effect_kind;
-		*(dword *)&local.field_8 = k_effect_version;
+		local.kind = k_effect_kind;
+		*(dword *)&local.version = k_effect_version;
 		voice_effect_set(mask, &local);
 		voice_effect_export(&local, effect);
 	}
 	return result;
 }
 
-// Turns the values of a mask, each 0 to 1 or negative for "leave it", into those of the effect: pitch times 0.5 to 3.5,
-// spectrum stretched by 0.65 to 1.5, robot at 50 to 500 Hz, and how much voice is left when whispering. Returns 0.
+// Turns the values of a mask, each 0 to 1 or negative for "leave it", into those of the effect: the frequency times 0.5 to
+// 3.5, the spectrum stretched by 0.65 to 1.5, a robot at 50 to 500 Hz, and how much voicing is left when whispering, 0 to 1.
+// Returns 0.
 // @retail 0x33c8d0
 word voice_effect_set(const s_voice_mask *mask, s_voice_effect *effect)
 {
@@ -112,19 +113,19 @@ word voice_effect_copy(s_voice_effect *to, const s_voice_effect *from)
 	return 0;
 }
 
-// Writes an effect in the caller's form, with a check sum. Returns 0.
+// Writes an effect in the caller's form, with the sum of its head, by which voice_effect_import recognizes it. Returns 0.
 // @retail 0x33cad0
 word voice_effect_export(const s_voice_effect *from, s_voice_effect_block *to)
 {
 	dword sum;
 	int i;
 
-	to->field_0 = from->field_0;
-	sum = from->field_0;
+	to->kind = from->kind;
+	sum = from->kind;
 	for (i = 0; i < 2; i++)
-		sum += (&from->field_8)[i];
+		sum += from->version[i];
 	to->check_sum = sum;
-	*(dword *)&to->field_8 = *(dword *)&from->field_8;
+	*(dword *)&to->version = *(dword *)&from->version;
 	to->pitch_factor = from->pitch_factor;
 	to->field_10 = from->field_10;
 	to->stretch = from->stretch;
@@ -144,7 +145,8 @@ word voice_effect_export(const s_voice_effect *from, s_voice_effect_block *to)
 	return 0;
 }
 
-// Reads an effect from the caller's form. k_chat_codec_error_check_sum if the sum is wrong, else 0; it covers only the head.
+// Reads an effect from the caller's form. Returns 0, or k_chat_codec_error_check_sum if the sum is wrong; that covers only
+// the head, not the values. An effect of zeros only is right, too, and changes nothing.
 // @retail 0x33cb70
 word voice_effect_import(const s_voice_effect_block *from, s_voice_effect *to)
 {
@@ -152,9 +154,9 @@ word voice_effect_import(const s_voice_effect_block *from, s_voice_effect *to)
 	dword sum;
 	int i;
 
-	to->field_0 = from->field_0;
+	to->kind = from->kind;
 	to->check_sum = from->check_sum;
-	*(dword *)&to->field_8 = *(dword *)&from->field_8;
+	*(dword *)&to->version = *(dword *)&from->version;
 	to->pitch_factor = from->pitch_factor;
 	to->field_10 = from->field_10;
 	to->stretch = from->stretch;
@@ -171,9 +173,9 @@ word voice_effect_import(const s_voice_effect_block *from, s_voice_effect *to)
 	to->whisper_voicing = from->whisper_voicing;
 	to->robot_factor = from->robot_factor;
 	to->robot_frequency = from->robot_frequency;
-	sum = to->field_0;
+	sum = to->kind;
 	for (i = 0; i < 2; i++)
-		sum += (&to->field_8)[i];
+		sum += to->version[i];
 	if (sum != from->check_sum)
 		result = k_chat_codec_error_check_sum;
 	return (word)result;

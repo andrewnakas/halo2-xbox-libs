@@ -15,7 +15,7 @@ float vector_dot_product(const float *a, const float *b, int count)
 	return sum;
 }
 
-// Multiplies a vector with a factor.
+// Multiplies a vector by a factor.
 // @retail 0x349bd0
 void vector_scale(const float *in, int count, float factor, float *out)
 {
@@ -23,7 +23,8 @@ void vector_scale(const float *in, int count, float factor, float *out)
 		*out++ = factor * *in++;
 }
 
-// A root of a value between 0 and 1, approximated by a polynomial for each of six ranges.
+// The eighth root of a value between 0 and 1, by a polynomial for each of six ranges. Below 0.000001 the value counts as
+// that.
 // @retail 0x356810
 float spectrum_compress(float value)
 {
@@ -62,7 +63,8 @@ float spectrum_compress(float value)
 	return result;
 }
 
-// Where the parabola through three values has its top, counted from the middle one, and how high it is.
+// Finds the top of the parabola through three neighboring values. Returns its place, counted from the middle one; `height`
+// gets how high it is.
 // @retail 0x3579d0
 float parabola_find_peak(float before, float middle, float after, float *height)
 {
@@ -92,8 +94,8 @@ float log2_fast(float value)
 	}
 }
 
-// The way back. As in the original it is wrong for a negative number that is not whole: the number is cut off towards 0, and the rest
-// is taken for a positive one. -0.25 gives 1.5.
+// 2 to the power of `value`, the reverse of log2_fast. As in the original it is wrong for a negative number that is not
+// whole: the number is cut off toward 0, and the rest is taken for a positive one. -0.25 gives 1.5.
 // @retail 0x357a60
 float exp2_fast(float value)
 {
@@ -123,7 +125,7 @@ float exp2_fast(float value)
 	}
 }
 
-// The fourth root of a value between 0 and 1.
+// The fourth root of a value between 0 and 1. 0.0000001 is added first, so 0 gives a small positive number.
 // @retail 0x367150
 float root4_fast(float value)
 {

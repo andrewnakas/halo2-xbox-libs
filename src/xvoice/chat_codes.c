@@ -4,7 +4,8 @@
 
 void *memcpy(void *, const void *, unsigned int);
 
-// Turns the parameters of a frame into numbers. The parameters are then what the decoder will make of these, all but the gain.
+// Turns the parameters of a frame into numbers. The parameters are then what the decoder will make of these, all but the
+// gain. The encoder keeps voicing and pitch as sent, because the numbers of the next frame build on them.
 // @retail 0x33c050
 void frame_quantize(s_frame_codes *codes, s_encoder_state *encoder, s_frame_parameters *params)
 {
@@ -24,7 +25,7 @@ void frame_quantize(s_frame_codes *codes, s_encoder_state *encoder, s_frame_para
 	encoder->sent_pitch = half->pitch;
 }
 
-// Turns the numbers of a frame back into parameters.
+// Turns the numbers of a frame back into parameters, with voicing and pitch of the frame before.
 // @retail 0x33c100
 void frame_dequantize(s_frame_codes *codes, s_decoder_state *decoder, s_frame_parameters *params)
 {

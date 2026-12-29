@@ -1,4 +1,6 @@
-// The modes in which a frame may be coded: the codes that name them, the list to try for a frame, when to stop, and which one wins.
+// Decides in which modes a frame may be coded: the codes that name the modes (encoder_make_mode_codes), the list to try for a
+// frame (encoder_list_modes), when to stop trying, and which mode wins. The names of the modes are explained at
+// e_encoder_mode in wmav_lib.h.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 #include "layout_checks.h"
@@ -13,10 +15,11 @@ double fabs(double);
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define CHANGE(a, b) (fabs((a) - (b)) / MAX(a, b))
 
+#define k_unused_pick 9999                                // never tried, because the count says how many are valid
 #define k_code_lengths 8                                  // of the codes of modes: 2, 4 .. 16 bits; three codes each, four of the longest
 
-extern const word g_mode_codes[k_code_lengths][3];    // codes of a mode by its length
-extern const word g_encoder_mode_count;          // number of modes
+extern const word g_mode_codes[k_code_lengths * 3 + 1];   // three codes for each length, and the fourth of the longest
+extern const word g_encoder_mode_count;                   // rows of g_encoder_modes
 extern const s_wmav_speech_mode g_encoder_modes[];
 
 // The modes to try, by the richest one that the bits allow: at 625 and at 500 bytes a second
@@ -25,9 +28,10 @@ extern const s_mode_row g_transition_mode_lists_625[_mode_11k_silence];
 extern const s_mode_row g_voiced_mode_lists_500[_mode_11k_silence];
 extern const s_mode_row g_transition_mode_lists_500[_mode_11k_silence];
 
-// From the lengths of the modes' codes to the codes, and the bits of a frame in each mode; `modes` has the lengths by a mode's number,
-// `table` receives a row for each row of g_encoder_modes. Modes of other sample rates get the code -1. k_wmav_bad_format for an unknown
-// sample rate, k_wmav_fail if too many modes have codes of one length.
+// Makes the codes of the modes from their lengths, and works out how many bits a frame has in each mode. `modes` has the
+// lengths by a mode's number in the stream; `table` receives a row for each row of g_encoder_modes, and modes of other sample
+// rates get the code -1. k_wmav_bad_format for an unknown sample rate, k_wmav_fail if too many modes have codes of one
+// length.
 // @retail 0x341cc5
 HRESULT encoder_make_mode_codes(s_wmav_bits *table, const s_wmav_mode_bits *modes, dword samples_per_second)
 {
@@ -57,7 +61,7 @@ HRESULT encoder_make_mode_codes(s_wmav_bits *table, const s_wmav_mode_bits *mode
 	default:
 		return k_wmav_bad_format;
 	}
-	// modes of other sample rates
+	// 1. The modes of other sample rates
 	for (i = 0; i < first; i++)
 	{
 		table[i].code = -1;
@@ -70,7 +74,7 @@ HRESULT encoder_make_mode_codes(s_wmav_bits *table, const s_wmav_mode_bits *mode
 		table[i].code_width = 0;
 		table[i].bits = 0;
 	}
-	// the codes by number: three codes for each length, four for the longest one
+	// 2. The codes by number: three codes for each length, four for the longest one
 	memset(counts, 0, sizeof(counts));
 	for (i = 0; i < k_tree_modes; i++)
 	{
@@ -81,10 +85,10 @@ HRESULT encoder_make_mode_codes(s_wmav_bits *table, const s_wmav_mode_bits *mode
 		}
 		else if (counts[modes[i].length] == 3)
 			return k_wmav_fail;
-		codes[i] = ((const word *)g_mode_codes)[(word)(counts[modes[i].length] + modes[i].length * 3)];
+		codes[i] = g_mode_codes[(word)(counts[modes[i].length] + modes[i].length * 3)];
 		counts[modes[i].length]++;
 	}
-	// and by row
+	// 3. The codes and bits by row
 	memset(counts, 0, sizeof(counts));
 	for (i = first; i < last; i++)
 	{
@@ -108,8 +112,9 @@ HRESULT encoder_make_mode_codes(s_wmav_bits *table, const s_wmav_mode_bits *mode
 	return k_wmav_ok;
 }
 
-// Which of the tried modes is taken. At 500 and 625 bytes a second the shortest one that sounds good enough, else the one that
-// sounds best; at 1000 the first one if several were tried; the last one for all other formats.
+// Chooses the mode that is taken; returns its place in the list `choice` and in `searches`. At 8000 Hz and 500 or 625 bytes a
+// second it is the one with the fewest bits that sounds good enough, or the one that sounds best if none does. At 8000 Hz and
+// 1000 bytes a second it is the first one if several were tried, in all other formats the last one.
 // @retail 0x34d4e1
 word encoder_pick_mode(s_wmav_encoder *encoder, s_wmav_search **searches, s_wmav_mode_choice *choice)
 {
@@ -170,8 +175,8 @@ word encoder_pick_mode(s_wmav_encoder *encoder, s_wmav_search **searches, s_wmav
 	return result;
 }
 
-// Notes that a mode was tried, and whether another one shall be: not after the last one, and at 1000 bytes a second not if the
-// first of two sounds good enough.
+// Notes that a mode was tried and tells whether the next one must be tried too (1) or not (0). It goes to the end of the
+// list, except at 8000 Hz and 1000 bytes a second, where it stops if the first of two sounds good enough.
 // @retail 0x34d60e
 int encoder_try_next_mode(s_wmav_encoder *encoder, word tried, s_wmav_search **searches, s_wmav_mode_choice *choice)
 {
@@ -190,8 +195,28 @@ int encoder_try_next_mode(s_wmav_encoder *encoder, word tried, s_wmav_search **s
 	}
 }
 
-// Sets the modes to try for a voiced or transition frame, and the signal to noise ratio that is good enough, from its loudness, the bits it
-// may take and jumps of the pitch. Only at 8000 Hz with 500 or 625 bytes a second; other frames keep the list of rate_control_choose_modes.
+// Two steps of encoder_list_modes. `best` gets the richest mode of the table for which `too_many`, a comparison of its bits, is not yet true:
+#define FIND_RICHEST(too_many) \
+	best = _mode_8k_silence; \
+	for (i = 0; i < _mode_11k_silence; i++) \
+	{ \
+		if (table[i].count != 0) \
+		{ \
+			if (too_many) \
+				break; \
+			best = i; \
+		} \
+	}
+// The frame gets the list of modes in a row of the table:
+#define TAKE_ROW(row) \
+	encoder->mode_choices[frame].count = row.count; \
+	encoder->mode_choices[frame].modes[0] = row.modes[0]; \
+	encoder->mode_choices[frame].modes[1] = row.modes[1]; \
+	encoder->mode_choices[frame].modes[2] = row.modes[2];
+
+// Lists the modes to try for a voiced or transition frame, and sets the signal to noise ratio that is good enough. They
+// depend on how loud the frame is, on the bits it may take, and on jumps of the pitch. It does so only at 8000 Hz with 500 or
+// 625 bytes a second; other frames keep the list of rate_control_choose_modes.
 // @retail 0x34d66d
 void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 {
@@ -220,7 +245,7 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 	case k_class_transition:
 		first_part = (encoder->superframes[superframe].input_position / encoder->frame_samples + frame) * encoder->frame_parts;
 		parts = &encoder->part_analyses[first_part];
-		// loudness of the frame, from the level of noise (0) to that of speech (1)
+		// How loud the frame is, from the level of noise (0) to that of speech (1)
 		level = (MAX(parts[0].energy,
 				parts[1].energy) - encoder->pitch_analysis.noise_level) / (encoder->pitch_analysis.speech_level - encoder->pitch_analysis.noise_level);
 		if (encoder->bytes_per_second == 625)
@@ -237,7 +262,7 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 			at_625 = 0;
 			enough_high = 10.0f;
 		}
-		// a quiet frame: cheap modes
+		// A quiet frame: cheap modes
 		if (level < 0.5f)
 		{
 			if (best == k_class_voiced)
@@ -255,30 +280,18 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 			}
 			encoder->enough_signal_to_noise = 6.0f;
 		}
-		// a middle one: the richest mode that frame_bits allows
+		// One in between: the richest mode that frame_bits allows
 		else if (level < 0.7f)
 		{
-			best = _mode_8k_silence;
-			for (i = 0; i < _mode_11k_silence; i++)
-			{
-				if (table[i].count != 0)
-				{
-					if (encoder->frame_bits[frame] < bits[i].bits)
-						break;
-					best = i;
-				}
-			}
+			FIND_RICHEST(encoder->frame_bits[frame] < bits[i].bits)
 			if (best < _mode_8k_line_windows)
 				best = _mode_8k_line_windows;
-			encoder->mode_choices[frame].count = table[best].count;
-			encoder->mode_choices[frame].modes[0] = table[best].modes[0];
-			encoder->mode_choices[frame].modes[1] = table[best].modes[1];
-			encoder->mode_choices[frame].modes[2] = table[best].modes[2];
+			TAKE_ROW(table[best])
 			encoder->enough_signal_to_noise = enough;
 		}
 		else
 		{
-			// a loud one: rather up to most_frame_bits
+			// A loud frame: more than frame_bits, in part or in full up to most_frame_bits
 			wanted_bits = encoder->frame_bits[frame];
 			if (encoder->most_frame_bits[frame] >= bits[_mode_8k_lags_4x7].bits)
 				wanted_bits = encoder->most_frame_bits[frame];
@@ -298,19 +311,10 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 						wanted_bits = encoder->most_frame_bits[frame];
 				}
 			}
-			best = _mode_8k_silence;
-			for (i = 0; i < _mode_11k_silence; i++)
-			{
-				if (table[i].count != 0)
-				{
-					if (wanted_bits < (int)bits[i].bits)
-						break;
-					best = i;
-				}
-			}
+			FIND_RICHEST(wanted_bits < (int)bits[i].bits)
 			if (best < _mode_8k_line_windows)
 				best = _mode_8k_line_windows;
-			// a pitch that jumps needs more parts, or a lag for each of them
+			// A pitch that jumps needs more parts, or a lag for each of them
 			if (pitch_jumps == 1 && at_625)
 			{
 				if (best < _mode_8k_lags_4x5 && bits[_mode_8k_lags_4x5].bits < (dword)encoder->frame_bit_limits[frame])
@@ -322,10 +326,7 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 				else if (best < _mode_8k_line_2x7 && bits[_mode_8k_line_2x7].bits < (dword)encoder->frame_bit_limits[frame])
 					best = _mode_8k_line_2x7;
 			}
-			encoder->mode_choices[frame].count = table[best].count;
-			encoder->mode_choices[frame].modes[0] = table[best].modes[0];
-			encoder->mode_choices[frame].modes[1] = table[best].modes[1];
-			encoder->mode_choices[frame].modes[2] = table[best].modes[2];
+			TAKE_ROW(table[best])
 			encoder->enough_signal_to_noise = enough_high;
 		}
 		// The buffer is nearly full: only modes within the limit of the frame, in the worst case the richest one of the table that fits
@@ -333,7 +334,7 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 		{
 			count = 0;
 			for (i = 0; i < 3; i++)
-				picks[i] = 9999;
+				picks[i] = k_unused_pick;
 			for (choice = 0; choice < encoder->mode_choices[frame].count; choice++)
 			{
 				if (bits[encoder->mode_choices[frame].modes[choice]].bits <= (dword)encoder->frame_bit_limits[frame])
@@ -341,16 +342,7 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 			}
 			if (count == 0)
 			{
-				best = _mode_8k_silence;
-				for (i = 0; i < _mode_11k_silence; i++)
-				{
-					if (table[i].count != 0)
-					{
-						if ((dword)encoder->frame_bit_limits[frame] < bits[i].bits)
-							break;
-						best = i;
-					}
-				}
+				FIND_RICHEST((dword)encoder->frame_bit_limits[frame] < bits[i].bits)
 				encoder->mode_choices[frame].count = 1;
 				encoder->mode_choices[frame].modes[0] = best;
 			}
@@ -364,16 +356,7 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 		}
 		else if (bits[best].bits > (dword)encoder->frame_bit_limits[frame])
 		{
-			best = _mode_8k_silence;
-			for (i = 0; i < _mode_11k_silence; i++)
-			{
-				if (table[i].count != 0)
-				{
-					if ((dword)encoder->frame_bit_limits[frame] < bits[i].bits)
-						break;
-					best = i;
-				}
-			}
+			FIND_RICHEST((dword)encoder->frame_bit_limits[frame] < bits[i].bits)
 			encoder->mode_choices[frame].count = 1;
 			encoder->mode_choices[frame].modes[0] = best;
 		}

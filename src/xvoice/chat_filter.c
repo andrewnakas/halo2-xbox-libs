@@ -29,8 +29,8 @@ void envelope_to_filter(float *envelope, int order, float *gain, float *coeffici
 	*gain = log2_fast(error) * 0.5f;
 }
 
-// Finds a prediction filter and its reflection coefficients from the autocorrelation, by the method of Levinson and Durbin.
-// `error` gets what is left of the energy.
+// Finds a prediction filter and its reflection coefficients from the autocorrelation, by the method of Levinson and Durbin:
+// from the filter of each order that of the next one. `error` gets what is left of the energy.
 // @retail 0x357ab0
 void filter_from_correlation(const float *correlation, int order, float *coefficients, float *reflections, float *error)
 {
@@ -42,7 +42,7 @@ void filter_from_correlation(const float *correlation, int order, float *coeffic
 
 	if (left == 0.0f)
 		left = 9.99999991e-38f;
-	if (order & 1)
+	if (order & 1)                       // the two change places in each round: the last filter shall stand in `coefficients`
 	{
 		now = work;
 		before = coefficients;
@@ -57,7 +57,7 @@ void filter_from_correlation(const float *correlation, int order, float *coeffic
 	for (i = 0; i < order; i++)
 	{
 		sum = 0.0f;
-		j = i + 1;
+		j = i + 1;                       // not used, stands here for the compiler only
 		for (k = 0; k <= i; k++)
 			sum += now[k] * correlation[i + 1 - k];
 		sum /= left;
@@ -77,7 +77,8 @@ void filter_from_correlation(const float *correlation, int order, float *coeffic
 	*error = left;
 }
 
-// A prediction filter from its reflection coefficients.
+// Makes a prediction filter from its reflection coefficients, the last step of filter_from_correlation alone. `filter` gets
+// `order` + 1 values, the first one 1.
 // @retail 0x358a20
 void filter_from_reflections(const float *reflection, float *filter, int order)
 {
@@ -120,7 +121,7 @@ void filter_widen(const float *in, float *out, int order, float factor)
 	}
 }
 
-// Arc sines of the reflection coefficients; these are what is quantized.
+// Turns reflection coefficients into their arc sines; these are what is quantized.
 // @retail 0x34a2e0
 void reflections_to_angles(int count, const float *in, float *out)
 {
@@ -132,7 +133,7 @@ void reflections_to_angles(int count, const float *in, float *out)
 	}
 }
 
-// The way back.
+// Turns arc sines back into reflection coefficients.
 // @retail 0x34a310
 void reflections_from_angles(int count, const float *in, float *out)
 {
@@ -144,7 +145,8 @@ void reflections_from_angles(int count, const float *in, float *out)
 	}
 }
 
-// The cepstrum of a prediction filter, `count` values, by recursion.
+// Makes the cepstrum of a prediction filter, `count` values, by recursion. The first one is the gain; the others say how the
+// levels of the spectrum, as logarithms, are put together from cosines. cepstrum_to_envelope makes the spectrum from it.
 // @retail 0x355e30
 void filter_to_cepstrum(float gain, const float *filter, int order, float *cepstrum, int count)
 {

@@ -5,16 +5,18 @@
 #include "layout_checks.h"
 extern "C" double __cdecl fabs(double);
 
+#define k_loss_memory 30000.0          // ms: a spurt of that length replaces what was measured before, a shorter one a part of it
+
 struct s_packet_header { word spurt : 4; word index : 12; };
 CHECK_SIZE(s_packet_header, 0x2);
 
-// An empty one, in no list.
+// A packet that is in no list.
 // @retail 0x336191
 s_queued_packet::s_queued_packet() : time(0), data(0), previous(0), next(0)
 {
 }
 
-// Frees the copy.
+// Frees the memory of the copy.
 // @retail 0x3361a5
 void s_last_packet::free()
 {
@@ -25,7 +27,8 @@ void s_last_packet::free()
 	}
 }
 
-// Allocates the copy. False if there is no memory.
+// Allocates memory for the copy, `size` bytes, and marks it as used: there is nothing to give out again yet. False if there
+// is no memory.
 // @retail 0x3361bb
 BOOL s_last_packet::allocate(DWORD size)
 {
@@ -45,7 +48,7 @@ ULONGLONG c_packet_queue::get_time()
 	return count.QuadPart * 1000 / frequency.QuadPart;
 }
 
-// Sets how many ms of voice should be in the queue before one packet is taken out.
+// Sets the delay: how many ms of voice wait in the queue before one packet is taken out.
 // @retail 0x336212
 void c_packet_queue::set_delay(ULONGLONG time)
 {
@@ -53,9 +56,9 @@ void c_packet_queue::set_delay(ULONGLONG time)
 	delay_packets = (DWORD)(time / packet_time);
 }
 
-// Moves a time to a multiple of the period since the first queue started, so that all queues take out their packets at the same
-// moment. It was to be the nearest multiple, but as in the original the time itself is compared with half a period, not the
-// rest; so it is always the next one.
+// Moves a time to a multiple of the first queue's packet time, counted from its start, so that all queues take out their
+// packets at the same moment. It was to be the nearest multiple, but as in the original the time itself is compared with half
+// a period, not the rest; so it is always the next one, but for the first milliseconds after the console was started.
 // @retail 0x33626e
 ULONGLONG __stdcall c_packet_queue::round_to_common_start(ULONGLONG time)
 {
@@ -70,24 +73,25 @@ ULONGLONG __stdcall c_packet_queue::round_to_common_start(ULONGLONG time)
 
 // Fills in what the caller left at 0.
 // @retail 0x336326
-void c_packet_queue::set_defaults(s_queue_settings *config)
+void c_packet_queue::set_defaults(s_queue_settings *settings)
 {
-	if (config->packet_time == 0)
-		config->packet_time = k_frame_time;
-	if (config->min_delay == 0)
-		config->min_delay = 80;
-	if (config->max_delay == 0)
-		config->max_delay = 500;
-	if (config->initial_delay == 0)
-		config->initial_delay = 240;
-	if (0.0 == config->wanted_loss)
-		config->wanted_loss = 0.005;
-	if (config->max_out_of_range == 0)
-		config->max_out_of_range = 10;
+	if (settings->packet_time == 0)
+		settings->packet_time = k_frame_time;
+	if (settings->min_delay == 0)
+		settings->min_delay = 80;
+	if (settings->max_delay == 0)
+		settings->max_delay = 500;
+	if (settings->initial_delay == 0)
+		settings->initial_delay = 240;
+	if (0.0 == settings->wanted_loss)
+		settings->wanted_loss = 0.005;
+	if (settings->max_out_of_range == 0)
+		settings->max_out_of_range = 10;
 }
 
-// Calculates from the number of a packet, which has 12 bits, when it must be played. `time` gets that, in ms since the start of
-// the queue. Tells whether the packet is too late, or so far away that the numbers must have started anew.
+// Finds out from the number of a packet, which has 12 bits, whether it is still in time. If so `time` gets when it must be
+// played, in ms since the start of the queue; else 0. _packet_out_of_range: it is so far away that the numbers must have
+// started anew.
 // @retail 0x336384
 c_packet_queue::e_packet_state c_packet_queue::get_packet_time(DWORD index, ULONGLONG *time)
 {
@@ -99,37 +103,37 @@ c_packet_queue::e_packet_state c_packet_queue::get_packet_time(DWORD index, ULON
 	DWORD low = (base - max_delay_packets) & k_packet_number_mask;
 	DWORD high = (base + max_delay_packets) & k_packet_number_mask;
 
-	if (low < high)
+	if (low < high)                              // the usual case; in the others the range goes over the end of the numbers
 	{
 		if (index < low || index > high)
-			result = packet_out_of_range;
+			result = _packet_out_of_range;
 		else if (index >= expected)
-			result = packet_valid;
+			result = _packet_valid;
 		else
-			result = packet_late;
+			result = _packet_late;
 	}
 	else
 	{
 		if (index < low && index > high)
-			result = packet_out_of_range;
-		else if (expected < high)
+			result = _packet_out_of_range;
+		else if (expected < high)                // the numbers begin anew between `low` and `expected`
 		{
 			if (expected <= index && index <= high)
-				result = packet_valid;
+				result = _packet_valid;
 			else
-				result = packet_late;
+				result = _packet_late;
 		}
-		else
+		else                                     // they begin anew between `expected` and `high`
 		{
 			if (low > index || index >= expected)
-				result = packet_valid;
+				result = _packet_valid;
 			else
-				result = packet_late;
+				result = _packet_late;
 		}
 	}
-	if (result == packet_valid)
+	if (result == _packet_valid)
 		*time = ((index - expected) & k_packet_number_mask) * packet_time + output_time;
-	if (result == packet_out_of_range)
+	if (result == _packet_out_of_range)
 		out_of_range++;
 	else
 		out_of_range = 0;
@@ -140,14 +144,14 @@ c_packet_queue::e_packet_state c_packet_queue::get_packet_time(DWORD index, ULON
 // @retail 0x336431
 s_queued_packet *c_packet_queue::take_first(s_queued_packet **head, s_queued_packet **tail)
 {
-	s_queued_packet *buffer = *head;
-	*head = buffer->next;
+	s_queued_packet *record = *head;
+	*head = record->next;
 	if (*head)
 		(*head)->previous = 0;
-	buffer->next = 0;
+	record->next = 0;
 	if (tail && *head == 0)
 		*tail = 0;
-	return buffer;
+	return record;
 }
 
 // True if a packet for this time is waiting.
@@ -155,11 +159,11 @@ s_queued_packet *c_packet_queue::take_first(s_queued_packet **head, s_queued_pac
 BOOL c_packet_queue::has_time(ULONGLONG time)
 {
 	BOOL result = 0;
-	for (s_queued_packet *buffer = first; buffer; buffer = buffer->next)
+	for (s_queued_packet *record = first; record; record = record->next)
 	{
-		if (time < buffer->time)
+		if (time < record->time)
 			break;
-		if (time == buffer->time)
+		if (time == record->time)
 		{
 			result = 1;
 			break;
@@ -170,36 +174,36 @@ BOOL c_packet_queue::has_time(ULONGLONG time)
 
 // Puts a packet into the waiting list by its time. E_FAIL if there is one for this time.
 // @retail 0x336494
-HRESULT c_packet_queue::insert(s_queued_packet *buffer)
+HRESULT c_packet_queue::insert(s_queued_packet *record)
 {
 	HRESULT result = 0;
 
 	in_use++;
 	if (first == 0)
 	{
-		last = buffer;
-		first = buffer;
+		last = record;
+		first = record;
 	}
 	else
 	{
 		s_queued_packet *before = last;
-		while (before && buffer->time < before->time)
+		while (before && record->time < before->time)
 			before = before->previous;
 		if (before == 0)
 		{
-			first->previous = buffer;
-			buffer->next = first;
-			first = buffer;
+			first->previous = record;
+			record->next = first;
+			first = record;
 		}
-		else if (buffer->time != before->time)
+		else if (record->time != before->time)
 		{
-			buffer->next = before->next;
-			buffer->previous = before;
-			before->next = buffer;
-			if (buffer->next == 0)
-				last = buffer;
+			record->next = before->next;
+			record->previous = before;
+			before->next = record;
+			if (record->next == 0)
+				last = record;
 			else
-				buffer->next->previous = buffer;
+				record->next->previous = record;
 		}
 		else
 		{
@@ -210,7 +214,7 @@ HRESULT c_packet_queue::insert(s_queued_packet *buffer)
 	return result;
 }
 
-// True if the next packet has waited as long as it should.
+// True if it is time to play the next packet, whether it has come or not. False before the queue has started.
 // @retail 0x336525
 BOOL c_packet_queue::is_delay_over()
 {
@@ -246,19 +250,20 @@ s_queued_packet *c_packet_queue::take_due_packet(BOOL *missing)
 
 // Puts a packet into the list of free ones.
 // @retail 0x3365a1
-void c_packet_queue::add_free(s_queued_packet *buffer)
+void c_packet_queue::add_free(s_queued_packet *record)
 {
 	if (free_list)
 	{
-		free_list->previous = buffer;
-		buffer->next = free_list;
+		free_list->previous = record;
+		record->next = free_list;
 	}
-	free_list = buffer;
+	free_list = record;
 }
 
-// Between two spurts: notes which share of the packets came too late with the current delay, and makes the delay a packet
-// longer or shorter if the share with that one is nearer to the wanted share. A delay that was never tried counts as if it had
-// exactly the wanted share, so it is tried.
+// Between two spurts: makes the delay a packet longer or shorter, if a larger or smaller share of late packets is wanted and
+// the share with that delay is nearer to it. For each delay the queue remembers the share of packets that came too late with
+// it, a mean in which long spurts count more. A delay that was never tried counts as if it had exactly the wanted share, so
+// it is tried.
 // @retail 0x3365bb
 void c_packet_queue::adapt_delay()
 {
@@ -267,6 +272,7 @@ void c_packet_queue::adapt_delay()
 	if (in_deferred_call())
 		KeSaveFloatingPointState(&save);
 
+	// the share of this spurt goes into the mean for the current delay, with a weight for its length
 	DWORD i = delay_packets - min_delay_packets;
 	double count = received;
 	double loss = late / count;
@@ -278,6 +284,8 @@ void c_packet_queue::adapt_delay()
 	received = 0;
 	late = 0;
 
+	// too few are late: a shorter delay. The output goes a packet ahead; the first packet, which would now be late, moves to the
+	// place behind it, or is dropped if that is taken
 	if (losses[i] < wanted_loss)
 	{
 		if (i > 0 && fabs(losses[i - 1] - wanted_loss) < fabs(losses[i] - wanted_loss))
@@ -288,16 +296,16 @@ void c_packet_queue::adapt_delay()
 			{
 				if (has_time(first->time + packet_time))
 				{
-					s_queued_packet *buffer = take_first(&first, &last);
+					s_queued_packet *record = take_first(&first, &last);
 					in_use--;
-					add_free(buffer);
+					add_free(record);
 				}
 				else
 					first->time += packet_time;
 			}
 		}
 	}
-	else
+	else                                         // enough or too many are late: a longer one
 	{
 		if (i + 1 < loss_count && fabs(losses[i + 1] - wanted_loss) < fabs(losses[i] - wanted_loss) && 0 != output_time)
 		{
@@ -326,7 +334,8 @@ void c_packet_queue::shut_down()
 	last_packet.free();
 }
 
-// Prepares the queue. E_OUTOFMEMORY or the error of the system; everything is freed then.
+// Prepares the queue: takes over the settings, makes the records with their memory and puts them all into the list of free
+// ones. E_OUTOFMEMORY or the error of the system; everything is freed then.
 // @retail 0x3367bd
 HRESULT c_packet_queue::open(s_queue_settings *in)
 {
@@ -337,30 +346,30 @@ HRESULT c_packet_queue::open(s_queue_settings *in)
 		result = HRESULT_FROM_WIN32(GetLastError());
 	else
 	{
-		s_queue_settings config;
-		config.packet_time = in->packet_time;
-		config.wanted_loss = in->wanted_loss;
-		config.min_delay = in->min_delay;
-		config.max_delay = in->max_delay;
-		config.initial_delay = in->initial_delay;
-		config.packet_size = in->packet_size;
-		config.max_out_of_range = in->max_out_of_range;
-		set_defaults(&config);
+		s_queue_settings settings;
+		settings.packet_time = in->packet_time;
+		settings.wanted_loss = in->wanted_loss;
+		settings.min_delay = in->min_delay;
+		settings.max_delay = in->max_delay;
+		settings.initial_delay = in->initial_delay;
+		settings.packet_size = in->packet_size;
+		settings.max_out_of_range = in->max_out_of_range;
+		set_defaults(&settings);
 
-		packet_time = config.packet_time;
-		buffer_count = config.max_delay / config.packet_time;
-		initial_delay = config.initial_delay;
+		packet_time = settings.packet_time;
+		record_count = settings.max_delay / settings.packet_time;
+		initial_delay = settings.initial_delay;
 		set_delay(initial_delay);
-		wanted_loss = config.wanted_loss;
-		packet_weight = config.packet_time * (1.0 / 30000.0);
+		wanted_loss = settings.wanted_loss;
+		packet_weight = settings.packet_time * (1.0 / k_loss_memory);
 		last_weight = 0;
-		max_out_of_range = config.max_out_of_range;
+		max_out_of_range = settings.max_out_of_range;
 		received = 0;
 		spurt = 0;
 		late = 0;
-		min_delay_packets = config.min_delay / packet_time;
-		max_delay_packets = config.max_delay / packet_time;
-		packet_size = config.packet_size;
+		min_delay_packets = settings.min_delay / packet_time;
+		max_delay_packets = settings.max_delay / packet_time;
+		packet_size = settings.packet_size;
 		loss_count = max_delay_packets - min_delay_packets + 1;
 		losses = (double *)voice_engine_allocate(loss_count * sizeof(double), k_tag_buffers);
 		if (losses == 0)
@@ -368,13 +377,13 @@ HRESULT c_packet_queue::open(s_queue_settings *in)
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		memory = (byte *)voice_engine_allocate(packet_size * buffer_count, k_tag_buffers);
+		memory = (byte *)voice_engine_allocate(packet_size * record_count, k_tag_buffers);
 		if (memory == 0)
 		{
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		records = new s_queued_packet[buffer_count];
+		records = new s_queued_packet[record_count];
 		if (records == 0)
 		{
 			result = E_OUTOFMEMORY;
@@ -385,7 +394,7 @@ HRESULT c_packet_queue::open(s_queue_settings *in)
 			result = E_OUTOFMEMORY;
 			goto done;
 		}
-		for (i = 1; i < buffer_count - 1; i++)
+		for (i = 1; i < record_count - 1; i++)
 		{
 			records[i].data = memory + i * packet_size;
 			records[i].previous = &records[i - 1];
@@ -394,8 +403,8 @@ HRESULT c_packet_queue::open(s_queue_settings *in)
 		free_list = records;
 		records[0].next = &records[1];
 		records[0].data = memory;
-		records[buffer_count - 1].previous = &records[buffer_count - 2];
-		records[buffer_count - 1].data = memory + (buffer_count - 1) * packet_size;
+		records[record_count - 1].previous = &records[record_count - 2];
+		records[record_count - 1].data = memory + (record_count - 1) * packet_size;
 		for (i = 0; i < loss_count; i++)
 			losses[i] = wanted_loss;
 	}
@@ -419,19 +428,15 @@ HRESULT c_packet_queue::flush()
 	received = 0;
 	spurt = 0;
 	late = 0;
-	while (in_use)
-	{
-		s_queued_packet *buffer = take_first(&first, &last);
-		in_use--;
-		add_free(buffer);
-	}
+	free_waiting_packets();
 	for (DWORD i = 0; i < loss_count; i++)
 		*(ULONGLONG *)&losses[i] = *(ULONGLONG *)&wanted_loss;
 	KfLowerIrql(irql);
 	return 0;
 }
 
-// Empties the queue and begins with the packet `index` after the numbers have jumped.
+// Empties the queue and begins anew after the numbers have jumped. The packet `index` waits as long as `delay` says; earlier
+// ones that still come find their place in front of it.
 // @retail 0x336a85
 void c_packet_queue::restart(DWORD index)
 {
@@ -440,16 +445,11 @@ void c_packet_queue::restart(DWORD index)
 	output_time = 0;
 	late = 0;
 	received = 0;
-	while (in_use)
-	{
-		s_queued_packet *buffer = take_first(&first, &last);
-		in_use--;
-		add_free(buffer);
-	}
+	free_waiting_packets();
 }
 
-// Copies the packet that must be played now. If it has not come, the last one is given out a second time with the next number,
-// but only once; then `size` is 0. E_FAIL while it is not time yet.
+// Copies the packet that must be played now. If it has not come, the last one is given out a second time with the next
+// number; if that was done already, `size` is 0. E_FAIL while it is not time yet, or before the queue has started.
 // @retail 0x336ae5
 HRESULT c_packet_queue::take_packet(byte *out, DWORD *size)
 {
@@ -458,8 +458,8 @@ HRESULT c_packet_queue::take_packet(byte *out, DWORD *size)
 
 	*size = 0;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	s_queued_packet *buffer = take_due_packet(&missing);
-	if (buffer == 0)
+	s_queued_packet *record = take_due_packet(&missing);
+	if (record == 0)
 	{
 		if (!missing)
 		{
@@ -476,11 +476,11 @@ HRESULT c_packet_queue::take_packet(byte *out, DWORD *size)
 	}
 	else
 	{
-		memcpy(out, buffer->data, packet_size);
+		memcpy(out, record->data, packet_size);
 		*size = packet_size;
-		memcpy(last_packet.data, buffer->data, packet_size);
+		memcpy(last_packet.data, record->data, packet_size);
 		last_packet.used = 0;
-		add_free(buffer);
+		add_free(record);
 	}
 	output_time += packet_time;
 done:
@@ -497,10 +497,11 @@ s_queued_packet *c_packet_queue::take_free()
 	return take_first(&free_list, 0);
 }
 
-// Takes a packet from the network. The first one starts the queue; a new spurt is the moment to adapt the delay. A packet that
-// is too late is only counted; one that is far off is dropped, but with more than max_out_of_range of them in a row the queue starts
-// anew. E_FAIL if there is one for the same time already; 0 also when it was dropped, or when no free packet is left. As in the
-// original every other number of a spurt counts as a new one, also that of the spurt before in a packet that comes late; so the test
+// Takes a packet from the network. The first one starts the queue; a new spurt is the moment to adapt the delay. A packet
+// that is too late is only counted. One that is far off is dropped, but with more than max_out_of_range of them in a row the
+// queue starts anew with the last of them. E_FAIL if there is one for the same time already; 0 also when it was dropped, or
+// when no free record is left. As in the original each number of a spurt that differs from the last one counts as a new
+// spurt, also that of the spurt before in a packet that comes late; and as `spurt` has the packet's number by then, the test
 // for a late packet's spurt is always true.
 // @retail 0x336bed
 HRESULT c_packet_queue::add_packet(byte *packet)
@@ -510,7 +511,7 @@ HRESULT c_packet_queue::add_packet(byte *packet)
 	DWORD index = ((s_packet_header *)packet)->index;
 	byte packet_spurt = ((s_packet_header *)packet)->spurt;
 	ULONGLONG time;
-	s_queued_packet *buffer;
+	s_queued_packet *record;
 
 	if (!started)
 	{
@@ -536,26 +537,27 @@ HRESULT c_packet_queue::add_packet(byte *packet)
 	received++;
 	switch (state)
 	{
-	case packet_out_of_range:
+	case _packet_out_of_range:
 		if (max_out_of_range >= out_of_range)
 			break;
 		restart(index);
 		get_packet_time(index, &time);
-	case packet_valid:
-		buffer = take_free();
-		if (buffer)
+		// and on as with a valid one
+	case _packet_valid:
+		record = take_free();
+		if (record)
 		{
-			buffer->time = time;
-			memcpy(buffer->data, packet, packet_size);
-			result = insert(buffer);
+			record->time = time;
+			memcpy(record->data, packet, packet_size);
+			result = insert(record);
 			if (FAILED(result))
 			{
-				add_free(buffer);
+				add_free(record);
 				received--;
 			}
 		}
 		break;
-	case packet_late:
+	case _packet_late:
 		if (packet_spurt == spurt)
 			late++;
 		break;
