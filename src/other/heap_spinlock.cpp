@@ -10,24 +10,24 @@ extern "C"
 	void *__stdcall CreateSemaphoreA(void *attributes, long count, long maximum, const char *name);
 	int __stdcall ReleaseSemaphore(void *semaphore, long count, long *previous);
 	dword __stdcall WaitForSingleObject(void *object, dword timeout);
+	void __stdcall Sleep(dword milliseconds);
 }
-void __stdcall Sleep(dword milliseconds);
 
 long g_heap_spinlock_semaphore_makers;
 
-// Free; the semaphore comes when a thread has to wait.
+// Makes a free lock. The semaphore comes when a thread has to wait.
 // @symbol ??0c_spinlock@@QAE@JJ@Z 0x32ae90
 c_spinlock::c_spinlock(long spins, long maximum)
 {
 	maximum_spins = spins;
 	maximum_waiting = maximum;
-	active = 0;
+	claimed = 0;
 	semaphore = 0;
 	waiting = 0;
 }
 
-// Makes the semaphore, if there is none. One thread at a time does so, for all locks; the others look again each millisecond.
-// False if the kernel has none.
+// Makes the semaphore, if there is none. Only one thread at a time does so for all locks of this class; the others look again
+// each millisecond. False if the kernel gives none.
 // @retail 0x32aec0
 bool c_spinlock::create_semaphore()
 {
@@ -45,8 +45,8 @@ bool c_spinlock::create_semaphore()
 	return true;
 }
 
-// Waits for the lock and claims it: tries, and sleeps between tries. False if a sleep takes `timeout` milliseconds; then the
-// thread stays counted in `waiting`, as in the original. Without a semaphore it goes on trying.
+// Waits for the lock and claims it: tries, and sleeps between tries. False if a sleep takes `timeout` milliseconds or fails;
+// then the thread stays counted in `waiting`, as in the original. If the kernel gives no semaphore it goes on trying.
 // @retail 0x32af40
 bool c_spinlock::wait(long timeout)
 {
@@ -57,6 +57,7 @@ bool c_spinlock::wait(long timeout)
 			atomic_increment(&waiting);
 			if (!try_claim())
 			{
+				// the thread that wakes this one takes it out of `waiting`
 				if (WaitForSingleObject(semaphore, timeout) != 0)
 					return false;
 			}
@@ -71,7 +72,7 @@ bool c_spinlock::wait(long timeout)
 	return true;
 }
 
-// Wakes one of the threads that wait. The library's own message calls it WakeAllSleepers. A failure is reported.
+// Wakes one of the threads that sleep. The library's own message calls it WakeAllSleepers. A failure is reported.
 // @retail 0x32aff0
 void c_spinlock::wake()
 {
@@ -80,13 +81,14 @@ void c_spinlock::wake()
 	{
 		if (count > 1)
 		{
+			// the others go on sleeping
 			atomic_add(&waiting, count - 1);
 			count = 1;
 		}
 		if (!ReleaseSemaphore(semaphore, count, 0))
 			report_failure("Wakeup failed in WakeAllSleepers()", true);
 	}
-	else if (count < 0)
+	else if (count < 0)             // more threads were woken than slept; the next ones to sleep wake at once
 		atomic_add(&waiting, count);
 }
 

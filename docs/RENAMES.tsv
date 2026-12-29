@@ -581,7 +581,7 @@ address	name	file	former file
 0x32e160	c_cache::new_data_page	other/heap_cache.cpp	other/32e020.cpp
 0x32e1f0	c_cache::delete_allocation	other/heap_cache.cpp	other/32e020.cpp
 0x32e300	c_cache::forget_all	other/heap_cache.cpp	other/32e020.cpp
-0x32e320	c_cache::find_smaller_page	other/heap_cache.cpp	other/32e020.cpp
+0x32e320	c_cache::find_child_page	other/heap_cache.cpp	other/32e020.cpp
 0x32e340	c_cache::find_page	other/heap_cache.cpp	other/32e020.cpp
 0x32e360	c_cache::multiple_new	other/heap_cache.cpp	other/32e020.cpp
 0x32e500	c_cache::new_allocation	other/heap_cache.cpp	other/32e020.cpp

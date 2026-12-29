@@ -1,58 +1,63 @@
-// The end of the physics library's code: what makes its default collision filter, the class hkNullCollisionFilter of its own
-// tables. The filter has four interfaces, each asks one question about collisions, and the answer is always yes. Two of the
-// three functions are the callbacks of the class (g_havok_default_filter_callback_table).
+// The default collision filter of the physics library (Havok): what describes its class, and what makes such a filter. A
+// collision filter says which objects may touch each other; this one allows everything. The library's own tables call the class
+// hkNullCollisionFilter. Begin with havok_create_default_filter. Nothing calls it or havok_construct_default_filter_settings by
+// name: the descriptor of the class points to both, in g_havok_default_filter_callback_table.
 // @flags /O2 /GX
 #include "xl.h"
 #include "layout_checks.h"
 
 #define k_filter_memory_class 0x22     // tells the allocator what the memory is for
 
-struct c_allocator
+struct c_allocator                      // gives the library its memory
 {
-	virtual void slot_0() = 0;
-	virtual void slot_1() = 0;
-	virtual void slot_2() = 0;
-	virtual void slot_3() = 0;
 	virtual void *allocate(long size, long memory_class) = 0;
-	virtual void release(void *block, long size, long memory_class) = 0;
+	virtual void release(void *address) = 0;
+	virtual void *allocate_aligned(long alignment, long size, long memory_class) = 0;
+	virtual void release_aligned(void *address) = 0;
+	// for blocks whose owner knows their size and names it again when it gives them back
+	virtual void *allocate_block(long size, long memory_class) = 0;
+	virtual void release_block(void *block, long size, long memory_class) = 0;
 };
 CHECK_SIZE(c_allocator, 0x4);
 extern c_allocator *g_havok_allocator;
 
-extern long g_havok_default_filter_type[];
+struct c_havok_type_descriptor;         // describes a class to the code that makes, saves and loads objects
+extern c_havok_type_descriptor g_havok_default_filter_type;
 
-// The descriptor of the filter's class (src/initializers/havok_classes.cpp). Stands in the filter's table of virtual functions.
+// Returns the descriptor of the filter's class, which src/initializers/havok_classes.cpp fills in. Stands in the filter's table
+// of virtual functions.
 // @retail 0x372ba0
-long *havok_get_default_filter_type()
+c_havok_type_descriptor *havok_get_default_filter_type()
 {
-	return g_havok_default_filter_type;
+	return &g_havok_default_filter_type;
 }
 
 // @symbol ??3@YAXPAX0@Z 0x175f40
 inline void *operator new(unsigned int, void *place) { return place; }
 void operator delete(void *, void *);
 
-struct c_filter_settings { c_filter_settings(); };
+struct c_filter_settings { c_filter_settings(); };      // the record with an object's settings; this class has none
 CHECK_SIZE(c_filter_settings, 0x1);
 // @symbol ??0c_filter_settings@@QAE@XZ 0x31bc70
 
-// The second callback of the class: makes a record of settings in place. The constructor does nothing, for this filter has no
-// settings.
+// Makes a record of settings in the memory that the caller gives; the constructor does nothing. The second function in the
+// table of the descriptor.
 // @retail 0x372bb0
 void havok_construct_default_filter_settings(void *storage)
 {
 	new (storage) c_filter_settings;
 }
 
-// the base of most objects of the library
+// The base of most objects of the library. In the filter's table of virtual functions three more stand behind the destructor,
+// the last of them havok_get_default_filter_type; they are left out here.
 struct c_referenced
 {
 	virtual ~c_referenced() {}
-	word size;                      // 0x4: bytes, for the allocator
+	word size;                      // 0x4: bytes, for release_block. The highest bit says that the object has a name
 	word references;                // 0x6: the object goes with the last one
 	void *operator new(unsigned int bytes)
 	{
-		c_referenced *object = (c_referenced *)g_havok_allocator->allocate(bytes, k_filter_memory_class);
+		c_referenced *object = (c_referenced *)g_havok_allocator->allocate_block(bytes, k_filter_memory_class);
 		object->size = (word)bytes;
 		return object;
 	}
@@ -61,34 +66,51 @@ struct c_referenced
 };
 CHECK_SIZE(c_referenced, 0x8);
 
-// The four interfaces. Each has one question here; what else their tables in the executable hold is left out.
-struct c_filter_question_a { virtual void slot_0() = 0; };
-CHECK_SIZE(c_filter_question_a, 0x4);
-struct c_filter_question_b { virtual void slot_0() = 0; };
-CHECK_SIZE(c_filter_question_b, 0x4);
-struct c_filter_question_c { virtual void slot_0() = 0; };
-CHECK_SIZE(c_filter_question_c, 0x4);
-struct c_filter_question_d { virtual void slot_0() = 0; };
-CHECK_SIZE(c_filter_question_d, 0x4);
-struct c_default_filter : c_referenced, c_filter_question_a, c_filter_question_b, c_filter_question_c, c_filter_question_d
+// The four interfaces of a collision filter. Each asks one question and gets the answer in *result. The functions that answer
+// for the default filter stand at 0x30d200 to 0x30d220 and always write true. The second and the third interface have a
+// destructor as well, which is left out here.
+struct c_body_pair_filter
+{
+	virtual void accept_body_pair(bool *result, const void *body, const void *other_body) = 0;
+};
+CHECK_SIZE(c_body_pair_filter, 0x4);
+struct c_child_filter                   // a body and one child of a shape that consists of several
+{
+	virtual void accept_child(bool *result, const void *query, const void *body, const void *parent_body, const void *parent_shape, long child_key) = 0;
+};
+CHECK_SIZE(c_child_filter, 0x4);
+struct c_ray_child_filter               // a ray and one child of such a shape
+{
+	virtual void accept_ray_child(bool *result, const void *ray, const void *parent_shape, long child_key) = 0;
+};
+CHECK_SIZE(c_ray_child_filter, 0x4);
+struct c_ray_filter                     // a ray and a whole body
+{
+	virtual void accept_ray(bool *result, const void *ray, const void *body) = 0;
+};
+CHECK_SIZE(c_ray_filter, 0x4);
+struct c_default_filter : c_referenced, c_body_pair_filter, c_child_filter, c_ray_child_filter, c_ray_filter
 {
 	c_default_filter() {}
-	virtual void slot_0();
+	virtual void accept_body_pair(bool *result, const void *body, const void *other_body);
+	virtual void accept_child(bool *result, const void *query, const void *body, const void *parent_body, const void *parent_shape, long child_key);
+	virtual void accept_ray_child(bool *result, const void *ray, const void *parent_shape, long child_key);
+	virtual void accept_ray(bool *result, const void *ray, const void *body);
 };
 CHECK_SIZE(c_default_filter, 0x18);
 // @symbol ??_7c_referenced@@6B@ 0x412588
-// @symbol ??_7c_filter_question_a@@6B@ 0x412588
-// @symbol ??_7c_filter_question_b@@6B@ 0x455570
-// @symbol ??_7c_filter_question_c@@6B@ 0x455590
-// @symbol ??_7c_filter_question_d@@6B@ 0x412588
+// @symbol ??_7c_body_pair_filter@@6B@ 0x412588
+// @symbol ??_7c_child_filter@@6B@ 0x455570
+// @symbol ??_7c_ray_child_filter@@6B@ 0x455590
+// @symbol ??_7c_ray_filter@@6B@ 0x412588
 // @symbol ??_7c_default_filter@@6Bc_referenced@@@ 0x4138dc
-// @symbol ??_7c_default_filter@@6Bc_filter_question_a@@@ 0x4138c8
-// @symbol ??_7c_default_filter@@6Bc_filter_question_b@@@ 0x4138d4
-// @symbol ??_7c_default_filter@@6Bc_filter_question_c@@@ 0x4138cc
-// @symbol ??_7c_default_filter@@6Bc_filter_question_d@@@ 0x4138c8
+// @symbol ??_7c_default_filter@@6Bc_body_pair_filter@@@ 0x4138c8
+// @symbol ??_7c_default_filter@@6Bc_child_filter@@@ 0x4138d4
+// @symbol ??_7c_default_filter@@6Bc_ray_child_filter@@@ 0x4138cc
+// @symbol ??_7c_default_filter@@6Bc_ray_filter@@@ 0x4138c8
 
-// The first callback of the class: makes a default filter. Without memory it would write through a null pointer, as in the
-// original.
+// Makes a default filter with one reference. If the allocator has no memory and returns 0, this writes through a null pointer,
+// as in the original. The first function in the table of the descriptor.
 // @retail 0x372bf0
 c_default_filter *havok_create_default_filter()
 {

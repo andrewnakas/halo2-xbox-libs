@@ -99,19 +99,24 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `328d85` `__strgtold12` ([text_to_float.cpp](../src/libcmt/text_to_float.cpp)): At `if (digits[k_max_read_digits - 2] >= 5)`: as in the original: not the digit that is dropped decides.
 - `329249` `_fptostr` ([float_to_text.cpp](../src/libcmt/float_to_text.cpp)): As in the original: the text of an infinite number is rounded too, since nobody looks at is_number; "%.2f" makes 1.#J of 1#INF.
 
-## other (11)
+## other (16)
 
-- the whole file ([heap_cache.cpp](../src/other/heap_cache.cpp)): A stack must be shorter than 0x1ffff, otherwise that is reported; it is kept in 16 bits all the same, as in the original.
-- `32ae60` `report_failure` ([heap_failures.cpp](../src/other/heap_failures.cpp)): The argument of the exception is the beginning of the text itself, not its address, as in the original.
-- `32af40` `c_spinlock::wait` ([heap_spinlock.cpp](../src/other/heap_spinlock.cpp)): False if a sleep takes `timeout` milliseconds; then the thread stays counted in `waiting`, as in the original.
-- `32ba90` `c_new_pages::new_permanent` ([heap_new_pages.cpp](../src/other/heap_new_pages.cpp)): Returns 0 if `size` is not shorter than a page, or without memory; then the lock stays claimed, a mistake of the original.
-- `32c020` `c_heap::multiple_delete` ([heap.cpp](../src/other/heap.cpp)): Without a shared table an address that is not in the heap ends in a read through a null pointer, unlike in delete_allocation, as in the original.
+- the whole file ([heap_cache.cpp](../src/other/heap_cache.cpp)): A size below 0 or from k_stack_size_limit on is reported. But it is kept in a short, so from 0x8000 on it is wrong, as in the original.
+- the whole file ([heap_new_pages.cpp](../src/other/heap_new_pages.cpp)): At `#define k_maximum_allocations 0xffff`: in one page. They are counted in a short: more than 0x7fff do not work, as in the original.
+- `329d80` `c_area_source::new_area` ([heap_areas.cpp](../src/other/heap_areas.cpp)): Returns 0 if there is no memory, or if the first area cannot be given back. But if addresses are left and only the memory behind them is missing, it goes on for ever, as in the original.
+- `32a6f0` `c_front_end::next_allocation` ([heap_front_end.cpp](../src/other/heap_front_end.cpp)): The area begins at thread_safe, 0x24 bytes before this address, as in the original.
+- `32ae60` `report_failure` ([heap_failures.cpp](../src/other/heap_failures.cpp)): The argument of the exception is the first four bytes of the text itself, not its address, as in the original.
+- `32af40` `c_spinlock::wait` ([heap_spinlock.cpp](../src/other/heap_spinlock.cpp)): False if a sleep takes `timeout` milliseconds or fails; then the thread stays counted in `waiting`, as in the original.
+- `32ba90` `c_new_pages::new_permanent` ([heap_new_pages.cpp](../src/other/heap_new_pages.cpp)): Returns 0 if `size` is not shorter than a page of the source, or if there is no memory. In both cases the lock stays claimed, a mistake of the original.
+- `32c020` `c_heap::multiple_delete` ([heap.cpp](../src/other/heap.cpp)): Without a shared table an address that cannot be freed ends in a read through a null pointer, unlike in delete_allocation, as in the original.
 - `32c380` `c_heap::next_allocation` ([heap.cpp](../src/other/heap.cpp)): The heap is not `active` any more when the locks are to be claimed, so they are not, as in the original.
-- `32c380` `c_heap::next_allocation` ([heap.cpp](../src/other/heap.cpp)): This tests the parameter, which hides the member: whether the heap is active is not looked at, as in the original.
-- `32cb20` `c_heap::multiple_new` ([heap.cpp](../src/other/heap.cpp)): True if all were made. With `zero` they are filled with 0, but not if they are longer than maximum_size, as in the original.
-- `32eaa0` `c_cache::delete_data_page` ([heap_cache.cpp](../src/other/heap_cache.cpp)): False if it was not allocated. A page that cannot be found is reported; the result is not set then, as in the original.
-- `32ffd0` `c_sharelock::wake` ([heap_sharelock.cpp](../src/other/heap_sharelock.cpp)): False if that takes `timeout` milliseconds; then the thread stays counted in `waiting`, as in the original.
-- `372bf0` `havok_create_default_filter` ([havok_default_filter.cpp](../src/other/havok_default_filter.cpp)): The first callback of the class: makes a default filter. Without memory it would write through a null pointer, as in the original.
+- `32c380` `c_heap::next_allocation` ([heap.cpp](../src/other/heap.cpp)): The test is for the pointer; whether the heap is active is not looked at, as in the original.
+- `32cb20` `c_heap::multiple_new` ([heap.cpp](../src/other/heap.cpp)): *actual gets how many there are, *actual_size the length of each; both may be 0. With `zero` they are filled with 0, but not if they are longer than maximum_size, as in the original.
+- `32cff0` `c_find::delete_page` ([heap_find.cpp](../src/other/heap_find.cpp)): An address further inside an allocation that is longer than the smallest page can be among them as well, if somebody has looked it up: that one stays, as in the original.
+- `32eaa0` `c_cache::delete_data_page` ([heap_cache.cpp](../src/other/heap_cache.cpp)): If its page is not in the page table that is reported; the result is not set then, as in the original.
+- `32f900` `c_bucket::chunk_index_by_shift` ([heap_bucket.cpp](../src/other/heap_bucket.cpp)): The first byte of the gap behind a chunk counts as the start of the first allocation in the next chunk, as in the original: 60, for allocations of 12 bytes in chunks of 64, although that allocation begins at 64.
+- `32ffd0` `c_sharelock::wake` ([heap_sharelock.cpp](../src/other/heap_sharelock.cpp)): False if the sleep takes `timeout` milliseconds or fails; then the thread stays counted in `waiting`, as in the original.
+- `372bf0` `havok_create_default_filter` ([havok_default_filter.cpp](../src/other/havok_default_filter.cpp)): Makes a default filter with one reference. If the allocator has no memory and returns 0, this writes through a null pointer, as in the original.
 
 ## wmadec (26)
 
