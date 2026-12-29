@@ -1,14 +1,14 @@
 // Heap library: finding the page of an address. A hash table of lists, the page table, holds each page by the address where it
 // begins. An address inside a page has to be searched: first the page of the top cache, which begins at a multiple of its size,
 // then the smaller page that was made of its allocation, and so on. So that this is not done each time, a second table
-// remembers the recent addresses, cut down to the smallest page size, with their pages; it is used after recent_threshold
-// calls, and then has the beginnings of the allocations of each new page as well. Begin with find_allocation and
-// delete_allocation.
+// remembers the recent addresses, cut down to the smallest page size, with their pages. It is used after recent_threshold
+// calls, and then the beginnings of the allocations of each new page are entered as well. An entry has room for one address: a
+// new one takes the place of an old one. Begin with find_allocation and delete_allocation.
 // @flags /O2 /GX
 #include "other_lib.h"
 
-#define k_shortest_hash 0x400          // entries that the two tables must have at least
-#define k_shortest_recent 0x80
+#define k_shortest_hash 0x400          // lists that the page table must have at least
+#define k_shortest_recent 0x80         // entries that the table of recent addresses must have at least
 
 // Makes the page table and the table of recent addresses, both empty and in one area. hash_entries and recent_entries are their
 // lengths, which must be powers of two; `threshold` says after how many calls the second one is used, `all_heaps` whether heaps
@@ -107,8 +107,9 @@ void c_find::delete_page(c_page *page)
 	release_exclusive();
 }
 
-// True if the address lies in a page of the top cache, allocated or not. Of a large allocation only the first part counts, as
-// long as such a page.
+// True if the address lies in a page of the top cache, allocated or not. An external allocation counts as if it were as long as
+// such a page: of a longer one the rest does not count, and behind a shorter one there are addresses that count although they
+// do not belong to it. The same goes for all functions here that search for the page of an address from the top cache.
 // @retail 0x32d140
 bool c_find::contains(void *address, c_cache *top_cache)
 {
@@ -157,6 +158,14 @@ void c_find::set_masks(dword new_top_mask, dword new_smallest_page_mask)
 		report_failure("Different 'TopCache' sizes with 'SingleImage'", true);
 }
 
+// Tells the caller of next_allocation what is known about the allocation to which it has come.
+__forceinline void copy_result(s_allocation *allocation, bool *allocated, void **address, long *size)
+{
+	*allocated = allocation->is_allocated();
+	*address = allocation->address;
+	*size = allocation->page->get_allocation_size();
+}
+
 // Steps from the allocation at *address to the next one, or to the first one if *address is 0. Then *allocated says whether it
 // is allocated or free, and *size gets its length. False at the end, or if no allocation begins at *address; then nothing is
 // written.
@@ -165,15 +174,15 @@ bool c_find::next_allocation(bool *allocated, void **address, c_cache *top_cache
 {
 	void *start = *address;
 	bool result;
-	bool missed;
+	bool remember;                                  // `start` is not among the recent addresses, but should be
 	c_page *page;
 	s_allocation allocation;
 
 	claim_shared();
 	if (start != 0)
 	{
-		missed = !find_recent(start, &page);
-		if (missed)
+		remember = !find_recent(start, &page);
+		if (remember)
 			page = top_cache->find_page(start, this);
 		if (page != 0 && (page = page->find_allocation(start, &allocation, this, true)) != 0)
 		{
@@ -184,11 +193,9 @@ bool c_find::next_allocation(bool *allocated, void **address, c_cache *top_cache
 				result = page->next_allocation(&allocation, this);
 				if (result)
 				{
-					*allocated = allocation.is_allocated();
-					*address = allocation.address;
-					*size = allocation.page->get_allocation_size();
-					if (missed)
-						missed = smallest_page_of(start) == smallest_page_of(allocation.address);
+					copy_result(&allocation, allocated, address, size);
+					if (remember)           // only the next step can use it, and only if it begins in the same smallest page
+						remember = smallest_page_of(start) == smallest_page_of(allocation.address);
 				}
 			}
 		}
@@ -198,19 +205,15 @@ bool c_find::next_allocation(bool *allocated, void **address, c_cache *top_cache
 	else
 	{
 		page = 0;
-		missed = false;
+		remember = false;
 		allocation.address = 0;
 		allocation.cache = top_cache;
 		allocation.page = 0;
 		result = page->next_allocation(&allocation, this);
 		if (result)
-		{
-			*allocated = allocation.is_allocated();
-			*address = allocation.address;
-			*size = allocation.page->get_allocation_size();
-		}
+			copy_result(&allocation, allocated, address, size);
 	}
-	if (missed && result)                           // the next step finds it only if it stays in the same smallest page
+	if (remember && result)
 		remember_page(start, page, page->version);
 	else
 		release_shared();
@@ -229,8 +232,9 @@ c_find::~c_find()
 	source->delete_area(hash, size, false);
 }
 
-// Finds the page of an address and gives the allocation back to its cache. The search begins at the pages of start_cache and
-// goes down to smaller ones. False if there is no page, or if the cache does not take the allocation.
+// Finds the page of an address and gives the allocation back to its cache. If the address is not among the recent ones, the
+// search begins at the pages of start_cache and goes down to smaller ones. False if there is no page, or if the cache does not
+// take the allocation.
 // @retail 0x32d6a0
 bool c_find::delete_allocation(void *address, c_cache *start_cache)
 {
@@ -247,7 +251,7 @@ bool c_find::delete_allocation(void *address, c_cache *start_cache)
 	{
 		c_cache *cache = page->cache;
 		long version = page->version;
-		if (thread_safe != 0)
+		if (thread_safe != 0)                   // always
 			prefetch_once(cache, sizeof(c_cache));
 		if (missed)
 			remember_page(address, page, version);
@@ -308,9 +312,9 @@ c_page *c_find::find_page(void *address, c_cache *parent)
 	return 0;
 }
 
-// Makes both tables twice as long if there are more than three quarters as many pages as lists. The caller has the lock for
-// writing; it is free while memory comes and goes. Only one thread does this at a time; another one goes on without waiting. If
-// there is no memory the tables stay as they are and never grow again. The new table of recent addresses begins empty.
+// Makes both tables twice as long if there are too many pages for the lists. The caller has the lock for writing; it is free
+// while memory comes and goes. Only one thread does this at a time; another one goes on without waiting. If there is no memory
+// the tables stay as they are and never grow again. The new table of recent addresses begins empty.
 // @retail 0x32da70
 void c_find::grow()
 {
@@ -328,7 +332,7 @@ void c_find::grow()
 		long new_recent_bits;
 		if (is_power_of_two(mask + 1) && new_hash_size > 0 && get_shift(new_hash_size, &new_hash_bits)
 			&& new_recent_size > 0 && get_shift(new_recent_size, &new_recent_bits)
-			&& page_count + hash_size / 4 > hash_size)
+			&& is_crowded())
 		{
 			// make the new tables, with the lock free
 			long i;
@@ -419,7 +423,7 @@ void c_find::insert_page(c_page *page)
 		}
 	}
 	page_count++;
-	if (page_count + hash_size / 4 > hash_size)
+	if (is_crowded())
 		grow();
 	release_exclusive();
 }

@@ -1,7 +1,7 @@
 // The default collision filter of the physics library (Havok): what describes its class, and what makes such a filter. A
 // collision filter says which objects may touch each other; this one allows everything. The library's own tables call the class
-// hkNullCollisionFilter. Begin with havok_create_default_filter. It and havok_construct_default_filter_settings are the
-// callbacks of the class (g_havok_default_filter_callback_table); nothing calls them by name.
+// hkNullCollisionFilter. Begin with havok_create_default_filter. Nothing calls it or havok_construct_default_filter_settings by
+// name: the descriptor of the class points to both, in g_havok_default_filter_callback_table.
 // @flags /O2 /GX
 #include "xl.h"
 #include "layout_checks.h"
@@ -40,15 +40,16 @@ struct c_filter_settings { c_filter_settings(); };      // the record with an ob
 CHECK_SIZE(c_filter_settings, 0x1);
 // @symbol ??0c_filter_settings@@QAE@XZ 0x31bc70
 
-// Makes a record of settings in the memory that the caller gives. The constructor does nothing. The second callback of the
-// class.
+// Makes a record of settings in the memory that the caller gives; the constructor does nothing. The second function in the
+// table of the descriptor.
 // @retail 0x372bb0
 void havok_construct_default_filter_settings(void *storage)
 {
 	new (storage) c_filter_settings;
 }
 
-// The base of most objects of the library.
+// The base of most objects of the library. In the filter's table of virtual functions three more stand behind the destructor,
+// the last of them havok_get_default_filter_type; they are left out here.
 struct c_referenced
 {
 	virtual ~c_referenced() {}
@@ -109,7 +110,7 @@ CHECK_SIZE(c_default_filter, 0x18);
 // @symbol ??_7c_default_filter@@6Bc_ray_filter@@@ 0x4138c8
 
 // Makes a default filter with one reference. If the allocator has no memory and returns 0, this writes through a null pointer,
-// as in the original. The first callback of the class.
+// as in the original. The first function in the table of the descriptor.
 // @retail 0x372bf0
 c_default_filter *havok_create_default_filter()
 {

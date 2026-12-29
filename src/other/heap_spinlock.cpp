@@ -10,8 +10,8 @@ extern "C"
 	void *__stdcall CreateSemaphoreA(void *attributes, long count, long maximum, const char *name);
 	int __stdcall ReleaseSemaphore(void *semaphore, long count, long *previous);
 	dword __stdcall WaitForSingleObject(void *object, dword timeout);
+	void __stdcall Sleep(dword milliseconds);
 }
-void __stdcall Sleep(dword milliseconds);
 
 long g_heap_spinlock_semaphore_makers;
 

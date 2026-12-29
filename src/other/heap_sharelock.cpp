@@ -10,8 +10,8 @@ extern "C"
 	void *__stdcall CreateSemaphoreA(void *attributes, long count, long maximum, const char *name);
 	int __stdcall ReleaseSemaphore(void *semaphore, long count, long *previous);
 	dword __stdcall WaitForSingleObject(void *object, dword timeout);
+	void __stdcall Sleep(dword milliseconds);
 }
-void __stdcall Sleep(dword milliseconds);
 
 long g_heap_sharelock_semaphore_makers;
 
@@ -119,9 +119,10 @@ inline bool c_sharelock::sleep(volatile long *waiting, void **semaphore, long ti
 	return true;
 }
 
-// Waits until the caller has the lock alone. It is counted in `exclusive` and `total` already; both counts are taken back while
-// it sleeps. False if a sleep takes `timeout` milliseconds or fails, or at once if `timeout` is 0; then the caller does not
-// have the lock and is not counted any more.
+// Waits until the caller has the lock alone. The caller is counted in `exclusive` and `total` already; both counts are taken
+// back while it sleeps. False if a sleep takes `timeout` milliseconds or fails, or at once if it would have to sleep and
+// `timeout` is 0. Then the caller does not have the lock and is out of both counts, but it can still be counted in
+// exclusive_waiting, see `sleep`.
 // @retail 0x330160
 bool c_sharelock::wait_exclusive(long timeout)
 {
@@ -142,8 +143,8 @@ bool c_sharelock::wait_exclusive(long timeout)
 	return true;
 }
 
-// Waits until the caller can read: no writer is counted, and no more than maximum_shared threads. It is counted in `total`
-// already; that is taken back while it sleeps. False as in wait_exclusive.
+// Waits until the caller can read: no writer is counted, and no more than maximum_shared threads. The caller is counted in
+// `total` already; that is taken back while it sleeps. False as in wait_exclusive.
 // @retail 0x330260
 bool c_sharelock::wait_shared(long timeout)
 {

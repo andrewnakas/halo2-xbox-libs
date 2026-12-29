@@ -72,8 +72,8 @@ struct c_front_end                      // 0x34 bytes, the table of virtual func
 };
 CHECK_SIZE(c_front_end, 0x34);
 
-// Frees an allocation. `size`, its length, may be 0 if the caller does not know it; with it the page is found faster. False if
-// the allocation could not be freed, or the heap is dead.
+// Frees an allocation. `size`, its length, may be 0 if the caller does not know it; with it the page can be found faster. False
+// if the allocation could not be freed, or the heap is dead.
 // @retail 0x329e40
 bool c_front_end::delete_allocation(void *address, long size)
 {
@@ -106,8 +106,8 @@ bool c_front_end::get_allocation_size(void *address, long *size)
 	return false;
 }
 
-// True if the address lies in the memory of this heap, or of one that shares a table with it, allocated or free. Of a large
-// allocation only the first part counts, see c_find::contains.
+// True if the address lies in a page of this heap, or of one that shares a table with it, allocated or free. With external
+// allocations that is not exact, see c_find::contains.
 // @retail 0x32a020
 bool c_front_end::contains(void *address)
 {
@@ -166,8 +166,9 @@ void *c_front_end::new_allocation(long size, long *actual_size, bool zero)
 	return 0;
 }
 
-// Gives an allocation another length, see c_heap::resize; if `address` is 0 it makes a new one. Returns the address, or 0 on
-// failure; then the old allocation stays.
+// Gives an allocation another length, 0 counts as 1, by moving it to a new one; if `address` is 0 it only makes a new one.
+// minimum_change says by how many bytes the length has to change for a move, and with 0 there is none, not even to grow: see
+// c_heap::resize. Returns the address, or 0 on failure; then the old allocation stays.
 // @retail 0x32a370
 void *c_front_end::resize(void *address, long new_size, long minimum_change, long *actual_size, bool keep_old, bool zero)
 {
@@ -184,7 +185,7 @@ void *c_front_end::resize(void *address, long new_size, long minimum_change, lon
 }
 
 // Gets `size` bytes of memory that stay until the heap goes. Returns 0 if `size` is not shorter than a page of the source, or
-// if there is no memory.
+// if there is no memory; then a lock of the heap stays claimed, see c_new_pages::new_permanent.
 // @retail 0x32a460
 void *c_front_end::new_permanent(long size)
 {
@@ -195,8 +196,8 @@ void *c_front_end::new_permanent(long size)
 	return 0;
 }
 
-// Gives memory back that nobody uses, all but free_bytes_kept bytes. False if something in a stack of a cache could not go back
-// to its page.
+// Gives memory back that nobody uses: empties the stacks of all caches, and gives back the empty pages of the top cache, all
+// but free_bytes_kept bytes of them. False if something in a stack could not go back to its page.
 // @retail 0x32a510
 bool c_front_end::trim(long free_bytes_kept)
 {
@@ -264,11 +265,14 @@ inline long count_entries(const byte *list, long size)
 //
 //   small_sizes, large_sizes     the caches, sorted by the length of their allocations: at least 1 and 3. The last but one is
 //                                the top cache, the last one the external cache.
-//   small_stride, large_stride   the steps, in bytes, of the lengths in the two lists: powers of two
-//   vector_words                 the lengths, in words, of the bit vectors for which there are headers; the list ends with a 0
-//   hash_size, recent_size       entries of the page table and of the table of recent addresses
-//   recent_threshold             after so many calls the second one is used
-//   free_bytes_kept              how much empty memory the top cache keeps
+//   small_stride, large_stride   the lengths in each of the two lists are multiples of its stride, in bytes: a power of two, the
+//                                second not below the first. The tables that say which cache serves a length have an entry for
+//                                each stride.
+//   vector_words                 the lengths, in words, of the bit vectors for which there are headers: rising, and a 0 at the end
+//   hash_size, recent_size       lists in the page table, and entries of the table of recent addresses: powers of two, at least
+//                                k_shortest_hash and k_shortest_recent (heap_find.cpp)
+//   recent_threshold             after so many calls the table of recent addresses is used; the shared one is used at once
+//   free_bytes_kept              how many bytes the top cache keeps in empty pages
 //   area_source                  where the memory comes from
 //   reuse_deleted                deleted allocations can be handed out again without going back to their page
 //   with_shared_find             the pages also go into the table that heaps share

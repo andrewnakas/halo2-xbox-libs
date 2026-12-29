@@ -1,12 +1,13 @@
 // Heap library: the heap: which cache serves which size, and everything that works on all caches together. Begin with
 // new_allocation and delete_allocation. The callers are the functions in heap_front_end.cpp. Before the constructor has set
-// `active`, and again when the heap goes, the calls fail or do nothing; only next_allocation does not look at it.
+// `active`, and again when the heap goes, the calls fail or do nothing; only next_allocation and new_permanent do not look at
+// it.
 // @flags /O2 /GX
 #include "other_lib.h"
 
 // Finds the allocation at an address: in the pages of this heap, then in those of all heaps that share a table with it. *size
-// gets its length and `allocation` everything else; both may be 0. False if the address is in no page. Whether the allocation
-// is free is not tested.
+// gets its length and `allocation` everything else; both may be 0. False if the address is in no page; for external allocations
+// see c_find::contains. Whether the allocation is free is not tested.
 // @retail 0x32be10
 bool c_heap::find_allocation(void *address, s_allocation *allocation, long *size)
 {
@@ -67,9 +68,9 @@ void c_heap::lock_all()
 }
 
 // Frees `count` allocations. True if all caches have taken theirs, see c_cache::delete_allocation. `size` is the length that
-// they all have, or 0; with it the search begins at the parent of the cache for that length, and is done again from the top if
-// that fails. Without a shared table an address that cannot be freed ends in a read through a null pointer, unlike in
-// delete_allocation, as in the original.
+// they all have, or 0. If it is given and not above maximum_size, the search begins at the parent of the cache for that length,
+// and is done again from the top if that fails. Without a shared table an address that cannot be freed ends in a read through a
+// null pointer, unlike in delete_allocation, as in the original.
 // @retail 0x32c020
 bool c_heap::multiple_delete(long count, void **addresses, long size)
 {
@@ -105,7 +106,7 @@ bool c_heap::multiple_delete(long count, void **addresses, long size)
 }
 
 // Makes an allocation of at least `size` bytes and returns its address, or 0 if there is no memory. Up to maximum_size it comes
-// from the cache for that length; a longer one gets a page of its own. *actual_size, if it is given, gets the length. With
+// from the cache for that length; a longer one is an external allocation. *actual_size, if it is given, gets the length. With
 // `zero` it is filled with 0.
 // @retail 0x32c110
 void *c_heap::new_allocation(long size, long *actual_size, bool zero)
@@ -137,8 +138,8 @@ void *c_heap::new_allocation(long size, long *actual_size, bool zero)
 	return result;
 }
 
-// Empties the stacks of all caches into their pages, and gives back empty pages of the top cache until no more than
-// free_bytes_kept bytes are left. False if a stack held something that could not go back.
+// Empties the stacks of all caches into their pages, and gives back the empty pages of the top cache, all but free_bytes_kept
+// bytes of them, rounded down to whole pages. False if a stack held something that could not go back.
 // @retail 0x32c180
 bool c_heap::trim(long free_bytes_kept)
 {
@@ -173,20 +174,21 @@ void c_heap::unlock_all(bool keep_caches)
 // @retail 0x32c300
 bool c_heap::is_allocated(void *address, long *size)
 {
-	long actual;
+	long length;
 	s_allocation allocation;
-	if (active && find_allocation(address, &allocation, &actual) && allocation.is_allocated()
-		&& allocation.exact && !(actual > 0 && actual <= maximum_size && allocation.cache->is_in_stacks(address)))
+	if (active && find_allocation(address, &allocation, &length) && allocation.is_allocated()
+		&& allocation.exact && !(length > 0 && length <= maximum_size && allocation.cache->is_in_stacks(address)))
 	{
 		if (size != 0)
-			*size = actual;
+			*size = length;
 		return true;
 	}
 	return false;
 }
 
-// Steps from one allocation of the heap to the next, see c_front_end::next_allocation. *allocated is false for a free one, and
-// for one that waits in a stack of its cache.
+// Steps from the allocation at *address to the next one of the heap, or to the first one if *address is 0. *allocated is false
+// for a free one, and for one that waits in a stack of its cache; *size gets the length. False at the end, or if no allocation
+// begins at *address.
 // @retail 0x32c380
 bool c_heap::next_allocation(bool *allocated, void **address, long *size)
 {
@@ -235,13 +237,13 @@ __forceinline void check_cache(c_cache *cache, c_cache *next, long stride, long 
 }
 
 // Sets the heap up: checks the caches, fills the tables that say which cache serves which size, and tells each cache its
-// parent. small_caches and large_caches are two parts of one list of pointers, sorted by the length of their allocations, which
-// must be multiples of small_stride and large_stride bytes. The last but one is the top cache and the last one the external
-// cache. free_bytes_kept says how much empty memory the top cache keeps. It is reported if something does not fit, or if there
-// is no memory.
+// parent. small_caches and large_caches are two parts of one list of pointers, sorted by the length of their allocations. In
+// the first part the lengths must be multiples of small_stride bytes, in the second one of large_stride bytes. The last but one
+// is the top cache and the last one the external cache. free_bytes_kept says how much empty memory the top cache keeps. It is
+// reported if something does not fit, or if there is no memory.
 // @symbol ??0c_heap@@QAE@PAPAUc_cache@@0JPAUc_new_pages@@PAUc_find@@2PAUc_area_source@@JJJJPAUc_thread_safe@@@Z 0x32c490
-c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long free_bytes_kept, c_new_pages *pages, c_find *own,
-	c_find *common, c_area_source *area_source, long small_count, long large_count, long small_stride, long large_stride, c_thread_safe *lock)
+c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long free_bytes_kept, c_new_pages *pages, c_find *new_own_find,
+	c_find *new_shared_find, c_area_source *area_source, long small_count, long large_count, long small_stride, long large_stride, c_thread_safe *lock)
 {
 	if (small_count >= 1 && large_count >= 3)
 	{
@@ -255,8 +257,8 @@ c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long free_bytes_k
 		caches = small_caches;
 		external_cache = large_caches[large_count - 1];
 		new_pages = pages;
-		own_find = own;
-		shared_find = common;
+		own_find = new_own_find;
+		shared_find = new_shared_find;
 		source = area_source;
 		top_cache = large_caches[large_count - 2];
 		if (external_cache->page_size == top_cache->page_size && is_power_of_two(source->get_page_size())
@@ -355,8 +357,9 @@ c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long free_bytes_k
 		report_failure("A heap size in constructor for HEAP", true);
 }
 
-// Frees an allocation: of this heap, or else of one that shares a table with it. False if no cache takes it. With a `size` the
-// search begins at the cache for that length, and is done again from the top if that fails.
+// Frees an allocation: of this heap, or else of one that shares a table with it. False if no cache takes it. `size` is its
+// length, or 0. If it is given and not above maximum_size, the search begins at the cache for that length, and is done again
+// from the top if that fails.
 // @retail 0x32ca20
 bool c_heap::delete_allocation(void *address, long size)
 {
@@ -376,8 +379,8 @@ bool c_heap::delete_allocation(void *address, long size)
 	return false;
 }
 
-// Frees everything at once. With keep_memory the heap keeps pages, see c_new_pages::delete_all, but empty ones of the top cache
-// only until free_pages_kept pages have room.
+// Frees everything at once. With keep_memory the heap keeps pages, see c_new_pages::delete_all, but of the empty ones of the
+// top cache no more than free_pages_kept.
 // @retail 0x32cab0
 void c_heap::delete_all(bool keep_memory)
 {
@@ -445,7 +448,8 @@ __forceinline bool must_move(long change, long minimum_change)
 	return (minimum_change > 0 && ABSOLUTE(change) >= minimum_change) || (minimum_change < 0 && (change > 0 || change <= minimum_change));
 }
 
-// For `resize`, if an allocation does not move: returns its address if it is long enough as it is, or 0.
+// What `resize` does if the allocation does not move: if that is long enough as it is, *actual_size gets its length and the
+// address is returned, otherwise 0.
 __forceinline void *stay(void *address, long size, long change, long *actual_size)
 {
 	if (change <= 0)
@@ -469,16 +473,16 @@ void *c_heap::resize(void *address, long new_size, long minimum_change, long *ac
 	long size;
 	if (active && find_allocation(address, 0, &size))
 	{
-		long used = size < new_size ? size : new_size;
-		if (used > 0)
+		long moved = size < new_size ? size : new_size;         // bytes that the new allocation takes over
+		if (moved > 0)
 		{
 			void *result;
-			long actual;
+			long length;                    // of the new allocation
 			if (new_size <= maximum_size)
 			{
 				c_cache *cache = get_cache(new_size);
-				actual = cache->allocation_size;
-				long change = actual - size;
+				length = cache->allocation_size;
+				long change = length - size;
 				if (must_move(change, minimum_change))
 					result = cache->new_allocation();
 				else
@@ -489,7 +493,7 @@ void *c_heap::resize(void *address, long new_size, long minimum_change, long *ac
 				long change = new_size - size;
 				if (must_move(change, minimum_change))
 				{
-					actual = new_size;
+					length = new_size;
 					result = external_cache->new_from_bucket(false, new_size);
 				}
 				else
@@ -497,16 +501,16 @@ void *c_heap::resize(void *address, long new_size, long minimum_change, long *ac
 			}
 			if (result != 0)
 			{
-				memcpy(result, address, used);
+				memcpy(result, address, moved);
 				if (actual_size != 0)
-					*actual_size = actual;
+					*actual_size = length;
 				if (!keep_old && !delete_allocation(address, size))
 					report_failure("Deleting allocation in Resize", true);
 				if (zero)
 				{
-					actual -= used;
-					if (actual > 0)
-						memset((byte *)result + used, 0, actual);
+					length -= moved;
+					if (length > 0)
+						memset((byte *)result + moved, 0, length);
 				}
 			}
 			return result;

@@ -99,14 +99,15 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `328d85` `__strgtold12` ([text_to_float.cpp](../src/libcmt/text_to_float.cpp)): At `if (digits[k_max_read_digits - 2] >= 5)`: as in the original: not the digit that is dropped decides.
 - `329249` `_fptostr` ([float_to_text.cpp](../src/libcmt/float_to_text.cpp)): As in the original: the text of an infinite number is rounded too, since nobody looks at is_number; "%.2f" makes 1.#J of 1#INF.
 
-## other (15)
+## other (16)
 
 - the whole file ([heap_cache.cpp](../src/other/heap_cache.cpp)): A size below 0 or from k_stack_size_limit on is reported. But it is kept in a short, so from 0x8000 on it is wrong, as in the original.
-- `329d80` `c_area_source::new_area` ([heap_areas.cpp](../src/other/heap_areas.cpp)): Returns 0 if there is no memory. But if addresses are left and only the memory behind them is missing, it goes on for ever, as in the original.
+- the whole file ([heap_new_pages.cpp](../src/other/heap_new_pages.cpp)): At `#define k_maximum_allocations 0xffff`: in one page. They are counted in a short: more than 0x7fff do not work, as in the original.
+- `329d80` `c_area_source::new_area` ([heap_areas.cpp](../src/other/heap_areas.cpp)): Returns 0 if there is no memory, or if the first area cannot be given back. But if addresses are left and only the memory behind them is missing, it goes on for ever, as in the original.
 - `32a6f0` `c_front_end::next_allocation` ([heap_front_end.cpp](../src/other/heap_front_end.cpp)): The area begins at thread_safe, 0x24 bytes before this address, as in the original.
 - `32ae60` `report_failure` ([heap_failures.cpp](../src/other/heap_failures.cpp)): The argument of the exception is the first four bytes of the text itself, not its address, as in the original.
 - `32af40` `c_spinlock::wait` ([heap_spinlock.cpp](../src/other/heap_spinlock.cpp)): False if a sleep takes `timeout` milliseconds or fails; then the thread stays counted in `waiting`, as in the original.
-- `32ba90` `c_new_pages::new_permanent` ([heap_new_pages.cpp](../src/other/heap_new_pages.cpp)): Returns 0 if `size` is not shorter than a page, or if there is no memory; then the lock stays claimed, a mistake of the original.
+- `32ba90` `c_new_pages::new_permanent` ([heap_new_pages.cpp](../src/other/heap_new_pages.cpp)): Returns 0 if `size` is not shorter than a page of the source, or if there is no memory. In both cases the lock stays claimed, a mistake of the original.
 - `32c020` `c_heap::multiple_delete` ([heap.cpp](../src/other/heap.cpp)): Without a shared table an address that cannot be freed ends in a read through a null pointer, unlike in delete_allocation, as in the original.
 - `32c380` `c_heap::next_allocation` ([heap.cpp](../src/other/heap.cpp)): The heap is not `active` any more when the locks are to be claimed, so they are not, as in the original.
 - `32c380` `c_heap::next_allocation` ([heap.cpp](../src/other/heap.cpp)): The test is for the pointer; whether the heap is active is not looked at, as in the original.

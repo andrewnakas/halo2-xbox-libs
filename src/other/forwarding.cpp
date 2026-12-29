@@ -16,8 +16,8 @@ void stop_in_debugger()
 
 extern "C" void __stdcall signature_file_reset();
 
-// Gives up everything that was entered for the signature file, and empties and closes the file if it is still open. The
-// function behind it stands in src/xonlines/signature_file.cpp.
+// Gives up what was entered for the signature file, and empties and closes the file if it is still open. What is not freed is
+// said at the function behind it, in src/xonlines/signature_file.cpp.
 // @retail 0x36d1d7
 void signature_file_give_up()
 {

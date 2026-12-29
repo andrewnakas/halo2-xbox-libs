@@ -12,7 +12,7 @@ c_list::c_list()
 	last = 0;
 }
 
-// Takes this link out of a list. It must stand in it: that is not checked.
+// Takes this link out of a list. The link must stand in that list, which is not checked.
 // @retail 0x32ee80
 void c_list::remove(c_list *list)
 {

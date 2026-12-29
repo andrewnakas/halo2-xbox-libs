@@ -1,4 +1,4 @@
-// Heap library: how it reports failures.
+// Heap library: how it reports failures. Begin with report_failure.
 // @flags /O2 /GX
 #include "other_lib.h"
 #include <stdarg.h>
@@ -25,7 +25,7 @@ void heap_print(const char *format, ...)
 	OutputDebugStringA(text);
 }
 
-// Reports a failure inside the heap: prints the message if `print` is set, as all callers do, and raises the exception
+// Reports a failure inside the heap: prints the message if `print` is true, which it is in every call, and raises the exception
 // k_heap_failure. The callers do not expect to go on. The front end catches the exception and marks the heap as dead; only from
 // its constructor the exception gets out to the program. The argument of the exception is the first four bytes of the text
 // itself, not its address, as in the original.

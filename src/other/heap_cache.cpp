@@ -5,7 +5,7 @@
 // @flags /O2 /GX /arch:SSE
 #include "other_lib.h"
 
-#define k_stack_size_limit 0x1ffff     // allocations
+#define k_stack_size_limit 0x1ffff     // a stack must be made for fewer allocations than this
 
 // Sets up a cache whose stacks are not made yet. `size` says how many allocations each of them will have room for; the other
 // lengths are in bytes, as in c_bucket. A size below 0 or from k_stack_size_limit on is reported. But it is kept in a short, so
@@ -63,10 +63,11 @@ void *c_cache::new_data_page()
 	return result;
 }
 
-// Takes an allocation back. False if its page does not take it; for one that waits in a stack that shows only later. With
-// reuse_deleted, an allocation that is not above the first page with room becomes ready again at once: low addresses are used
-// first, so that the higher pages become empty. The others wait among the deleted ones until that stack is full; then they all
-// go back to their pages. `version` is that of the page when it was found.
+// Takes an allocation back. Without stacks it goes to its page, and the result is false if the page does not take it. With
+// stacks it only waits in one of them, and the result is true even if the page will not take it later. With reuse_deleted, an
+// allocation that is not above the first page with room goes on the ready stack, if that is not full: low addresses are used
+// first, so that the higher pages become empty. All others go on the deleted stack. When that is full they all go back to their
+// pages, and the result is false if one of them could not. `version` is that of the page when it was found.
 // @retail 0x32e1f0
 bool c_cache::delete_allocation(void *address, c_page *page, long version)
 {
@@ -119,8 +120,9 @@ c_page *c_cache::find_child_page(void *address, c_find *find)
 	return find->find_page((void *)((dword)address & ~(allocation_size - 1)), this);
 }
 
-// Returns the page in which the address lies, or 0. It can be a page of another cache with the same parent and the same page
-// size.
+// Returns the page in which the address lies, or 0. It looks for a page that begins at the address, rounded down to the page
+// size of this cache, and that has the same parent. So it can be a page of another cache with pages of this size, and in the
+// top cache also one of the external cache, see c_find::contains.
 // @retail 0x32e340
 c_page *c_cache::find_page(void *address, c_find *find)
 {
@@ -174,8 +176,8 @@ bool c_cache::multiple_new(long *actual, void **addresses, long requested)
 }
 
 // Makes an allocation and returns its address, or 0 if there is no memory. It comes from the ready stack, or with reuse_deleted
-// from the deleted ones. If there is none, a whole batch comes from the pages; each batch is twice as large as the one before,
-// up to stack_size.
+// from the deleted ones. If there is none, the pages are asked for a whole batch, which may come in part only; each batch is
+// twice as large as the one before, up to stack_size.
 // @retail 0x32e500
 void *c_cache::new_allocation()
 {
@@ -320,8 +322,9 @@ c_cache::~c_cache()
 		report_failure("Cache active in destructor for CACHE", true);
 }
 
-// Takes back an allocation that was a page of a smaller cache. False if it was not allocated. If its page is not in the page
-// table that is reported; the result is not set then, as in the original.
+// Takes back an allocation that was a page of a smaller cache. False if its page does not take it, see
+// c_page::delete_allocation. If its page is not in the page table that is reported; the result is not set then, as in the
+// original.
 // @retail 0x32eaa0
 bool c_cache::delete_data_page(void *address)
 {

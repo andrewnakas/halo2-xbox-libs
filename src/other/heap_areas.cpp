@@ -41,10 +41,11 @@ long c_area_source::get_page_size()
 	return g_heap_area_page_size;
 }
 
-// Gets an area of at least `size` bytes whose address is a multiple of alignment_mask + 1. If that is more than a page, it
-// reserves an area that is long enough to have an aligned part, gives it back, and gets the aligned part alone. If that fails,
-// because another thread has taken the place meanwhile, it does both again. Returns 0 if there is no memory. But if addresses
-// are left and only the memory behind them is missing, it goes on for ever, as in the original.
+// Gets an area of at least `size` bytes whose address is a multiple of alignment_mask + 1, a power of two. If that is more than
+// a page, it reserves an area that is long enough to have an aligned part, gives it back, and gets the aligned part alone. If
+// that fails, for example because another thread has taken the place meanwhile, it begins again. Returns 0 if there is no
+// memory, or if the first area cannot be given back. But if addresses are left and only the memory behind them is missing, it
+// goes on for ever, as in the original.
 // @retail 0x329d80
 void *c_area_source::new_area(long alignment_mask, long size, bool)
 {

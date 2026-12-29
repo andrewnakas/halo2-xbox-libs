@@ -1,23 +1,24 @@
 // The heap library: a heap that keeps allocations of equal length together in pages. Its messages in the executable call the front
-// end ROCKALL_FRONT_END. Begin with heap_front_end.cpp, the calls that a program sees, then heap.cpp. How an allocation is made
-// stands in heap_cache.cpp, heap_bucket.cpp and heap_page.cpp, in this order; heap_find.cpp has how it is found again when it is
-// freed.
+// end ROCKALL_FRONT_END; some names here, such as c_new_pages and c_find, come from these messages. Begin with heap_front_end.cpp,
+// the calls that a program sees, then heap.cpp. How an allocation is made stands in heap_cache.cpp, heap_bucket.cpp and
+// heap_page.cpp, in this order; heap_find.cpp has how it is found again when it is freed.
 //
 // Words used here:
 //   allocation       a piece of memory that the heap gives away; also the place for one in a page as long as it is free
-//   page             a piece of memory divided into allocations of one length. It is a power of two long; only a large
-//                    allocation has a page of its own that is as long as itself. The header of a page (c_page) stands
-//                    elsewhere. In it is the bit vector, two bits for each allocation.
+//   page             a piece of memory divided into allocations of one length. All pages but those of the external cache
+//                    are a power of two long. The header of a page (c_page) stands elsewhere. In it is the bit vector, two
+//                    bits for each allocation.
 //   chunk            a part of a page. Allocations that do not divide the page evenly can be packed into chunks; what is left
 //                    at the end of a chunk is lost.
 //   bucket           the pages of one length of allocations that have room, sorted by address
 //   cache            what serves one length of allocations: a bucket with two stacks in front, one of allocations that are
 //                    ready to be handed out and one of deleted ones that still have to go back to their pages. A request goes
 //                    to the cache with the shortest allocations that are long enough.
-//   parent, child    The memory of a page is an allocation of another cache with longer allocations, the parent of its cache.
-//                    Such an allocation is `split`.
+//   parent, child    The memory of a page is an allocation of another cache with longer allocations. That cache is the parent,
+//                    the cache with the page is its child. The allocation is `split`.
 //   top cache        the one at the end of that chain. Its pages, of one allocation each, are areas.
-//   external cache   the one for all that is too long for the others. Each allocation has a page of its own, which is an area.
+//   external cache   the one for all that is too long for the others. An external allocation is one of these: it has a page of
+//                    its own, which is an area and as long as the caller asked for.
 //   area             memory from the source of the heap: by default from the kernel (heap_areas.cpp)
 //   page table       the table that gives the page of an address (c_find). Each heap has its own, and heaps can share one more,
 //                    so that one heap can free what another one has allocated.
@@ -30,7 +31,7 @@
 //
 // The game makes one such heap, for its network code (network_memory_initialize at 0x81780, in halo2-decompiled): with 31 lengths
 // from 4 to 960 bytes and 16 from 1024 to 65536, the top cache and the external cache among them, without stacks, without locks,
-// without a shared page table, and with a source of its own. So much of what stands here never runs there.
+// without a shared page table, and with a source of its own. So much of what stands here never runs in the game.
 #pragma once
 #include "xl.h"
 #include "layout_checks.h"
@@ -127,7 +128,8 @@ extern short g_heap_processor_count;
 extern long g_heap_machine_memory;
 extern long g_heap_page_size;
 
-// Counts its objects; the first one fills in the four limits above. The locks, buckets, tables and the heap derive from it.
+// Counts its objects; the first one fills in the four limits above. c_spinlock, c_sharelock, the buckets, the tables and the heap
+// derive from it.
 struct c_system_limits
 {
 	c_system_limits();
@@ -140,13 +142,13 @@ CHECK_SIZE(c_system_limits, 0x1);
 
 // ---- locks
 
-#define k_usual_spins 0x1000           // nothing uses this number, see c_spinlock::maximum_spins
-#define k_maximum_threads 0x100        // threads that sleep at a lock, or read under one: the default, and the most of a c_sharelock
+#define k_usual_spins 0x1000           // for maximum_spins of both locks, which nothing reads
+#define k_maximum_threads 0x100        // the limit of a semaphore, and the most readers that a c_sharelock can let in at a time
 
 // A lock for one thread at a time. The thread that has it must not claim it again.
 struct c_spinlock : c_system_limits     // 0x14 bytes
 {
-	long maximum_spins;             // 0x0: not used: a thread that finds the lock claimed tries once more and then sleeps
+	long maximum_spins;             // 0x0: never read: a thread that finds the lock claimed tries once more and then sleeps
 	long maximum_waiting;           // 0x4: the limit of the semaphore
 	void *semaphore;                // 0x8: made when a thread has to wait for the first time
 	volatile long claimed;          // 0xc: 1 while a thread has the lock, else 0
@@ -161,7 +163,7 @@ struct c_spinlock : c_system_limits     // 0x14 bytes
 
 	// Claims the lock if it is free. False, at once, if it is not.
 	__forceinline bool try_claim() { return atomic_compare_exchange(&claimed, 1, 0) == 0 ? true : false; }
-	// Claims the lock and waits for it if need be. False if that fails, as in `wait`. `timeout` is in milliseconds.
+	// Claims the lock and waits for it if need be. False if that fails, as in `wait`. `timeout` is that of one sleep, in milliseconds.
 	__forceinline bool claim(long timeout = k_forever)
 	{
 		if (!try_claim())
@@ -184,13 +186,13 @@ CHECK_SIZE(c_spinlock, 0x14);
 // it sleeps.
 struct c_sharelock : c_system_limits    // 0x20 bytes
 {
-	long maximum_spins;             // 0x0: not used, as in c_spinlock
+	long maximum_spins;             // 0x0: never read, as in c_spinlock
 	long maximum_shared;            // 0x4: readers at a time
 	volatile long exclusive;        // 0x8: writers
 	volatile long total;            // 0xc: readers and writers
-	void *shared_semaphore;         // 0x10: both are made when a thread has to sleep for the first time
+	void *shared_semaphore;         // 0x10: made when a reader has to sleep for the first time
 	volatile long shared_waiting;   // 0x14: readers that sleep
-	void *exclusive_semaphore;      // 0x18
+	void *exclusive_semaphore;      // 0x18: made when a writer has to
 	volatile long exclusive_waiting; // 0x1c: writers that sleep
 
 	c_sharelock(long maximum_spins = k_usual_spins, long maximum_shared = k_maximum_threads);
@@ -202,8 +204,11 @@ struct c_sharelock : c_system_limits    // 0x20 bytes
 	bool wait_shared(long timeout);
 	bool sleep(volatile long *waiting, void **semaphore, long timeout);
 
-	// The three claims wait if need be and return false if that fails, as in wait_exclusive. `timeout` is in milliseconds.
-	// From reading to writing. If there are others, the thread gives up reading while it waits, so another writer may come first.
+	// These three wait if need be and return false if that fails, as in wait_exclusive and wait_shared. `timeout` is that of one sleep,
+	// in milliseconds.
+
+	// Goes over from reading to writing. If there are other threads, this one gives up reading while it waits, so another writer may
+	// come first.
 	bool upgrade(long timeout = k_forever)
 	{
 		atomic_increment(&exclusive);
@@ -211,7 +216,7 @@ struct c_sharelock : c_system_limits    // 0x20 bytes
 			return wait_exclusive(timeout);
 		return true;
 	}
-	// for writing
+	// Claims the lock for writing.
 	bool claim_exclusive(long timeout = k_forever)
 	{
 		atomic_increment(&total);
@@ -220,7 +225,7 @@ struct c_sharelock : c_system_limits    // 0x20 bytes
 			return wait_exclusive(timeout);
 		return true;
 	}
-	// for reading
+	// Claims the lock for reading.
 	bool claim_shared(long timeout = k_forever)
 	{
 		atomic_increment(&total);
@@ -228,6 +233,8 @@ struct c_sharelock : c_system_limits    // 0x20 bytes
 			return wait_shared(timeout);
 		return true;
 	}
+
+	// The two ways back; each also wakes a thread that sleeps, if there is one.
 	void release_exclusive()
 	{
 		atomic_decrement(&exclusive);
@@ -248,11 +255,11 @@ CHECK_SIZE(c_sharelock, 0x20);
 
 #define k_nobody (-1)                  // no thread
 
-// The lock of a whole heap. A thread claims it, then all the others, and engages it: from then on it passes the others without
-// claiming them.
+// The lock of a whole heap. A thread claims it, then all other locks of the heap, and engages it: from then on the thread passes
+// the other locks without claiming them.
 struct c_thread_safe                    // 0x24 bytes
 {
-	long claimed_by;                // 0x0: a thread, or k_nobody
+	long claimed_by;                // 0x0: number of a thread, or k_nobody
 	long engaged_by;                // 0x4: the same
 	long recursion;                 // 0x8: how many more times that thread has claimed it
 	c_spinlock lock;                // 0xc
@@ -274,8 +281,9 @@ CHECK_SIZE(c_thread_safe, 0x24);
 
 // ---- where memory comes from
 
-// This plain kind gets its areas from the kernel; the game has a source of its own, with other functions. `for_page` is true
-// for the memory of a page and false for the tables of the heap itself; neither of the two sources looks at it.
+// Where a heap gets its areas. This plain kind asks the kernel; the game has a source of its own, with other functions. new_area
+// gives an area whose address is a multiple of alignment_mask + 1, or 0; `size` is in bytes. `for_page` is true for the memory of
+// a page and false for the tables of the heap itself; neither of the two sources looks at it.
 struct c_area_source
 {
 	c_area_source();
@@ -363,9 +371,9 @@ struct c_new_pages;
 struct c_page;
 
 #define k_highest_address ((byte *)-1) // for first_page_last_byte: no page has room, so that every address is below
-#define k_no_parent ((c_cache *)-1)    // a cache whose pages are areas, and a page that is an area
+#define k_no_parent ((c_cache *)-1)    // in place of a parent: for the top cache, and for each page that is an area
 #define k_no_size_key (-1)             // for a size_key: no group of page headers
-#define k_usual_page (-1)              // for a size: a page as its cache has them, not one for a single large allocation
+#define k_usual_page (-1)              // for a size: a page as long as its cache has them, not one for an external allocation
 
 // The bit vector of a page has a pair of bits for each allocation: 16 pairs in a word, that of the first allocation in the highest
 // bits. The higher bit of a pair says that the allocation is allocated, the lower one that it is split: a page of a smaller cache.
@@ -439,6 +447,7 @@ struct c_page : c_shared_find_link      // 0x3c bytes and the bit vector
 	c_page *find_allocation(void *address, s_allocation *allocation, c_find *find, bool recursive);
 	bool multiple_new(long *actual, void **addresses, long requested);
 	void *new_allocation(bool split);
+	long locate(void *place, bool *exact, long *word_index, long *shift);
 	void describe(void *found, s_allocation *allocation);
 	bool next_allocation(s_allocation *allocation, c_find *find);
 
@@ -494,11 +503,11 @@ struct c_bucket : c_connections         // 0x58 bytes
 	long allocation_size;           // 0x1c: bytes, as the next two
 	long chunk_size;                // 0x20
 	long page_size;                 // 0x24
-	long active_pages;              // 0x28: how many are in the list
+	long active_pages;              // 0x28: how many pages are in the list
 	c_list pages;                   // 0x2c: those with room, sorted by address
 	byte *first_page_last_byte;     // 0x34: address of the last byte of the first of them, k_highest_address if there is none
-	long allocation_shift;          // 0x38: exponents, if the sizes are powers of two
-	long chunk_shift;               // 0x3c
+	long allocation_shift;          // 0x38: the exponent of allocation_size if that is a power of two, else 0
+	long chunk_shift;               // 0x3c: the same for chunk_size, but only set if there are gaps between the chunks
 	address_function get_address;   // 0x40: one of the functions below, for this kind of size
 	index_function get_index;       // 0x48
 	short allocations;              // 0x50: in a page
@@ -548,8 +557,8 @@ struct c_cache : c_bucket               // 0x88 bytes
 	bool stacks_active;             // 0x58: the stacks are in use
 	bool reuse_deleted;             // 0x59: deleted allocations can be handed out again without going back to their page
 	short stack_size;               // 0x5a: allocations for which each stack has room; with 0 or 1 the stacks are never made
-	short batch;                    // 0x5c: how many allocations came from the pages at once the last time
-	short children;                 // 0x5e: how many caches have pages that come from this one
+	short batch;                    // 0x5c: how many allocations it asks the pages for at once, to fill `ready`; see grow_batch
+	short children;                 // 0x5e: how many caches have this one as their parent
 	s_deleted *deleted;             // 0x60: a stack: allocations that have to go back. Their pages count them as allocated
 	void **ready;                   // 0x64: a stack: allocations that can be handed out. The same goes for their pages
 	c_thread_safe *thread_safe;     // 0x68: the lock of the heap, which says whether the one below is needed
@@ -562,7 +571,7 @@ struct c_cache : c_bucket               // 0x88 bytes
 
 	__forceinline void claim() { if (thread_safe->must_lock()) spinlock.claim(); }
 	__forceinline void release() { if (thread_safe->must_lock()) spinlock.release(); }
-	// Makes the batch twice as large, up to stack_size.
+	// Makes the batch twice as large, up to stack_size. Called before each time that `ready` is filled from the pages.
 	void grow_batch()
 	{
 		if (batch < stack_size)
@@ -602,7 +611,7 @@ struct c_new_pages : c_system_limits, c_sizes // 0x50 bytes
 		long maximum_allocations; // 0x0: the most that a page may have
 		c_list top_pages;       // 0x4: pages of the top cache
 		c_list unused;          // 0xc: headers without a page
-		c_list lower_pages;     // 0x14: pages of all other caches, large allocations too
+		c_list lower_pages;     // 0x14: pages of all other caches, the external one too
 		long vector_bytes;      // 0x1c: length of a bit vector in bytes. create_page takes the number for one of words, so
 		                        // there is four times as much room as is used, as in the original
 	};
@@ -667,8 +676,8 @@ struct c_find : c_system_limits, c_sizes  // 0x7c bytes
 	dword top_page_mask;            // 0x18: page size of the top cache less 1; all bits are set as long as it is not known
 	dword smallest_page_mask;       // 0x1c: the smallest page size less 1
 	long recent_calls;              // 0x20: calls of find_recent, counted up to recent_threshold; from then on that table is used
-	long recent_mask;               // 0x24: as for the page table
-	long recent_shift;              // 0x28
+	long recent_mask;               // 0x24: recent_size less 1
+	long recent_shift;              // 0x28: 32 less the exponent of recent_size
 	long recent_threshold;          // 0x2c
 	c_list *hash;                   // 0x30: the page table
 	s_recent_page *recent;          // 0x34: the table of recent addresses; stands behind the page table in the same area
@@ -677,7 +686,7 @@ struct c_find : c_system_limits, c_sizes  // 0x7c bytes
 	long unknown_40;                // nothing here touches it
 	c_sharelock sharelock;          // 0x44: guards both tables
 	c_spinlock spinlock;            // 0x64: claimed while the tables grow
-	long page_count;                // 0x78
+	long page_count;                // 0x78: pages in the page table
 
 	c_find(long hash_size, long recent_size, long threshold, bool shared, bool can_grow, c_area_source *source, c_thread_safe *thread_safe);
 	~c_find();
@@ -687,8 +696,8 @@ struct c_find : c_system_limits, c_sizes  // 0x7c bytes
 	__forceinline void upgrade() { if (thread_safe->must_lock()) sharelock.upgrade(); }
 	__forceinline void release_exclusive() { if (thread_safe->must_lock()) sharelock.release_exclusive(); }
 	__forceinline void release_shared() { if (thread_safe->must_lock()) sharelock.release_shared(); }
-	// The table of recent addresses counts as unused again. Its entries stay. If recent_threshold is above 0, those of pages that
-	// are deleted meanwhile stay, too, and are found later, as in the original.
+	// Counts the calls from 0 again: if recent_threshold is above 0, the table of recent addresses is not used until there are as
+	// many of them. Its entries stay, also those of pages that are deleted meanwhile; these are found later, as in the original.
 	void reset_recent() { recent_calls = 0; }
 
 	// the beginning of the smallest page in which the address lies: this is what the table of recent addresses looks for
@@ -705,6 +714,8 @@ struct c_find : c_system_limits, c_sizes  // 0x7c bytes
 	// where the two tables have an address, by the highest bits of a product that spreads the addresses
 	c_list *get_list(void *address) { return &hash[((dword)address * k_hash_multiplier >> hash_shift) & hash_mask]; }
 	s_recent_page *get_recent(dword address) { return &recent[(address * k_hash_multiplier >> recent_shift) & recent_mask]; }
+	// Whether it is time to grow: more than three quarters as many pages as lists.
+	__forceinline bool is_crowded() { return page_count + hash_size / 4 > hash_size; }
 	bool find_recent(void *address, c_page **page);
 	void delete_page(c_page *page);
 	bool contains(void *address, c_cache *top_cache);

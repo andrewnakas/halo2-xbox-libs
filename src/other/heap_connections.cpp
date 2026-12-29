@@ -3,7 +3,7 @@
 // @flags /O2 /GX
 #include "other_lib.h"
 
-// Belongs to nothing yet. The constructor of the heap has set_connections called.
+// Belongs to nothing yet. When the heap is constructed, connect_cache brings the bucket to set_connections.
 // @symbol ??0c_connections@@QAE@XZ 0x32f740
 c_connections::c_connections()
 {

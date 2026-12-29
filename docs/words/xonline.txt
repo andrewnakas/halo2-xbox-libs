@@ -1149,7 +1149,7 @@
 5636c0 signature_file_folder | the folder of files that are given without their data; nothing writes it
 5637c8 signature_file_given_count | how many signatures the caller gave
 5637d0 signature_file_signatures | signatures by number
-36d1d7 signature_file_give_up | Gives up everything that was entered for the signature file, and empties and closes the file if it is still open. The function behind it stands in src/xonlines/signature_file.cpp.
+36d1d7 signature_file_give_up | Gives up what was entered for the signature file, and empties and closes the file if it is still open. What is not freed is said at the function behind it, in src/xonlines/signature_file.cpp.
 
 # ===== record fields that got a name on 2026-12-27; what is known of the others stands in the headers
 s_launch_data.field_4 number | to an update what the title gave online_launch_update; to the dashboard 0

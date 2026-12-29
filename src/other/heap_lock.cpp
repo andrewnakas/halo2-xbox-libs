@@ -15,8 +15,9 @@ c_thread_safe::c_thread_safe(bool needed)
 	recursion = 0;
 }
 
-// Claims the lock of the heap. True if the thread did not have it: then it has to claim the other locks and call engage_global.
-// False if there is nothing more to do: the heap has no locks, or this thread has the lock already, which is counted.
+// Claims the lock of the heap and waits for it if need be. True if the thread did not have it before: then it has to claim the
+// other locks and call engage_global. False if there is nothing more to do: the heap has no locks, or this thread has the lock
+// already, which is counted.
 // @retail 0x32ec50
 bool c_thread_safe::claim_global()
 {

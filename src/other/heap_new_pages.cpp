@@ -5,7 +5,7 @@
 // @flags /O2 /GX
 #include "other_lib.h"
 
-#define k_maximum_allocations 0xffff   // in one page: they are counted in 16 bits
+#define k_maximum_allocations 0xffff   // in one page. They are counted in a short: more than 0x7fff do not work, as in the original
 
 // Gets one area for the groups and, behind them, the first table of blocks. vector_words has the lengths of the bit vectors, in
 // words and rising, `count` of them: each gives a group. It is reported if the numbers do not fit, or if there is no memory.
@@ -144,8 +144,8 @@ void c_new_pages::grow_block_table()
 }
 
 // Makes a page for a cache, and enters it in the list of the bucket, in the page tables and in its group. `size` is
-// k_usual_page, or the bytes of a single large allocation. Returns 0 if there is no memory. The lock is not held while the
-// memory of the page is fetched, because the parent cache may have to come here for a page of its own.
+// k_usual_page, or the bytes of an external allocation. Returns 0 if there is no memory. The lock is not held while the memory
+// of the page is fetched, because the parent cache may have to come here for a page of its own.
 // @retail 0x32b4c0
 c_page *c_new_pages::create_page(c_cache *cache, long size)
 {
@@ -156,7 +156,8 @@ c_page *c_new_pages::create_page(c_cache *cache, long size)
 	s_group *group = &groups[key];
 	if (group->unused.first == 0)
 	{
-		// No header is left: divide a new block into headers. Each begins at a cache line of the processor.
+		// No header is left: divide a new block into headers. Each begins at a cache line of the processor. The bytes of the bit
+		// vector are taken for words, see s_group; one word is part of c_page.
 		long extra_words = group->vector_bytes - 1;
 		long extra = extra_words * sizeof(dword);
 		long header = sizeof(c_page) + extra;
@@ -165,7 +166,7 @@ c_page *c_new_pages::create_page(c_cache *cache, long size)
 		if (block_count >= maximum_blocks)
 		{
 			grow_block_table();
-			group = &groups[key];
+			group = &groups[key];           // the same as before: the groups never move
 		}
 		if (count > 0 && block_count < maximum_blocks)
 		{
@@ -224,8 +225,19 @@ c_page *c_new_pages::create_page(c_cache *cache, long size)
 	return page;
 }
 
-// Deletes all pages. With keep_memory the heap keeps the pages of the top cache, and those lower pages in which something is
-// allocated; there all is freed but the pages of smaller caches. The pages of large allocations always go.
+// Takes a page out of the list of its bucket, if it has room and so stands there, out of the page tables and out of a list of
+// its group, and puts its header to the unused ones.
+__forceinline void unlink_page(c_new_pages::s_group *group, c_list *list, c_page *page, c_cache *cache)
+{
+	if (page->available > 0)
+		cache->remove_page(page);
+	cache->delete_from_find(page);
+	retire_page(group, list, page);
+}
+
+// Deletes all pages. With keep_memory it keeps the pages of the top cache, and those below in which something is allocated;
+// there all is freed but the pages of smaller caches. The empty ones below go back to their parents, and a page of the top
+// cache that becomes empty by this can go as well, see c_page::delete_allocation. The pages of external allocations always go.
 // @retail 0x32b850
 void c_new_pages::delete_all(bool keep_memory)
 {
@@ -255,10 +267,7 @@ void c_new_pages::delete_all(bool keep_memory)
 					source->delete_area(address, size, true);
 				// only now, because the parent may have deleted a page of its own, which can be in the same list
 				next = c_page::from_new_page_link(page->new_page_link.next);
-				if (page->available > 0)
-					cache->remove_page(page);
-				cache->delete_from_find(page);
-				retire_page(group, &group->lower_pages, page);
+				unlink_page(group, &group->lower_pages, page, cache);
 			}
 		}
 		if (!keep_memory)
@@ -268,10 +277,7 @@ void c_new_pages::delete_all(bool keep_memory)
 			{
 				c_cache *cache = page->cache;
 				source->delete_area(page->address, page->size, true);
-				if (page->available > 0)
-					cache->remove_page(page);
-				cache->delete_from_find(page);
-				retire_page(group, &group->top_pages, page);
+				unlink_page(group, &group->top_pages, page, cache);
 				page = c_page::from_new_page_link(group->top_pages.first);
 			}
 		}
@@ -280,8 +286,8 @@ void c_new_pages::delete_all(bool keep_memory)
 }
 
 // Gets memory that stays until the heap goes, in steps of 32 bytes. If a block has not enough left, a new one is begun and the
-// rest is lost. Returns 0 if `size` is not shorter than a page, or if there is no memory; then the lock stays claimed, a
-// mistake of the original.
+// rest is lost. Returns 0 if `size` is not shorter than a page of the source, or if there is no memory. In both cases the lock
+// stays claimed, a mistake of the original.
 // @retail 0x32ba90
 void *c_new_pages::new_permanent(long size)
 {

@@ -5,7 +5,7 @@
 #include "other_lib.h"
 
 // Whether the allocations of a page stand one behind the other: the page is a single chunk, or no chunk has a rest that is too
-// short for an allocation. A macro, because with an inline function the compiler gives the constructor another code.
+// short for an allocation. A macro, because an inline function changes the code of the constructor.
 #define HAS_NO_GAPS() (chunk_size == page_size || chunk_size % allocation_size == 0)
 
 // Chooses the arithmetic for pages with gaps between their chunks.
@@ -252,14 +252,15 @@ bool c_bucket::multiple_new_from_pages(long *actual, void **addresses, long requ
 	return true;
 }
 
-// Makes an allocation in the first page with room, or in a new one. `size` is k_usual_page, or the bytes of a single large
-// allocation: that one needs a page with an area of exactly this length. `split` marks the allocation as a page of a smaller
-// cache. Returns 0 if there is no memory.
+// Makes an allocation in the first page with room, or in a new one, and returns its address, or 0 if there is no memory. `size`
+// is k_usual_page, or the bytes of an external allocation, which needs a page of exactly this length. `split` marks the
+// allocation as a page of a smaller cache.
 // @retail 0x32fbd0
 void *c_bucket::new_from_page(bool split, long size)
 {
 	do
 	{
+		// every page fits, except in the external cache, where each has a length of its own
 		for (c_page *page = first_page(); page != 0; page = page->next())
 			if (page->size == k_usual_page || page->size == (size == k_usual_page ? page_size : size))
 				return page->new_allocation(split);

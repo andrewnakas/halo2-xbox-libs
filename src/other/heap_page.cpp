@@ -35,7 +35,7 @@ c_page::c_page(void *page_address, c_cache *page_cache, long page_size, c_cache 
 		vector[i] = 0;
 }
 
-// Returns the length of an allocation in this page, in bytes. A page with an area of its own is a single allocation.
+// Returns the length of an allocation in this page, in bytes. A page that is an area is a single allocation.
 // @retail 0x32f160
 long c_page::get_allocation_size()
 {
@@ -106,18 +106,27 @@ void c_page::delete_all()
 		cache->insert_page(this);
 }
 
+// Finds the allocation in which an address of this page lies. Returns its number and says whether it begins at the address,
+// which word of the bit vector has its pair of bits, and at which position in the word the pair stands.
+__forceinline long c_page::locate(void *place, bool *exact, long *word_index, long *shift)
+{
+	long index = cache->index_of((byte *)place - address, exact);
+	*word_index = index / k_allocations_in_word;
+	*shift = (k_allocations_in_word - 1 - (index - *word_index * k_allocations_in_word)) * 2;
+	return index;
+}
+
 // Finds the page of an address, and fills in `allocation`, if it is given, with what is known about the address there. `find`
 // is the page table. With `recursive` the search goes on in the page of a smaller cache if the allocation is one. Returns the
 // page, or 0 if that smaller page is not in the table.
 // @retail 0x32f2c0
 c_page *c_page::find_allocation(void *wanted, s_allocation *allocation, c_find *find, bool recursive)
 {
-	if (cache->children > 0 || allocation != 0)
+	if (cache->children > 0 || allocation != 0)     // else there is no smaller page, and nobody asks for more
 	{
 		bool exact;
-		long index = cache->index_of((byte *)wanted - address, &exact);
-		long word_index = index / k_allocations_in_word;
-		long shift = (k_allocations_in_word - 1 - (index - word_index * k_allocations_in_word)) * 2;
+		long word_index, shift;
+		long index = locate(wanted, &exact, &word_index, &shift);
 		dword allocated_mask = 2 << shift;
 		dword split_mask = 1 << shift;
 		if (recursive && (vector[word_index] & allocated_mask) && (vector[word_index] & split_mask))
@@ -223,14 +232,13 @@ void *c_page::new_allocation(bool split)
 	return 0;
 }
 
-// Fills in `allocation` with what is known about an address in this page. find_allocation has the same steps written out,
-// because it needs the two masks before.
+// Fills in `allocation` with what is known about an address in this page. find_allocation does it by itself, because it needs
+// the two masks before.
 __forceinline void c_page::describe(void *found, s_allocation *allocation)
 {
 	bool exact;
-	long index = cache->index_of((byte *)found - address, &exact);
-	long word_index = index / k_allocations_in_word;
-	long shift = (k_allocations_in_word - 1 - (index - word_index * k_allocations_in_word)) * 2;
+	long word_index, shift;
+	long index = locate(found, &exact, &word_index, &shift);
 	allocation->address = found;
 	allocation->cache = cache;
 	allocation->exact = exact;
@@ -244,8 +252,9 @@ __forceinline void c_page::describe(void *found, s_allocation *allocation)
 }
 
 // Steps to the next allocation, allocated or free, in the page that `allocation` names, then in the pages behind it.
-// Allocations that are pages of smaller caches are left out, because these pages come by themselves. If allocation->address is
-// 0 it begins with the first page. False at the end. Does not use `this`, which is 0 at the first step.
+// Allocations that are pages of smaller caches are left out, because these pages come by themselves. For the first step the
+// caller sets allocation->address to 0 and allocation->cache to a cache of the heap. False at the end. Does not use `this`,
+// which is 0 at the first step.
 // @retail 0x32f5d0
 bool c_page::next_allocation(s_allocation *allocation, c_find *find)
 {
