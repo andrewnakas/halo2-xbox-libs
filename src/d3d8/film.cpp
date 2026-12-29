@@ -1,6 +1,6 @@
-// Pictures and films of the game for a tool on another computer. The tool is not known; what it does is seen only here. It writes a command into
-// `tool_command` of the device and an address into `tool_data`; the library looks there at each swap (d3d_film_after_swap, where to begin) and
-// answers in `tool_command`. A frame is the front buffer, made smaller, behind a header of 64 bytes. It goes to the tool, which fetches it from
+// Makes pictures and films of the game for a tool on another computer. Begin with d3d_film_after_swap. The tool is not known; what it does is seen
+// only here. It writes a command into `tool_command` of the device and an address into `tool_data`; the library looks there at each swap and answers
+// in `tool_command`. A frame is the front buffer, whole or made smaller, behind a header of 64 bytes. It goes to the tool, which fetches it from
 // memory, or into a file on the drive t:, which can be played back to the tool afterwards.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
@@ -22,7 +22,9 @@ extern "C" int __stdcall SetFilePointerEx(void *file, LARGE_INTEGER distance, LA
 extern "C" int __stdcall SetEndOfFile(void *file);
 extern "C" int __cdecl sprintf(char *text, const char *format, ...);
 
-// `tool_command`: the high byte, for errors with a number below. From the tool:
+// `tool_command`: the high byte, for errors with a number below
+#define k_tool_command_mask 0xff000000
+// from the tool:
 #define k_tool_start 0x21000000                 // begin a film; the data is an s_order
 #define k_tool_stop 0x23000000
 #define k_tool_wait 0x28000000                  // stand still until the tool writes 0
@@ -62,21 +64,23 @@ struct s_picture_file        // in front of each picture
 };
 CHECK_SIZE(s_picture_file, 0x40);
 
-extern dword g_film_frame_size;            // bytes of a frame
-extern dword g_film_question;
+extern dword g_film_frame_size;          // bytes of a frame, header and picture
+extern dword g_film_question;            // the last one of the tool
 extern IO_STATUS_BLOCK g_film_status;
-extern dword g_film_order_flags;
-extern dword g_film_saved_interval;            // the title's interval while the film has its own, or k_no_interval
-extern int64 g_film_last_time;            // when the last frame was taken
-extern long g_film_frame_count;             // number of frames
-extern int64 g_film_interval;            // ticks between frames
-extern dword g_film_order_last;
-extern LARGE_INTEGER g_film_position;    // where the next frame goes
-extern void *g_film_file;            // the film
-extern dword g_film_options;            // k_film_ bits, from the tool
+extern dword g_film_order_flags;         // `flags` of the last order
+extern dword g_film_saved_interval;      // the title's interval while the film has its own, or k_no_interval
+extern int64 g_film_last_time;           // when the last frame was taken, on the clock of QueryPerformanceCounter; 0 = none yet
+extern long g_film_frame_count;          // frames that were taken; while the film is played, those that are left
+extern int64 g_film_interval;            // from one frame to the next, on the same clock
+extern dword g_film_order_last;          // `last` of the last order
+extern LARGE_INTEGER g_film_position;    // where in the file the next frame is written or read
+extern void *g_film_file;                // the file, k_no_file or null
+extern dword g_film_options;             // k_film_ bits, from the tool
 extern OBJECT_STRING g_film_file_name;
 
-// Tells the tool that a frame is there and waits until it has it. After ten seconds it gives up, and a film that is being made ends.
+// Tells the tool that a frame is there and waits until it has it. After 10,001 waits of a millisecond it gives up: it takes the command back, ends a
+// film that is being made, and takes one off the number of frames, because the caller counts this one all the same. While a film is played, the
+// caller has counted already; then the next frame gets a number that is lower by two.
 __forceinline void wait_for_frame(s_device *device)
 {
 	device->tool_command = k_tool_frame;
@@ -94,9 +98,10 @@ __forceinline void wait_for_frame(s_device *device)
 	while (device->tool_command == k_tool_frame);
 }
 
-// Takes a frame, or reads the next one of the film while it is played (k_tool_plays). A new frame is the front buffer, drawn into the tool's memory in
-// the size that the tool wants; it goes into the file, or the tool fetches it. Nothing happens if the time for the next frame has not come, or if the
-// file is still busy after a second. A frame of the film that cannot be read has the number 0.
+// Takes a frame, or reads the next one of the film while it is played (k_tool_plays). A new frame is the front buffer, drawn into the tool's memory
+// in the size that the tool wants; it goes into the file, or the tool fetches it. Nothing happens if the time for the next frame has not come. If the
+// file is still busy with the last frame after a second, this one is left out, and the next is due only after another interval. A frame of the film
+// that cannot be read has the number 0; one that takes longer than a second is read again at the next swap.
 // @retail 0x401230
 void __stdcall d3d_film_frame()
 {
@@ -167,7 +172,7 @@ void __stdcall d3d_film_frame()
 	QueryPerformanceCounter(times);
 	times++;
 	QueryPerformanceFrequency(times);
-	((dword *)times)[4] = g_film_frame_count;      // `frame`
+	((s_picture_file *)(times - 1))->frame = g_film_frame_count;
 	if (g_film_options & k_film_to_file)
 	{
 		dword bytes = SECTORS(g_film_frame_size);
@@ -235,13 +240,14 @@ struct s_bitmap_header       // the public BITMAPINFOHEADER; only its last membe
 };
 CHECK_SIZE(s_bitmap_header, 0x28);
 
-// Restores the title's interval and does what the tool has asked for: begin a film, end it, play it back, answer a question.
-// Otherwise takes or plays the next frame. To begin a film it reads the tool's order, calculates the size of a frame, takes memory for one, whose address
-// replaces that of the order in `tool_data`, and makes the file if the order wants one.
+// Restores the title's interval and does what the tool has asked for: begin a film, end it, play it back, answer a question. Without a command, or
+// after one to wait, takes or plays the next frame. To begin a film it reads the tool's order, calculates the size of a frame, takes memory for one,
+// whose address replaces that of the order in `tool_data`, and makes the file if the order wants one. To play it back, it closes the file and opens
+// it again for reading.
 // @retail 0x401690
 void __stdcall d3d_film_after_swap()
 {
-	OBJECT_ATTRIBUTES again;
+	OBJECT_ATTRIBUTES playback_attributes;
 	s_device *device = g_current_device;
 	if (g_film_saved_interval != k_no_interval && (device->tool_state & k_tool_films))
 	{
@@ -249,7 +255,7 @@ void __stdcall d3d_film_after_swap()
 		g_film_saved_interval = k_no_interval;
 	}
 	dword command = device->tool_command;
-	switch (command & 0xff000000)      // the order of the cases is the original's
+	switch (command & k_tool_command_mask)      // the order of the cases is the original's
 	{
 	case k_tool_stop:
 		if ((g_film_options & k_film_to_file) && g_film_file != 0)
@@ -277,10 +283,12 @@ void __stdcall d3d_film_after_swap()
 		g_film_order_flags = flags;
 		g_film_order_last = last;
 		g_film_saved_interval = k_no_interval;
+		// how often a frame is taken
 		LARGE_INTEGER frequency;
 		QueryPerformanceFrequency(&frequency);
 		g_film_interval = frequency.QuadPart * milliseconds / 1000;
 		g_film_last_time = 0;
+		// how large it is, and a header that says so to the tool
 		s_surface *front = g_current_device->front_buffer;
 		add_reference(front);
 		dword shift = g_film_options & k_film_shift;
@@ -306,6 +314,7 @@ void __stdcall d3d_film_after_swap()
 		header.colors = 0;
 		header.pitch = d3d_surface_pitch(&target);
 		D3DResource_Release(front);
+		// memory for one frame
 		const dword &size = SECTORS(bytes);      // a reference only for the compiler
 		void *memory = XMemAllocDefault(size, k_film_memory);
 		device->tool_data = memory;
@@ -315,7 +324,7 @@ void __stdcall d3d_film_after_swap()
 			return;
 		}
 		*(s_bitmap_header *)memory = header;      // only for the start; the first frame writes over it
-		if (g_film_options & k_film_to_file)
+		if (g_film_options & k_film_to_file)      // the file
 		{
 			LARGE_INTEGER space;
 			g_film_file = k_no_file;
@@ -383,10 +392,10 @@ void __stdcall d3d_film_after_swap()
 		g_film_order_flags &= ~1;      // nothing here reads it
 		NtClose(g_film_file);
 		g_film_file = k_no_file;
-		again.RootDirectory = 0;
-		again.Attributes = OBJ_CASE_INSENSITIVE;
-		again.ObjectName = &g_film_file_name;
-		NTSTATUS status = NtCreateFile(&g_film_file, GENERIC_READ | SYNCHRONIZE | DELETE, &again, &g_film_status, 0, 0, 0, FILE_OPEN,
+		playback_attributes.RootDirectory = 0;
+		playback_attributes.Attributes = OBJ_CASE_INSENSITIVE;
+		playback_attributes.ObjectName = &g_film_file_name;
+		NTSTATUS status = NtCreateFile(&g_film_file, GENERIC_READ | SYNCHRONIZE | DELETE, &playback_attributes, &g_film_status, 0, 0, 0, FILE_OPEN,
 			FILE_NO_INTERMEDIATE_BUFFERING | FILE_SEQUENTIAL_ONLY);
 		if (status < 0)
 		{

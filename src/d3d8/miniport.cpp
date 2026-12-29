@@ -1,6 +1,5 @@
 // The driver: starting and stopping the graphics chip, objects in its instance memory, tiles, and the alarms of its timer. Begin with
-// s_miniport::start. The functions that return an int return 1, whatever happens; only `start` itself can fail, if the kernel does not connect the
-// interrupt.
+// s_miniport::start. It returns 0 if the kernel does not connect the interrupt. The other functions here that return an int always return 1.
 // @flags /O1 /Oi /Ob1 /Gz
 #include "d3d8_miniport.h"
 #include <conio.h>
@@ -17,8 +16,8 @@ __forceinline void fill_gamma(byte *gamma)
 	}
 }
 
-// Starts the driver: events, interrupt, shutdown notice, registers, gamma tables. Returns 0 if one of the steps fails, which
-// its caller does not look at.
+// Starts the driver: events, registers, interrupt, shutdown notice, the units of the chip, gamma tables. Returns 1, or 0 if the kernel does not
+// connect the interrupt; then the chip is not started. The caller does not look at the result.
 // @retail 0x3fe005
 int s_miniport::start()
 {
@@ -50,7 +49,7 @@ int s_miniport::start()
 	{
 		fill_gamma(gamma[table]);
 	}
-	_outp(k_field_port, 1);
+	_outp(k_field_port, 1);      // what writing to this port does is not known
 	dword value;      // sets the five bits from 24 on; what they do is not known
 	HalReadWritePCISpace(k_chip_bus, k_chip_slot, k_pci_own, &value, 4, 0);
 	((byte *)&value)[3] |= 0x1f;
@@ -96,7 +95,7 @@ int s_miniport::start_units()
 	s_registers *registers = this->registers;
 	REGISTER(registers, k_pbus_pci_rom) = 0;
 	REGISTER(registers, k_pbus_pci_latency) = 0xf800;
-	read_clocks();
+	switch_on_and_read_clocks();
 	allowed_interrupts = 1;      // those of the hardware
 	REGISTER(registers, NV_PTIMER_NUMERATOR) = 56966;      // with these two the timer counts nanoseconds
 	REGISTER(registers, NV_PTIMER_DENOMINATOR) = 7629;
@@ -244,8 +243,8 @@ int s_miniport::register_object(const s_graphics_object *object)
 	return 1;
 }
 
-// Stops the queue and the graphics engine, blanks the screen unless a picture is kept, and gives the registers their old
-// values.
+// Stops the queue and the graphics engine and blanks the screen, unless a picture is kept for the next title. The registers whose values were kept at
+// the start get them back.
 // @retail 0x3fe4cb
 void s_miniport::stop()
 {
@@ -257,7 +256,7 @@ void s_miniport::stop()
 	}
 	if (AvGetSavedDataAddress() == 0)
 		AvSendTVEncoderOption(registers, k_encoder_blank, 1, 0);
-	for (int i = 0; i < 8; i++)
+	for (int i = 0; i < k_tile_count; i++)
 		free_tile(i, 1);
 	REGISTER(registers, NV_PFIFO_DMA_TIMESLICE) = 0;
 	drain(this, registers);
@@ -285,8 +284,8 @@ void s_miniport::stop()
 		if (used_channels != 0)
 		{
 			dword value = REGISTER((byte *)registers + offset, fifo_contexts);
-			REGISTER((byte *)registers + offset, fifo_contexts + 4) = value;
-			REGISTER((byte *)registers + offset, fifo_contexts + 4 * 4) = 0;
+			REGISTER((byte *)registers + offset, fifo_contexts + offsetof(s_fifo_context, get)) = value;
+			REGISTER((byte *)registers + offset, fifo_contexts + offsetof(s_fifo_context, state)) = 0;
 		}
 	}
 	REGISTER(registers, NV_PFIFO_CACHE1_PULL0) = pull;
@@ -303,7 +302,8 @@ void s_miniport::stop()
 	KeDisconnectInterrupt((PKINTERRUPT)interrupt);
 }
 
-// Sets a tile in the memory controller and the graphics engine, again and again until both show the same. Always returns 1.
+// Sets a tile in the memory controller and the graphics engine: where it begins and ends and its pitch, all in bytes. With k_tile_compressed also how
+// its depth values are compressed. Each part is written until both units show the same. Always returns 1.
 // @retail 0x3fe67f
 int s_miniport::set_tile(dword index, dword memory, dword size, dword pitch, dword flags, dword depth_start, dword depth_offset)
 {
@@ -378,8 +378,9 @@ int s_miniport::set_tile(dword index, dword memory, dword size, dword pitch, dwo
 	return 1;
 }
 
-// Switches a tile and its compression of depth off, the tile again and again until the memory controller and the graphics engine show the same.
-// `depth_offset` is the one that the tile was set with: if it is not 0, that setting goes too. Always returns 1.
+// Switches a tile and its compression of depth off. The tile is written until the memory controller and the graphics engine show the same.
+// `depth_offset` is the one that the tile was set with. There is one register for the offset of all tiles: if the number is not 0, whatever it is,
+// that is cleared too (s_miniport::stop gives 1 for each tile). Always returns 1.
 // @retail 0x3fe86a
 int s_miniport::free_tile(dword index, dword depth_offset)
 {
@@ -426,8 +427,8 @@ void s_miniport::stop_pusher(dword *saved)
 // Sets one of the two alarms: the title's, `time` nanoseconds from now, or with `absolute` the driver's own, which stands for a retrace, when the
 // chip's clock shows `time`. The title's alarm keeps its place in `alarms`, and the driver's takes the other one, or 0 if the title has none. The
 // earlier alarm goes to the chip's timer.
-// As in the original: the timer gets only the low 32 bits, and handle_timer does not look whether the time has really come. So an alarm that is more
-// than 4.29 seconds away goes off too early.
+// As in the original: the timer gets only the low 32 bits of the time, and handle_timer does not look whether it has really come. So an alarm goes
+// off too early if it is still more than 4.29 seconds away when the timer gets it.
 // @retail 0x3fe98d
 void s_miniport::set_alarm(qword time, dword absolute)
 {
@@ -464,8 +465,8 @@ void s_miniport::set_alarm(qword time, dword absolute)
 	}
 }
 
-// Changes the pixel clock for the interlaced modes with k_mode_pixel_clock, on consoles whose hardware flags do not have the bit 0x200. For the
-// others the kernel's own clock stays.
+// Changes the pixel clock for three of the four modes that have k_mode_pixel_clock in the list, on consoles whose hardware flags do not have the bit
+// 0x200. On the others, and for all other modes, the kernel's own clock stays.
 // @retail 0x3fea5b
 void s_miniport::set_pixel_clock()
 {

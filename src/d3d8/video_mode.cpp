@@ -52,8 +52,9 @@ dword __stdcall d3d_video_settings()
 	return g_video_settings;
 }
 
-// Finds where the modes for the console begin in the list: the first one for its region, and from there on the first one for its cable or for none. The
-// list is sorted by region, so the second search does not look at the region again. Returns the last mode of the list if there is none.
+// Finds where the modes for the console begin in the list: the first one for its region, and from there on the first one for its cable or for none.
+// The list is sorted by region, so the second search does not look at the region again. If there is none, returns the last entry of the list, whose
+// mode is 0.
 // @retail 0x3ff638
 const s_video_mode *__stdcall d3d_first_video_mode()
 {
@@ -95,7 +96,8 @@ __forceinline void start_timer(s_miniport *miniport, dword interval)
 #define SAME_BIT(a, b) (!((~(a) ^ ~(b)) & 1))
 
 // Finds the mode that fits the title's wishes and keeps it for the next swap, which switches to it. Returns E_FAIL if there is
-// none that the console's settings allow. `pitch` is that of the pictures, in bytes. Without a cable nothing is compared, and `display_mode` is 0.
+// none that the console's settings allow. `pitch` is that of the pictures, in bytes. Without a cable no mode has to fit: `display_mode` becomes 0,
+// and the flags are those of the mode at which the search would have begun.
 // If the title wants 50 or 60 pictures a second with k_show_emulate_refresh and the display can do the other number, the display gets that and the
 // timer counts the retraces that the title wanted.
 // As in the original: k_show_emulate_refresh starts the timer even if the function then fails, and nothing stops it when a later call wants no

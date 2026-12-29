@@ -33,7 +33,7 @@ dword s_miniport::read_processor_clock()
 	__asm rdtsc
 }
 
-// Asks which half picture is shown, for `first_field`. The answer is the other way round at 50 hertz.
+// Asks the console which half picture is shown, and keeps the answer in `first_field`. The bit means the opposite at 50 hertz.
 __forceinline void read_field(s_miniport *miniport)
 {
 	dword field = ~(_inp(k_field_port) >> 5) & 1;
@@ -42,9 +42,10 @@ __forceinline void read_field(s_miniport *miniport)
 		miniport->first_field = field == 0;
 }
 
-// The kernel calls this at the chip's interrupt. It does what must be done at once, which is the address for the half picture that comes now, if the
-// mode has any, and leaves the rest to d3d_handle_deferred. Until that is done the chip does not interrupt again. Returns 1, or 0 if the driver or
-// the chip has its interrupts switched off: then the interrupt belongs to somebody else.
+// Handles the chip's interrupt; the kernel calls this. The work is left to d3d_handle_deferred, and until that is done the chip does not interrupt
+// again. Only one thing cannot wait: when the display shows half pictures (k_mode_fields, or high definition with k_mode_interlaced), a retrace
+// needs the address of the next one at once. Returns 1, or 0 if the driver or the chip has its interrupts switched off: then the interrupt belongs
+// to somebody else.
 // @retail 0x3feac0
 byte __stdcall d3d_handle_interrupt(void *interrupt, s_miniport *miniport)
 {
@@ -59,7 +60,7 @@ byte __stdcall d3d_handle_interrupt(void *interrupt, s_miniport *miniport)
 		read_field(miniport);
 		dword index = miniport->flip_count & 1;
 		miniport->deferred_call_pending = 1;
-		if (miniport->flips[index].pending != 0 && miniport->flips[index].retrace == miniport->retrace_count + 1)
+		if (miniport->flips[index].pending != 0 && miniport->flips[index].retrace == miniport->retrace_count + 1)      // handle_retrace has not counted yet
 			g_shown_picture = miniport->flips[index].address;
 		miniport->show_picture(g_shown_picture);
 	}
@@ -68,8 +69,8 @@ byte __stdcall d3d_handle_interrupt(void *interrupt, s_miniport *miniport)
 	return 1;
 }
 
-// Does the rest of the interrupt. The kernel calls this soon after it, at a level at which other interrupts are possible. Calls the function for each
-// unit until none has anything left, then lets the chip interrupt again.
+// Does the work of an interrupt; the kernel calls this soon after it, at a level at which other interrupts are possible. Calls a function for each
+// unit of the chip that has interrupted, until none has anything left, then lets the chip interrupt again.
 // @retail 0x3febe0
 void __stdcall d3d_handle_deferred(void *call, s_miniport *miniport, void *argument_1, void *argument_2)
 {
@@ -114,7 +115,8 @@ void __stdcall d3d_handle_deferred(void *call, s_miniport *miniport, void *argum
 	REGISTER(registers, NV_PMC_INTR_EN_0) = miniport->allowed_interrupts;
 }
 
-// Shows the pictures whose retrace has come, and their gamma table. Returns how many there were.
+// Shows the pictures in `flips` whose retrace has come, each with its gamma table if a new one is waiting. Returns how many pictures these were: 0, 1
+// or 2.
 // @retail 0x3fecc0
 dword s_miniport::show_due_pictures()
 {
@@ -188,8 +190,8 @@ dword s_miniport::handle_retrace()
 	return 0;
 }
 
-// Handles an alarm of the timer: either the title's, whose callback it calls once, or that of a retrace that the timer replaces. The alarm that was set
-// counts as due without a look at the clock. Always returns 0.
+// Handles an alarm of the timer: the title's, whose callback it calls once, or the driver's own, which stands for a retrace. The alarm that was set
+// counts as due without a look at the clock. If none is set, switches the timer's interrupts off. Always returns 0.
 // @retail 0x3feea0
 dword s_miniport::handle_timer()
 {
@@ -282,9 +284,9 @@ __forceinline void report_error(dword type, dword source, dword method, dword da
 	__asm int 3
 }
 
-// Handles an interrupt of the queue. After an error in the queue itself it starts the queue again. An error in the push buffer is printed and stops in
-// the debugger; if the program goes on, the chip passes over the dword at which it stopped, unless that is the write position. Returns the interrupts
-// that are left: not 0 if there is more to do.
+// Handles an interrupt of the queue. After an error in the queue itself it starts the queue again. An error in the push buffer is printed and stops
+// in the debugger; if the program goes on, the chip passes over the dword at which it stopped, unless that is the write position. Returns the
+// interrupts that are left, with the lowest bit of the register for errors added: not 0 if there is more to do.
 // @retail 0x3ff0b0
 dword __stdcall d3d_handle_fifo(s_miniport *miniport)
 {
@@ -350,14 +352,15 @@ struct s_swap                 // for the title's callback
 {
 	dword count;              // pictures ordered until now
 	dword retrace;            // the one at which this picture is shown
-	dword late;               // retraces that it missed
+	dword late;               // 0 = the retrace that was meant is still to come, 1 = it is the current one, and so on; 0 without an interval
 	dword time;               // processor clocks until then
 	dword frame_time;         // processor clocks of an interval
 };
 CHECK_SIZE(s_swap, 0x14);
 
-// Runs a software command from the push buffer, for which the chip has stopped: a k_command_ number in the low five bits, its argument above. An
-// unknown one is printed and stops in the debugger.
+// Runs a software command from the push buffer, for which the chip has stopped. `data` has a k_command_ number in the low five bits and an argument
+// above. Commands with two arguments find them in two registers of the engine, those for the values with which depth and color are cleared: methods
+// in front of the command have set these. An unknown command is printed and stops in the debugger.
 // @retail 0x3ff240
 void s_miniport::run_command(dword data)
 {
@@ -370,7 +373,7 @@ void s_miniport::run_command(dword data)
 		dword interval = argument & 7;
 		dword at_once = argument & k_show_at_once;
 		dword address = argument & ~0xf;
-		// the retrace for this picture: `interval` after that of the last one, or if that is past, the next one or with `at_once` the current one
+		// the retrace for this picture: `interval` after that of the last one; if that has come already, the next one, or with `at_once` the current one
 		dword retrace = last_flip_retrace + interval;
 		dword late = 0;
 		int time = 0;
@@ -386,7 +389,7 @@ void s_miniport::run_command(dword data)
 		}
 		next_flip_retrace = retrace + interval;
 		last_flip_retrace = retrace;
-		if (retrace_length != 0)
+		if (retrace_length != 0)      // how long it is until then
 		{
 			dword now = read_processor_clock();
 			time = retrace_length * distance + retrace_clock - now;
@@ -452,16 +455,16 @@ void s_miniport::run_command(dword data)
 	}
 }
 
-// The kernel calls this when the console is about to restart: stops the driver. `routine` points into the driver's shutdown record.
+// Stops the driver; the kernel calls this when the console is about to restart. `routine` points to `shutdown_routine` of the driver.
 // @retail 0x3ff490
 void __stdcall d3d_shut_down(void **routine)
 {
-	s_miniport *miniport = (s_miniport *)((byte *)routine - (dword)&((s_miniport *)0)->shutdown_routine);
+	s_miniport *miniport = (s_miniport *)((byte *)routine - offsetof(s_miniport, shutdown_routine));
 	s_registers *registers = miniport->registers;
 	if (g_video_settings != 0)
 	{
 		if ((g_video_settings & k_mode_cable) != AV_PACK_SCART && (g_video_settings & k_mode_cable) != AV_PACK_VGA)
-			REGISTER(registers, 0x68084c) = 0x800080;      // a register without a public name; probably what black is for this cable
+			REGISTER(registers, 0x68084c) = 0x800080;      // a register without a public name; probably what black is on this cable
 		else
 			REGISTER(registers, 0x68084c) = 0;
 	}

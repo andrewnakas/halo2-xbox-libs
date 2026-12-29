@@ -1,8 +1,9 @@
 // Calculations: vectors and matrices, the specular power, and the sizes and formats of surfaces and textures. Begin with d3d_level_size, and
 // for how a texture lies in memory with d3d_find_level: all levels of a face one behind the other, then the next face at a multiple of 128 bytes.
 //
-// The sizes of swizzled and compressed textures are kept as logarithms (to the base 2). Compressed ones are stored in blocks of 4 x 4 pixels: a level can
-// be smaller than that, but it takes the memory of a whole block, so for the memory no logarithm counts as less than 2.
+// The sizes of swizzled and compressed textures are kept as logarithms (to the base 2). Compressed ones are stored in blocks of 4 x 4 pixels: a level
+// can be smaller than that, but it takes the memory of a whole block. So where bytes are counted, no logarithm of a width or a height is less than 2
+// (`least_log`).
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include "layout_checks.h"
@@ -11,7 +12,7 @@ float __stdcall d3d_exponential(float value);
 float __stdcall d3d_logarithm(float value);
 float __stdcall d3d_inverse_square_root(float value);
 
-// Gives a vector the length 1.
+// Gives a vector the length 1, about: see d3d_inverse_square_root. A vector of three zeros stays as it is.
 // @retail 0x3fcfe0
 void __stdcall d3d_normalize(float *vector)
 {
@@ -131,15 +132,17 @@ ASSEMBLY void __stdcall d3d_multiply_matrices(float *result, const float *a, con
 	}
 }
 
-// Inverts a matrix. Without `normalize` the result is only right up to a positive factor, which is enough for normals that the
-// chip normalizes. Returns 0, or -1 if there is no inverse; `result` is not written then.
+// Inverts a matrix. Without `exact` the result is only right up to a positive factor, which is enough for normals that the chip normalizes. Returns
+// 0, or -1 if there is no inverse; `result` is not written then.
 // @retail 0x3fd180
-dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword normalize)
+dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword exact)
 {
-	// Each element of the inverse is a determinant of 3 x 3 elements, with its sign, divided by the determinant of the matrix (without `normalize` only the
-	// sign of that is taken over). They are put together from those of 2 x 2 (d01 .. d23), first of the columns x and y, then of z and w. The
-	// variables are used again for other things on the way: y0 to y3 hold the column w too, and at the end z0 to z3 and y0 to y3 are results
-	// like a20 to a33. Which are shared decides the registers.
+	// Each element of the inverse is a determinant of 3 x 3 elements of the matrix, with its sign, divided by the determinant of the matrix. Those of
+	// 3 x 3 are put together from those of 2 x 2: d01 to d23, the two numbers being the rows. The variables are used again for other things on the way,
+	// only for the compiler, because that decides the registers: y0 to y3 also hold the column w, and at the end z0 to z3 are the first row of the
+	// inverse and y0 to y3 the second.
+
+	// the determinants of 2 x 2 elements in the columns x and y; from them the rows 2 and 3 of the inverse, a20 to a33
 	float x0 = matrix[0], y0 = matrix[1];
 	float x1 = matrix[4], y1 = matrix[5];
 	float x2 = matrix[8], y2 = matrix[9];
@@ -166,6 +169,7 @@ dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword norm
 	float a22 = y0 * d13 - d03 * y1 + d01 * y3;
 	float a21 = d03 * y2 - d02 * y3 - y0 * d23;
 	float a20 = d23 * y1 - d13 * y2 + d12 * y3;
+	// the same with the columns z and w for the rows 0 and 1
 	d01 = z0 * y1 - z1 * y0;
 	d02 = z0 * y2 - z2 * y0;
 	d03 = z0 * y3 - z3 * y0;
@@ -188,10 +192,11 @@ dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword norm
 	y2 = x1 * d03 - d01 * x3 - d13 * x0;
 	y1 = d23 * x0 - d03 * x2 + d02 * x3;
 	y0 = d13 * x2 - d12 * x3 - d23 * x1;
+	// the determinant of the whole matrix; then the division by it, or without `exact` only its sign
 	float determinant = z3 * x3 + z2 * x2 + z1 * x1 + z0 * x0;
 	if (determinant == 0.0f)
 		return 0xffffffff;
-	if (normalize != 0)
+	if (exact != 0)
 	{
 		float scale = d3d_inverse_square_root(determinant * determinant);      // one through its absolute value; the sign comes back below
 		determinant = as_float(as_dword(determinant) & 0x80000000 | as_dword(scale));
@@ -326,7 +331,8 @@ dword __stdcall d3d_linear_format(dword format)
 	return format;
 }
 
-extern const dword g_tile_pitches[26];    // the pitches a tile can have
+#define k_tile_pitch_count 26
+extern const dword g_tile_pitches[k_tile_pitch_count];    // the pitches that a tile can have, in bytes, the smallest first
 
 // Returns the smallest pitch that a tile can have for a surface of `width` pixels, in bytes; if none is large enough, the plain
 // pitch, rounded up to 64.
@@ -334,7 +340,7 @@ extern const dword g_tile_pitches[26];    // the pitches a tile can have
 dword __stdcall d3d_tile_pitch(dword format, dword width)
 {
 	dword pitch = ((g_format_properties[format] & k_property_bits) * width >> 3) + 63 & ~63;
-	for (dword i = 0; i < 26; i++)
+	for (dword i = 0; i < k_tile_pitch_count; i++)
 	{
 		if (pitch <= g_tile_pitches[i])
 			return g_tile_pitches[i];
@@ -455,6 +461,10 @@ void __stdcall d3d_depth_scale(float *scale, s_surface *depth)
 	}
 }
 
+// The pitch in bytes and the height in lines of a linear surface, out of the `size` in its header.
+__forceinline dword linear_pitch(dword size) { return ((size >> 24) + 1) * 64; }
+__forceinline dword linear_height(dword size) { return (size >> 12 & 0xfff) + 1; }
+
 // The larger one of two numbers with a sign.
 __forceinline int maximum(int a, int b) { return a > b ? a : b; }
 
@@ -468,17 +478,17 @@ void __stdcall d3d_level_size(const s_surface *surface, int level, dword *out_wi
 	if (size == 0)
 	{
 		dword format = surface->format;
-		int width = (int)(format >> 20 & 0xf) - level;
-		int height = (int)(format >> 24 & 0xf) - level;
-		int depth = (int)(format >> 28) - level;
+		int log_width = (int)(format >> 20 & 0xf) - level;
+		int log_height = (int)(format >> 24 & 0xf) - level;
+		int log_depth = (int)(format >> 28) - level;
 		dword bits = g_format_properties[surface->format_code()] & k_property_bits;
-		*out_height = 1 << (height <= 0 ? 0 : height);
-		*out_depth = 1 << (depth <= 0 ? 0 : depth);
-		*out_width = 1 << (width <= 0 ? 0 : width);
+		*out_height = 1 << (log_height <= 0 ? 0 : log_height);
+		*out_depth = 1 << (log_depth <= 0 ? 0 : log_depth);
+		*out_width = 1 << (log_width <= 0 ? 0 : log_width);
 		int code = surface->format_code();
-		int least = is_compressed(code) ? 2 : 0;
-		dword columns = 1 << maximum(least, width);
-		dword rows = 1 << maximum(least, height);
+		int least_log = is_compressed(code) ? 2 : 0;
+		dword columns = 1 << maximum(least_log, log_width);
+		dword rows = 1 << maximum(least_log, log_height);
 		switch (code)
 		{
 		case k_format_dxt1:
@@ -496,9 +506,9 @@ void __stdcall d3d_level_size(const s_surface *surface, int level, dword *out_wi
 	else
 	{
 		*out_width = (size & 0xfff) + 1;
-		*out_height = (size >> 12 & 0xfff) + 1;
+		*out_height = linear_height(size);
 		*out_depth = 1;
-		*out_pitch = ((size >> 24) + 1) * 64;
+		*out_pitch = linear_pitch(size);
 		*out_bytes = *out_height * *out_pitch;
 	}
 }
@@ -537,18 +547,29 @@ void __stdcall d3d_describe_level(const s_surface *surface, dword level, s_descr
 	description->bytes = bytes;
 }
 
-// Returns the bytes of a line that is 1 << `width` pixels wide, at `bits` for each pixel; for the compressed formats of a line of blocks.
-__forceinline dword line_bytes(int format, dword width, dword bits)
+// Goes on to the next smaller level: halves the three sizes, which are given as logarithms. None gets smaller than one pixel.
+__forceinline void halve(dword &log_width, dword &log_height, dword &log_depth)
+{
+	if (log_width > 0)
+		log_width--;
+	if (log_height > 0)
+		log_height--;
+	if (log_depth > 0)
+		log_depth--;
+}
+
+// Returns the bytes of a line that is 1 << `log_width` pixels wide, at `bits` for each pixel; for the compressed formats of a line of blocks.
+__forceinline dword line_bytes(int format, dword log_width, dword bits)
 {
 	switch (format)
 	{
 	case k_format_dxt1:
-		return (1 << width) * 2;
+		return (1 << log_width) * 2;
 	case k_format_dxt3:
 	case k_format_dxt5:
-		return (1 << width) * 4;
+		return (1 << log_width) * 4;
 	default:
-		return (1 << width) * bits >> 3;
+		return (1 << log_width) * bits >> 3;
 	}
 }
 
@@ -556,8 +577,7 @@ __forceinline dword line_bytes(int format, dword width, dword bits)
 // of a surface for it. A linear one has only one level and face, so the two numbers are not looked at.
 // @retail 0x3fdbc0
 void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level, dword *out_data, dword *out_pitch, dword *out_bytes,
-	dword *out_format,
-	dword *out_size)
+	dword *out_format, dword *out_size)
 {
 	dword data = surface->data | k_cached_address;
 	dword bits = g_format_properties[surface->format_code()] & k_property_bits;
@@ -566,51 +586,41 @@ void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level,
 	if (size == 0)
 	{
 		dword format = surface->format;
-		dword width = format >> 20 & 0xf;
-		dword height = format >> 24 & 0xf;
-		dword depth = format >> 28;
-		dword least = is_compressed(surface->format_code()) ? 2 : 0;
+		dword log_width = format >> 20 & 0xf;
+		dword log_height = format >> 24 & 0xf;
+		dword log_depth = format >> 28;
+		dword least_log = is_compressed(surface->format_code()) ? 2 : 0;
 		if (face != 0)
 		{
-			dword w = width;
-			dword h = height;
-			dword d = depth;      // is counted down but not used, as in the original: a cube has no depth
+			dword w = log_width;
+			dword h = log_height;
+			dword d = log_depth;      // is counted down but not used, as in the original: a cube has no depth
 			dword i = (surface->format & k_header_levels) >> 16;
 			dword total = 0;
 			for (; i != 0; i--)
 			{
-				total += (1 << (larger(w, least) + larger(h, least))) * bits >> 3;
-				if (w > 0)
-					w--;
-				if (h > 0)
-					h--;
-				if (d > 0)
-					d--;
+				total += (1 << (larger(w, least_log) + larger(h, least_log))) * bits >> 3;
+				halve(w, h, d);
 			}
 			data += (total + 127 & ~127) * face;
 		}
 		for (dword i = level; i != 0; i--)
 		{
-			data += (1 << (larger(width, least) + larger(height, least) + depth)) * bits >> 3;
-			if (width > 0)
-				width--;
-			if (height > 0)
-				height--;
-			if (depth > 0)
-				depth--;
+			data += (1 << (larger(log_width, least_log) + larger(log_height, least_log) + log_depth)) * bits >> 3;
+			halve(log_width, log_height, log_depth);
 		}
-		dword new_format = ((depth << 4 | height) << 4 | width) << 20 | surface->format & 0xfffff;
-		width = larger(width, least);
-		height = larger(height, least);
-		pitch = line_bytes(surface->format_code(), width, bits);
-		bytes = (1 << (height + width)) * bits >> 3;
+		dword new_format = ((log_depth << 4 | log_height) << 4 | log_width) << 20 | surface->format & 0xfffff;
+		log_width = larger(log_width, least_log);
+		log_height = larger(log_height, least_log);
+		pitch = line_bytes(surface->format_code(), log_width, bits);
+		bytes = (1 << (log_height + log_width)) * bits >> 3;
 		*out_format = new_format;
 		*out_size = surface->size;
 	}
 	else
 	{
-		pitch = ((size >> 24) + 1) * 64;
-		bytes = ((size >> 12 & 0xfff) + 1) * pitch;
+		pitch = linear_pitch(size);
+		bytes = linear_height(size) * pitch;
 		*out_format = surface->format;
 		*out_size = surface->size;
 	}
@@ -620,26 +630,25 @@ void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level,
 }
 
 // Makes the two header words of a new texture, and returns its size in bytes. With `levels` 0 it gets all levels, a linear one a single level.
-// `pitch` counts only for linear ones; 0 = the width, rounded up to 64 bytes. Sizes of swizzled and compressed ones must be powers of 2, which is
-// not checked.
+// `pitch` counts only for linear ones; with 0 it is the bytes of a line, rounded up to a multiple of 64. Sizes of swizzled and compressed ones must
+// be powers of 2, which is not checked.
 // @retail 0x3fde00
 dword __stdcall d3d_make_format(dword width, dword height, dword depth, dword levels, dword format, dword pitch, dword cube, dword volume,
-	dword *out_format,
-	dword *out_size)
+	dword *out_format, dword *out_size)
 {
 	byte properties = g_format_properties[format];
 	dword bits = properties & k_property_bits;
 	dword bytes = 0;
 	dword log_width, log_height, log_depth, line_width, line_height;
-	// swizzled or compressed, with sizes as logarithms; 0xd is the number before k_format_dxt3
-	if ((properties & k_property_swizzled) || (int)format == k_format_dxt1 || (int)format > 0xd && (int)format <= k_format_dxt5)
+	// swizzled or compressed, with sizes as logarithms. `> k_format_dxt3 - 1` and not `>= k_format_dxt3` only for the compiler
+	if ((properties & k_property_swizzled) || (int)format == k_format_dxt1 || (int)format > k_format_dxt3 - 1 && (int)format <= k_format_dxt5)
 	{
 		log_width = d3d_lowest_bit(width);
 		log_height = d3d_lowest_bit(height);
 		log_depth = d3d_lowest_bit(depth);
 		line_width = 0;
 		line_height = 0;
-		dword least = is_compressed(format) ? 2 : 0;
+		dword least_log = is_compressed(format) ? 2 : 0;
 		if (levels == 0)
 			levels = MAXIMUM(log_width, MAXIMUM(log_height, log_depth)) + 1;
 		dword w = log_width;
@@ -647,13 +656,8 @@ dword __stdcall d3d_make_format(dword width, dword height, dword depth, dword le
 		dword d = log_depth;
 		for (dword i = levels; i != 0; i--)
 		{
-			bytes += (1 << (MAXIMUM(w, least) + MAXIMUM(h, least) + d)) * bits >> 3;
-			if (w > 0)
-				w--;
-			if (h > 0)
-				h--;
-			if (d > 0)
-				d--;
+			bytes += (1 << (MAXIMUM(w, least_log) + MAXIMUM(h, least_log) + d)) * bits >> 3;
+			halve(w, h, d);
 		}
 		if (cube != 0)
 			bytes = (bytes + 127 & ~127) * 6;

@@ -1,6 +1,6 @@
 // Vertex shaders and the constants of their programs, streams that the title gives directly, and the render targets. Begin with
 // d3d_set_vertex_shader: it chooses between the fixed pipeline, a program of the title, and a small program of the library for vertices that are in
-// screen coordinates already. Four of the functions that write constants are assembly, because the title calls them for each object that it draws.
+// screen coordinates already. Four of the functions that write constants are hand-written assembly.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 
@@ -45,7 +45,8 @@ void __stdcall d3d_update_projection()
 
 extern const dword g_coordinate_counts[4];
 
-// Makes a shader record out of a vertex format code: offset and type of each element.
+// Makes a shader record out of a vertex format code: offset and type of each element. The numbers of the streams and the offset of the position are
+// not written: they stay 0, as they are in g_format_shader, the only record that is made in this way.
 // @retail 0x3f6980
 void __stdcall d3d_shader_from_format(s_shader *shader, dword format)
 {
@@ -106,7 +107,8 @@ void __stdcall d3d_shader_from_format(s_shader *shader, dword format)
 	}
 }
 
-// Keeps copies of the constants and the program that a shader's push buffer code loads. A dword 0 ends that code.
+// Keeps copies of the constants and the program that a shader's push buffer code loads; the program goes to instruction `address`. A dword 0 ends the
+// code. Before the first constants it must say where they go, because `constants` has no value until then.
 // @retail 0x3f6ac0
 void __stdcall d3d_remember_shader(s_shader *shader, dword address)
 {
@@ -187,7 +189,7 @@ void __stdcall D3DDevice_LoadVertexShaderProgram(const dword *code, dword addres
 	device->put = d3d_push_program(push + 2, code + 1, count);
 }
 
-// Chooses the program at `address` and the vertex elements that it reads. With null the elements stay.
+// Chooses the program at `address` and the vertex elements that it reads: `slots` has 16 of them, or is null, and then the elements stay.
 // @retail 0x3f6cf0
 void __stdcall D3DDevice_SelectVertexShaderDirect(const s_shader::s_slot *slots, dword address)
 {
@@ -244,9 +246,9 @@ void __stdcall D3DDevice_SetShaderConstantMode(dword mode)
 {
 	s_device *device = g_current_device;
 	if (mode & k_constants_no_viewport)
-		device->flags |= k_device_own_constants;
+		device->flags |= k_device_no_viewport_constants;
 	else
-		device->flags &= ~k_device_own_constants;
+		device->flags &= ~k_device_no_viewport_constants;
 	mode &= ~k_constants_no_viewport;
 	device->constant_mode = mode;
 	if (mode == k_constants_fixed)
@@ -269,10 +271,11 @@ void __stdcall D3DDevice_SetShaderConstantMode(dword mode)
 
 extern const dword g_pass_through_program[48];
 extern const dword g_pass_through_program_affine[44];
-extern const dword g_pass_through_program_no_fog[48];
+extern const dword g_pass_through_program_vertex_fog[48];
 
-// Loads the small vertex program for vertices that are transformed already, with scale and offset as its constants. There are three: one for
-// fog mode 0, and else one for a projection that leaves w alone and one for all others. Does nothing for other vertices.
+// Loads the small vertex program for vertices that are in screen coordinates already, with scale and offset as its constants. There are three, which
+// take the fog from different places: from the alpha of the vertex's specular color (k_fog_from_vertex), from the depth if the projection leaves w
+// alone, or else from w. Does nothing for other vertices.
 // @retail 0x3f6f40
 void __stdcall d3d_load_pass_through_program(s_device *device)
 {
@@ -280,10 +283,10 @@ void __stdcall d3d_load_pass_through_program(s_device *device)
 		return;
 	const dword *program;
 	dword count;
-	if (g_render_states[_rs_fog_mode] == 0)
+	if (g_render_states[_rs_fog_mode] == k_fog_from_vertex)
 	{
-		program = g_pass_through_program_no_fog;
-		count = sizeof(g_pass_through_program_no_fog) / 4;
+		program = g_pass_through_program_vertex_fog;
+		count = sizeof(g_pass_through_program_vertex_fog) / 4;
 	}
 	else if (device->flags & k_device_affine)
 	{
@@ -304,7 +307,7 @@ void __stdcall d3d_load_pass_through_program(s_device *device)
 	((float *)push)[5] = device->depth_scale;
 	((float *)push)[6] = w;
 	float half = 0.0f;
-	if ((device->flags & k_device_samples) && g_render_states[_rs_antialias] != 0)
+	if (is_antialiased(device))
 		half = 0.5f;
 	((float *)push)[7] = device->offset_x - half;
 	((float *)push)[8] = device->offset_y - half;
@@ -680,7 +683,8 @@ void __stdcall d3d_set_direct_streams(dword handle, dword count, const s_stream 
 // Returns the bits of a pixel in this format.
 __forceinline dword bits_of(dword format) { return g_format_properties[format] & k_property_bits; }
 
-// Returns the bytes of a line; for the compressed formats, which store blocks of 4 x 4 pixels in 8 or 16 bytes, those of a line of blocks.
+// Returns the bytes of a line; for the compressed formats, which store blocks of 4 x 4 pixels in 8 or 16 bytes, those of a line of blocks. As in the
+// original, a compressed line of less than four pixels gets less than the block that it takes.
 __forceinline dword bytes_for(int format, dword width)
 {
 	switch (format)
@@ -703,8 +707,8 @@ __forceinline dword pitch_of(const s_surface *surface)
 	return (((const byte *)&surface->size)[3] + 1) * 64;
 }
 
-// Returns the bytes from one line of a surface to the next; for compressed formats from one line of blocks to the next. The same as pitch_of, but
-// written out: with a call of that, other functions of the library get other registers.
+// Returns the bytes from one line of a surface to the next; for compressed formats from one line of blocks to the next, with the oddity that
+// bytes_for tells of. The same as pitch_of, but written out: with a call of that, other functions of the library get other registers.
 // @retail 0x3f7600
 dword __stdcall d3d_surface_pitch(s_surface *surface)
 {
@@ -732,15 +736,14 @@ dword __stdcall d3d_first_level_size(const s_surface *surface)
 	dword format = surface->format_code();
 	dword bits = bits_of(format);
 	dword size = surface->size;
-	dword least = is_compressed(format) ? 2 : 0;      // width and height are logarithms: never less than a block
+	dword least_log = is_compressed(format) ? 2 : 0;      // a level takes the memory of a block at least
 	if (size == 0)
 	{
-		dword width = (surface->format >> 20) & 0xf;
-		if (least > width)
-			width = least;
-		dword height = (surface->format >> 24) & 0xf;
-		least = least > height ? least : height;
-		return (1 << (width + least)) * bits >> 3;
+		dword log_width = (surface->format >> 20) & 0xf;
+		if (least_log > log_width)
+			log_width = least_log;
+		dword log_height = (surface->format >> 24) & 0xf;
+		return (1 << (log_width + (least_log > log_height ? least_log : log_height))) * bits >> 3;
 	}
 	return (((size >> 12) & 0xfff) + 1) * ((size >> 24) + 1) * 64;
 }
@@ -831,6 +834,7 @@ void __stdcall D3DDevice_SetRenderTarget(s_surface *target, s_surface *depth)
 		d3d_depth_scale(&device->depth_scale, depth);
 		device->depth_pitch = d3d_surface_pitch(depth);
 	}
+	// pitch and addresses, then the tests, which need a depth buffer
 	push_dword *start = begin_push(device);
 	push_dword *push = start;
 	dword color_data = target->data;

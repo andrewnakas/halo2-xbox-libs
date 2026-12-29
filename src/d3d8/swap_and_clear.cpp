@@ -14,10 +14,10 @@ struct s_saved_state             // what d3d_set_picture_states changes
 	s_pixel_shader *pixel_shader;
 	dword vertex_shader;         // nothing reads it: the device still has the same shader when the states are restored
 	dword stage_1_operation;
-	dword texture_programs;
+	dword texture_programs;      // this and `pixel_states` are filled in only if there is a pixel shader
 	dword states[k_picture_render_states];
 	dword stage_states[k_picture_stage_states];
-	dword pixel_states[k_pixel_shader_states];     // the last two are only filled in if there is a pixel shader
+	dword pixel_states[k_pixel_shader_states];
 };
 CHECK_SIZE(s_saved_state, 0x170);
 
@@ -260,7 +260,8 @@ void __stdcall d3d_swap_by_copy(s_device *device, dword flags)
 		}
 		push_dword *start = begin_push(device);
 		push_dword *push = start;
-		if (device->buffer_count < 3)      // the front buffer is on the screen: draw into it only after a retrace
+		// with two buffers the front one is on the screen: draw into it only after a retrace, unless the interval is k_interval_at_once
+		if (device->buffer_count < 3)
 		{
 			if (g_render_states[_rs_interval] != k_interval_at_once)
 			{
@@ -305,7 +306,7 @@ void __stdcall d3d_swap_by_copy(s_device *device, dword flags)
 // @retail 0x3f9a70
 void __stdcall d3d_swap_by_flip(s_device *device)
 {
-	dword count = device->buffer_count;      // `back_buffer`, `front_buffer` and `third_buffer` stand behind each other
+	dword count = device->buffer_count;      // `back_buffer`, `front_buffer` and `third_buffer` stand one behind the other
 	s_surface *buffer = (&device->back_buffer)[--count];
 	dword data = buffer->data;
 	dword time = buffer->lock;
@@ -405,9 +406,8 @@ __forceinline void next_picture(s_device *device)
 	device->swap_count++;
 }
 
-// Shows the finished picture, either by exchanging the buffers or, with multisampling or scaling, by drawing it into the front
-// buffer. The k_swap_ bits divide this into steps; 0 does all. If the buffers are exchanged, only k_swap_finish does anything. Returns the number of
-// the swap.
+// Shows the finished picture, by exchanging the buffers or by drawing it into the front buffer: see the first lines of this file. The k_swap_ bits
+// divide this into steps; 0 does all. If the buffers are exchanged, only k_swap_finish does anything. Returns the number of swaps until now.
 // @retail 0x3f9d00
 dword __stdcall D3DDevice_Swap(dword flags)
 {
@@ -502,7 +502,7 @@ void __stdcall d3d_draw_scaled_copy(s_surface *target, s_surface *texture, float
 	d3d_restore_targets(device);
 }
 
-// Limits a value to 0 to `highest`.
+// Limits a value to the range from 0 to `highest`.
 __forceinline int clamp_depth(int value, int highest)
 {
 	if (value > highest)
@@ -510,8 +510,8 @@ __forceinline int clamp_depth(int value, int highest)
 	return value < 0 ? 0 : value;
 }
 
-// Clears the target, depth and stencil in the given rectangles, or in the whole viewport. The rectangles are cut to the viewport. What the k_clear_
-// bits do not name stays. `z` goes from 0 to 1, `stencil` from 0 to 255, which is not checked.
+// Clears the target, depth and stencil in the given rectangles, or with `count` 0 in the whole viewport. The rectangles are cut to the viewport. What
+// the k_clear_ bits do not name stays. `z` goes from 0 to 1, `stencil` from 0 to 255, which is not checked.
 // @retail 0x3f9fc0
 void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword flags, dword color, float z, dword stencil)
 {
@@ -520,8 +520,8 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 	s_surface *target = device->render_target;
 	dword depth_value = 0;
 	dword old_format = 0;
-	// a swizzled target
-	if (g_format_properties[target->format_code()] & k_property_swizzled)      // the chip clears them as if they were stored line by line
+	// the chip clears a swizzled target as if it were stored line by line
+	if (g_format_properties[target->format_code()] & k_property_swizzled)
 	{
 		old_format = d3d_target_format(target, depth);
 		dword format = old_format & ~NV097_SET_SURFACE_FORMAT_SWIZZLE | NV097_SET_SURFACE_FORMAT_PITCH;
@@ -529,7 +529,7 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 		push_1(push, METHOD(1, NV097_SET_SURFACE_FORMAT), format);
 		device->put = push + 2;
 	}
-	if (flags & k_clear_color)
+	if (flags & k_clear_color)      // the color in the form of the target
 	{
 		switch (target->format_code())      // from 32 to 16 bits
 		{
@@ -568,11 +568,11 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 				depth_value = 0;
 			else
 			{
-				// the chip's number: 4 bits of exponent, which count from -7, and 12 bits of fraction. They are cut out of a double, whose exponent
-				// counts from -1023
+				// the chip's number: 4 bits of exponent, which count from -7, and 12 bits of fraction. They are cut out of the high half of a double,
+				// where 11 bits of exponent, which count from -1023, stand above 20 bits of fraction
 				dword wide[2];
-				*(double *)wide = z * 511.9375;      // k_highest_f16
-				depth_value = (wide[1] >> 8) - 0x8000 & 0xffff;
+				*(double *)wide = z * (double)k_highest_f16;
+				depth_value = (wide[1] >> 8) - ((1023 - 7) << 12 & 0xffff) & 0xffff;
 			}
 			break;
 		case k_format_f24s8:
@@ -582,8 +582,8 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 			else
 			{
 				dword wide[2];      // the same with 8 bits of exponent, which count from -127, and 16 bits of fraction
-				*(double *)wide = z * 1e30;      // k_highest_f24
-				depth_value = (wide[1] - 0x8000000 & 0xfffffff0) << 4;
+				*(double *)wide = z * 1e30;      // k_highest_f24, but as a double it would have other bits
+				depth_value = (wide[1] - ((1023 - 127) << 20 & 0xfffffff) & 0xfffffff0) << 4;
 			}
 			break;
 		default:
@@ -637,7 +637,8 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 	}
 }
 
-// Where the parts of a pixel shader's definition stand. All but the last one are also render states, with the same number.
+// Where the parts of a pixel shader's definition stand, in dwords. All but the last one are also render states, with the same number. The texture
+// programs are a render state once more, with a number of its own.
 enum e_definition
 {
 	_definition_alpha_inputs = 0,
@@ -645,7 +646,7 @@ enum e_definition
 	_definition_clip_planes = 42,
 	_definition_fog_factors,               // two
 	_definition_color_outputs = 45,        // then the number of the combiners
-	_definition_texture_programs = 54,     // is also kept as _rs_texture_programs
+	_definition_texture_programs = 54,     // also _rs_texture_programs
 	_definition_dot_mapping,
 	_definition_other_inputs,              // which stage's result a later stage uses
 	_definition_options = 59               // behind two dwords that are not looked at

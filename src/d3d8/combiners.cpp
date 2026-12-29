@@ -6,15 +6,15 @@
 
 dword __stdcall d3d_combiner_input(dword place, dword flags, dword argument);
 
-struct s_combiners           // what goes into the push buffer: four groups of eight values with their method in front
+struct s_combiners           // what goes into the push buffer: four commands with eight values each
 {
-	dword color_inputs_method;
+	dword color_inputs_header;
 	dword color_inputs[8];
-	dword color_outputs_method;
+	dword color_outputs_header;
 	dword color_outputs[8];
-	dword alpha_inputs_method;
+	dword alpha_inputs_header;
 	dword alpha_inputs[8];
-	dword alpha_outputs_method;
+	dword alpha_outputs_header;
 	dword alpha_outputs[8];
 };
 CHECK_SIZE(s_combiners, 0x90);
@@ -41,10 +41,11 @@ CHECK_SIZE(s_combiners, 0x90);
 #define k_alpha_group 0x48                      // the distance in bytes from the values for the color to those for alpha
 #define k_last_half 0x80                        // the stage is complete after this half
 
-#define k_group_dwords 9                        // a group in s_combiners: the method and eight values
+#define k_group_dwords 9                        // a group in s_combiners: the header of the command and eight values
 
-// Turns the texture stage states into a program of the color combiners and sends it, if there is no pixel shader. Returns
-// `changed` with the bits of what has to be sent because of that; with a pixel shader it does nothing and returns `changed` as it is.
+// Turns the texture stage states into a program of the color combiners and sends it. If the new program or the one before has a bump operation, the
+// textures and their programs have to be sent again too: returns `changed` with the bits for these. With a pixel shader it does nothing and returns
+// `changed` as it is.
 //
 // The outer loop goes from stage to stage until one has no color operation. The inner loop runs twice for each: for the color, then for alpha. A dot
 // product needs only one pass, because the chip puts its result into alpha as well; so does a first stage without an operation, which passes the
@@ -81,7 +82,7 @@ dword __stdcall d3d_send_combiners(s_device *device, dword changed)
 				if (flags & k_first_stage)
 				{
 					dword alpha = flags & k_alpha_half;
-					input = alpha << 23 | k_a_diffuse | k_b_one;
+					input = alpha << 23 | k_a_diffuse | k_b_one;      // in the half for alpha that sets k_a_alpha
 					if (alpha == 0)
 					{
 						out[0] = input;
@@ -209,7 +210,8 @@ add_alpha:
 			default:
 				__assume(0);
 			}
-			if ((input & 0xff000000) == 0xff000000)      // the texture is not set: the diffuse color or that of the stage before goes on instead; `output` still counts
+			// a texture that is not set: the diffuse color, or the result of the stage before, goes on instead; `output` still counts
+			if ((input & 0xff000000) == 0xff000000)
 			{
 				if (flags & k_first_stage)
 					input = k_a_diffuse | k_b_one;
@@ -249,10 +251,10 @@ finish:
 		out++;
 	}
 	while (--i != 0);
-	combiners.color_inputs_method = METHOD(8, NV097_SET_COMBINER_COLOR_ICW);
-	combiners.color_outputs_method = METHOD(8, NV097_SET_COMBINER_COLOR_OCW);
-	combiners.alpha_inputs_method = METHOD(8, NV097_SET_COMBINER_ALPHA_ICW);
-	combiners.alpha_outputs_method = METHOD(8, NV097_SET_COMBINER_ALPHA_OCW);
+	combiners.color_inputs_header = METHOD(8, NV097_SET_COMBINER_COLOR_ICW);
+	combiners.color_outputs_header = METHOD(8, NV097_SET_COMBINER_COLOR_OCW);
+	combiners.alpha_inputs_header = METHOD(8, NV097_SET_COMBINER_ALPHA_ICW);
+	combiners.alpha_outputs_header = METHOD(8, NV097_SET_COMBINER_ALPHA_OCW);
 	push_dword *start = begin_push(device);
 	push_1(start, METHOD(1, NV097_SET_COMBINER_CONTROL), count);
 	memcpy((dword *)start + 2, &combiners, sizeof(combiners));

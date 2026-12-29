@@ -114,8 +114,9 @@ void __stdcall D3DDevice_SetRenderStateNotInline(int state, dword value)
 	set_render_state(state, value);
 }
 
-// Lets the vertices come from these streams, past the usual ones. `slots` points to 16 slots, one for each input of the chip, whatever `count`, the
-// number of streams, is; null goes back to the usual streams.
+// Lets the vertices come from these streams, past the usual ones; with null for `slots` it goes back to those. `count` is the number of streams, at
+// most 16, and each needs a buffer. `slots` always has 16 of them, one for each input of the chip, and each must name one of the streams, even that
+// of an input which is not used: see d3d_set_direct_streams.
 void __stdcall D3DDevice_SetVertexShaderInputDirect(const s_shader::s_slot *slots, dword count, const s_stream *streams)
 {
 	if (slots != 0)
@@ -217,7 +218,8 @@ s_surface *__stdcall D3DDevice_GetBackBuffer2(int index)
 	return surface;
 }
 
-// Makes a palette of 256, 128, 64 or 32 colors; `size` is the number of the size, from 0 to 3. The caller gets the one reference. Null without memory.
+// Makes a palette of 256, 128, 64 or 32 colors; `size` is the number of the size, from 0 to 3. The caller gets the one reference. Null without
+// memory.
 s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
 {
 	s_resource *palette = (s_resource *)XMemAllocDefault(sizeof(s_resource), k_header_memory);
@@ -359,7 +361,9 @@ void __stdcall XGSetPaletteHeader(dword size, s_resource *palette, dword data)
 
 }
 
-// The names by which the game's sources call inner functions of the library.
+// The names by which the game's sources call inner functions of the library. MakeRequestedSpace is d3d_make_space, SetFence d3d_set_fence,
+// BlockOnResource d3d_wait_for_resource, LazySetStateVB d3d_send_changes_and_streams and FindSurfaceWithinTexture d3d_find_level: what they take and
+// return is explained there.
 struct D3DResource;
 struct D3DPixelContainer;
 enum _D3DCUBEMAP_FACES;

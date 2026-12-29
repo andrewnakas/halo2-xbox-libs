@@ -1,8 +1,9 @@
-// Creating the device; then the render states and the texture stage states. Most functions for one state write a method and its value to the push
+// Creating the device; then the render states and the texture stage states. Most functions for one state write a command with its value into the push
 // buffer at once: begin with D3DDevice_SetRenderState_FogColor, the pattern for these. Others only mark in g_changes what has to be sent before the
-// next draw: d3d_set_stage_state does both. All keep a copy of the value in g_render_states or g_stage_states. Where nothing else is said, `value`
-// goes to the chip as it is. d3d_push_viewport and d3d_update_scale stand here because some states change them: where
-// the picture lies in the render target, and how large one of the title's pixels is there.
+// next draw: d3d_set_stage_state does both. All keep a copy of the value in g_render_states or g_stage_states, except
+// D3DDevice_SetRenderState_Simple, which leaves that to its caller. Where nothing else is said, `value` goes to the chip as it is. d3d_push_viewport
+// and d3d_update_scale stand here because some states change what they send: where the picture lies in the render target, and how large one of the
+// title's pixels is there.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include "layout_checks.h"
@@ -72,8 +73,8 @@ void __stdcall D3DDevice_SetRenderState_FogColor(dword value)
 	g_render_states[_rs_fog_color] = value;
 }
 
-// Sets which side of the triangles is not drawn: 0 = both are drawn, else the winding of those that are left out. The chip
-// wants to hear front or back, which depends on the front face.
+// Sets which side of the triangles is not drawn: 0 = both are drawn, else the winding of those that are left out. The chip takes front or back
+// instead, and which winding is the front depends on _rs_front_face.
 // @retail 0x3f53d0
 void __stdcall D3DDevice_SetRenderState_CullMode(dword value)
 {
@@ -143,14 +144,15 @@ void __stdcall D3DDevice_SetRenderState_ZEnable(dword value)
 	}
 }
 
-// Returns by what the chip may skip whole blocks of pixels, for NV097_SET_OCCLUDE_ZSTENCIL_EN. Not by depth if a failed stencil test changes the stencil
-// value, because that must happen for the hidden pixels too.
+// Returns by what the chip may skip whole blocks of pixels, for NV097_SET_OCCLUDE_ZSTENCIL_EN. Not by depth if a failed stencil test changes the
+// stencil value, because that must happen for the hidden pixels too.
 __forceinline dword occlude_bits()
 {
 	dword bits = 0;
 	if (g_render_states[_rs_stencil_cull] != 0)
 		bits = k_occlude_by_stencil;
-	if (g_render_states[_rs_occlusion_cull] != 0 && (g_render_states[_rs_stencil] == 0 || g_render_states[_rs_stencil_fail] == NV097_SET_STENCIL_OP_V_KEEP))
+	if (g_render_states[_rs_occlusion_cull] != 0
+		&& (g_render_states[_rs_stencil] == 0 || g_render_states[_rs_stencil_fail] == NV097_SET_STENCIL_OP_V_KEEP))
 		bits |= k_occlude_by_depth;
 	return bits;
 }
@@ -198,14 +200,21 @@ void __stdcall D3DDevice_SetRenderState_TextureFactor(dword value)
 	g_render_states[_rs_texture_factor] = value;
 }
 
+// Returns the width of lines as the chip wants it, in eighths of a pixel of the target. `width` counts pixels of the target.
+__forceinline dword chip_line_width(float width)
+{
+	dword eighths = d3d_float_to_int(width * 8.0f + 0.5f);
+	if (eighths > k_widest_line)
+		eighths = k_widest_line;
+	return eighths;
+}
+
 // Sets the width of lines, a float in the title's pixels. The chip gets eighths of a pixel of the target, at most k_widest_line.
 // @retail 0x3f5730
 void __stdcall D3DDevice_SetRenderState_LineWidth(dword value)
 {
 	s_device *device = g_current_device;
-	dword width = d3d_float_to_int(as_float(value) * device->scale * 8.0f + 0.5f);
-	if (width > k_widest_line)
-		width = k_widest_line;
+	dword width = chip_line_width(as_float(value) * device->scale);
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_LINE_WIDTH), width);
 	device->put = push + 2;
@@ -289,10 +298,10 @@ void __stdcall D3DDevice_SetRenderState_DoNotCullUncompressed(dword value)
 	d3d_send_depth_bits();
 }
 
-// Sets a state below k_first_marked_state whose method the caller knows.
-__forceinline void set_simple(dword state, dword method, dword value)
+// Sets a state below k_first_marked_state whose command header the caller knows.
+__forceinline void set_simple(dword state, dword header, dword value)
 {
-	D3DDevice_SetRenderState_Simple(method, value);
+	D3DDevice_SetRenderState_Simple(header, value);
 	g_render_states[state] = value;
 }
 
@@ -312,7 +321,7 @@ void __stdcall D3DDevice_SetRenderState_ZBias(dword value)
 	g_render_states[_rs_z_bias] = value;
 }
 
-// Sets how many samples the back buffer has for a pixel (a k_samples_ number).
+// Sets how many samples the back buffer has for a pixel (a k_samples_ number); see d3d_update_scale.
 // @retail 0x3f5a60
 void __stdcall D3DDevice_SetRenderState_MultiSampleMode(dword value)
 {
@@ -322,7 +331,7 @@ void __stdcall D3DDevice_SetRenderState_MultiSampleMode(dword value)
 		d3d_update_scale(device, 0);
 }
 
-// Sets how many samples every other render target has for a pixel (a k_samples_ number).
+// Sets how many samples every other render target has for a pixel (a k_samples_ number). A swizzled one always has one, whatever is set.
 // @retail 0x3f5a90
 void __stdcall D3DDevice_SetRenderState_MultiSampleRenderTargetMode(dword value)
 {
@@ -439,11 +448,10 @@ void __stdcall d3d_set_state_texture_programs(dword value)
 	g_render_states[_rs_texture_programs] = value;
 }
 
-// Sets a render state that is one method and one value for the chip; `method` is the whole header. The caller keeps the copy
-// in g_render_states.
+// Sets a render state that is one command with one value. The caller keeps the copy in g_render_states.
 // @asm 0x3f5cf0
 // @retail 0x3f5cf0
-ASSEMBLY void __fastcall D3DDevice_SetRenderState_Simple(dword method, dword value)
+ASSEMBLY void __fastcall D3DDevice_SetRenderState_Simple(dword header, dword value)
 {
 	__asm
 	{
@@ -615,7 +623,7 @@ __forceinline void viewport_origin(const s_device *device, float &x, float &y)
 {
 	x = (float)device->viewport_x * device->scale_x + device->offset_x;
 	y = (float)device->viewport_y * device->scale_y + device->offset_y;
-	if ((device->flags & k_device_samples) && g_render_states[_rs_antialias] != 0)
+	if (is_antialiased(device))
 	{
 		x -= 0.5f;
 		y -= 0.5f;
@@ -644,9 +652,16 @@ void __stdcall d3d_viewport_transform(s_vector4 *offset, s_vector4 *scale)
 	scale->w = 0.0f;
 }
 
+// Calculates the range of depths that is drawn when the depth test goes by w.
+__forceinline void clip_by_w(const s_device *device, float &near_z, float &far_z)
+{
+	near_z = device->inverse_far_w * device->near_w * device->depth_scale;
+	far_z = device->depth_scale;
+}
+
 // Writes the viewport and the range of depths outside of which is clipped, which it calculates if the title has not set one. For programs and
-// transformed vertices the viewport is an offset and a scale (none if the title uses all constants); for the fixed pipeline only an offset, because
-// d3d_update_projection puts the scale into the matrix. Returns the next free place.
+// transformed vertices the viewport is an offset and a scale (nothing if the title does not want them: k_constants_no_viewport); for the fixed
+// pipeline only an offset, because d3d_update_projection puts the scale into the matrix. Returns the next free place.
 // @retail 0x3f6190
 push_dword *__stdcall d3d_push_viewport(s_device *device, push_dword *push)
 {
@@ -654,7 +669,7 @@ push_dword *__stdcall d3d_push_viewport(s_device *device, push_dword *push)
 	{
 		s_vector4 scale, offset;
 		d3d_viewport_transform(&offset, &scale);
-		if (!(device->flags & k_device_own_constants))
+		if (!(device->flags & k_device_no_viewport_constants))
 		{
 			push_vector(push, METHOD(4, NV097_SET_VIEWPORT_OFFSET), &offset.x);
 			push_vector(push + 5, METHOD(4, NV097_SET_VIEWPORT_SCALE), &scale.x);
@@ -664,8 +679,7 @@ push_dword *__stdcall d3d_push_viewport(s_device *device, push_dword *push)
 		{
 			if (g_render_states[_rs_depth_test] == k_depth_test_by_w)
 			{
-				device->program_clip_near = device->inverse_far_w * device->near_w * device->depth_scale;
-				device->program_clip_far = device->depth_scale;
+				clip_by_w(device, device->program_clip_near, device->program_clip_far);
 			}
 			else
 			{
@@ -689,8 +703,7 @@ push_dword *__stdcall d3d_push_viewport(s_device *device, push_dword *push)
 		{
 			if (g_render_states[_rs_depth_test] == k_depth_test_by_w)
 			{
-				device->fixed_clip_near = device->inverse_far_w * device->near_w * device->depth_scale;
-				device->fixed_clip_far = device->depth_scale;
+				clip_by_w(device, device->fixed_clip_near, device->fixed_clip_far);
 			}
 			else
 			{
@@ -708,7 +721,7 @@ push_dword *__stdcall d3d_push_control(push_dword *push, s_device *device)
 {
 	dword mode = NV097_SET_CONTROL0_TEXTURE_PERSPECTIVE | NV097_SET_CONTROL0_STENCIL_WRITE;
 	if (g_render_states[_rs_yuv] != 0)
-		mode = NV097_SET_CONTROL0_CRYCB_TO_RGB | NV097_SET_CONTROL0_TEXTURE_PERSPECTIVE | NV097_SET_CONTROL0_STENCIL_WRITE;
+		mode |= NV097_SET_CONTROL0_CRYCB_TO_RGB;
 	if (g_render_states[_rs_depth_test] == k_depth_test_by_w)
 		mode |= NV097_SET_CONTROL0_Z_PERSPECTIVE;
 	if (device->depth_buffer != 0)
@@ -726,7 +739,7 @@ push_dword *__stdcall d3d_push_control(push_dword *push, s_device *device)
 void __stdcall d3d_send_antialiasing(s_device *device)
 {
 	dword mode = g_render_states[_rs_multisample_mask] << 16 | g_render_states[_rs_sample_alpha];
-	if ((device->flags & k_device_samples) && g_render_states[_rs_antialias] != 0)
+	if (is_antialiased(device))
 		mode |= NV097_SET_ANTI_ALIASING_CONTROL_ENABLE;
 	push_dword *push = begin_push(device);
 	push_1(push, METHOD(1, NV097_SET_ANTI_ALIASING_CONTROL), mode);
@@ -757,8 +770,8 @@ void __stdcall d3d_send_depth_bits()
 	device->put = push + 12;
 }
 
-// Calculates scale and size of the render target anew, after another target, sample mode or back buffer scale, and sends what
-// depends on them. `viewport` may be null, then the old one stays.
+// Calculates scale and size of the render target anew, after another target, sample mode or back buffer scale, and sends what depends on them. Then
+// sets the viewport; with null the old one stays, but even then the scissors are taken away.
 // @retail 0x3f6520
 void __stdcall d3d_update_scale(s_device *device, const s_viewport *viewport)
 {
@@ -823,9 +836,7 @@ void __stdcall d3d_update_scale(s_device *device, const s_viewport *viewport)
 		device->scale = scale;
 		device->detail_bias = g_detail_biases[d3d_float_to_int(scale + scale + 0.5f)];
 		g_changes |= k_changed_textures | k_changed_points;
-		dword line = d3d_float_to_int(as_float(g_render_states[_rs_line_width]) * scale * 8.0f + 0.5f);
-		if (line > k_widest_line)
-			line = k_widest_line;
+		dword line = chip_line_width(as_float(g_render_states[_rs_line_width]) * scale);
 		push_1(push, METHOD(1, NV097_SET_LINE_WIDTH), line);
 		push += 2;
 	}

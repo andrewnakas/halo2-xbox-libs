@@ -6,10 +6,24 @@
 // @flags /O1 /Oi /Ob1 /Gz
 #include "d3d8_miniport.h"
 
-// Switches all units of the chip on, after keeping what was on for s_miniport::stop, and calculates the rates of its three clocks (memory, pixels,
-// core) from their dividers.
+// Reads the settings of a clock from its register and calculates its rate: the divider is in bits 0 to 7, the multiplier in 8 to 15, the shift in 16
+// to 18. With a divider of 0 the rate is 0. `one` is always 1; it is a parameter only for the compiler.
+__forceinline void read_clock(s_miniport *miniport, s_registers *registers, dword offset, dword one, s_clock *clock, dword *rate)
+{
+	dword divider = READ(registers, offset) & 0xff;
+	dword multiplier = REGISTER(registers, offset) >> 8 & 0xff;
+	dword shift = READ(registers, offset) >> 16 & 7;
+	clock->divider = divider;
+	clock->multiplier = multiplier;
+	clock->one = one;
+	clock->shift = shift;
+	*rate = divider != 0 ? miniport->crystal_rate * multiplier / (one << shift) / divider : 0;
+}
+
+// Switches all units of the chip on and calculates the rates of its three clocks: memory, pixels, core. Which units were on before, and which
+// interrupts were allowed, is kept for s_miniport::stop.
 // @retail 0x401c33
-void s_miniport::read_clocks()
+void s_miniport::switch_on_and_read_clocks()
 {
 	s_registers *registers = this->registers;
 	dword value = READ(registers, NV_PMC_ENABLE);
@@ -21,36 +35,15 @@ void s_miniport::read_clocks()
 	s_clock *clocks = (s_clock *)clock_rates + 0;      // two pointers instead of the members, and this first value, only for the registers
 	clocks = (s_clock *)((byte *)this + offsetof(s_miniport, clocks));
 	dword *rates = (dword *)((byte *)this + offsetof(s_miniport, clock_rates));
-	// each of the three registers has the divider in bits 0 to 7, the multiplier in 8 to 15 and the shift in 16 to 18
 	dword one = 1;
-	dword divider = READ(registers, NV_PRAMDAC_MPLL_COEFF) & 0xff;
-	dword multiplier = REGISTER(registers, NV_PRAMDAC_MPLL_COEFF) >> 8 & 0xff;
-	dword shift = READ(registers, NV_PRAMDAC_MPLL_COEFF) >> 16 & 7;
-	clocks[0].divider = divider;
-	clocks[0].multiplier = multiplier;
-	clocks[0].one = one;
-	clocks[0].shift = shift;
-	rates[0] = divider != 0 ? crystal_rate * multiplier / (one << shift) / divider : 0;
-	divider = READ(registers, NV_PRAMDAC_VPLL_COEFF) & 0xff;
-	multiplier = REGISTER(registers, NV_PRAMDAC_VPLL_COEFF) >> 8 & 0xff;
-	shift = READ(registers, NV_PRAMDAC_VPLL_COEFF) >> 16 & 7;
-	clocks[1].divider = divider;
-	clocks[1].multiplier = multiplier;
-	clocks[1].one = one;
-	clocks[1].shift = shift;
-	rates[1] = divider != 0 ? crystal_rate * multiplier / (one << shift) / divider : 0;
-	divider = READ(registers, NV_PRAMDAC_NVPLL_COEFF) & 0xff;
-	multiplier = REGISTER(registers, NV_PRAMDAC_NVPLL_COEFF) >> 8 & 0xff;
-	shift = READ(registers, NV_PRAMDAC_NVPLL_COEFF) >> 16 & 7;
-	clocks[2].divider = divider;
-	clocks[2].multiplier = multiplier;
-	clocks[2].one = one;
-	clocks[2].shift = shift;
-	rates[2] = divider != 0 ? crystal_rate * multiplier / (one << shift) / divider : 0;
+	read_clock(this, registers, NV_PRAMDAC_MPLL_COEFF, one, &clocks[0], &rates[0]);
+	read_clock(this, registers, NV_PRAMDAC_VPLL_COEFF, one, &clocks[1], &rates[1]);
+	read_clock(this, registers, NV_PRAMDAC_NVPLL_COEFF, one, &clocks[2], &rates[2]);
 }
 
-// Claims the chip's instance memory from the kernel, clears it and divides it up: table of handles, state of the channels,
-// objects.
+// Claims the chip's instance memory from the kernel, clears it and divides it up: first the table of handles, then the states of the channels in the
+// queue, then the graphics engine's table of its channels. What is left goes to objects and to the states of the channels in the engine
+// (`next_instance`). Also keeps two settings of the memory controller for s_miniport::stop.
 // @retail 0x401d96
 void s_miniport::claim_instance_memory()
 {
@@ -139,14 +132,15 @@ void s_miniport::clear_context_table()
 		REGISTER(registers, (instance + INSTANCE(NV_PRAMIN)) * 16 + i * 4) = 0;
 }
 
-// Empties the queue's registers.
+// Empties the queue's registers, and chooses its delay and its interrupts: start_fifo and s_miniport::enable_units write these later.
 // @retail 0x401fcb
 void s_miniport::reset_fifo()
 {
 	s_registers *registers = this->registers;
 	fifo_delay = 0xff;
 	field_124 = 0x800000;
-	fifo_interrupts = 0x1111111;
+	fifo_interrupts = NV_PFIFO_INTR_0_CACHE_ERROR | NV_PFIFO_INTR_0_RUNOUT | NV_PFIFO_INTR_0_RUNOUT_OVERFLOW | NV_PFIFO_INTR_0_DMA_PUSHER |
+		NV_PFIFO_INTR_0_DMA_PT | NV_PFIFO_INTR_0_SEMAPHORE | NV_PFIFO_INTR_0_ACQUIRE_TIMEOUT;      // all of them
 	REGISTER(registers, NV_PFIFO_CACHE1_PUT) = 0;
 	REGISTER(registers, NV_PFIFO_CACHE1_GET) = 0;
 	REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUT) = 0;
@@ -195,7 +189,7 @@ void s_miniport::start_graphics()
 	REGISTER(registers, NV_PGRAPH_CHANNEL_CTX_TABLE) = context_table & 0xffff;
 	wait_for_graphics();
 	dword value;
-	for (int i = 0; i < 8; i++)
+	for (int i = 0; i < k_tile_count; i++)
 	{
 		value = REGISTER(registers, NV_PFB_TILE_LIMIT + i * 16);
 		REGISTER(registers, NV_PGRAPH_TILE_LIMIT + i * 16) = value;
@@ -210,7 +204,7 @@ void s_miniport::start_graphics()
 		REGISTER(registers, NV_PGRAPH_RDI_INDEX) = RDI_TILE(i);
 		REGISTER(registers, NV_PGRAPH_RDI_DATA) = value;
 	}
-	for (int i = 0; i < 8; i++)
+	for (int i = 0; i < k_tile_count; i++)
 	{
 		value = REGISTER(registers, NV_PFB_ZCOMP + i * 4);
 		REGISTER(registers, NV_PGRAPH_ZCOMP + i * 4) = value;
@@ -257,7 +251,9 @@ void s_miniport::wait_for_graphics()
 	while (REGISTER(registers, NV_PGRAPH_STATUS) != 0);
 }
 
-// Makes another channel the current one of the graphics engine, k_no_channel for none.
+// Makes another channel the current one of the graphics engine, k_no_channel for none. First the engine writes the state of the old one to instance
+// memory. Meanwhile the queue is kept away from the engine (NV_PGRAPH_FIFO). After a change to a channel this function does not let it in again: its
+// caller handle_graphics does that.
 // @retail 0x4022f7
 void s_miniport::switch_graphics_channel(dword channel)
 {
@@ -300,7 +296,7 @@ void s_miniport::switch_graphics_channel(dword channel)
 	set_register(&REGISTER(registers, k_pgraph_channel_state), REGISTER(registers, k_pgraph_channel_state) & ~0x30000000);
 }
 
-// Lets the engine write the state of its channel to instance memory.
+// Lets the engine write the state of its current channel, which must be `channel`, to instance memory. Does nothing for k_no_channel.
 // @retail 0x402418
 void s_miniport::save_graphics_channel(dword channel)
 {
@@ -352,20 +348,20 @@ void s_miniport::switch_fifo_channel(dword channel)
 	REGISTER(registers, NV_PFIFO_CACHE1_PUSH0) = 0;
 	REGISTER(registers, NV_PFIFO_CACHE1_PULL0) = 0;
 	dword old = READ(registers, NV_PFIFO_CACHE1_PUSH1) & NV_PFIFO_CACHE1_PUSH1_CHID;
-	volatile dword *context = &REGISTER(registers, old * k_fifo_context_size + contexts);
-	context[0] = READ(registers, NV_PFIFO_CACHE1_DMA_PUT);
-	context[1] = READ(registers, NV_PFIFO_CACHE1_DMA_GET);
-	context[2] = READ(registers, NV_PFIFO_CACHE1_REF);
-	context[3] = READ(registers, NV_PFIFO_CACHE1_DMA_INSTANCE);
-	context[4] = READ(registers, NV_PFIFO_CACHE1_DMA_STATE);
-	context[5] = READ(registers, NV_PFIFO_CACHE1_DMA_FETCH);
-	context[6] = READ(registers, NV_PFIFO_CACHE1_ENGINE);
-	context[7] = READ(registers, NV_PFIFO_CACHE1_PULL1);
-	context[8] = READ(registers, NV_PFIFO_CACHE1_ACQUIRE_VALUE);
-	context[9] = READ(registers, NV_PFIFO_CACHE1_ACQUIRE_TIMESTAMP);
-	context[10] = READ(registers, NV_PFIFO_CACHE1_ACQUIRE_TIMEOUT);
-	context[11] = READ(registers, NV_PFIFO_CACHE1_SEMAPHORE);
-	context[12] = READ(registers, NV_PFIFO_CACHE1_DMA_SUBROUTINE);
+	s_fifo_context *context = (s_fifo_context *)&REGISTER(registers, old * k_fifo_context_size + contexts);
+	context->put = READ(registers, NV_PFIFO_CACHE1_DMA_PUT);
+	context->get = READ(registers, NV_PFIFO_CACHE1_DMA_GET);
+	context->reference = READ(registers, NV_PFIFO_CACHE1_REF);
+	context->instance = READ(registers, NV_PFIFO_CACHE1_DMA_INSTANCE);
+	context->state = READ(registers, NV_PFIFO_CACHE1_DMA_STATE);
+	context->fetch = READ(registers, NV_PFIFO_CACHE1_DMA_FETCH);
+	context->engine = READ(registers, NV_PFIFO_CACHE1_ENGINE);
+	context->pull = READ(registers, NV_PFIFO_CACHE1_PULL1);
+	context->acquire_value = READ(registers, NV_PFIFO_CACHE1_ACQUIRE_VALUE);
+	context->acquire_time = READ(registers, NV_PFIFO_CACHE1_ACQUIRE_TIMESTAMP);
+	context->acquire_timeout = READ(registers, NV_PFIFO_CACHE1_ACQUIRE_TIMEOUT);
+	context->semaphore = READ(registers, NV_PFIFO_CACHE1_SEMAPHORE);
+	context->subroutine = READ(registers, NV_PFIFO_CACHE1_DMA_SUBROUTINE);
 	if (READ(registers, NV_PFIFO_CACHE1_PUSH1) & NV_PFIFO_CACHE1_PUSH1_MODE_DMA)
 	{
 		dword pending = READ(registers, NV_PFIFO_DMA);      // a bit for each channel that has still something to read
@@ -378,20 +374,20 @@ void s_miniport::switch_fifo_channel(dword channel)
 	dword bit = 1 << channel;
 	if ((dma_channels & bit) && channel != k_queue_no_channel)
 		set_register(&REGISTER(registers, NV_PFIFO_CACHE1_PUSH1), READ(registers, NV_PFIFO_CACHE1_PUSH1) | NV_PFIFO_CACHE1_PUSH1_MODE_DMA);
-	context = &REGISTER(registers, channel * k_fifo_context_size + contexts);
-	REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUT) = READ(context, 0);
-	REGISTER(registers, NV_PFIFO_CACHE1_DMA_GET) = READ(context, 0x4);
-	REGISTER(registers, NV_PFIFO_CACHE1_REF) = READ(context, 0x8);
-	REGISTER(registers, NV_PFIFO_CACHE1_DMA_INSTANCE) = READ(context, 0xc);
-	REGISTER(registers, NV_PFIFO_CACHE1_DMA_STATE) = READ(context, 0x10);
-	REGISTER(registers, NV_PFIFO_CACHE1_DMA_FETCH) = READ(context, 0x14);
-	REGISTER(registers, NV_PFIFO_CACHE1_ENGINE) = READ(context, 0x18);
-	REGISTER(registers, NV_PFIFO_CACHE1_PULL1) = READ(context, 0x1c);
-	REGISTER(registers, NV_PFIFO_CACHE1_ACQUIRE_VALUE) = READ(context, 0x20);
-	REGISTER(registers, NV_PFIFO_CACHE1_ACQUIRE_TIMESTAMP) = READ(context, 0x24);
-	REGISTER(registers, NV_PFIFO_CACHE1_ACQUIRE_TIMEOUT) = READ(context, 0x28);
-	REGISTER(registers, NV_PFIFO_CACHE1_SEMAPHORE) = READ(context, 0x2c);
-	REGISTER(registers, NV_PFIFO_CACHE1_DMA_SUBROUTINE) = READ(context, 0x30);
+	context = (s_fifo_context *)&REGISTER(registers, channel * k_fifo_context_size + contexts);
+	REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUT) = READ(&context->put, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_DMA_GET) = READ(&context->get, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_REF) = READ(&context->reference, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_DMA_INSTANCE) = READ(&context->instance, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_DMA_STATE) = READ(&context->state, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_DMA_FETCH) = READ(&context->fetch, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_ENGINE) = READ(&context->engine, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_PULL1) = READ(&context->pull, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_ACQUIRE_VALUE) = READ(&context->acquire_value, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_ACQUIRE_TIMESTAMP) = READ(&context->acquire_time, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_ACQUIRE_TIMEOUT) = READ(&context->acquire_timeout, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_SEMAPHORE) = READ(&context->semaphore, 0);
+	REGISTER(registers, NV_PFIFO_CACHE1_DMA_SUBROUTINE) = READ(&context->subroutine, 0);
 	if ((dma_channels & (1 << channel)) && channel != k_queue_no_channel)
 		REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUSH) = 1;
 	REGISTER(registers, NV_PFIFO_TIMESLICE) = 0x1fffff;
@@ -400,8 +396,9 @@ void s_miniport::switch_fifo_channel(dword channel)
 	REGISTER(registers, NV_PFIFO_CACHES) = caches;
 }
 
-// Sets the queue up for the channel `channel_number`, which reads the push buffer that `object` describes. The first three say how it fetches from
-// memory: at most `requests` at a time, of `size` bytes each, as soon as `trigger` bytes are free in the queue.
+// Opens the channel `channel_number`. Clears its state in the graphics engine and enters that into the engine's table; then lets the queue read the
+// push buffer that `object` describes. The first three parameters say how it fetches from memory: at most `requests` at a time, of `size` bytes each,
+// as soon as `trigger` bytes are free in the queue.
 // @retail 0x4026ce
 void s_miniport::open_fifo_channel(dword requests, dword trigger, dword size, s_graphics_object *object)
 {
@@ -416,8 +413,8 @@ void s_miniport::open_fifo_channel(dword requests, dword trigger, dword size, s_
 	dword place = channel * k_fifo_context_size + fifo_contexts;
 	for (i = 0; i < k_fifo_context_size / 4; i++)
 		REGISTER(registers, place + i * 4) = 0;
-	volatile dword *context = &REGISTER(registers, place);
-	context[3] = object->instance;      // NV_PFIFO_CACHE1_DMA_INSTANCE, see switch_fifo_channel
+	s_fifo_context *context = (s_fifo_context *)&REGISTER(registers, place);
+	context->instance = object->instance;
 	// the chip wants the trigger in units of 8 bytes and the size in units of 32, both - 1
 	if (trigger < 8)
 		trigger = 8;
@@ -432,7 +429,7 @@ void s_miniport::open_fifo_channel(dword requests, dword trigger, dword size, s_
 	if (requests > 15)
 		requests = 15;
 	dword control = (((requests & 0x1f) << 3 | size & 7) << 10 | trigger & 0x1f) << 3;
-	context[5] = control;      // NV_PFIFO_CACHE1_DMA_FETCH
+	context->fetch = control;
 	dword bit = 1 << channel;
 	dma_channels |= bit;
 	REGISTER(registers, NV_PFIFO_MODE) = dma_channels;
@@ -466,15 +463,18 @@ void s_miniport::enter_handle(dword channel, dword instance, dword hash, dword h
 	REGISTER(registers, offset + 4) = ((channel | 0xffffff80) << 8 | engine) << 16 | instance & 0xffff;      // 0x80 becomes k_handle_valid
 }
 
-// a word of the channel's state in the chip's instance memory
+// for fill_graphics_context: a dword of the channel's state in the chip's instance memory, and a write to the one at `next`, which moves on
 #define WORD(n) (((volatile dword *)registers)[(instance + INSTANCE(NV_PRAMIN)) * 4 + (n)])
+#define NEXT(value) WORD(next++) = value
 
-// Writes the state in which the graphics engine starts a channel into instance memory. The numbers are data, and for most words it is not known
-// what they stand for. The byte offsets of the parts, by which one can find a word:
-//   0x33c   single values, then from 0x62c on blocks of zeros
-//   0x1a9c  the vertex programs, 136 instructions of four dwords: known by their shape, as the next part
-//   0x231c  the 192 vertex constants, of which some get values at the end
-//   0x2f1c  the rest, up to 0x369c; some words get values at the end
+// Writes the state in which the graphics engine starts a channel into instance memory. The numbers are data; what most of them stand for is not
+// known. `next` counts dwords from the start of the state, the remarks at the ends of the lines count bytes. The parts are
+//   0x33c   single values
+//   0x62c   blocks of zeros
+//   0x1a9c  the vertex programs: 136 instructions of four dwords, all the same. The shape tells what it is, as in the next part
+//   0x231c  the 192 vertex constants of four floats each
+//   0x2f1c  the rest; the last dword is at 0x369c
+// At first the last two parts are filled with zeros; then the function goes back and gives some of their words other values.
 // @retail 0x402898
 void s_miniport::fill_graphics_context()
 {
@@ -484,299 +484,140 @@ void s_miniport::fill_graphics_context()
 	dword next;
 	set_register(&WORD(0), WORD(0) | 1);
 	next = 0x33c / 4;
-	WORD(next++) = 0xffff0000;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0xfff0000;
-	WORD(next++) = 0xfff0000;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0x101;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0x111;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0x44400000;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0x30303;
-	WORD(next++) = 0x30303;
-	WORD(next++) = 0x30303;
-	WORD(next++) = 0x30303;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0x80000;
-	WORD(next++) = 0x80000;
-	WORD(next++) = 0x80000;
-	WORD(next++) = 0x80000;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0x1012000;
-	WORD(next++) = 0x1012000;
-	WORD(next++) = 0x1012000;
-	WORD(next++) = 0x1012000;
-	WORD(next++) = 0x105b8;
-	WORD(next++) = 0x105b8;
-	WORD(next++) = 0x105b8;
-	WORD(next++) = 0x105b8;
-	WORD(next++) = 0x80008;
-	WORD(next++) = 0x80008;
-	WORD(next++) = 0x80008;
-	WORD(next++) = 0x80008;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	for (i = 0; i < 8; i++)
-		WORD(next++) = 0x7ff0000;
-	for (i = 0; i < 8; i++)
-		WORD(next++) = 0x7ff0000;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0x4b7fffff;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 1;
-	WORD(next++) = 0;
-	WORD(next++) = 0x4000;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 1;
-	WORD(next++) = 0;
-	WORD(next++) = 0x40000;
-	WORD(next++) = 0x10000;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	for (i = 0; i < 35; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 29; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 29; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 29; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 2; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 128; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 128; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 128; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 128; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 192; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 480; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 136; i++)
+	NEXT(0xffff0000);      // 0x33c
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x340
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x350
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x360
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x370
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x380
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x390
+	NEXT(0xfff0000); NEXT(0xfff0000); NEXT(0); NEXT(0);      // 0x3a0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x3b0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x3c0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x3d0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x3e0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x3f0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x400
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x410
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x420
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x430
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x440
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x450
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x460
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0x101);      // 0x470
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x480
+	NEXT(0x111); NEXT(0); NEXT(0); NEXT(0);      // 0x490
+	NEXT(0); NEXT(0); NEXT(0x44400000); NEXT(0);      // 0x4a0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x4b0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x4c0
+	NEXT(0); NEXT(0x30303); NEXT(0x30303); NEXT(0x30303);      // 0x4d0
+	NEXT(0x30303); NEXT(0); NEXT(0); NEXT(0);      // 0x4e0
+	NEXT(0); NEXT(0x80000); NEXT(0x80000); NEXT(0x80000);      // 0x4f0
+	NEXT(0x80000); NEXT(0); NEXT(0); NEXT(0x1012000);      // 0x500
+	NEXT(0x1012000); NEXT(0x1012000); NEXT(0x1012000); NEXT(0x105b8);      // 0x510
+	NEXT(0x105b8); NEXT(0x105b8); NEXT(0x105b8); NEXT(0x80008);      // 0x520
+	NEXT(0x80008); NEXT(0x80008); NEXT(0x80008); NEXT(0);      // 0x530
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x540
+	NEXT(0); NEXT(0); NEXT(0);      // 0x550
+	for (i = 0; i < 8; i++)      // 0x55c
+		NEXT(0x7ff0000);
+	for (i = 0; i < 8; i++)      // 0x57c
+		NEXT(0x7ff0000);
+	NEXT(0);      // 0x59c
+	NEXT(0); NEXT(0x4b7fffff); NEXT(0); NEXT(0);      // 0x5a0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x5b0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x5c0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x5d0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x5e0
+	NEXT(0); NEXT(0); NEXT(0); NEXT(1);      // 0x5f0
+	NEXT(0); NEXT(0x4000); NEXT(0); NEXT(0);      // 0x600
+	NEXT(1); NEXT(0); NEXT(0x40000); NEXT(0x10000);      // 0x610
+	NEXT(0); NEXT(0); NEXT(0);      // 0x620
+	for (i = 0; i < 35; i++)      // 0x62c
+		NEXT(0);
+	for (i = 0; i < 29; i++)      // 0x6b8
+		NEXT(0);
+	for (i = 0; i < 29; i++)      // 0x72c
+		NEXT(0);
+	for (i = 0; i < 29; i++)      // 0x7a0
+		NEXT(0);
+	for (i = 0; i < 2; i++)      // 0x814
+		NEXT(0);
+	for (i = 0; i < 128; i++)      // 0x81c
+		NEXT(0);
+	for (i = 0; i < 128; i++)      // 0xa1c
+		NEXT(0);
+	for (i = 0; i < 128; i++)      // 0xc1c
+		NEXT(0);
+	for (i = 0; i < 128; i++)      // 0xe1c
+		NEXT(0);
+	for (i = 0; i < 192; i++)      // 0x101c
+		NEXT(0);
+	for (i = 0; i < 480; i++)      // 0x131c
+		NEXT(0);
+	for (i = 0; i < 136; i++)      // 0x1a9c: vertex programs
 	{
-		WORD(next++) = 0x10700ff9;
-		WORD(next++) = 0x436086c;
-		WORD(next++) = 0xc001b;
-		WORD(next++) = 0;
+		NEXT(0x10700ff9); NEXT(0x436086c); NEXT(0xc001b); NEXT(0);
 	}
 	dword vertex_constants = next;
-	for (i = 0; i < 768; i++)
-		WORD(next++) = 0;
-	dword part_b = next;
-	for (i = 0; i < 104; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 208; i++)
-		WORD(next++) = 0;
-	dword part_d = next;
-	for (i = 0; i < 4; i++)
-		WORD(next++) = 0;
-	dword part_e = next;
-	for (i = 0; i < 20; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 15; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 14; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 68; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 32; i++)
-		WORD(next++) = 0;
-	for (i = 0; i < 15; i++)
-		WORD(next++) = 0;
-	WORD(next) = 0;
+	for (i = 0; i < 192 * 4; i++)      // 0x231c: vertex constants
+		NEXT(0);
+	dword block_2f1c = next;
+	for (i = 0; i < 104; i++)      // 0x2f1c
+		NEXT(0);
+	for (i = 0; i < 208; i++)      // 0x30bc
+		NEXT(0);
+	dword block_33fc = next;
+	for (i = 0; i < 4; i++)      // 0x33fc
+		NEXT(0);
+	dword block_340c = next;
+	for (i = 0; i < 20; i++)      // 0x340c
+		NEXT(0);
+	for (i = 0; i < 15; i++)      // 0x345c
+		NEXT(0);
+	for (i = 0; i < 14; i++)      // 0x3498
+		NEXT(0);
+	for (i = 0; i < 68; i++)      // 0x34d0
+		NEXT(0);
+	for (i = 0; i < 32; i++)      // 0x35e0
+		NEXT(0);
+	for (i = 0; i < 15; i++)      // 0x3660
+		NEXT(0);
+	WORD(next) = 0;      // 0x369c, the last one
+
+	// back to the vertex constants
 	next = vertex_constants + 56 * 4;      // constant 56 = 1, 0, 0, 0 as floats
-	WORD(next++) = 0x3f800000;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
+	NEXT(0x3f800000); NEXT(0); NEXT(0); NEXT(0);
 	next = vertex_constants + 60 * 4;      // 60 = 2, 1, 0.5, 0
-	WORD(next++) = 0x40000000;
-	WORD(next++) = 0x3f800000;
-	WORD(next++) = 0x3f000000;
-	WORD(next++) = 0;
+	NEXT(0x40000000); NEXT(0x3f800000); NEXT(0x3f000000); NEXT(0);
 	next = vertex_constants + 61 * 4;      // 61 = 2, 1, 0, -1
-	WORD(next++) = 0x40000000;
-	WORD(next++) = 0x3f800000;
-	WORD(next++) = 0;
-	WORD(next++) = 0xbf800000;
+	NEXT(0x40000000); NEXT(0x3f800000); NEXT(0); NEXT(0xbf800000);
 	next = vertex_constants + 62 * 4;      // 62 = 0, -1, 0, 0
-	WORD(next++) = 0;
-	WORD(next++) = 0xbf800000;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
+	NEXT(0); NEXT(0xbf800000); NEXT(0); NEXT(0);
 	next = vertex_constants + 57 * 4;      // 57 = 0, 1, 0, 0
-	WORD(next++) = 0;
-	WORD(next++) = 0x3f800000;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
+	NEXT(0); NEXT(0x3f800000); NEXT(0); NEXT(0);
 	next = vertex_constants + 63 * 4;      // 63 = 0, 0, 0, 0
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	next = part_b + 0x58;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	next = part_b + 0x40;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0xfe000;
-	WORD(next++) = 0;
-	next = part_b + 0x44;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	next = part_b + 0x4c;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	next = part_b + 0x60;
-	WORD(next++) = 0;
-	WORD(next++) = 0x3f8;
-	WORD(next++) = 0;
-	WORD(next++) = 0;
-	WORD(part_d + 1) = 0x2fe000;
-	set_register(&WORD(part_e + 4), 0x1c527c);
-	set_register(&WORD(part_e + 5), 0x1c527c);
-	set_register(&WORD(part_e + 6), 0x1c527c);
-	set_register(&WORD(part_e + 7), 0x1c527c);
-	set_register(&WORD(part_e + 8), 0x1c527c);
-	set_register(&WORD(part_e + 9), 0x1c527c);
-	set_register(&WORD(part_e + 10), 0x1c527c);
-	set_register(&WORD(part_e + 11), 0x1c527c);
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);
+
+	// and to single words behind them
+	next = block_2f1c + 0x58;      // 0x307c
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);
+	next = block_2f1c + 0x40;      // 0x301c
+	NEXT(0); NEXT(0); NEXT(0xfe000); NEXT(0);
+	next = block_2f1c + 0x44;      // 0x302c
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);
+	next = block_2f1c + 0x4c;      // 0x304c
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0);
+	next = block_2f1c + 0x60;      // 0x309c
+	NEXT(0); NEXT(0x3f8); NEXT(0); NEXT(0);
+	WORD(block_33fc + 1) = 0x2fe000;      // 0x3400
+	set_register(&WORD(block_340c + 4), 0x1c527c);      // 0x341c
+	set_register(&WORD(block_340c + 5), 0x1c527c);      // 0x3420
+	set_register(&WORD(block_340c + 6), 0x1c527c);      // 0x3424
+	set_register(&WORD(block_340c + 7), 0x1c527c);      // 0x3428
+	set_register(&WORD(block_340c + 8), 0x1c527c);      // 0x342c
+	set_register(&WORD(block_340c + 9), 0x1c527c);      // 0x3430
+	set_register(&WORD(block_340c + 10), 0x1c527c);      // 0x3434
+	set_register(&WORD(block_340c + 11), 0x1c527c);      // 0x3438
 }
 

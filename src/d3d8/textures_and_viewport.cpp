@@ -47,10 +47,11 @@ void __stdcall d3d_set_stage_state(dword stage, dword state, dword value);
 #define k_largest_pitch 0x1fc0      // .. or in one line, if that is not longer than this
 
 // Copies `count` rectangles from one surface to another of the same format; 0 counts as 1. Without rectangles the whole surface is copied, without
-// points each rectangle goes to the place that it came from. Surfaces that are not stored line by line are always copied whole, as bytes.
-// As in the original: a whole surface of more than k_largest_pitch bytes loses what is left over after its last full line of k_copy_pitch bytes. If
-// a surface is copied whole, the title's rectangles, though const, are overwritten, and without points one that did not begin at 0, 0 still moves
-// the place where the copy goes.
+// points each rectangle goes to the place that it came from. A swizzled or compressed surface is always copied whole, in lines that have
+// nothing to do with its pixels.
+// As in the original: if such a surface has more than k_largest_pitch bytes, what is left over after its last full line of k_copy_pitch bytes is not
+// copied. And the title's rectangles, though const, are overwritten then; without points one that did not begin at 0, 0 still moves the place where
+// the copy goes.
 // @retail 0x3f7ca0
 void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectangles, dword count, s_surface *target, const s_point *points)
 {
@@ -59,8 +60,8 @@ void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectang
 	dword bytes = (properties & k_property_bits) >> 3;      // of a pixel
 	dword source_pitch = d3d_surface_pitch(source);
 	dword target_pitch = d3d_surface_pitch(target);
-	dword whole;      // is it swizzled or compressed? 0xd is the number before k_format_dxt3
-	if ((properties & k_property_swizzled) || format == k_format_dxt1 || format > 0xd && format <= k_format_dxt5)
+	dword whole;      // is it swizzled or compressed? `> k_format_dxt3 - 1` and not `>= k_format_dxt3` only for the compiler
+	if ((properties & k_property_swizzled) || format == k_format_dxt1 || format > k_format_dxt3 - 1 && format <= k_format_dxt5)
 		whole = 1;
 	else
 		whole = 0;
@@ -69,7 +70,7 @@ void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectang
 	if (count == 0)
 		count = 1;
 	dword width, height;
-	// a whole surface becomes a rectangle of `height` lines, `width` pixels each: bytes, if the title has not chosen a format for copies
+	// a whole surface becomes a rectangle of `height` lines of `width` pixels. If the title has not chosen a format for copies, each byte is a pixel
 	if (whole)
 	{
 		dword size = d3d_first_level_size(source);
@@ -300,10 +301,10 @@ void __stdcall D3DDevice_SetTexture(dword stage, s_surface *texture)
 	dword format = texture->format & k_kind_header_bits;
 	if (device->texture_kinds[stage] != (texture->format & k_kind_header_bits))
 	{
-		if (format & k_kind_linear_depth_bit)
+		if (format & k_kind_maybe_depth)
 		{
 			dword code = texture->format & k_header_format;
-			format &= ~k_kind_linear_depth_bit;
+			format &= ~k_kind_maybe_depth;
 			if (code >= k_format_d24s8 << 8 && code <= k_format_linear_f16 << 8)
 				format |= k_kind_depth;
 		}
@@ -368,7 +369,7 @@ HRESULT __stdcall D3DDevice_EndVisibilityTest(dword index)
 	if (report == 0)
 		return k_error_no_memory;
 	s_device *device = g_current_device;
-	report->time_low = device->time;       // the chip overwrites it; until then the fence behind which the result comes
+	report->time_low = device->time;       // until the chip writes the time there: the number of the next fence, before which the result comes
 	push_dword *push = begin_push(device);
 	push_2(push, METHOD(2, NV097_SET_ZPASS_PIXEL_COUNT_ENABLE), 0, (dword)report & k_physical_bits | k_get_report_pixel_count);
 	device->put = push + 3;
@@ -376,9 +377,9 @@ HRESULT __stdcall D3DDevice_EndVisibilityTest(dword index)
 }
 
 // Gives the pixels that a test has counted, and the chip's time in nanoseconds. If the chip is not that far,
-// k_error_test_not_finished is returned; if no fence was set since the end of the test, one is set, and the chip is told of it. The test must have been
-// ended before: if no memory was taken for this number, the function reads at an address near 0. `time` gets two dwords, the low one first; it may
-// be null.
+// k_error_test_not_finished is returned; if no fence was set since the end of the test, one is set, and the chip is told of it. The test must have
+// been ended before: if no memory was taken for this number, the function reads at an address near 0. `time` gets two dwords, the low one first; it
+// may be null.
 // @retail 0x3f8630
 HRESULT __stdcall D3DDevice_GetVisibilityTestResult(dword index, dword *pixels, dword *time)
 {
@@ -486,16 +487,16 @@ done:
 // @retail 0x3f8a50
 s_surface *__stdcall d3d_create_picture(dword width, dword height, dword format)
 {
-	// from here on `height` and `width` hold the two words of the header, as in the original
-	dword size = d3d_make_format(width, height, 1, 1, format, 0, 0, 0, &height, &width);
+	dword header_format, header_size;
+	dword size = d3d_make_format(width, height, 1, 1, format, 0, 0, 0, &header_format, &header_size);
 	s_surface *surface = (s_surface *)MmAllocateContiguousMemoryEx(size + k_picture_header, 0, k_highest_address, k_picture_header,
 		PAGE_READWRITE | PAGE_WRITECOMBINE);
 	if (surface == 0)
 		return 0;
 	surface->data = (dword)((byte *)surface + k_picture_header) & k_physical_bits;
 	surface->common = k_resource_own_picture | k_resource_allocated | k_type_surface | 1;
-	surface->format = height;
-	surface->size = width;
+	surface->format = header_format;
+	surface->size = header_size;
 	surface->parent = 0;
 	surface->lock = 0;
 	return surface;
@@ -583,8 +584,8 @@ struct s_gamma { byte values[k_gamma_bytes]; };
 CHECK_SIZE(s_gamma, 0x300);
 
 // Tells a debugger about the device: a render state, a texture stage state, a palette or a pointer, by number. The answer is one dword, of a tile
-// an s_tile, of the gamma table k_gamma_bytes bytes, of a palette the number of colors and the colors. Returns E_INVALIDARG for questions that it does not
-// know; the number of a render state is not checked.
+// an s_tile, of the gamma table k_gamma_bytes bytes, of a palette the number of colors and the colors; _question_finish has none. Returns
+// E_INVALIDARG for questions that it does not know; the number of a render state is not checked.
 // @retail 0x3f8d20
 HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 {

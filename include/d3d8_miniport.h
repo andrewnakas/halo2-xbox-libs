@@ -25,7 +25,7 @@
 #define NV_PBUS_PCI_NV_2 0x1808               // revision
 #define k_pbus_pci_latency 0x180c               // in its second byte how long the chip may keep the bus
 #define k_pbus_pci_rom 0x1830                   // address of the chip's ROM, 0 = none
-#define k_pbus_pci_own 0x184c                   // the chip's own; what it does is not known. s_miniport::start reaches it through the bus as k_pci_own
+#define k_pbus_pci_own 0x184c                   // the chip's own; what it does is not known. s_miniport::start uses its PCI number, k_pci_own
 #define k_pci_own (k_pbus_pci_own - NV_PBUS_PCI_NV_0)
 #define NV_PFIFO_DELAY_0 0x2040
 #define NV_PFIFO_DMA_TIMESLICE 0x2044
@@ -141,7 +141,10 @@
 #define NV_PMC_ENABLE_PGRAPH 0x1000
 #define NV_PFIFO_RAMHT_SEARCH_128 0x3000000
 #define NV_PFIFO_INTR_0_CACHE_ERROR 1
+#define NV_PFIFO_INTR_0_RUNOUT 0x10
+#define NV_PFIFO_INTR_0_RUNOUT_OVERFLOW 0x100
 #define NV_PFIFO_INTR_0_DMA_PUSHER 0x1000
+#define NV_PFIFO_INTR_0_DMA_PT 0x10000
 #define NV_PFIFO_INTR_0_SEMAPHORE 0x100000
 #define NV_PFIFO_INTR_0_ACQUIRE_TIMEOUT 0x1000000
 #define NV_PFIFO_CACHE1_PUSH1_CHID 0x1f
@@ -162,7 +165,8 @@
 #define NV_PGRAPH_CTX_CONTROL_CHID 0x10000    // it has a channel
 #define NV_PGRAPH_CTX_CONTROL_TIME 0x100
 
-// a register of the engine without a public name: this value goes in when the engine has no channel, and two other bits are taken out when it gets one
+// a register of the engine without a public name: this value goes in when the engine has no channel, and two other bits are taken out when it gets
+// one
 #define k_pgraph_channel_state 0x400764
 #define k_channel_state_none 0x8000000
 
@@ -227,8 +231,26 @@
 #define INSTANCE(bytes) ((bytes) >> 4)        // instance memory is counted in 16 bytes
 #define k_engine_graphics 1                     // `engine` of an object: the graphics engine, or 0 for memory objects
 #define k_handle_table_size 0x1000              // bytes: 512 entries of 8
-#define k_fifo_context_size 64                  // bytes: the state of a channel in the queue, see switch_fifo_channel
+#define k_fifo_context_size 64                  // bytes of an s_fifo_context
 #define k_fifo_channels 2                       // for so many channels there is room: 0, and k_queue_no_channel
+
+// The state of a channel in the queue, as the chip keeps it in instance memory while another channel has the queue: the NV_PFIFO_CACHE1_ registers of
+// these names, see s_miniport::switch_fifo_channel
+struct s_fifo_context
+{
+	volatile dword put, get;               // DMA_PUT and DMA_GET: how far the push buffer is written and read
+	volatile dword reference;              // REF
+	volatile dword instance;               // DMA_INSTANCE: the memory object of the push buffer, address in instance memory / 16
+	volatile dword state;                  // DMA_STATE: the command that is being read
+	volatile dword fetch;                  // DMA_FETCH, see s_miniport::open_fifo_channel
+	volatile dword engine;
+	volatile dword pull;                   // PULL1
+	volatile dword acquire_value, acquire_time, acquire_timeout;      // ACQUIRE_VALUE, .._TIMESTAMP, .._TIMEOUT
+	volatile dword semaphore;
+	volatile dword subroutine;             // DMA_SUBROUTINE
+	dword unknown_34[3];
+};
+CHECK_SIZE(s_fifo_context, k_fifo_context_size);
 
 // the second dword of an entry in the table of handles: channel in the bits from 24 on, engine from 16 on, then the address of the object / 16
 #define k_handle_valid 0x80000000
@@ -283,7 +305,7 @@ __forceinline qword chip_time(s_registers *registers)
 }
 
 extern dword g_video_settings;     // what the kernel says about cable, region and allowed modes (k_mode_ bits), 0 = not asked yet
-extern dword g_shown_picture;      // the address of the picture that the display shows
+extern dword g_shown_picture;      // the address of the last picture that show_picture got; for a second half picture the display begins above it
 
 // Waits until the chip has emptied its queue. Calls the functions for interrupts itself meanwhile, because the chip may need them to go on.
 __forceinline void drain(s_miniport *miniport, s_registers *registers)

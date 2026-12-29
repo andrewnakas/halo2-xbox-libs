@@ -4639,7 +4639,7 @@ address	name	file	former file
 0x401230	d3d_film_frame	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x4015e0	d3d_film_before_swap	d3d8/d3d8.cpp	d3d8/401230.cpp
 0x401690	d3d_film_after_swap	d3d8/d3d8.cpp	d3d8/d3d8.cpp
-0x401c33	s_miniport::read_clocks	d3d8/d3d8.cpp	d3d8/d3d8.cpp
+0x401c33	s_miniport::switch_on_and_read_clocks	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x401d96	s_miniport::claim_instance_memory	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x401e96	s_miniport::start_display	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x401f65	s_miniport::reset_overlay	d3d8/d3d8.cpp	d3d8/d3d8.cpp
