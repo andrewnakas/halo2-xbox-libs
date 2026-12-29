@@ -4516,13 +4516,13 @@ address	name	file	former file
 0x3f8c70	D3DDevice_SetSoftDisplayFilter	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x3f8cc0	D3DDevice_SetStipple	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x3f8d20	d3d_answer_question	d3d8/d3d8.cpp	d3d8/d3d8.cpp
-0x3f8f60	d3d_set_quad_states	d3d8/d3d8.cpp	d3d8/d3d8.cpp
+0x3f8f60	d3d_set_picture_states	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x3f90f0	d3d_save_states	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x3f91d0	d3d_restore_states	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x3f9450	d3d_target_front_buffer	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x3f94a0	d3d_save_targets	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x3f9580	d3d_restore_targets	d3d8/d3d8.cpp	d3d8/d3d8.cpp
-0x3f9620	d3d_draw_screen_quad	d3d8/d3d8.cpp	d3d8/d3d8.cpp
+0x3f9620	d3d_draw_picture	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x3f98b0	d3d_flip_command	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x3f98f0	d3d_swap_by_copy	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x3f9a70	d3d_swap_by_flip	d3d8/d3d8.cpp	d3d8/d3d8.cpp
@@ -4639,7 +4639,7 @@ address	name	file	former file
 0x401230	d3d_film_frame	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x4015e0	d3d_film_before_swap	d3d8/d3d8.cpp	d3d8/401230.cpp
 0x401690	d3d_film_after_swap	d3d8/d3d8.cpp	d3d8/d3d8.cpp
-0x401c33	s_miniport::read_clocks	d3d8/d3d8.cpp	d3d8/d3d8.cpp
+0x401c33	s_miniport::switch_on_and_read_clocks	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x401d96	s_miniport::claim_instance_memory	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x401e96	s_miniport::start_display	d3d8/d3d8.cpp	d3d8/d3d8.cpp
 0x401f65	s_miniport::reset_overlay	d3d8/d3d8.cpp	d3d8/d3d8.cpp

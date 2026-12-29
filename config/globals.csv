@@ -129,14 +129,14 @@ address,name,what it holds
 403af8,g_render_state_functions,the functions of the render states from 136 on
 403b88,g_whole_viewport,larger than any target; D3DDevice_SetViewport cuts it
 403ca0,g_fixed_pipeline_constants,the vertex constants 60 to 62 for the fixed pipeline
-403cd0,g_pass_through_program,vertex program for transformed vertices with fog
-403d90,g_pass_through_program_affine,the same if the projection leaves w alone
-403e40,g_pass_through_program_no_fog,the same without fog
+403cd0,g_pass_through_program,vertex program for vertices in screen coordinates; its fog goes by w
+403d90,g_pass_through_program_affine,the same for a projection that leaves w alone; its fog goes by the depth
+403e40,g_pass_through_program_vertex_fog,the same with the fog in the alpha of the specular color
 403f00,g_coordinate_counts,the number of texture coordinates for each code in a vertex format
 403f10,g_changes_of_matrices,the CHANGED_ bits of each matrix
-403f38,g_quad_stage_states,texture stage states for them
-403f90,g_quad_render_states,render states for the library's own rectangles
-404030,g_quad_program,vertex program for them
+403f38,g_picture_stage_states,the states of texture stage 0 for that
+403f90,g_picture_render_states,the render states with which the library draws a picture itself
+404030,g_picture_program,the vertex program for that; two instructions
 404050,g_palette_sizes,bytes of a palette of each size
 404060,g_first_stage_states,
 404080,g_first_render_states,from number 57 on
@@ -464,7 +464,7 @@ address,name,what it holds
 43e59c,g_dispatch_zero,0.0
 43e5e8,g_changes_of_stage_states,the CHANGED_ bits of each texture stage state below 22
 43e640,g_changes_of_render_states,the CHANGED_ bits of each render state from 92 to 135
-43e6f0,g_render_state_methods,the method of each render state below 92
+43e6f0,g_render_state_headers,the command header of each render state below 92
 450fa0,g_simulation_entity_slayer_globals_methods,virtual functions of g_simulation_entity_slayer_globals
 451058,g_simulation_entity_ctf_globals_methods,virtual functions of g_simulation_entity_ctf_globals
 451188,g_simulation_entity_oddball_globals_methods,virtual functions of g_simulation_entity_oddball_globals

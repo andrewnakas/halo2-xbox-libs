@@ -5,24 +5,16 @@
 #include "layout_checks.h"
 
 extern "C" int __cdecl _vsnprintf(char *text, size_t size, const char *format, char *arguments);
-void __cdecl function_36d1e2(const char *text);      // the kernel's DbgPrint
-
-struct s_patch
-{
-	dword target;             // the address in the push buffer to which the recorded commands return, and k_patch_ bits
-	long next;                // another one, 0 or -1 = none
-	dword *place;             // the end of the recorded commands
-	dword *data;              // blocks: bytes, offset, contents; bytes 0xffffffff ends them
-	byte *base;               // to which the offsets count
-};
-CHECK_SIZE(s_patch, 0x14);
+#define DbgPrint function_36d1e2                // the jump to the kernel's function
+void __cdecl DbgPrint(const char *text);
 
 #define k_patch_has_data 0x20000000
 #define k_patch_waiting 0x40000000              // has been ordered and not been done yet
 #define k_patch_kept 0x80000000                 // is used again
+#define k_end_of_patch_data 0xffffffff          // in place of the bytes of the next block
 
-// Repairs recorded push buffers that are run from the push buffer: writes the jump back to its caller, and data that the title
-// has changed.
+// Repairs a chain of recorded push buffers before they run again: writes at the end of each the jump back to where it is called from, and into it the
+// data that the title has changed. Takes the chain apart; those with k_patch_kept do not count as waiting any more.
 // @retail 0x403280
 void __stdcall d3d_run_patches(s_patch *patch)
 {
@@ -30,13 +22,13 @@ void __stdcall d3d_run_patches(s_patch *patch)
 	do
 	{
 		dword target = patch->target;
-		*patch->place = JUMP(target);
+		*patch->return_jump = JUMP(target);
 		if (target & k_patch_has_data)
 		{
 			dword *data = patch->data;
 			byte *base = patch->base;
 			dword bytes = *data;
-			while (bytes != 0xffffffff)
+			while (bytes != k_end_of_patch_data)
 			{
 				dword offset = data[1];
 				data += 2;
@@ -54,19 +46,15 @@ void __stdcall d3d_run_patches(s_patch *patch)
 	while ((dword)(next + 1) > 1);      // neither 0 nor -1
 }
 
-// Prints a text for the debugger, at most 259 characters: a longer one is cut, and has no 0 at its end then, as in the original.
+// Prints a text for the debugger, with numbers and other texts put in as by printf. As in the original, a text of 260 characters or more is cut to
+// 260 and has no 0 at its end then: the debugger prints on until it finds one behind the buffer.
 // @retail 0x403320
 void __cdecl d3d_debug_print(const char *format, ...)
 {
 	char text[260];
 	_vsnprintf(text, sizeof(text), format, (char *)(&format + 1));
-	function_36d1e2(text);
+	DbgPrint(text);
 }
-
-// `place` holds the number of the input in the high half and these three; `flags` is that of d3d_send_combiners
-#define k_input_complement 0x10
-#define k_input_alpha 0x20
-#define k_input_signed 0x40
 
 // what the chip can put into a combiner
 #define k_register_constant 1                   // the texture factor
@@ -77,8 +65,8 @@ void __cdecl d3d_debug_print(const char *format, ...)
 #define k_register_temporary 13
 #define k_no_texture 0xffffffff
 
-// Turns an argument of a texture stage into an input of the combiners, shifted to its place; `place` says which of the four
-// inputs and how it is mapped.
+// Turns an argument of a texture stage into an input of the combiners, a byte that is shifted to its place. `place` and `flags` are explained at
+// k_input_a in d3d8_lib.h. If the argument is a texture and none is set, the highest byte of the result is 0xff, which d3d_send_combiners looks for.
 // @retail 0x403360
 dword __stdcall d3d_combiner_input(dword place, dword flags, dword argument)
 {
@@ -106,7 +94,7 @@ dword __stdcall d3d_combiner_input(dword place, dword flags, dword argument)
 		break;
 	case _argument_current:
 		input = k_register_current;
-		if (!(flags & 0x10))      // the first stage has no result before it, it gets the diffuse color
+		if (!(flags & k_first_stage))      // the first stage has no result before it, it gets the diffuse color
 			break;
 	case _argument_diffuse:
 		input = k_register_diffuse;
@@ -114,7 +102,8 @@ dword __stdcall d3d_combiner_input(dword place, dword flags, dword argument)
 	default:
 		__assume(0);
 	}
-	dword mapping = (place | flags | argument) >> 1 & 0x10;      // k_input_alpha and k_argument_alpha are the same bit: alpha instead of the color
+	// alpha instead of the color: k_input_alpha, k_alpha_half and k_argument_alpha are the same bit
+	dword mapping = (place | flags | argument) >> 1 & 0x10;
 	mapping |= ((place ^ argument) & k_input_complement) << 1;     // 1 - x; twice is nothing
 	mapping |= place & k_input_signed;                             // 2 * x - 1
 	return (mapping | input) << (place >> 13 & 0x78);            // 8 bits for each input, D the lowest

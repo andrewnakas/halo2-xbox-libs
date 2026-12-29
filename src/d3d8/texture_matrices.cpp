@@ -2,7 +2,7 @@
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 
-// one row for the chip, which is a column of the title's matrix
+// Writes one row of a matrix for the chip. Rows and columns are the other way round there, so most rows are made from a column of the title's matrix.
 __forceinline void push_row(push_dword *push, float a, float b, float c, float d)
 {
 	((float *)push)[0] = a;
@@ -11,12 +11,13 @@ __forceinline void push_row(push_dword *push, float a, float b, float c, float d
 	((float *)push)[3] = d;
 }
 
-// Sends the matrices of the texture coordinates, rearranged for the number of coordinates that go in and come out. Vertex
-// programs do that themselves, so nothing is sent for them.
+// Sends the matrix of the texture coordinates for each stage that has one, and switches it off for the others. The title's matrix is rearranged for
+// the number of coordinates that go in (2 or 3) and come out (2 or 3; 3 or 4 if the last one divides). Sends nothing if the fixed pipeline is not
+// used.
 // @retail 0x4001f0
 void __stdcall d3d_send_texture_matrices(s_device *device)
 {
-	if ((device->vertex_shader->flags & (k_shader_transformed | k_shader_program)) || (device->constant_mode & ~k_constants_no_viewport) == k_constants_all)
+	if (!uses_fixed_pipeline(device))
 		return;
 	for (dword i = 0; i < 4; i++)
 	{
@@ -30,12 +31,12 @@ void __stdcall d3d_send_texture_matrices(s_device *device)
 		}
 		dword index = g_stage_states[i][_ts_coordinates];
 		dword inputs;
-		dword generated = index & 0xffff0000;
+		dword generated = index & k_coordinates_generated;
 		if (generated != 0)
 			inputs = 3;      // they are made from a normal, a position or a reflection
 		else
 		{
-			index &= 0xffff;
+			index &= k_coordinates_set;
 			inputs = device->vertex_shader->coordinate_counts >> (index * 8) & 0xff;
 			if (inputs == 0)
 				inputs = 2;
@@ -43,12 +44,12 @@ void __stdcall d3d_send_texture_matrices(s_device *device)
 		push_1(start, METHOD(1, NV097_SET_TEXTURE_MATRIX_ENABLE) + i * 4, 1);
 		const float (*m)[4] = (const float (*)[4])device->matrices[k_matrix_texture + i];
 		dword count = transform & 0xff;
-		dword kind = (inputs << 4 | count) << 4 | (transform >> 8 & 1);      // coordinates in, coordinates out, projected
+		dword kind = (inputs << 4 | count) << 4 | (transform >> 8 & 1);
 		start[2] = METHOD(16, NV097_SET_TEXTURE_MATRIX) + i * 64;
 		push_dword *push = start + 19;
 		// Two coordinates that go in are (x, y, 1), and the title's third row moves them; the chip has (x, y, 0, 1), so that row goes to the
 		// fourth place. The chip divides by its fourth result: with a projected texture that is the last one that comes out.
-		switch (kind)
+		switch (kind)      // three hex digits: in, out, projected
 		{
 		case 0x220:
 			push_row(start + 3, m[0][0], m[1][0], 0.0f, m[2][0]);

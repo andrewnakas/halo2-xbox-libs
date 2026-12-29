@@ -4,7 +4,6 @@
 #include "d3d8_miniport.h"
 #include "layout_checks.h"
 
-
 // Spends a short time by counting down from 400.
 __forceinline void pause()
 {
@@ -13,8 +12,7 @@ __forceinline void pause()
 		;
 }
 
-// spins until the graphics chip reads at the write position. A macro: its one caller gives a volatile expression for `position`, which must be read
-// twice.
+// Waits until the graphics chip reads at `position`. A macro: its one caller gives a volatile expression for `position`, which must be read twice.
 #define WAIT_UNTIL_READ(device, position) \
 { \
 	s_channel *channel = (device)->channel; \
@@ -31,8 +29,9 @@ __forceinline void pause()
 	} \
 }
 
-// Makes an object of a kind (NV.. class) in instance memory and enters it into the table of handles. All handles here are smaller than 32 and
-// all channels 0, so the place in the table is the handle itself; s_miniport::register_object calculates it.
+// Makes an object of a kind (NV.. class) in instance memory and enters it into the table of handles. `mode` is the object's second dword, whose
+// meaning for most kinds is not known. The place in the table is the handle itself: for a handle below 32 on channel 0, as all are here, the
+// calculation in s_miniport::register_object comes to the same.
 __forceinline void create_object(s_miniport *miniport, dword handle, dword instance, dword kind, dword mode)
 {
 	s_registers *registers = miniport->registers;
@@ -47,14 +46,14 @@ __forceinline void create_object(s_miniport *miniport, dword handle, dword insta
 	REGISTER(registers, entry + 4) = channel << 24 | instance & 0xffff | k_handle_valid | k_engine_graphics << 16;
 }
 
-// The same with the next free place in instance memory.
+// Makes an object at the next free place in instance memory, see create_object.
 __forceinline void create_next_object(s_miniport *miniport, dword handle, dword kind, dword mode)
 {
 	dword instance = miniport->next_instance++;
 	create_object(miniport, handle, instance, kind, mode);
 }
 
-// Makes the context of the channel in instance memory and enters it as the object for drawing.
+// Makes the object for drawing in instance memory, and writes the first state of the channel, for which open_channel has taken the room.
 __forceinline void create_context(s_miniport *miniport, dword handle)
 {
 	dword instance = miniport->next_instance;
@@ -70,21 +69,21 @@ struct s_debug_data          // what a debugger wants to know about the device; 
 	dword *swap_count;
 	s_surface *front_buffer;
 	s_miniport *miniport;
-	dword field_10;
-	volatile dword *command;
-	dword *arguments;
-	void *question;
-	dword signature;
+	dword unknown_10;
+	volatile dword *command;     // `tool_command` of the device
+	dword *arguments;            // `tool_data`
+	void *question;              // d3d_answer_question
+	dword signature;             // 0xabcdef00: the library has filled in the record
 };
 CHECK_SIZE(s_debug_data, 0x24);
 
-// The kernel's record of the processor.
+// Returns the address of the kernel's record of the processor.
 __forceinline dword current_processor()
 {
 	__asm mov eax, fs:[20h]
 }
 
-// The record that a debugger has left for the library, or null.
+// Returns the record that a debugger has left for the library, or null.
 __forceinline s_debug_data *debug_data()
 {
 	// the kernel's pointer to data of the debugger, which exists only on development consoles
@@ -101,19 +100,7 @@ void __stdcall d3d_bind_objects();
 void __stdcall d3d_set_first_states();
 HRESULT __stdcall d3d_create_push_buffer(s_device *device);
 
-// 1 while the chip has commands in its queue or draws.
-__forceinline int channel_busy()
-{
-	s_registers *registers = g_current_device->registers;
-	dword put = registers->queue_put;
-	dword get = registers->queue_get;
-	if (put != get)
-		return 1;
-	dword status = registers->graphics_status;
-	return status != 0;
-}
-
-// Where the chip reads in the push buffer.
+// Returns where the chip reads in the push buffer.
 __forceinline dword gpu_get(s_channel *channel)
 {
 	dword get = channel->get;
@@ -122,24 +109,27 @@ __forceinline dword gpu_get(s_channel *channel)
 
 extern s_registers *g_chip_registers;
 
+#define k_notifier_size 32       // bytes
+
 // Starts the device: notifiers and push buffer, the driver with its objects for the chip, buffers, video mode, first states;
-// then clears depth and stencil. Returns an error code; the caller cleans up after a failure (s_device::close).
+// then clears depth and stencil. Returns 0 or an error code; the caller cleans up after a failure (s_device::close).
 // As in the original: whether the driver could be started is not looked at. And if the push buffer gets its memory but the list of its segments
 // does not, `put` is set while the chip has not been started: close then waits for a fence through registers that are not there.
 // @retail 0x3fbc10
 HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *parameters)
 {
-	device->notifiers = XMemAllocDefault(3 * 32, k_notifier_memory);      // one for the fences, one for errors, one for copies
+	device->notifiers = XMemAllocDefault(3 * k_notifier_size, k_notifier_memory);      // one for the fences, one for errors, one for copies
 	if (device->notifiers == 0)
 		return k_error_no_memory;
 	device->gpu_time = (dword *)device->notifiers;
-	device->notifier = (dword *)device->notifiers + 8;
-	device->copy_notifier = device->notifier + 8;
-	memset(device->notifier, 0, 2 * 32);
+	device->notifier = (dword *)device->notifiers + k_notifier_size / 4;
+	device->copy_notifier = device->notifier + k_notifier_size / 4;
+	memset(device->notifier, 0, 2 * k_notifier_size);
 	HRESULT hr = d3d_create_push_buffer(device);
 	if (FAILED(hr))
 		return hr;
-	g_changes |= CHANGED_ALL;
+	// the driver: memory that the chip may use, the channel, and the objects for the subchannels
+	g_changes |= k_changed_all;
 	device->depth_pitch = 64;
 	s_miniport *miniport = &device->miniport;
 	miniport->start();
@@ -154,10 +144,11 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	device->depth_instance = depth.instance;
 	miniport->create_memory_object(_object_copy_target, NV_DMA_IN_MEMORY, 0, k_last_of_memory, &copy_target);
 	device->copy_instance = copy_target.instance;
-	miniport->create_memory_object(_object_notifier, NV_DMA_TO_MEMORY, (dword)device->notifier, 32 - 1, &notifier);
-	miniport->create_memory_object(_object_copy_notifier, NV_DMA_IN_MEMORY, (dword)device->copy_notifier, 32 - 1, &copy_notifier);
+	miniport->create_memory_object(_object_notifier, NV_DMA_TO_MEMORY, (dword)device->notifier, k_notifier_size - 1, &notifier);
+	miniport->create_memory_object(_object_copy_notifier, NV_DMA_IN_MEMORY, (dword)device->copy_notifier, k_notifier_size - 1, &copy_notifier);
+	// these two are one byte larger than their memory, as in the original: the last number is the size - 1
 	miniport->create_memory_object(_object_reports, NV_DMA_IN_MEMORY, k_cached_address, 0x10000000, &reports);
-	miniport->create_memory_object(_object_fence, NV_DMA_IN_MEMORY, (dword)device->gpu_time, 32, &fence);
+	miniport->create_memory_object(_object_fence, NV_DMA_IN_MEMORY, (dword)device->gpu_time, k_notifier_size, &fence);
 	miniport->create_memory_object(_object_push_buffer, NV_DMA_FROM_MEMORY, 0, k_last_of_memory, &push_buffer);
 	miniport->open_channel(&push_buffer, &channel);
 	miniport->register_object(&push_buffer);
@@ -172,7 +163,7 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	miniport->register_object(&copy_target);
 	miniport->register_object(&fence);
 	create_context(miniport, _object_3d);
-	create_next_object(miniport, _object_memory_copy, 0x1000000 | NV039_MEMORY_TO_MEMORY_FORMAT, 0);
+	create_next_object(miniport, _object_memory_copy, 0x1000000 | NV039_MEMORY_TO_MEMORY_FORMAT, 0);      // what the added bit says is not known
 	create_next_object(miniport, _object_blit, NV09F_IMAGE_BLIT, 0);
 	create_next_object(miniport, _object_surfaces, NV062_CONTEXT_SURFACES_2D, 0);
 	create_next_object(miniport, _object_pattern, NV044_CONTEXT_PATTERN, 0x201);
@@ -182,6 +173,7 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	create_next_object(miniport, _object_blend_4, NV072_CONTEXT_BETA4, 0);
 	create_next_object(miniport, _object_clip, NV019_CONTEXT_CLIP_RECTANGLE, 0);
 	create_next_object(miniport, _object_null, NV01_NULL, 0);
+	// let the chip read
 	device->registers = miniport->registers;
 	device->channel = channel;
 	g_chip_registers = device->registers;
@@ -190,7 +182,8 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	d3d_kick(device);
 	while ((gpu_get(device->channel) & k_physical_bits) != ((dword)device->put & k_physical_bits))
 		pause();
-	*(volatile dword *)k_cached_address = 0xdeadbeef;
+	*(volatile dword *)k_cached_address = 0xdeadbeef;      // the jump has done its work; this value is easy to recognize
+	// buffers, video mode, first states
 	d3d_bind_objects();
 	hr = d3d_create_buffers(parameters, device);
 	if (FAILED(hr))
@@ -210,6 +203,7 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	D3DDevice_SetRenderTarget(device->back_buffer, device->own_depth_buffer);
 	d3d_set_first_states();
 	D3DDevice_Clear(0, 0, k_clear_depth | k_clear_stencil, 0, 1.0f, 0);
+	// a record for the debugger; then the filters of the video encoder
 	s_debug_data *debug = debug_data();
 	if (debug != 0)
 	{
@@ -233,8 +227,8 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	return 0;
 }
 
-// Waits until the chip has done all its work, frees everything that belongs to the device and stops the chip. Also cleans up
-// after a start that failed half way.
+// Waits until the chip has done all its work, frees everything that belongs to the device and stops the chip. Also cleans up after a start that
+// failed half way, except in the one case that d3d_open_device tells of.
 // @retail 0x3fc530
 void s_device::close()
 {
@@ -242,15 +236,13 @@ void s_device::close()
 	if (device->put != 0)
 	{
 		d3d_wait_for_fence(g_current_device->time, k_wait_for_all);
-		*device->put = JUMP(device->push_start);
+		*device->put = JUMP(device->push_start);      // so that the chip stands at the start, not somewhere in memory that is given back
 		device->put = device->push_start;
 		d3d_kick(device);
 		WAIT_UNTIL_READ(device, *(push_dword *volatile *)&device->push_start)
 	}
 	s_miniport *miniport = &device->miniport;
-	dword index = miniport->flip_count & 1;
-	while (miniport->flips[index].pending != 0)
-		;
+	wait_for_flip(miniport);
 	d3d_free_buffers(device);
 	if (device->push_start != 0)
 		XMemFreeDefault(device->push_start, k_physical_memory_freed);
@@ -287,7 +279,7 @@ void s_device::close()
 	memset(g_stream_sources, 0, sizeof(g_stream_sources));
 }
 
-// the loop of one pass is there only for the compiler: it keeps the address in a value of its own
+// Frees the memory of a tile. The loop of one pass is there only for the compiler: it keeps the address in a value of its own.
 __forceinline void free_tiled_memory(void *memory)
 {
 	for (int i = 0; i < 1; i++)
@@ -346,7 +338,7 @@ void __stdcall d3d_free_buffers(s_device *device)
 	}
 }
 
-// Fills in the head of a surface at this address.
+// Fills in the header of a surface whose picture is at this address.
 __forceinline void make_surface(s_surface *surface, dword address, dword format, dword size)
 {
 	surface->common = k_resource_allocated | k_type_surface | 1;
@@ -357,8 +349,8 @@ __forceinline void make_surface(s_surface *surface, dword address, dword format,
 	surface->lock = 0;
 }
 
-// the next size that has whole lines and whole pages of 16 KB, as a tile must
-__forceinline dword round_to_pages(dword size, dword pitch)
+// Returns the next larger size (or `size` itself) that is a whole number of lines and of 16 KB, as a tile must be. All in bytes.
+__forceinline dword round_to_tile_size(dword size, dword pitch)
 {
 	size = (size + pitch - 1) / pitch * pitch;
 	while (size & 16 * 1024 - 1)
@@ -366,13 +358,15 @@ __forceinline dword round_to_pages(dword size, dword pitch)
 	return size;
 }
 
-// Makes the buffers that the parameters ask for, or takes over those that the title brings: back buffers, front buffer and
-// depth buffer, with their tiles. Returns E_OUTOFMEMORY if memory is missing; what was made until then stays for
-// d3d_free_buffers. There may be two back buffers at most, which is not checked.
+// Makes the buffers that the parameters ask for, back buffers, front buffer and depth buffer, with their tiles; or takes over those that the title
+// brings, of which it copies only the headers. The title must bring all of the back buffers and the front buffer then; the depth buffer may be
+// missing. Returns 0, or E_OUTOFMEMORY if memory is missing; what was made until then stays for d3d_free_buffers. There may be two back buffers at
+// most, which is not checked.
 // @retail 0x3fc930
 HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *device)
 {
-	// `extra` back buffers and the front buffer; if the swaps draw, there is one back buffer and the others are pictures to be shown
+	// how many buffers: `extra` back buffers and the front buffer. If every swap is a copy, only the first is drawn into, and the others are pictures
+	// to be shown
 	dword extra = parameters->buffer_count < 1 ? 1 : parameters->buffer_count;
 	dword color_format = d3d_linear_format(parameters->format);
 	dword depth_format = d3d_linear_format(parameters->depth_format);
@@ -383,12 +377,13 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 	dword count = extra + 1;
 	device->buffer_count = count;
 	device->flags &= ~k_device_swaps_by_copy;
-	dword separate = 0;
+	dword separate_pictures = 0;
 	if ((parameters->multisample & (k_multisample_by_chip | k_multisample_scaled)) || parameters->swap_effect == k_swap_effect_copy)
 	{
-		separate = 1;
+		separate_pictures = 1;
 		device->flags |= k_device_swaps_by_copy;
 	}
+	// how many samples a pixel has, and how a swap makes one pixel out of them
 	dword samples = parameters->multisample;
 	if (samples == 0)
 		samples = k_multisample_none;
@@ -411,7 +406,7 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 		filter = k_filter_gaussian;
 	g_render_states[_rs_multisample_mode] = mode;
 	g_render_states[_rs_swap_filter] = filter;
-	if (parameters->buffers[0] != 0)
+	if (parameters->buffers[0] != 0)      // the title's own buffers
 	{
 		for (dword i = 0; i < count; i++)
 		{
@@ -430,25 +425,26 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 		dword surface_format, surface_size;
 		switch (parameters->multisample & k_multisample_format)
 		{
-		case 0x10000:
+		case k_multisample_format_x1r5g5b5:
 			format = k_format_linear_x1r5g5b5;
 			break;
-		case 0x20000:
+		case k_multisample_format_r5g6b5:
 			format = k_format_linear_r5g6b5;
 			break;
-		case 0x30000:
+		case k_multisample_format_x8r8g8b8:
 			format = k_format_linear_x8r8g8b8;
 			break;
-		case 0x40000:
+		case k_multisample_format_a8r8g8b8:
 			format = k_format_linear_a8r8g8b8;
 			break;
 		}
+		// the back buffer, which has all samples of a pixel; without copies the other buffers are like it and lie in the same memory
 		dword full_width = width * samples_x;
 		dword full_height = height * samples_y;
 		dword pitch = d3d_tile_pitch(format, full_width);
 		dword size = d3d_make_format(full_width, full_height, 1, 1, format, pitch, 0, 0, &surface_format, &surface_size);
-		dword pictures = separate ? 1 : count;
-		dword total = round_to_pages(pictures * size, pitch);
+		dword pictures = separate_pictures ? 1 : count;
+		dword total = round_to_tile_size(pictures * size, pitch);
 		dword address = (dword)XMemAllocDefault(total, k_buffer_memory);
 		if (address == 0)
 			return k_error_no_memory;
@@ -459,7 +455,7 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 			make_surface(&device->buffer_headers[i], address, surface_format, surface_size);
 			address += size;
 		}
-		if (full_width != 1920)      // as in the original: such a picture gets no tile, and the reason is not known
+		if (full_width != 1920)      // as in the original: such wide buffers get no tile, the depth buffer neither; the reason is not known
 		{
 			s_tile tile;
 			memset(&tile, 0, sizeof(tile));
@@ -468,8 +464,9 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 			tile.pitch = d3d_surface_pitch(device->back_buffer);
 			d3d_set_tile(k_tile_color, &tile);
 		}
-		if (separate)
+		if (separate_pictures)      // the pictures to be shown, in the size of the display
 		{
+			// `address` holds the size at first, only for the compiler
 			address = d3d_make_format(width, height, 1, 1, color_format, 0, 0, 0, &surface_format, &surface_size);
 			size = address;
 			address = (dword)XMemAllocDefault(address * extra, k_buffer_memory);
@@ -483,18 +480,18 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 				address += size;
 			}
 		}
-		if (parameters->has_depth != 0)
+		if (parameters->has_depth != 0)      // the depth buffer, with a place for every sample
 		{
 			pitch = d3d_tile_pitch(depth_format, full_width);
 			size = d3d_make_format(full_width, full_height, 1, 1, depth_format, pitch, 0, 0, &surface_format, &surface_size);
-			total = round_to_pages(size, pitch);
+			total = round_to_tile_size(size, pitch);
 			address = (dword)XMemAllocDefault(total, k_buffer_memory);
 			if (address == 0)
 				return k_error_no_memory;
 			device->depth_memory = (void *)address;
 			device->own_depth_buffer = &device->depth_header;
 			make_surface(&device->depth_header, address, surface_format, surface_size);
-			if (full_width != 1920)      // as in the original: such a picture gets no tile, and the reason is not known
+			if (full_width != 1920)
 			{
 				s_tile tile;
 				memset(&tile, 0, sizeof(tile));
@@ -508,10 +505,12 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 			}
 		}
 	}
+	// one reference of the title for each: d3d_free_buffers gives it back
 	for (dword i = 0; i < device->buffer_count; i++)
 		add_reference((&device->back_buffer)[i]);
 	if (device->own_depth_buffer != 0)
 		add_reference(device->own_depth_buffer);
+	// the numbers of the picture that is shown and of the one that is drawn, and how many there are: for NV097_FLIP_STALL
 	push_dword *push = begin_push(device);
 	push_3(push, METHOD(3, NV097_SET_FLIP_READ), 0, 1, device->buffer_count);
 	device->put = push + 4;
@@ -530,7 +529,8 @@ ASSEMBLY int __stdcall d3d_float_to_int(float value)
 	}
 }
 
-// Returns e to the power of `value`. 2 to the power of value * log2(e) is made in two steps, for the whole part and the fraction.
+// Returns e to the power of `value`: 2 to the power of value * log2(e), in two steps for the whole part and the fraction. The sign in `ch` is always
+// 0.
 // @asm 0x3fcf10
 // @retail 0x3fcf10
 ASSEMBLY float __stdcall d3d_exponential(float value)
@@ -594,8 +594,8 @@ ASSEMBLY float __stdcall d3d_logarithm(float value)
 
 extern float g_root_guess_a, g_root_guess_b;     // 0.47, 1.47
 
-// Returns about one through the square root: a guess from the bits of the number, then two steps that make it better. The first step is
-// assembly because the compiler puts the same in C into another order.
+// Returns about 1 / sqrt(value): a guess from the bits of the number, then two steps that make it better. The first one, guess * (1.47 - 0.47 * value
+// * guess * guess), is assembly because the compiler puts the same in C into another order.
 // @asm 0x3fcf80
 // @retail 0x3fcf80
 float __stdcall d3d_inverse_square_root(float value)
