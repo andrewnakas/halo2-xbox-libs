@@ -1,82 +1,84 @@
-// Objects of Havok, the physics library, other than its type descriptors (havok_classes.cpp): the records of its services, the
-// allocator that the game gives it, and single objects that all bodies or pairs share.
+// Constructs the objects of Havok, the physics library, other than its type descriptors (havok_classes.cpp): puts the records of its
+// services into a list, prepares the allocator that the game gives it, and constructs five single objects that all bodies or pairs of
+// shapes share. Begin with register_service.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
-
-inline void *__cdecl operator new(unsigned int, void *address) { return address; }     // builds an object in memory that is there already
 #include "layout_checks.h"
 
-// ---- services: objects that the library makes when it starts. Each has a record in a list, with the function that makes it
+inline void *__cdecl operator new(unsigned int, void *address) { return address; }     // builds an object in memory that is there already
+
+// ---- services: objects that the library makes when the game starts it, one of each. Until then a service is only a record in a list, with
+// the function that will make it. The compiler has filled in the records; the functions here put them into the list
 
 struct s_havok_registration             // 0xc bytes
 {
 	void *create;                   // 0x0: the function that makes the service
-	s_havok_registration *next;     // 0x4
+	s_havok_registration *next;     // 0x4: the next record of the list, or 0
 	void **storage;                 // 0x8: the global that then points to it
 };
 CHECK_SIZE(s_havok_registration, 0xc);
-extern s_havok_registration *g_havok_service_registrations;
+extern s_havok_registration *g_havok_service_registrations;     // the first record of the list
 extern s_havok_registration g_havok_object_name_registry_registration, g_havok_startup_hook_registration,
 	g_havok_timing_buffer_registration, g_havok_processor_clock_registration, g_havok_array_service_registration,
 	g_havok_solver_workspace_registration, g_havok_pointer_array_registration, g_havok_text_record_registration;
 
-// Puts the record in front of the list.
+// Puts `record` in front of the list of services.
 inline void register_service(s_havok_registration *record)
 {
 	record->next = g_havok_service_registrations;
 	g_havok_service_registrations = record;
 }
 
-// The registry with the names of objects.
+// Registers the registry that keeps names for objects.
 // @retail 0x378ad0
 void register_havok_object_name_registry()
 {
 	register_service(&g_havok_object_name_registry_registration);
 }
 
-// The object that is told of the start of the library.
+// Registers the object that is told once that the library starts. The usual one does nothing.
 // @retail 0x378af0
 void register_havok_startup_hook()
 {
 	register_service(&g_havok_startup_hook_registration);
 }
 
-// The owner of the buffer for time marks.
+// Registers the owner of the buffer into which the library writes the times that it measures.
 // @retail 0x378b10
 void register_havok_timing_buffer()
 {
 	register_service(&g_havok_timing_buffer_registration);
 }
 
-// The processor's clock.
+// Registers the clock that counts the processor's cycles.
 // @retail 0x378ba0
 void register_havok_processor_clock()
 {
 	register_service(&g_havok_processor_clock_registration);
 }
 
-// The service for arrays.
+// Registers the service for arrays.
 // @retail 0x378c00
 void register_havok_array_service()
 {
 	register_service(&g_havok_array_service_registration);
 }
 
-// The working memory of the solver.
+// Registers the working memory of the solver, the part that works out how bodies in contact move.
 // @retail 0x379630
 void register_havok_solver_workspace()
 {
 	register_service(&g_havok_solver_workspace_registration);
 }
 
-// The owner of a list of pointers.
+// Registers the owner of a list of pointers.
 // @retail 0x379650
 void register_havok_pointer_array()
 {
 	register_service(&g_havok_pointer_array_registration);
 }
 
-// The owner of a list of text records.
+// Registers the owner of a list of records with texts.
 // @retail 0x379670
 void register_havok_text_record()
 {
@@ -85,25 +87,26 @@ void register_havok_text_record()
 
 // ---- the allocator that Havok gets from the game
 
-struct c_game_havok_memory
+struct c_game_havok_memory              // only its beginning
 {
 	const void *methods;
-	void havok_allocator_set_stack_buffer(void *buffer, long size);
+	void havok_allocator_set_stack_buffer(void *buffer, long size);         // the memory for the stack, and its size in bytes
 };
 CHECK_SIZE(c_game_havok_memory, 0x4);
 // @symbol ?havok_allocator_set_stack_buffer@c_game_havok_memory@@QAEXPAXJ@Z 0x2d6fc0
 extern c_game_havok_memory g_havok_game_allocator;
-extern byte g_havok_scratch_stack[0x4000];
+extern byte g_havok_scratch_stack[0x4000];     // 16 KB
 extern const t_method g_havok_abstract_allocator_methods[];
 
-// Destroys it: the abstract base class leaves its methods in the object.
+// Destroys the allocator: sets its pointer to the virtual functions of the abstract base class. Nothing else is left of the destructor.
 // @retail 0x3798a0
 void destroy_havok_game_allocator()
 {
 	g_havok_game_allocator.methods = g_havok_abstract_allocator_methods;
 }
 
-// Gives the allocator 16 KB for its scratch stack. The rest is finished at compile time.
+// Constructs the allocator: gives it 16 KB for its scratch stack, the memory for short use that is given back in reverse order. The
+// compiler has filled in the rest.
 // @retail 0x3772d0
 void construct_havok_game_allocator()
 {
@@ -111,8 +114,9 @@ void construct_havok_game_allocator()
 	atexit(destroy_havok_game_allocator);
 }
 
-// ---- single objects that all share. The contacts are whole objects of 0x110 bytes, kept for their tables of virtual functions: a real
-// contact takes the table of one of them. That is why their globals are called tables
+// ---- single objects that all share. Three of them are contacts, objects for the place where two bodies touch. They are whole objects of
+// 0x110 bytes, but the library only needs their tables of virtual functions: a real contact takes over the table of one of them. That is
+// why the names of these globals end in "table"
 
 struct c_havok_empty_pair_agent { long unknown_0[3]; c_havok_empty_pair_agent(); ~c_havok_empty_pair_agent(); };
 CHECK_SIZE(c_havok_empty_pair_agent, 0xc);
@@ -145,14 +149,14 @@ extern c_havok_velocity_bias_contact g_havok_velocity_bias_contact_table;
 extern c_havok_default_contact_constraint g_havok_unmodified_contact_table;
 extern c_havok_shared_deactivator g_havok_shared_deactivator;
 
-// Leaves the methods of the base class in it.
+// Destroys the empty agent: its base class sets the pointer to its own virtual functions.
 // @retail 0x379a50
 void destroy_havok_empty_pair_agent()
 {
 	g_havok_empty_pair_agent.~c_havok_empty_pair_agent();
 }
 
-// The agent for pairs of shapes that a filter excludes: it does nothing.
+// Constructs the agent for pairs of shapes that a filter excludes. An agent finds the contacts of two shapes; this one does nothing.
 // @retail 0x379060
 void construct_havok_empty_pair_agent()
 {
@@ -160,14 +164,14 @@ void construct_havok_empty_pair_agent()
 	atexit(destroy_havok_empty_pair_agent);
 }
 
-// Frees its arrays, if they have grown out of the object.
+// Destroys the contact: frees its arrays, if they have grown out of the object.
 // @retail 0x379b30
 void destroy_havok_mass_scaled_contact_table()
 {
 	g_havok_mass_scaled_contact_table.~c_havok_mass_scaled_contact();
 }
 
-// A contact that scales the masses of the two bodies.
+// Constructs the contact that counts the masses of the two bodies with a factor.
 // @retail 0x379350
 void construct_havok_mass_scaled_contact_table()
 {
@@ -175,14 +179,14 @@ void construct_havok_mass_scaled_contact_table()
 	atexit(destroy_havok_mass_scaled_contact_table);
 }
 
-// Frees its arrays, if they have grown out of the object.
+// Destroys the contact: frees its arrays, if they have grown out of the object.
 // @retail 0x379b20
 void destroy_havok_velocity_bias_contact_table()
 {
 	g_havok_velocity_bias_contact_table.~c_havok_velocity_bias_contact();
 }
 
-// A contact that adds a velocity.
+// Constructs the contact that adds a velocity between the two bodies.
 // @retail 0x379370
 void construct_havok_velocity_bias_contact_table()
 {
@@ -190,14 +194,14 @@ void construct_havok_velocity_bias_contact_table()
 	atexit(destroy_havok_velocity_bias_contact_table);
 }
 
-// Frees its arrays, if they have grown out of the object.
+// Destroys the contact: frees its arrays, if they have grown out of the object.
 // @retail 0x379b10
 void destroy_havok_unmodified_contact_table()
 {
 	g_havok_unmodified_contact_table.~c_havok_default_contact_constraint();
 }
 
-// A plain contact.
+// Constructs the plain contact.
 // @retail 0x379390
 void construct_havok_unmodified_contact_table()
 {
@@ -205,14 +209,14 @@ void construct_havok_unmodified_contact_table()
 	atexit(destroy_havok_unmodified_contact_table);
 }
 
-// Forgets the name that it may have been given.
+// Destroys the deactivator: takes it out of the registry of names, if it is there.
 // @retail 0x379bb0
 void destroy_havok_shared_deactivator()
 {
 	g_havok_shared_deactivator.~c_havok_shared_deactivator();
 }
 
-// The deactivator of all bodies that never go to sleep.
+// Constructs the one deactivator of all bodies that never go to sleep.
 // @retail 0x379520
 void construct_havok_shared_deactivator()
 {

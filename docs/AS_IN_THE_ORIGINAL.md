@@ -76,7 +76,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 
 ## initializers (1)
 
-- `378170` `set_impact_matching_normal_cosine` ([game_constants.cpp](../src/initializers/game_constants.cpp)): The number was surely meant as 45 degrees, but cos takes radians: the result is 0.525, the cosine of 58 degrees. As in the original.
+- `378170` `set_impact_matching_normal_cosine` ([game_constants.cpp](../src/initializers/game_constants.cpp)): The number was probably meant as 45 degrees, but cos takes radians: the result is 0.525, the cosine of 58 degrees. As in the original.
 
 ## libcmt (18)
 

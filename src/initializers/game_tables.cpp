@@ -1,16 +1,18 @@
-// Tables and records of the game that start-up code fills with constants: empty bounds, the input axes of the cameras, the engines of the
-// multiplayer games, the modes of the headsets, the voice channels, the response of a projectile without one.
+// Fills tables and records of the game with constants: empty bounds, the input axes of the cameras, the engines of the multiplayer games,
+// the modes of the headsets, the voice channels, four records whose purpose is unknown, and what a projectile does by default when it hits
+// something. Each function stands for itself; begin with set_game_engine_table.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"
 
 #define k_highest_float 3.40282347e+38f
 
-struct s_bounds3d { float x0, x1, y0, y1, z0, z1; };   // the lowest and the highest value of each axis
+struct s_bounds3d { float x0, x1, y0, y1, z0, z1; };   // a box: 0 the lowest, 1 the highest value of each axis
 CHECK_SIZE(s_bounds3d, 0x18);
 extern s_bounds3d g_math_empty_bounds;
 
-// Bounds of nothing: each minimum is the largest number and each maximum the lowest, so that the first point sets both.
+// Sets the bounds of nothing: each minimum is the largest number and each maximum the lowest, so that the first point put into them sets
+// both.
 // @retail 0x376f00
 void set_math_empty_bounds()
 {
@@ -25,23 +27,25 @@ void set_math_empty_bounds()
 // how an input axis of the cameras is set up. Only initial_value is ever read
 struct s_camera_axis_defaults           // 0x20 bytes
 {
-	long indices[3];                // 0x0: inputs, or NONE
+	long indices[3];                // 0x0: its inputs, or k_none. Which inputs the numbers mean is unknown
 	float scale;                    // 0xc
 	float initial_value;            // 0x10
-	float minimum, maximum;         // 0x14
+	float minimum, maximum;         // 0x14, 0x18
 	bool enabled;                   // 0x1c
 };
 CHECK_SIZE(s_camera_axis_defaults, 0x20);
 extern s_camera_axis_defaults g_camera_axis_defaults_table[4];
 
 #define AXIS(i) g_camera_axis_defaults_table[i]
+// axis `i` gets two inputs, the usual scale, and begins with 0
 #define SET_AXIS_INPUTS(i, first, second) \
 	AXIS(i).indices[0] = first; AXIS(i).indices[1] = second; AXIS(i).indices[2] = k_none; \
 	AXIS(i).scale = 0.075f; AXIS(i).initial_value = 0.0f;
+// axis `i` may take any value
 #define SET_AXIS_WITHOUT_LIMITS(i, is_enabled) \
 	AXIS(i).minimum = -k_highest_float; AXIS(i).maximum = k_highest_float; AXIS(i).enabled = is_enabled;
 
-// The four input axes of the cameras. The inputs and the scale of the first one are finished at compile time.
+// Sets up the four input axes of the cameras. The inputs and the scale of the first one are finished at compile time.
 // @retail 0x377420
 void set_camera_axis_defaults_table()
 {
@@ -54,7 +58,8 @@ void set_camera_axis_defaults_table()
 	SET_AXIS_WITHOUT_LIMITS(3, true)
 }
 
-// the kinds of multiplayer games; 0, 5 and 6 have no engine
+// the kinds of multiplayer games: places in the table of engines. An engine is the object with the rules of one kind. 0 means that no
+// multiplayer game runs, and no kind has the number 5 or 6
 #define k_engine_capture_the_flag 1
 #define k_engine_slayer           2
 #define k_engine_oddball          3
@@ -70,7 +75,7 @@ extern s_game_engine *g_game_engine_ctf_assault, *g_kill_scoring_mode_engine, *g
 	*g_game_engine_hill, *g_juggernaut_game_engine, *g_territories_mode_engine;
 extern s_game_engine *g_game_engine_table[k_engine_count];
 
-// The engine of each kind of multiplayer game. Capture the flag and assault share one.
+// Sets the engine of each kind of multiplayer game. Capture the flag and assault share one.
 // @retail 0x378500
 void set_game_engine_table()
 {
@@ -84,114 +89,126 @@ void set_game_engine_table()
 	g_game_engine_table[k_engine_invalid] = 0;
 }
 
-extern void *const g_inactive_mode, *const g_loopback_mode, *const g_chat_mode, *const g_mail_mode;   // the voice library's
-extern void *g_voice_processing_mode_table[4];
+// what the headset at a controller is used for
+enum e_headset_mode
+{
+	_headset_off,
+	_headset_loopback,              // the players hear their own voice; the game never chooses it
+	_headset_chat,
+	_headset_voice_mail,
+	k_headset_mode_count
+};
+extern void *const g_inactive_mode, *const g_loopback_mode, *const g_chat_mode, *const g_mail_mode;   // the voice library's own modes
+extern void *g_voice_processing_mode_table[k_headset_mode_count];
 
-// The voice library's modes for the four modes that the game knows for a headset: off, loopback (never chosen), chat, voice mail.
+// Sets which mode of the voice library belongs to each use of a headset.
 // @retail 0x3769f0
 void set_voice_processing_mode_table()
 {
-	g_voice_processing_mode_table[0] = g_inactive_mode;
-	g_voice_processing_mode_table[1] = g_loopback_mode;
-	g_voice_processing_mode_table[2] = g_chat_mode;
-	g_voice_processing_mode_table[3] = g_mail_mode;
+	g_voice_processing_mode_table[_headset_off] = g_inactive_mode;
+	g_voice_processing_mode_table[_headset_loopback] = g_loopback_mode;
+	g_voice_processing_mode_table[_headset_chat] = g_chat_mode;
+	g_voice_processing_mode_table[_headset_voice_mail] = g_mail_mode;
 }
 
 struct s_voice_channel                  // 0x170 bytes
 {
-	bool active;                    // 0x0
-	byte unknown_1[0x16f];          // the packets that wait
+	bool active;                    // 0x0: it takes speech
+	byte unknown_1[0x16f];          // the pieces of speech that wait to be sent, and to whom
 };
 CHECK_SIZE(s_voice_channel, 0x170);
 struct s_voice_channels
 {
-	bool initialized;               // 0x0
+	bool initialized;               // 0x0: the voice chat has opened the channels
 	byte unknown_1[3];
 	s_voice_channel channels[16];   // 0x4, by player
 };
 CHECK_SIZE(s_voice_channels, 0x1704);
 extern s_voice_channels g_voice_channels;
 
-// Marks the voice channels of all players as closed, and the whole as not started.
+// Marks the voice channels of all players as closed. They are opened when the voice chat starts.
 // @retail 0x3769c0
 void construct_voice_channels()
 {
 	s_voice_channel *channel = g_voice_channels.channels;
-	long count = 16;
-	do
-	{
+	for (long count = COUNT(g_voice_channels.channels); count != 0; count--, channel++)       // an index gives other code
 		channel->active = false;
-		channel++;
-	} while (--count);          // a for loop with an index gives other code
 	g_voice_channels.initialized = false;
 }
 
 struct s_numbered_record                // 0xc bytes
 {
-	long number;                    // 0x0: NONE until this code runs
-	long unknown_4[2];              // zero
+	long number;                    // 0x0: 0 until this code runs
+	long unknown_4;                 // 0x4: -1
+	long unknown_8;                 // 0x8: 0
 };
 CHECK_SIZE(s_numbered_record, 0xc);
 extern s_numbered_record g_numbered_records[4];
-extern long g_next_record_number;           // begins with 250
+extern long g_next_record_number;        // begins with 250
 
-// Gives four records the numbers 250 to 253. Nothing else in the executable uses them.
+// Gives four records the numbers 250 to 253. Nothing else in the executable refers to them.
 // @retail 0x376430
 void set_numbered_records()
 {
-	for (long i = 0; i < 4; i++)
+	for (long i = 0; i < COUNT(g_numbered_records); i++)
 		g_numbered_records[i].number = g_next_record_number++;
 }
 
-#define k_effect_tag 'effe'
-
+// A tag is one record of the game's data, for example the definition of a projectile. A reference names one by its kind, four letters, and
+// its index, or k_none
 struct s_tag_reference { dword group; long index; };
 CHECK_SIZE(s_tag_reference, 0x8);
+#define k_effect_tag 'effe'
+
 struct s_bounds { float lower, upper; };
 CHECK_SIZE(s_bounds, 0x8);
+
+#define k_response_detonate 0
+
+// what a projectile does when it hits one kind of material
 struct s_material_response              // 0x58 bytes
 {
 	word flags;                     // 0x0
-	short response;                 // 0x2: 0 = it detonates
+	short response;                 // 0x2: k_response_detonate; others are to vanish, to go through, to stick and to bounce
 	s_tag_reference effect;         // 0x4
 	long unknown_c;                 // 0xc
-	short material_index;           // 0x10
+	short material_index;           // 0x10: the material
 	short unknown_12;
-	struct                          // another response for some angles and speeds
+	struct                          // another response, taken by chance and for some angles and speeds only
 	{
 		short response;         // 0x14
-		word flags;             // 0x16
-		float chance;           // 0x18
-		s_bounds angle;         // 0x1c
-		s_bounds velocity;      // 0x24
+		word flags;             // 0x16: 1 only for a hit on a character or vehicle, 2 only for any other
+		float chance;           // 0x18: 0 never, 1 always
+		s_bounds angle;         // 0x1c: between the path and the surface, in radians. An upper bound of 0 allows all
+		s_bounds velocity;      // 0x24: in world units a second. The same
 		s_tag_reference effect; // 0x2c
 	} potential;
-	short scale_effects_by;         // 0x34
+	short scale_effects_by;         // 0x34: 0 the damage, 1 the angle
 	short unknown_36;
-	float angular_noise;            // 0x38
-	float velocity_noise;           // 0x3c
+	float angular_noise;            // 0x38: the most by which chance changes the angle, in radians
+	float velocity_noise;           // 0x3c: the most by which chance changes the speed
 	s_tag_reference other_effect;   // 0x40
-	float initial_friction;         // 0x48
+	float initial_friction;         // 0x48: the part of the speed that is lost when it goes through an object
 	float unknown_4c;
-	float parallel_friction;        // 0x50
-	float perpendicular_friction;   // 0x54
+	float parallel_friction;        // 0x50: the part that is lost along the surface when it bounces
+	float perpendicular_friction;   // 0x54: the part that is lost toward the surface
 };
 CHECK_SIZE(s_material_response, 0x58);
 extern s_material_response g_projectile_impact_fallback;
 extern short g_havok_default_material_index;
 
-// What a projectile does when it hits a material for which its tag has no response: it detonates, without effects.
+// Sets what a projectile does when it hits a material for which its tag has no response: it detonates, and the response adds no effects.
 // @retail 0x376dd0
 void construct_projectile_impact_fallback()
 {
 	g_projectile_impact_fallback.flags = 0;
-	g_projectile_impact_fallback.response = 0;
+	g_projectile_impact_fallback.response = k_response_detonate;
 	g_projectile_impact_fallback.effect.group = k_effect_tag;
 	g_projectile_impact_fallback.effect.index = k_none;
 	g_projectile_impact_fallback.unknown_c = 0;
 	g_projectile_impact_fallback.material_index = g_havok_default_material_index;
 	g_projectile_impact_fallback.unknown_12 = 0;
-	g_projectile_impact_fallback.potential.response = 0;
+	g_projectile_impact_fallback.potential.response = k_response_detonate;
 	g_projectile_impact_fallback.potential.flags = 0;
 	g_projectile_impact_fallback.potential.chance = 0.0f;
 	g_projectile_impact_fallback.potential.angle.lower = 0.0f;

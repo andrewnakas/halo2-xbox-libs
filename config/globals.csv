@@ -776,7 +776,7 @@ address,name,what it holds
 46fbd0,g_actor_behavior_cover_regroup_mask,Holds the allowed actor state bitmask for the joint cover regroup behavior
 46fbd4,g_actor_behavior_support_ally_mask,Holds the allowed actor state bitmask for the support-ally behavior
 46fbd8,g_actor_behavior_vehicle_board_mask,Holds the allowed actor state bitmask for the vehicle boarding behavior
-46fbe0,g_actor_behavior_prop_spacing_mask,Holds the allowed actor state bitmask for the behavior that keeps spacing from its target prop
+46fbe0,g_actor_behavior_prop_spacing_mask,Holds the allowed actor state bitmask for g_actor_behavior_keep_distance
 470a5c,g_game_engine_ctf_assault,Points to the shared CTF and Assault game engine instance placed in the engine table at startup
 470b48,g_actor_behavior_smash_obstacle_mask,Holds the startup capability bitmask copied into the smash obstacle behavior trigger handler
 470b54,g_actor_behavior_aggression_mask,Holds the startup capability bitmask copied into the melee aggression trigger handler
@@ -829,7 +829,7 @@ address,name,what it holds
 47db98,g_actor_behavior_vehicle_charging,Defines the behavior that drives a vehicle toward a target to charge or ram it
 47dbe8,g_actor_behavior_peek,Defines the behavior that exposes an actor from cover to aim and fire
 47dc38,g_actor_behavior_cover,Defines the behavior that moves an actor into cover and waits until safe
-47dc88,g_actor_behavior_vehicle_reposition,Defines the behavior that repositions a vehicle to its preferred combat range
+47dc88,g_actor_behavior_vehicle_reposition,Defines the behavior that drives a vehicle to another firing position; preferably beyond its preferred range from the target
 47dcd4,g_actor_behavior_rally_range,Defines the trigger that rallies an actor when a visible target comes within range
 47dce8,g_actor_behavior_rally_attention,Defines the trigger that rallies an actor when enemy attention falls below the threshold
 47dd00,g_actor_behavior_joint_rally,Defines the joint behavior that invites clump members to rally together
@@ -849,7 +849,7 @@ address,name,what it holds
 47e260,g_actor_behavior_ally_body,Defines the postcombat behavior that walks to and faces a fallen ally
 47e300,g_actor_behavior_postcombat,Defines the initial postcombat behavior group for inspecting enemy bodies
 47e350,g_actor_behavior_postcombat_allies,Defines the second postcombat behavior group for visiting allies and regrouping
-47e39c,g_actor_behavior_inspect_trigger,Defines the trigger that starts inspecting a tracked target during search
+47e39c,g_actor_behavior_inspect_trigger,Defines the trigger that sends an actor to inspect the place of a target that it tracks
 47e3b0,g_actor_behavior_grenade_probe,Defines the trigger that throws a probing grenade at a target last sighting
 47e3c8,g_actor_behavior_joint_search,Defines the joint behavior group that coordinates clump members searching for a target
 47e42c,g_actor_behavior_retreat_overheat,Defines the trigger that initiates retreat when the actor weapon overheats
@@ -870,11 +870,11 @@ address,name,what it holds
 47e7a8,g_actor_behavior_cover_group,Defines the parent behavior group that manages cover actions and regrouping
 47e7f8,g_actor_behavior_impulse_reaction,Defines the behavior that plays a timed flinch reaction after a strong impulse
 47e848,g_actor_behavior_suppressive_fire,Defines the behavior that fires suppressively at the last known position of a target
-47e898,g_actor_behavior_stalk,Defines the joint behavior for crouching and sneaking toward a slow unaware target
+47e898,g_actor_behavior_stalk,Defines the joint behavior for sneaking up on a target that does not notice the actors
 47e908,g_actor_behavior_inspect,Defines the behavior that moves to overlook and inspect a lost target location
 47e97c,g_actor_behavior_vehicle_crouch,Defines the trigger that toggles crouching inside a vehicle from recent damage
 47e990,g_actor_behavior_player_vehicle,Defines the trigger that sends an actor into a nearby friendly player vehicle
-47e9a4,g_actor_behavior_vehicle_reentry,Defines the trigger that returns an actor to a previously assigned vehicle
+47e9a4,g_actor_behavior_vehicle_reentry,Defines the trigger that sends an actor back into the vehicle that it left when it overturned
 47e9b8,g_actor_behavior_vehicle_seek,Defines the trigger that chooses a nearby empty vehicle to enter or flip upright
 47e9d0,g_actor_behavior_vehicle_enter,Defines the joint behavior for actors choosing seats and entering a vehicle
 47ea3c,g_actor_behavior_vehicle_exit,Defines the trigger that makes a passenger exit a driverless vehicle after waiting
@@ -888,7 +888,7 @@ address,name,what it holds
 47eda8,g_actor_behavior_cover_regroup,Defines the joint behavior for nearby allies to coordinate leaving cover together
 47ee68,g_actor_behavior_support_ally,Defines the behavior that provides covering fire for an ally against a shared target
 47eeb8,g_actor_behavior_vehicle_board,Defines the behavior that boards an enemy vehicle to strike or eject the rider
-47efa8,g_actor_behavior_keep_distance,Defines the behavior that keeps an actor at a safe standoff distance from enemy targets
+47efa8,g_actor_behavior_keep_distance,Defines the behavior that brings an actor close to its target and lets it crouch there; the name says the opposite
 47f7dc,g_actor_behavior_smash_obstacle,Defines the trigger that requests a melee smash against a blocking obstacle in reach
 47f7f0,g_actor_behavior_aggression,Defines the trigger that enables aggressive melee pursuit without threat evasion
 47f858,g_actor_behavior_swarm_scatter,Defines the swarm behavior that scatters creatures away after heavy losses
@@ -942,9 +942,9 @@ address,name,what it holds
 4806f8,g_havok_motion_deactivator_type,Describes the class of deactivators that put a body to sleep by how little it moves
 480720,g_havok_spring_type,Describes the class of spring joints
 480748,g_havok_prismatic_type,Describes the class of joints that slide along one axis
-480770,g_havok_mass_scaled_contact_table,Points to the method table that a contact with scaled body masses takes
-480880,g_havok_velocity_bias_contact_table,Points to the method table that a contact with an added velocity takes
-480990,g_havok_unmodified_contact_table,Points to the method table of a plain contact; only such a contact may take a modifier
+480770,g_havok_mass_scaled_contact_table,Holds a whole contact; a contact with scaled body masses takes over its table of virtual functions
+480880,g_havok_velocity_bias_contact_table,Holds a whole contact; a contact with an added velocity takes over its table of virtual functions
+480990,g_havok_unmodified_contact_table,Holds a whole contact; a plain contact takes over its table of virtual functions; only such a contact may take a modifier
 480aa0,g_havok_property_type,Describes the record of one object property: a key and a value
 480ac8,g_havok_world_object_type,Describes the base class of the entities and query volumes in a world
 480af0,g_havok_query_volume_type,Describes the base class of volumes that track overlaps
