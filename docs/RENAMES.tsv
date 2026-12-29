@@ -38,7 +38,7 @@ address	name	file	former file
 0x2d156a	XPhysicalAlloc	xapilib/physical_memory.cpp	xapilib/2d07f2.cpp
 0x2d15ad	XPhysicalAllocEx	xapilib/physical_memory.cpp	xapilib/2d07f2.cpp
 0x2d15da	XPhysicalProtect	xapilib/physical_memory.cpp	xapilib/2d07f2.cpp
-0x2d15ea	physical_memory_free	imports/kernel_imports.asm	imports/2d6f84.asm
+0x2d15ea	physical_memory_free	xapilib/physical_memory.cpp	imports/2d6f84.asm
 0x2d15f0	XapiValidateDiskPartitionEx	xapilib/disk.cpp	xapilib/2d07f2.cpp
 0x2d1668	XapiCopySectionToFile	xapilib/drive_letters.cpp	xapilib/2d07f2.cpp
 0x2d174f	XapiMapLetterToDirectory	xapilib/drive_letters.cpp	xapilib/2d07f2.cpp

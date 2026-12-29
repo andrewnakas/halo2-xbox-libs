@@ -1,0 +1,21 @@
+# IMPORTS: the jumps to functions of the kernel (src/imports/kernel_imports.asm), which the linker made. The names are those of the kernel's
+# functions in nxdk's public header, each with the address of the jump behind it: src/xnet, src/xonline and the others call the jumps so.
+# `words.py take` does not read assembly: a sentence that is changed there must be changed here by hand.
+# --- digests and settings
+2d6f84 XcSHAFinal_2d6f84 | Ends a SHA-1 digest and writes its 20 bytes to `digest`. A digest is a number made from data of any length, and other data practically never have the same one. XcSHAInit begins it, XcSHAUpdate adds the data, in as many pieces as the caller likes.
+2d6f8a XcSHAUpdate_2d6f8a | Adds `size` bytes to a digest.
+2d6f90 XcSHAInit_2d6f90 | Begins a digest. `context` is a buffer of the caller, 116 bytes, in which the kernel keeps the digest until XcSHAFinal.
+2d6f96 XcHMAC_2d6f96 | Makes a digest that nobody can make or check without the key: HMAC with SHA-1 (RFC 2104), 20 bytes. The data can come in two pieces, which count as one. Who has only one gives 0 and 0 for the second.
+2d6f9c ExQueryNonVolatileSetting_2d6f9c | Reads one of the settings that the console keeps while it is switched off. `index` says which: an XC_ number of xboxkrnl.h. `value` has room for `size` bytes, `type` gets the kind of the value, a REG_ number, and `result_size` its size in bytes; `result_size` may be 0. Returns an NT status, which is negative if the setting could not be read.
+# --- exceptions and the debugger
+36d1dc RtlUnwind_36d1dc | Unwinds the stack for an exception: lets the functions clean up that were entered after the one that handles it. Functions that handle exceptions or clean up after them have an entry in a list that begins at fs:[0], the newest first. The kernel calls the handler of each entry that is newer than `frame` and takes the entry out. Then it goes on at `resume`; both callers, in src/libcmt, give the place behind their call. `record` describes the exception, or is 0. `value` is left in eax.
+36d1e2 DbgPrint_36d1e2 | Prints a text for a debugger, with values put in as by printf. Returns an NT status.
+# --- ciphers and signatures
+36d1e8 XcRC4Crypt_36d1e8 | Encrypts or decrypts `size` bytes in place with the cipher RC4; both are the same. The key gives a stream of bytes without an end, and each byte of data is combined with the next one of it (exclusive or). A second call goes on in the stream where the first one stopped.
+36d1ee XcRC4Key_36d1ee | Begins the stream of XcRC4Crypt with a key. `state` is a buffer of the caller, in which the kernel keeps its place in the stream; all callers give 260 bytes.
+36d1f4 XcBlockCryptCBC_36d1f4 | Encrypts (`encrypt` 1) or decrypts (0) `size` bytes with the cipher DES (`cipher` 0) or triple DES (1). These work on blocks of 8 bytes, and each block is combined with the encrypted one before it, so that equal blocks do not look equal afterwards (CBC, cipher block chaining). The first block is combined with the 8 bytes at `feedback`. `table` comes from XcKeyTable. All callers give the same place for `out` and `in`.
+36d1fa XcKeyTable_36d1fa | Makes the table for XcBlockCryptCBC from a key. The key has 8 bytes for DES (`cipher` 0) and 24 for triple DES (1). The table of triple DES has 384 bytes.
+36d200 XcDESKeyParity_36d200 | Sets the lowest bit of each byte of a DES key so that the byte has an odd number of set bits, as the standard asks (FIPS 46). The cipher itself does not use this bit. `size` is that of the key in bytes.
+36d206 XcModExp_36d206 | Computes `base` to the power of `exponent`, modulo `modulus`: the step of the Diffie-Hellman exchange, in which two sides agree on a key though others can listen. All four numbers have `count` dwords, the lowest first. Returns 0 on failure.
+36d20c XcVerifyPKCS1Signature_36d20c | Checks an RSA signature of a SHA-1 digest, in the form of the standard PKCS #1. `key` is the public key. Returns TRUE if the signature was made for this digest with the private key that belongs to it.
+36d212 XcPKGetKeyLen_36d212 | Returns the length of a public key. In which unit is not known: the one caller, src/xonline/package.cpp, only refuses keys above a limit.

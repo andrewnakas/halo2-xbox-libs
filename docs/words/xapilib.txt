@@ -232,12 +232,6 @@
 2d6c04 XapiFormatFATVolumeEx | Formats a volume: writes the header, an allocation table and an empty root folder, then makes the kernel forget what it knows of it. The size of a cluster is in bytes, a multiple of 4,096; less than that counts as 4,096. FALSE on failure: ERROR_DISK_FULL if the volume is too small.
 2d6f28 lstrlenW | The length of a text in characters; 0 for a null pointer or memory that is not accessible.
 2d6f62 XQueryValue | Reads a setting of the console (one of the XC_ numbers). Returns 0 or an error code.
-# --- stubs in assembly (src/imports): the kernel's name and the address
-2d6f84 XcSHAFinal_2d6f84 |
-2d6f8a XcSHAUpdate_2d6f8a |
-2d6f90 XcSHAInit_2d6f90 |
-2d6f96 XcHMAC_2d6f96 |
-2d6f9c ExQueryNonVolatileSetting_2d6f9c |
 # --- settings
 330310 XGetVideoStandard | The television standard of the console: 1 for America, 2 for Japan, 3 for PAL; 0 if it cannot be read.
 330339 XGetVideoFlags | What the owner has chosen for the picture, as bits. Those of high definition count only with the high definition cable and outside of the countries with PAL. 0 if the setting cannot be read.
@@ -245,7 +239,7 @@
 33038e floating_point_restore | Brings back what floating_point_save has saved.
 33039a XGetLanguage | The owner's language: 1 English, 2 Japanese, up to 9. English for a higher number; 0 if it cannot be read.
 3303c7 XGetAutoLogonFlag | 1 if the owner wants to be logged on without being asked, 2 if not or if the setting cannot be read.
-# 3303f3 is get_system_time_3303f3: a stub in assembly, so its address stays in the name. The time in units of 100 ns since 1601, UTC.
+3303f3 GetSystemTimeAsFileTime | Gives the time now, by the console's clock. It is the world's time (UTC), not the local one.
 # --- content and saved games on the disk
 3303f9 XapiGetLocalizedMetadataValue | Finds the value of `name` in a text with lines "name=value" in the sections "[Default]" and "[<language>]"; the language's value wins. `left` is the text's length in bytes and is counted down, `count` the room in `value` in characters, and language 0 means the owner's. FALSE if the name does not occur; `value` can be written all the same.
 330659 XapiFillInContentData | Adds to a found folder what its signed file says: offering, kind and name. FALSE if this is no usable content, or if none of its bits is in `kind_bits`; 0 accepts all. The signature is not checked.
