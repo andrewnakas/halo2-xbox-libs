@@ -357,3 +357,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `359e04` `window_search` ([speech_window_search.c](../src/xvoice/speech_window_search.c)): As in the original `sign` only moves on for places inside the half frame, so behind a place outside the signs belong to other places.
 - `35b4ec` `lag_search` ([speech_adaptive_code.c](../src/xvoice/speech_adaptive_code.c)): Halves; as in the original the same range is searched for each candidate.
 - `35b4ec` `lag_search` ([speech_adaptive_code.c](../src/xvoice/speech_adaptive_code.c)): Quarters; as in the original limits[2] is asked below, not limits[1].
+
+## zlib (1)
+
+- `2cb510` `compress2` ([one_call.cpp](../src/zlib/one_call.cpp)): As in the original, if only a later call of `allocate` fails, the memory of the earlier ones is not released: deflateEnd refuses a state that is not complete.
