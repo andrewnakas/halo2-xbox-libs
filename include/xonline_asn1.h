@@ -1,5 +1,7 @@
 // Common to the files that write and read the ASN.1 messages of the logon: the coder (asn1_*.cpp), the Kerberos messages
 // (kerberos_read.cpp, kerberos_write.cpp) and the requests for tickets (kerberos.cpp, kerberos_requests.cpp).
+// ASN.1 is a standard way to describe messages by the types of their values. As they are coded here, each value is a tag, which says what
+// it is, a length and the contents; the contents of a structure are its members, coded in the same way.
 // Kerberos (RFC 4120) names the structures; the first bytes of one, present, say which of its optional members are there.
 // Begin with kerberos_requests.cpp: its functions ticket_... and services_ticket_... build a request or read an answer. They fill in or
 // get one of the structures below, and kerberos_encode and kerberos_decode turn that into the bytes of a message and back.
@@ -35,15 +37,15 @@
 #define ASN1_ERR_RULE            0xfffffc0b   // -1013: rules that are not supported
 
 // rules of coding, a bit for each. All messages here are written as DER and read as BER; the packed rules are never used
-#define k_rules_packed             3            // the bits of the packed rules (PER): 1 aligned, 2 unaligned
-#define k_rules_ber                0x100
-#define k_rules_cer                0x200
-#define k_rules_der                0x400
+#define k_rules_packed             3            // the bits of the packed rules (PER), which leave out tags: 1 aligned, 2 unaligned
+#define k_rules_ber                0x100        // the basic rules: some values can be written in more than one way
+#define k_rules_cer                0x200        // these two are the basic rules with only one way for each value: here with open lengths,
+#define k_rules_der                0x400        // here with known ones
 #define k_rules_tagged             (k_rules_ber | k_rules_cer | k_rules_der)      // each value has a tag and a length
 
 // what to do with the buffer
-#define k_coder_append             1
-#define k_coder_from_start         4
+#define k_coder_append             1            // go on where the coder stands
+#define k_coder_from_start         4            // use the present buffer again from its start
 #define k_coder_set_buffer         8            // the buffer is the caller's
 #define k_coder_own_buffer         0x10         // the coder makes it
 
@@ -51,13 +53,13 @@ struct s_bytes { dword length; byte *data; };
 CHECK_SIZE(s_bytes, 0x8);
 struct s_bits { dword length; byte *data; }; // length in bits
 CHECK_SIZE(s_bits, 0x8);
-struct s_asn1_time                // 14 bytes: as it stands in a message
+struct s_asn1_time                // 14 bytes; in a message a time stands as a text, see asn1_time.cpp
 {
 	word year;
 	byte month, day, hour, minute, second;
 	word milliseconds;            // 0x8
-	byte utc;                     // 0xa
-	short offset;                 // 0xc: in minutes
+	byte utc;                     // 0xa: 1 = the text says that the time is in UTC
+	short offset;                 // 0xc: of a local time from UTC, in minutes
 };
 CHECK_SIZE(s_asn1_time, 0xe);
 
@@ -105,7 +107,7 @@ struct s_decoder                  // 0x54 bytes
 	dword bit;                    // 0x20: used of the current byte, for the packed rules
 	byte *at;                     // 0x24
 	dword rules;                  // 0x28
-	dword flags;                  // 0x2c
+	dword flags;                  // 0x2c: k_coder_..
 	s_decoder *parent;            // 0x30: itself if there is none
 	s_decoder *child;             // 0x34
 	dword depth;                  // 0x38
@@ -114,7 +116,7 @@ struct s_decoder                  // 0x54 bytes
 	dword fixed_size;             // 0x44
 	byte *fixed_next;             // 0x48
 	dword fixed_left;             // 0x4c
-	dword total;                  // 0x50: memory that the message has taken
+	dword total;                  // 0x50: bytes that were asked for with this message, in whole dwords; nothing here reads it
 };
 CHECK_SIZE(s_decoder, 0x54);
 
@@ -124,7 +126,7 @@ void __stdcall asn1_encoder_detach(s_encoder *encoder);
 void __stdcall asn1_encoder_close(s_encoder *encoder);
 void __stdcall asn1_decoder_detach(s_decoder *decoder);
 void __stdcall asn1_release_value(s_decoder *decoder, void *value, dword type);
-void __stdcall asn1_init_module(s_asn_module *module, dword, dword rules, dword flags, dword count, const void *const *write, const void *const *read, const release_type *release, const dword *sizes, dword name);
+void __stdcall asn1_init_module(s_asn_module *module, dword unused_version, dword rules, dword flags, dword count, const void *const *write, const void *const *read, const release_type *release, const dword *sizes, dword name);
 dword __stdcall asn1_count_bytes(dword value, const dword *limits, dword count);
 void __stdcall asn1_put_length(s_encoder *encoder, dword length, dword bytes);
 void __stdcall asn1_copy_bits(byte *to, dword to_bit, const byte *from, dword from_bit, dword count);
@@ -225,7 +227,7 @@ CHECK_SIZE(s_principal, 0x8);
 #define k_receipt_has_key               0x80   // s_application_reply_part
 #define k_receipt_has_sequence          0x40
 #define k_stamp_has_microseconds        0x80
-#define k_wish_has_list                 0x80   // s_item_131
+#define k_wish_has_list                 0x80
 #define k_info_has_realm                0x80   // s_ticket_info, first byte
 #define k_info_has_client               0x40
 #define k_info_has_flags                0x20
@@ -394,14 +396,14 @@ struct s_time_stamp               // PA-ENC-TS-ENC, 0x14 bytes: the preauthentic
 };
 CHECK_SIZE(s_time_stamp, 0x14);
 
-struct s_item_131                 // data of an item of type 131 for the preauthentication; what the two values ask for is not known
+struct s_wish                     // data of the item k_item_wish of a request: yes or no, with a yes a list of numbers. What is wished is not visible here
 {
 	byte present[1];              // k_wish_has_..
 	byte unknown_1;
-	byte flag;                    // 0x2
+	byte yes;                     // 0x2
 	s_int_list *list;             // 0x4
 };
-CHECK_SIZE(s_item_131, 0x8);
+CHECK_SIZE(s_wish, 0x8);
 
 struct s_ticket_info              // KrbCredInfo, 0x6c bytes: what goes with a forwarded ticket
 {
@@ -453,17 +455,22 @@ extern "C"
 	void *__cdecl _alloca(unsigned int);
 }
 
-// Results of the functions kerberos_...; 0 = good. Some are above 0: test for "not 0", not for "below 0"
+// Results of the functions kerberos_... that return a long: 0 = good. Some errors are above 0: test for "not 0", not for "below 0". Only the
+// functions that read or write single structures (kerberos_read_.., kerberos_write_..) return 1 for good and 0 for an error
 #define KRB_ERR_GENERIC 60                 // no memory, or a message that cannot be coded or decoded
 #define k_server_error 0xafff0000            // with the error code of an answer in the lower half
 #define k_out_of_space ((long)0xafff003c)    // KRB_ERR_GENERIC in the form of an error from a server
 
 // Kerberos (RFC 4120), encryption (RFC 4757)
 #define k_kerberos_version 5
-#define KRB_AS_REQ 10                      // types of messages
-#define KRB_TGS_REQ 12
-#define KRB_AP_REQ 14
-#define KRB_AP_REP 15
+#define KRB_AS_REQ 10                      // types of messages, which are also the numbers of their tags: the request for a first ticket,
+#define KRB_AS_REP 11                      // its answer,
+#define KRB_TGS_REQ 12                     // the request for another ticket with the help of the first one,
+#define KRB_TGS_REP 13                     // its answer,
+#define KRB_AP_REQ 14                      // a ticket is shown to a service,
+#define KRB_AP_REP 15                      // the answer of the service,
+#define KRB_CRED 22                        // forwarded tickets,
+#define KRB_ERROR 30                       // and an error in place of an answer
 #define k_name_service 2                     // kinds of names
 #define k_name_enterprise 10
 #define k_rc4_hmac 23                        // the only kind of encryption that is used here
@@ -489,7 +496,7 @@ extern "C"
 #define k_item_ticket_request 1              // the ticket that the request is built on, with an authenticator
 #define k_item_time 2
 #define k_item_previous_ticket 0x82
-#define k_item_wish 0x83
+#define k_item_wish 0x83                     // see s_wish
 #define k_item_wanted_services 0xc9
 #define k_item_granted_services 0xca
 #define k_item_account 0xcb
@@ -535,13 +542,28 @@ extern "C"
 		*(to) = memory_; \
 		memcpy(memory_, copy, size); \
 	}
+// ends an item of a request, whose data were made in a section: closes the section but keeps the data, and puts the item in front of the list
+#define FINISH_ITEM(arena, entry, item_type, list) \
+	dword size = (entry)->value.data.length; \
+	byte *copy; \
+	KEEP(arena, copy, (entry)->value.data.data, size); \
+	close_section(arena); \
+	RESTORE(arena, &(entry)->value.data.data, copy, size); \
+	(entry)->value.type = item_type; \
+	(entry)->next = *(list); \
+	*(list) = entry;
 
-// more of tags
+// more of tags, and of lengths
+#define k_tag_number           0x1fffffff       // the bits for the number of a tag
 #define k_tag_constructed      0x20000000       // the contents are values with tags of their own
-#define k_tag_byte_long        0x1f             // the number follows in more bytes, 7 bits each, all but the last with 0x80
+#define k_tag_byte_long        0x1f             // the number follows in more bytes:
+#define k_tag_byte_part        0x7f             // each has 7 bits of it, the highest ones first,
+#define k_tag_byte_more        0x80             // and all but the last have this bit
 #define k_tag_byte_number      0x1f             // in the first byte of a tag: the number, unless it is k_tag_byte_long
 #define k_tag_byte_constructed 0x20             // the same as k_tag_constructed
 #define k_tag_byte_class       0xc0
+#define k_length_open          0x80             // first byte of a length: it is not told ("open"), and two zeros end the contents. Below this value
+                                                // the byte is the length itself, above it says how many bytes of the length follow
 
 struct s_ticket_memory : s_arena  // memory for one message: taken from the front, given back in sections
 {
@@ -607,7 +629,7 @@ __forceinline void close_section(s_ticket_memory *arena)
 	memset(start, 0, size);
 }
 
-// the same after a failure
+// the same as close_section, for the way out after a failure; written in another way only to get the original's code
 __forceinline void drop_section(s_ticket_memory *arena)
 {
 	byte **next = &arena->next;
@@ -635,7 +657,7 @@ long __stdcall kerberos_begin_coding(s_ticket_memory *arena, s_encoder **encoder
 long __stdcall kerberos_decode(s_ticket_memory *arena, const void *data, dword size, dword type, void **value);
 long __stdcall kerberos_make_name(s_ticket_memory *arena, s_principal *name, long kind, const char *first, const char *second);
 long __stdcall kerberos_name_from_text(s_ticket_memory *arena, const char *from, s_principal *name);
-long __stdcall kerberos_encrypt_bytes(s_ticket_memory *arena, const void *key, dword key_size, dword usage, const void *data, dword size, byte *out, dword *out_size);
+long __stdcall kerberos_encrypt_bytes(s_ticket_memory *unused_arena, const void *key, dword key_size, dword usage, const void *data, dword size, byte *out, dword *out_size);
 long __stdcall kerberos_sum_request_body(s_ticket_memory *arena, const void *value, s_typed_bytes *out);
 long __stdcall kerberos_add_wish(s_ticket_memory *arena, long yes, s_typed_bytes_list **list);
 long __stdcall kerberos_add_previous_ticket(s_ticket_memory *arena, const s_ticket *previous, s_typed_bytes_list **list);

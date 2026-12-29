@@ -10,7 +10,8 @@
 
 #define k_limited_folders 20               // the most folders of k_facility_limited
 #define k_http_head_room 500               // bytes, for the head of a request or an answer
-#define k_check_timeout 10000              // ms, for the check of a signature
+#define k_check_method 1                   // of k_service_signatures: checks a signature
+#define k_check_timeout 10000              // ms, for this check
 #define k_check_reply_size 0x817d          // bytes; larger than s_package.check_reply (0x8090): a long answer would run over what follows
 
 // tags of the memory blocks
@@ -78,16 +79,8 @@ void c_client::storage_download_close(s_install *task)
 // @retail 0x3c6b10
 void c_client::storage_file_request_close(s_file_request *task)
 {
-	if (task->name_task != 0)
-	{
-		task_close(task->name_task);
-		task->name_task = 0;
-	}
-	if (task->teams_task != 0)
-	{
-		task_close(task->teams_task);
-		task->teams_task = 0;
-	}
+	close_task(this, (void **)&task->name_task);
+	close_task(this, &task->teams_task);
 }
 
 // Callback when the head of the answer is read: the file must be one block of memory, else the request ends with k_storage_wrong_packing.
@@ -155,6 +148,7 @@ HRESULT c_client::storage_download(long facility, dword user, const wchar *name,
 		goto failed;
 	}
 	{
+		// the installer, and the task that makes room first
 		s_limit_task *wait = &task->limit_task;
 		task_init(wait);
 		wait->event = event;
@@ -168,6 +162,8 @@ HRESULT c_client::storage_download(long facility, dword user, const wchar *name,
 		result = service_get_info(k_service_storage, (s_service_info *)&task->address);
 		if (FAILED(result))
 			goto failed;
+
+		// the name on the server and the folder on the disk
 		s_names *names = (s_names *)(wait + 1);
 		s_file_request *file_request = &names->file_request;
 		char *path = names->path;
@@ -204,6 +200,8 @@ bad_name:
 		strcat((char *)task->package.output, k_cache_file);
 		DeleteFileA((char *)task->package.output);
 		online_storage_get_folder_time(facility, path, &time);
+
+		// the task that finds the server and adds the teams, and the body of the request
 		result = storage_lookup_start(name, 0, 1, event, &file_request->name_task);
 		if (FAILED(result))
 			goto failed;
@@ -226,8 +224,11 @@ bad_name:
 		const char *url = "/stfd/readfile.ashx";
 		file_request->url = url;
 		file_request->size = length;
+		// as in the original only what is left, though storage_file_request_run takes the size of the name off once more
 		file_request->space = space;
 		task->file_request = file_request;
+
+		// the download, from the first byte on; the head that the server puts in front of the file goes over the body of the request
 		s_large position;
 		position.low = 0;
 		position.high = 0;
@@ -249,8 +250,9 @@ done:
 	return result;
 }
 
-// Starts to read a stored block into the caller's memory, `size` bytes. The answer first goes into a buffer of the same size behind the
-// task; storage_download_get_result copies it. E_OUTOFMEMORY, k_storage_bad_text if the name cannot be converted, or the error of a step.
+// Starts to read a stored block into the caller's memory, `size` bytes. The answer first goes into a buffer behind the task, which is as
+// large and has room for the head of the answer besides; storage_download_get_result copies it. E_OUTOFMEMORY, k_storage_bad_text if the
+// name cannot be converted, or the error of a step.
 // @retail 0x3c6f4d
 HRESULT c_client::storage_download_to_memory(long facility, dword user, const wchar *name, void *buffer, dword size, dword flags, void *event, s_file_task **out)
 {
@@ -305,9 +307,9 @@ done:
 }
 
 // Copies what has arrived into the memory that was named at the start. Gives its address, how many bytes were copied, the size of the whole
-// block, and two values of 8 bytes from its head (0 as long as they have not come); each of them only if it is asked for. k_e_buffer_too_small if the block is
-// larger than what was copied, because the memory is too small or not all has come yet. After a failed request its error, and
-// k_storage_wrong_packing if a package was found instead of a block; then nothing is copied.
+// block, and two values of 8 bytes from its head (0 as long as they have not come); each of them only if it is asked for.
+// k_e_buffer_too_small if the block is larger than what was copied, because the memory is too small or not all has come yet. After a failed
+// request its error, and k_storage_wrong_packing if a package was found instead of a block; then nothing is copied.
 // @retail 0x3c70c5
 HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *out_8, s_time *out_86)
 {
@@ -361,7 +363,8 @@ done:
 
 // The installer has the head of a package that is not encrypted: keeps it, checks its fixed fields and asks a server whether its signature
 // is good: the server gets the SHA-1 of the head and the signature, and answers to task->request (package_wait_signature).
-// k_storage_wrong_packing if the file is no cabinet, else the error of the request or of the check.
+// k_storage_wrong_packing if the server's head of the file does not say that it is a cabinet, else the error of the request, or
+// k_e_invalid_data if a fixed field is wrong.
 // @retail 0x3c71b6
 HRESULT c_client::package_check_plain_head(s_install *task, const byte *data)
 {
@@ -383,7 +386,7 @@ HRESULT c_client::package_check_plain_head(s_install *task, const byte *data)
 		XcSHAFinal_2d6f84(&sha, check->digest);
 		memcpy(check->signature, data + k_signature_offset, sizeof(check->signature));
 	}
-	result = web_request_init(k_service_signatures, 1, "/xsig/VerifySignature.ashx", task->package.check_reply, k_check_reply_size, 0, 0, (const byte *)&task->package.check, sizeof(task->package.check), k_check_timeout, task->event, &task->request, 0, 0);
+	result = web_request_init(k_service_signatures, k_check_method, "/xsig/VerifySignature.ashx", task->package.check_reply, k_check_reply_size, 0, 0, (const byte *)&task->package.check, sizeof(task->package.check), k_check_timeout, task->event, &task->request, 0, 0);
 	if (FAILED(result))
 		goto done;
 	result = package_check_head(&(task->package.head = *(const s_cabinet *)data));

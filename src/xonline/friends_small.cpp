@@ -4,7 +4,7 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define k_most_blocked 250                     // users in a list of blocked users
+#define k_file_in_use 1                        // result of friends_file_open and blocked_file_open: another task has the file
 
 // Which method of the presence service (k_presence_method_..) a message to the presence server counts as. Each method has its own
 // shortest time between two calls.
@@ -39,46 +39,48 @@ HRESULT c_client::friends_new_message(dword message, dword size, s_friends_messa
 	return 0;
 }
 
-// True if a friends task runs for this user.
+// True if there is a friends task for this user; also one that has ended, until it is closed.
 // @retail 0x3b53cb
 long c_client::friends_task_exists(long player)
 {
 	return players[player].task != 0;
 }
 
+// The number of the user with this id, 4 if there is none.
+__forceinline dword find_player(const s_player *players, qword id)
+{
+	dword i;
+	for (i = 0; i < k_most_users; i++)
+		if (players[i].user_id == id)
+			break;
+	return i;
+}
+
 // What is known about the user with this id. If there is none the result points behind the last one, not to 0.
 // @retail 0x3b53e3
 s_player *c_client::friends_find_player(qword id)
 {
-	dword i;
-	for (i = 0; i < 4; i++)
-		if (players[i].user_id == id)
-			break;
-	return &players[i];
+	return &players[find_player(players, id)];
 }
 
 // The number of the user with this id, 4 if there is none.
 // @retail 0x3b5414
 long c_client::friends_find_player_index(qword id)
 {
-	dword i;
-	for (i = 0; i < 4; i++)
-		if (players[i].user_id == id)
-			break;
-	return i;
+	return find_player(players, id);
 }
 
 // The user whose question for the lists had this number, 0 if there is none.
 // @retail 0x3b5439
 s_player *c_client::friends_find_player_by_sequence(dword sequence)
 {
-	for (dword i = 0; i < 4; i++)
+	for (dword i = 0; i < k_most_users; i++)
 		if (players[i].sequence == sequence)
 			return &players[i];
 	return 0;
 }
 
-// The friend with this id, 0 if he is not in the list.
+// The friend with this id, 0 if there is none in the list.
 // @retail 0x3b5465
 s_friend_entry *c_client::friends_find(s_friends_list *list, qword id)
 {
@@ -89,7 +91,8 @@ s_friend_entry *c_client::friends_find(s_friends_list *list, qword id)
 }
 
 // Takes the list of blocked users from the answer of the server: `count` ids from `*data` on, which is moved behind them.
-// k_online_wrong_size if there are more than 250 or if they go beyond `end`; the list is incomplete then.
+// k_online_wrong_size if there are more than 250, and nothing is changed then, or if they go beyond `end`: then the list has the new count and
+// version, but behind the ids up to there those that it had before.
 // @retail 0x3b552e
 HRESULT c_client::blocked_take_list(s_block_list *list, word count, dword version, byte **data, byte *end)
 {

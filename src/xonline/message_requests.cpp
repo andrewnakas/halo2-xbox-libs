@@ -1,9 +1,11 @@
-// Online library: requests to other services that may carry a message: invitations to a game, friend requests, recruiting for a team.
-// Each is behind a public function at the end of the file, and goes the same way: logon_check_user, a message of its own if the title
-// gives none, message_request_new, the fields of the request, message_task_send. The task that comes back runs message_request_step and
-// is closed by message_request_close. If a step fails, `*out` is 0, everything made so far is freed, and the error is returned. As in the
-// original a message of its own is freed first, though the task still points to it and message_request_close writes into it once more.
-// The small functions of message_draft.cpp have to stay out of this file: the callers here do not know their bodies.
+// Online library: requests to other services that may carry a message: invitations to a game, friend requests, recruiting for a team, and
+// the answers to invitations and recruiting, which carry none.
+// Each is behind a public function at the end of the file, and starts the same way: logon_check_user, a message of its own if one is needed
+// and the title gives none, message_request_new, the fields of the request, message_task_send. If it cannot start, `*out` is 0, everything
+// made so far is freed, and the error is returned; only k_online_not_started leaves `*out` alone.
+// Else `*out` is the task. message_request_step is its run and gives the result, also an error that comes later; message_request_close
+// closes it.
+// The small functions of message_draft.cpp have to stay out of this file: the compiler must not see their bodies here.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "layout_checks.h"
@@ -12,7 +14,7 @@
 #define k_reply_team_recruit           0x45a
 #define k_reply_answer_recruit         0x45b
 
-// answers to a team that recruits
+// answers to a team that recruits; 1 is "yes"
 #define k_answer_no                    0
 #define k_answer_never                 2
 
@@ -37,26 +39,33 @@ struct s_game_invite              // 0x34 bytes: an invitation as the title give
 };
 CHECK_SIZE(s_game_invite, 0x34);
 
-struct s_game_invite_request      // sends or answers an invitation
+struct s_game_invite_request : s_message_head   // sends or answers an invitation
 {
-	dword type;                   // 0x0
-	dword size;                   // 0x4
-	dword sequence;               // 0x8
-	byte address[0x14];           // 0xc
 	qword user_id;                // 0x20
-	qword target;                 // 0x28: sending: the context of the message; answering: the sender
-	union { qword session; struct { dword title_id; dword flags; }; };
-	word count;                   // 0x38: of the targets; answering: the answer
-	word draft_size;              // 0x3a
-	qword targets[1];             // 0x3c: then the attributes of the message
+	union
+	{
+		qword context;            // 0x28: sending: of the message
+		qword sender;             // answering: who has invited
+	};
+	union
+	{
+		struct { dword title_id; dword flags; };   // 0x30: sending; the flags of the message
+		qword session;            // answering
+	};
+	union
+	{
+		word count;               // 0x38: sending: of the targets
+		word answer;              // answering: k_invite_..
+	};
+	word draft_size;              // 0x3a: of the attributes of the message
+	qword targets[1];             // 0x3c: sending: then the attributes
 };
 CHECK_SIZE(s_game_invite_request, 0x44);
 #pragma pack(pop)
 
 #pragma pack(push, 2)
-struct s_friend_request           // a friend request
+struct s_friend_request : s_message_head   // a friend request
 {
-	byte unknown_00[0x20];
 	qword user_id;                // 0x20
 	qword target;                 // 0x28: 0 if the name counts
 	dword flags;                  // 0x30: of the message
@@ -68,9 +77,8 @@ CHECK_SIZE(s_friend_request, 0x48);
 #pragma pack(pop)
 
 #pragma pack(push, 4)
-struct s_recruit_request          // recruits a user for a team, or answers that
+struct s_recruit_request : s_message_head   // recruits a user for a team, or answers that
 {
-	byte unknown_00[0x20];
 	qword user_id;                // 0x20
 	dword title_id;               // 0x28
 	qword team;                   // 0x2c
@@ -115,10 +123,10 @@ void c_client::friends_request_by_name_done(s_message_task *task, HRESULT result
 	SetEvent(task->event);
 }
 
-// Continues a request that carries a message and checks the reply. A friend request by name then waits up to 60 s until the
-// friends service knows the result, and lets the friends tasks run meanwhile. 0 while it works, then the same result at each call:
-// k_online_done, k_online_bad_reply if the reply is another one than expected, k_e_timeout after the 60 s, or the error of the request, of
-// the server or of a friends task.
+// Continues any request of this file, with a message or without, and checks the reply. A friend request by name then waits until the friends
+// service knows the result, and lets the friends tasks run meanwhile. The 60 s for that count from the start of the request, but are only
+// looked at once the request is through. 0 while it works, then the same result at each call: k_online_done, k_online_bad_reply if the reply is
+// missing, too short or another one than expected, k_e_timeout after the 60 s, or the error of the request, of the server or of a friends task.
 // @retail 0x3a680e
 HRESULT c_client::message_request_step(s_message_task *task)
 {
@@ -126,27 +134,27 @@ HRESULT c_client::message_request_step(s_message_task *task)
 	HRESULT result = info->result;
 	dword *data;
 	dword size;
-	if (result == 0)
+	if (result == 0)                    // the files of the message, the request, its reply
 	{
 		result = message_task_step_carrier(task);
 		if (result == 0)
 			goto done;
 		if (FAILED(result))
-			goto failed;
+			goto store_result;
 		result = message_task_get_reply(task, &data, &size);
 		if (FAILED(result))
-			goto failed;
+			goto store_result;
 		if (info->expected_reply != 0)
 		{
 			if (size < k_message_head)
 			{
 				result = k_online_bad_reply;
-				goto failed;
+				goto store_result;
 			}
 			if (*data != info->expected_reply)
 			{
 				result = k_online_bad_reply;
-				goto failed;
+				goto store_result;
 			}
 			switch (*data)
 			{
@@ -154,7 +162,7 @@ HRESULT c_client::message_request_step(s_message_task *task)
 				if (size < k_message_head + sizeof(HRESULT))
 				{
 					result = k_online_bad_reply;
-					goto failed;
+					goto store_result;
 				}
 				result = data[k_reply_result_at];
 				break;
@@ -162,32 +170,32 @@ HRESULT c_client::message_request_step(s_message_task *task)
 				if (size < k_message_head + sizeof(HRESULT))
 				{
 					result = k_online_bad_reply;
-					goto failed;
+					goto store_result;
 				}
 				result = data[k_reply_result_at];
 				break;
 			default:
 				result = k_online_unexpected;
-				goto failed;
+				goto store_result;
 			}
 		}
 		if (FAILED(result))
-			goto failed;
+			goto store_result;
 		if (info->time == 0)
 		{
 			result = k_online_done;
-			goto failed;   // not an error: this only stores the result
+			goto store_result;
 		}
 		info->result = k_online_done;   // the request is through, now it waits for the friends service
 		result = 0;
 	}
-	else if (SUCCEEDED(result) && info->time != 0)
+	else if (SUCCEEDED(result) && info->time != 0)   // a friend request by name that still waits
 	{
 		if (friends_task != 0)
 		{
 			result = task_continue(friends_task);
 			if (FAILED(result))
-				goto failed;
+				goto store_result;
 		}
 		dword user = message_task_get_user(task);
 		if (players[user].task != 0)
@@ -195,7 +203,7 @@ HRESULT c_client::message_request_step(s_message_task *task)
 			result = task_continue(players[user].task);
 			if (FAILED(result))
 			{
-failed:
+store_result:
 				info->result = result;
 				goto done;
 			}
@@ -219,7 +227,7 @@ done:
 	return result;
 }
 
-// Frees a request that carries a message; the waiting of a friend request by name ends first.
+// Frees any request of this file; the waiting of a friend request by name ends first.
 // @retail 0x3a6f70
 void c_client::message_request_close(s_message_task *task)
 {
@@ -248,6 +256,31 @@ HRESULT c_client::message_request_new(long service, dword request, dword size, d
 	return result;
 }
 
+// the flags of a message to send; this function reads draft->flags, see there
+#define DRAFT_FLAGS(draft) message_task_get_user((s_message_task *)(draft))
+
+// The request has started: if the message is one that the library has made (`own_draft` is not 0), the task frees it from now on.
+__forceinline void hand_over(c_client *client, s_message_task *task, s_draft *&own_draft)
+{
+	if (own_draft != 0)
+	{
+		client->messages_draft_hand_over(task);
+		own_draft = 0;
+	}
+}
+
+// The end of a function that starts a request. When all went well both are 0 by now; else a step has failed, and this frees the message
+// that the library has made, and the task. As in the original the message goes first, though the task still points to it: message_request_close
+// writes into it once more.
+#define FREE_WHAT_IS_LEFT \
+	if (own_draft != 0) \
+	{ \
+		messages_draft_free(own_draft); \
+		own_draft = 0; \
+	} \
+	if (task != 0) \
+		message_request_close(task)
+
 // Invites users to a session. The session becomes an attribute of the message if the caller has not set it; k_online_wrong_size if
 // there is no place left for it. If a friends task runs for the user, those of the receivers who are friends are marked as invited.
 // The flags of the public function are not used.
@@ -269,7 +302,7 @@ HRESULT c_client::game_invite_send(long user, dword count, s_user_id *targets, q
 	{
 		if (draft != 0)
 		{
-			if (messages_draft_get(draft, k_attribute_session, 8, &given_session, 0, 0) != k_messages_no_attribute)
+			if (messages_draft_get(draft, k_attribute_session, sizeof(given_session), &given_session, 0, 0) != k_messages_no_attribute)
 				goto check;
 			if (messages_draft_free_places(draft) < 1)
 			{
@@ -279,12 +312,12 @@ HRESULT c_client::game_invite_send(long user, dword count, s_user_id *targets, q
 		}
 		else
 		{
-			result = messages_draft_new(k_message_game_invite, 1, 8, 0, 0, 0, &own_draft);
+			result = messages_draft_new(k_message_game_invite, 1, sizeof(session), 0, 0, 0, &own_draft);
 			if (FAILED(result))
 				goto done;
 			draft = own_draft;
 		}
-		result = messages_draft_set(draft, k_attribute_session, 8, &session, 0);
+		result = messages_draft_set(draft, k_attribute_session, sizeof(session), &session, 0);
 		if (FAILED(result))
 			goto done;
 check:
@@ -292,13 +325,13 @@ check:
 		if (FAILED(result))
 			goto done;
 		length = messages_draft_size(draft);
-		result = message_request_new(k_presence_server, k_presence_game_invite, length + count * 8 + k_game_invite_head, 0, k_answer_room, user, draft, event, &task, &info, &body);
+		result = message_request_new(k_presence_server, k_presence_game_invite, length + count * sizeof(qword) + k_game_invite_head, 0, k_answer_room, user, draft, event, &task, &info, &body);
 		if (FAILED(result))
 			goto done;
 		body->user_id = online_users[user].id;
-		body->target = messages_draft_get_context(draft);
+		body->context = messages_draft_get_context(draft);
 		body->title_id = title_id;
-		body->flags = message_task_get_user((s_message_task *)draft);   // reads draft->flags, see there
+		body->flags = DRAFT_FLAGS(draft);
 		body->count = (word)count;
 		body->draft_size = length;
 		qword *ids = body->targets;
@@ -309,11 +342,7 @@ check:
 		result = message_task_send(task);
 		if (FAILED(result))
 			goto done;
-		if (own_draft != 0)
-		{
-			messages_draft_hand_over(task);
-			own_draft = 0;
-		}
+		hand_over(this, task, own_draft);
 		players[user].last_session = session;
 		if (friends_task != 0 && friends_task_exists(user))
 		{
@@ -330,19 +359,13 @@ check:
 		task = 0;
 	}
 done:
-	if (own_draft != 0)
-	{
-		messages_draft_free(own_draft);
-		own_draft = 0;
-	}
-	if (task != 0)
-		message_request_close(task);
+	FREE_WHAT_IS_LEFT;
 	return result;
 }
 
 // Answers an invitation (k_invite_..; what is neither yes nor remove is a no). An invitation to another title that is accepted is saved
-// for the start of that title; if that fails nothing is sent. The invitation is over in the list of friends then, and after a yes the
-// user's own invitations are, too.
+// for the start of that title; if that fails nothing is sent. k_test_title saves one to itself, too. If a friends task runs for the user
+// the invitation is over in the list of friends then, and after a yes the user's own invitations are, too.
 // @retail 0x3a76ee
 HRESULT c_client::game_invite_answer(long user, s_game_invite *invite, long answer, void *event, s_message_task **out)
 {
@@ -360,19 +383,19 @@ HRESULT c_client::game_invite_answer(long user, s_game_invite *invite, long answ
 	if (FAILED(result))
 		goto done;
 	body->user_id = online_users[user].id;
-	body->target = invite->id;
+	body->sender = invite->id;
 	body->session = invite->session;
 	if (answer == k_invite_remove)
-		body->count = k_invite_remove;
+		body->answer = k_invite_remove;
 	else if (answer == k_invite_yes)
 	{
-		body->count = k_invite_yes;
+		body->answer = k_invite_yes;
 		if (invite->title_id != title_id || title_id == k_test_title)
 		{
 			s_friend entry;
 			memset(&entry, 0, sizeof(entry));
 			entry.id = invite->id;
-			strncpy(entry.name, invite->name, 15);
+			strncpy(entry.name, invite->name, sizeof(entry.name) - 1);
 			entry.title_id = invite->title_id;
 			entry.session = invite->session;
 			entry.field_20 = invite->field_28;
@@ -382,7 +405,7 @@ HRESULT c_client::game_invite_answer(long user, s_game_invite *invite, long answ
 		}
 	}
 	else
-		body->count = k_invite_no;
+		body->answer = k_invite_no;
 	result = message_task_send(task);
 	if (FAILED(result))
 		goto done;
@@ -402,8 +425,8 @@ done:
 	return result;
 }
 
-// Asks a user to be a friend. k_friends_not_started before friends_start, k_friends_own_name if it is the user himself. If a friends task
-// runs for the user also k_friends_list_full with 100 friends, and k_friends_known_already for a friend or if a request is open.
+// Asks another user to be a friend. k_friends_not_started before friends_start, k_friends_own_name if `target` is the user who asks. If a
+// friends task runs for the user also k_friends_list_full with 100 friends, and k_friends_known_already for a friend or if a request is open.
 // @retail 0x3a78cc
 HRESULT c_client::friends_request(long user, s_user_id target, s_draft *draft, void *event, s_message_task **out)
 {
@@ -459,33 +482,25 @@ HRESULT c_client::friends_request(long user, s_user_id target, s_draft *draft, v
 		goto done;
 	body->user_id = online_users[user].id;
 	body->target = target.id;
-	body->flags = message_task_get_user((s_message_task *)draft);   // reads draft->flags, see there
+	body->flags = DRAFT_FLAGS(draft);
 	body->draft_size = length;
 	memset(body->name, 0, sizeof(body->name));
 	messages_draft_write(task, length, body->data);
 	result = message_task_send(task);
 	if (FAILED(result))
 		goto done;
-	if (own_draft != 0)
-	{
-		messages_draft_hand_over(task);
-		own_draft = 0;
-	}
+	hand_over(this, task, own_draft);
 	*out = task;
 	task = 0;
 done:
-	if (own_draft != 0)
-	{
-		messages_draft_free(own_draft);
-		own_draft = 0;
-	}
-	if (task != 0)
-		message_request_close(task);
+	FREE_WHAT_IS_LEFT;
 	return result;
 }
 
-// The same with the name of the user, up to 15 characters (else E_INVALIDARG). Here a friends task has to run for the player. Only one
-// at a time for each player (k_online_busy), because the result comes with the news about friends, see message_request_step.
+// Asks another user, given by name, to be a friend. E_INVALIDARG if the name is empty or longer than 15 characters. Here a friends task has
+// to run for the player, else k_friends_not_started; the other results are those of friends_request. Only one request at a time for each
+// player (k_online_busy): its result comes with the news about friends, and the friends service finds the task that waits for it in
+// `request_by_name` of the player.
 // @retail 0x3a7aeb
 HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *draft, void *event, s_message_task **out)
 {
@@ -544,11 +559,13 @@ HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *
 				goto done;
 			body->user_id = online_users[user].id;
 			body->target = 0;
-			body->flags = message_task_get_user((s_message_task *)draft);   // reads draft->flags, see there
+			body->flags = DRAFT_FLAGS(draft);
 			body->draft_size = length;
 			memcpy(body->name, name, name_length);
 			memset(body->name + name_length, 0, k_name_size - name_length);
 			messages_draft_write(task, length, body->data);
+
+			// from here on the player waits for a result; if the request cannot be sent, message_request_close ends that
 			info->time = GetTickCount();
 			if (info->time == 0)
 				info->time++;                   // 0 would mean that it does not wait
@@ -556,11 +573,7 @@ HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *
 			result = message_task_send(task);
 			if (FAILED(result))
 				goto done;
-			if (own_draft != 0)
-			{
-				messages_draft_hand_over(task);
-				own_draft = 0;
-			}
+			hand_over(this, task, own_draft);
 			*out = task;
 			task = 0;
 		}
@@ -570,17 +583,12 @@ HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *
 	else
 		result = E_INVALIDARG;
 done:
-	if (own_draft != 0)
-	{
-		messages_draft_free(own_draft);
-		own_draft = 0;
-	}
-	if (task != 0)
-		message_request_close(task);
+	FREE_WHAT_IS_LEFT;
 	return result;
 }
 
-// Asks a user to join a team, with the properties that he would have there. What the server says is the result of the task.
+// Asks a user to join a team, with the properties that the new member would have there. The task ends with k_online_done or, if the server
+// refuses, with its error.
 // @retail 0x3a7da3
 HRESULT c_client::teams_recruit(long user, s_user_id team, s_user_id target, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
 {
@@ -618,7 +626,7 @@ HRESULT c_client::teams_recruit(long user, s_user_id team, s_user_id target, s_m
 	body->target = target.id;
 	memset(body->name, 0, sizeof(body->name));
 	body->privileges = properties->privileges;
-	body->flags = message_task_get_user((s_message_task *)draft);   // reads draft->flags, see there
+	body->flags = DRAFT_FLAGS(draft);
 	body->properties_size = properties->length;
 	body->draft_size = length;
 	{
@@ -629,25 +637,15 @@ HRESULT c_client::teams_recruit(long user, s_user_id team, s_user_id target, s_m
 	result = message_task_send(task);
 	if (FAILED(result))
 		goto done;
-	if (own_draft != 0)
-	{
-		messages_draft_hand_over(task);
-		own_draft = 0;
-	}
+	hand_over(this, task, own_draft);
 	*out = task;
 	task = 0;
 done:
-	if (own_draft != 0)
-	{
-		messages_draft_free(own_draft);
-		own_draft = 0;
-	}
-	if (task != 0)
-		message_request_close(task);
+	FREE_WHAT_IS_LEFT;
 	return result;
 }
 
-// The same with the name of the user; only its first 16 characters go out.
+// Asks a user, given by name, to join a team; else like teams_recruit. Only the first 16 characters of the name go out.
 // @retail 0x3a7fa5
 HRESULT c_client::teams_recruit_by_name(long user, s_user_id team, const char *name, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
 {
@@ -685,7 +683,7 @@ HRESULT c_client::teams_recruit_by_name(long user, s_user_id team, const char *n
 	body->target = 0;
 	strncpy(body->name, name, sizeof(body->name));
 	body->privileges = properties->privileges;
-	body->flags = message_task_get_user((s_message_task *)draft);   // reads draft->flags, see there
+	body->flags = DRAFT_FLAGS(draft);
 	body->properties_size = properties->length;
 	body->draft_size = length;
 	{
@@ -696,26 +694,16 @@ HRESULT c_client::teams_recruit_by_name(long user, s_user_id team, const char *n
 	result = message_task_send(task);
 	if (FAILED(result))
 		goto done;
-	if (own_draft != 0)
-	{
-		messages_draft_hand_over(task);
-		own_draft = 0;
-	}
+	hand_over(this, task, own_draft);
 	*out = task;
 	task = 0;
 done:
-	if (own_draft != 0)
-	{
-		messages_draft_free(own_draft);
-		own_draft = 0;
-	}
-	if (task != 0)
-		message_request_close(task);
+	FREE_WHAT_IS_LEFT;
 	return result;
 }
 
-// Answers a team that recruits; there must be a message from it, else k_teams_not_recruited. After "no" or "never" what is known about
-// the user's teams counts as out of date.
+// Answers a team that recruits; its message must be in the user's list, else k_teams_not_recruited. After "no" or "never" what is known about
+// the user's teams counts as out of date; as in the original not after a "yes", which adds a team.
 // @retail 0x3a81ad
 HRESULT c_client::teams_answer_recruit(long user, s_user_id team, long answer, void *event, s_message_task **out)
 {
@@ -783,7 +771,7 @@ HRESULT __stdcall XOnlineFriendsRequestEx(long user, s_user_id target, s_draft *
 	return g_online_client->friends_request(user, target, draft, event, out);
 }
 
-// Public entry: the same, but the user is given by his name.
+// Public entry: asks a user, given by name, to be a friend, with a message if the title gives one.
 // @retail 0x3a838a
 HRESULT __stdcall XOnlineFriendsRequestByNameEx(long user, const char *name, s_draft *draft, void *event, s_message_task **out)
 {
@@ -797,7 +785,7 @@ HRESULT __stdcall XOnlineTeamMemberRecruit(long user, s_user_id team, s_user_id 
 	return g_online_client->teams_recruit(user, team, target, properties, draft, event, out);
 }
 
-// Public entry: the same, but the user is given by his name.
+// Public entry: asks a user, given by name, to join a team.
 // @retail 0x3a83d4
 HRESULT __stdcall XOnlineTeamMemberRecruitByName(long user, s_user_id team, const char *name, s_member_properties *properties, s_draft *draft, void *event, s_message_task **out)
 {

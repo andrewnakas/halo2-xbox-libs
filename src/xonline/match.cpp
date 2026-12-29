@@ -18,6 +18,8 @@
 
 #define k_min_answer_size 0x118                // bytes
 #define k_answer_head 12                       // bytes of the answer to a search in front of the rows
+#define k_answer_spare 0x5c                    // what the title is told to give for them; more than k_answer_head needs
+#define k_session_key_size 16                  // bytes: more than an xuid_t, which is only the name of the type
 #define k_find_by_id -1                        // s_search_request.query: asks for one session
 #define k_known_sessions 4                     // places in own_sessions
 
@@ -104,7 +106,7 @@ HRESULT c_client::match_touch_session(qword session, long add)
 // @retail 0x3b30b6
 HRESULT c_client::match_forget_session(qword session)
 {
-	byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	byte none[k_session_size] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	for (dword i = 0; i < k_known_sessions; i++)
 	{
 		if (own_sessions[i] != 0 && memcmp(&session, &own_sessions[i], sizeof(session)) == 0)
@@ -126,8 +128,8 @@ HRESULT c_client::match_session_get_info(s_match_task *task, qword *session, xui
 		return k_online_not_started;
 	((dword *)session)[0] = task->id_low;
 	((dword *)session)[1] = task->id_high;
-	struct s_four { dword a[4]; };        // the key has 16 bytes: more than an xuid_t, which is only the name of the type
-	*(s_four *)key = *(s_four *)task->key;
+	struct s_key { byte bytes[k_session_key_size]; };
+	*(s_key *)key = *(s_key *)task->key;
 	return 0;
 }
 
@@ -166,11 +168,11 @@ HRESULT c_client::match_search_get_results(s_match_task *task, byte ***rows, dwo
 }
 
 // Copies the attributes of a session that was found into a record of the title, one behind the other in the order of the columns: a number
-// takes 8 bytes, a text or bytes the size of their column, bytes with a word for their length in front. An empty one takes the same room,
-// but only of bytes the length is cleared. The size of a text column counts in bytes here, in match_search_results_length in characters.
-// Whether a value is larger than its column is not checked. 0, or k_online_not_started.
+// takes 8 bytes, a text or bytes the size of their column, bytes with a word for their length in front. For an empty value the record keeps what
+// it had there, only the length of bytes becomes 0; the size of the column is passed over, for a number too. The size of a text column counts in
+// bytes here, in match_search_results_length in characters. Whether a value is larger than its column is not checked. 0, or k_online_not_started.
 // @retail 0x3b31f8
-HRESULT c_client::match_search_parse(s_match_row *row, long, const s_query_column *columns, byte *out)
+HRESULT c_client::match_search_parse(s_match_row *row, long unused_size, const s_query_column *columns, byte *out)
 {
 	if (this == 0)
 		return k_online_not_started;
@@ -235,7 +237,7 @@ HRESULT c_client::match_search_results_length(dword rows, dword count, const s_q
 			break;
 		}
 	}
-	return size * rows + 0x5c;            // more than the head of the answer, k_answer_head, needs
+	return size * rows + k_answer_spare;
 }
 
 // How many bytes the attributes take in a request, with their offsets; if wanted, only those that have changed.
@@ -315,9 +317,9 @@ void c_client::match_pack_attributes(long changed_only, const void *base, dword 
 	}
 }
 
-// Run: waits for the answer. For a session it takes the id and the key, and keeps the id as one of this console; for a search it notes how
-// much has arrived. k_online_done at the end; any other success becomes 0, and the next call says k_online_done. k_match_failed if the status is not
-// 200, else the error of the request; an error is returned only once, for then the request is gone and a further call says k_online_done.
+// Waits for the answer: the run of these tasks. For a session it takes the id and the key, and keeps the id as one of this console; for a
+// search it notes how much has arrived. 0 while it runs, k_online_done at the end. k_match_failed if there is no answer or its status is not
+// 200, else the error of the request. An error is returned only once: the request is gone then, and a further call says k_online_done.
 // @retail 0x3b3525
 HRESULT c_client::match_run(s_match_task *task)
 {
@@ -349,7 +351,7 @@ HRESULT c_client::match_run(s_match_task *task)
 						{
 							task->id_low = ((dword *)data)[0];
 							task->id_high = ((dword *)data)[1];
-							memcpy(task->key, data + 8, 16);
+							memcpy(task->key, data + sizeof(qword), k_session_key_size);
 							match_touch_session(*(qword *)&task->id_low, 1);
 						}
 					}
@@ -399,8 +401,9 @@ void c_client::match_end(s_match_task *task)
 	memory_free(task, k_match_task_tag);
 }
 
-// Makes the task of a request with memory for the request, the answer and the list of rows; sizes in bytes. With 0 for the last two there is
-// none: then the answer goes behind the web request. E_OUTOFMEMORY, and *out is 0.
+// Makes the task of a request, with memory for `size` bytes of the request, for the answer and for a list of `row_count` rows. The answer gets
+// `answer_limit` bytes, but at least k_min_answer_size; if that is 0 it has no memory of its own and goes behind the web request. With a
+// `row_count` of 0 there is no list. E_OUTOFMEMORY, and *out is 0.
 // @retail 0x3b36c2
 HRESULT c_client::match_new_task(s_match_task **out, dword size, dword answer_limit, qword session, void *event, dword row_count, dword kind)
 {
@@ -462,9 +465,9 @@ done:
 	return result;
 }
 
-// Tells the server that a session of this console is over. k_match_no_such_session if it is none of the last four, E_OUTOFMEMORY, or the error of
-// the request; in that case *out is set all the same, and the caller has to end the task. The other requests do so, too. The session is
-// forgotten first, so after any error a second try gives k_match_no_such_session.
+// Tells the server that a session of this console is over. k_match_no_such_session if it is none of the last four, E_OUTOFMEMORY without memory
+// for the task. If the request cannot start, its error; but then *out is set all the same, here and with the other requests, and the caller has to
+// end the task. The session is forgotten first, so after any error a second try gives k_match_no_such_session.
 // @retail 0x3b381f
 HRESULT c_client::match_session_delete(qword session, void *event, s_match_task **out)
 {
@@ -489,8 +492,8 @@ HRESULT c_client::match_session_delete(qword session, void *event, s_match_task 
 	return result;
 }
 
-// Sends a session with its numbers of places and those attributes that have changed (`changed` must be 0 or 1); these are not marked as
-// changed any more, even if the request cannot start.
+// Sends a session with its numbers of places and those attributes that have changed (`changed` must be 0 or 1). These are not marked as
+// changed any more then, even if the request cannot start; only without memory for the task the marks stay.
 // @retail 0x3b38a3
 HRESULT c_client::match_session_send(qword session, dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_query_attribute *attributes, void *event, s_match_task **out)
 {
@@ -525,13 +528,13 @@ HRESULT c_client::match_session_send(qword session, dword public_filled, dword p
 	return result;
 }
 
-// Sends a search with its parameters, the address and kind of NAT of the console and the number of its users. At most `row_count` sessions are
-// read from the answer, for which there are `answer_limit` bytes.
+// Sends a search with its parameters, the address of the console, how its router treats other consoles, and the number of its users. At most
+// `row_count` sessions are read from the answer, for which there are `answer_limit` bytes (see match_new_task).
 // @retail 0x3b399f
 HRESULT c_client::match_search_send(dword query, dword row_count, dword count, const s_query_attribute *attributes, dword answer_limit, void *event, s_match_task **out)
 {
 	s_match_task *task = 0;
-	byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	byte none[k_session_size] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	*out = 0;
 	dword size = match_packed_size(0, count, attributes) + sizeof(s_search_request) - sizeof(((s_search_request *)0)->offsets);
 	HRESULT result = match_new_task(&task, size, answer_limit, *(qword *)none, event, row_count, k_match_search);
@@ -545,7 +548,7 @@ HRESULT c_client::match_search_send(dword query, dword row_count, dword count, c
 		body->user_count = 0;
 		s_user *users = logon_get_users();
 		if (users != 0)
-			for (dword i = 0; i < 4; i++)
+			for (dword i = 0; i < k_most_users; i++)
 				if (users[i].id != 0)
 					body->user_count++;
 		body->nat_type = (word)router_get_type();
@@ -558,14 +561,14 @@ HRESULT c_client::match_search_send(dword query, dword row_count, dword count, c
 	return result;
 }
 
-// Makes a session: all attributes are sent. The first byte of the id tells the server the kind of NAT. When the task is done,
+// Makes a session: all attributes are sent. The first byte of the id tells the server the kind of router. When the task is done,
 // match_session_get_info gives the id and the key.
 // @retail 0x3b3a94
 HRESULT c_client::match_session_create(dword public_filled, dword public_open, dword private_filled, dword private_open, dword count, s_query_attribute *attributes, void *event, s_match_task **out)
 {
 	if (this == 0)
 		return k_online_not_started;
-	byte session[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	byte session[k_session_size] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	session[0] = (byte)(router_get_type() << 4);     // the server gives the rest
 	for (dword i = 0; i < count; i++)
 		attributes[i].changed = 1;

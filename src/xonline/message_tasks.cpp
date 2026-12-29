@@ -2,14 +2,12 @@
 // answer. A task that carries a message (task->draft) goes through k_task_uploading, once for each file, then k_task_sent, then
 // k_task_finished; one without files begins with k_task_sent.
 //   message_task_send    starts a task of message_requests.cpp; messages_send (message_server.cpp) starts its own
-//   messages_send_step   the run of both
+//   messages_send_step   goes on with both: it is the run of a task of messages_send, and message_request_step calls it for the others
 //   message_task_close   the end
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "message_small.cpp"
 #include "layout_checks.h"
-
-
 
 #pragma pack(push, 1)
 struct s_send_reply
@@ -53,16 +51,9 @@ HRESULT c_client::message_task_send(s_message_task *task)
 	s_draft *draft = task->draft;
 	if (draft != 0 && draft->upload_count > 0)
 	{
-		wchar name[0x100];
-		qword time;
 		s_message_file *file = &draft->uploads[draft->upload_count - 1];
-		s_named_file *info = (s_named_file *)(draft->data + draft->attributes.items[file->attribute].attribute.offset);
-		MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
-		online_message_file_end(draft->minutes, (int64 *)&time);
-		if (info->size == 0)
-			result = storage_upload_folder_start(k_file_of_message, task->user, name, time, file->path, 0, task->event, &file->task);
-		else
-			result = storage_upload_memory_start(k_file_of_message, task->user, name, time, file->data, info->size, 0, task->event, &file->task);
+		s_named_file *info;
+		START_UPLOAD(result, task->user, draft, file, info, 0, task->event);
 		if (SUCCEEDED(result))
 			task->state = k_task_uploading;
 	}
@@ -87,8 +78,8 @@ s_request_info *c_client::message_task_get_info(s_message_task *task)
 	return (s_request_info *)task->post.data;
 }
 
-// The user of a task. Also called for a message to send: there the same place holds the flags, and the linker has joined the
-// two functions.
+// The place of the user who has begun a task. It is also called with a message to send, and gives the flags of that: s_draft.flags stands at
+// the same place, and the linker has joined the two functions, which had the same code.
 // @retail 0x3a9208
 long c_client::message_task_get_user(s_message_task *task)
 {
@@ -166,10 +157,12 @@ HRESULT c_client::messages_delete_step(s_message_task *task)
 	return result;
 }
 
-// Stores the files of a message one after the other, the last one first, then sends the request and checks the reply. Also the run of
-// the requests that carry a message to another service, but their reply is left to the caller (message_request_step).
-// 0 while it works, then the same result at each call: k_online_done, 1 if some of the receivers did not get it, k_online_bad_reply if the
-// answer is missing or wrong, or the error of an upload, of the request or of the server.
+// Stores the files of a message one after the other, the last one first, then sends the request and checks the reply. The requests to other
+// services go through here, too, but of their reply it only checks that there is one with the status k_http_ok; the caller, message_request_step,
+// reads it.
+// 0 while it works, then the same result at each call: k_online_done, k_messages_not_to_all if a receiver got an error, k_online_bad_reply if
+// the answer is missing or wrong (a result of 0 for a receiver is wrong, too), or the error of an upload, of the request or of the server.
+// At the end the task lets go of the message.
 // @retail 0x3a94b5
 HRESULT c_client::messages_send_step(s_message_task *task)
 {
@@ -180,7 +173,7 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 	qword total, received;
 	switch (task->state)
 	{
-	case k_task_sent:
+	case k_task_sent:        // the files are stored, and the request is under way
 		result = task_continue(&task->request);
 		if (result == 0)
 			goto done;
@@ -209,7 +202,7 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 							goto bad;
 					}
 					if (failed > 0)
-						result = 1;
+						result = k_messages_not_to_all;
 					else
 						result = k_online_done;
 					goto finished;
@@ -219,7 +212,7 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 bad:
 		result = k_online_bad_reply;
 		goto finished;
-	case k_task_uploading:
+	case k_task_uploading:   // the last of `uploads` is being stored; when it is there, comes the one in front of it or the request
 		{
 			s_message_file *file = &task->draft->uploads[task->draft->upload_count - 1];
 			result = task_continue(file->task);
@@ -251,25 +244,20 @@ bad:
 				file->task = 0;
 				if (FAILED(result))
 					goto finished;
+
+				// the file is stored
 				task->draft->uploaded += uploaded;
 				task->draft->upload_count--;
-				if (task->draft->upload_count > 0)
+				if (task->draft->upload_count > 0)   // the next file
 				{
-					qword time;
-					wchar name[0x100];
 					file--;
-					info = (s_named_file *)(task->draft->data + task->draft->attributes.items[file->attribute].attribute.offset);
-					MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
-					online_message_file_end(task->draft->minutes, (int64 *)&time);
-					if (info->size == 0)
-						result = storage_upload_folder_start(k_file_of_message, task->user, name, time, file->path, 1 << k_storage_from_own_heap, task->event, &file->task);
-					else
-						result = storage_upload_memory_start(k_file_of_message, task->user, name, time, file->data, info->size, 1 << k_storage_from_own_heap, task->event, &file->task);
+					START_UPLOAD(result, task->user, task->draft, file, info, 1 << k_storage_from_own_heap, task->event);
 					if (FAILED(result))
 						goto finished;
 					goto running;
 				}
 				{
+					// all files are stored: the request itself, for the message service or, from s_post, for another one
 					long service, method;
 					const char *url;
 					byte *body = task->data;
@@ -281,7 +269,7 @@ bad:
 						service = k_service_messages;
 						method = k_message_method_send;
 						url = k_message_path;
-						body_size = send->attributes_size + send->user_count * 8 + k_send_request_head;
+						body_size = send->attributes_size + send->user_count * sizeof(qword) + k_send_request_head;
 						reply = body + body_size;
 						reply_size = send->user_count * k_send_reply_entry + k_send_reply_head + k_answer_room;
 					}
@@ -299,7 +287,7 @@ bad:
 					result = web_request_init(service, method, url, reply, reply_size, 0, 0, body, body_size, k_request_timeout, task->event, &task->request, 0, 0);
 					if (FAILED(result))
 					{
-finished:
+finished:                                                      // the end in all cases, well or not
 						release_draft(task);
 						task->request.result = result;
 						task->state = k_task_finished;
@@ -331,22 +319,22 @@ HRESULT c_client::messages_check_nothing(const char *name, long user, s_draft *d
 	return 0;
 }
 
-// The user has another place at the console now. The old place is not used.
+// Notes the new place at the console of the user whose task this is. `old_user` is not used.
 // @retail 0x3a9d57
 void c_client::message_task_set_user(s_message_task *task, long old_user, long user)
 {
 	task->user = user;
 }
 
-// The same as message_task_close, for requests that carry a message.
+// The same as message_task_close, for the requests to other services (message_requests.cpp).
 // @retail 0x3a9e2f
 void c_client::message_task_close_carrier(s_message_task *task)
 {
 	message_task_close(task);
 }
 
-// The same as messages_send_step, for requests that carry a message. As task->run is another function then, that one does not look into
-// the reply.
+// The same as messages_send_step, for the requests to other services (message_requests.cpp). As task->run is another function there,
+// messages_send_step leaves the content of the reply to the caller.
 // @retail 0x3a9e34
 HRESULT c_client::message_task_step_carrier(s_message_task *task)
 {

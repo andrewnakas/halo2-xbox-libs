@@ -8,7 +8,8 @@
 // a folder are in blocks of up to 32 KB, each with a head of 8 bytes. The files are read and the blocks written without buffers of the
 // system, so whole sectors at a time; everything else goes through a second handle.
 //
-// A step returns 0 when the task has to go on; an error ends the task, and storage_upload_step cleans up.
+// A step that has done its work sets task->step to the next one and returns 0; 0 also means that it still waits. An error ends the task, and
+// storage_upload_step cleans up.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "layout_checks.h"
@@ -27,13 +28,10 @@ extern "C"
 
 #define k_files_wait 0x80000000                 // the end of a read or write sets the event: the task must not set it itself
 
-
-
 #define k_cabinet_name "$.$$$"                  // of the file for the cabinet, in the folder that is sent
-#define k_cabinet_version 0x103                 // 1.3
-#define k_cabinet_has_reserved 4                // s_cabinet.flags
 #define k_block_size 0x8000                     // bytes of a file in one block of the cabinet, and what is read at once
 #define k_block_shift 15
+#define BLOCKS_OF(size) (((size) + k_block_size - 1) >> k_block_shift)   // how many blocks so many bytes need
 #define k_block_head 8                          // bytes in front of each block: s_block
 #define k_entry_size 16                         // of a file in the list: s_cabinet_file, without the name
 
@@ -44,7 +42,7 @@ extern "C"
 #define k_tag_upload_folder 0x20ac
 
 // of the task, with the name behind it
-#define k_task_size (sizeof(s_files_task) - sizeof(((s_files_task *)0)->extra) + sizeof(s_file_name) - 4 + k_storage_name_most)
+#define k_task_size (sizeof(s_files_task) - sizeof(((s_files_task *)0)->extra) + sizeof(s_file_name) - sizeof(((s_file_name *)0)->body) + k_storage_name_most)
 
 // of Win32
 #define GENERIC_READ 0x80000000
@@ -75,7 +73,7 @@ enum e_step
 	_step_wait_teams,
 	_step_start_cabinet,           // makes the file for the cabinet
 	_step_start_signatures,
-	_step_next_file,               // for each file these four, READ and WRITE once for each block
+	_step_next_file,               // for each file this and the next three; reading and writing once for each block
 	_step_read,
 	_step_write,
 	_step_end_file,
@@ -101,6 +99,36 @@ __forceinline void close_file(void **file)
 		CloseHandle(*file);
 		*file = k_invalid_handle;
 	}
+}
+
+// Puts the path of a file in the folder that is sent into task->path.
+__forceinline void set_path(s_files_task *task, const char *name)
+{
+	strcpy(task->path, task->directory);
+	strcat(task->path, name);
+}
+
+// A step that waits for a task, if there is one: `next` follows when it has ended. 0, or the error of that task.
+__forceinline HRESULT wait_for(c_client *client, s_files_task *task, void *other, long next)
+{
+	HRESULT result = 0;
+	if (other != 0)
+	{
+		result = client->task_continue(other);
+		if (result == 0 || FAILED(result))
+			goto done;
+		result = 0;
+	}
+	task->step = next;
+done:
+	return result;
+}
+
+// Starts to read the next block of the file that is open, or its first one. The error of the transfer if it cannot start.
+__forceinline HRESULT read_block(c_client *client, s_files_task *task)
+{
+	client->file_transfer_init(task->read.file, task->input, k_block_size, task->file_position, task->event, &task->read);
+	return client->file_transfer_start(&task->read, k_file_read);
 }
 
 // Writes the entry of one file into the list of a cabinet and adds it to the hash of that list. The error of the system if it fails.
@@ -162,7 +190,7 @@ done:
 
 // Puts together what the server gets in front of the cabinet: the name, then title, sizes and the hash of the signature. *out_size is the
 // room in bytes and becomes the size that is needed; k_e_buffer_too_small if that is more. k_storage_bad_name if the name is damaged,
-// k_online_no_user if the user in it is not logged on any more.
+// and *out_size becomes 0 then; k_online_no_user if the user in it is not logged on any more, and *out_size stays.
 // @retail 0x3ab8c8
 HRESULT c_client::storage_put_upload_head(s_files_task *task, byte field_9, dword packing, byte *out, dword *out_size)
 {
@@ -180,10 +208,10 @@ HRESULT c_client::storage_put_upload_head(s_files_task *task, byte field_9, dwor
 		if (users == 0)
 			return k_online_no_user;
 		dword i;
-		for (i = 0; i < 4; i++)
+		for (i = 0; i < k_most_users; i++)
 			if (memcmp(&((s_storage_name *)task->name.body)->user_id, &users[i].id, sizeof(qword)) == 0)
 				break;
-		if (i == 4)
+		if (i == k_most_users)
 			return k_online_no_user;
 		size += sizeof(s_upload_head);
 		if (size <= *out_size)
@@ -213,9 +241,9 @@ HRESULT c_client::storage_put_upload_head(s_files_task *task, byte field_9, dwor
 // @retail 0x3ab9f4
 HRESULT c_client::storage_upload_count_file(s_file_callback *callback)
 {
-	s_files_task *task = (s_files_task *)((byte *)callback - 0x1424);     // the callback is s_files_task.file_found,
-	s_walk_task *find = (s_walk_task *)((byte *)callback - 0x378);        // the walk stands in front of it
-	byte hash[0x14] = { 0 };
+	s_files_task *task = (s_files_task *)((byte *)callback - (dword)&((s_files_task *)0)->file_found);     // the callback is s_files_task.file_found,
+	s_walk_task *find = &task->find;
+	byte hash[k_sha1_size] = { 0 };
 	dword length = find->length + strlen(find->found.name);
 	if (length + task->names_offset >= sizeof(task->names))
 		return k_e_too_many_names;
@@ -225,8 +253,8 @@ HRESULT c_client::storage_upload_count_file(s_file_callback *callback)
 	if (_stricmp(name, k_signature_file) != 0 && _stricmp(name, k_cabinet_name) != 0)
 	{
 		task->files_size += find->found.size;
-		task->disk_size += (find->found.size + k_cluster_mask) & ~k_cluster_mask;
-		task->packed_size += find->found.size + ((find->found.size + k_block_size - 1) >> k_block_shift) * k_block_head;
+		task->disk_size += WHOLE_CLUSTERS(find->found.size);
+		task->packed_size += find->found.size + BLOCKS_OF(find->found.size) * k_block_head;
 		if (!XcsRegisterSignatureWithData(-1, k_signature_of_part, hash, sizeof(hash), name, 0, find->found.size, hash, find->found.size))
 			return LAST_ERROR();
 		task->names_offset += length + 1;
@@ -236,8 +264,9 @@ HRESULT c_client::storage_upload_count_file(s_file_callback *callback)
 	return k_online_done;
 }
 
-// Step 0: goes through the files of the folder. At the end it writes the signature file once to learn its size, deletes it again, and
-// checks the size of all against the limit in the name. k_storage_no_files, k_storage_too_large, or the error of the system.
+// Step 0: goes through the files of the folder. At the end it writes the signature file once to learn its size and deletes it again. The
+// files with the heads of their blocks, without the signature file and the front of the cabinet, may not be larger than the limit in the
+// record of the name. k_storage_no_files, k_storage_too_large, or the error of the system.
 // @retail 0x3abb72
 HRESULT c_client::storage_upload_list_files(s_files_task *task)
 {
@@ -249,18 +278,17 @@ HRESULT c_client::storage_upload_list_files(s_files_task *task)
 		else
 		{
 			s_file_attributes information;
-			strcpy(task->path, task->directory);
-			strcat(task->path, k_signature_file);
+			set_path(task, k_signature_file);
 			if (XcsWriteSignatureFile())
 			{
 				if (GetFileAttributesExA(task->path, 0, &information))
 				{
 					task->signature_size = information.size;
-					task->disk_size += (information.size + k_cluster_mask) & ~k_cluster_mask;
-					// the wish stands behind the text of the name
+					task->disk_size += WHOLE_CLUSTERS(information.size);
+					// the record of the name: head, text, then the s_write_wish with the limit
 					if (task->packed_size > ((s_write_wish *)(task->name.body + sizeof(s_storage_name) + task->name_length))->largest_size)
 					{
-						result = k_storage_too_large;
+						result = k_storage_too_large;     // the signature file is deleted by storage_upload_clean_up then
 						goto done;
 					}
 					task->step = _step_wait_before;
@@ -291,17 +319,7 @@ done:
 // @retail 0x3abc79
 HRESULT c_client::storage_upload_wait_before(s_files_task *task)
 {
-	HRESULT result = 0;
-	if (task->name.before != 0)
-	{
-		result = task_continue((void *)task->name.before);
-		if (result == 0 || FAILED(result))
-			goto done;
-		result = 0;
-	}
-	task->step = _step_find_server;
-done:
-	return result;
+	return wait_for(this, task, (void *)task->name.before, _step_find_server);
 }
 
 // Step 2: waits until the address of the server is known. The error of the look-up if it is not found.
@@ -325,17 +343,7 @@ HRESULT c_client::storage_upload_find_server(s_files_task *task)
 // @retail 0x3abce5
 HRESULT c_client::storage_upload_wait_teams(s_files_task *task)
 {
-	HRESULT result = 0;
-	if (task->teams_task != 0)
-	{
-		result = task_continue(task->teams_task);
-		if (result == 0 || FAILED(result))
-			goto done;
-		result = 0;
-	}
-	task->step = _step_start_cabinet;
-done:
-	return result;
+	return wait_for(this, task, task->teams_task, _step_start_cabinet);
 }
 
 // Step 5: starts the signature file again, this time for the real hashes. The error of the system if that fails.
@@ -343,8 +351,7 @@ done:
 HRESULT c_client::storage_upload_start_signatures(s_files_task *task)
 {
 	HRESULT result = 0;
-	strcpy(task->path, task->directory);
-	strcat(task->path, k_signature_file);
+	set_path(task, k_signature_file);
 	if (XcsCreateSignatureFile(task->path, task->directory) && XcsSetSignatureFileInformationEx(task->title_id, 0, 0, 0, k_signature_is_signed, task->path, 0))
 		task->step = _step_next_file;
 	else
@@ -378,13 +385,12 @@ HRESULT c_client::storage_upload_block_read(s_files_task *task)
 	XcSHAUpdate_2d6f8a(&task->folder_sha, block, size);
 	task->output_used += size;
 	file_transfer_init(task->write.file, task->output, task->output_used & ~k_sector_mask, task->write_position, task->event, &task->write);
-	result = file_transfer_start(&task->write, 0);
+	result = file_transfer_start(&task->write, k_file_write);
 	if (SUCCEEDED(result))
 	{
 		if (task->file_position.value < task->file_size)
 		{
-			file_transfer_init(task->read.file, task->input, k_block_size, task->file_position, task->event, &task->read);
-			result = file_transfer_start(&task->read, 1);
+			result = read_block(this, task);
 			if (FAILED(result))
 				goto done;
 		}
@@ -429,7 +435,7 @@ HRESULT c_client::storage_upload_block_written(s_files_task *task)
 HRESULT c_client::storage_upload_end_file(s_files_task *task)
 {
 	HRESULT result = 0;
-	byte hash[0x14];
+	byte hash[k_sha1_size];
 	CloseHandle(task->read.file);
 	task->read.file = k_invalid_handle;
 	XcSHAFinal_2d6f84(&task->file_sha, hash);
@@ -446,7 +452,8 @@ HRESULT c_client::storage_upload_end_file(s_files_task *task)
 	return result;
 }
 
-// Step 10: when the last sector of the files is written. The error of the transfer if it failed.
+// Step 10: when the last sectors of the files are written: counts what is used of them, not what was written to fill the last sector, which
+// step 12 cuts off. The error of the transfer if it failed.
 // @retail 0x3ac0cd
 HRESULT c_client::storage_upload_last_written(s_files_task *task)
 {
@@ -541,6 +548,8 @@ close:
 HRESULT c_client::storage_upload_end_cabinet(s_files_task *task)
 {
 	task->cabinet.size = task->packed_size;
+
+	// the hashes of the two lists
 	HRESULT result = cabinet_fill_file_list(task);
 	if (FAILED(result))
 		return result;
@@ -550,6 +559,8 @@ HRESULT c_client::storage_upload_end_cabinet(s_files_task *task)
 	XcSHAUpdate_2d6f8a(&task->files_sha, task->folders, task->folder_count * sizeof(s_cabinet_folder));
 	XcSHAFinal_2d6f84(&task->files_sha, task->cabinet.folders_digest.hash);
 	memset(task->cabinet.folders_digest.nonce, 0, sizeof(task->cabinet.folders_digest.nonce));
+
+	// the head with its signature
 	s_large position;
 	position.low = 0;
 	position.high = 0;
@@ -558,7 +569,7 @@ HRESULT c_client::storage_upload_end_cabinet(s_files_task *task)
 	byte *head = task->output;
 	memcpy(head, &task->cabinet, sizeof(s_cabinet));
 	head += sizeof(s_cabinet);
-	dword count = k_signature_offset - sizeof(s_cabinet);
+	dword count = k_signature_offset - sizeof(s_cabinet);   // nothing reads this value, as in the original
 	memset(head, 0, k_folders_offset - sizeof(s_cabinet));
 	head += k_signature_offset - sizeof(s_cabinet);
 	void *signature = XCalculateSignatureBegin(k_signature_with_logon_key);
@@ -570,6 +581,7 @@ HRESULT c_client::storage_upload_end_cabinet(s_files_task *task)
 	XcSHAInit_2d6f90(&task->files_sha);
 	XcSHAUpdate_2d6f8a(&task->files_sha, head, count);
 	XcSHAFinal_2d6f84(&task->files_sha, task->names);
+
 	if (!WriteFile(task->cabinet_file, task->output, k_folders_offset, &count, 0))
 		return LAST_ERROR();
 	if (!WriteFile(task->cabinet_file, task->folders, task->folder_count * sizeof(s_cabinet_folder), &count, 0))
@@ -611,7 +623,7 @@ HRESULT c_client::storage_upload_send(s_files_task *task)
 		task_init(&upload->wait);
 		upload->wait.run = &c_client::web_request_file_run;
 		upload->wait.event = task->event;
-		upload->wait.state = 0;
+		upload->wait.state = k_part_comes;
 		s_upload_calls *stream = &upload->stream;
 		stream->more = &c_client::web_request_has_more;
 		stream->received = &c_client::web_request_no_callback;
@@ -665,17 +677,7 @@ HRESULT c_client::storage_upload_sending(s_files_task *task)
 // @retail 0x3ac658
 HRESULT c_client::storage_upload_wait_after(s_files_task *task)
 {
-	HRESULT result = 0;
-	if (task->name.after != 0)
-	{
-		result = task_continue((void *)task->name.after);
-		if (result == 0 || FAILED(result))
-			goto done;
-		result = 0;
-	}
-	task->step = _step_clean_up;
-done:
-	return result;
+	return wait_for(this, task, (void *)task->name.after, _step_clean_up);
 }
 
 // Step 16, and after an error: closes everything and deletes the cabinet and the signature file. Always 0.
@@ -687,38 +689,21 @@ HRESULT c_client::storage_upload_clean_up(s_files_task *task)
 	close_file(&task->read.file);
 	close_file(&task->write.file);
 	close_file(&task->cabinet_file);
-	strcpy(task->path, task->directory);
-	strcat(task->path, k_signature_file);
+	set_path(task, k_signature_file);
 	DeleteFileA(task->path);
-	strcpy(task->path, task->directory);
-	strcat(task->path, k_cabinet_name);
+	set_path(task, k_cabinet_name);
 	DeleteFileA(task->path);
-	if (task->name.before != 0)
-	{
-		task_close((void *)task->name.before);
-		task->name.before = 0;
-	}
-	if (task->name.after != 0)
-	{
-		task_close((void *)task->name.after);
-		task->name.after = 0;
-	}
-	if (task->name_task != 0)
-	{
-		task_close(task->name_task);
-		task->name_task = 0;
-	}
-	if (task->teams_task != 0)
-	{
-		task_close(task->teams_task);
-		task->teams_task = 0;
-	}
+	close_task(this, (void **)&task->name.before);
+	close_task(this, (void **)&task->name.after);
+	close_task(this, (void **)&task->name_task);
+	close_task(this, (void **)&task->teams_task);
 	task->step = _step_done;
 	return 0;
 }
 
-// Run: does the next step of the task. Unless a read or write is under way, it sets the event itself, so that the caller comes back at once.
-// 0 as long as there are steps, k_online_done at the end. After an error it cleans up and returns the error, with each further call again.
+// Run: does the next step of the task. If the task has an event it sets it, so that the caller comes back at once, unless the step has set
+// k_files_wait: then a read, a write or the web request will set it. 0 as long as there are steps, k_online_done at the end. After an error it
+// cleans up and returns the error, with each further call again.
 // @retail 0x3ac7cb
 HRESULT c_client::storage_upload_step(s_files_task *task)
 {
@@ -760,7 +745,7 @@ void c_client::storage_upload_close(s_files_task *task)
 
 // Fills in a new task: checks the name of the file and copies it with the tasks that come with it. These stand in `data` of the name, and
 // `before` and `after` must point into it. k_storage_bad_facility or k_storage_bad_name if something of that is wrong, or the error of the
-// service. `directory` must not be empty and has room for 510 characters; that is not checked.
+// service. `directory` must not be empty and may have 510 characters; that is not checked.
 // @retail 0x3ac879
 HRESULT c_client::storage_upload_init(s_files_task *task, dword title_id, long user, s_file_name *name, const char *directory, dword flags, void *event)
 {
@@ -837,7 +822,8 @@ done:
 // Starts to send all files of a folder as one cabinet. `time` goes to the server with the name. k_online_no_user or k_online_no_such_user
 // without a user, E_OUTOFMEMORY, k_storage_bad_text if the name cannot be converted, or the error of a step; then nothing runs. If the
 // teams of the user are not known the start fails with k_online_teams_unknown, though the task that asks for them has been made: it is not
-// ended, as in the original. Neither is a signature file given up that was begun before the error.
+// ended, as in the original. Neither is a signature file given up that was begun before the error. `directory` must not be empty and may have
+// 495 characters, so that the name of the signature file still fits behind it; both are not checked.
 // @retail 0x3aca10
 HRESULT c_client::storage_upload_folder_start(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags, void *event, void **out)
 {
@@ -846,7 +832,7 @@ HRESULT c_client::storage_upload_folder_start(long facility, dword user, const w
 	s_user *users = logon_get_users();
 	if (users == 0 || users[user].id == 0)
 		return k_online_no_user;
-	if (user >= 4)                        // too late, as in the original: the user is read above
+	if (user >= k_most_users)                        // too late, as in the original: the user is read above
 		return k_online_no_such_user;
 	HRESULT result;
 	long pooled = (flags >> k_storage_from_own_heap) & 1;
@@ -860,6 +846,8 @@ HRESULT c_client::storage_upload_folder_start(long facility, dword user, const w
 		goto done;
 	}
 	task->upload.pooled = pooled;
+
+	// the record of the name, for now in the rest of the task
 	char text[0x100];
 	size = WideCharToMultiByte(0, 0, name, wcslen(name) + 1, text, sizeof(text), 0, 0);
 	if (size == 0)
@@ -883,6 +871,8 @@ HRESULT c_client::storage_upload_folder_start(long facility, dword user, const w
 	if (FAILED(result))
 		goto failed;
 	task->upload.pooled = pooled;
+
+	// the tasks that the first steps wait for: the walk through the folder, the server, the teams
 	task_init(&task->file_found);
 	task->file_found.event = event;
 	task->file_found.run = &c_client::storage_upload_count_file;
@@ -898,6 +888,8 @@ HRESULT c_client::storage_upload_folder_start(long facility, dword user, const w
 	result = storage_add_teams(facility, user, (char *)task->input, &size, event, &task->teams_task);
 	if (FAILED(result))
 		goto failed;
+
+	// the signature file that is only written to learn its size
 	char path[0x200];
 	strcpy(path, directory);
 	strcat(path, "\\" k_signature_file);
@@ -928,7 +920,7 @@ HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
 	task->file_count++;                  // the signature file
 	s_cabinet *cabinet = &task->cabinet;
 	task->folder_count = 2;              // the signature file, the files
-	cabinet->signature = 'FCSM';
+	cabinet->signature = k_cabinet_signature;
 	cabinet->reserved_4 = 0;
 	cabinet->reserved_c = 0;
 	cabinet->files_offset = task->folder_count * sizeof(s_cabinet_folder) + k_folders_offset;
@@ -936,14 +928,17 @@ HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
 	cabinet->version = k_cabinet_version;
 	cabinet->folder_count = (word)task->folder_count;
 	cabinet->file_count = (word)task->file_count;
-	cabinet->flags = k_cabinet_has_reserved;
+	cabinet->flags = k_cabinet_has_extra;
 	cabinet->set = 0;
 	cabinet->number = 0;
-	cabinet->head_extra = 0x158;         // from 0x28 to the list of folders
+	cabinet->head_extra = k_head_extra;
 	cabinet->folder_extra = sizeof(s_digest);
 	cabinet->block_extra = 0;
-	task->write_position.low = (task->relative_names_size + task->file_count * k_entry_size + cabinet->files_offset + sizeof(k_signature_file) + k_sector_mask) & ~k_sector_mask;
-	dword blocks = (task->signature_size + k_block_size - 1) >> k_block_shift;
+
+	// Where everything goes: the lists, with zeros up to a whole sector and more, then the blocks of the signature file, which end where the
+	// next whole sector begins, and there the files
+	task->write_position.low = WHOLE_SECTORS(task->relative_names_size + task->file_count * k_entry_size + cabinet->files_offset + sizeof(k_signature_file));
+	dword blocks = BLOCKS_OF(task->signature_size);
 	task->packed_signature_size = task->signature_size + blocks * k_block_head;
 	dword rounded = WHOLE_SECTORS(task->packed_signature_size);
 	task->folders[0].offset = task->write_position.low - task->packed_signature_size + rounded;
@@ -959,12 +954,13 @@ HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
 	task->folders[1].block_count = 0;
 	task->folders[1].method = 0;
 	cabinet->size = task->packed_size + task->write_position.low;
-	task->packed_size = task->folders[1].offset;
+	task->packed_size = task->folders[1].offset;          // from here on it counts what the cabinet has so far
 	task->entries_position.value = cabinet->files_offset;
 	task->names_size = task->names_offset;
 	task->names_offset = 0;
-	strcpy(task->path, task->directory);
-	strcat(task->path, k_cabinet_name);
+
+	// the first handle writes the blocks of the files in whole sectors, the second one everything else
+	set_path(task, k_cabinet_name);
 	qword available, unused;
 	void *file = CreateFileA(task->path, GENERIC_READ | GENERIC_WRITE, k_share_read_write, 0, CREATE_ALWAYS, k_file_direct, 0);
 	if (file == k_invalid_handle)
@@ -1040,8 +1036,7 @@ HRESULT c_client::storage_upload_next_file(s_files_task *task)
 		result = ::cabinet_write_file_entry(task, task->folder_size, task->names + task->names_offset + strlen(task->directory), task->file_size, (word)task->folder, 0);
 		if (FAILED(result))
 			goto failed;
-		file_transfer_init(task->read.file, task->input, k_block_size, task->file_position, task->event, &task->read);
-		result = file_transfer_start(&task->read, 1);
+		result = read_block(this, task);
 		if (FAILED(result))
 			goto failed;
 		task->flags |= k_files_wait;
@@ -1056,7 +1051,7 @@ HRESULT c_client::storage_upload_next_file(s_files_task *task)
 		if (task->output_used != 0)
 		{
 			file_transfer_init(task->write.file, task->output, WHOLE_SECTORS(task->output_used), task->write_position, task->event, &task->write);
-			result = file_transfer_start(&task->write, 0);
+			result = file_transfer_start(&task->write, k_file_write);
 			if (FAILED(result))
 				goto failed;
 			task->flags |= k_files_wait;

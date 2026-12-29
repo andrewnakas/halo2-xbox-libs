@@ -26,8 +26,6 @@
 #define k_title_names_close 6
 #define k_title_names_idle 7                   // waits until a name is wanted
 
-#define k_title_names_file 7                   // kind of the cache file with the names
-
 // Fills in a new cache without names. Returns the cache.
 // @retail 0x3b3bb9
 c_title_names *c_title_names::init_names(c_client *client_, dword title_id_)
@@ -66,7 +64,7 @@ void c_title_names::next_names_task()
 		SetEvent(current->event);
 }
 
-// Makes room: removes one entry with its name: the last one of the running title, or the newest entry if there is none of it. E_UNEXPECTED if
+// Makes room: removes one entry with its name: the last one of the running title, or the first entry if there is none of it. E_UNEXPECTED if
 // there are no entries.
 // As in the original the search begins one place behind the last entry. If an entry of the running title has stood there before, it is
 // found, and the length of what is moved up becomes -1 entries.
@@ -97,6 +95,26 @@ HRESULT c_title_names::drop_name()
 	return 0;
 }
 
+// Gives up what the working task has open: the task of the file, the file and the request to the server.
+__forceinline void close_file_and_request(c_title_names *names)
+{
+	if (names->file_task != 0)
+	{
+		names->client->task_close(names->file_task);
+		names->file_task = 0;
+	}
+	if (names->file != 0)
+	{
+		names->client->cache_close((c_cache *)names->file);
+		names->file = 0;
+	}
+	if (names->request != 0)
+	{
+		names->client->task_close(names->request);
+		names->request = 0;
+	}
+}
+
 // Takes a task out of the list. If it was at work its file and request are closed and the next one takes over. 1 when no task is left, else
 // 0; E_UNEXPECTED if the task is not in the list.
 // @retail 0x3b3d12
@@ -118,21 +136,7 @@ HRESULT c_title_names::remove_names_task(s_title_names_task *task)
 	place->next = 0;
 	if (task == current)
 	{
-		if (file_task != 0)
-		{
-			client->task_close(file_task);
-			file_task = 0;
-		}
-		if (file != 0)
-		{
-			client->cache_close((c_cache *)file);
-			file = 0;
-		}
-		if (request != 0)
-		{
-			client->task_close(request);
-			request = 0;
-		}
+		close_file_and_request(this);
 		current = 0;
 		next_names_task();
 	}
@@ -194,8 +198,9 @@ void c_client::title_names_end(s_title_names_task *task)
 	memory_free(task, k_title_names_task_tag);
 }
 
-// Copies the name of a title in a language; `size` is the room in characters. If it is not known the text is empty and the search for it
-// begins. Each question moves the entry one place forward, away from the end. 0, or the error of ask_for_name.
+// Copies the name of a title in a language; `size` is the room in characters, at least 1. If there is no entry for the name yet, the text is
+// empty and the search begins; it is also empty while the search goes on, and when no name was found. Each question moves the entry one
+// place forward, away from the end. 0, or the error of ask_for_name.
 // @retail 0x3b3ed6
 HRESULT c_title_names::get_name(dword title_id, word language, dword size, wchar *out)
 {
@@ -229,6 +234,8 @@ HRESULT c_title_names::get_name(dword title_id, word language, dword size, wchar
 // Run: looks for the missing names in the file, asks the service for texts for the rest, four of one language at a time, and keeps those in the
 // file. k_online_news when a new name has come, else 0: the task never ends by itself, and an error is not returned, it only closes file
 // and request, and the next call begins again. After two failures of the server the names that are still missing become empty texts.
+// As in the original an answer without data or with another status than k_http_ok leads nowhere: the state stays k_title_names_wait_answer,
+// and each further call finds the same answer. Only a request that fails begins anew.
 // @retail 0x3b3f83
 HRESULT c_title_names::run_names_task(s_title_names_task *task)
 {
@@ -240,7 +247,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 	switch (state)
 	{
 	case k_title_names_open:
-		result = client->cache_open(k_title_names_file, 0, task->event, 1, (c_cache **)&file, (c_cache_task **)&file_task);
+		result = client->cache_open(k_cache_kind_title_names, 0, task->event, 1, (c_cache **)&file, (c_cache_task **)&file_task);
 		if (FAILED(result))
 			break;
 		state = k_title_names_find;
@@ -334,7 +341,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 			SetEvent(task->event);
 			break;
 		}
-		result = client->web_request_send(k_service_texts, 0, "/msgserver/msgserver.ashx", answer_buffer, &limit, 0, 0, request_buffer, request_size, k_long_timeout, task->event, 1, &request);
+		result = client->web_request_send(k_service_texts, k_texts_method, "/msgserver/msgserver.ashx", answer_buffer, &limit, 0, 0, request_buffer, request_size, k_long_timeout, task->event, 1, &request);
 		if (FAILED(result))
 		{
 			failures++;
@@ -442,27 +449,13 @@ done:
 		return k_online_news;
 	return 0;
 failed:
-	if (file_task != 0)
-	{
-		client->task_close(file_task);
-		file_task = 0;
-	}
-	if (file != 0)
-	{
-		client->cache_close((c_cache *)file);
-		file = 0;
-	}
-	if (request != 0)
-	{
-		client->task_close(request);
-		request = 0;
-	}
+	close_file_and_request(this);
 	state = k_title_names_idle;
 	return 0;
 }
 
-// The name of a title, or an empty text as long as it is not known; `size` is the room in characters. Without a task for names nothing is
-// looked for.
+// The name of a title, or an empty text as long as it is not known. `size` is the room in characters, at least 1. Without a task for names
+// nothing is looked for. 0, or the error of get_name.
 // @retail 0x3b45fc
 HRESULT c_client::title_name_get(dword title_id, word language, dword size, wchar *out)
 {

@@ -6,7 +6,8 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-// Lets a task do its next step. Returns 0 as long as it is not finished, then its result.
+// Lets a task do its next step and returns its result: 0 as long as it is not finished, below 0 an error, else mostly k_online_done. The
+// logon goes on after its k_online_logged_on, and a change of users after k_online_users_changing: both have to be called further on.
 // @retail 0x3a0620
 HRESULT __stdcall XOnlineTaskContinue(void *task)
 {
@@ -34,7 +35,7 @@ HRESULT __stdcall XOnlineLogon(s_user *in_users, dword *in_services, long in_cou
 	return g_online_client->logon_start(in_users, in_services, in_count, event, out);
 }
 
-// The result of the logon: 0 while it runs, k_online_logged_on as long as it stands.
+// The result of the logon: 0 while it runs, k_online_logged_on as long as it stands, else the error.
 // @retail 0x3a0650
 HRESULT __stdcall XOnlineLogonTaskGetResults(s_logon_task *task)
 {
@@ -48,14 +49,15 @@ HRESULT __stdcall XOnlineChangeLogonUsers(s_user *in_users, void *event, s_logon
 	return g_online_client->logon_change_start(in_users, event, out);
 }
 
-// The result of the change, and one for each user.
+// The result of the change: 0 or k_online_users_changing while it runs, then k_online_users_changed or an error. `results` gets the four
+// results of the users; it may be 0.
 // @retail 0x3a0666
 HRESULT __stdcall XOnlineChangeLogonUsersTaskGetResults(s_logon_task *task, long *results)
 {
 	return g_online_client->logon_change_get_results(task, results);
 }
 
-// The four places of the users who are logged on, 0 if there is no logon.
+// The four places of the users who are logged on, 0 as long as no logon has come to its end.
 // @retail 0x3a0671
 s_user *__stdcall XOnlineGetLogonUsers()
 {
@@ -105,7 +107,8 @@ HRESULT __stdcall XOnlineMatchSessionUpdate(qword session, dword public_filled, 
 	return g_online_client->match_session_update(session, public_filled, public_open, private_filled, private_open, count, attributes, event, out);
 }
 
-// The id and the key of a session that was made, once the task is done.
+// The id and the key of a session that was made. The task has to be done; that is not checked. `key` needs room for 16 bytes, more than an
+// xuid_t has.
 // @retail 0x3a06e7
 HRESULT __stdcall XOnlineMatchSessionGetInfo(s_match_task *task, qword *session, xuid_t *key)
 {
@@ -133,21 +136,23 @@ HRESULT __stdcall XOnlineMatchSearch(dword query, dword row_count, dword count, 
 	return g_online_client->match_search_start(query, row_count, count, attributes, answer_limit, event, out);
 }
 
-// The rows that a search for sessions has found, and their number.
+// The rows that a search for sessions has found, and their number. Rows and list belong to the task and are gone when it is closed.
 // @retail 0x3a073d
 HRESULT __stdcall XOnlineMatchSearchGetResults(s_match_task *task, byte ***rows, dword *count)
 {
 	return g_online_client->match_search_get_results(task, rows, count);
 }
 
-// Copies the attributes of a session that was found into a record of the title, in the order of the columns.
+// Copies the attributes of a session that was found into a record of the title, in the order of the columns. The size of a column with a text
+// counts bytes here. Whether a value fits into its column is not checked.
 // @retail 0x3a0748
-HRESULT __stdcall XOnlineMatchSearchParse(s_match_row *row, long size, const s_query_column *columns, byte *out)
+HRESULT __stdcall XOnlineMatchSearchParse(s_match_row *row, long unused_size, const s_query_column *columns, byte *out)
 {
-	return g_online_client->match_search_parse(row, size, columns, out);
+	return g_online_client->match_search_parse(row, unused_size, columns, out);
 }
 
-// How large the answer to a search can get, in bytes, for so many rows with these columns.
+// How large the answer to a search can get, in bytes, for so many rows with these columns. The size of a column with a text counts characters
+// here, not bytes as in XOnlineMatchSearchParse.
 // @retail 0x3a0753
 long __stdcall XOnlineMatchSearchResultsLen(dword rows, dword count, const s_query_column *columns)
 {
@@ -168,16 +173,16 @@ long __stdcall online_title_id_is_same_publisher(dword other)
 	return g_online_client->title_is_same_publisher(other);
 }
 
-// Sets what others see of a user: his state, his game and some data of the title.
+// Sets what others see of a user: the state (k_friend_..), the session of the game and `size` bytes of the title's own data.
 // @retail 0x3a0774
-HRESULT __stdcall XOnlineNotificationSetState(long player, dword state, qword session, long size, long data)
+HRESULT __stdcall XOnlineNotificationSetState(long player, dword state, qword session, dword size, const void *data)
 {
 	return g_online_client->notification_set_state(player, state, session, size, data);
 }
 
 // The next notice for a user, see notification_get. 1 if there was one, else 0.
 // @retail 0x3a0798
-long __stdcall XOnlineGetNotificationEx(long player, long out, long flags)
+long __stdcall XOnlineGetNotificationEx(long player, s_notice *out, dword *flags)
 {
 	return g_online_client->notification_get(player, out, flags);
 }
@@ -210,14 +215,15 @@ long __stdcall XOnlineFriendsGetLatest(long player, dword count, s_friend *frien
 	return g_online_client->friends_get_latest(player, count, friends);
 }
 
-// The name of a title that a friend plays. The text is empty as long as the name is not known; that is no error.
+// The name of a title that a friend plays; `size` is the room at `out`, in characters. The text is empty as long as the name is not known;
+// that is no error.
 // @retail 0x3a07cf
-HRESULT __stdcall XOnlineFriendsGetTitleName(long title_id, long language, long size, long out)
+HRESULT __stdcall XOnlineFriendsGetTitleName(dword title_id, dword language, dword size, wchar *out)
 {
 	return g_online_client->friends_get_title_name(title_id, language, size, out);
 }
 
-// Tells the server that a friend is removed. 1 if he is not in the list.
+// Tells the server that a friend is removed. Returns 1 if the list of the player is kept (XOnlineFriendsEnumerate) and `who` is not in it.
 // @retail 0x3a07da
 HRESULT __stdcall XOnlineFriendsRemove(long player, const s_user_id *who)
 {
@@ -231,14 +237,14 @@ HRESULT __stdcall XOnlineFriendsCancelGameInvite(long player, qword session, dwo
 	return g_online_client->friends_withdraw_invitations(player, session, count, friends);
 }
 
-// Answers a friend request: yes, no, or no and never again.
+// Answers a friend request: yes, no, or no and never again, see friends_answer_request.
 // @retail 0x3a0806
 HRESULT __stdcall XOnlineFriendsAnswerRequest(long player, const s_user_id *who, long answer)
 {
 	return g_online_client->friends_answer_request(player, who, answer);
 }
 
-// Answers the invitation of a friend to his game; the third answer removes the friend, see friends_answer_invitation.
+// Answers the invitation of a friend to a game: k_invite_no, k_invite_yes, or k_invite_remove, which removes the friend.
 // @retail 0x3a0811
 HRESULT __stdcall XOnlineFriendsAnswerGameInvite(long player, s_friend_entry *who, long answer)
 {
@@ -252,15 +258,16 @@ HRESULT __stdcall XOnlineFriendsJoinGame(long player, s_friend_entry *who)
 	return g_online_client->friends_join_game(player, who);
 }
 
-// The invitation that a user has accepted in another title, if it is for this one and less than 15 minutes old. 1 if there is none. Waits
-// for the disk.
+// Takes the invitation that a user has accepted in another title out of its file, and gives it if it is for this title and less than 15 minutes
+// old. Returns 0, 1 if there is none, or an error. Waits for the disk.
 // @retail 0x3a0827
 HRESULT __stdcall XOnlineFriendsGetAcceptedGameInvite(s_accepted *out)
 {
 	return g_online_client->friends_get_accepted_invitation(out);
 }
 
-// Makes the task that reads the blocked users of a player. `blocked` has room for 250 records of 16 bytes.
+// Makes the task that reads the blocked users of a player. `blocked` has room for 250 records of 16 bytes; it and `count` are filled in while the
+// task runs.
 // @retail 0x3a0832
 HRESULT __stdcall XOnlineMutelistGet(long player, long unused, void *event, s_friends_task **out, void *blocked, dword *count)
 {
@@ -295,7 +302,7 @@ HRESULT __stdcall XOnlineFeedbackSend(long player, s_user_id about, dword kind, 
 	return g_online_client->feedback_send(player, about, kind, text, event, out);
 }
 
-// Starts to write statistics.
+// Starts to write statistics: a row for each player and board, whose columns are numbers or the name of the player.
 // @retail 0x3a08c0
 HRESULT __stdcall XOnlineStatWrite(dword count, s_stats_row *rows, void *event, s_stats_task **out)
 {
@@ -309,14 +316,15 @@ HRESULT __stdcall XOnlineStatRead(dword count, s_stats_row *rows, void *event, s
 	return g_online_client->stats_read_start(count, rows, event, out);
 }
 
-// Copies the statistics that were read into the title's rows, and their texts into its buffer of `texts_size` bytes.
+// Copies the statistics that were read into the title's rows, which must name the same players and boards as the question, and their texts into
+// its buffer of `texts_size` bytes.
 // @retail 0x3a08d6
 HRESULT __stdcall XOnlineStatReadGetResult(s_stats_task *task, dword count, s_stats_row *rows, dword texts_size, byte *texts)
 {
 	return g_online_client->stats_read_get_result(task, count, rows, texts_size, texts);
 }
 
-// How the home router treats other consoles, k_nat_... (client.cpp). k_nat_open as long as that is not known, and without a client
+// How the home router treats other consoles, k_nat_... (client.cpp). k_nat_open as long as that is not known, and without a client.
 // @retail 0x3a11ae
 long __stdcall XOnlineGetNatType()
 {

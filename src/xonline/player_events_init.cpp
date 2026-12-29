@@ -9,8 +9,5 @@ void c_player_events::init(dword place, c_client *owner)
 {
 	player = place;
 	client = owner;
-	seen[0] = k_nothing_seen;
-	seen[1] = k_nothing_seen;
-	seen[2] = k_nothing_seen;
-	seen[3] = k_nothing_seen;
+	FORGET_SEEN(*this);
 }

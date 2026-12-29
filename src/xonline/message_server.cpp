@@ -1,5 +1,5 @@
 // Online library: listing, deleting and sending messages, and keeping the lists up to date. Begin with messages_step, which the logon
-// calls again and again: it learns of new and removed messages and starts the requests of the library itself, one at a time for a user.
+// calls again and again: it learns of new and removed messages and starts the requests of the library itself, one at a time.
 // Their runs are messages_list_step (the whole list), messages_fetch_step (one new message) and messages_details_step (attributes, in
 // message_list.cpp). What the title asks for goes through messages_enumerate, messages_delete, messages_send and messages_details; the
 // public functions stand behind these. message_task_new_carrier is for message_requests.cpp.
@@ -17,6 +17,10 @@
 #define k_one_reply_room               (k_one_reply_head + k_most_details + k_answer_room)
 #define k_details_reply_room           (k_one_reply_head + k_answer_room)   // and the attributes
 
+// starts the web request of a `task` to the service for messages; `body` is the request, `reply` the buffer for its answer
+#define ASK_MESSAGE_SERVER(method, reply, reply_size, body, body_size) \
+	web_request_init(k_service_messages, method, k_message_path, reply, reply_size, 0, 0, (const byte *)body, body_size, k_request_timeout, task->event, &task->request, 0, 0)
+
 #pragma pack(push, 1)
 struct s_list_reply               // all messages of a user
 {
@@ -33,6 +37,28 @@ CHECK_SIZE(s_list_reply, 0x5a);
 struct s_guid { dword a; word b; word c; byte d[8]; };
 CHECK_SIZE(s_guid, 0x10);
 #pragma pack(pop)
+
+// Lets a task whose request has ended fetch the details of a message, too: closes that request and starts a new one in the same memory;
+// from now on messages_details_step is the run of the task. `size` is that of the attributes. An error if the request cannot be started; else
+// the caller sets request_open.
+__forceinline HRESULT go_on_with_details(c_client *client, s_message_task *task, long number, word size)
+{
+	client->web_request_shut_down(&task->request);
+	memset(&task->request, 0, sizeof(task->request));
+	task->request_open = 0;
+	task->run = &c_client::messages_details_step;
+	s_message_request *body = &task->body;
+	body->type = k_request_details;
+	body->size = k_details_request - k_message_head;
+	body->sequence = client->sequence++;
+	client->network_poll_logon(body->address, 0);
+	body->user_id = client->players[task->user].user_id;
+	body->number = number;
+	body->set = 0;
+	body->clear = 0;
+	void *const &answer = body->reply;     // a reference only for the compiler
+	return client->ASK_MESSAGE_SERVER(k_message_method_details, (byte *)answer, size + k_details_reply_room, body, k_details_request);
+}
 
 // Gives each file of a message its name on the server, with the sender and a random number, and adds up the sizes in `*total`. For a
 // folder that is 0: its size is known when it is stored (messages_send_step).
@@ -101,9 +127,10 @@ HRESULT c_client::messages_enumerate(long user, s_message_summary *out, dword *c
 	return result;
 }
 
-// Deletes a message here and on the server, and blocks its sender if asked. The request waits if another one of the user runs. The
-// answer is not waited for; if the server refuses, the list is read again. k_messages_not_found if there is no such message, else an
-// error if there is no memory or the request cannot be started; the message stays then.
+// Deletes a message here and on the server, and blocks its sender if asked. If another request of the user runs this one waits for it. The
+// message leaves the list at once; if the server refuses, or if a request that had to wait cannot be started, the list is read again.
+// k_messages_not_found if the title sees no message with this number, else an error if there is no memory or the request cannot be started
+// now; the message stays then.
 // @retail 0x3aa39b
 HRESULT c_client::messages_delete(long user, long number, long block)
 {
@@ -131,7 +158,7 @@ HRESULT c_client::messages_delete(long user, long number, long block)
 						body->set |= k_block_sender;
 					if (players[user].messages->task == 0)
 					{
-						result = web_request_init(k_service_messages, k_message_method_other, k_message_path, reply, k_answer_room, 0, 0, (const byte *)body, k_delete_request, k_request_timeout, task->event, &task->request, 0, 0);
+						result = ASK_MESSAGE_SERVER(k_message_method_other, reply, k_answer_room, body, k_delete_request);
 						if (FAILED(result))
 							goto done;
 						task->request_open = 1;
@@ -160,7 +187,7 @@ done:
 }
 
 // Sends a message to one or more users. If it has files the last one is stored first, and messages_send_step goes on from there. An
-// error if there is no memory or if the first step cannot be started. The message must stay until the task is closed.
+// error if there is no memory or if the first step cannot be started. The message must stay until the task has finished or is closed.
 // @retail 0x3aa54d
 HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_user_id *to, void *event, s_message_task **out)
 {
@@ -174,7 +201,7 @@ HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_
 	*out = 0;
 	if (draft->attributes.count > 0)
 	{
-		header = draft->attributes.count * sizeof(s_message_attribute) + k_attributes_head;
+		header = ATTRIBUTE_LIST_SIZE(draft->attributes.count);
 		attributes_size = header + draft->attributes.used;
 	}
 	else
@@ -182,7 +209,7 @@ HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_
 		header = 0;
 		attributes_size = 0;
 	}
-	dword body_size = attributes_size + count * 8 + k_send_request_head;
+	dword body_size = attributes_size + count * sizeof(qword) + k_send_request_head;
 	dword reply_size = count * k_send_reply_entry + k_send_reply_head + k_answer_room;
 	result = message_task_new_request(0, k_request_send, body_size, reply_size, user, &c_client::messages_send_step, event, &task, (s_message_head **)&body, (void **)&reply);
 	if (SUCCEEDED(result))
@@ -212,23 +239,16 @@ HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_
 		}
 		if (draft->upload_count > 0)
 		{
-			wchar name[0x100];
-			qword time;
 			s_message_file *file = &draft->uploads[draft->upload_count - 1];
-			s_named_file *info = (s_named_file *)(draft->data + draft->attributes.items[file->attribute].attribute.offset);
-			MultiByteToWideChar(0, 0, info->name, -1, name, 0x100);
-			online_message_file_end(draft->minutes, (int64 *)&time);
-			if (info->size == 0)
-				result = storage_upload_folder_start(k_file_of_message, user, name, time, file->path, 0, event, &file->task);
-			else
-				result = storage_upload_memory_start(k_file_of_message, user, name, time, file->data, info->size, 0, event, &file->task);
+			s_named_file *info;
+			START_UPLOAD(result, user, draft, file, info, 0, event);
 			if (FAILED(result))
 				goto done;
 			task->state = k_task_uploading;
 		}
 		else
 		{
-			result = web_request_init(k_service_messages, k_message_method_send, k_message_path, reply, reply_size, 0, 0, (const byte *)body, body_size, k_request_timeout, task->event, &task->request, 0, 0);
+			result = ASK_MESSAGE_SERVER(k_message_method_send, reply, reply_size, body, body_size);
 			if (FAILED(result))
 				goto done;
 			task->request_open = 1;
@@ -246,8 +266,8 @@ done:
 }
 
 // Makes a task for a request to any service that may carry a message. The address is kept, since the files are stored first;
-// message_task_send starts it. `info` points at `info_size` bytes for the caller, `body` at the request that he fills in. E_OUTOFMEMORY
-// without memory.
+// message_task_send starts it. `info` points at `info_size` bytes for the caller, `body` at the request that the caller fills in.
+// E_OUTOFMEMORY without memory.
 // @retail 0x3aa83a
 HRESULT c_client::message_task_new_carrier(dword service, dword method, const char *url, dword info_size, dword body_size, dword reply_size, long user, s_draft *draft, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **out, void **info, void **body)
 {
@@ -297,7 +317,7 @@ HRESULT c_client::messages_details_start(void *internal, long user, long number,
 		body->number = number;
 		body->set = set;
 		body->clear = clear;
-		result = web_request_init(k_service_messages, k_message_method_details, k_message_path, reply, reply_size, 0, 0, (const byte *)body, k_details_request, k_request_timeout, task->event, &task->request, 0, 0);
+		result = ASK_MESSAGE_SERVER(k_message_method_details, reply, reply_size, body, k_details_request);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
@@ -314,8 +334,8 @@ HRESULT c_client::messages_details_start(void *internal, long user, long number,
 // Waits for the list of messages and compares it with the old one: tells the listeners what is new and what is gone. Then goes
 // on with the details of the first message that a listener wants: the task becomes one of messages_details_step. The others that are
 // wanted are marked for messages_step.
-// 0 while it works, then k_online_done or an error at each call: k_online_bad_reply if the answer is missing or wrong, and the old list
-// stays then; or the error of the request or of the server.
+// 0 while it works, then k_online_done or an error at each call: k_online_bad_reply if the answer is missing or wrong, or the error of the
+// request or of the server. After an error in the first request the old list stays.
 // @retail 0x3aaa12
 HRESULT c_client::messages_list_step(s_message_task *task)
 {
@@ -355,6 +375,8 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 						s_message *message = messages;
 						s_message *entry;
 						word i, j;
+
+						// which messages of the reply are new, and which of the old list are still there
 						for (i = 0; i < *count; message++, i++)
 						{
 							if (!messages_is_valid(message))
@@ -386,6 +408,8 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 								}
 							}
 						}
+
+						// the ones that are gone
 						entry = list->messages;
 						for (i = 0; i < list->count; entry++, i++)
 						{
@@ -400,6 +424,8 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 									messages_tell_removed(task->user, entry);
 							}
 						}
+
+						// the list is made anew from the reply; each new message is shown to the listeners
 						long wanted = 0;   // number of the message whose details this task will fetch
 						list->count = 0;
 						list->details_count = 0;
@@ -418,10 +444,10 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 									for (dword k = 0; k < k_most_listeners; k++)
 									{
 										message_listener on_message = message_listeners[k].on_message;
-										if (on_message != 0 && (message_listeners[k].user == -1 || message_listeners[k].user == task->user))
+										if (on_message != 0 && (message_listeners[k].user == k_all_users || message_listeners[k].user == task->user))
 										{
 											void *object = message_listeners[k].object;
-											if ((this->*on_message)(object, task->user, 0, entry))
+											if ((this->*on_message)(object, task->user, k_message_has_come, entry))
 											{
 												if (wanted == 0)
 												{
@@ -447,23 +473,11 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 									break;
 							}
 						}
+
+						// the details of the first message that is wanted
 						if (wanted != 0)
 						{
-							web_request_shut_down(&task->request);
-							memset(&task->request, 0, sizeof(task->request));
-							task->request_open = 0;
-							task->run = &c_client::messages_details_step;
-							s_message_request *body = &task->body;
-							body->type = k_request_details;
-							body->size = k_details_request - k_message_head;
-							body->sequence = sequence++;
-							network_poll_logon(body->address, 0);
-							body->user_id = players[task->user].user_id;
-							body->number = wanted;
-							body->set = 0;
-							body->clear = 0;
-							void *const &answer = body->reply;     // a reference only for the compiler
-							result = web_request_init(k_service_messages, k_message_method_details, k_message_path, (byte *)answer, wanted_size + k_details_reply_room, 0, 0, (const byte *)body, k_details_request, k_request_timeout, task->event, &task->request, 0, 0);
+							result = go_on_with_details(this, task, wanted, wanted_size);
 							if (SUCCEEDED(result))
 							{
 								task->request_open = 1;
@@ -490,8 +504,8 @@ bad:
 	return result;
 }
 
-// Waits for one new message and adds it to the list. Goes on with its details if a listener wants them. The results are those of
-// messages_list_step.
+// Waits for one new message and puts it into the list; messages_add says what happens to one that is over or there already. Goes on with its
+// details if a listener wants them. The results are those of messages_list_step.
 // @retail 0x3aae77
 HRESULT c_client::messages_fetch_step(s_message_task *task)
 {
@@ -524,21 +538,7 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 						{
 							long number = reply->message.number;
 							word message_size = reply->message.size;
-							web_request_shut_down(&task->request);
-							memset(&task->request, 0, sizeof(task->request));
-							task->request_open = 0;
-							task->run = &c_client::messages_details_step;
-							s_message_request *body = &task->body;
-							body->type = k_request_details;
-							body->size = k_details_request - k_message_head;
-							body->sequence = sequence++;
-							network_poll_logon(body->address, 0);
-							body->user_id = players[task->user].user_id;
-							body->number = number;
-							body->set = 0;
-							body->clear = 0;
-							void *const &answer = body->reply;     // a reference only for the compiler
-							result = web_request_init(k_service_messages, k_message_method_details, k_message_path, (byte *)answer, message_size + k_details_reply_room, 0, 0, (const byte *)body, k_details_request, k_request_timeout, task->event, &task->request, 0, 0);
+							result = go_on_with_details(this, task, number, message_size);
 							if (SUCCEEDED(result))
 							{
 								task->request_open = 1;
@@ -565,7 +565,7 @@ bad:
 	return result;
 }
 
-// True if the task fetches the message with this number and has not gone on to its details.
+// True if the task fetches the message with this number and has not gone on to its details. `user` is not used.
 // @retail 0x3ab026
 long c_client::messages_is_fetching(s_message_task *task, long user, long number)
 {
@@ -581,14 +581,14 @@ HRESULT __stdcall XOnlineMessageEnumerate(long user, s_message_summary *out, dwo
 	return g_online_client->messages_enumerate(user, out, count);
 }
 
-// Public entry: deletes a message, and blocks its sender if `block` is set.
+// Public entry: deletes a message, and blocks its sender, if it has one, when `block` is set.
 // @retail 0x3ab055
 HRESULT __stdcall XOnlineMessageDelete(long user, long number, long block)
 {
 	return g_online_client->messages_delete(user, number, block);
 }
 
-// Public entry: sends a message to one or more users. It must stay until the task is closed.
+// Public entry: sends a message to one or more users. It must stay until the task has finished or is closed.
 // @retail 0x3ab060
 HRESULT __stdcall XOnlineMessageSend(long user, s_draft *draft, dword count, const s_user_id *users, void *event, s_message_task **out)
 {
@@ -636,7 +636,7 @@ HRESULT c_client::messages_list_start(long user, void *event, s_message_task **o
 	{
 		body->size = k_list_request - k_message_head;
 		body->user_id = players[user].user_id;
-		result = web_request_init(k_service_messages, k_message_method_other, k_message_path, reply, k_list_reply_room, 0, 0, (const byte *)body, k_list_request, k_request_timeout, task->event, &task->request, 0, 0);
+		result = ASK_MESSAGE_SERVER(k_message_method_other, reply, k_list_reply_room, body, k_list_request);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
@@ -664,7 +664,7 @@ HRESULT c_client::messages_fetch_start(long user, long number, void *event, s_me
 		body->size = k_one_request - k_message_head;
 		body->user_id = players[user].user_id;
 		body->number = number;
-		result = web_request_init(k_service_messages, k_message_method_other, k_message_path, reply, k_one_reply_room, 0, 0, (const byte *)body, k_one_request, k_request_timeout, task->event, &task->request, 0, 0);
+		result = ASK_MESSAGE_SERVER(k_message_method_other, reply, k_one_reply_room, body, k_one_request);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;
@@ -685,14 +685,19 @@ HRESULT __stdcall XOnlineMessageDetails(long user, long number, dword set, dword
 	return g_online_client->messages_details(user, number, set, clear, event, out);
 }
 
-// Called while the logon lasts. Notes what the server's counters say about new and deleted messages, then starts one request at
-// a time: deletions, the whole list, details, single messages. Whenever the counters and the list do not fit together the whole list
-// is read again (k_player_read_messages). A request that cannot be started is dropped, without an error, and one that has failed is only
-// closed: the list counts as complete then, too. Without the service for messages in the logon all lists do.
+// Keeps the lists of messages of all users up to date; called again and again while the logon lasts. For each user it goes on with the request
+// under way and, when that has ended, with the next deletion that waits; then it takes over what the server's counters say about new and
+// removed messages. Whenever the counters and the list do not fit together the whole list is read again (k_player_read_messages).
+// If no request of any user runs after that, it starts one. It goes from user to user for it, and asks for the whole list of the user first, then for
+// the details of messages, then for one new message.
+// Nobody hears of an error: a request that cannot be started or that fails is dropped, and only after a deletion that fails the list is read
+// again. A list counts as complete (k_player_messages_loading is cleared) when neither the list nor details are left to ask for, whether they
+// have come or not, and always if the logon gave no service for messages.
 // @retail 0x3ab2b5
 void c_client::messages_step(s_logon_task *logon_task)
 {
-	long silent = 0;                  // nobody listens: only notices, no requests
+	long silent = 0;                  // nobody listens: new messages become notices, and the lists are not read. Stays 0, because
+	                                  // nothing sets notices_without_lists
 	long any = 0;                     // there is a list
 	long busy = 0;                    // a request of some user is under way
 	dword i, j, k;
@@ -705,12 +710,14 @@ void c_client::messages_step(s_logon_task *logon_task)
 		if (i >= k_most_listeners)
 			silent = 1;
 	}
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < k_most_users; i++)
 	{
 		s_message_list *list = players[i].messages;
 		if (list != 0)
 		{
 			any = 1;
+
+			// the request under way, then the deletions that wait
 			if (list->task != 0)
 			{
 				if (task_continue(list->task) != 0)
@@ -723,7 +730,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 						list->waiting = task->next;
 						byte *body = task->data;
 						void *const &answer = body + k_delete_request;     // a reference only for the compiler
-						HRESULT result = web_request_init(k_service_messages, k_message_method_other, k_message_path, (byte *)answer, k_answer_room, 0, 0, body, k_delete_request, k_request_timeout, task->event, &task->request, 0, 0);
+						HRESULT result = ASK_MESSAGE_SERVER(k_message_method_other, (byte *)answer, k_answer_room, body, k_delete_request);
 						if (FAILED(result))
 						{
 							message_task_close(task);
@@ -742,6 +749,9 @@ void c_client::messages_step(s_logon_task *logon_task)
 				else
 					busy = 1;
 			}
+
+			// what the counters say: first the messages that are gone, then the new ones; with more of them than the counters
+			// have numbers for, or than can be fetched one by one, the whole list is read
 			s_message_news added, removed;
 			memset(&added, 0, sizeof(added));
 			memset(&removed, 0, sizeof(removed));
@@ -818,11 +828,13 @@ void c_client::messages_step(s_logon_task *logon_task)
 			}
 		}
 	}
+
+	// the next request: one only, of the first user who has something to ask for
 	if (any && !busy && !silent)
 	{
 		if (FAILED(service_get_info(k_service_messages, 0)))
 		{
-			for (i = 0; i < 4; i++)
+			for (i = 0; i < k_most_users; i++)
 			{
 				if (players[i].messages != 0)
 				{
@@ -833,7 +845,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 		}
 		else
 		{
-			for (i = 0; i < 4; i++)
+			for (i = 0; i < k_most_users; i++)
 			{
 				s_message_list *list = players[i].messages;
 				if (list != 0)

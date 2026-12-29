@@ -1,16 +1,19 @@
-// Online library: times as text, as they stand in ASN.1 messages (GeneralizedTime): asn1_time_to_text for asn1_write_time,
-// asn1_text_to_time for asn1_read_time, and small helpers. The fraction is that of the last part that is there: with hours and minutes, of
-// a minute.
+// Online library: times as text, as they stand in ASN.1 messages (GeneralizedTime). asn1_write_time calls asn1_time_to_text, asn1_read_time
+// calls asn1_text_to_time; the others are small helpers. A text is YYYYMMDDhhmmss. A fraction can follow, and then Z for UTC or the offset
+// from it. In a text that is read the seconds, or minutes and seconds, may be missing as well; a fraction belongs to the last part that is
+// there, so without seconds to the minute.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
 #define k_seconds_at  14                 // where the text goes on behind the seconds
-#define k_shortest    10                 // letters of a time: up to the hour
+#define k_shortest    10                 // characters of a time that ends with the hour
 
-// parts of one; with so many digits a fraction is read
+// Into how many parts an hour, a minute and a second are cut to read a fraction of it: seven, five and three digits. Further digits are
+// passed over.
 #define k_hour_parts   10000000
 #define k_minute_parts 100000
 #define k_second_parts 1000
+#define k_offset_parts 10000             // an offset, hhmm, is read in the same way: so two digits alone stand for hours
 
 extern "C"
 {
@@ -91,7 +94,7 @@ long __stdcall asn1_time_to_text(char *text, const s_asn1_time *time)
 	return 0;
 }
 
-// Reads the digits of a fraction and gives its value in units of 1 / scale, a power of 10; digits that are too small for that are passed
+// Reads the digits of a fraction and gives how many parts it is of `scale`, a power of 10; digits that are too small for that are passed
 // over. `end` gets what follows.
 // @retail 0x3ca4dc
 static dword __stdcall asn1_parse_fraction(const char *text, dword scale, const char **end)
@@ -155,7 +158,7 @@ long __stdcall asn1_text_to_time(s_asn1_time *time, const char *text)
 						milliseconds = asn1_parse_fraction(at + 1, k_second_parts, &at);
 				}
 			}
-			// the offset, hhmm or hh: read like a fraction, so that two digits stand for hours
+			// UTC, or the offset from it, or neither of them
 			if (*at == 'Z')
 			{
 				utc = 1;
@@ -163,12 +166,12 @@ long __stdcall asn1_text_to_time(s_asn1_time *time, const char *text)
 			}
 			else if (*at == '+')
 			{
-				value = asn1_parse_fraction(at + 1, 10000, &at);
+				value = asn1_parse_fraction(at + 1, k_offset_parts, &at);
 				offset = value / 100 * 60 + value % 100;
 			}
 			else if (*at == '-')
 			{
-				value = asn1_parse_fraction(at + 1, 10000, &at);
+				value = asn1_parse_fraction(at + 1, k_offset_parts, &at);
 				offset = -(long)(value % 100) - value / 100 * 60;
 			}
 			if (*at == 0)

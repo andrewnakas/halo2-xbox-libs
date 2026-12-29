@@ -4,8 +4,8 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-// Writes a text as UTF-8 without a zero at the end, gives its length and returns the place behind it. An empty text, or one
-// that cannot be converted, has length 0. Whether there is room at `out` is not checked.
+// Writes a text as UTF-8 without a zero at the end, gives its length in bytes and returns the place behind it. A text that is empty, cannot be
+// converted, or takes more than 65535 bytes has length 0; the last one is written all the same. Whether there is room at `out` is not checked.
 // @retail 0x3ba6a3
 byte *c_client::text_to_utf8(word *length, byte *out, const wchar *text)
 {
@@ -46,7 +46,8 @@ dword __stdcall online_stats_column_size(const s_stats_column *column)
 }
 
 // The result of writing statistics: that of the task. If it is k_stats_file_wanted, also the name of the file for the server (an s_file_name),
-// and the users or teams that refer to it (records of 12 bytes) with their number; else these are 0.
+// and the users or teams that refer to it (records of 12 bytes) with their number; else these are 0. Both stand in the task and are gone
+// with it. Each of the three may be left out.
 // @retail 0x3ba7b3
 HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void **references, dword *count)
 {
@@ -73,8 +74,8 @@ HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void *
 
 // Copies the values from the answer of the server into the title's columns, the texts into its buffer (texts_size in bytes). Every row must
 // be for the player and board that were asked for; the columns may come in another order. k_online_unexpected if something else comes,
-// k_online_bad_reply if the answer is cut off or a name does not fit into the buffer, E_FAIL if another text does not fit, else the error of
-// the request. What was copied before an error stays.
+// k_online_bad_reply if the answer is cut off, has a type that does not exist, or if a name does not fit into the buffer, E_FAIL if another
+// text does not fit, else the error of the request. A text that cannot be converted comes out empty. What was copied before an error stays.
 // @retail 0x3ba817
 HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats_row *rows, dword texts_size, byte *texts)
 {
@@ -115,6 +116,8 @@ HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats
 			}
 			s_stats_packed_column *packed = (s_stats_packed_column *)(data + at);
 			at += sizeof(s_stats_packed_column);
+
+			// the column of the title that it is for
 			s_stats_column *column = 0;
 			for (dword k = 0; k < rows[i].count; k++)
 				if (rows[i].columns[k].id == packed->id)
@@ -132,6 +135,8 @@ HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats
 				result = k_online_bad_reply;
 				goto done;
 			}
+
+			// the value: a number, a name in 16-bit characters behind its size in a byte, or a text in UTF-8 behind its size in a word
 			column->type = packed->type;
 			if (column->type != _column_text)
 			{
@@ -157,7 +162,7 @@ HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats
 					result = k_online_bad_reply;
 					goto done;
 				}
-				if (texts_size - texts_used < length + 2)
+				if (texts_size - texts_used < length + sizeof(wchar))
 				{
 					result = k_online_bad_reply;
 					goto done;
@@ -165,26 +170,26 @@ HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats
 				column->text = (wchar *)(texts + texts_used);
 				memcpy(texts + texts_used, data + at, length);
 				*(wchar *)(texts + texts_used + length) = 0;
-				texts_used += length + 2;
+				texts_used += length + sizeof(wchar);
 				at += length;
 			}
 			else
 			{
-				if (size - at < 2)
+				if (size - at < sizeof(word))
 				{
 					result = k_online_bad_reply;
 					goto done;
 				}
 				dword length = *(word *)(data + at);
-				at += 2;
+				at += sizeof(word);
 				if (size - at < length)
 				{
 					result = k_online_bad_reply;
 					goto done;
 				}
 				int wide = MultiByteToWideChar(CP_UTF8, 0, (char *)data + at, length, 0, 0);
-				dword bytes = wide * 2;
-				if (texts_size - texts_used < bytes + 2)
+				dword bytes = wide * sizeof(wchar);
+				if (texts_size - texts_used < bytes + sizeof(wchar))
 				{
 					result = E_FAIL;
 					goto done;
@@ -198,7 +203,7 @@ HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats
 				*(wchar *)(texts + texts_used + bytes) = 0;
 				// by the bytes in the answer, not by the characters, as in the original: may come out larger than texts_size, and then
 				// the checks above let every further text pass
-				texts_used += length * 2 + 2;
+				texts_used += length * sizeof(wchar) + sizeof(wchar);
 				at += length;
 			}
 		}

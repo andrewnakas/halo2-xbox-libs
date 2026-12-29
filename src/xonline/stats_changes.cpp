@@ -16,7 +16,7 @@
 #define k_change_user_test   0x8007
 #define k_change_team_test   0x8008
 
-#define IS_GROUP(x) is_group(*(qword *)&(x))
+#define TOP_BYTE_IS_FE(x) top_byte_is_fe(*(qword *)&(x))
 
 // bytes that a value takes in the stream, with its tag
 #define k_size_byte 2
@@ -120,8 +120,9 @@ CHECK_SIZE(s_stats_changes, 0x7);
 
 void __stdcall online_stats_put_value(byte **cursor, byte type, const void *data, dword size);
 
-// the top byte 0xfe: not a user; what these numbers stand for is not visible here, and the caller drops the answer
-__forceinline bool is_group(qword id)
+// True if the top byte of an id is 0xfe. What such ids stand for is not visible here: stats_add_change_size notes that there is one, but the
+// report of the arbitration, for which the sizes are, does not use the answer.
+__forceinline bool top_byte_is_fe(qword id)
 {
 	return (id & 0xff00000000000000) == 0xfe00000000000000;
 }
@@ -208,10 +209,10 @@ dword c_client::stats_columns_size(dword count, const s_stats_column *columns, c
 	return size;
 }
 
-// Adds the size of one change in the stream to *size, in bytes. Also sets *group if one of its ids has the top byte 0xfe; of a team only the
+// Adds the size of one change in the stream to *size, in bytes. Also sets *has_fe if one of its ids has the top byte 0xfe; of a team only the
 // first member is looked at, of a pair only the first of the two. The only error is k_online_not_started.
 // @retail 0x3bab61
-HRESULT c_client::stats_add_change_size(dword caller, dword count, s_stats_change *changes, dword index, dword *size, dword *group)
+HRESULT c_client::stats_add_change_size(const char *caller, dword count, s_stats_change *changes, dword index, dword *size, dword *has_fe)
 {
 	if (this == 0)
 		return k_online_not_started;
@@ -220,34 +221,34 @@ HRESULT c_client::stats_add_change_size(dword caller, dword count, s_stats_chang
 	{
 	case k_change_user:
 	case k_change_user_2:
-		if (IS_GROUP(changes[index].user.user))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].user.user))
+			*has_fe = 1;
 		*size += stats_columns_size(changes[index].user.count, changes[index].user.columns, &changes[index]) + k_size_user + k_size_dword + k_size_word;
 		break;
 	case k_change_team:
 	case k_change_team_2:
-		if (IS_GROUP(changes[index].team.users[0]))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].team.users[0]))
+			*has_fe = 1;
 		*size += stats_columns_size(changes[index].team.count, changes[index].team.columns, &changes[index]) + k_size_team + k_size_dword + k_size_word;
 		break;
 	case k_change_user_pair:
-		if (IS_GROUP(changes[index].pair.first))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].pair.first))
+			*has_fe = 1;
 		*size += 2 * k_size_user + k_size_dword + k_size_word + 3 * k_size_double;
 		break;
 	case k_change_team_pair:
-		if (IS_GROUP(changes[index].teams.first[0]))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].teams.first[0]))
+			*has_fe = 1;
 		*size += 2 * k_size_team + k_size_dword + k_size_word + 3 * k_size_double;
 		break;
 	case k_change_user_test:
-		if (IS_GROUP(changes[index].user_test.user))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].user_test.user))
+			*has_fe = 1;
 		*size += online_stats_column_size(&changes[index].user_test.column) + k_size_user + k_size_dword + k_size_byte;
 		break;
 	case k_change_team_test:
-		if (IS_GROUP(changes[index].team_test.users[0]))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].team_test.users[0]))
+			*has_fe = 1;
 		*size += online_stats_column_size(&changes[index].team_test.column) + k_size_team + k_size_dword + k_size_byte;
 		break;
 	default:
@@ -282,8 +283,8 @@ HRESULT c_client::stats_add_change_size(dword caller, dword count, s_stats_chang
 				{
 					*size += 8;
 					qword id = changes[index].list.values[i].value64;
-					if (IS_GROUP(id))
-						*group = 1;
+					if (TOP_BYTE_IS_FE(id))
+						*has_fe = 1;
 				}
 				break;
 			}
@@ -293,19 +294,28 @@ HRESULT c_client::stats_add_change_size(dword caller, dword count, s_stats_chang
 	return 0;
 }
 
-// The size of the stream for a list of changes, in bytes: the head, then each change. *group: whether one is about an id that is no user.
+// The size of the stream for a list of changes, in bytes: the head, then each change. *has_fe becomes 1 if one of the ids that
+// stats_add_change_size looks at has the top byte 0xfe, else 0.
 // @retail 0x3bad83
-HRESULT c_client::stats_changes_size(const char *caller, dword count, s_stats_change *changes, dword *size, dword *group)
+HRESULT c_client::stats_changes_size(const char *caller, dword count, s_stats_change *changes, dword *size, dword *has_fe)
 {
-	*group = 0;
+	*has_fe = 0;
 	*size = sizeof(s_stats_changes) - 1;
 	for (dword i = 0; i < count; i++)
 	{
-		HRESULT result = stats_add_change_size((dword)caller, count, changes, i, size, group);
+		HRESULT result = stats_add_change_size(caller, count, changes, i, size, has_fe);
 		if (FAILED(result))
 			return result;
 	}
 	return 0;
+}
+
+// Writes the ids of a team, sorted, each with its tag. `ids` has room for the four.
+__forceinline void put_team(c_client *client, byte **cursor, const xuid_t *users, qword *ids)
+{
+	client->stats_sort_users(users, ids);
+	for (long k = 0; k < 4; k++)
+		online_stats_put_value(cursor, _value_user, &ids[k], 8);
 }
 
 // Writes a list of changes as a stream: title and number, then for each change its kind, the number of its values, and the values with their
@@ -328,7 +338,7 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 		case k_change_user:
 		case k_change_user_2:
 			{
-				head->count = (word)change->user.count * 2 + 3;       // of a column its number and its value count
+				head->count = (word)change->user.count * 2 + 3;       // two for each column: its number and its value
 				online_stats_put_value(&cursor, _value_user, &change->user.user, 8);
 				online_stats_put_value(&cursor, _value_dword, &change->user.board, 4);
 				put_word(&cursor, (word)change->user.condition);
@@ -339,10 +349,8 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 		case k_change_team:
 		case k_change_team_2:
 			{
-				head->count = ((word)change->team.count + 3) * 2;
-				stats_sort_users(change->team.users, ids);
-				for (long k = 0; k < 4; k++)
-					online_stats_put_value(&cursor, _value_user, &ids[k], 8);
+				head->count = ((word)change->team.count + 3) * 2;     // the same with four users
+				put_team(this, &cursor, change->team.users, ids);
 				online_stats_put_value(&cursor, _value_dword, &change->team.board, 4);
 				put_word(&cursor, (word)change->team.condition);
 				for (dword j = 0; j < change->team.count; j++)
@@ -351,7 +359,7 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 			break;
 		case k_change_user_pair:
 			{
-				head->count = 7;
+				head->count = 7;                                      // two users, board, condition, three numbers
 				online_stats_put_value(&cursor, _value_user, &change->pair.first, 8);
 				online_stats_put_value(&cursor, _value_user, &change->pair.second, 8);
 				online_stats_put_value(&cursor, _value_dword, &change->pair.board, 4);
@@ -363,14 +371,9 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 			break;
 		case k_change_team_pair:
 			{
-				long k;
-				head->count = 13;
-				stats_sort_users(change->teams.first, ids);
-				for (k = 0; k < 4; k++)
-					online_stats_put_value(&cursor, _value_user, &ids[k], 8);
-				stats_sort_users(change->teams.second, ids);
-				for (k = 0; k < 4; k++)
-					online_stats_put_value(&cursor, _value_user, &ids[k], 8);
+				head->count = 13;                                     // the same with eight users
+				put_team(this, &cursor, change->teams.first, ids);
+				put_team(this, &cursor, change->teams.second, ids);
 				online_stats_put_value(&cursor, _value_dword, &change->teams.board, 4);
 				put_word(&cursor, (word)change->teams.condition);
 				online_stats_put_value(&cursor, _value_double, &change->teams.values[0], 8);
@@ -379,7 +382,7 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 			}
 			break;
 		case k_change_user_test:
-			head->count = 5;
+			head->count = 5;                                          // user, board, test, number and value of the column
 			online_stats_put_value(&cursor, _value_user, &change->user_test.user, 8);
 			online_stats_put_value(&cursor, _value_dword, &change->user_test.board, 4);
 			online_stats_put_value(&cursor, _value_byte, &change->user_test.test, 1);
@@ -387,10 +390,8 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 			break;
 		case k_change_team_test:
 			{
-				head->count = 8;
-				stats_sort_users(change->team_test.users, ids);
-				for (long k = 0; k < 4; k++)
-					online_stats_put_value(&cursor, _value_user, &ids[k], 8);
+				head->count = 8;                                      // the same with four users
+				put_team(this, &cursor, change->team_test.users, ids);
 				online_stats_put_value(&cursor, _value_dword, &change->team_test.board, 4);
 				online_stats_put_value(&cursor, _value_byte, &change->team_test.test, 1);
 				online_stats_put_column(&cursor, &change->team_test.column, (byte *)out - cursor + size);

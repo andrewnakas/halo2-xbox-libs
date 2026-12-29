@@ -1,7 +1,7 @@
 // Online library: friends: messages to the presence servers, their list in a task, and the end of the tasks. friends_send_message
 // puts a message into the list of a task, friends_check_requests looks for its answer; friends_fetch_waiting_news asks for the news of
-// one user, which friends_player_task.cpp takes. friends_task_clean_up and friends_task_end stand at the end of every friends task;
-// friends_leave_run is the task after a change of the users.
+// one user, which friends_player_task.cpp takes. friends_task_clean_up ends the work of a friends task, and friends_task_end frees the task,
+// too (only the task of a player has a clean-up of its own); friends_leave_run is the task after a change of the users.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
@@ -38,14 +38,31 @@ struct s_reply_copy               // what it copies from there
 CHECK_SIZE(s_reply_copy, 0x54);
 #pragma pack(pop)
 
-// The next notice for a user: `out` is the address of an s_notice, `flags` that of a dword which tells how it stands with the queue
-// (k_notices_.. in player_events.cpp). 1 if there was one, else 0.
+// frees an entry of the list of requests with its message; both come from the same place. The request itself must be closed already
+__forceinline void free_open_request(c_client *client, s_open_request *old)
+{
+	if (old->on_heap)
+	{
+		if (old->body != 0)
+			client->heap_free(old->body);
+		client->heap_free(old);
+	}
+	else
+	{
+		if (old->body != 0)
+			client->memory_free(old->body, k_friends_body_tag);
+		client->memory_free(old, k_open_request_tag);
+	}
+}
+
+// Takes the next notice for a user out of the queue: 1 if there was one, else 0. `flags` gets how it stands with the queue (k_notices_.. in
+// player_events.cpp): that more are in it, that some were lost, or that the title has to wait for the list of messages.
 // @retail 0x3b4763
-long c_client::notification_get(long player, long out, long flags)
+long c_client::notification_get(long player, s_notice *out, dword *flags)
 {
 	if (this == 0)
 		return 0;
-	return events.events_get_notice(player, (s_notice *)out, (dword *)flags);
+	return events.events_get_notice(player, out, flags);
 }
 
 // Asks the notification server for one kind of news (k_news_..) about the friends of a user, and puts the request in front of the list
@@ -93,9 +110,8 @@ done:
 	return result;
 }
 
-// Run of a friends task of the kind k_friends_task_request, which the game never makes: waits for one request, copies parts of the
-// answer and frees the request. 0 while it runs or if there is no request; k_online_unexpected if there is no answer or its status is
-// not 200.
+// Waits for one request, copies parts of the answer and frees the request: the run of a friends task of the kind k_friends_task_request, which
+// the game never makes. 0 while it runs or if there is no request; k_online_unexpected if there is no answer or its status is not 200.
 // @retail 0x3b4896
 HRESULT c_client::friends_request_run(s_friends_task *task)
 {
@@ -155,14 +171,14 @@ HRESULT c_client::friends_enumerate_finish(s_friends_task *task)
 	return 0;
 }
 
-// The name of a title that a friend plays; `out` is the address of the text, `size` its room.
-// The text is empty as long as the name is not known; that is no error.
+// The name of a title that a friend plays; `size` is the room at `out`, in characters. The text is empty as long as the name is not known;
+// that is no error.
 // @retail 0x3b49bd
-HRESULT c_client::friends_get_title_name(long title_id, long language, long size, long out)
+HRESULT c_client::friends_get_title_name(dword title_id, dword language, dword size, wchar *out)
 {
 	if (this == 0)
 		return k_online_not_started;
-	return title_name_get(title_id, language, size, (wchar *)out);
+	return title_name_get(title_id, (word)language, size, out);
 }
 
 // Sends a message to one of the servers (k_presence_server, k_notification_server) and puts the request in front of the list of the
@@ -176,7 +192,7 @@ HRESULT c_client::friends_send_message(s_message_head *body, dword size, dword a
 	s_open_request *item;
 	if (task == 0)
 	{
-		result = 6;   // ERROR_INVALID_HANDLE of Win32, but not as an HRESULT that counts as an error
+		result = ERROR_INVALID_HANDLE;   // the plain number of Win32, which does not count as an error in an HRESULT
 		goto done;
 	}
 	item = (s_open_request *)(on_heap ? heap_allocate(sizeof(s_open_request), k_open_request_tag) : memory_allocate(sizeof(s_open_request), k_open_request_tag));
@@ -318,18 +334,7 @@ HRESULT c_client::friends_check_requests(s_friends_task *task)
 			else
 				before->next = item;
 			task_close(old->request);
-			if (old->on_heap)
-			{
-				if (old->body != 0)
-					heap_free(old->body);
-				heap_free(old);
-			}
-			else
-			{
-				if (old->body != 0)
-					memory_free(old->body, k_friends_body_tag);
-				memory_free(old, k_open_request_tag);
-			}
+			free_open_request(this, old);
 			if (FAILED(result))
 				break;
 		}
@@ -337,7 +342,7 @@ HRESULT c_client::friends_check_requests(s_friends_task *task)
 	return result;
 }
 
-// Cancels the requests of a task, closes its files and frees its memory; the task itself stays.
+// Cancels the requests of a task, closes its files and frees its memory; the task itself stays, and so does a list that a player has.
 // @retail 0x3b529e
 void c_client::friends_task_clean_up(s_friends_task *task)
 {
@@ -348,18 +353,7 @@ void c_client::friends_task_clean_up(s_friends_task *task)
 		task_close(task->requests->request);
 		s_open_request *old = task->requests;
 		task->requests = old->next;
-		if (old->on_heap)
-		{
-			if (old->body != 0)
-				heap_free(old->body);
-			heap_free(old);
-		}
-		else
-		{
-			if (old->body != 0)
-				memory_free(old->body, k_friends_body_tag);
-			memory_free(old, k_open_request_tag);
-		}
+		free_open_request(this, old);
 	}
 	friends_file_release(task);
 	blocked_file_release(task);

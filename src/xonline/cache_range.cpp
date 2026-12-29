@@ -15,6 +15,7 @@ c_range::c_range(const c_range &other)
 	size = other.size;
 }
 
+// The same for a range that is there already.
 c_range &c_range::operator=(const c_range &other)
 {
 	if (&other != this)

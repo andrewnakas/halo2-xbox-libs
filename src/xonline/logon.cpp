@@ -14,22 +14,24 @@
 #define k_logon_time                 90000       // for the whole logon, from the address on
 #define k_key_timeout                10000       // for the answer with the signing key
 
+#define k_key_method                 0           // of k_service_signatures: gives the signing key
+
 // flags of network_get_own_address; 0 = not known yet
 #define k_address_has_router         0x20
 #define k_address_has_name_server    0x40
 #define k_address_failed             0x8000
 
 #define k_key_answer_room            0x400       // bytes for the answer with the signing key
-#define k_exchange_count             (0x60 / 4)  // dwords of the numbers for the exchange of keys
+#define k_exchange_count             (k_exchange_size / 4)   // the same in dwords
 #define k_ticket_extra_size          0x118       // bytes that go with a ticket when it is sent
-#define k_session_user_flags         0x1f        // s_session.users, for each user: these bits of his flags,
-#define k_session_user_here          0x20        // he is there,
-#define k_session_place_shift        6           // and his place in the ticket
+#define k_session_user_flags         0x1f        // s_session.users, for each user: these bits of the flags,
+#define k_session_user_here          0x20        // the user is there,
+#define k_session_place_shift        6           // and the place in the ticket
 
-long __stdcall function_36d206(void *result, const void *base, const void *exponent, const void *modulus, dword count);   // XcModExp; 0 = failed
+long __stdcall XcModExp_36d206(void *result, const void *base, const void *exponent, const void *modulus, dword count);   // base ^ exponent mod modulus; 0 = failed
 void __stdcall network_set_forwarded_port(dword);
 
-extern const byte g_exchange_prime[0x60], g_exchange_base[0x60];
+extern const byte g_exchange_prime[k_exchange_size], g_exchange_base[k_exchange_size];
 
 // the place of a service in the list; -1 = it is not there
 __forceinline long find_service(const s_service *services, dword id)
@@ -40,6 +42,38 @@ __forceinline long find_service(const s_service *services, dword id)
 	return -1;
 }
 
+// Goes on with the task of a cache file as long as it opens, stores or saves the file, and notes in `state` when it is done. `result` is 0 if there
+// is nothing to do, else that of the task. A macro, like the next one, since with a function the compiler makes other code.
+#define CONTINUE_FILE(task, state) \
+	result = 0; \
+	if (state == k_cache_opening || state == k_cache_storing || state == k_cache_saving) \
+	{ \
+		result = task_continue(task); \
+		if (result == k_online_done) \
+		{ \
+			if (state == k_cache_opening) \
+				state = k_cache_open; \
+			else if (state == k_cache_storing) \
+				state = k_cache_stored; \
+			else if (state == k_cache_saving) \
+				state = k_cache_saved; \
+		} \
+	}
+
+// Hands what a ticket says about the service with the number `service_id` to that service of the logon task. One without a result yet is asked
+// for with the next ticket.
+#define TAKE_RESULT(from, service_id, service_result, service_port) \
+	k = find_service(task->services, service_id); \
+	task->services[k].result = service_result; \
+	if (task->services[k].result == k_service_pending) \
+		task->wanted[task->wanted_count++] = task->services[k].id; \
+	else if (task->services[k].result == 0) \
+	{ \
+		task->services[k].port = service_port; \
+		task->services[k].address = (from)->address; \
+		task->services[k].ticket = from; \
+	}
+
 // Closes and deletes the file with the tickets of the services.
 // @retail 0x3a36ed
 void c_client::services_file_delete()
@@ -48,8 +82,8 @@ void c_client::services_file_delete()
 	cache_delete(k_cache_kind_services);
 }
 
-// Clean-up of a logon or of a change of users, at any time. The end of the logon also closes the secure connection and forgets users,
-// services and tickets.
+// Clean-up of a logon or of a change of users, at any time: ends all tasks that belong to it and frees it. The end of the logon also closes
+// the secure connection and the files with tickets, and forgets users, services and tickets.
 // @retail 0x3a3700
 void c_client::logon_free(s_logon_task *task)
 {
@@ -111,15 +145,17 @@ void c_client::logon_free(s_logon_task *task)
 	current = 0;
 }
 
-// True if the user with this account is logged on himself, not only a guest of his.
+// True if the user with this account is logged on, and not only a guest with the same account. The users must be known (logon_is_complete):
+// that is not checked.
 // @retail 0x3a389d
 long c_client::logon_has_user(qword id)
 {
 	return logon_find_user(id) != -1;
 }
 
-// Returns the result that a service has in the logon, 0 = it can be used; gives its address, too, if `info` is not 0.
-// k_online_not_logged_on without a logon, k_online_service_not_wanted if the logon does not have the service.
+// Returns the result that a service has in the logon, 0 = it can be used. `info`, if it is not 0, gets number, address and port of the
+// service, also if its result is an error. k_online_not_logged_on without a logon, k_online_service_not_wanted if the logon does not have
+// the service, k_online_not_started without a client.
 // @retail 0x3a38b7
 HRESULT c_client::service_get_info(dword id, s_service_info *info)
 {
@@ -198,19 +234,23 @@ dword c_client::network_get_service_address(dword id)
 	return 0;
 }
 
-// The logon step by step: address, account of the console, tickets, secure connection, presence, signing key, kind of router. Afterwards
-// it watches the connection. As much as possible comes from saved tickets first; when these are missing or refused, the state goes back
-// to an earlier step with saved_machine, saved_ticket or saved_services cleared, and the servers are asked.
-// Each call also lets the work on the cache files and the search for the home router go on. Several states can pass in one call (`again`).
+// Lets a logon, or a change of its users, do its next step; afterwards the logon watches the connection.
+// In front stands the work that goes on beside the states: for the logon itself the files with tickets and the search for the home router,
+// for both the file with the times of the last logons. The states k_logon_.. come in this order: address, account of the console, ticket for
+// users and console, tickets of the services, secure connection, presence, signing key, kind of router. Several can pass in one call
+// (`again`). What an earlier logon has saved is tried first: with a saved account the tickets of the services come next, since the ticket for
+// users and console is only needed to ask for new ones. If something saved is missing or refused, the state goes back to an earlier step
+// with saved_machine, saved_ticket or saved_services cleared, and the servers are asked. Once the address is known 90 seconds are left for all.
 // Returns 0 while the logon runs, then k_online_logged_on at each call until the connection is lost: then, or if the logon fails, the error.
-// A change of the users gives k_online_users_changing once their tickets are there, and at last k_online_users_changed or an error. Of the
-// errors k_logon_.. the caller sees only k_online_cannot_log_on; task->status keeps them. After 90 seconds the logon is given up.
+// A change of the users gives k_online_users_changing once the network has taken the new ones, and at last k_online_users_changed or an
+// error. Of the errors in the group k_logon_details the caller sees only k_online_cannot_log_on; task->status keeps them.
 // @retail 0x3a3a80
 HRESULT c_client::logon_continue(s_logon_task *task)
 {
 	HRESULT result;
 	dword i, j;
-	dword value;              // of different use: a port, a result that is not needed, a truth value
+	dword value;              // a port, then whether a ticket is a saved one, which is not needed, then a truth value: with a variable for each
+	                          // of them the compiler makes other code
 	dword reason;
 	s_service_info info;
 	s_account_record record;
@@ -218,20 +258,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 	if (logon == task)
 	{
 		// the file with the tickets of the services: the task at work on it, then saving what is new; after an error it is closed
-		result = 0;
-		if (services_file_state == k_cache_opening || services_file_state == k_cache_storing || services_file_state == k_cache_saving)
-		{
-			result = task_continue(services_file_task);
-			if (result == k_online_done)
-			{
-				if (services_file_state == k_cache_opening)
-					services_file_state = k_cache_open;
-				else if (services_file_state == k_cache_storing)
-					services_file_state = k_cache_stored;
-				else if (services_file_state == k_cache_saving)
-					services_file_state = k_cache_saved;
-			}
-		}
+		CONTINUE_FILE(services_file_task, services_file_state);
 		if (services_file_dirty && task->state >= k_logon_take_services && (services_file_state == k_cache_open || services_file_state == k_cache_stored))
 		{
 			result = cache_save(services_file, services_file_task);
@@ -243,20 +270,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 			services_file_close();
 
 		// the same for the file with the tickets for users and console
-		result = 0;
-		if (ticket_file_state == k_cache_opening || ticket_file_state == k_cache_storing || ticket_file_state == k_cache_saving)
-		{
-			result = task_continue(ticket_file_task);
-			if (result == k_online_done)
-			{
-				if (ticket_file_state == k_cache_opening)
-					ticket_file_state = k_cache_open;
-				else if (ticket_file_state == k_cache_storing)
-					ticket_file_state = k_cache_stored;
-				else if (ticket_file_state == k_cache_saving)
-					ticket_file_state = k_cache_saved;
-			}
-		}
+		CONTINUE_FILE(ticket_file_task, ticket_file_state);
 		if (ticket_file_dirty && task->state >= k_logon_take_services && (ticket_file_state == k_cache_open || ticket_file_state == k_cache_stored))
 		{
 			result = cache_save(ticket_file, ticket_file_task);
@@ -299,7 +313,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 		{
 			memset(&record, 0, sizeof(record));
 			get_system_time_3303f3(&record.last_used);
-			for (i = 0; i < 4; i++)
+			for (i = 0; i < k_most_users; i++)
 			{
 				if (task->users[i].id != 0 && !(task->users[i].flags & k_guest_number))
 				{
@@ -307,9 +321,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					result = cache_store(account_file, account_file_task, &record, 0, 0);
 					if (SUCCEEDED(result))
 					{
-						do
-							result = task_continue(account_file_task);       // waits for the disk
-						while (result == 0);
+						RUN_TO_END(account_file_task);
 					}
 				}
 			}
@@ -496,16 +508,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					{
 						for (i = 0; i < task->services_ticket->count; i++)
 						{
-							k = find_service(task->services, task->services_ticket->ids[i]);
-							task->services[k].result = task->services_ticket->results[i];
-							if (task->services[k].result == k_service_pending)
-								task->wanted[task->wanted_count++] = task->services[k].id;
-							else if (task->services[k].result == 0)
-							{
-								task->services[k].port = task->services_ticket->ports[i];
-								task->services[k].address = task->services_ticket->address;
-								task->services[k].ticket = task->services_ticket;
-							}
+							TAKE_RESULT(task->services_ticket, task->services_ticket->ids[i], task->services_ticket->results[i], task->services_ticket->ports[i]);
 						}
 					}
 					else
@@ -515,37 +518,20 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						{
 							if (ticket->short_ids[i] != 0)
 							{
-								k = find_service(task->services, ticket->short_ids[i]);
-								task->services[k].result = ticket->results[i];
-								if (task->services[k].result == k_service_pending)
-									task->wanted[task->wanted_count++] = task->services[k].id;
-								else if (task->services[k].result == 0)
-								{
-									task->services[k].port = ticket->short_ports[i];
-									task->services[k].address = ticket->address;
-									task->services[k].ticket = ticket;
-								}
+								TAKE_RESULT(ticket, ticket->short_ids[i], ticket->results[i], ticket->short_ports[i]);
 							}
 						}
 						for (i = 0; i < k_long_list_count; i++)
 						{
 							if (ticket->long_ids[i] != 0)
 							{
-								k = find_service(task->services, ticket->long_ids[i]);
-								task->services[k].result = ticket->long_results[i];
-								if (task->services[k].result == k_service_pending)
-									task->wanted[task->wanted_count++] = task->services[k].id;
-								else if (task->services[k].result == 0)
-								{
-									task->services[k].port = ticket->long_ports[i];
-									task->services[k].address = ticket->address;
-									task->services[k].ticket = ticket;
-								}
+								TAKE_RESULT(ticket, ticket->long_ids[i], ticket->long_results[i], ticket->long_ports[i]);
 							}
 						}
 					}
 
-					// the numbers for the exchange of keys. A change keeps those of the ticket that it replaces
+					// the session that goes with the ticket: first the numbers for the exchange of keys. A change keeps those of the ticket
+					// in the same place, if there is one
 					s_session *session = &task->services_ticket->session;
 					memcpy(session->key, task->services_ticket->key, sizeof(session->key));
 					session->index = task->ticket_count;
@@ -565,19 +551,20 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					if (task == logon || i == k_service_places)
 					{
 						network_random_bytes(session->private_number, sizeof(session->private_number));
-						if (!function_36d206(session->public_number, g_exchange_base, session->private_number, g_exchange_prime, k_exchange_count))
+						if (!XcModExp_36d206(session->public_number, g_exchange_base, session->private_number, g_exchange_prime, k_exchange_count))
 						{
 							task->status = k_online_unexpected;
 							goto done;
 						}
 					}
+					// then a byte for each user
 					union { byte bytes[4]; dword value; } marks;
 					marks.value = 0;
-					for (i = 0; i < 4; i++)
+					for (i = 0; i < k_most_users; i++)
 					{
 						if (task->users[i].id != 0)
 						{
-							for (j = 0; j < 4; j++)
+							for (j = 0; j < k_most_users; j++)
 							{
 								if (task->users[i].id == task->services_ticket->user_ids[j])
 								{
@@ -588,6 +575,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						}
 					}
 					session->users = marks.value;
+					// the ticket is done; the next one is for the services that are left
 					task->tickets[task->ticket_count] = task->services_ticket;
 					task->services_ticket = 0;
 					task->ticket_count++;
@@ -671,9 +659,9 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 				if (task->gateway_task != 0)
 					break;                 // the home router first
 				// each user gets the result and the flags that came with the first ticket
-				for (i = 0; i < 4; i++)
+				for (i = 0; i < k_most_users; i++)
 				{
-					for (j = 0; j < 4; j++)
+					for (j = 0; j < k_most_users; j++)
 					{
 						if (task->users[i].id == task->tickets[0]->user_ids[j])
 						{
@@ -687,30 +675,30 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						}
 					}
 				}
-				long same = 0;
-				byte other = 0;
-				for (i = 0; i < 4; i++)
+				// the console takes the country of a user if no user has that of the console; if they differ, the last one counts
+				long fits = 0;
+				byte other_country = 0;
+				for (i = 0; i < k_most_users; i++)
 				{
 					if (task->users[i].id != 0)
 					{
-						byte its_country = ((byte *)&task->users[i].flags)[1];     // bits 8 to 15
-						if (country == its_country)
-							same = 1;
+						byte user_country = task->users[i].flag_bytes[1];
+						if (country == user_country)
+							fits = 1;
 						else
-							other = its_country;
+							other_country = user_country;
 					}
 				}
-				// the console takes the country of its users if none of them has that of the console
-				if (!same && other != 0)
+				if (!fits && other_country != 0)
 				{
-					country = other;
+					country = other_country;
 					machine_account_save();
 				}
 				dword limits = task->tickets[0]->send_limits;
-				network_set_send_rate(limits & 0xffffff00, limits & 0xff);
+				network_set_send_rate(limits & k_send_rate_bits, limits & k_send_wait_bits);
 				if (task == change)
 				{
-					// the services must be the same for the new users; they keep their addresses and get the new tickets
+					// a service that could be used before must be there for the new users, too; it keeps its address and gets the new ticket
 					for (i = 0; i < k_service_places; i++)
 					{
 						if (SUCCEEDED(services[i].result) && FAILED(task->services[i].result))
@@ -729,10 +717,10 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					ticket_count = task->ticket_count;
 					memcpy(tickets, task->tickets, ticket_count * sizeof(tickets[0]));
 					task->ticket_count = 0;
-					qword ids[4];
-					for (i = 0; i < 4; i++)
+					qword ids[k_most_users];
+					for (i = 0; i < k_most_users; i++)
 						ids[i] = (task->users[i].flags & k_guest_number) ? 0 : task->users[i].id;
-					for (i = 0; i < 4; i++)
+					for (i = 0; i < k_most_users; i++)
 						feedback_forget_sent(i);
 					if (!network_change_users(ids))
 					{
@@ -741,7 +729,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					}
 					task->result = k_online_users_changing;
 					if (logon->event != 0)
-						for (i = 0; i < 4; i++)
+						for (i = 0; i < k_most_users; i++)
 							if (players[i].messages != 0)
 								players[i].messages->event_number = network_add_notice_event(i, logon->event);
 					events.events_change_players(kept_users, task->users);
@@ -779,8 +767,8 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						task->status = result;
 						goto done;
 					}
-					qword ids[4];
-					for (i = 0; i < 4; i++)
+					qword ids[k_most_users];
+					for (i = 0; i < k_most_users; i++)
 						ids[i] = (task->users[i].flags & k_guest_number) ? 0 : task->users[i].id;
 					dword address = SUCCEEDED(service_get_info(k_service_presence, &info)) ? info.address : 0;
 					if (address == 0)
@@ -795,7 +783,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					else
 					{
 						if (task->event != 0)
-							for (i = 0; i < 4; i++)
+							for (i = 0; i < k_most_users; i++)
 								if (players[i].messages != 0)
 									players[i].messages->event_number = network_add_notice_event(i, task->event);
 						task->gateway_state = k_logon_step_running;
@@ -804,7 +792,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 				}
 				// for this result of the presence service the lists of messages are fetched anew
 				if (service_get_info(k_service_presence, &info) == k_service_error_1101)
-					for (i = 0; i < 4; i++)
+					for (i = 0; i < k_most_users; i++)
 						if (players[i].messages != 0)
 							players[i].flags |= k_player_read_messages;
 				break;
@@ -820,7 +808,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						// perhaps a saved ticket was no good: once more with new ones
 						task->reconnected = 1;
 						network_log_off();
-						for (i = 0; i < 4; i++)
+						for (i = 0; i < k_most_users; i++)
 							if (players[i].messages != 0)
 								players[i].messages->event_number = 0;
 						task->saved_services = 0;
@@ -875,7 +863,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						services_file_delete();
 						if (task == logon)
 						{
-							for (i = 0; i < 4; i++)
+							for (i = 0; i < k_most_users; i++)
 								if (players[i].messages != 0)
 									players[i].messages->event_number = 0;
 							task->presence_state = k_logon_step_failed;
@@ -885,7 +873,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						}
 						else
 						{
-							for (i = 0; i < 4; i++)
+							for (i = 0; i < k_most_users; i++)
 							{
 								task->user_results[i] = task->users[i].result;
 								if (players[i].messages != 0)
@@ -903,11 +891,11 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						task->error = result;
 						if (task == change)
 						{
-							for (i = 0; i < 4; i++)
+							for (i = 0; i < k_most_users; i++)
 								task->user_results[i] = task->users[i].result;
 							task->status = k_online_change_failed;
 							network_log_off();
-							for (i = 0; i < 4; i++)
+							for (i = 0; i < k_most_users; i++)
 								if (players[i].messages != 0)
 									players[i].messages->event_number = 0;
 							goto done;
@@ -938,7 +926,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 				if (task != change && k != -1)
 				{
 					i = k_key_answer_room;          // i holds the size of the answer here
-					if (FAILED(web_request_send(k_service_signatures, 0, "/xsig/GetSigningKey.ashx", 0, &i, 0, 0, (const byte *)&i, 0, k_key_timeout, task->event, 1, &task->key_request)))
+					if (FAILED(web_request_send(k_service_signatures, k_key_method, "/xsig/GetSigningKey.ashx", 0, &i, 0, 0, (const byte *)&i, 0, k_key_timeout, task->event, 1, &task->key_request)))
 					{
 						services[k].result = k_online_cannot_log_on;
 						task->key_request = 0;
@@ -995,7 +983,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					else if (SUCCEEDED(services[k].result))
 						value = 1;
 				}
-				// value: another service is there, too
+				// value: there is another service without an error
 				if (address.value != 0 && value && network_test_router(address.value, close) == k_router_test_running)
 				{
 					// not known yet: look again at once
@@ -1053,7 +1041,7 @@ done:
 	{
 		// after an error, and at each call once the logon stands
 		task->result = task->status;
-		if ((task->status & 0xffffff00) == k_logon_details)
+		if ((task->status & k_logon_details_mask) == k_logon_details)
 			task->result = k_online_cannot_log_on;
 		task->state = k_logon_over;
 		if (task->presence_task != 0)

@@ -1,6 +1,6 @@
 // Online library: tasks that make or delete a folder, find files, or walk through a tree of folders. Two kinds of tasks:
-//   folder_task_init   makes one folder with all that lead to it, deletes a tree, or finds files; folder_task_run does one step
-//   folder_walk_init   goes through a tree and runs other tasks for what it finds; folder_walk_run does one step
+//   folder_task_init   prepares a task that makes the folders that lead to a file, deletes a tree, or finds files; folder_task_run does one step
+//   folder_walk_init   prepares one that goes through a tree and runs other tasks for what it finds; folder_walk_run does one step
 // Each step makes, deletes or finds one thing, so that the caller is never held up for long. The paths belong to the caller and are changed
 // while the task runs.
 // @flags /O1 /Oi
@@ -31,6 +31,12 @@ extern "C"
 #define k_walk_file 2                      // the task for a file is at work
 #define k_walk_end 3
 #define k_walk_done 4
+
+// puts a backslash behind a path
+#define ADD_BACKSLASH(path, length) \
+	path[length] = '\\'; \
+	length++; \
+	path[length] = 0
 
 typedef HRESULT (c_client::*walk_state)(s_walk_task *);
 
@@ -81,7 +87,8 @@ HRESULT c_client::path_add_next(char *path, dword end, dword *length)
 }
 
 // Goes back to a part of the path that exists, one part in each step, then makes one folder after the other. Returns 0 while it goes on,
-// then k_online_done or an error: k_e_file_exists if a file has the name of the folder, k_e_invalid_data if no part of the path exists.
+// then k_online_done or an error: k_e_file_exists if a file has the name of the folder. If no part of the path exists it is E_FAIL, for a path
+// that begins with a name, or k_e_invalid_data, for one that begins with a backslash.
 // @retail 0x3c8c26
 HRESULT c_client::folder_make_step(s_folder_task *task)
 {
@@ -154,9 +161,18 @@ long c_client::folder_is_in_list(const s_name_list *list, const char *name)
 	return 0;
 }
 
+// The folder that was looked through is empty: takes the backslash off the path, and the next step removes the folder.
+__forceinline void leave_empty_folder(s_folder_task *task)
+{
+	task->length--;
+	task->path[task->length] = 0;
+	task->flags |= k_delete_empty;
+}
+
 // Deletes one file of a tree, or a folder that has become empty. First the files of a folder go, and the first folder in it is kept in
 // task->name; then the task goes down into that one. When a folder is gone it tries to remove the one above, and looks through that once
-// more if it is not empty. Returns 0 while it goes on, then k_online_done, or an error; a folder that is not there is none.
+// more if it is not empty. While a folder is looked through its path ends with a backslash; to be removed it has none. Returns 0 while it
+// goes on, then k_online_done, or an error; that a folder is not there is no error.
 // The two lists of names that are kept are always empty in this library. As in the original a kept name would hold the task up for ever: the
 // folder around it never becomes empty and is looked through again and again.
 // @retail 0x3c8d6f
@@ -165,6 +181,8 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 	s_find_data found;
 	HRESULT result = 0;
 	dword error;
+
+	// an empty folder goes; then the path is that of the one above
 	if (task->flags & k_delete_empty)
 	{
 		if (!RemoveDirectoryA(task->path))
@@ -172,9 +190,7 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 			error = GetLastError();
 			if (error == ERROR_DIR_NOT_EMPTY)
 			{
-				task->path[task->length] = '\\';
-				task->length++;
-				task->path[task->length] = 0;
+				ADD_BACKSLASH(task->path, task->length);
 				task->flags &= ~k_delete_empty;
 				goto done;
 			}
@@ -195,9 +211,10 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 	}
 	else
 	{
+		// the next name in the folder
 		if (task->find == k_invalid_handle)
 		{
-			if (task->length + 4 >= task->capacity)
+			if (task->length + sizeof(k_all_files) >= task->capacity)
 			{
 				result = k_e_buffer_too_small;
 				goto done;
@@ -210,9 +227,7 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 				error = GetLastError();
 				if (error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND)
 				{
-					task->length--;
-					task->path[task->length] = 0;
-					task->flags |= k_delete_empty;
+					leave_empty_folder(task);
 				}
 				else
 				{
@@ -230,9 +245,7 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 				task->find = k_invalid_handle;
 				if (task->name[0] == 0)          // no folder in it: it is empty now
 				{
-					task->length--;
-					task->path[task->length] = 0;
-					task->flags |= k_delete_empty;
+					leave_empty_folder(task);
 					goto done;
 				}
 				else if (strlen(task->name) + task->length >= task->capacity)
@@ -240,13 +253,11 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 					result = k_e_buffer_too_small;
 					goto done;
 				}
-				else
+				else                             // down into the folder that was kept
 				{
 					strcpy(task->path + task->length, task->name);
 					task->length += task->name_length;
-					task->path[task->length] = '\\';
-					task->length++;
-					task->path[task->length] = 0;
+					ADD_BACKSLASH(task->path, task->length);
 					task->name[0] = 0;
 					task->name_length = 0;
 				}
@@ -257,6 +268,8 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 			}
 			goto out;
 		}
+
+		// the first folder is kept, a file is deleted
 		if (found.attributes & k_file_is_folder)
 		{
 			if (task->name[0] == 0)
@@ -303,8 +316,10 @@ out:
 	return result;
 }
 
-// Finds the next file or folder and runs a task for it; at the end it runs a last one. The name that was found stands in task->path, in place
-// of the pattern. Returns 0 while it goes on, then k_online_done, or an error, also one of the other tasks.
+// Finds the next file or folder, or goes on with the task that the caller has given for them: one step finds, the next ones run the task until
+// it ends. When nothing more is found the last task runs. The name that was found stands in task->path, in place of the pattern. Returns 0
+// while it goes on, then k_online_done, or an error, also one of the other tasks. If the task for a file ends with another success than
+// k_online_done, that is returned once, too, and the search goes on with the next call.
 // @retail 0x3c904d
 HRESULT c_client::folder_find_step(s_folder_task *task)
 {
@@ -417,8 +432,10 @@ void c_client::folder_task_close(s_folder_task *task)
 }
 
 // Fills in a task that makes a folder, deletes one with everything in it, or finds files (`kind` is k_folder_..). `size` is the length of the
-// path, `capacity` the room for it, which k_folder_make does not need. `name` is used by k_folder_delete only: k_name_room bytes. The two tasks are
-// for k_folder_find: for each file, and for the end; the last may be 0. Returns 0, or E_FAIL if the path has no backslash but should have one.
+// path, `capacity` the room for it, which k_folder_make does not need. `name` is used by k_folder_delete only: k_name_room bytes; to a path
+// without a backslash at its end this kind adds one, and there must be room for it. The two tasks are for k_folder_find: for each file, and
+// for the end; the last may be 0. Returns 0, or E_FAIL if the last part of the path is to be left out (k_make_without_last) but it has no
+// backslash.
 // @retail 0x3c91f1
 HRESULT c_client::folder_task_init(long kind, char *path, dword size, dword capacity, char *name, long flags, void *found_task, void *last_task, void *event, s_folder_task *task)
 {
@@ -466,8 +483,25 @@ HRESULT c_client::folder_task_init(long kind, char *path, dword size, dword capa
 	return 0;
 }
 
-// Step 0: the next file or folder; it stands in task->found. The path, and a second one if given, go down into each folder and up again at
-// its end. Returns 0 or an error, which is then in task->result, too.
+// Lets the caller's task for a folder or a file go on; after its end the walk looks for the next one. 0, or the error of that task.
+__forceinline HRESULT continue_child(c_client *client, s_walk_task *task, void *child)
+{
+	HRESULT result = client->task_continue(child);
+	if (result != 0)
+	{
+		if (FAILED(result))
+		{
+			task->result = result;
+			return result;
+		}
+		task->state = k_walk_next;
+	}
+	return 0;
+}
+
+// Step 0: the next file or folder; it stands in task->found, and the step for the caller's task follows, if there is one. The path, and a
+// second one if given, go down into each folder and up again at its end; each depth has a search of its own, which goes on then. Returns 0 or
+// an error, which is then in task->result, too.
 // @retail 0x3c92c3
 HRESULT c_client::folder_walk_next(s_walk_task *task)
 {
@@ -475,9 +509,11 @@ HRESULT c_client::folder_walk_next(s_walk_task *task)
 	dword depth = task->depth;
 	void **find = &task->finds[depth];
 	dword error;
+
+	// the next name in the present folder; without one the paths go up, and the next step looks there
 	if (*find == k_invalid_handle)
 	{
-		if (task->length + 4 >= task->capacity)
+		if (task->length + sizeof(k_all_files) >= task->capacity)
 		{
 			result = k_e_buffer_too_small;
 			goto failed;
@@ -515,9 +551,7 @@ up:
 			result = path_cut_last(task->path, &task->length);
 			if (FAILED(result))
 				goto failed;
-			task->path[task->length] = '\\';
-			task->length++;
-			task->path[task->length] = 0;
+			ADD_BACKSLASH(task->path, task->length);
 			if (task->target != 0)
 			{
 				task->target_length--;
@@ -525,15 +559,15 @@ up:
 				result = path_cut_last(task->target, &task->target_length);
 				if (FAILED(result))
 					goto failed;
-				task->target[task->target_length] = '\\';
-				task->target_length++;
-				task->target[task->target_length] = 0;
+				ADD_BACKSLASH(task->target, task->target_length);
 			}
 			return 0;
 		}
 		result = HRESULT_FROM_WIN32(GetLastError());
 		goto failed;
 	}
+
+	// a folder: the paths go down into it. Then its task or that for a file
 	{
 		dword length = strlen(task->found.name);
 		if (task->found.attributes & k_file_is_folder)
@@ -545,9 +579,7 @@ up:
 			}
 			strcpy(task->path + task->length, task->found.name);
 			task->length += length;
-			task->path[task->length] = '\\';
-			task->length++;
-			task->path[task->length] = 0;
+			ADD_BACKSLASH(task->path, task->length);
 			if (task->target != 0)
 			{
 				if (task->target_length + length >= task->capacity)
@@ -557,9 +589,7 @@ up:
 				}
 				strcpy(task->target + task->target_length, task->found.name);
 				task->target_length += length;
-				task->target[task->target_length] = '\\';
-				task->target_length++;
-				task->target[task->target_length] = 0;
+				ADD_BACKSLASH(task->target, task->target_length);
 			}
 			task->depth = depth + 1;
 			if (task->folder_task != 0)
@@ -578,34 +608,14 @@ failed:
 // @retail 0x3c94e8
 HRESULT c_client::folder_walk_run_folder_task(s_walk_task *task)
 {
-	HRESULT result = task_continue(task->folder_task);
-	if (result != 0)
-	{
-		if (FAILED(result))
-		{
-			task->result = result;
-			return result;
-		}
-		task->state = k_walk_next;
-	}
-	return 0;
+	return continue_child(this, task, task->folder_task);
 }
 
 // Step 2: runs the caller's task for a file.
 // @retail 0x3c950d
 HRESULT c_client::folder_walk_run_file_task(s_walk_task *task)
 {
-	HRESULT result = task_continue(task->file_task);
-	if (result != 0)
-	{
-		if (FAILED(result))
-		{
-			task->result = result;
-			return result;
-		}
-		task->state = k_walk_next;
-	}
-	return 0;
+	return continue_child(this, task, task->file_task);
 }
 
 // Closes the searches in the folders above the present one. As in the original that in the present folder is left out: it stays open when a
@@ -623,7 +633,7 @@ void c_client::folder_walk_stop_search(s_walk_task *task)
 	}
 }
 
-// Step 3: the tree is through.
+// Step 3: ends the walk when the whole tree was gone through. Always 0; folder_walk_run then returns k_online_done.
 // @retail 0x3c956b
 HRESULT c_client::folder_walk_end(s_walk_task *task)
 {
@@ -656,7 +666,7 @@ HRESULT c_client::folder_walk_run(s_walk_task *task)
 	return result;
 }
 
-// Clean-up: ends the searches and frees the task.
+// Clean-up: ends the searches, except that in the present folder (see folder_walk_stop_search), and frees the task.
 // @retail 0x3c95da
 void c_client::folder_walk_close(s_walk_task *task)
 {
@@ -666,7 +676,8 @@ void c_client::folder_walk_close(s_walk_task *task)
 
 // Fills in a task that goes through a tree of folders and runs other tasks for its files and folders; both may be 0. `path` ends with a
 // backslash and has `capacity` bytes. `target` is 0 or a second path of that size, which gets the same names. `field_28` is only kept. Always
-// returns 0.
+// returns 0. As in the original two limits are not checked: a tree may not have more than 128 levels (k_most_depth), and if a path with the name
+// of a folder is only one byte shorter than the room, the zero behind its backslash goes one byte too far.
 // @retail 0x3c95f7
 HRESULT c_client::folder_walk_init(char *path, char *target, dword capacity, dword field_28, void *folder_task, void *file_task, void *event, s_walk_task *task)
 {

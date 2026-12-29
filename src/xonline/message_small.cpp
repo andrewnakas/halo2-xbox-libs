@@ -19,6 +19,21 @@
 #define k_send_reply_head 0x26                 // then k_send_reply_entry for each receiver
 #define k_send_reply_entry 12
 
+// Starts the upload of one file of a message to its name on the server, where it stays as long as the message and five hours more. `info`
+// becomes the description of the file; its size is 0 for a folder.
+#define START_UPLOAD(result, user, draft, file, info, flags, event) \
+{ \
+	wchar name[k_wide_file_name]; \
+	qword expiry; \
+	info = (s_named_file *)((draft)->data + (draft)->attributes.items[(file)->attribute].attribute.offset); \
+	MultiByteToWideChar(0, 0, info->name, -1, name, k_wide_file_name); \
+	online_message_file_end((draft)->minutes, (int64 *)&expiry); \
+	if (info->size == 0) \
+		result = storage_upload_folder_start(k_file_of_message, user, name, expiry, (file)->path, flags, event, &(file)->task); \
+	else \
+		result = storage_upload_memory_start(k_file_of_message, user, name, expiry, (file)->data, info->size, flags, event, &(file)->task); \
+}
+
 // Makes a task in one block with the data of its maker, the request and the reply; `info`, `body` and `reply` point at these parts
 // then, and nothing but the task's own fields is filled in. The library's own tasks come from its own heap. The task starts in the
 // state k_task_finished: the caller sends the request and sets another. E_OUTOFMEMORY without memory; `*task` is 0 then.
@@ -46,8 +61,8 @@ HRESULT c_client::message_task_new(void *internal, dword info_size, dword body_s
 	return 0;
 }
 
-// True if the message is from this title or is wanted all the same: only then the title and the listeners learn of it. `*listed`
-// says whether it is from one of the other titles that the title has named.
+// True if the title may see a message: it is from this title, from one of the other titles that this one has named (`*listed` is 1 only
+// then), or messages_is_wanted says so for its type.
 // @retail 0x3a9e39
 long c_client::messages_is_for_us(s_message *message, long *listed)
 {
@@ -72,8 +87,8 @@ long c_client::messages_is_for_us(s_message *message, long *listed)
 // @retail 0x3a9e99
 HRESULT c_client::message_task_new_request(void *internal, dword type, dword body_size, dword reply_size, long user, message_task_step run, void *event, s_message_task **task, s_message_head **body, void **reply)
 {
-	void *info;
-	HRESULT result = message_task_new(internal, 0, body_size, reply_size, user, run, &c_client::message_task_close, event, task, (void **)body, &info, reply);
+	void *same_place;                // the maker has 0 bytes of its own, so its part begins where the request does
+	HRESULT result = message_task_new(internal, 0, body_size, reply_size, user, run, &c_client::message_task_close, event, task, (void **)body, &same_place, reply);
 	if (SUCCEEDED(result))
 	{
 		(*body)->type = type;
