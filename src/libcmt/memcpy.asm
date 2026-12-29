@@ -1,6 +1,9 @@
-; C library: memcpy, which also copies overlapping ranges correctly. Whole words are moved with rep movsd from an aligned
-; destination; fewer than 8 words and the bytes at the ends go through jump tables that stand between the code.
-; void *memcpy(void *to, const void *from, unsigned count): returns `to`; a count of 0 copies nothing
+; Copies count bytes and returns to. The ranges may overlap, so this is memmove too: if to lies inside of the source it copies downwards,
+; from the last byte to the first, else upwards.
+;
+; Both ways have three parts. The heads copy one to three bytes, until the destination is aligned. Then come words of four bytes, with rep
+; movsd, or by a jump table if they are fewer than 8. The tails copy the last bytes, up to three. The jump tables stand between the code.
+; void *memcpy(void *to, const void *from, unsigned count)
 ; @asm 0x320890
 
 	.686
@@ -40,7 +43,7 @@ upwards:
 	jmp dword ptr [edx*4 + up_tails]
 	align 4
 
-up_align:
+up_align:                             ; to the head for the bytes that are missing, or to a tail if there are less than 4
 	mov eax, edi
 	mov edx, 3
 	sub ecx, 4
@@ -174,7 +177,7 @@ up_tail_3:
 	ret
 	align 4
 
-downwards:
+downwards:                            ; esi and edi point to the last word
 	lea esi, [esi + ecx - 4]
 	lea edi, [edi + ecx - 4]
 	test edi, 3

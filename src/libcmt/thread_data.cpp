@@ -7,17 +7,18 @@
 // @symbol __tls_array 0x4
 // @symbol __tls_index 0x480100
 
-struct s_notification { void *next, *previous; void (__stdcall *routine)(int starts); };
+struct s_notification { void *next, *previous; void (__stdcall *routine)(int starts); };      // an entry in the list of src/xapilib/threads.cpp
 CHECK_SIZE(s_notification, 0xc);
 struct s_error_number { unsigned long os_error; int error; };
 CHECK_SIZE(s_error_number, 0x8);
 enum
 {
-	k_error_numbers = 0x2d,
+	k_error_numbers = 45,         // entries of g_error_numbers
 	k_first_access_error = 19, k_last_access_error = 36,    // errors of the system that all become EACCES
 	k_first_format_error = 188, k_last_format_error = 202,  // ... ENOEXEC
 	DISPATCH_LEVEL = 2,           // interrupt level at which a thread cannot wait any more
-	k_bug_not_at_this_level = 10
+	k_bug_not_at_this_level = 10, // the kernel stops the console with this number (IRQL_NOT_LESS_OR_EQUAL)
+	k_thread_variables = 0x28     // offset in the kernel's record of a thread: the address of the thread's own variables, or 0
 };
 
 extern "C"
@@ -34,25 +35,29 @@ extern "C"
 	extern void (__cdecl *g_thread_ends)();
 }
 
-__declspec(thread) unsigned long thread_unknown[2];     // belongs to somebody else; it is here for the place of the next one
+// The variables that each thread has for itself. The first two belong to src/xapilib/errors.cpp. They stand here because the place of
+// thread_data is behind them; the linker joins the two pairs.
+__declspec(thread) unsigned long thread_index_first;
+__declspec(thread) unsigned long thread_last_error;
 __declspec(thread) s_thread_data *thread_data;
 
-// from the processor block behind fs
+// The processor block, the kernel's record of the running processor, starts at fs:[0]: at 0x24 the interrupt level, at 0x28 the record
+// of the running thread.
 __forceinline unsigned char current_irql() { __asm movzx eax, byte ptr fs:[0x24] }
 __forceinline char *current_thread() { __asm mov eax, fs:[0x28] }
 
-// Where the pointer to the data of this thread stands. A thread without variables of its own (0x28 in the kernel's record)
-// shares one place with all others of that kind.
+// Returns the place where the pointer to this thread's data stands. All threads without variables of their own share one place.
+// At the interrupt level DISPATCH_LEVEL or above it stops the console.
 __forceinline s_thread_data **thread_data_place()
 {
 	if (current_irql() >= DISPATCH_LEVEL)
 		KeBugCheck(k_bug_not_at_this_level);
-	if (*(void **)(current_thread() + 0x28) != 0)
+	if (*(void **)(current_thread() + k_thread_variables) != 0)
 		return &thread_data;
 	return &g_early_thread_data;
 }
 
-// The values that are not 0 at the start of a thread.
+// Sets the members that do not begin with 0.
 __forceinline void begin_thread_data(s_thread_data *thread)
 {
 	thread->exception_actions = g_exception_actions;
@@ -61,7 +66,7 @@ __forceinline void begin_thread_data(s_thread_data *thread)
 
 #pragma auto_inline(off)
 
-// The data of the running thread, made when it is first asked for. Without memory the program ends.
+// Returns the data of the running thread, and makes it when it is first asked for. Without memory the program ends.
 // @retail 0x326079
 extern "C" s_thread_data *__cdecl _getptd()
 {
@@ -82,7 +87,7 @@ extern "C" s_thread_data *__cdecl _getptd()
 	return thread;
 }
 
-// Frees the data of a thread with all that hangs on it.
+// Frees the data of a thread with all that hangs on it; null is allowed.
 // @retail 0x3260fb
 extern "C" void __stdcall _freefls(void *data)
 {
@@ -119,7 +124,7 @@ extern "C" void __stdcall _freefls(void *data)
 	}
 }
 
-// Frees the data of a thread, 0: of the running one, and forgets the running thread's data.
+// Frees the data of a thread, or with null that of the running thread. In both cases the running thread has no data afterward.
 // @retail 0x3261c4
 extern "C" void __cdecl _freeptd(s_thread_data *thread)
 {
@@ -130,9 +135,10 @@ extern "C" void __cdecl _freeptd(s_thread_data *thread)
 	*place = 0;
 }
 
-// Prepares the library for threads: the locks, the data of the first thread, the notification of others. Always returns 0. As
-// in the original, the test of the new data is the wrong way round: if there is memory the first values are left out, so rand
-// starts from 0 here, and without memory it writes to address 0.
+// Prepares the library for threads: makes the locks and the data of the first thread, and asks to be told when a thread begins or
+// ends. Always returns 0, on failure too. As in the original, the test of the new data is the wrong way round: with memory
+// begin_thread_data is left out, so the random numbers of the first thread start from 0, and without memory it writes through a
+// null pointer.
 // @retail 0x326216
 extern "C" int __cdecl _mtinit()
 {
@@ -153,7 +159,9 @@ extern "C" int __cdecl _mtinit()
 	return 0;
 }
 
-// Called for every thread that begins or ends. An ending one loses its data.
+// Is called in each thread when it begins (`starts` is 1) and when it ends (0), and passes that on to g_thread_begins and
+// g_thread_ends. An ending thread loses its data. For the first thread there is no call at the beginning: it runs already when _mtinit
+// asks for these calls.
 // @retail 0x32895c
 extern "C" void __stdcall _mtxthreadnotification(int starts)
 {
@@ -172,21 +180,22 @@ extern "C" void __stdcall _mtxthreadnotification(int starts)
 
 // ---- errno
 
-// The address of this thread's errno.
+// Returns the address of this thread's errno.
 // @retail 0x3250e5
 extern "C" int *__cdecl _errno()
 {
 	return &_getptd()->error;
 }
 
-// The address of the last error of the system, as this thread's C library saw it.
+// Returns the address of the last error of the system that the library has noted for this thread.
 // @retail 0x3250ee
 extern "C" unsigned long *__cdecl __doserrno()
 {
 	return &_getptd()->os_error;
 }
 
-// Notes an error of the system and sets errno to what comes closest, EINVAL if nothing does.
+// Notes an error of the system for this thread and sets errno to the value that comes closest: the one in g_error_numbers, else
+// EACCES or ENOEXEC for two ranges of errors, else EINVAL.
 // @retail 0x3250f7
 extern "C" void __cdecl _dosmaperr(unsigned long os_error)
 {

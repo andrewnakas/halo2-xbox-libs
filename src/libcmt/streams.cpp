@@ -1,5 +1,5 @@
-// Streams: opening and closing them (fopen, fclose), and the table in which they stand. Begin with _fsopen, _openfile and
-// _getstream.
+// Streams: opening and closing them, and the table in which they stand. Begin with _fsopen, which takes a free stream of the table
+// (_getstream) and opens a file for it (_openfile).
 // @flags /O1
 #include "crt_files.h"
 #include <io.h>
@@ -8,17 +8,17 @@
 
 extern "C"
 {
-	extern int g_new_stream_flags;
+	extern int g_new_stream_flags;     // that every stream begins with; nobody sets any here
 }
 
-enum { k_new_file_permissions = 0x1a4 };                // octal 644; only the right of the owner to write has a meaning here
+enum { k_new_file_permissions = 0x1a4 };                // in octal 644, as in Unix; only the owner's right to write has a meaning here
 
 #define LOCK_OF(stream) (((s_locked_stream *)(stream))->lock)
 
 // ---- opening and closing
 
-// Opens a file as a stream; `sharing` (_SH_) says what others may do with it meanwhile. Returns 0 on failure, with errno EMFILE
-// if no stream is free.
+// Opens a file as a stream. `mode` is a text like "rb", see _openfile; `sharing` (_SH_..) says what others may do with the file
+// meanwhile. Returns null on failure; errno is EMFILE if no stream is free.
 // @retail 0x321ae6
 extern "C" FILE *__cdecl _fsopen(const char *name, const char *mode, int sharing)
 {
@@ -39,16 +39,16 @@ extern "C" FILE *__cdecl _fsopen(const char *name, const char *mode, int sharing
 	return result;
 }
 
-// Opens a file as a stream that others may read and write too. Returns 0 on failure.
+// Opens a file as a stream; others may read and write it too. Returns null on failure.
 // @retail 0x321b42
 extern "C" FILE *__cdecl fopen(const char *name, const char *mode)
 {
 	return _fsopen(name, mode, _SH_DENYNO);
 }
 
-// Opens the file for a stream; `mode` is the text that fopen gets. Returns the stream, or 0 on failure; errno stays as it was if
-// the mode does not begin with r, w or a. A later letter that is unknown or contradicts one before it ends the mode, but is no
-// error.
+// Opens the file for a stream that is free. `mode` begins with r, w or a, and letters behind it add to that. The first of these that
+// is unknown, or repeats or contradicts one before it, ends the mode, but is no error. Returns the stream, or null on failure; if the
+// mode does not begin with one of the three, errno stays as it was.
 // @retail 0x324f7d
 extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int sharing, FILE *stream)
 {
@@ -90,19 +90,19 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 				flags &= ~(_IOREAD | _IOWRT);
 			}
 			break;
-		case 'b':
+		case 'b':                  // binary
 			if (open_flags & (_O_TEXT | _O_BINARY))
 				go_on = 0;
 			else
 				open_flags |= _O_BINARY;
 			break;
-		case 't':
+		case 't':                  // text
 			if (open_flags & (_O_TEXT | _O_BINARY))
 				go_on = 0;
 			else
 				open_flags |= _O_TEXT;
 			break;
-		case 'c':                  // a flush goes on to the disk
+		case 'c':                  // a flush goes on to the disk (_stream_commit)
 			if (commit_given)
 				go_on = 0;
 			else
@@ -111,7 +111,7 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 				flags |= _stream_commit;
 			}
 			break;
-		case 'n':
+		case 'n':                  // ... or not, which is usual
 			if (commit_given)
 				go_on = 0;
 			else
@@ -167,8 +167,8 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 	return stream;
 }
 
-// Closes a stream that the caller has locked: writes what is left, gives the buffer back, closes the file. Returns 0, or EOF on
-// failure; the stream is free either way.
+// Closes a stream that the caller has locked: writes what is left in the buffer, frees the buffer and closes the file. Returns 0, or EOF
+// on failure; the stream is free either way.
 // @retail 0x321c25
 extern "C" int __cdecl _fclose_lk(FILE *stream)
 {
@@ -224,7 +224,7 @@ extern "C" int __cdecl _fcloseall()
 		{
 			if (g_streams[i] != 0)
 			{
-				if (g_streams[i]->_flag & (_IOREAD | _IOWRT | _IORW))
+				if (IN_USE(g_streams[i]))
 				{
 					if (fclose(g_streams[i]) != EOF)
 						count++;
@@ -246,8 +246,9 @@ extern "C" int __cdecl _fcloseall()
 
 // ---- the table of streams
 
-// Makes the table of streams at the start of the program: 512 entries, or 20 if there is no memory for that. A standard stream
-// whose handle belongs to no file gets file -1. Returns 0, or the number of a fatal message.
+// Makes the table of streams at the start of the program. It has 512 entries, or 20 if there is no memory for that. (The program could
+// ask for another number of 20 or more in g_stream_count; this one does not.) A standard stream whose file handle has no handle of
+// the system gets file -1: that is so for all three here, because _ioinit gives them none. Returns 0, or the number of a fatal message.
 // @retail 0x324ce9
 extern "C" int __cdecl __initstdio()
 {
@@ -270,7 +271,7 @@ extern "C" int __cdecl __initstdio()
 	return 0;
 }
 
-// At the end of the program: flushes all streams, and closes them if the program goes on.
+// Flushes all streams at the end of the program. If exit_program is to return, it also closes all but stdin, stdout and stderr.
 // @retail 0x324d92
 extern "C" void __cdecl __endstdio()
 {
@@ -279,7 +280,8 @@ extern "C" void __cdecl __endstdio()
 		_fcloseall();
 }
 
-// Finds a stream that is not used, or makes one, and locks it. Returns 0 if there is none, no memory or no lock for it.
+// Finds a stream that is not used, or allocates one, and locks it; the caller unlocks it. Returns null if the table is full, or if there
+// is no memory or no lock for the stream.
 // @retail 0x32516a
 extern "C" FILE *__cdecl _getstream()
 {
@@ -294,11 +296,11 @@ extern "C" FILE *__cdecl _getstream()
 			{
 				if (!IN_USE(g_streams[i]))
 				{
-					if (i > k_standard_streams - 1 && i < k_streams)
+					if (i > k_standard_streams - 1 && i < k_streams)         // the first three have their locks from the start
 						if (!_mtinitlocknum(i + k_lock_first_stream))
 							break;
 					lock_stream_number(i, g_streams[i]);
-					if (IN_USE(g_streams[i]))
+					if (IN_USE(g_streams[i]))         // taken while this thread waited for the lock
 					{
 						unlock_stream_number(i, g_streams[i]);
 						continue;
@@ -342,7 +344,7 @@ extern "C" FILE *__cdecl _getstream()
 
 // ---- locks
 
-// Locks a stream. The first 20 have numbered locks, the others carry one behind them.
+// Locks a stream. The first 20 have numbered locks, the others have one of their own (s_locked_stream).
 // @retail 0x324da6
 extern "C" void __cdecl lock_stream(FILE *stream)
 {
@@ -362,7 +364,7 @@ extern "C" void __cdecl unlock_stream(FILE *stream)
 		RtlLeaveCriticalSection(LOCK_OF(stream));
 }
 
-// Locks a stream whose place in the table is known.
+// Locks the stream that stands at place `index` of the table.
 // @retail 0x324dd5
 extern "C" void __cdecl lock_stream_number(int index, void *stream)
 {
@@ -372,7 +374,7 @@ extern "C" void __cdecl lock_stream_number(int index, void *stream)
 		RtlEnterCriticalSection(LOCK_OF(stream));
 }
 
-// Unlocks a stream whose place in the table is known.
+// Unlocks the stream that stands at place `index` of the table.
 // @retail 0x324e27
 extern "C" void __cdecl unlock_stream_number(int index, void *stream)
 {

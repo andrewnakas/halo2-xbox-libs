@@ -1,5 +1,6 @@
-// The tables of code pages in which some characters have two bytes: which bytes begin such a character, and which can be the
-// second. Begin with _setmbcp.
+// The code pages for characters of two bytes. A code page is a table of characters, with a number that Windows gives it, such as 932 for
+// Japanese. The library only wants to know which bytes begin a character of two bytes, and which can be the second. Begin with _setmbcp.
+// This program sets only code page 0, at the start (__initmbctable): every character has one byte.
 // @flags /O1
 #include "crt_lib.h"
 #include "layout_checks.h"
@@ -8,29 +9,32 @@
 
 enum
 {
-	k_kinds = 4,                    // of characters, a bit for each
+	k_characters = 256,
+	k_kinds = 4,                    // of characters: Japanese letters of one byte, Japanese punctuation of one byte, first bytes, second bytes
 	k_code_pages = 5,
 	k_case_infos = 12,
-	k_code_page_of_locale = -4
+	k_shared_case_infos = 5,        // of which the threads get so many
+	k_code_page_of_locale = -4,     // for _setmbcp
+	k_no_code_page = -3             // none that _setmbcp could be asked for
 };
 
 struct s_code_page                // 0x3c bytes
 {
 	int number;                   // 0x0
 	unsigned short case_info[k_case_infos]; // 0x4: what it means is not known
-	unsigned char ranges[k_kinds][8];                     // 0x1c: pairs of first and last character for each kind; 0: end
+	unsigned char ranges[k_kinds][8];                     // 0x1c: for each kind pairs of first and last character; 0: the end
 };
 CHECK_SIZE(s_code_page, 0x3c);
 
-struct s_multibyte_data           // 0x220 bytes, shared by the threads
+struct s_multibyte_data           // 0x220 bytes: a copy of the globals below, for the threads
 {
-	int users;                    // 0x0
+	int users;                    // 0x0: threads that use it; no thread here ever does
 	int code_page;                // 0x4
 	int is_multibyte;             // 0x8
 	int locale;                   // 0xc
-	unsigned short case_info[6];  // 0x10: the first five
-	unsigned char kinds[257];     // 0x1c: of the characters -1..255
-	unsigned char cases[256];     // 0x11d
+	unsigned short case_info[k_shared_case_infos + 1];    // 0x10: the last one is not used
+	unsigned char kinds[k_characters + 1];                // 0x1c: of the characters -1..255
+	unsigned char cases[k_characters];                    // 0x11d
 };
 CHECK_SIZE(s_multibyte_data, 0x220);
 
@@ -40,8 +44,8 @@ extern "C"
 	extern int g_code_page_is_multibyte;
 	extern int g_code_page_locale;
 	extern unsigned short g_code_page_case_info[k_case_infos];
-	extern unsigned char g_character_kinds[257];
-	extern unsigned char g_character_cases[256];
+	extern unsigned char g_character_kinds[k_characters + 1];
+	extern unsigned char g_character_cases[k_characters];
 	extern s_multibyte_data *g_multibyte_data;
 	extern s_code_page g_code_pages[k_code_pages];
 	extern unsigned char g_kind_bits[k_kinds];
@@ -50,7 +54,7 @@ extern "C"
 	extern int g_code_page_is_set;
 }
 
-// Empties the tables: every character has one byte.
+// Sets the tables for code page 0: every character has one byte.
 // @retail 0x3286d9
 static void __cdecl clear_code_page()
 {
@@ -63,7 +67,7 @@ static void __cdecl clear_code_page()
 		g_code_page_case_info[i] = 0;
 }
 
-// The language that goes with a code page, 0 for one that is unknown.
+// Returns the number that Windows gives to the language of a code page, or 0 if it has none here.
 static int locale_of_code_page(int code_page)
 {
 	switch (code_page)
@@ -80,8 +84,8 @@ static int locale_of_code_page(int code_page)
 	return 0;
 }
 
-// Fills the tables for a code page. Returns 0, or -1 if it is unknown; an unknown one of the locale counts as one without
-// characters of two bytes.
+// Sets the tables for a code page. Returns 0, or -1 if it is not one of g_code_pages. Only if the code page of the locale was asked for,
+// an unknown one counts as code page 0.
 // @retail 0x328704
 static int __cdecl load_code_page(int code_page)
 {
@@ -118,7 +122,7 @@ static int __cdecl load_code_page(int code_page)
 	return -1;
 }
 
-// The code page that is meant: k_code_page_of_locale stands for that of the locale.
+// Returns the number of the code page that is asked for: k_code_page_of_locale stands for that of the locale.
 __forceinline int resolve_code_page(int code_page)
 {
 	g_locale_code_page_wanted = 0;
@@ -130,8 +134,9 @@ __forceinline int resolve_code_page(int code_page)
 	return code_page;
 }
 
-// Sets the code page of multibyte characters, k_code_page_of_locale: that of the locale. The threads get a new set of tables if
-// somebody uses the old one. Returns 0, or -1 on failure.
+// Sets the code page: 0, one of g_code_pages, or that of the locale (k_code_page_of_locale). Returns 0, or -1 if the code page is unknown
+// or there is no memory; an unknown one of the locale counts as 0. Also puts a copy of the tables into g_multibyte_data, which threads
+// can share. If a thread still uses the old copy, that one stays until its last user ends (_freefls), and a new one is allocated.
 // @retail 0x328813
 extern "C" int __cdecl _setmbcp(int code_page)
 {
@@ -153,11 +158,11 @@ extern "C" int __cdecl _setmbcp(int code_page)
 				data->code_page = g_code_page;
 				data->is_multibyte = g_code_page_is_multibyte;
 				data->locale = g_code_page_locale;
-				for (i = 0; i < 5; i++)
+				for (i = 0; i < k_shared_case_infos; i++)
 					data->case_info[i] = g_code_page_case_info[i];
-				for (i = 0; i < 257; i++)
+				for (i = 0; i < k_characters + 1; i++)
 					data->kinds[i] = g_character_kinds[i];
-				for (i = 0; i < 256; i++)
+				for (i = 0; i < k_characters; i++)
 					data->cases[i] = g_character_cases[i];
 				g_multibyte_data = data;
 			}
@@ -174,13 +179,13 @@ extern "C" int __cdecl _setmbcp(int code_page)
 	return result;
 }
 
-// Sets up those tables at the start of the program. Returns 0.
+// Sets code page 0 at the start of the program. Returns 0, also if that fails.
 // @retail 0x328934
 extern "C" int __cdecl __initmbctable()
 {
 	if (g_code_page_is_set == 0)
 	{
-		g_code_page = -3;         // none, so that _setmbcp sees a change
+		g_code_page = k_no_code_page;                   // so that _setmbcp sees a change
 		_setmbcp(0);
 		g_code_page_is_set = 1;
 	}

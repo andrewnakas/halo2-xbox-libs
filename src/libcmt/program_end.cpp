@@ -1,5 +1,5 @@
-// The end of the program: the exit list (atexit), the way out, and the texts of fatal errors. Begin with exit_program;
-// _amsg_exit is for errors.
+// The end of the program: the exit list (atexit), the way out, and the texts of fatal errors. Begin with exit_program. After a fatal
+// error the way there is _amsg_exit.
 // @flags /O1
 #include "crt_lib.h"
 #include "layout_checks.h"
@@ -34,10 +34,10 @@ extern "C"
 	void __cdecl _NMSG_WRITE(unsigned int);
 	void __cdecl _FF_MSGBANNER();
 	void __cdecl exit_program(int quick, int go_on);
-	extern int g_program_ends;
-	extern exit_function g_c_terminators[], g_c_terminators_end[];
-	extern exit_function g_last_terminators[], g_last_terminators_end[];
-	extern void (__cdecl *g_purecall_handler)();
+	extern int g_program_ends;          // nobody here reads it
+	extern exit_function g_c_terminators[], g_c_terminators_end[];          // __endstdio
+	extern exit_function g_last_terminators[], g_last_terminators_end[];    // remove_exception_filter
+	extern void (__cdecl *g_purecall_handler)();        // this one and the next are functions of the program; it sets none here
 	extern void (__cdecl *g_message_hook)();
 	extern void (__cdecl *g_fatal_exit)(int code);
 	extern s_fatal_message g_fatal_messages[k_fatal_messages];
@@ -45,8 +45,8 @@ extern "C"
 
 // ---- the exit list
 
-// Appends a function to the exit list. A full list grows to twice its size, by 2048 bytes at most, or by 16 bytes if there is
-// not enough memory for that. Returns 0 if there is none at all.
+// Appends a function to the exit list. A full list grows to twice its size, but by 2048 bytes at most; if there is no memory for
+// that, by 16 bytes. Returns the function, or null if there is no memory for that either.
 // @retail 0x320ed4
 static _onexit_t add_exit_function(_onexit_t function)
 {
@@ -68,7 +68,7 @@ static _onexit_t add_exit_function(_onexit_t function)
 	return function;
 }
 
-// Makes the exit list with room for 32 functions. Returns 0, or the number of a fatal message.
+// Makes the exit list, with room for 32 functions. Returns 0, or the number of a fatal message if there is no memory.
 // @retail 0x320f54
 extern "C" int __cdecl __onexitinit()
 {
@@ -80,7 +80,7 @@ extern "C" int __cdecl __onexitinit()
 	return 0;
 }
 
-// Adds a function that is called when the program ends. Returns it, or 0 on failure.
+// Adds a function to the exit list: exit_program calls it. Returns the function, or null on failure.
 // @retail 0x320f7c
 extern "C" _onexit_t __cdecl _onexit(_onexit_t function)
 {
@@ -97,7 +97,7 @@ extern "C" _onexit_t __cdecl _onexit(_onexit_t function)
 	return result;
 }
 
-// The same with the result of the C standard: 0, or -1 on failure.
+// Adds a function to the exit list. Returns 0, or -1 on failure.
 // @retail 0x320fb4
 extern "C" int __cdecl atexit(exit_function function)
 {
@@ -120,8 +120,9 @@ void unlock_exit_list()
 
 // ---- the way out
 
-// Ends the program: calls the exit list, last entry first, and the terminators, and stops the console. `quick` leaves out all
-// but the last terminators; with `go_on` it returns.
+// Ends the program: calls the functions of the exit list, the last one added first, then those in g_c_terminators and in
+// g_last_terminators, and stops the console. With `quick` it calls only those in g_last_terminators. With `go_on` it returns
+// instead of stopping the console.
 // @retail 0x3242e8
 extern "C" void __cdecl exit_program(int quick, int go_on)
 {
@@ -151,7 +152,8 @@ extern "C" void __cdecl exit_program(int quick, int go_on)
 		KeBugCheck(0);
 }
 
-// Ends the program at once. g_fatal_exit points here too; the exit code that its callers push is ignored.
+// Ends the program at once, without the exit list. Does not return. g_fatal_exit points here; the exit code that _amsg_exit passes
+// is ignored. The name is that of config/functions.csv: no buffer plays a part here.
 // @retail 0x3243ac
 extern "C" void __cdecl __buffer_overrun()
 {
@@ -162,8 +164,8 @@ extern "C" void __cdecl __buffer_overrun()
 
 #pragma warning(disable: 4716)      // no return value: _purecall does not come back
 
-// Stands in the virtual tables of abstract classes for functions without a body: calls the program's handler, if there is one,
-// and ends the program.
+// Is called in place of a virtual function without a body: it stands for them in the function tables of abstract classes. Calls the
+// program's handler, if there is one, and ends the program.
 // @retail 0x32131e
 extern "C" int __cdecl _purecall()
 {
@@ -172,7 +174,7 @@ extern "C" int __cdecl _purecall()
 	_amsg_exit(k_message_pure_call);
 }
 
-// Prints the text of a fatal error for the debugger and ends the program.
+// Prints the text of a fatal message (k_message_..) for the debugger and ends the program.
 // @retail 0x324c75
 extern "C" void __cdecl _amsg_exit(int message)
 {
@@ -181,7 +183,8 @@ extern "C" void __cdecl _amsg_exit(int message)
 	g_fatal_exit(255);            // __buffer_overrun, which ignores the code
 }
 
-// Prints the text of a fatal message for the debugger; a number without a text prints nothing.
+// Prints the text of a fatal message for the debugger, or nothing if the number is not in the table. As in the original, such a number
+// is compared with the place behind the table too; if it were equal, what stands there would be taken for a text.
 // @retail 0x328235
 extern "C" void __cdecl _NMSG_WRITE(unsigned int number)
 {
@@ -189,11 +192,12 @@ extern "C" void __cdecl _NMSG_WRITE(unsigned int number)
 	for (i = 0; i < k_fatal_messages; i++)
 		if (number == g_fatal_messages[i].number)
 			break;
-	if (number == g_fatal_messages[i].number)           // for an unknown number it looks behind the table, as in the original
+	if (number == g_fatal_messages[i].number)
 		OutputDebugStringA(g_fatal_messages[i].text);
 }
 
-// Prints what stands in front of such a text.
+// Prints what stands in front of the text of a fatal error: a line end and a line that announces a runtime error. Between the two it
+// calls g_message_hook, if the program has set one.
 // @retail 0x328261
 extern "C" void __cdecl _FF_MSGBANNER()
 {
@@ -203,7 +207,8 @@ extern "C" void __cdecl _FF_MSGBANNER()
 	_NMSG_WRITE(k_message_runtime_error);
 }
 
-// Ends the program: printf or scanf needs floating point numbers, but the conversions are not linked in.
+// Ends the program because printf or scanf has met a floating point number and the conversions are not there. g_format_float and
+// the five pointers behind it lead here until install_float_conversions sets them.
 // @retail 0x3293e7
 void __cdecl float_not_loaded()
 {

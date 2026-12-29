@@ -1,5 +1,5 @@
-// The interpreter of format strings behind printf, for streams of bytes. Begin with _output. Its sister for wide characters is
-// in print_format_wide.cpp.
+// The interpreter of format strings behind printf and its relatives for bytes. Begin with _output. Its sister for wide characters is in
+// print_format_wide.cpp. The words are explained in crt_format.h.
 // @flags /O1
 #include "crt_files.h"
 #include "crt_format.h"
@@ -7,13 +7,13 @@
 
 #pragma intrinsic(strlen)
 
-// Prints a character and counts it. After a failure *written is -1.
+// Prints a character and adds 1 to *written, or sets *written to -1 on failure.
 // @retail 0x3230ca
 static void print_character(char c, FILE *stream, int *written)
 {
 	if ((stream->_flag & _IOSTRG) && stream->_base == 0)
 	{
-		++*written;                    // only the length is wanted
+		++*written;                    // there is no buffer: only the length is wanted
 		return;
 	}
 	if (putc(c, stream) == EOF)
@@ -22,7 +22,7 @@ static void print_character(char c, FILE *stream, int *written)
 		++*written;
 }
 
-// Prints a character `count` times, or until something fails.
+// Prints a character `count` times and counts it in *written. Stops at a failure, with -1 in *written.
 // @retail 0x3230fd
 static void print_repeated(char c, int count, FILE *stream, int *written)
 {
@@ -34,7 +34,7 @@ static void print_repeated(char c, int count, FILE *stream, int *written)
 	}
 }
 
-// Prints `length` characters, or until something fails.
+// Prints `length` characters and counts them in *written. Stops at a failure, with -1 in *written.
 // @retail 0x323121
 static void print_text(const char *text, int length, FILE *stream, int *written)
 {
@@ -51,16 +51,20 @@ static void print_text(const char *text, int length, FILE *stream, int *written)
 	}
 }
 
-// Interprets a format string and prints to a stream that the caller has locked. A table says for each character what it means
-// after those before it. Returns the number of characters, or -1 on failure.
+// Interprets a format string and prints to a stream, which the caller has locked if others can use it too. Returns the number of
+// characters, or -1 if printing fails. As in the original, a failure is forgotten if a later character of the same conversion gets
+// through. A wide character that has no byte in the locale is no failure: %C leaves it out, and a wide string ends there.
+//
+// The state says which part of the format string a character belongs to; it follows from the state before and from the class of the
+// character (g_format_table). At the letter of the type everything is known: the argument becomes a text, which is then printed.
 // @retail 0x323158
 extern "C" int __cdecl _output(FILE *stream, const char *format, va_list arguments)
 {
-	int digit_offset;              // from '9' + 1 to the digit for ten
+	int digit_offset;              // from the character behind '9' to 'a' or 'A', the digit for ten
 	char c;
 	int flags;
 	format_state state;
-	int kind;
+	int character_class;
 	int radix;
 	int written;
 	int width;
@@ -72,7 +76,7 @@ extern "C" int __cdecl _output(FILE *stream, const char *format, va_list argumen
 	union { char *bytes; wchar_t *wide; } text;
 	int length;
 	int is_wide;
-	union { char bytes[k_format_buffer]; } buffer;
+	char buffer[k_format_buffer];
 	char *allocated;               // for floating point numbers that are longer
 	int padding;
 	s_double_bits floating;
@@ -83,14 +87,15 @@ extern "C" int __cdecl _output(FILE *stream, const char *format, va_list argumen
 	state = _in_text;
 	while ((c = *format++) != 0 && written >= 0)
 	{
-		kind = FORMAT_CLASS(c);
-		state = NEXT_STATE(kind, state);
+		// every character belongs to one part of a conversion, or to the text between two of them
+		character_class = FORMAT_CLASS(c);
+		state = NEXT_STATE(character_class, state);
 		switch (state)
 		{
-		case _in_text:
+		case _in_text:             // is printed as it is
 plain:
 			is_wide = 0;
-			if (IS_LEAD_BYTE(c))
+			if (IS_LEAD_BYTE(c))       // the second byte of a character could be a %
 			{
 				print_character(c, stream, &written);
 				c = *format++;
@@ -98,7 +103,7 @@ plain:
 			print_character(c, stream, &written);
 			break;
 
-		case _after_percent:
+		case _after_percent:       // a new conversion
 			prefix_length = width = no_output = upper_case = 0;
 			flags = 0;
 			precision = k_no_precision;
@@ -117,7 +122,7 @@ plain:
 			break;
 
 		case _in_width:
-			if (c == '*')
+			if (c == '*')          // the width is an argument
 			{
 				width = va_arg(arguments, int);
 				if (width < 0)
@@ -145,7 +150,7 @@ plain:
 				precision = precision * 10 + (c - '0');
 			break;
 
-		case k_in_size:
+		case _in_size:
 			switch (c)
 			{
 			case 'l':
@@ -163,7 +168,7 @@ plain:
 					flags &= ~_format_64;
 				}
 				else if (*format == 'd' || *format == 'i' || *format == 'o' || *format == 'u' || *format == 'x' || *format == 'X')
-				{
+				{                          // as large as a pointer: 32 bits
 				}
 				else
 				{
@@ -180,29 +185,29 @@ plain:
 			}
 			break;
 
-		case _at_type:
+		case _at_type:             // makes the text of the argument, and prints it
 			switch (c)
 			{
-			case 'C':
-				if (!(flags & (_format_short | _format_long | _format_wide)))
+			case 'C':              // %C is %c for a wide character, %S is %s for a wide string
+				if (!(flags & k_text_sizes))
 					flags |= _format_wide;
 			case 'c':
 				if (flags & (_format_long | _format_wide))
 				{
 					short wide = va_arg(arguments, short);
-					length = wctomb(buffer.bytes, wide);
+					length = wctomb(buffer, wide);
 					if (length < 0)
 						no_output = 1;
 				}
 				else
 				{
-					buffer.bytes[0] = (char)va_arg(arguments, int);
+					buffer[0] = (char)va_arg(arguments, int);
 					length = 1;
 				}
-				text.bytes = buffer.bytes;
+				text.bytes = buffer;
 				break;
 
-			case 'Z':
+			case 'Z':              // s_counted_string
 			{
 				s_counted_string *string = va_arg(arguments, s_counted_string *);
 				if (string == 0 || string->text == 0)
@@ -226,7 +231,7 @@ plain:
 			}
 
 			case 'S':
-				if (!(flags & (_format_short | _format_long | _format_wide)))
+				if (!(flags & k_text_sizes))
 					flags |= _format_wide;
 			case 's':
 			{
@@ -254,7 +259,7 @@ plain:
 				break;
 			}
 
-			case 'n':
+			case 'n':              // stores how many characters there are so far
 			{
 				void *target = va_arg(arguments, void *);
 				if (flags & _format_short)
@@ -265,6 +270,8 @@ plain:
 				break;
 			}
 
+			// floating point numbers: g_format_float writes the text into `buffer`, or into memory of its own if there are many decimals.
+			// A minus is taken off again, so that zeros can stand behind it
 			case 'E':
 			case 'G':
 				upper_case = 1;
@@ -274,7 +281,7 @@ plain:
 			case 'g':
 			{
 				flags |= _format_signed;
-				text.bytes = buffer.bytes;
+				text.bytes = buffer;
 				if (precision < 0)
 					precision = k_usual_decimals;
 				else if (precision == 0 && c == 'g')
@@ -288,7 +295,7 @@ plain:
 						allocated = (char *)malloc(k_float_length + precision);
 						if (allocated != 0)
 							text.bytes = allocated;
-						else
+						else                          // no memory: as many decimals as the buffer has room for
 							precision = k_format_buffer - k_float_length;
 					}
 				}
@@ -307,6 +314,7 @@ plain:
 				break;
 			}
 
+			// whole numbers: here the radix and the prefix, behind `integer` the value and its digits
 			case 'd':
 			case 'i':
 				flags |= _format_signed;
@@ -327,7 +335,7 @@ hexadecimal:
 				if (flags & _format_alternate)
 				{
 					prefix[0] = '0';
-					prefix[1] = (char)('x' - 'a' + '9' + 1 + digit_offset);
+					prefix[1] = (char)('x' - 'a' + '9' + 1 + digit_offset);     // 'x' or 'X'
 					prefix_length = 2;
 				}
 				goto integer;
@@ -340,6 +348,7 @@ integer:
 				unsigned __int64 number;
 				int digit;
 				__int64 value;
+				// the value, in 64 bits whatever its size was
 				if (flags & _format_64)
 					value = va_arg(arguments, __int64);
 				else if (flags & _format_short)
@@ -369,14 +378,14 @@ integer:
 					precision = 1;
 				else
 				{
-					flags &= ~_format_zeros;
+					flags &= ~_format_zeros;                  // with a precision the '0' has no meaning
 					if (precision > k_format_buffer)
 						precision = k_format_buffer;
 				}
 				if (number == 0)
 					prefix_length = 0;
-				text.bytes = &buffer.bytes[k_format_buffer - 1];
-				while (precision-- > 0 || number != 0)
+				text.bytes = &buffer[k_format_buffer - 1];
+				while (precision-- > 0 || number != 0)        // the digits, from the last one to the first
 				{
 					digit = (int)(number % radix) + '0';
 					number /= radix;
@@ -384,7 +393,7 @@ integer:
 						digit += digit_offset;
 					*text.bytes-- = (char)digit;
 				}
-				length = &buffer.bytes[k_format_buffer - 1] - text.bytes;
+				length = &buffer[k_format_buffer - 1] - text.bytes;
 				text.bytes++;
 				if ((flags & _format_octal_zero) && (*text.bytes != '0' || length == 0))
 				{
@@ -395,6 +404,7 @@ integer:
 			}
 			}
 
+			// prints the text: in front of it the sign or 0x, and spaces or zeros up to `width` on one of its sides
 			if (!no_output)
 			{
 				if (flags & _format_signed)
@@ -425,7 +435,7 @@ integer:
 				{
 					wchar_t *p = text.wide;
 					int left = length;
-					char bytes[MB_LEN_MAX + 1];
+					char bytes[MB_LEN_MAX + 1];       // MB_LEN_MAX would do for wctomb; one more only so it matches
 					while (left--)
 					{
 						int size = wctomb(bytes, *p++);

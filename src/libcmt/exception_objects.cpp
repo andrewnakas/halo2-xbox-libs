@@ -1,9 +1,10 @@
-// C++ exceptions as objects: std::bad_alloc, the class exception, type_info, throwing, and arrays of objects whose constructors
-// or destructors throw. What happens after a throw stands in frame_handler.cpp.
+// C++ exceptions as objects: std::bad_alloc, the class `exception`, type_info, throwing, and arrays of objects whose constructors
+// or destructors throw. Begin with _CxxThrowException, at the end. What happens after it stands in frame_handler.cpp.
 // @flags /O1 /GX
 #include "crt_lib.h"
 #include "crt_exception.h"
 #include "crt_eh.h"
+#include <excpt.h>
 
 #pragma intrinsic(strlen, strcpy)
 
@@ -24,7 +25,7 @@ namespace std
 		virtual ~bad_alloc() {}
 	};
 
-	// Throws a copy of the one std::bad_alloc that stands for "no memory".
+	// Throws a std::bad_alloc: a copy of the one that is made at the first call. Does not return.
 	void __cdecl _Nomemory()
 	{
 		static const bad_alloc no_memory;
@@ -32,13 +33,14 @@ namespace std
 	}
 }
 
-// ---- arrays of objects
+// ---- arrays of objects. The compiler calls these functions for arrays whose elements have constructors or destructors
 
-struct __single_inheritance s_element;
+struct __single_inheritance s_element;              // of any class; the keyword makes a pointer to a member function a plain address
 typedef void (s_element::*element_function)();      // a constructor or destructor
 
-// A C++ exception out of a destructor that runs because of another one ends the program; others go on (0).
-__forceinline int array_unwind_filter(s_exception_pointers *pointers)
+// Ends the program if a destructor that runs because of an exception throws a C++ exception itself. Any other goes on its way. A filter
+// of __except.
+__forceinline int array_unwind_filter(_EXCEPTION_POINTERS *pointers)
 {
 	EHExceptionRecord *record = pointers->record;
 	switch (record->code)
@@ -46,12 +48,12 @@ __forceinline int array_unwind_filter(s_exception_pointers *pointers)
 	case k_cxx_exception:
 		terminate();
 	default:
-		return 0;
+		return EXCEPTION_CONTINUE_SEARCH;
 	}
 }
 
 // Destroys the `count` elements in front of `element`, the last one first, because an exception has interrupted the work on an
-// array. A C++ exception out of a destructor ends the program.
+// array. If a destructor throws a C++ exception, the program ends. `size` is that of an element, in bytes.
 // @retail 0x322ca3
 void __stdcall unwind_array(void *element, unsigned int size, int count, element_function destroy)
 {
@@ -63,12 +65,13 @@ void __stdcall unwind_array(void *element, unsigned int size, int count, element
 			((s_element *)element->*destroy)();
 		}
 	}
-	__except (array_unwind_filter((s_exception_pointers *)_exception_info()))
+	__except (array_unwind_filter((_EXCEPTION_POINTERS *)_exception_info()))
 	{
 	}
 }
 
-// Destroys the elements of an array, the last one first. If a destructor throws, the others are still destroyed.
+// Destroys the elements of an array, the last one first. If a destructor throws, unwind_array still destroys the others, before the
+// exception goes on its way. `element` is the first one.
 // @retail 0x322d01
 void __stdcall destroy_array(void *element, unsigned int size, int count, element_function destroy)
 {
@@ -90,7 +93,8 @@ void __stdcall destroy_array(void *element, unsigned int size, int count, elemen
 	}
 }
 
-// Constructs the elements of an array. If a constructor throws, those that are complete are destroyed.
+// Constructs the elements of an array. If a constructor throws, unwind_array destroys those that are complete, before the exception
+// goes on its way. `element` is the first one.
 // @retail 0x322d61
 void __stdcall construct_array(void *element, unsigned int size, int count, element_function construct,
 	element_function destroy)
@@ -115,7 +119,7 @@ void __stdcall construct_array(void *element, unsigned int size, int count, elem
 
 // ---- the class that every exception of the library comes from
 
-// Keeps a copy of the text; without memory for it there is none, and what() says "Unknown exception".
+// Keeps a copy of the text. If there is no memory for the copy, what() returns "Unknown exception".
 exception::exception(const char *const &what)
 {
 	text = (char *)malloc(strlen(what) + 1);
@@ -124,8 +128,8 @@ exception::exception(const char *const &what)
 	owns_text = 1;
 }
 
-// A copy of the text if the other object owns one, else the same text. As in the original: one that had no memory for its text
-// also counts as owner, and copying it reads address 0.
+// Takes a copy of the text if the other object owns its text, else the same text. As in the original, an object that had no memory
+// for its text counts as the owner too, and copying it reads address 0.
 exception::exception(const exception &other)
 {
 	owns_text = other.owns_text;
@@ -146,7 +150,7 @@ exception::~exception()
 		free((void *)text);
 }
 
-// The text of the exception.
+// Returns the text of the exception, or "Unknown exception" if it has none.
 const char *exception::what() const
 {
 	if (text != 0)
@@ -154,7 +158,7 @@ const char *exception::what() const
 	return "Unknown exception";
 }
 
-// Frees the readable name.
+// Frees the readable name, if it was ever made.
 type_info::~type_info()
 {
 	_lock(k_lock_type_names);
@@ -171,7 +175,8 @@ type_info::~type_info()
 
 // ---- throwing
 
-// Throws a C++ exception: hands the object and its description to the system. Does not return.
+// Throws a C++ exception: hands the object and its description to the system, which asks the handler frames. `throw;` passes null for
+// both. Does not return.
 // @retail 0x322f78
 extern "C" void __stdcall _CxxThrowException(void *object, const _s__ThrowInfo *info)
 {

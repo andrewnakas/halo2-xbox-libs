@@ -1,36 +1,42 @@
-// The frame handler of C++ exceptions: finds the catch block for an exception, makes the object that it declares, unwinds the
-// frames in between and enters it. Begin with __InternalCxxFrameHandler, at the end, which the handler of each function calls,
-// then find_catch. The words are explained in crt_eh.h.
+// C++ exceptions: finds the catch block for an exception, makes the object that it declares, unwinds the frames in between and runs
+// it. Begin with __InternalCxxFrameHandler, at the end, which the handler of every function calls, then find_catch. The words are
+// explained in crt_eh.h.
 // @flags /O1
 #include "crt_eh.h"
+#include <excpt.h>
 #include "layout_checks.h"
 
 // @symbol ?_CallMemberFunction1@@YGXPAX00@Z 0x32203a
 // @symbol ?_CallMemberFunction2@@YGXPAX00H@Z 0x32203a
 #pragma intrinsic(strcmp)
 
-struct s_type_name { void *vtable; void *readable; char decorated[1]; };   // the start of a type_info
+struct s_type_name { void *vtable; void *readable; char decorated[1]; };   // a type_info; it is as long as the name at its end
 CHECK_SIZE(s_type_name, 0xc);
 
-struct s_displacement             // how a pointer to a class becomes one to its base
+struct s_displacement             // where a base stands in an object of a derived class; adjust_pointer uses it
 {
 	int offset;                   // 0x0
-	int table_offset;             // 0x4: of the table of virtual bases, negative: none
-	int entry_offset;             // 0x8: in that table
+	int table_offset;             // 0x4: where the object has the address of its table of virtual bases; negative: it needs none
+	int entry_offset;             // 0x8: the entry of the base in that table
 };
 CHECK_SIZE(s_displacement, 0xc);
 
-struct s_catchable_type           // a type in whose form an exception can be caught
+struct s_catchable_type           // a type in whose form an exception can be caught: its own, or one of its bases
 {
 	unsigned int properties;      // 0x0: _type_..
 	const s_type_name *type;      // 0x4
 	s_displacement displacement;  // 0x8
 	int size;                     // 0x14
-	void *copy;                   // 0x18: the copy constructor
+	void *copy;                   // 0x18: the copy constructor, or 0
 };
 CHECK_SIZE(s_catchable_type, 0x1c);
 
-enum e_type { _type_plain_data = 1, _type_by_reference_only = 2, _type_has_virtual_bases = 4 };
+enum e_type
+{
+	_type_plain_data = 1,         // a number or a pointer: its bits are copied
+	_type_by_reference_only = 2,
+	_type_has_virtual_bases = 4   // the copy constructor takes one more argument
+};
 
 struct s_catchable_types { int count; const s_catchable_type *types[1]; };
 CHECK_SIZE(s_catchable_types, 0x8);
@@ -41,8 +47,8 @@ typedef int (__cdecl *forward_handler)(EHExceptionRecord *, EHRegistrationNode *
 struct s_throw_info               // what a throw tells about its object
 {
 	unsigned int attributes;      // 0x0: _thrown_..
-	void *destroy;                // 0x4: the destructor
-	forward_handler forward;      // 0x8: searches in place of the frame handler, for exceptions of a newer form
+	void *destroy;                // 0x4: the destructor, or 0
+	forward_handler forward;      // 0x8: searches in place of the functions of this file, for exceptions of a newer form; or 0
 	const s_catchable_types *types;                     // 0xc
 };
 CHECK_SIZE(s_throw_info, 0x10);
@@ -51,10 +57,10 @@ enum { _thrown_const = 1, _thrown_volatile = 2 };
 
 struct s_catch                    // 0x10 bytes: one catch block
 {
-	unsigned int adjectives;      // 0x0: _catch_..
+	unsigned int flags;           // 0x0: _catch_..
 	const s_type_name *type;      // 0x4: 0, or an empty name: catch (...)
-	int object_offset;            // 0x8: in the frame, 0: the object has no name
-	void *handler;                // 0xc
+	int object_offset;            // 0x8: in the frame; 0: the object has no name, unless _catch_into_node is set
+	void *address;                // 0xc: of its code
 };
 CHECK_SIZE(s_catch, 0x10);
 
@@ -66,16 +72,10 @@ enum e_catch
 	_catch_into_node = 0x80000000  // the object goes to the handler frame itself
 };
 
-struct s_unwind_entry { int next; void *action; };      // the state outside of this one, and the call of a destructor
+struct s_unwind_entry { int next; void *action; };      // the next state outward, and code that destroys an object on the way there, or 0
 CHECK_SIZE(s_unwind_entry, 0x8);
 
-enum { k_cxx_magic_bits = 0x1fffffff };                   // of _s_FuncInfo::magic; the others are not looked at
-
-enum                              // for _CallSettingFrame, which tells it to a debugger
-{
-	_code_catch = 0x100,
-	_code_unwind = 0x103
-};
+enum { k_cxx_magic_bits = 0x1fffffff };                   // of _s_FuncInfo::magic; the three others are not looked at
 
 extern "C"
 {
@@ -83,56 +83,61 @@ extern "C"
 	void __cdecl __DestructExceptionObject(EHExceptionRecord *, unsigned char abnormal);
 }
 
-void __stdcall _CallMemberFunction0(void *object, void *function);
-void __stdcall _CallMemberFunction1(void *object, void *function, void *);         // the same code: the arguments stay where they are
+void __stdcall _CallMemberFunction0(void *object, void *function);                 // all three are one function, see frame_jumps.cpp
+void __stdcall _CallMemberFunction1(void *object, void *function, void *);
 void __stdcall _CallMemberFunction2(void *object, void *function, void *, int);
 
-#define IS_CATCH_ALL(handler) ((handler)->type == 0 || (handler)->type->decorated[0] == 0)
+// is it catch (...)?
+#define IS_CATCH_ALL(catch_block) ((catch_block)->type == 0 || (catch_block)->type->decorated[0] == 0)
 #define THROW_INFO(record) ((const s_throw_info *)(record)->throw_info)
 #define CATCHES(entry) ((const s_catch *)(entry)->catches)
+// can the first byte of the thrown object be read, and that of the catch block's object be written?
+#define CAN_COPY(record, to) (can_read((record)->object, 1) && can_write(to, 1))
 #define UNWIND_MAP(info) ((const s_unwind_entry *)(info)->unwind_map)
 
-// A filter for `throw;`: the same exception without its description.
-__forceinline int is_rethrow(s_exception_pointers *pointers)
+// Takes the exception if it comes from `throw;`, which throws a C++ exception without a description. A filter of __except.
+__forceinline int is_rethrow(_EXCEPTION_POINTERS *pointers)
 {
 	EHExceptionRecord *record = pointers->record;
 	if (IS_CXX(record) && record->throw_info == 0)
-		return 1;
+		return EXCEPTION_EXECUTE_HANDLER;
 	else
-		return 0;
+		return EXCEPTION_CONTINUE_SEARCH;
 }
 
 #pragma auto_inline(off)
 
-// Does a catch block take an exception in the form of this type? The names must be equal, and const, volatile and "by reference
-// only" must fit.
+// Returns 1 if a catch block takes an exception in the form of this type, else 0. catch (...) takes every type. Any other must name
+// the same type, must be const or volatile if the thrown object is, and must take a reference if the type can only be had so.
 // @retail 0x326bc0
-static int type_matches(const s_catch *handler, const s_catchable_type *type, const s_throw_info *info)
+static int type_matches(const s_catch *catch_block, const s_catchable_type *type, const s_throw_info *info)
 {
-	if (IS_CATCH_ALL(handler))
+	if (IS_CATCH_ALL(catch_block))
 		return 1;
-	if (handler->type != type->type && strcmp(handler->type->decorated, type->type->decorated) != 0)
+	if (catch_block->type != type->type && strcmp(catch_block->type->decorated, type->type->decorated) != 0)
 		return 0;
-	if ((type->properties & _type_by_reference_only) && !(handler->adjectives & _catch_reference))
+	if ((type->properties & _type_by_reference_only) && !(catch_block->flags & _catch_reference))
 		return 0;
-	if ((info->attributes & _thrown_const) && !(handler->adjectives & _catch_const))
+	if ((info->attributes & _thrown_const) && !(catch_block->flags & _catch_const))
 		return 0;
-	if ((info->attributes & _thrown_volatile) && !(handler->adjectives & _catch_volatile))
+	if ((info->attributes & _thrown_volatile) && !(catch_block->flags & _catch_volatile))
 		return 0;
 	return 1;
 }
 
-// A C++ exception out of a destructor that runs because of another one ends the program. Others go on (0).
+// Ends the program if a destructor that runs because of an exception throws a C++ exception itself. Any other goes on its way. A filter
+// of __except.
 // @retail 0x326c32
-static int unwind_filter(s_exception_pointers *pointers)
+static int unwind_filter(_EXCEPTION_POINTERS *pointers)
 {
 	if (pointers->record->code != k_cxx_exception)
-		return 0;
+		return EXCEPTION_CONTINUE_SEARCH;
 	_getptd()->unwinding = 0;
 	terminate();
 }
 
-// Destroys the objects of a frame, from its current state down to `target`. A state outside of the tables ends the program.
+// Destroys the objects of a frame, state by state outward, from its current state to `target`; -1 leaves all of them. If it comes to a
+// state that is not in the tables, the program ends.
 // @retail 0x326c50
 extern "C" void __cdecl __FrameUnwindToState(EHRegistrationNode *node, void *, const _s_FuncInfo *info, int target)
 {
@@ -151,10 +156,10 @@ extern "C" void __cdecl __FrameUnwindToState(EHRegistrationNode *node, void *, c
 				if (UNWIND_MAP(info)[state].action != 0)
 				{
 					node->state = next;
-					_CallSettingFrame(UNWIND_MAP(info)[state].action, node, _code_unwind);
+					_CallSettingFrame(UNWIND_MAP(info)[state].action, node, _notice_unwind);
 				}
 			}
-			__except (unwind_filter((s_exception_pointers *)_exception_info()))
+			__except (unwind_filter((_EXCEPTION_POINTERS *)_exception_info()))
 			{
 			}
 			state = next;
@@ -170,8 +175,8 @@ extern "C" void __cdecl __FrameUnwindToState(EHRegistrationNode *node, void *, c
 	node->state = state;
 }
 
-// Destroys the object of an exception, if it has a destructor. An exception out of that ends the program when `abnormal` is
-// set.
+// Destroys the object of an exception, if it has a destructor. If `abnormal` is not 0 an exception out of the destructor ends the
+// program; otherwise it goes on its way.
 // @retail 0x326d1e
 extern "C" void __cdecl __DestructExceptionObject(EHExceptionRecord *record, unsigned char abnormal)
 {
@@ -188,7 +193,8 @@ extern "C" void __cdecl __DestructExceptionObject(EHExceptionRecord *record, uns
 	}
 }
 
-// From a pointer to an object to one of its bases.
+// Returns the address of a base inside of an object. A virtual base has no fixed place: a table that the object points to has its
+// offset.
 // @retail 0x326d63
 static void *adjust_pointer(void *object, const s_displacement *displacement)
 {
@@ -199,15 +205,16 @@ static void *adjust_pointer(void *object, const s_displacement *displacement)
 	return result;
 }
 
-// Runs a catch block, and destroys the object of the exception behind it unless somebody still needs it. Returns the address
-// where the function goes on, or 0 if the block ended with `throw;`: then the search goes on outside.
+// Runs the catch block at `address`, and destroys the object of the exception behind it unless another catch block still uses it.
+// Returns the address where the function goes on. Returns null if the block ended with `throw;`: then the frame has been unwound to
+// the outside of its try block, and the search goes on there. `code` is for the debugger (_notice_..).
 // @retail 0x326d82
 static void *call_catch_block(EHExceptionRecord *record, EHRegistrationNode *node, void *context, const _s_FuncInfo *info,
-	void *handler, int depth, unsigned long code)
+	void *address, int depth, unsigned long code)
 {
-	void *next = handler;
+	void *next = address;         // not 0, also when an exception leaves the block
 	int rethrown = 0;             // never set, as in the original; next = 0 says the same
-	long saved_esp = ((long *)node)[-1];
+	long saved_esp = ((long *)node)[-1];                // of the function, in front of its handler frame
 	FrameInfo frame;
 	FrameInfo *this_frame = _CreateFrameInfo(&frame, record->object);
 	EHExceptionRecord *previous_exception = _getptd()->current_exception;
@@ -218,14 +225,15 @@ static void *call_catch_block(EHExceptionRecord *record, EHRegistrationNode *nod
 	{
 		__try
 		{
-			next = _CallCatchBlock2(node, info, handler, depth, code);
+			next = _CallCatchBlock2(node, info, address, depth, code);
 		}
-		__except (is_rethrow((s_exception_pointers *)_exception_info()))
+		__except (is_rethrow((_EXCEPTION_POINTERS *)_exception_info()))
 		{
 			const s_unwind_entry *unwind_map = UNWIND_MAP(info);
 			int state = node->state;
 			const _s_TryBlockMapEntry *tries = info->tries;
 			unsigned int i;
+			// which try block has the catch block that was running? The first state behind its own is that of its catch blocks
 			for (i = 0; i < info->try_count; i++)
 			{
 				if (state > tries[i].try_high && state <= tries[i].catch_high)
@@ -251,25 +259,25 @@ static void *call_catch_block(EHExceptionRecord *record, EHRegistrationNode *nod
 	return next;
 }
 
-// Makes the object that a catch block declares: a reference, a copy of the bits, or by the copy constructor. An exception on
-// the way ends the program.
+// Makes the object that a catch block declares, in the frame of the function: a reference to the thrown object, a copy of its bits, or
+// a copy by its copy constructor. Does nothing if the block does not name one. An exception on the way ends the program.
 // @retail 0x326f29
-static void build_catch_object(EHExceptionRecord *record, EHRegistrationNode *node, const s_catch *handler,
+static void build_catch_object(EHExceptionRecord *record, EHRegistrationNode *node, const s_catch *catch_block,
 	const s_catchable_type *type)
 {
 	void **object;
-	if (IS_CATCH_ALL(handler)
-		|| (handler->object_offset == 0 && !(handler->adjectives & _catch_into_node)))
+	if (IS_CATCH_ALL(catch_block)
+		|| (catch_block->object_offset == 0 && !(catch_block->flags & _catch_into_node)))
 		return;
-	if (handler->adjectives & _catch_into_node)
+	if (catch_block->flags & _catch_into_node)
 		object = (void **)node;
 	else
-		object = (void **)((char *)node + handler->object_offset + k_frame_offset);
+		object = (void **)((char *)node + catch_block->object_offset + k_frame_offset);
 	__try
 	{
-		if (handler->adjectives & _catch_reference)
+		if (catch_block->flags & _catch_reference)
 		{
-			if (can_read(record->object, 1) && can_write(object, 1))
+			if (CAN_COPY(record, object))
 			{
 				*object = record->object;
 				*object = adjust_pointer(*object, &type->displacement);
@@ -279,7 +287,7 @@ static void build_catch_object(EHExceptionRecord *record, EHRegistrationNode *no
 		}
 		else if (type->properties & _type_plain_data)
 		{
-			if (can_read(record->object, 1) && can_write(object, 1))
+			if (CAN_COPY(record, object))
 			{
 				memcpy(object, record->object, type->size);
 				if (type->size == sizeof(void *) && *object != 0)
@@ -290,14 +298,14 @@ static void build_catch_object(EHExceptionRecord *record, EHRegistrationNode *no
 		}
 		else if (type->copy == 0)
 		{
-			if (can_read(record->object, 1) && can_write(object, 1))
+			if (CAN_COPY(record, object))
 				memcpy(object, adjust_pointer(record->object, &type->displacement), type->size);
 			else
 				_inconsistency();
 		}
 		else
 		{
-			if (can_read(record->object, 1) && can_write(object, 1)
+			if (CAN_COPY(record, object)
 				&& _ValidateExecute((int (__stdcall *)())type->copy))
 			{
 				if (type->properties & _type_has_virtual_bases)
@@ -309,35 +317,37 @@ static void build_catch_object(EHExceptionRecord *record, EHRegistrationNode *no
 				_inconsistency();
 		}
 	}
-	__except (1)
+	__except (EXCEPTION_EXECUTE_HANDLER)
 	{
 		terminate();
 	}
 }
 
-// Enters a catch block: makes its object, unwinds the frames in between and the try block, runs it, and goes on behind it.
-// Returns only if the block ended with `throw;`.
+// Handles an exception with this catch block: makes the block's object, unwinds the frames in between and the try block, runs the
+// catch block and goes on behind it. Returns only if the block ended with `throw;`. `type` is null for an exception that is not from
+// C++.
 // @retail 0x3270a5
 static void catch_exception(EHExceptionRecord *record, EHRegistrationNode *node, void *context, void *dispatcher,
-	const _s_FuncInfo *info, const s_catch *handler, const s_catchable_type *type, const _s_TryBlockMapEntry *entry,
-	int depth, EHRegistrationNode *marker, unsigned char)                // the last one, "thrown again", is not used
+	const _s_FuncInfo *info, const s_catch *catch_block, const s_catchable_type *type, const _s_TryBlockMapEntry *entry,
+	int depth, EHRegistrationNode *marker, unsigned char)                // the last one says "thrown again"; it is not used
 {
 	void *next;
 	if (type != 0)
-		build_catch_object(record, node, handler, type);
+		build_catch_object(record, node, catch_block, type);
 	if (marker == 0)
 		_UnwindNestedFrames(node, record);
 	else
 		_UnwindNestedFrames(marker, record);
 	__FrameUnwindToState(node, dispatcher, info, entry->try_low);
-	node->state = entry->try_high + 1;
-	next = call_catch_block(record, node, context, info, handler->handler, depth, _code_catch);
+	node->state = entry->try_high + 1;                                    // that of the catch blocks
+	next = call_catch_block(record, node, context, info, catch_block->address, depth, _notice_catch);
 	if (next != 0)
 		_JumpToContinuation(next, node);
 }
 
-// An exception that is not from C++ (a breakpoint is left alone): offers it to the thread's translator, then to each catch
-// (...) around the current state.
+// Looks for a catch block for an exception that is not from C++, and enters it. Offers the exception to the thread's translator
+// first, then to every catch (...) around the state. Returns if nobody takes it, or if the translator has thrown a C++ exception that
+// this function does not catch. A breakpoint is left alone.
 // @retail 0x32710c
 static void find_foreign_catch(EHExceptionRecord *record, EHRegistrationNode *node, void *context, void *dispatcher,
 	const _s_FuncInfo *info, int state, int depth, EHRegistrationNode *marker)
@@ -353,16 +363,17 @@ static void find_foreign_catch(EHExceptionRecord *record, EHRegistrationNode *no
 	{
 		if (state < entry->try_low || state > entry->try_high)
 			continue;
-		if (CATCHES(entry)[entry->catch_count - 1].type != 0
-			&& CATCHES(entry)[entry->catch_count - 1].type->decorated[0] != 0)
+		if (!IS_CATCH_ALL(&CATCHES(entry)[entry->catch_count - 1]))
 			continue;
 		catch_exception(record, node, context, dispatcher, info, &CATCHES(entry)[entry->catch_count - 1], 0, entry, depth,
 			marker, 1);
 	}
 }
 
-// Looks for a catch block that takes the exception, and enters it. Returns if this function has none. For `throw;` it takes the
-// exception that is being handled. `recursive`: thrown by a translator.
+// Looks for a catch block of this function that takes the exception, and enters it. Returns if there is none. For `throw;` it takes
+// the exception that is being handled. If a catch block ends with `throw;` itself, the search goes on with the next try block.
+// `recursive` is not 0 if a translator has thrown the exception: if nobody takes it then, a C++ one is destroyed, and any other
+// ends the program.
 // @retail 0x3271ca
 extern "C" void __cdecl find_catch(EHExceptionRecord *record, EHRegistrationNode *node, void *context, void *dispatcher,
 	const _s_FuncInfo *info, unsigned char recursive, int depth, EHRegistrationNode *marker)
@@ -371,7 +382,7 @@ extern "C" void __cdecl find_catch(EHExceptionRecord *record, EHRegistrationNode
 	int state = node->state;
 	if (state < -1 || state >= info->state_count)
 		_inconsistency();
-	if (IS_CXX(record) && record->throw_info == 0)
+	if (IS_CXX(record) && record->throw_info == 0)      // `throw;`
 	{
 		if (_getptd()->current_exception == 0)
 			return;
@@ -387,23 +398,23 @@ extern "C" void __cdecl find_catch(EHExceptionRecord *record, EHRegistrationNode
 	{
 		unsigned int current, end;
 		const _s_TryBlockMapEntry *entry;
-		const s_catch *handler;
+		const s_catch *catch_block;
 		const s_catchable_type *const *type;
-		int handlers, types;
+		int blocks_left, types_left;
 		for (entry = _GetRangeOfTrysToCheck(info, depth, state, &current, &end); current < end; current++, entry++)
 		{
 			if (entry->try_low > state || state > entry->try_high)
 				continue;
-			handler = CATCHES(entry);
-			for (handlers = entry->catch_count; handlers > 0; handlers--, handler++)
+			catch_block = CATCHES(entry);
+			for (blocks_left = entry->catch_count; blocks_left > 0; blocks_left--, catch_block++)
 			{
 				type = THROW_INFO(record)->types->types;
-				for (types = THROW_INFO(record)->types->count; types > 0; types--, type++)
+				for (types_left = THROW_INFO(record)->types->count; types_left > 0; types_left--, type++)
 				{
 					const s_catchable_type *thrown = *type;
-					if (!type_matches(handler, thrown, THROW_INFO(record)))
+					if (!type_matches(catch_block, thrown, THROW_INFO(record)))
 						continue;
-					catch_exception(record, node, context, dispatcher, info, handler, thrown, entry, depth, marker, rethrown);
+					catch_exception(record, node, context, dispatcher, info, catch_block, thrown, entry, depth, marker, rethrown);
 					goto next_entry;
 				}
 			}
@@ -421,8 +432,10 @@ next_entry:	;
 	}
 }
 
-// What the frame handler does: destroys the objects of the frame during an unwind, else looks for a catch block. Always returns
-// _continue_search, unless a handler of the exception itself decides.
+// Does the work of a function's exception handler. During an unwind it destroys the objects of the frame, unless it is called for the
+// guard of a catch block (`depth` above 0). Otherwise it looks for a catch block. If one takes the exception and ends normally, the
+// function goes on behind it and nothing returns here. Returns _continue_search if none takes it, or if those that did have thrown it
+// again. An exception of a newer form can bring a function of its own for the search, whose result is returned then.
 // @retail 0x3273a9
 extern "C" int __cdecl __InternalCxxFrameHandler(EHExceptionRecord *record, EHRegistrationNode *node, void *context,
 	void *dispatcher, const _s_FuncInfo *info, int depth, EHRegistrationNode *marker, int recursive)

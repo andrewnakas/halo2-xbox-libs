@@ -1,5 +1,6 @@
-// Functions for the floating point unit, written by hand: acos, fmod, and the conversion to an integer. Their relatives are in
-// the files math_*.asm.
+// Functions for the floating point unit, written by hand: acos, a part of fmod, and the conversion to a whole number. Their relatives are
+// in the files math_*.asm; of these math_exits.asm explains how such a function ends. "Compiled code" calls the functions with names in
+// _CI: it has the arguments in registers of the unit already.
 // @flags /O1
 #include "crt_math.h"
 
@@ -18,7 +19,7 @@ extern "C"
 	extern unsigned char g_indefinite[];
 }
 
-// acos for calls from compiled code, with the argument on the floating point stack.
+// acos for calls from compiled code: takes the argument from st and returns the result there.
 // @asm 0x322bd8
 extern "C" __declspec(naked) void __cdecl _CIacos()
 {
@@ -33,7 +34,7 @@ extern "C" __declspec(naked) void __cdecl _CIacos()
 	}
 }
 
-// acos(x) = atan2(sqrt((1 + x) * (1 - x)), x). Out of -1..1: a domain error.
+// Returns the angle whose cosine is x, in radians: atan2(sqrt((1 + x) * (1 - x)), x). An x below -1 or above 1 is a domain error.
 // @asm 0x322bec
 extern "C" __declspec(naked) double __cdecl acos(double)
 {
@@ -41,15 +42,16 @@ extern "C" __declspec(naked) double __cdecl acos(double)
 	{
 		lea edx, [esp + 4]
 		call _fload_withFB
-	// acos_loaded: x in st and at [esp + 8] behind the push; eax and the flags as from _fload_withFB
+	// acos_loaded: _CIacos comes in here. x is in st, and at [esp + 8] behind the push; eax and the flags are as from _fload_withFB:
+	// the exponent of x, or "equal" for an infinite number or a NaN
 		push edx
-		fstcw word ptr [esp]
+		fstcw word ptr [esp]           // the control word of the caller waits on the stack
 		je special
-		cmp word ptr [esp], 27fh       // what a program normally has
+		cmp word ptr [esp], k_x87_usual
 		je control_word_set
 		call _load_CW
 	control_word_set:
-		cmp eax, 3ff00000h
+		cmp eax, k_double_high_1
 		jae not_below_1
 		fld1
 		fadd st, st(1)
@@ -62,17 +64,17 @@ extern "C" __declspec(naked) double __cdecl acos(double)
 	finish:
 		cmp g_skip_math_errors, 0
 		jne _fast_exit
-		mov edx, 13                    // _operation_acos
+		mov edx, _operation_acos
 		lea ecx, g_acos_name
 		jmp _math_exit
-	not_below_1:
-		ja out_of_range                // the sign is not in eax: -2 and less, 2 and more
+	not_below_1:                       // eax has only the exponent of x. Equal: 1 <= |x| < 2, above: |x| >= 2
+		ja out_of_range
 		mov eax, [esp + 12]
 		mov ecx, eax
-		and eax, 0fffffh
+		and eax, k_double_high_fraction
 		or eax, [esp + 8]
 		jne out_of_range
-		and ecx, 80000000h
+		and ecx, 80000000h             // the sign
 		fstp st(0)
 		je is_1
 		fldpi
@@ -84,18 +86,18 @@ extern "C" __declspec(naked) double __cdecl acos(double)
 		call _convertTOStoQNaN
 		jmp report
 	special:
-		test eax, 0fffffh
+		test eax, k_double_high_fraction
 		jne no_number
 		cmp dword ptr [esp + 8], 0
 		jne no_number
 	out_of_range:
 		fstp st(0)
 		fld tbyte ptr g_indefinite
-		mov eax, 1                     // a domain error
+		mov eax, _DOMAIN
 	report:
 		cmp g_skip_math_errors, 0
 		jne _fast_exit
-		mov edx, 13                    // _operation_acos
+		mov edx, _operation_acos
 		lea ecx, g_acos_name
 		call math_report_error
 		pop edx
@@ -103,7 +105,8 @@ extern "C" __declspec(naked) double __cdecl acos(double)
 	}
 }
 
-// The remainder of two finite numbers: st(1) by st. fprem is repeated until it has finished.
+// Returns the remainder of st(1) divided by st, two finite numbers, in st. fprem does a part of the division each time, so it is
+// repeated until it says that it has finished. The dispatcher (math_dispatch.asm) jumps here for fmod.
 // @asm 0x373b74
 extern "C" __declspec(naked) void __cdecl fmod_finite()
 {
@@ -121,8 +124,8 @@ extern "C" __declspec(naked) void __cdecl fmod_finite()
 	}
 }
 
-// The number on the floating point stack as an integer of 64 bits, rounded towards zero. fistp rounds as the control word says;
-// the sign of the difference tells whether to step back by one.
+// Returns the number in st as a whole number of 64 bits in edx:eax, rounded toward zero. fistp rounds as the control word says, usually
+// to the nearest number; if that went away from zero, the result is taken back by one. The compiler calls this for (int)x.
 // @asm 0x322b0c
 extern "C" __declspec(naked) void __cdecl _ftol2()
 {
@@ -141,13 +144,13 @@ extern "C" __declspec(naked) void __cdecl _ftol2()
 		test eax, eax
 		je low_is_zero
 	not_zero:
-		fsubp st(1), st
+		fsubp st(1), st                // the number minus the rounded one
 		test edx, edx
 		jns positive
 		fstp dword ptr [esp]
 		mov ecx, [esp]
 		xor ecx, 80000000h
-		add ecx, 7fffffffh             // carry if the difference was not zero
+		add ecx, 7fffffffh             // carry if the difference was above 0: rounded down, away from zero
 		adc eax, 0
 		mov edx, [esp + 20]
 		adc edx, 0
@@ -155,7 +158,7 @@ extern "C" __declspec(naked) void __cdecl _ftol2()
 	positive:
 		fstp dword ptr [esp]
 		mov ecx, [esp]
-		add ecx, 7fffffffh
+		add ecx, 7fffffffh             // carry if the difference is below 0: rounded up, away from zero
 		sbb eax, 0
 		mov edx, [esp + 20]
 		sbb edx, 0

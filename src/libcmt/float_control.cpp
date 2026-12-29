@@ -1,6 +1,6 @@
-// The control word (rounding, precision, which exceptions are masked) and the status word (exceptions that have happened) of
-// the floating point unit. Begin with _control87. The bits of float.h (_EM_, _RC_, _PC_) are not those of the unit (_x87_..). At
-// the end stands the preparation of floating point at the start of the program.
+// The control word and the status word of the floating point unit, which crt_math.h explains. Begin with _control87. The functions for the
+// program use the bits of float.h (_EM_.., _RC_.., _PC_..), which are not those of the unit (_x87_.., k_x87_..); those for the library
+// itself use the bits of the unit. At the end stands the preparation of floating point at the start of the program.
 // @flags /O1
 #include "crt_format.h"
 #include "crt_math.h"
@@ -19,7 +19,7 @@ extern "C"
 
 // ---- in the bits of float.h
 
-// The control word of the floating point unit in the bits of float.h (_EM_, _RC_, _PC_, _IC_).
+// Turns a control word of the unit into the bits of float.h.
 // @retail 0x32116c
 static unsigned int control_from_x87(unsigned short control)
 {
@@ -35,7 +35,7 @@ static unsigned int control_from_x87(unsigned short control)
 	case k_x87_nearest: result |= _RC_NEAR; break;
 	case k_x87_down: result |= _RC_DOWN; break;
 	case k_x87_up: result |= _RC_UP; break;
-	case k_x87_towards_zero: result |= _RC_CHOP; break;
+	case k_x87_toward_zero: result |= _RC_CHOP; break;
 	}
 	switch (control & k_x87_precision)
 	{
@@ -46,7 +46,7 @@ static unsigned int control_from_x87(unsigned short control)
 	return result;
 }
 
-// The bits of float.h as a control word.
+// Turns the bits of float.h into a control word of the unit.
 // @retail 0x3211fe
 static unsigned int control_to_x87(unsigned int control)
 {
@@ -62,7 +62,7 @@ static unsigned int control_to_x87(unsigned int control)
 	case _RC_NEAR: result |= k_x87_nearest; break;
 	case _RC_DOWN: result |= k_x87_down; break;
 	case _RC_UP: result |= k_x87_up; break;
-	case _RC_CHOP: result |= k_x87_towards_zero; break;
+	case _RC_CHOP: result |= k_x87_toward_zero; break;
 	}
 	switch (control & _MCW_PC)
 	{
@@ -73,7 +73,7 @@ static unsigned int control_to_x87(unsigned int control)
 	return result;
 }
 
-// The exceptions in a status word in the bits of float.h (_SW_).
+// Turns the exceptions in a status word of the unit into the bits of float.h (_SW_..).
 // @retail 0x32128c
 unsigned int status_from_x87(unsigned short status)
 {
@@ -87,7 +87,7 @@ unsigned int status_from_x87(unsigned short status)
 	return result;
 }
 
-// Clears the exceptions of the floating point unit. Returns those that were set.
+// Clears the exceptions in the status word. Returns those that were set, in the bits of float.h (_SW_..).
 // @retail 0x3212c5
 extern "C" unsigned int __cdecl _clearfp()
 {
@@ -100,7 +100,8 @@ extern "C" unsigned int __cdecl _clearfp()
 	return status_from_x87(status);
 }
 
-// Sets the bits of `mask` in the control word to those of `value`. Returns the new control word, in the bits of float.h.
+// Sets those bits of the control word that are set in `mask` to what they are in `value`. Returns the new control word. All three are in
+// the bits of float.h.
 // @retail 0x3212d6
 extern "C" unsigned int __cdecl _control87(unsigned int value, unsigned int mask)
 {
@@ -114,7 +115,7 @@ extern "C" unsigned int __cdecl _control87(unsigned int value, unsigned int mask
 	return result;
 }
 
-// The same, but the exception for denormal numbers is never changed.
+// The same as _control87, but it never changes whether the exception for denormal numbers is masked.
 // @retail 0x321308
 extern "C" unsigned int __cdecl _controlfp(unsigned int value, unsigned int mask)
 {
@@ -123,7 +124,7 @@ extern "C" unsigned int __cdecl _controlfp(unsigned int value, unsigned int mask
 
 // ---- in the bits of the unit
 
-// The status word of the floating point unit.
+// Returns the status word.
 // @retail 0x324bd2
 extern "C" int __cdecl _statfp()
 {
@@ -132,7 +133,7 @@ extern "C" int __cdecl _statfp()
 	return status;
 }
 
-// The status word; clears its exceptions.
+// Clears the exceptions in the status word. Returns what the status word was.
 // @retail 0x324bdd
 extern "C" int __cdecl _clrfp()
 {
@@ -145,7 +146,7 @@ extern "C" int __cdecl _clrfp()
 	return status;
 }
 
-// Sets the bits of `mask` in the control word, in the unit's own form. Returns the old control word.
+// Sets those bits of the control word that are set in `mask` to what they are in `control`. Returns the old control word.
 // @retail 0x324be9
 extern "C" int __cdecl _ctrlfp(unsigned int control, unsigned int mask)
 {
@@ -156,8 +157,8 @@ extern "C" int __cdecl _ctrlfp(unsigned int control, unsigned int mask)
 	return (short)old;
 }
 
-// Sets exceptions in the status word (_x87_..) by calculations that have them; there is none for _x87_denormal. For a masked
-// exception nothing else happens.
+// Sets exceptions (_x87_..) in the status word, by calculations that have them: an instruction for that does not exist. The caller has
+// tested that they are masked. _x87_denormal has no such calculation here.
 // @retail 0x324c0d
 extern "C" void __cdecl _set_statfp(unsigned int flags)
 {
@@ -176,7 +177,7 @@ extern "C" void __cdecl _set_statfp(unsigned int flags)
 	{
 		__asm
 		{
-			fstsw ax
+			fstsw ax               // nobody looks at ax, here and below
 			fld tbyte ptr g_too_large_for_double
 			fstp number
 			fwait
@@ -216,19 +217,19 @@ extern "C" void __cdecl _set_statfp(unsigned int flags)
 
 // ---- the start of the program
 
-// Sets the precision to 53 bits.
+// Sets the precision to 53 bits, that of a double.
 // @retail 0x324c63
 extern "C" void __cdecl _setdefaultprecision()
 {
 	_controlfp(_PC_53, _MCW_PC);
 }
 
-// Sets the pointers through which printf and scanf reach the conversions of floating point numbers. A program that needs none
-// links without them.
+// Sets the pointers through which printf and scanf reach the conversions of floating point numbers. By this way a program that needs no
+// such numbers can do without the conversions.
 // @retail 0x322ac0
 void install_float_conversions()
 {
-	void (__cdecl **functions)() = (void (__cdecl **)())&g_format_float;  // six pointers in a row
+	void (__cdecl **functions)() = (void (__cdecl **)())&g_format_float;  // six pointers in a row, see crt_format.h; the last two are never used
 	functions[0] = _cfltcvt;
 	functions[1] = _cropzeros;
 	functions[2] = _fassign;
@@ -237,7 +238,9 @@ void install_float_conversions()
 	functions[5] = _cfltcvt;
 }
 
-// Prepares floating point at the start of the program: the conversions, 53 bits of precision if wanted, no old exceptions.
+// Prepares floating point at the start of the program: installs the conversions, sets the precision to 53 bits if `set_precision` is not
+// 0, and clears old exceptions. As in the original, its caller, _cinit in src/xapilib/startup.cpp, passes nothing for `set_precision`:
+// what lies on the stack there decides.
 // @retail 0x322af8
 extern "C" void __cdecl _fpmath(int set_precision)
 {
