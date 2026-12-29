@@ -1,7 +1,7 @@
-// Several blocks as one: movie_memory_reserve puts the wanted blocks into a list, and movie_memory_allocate_reserved then
-// allocates them together with one more block, behind it. Freeing that one frees them all. There is one list for all movies, so
-// two threads must not open movies at the same time. These functions have a file of their own only for the compiler: it must not
-// see the body of movie_memory_allocate (memory.c), or it would put that into them.
+// Several blocks as one: movie_memory_reserve puts each wanted block into a list, and movie_memory_allocate_reserved then
+// allocates one more block, with room for all of them behind it. Freeing that one block frees them all. There is one list for
+// all movies, so two threads must not open movies at the same time. These functions have a file of their own only for the
+// compiler: it must not see the body of movie_memory_allocate (memory.c), or it would put that into them.
 // @flags /O2
 #include "bink_lib.h"
 
@@ -22,9 +22,9 @@ static u32 g_movie_reserved_size;                                       // bytes
 static u32 g_movie_block_count;
 
 // Reserves a block of `size` bytes: the next movie_memory_allocate_reserved allocates it and stores its address where `pointer`
-// points. The size is rounded up further than needed, so that the blocks do not all begin at the same place in the cache:
-// counted from the first block they begin at the places 0, 1, 3, 7, 15, 31. As in the original, all from the sixth on begin at
-// place 31, and nothing checks whether there was memory for longer lists.
+// points. The size is rounded up further than needed, so that the blocks do not all begin at the same place in the cache, where
+// they would push each other out: counted from the first block they begin at the places 0, 1, 3, 7, 15, 31. As in the original,
+// all from the sixth on begin at place 31, and nothing checks whether there was memory for longer lists.
 // @retail 0x36d220
 void __stdcall movie_memory_reserve(void *pointer, u32 size)
 {
@@ -45,7 +45,7 @@ void __stdcall movie_memory_reserve(void *pointer, u32 size)
 		g_movie_block_pointers = pointers;
 		g_movie_block_sizes = sizes;
 	}
-	size = (size + k_cache_line - 1) & ~(k_cache_line - 1);
+	size = ROUND_UP(size, k_cache_line);
 	// this block begins at `place`; it is made longer until the next one begins at 2 * place + 1
 	place = (g_movie_reserved_size / k_cache_line) % k_cache_places;
 	size_places = (size / k_cache_line) % k_cache_places;
@@ -72,7 +72,7 @@ void *__stdcall movie_memory_allocate_reserved(u32 size)
 	u32 i;
 	u8 *block, *next;
 
-	size = (size + k_cache_line - 1) & ~(k_cache_line - 1);
+	size = ROUND_UP(size, k_cache_line);
 	block = (u8 *)movie_memory_allocate(g_movie_reserved_size + size);
 	g_movie_reserved_size = 0;
 	if (block != 0)

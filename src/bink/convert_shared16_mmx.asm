@@ -1,5 +1,5 @@
-; MMX converters of the movie player for all formats with 16 bits for each pixel: the ones without colors, and the ones
-; that double the width of the picture.
+; MMX converters of the movie player for all formats of red, green and blue with 16 bits for each pixel: the ones without colors,
+; and the ones that double the width of the picture. The last one, which nothing calls, takes the pixels from a table instead of MMX.
 ; @asm 0x3f40e0
 ; @asm 0x3f4220
 ; @asm 0x3f4480

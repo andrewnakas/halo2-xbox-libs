@@ -9,41 +9,44 @@ hardly happen, for example because the game never passes such a value.
 Made by `python tools/oddities.py write` from the comments; correct an entry there, not here. The number is the function's address.
 
 
-## bink (35)
+## bink (38)
 
 - the whole file ([convert_tables.c](../src/bink/convert_tables.c)): As in the original the factor is 0.98, so that white becomes 215; the full 255 needs 1.164, which the MMX converters take.
 - the whole file ([convert_rgba32.c](../src/bink/convert_rgba32.c)): The converters of the movie player for surfaces with 32 bits for each pixel, with transparency in the upper 8.  As in the original not all of them bring the transparency along.
 - the whole file ([convert_rgba4444.c](../src/bink/convert_rgba4444.c)): The converters of the movie player for surfaces with 4 bits for each of transparency, red, green and blue.  As in the original only the fast converters with colors in the width of the picture bring the transparency along.
 - the whole file ([convert_rgba5551.c](../src/bink/convert_rgba5551.c)): The converters of the movie player for surfaces with one bit of transparency and 5 for each of red, green and blue.  As in the original not all of them bring the transparency along.
 - the whole file ([convert_rgb16.c](../src/bink/convert_rgb16.c)): Which bits are red, green and blue stands in the tables and numbers that convert_set_surface has filled for the format of the surface.  As in the original the slow converters with colors take the brightness of every pixel as 0, because nothing fills g_light_16.
+- the whole file ([convert_rgba5551_mmx.asm](../src/bink/convert_rgba5551_mmx.asm)): `blue` is 1 if there is an instruction that puts the blue part into its place, although it stands there already (a shift by 0): as in the original only one of the four rows below has it.
 - the whole file ([movie.c](../src/bink/movie.c)): At `static s32 g_open_track_count;`: opened tracks of all movies; as in the original it is never counted down.
 - the whole file ([plane_decoder.c](../src/bink/plane_decoder.c)): How many bits it takes to write a number up to x; as in the original the table is never used, because x is always larger.
-- the whole file ([convert_rgba5551_mmx.asm](../src/bink/convert_rgba5551_mmx.asm)): With `blue` the blue part is shifted by 0, as in the original.
 - `36d220` `movie_memory_reserve` ([memory_reserve.c](../src/bink/memory_reserve.c)): As in the original, all from the sixth on begin at place 31, and nothing checks whether there was memory for longer lists.
 - `3e0420` `movie_set_error` ([movie.c](../src/bink/movie.c)): Keeps the text of the last error. As in the original its length is not checked, and there is room for 256 characters.
-- `3e0900` `find_largest_second` ([movie.c](../src/bink/movie.c)): As in the original the last second of the movie is not looked at, and the numbers can be wrong by one, because the bits for key frames are still in the offsets.
+- `3e0900` `find_largest_second` ([movie.c](../src/bink/movie.c)): As in the original the last second is not looked at, and each difference of two offsets can be wrong by one, because the bits for key frames are still in them.
 - `3e0af0` `movie_open` ([movie.c](../src/bink/movie.c)): As in the original some things are not checked: a frame rate divisor of 0 in the file is a division by zero, and a track is kept without memory for its decoder.
 - `3e0af0` `movie_open` ([movie.c](../src/bink/movie.c)): At `movie_memory_free(local.pictures[0]);`: always null: as in the original the pictures are not freed.
-- `3e1a10` `movie_copy_part` ([movie.c](../src/bink/movie.c)): At `movie->late_count = 0;`: as in the original keep_mask stays 1: the next picture copies these changes, too.
+- `3e1a10` `movie_copy_part` ([movie.c](../src/bink/movie.c)): At `movie->late_count = 0;`: as in the original keep_mask stays: if it is 1, the next picture copies these changes, too.
 - `3e2680` `movie_set_mixbin_volumes` ([movie.c](../src/bink/movie.c)): As in the original that happens only to the first track, because sound_on is 0 afterwards.
 - `3e2870` `movie_decode_frame` ([movie.c](../src/bink/movie.c)): At `return 1;`: as in the original player_works stays 1.
-- `3e35c0` `sound_output_start` ([sound_output.c](../src/bink/sound_output.c)): Starts it again if it has not moved at all within 50 ms. As in the original it waits without a limit and without letting other threads run.
+- `3e35c0` `sound_output_start` ([sound_output.c](../src/bink/sound_output.c)): Starts it again if the position has not moved at all within 50 ms. As in the original it waits without a limit, and does not give way to other threads.
 - `3e3730` `sound_output_set_pan` ([sound_output.c](../src/bink/sound_output.c)): Keeps the pan (left or right), at most 65536. As in the original nothing uses it.
 - `3e3a10` `sound_output_open` ([sound_output.c](../src/bink/sound_output.c)): As in the original, without a sound buffer its memory is not freed and the user of the device stays counted, and nothing checks whether there was memory.
 - `3e4300` `worker_yield` ([worker.c](../src/bink/worker.c)): As in the original a thread without any job is not expected: the first one is read without a test.
 - `3e4750` `track_read_lines` ([track_decoder.c](../src/bink/track_decoder.c)): Reads a number of 29 bits: the lowest 5 are the exponent, then come 23 for the value, and the highest one is the sign. As in the original an exponent above 23 would be looked up behind the end of the table.
 - `3e4a40` `track_decode_block` ([track_decoder.c](../src/bink/track_decoder.c)): Returns the number of bytes that it took from `in`, a multiple of 4. As in the original nothing checks where the data ends.
-- `3e5880` `list_read_types` ([lists.c](../src/bink/lists.c)): If a bit says that all are the same, only one is read: as in the original `count` then becomes -20 - count, so that the loop ends at once, and is computed back behind it.
+- `3e5880` `list_read_types` ([lists.c](../src/bink/lists.c)): If a bit says that all are the same, only one is read, and then repeated: as in the original `count` becomes -k_same_mark - count, so that the loop ends after one pass, which makes it one less; behind the loop the number of colors is computed back from it.
 - `3e64a0` `list_read_motion` ([lists.c](../src/bink/lists.c)): As in the original it writes twice as many: what is too much is overwritten by the next values, or lies in the room that a list has behind its values (k_list_extra).
 - `3e6ae0` `plane_decode` ([plane_decoder.c](../src/bink/plane_decoder.c)): As in the original nothing checks the data: runs, motion and lists can lead out of their memory.
+- `3e89b0` `picture_decode` ([picture_decoder.c](../src/bink/picture_decoder.c)): Ends the use of MMX, as in the original, though nothing here uses it.
 - `3e9250` `convert_need_rows` ([convert.c](../src/bink/convert.c)): Makes sure that the row buffer has room for two rows of `size` bytes, and sets where the second one begins. As in the original nobody checks whether there was memory.
 - `3e97e0` `convert_prepare` ([convert.c](../src/bink/convert.c)): As in the original nothing is chosen without MMX, not even the slow converters: those of the last time stay, and `rest` is not set.
-- `3e97e0` `convert_prepare` ([convert.c](../src/bink/convert.c)): As in the original the tables for MMX (4 to 7) are not swapped back.
+- `3e97e0` `convert_prepare` ([convert.c](../src/bink/convert.c)): As in the original the four tables for MMX are not swapped back.
+- `3e9be0` `compare_starts` ([convert.c](../src/bink/convert.c)): As in the original it tests k_start_running even after that, when the bit belongs to the count of rows: if that is odd, the choice is lost and a new trial begins.
+- `3e9c70` `convert_picture` ([convert.c](../src/bink/convert.c)): As in the original there is a branch for 3 bytes for a pixel, though no format has so many.
 - `3ea0f0` `convert_blocks` ([convert.c](../src/bink/convert.c)): As in the original the two edges come from a wrong row with k_size_half_rows if from_y is not 0: it is halved here, and once more in convert_picture.
-- `3eab30` `convert_set_surface` ([convert_tables.c](../src/bink/convert_tables.c)): As in the original the table of gray 16-bit pixels is only filled the first time, for the format of that time, and its brightest entries are 255 instead of white.
-- `3eb3a0` `transform_block` ([transform.c](../src/bink/transform.c)): `table` has a factor for each coefficient. As in the original a result outside of 0..255 is not cut.
-- `3ebad0` `block_transform_add` ([transform.c](../src/bink/transform.c)): Transforms a block of coefficients back, and writes its sums with the 8x8 pixels `old`, which stand one behind the other. As in the original a sum outside of 0..255 is not cut.
-- `3ecc50` `block_add_differences` ([block_reader.c](../src/bink/block_reader.c)): `most`: see block_read_differences. As in the original a sum outside of 0..255 is not cut.
+- `3eab30` `convert_set_surface` ([convert_tables.c](../src/bink/convert_tables.c)): As in the original the table of gray 16-bit pixels is only filled the first time, for the format of that time, even if that has 32 bits, and its brightest entries are 255 instead of white.
+- `3eb3a0` `transform_block` ([transform.c](../src/bink/transform.c)): As in the original a result outside of 0..255 is not limited: its lowest 8 bits are written.
+- `3ebad0` `block_transform_add` ([transform.c](../src/bink/transform.c)): Transforms a block of coefficients back, and writes its sums with the 8x8 pixels `old`, which stand one behind the other. As in the original a sum outside of 0..255 is not limited: its lowest 8 bits are written.
+- `3ecc50` `block_add_differences` ([block_reader.c](../src/bink/block_reader.c)): `most`: see block_read_differences. As in the original a sum outside of 0..255 is not limited: its lowest 8 bits are written.
 - `3f2f30` ([convert_rgba5551_mmx.asm](../src/bink/convert_rgba5551_mmx.asm)): As in the original the second row goes on with the transparency of the first one: `alpha` stays where it was, and `alpha_2` gets the place behind both rows.
 - `3f2f30` `rgba5551_odd_mmx` ([convert_rgba5551.c](../src/bink/convert_rgba5551.c)): The same for rows that begin with an odd column. As in the original the second row goes on with the transparency of the first one.
 

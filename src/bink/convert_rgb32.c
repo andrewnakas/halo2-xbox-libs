@@ -191,7 +191,8 @@ void __stdcall movie_copy_picture_rgb32(PICTURE_PARAMETERS)
 	COPY_PICTURE(g_rgb32_converter)
 }
 
-// Copies the blocks that changed in a part of a picture to a surface of this format.
+// Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover,
+// see convert_blocks.
 // @retail 0x3edbc0
 void __stdcall movie_copy_blocks_rgb32(BLOCKS_PARAMETERS)
 {

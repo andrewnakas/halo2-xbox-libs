@@ -1,7 +1,8 @@
 // The converters of the movie player for surfaces with 4 bits for each of transparency, red, green and blue.
 //
 // As in the original only the fast converters with colors in the width of the picture bring the transparency along. The slow ones
-// look it up in g_alpha_4444 and the brightness in g_light_16, which nothing fills; the other fast ones are shared with rgb16.
+// look it up in g_alpha_4444, and those with colors the brightness in g_light_16: nothing fills these two tables, so both are 0.
+// The other fast ones are shared with rgb16 and write 0 for the transparency.
 // @flags /O2
 #define PIXEL u16
 #define GRAY(from, alpha) (u16)(g_gray_16[*from++] | g_alpha_4444[*alpha++])
@@ -178,7 +179,8 @@ void __stdcall movie_copy_picture_rgba4444(PICTURE_PARAMETERS)
 	COPY_PICTURE(g_rgba4444_converter)
 }
 
-// Copies the blocks that changed in a part of a picture to a surface of this format.
+// Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover,
+// see convert_blocks.
 // @retail 0x3f1750
 void __stdcall movie_copy_blocks_rgba4444(BLOCKS_PARAMETERS)
 {

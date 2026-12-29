@@ -181,7 +181,8 @@ void __stdcall movie_copy_picture_rgba5551(PICTURE_PARAMETERS)
 	COPY_PICTURE(g_rgba5551_converter)
 }
 
-// Copies the blocks that changed in a part of a picture to a surface of this format.
+// Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover,
+// see convert_blocks.
 // @retail 0x3f2c70
 void __stdcall movie_copy_blocks_rgba5551(BLOCKS_PARAMETERS)
 {

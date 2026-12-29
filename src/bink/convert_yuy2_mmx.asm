@@ -1,4 +1,5 @@
-; MMX converters of the movie player for surfaces of the kind YUY2: brightness and color differences are only put in turn.
+; MMX converters of the movie player for surfaces of the kind YUY2. They only put the bytes into the order brightness, U,
+; brightness, V.
 ; @asm 0x3f3df0
 ; @asm 0x3f3ee0
 ; @asm 0x3f3f80
@@ -54,7 +55,7 @@ _yuy2_mmx@4 proc near
 	leave_row
 _yuy2_mmx@4 endp
 
-; writes the brightness of four pixels twice each, with the color differences in `colors`
+; writes the brightness of four pixels, each twice, with the U and V in `colors`; `bright` and `copy` are free registers
 put_wide macro to, from, bright, copy, colors
 	movd bright, dword ptr [from]
 	add from, 4

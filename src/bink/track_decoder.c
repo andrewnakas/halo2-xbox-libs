@@ -1,11 +1,13 @@
 // The decoder of a sound track: begin with track_decoder_decode, at the end, and track_decode_block. A block of samples was
 // packed as its spectrum, by a cosine transform (k_track_cosine) or a real Fourier transform. A line is one value of the
-// spectrum, from the lowest frequency to the highest. Neighboring lines form bands, and the level of a band, by which its lines
-// are multiplied, is packed once. Blocks overlap by 1/16 of their length: there the end of one is blended with the start of the
-// next.
+// spectrum. Neighboring lines form bands, and the level of a band, by which its lines are multiplied, is packed once. Blocks
+// overlap by 1/16 of their length: there the end of one is blended with the start of the next.
 //
-// With the cosine transform each channel is a spectrum of its own. With the Fourier transform the samples of both channels
-// alternate, and together they are one spectrum. The data of a block: two bits that are skipped, only with the cosine transform;
+// With the cosine transform each channel is a spectrum of its own, and its lines go from the lowest frequency to the highest. With
+// the Fourier transform the samples of both channels alternate, and together they are one spectrum: its first two lines are the
+// lowest and the highest frequency, and each further pair is the real and the imaginary part of one frequency, in rising order.
+//
+// The data of a block: two bits that are skipped, only with the cosine transform;
 // then for each spectrum the first two lines as numbers of 29 bits, the level of each band with 8 bits, and the other lines
 // (track_read_lines). It ends at a whole word of 32 bits.
 // @flags /O2 /QIfist
@@ -30,7 +32,7 @@ typedef struct s_track_decoder     // 0x34 bytes
 	float scale;                   // 0x4: what the results of the transform are multiplied with
 	u32 size;                      // 0x8: bytes of a decoded block, all channels
 	u32 blend_size;                // 0xc: bytes that two blocks share
-	u32 channels;                  // 0x10: spectra of a block: with the Fourier transform 1, else the channels of the track
+	u32 spectrum_count;            // 0x10: of a block: with the Fourier transform 1, else the channels of the track
 	s16 *out;                      // 0x14: the decoded block
 	s32 first;                     // 0x18: no block was decoded yet
 	u32 band_count;                // 0x1c
@@ -65,12 +67,13 @@ static float g_float_scales[24] =            // 2 ^ (i - 23), for GET_FLOAT
 	0.0078125f, 0.015625f, 0.03125f, 0.0625f, 0.125f, 0.25f, 0.5f, 1.0f
 };
 
-// cuts to what a sample can hold
+// `value`, or the largest or smallest number that a sample can hold
 #define TO_SAMPLE(value) ((value) >= 32767 ? 32767 : (value) <= -32768 ? -32768 : (s16)(value))
 
-// Turns `count` values into 16-bit samples: multiplies them by `scale` and cuts to what fits.
+// Turns the values of one spectrum into 16-bit samples: multiplies them by `scale` and limits them to what fits. With the Fourier
+// transform and two channels the samples of the two alternate in it already.
 // @retail 0x3e4680
-static void track_write_mono(s16 *out, float scale, const float *in, u32 count)
+static void track_write_samples(s16 *out, float scale, const float *in, u32 count)
 {
 	s32 value;
 
@@ -83,10 +86,10 @@ static void track_write_mono(s16 *out, float scale, const float *in, u32 count)
 	}
 }
 
-// The same for two channels: `in` holds `count` values of the first, and behind them as many of the second. In `out` the samples
-// of the two alternate.
+// Turns the values of two spectra, one for each channel, into 16-bit samples in the same way: `in` holds `count` values of the
+// first, and behind them as many of the second. In `out` the samples of the two alternate.
 // @retail 0x3e46d0
-static void track_write_stereo(s16 *out, float scale, const float *in, u32 count)
+static void track_write_alternating(s16 *out, float scale, const float *in, u32 count)
 {
 	s32 value;
 	u32 i;
@@ -101,7 +104,7 @@ static void track_write_stereo(s16 *out, float scale, const float *in, u32 count
 	}
 }
 
-// Reads the lines of a spectrum from the third one on, up to `count` lines in all, and multiplies each by the level of its band.
+// Reads the lines of a spectrum from the third one on; the spectrum has `count` lines. Multiplies each by the level of its band.
 // The lines come in runs of 8 to 512, and all of a run take the same number of bits; with 0 bits they are all 0. A line that is
 // not 0 has one more bit for its sign. A run that is longer than what is left ends with the spectrum.
 // @retail 0x3e4750
@@ -139,8 +142,8 @@ static void track_read_lines(float *out, u32 count, s_bits *stream, const float 
 		BITS_GET(size, u32, 4, 15);
 		if (size == 0)
 		{
-			at = end - at;
-			memset(to, 0, at * 4);
+			at = end - at;          // for these two lines how many there are, only for the compiler
+			memset(to, 0, at * sizeof(float));
 			to += at;
 			at = end;
 			while (at > bands[band] * 2)
@@ -177,11 +180,12 @@ static void track_read_lines(float *out, u32 count, s_bits *stream, const float 
 
 // Reads a number of 29 bits: the lowest 5 are the exponent, then come 23 for the value, and the highest one is the sign. As in the
 // original an exponent above 23 would be looked up behind the end of the table.
+#define k_float_sign 0x10000000
 #define GET_FLOAT(result, stream) \
 	{ \
-		BITS_GET_FROM(stream, value, u32, 29, 0x1fffffff); \
-		line = (s32)((value & ~0x10000000) >> 5) * g_float_scales[value & 31]; \
-		if (value & 0x10000000) \
+		BITS_GET_FROM(stream, value, u32, 29, BITS_MASK(29)); \
+		line = (s32)((value & ~k_float_sign) >> 5) * g_float_scales[value & 31]; \
+		if (value & k_float_sign) \
 			line = -line; \
 		result = line; \
 	}
@@ -189,8 +193,8 @@ static void track_read_lines(float *out, u32 count, s_bits *stream, const float 
 // Decodes a block of all channels into 16-bit samples. The parameters are the fields of s_track_decoder. Returns the number of
 // bytes that it took from `in`, a multiple of 4. As in the original nothing checks where the data ends.
 // @retail 0x3e4a40
-static u32 track_decode_block(u32 transform_size, float scale, u32 channels, s32 *work, float *table, s16 *out, u8 *in, u32 band_count,
-	const u32 *bands, s32 type)
+static u32 track_decode_block(u32 transform_size, float scale, u32 spectrum_count, s32 *work, float *table, s16 *out, u8 *in,
+	u32 band_count, const u32 *bands, s32 type)
 {
 	float levels[k_band_count + 1];
 	float lines[k_most_channels * k_most_block];
@@ -208,7 +212,7 @@ static u32 track_decode_block(u32 transform_size, float scale, u32 channels, s32
 		stream.from++;
 	}
 	to = lines;
-	for (i = 0; i < channels; i++)
+	for (i = 0; i < spectrum_count; i++)
 	{
 		GET_FLOAT(to[0], stream);
 		GET_FLOAT(to[1], stream);
@@ -225,10 +229,10 @@ static u32 track_decode_block(u32 transform_size, float scale, u32 channels, s32
 			rdft(transform_size, -1, to, work, table);
 		to += transform_size;
 	}
-	if (channels == 1)
-		track_write_mono(out, scale, lines, transform_size);
+	if (spectrum_count == 1)
+		track_write_samples(out, scale, lines, transform_size);
 	else
-		track_write_stereo(out, scale, lines, transform_size);
+		track_write_alternating(out, scale, lines, transform_size);
 	return (u32)(((u8 *)stream.from - (u8 *)stream.start) * 8) >> 3;
 }
 
@@ -260,17 +264,17 @@ void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type)
 		channels = 1;
 	}
 	line_pairs = size >> 1;
-	half_rate = (rate + 1) >> 1;          // the highest frequency that such samples can hold: that of the last line
+	half_rate = (rate + 1) >> 1;          // the highest frequency that such samples can hold: the spectrum goes up to it
 	for (i = 0; i < k_band_count; i++)
 	{
 		if (g_band_starts[i] >= half_rate)
 			break;
 	}
 	count = i;
-	movie_memory_reserve(&bands, (count + 1) * 4);
+	movie_memory_reserve(&bands, (count + 1) * sizeof(u32));
 	// the tables as large as the FFT package wants them: size * 5 / 4 numbers for the cosine transform, size / 2 for the other;
 	// that the second is one byte short does no harm, because the sizes are rounded up
-	movie_memory_reserve(&work, ((u32)sqrt((float)line_pairs) + 2) * 4);
+	movie_memory_reserve(&work, ((u32)sqrt((float)line_pairs) + 2) * sizeof(s32));
 	if (type & k_track_cosine)
 		movie_memory_reserve(&table, size * 5 * sizeof(float) / 4);
 	else
@@ -287,7 +291,7 @@ void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type)
 	decoder->blend = blend;
 	decoder->out = out;
 	decoder->type = type;
-	decoder->channels = channels;
+	decoder->spectrum_count = channels;
 	decoder->band_count = count;
 	decoder->transform_size = size;
 	decoder->size = bytes;
@@ -314,13 +318,15 @@ void __stdcall track_decoder_decode(void *handle, u8 **data, u32 *size, u8 *in, 
 	s_track_decoder *decoder = (s_track_decoder *)handle;
 	u32 used, count, i;
 
-	used = track_decode_block(decoder->transform_size, decoder->scale, decoder->channels, decoder->work, decoder->table,
+	used = track_decode_block(decoder->transform_size, decoder->scale, decoder->spectrum_count, decoder->work, decoder->table,
 		decoder->out, in, decoder->band_count, decoder->bands, decoder->type);
 	if (decoder->first)
 		decoder->first = 0;
 	else
 	{
-		count = decoder->blend_size >> 1;          // samples of all channels; a power of two, so the division is right for sums below 0
+		// samples of all channels. The sum below is calculated without a sign, but because `count` is a power of two, the quotient
+		// is right for negative sums, too, once it is cut to 16 bits
+		count = decoder->blend_size >> 1;
 		for (i = 0; i < count; i++)
 			decoder->out[i] = (s16)((decoder->blend[i] * (count - i) + decoder->out[i] * i) / count);
 	}

@@ -41,13 +41,13 @@ static u32 g_green_lost[2];
 static u32 g_red_lost[2];
 
 static s32 g_light_times_4[256];           // the level of each brightness, times four; nothing reads it
-static u32 g_blue_16_table[768 + 4];       // for -256 to 511, cut to 0 to 255: a part of a 16-bit pixel in its place
+static u32 g_blue_16_table[768 + 4];       // for -256 to 511, limited to 0 to 255: a part of a 16-bit pixel in its place
 static u32 g_green_16_table[768 + 4];      // g_blue_16 and the others, which the converters use, begin at entry 256 of these
 static u32 g_red_16_table[768];
 static u32 g_blue_16_twice[768 + 4];       // the same for two pixels; nothing reads these three
 static u32 g_green_16_twice[768 + 4];
 static u32 g_red_16_twice[768];
-static u32 g_parts_32[768];                // for -256 to 511: the number cut to 0 to 255
+static u32 g_parts_32[768];                // for -256 to 511: the number, limited to 0 to 255
 static u32 g_gray_16_twice[256];           // two gray pixels of 16 bits; nothing reads it
 
 // The level of a brightness: the brightness of a movie lies between 16 (black) and 235 (white). As in the original the factor
@@ -73,8 +73,9 @@ static void test_time_stamp(void)
 
 // Sets where the parts of a 16-bit pixel stand and how many bits they lose, and the numbers for gray with MMX, each as two words
 // of 16 bits:
-//   scale        the upper half of its product with (brightness - 16) is the level, 0 to 31, or 0 to 15 if a part has only 4 bits
-//   top          7fffh less the highest level: added and subtracted again with saturation it cuts the level to that range
+//   scale        the upper half of its product with (brightness - 16) is the level: 31 for white (235), or 15 if a part has only 4
+//                bits, and more for a higher brightness
+//   top          7fffh less the highest level: added and subtracted again with saturation it limits the level to that
 //   gray_to_16   the product with it puts the level into all three parts; 0421h for example has the bits 0, 5 and 10
 #define FORMAT(blue_lost, green_lost, green_at, red_lost, red_at, gray_to_16, scale, top) \
 	g_blue_lost[0] = blue_lost; \
@@ -90,14 +91,25 @@ static void test_time_stamp(void)
 	g_mmx_gray_to_16[0] = gray_to_16; \
 	g_mmx_gray_to_16[1] = gray_to_16;
 
+#define k_in_both_halves 0x10001          // times this: a number of 16 bits stands in both halves of 32 bits
+
 // sets all 256 entries of a table; `value` may contain i
 #define FILL(table, value) \
 	for (i = 0; i < 256; i++) \
 		(table)[i] = value;
 
+// Fills a table for a part of a pixel, for the numbers from -256 to 511: 0 for those below 0, `value` for 0 to 255, and `most` for
+// those above, which the variable `white` keeps.
+#define FILL_PART(table, value, white, most) \
+	FILL(table, 0) \
+	FILL((table) + 256, value) \
+	white = most; \
+	FILL((table) + 512, white)
+
 // Fills the tables that the converters for the pixel format `surface` (k_surface_...) need, if they are not filled already. Any
 // number that is not a format with 16 bits means the tables for 32 bits. As in the original the table of gray 16-bit pixels is
-// only filled the first time, for the format of that time, and its brightest entries are 255 instead of white.
+// only filled the first time, for the format of that time, even if that has 32 bits, and its brightest entries are 255 instead of
+// white.
 // @retail 0x3eab30
 void __stdcall convert_set_surface(u32 surface)
 {
@@ -105,7 +117,7 @@ void __stdcall convert_set_surface(u32 surface)
 
 	if (g_has_time_stamp == 0)
 		test_time_stamp();
-	// the parts of a pixel; the formats with 32 bits lose nothing
+	// where the parts of a 16-bit pixel stand; those of 32 bits lose nothing
 	switch (surface)
 	{
 	case k_surface_5551:
@@ -133,13 +145,14 @@ void __stdcall convert_set_surface(u32 surface)
 		g_red_place[0] = 0;
 		break;
 	}
-	// the tables of the parts: anew for each other format with 16 bits, only once for 32 bits
+	// the tables of the parts: for 16 bits whenever the format is another one than the last time, for 32 bits only once
 	if (g_blue_lost[0] != 0)
 	{
 		if (g_table_surface != surface)
 		{
 			if (g_table_surface == -1)
 			{
+				// the levels, which nothing reads
 				for (i = 0; i <= 16; i++)
 					g_light_times_4[i] = 0;
 				for (i = 17; i <= 234; i++)
@@ -147,30 +160,15 @@ void __stdcall convert_set_surface(u32 surface)
 				for (i = 235; i < 256; i++)
 					g_light_times_4[i] = 255 * 4;
 			}
-			FILL(g_blue_16_table, 0)
-			FILL(g_blue_16_table + 256, i >> g_blue_lost[0])
-			blue = (1 << (8 - g_blue_lost[0])) - 1;
-			FILL(g_blue_16_table + 512, blue)
-			FILL(g_green_16_table, 0)
-			FILL(g_green_16_table + 256, (i >> g_green_lost[0]) << g_green_place[0])
-			green = ((1 << (8 - g_green_lost[0])) - 1) << g_green_place[0];
-			FILL(g_green_16_table + 512, green)
-			FILL(g_red_16_table, 0)
-			FILL(g_red_16_table + 256, (i >> g_red_lost[0]) << g_red_place[0])
-			red = ((1 << (8 - g_red_lost[0])) - 1) << g_red_place[0];
-			FILL(g_red_16_table + 512, red)
-			FILL(g_blue_16_twice, 0)
-			FILL(g_blue_16_twice + 256, (i >> g_blue_lost[0]) * 0x10001)
-			blue *= 0x10001;
-			FILL(g_blue_16_twice + 512, blue)
-			FILL(g_green_16_twice, 0)
-			FILL(g_green_16_twice + 256, ((i >> g_green_lost[0]) << g_green_place[0]) * 0x10001)
-			green *= 0x10001;
-			FILL(g_green_16_twice + 512, green)
-			FILL(g_red_16_twice, 0)
-			FILL(g_red_16_twice + 256, ((i >> g_red_lost[0]) << g_red_place[0]) * 0x10001)
-			red *= 0x10001;
-			FILL(g_red_16_twice + 512, red)
+			// single pixels, then two pixels at once
+			FILL_PART(g_blue_16_table, i >> g_blue_lost[0], blue, (1 << (8 - g_blue_lost[0])) - 1)
+			FILL_PART(g_green_16_table, (i >> g_green_lost[0]) << g_green_place[0], green,
+				((1 << (8 - g_green_lost[0])) - 1) << g_green_place[0])
+			FILL_PART(g_red_16_table, (i >> g_red_lost[0]) << g_red_place[0], red,
+				((1 << (8 - g_red_lost[0])) - 1) << g_red_place[0])
+			FILL_PART(g_blue_16_twice, (i >> g_blue_lost[0]) * k_in_both_halves, blue, blue * k_in_both_halves)
+			FILL_PART(g_green_16_twice, ((i >> g_green_lost[0]) << g_green_place[0]) * k_in_both_halves, green, green * k_in_both_halves)
+			FILL_PART(g_red_16_twice, ((i >> g_red_lost[0]) << g_red_place[0]) * k_in_both_halves, red, red * k_in_both_halves)
 			g_table_surface = surface;
 		}
 	}
@@ -190,7 +188,7 @@ void __stdcall convert_set_surface(u32 surface)
 			g_tables_32_filled = 1;
 		}
 	}
-	// the tables that do not depend on the format, except that of gray 16-bit pixels
+	// only the first time: the color differences, which are the same for all formats, and the gray 16-bit pixels, which are not
 	if (!g_difference_tables_filled)
 	{
 		// what a color difference adds: -0.81 of V and -0.39 of U to green, 1.59 of V to red, 2.02 of U to blue
@@ -198,10 +196,11 @@ void __stdcall convert_set_surface(u32 surface)
 		FILL(TABLE(_table_u_green), (128 - i) * 12804 / 32768)
 		FILL(TABLE(_table_v_red), (i - 128) * 52253 / 32768)
 		FILL(TABLE(_table_u_blue), (i - 128) * 66084 / 32768)
-		FILL(TABLE(_table_mmx_v_green), (TABLE(_table_v_green)[i] & 0xffff) * 0x10001)
-		FILL(TABLE(_table_mmx_u_green), (TABLE(_table_u_green)[i] & 0xffff) * 0x10001)
-		FILL(TABLE(_table_mmx_v_red), (TABLE(_table_v_red)[i] & 0xffff) * 0x10001)
-		FILL(TABLE(_table_mmx_u_blue), (TABLE(_table_u_blue)[i] & 0xffff) * 0x10001)
+		FILL(TABLE(_table_mmx_v_green), (TABLE(_table_v_green)[i] & 0xffff) * k_in_both_halves)
+		FILL(TABLE(_table_mmx_u_green), (TABLE(_table_u_green)[i] & 0xffff) * k_in_both_halves)
+		FILL(TABLE(_table_mmx_v_red), (TABLE(_table_v_red)[i] & 0xffff) * k_in_both_halves)
+		FILL(TABLE(_table_mmx_u_blue), (TABLE(_table_u_blue)[i] & 0xffff) * k_in_both_halves)
+		// the gray 16-bit pixels
 		for (i = 0; i <= 16; i++)
 			g_gray_16[i] = 0;
 		for (i = 17; i <= 234; i++)

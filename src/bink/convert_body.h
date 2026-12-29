@@ -1,7 +1,8 @@
 // The common source of the converters. A converter copies one row of the picture, or two rows at once, which share their row
 // of U and V; it can double the picture in width, in height, or both, and it can leave the colors out. Each pixel format has a
 // source file of its own, which defines the macros below, includes this file and makes its converters from the macros at the end.
-// They and the format's MMX functions stand in its s_converter, from which convert.c chooses. These macros are to be defined:
+// They and the format's MMX functions stand in its s_converter, from which convert.c chooses. Only YUY2 is different: there two
+// pixels are written as one number, so it defines nothing but PIXEL and has loops of its own. The macros to be defined:
 //
 //   PIXEL                          type of a pixel in the surface
 //   GRAY(from, alpha)              the pixel of a picture without colors; moves `from` on
@@ -16,7 +17,8 @@
 #include "bink_lib.h"
 #include "layout_checks.h"
 
-// ---- where the converters read and write; every converter leaves the pointers behind its last pixel
+// ---- where the converters read and write. A converter leaves the pointers of what it uses behind its last pixel: without colors
+//      those of U and V stay, and those of the transparency if it drops that (rgba5551_odd_mmx leaves them in a wrong place)
 
 typedef struct s_convert_place     // 0x28 bytes
 {
@@ -62,9 +64,9 @@ extern s32 g_v_red[256];
 
 // ---- the converters of a format
 
-// The slow converters, in C: one or two rows of `count` pixels. `x` is the column of the first pixel in the picture; the colors move
-// on behind each pixel with an odd column. The converter of two rows returns the column behind the last pixel; its `count` must
-// not be 0.
+// The slow converters, in C: one or two rows of `count` pixels. `x` is the column of the first pixel in the picture; those with
+// colors go on to the next U and V behind each pixel with an odd column. The converter of two rows returns the column behind the
+// last pixel; its `count` must not be 0.
 typedef void (*convert_row)(u32 x, u32 count);
 typedef u32 (*convert_rows)(u32 count, u32 x);
 

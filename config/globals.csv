@@ -687,7 +687,7 @@ address,name,what it holds
 466d80,g_mmx_gray_to_32_2,the same again
 466d98,g_mmx_black,four times 16: the darkest brightness
 466da0,g_mmx_scale,four times 1.164 (255 / 219); 14 bits behind the point
-466da8,g_mmx_top,four times 7f00h: added and subtracted with saturation it cuts to 0..255
+466da8,g_mmx_top,four times 7f00h: added and subtracted with saturation it limits to 0..255
 466db0,g_mmx_gray_to_16,four times the number that puts a level into red; green and blue of a 16-bit pixel
 466db8,g_mmx_scale_16,four times the factor that makes a level of 4 or 5 bits from the brightness
 466dc0,g_mmx_top_16,like mmx_top for the largest such level
@@ -1450,7 +1450,7 @@ address,name,what it holds
 573380,g_red_16,red of a 16-bit pixel for -256..511
 573b90,g_alpha_4444,transparency in the upper 4 bits of a pixel. Nothing in the executable fills it; so it is 0
 573fa0,g_light_32,for each brightness its place in parts_32
-5743b0,g_parts_32,a part of a 32-bit pixel for -256..511: cut to 0..255
+5743b0,g_parts_32,a part of a 32-bit pixel for -256..511: limited to 0..255
 574fc0,g_blue_16_twice,like blue_16_table for two pixels. Nothing reads it
 575bd0,g_green_16_twice,like green_16_table for two pixels. Nothing reads it
 5767e0,g_red_16_twice,like red_16_table for two pixels. Nothing reads it

@@ -254,12 +254,24 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 	value = (in)[at]; \
 	value = (((((second_byte << 8) | second_byte) << 8) | value) << 8) | value
 
-// writes two pixels, each as a square of four, to `line` and `line_2`; n = 0 to 3 is their place in the row
+// For enlarged blocks: writes two pixels, each as a square of four, to `line` and `line_2`; n = 0 to 3 is their place in the row.
+// The two pixels are given together, or are read one by one from `in`, or are two bits of a pattern of two colors.
+#define PUT_IN_BOTH_LINES(n) \
+	((u32 *)line)[n] = value; \
+	((u32 *)line_2)[n] = value
+
 #define PUT_SQUARES(n, two_pixels) \
 	value = two_pixels; \
 	value = TWICE(value); \
-	((u32 *)line)[n] = value; \
-	((u32 *)line_2)[n] = value
+	PUT_IN_BOTH_LINES(n)
+
+#define PUT_SQUARES_BY_BYTES(n, in) \
+	GET_TWICE(value, in, (n) * 2); \
+	PUT_IN_BOTH_LINES(n)
+
+#define PUT_PATTERN_SQUARES(n, two_bits) \
+	value = (g_second_color_masks_wide[two_bits] & second) | (g_first_color_masks_wide[two_bits] & first); \
+	PUT_IN_BOTH_LINES(n)
 
 // one pixel becomes four
 #define FOUR_TIMES(value) \
@@ -323,9 +335,9 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 // Decodes one plane of `width` x `height` pixels, block by block, into the new picture at `to_start`; `from_start` is the same
 // plane of the last picture. Sets the mask for each block that changes. A place of the mask covers 16x16 pixels of the picture:
 // that is 2x2 blocks if `step` is 1 (brightness and transparency), and one block if it is 2 (a color plane).
-// `unchanged_out` gets the number of blocks of 8x8 that did not change and whose place in the mask was not marked at that
-// moment. Returns the end of the plane's data. As in the original nothing checks the data: runs, motion and lists can lead out
-// of their memory.
+// `unchanged_out` gets the number of blocks of the type k_block_same whose place in the mask was not marked when they were
+// decoded. Returns the end of the plane's data. As in the original nothing checks the data: runs, motion and lists can lead out of
+// their memory.
 // @retail 0x3e6ae0
 static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start, u32 width, u32 height, u32 pitch, u32 step,
 	void *const *lists, const u8 *data, u32 flags, u32 *unchanged_out)
@@ -336,7 +348,8 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 	u8 pixels[64];
 	s_bits stream;
 	read_colors read_color_row;
-	u32 row_end, mask_pitch, x, y, left, unchanged, value;
+	u32 row_end, mask_pitch, y, left, unchanged, value;
+	u32 column;          // in units of 8 pixels of the picture: two for each place of the mask
 	s32 j, count;
 	const u8 *moved, *from;
 	u8 *to, *mask;
@@ -345,7 +358,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 	to = to_start;
 	mask = mask_start;
 	from = from_start;
-	x = 0;
+	column = 0;
 	mask_pitch = pitch / (16 / step);
 	BITS_START(stream, data);
 	unchanged = 0;
@@ -361,7 +374,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 	start_list(&motion_y, width, 1, 5, 1 << 4, lists[_list_motion_y]);
 	start_list(&first_values, width, 1, 11, 0, lists[_list_first_values]);
 	start_list(&first_differences, width, 1, 11, 1 << 10, lists[_list_first_differences]);
-	start_list(&runs, width, 48, 4, 0, lists[_list_runs]);
+	start_list(&runs, width, k_most_runs, 4, 0, lists[_list_runs]);
 	READ_TABLE(types);
 	READ_TABLE(doubled_types);
 	list_read_color_symbols(&colors, &stream, &color_tables);
@@ -369,6 +382,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 	READ_TABLE(motion_x);
 	READ_TABLE(motion_y);
 	READ_TABLE(runs);
+	// for each row of blocks: more values for the lists that are used up, then the blocks one by one
 	for (y = 0; y < height; y += 8)
 	{
 		list_read_types(&types, &stream);
@@ -387,12 +401,13 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 			case k_block_same:
 				moved = from;
 				copy_block(to, moved, pitch);
-				if (mask[x >> 1] == 0)
+				if (mask[column >> 1] == 0)
 					unchanged++;
 				break;
 			case k_block_doubled:
-				// it covers two blocks in this row and two in the next. All of it is written in the first row; in the second
-				// one, where the list has this type once more, it is only passed over
+				// It covers two blocks in this row and two in the next. All of it is written in the first row; in the second
+				// one, where the list has this type once more, it is only passed over. Either way both of its blocks in this
+				// row are marked, and the first is passed over here, the second behind the switch like any other block
 				if (!(y & 8))
 				{
 					switch (*doubled_types.read++)
@@ -460,18 +475,10 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 						for (j = 0; j < 8; j++)
 						{
 							bits = *patterns.read++;
-							value = (g_second_color_masks_wide[bits & 3] & second) | (g_first_color_masks_wide[bits & 3] & first);
-							((u32 *)line)[0] = value;
-							((u32 *)line_2)[0] = value;
-							value = (g_second_color_masks_wide[(bits >> 2) & 3] & second) | (g_first_color_masks_wide[(bits >> 2) & 3] & first);
-							((u32 *)line)[1] = value;
-							((u32 *)line_2)[1] = value;
-							value = (g_second_color_masks_wide[(bits >> 4) & 3] & second) | (g_first_color_masks_wide[(bits >> 4) & 3] & first);
-							((u32 *)line)[2] = value;
-							((u32 *)line_2)[2] = value;
-							value = (g_second_color_masks_wide[bits >> 6] & second) | (g_first_color_masks_wide[bits >> 6] & first);
-							((u32 *)line)[3] = value;
-							((u32 *)line_2)[3] = value;
+							PUT_PATTERN_SQUARES(0, bits & 3);
+							PUT_PATTERN_SQUARES(1, (bits >> 2) & 3);
+							PUT_PATTERN_SQUARES(2, (bits >> 4) & 3);
+							PUT_PATTERN_SQUARES(3, bits >> 6);
 							line = line_2 + pitch;
 							line_2 = line + pitch;
 						}
@@ -488,18 +495,10 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 						{
 							for (j = 0; j < 8; j++)
 							{
-								GET_TWICE(value, colors.read, 0);
-								((u32 *)line)[0] = value;
-								((u32 *)line_2)[0] = value;
-								GET_TWICE(value, colors.read, 2);
-								((u32 *)line)[1] = value;
-								((u32 *)line_2)[1] = value;
-								GET_TWICE(value, colors.read, 4);
-								((u32 *)line)[2] = value;
-								((u32 *)line_2)[2] = value;
-								GET_TWICE(value, colors.read, 6);
-								((u32 *)line)[3] = value;
-								((u32 *)line_2)[3] = value;
+								PUT_SQUARES_BY_BYTES(0, colors.read);
+								PUT_SQUARES_BY_BYTES(1, colors.read);
+								PUT_SQUARES_BY_BYTES(2, colors.read);
+								PUT_SQUARES_BY_BYTES(3, colors.read);
 								colors.read += 8;
 								line += pitch * 2;
 								line_2 += pitch * 2;
@@ -525,12 +524,12 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				to += 8;
 				from += 8;
 				left -= 8;
-				mask[x >> 1] = 1;
-				x += step;
-				mask[x >> 1] = 1;
+				mask[column >> 1] = 1;
+				column += step;
+				mask[column >> 1] = 1;
 				break;
 			case k_block_moved:
-				mask[x >> 1] = 1;
+				mask[column >> 1] = 1;
 				moved = MOVED(from);
 				copy_block(to, moved, pitch);
 				break;
@@ -542,21 +541,21 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				BITS_LOAD(&stream);
 				BITS_GET(value, u32, 4, 15);
 				order = g_pixel_orders[value];
-				mask[x >> 1] = 1;
+				mask[column >> 1] = 1;
 				READ_RUNS;
 				PUT_PIXELS(to, pitch);
 				BITS_STORE(&stream);
 				break;
 			}
 			case k_block_moved_changed:
-				mask[x >> 1] = 1;
+				mask[column >> 1] = 1;
 				moved = MOVED(from);
 				GET_PIXELS(moved, pitch);
 				BITS_GET_FROM(stream, value, u32, 7, 127);
 				block_add_differences(to, pitch, &stream, value, pixels);
 				break;
 			case k_block_transformed:
-				mask[x >> 1] = 1;
+				mask[column >> 1] = 1;
 				READ_COEFFICIENTS(first_values);
 				block_transform(to, pitch, block, value);
 				break;
@@ -565,7 +564,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				u8 *line, *line_2;
 
 				value = *colors.read++;
-				mask[x >> 1] = 1;
+				mask[column >> 1] = 1;
 				FOUR_TIMES(value);
 				line = to;
 				line_2 = line + pitch;
@@ -587,7 +586,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				break;
 			}
 			case k_block_moved_transformed:
-				mask[x >> 1] = 1;
+				mask[column >> 1] = 1;
 				moved = MOVED(from);
 				GET_PIXELS(moved, pitch);
 				READ_COEFFICIENTS(first_differences);
@@ -600,7 +599,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 
 				first = *colors.read++;
 				second = *colors.read++;
-				mask[x >> 1] = 1;
+				mask[column >> 1] = 1;
 				FOUR_TIMES(first);
 				FOUR_TIMES(second);
 				line = to;
@@ -612,12 +611,12 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				break;
 			}
 			case k_block_raw:
-				mask[x >> 1] = 1;
+				mask[column >> 1] = 1;
 				PUT_BLOCK(to, colors.read, pitch);
 				colors.read += 64;
 				break;
 			}
-			x += step;
+			column += step;
 			to += 8;
 			from += 8;
 		}
@@ -629,7 +628,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 		}
 		else
 			mask += mask_pitch;
-		x = 0;
+		column = 0;
 		to += row_end;
 		from += row_end;
 	}

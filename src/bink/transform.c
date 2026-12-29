@@ -18,13 +18,17 @@ extern const s32 g_transform_factors_moved[][64];
 #define k_1_0824 2217
 #define k_minus_2_6131 (-5352)
 
-// One transform of 8 values, t0 to t7. EVEN and ODD leave eight intermediate values there; the results are the four sums
-// t0 + t7, t1 + t6, t2 + t5, t3 - t4 for the places 0 to 3, and t3 + t4, t2 - t5, t1 - t6, t0 - t7 for the places 4 to 7.
+// One transform of 8 values: EVEN takes the values 0, 2, 4, 6 from t0 to t3, ODD the values 1, 3, 5, 7 from t4 to t7. They leave
+// eight intermediate values there; the results for the places 0 to 7 are t0 + t7, t1 + t6, t2 + t5, t3 - t4, t3 + t4, t2 - t5,
+// t1 - t6 and t0 - t7.
 #define EVEN \
 	t10 = t0 + t2; \
 	t11 = t0 - t2; \
 	t13 = t1 + t3; \
 	t12 = TIMES(t1 - t3, k_1_4142) - t13; \
+	EVEN_TAIL
+
+#define EVEN_TAIL \
 	t0 = t10 + t13; \
 	t3 = t10 - t13; \
 	t1 = t11 + t12; \
@@ -104,17 +108,14 @@ extern const s32 g_transform_factors_moved[][64];
 	t11 = from[0] - from[4]; \
 	t13 = from[2] + from[6]; \
 	t12 = TIMES(from[2] - from[6], k_1_4142) - t13; \
-	t0 = t10 + t13; \
-	t3 = t10 - t13; \
-	t1 = t11 + t12; \
-	t2 = t11 - t12; \
+	EVEN_TAIL \
 	z13 = from[5] + from[3]; \
 	z10 = from[5] - from[3]; \
 	z11 = from[1] + from[7]; \
 	z12 = from[1] - from[7]; \
 	ODD_TAIL
 
-// a result has 8 bits behind the point
+// a pixel from a result, which has 8 bits behind the point: rounded to the nearest number, a half down
 #define PIXEL(value) (((value) + 127) >> 8)
 
 // the local variables of the macros above
@@ -130,7 +131,8 @@ extern const s32 g_transform_factors_moved[][64];
 	s32 z5, z10, z11, z12, z13;
 
 // Transforms the block of coefficients `in` back and writes 8x8 pixels to `out`; `pitch` is the number of bytes from row to row.
-// `table` has a factor for each coefficient. As in the original a result outside of 0..255 is not cut.
+// `table` has a factor for each coefficient. As in the original a result outside of 0..255 is not limited: its lowest 8 bits are
+// written.
 // @retail 0x3eb3a0
 static void transform_block(u8 *out, u32 pitch, const s16 *in, const s32 *table)
 {
@@ -159,7 +161,8 @@ static void transform_block(u8 *out, u32 pitch, const s16 *in, const s32 *table)
 #define TWICE(value) ((value) | ((value) << 8))
 #define TWO_PIXELS(a, b) ((u8)PIXEL(a) | ((u8)PIXEL(b) << 16))
 
-// The same, but writes each pixel four times, as a square: 16x16 pixels.
+// Transforms the block of coefficients `in` back and writes each of the 8x8 pixels as a square of four: 16x16 pixels. The parameters
+// are those of transform_block.
 // @retail 0x3eb6d0
 static void transform_block_doubled(u8 *out, u32 pitch, const s16 *in, const s32 *table)
 {
@@ -214,7 +217,7 @@ void __stdcall block_transform_doubled(u8 *out, u32 pitch, const s16 *in, u32 st
 }
 
 // Transforms a block of coefficients back, and writes its sums with the 8x8 pixels `old`, which stand one behind the other. As in
-// the original a sum outside of 0..255 is not cut.
+// the original a sum outside of 0..255 is not limited: its lowest 8 bits are written.
 // @retail 0x3ebad0
 void __stdcall block_transform_add(u8 *out, u32 pitch, const s16 *in, u32 step, const u8 *old)
 {

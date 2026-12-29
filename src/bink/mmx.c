@@ -35,7 +35,7 @@ void __cdecl movie_choose_mmx(u32 flags)
 			je no_mmx
 			mov [found], 1
 			pop ebx
-		no_mmx:                      ; as in the original ebx stays on the stack on this way; that does no harm, the frame is cleaned up
+		no_mmx:                      ; as in the original ebx is still on the stack if a jump leads here; the end of the function clears it
 		}
 		g_processor_has_mmx = found;
 	}

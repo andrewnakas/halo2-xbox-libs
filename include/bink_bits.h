@@ -76,9 +76,6 @@ CHECK_SIZE(s_bits, 0x10);
 		value = next & 1; \
 	}
 
-// the next `count` bits without using them; what stands above them is not cut off
-#define BITS_LOOK(count) (left >= (count) ? bits : (*from << left) | bits)
-
 // passes over `count` bits
 #define BITS_SKIP(count) \
 	if (left >= (count)) \

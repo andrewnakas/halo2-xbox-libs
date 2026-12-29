@@ -12,7 +12,6 @@
 #include "bink_bits.h"
 #include "layout_checks.h"
 
-void *__cdecl memcpy(void *, const void *, unsigned int);
 void *__cdecl memset(void *, int, unsigned int);
 
 // The code tables. The index is the next bits of the stream, as many as the longest code has; an entry says how many of them the
@@ -83,7 +82,8 @@ static u32 symbols_merge(u8 *out, u32 bits, const u8 *a, const u8 *b, u32 count)
 	return used;
 }
 
-// Merges two lists with bits of the stream; it can take up to `bit_count`, which is 2 * count - 1.
+// Merges two lists with bits of the stream. It looks at the next `bit_count` bits, 2 * count - 1, the most that a merge can take,
+// and then passes over those that were used.
 #define MERGE(out, a, b, count, bit_count, mask) \
 	if (left >= (bit_count)) \
 		value = bits & (mask); \
@@ -258,6 +258,15 @@ typedef void (__cdecl *read_colors)(s_list *list, s_bits *stream, s_color_tables
 		} \
 	}
 
+// reads the sign of a number, one bit into `sign`; a number that is 0 has none
+#define READ_SIGN(number, sign) \
+	if (number) \
+	{ \
+		BITS_GET_1(sign); \
+		if (sign) \
+			number = -number; \
+	}
+
 // a list that says "0 values" has none for the rest of the plane: `read` is behind `end` now and never meets it again
 #define LIST_ENDS(list) \
 	(list)->read = (list)->data + 4; \
@@ -354,8 +363,10 @@ static void list_read_types(s_list *list, s_bits *stream)
 	BITS_STORE(stream);
 }
 
-// Reads colors; `convert` changes each one for the version of the movie. If a bit says that all are the same, only one is read: as
-// in the original `count` then becomes -20 - count, so that the loop ends at once, and is computed back behind it.
+// Reads colors; `convert` changes each one for the version of the movie. If a bit says that all are the same, only one is read, and
+// then repeated: as in the original `count` becomes -k_same_mark - count, so that the loop ends after one pass, which makes it one
+// less; behind the loop the number of colors is computed back from it.
+#define k_same_mark 20
 #define READ_COLORS(convert) \
 	s32 count; \
 	u32 value, table_bits, last; \
@@ -378,7 +389,7 @@ static void list_read_types(s_list *list, s_bits *stream)
 		last = tables->last; \
 		BITS_GET_1(value); \
 		if (value) \
-			count = -20 - count; \
+			count = -k_same_mark - count; \
 		do \
 		{ \
 			count--; \
@@ -389,8 +400,8 @@ static void list_read_types(s_list *list, s_bits *stream)
 			convert; \
 			*out++ = color; \
 		} while (count > 0); \
-		if (count < -22) \
-			memset(list->data, list->data[0], -21 - count); \
+		if (count < -k_same_mark - 2)          /* more than one color */ \
+			memset(list->data, list->data[0], -k_same_mark - 1 - count); \
 		tables->last = last; \
 	} \
 	else \
@@ -520,24 +531,14 @@ static void list_read_motion(s_list *list, s_bits *stream)
 			{
 				count--;
 				BITS_SYMBOL(motion, table, table_bits, list->symbols);
-				if (motion)
-				{
-					BITS_GET_1(value);
-					if (value)
-						motion = -motion;
-				}
+				READ_SIGN(motion, value)
 				*out++ = motion;
 			} while (count != 0);
 		}
 		else
 		{
 			BITS_GET(motion, s8, 4, 15);
-			if (motion)
-			{
-				BITS_GET_1(value);
-				if (value)
-					motion = -motion;
-			}
+			READ_SIGN(motion, value)
 			memset(list->data, motion, count);
 		}
 	}
@@ -569,9 +570,10 @@ static __inline void fill_16(void *to, u16 value, u32 bytes)
 	}
 }
 
-// Reads the first coefficients of transformed blocks, 16 bits each. The first of them is packed as it is, with list->bits bits.
-// Each other one is packed as its difference to the one before. Up to 8 differences in a row take the same number of bits, and
-// one more for the sign if they are not 0; with 0 bits the coefficients stay the same.
+// Reads the first coefficients of transformed blocks, 16 bits each. The first of them is packed as it is, with list->bits bits; if
+// one of these is a sign, it comes last, and is left out for 0. Each other one is packed as its difference to the one before. Up
+// to 8 differences in a row take the same number of bits, and one more for the sign if they are not 0; with 0 bits the
+// coefficients stay the same.
 // @retail 0x3e6720
 static void list_read_first_values(s_list *list, s_bits *stream)
 {
@@ -590,12 +592,7 @@ static void list_read_first_values(s_list *list, s_bits *stream)
 		if (list->sign_bit)
 		{
 			BITS_GET(value, s16, list->bits - 1, BITS_MASK(list->bits - 1));
-			if (value)
-			{
-				BITS_GET_1(sign);
-				if (sign)
-					value = -value;
-			}
+			READ_SIGN(value, sign)
 		}
 		else
 		{
@@ -616,12 +613,7 @@ static void list_read_first_values(s_list *list, s_bits *stream)
 				for (i = group; i != 0; i--)
 				{
 					BITS_GET(difference, s16, size, BITS_MASK(size));
-					if (difference)
-					{
-						BITS_GET_1(sign);
-						if (sign)
-							difference = -difference;
-					}
+					READ_SIGN(difference, sign)
 					value += difference;
 					*out++ = value;
 				}
@@ -642,9 +634,10 @@ static void list_read_first_values(s_list *list, s_bits *stream)
 }
 
 #define k_list_extra 512             // so many values more than a row of blocks can use fit into a list
+#define k_most_runs 48               // the room for lengths of runs for each block of a row
 
 // the bytes of a list whose values for a row of blocks take `bits` bits, with room for k_list_extra more; a multiple of 4
-#define LIST_SIZE(bits, value_size) (((bits) / 8 + k_list_extra * (value_size) + 3) & ~3)
+#define LIST_SIZE(bits, value_size) ROUND_UP((bits) / 8 + k_list_extra * (value_size), 4)
 
 // Sets `sizes` to the number of bytes that each of the nine lists (e_list) needs for a plane that is `width` pixels wide.
 // @retail 0x3e6a40
@@ -661,5 +654,5 @@ void __stdcall list_get_sizes(u32 *sizes, u32 width)
 	sizes[_list_motion_y] = LIST_SIZE(byte_bits, 1);
 	sizes[_list_first_values] = LIST_SIZE(blocks * 16, 2);
 	sizes[_list_first_differences] = LIST_SIZE(blocks * 16, 2);
-	sizes[_list_runs] = LIST_SIZE(byte_bits * 48, 1);
+	sizes[_list_runs] = LIST_SIZE(byte_bits * k_most_runs, 1);
 }

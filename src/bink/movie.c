@@ -10,7 +10,7 @@
 void *__cdecl memcpy(void *, const void *, unsigned int);
 void *__cdecl memset(void *, int, unsigned int);
 
-// The start of a file. Behind it follow four lists: for each track the size that its ring of decoded sound should have
+// The start of a file. Behind it follow four tables: for each track the size that its ring of decoded sound should have
 // (movie->track_sizes), for each its type, for each its id, and the offsets of all frames with one more, the end of the last.
 typedef struct s_file_header       // 0x2c bytes
 {
@@ -40,6 +40,7 @@ CHECK_SIZE(s_file_header, 0x2c);
 #define k_silence_time 750                   // ms: so much decoded sound or silence lies in the ring before the sound starts anew
 #define k_most_late_count 3                  // so many late pictures in a row are left out; the next one is copied, late or not
 #define k_sound_restart_time (5 * 60 * 1000) // ms after which a movie that begins anew starts its sound anew too
+#define k_ring_unit 256                      // bytes; the ring of decoded sound is a multiple of this
 
 static char g_movie_error[256];              // text of the last error
 
@@ -68,7 +69,10 @@ static open_file g_next_open_file;           // k_movie_own_files
 // how full the ring of the file is, compared with what it can hold now; with nothing to hold it is full
 #define RING_PERCENT(movie) (((movie)->io.used + 1) * 100 / ((movie)->io.capacity + 1))
 
-// (a * b) >> bits, with 64 bits between
+// what the file says about the playing track i: see TRACK_RATE and below it
+#define PLAYING_TYPE(i) (movie->track_types[movie->playing_tracks[i]])
+
+// Returns (a * b) >> bits, with 64 bits for the product.
 static __inline u32 scale_shift(u32 a, u32 b, u32 bits)
 {
 	__asm
@@ -174,9 +178,9 @@ static __inline u8 *copy_as_8_bits(const u16 *from, u8 *to, u32 size)
 	return to;
 }
 
-// Moves decoded sound of all tracks into the sound system, as much as it takes. A track with too little sound for a whole chunk
-// is passed over, except in the last 3/4 second of the movie. Does nothing if the feeder is at work with this movie, or if the
-// tracks are not all open yet.
+// Moves decoded sound of all tracks into the sound system, as much as it takes. A track waits until it has more than one chunk
+// of sound (wanted_size), except in the last 3/4 second of the movie. Does nothing if the feeder is at work with this movie, or
+// if the tracks are not all open yet.
 // @retail 0x3e0530
 static void movie_feed_sounds(s_movie *movie)
 {
@@ -295,10 +299,10 @@ static void movie_read_frame(s_movie *movie, u32 frame)
 	movie->frame = frame + 1;
 }
 
-// Finds out how many bytes the largest second of a movie takes, that is `second` frames in a row. Returns that number; `frame`
-// gets the first of these frames (0 is the first of the movie), `all_keys` whether all frames are key frames. For a movie that is
-// not longer than a second, the result is what a second takes on the average. As in the original the last second of the movie is
-// not looked at, and the numbers can be wrong by one, because the bits for key frames are still in the offsets.
+// Returns how many bytes the largest second of a movie takes: `second` frames in a row, the number of frames in a second. `frame`
+// gets the first of these frames (0 is the first of the movie), `all_keys` whether all frames of the movie are key frames. For a
+// movie that is not longer than a second, the result is what a second takes on the average. As in the original the last second is
+// not looked at, and each difference of two offsets can be wrong by one, because the bits for key frames are still in them.
 // @retail 0x3e0900
 static u32 find_largest_second(const u32 *offsets, s32 frames, s32 second, u32 *frame, s32 *all_keys)
 {
@@ -334,9 +338,9 @@ static u32 find_largest_second(const u32 *offsets, s32 frames, s32 second, u32 *
 #define MOVIE_OF_READ_JOB(j) ((s_movie *)((u8 *)(j) - offsetof(s_movie, io.job)))
 #define MOVIE_OF_FEED_JOB(j) ((s_movie *)((u8 *)(j) - offsetof(s_movie, feed_job)))
 
-// Returns how urgently the reader should read for this movie. While less than half of the ring is filled that is more than for
-// any fuller ring, and the more the emptier it is. Else the movie gets one turn in each round, the longer ago the last one was the
-// sooner; after that 0, not at all.
+// Returns how urgently the reader should read for this movie. A ring that is less than half full comes before all others, the
+// emptiest one first. A fuller one gets one turn in each round, first the movie whose last turn was the longest ago; after its turn
+// the result is 0, not at all.
 // @retail 0x3e09b0
 static u32 __stdcall reader_get_urgency(s_job *job, u32 round)
 {
@@ -357,8 +361,8 @@ static void __stdcall reader_run(s_job *job, u32 round)
 	MOVIE_OF_READ_JOB(job)->read_round = round;
 }
 
-// The next four are the functions in s_movie_io that keep the reader away from the file. If a movie has no reader there is nothing
-// to lock: its job has no mutex then.
+// The next four are the last functions in s_movie_io. movie_file.c calls them to keep the reader away from the file. If a movie has
+// no reader there is nothing to lock: its job has no mutex then.
 
 // Waits until nobody else works with the file of this movie, and locks it.
 // @retail 0x3e0a20
@@ -388,8 +392,8 @@ static void __stdcall reader_yield(s_movie_io *io)
 	worker_yield();
 }
 
-// Returns how urgently the feeder should feed the tracks of this movie. Each movie gets one turn in a round, the longer ago the
-// last one was the sooner; after that 0, not at all.
+// Returns how urgently the feeder should feed the tracks of this movie. Each movie gets one turn in a round, first the one whose
+// last turn was the longest ago; after its turn the result is 0, not at all.
 // @retail 0x3e0a90
 static u32 __stdcall feeder_get_urgency(s_job *job, u32 round)
 {
@@ -409,6 +413,227 @@ static void __stdcall feeder_run(s_job *job, u32 round)
 	movie->feed_round = round;
 }
 
+// ---- the steps of movie_open that have a function of their own, in the order in which they are taken
+
+// Sets how large the picture is on the surface: as the game wants it, else as the file says.
+static __forceinline void set_size(s_movie *movie, const s_file_header *header, u32 flags)
+{
+	if ((flags & k_movie_size) != k_size_as_it_is)
+	{
+		if (flags & k_movie_size)
+			movie->flags |= flags & k_movie_size;
+		else
+			movie->flags |= header->flags & k_movie_size;
+		switch (movie->flags & k_movie_size)
+		{
+		case k_size_high:
+		case k_size_high_gaps:
+			movie->height = header->height * 2;
+			break;
+		case k_size_wide:
+			movie->width = header->width * 2;
+			break;
+		case k_size_both:
+		case k_size_wide_gaps:
+			movie->width = header->width * 2;
+			movie->height = header->height * 2;
+			break;
+		}
+	}
+}
+
+// reserves the memory of a list, whose size stands where its address goes
+#define RESERVE_LIST(i) movie_memory_reserve(&movie->lists[i], (u32)movie->lists[i]);
+
+// Reserves the memory for the small tables of a movie, which are allocated together with it. A movie in the game's memory has the
+// tables of the file there already.
+static __forceinline void reserve_tables(s_movie *movie, u32 flags)
+{
+	movie_memory_reserve(&movie->mask, movie->mask_size + 16);
+	movie_memory_reserve(&movie->frame_times, movie->history_size * sizeof(u32));
+	movie_memory_reserve(&movie->sound_times, movie->history_size * sizeof(u32));
+	movie_memory_reserve(&movie->video_times, movie->history_size * sizeof(u32));
+	movie_memory_reserve(&movie->show_times, movie->history_size * sizeof(u32));
+	movie_memory_reserve(&movie->frame_read_times, movie->history_size * sizeof(u32));
+	movie_memory_reserve(&movie->idle_read_times, movie->history_size * sizeof(u32));
+	movie_memory_reserve(&movie->busy_read_times, movie->history_size * sizeof(u32));
+	// one track at least: the clock uses its frame_stretch
+	movie_memory_reserve(&movie->tracks, (g_next_track_count ? g_next_track_count : 1) * sizeof(s_track));
+	movie_memory_reserve(&movie->playing_tracks, g_next_track_count * sizeof(s32));
+	// the sizes of the nine lists stand where their addresses go
+	list_get_sizes((u32 *)movie->lists, movie->plane_width);
+	RESERVE_LIST(_list_types)
+	RESERVE_LIST(_list_doubled_types)
+	RESERVE_LIST(_list_colors)
+	RESERVE_LIST(_list_patterns)
+	RESERVE_LIST(_list_motion_x)
+	RESERVE_LIST(_list_motion_y)
+	RESERVE_LIST(_list_first_values)
+	RESERVE_LIST(_list_first_differences)
+	RESERVE_LIST(_list_runs)
+	if (!(flags & k_movie_in_memory))
+	{
+		movie_memory_reserve(&movie->offsets, (movie->offset_count + 1) * sizeof(u32));
+		movie_memory_reserve(&movie->track_sizes, movie->track_count * sizeof(u32));
+		movie_memory_reserve(&movie->track_types, movie->track_count * sizeof(u32));
+		movie_memory_reserve(&movie->track_ids, movie->track_count * sizeof(u32));
+	}
+}
+
+// Gets the four tables that stand behind the header. In the game's memory they are used where they are.
+static __forceinline void read_file_tables(s_movie *movie, const char *name, u32 in_memory)
+{
+	if (in_memory)
+	{
+		movie->track_sizes = (u32 *)(name + sizeof(s_file_header));
+		movie->track_types = (u32 *)(name + sizeof(s_file_header) + movie->track_count * sizeof(u32));
+		movie->track_ids = (u32 *)(name + sizeof(s_file_header) + movie->track_count * 2 * sizeof(u32));
+		movie->offsets = (u32 *)(name + sizeof(s_file_header) + movie->track_count * 3 * sizeof(u32));
+	}
+	else
+	{
+		movie->io.read_header(&movie->io, k_where_it_is, movie->track_sizes, movie->track_count * sizeof(u32));
+		movie->io.read_header(&movie->io, k_where_it_is, movie->track_types, movie->track_count * sizeof(u32));
+		movie->io.read_header(&movie->io, k_where_it_is, movie->track_ids, movie->track_count * sizeof(u32));
+		movie->io.read_header(&movie->io, k_where_it_is, movie->offsets, (movie->offset_count + 1) * sizeof(u32));
+	}
+}
+
+// Reserves the memory for the transparency and for the second picture. The second ones are only needed for frames that build on the
+// one before, so not if all frames are key frames.
+static __forceinline void reserve_pictures(s_movie *movie, s32 all_keys)
+{
+	if (movie->flags & k_movie_alpha)
+	{
+		movie_memory_reserve(&movie->alphas[0], movie->plane_height * movie->plane_width);
+		if (!all_keys)
+			movie_memory_reserve(&movie->alphas[1], movie->plane_height * movie->plane_width);
+	}
+	if (!all_keys)
+		movie_memory_reserve(&movie->pictures[1], movie->plane_height * movie->plane_width + movie->color_height * movie->color_width * 2);
+}
+
+// Finds the tracks that shall play, in the order of their ids in g_next_track_ids, and notes their numbers in the file. The next
+// movie plays the track with the id 0 again.
+static __forceinline void choose_tracks(s_movie *movie)
+{
+	u32 wanted, track;
+
+	movie->playing_count = 0;
+	if (movie->track_count != 0 && g_next_track_count != 0)
+	{
+		for (wanted = 0; wanted < g_next_track_count; wanted++)
+		{
+			for (track = 0; (s32)track < movie->track_count; track++)
+			{
+				if (movie->track_ids[track] == g_next_track_ids[wanted])
+				{
+					movie->playing_tracks[movie->playing_count] = track;
+					movie->playing_count++;
+					break;
+				}
+			}
+		}
+	}
+	g_next_track_ids[0] = 0;
+	g_next_track_count = 1;
+}
+
+// Opens these tracks: the sound system, the ring of decoded sound, the decoder. One that cannot play is taken out of the list.
+// `local` has the same frame rates as `movie`; that they are read there is only for the compiler.
+static __forceinline void open_tracks(s_movie *movie, const s_movie *local)
+{
+	u32 i, rate;
+
+	for (i = 0; i < movie->playing_count;)
+	{
+		movie->tracks[i].data = 0;
+		if (PLAYING_TYPE(i) & k_track_playable)
+		{
+			if (g_sound_open == 0)
+				movie_set_sound_system(sound_output_system, 0);
+			if (g_sound_open != 0)
+			{
+				// at another frame rate than the file's the sound plays that much faster or slower
+				rate = TRACK_RATE(PLAYING_TYPE(i));
+				if (local->frame_rate != 0 && local->frame_rate_divisor != 0)
+					rate = (u32)((float)(s32)rate * (s32)local->file_rate_divisor * (s32)local->frame_rate
+						/ ((float)(s32)local->file_rate * (s32)local->frame_rate_divisor));
+				if (g_sound_open(&movie->tracks[i], rate, TRACK_BITS(PLAYING_TYPE(i)),
+					TRACK_CHANNELS(PLAYING_TYPE(i)), movie->flags, movie))
+				{
+					if (movie->tracks[i].size_mask == 0)
+						movie->tracks[i].size_mask = 0xffffffff;          // any size
+					movie->tracks[i].size = ROUND_UP(movie->track_sizes[movie->playing_tracks[i]], k_ring_unit);
+					movie->tracks[i].data = (u8 *)movie_allocate(movie, movie->tracks[i].size);
+					if (movie->tracks[i].data == 0)
+						movie->tracks[i].close(&movie->tracks[i]);
+					else
+					{
+						g_open_track_count++;
+						movie->tracks[i].to_8_bits = TRACK_BITS(PLAYING_TYPE(i)) == 8;
+						movie->tracks[i].data_end = movie->tracks[i].data + movie->tracks[i].size;
+						movie->tracks[i].write = movie->tracks[i].data;
+						movie->tracks[i].read = movie->tracks[i].data;
+						movie->tracks[i].silence_size = multiply_divide(rate * TRACK_CHANNELS(PLAYING_TYPE(i)) * 2,
+							k_silence_time - movie->tracks[i].latency, 1000) & ~3;
+						if (movie->tracks[i].silence_size > movie->tracks[i].size)
+							movie->tracks[i].silence_size = movie->tracks[i].size;
+						movie->tracks[i].decoder = track_decoder_open(TRACK_RATE(PLAYING_TYPE(i)),
+							TRACK_CHANNELS(PLAYING_TYPE(i)),
+							!(PLAYING_TYPE(i) & k_track_not_cosine) && (PLAYING_TYPE(i) & k_track_is_cosine));
+						movie->tracks[i].ending_frame = movie->frame_count - movie->file_rate * 3 / (movie->file_rate_divisor * 4);
+						movie->tracks[i].filled = 0;
+					}
+				}
+			}
+		}
+		if (movie->tracks[i].frame_stretch == 0)
+			movie->tracks[i].frame_stretch = k_normal_stretch;
+		if (movie->tracks[i].data == 0)
+		{
+			movie->playing_count--;
+			memcpy(&movie->playing_tracks[i], &movie->playing_tracks[i + 1], (movie->playing_count - i) * sizeof(s32));
+		}
+		else
+			i++;
+	}
+}
+
+// Gives the jobs of the movie to the two helper threads, which are made if they do not exist yet: to the feeder if a track plays
+// and the sound system wants it, to the reader if the file is read part by part. From then on the lock functions are there, too.
+static __forceinline void start_helpers(s_movie *movie)
+{
+	if (movie->playing_count != 0)
+	{
+		movie->sound_on = 1;
+		if (movie->tracks[0].no_feeder == 0)
+		{
+			if (g_feeder == 0)
+			{
+				g_feeder = worker_create(-13);          // about 13 times a second, with a priority below normal
+				worker_resume(g_feeder);
+			}
+			worker_add_job(g_feeder, &movie->feed_job, feeder_get_urgency, feeder_run);
+		}
+	}
+	if (!(movie->flags & k_movie_no_reader) && movie->preloaded == 0)
+	{
+		if (g_reader == 0)
+		{
+			g_reader = worker_create(5);          // 5 times a second
+			worker_resume(g_reader);
+		}
+		worker_add_job(g_reader, &movie->io.job, reader_get_urgency, reader_run);
+	}
+	movie->io.unlock = reader_unlock;
+	movie->io.lock = reader_lock;
+	movie->io.try_lock = reader_try_lock;
+	movie->io.yield = reader_yield;
+}
+
+// ----
+
 // Opens a movie and gets the data of its first frame. `name` is the file's name, or with a flag an open file or the movie
 // itself in memory, which must stay until movie_close. Returns 0 on failure and keeps a text that says why; a file that the game
 // had opened stays open then. A track that cannot be played is left out, and is no failure. As in the original some things are
@@ -420,7 +645,7 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 	s_movie local;
 	s_movie *movie;
 	open_file open = movie_file_open;
-	u32 in_memory, wanted, track, count, rate, size, slow_rate, i, plane_height;
+	u32 in_memory, size, slow_rate, plane_height;
 	s32 all_keys;
 
 	if (!(flags & k_movie_chosen_tracks))
@@ -459,14 +684,14 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 		goto failed;
 	}
 
-	// what the header says: the sizes of the picture and its planes, and how large it is shown
+	// what the header says: first the sizes of the picture and its planes
 	local.width = header.width;
 	local.height = header.height;
 	local.picture_width = header.width;
 	local.picture_height = header.height;
 	local.file_flags = header.flags;
-	local.color_width = ((header.width + 1) / 2 + 7) & ~7;
-	local.color_height = ((header.height + 1) / 2 + 7) & ~7;
+	local.color_width = ROUND_UP((header.width + 1) / 2, 8);
+	local.color_height = ROUND_UP((header.height + 1) / 2, 8);
 	local.plane_width = local.color_width * 2;
 	plane_height = local.color_height * 2;
 	local.plane_height = plane_height;
@@ -474,34 +699,15 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 	local.flags = ((header.flags & k_movie_gray) | flags) & ~k_movie_size;
 	if (!(header.flags & k_movie_alpha))
 		local.flags &= ~k_movie_alpha;
-	if ((flags & k_movie_size) != k_size_as_it_is)
-	{
-		if (flags & k_movie_size)
-			local.flags |= flags & k_movie_size;
-		else
-			local.flags |= header.flags & k_movie_size;
-		switch (local.flags & k_movie_size)
-		{
-		case k_size_high:
-		case k_size_high_gaps:
-			local.height = header.height * 2;
-			break;
-		case k_size_wide:
-			local.width = header.width * 2;
-			break;
-		case k_size_both:
-		case k_size_wide_gaps:
-			local.width = header.width * 2;
-			local.height = header.height * 2;
-			break;
-		}
-	}
+	set_size(&local, &header, flags);
+	// what is different in older versions of the format
 	if (header.marker == k_file_f || header.marker == k_file_g)
 		local.flags |= k_movie_old | k_movie_swap_red_blue;
 	else if (header.marker == k_file_h)
 		local.flags |= k_movie_old;
 	local.frame_count = header.frame_count;
 	local.offset_count = header.offset_count;
+	// the frame rate and the other numbers
 	if ((flags & k_movie_frame_rate) && g_next_frame_rate != k_not_set)
 	{
 		local.frame_rate = g_next_frame_rate;
@@ -524,35 +730,8 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 	if (local.history_size == 0)
 		local.history_size = 1;
 
-	// one block for the movie and all its small tables
-	movie_memory_reserve(&local.mask, local.mask_size + 16);
-	movie_memory_reserve(&local.frame_times, local.history_size * 4);
-	movie_memory_reserve(&local.sound_times, local.history_size * 4);
-	movie_memory_reserve(&local.video_times, local.history_size * 4);
-	movie_memory_reserve(&local.show_times, local.history_size * 4);
-	movie_memory_reserve(&local.frame_read_times, local.history_size * 4);
-	movie_memory_reserve(&local.idle_read_times, local.history_size * 4);
-	movie_memory_reserve(&local.busy_read_times, local.history_size * 4);
-	movie_memory_reserve(&local.tracks, (g_next_track_count ? g_next_track_count : 1) * sizeof(s_track));
-	movie_memory_reserve(&local.playing_tracks, g_next_track_count * 4);
-	// the sizes of the nine lists stand where their addresses go
-	list_get_sizes((u32 *)local.lists, local.plane_width);
-	movie_memory_reserve(&local.lists[0], (u32)local.lists[0]);
-	movie_memory_reserve(&local.lists[1], (u32)local.lists[1]);
-	movie_memory_reserve(&local.lists[2], (u32)local.lists[2]);
-	movie_memory_reserve(&local.lists[3], (u32)local.lists[3]);
-	movie_memory_reserve(&local.lists[4], (u32)local.lists[4]);
-	movie_memory_reserve(&local.lists[5], (u32)local.lists[5]);
-	movie_memory_reserve(&local.lists[6], (u32)local.lists[6]);
-	movie_memory_reserve(&local.lists[7], (u32)local.lists[7]);
-	movie_memory_reserve(&local.lists[8], (u32)local.lists[8]);
-	if (!(flags & k_movie_in_memory))
-	{
-		movie_memory_reserve(&local.offsets, local.offset_count * 4 + 4);
-		movie_memory_reserve(&local.track_sizes, local.track_count * 4);
-		movie_memory_reserve(&local.track_types, local.track_count * 4);
-		movie_memory_reserve(&local.track_ids, local.track_count * 4);
-	}
+	// one block for the movie and its small tables
+	reserve_tables(&local, flags);
 	movie = (s_movie *)movie_allocate(&local, sizeof(s_movie));
 	if (movie == 0)
 		goto no_memory;
@@ -565,31 +744,10 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 	movie->frame_read_times[0] = 0;
 	movie->idle_read_times[0] = 0;
 	movie->busy_read_times[0] = 0;
-	// the four lists behind the header
-	if (in_memory)
-	{
-		movie->track_sizes = (u32 *)(name + sizeof(s_file_header));
-		movie->track_types = (u32 *)(name + sizeof(s_file_header) + movie->track_count * 4);
-		movie->track_ids = (u32 *)(name + sizeof(s_file_header) + movie->track_count * 8);
-		movie->offsets = (u32 *)(name + sizeof(s_file_header) + movie->track_count * 12);
-	}
-	else
-	{
-		movie->io.read_header(&movie->io, k_where_it_is, movie->track_sizes, movie->track_count * 4);
-		movie->io.read_header(&movie->io, k_where_it_is, movie->track_types, movie->track_count * 4);
-		movie->io.read_header(&movie->io, k_where_it_is, movie->track_ids, movie->track_count * 4);
-		movie->io.read_header(&movie->io, k_where_it_is, movie->offsets, movie->offset_count * 4 + 4);
-	}
+	read_file_tables(movie, name, in_memory);
 	// the pictures; the second one is only needed for frames that build on the one before
 	movie->second_size = find_largest_second(movie->offsets, movie->frame_count, movie->history_size, &movie->second_frame, &all_keys);
-	if (movie->flags & k_movie_alpha)
-	{
-		movie_memory_reserve(&movie->alphas[0], movie->plane_height * movie->plane_width);
-		if (!all_keys)
-			movie_memory_reserve(&movie->alphas[1], movie->plane_height * movie->plane_width);
-	}
-	if (!all_keys)
-		movie_memory_reserve(&movie->pictures[1], movie->plane_height * movie->plane_width + movie->color_height * movie->color_width * 2);
+	reserve_pictures(movie, all_keys);
 	movie->pictures[0] = movie_allocate(movie, movie->plane_height * movie->plane_width + movie->color_height * movie->color_width * 2);
 	if (movie->pictures[0] == 0)
 		goto free_movie;
@@ -648,7 +806,7 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 		}
 	}
 
-	// a byte behind the mask that no block marks
+	// a byte behind the mask; nothing here reads it
 	movie->mask[movie->mask_size] = 0;
 	movie->frame = 0xffffffff;          // none yet
 	if (movie->frame_rate != 0)
@@ -658,109 +816,11 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 	movie->video_on = 1;
 	movie_read_frame(movie, 1);
 	movie->open_time = movie_get_time() - movie->open_time;
-	// the numbers in the file of the tracks that shall play, in the order of their ids in g_next_track_ids
 	movie->tracks[0].frame_stretch = k_normal_stretch;          // the clock uses it even if no track plays
-	movie->playing_count = 0;
-	if (movie->track_count != 0 && g_next_track_count != 0)
-	{
-		for (wanted = 0; wanted < g_next_track_count; wanted++)
-		{
-			for (track = 0; (s32)track < movie->track_count; track++)
-			{
-				if (movie->track_ids[track] == g_next_track_ids[wanted])
-				{
-					movie->playing_tracks[movie->playing_count] = track;
-					movie->playing_count++;
-					break;
-				}
-			}
-		}
-	}
-	g_next_track_ids[0] = 0;
-	g_next_track_count = 1;
-	// opens these tracks: the sound system, the ring of decoded sound, the decoder. One that cannot play is taken out of the list
-	for (i = 0; i < movie->playing_count;)
-	{
-		movie->tracks[i].data = 0;
-		if (movie->track_types[movie->playing_tracks[i]] & k_track_playable)
-		{
-			if (g_sound_open == 0)
-				movie_set_sound_system(sound_output_system, 0);
-			if (g_sound_open != 0)
-			{
-				// at another frame rate than the file's the sound plays that much faster or slower
-				rate = TRACK_RATE(movie->track_types[movie->playing_tracks[i]]);
-				if (local.frame_rate != 0 && local.frame_rate_divisor != 0)
-					rate = (u32)((float)(s32)rate * (s32)local.file_rate_divisor * (s32)local.frame_rate
-						/ ((float)(s32)local.file_rate * (s32)local.frame_rate_divisor));
-				if (g_sound_open(&movie->tracks[i], rate, TRACK_BITS(movie->track_types[movie->playing_tracks[i]]),
-					TRACK_CHANNELS(movie->track_types[movie->playing_tracks[i]]), movie->flags, movie))
-				{
-					if (movie->tracks[i].size_mask == 0)
-						movie->tracks[i].size_mask = 0xffffffff;          // any size
-					movie->tracks[i].size = (movie->track_sizes[movie->playing_tracks[i]] + 255) & ~255;
-					movie->tracks[i].data = (u8 *)movie_allocate(movie, movie->tracks[i].size);
-					if (movie->tracks[i].data == 0)
-						movie->tracks[i].close(&movie->tracks[i]);
-					else
-					{
-						g_open_track_count++;
-						movie->tracks[i].to_8_bits = TRACK_BITS(movie->track_types[movie->playing_tracks[i]]) == 8;
-						movie->tracks[i].data_end = movie->tracks[i].data + movie->tracks[i].size;
-						movie->tracks[i].write = movie->tracks[i].data;
-						movie->tracks[i].read = movie->tracks[i].data;
-						movie->tracks[i].silence_size = multiply_divide(rate * TRACK_CHANNELS(movie->track_types[movie->playing_tracks[i]]) * 2,
-							k_silence_time - movie->tracks[i].latency, 1000) & ~3;
-						if (movie->tracks[i].silence_size > movie->tracks[i].size)
-							movie->tracks[i].silence_size = movie->tracks[i].size;
-						movie->tracks[i].decoder = track_decoder_open(TRACK_RATE(movie->track_types[movie->playing_tracks[i]]),
-							TRACK_CHANNELS(movie->track_types[movie->playing_tracks[i]]),
-							!(movie->track_types[movie->playing_tracks[i]] & k_track_not_cosine)
-								&& (movie->track_types[movie->playing_tracks[i]] & k_track_is_cosine));
-						movie->tracks[i].ending_frame = movie->frame_count - movie->file_rate * 3 / (movie->file_rate_divisor * 4);
-						movie->tracks[i].filled = 0;
-					}
-				}
-			}
-		}
-		if (movie->tracks[i].frame_stretch == 0)
-			movie->tracks[i].frame_stretch = k_normal_stretch;
-		if (movie->tracks[i].data == 0)
-		{
-			movie->playing_count--;
-			memcpy(&movie->playing_tracks[i], &movie->playing_tracks[i + 1], (movie->playing_count - i) * 4);
-		}
-		else
-			i++;
-	}
-	// the helper threads
-	if (movie->playing_count != 0)
-	{
-		movie->sound_on = 1;
-		if (movie->tracks[0].no_feeder == 0)
-		{
-			if (g_feeder == 0)
-			{
-				g_feeder = worker_create(-13);          // 13 times a second, with a priority below normal
-				worker_resume(g_feeder);
-			}
-			worker_add_job(g_feeder, &movie->feed_job, feeder_get_urgency, feeder_run);
-		}
-	}
-	if (!(movie->flags & k_movie_no_reader) && movie->preloaded == 0)
-	{
-		if (g_reader == 0)
-		{
-			g_reader = worker_create(5);          // 5 times a second
-			worker_resume(g_reader);
-		}
-		worker_add_job(g_reader, &movie->io.job, reader_get_urgency, reader_run);
-	}
-	movie->io.unlock = reader_unlock;
-	movie->io.lock = reader_lock;
-	movie->io.try_lock = reader_try_lock;
-	movie->io.yield = reader_yield;
-	// fills the ring of the file
+	choose_tracks(movie);
+	open_tracks(movie, &local);
+	start_helpers(movie);
+	// fills the ring of the file. If the reader is at work with it, the result is -1 and the loop asks again
 	if (movie->preloaded == 0 && !(flags & k_movie_no_fill))
 	{
 		while (movie->io.read_ahead(&movie->io))
@@ -778,8 +838,8 @@ failed:
 	return 0;
 }
 
-// Reads the next part of the file in between, if less than three quarters of the ring are filled. If the reader is at work with
-// this movie, lets it run instead.
+// Reads the next part of the file in between, if less than three quarters of the ring are filled and nobody is reading ahead at
+// the moment. If the reader has locked its job for this movie, lets it run instead.
 static __forceinline void read_more(s_movie *movie)
 {
 	if (movie->preloaded == 0 && movie->io.reads_ahead == 0)
@@ -797,7 +857,7 @@ static __forceinline void read_more(s_movie *movie)
 	}
 }
 
-// Returns when the next frame is due, in milliseconds after movie->sync_time.
+// Returns when the next frame is due, in milliseconds after movie->sync_time. The movie must have a frame rate.
 static __forceinline u32 frame_due(s_movie *movie)
 {
 	u32 due = multiply_divide((movie->decoded_count - movie->sync_frame) * 1000, movie->frame_rate_divisor, movie->frame_rate);
@@ -815,18 +875,61 @@ static __inline void end_showing(s_movie *movie, u32 now)
 	}
 }
 
-// calls a function for whole pictures or one for blocks
+// Calls one of the functions movie_copy_picture_... or movie_copy_blocks_... of bink_lib.h.
 #define PICTURE(copy) copy(to, x, y, pitch, movie->pictures[movie->shown], from_x, from_y, width, height, \
 	movie->plane_width, movie->plane_height, movie->alphas[movie->shown], flags)
 #define BLOCKS(copy) copy(to, x, y, pitch, movie->mask, movie->mask_pitch, movie->pictures[movie->shown], from_x, from_y, \
 	width, height, movie->plane_width, movie->plane_height, movie->alphas[movie->shown], flags)
 
+// Calls the function for the pixel format of the surface: movie_copy_picture_rgba32 and so on with (PICTURE, picture),
+// movie_copy_blocks_rgba32 and so on with (BLOCKS, blocks). If no transparency was decoded, a surface with transparency is filled
+// like one without.
+#define COPY_IN_FORMAT(CALL, kind) \
+	switch (surface) \
+	{ \
+	case k_surface_32_alpha: \
+		if (movie->alphas[0] != 0) \
+		{ \
+			CALL(movie_copy_##kind##_rgba32); \
+			break; \
+		} \
+		/* falls through */ \
+	case k_surface_32: \
+		CALL(movie_copy_##kind##_rgb32); \
+		break; \
+	case k_surface_5551: \
+		if (movie->alphas[0] != 0) \
+		{ \
+			CALL(movie_copy_##kind##_rgba5551); \
+			break; \
+		} \
+		goto kind##_16; \
+	case k_surface_4444: \
+		if (movie->alphas[0] != 0) \
+		{ \
+			CALL(movie_copy_##kind##_rgba4444); \
+			break; \
+		} \
+		/* falls through */ \
+	case k_surface_555: \
+	case k_surface_565: \
+	case k_surface_556: \
+	case k_surface_466: \
+	kind##_16: \
+		CALL(movie_copy_##kind##_rgb16); \
+		break; \
+	case k_surface_yuy2: \
+		CALL(movie_copy_##kind##_yuy2); \
+		break; \
+	}
+
 // Copies a part of the current picture to a surface, to the place `x`, `y`. The part (from_x, from_y, width, height) is given in
 // pixels of the enlarged picture. `flags` holds the pixel format (k_surface_..., another number copies nothing) and flags of
 // movie_copy. `pitch` is the number of bytes from row to row, less than 0 for a surface that stands upside down; only then
-// to_height, the number of its rows, is used. If enough blocks stayed the same, only the changed ones are copied. If a movie with
-// sound is late, so that the next frame was due more than two frames ago, the picture is left out, but only three times in a row.
-// Returns 1 if it was left out, or was late and copied only because of k_movie_no_skip; else 0.
+// to_height, the number of its rows, is used. If enough blocks stayed the same, only the changed ones are copied: the surface must
+// still hold the last picture then, or k_movie_copy_all must be set. If a movie with sound is late, so that the next frame was due
+// more than two frames ago, the picture is left out, but only three times in a row. Returns 1 if it was left out, or was late and
+// copied only because of k_movie_no_skip; else 0.
 // @retail 0x3e1a10
 s32 __stdcall movie_copy_part(s_movie *movie, u8 *to, s32 pitch, u32 to_height, u32 x, u32 y, u32 from_x, u32 from_y, u32 width,
 	u32 height, u32 flags)
@@ -880,7 +983,7 @@ s32 __stdcall movie_copy_part(s_movie *movie, u8 *to, s32 pitch, u32 to_height, 
 			{
 				movie->late_count++;
 				if (movie->late_count > k_most_late_count)
-					movie->late_count = 0;          // as in the original keep_mask stays 1: the next picture copies these changes, too
+					movie->late_count = 0;          // as in the original keep_mask stays: if it is 1, the next picture copies these changes, too
 				else if (!(flags & k_movie_no_skip) && !(movie->flags & k_movie_no_skip))
 				{
 					movie->left_out = 1;
@@ -906,94 +1009,18 @@ on_time:
 	}
 	read_more(movie);
 	movie->copy_flags = flags;
-	// if the movie has no transparency, a surface with transparency is filled like one without
 	whole = (flags & k_movie_copy_all) || movie->unchanged_blocks < movie->many_unchanged;
 	if (whole)
-	{
-		switch (surface)
-		{
-		case k_surface_32_alpha:
-			if (movie->alphas[0] != 0)
-			{
-				PICTURE(movie_copy_picture_rgba32);
-				break;
-			}
-			// falls through
-		case k_surface_32:
-			PICTURE(movie_copy_picture_rgb32);
-			break;
-		case k_surface_5551:
-			if (movie->alphas[0] != 0)
-			{
-				PICTURE(movie_copy_picture_rgba5551);
-				break;
-			}
-			goto picture_16;
-		case k_surface_4444:
-			if (movie->alphas[0] != 0)
-			{
-				PICTURE(movie_copy_picture_rgba4444);
-				break;
-			}
-			// falls through
-		case k_surface_555:
-		case k_surface_565:
-		case k_surface_556:
-		case k_surface_466:
-picture_16:
-			PICTURE(movie_copy_picture_rgb16);
-			break;
-		case k_surface_yuy2:
-			PICTURE(movie_copy_picture_yuy2);
-			break;
-		}
-	}
+		COPY_IN_FORMAT(PICTURE, picture)
 	else
-	{
-		switch (surface)
-		{
-		case k_surface_32_alpha:
-			if (movie->alphas[0] != 0)
-			{
-				BLOCKS(movie_copy_blocks_rgba32);
-				break;
-			}
-			// falls through
-		case k_surface_32:
-			BLOCKS(movie_copy_blocks_rgb32);
-			break;
-		case k_surface_5551:
-			if (movie->alphas[0] != 0)
-			{
-				BLOCKS(movie_copy_blocks_rgba5551);
-				break;
-			}
-			goto blocks_16;
-		case k_surface_4444:
-			if (movie->alphas[0] != 0)
-			{
-				BLOCKS(movie_copy_blocks_rgba4444);
-				break;
-			}
-			// falls through
-		case k_surface_555:
-		case k_surface_565:
-		case k_surface_556:
-		case k_surface_466:
-blocks_16:
-			BLOCKS(movie_copy_blocks_rgb16);
-			break;
-		case k_surface_yuy2:
-			BLOCKS(movie_copy_blocks_yuy2);
-			break;
-		}
-	}
+		COPY_IN_FORMAT(BLOCKS, blocks)
 	movie->io.player_works = 0;
 	return late;
 }
 
-// Measures how long the last decoded frame took, from the start of its decoding up to `time`, and keeps the result if it is one of
-// the two longest. Does nothing if that frame was measured already.
+// Measures how long the last decoded frame took, from the start of its decoding up to `time`. If that is one of the two longest
+// times, keeps it together with movie->frame, which after movie_next_frame is the number of the frame behind it. Does nothing if
+// the frame was measured already.
 // @retail 0x3e22d0
 static void movie_end_frame(s_movie *movie, u32 time)
 {
@@ -1060,7 +1087,8 @@ s32 __stdcall movie_wait(s_movie *movie)
 				}
 				else
 				{
-					// this is gone after about a second; the step is rounded down
+					// The picture may stay so far behind. The steps take that back in about a second; but a step is rounded
+					// down, and with 0, for a delay of fewer milliseconds than there are frames in a second, the delay stays.
 					movie->delay = time;
 					movie->delay_step = multiply_divide(movie->delay, movie->frame_rate_divisor, movie->frame_rate);
 				}
@@ -1083,7 +1111,8 @@ s32 __stdcall movie_wait(s_movie *movie)
 	return 1;
 }
 
-// Pauses the movie with its sound if `pause` is not 0, else lets it go on. Returns `pause`, or 0 without a movie.
+// Pauses the movie with its sound if `pause` is not 0, else lets it go on; its clock starts anew then. Returns `pause`, or 0
+// without a movie.
 // @retail 0x3e2530
 s32 __stdcall movie_pause(s_movie *movie, s32 pause)
 {
@@ -1170,7 +1199,8 @@ static __forceinline s32 turn_track_on(s_movie *movie, u32 i, s32 on, s32 *any)
 	return plays;
 }
 
-// Turns the sound of a movie on or off. Returns 1 if one of its tracks is on now, else 0.
+// Turns the sound of a movie on or off. Returns 1 if one of its tracks is on now, else 0. When the sound goes on, the clock starts
+// anew.
 // @retail 0x3e26e0
 s32 __stdcall movie_turn_sound_on(s_movie *movie, s32 on)
 {
@@ -1211,7 +1241,8 @@ void __stdcall movie_set_memory_functions(allocate_block allocate, free_block re
 	movie_memory_set_functions(allocate, release);
 }
 
-// Copies the whole current picture to a surface at `x`, `y`; see movie_copy_part.
+// Copies the whole current picture to a surface, to the place `x`, `y`; movie_copy_part explains the parameters. Returns 1 if the
+// picture came too late and was left out, or was late and copied only because of k_movie_no_skip; else 0.
 // @retail 0x3e2830
 s32 __stdcall movie_copy(s_movie *movie, u8 *to, s32 pitch, u32 to_height, u32 x, u32 y, u32 flags)
 {
@@ -1235,7 +1266,7 @@ static __inline s32 find_track_by_number(s_movie *movie, s32 track)
 s32 __stdcall movie_decode_frame(s_movie *movie)
 {
 	s32 locked = 0;
-	s32 track, sound, previous;
+	s32 file_track, playing_track, previous;
 	u8 *data;
 	u32 size, sound_done, now;
 
@@ -1286,12 +1317,12 @@ s32 __stdcall movie_decode_frame(s_movie *movie)
 		return 1;          // as in the original player_works stays 1
 	// The data of the frame: for each track of the file a size, and so many bytes of data; then the picture. The data of a track
 	// begins with the number of bytes that it gives when it is decoded.
-	for (track = 0; track < movie->track_count; track++)
+	for (file_track = 0; file_track < movie->track_count; file_track++)
 	{
 		size = *(u32 *)data;
 		data += 4;
-		sound = find_track_by_number(movie, track);
-		if (sound != -1 && size != 0)
+		playing_track = find_track_by_number(movie, file_track);
+		if (playing_track != -1 && size != 0)
 		{
 			u8 *in = data;
 			u32 left = *(u32 *)in;
@@ -1307,8 +1338,8 @@ s32 __stdcall movie_decode_frame(s_movie *movie)
 				u8 *out;
 				u32 out_size, space, over, part;
 
-				space = movie->tracks[sound].size - movie->tracks[sound].filled;
-				track_decoder_decode(movie->tracks[sound].decoder, &out, &out_size, in, &in);
+				space = movie->tracks[playing_track].size - movie->tracks[playing_track].filled;
+				track_decoder_decode(movie->tracks[playing_track].decoder, &out, &out_size, in, &in);
 				if (out_size > left)
 					out_size = left;
 				left -= out_size;
@@ -1316,28 +1347,29 @@ s32 __stdcall movie_decode_frame(s_movie *movie)
 				{
 					// no room: the oldest sound goes
 					over = out_size - space;
-					movie->tracks[sound].read += over;
-					add_to(&movie->tracks[sound].filled, -(s32)over);
-					if (movie->tracks[sound].read > movie->tracks[sound].data_end)
-						movie->tracks[sound].read -= movie->tracks[sound].size;
+					movie->tracks[playing_track].read += over;
+					add_to(&movie->tracks[playing_track].filled, -(s32)over);
+					if (movie->tracks[playing_track].read > movie->tracks[playing_track].data_end)
+						movie->tracks[playing_track].read -= movie->tracks[playing_track].size;
 				}
-				add_to(&movie->tracks[sound].filled, out_size);
-				part = movie->tracks[sound].data_end - movie->tracks[sound].write;
+				add_to(&movie->tracks[playing_track].filled, out_size);
+				// behind the newest sound in the ring, in two pieces where the ring ends
+				part = movie->tracks[playing_track].data_end - movie->tracks[playing_track].write;
 				if (part < out_size)
 				{
 					if (part != 0)
 					{
-						memcpy(movie->tracks[sound].write, out, part);
+						memcpy(movie->tracks[playing_track].write, out, part);
 						out_size -= part;
 						out += part;
 					}
-					memcpy(movie->tracks[sound].data, out, out_size);
-					movie->tracks[sound].write = movie->tracks[sound].data + out_size;
+					memcpy(movie->tracks[playing_track].data, out, out_size);
+					movie->tracks[playing_track].write = movie->tracks[playing_track].data + out_size;
 				}
 				else
 				{
-					memcpy(movie->tracks[sound].write, out, out_size);
-					movie->tracks[sound].write += out_size;
+					memcpy(movie->tracks[playing_track].write, out, out_size);
+					movie->tracks[playing_track].write += out_size;
 				}
 			}
 		}
@@ -1358,6 +1390,7 @@ s32 __stdcall movie_decode_frame(s_movie *movie)
 			movie->file_flags);
 		movie->shown ^= 1;
 	}
+	// this frame is done: the clock, and how long sound and picture took
 	if (movie->playing_count != 0)
 		movie_feed_sounds(movie);
 	movie->field_b4 = -1;

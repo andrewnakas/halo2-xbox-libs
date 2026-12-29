@@ -1,7 +1,7 @@
 // The movie player's own file system. The movie is read through a ring: the reader fills it ahead (movie_file_read_ahead), the
 // player empties it (movie_file_read_frame). Begin with movie_file_open, at the end: it fills in the functions of s_movie_io.
-// Whoever reads the file itself, or moves the places in the ring, has the lock of `io`. Taking the next bytes out of the ring
-// needs no lock.
+// Whoever reads the file itself, or goes to another place in the movie, has the lock of `io`. The player takes the next bytes out
+// of the ring without it. While the movie is being opened there are no lock functions yet, and nobody to keep away.
 // @flags /O2
 #include "bink_lib.h"
 #include "layout_checks.h"
@@ -25,7 +25,9 @@ s32 __stdcall CloseHandle(void *handle);
 
 #define k_part_size 0x4000         // bytes that are read ahead at once
 
-typedef struct s_file              // the file system's own part of s_movie_io, `system`. Positions count from the start of the movie
+// The file system's own part of s_movie_io, its field `system`; the offsets below are those in s_movie_io. Positions count from
+// the start of the movie.
+typedef struct s_file
 {
 	void *volatile handle;         // 0x4c
 	volatile u32 file_position;    // 0x50: where the file will be read next
@@ -40,7 +42,7 @@ typedef struct s_file              // the file system's own part of s_movie_io, 
 	volatile u32 first;            // 0x74: where the movie starts in the file
 	volatile u32 size;             // 0x78: bytes of the movie
 	volatile u32 rate;             // 0x7c: bytes per second of a slower drive that is imitated; 0 = none
-	volatile s32 wait;             // 0x80: milliseconds that it still has to wait for that; less than 0 = waited too long
+	volatile s32 wait;             // 0x80: milliseconds that it still has to wait for that; less than 0 = so much too late already
 } s_file;
 CHECK_SIZE(s_file, 0x38);
 
@@ -72,7 +74,7 @@ static u32 __stdcall movie_file_read_header(s_movie_io *io, s32 offset, void *da
 }
 
 // Imitates a slower drive: waits until reading `size` bytes, which began at the time `start`, has taken as long as it would at
-// `rate` bytes a second. If it waits too long, it waits that much less the next time.
+// `rate` bytes a second. If it waits too long, or the reading itself took too long, it waits that much less the next time.
 // @retail 0x3e8bd0
 static void movie_file_slow_down(s_movie_io *io, u32 size, u32 start)
 {
@@ -99,7 +101,7 @@ static void movie_file_slow_down(s_movie_io *io, u32 size, u32 start)
 static u32 __stdcall movie_file_read_frame(s_movie_io *io, u32 frame, u32 offset, u8 *data, u32 size)
 {
 	u32 got;          // counts three different things, only for the compiler: with a variable for each the registers differ
-	u32 part, end, start, time, now;
+	u32 part, to_end, start, time, now;
 	s32 locked = 0;
 	u32 total = 0;
 
@@ -143,15 +145,15 @@ again:
 		size -= part;
 		total += part;
 		FILE(io)->player_position += part;
-		end = FILE(io)->end - FILE(io)->read;
-		if (end <= part)
+		to_end = FILE(io)->end - FILE(io)->read;
+		if (to_end <= part)
 		{
-			memcpy(data, FILE(io)->read, end);
-			data += end;
+			memcpy(data, FILE(io)->read, to_end);
+			data += to_end;
 			FILE(io)->read = FILE(io)->start;
-			part -= end;
-			add_to(&io->used, -(s32)end);
-			add_to(&FILE(io)->free, end);
+			part -= to_end;
+			add_to(&io->used, -(s32)to_end);
+			add_to(&FILE(io)->free, to_end);
 			if (part == 0)
 				goto copied;
 		}

@@ -1,6 +1,7 @@
 // The converters of the movie player for surfaces of the kind YUY2: two pixels share four bytes, the brightness of the first, U,
-// the brightness of the second, V. Nothing is computed, only the order of the bytes changes. A pair cannot be divided:
-// movie_copy_picture_yuy2, at the end, sees to it that all columns and widths are even.
+// the brightness of the second, V. No color is computed: the bytes of the picture are put into this order, and U and V are 128 for
+// gray. A pair cannot be divided: movie_copy_picture_yuy2, at the end, makes all columns and widths even; movie_copy_blocks_yuy2
+// leaves that to the caller.
 // @flags /O2
 #define PIXEL u32                  // two pixels
 #include "convert_body.h"
@@ -10,10 +11,12 @@
 #define k_colors 0xff00ff00          // the bits of U and V in a pair
 #define k_no_colors 0x80008000       // U and V of gray: 128 each
 
-// a pair of pixels: the same brightness for both without U and V, the same with them, and two of different brightness
+// a pair of pixels: the same brightness for both without U and V, the same with them, two of different brightness, and two with
+// the colors of another pair
 #define BOTH_PIXELS(y) ((y) << 16 | (y))
 #define WIDE_PAIR(y, u, v) (((v) << 8 | (y)) << 8 | (u)) << 8 | (y)
 #define PAIR(y, u, next_y, v) (((next_y) | (v) << 8) << 8 | (u)) << 8 | (y)
+#define PAIR_LIKE(pair, y, next_y) (next_y) << 16 | ((pair) & k_colors) | (y)
 
 // writes four pixels, and once more in the row below
 #define PUT_PAIRS(to, a, b) \
@@ -26,14 +29,14 @@
 // @retail 0x3f3220
 static void yuy2_gray_row_both(u32 x, u32 count)
 {
-	u32 a, b;
+	u32 pair, next;
 	s32 left = count;
 
 	while ((left -= 2) >= 0)
 	{
-		a = BOTH_PIXELS(FROM[0]) | k_no_colors;
-		b = BOTH_PIXELS(FROM[1]) | k_no_colors;
-		PUT_PAIRS(TO, a, b)
+		pair = BOTH_PIXELS(FROM[0]) | k_no_colors;
+		next = BOTH_PIXELS(FROM[1]) | k_no_colors;
+		PUT_PAIRS(TO, pair, next)
 		FROM += 2;
 		TO += 8;
 	}
@@ -43,17 +46,17 @@ static void yuy2_gray_row_both(u32 x, u32 count)
 // @retail 0x3f32b0
 static u32 yuy2_gray_rows_both(u32 count, u32 x)
 {
-	u32 a, b;
+	u32 pair, next;
 	s32 left = count;
 
 	do
 	{
-		a = BOTH_PIXELS(FROM[0]) | k_no_colors;
-		b = BOTH_PIXELS(FROM[1]) | k_no_colors;
-		PUT_PAIRS(TO, a, b)
-		a = BOTH_PIXELS(FROM_2[0]) | k_no_colors;
-		b = BOTH_PIXELS(FROM_2[1]) | k_no_colors;
-		PUT_PAIRS(TO_2, a, b)
+		pair = BOTH_PIXELS(FROM[0]) | k_no_colors;
+		next = BOTH_PIXELS(FROM[1]) | k_no_colors;
+		PUT_PAIRS(TO, pair, next)
+		pair = BOTH_PIXELS(FROM_2[0]) | k_no_colors;
+		next = BOTH_PIXELS(FROM_2[1]) | k_no_colors;
+		PUT_PAIRS(TO_2, pair, next)
 		FROM += 2;
 		FROM_2 += 2;
 		TO += 8;
@@ -153,16 +156,16 @@ static u32 yuy2_gray_rows_high(u32 count, u32 x)
 // @retail 0x3f3610
 static void yuy2_color_row_both(u32 x, u32 count)
 {
-	u32 a, b;
+	u32 pair, next;
 	s32 left = count;
 
 	while ((left -= 2) >= 0)
 	{
-		a = WIDE_PAIR(FROM[0], *FROM_U, *FROM_V);
+		pair = WIDE_PAIR(FROM[0], *FROM_U, *FROM_V);
 		FROM_V++;
 		FROM_U++;
-		b = FROM[1] << 16 | (a & k_colors) | FROM[1];
-		PUT_PAIRS(TO, a, b)
+		next = PAIR_LIKE(pair, FROM[1], FROM[1]);
+		PUT_PAIRS(TO, pair, next)
 		FROM += 2;
 		TO += 8;
 	}
@@ -172,19 +175,19 @@ static void yuy2_color_row_both(u32 x, u32 count)
 // @retail 0x3f36d0
 static u32 yuy2_color_rows_both(u32 count, u32 x)
 {
-	u32 a, b, c, d;
+	u32 pair, next, pair_2, next_2;
 	s32 left = count;
 
 	do
 	{
-		a = WIDE_PAIR(FROM[0], *FROM_U, *FROM_V);
+		pair = WIDE_PAIR(FROM[0], *FROM_U, *FROM_V);
 		FROM_V++;
 		FROM_U++;
-		b = FROM[1] << 16 | (a & k_colors) | FROM[1];
-		PUT_PAIRS(TO, a, b)
-		c = FROM_2[0] << 16 | (a & k_colors) | FROM_2[0];
-		d = FROM_2[1] << 16 | (b & k_colors) | FROM_2[1];
-		PUT_PAIRS(TO_2, c, d)
+		next = PAIR_LIKE(pair, FROM[1], FROM[1]);
+		PUT_PAIRS(TO, pair, next)
+		pair_2 = PAIR_LIKE(pair, FROM_2[0], FROM_2[0]);
+		next_2 = PAIR_LIKE(next, FROM_2[1], FROM_2[1]);
+		PUT_PAIRS(TO_2, pair_2, next_2)
 		FROM += 2;
 		FROM_2 += 2;
 		TO += 8;
@@ -206,7 +209,7 @@ static void yuy2_color_row_wide(u32 x, u32 count)
 		FROM_V++;
 		FROM_U++;
 		*(PIXEL *)TO = value;
-		value = FROM[1] << 16 | (value & k_colors) | FROM[1];
+		value = PAIR_LIKE(value, FROM[1], FROM[1]);
 		FROM += 2;
 		*(PIXEL *)(TO + 4) = value;
 		TO += 8;
@@ -226,12 +229,12 @@ static u32 yuy2_color_rows_wide(u32 count, u32 x)
 		FROM_V++;
 		FROM_U++;
 		*(PIXEL *)TO = value;
-		value = FROM[1] << 16 | (value & k_colors) | FROM[1];
+		value = PAIR_LIKE(value, FROM[1], FROM[1]);
 		FROM += 2;
 		*(PIXEL *)(TO + 4) = value;
-		value = FROM_2[0] << 16 | (value & k_colors) | FROM_2[0];
+		value = PAIR_LIKE(value, FROM_2[0], FROM_2[0]);
 		*(PIXEL *)TO_2 = value;
-		value = FROM_2[1] << 16 | (value & k_colors) | FROM_2[1];
+		value = PAIR_LIKE(value, FROM_2[1], FROM_2[1]);
 		FROM_2 += 2;
 		*(PIXEL *)(TO_2 + 4) = value;
 		TO += 8;
@@ -265,7 +268,7 @@ static u32 yuy2_color_rows_wide(u32 count, u32 x)
 		FROM_U++; \
 		FROM += 2; \
 		PUT(TO, value) \
-		value = FROM_2[1] << 16 | (value & k_colors) | FROM_2[0]; \
+		value = PAIR_LIKE(value, FROM_2[0], FROM_2[1]); \
 		FROM_2 += 2; \
 		PUT(TO_2, value) \
 		TO += 4; \
@@ -340,7 +343,7 @@ static s_converter g_yuy2_converter =
 	{ k_eight_pixels, yuy2_mmx },              // color
 	{ k_eight_pixels, yuy2_mmx },              // color_odd: the same, because a pair is not divided
 	{ k_four_pixels, yuy2_gray_mmx },          // gray
-	{ k_eight_pixels, yuy2_wide_mmx },         // wide
+	{ k_eight_pixels, yuy2_wide_mmx },         // wide: groups of eight, though it could take four
 	{ k_eight_pixels, yuy2_wide_mmx },         // wide_odd
 	{ k_four_pixels, yuy2_wide_gray_mmx },     // wide_gray
 	{ 0 },                                     // trials
@@ -379,7 +382,8 @@ void __stdcall movie_copy_picture_yuy2(PICTURE_PARAMETERS)
 	convert_picture(to, x, y, pitch, planes, from_x, from_y, width, height, plane_width, plane_height, flags, alpha, &g_yuy2_converter);
 }
 
-// Copies the blocks that changed in a part of a picture to a surface of this format. Here nothing makes the columns even.
+// Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover,
+// see convert_blocks. Nothing here makes the columns and the width even: the caller must give even ones.
 // @retail 0x3f3d90
 void __stdcall movie_copy_blocks_yuy2(BLOCKS_PARAMETERS)
 {

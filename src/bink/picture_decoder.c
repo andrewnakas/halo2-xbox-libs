@@ -3,13 +3,11 @@
 // @flags /O2
 #include "plane_decoder.c"
 
-// rounded up to a multiple of 8
-#define EIGHTS(size) (((size) + 7) & ~7)
-
 // Decodes the picture of a frame, `width` x `height` pixels, from `data`: transparency, brightness, and the two color planes.
-// `picture` and `alpha` get it, `old_picture` and `old_alpha` are the last one. Marks in `mask` what changes. Returns how many
-// blocks of 16x16 pixels did not change: with colors, those that no plane has marked when the last plane comes to them; without
-// colors, a quarter of the blocks of 8x8 that did not change. Bad data are not noticed. `key_frame` is not used.
+// `picture` and `alpha` get it, `old_picture` and `old_alpha` are the last one. Marks in `mask` what changes; marks that are there
+// already stay. Returns how many blocks of 16x16 pixels did not change. With colors these are the blocks that stayed the same in
+// the last plane and were not marked by any plane. Without colors it is a quarter of the blocks of 8x8 that stayed the same in the
+// brightness and were not marked at that moment. Bad data are not noticed. `key_frame` is not used.
 // @retail 0x3e89b0
 u32 __stdcall picture_decode(u8 *picture, u8 *old_picture, u8 *alpha, u8 *old_alpha, u8 *mask, u32 width, u32 height,
 	u32 plane_width, u32 plane_height, u8 *data, s32 key_frame, void *const *lists, u32 flags, u32 file_flags)
@@ -21,14 +19,16 @@ u32 __stdcall picture_decode(u8 *picture, u8 *old_picture, u8 *alpha, u8 *old_al
 	if (file_flags & k_movie_alpha)
 	{
 		if (flags & k_movie_alpha)
-			plane_decode(alpha, old_alpha, mask, EIGHTS(width), EIGHTS(height), plane_width, 1, lists, data + 4, flags, &unchanged);
+			plane_decode(alpha, old_alpha, mask, ROUND_UP(width, 8), ROUND_UP(height, 8), plane_width, 1, lists, data + 4, flags,
+				&unchanged);
 		data += *(u32 *)data;
 	}
 	// the brightness; except in old files its size stands in front of it, too
 	unchanged = 0;
 	if (!(flags & k_movie_old))
 		data += 4;
-	next = plane_decode(picture, old_picture, mask, EIGHTS(width), EIGHTS(height), plane_width, 1, lists, data, flags, &unchanged);
+	next = plane_decode(picture, old_picture, mask, ROUND_UP(width, 8), ROUND_UP(height, 8), plane_width, 1, lists, data, flags,
+		&unchanged);
 	if (!(flags & k_movie_old))
 		next = data - 4 + ((u32 *)data)[-1];
 	result = unchanged >> 2;          // from blocks of 8x8
@@ -37,9 +37,9 @@ u32 __stdcall picture_decode(u8 *picture, u8 *old_picture, u8 *alpha, u8 *old_al
 	{
 		picture += plane_width * plane_height;
 		old_picture += plane_width * plane_height;
-		width = EIGHTS((width + 1) >> 1);
+		width = ROUND_UP((width + 1) >> 1, 8);
 		plane_height >>= 1;
-		height = EIGHTS((height + 1) >> 1);
+		height = ROUND_UP((height + 1) >> 1, 8);
 		plane_width >>= 1;
 		next = plane_decode(picture, old_picture, mask, width, height, plane_width, 2, lists, next, flags, &unchanged);
 		unchanged = 0;
@@ -47,6 +47,7 @@ u32 __stdcall picture_decode(u8 *picture, u8 *old_picture, u8 *alpha, u8 *old_al
 			plane_width, 2, lists, next, flags, &unchanged);
 		result = unchanged;
 	}
+	// ends the use of MMX, as in the original, though nothing here uses it
 	if (g_movie_uses_mmx)
 		__asm emms
 	return result;

@@ -11,7 +11,7 @@ s32 __stdcall QueryPerformanceCounter(__int64 *count);
 u32 __stdcall GetTickCount(void);
 
 #define k_most_difference 200                // milliseconds that the two may move apart from one call to the next
-#define k_went_back 0xc0000000               // the difference of two times has no sign: above this it is a step back
+#define k_went_back 0xc0000000               // two times are subtracted without a sign: a result above this is a step back
 
 static s32 g_clock_unread = 1;               // 1 = the clock was not read yet
 static s32 g_clock_correction;               // milliseconds that are added to the time of the fast counter
@@ -21,8 +21,9 @@ static u32 g_clock_last_time;                // the last result
 static u32 g_clock_last_ticks;               // GetTickCount at that time
 
 // Returns the time in milliseconds. With the fast counter it is the time since the first call, which returns 0. If the counter
-// has moved away from GetTickCount by more than 200 ms since the last call, that difference is made good at once. The time never
-// goes back: the last one is returned again instead. Without a fast counter the result is that of GetTickCount.
+// has moved away from GetTickCount by more than 200 ms since the last call, that difference is made good at once. A step back is
+// not passed on: the last time is returned again instead. Without a fast counter the result is that of GetTickCount. Either way
+// it begins at 0 again after 2^32 ms, that is 49 days; the difference of two times is right even then.
 // @retail 0x3e4560
 u32 __stdcall movie_get_time(void)
 {

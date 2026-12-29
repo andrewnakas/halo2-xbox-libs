@@ -2,6 +2,10 @@
 // this code for any purpose and without fee") in orig/fftsg.c, built with single precision and file-local functions. Two
 // changes there, both from retail: 0.5 is 0.5f and atan(1.0) is written out. Begin with rdft and ddct; the package's
 // comments say what they calculate.
+//
+// The complex transform goes in steps. A step combines values that lie a quarter of the data apart; then each quarter is
+// transformed by itself. Such a part is of the first or of the second kind; the two take different factors from the table. The
+// quarters of a part of the first kind are of the kinds 1, 2, 1, 1, and those of the second kind 1, 2, 1, 2.
 // @flags /O2
 // @symbol makewt 0x36d450        fills the table of cosines and sines for the complex transform
 // @symbol makect 0x36d5a0        fills the table of cosines for rdft and ddct

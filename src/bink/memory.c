@@ -1,5 +1,5 @@
-// The memory of the movie player: blocks that begin at multiples of 32, from the functions that the game has set, or from
-// malloc. Several blocks that are freed at the same time are allocated as one, see memory_reserve.c.
+// The memory of the movie player: blocks whose addresses are multiples of 32, from the functions that the game has set, or
+// from malloc. Several blocks that are freed at the same time are allocated as one, see memory_reserve.c.
 // @flags /O2
 #include "bink_lib.h"
 #include "layout_checks.h"
@@ -36,8 +36,9 @@ void __stdcall movie_memory_set_functions(allocate_block allocate, free_block re
 	g_movie_free_function = release;
 }
 
-// Allocates `size` bytes at a multiple of 32. Asks the game's function first, and malloc if that returns null; if it returns
-// -1, malloc is not tried. Returns 0 if there is no memory, or for a size of 0 or -1. movie_memory_free frees the block.
+// Allocates `size` bytes at an address that is a multiple of 32. Asks the game's function first, and malloc if that returns
+// null; if it returns -1, malloc is not tried. Returns 0 if there is no memory, or for a size of 0 or -1. movie_memory_free
+// frees the block.
 // @retail 0x36d3b0
 void *__stdcall movie_memory_allocate(u32 size)
 {

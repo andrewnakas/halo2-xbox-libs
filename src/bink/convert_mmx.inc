@@ -1,5 +1,6 @@
 ; The common part of the MMX converters. Every one of them converts two rows of the picture and leaves the pointers of what it has
-; used behind the last pixel. The count is that of one row, in groups of four pixels, even for those that take eight at a time.
+; used behind the last pixel, except rgba5551_odd_mmx, see there. The count is that of one row, in groups of four pixels, even for
+; those that take eight at a time.
 ; Registers, except in the YUY2 converters:
 ;   with colors       edi = to, edx = brightness, ebp = U, ebx = V, ecx = transparency; eax is an index for the tables, and at the end
 ;                     of each round it says where the row ends on the surface
@@ -30,8 +31,8 @@ v_red	equ _g_mmx_v_red
 	extern _g_mmx_black:qword, _g_mmx_scale:qword, _g_mmx_top:qword
 
 black	equ _g_mmx_black            ; four times 16, the darkest brightness
-scale	equ _g_mmx_scale            ; four times 1.164 (255 / 219)
-top	equ _g_mmx_top                ; four times 7f00: added and subtracted with saturation it cuts to 0..255
+scale	equ _g_mmx_scale            ; four times 1.164 (255 / 219), with 14 bits behind the point
+top	equ _g_mmx_top                ; four times 7f00h: added and subtracted with saturation it limits to 0..255
 
 count	equ [esp + 20]                    ; the parameter, in groups of four pixels, behind the four registers
 
@@ -50,9 +51,10 @@ leave_row macro
 	ret 4
 	endm
 
-; Loads four pixels: their brightness, already as a level up to 255, to mm4, and what the colors add to blue, green and red to
-; mm1, mm2, mm3; mm0 becomes 0. Two pixels share U and V. With `odd` the row begins with the second pixel of a pair, so the four
-; pixels belong to three pairs.
+; Loads four pixels: their brightness, already as a level, to mm4, and what the colors add to blue, green and red to mm1, mm2, mm3;
+; mm0 becomes 0. The level is (brightness - 16) * 1.164: 255 for white, and more for what is brighter; it is limited only after the
+; colors were added. The brightness is shifted by 2, because `scale` has 14 bits behind the point and pmulhw drops 16. Two pixels
+; share U and V. With `odd` the row begins with the second pixel of a pair, so the four pixels belong to three pairs.
 load_4	macro odd
 	movd mm4, dword ptr [edx]
 	pxor mm0, mm0

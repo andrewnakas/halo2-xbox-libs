@@ -14,6 +14,8 @@ three_b	equ _g_mmx_gray_to_32_2   ; the same again
 
 BINK32MX segment para public 'CODE'
 
+; Eight pixels at a time: limits their levels to 0..255, puts each level into both words of a pixel, multiplies it into red, green and
+; blue (three_a), and then doubles the whole pixel.
 wide_gray_row macro to, from, to_register, from_register
 	local next
 	mov to_register, to
@@ -160,6 +162,7 @@ BINK32X2 ends
 
 BINK32M	segment para public 'CODE'
 
+; the same for the width as it is, without the last step
 gray_row macro to, from, to_register, from_register
 	local next
 	mov to_register, to

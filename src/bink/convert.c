@@ -1,7 +1,8 @@
 // The copy of a picture to a surface. Begin with convert_picture, which copies a part of the picture, and convert_blocks, which
-// copies only the blocks of it that changed. Both take the converters for their pixel format from the caller (convert_rgb32.c and
-// the others), and convert_prepare chooses among these by the size and the colors. The converters are of two kinds: the fast ones
-// use MMX and take groups of four or eight pixels; the slow ones, in C, take the pixels in front of and behind these groups.
+// copies only the blocks of it that changed, and the edges that whole blocks do not cover. Both take the converters for their
+// pixel format from the caller (convert_rgb32.c and the others), and convert_prepare chooses among these by the size and the
+// colors. The converters are of two kinds: the fast ones use MMX and take two rows in groups of four or eight pixels; the slow
+// ones, in C, take the pixels in front of and behind these groups, and single rows at the top and at the bottom.
 //
 // Two choices are made by measuring with the processor's time stamp counter, because they depend on the machine: how the height
 // is doubled (choose_height), and where the slow pixels in front of a row end (compare_starts).
@@ -62,7 +63,7 @@ static __inline void stop_time(u32 *time)
 // @retail 0x3e9250
 static void convert_need_rows(u32 size)
 {
-	size = (size + 31) & ~31;
+	size = ROUND_UP(size, 32);
 	if (size * 2 > g_row_buffer_size)
 	{
 		if (g_row_buffer != 0)
@@ -165,11 +166,17 @@ static void __stdcall convert_and_copy_odd(u32 fours)
 #define k_height_chosen   1                  // the choice is made; then the bits from 2 on count the rows since that
 #define k_height_copy     2                  // once chosen: the choice is to copy, else to convert twice. Before: the time of
                                              // converting twice comes next, else that of copying
-#define HEIGHT_SCORE(state) (((state) >> 2) & 63)     // 32 at first; falls when copying was faster, rises when converting twice was
+#define k_height_most     63                 // the highest score
+#define HEIGHT_SCORE(state) (((state) >> 2) & k_height_most)     // falls when copying was faster, rises when converting twice was
 #define HEIGHT_TIME(state) ((state) >> 8)             // ticks that converting twice took
+#define HEIGHT_NEW_PAIR(score) (((score) & k_height_most) << 2 | k_height_copy)     // the state in front of the next two times
+
+// what stays of the state of either trial when the first of two times comes in: all but an older time and bit 1
+#define WITHOUT_TIME(state) ((state) & 0xfd)
 
 // Takes in how many ticks one way to double the height took, and chooses the way for the next two rows. The two take turns, and
-// after each pair the score goes one down or up. The way that wins when the score has reached its end, 0 or 63, is chosen.
+// after each pair of times the score goes one down or up. The way that wins when the score has reached its end, 0 or 63, is
+// chosen.
 // @retail 0x3e95f0
 static void compare_heights(u32 time)
 {
@@ -191,14 +198,14 @@ static void compare_heights(u32 time)
 			}
 			else
 			{
-				*g_height_trial = (((score - 1) & 63) << 2) | k_height_copy;
+				*g_height_trial = HEIGHT_NEW_PAIR(score - 1);
 				g_trial_even = convert_twice;
 				g_trial_odd = convert_twice_odd;
 			}
 		}
 		else
 		{
-			if (score == 63)
+			if (score == k_height_most)
 			{
 				*g_height_trial = k_height_chosen;
 				g_height_measuring = 0;
@@ -207,7 +214,7 @@ static void compare_heights(u32 time)
 			}
 			else
 			{
-				*g_height_trial = (((score + 1) & 63) << 2) | k_height_copy;
+				*g_height_trial = HEIGHT_NEW_PAIR(score + 1);
 				g_trial_even = convert_twice;
 				g_trial_odd = convert_twice_odd;
 			}
@@ -215,7 +222,7 @@ static void compare_heights(u32 time)
 	}
 	else
 	{
-		*g_height_trial = (state & 0xfd) | (time << 8);
+		*g_height_trial = WITHOUT_TIME(state) | (time << 8);
 		g_trial_even = convert_and_copy;
 		g_trial_odd = convert_and_copy_odd;
 	}
@@ -274,7 +281,7 @@ static void choose_height(u32 *trial, u32 height)
 		g_fast_even = measure_height;
 		g_fast_odd = measure_height_odd;
 		g_height_trial = trial;
-		*trial = 32 << 2 | k_height_copy;
+		*trial = HEIGHT_NEW_PAIR(32);          // the middle of the scores
 		g_trial_even = convert_twice;
 		g_trial_odd = convert_twice_odd;
 		g_height_measuring = 1;
@@ -328,7 +335,7 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 	}
 	else if (g_red_blue_swapped != 0)
 	{
-		// as in the original the tables for MMX (4 to 7) are not swapped back
+		// as in the original the four tables for MMX are not swapped back
 		g_red_blue_swapped = 0;
 		swap_tables(TABLE(_table_u_blue), TABLE(_table_v_red));
 		swap_tables(TABLE(_table_u_green), TABLE(_table_v_green));
@@ -341,7 +348,9 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 	} while (again);
 	if (g_movie_uses_mmx)
 	{
-		// for each size: the steps, the two trials, and the converters with and without colors
+		// For each size, with and without colors: the steps on the surface, the trial of compare_starts, the slow converters and
+		// the fast ones. If the height is doubled, choose_height sets g_fast_even and g_fast_odd to functions that call
+		// g_single_even and g_single_odd; else they are the converters themselves.
 		mode = flags & k_movie_size;
 		if (mode == k_size_high)
 		{
@@ -444,18 +453,21 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 	g_fast_mask = g_fast_pixels - 1;
 }
 
-// The trial of the two places where the slow pixels in front of a row can end: one number in s_converter::trials. "Of the picture"
-// means an even column there, so that the fast converter for even rows can go on; "of the surface" a multiple of four pixels
-// there, so that it writes to better addresses.
+// The trial of the two places where the slow pixels in front of a row can end: one number in s_converter::trials. "The place of the
+// picture" is an even column of the picture, so that the fast converter for even columns can go on. "The place of the surface" is a
+// multiple of four pixels on the surface, so that the fast converter writes to better addresses.
 #define k_start_chosen    1                  // the choice is made; then the bits from 2 on count the rows since that
 #define k_start_at_picture 2                 // once chosen: the choice is the place of the picture, else that of the surface.
                                              // Before: the time of that place comes next, else that of the surface
-#define k_start_running   4                  // the time of these two rows is being taken
-#define START_SCORE(state) (((state) >> 3) & 31)      // 16 at first; falls when the place of the picture was faster, else rises
+#define k_start_running   4                  // the time of two rows is being taken. Once chosen the bit belongs to the count of rows
+#define k_start_most      31                 // the highest score
+#define START_SCORE(state) (((state) >> 3) & k_start_most)      // falls when the place of the picture was faster, else rises
 #define START_TIME(state) ((state) >> 8)              // ticks that the place of the surface took
+#define START_NEW_PAIR(score) (((score) & k_start_most) << 3)      // the state in front of the next two times
 
 // Ends the measuring of two rows, if it is under way, and takes in the time, in the same way as compare_heights. The place that
-// wins when the score has reached its end, 0 or 31, is chosen.
+// wins when the score has reached its end, 0 or 31, is chosen. As in the original it tests k_start_running even after that, when
+// the bit belongs to the count of rows: if that is odd, the choice is lost and a new trial begins.
 // @retail 0x3e9be0
 static void compare_starts(void)
 {
@@ -473,18 +485,18 @@ static void compare_starts(void)
 				if (score == 0)
 					*g_start_trial = k_start_chosen | k_start_at_picture;
 				else
-					*g_start_trial = ((score - 1) & 31) << 3;
+					*g_start_trial = START_NEW_PAIR(score - 1);
 			}
 			else
 			{
-				if (score == 31)
+				if (score == k_start_most)
 					*g_start_trial = k_start_chosen;
 				else
-					*g_start_trial = ((score + 1) & 31) << 3;
+					*g_start_trial = START_NEW_PAIR(score + 1);
 			}
 		}
 		else
-			*g_start_trial = (g_start_ticks << 8) | (state & 0xfd) | k_start_at_picture;
+			*g_start_trial = (g_start_ticks << 8) | WITHOUT_TIME(state) | k_start_at_picture;
 	}
 }
 
@@ -513,7 +525,8 @@ static void compare_starts(void)
 	FROM_2 = ALPHA_2; \
 	ALPHA_2 = swapped;
 
-// Copies a part of a picture to a surface, two rows at a time. The parameters are those of PICTURE_PARAMETERS in bink_lib.h.
+// Copies a part of a picture to a surface, two rows at a time. The parameters are those of PICTURE_PARAMETERS in bink_lib.h, with
+// `flags` in front of `alpha`, and the converters of the pixel format.
 // @retail 0x3e9c70
 static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 from_x, s32 from_y, u32 width, u32 height,
 	u32 plane_width, u32 plane_height, u32 flags, u8 *alpha, s_converter *converter)
@@ -533,8 +546,8 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 		pitch *= 2;
 		plane_width *= 2;
 	}
-	// the start of the surface goes back to a multiple of four bytes, and x forward by as many pixels: then x tells how a pixel
-	// lies in memory. No format of this library has 3 bytes for a pixel
+	// The start of the surface goes back to a multiple of four bytes, and x forward by as many pixels: then x tells how a pixel
+	// lies in memory. As in the original there is a branch for 3 bytes for a pixel, though no format has so many
 	g_place.surface = to;
 	if (converter->pixel_size == 2)
 	{
@@ -575,7 +588,7 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	step = plane_width - width;
 	color_step = (plane_width >> 1) - (width >> 1);
 	if ((width & 1) && (from_x & 1))
-		color_step--;
+		color_step--;          // such a row ends with an odd column, too, and so passes one byte of U and V more
 	FIND_COLOR_PLANES
 	if (flags & k_movie_show_alpha)
 	{
@@ -608,12 +621,12 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	if (state & k_start_chosen)
 	{
 		if (state > k_rows_until_measured * 4)
-			*g_start_trial = 16 << 3;          // a new trial
+			*g_start_trial = START_NEW_PAIR(16);          // a new trial, from the middle of the scores
 		else
 			*g_start_trial = state + height * 4;
 	}
 	else if (state == 0)
-		*g_start_trial = 16 << 3;
+		*g_start_trial = START_NEW_PAIR(16);
 	for (; row_y < last_y; row_y += 2)
 	{
 		// which of the two places; only one trial runs at a time
@@ -701,9 +714,9 @@ chosen:
 
 // Copies the blocks of 16x16 pixels that are marked in the mask, two neighbors at once where it can. What whole blocks do not
 // cover at the right and at the bottom of the part is always copied (convert_picture). The parameters are those of
-// BLOCKS_PARAMETERS in bink_lib.h. The part should begin at multiples of 16, because the mask is only asked for the place where a
-// block begins. As in the original the two edges come from a wrong row with k_size_half_rows if from_y is not 0: it is halved
-// here, and once more in convert_picture.
+// BLOCKS_PARAMETERS in bink_lib.h, with `flags` in front of `alpha`, and the converters of the pixel format. The part should begin
+// at multiples of 16, because the mask is only asked for the place where a block begins. As in the original the two edges come
+// from a wrong row with k_size_half_rows if from_y is not 0: it is halved here, and once more in convert_picture.
 // @retail 0x3ea0f0
 void __cdecl convert_blocks(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_pitch, void *planes, u32 from_x, u32 from_y,
 	u32 width, u32 height, u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter)
@@ -769,17 +782,18 @@ void __cdecl convert_blocks(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_
 	last_y = from_y + height - 1;
 	last_x = width + from_x - 1;
 	block_mask = mask + (from_y >> 4) * mask_pitch + (s32)from_x / 16;
+	// one row of blocks after the other
 	for (at_y = from_y; at_y + 15 <= last_y; at_y += 16)
 	{
 		for (at_x = from_x; at_x + 31 <= last_x; at_x += 32)
 		{
-			// bit 0: the left block changed, bit 1: the right one
+			// two blocks. Bit 0: the left one changed, bit 1: the right one
 			marked = (block_mask[0] != 0) + (block_mask[1] != 0) * 2;
 			if (mask_below)
 				marked |= (block_mask[mask_below] != 0) + (block_mask[mask_below + 1] != 0) * 2;
 			switch (marked)
 			{
-			case 1:                // only the left one. Copying moves the pointers down, so they are kept and put back
+			case 1:                // only the left one. Copying moves the pointers down by a block, so they are kept and put back
 				saved = g_place;
 				COPY_BLOCK(4, 16, color_step_16, rest_16)
 				g_place = saved;

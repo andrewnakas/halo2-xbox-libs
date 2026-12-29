@@ -4249,8 +4249,8 @@ address	name	file	former file
 0x3e4310	worker_remove_job	bink/worker.c	bink/3e3d30.c
 0x3e4380	worker_remove_two_jobs	bink/worker.c	bink/3e3d30.c
 0x3e4560	movie_get_time	bink/clock.c	bink/3e4560.c
-0x3e4680	track_write_mono	bink/track_decoder.c	bink/3e4560.c
-0x3e46d0	track_write_stereo	bink/track_decoder.c	bink/3e4560.c
+0x3e4680	track_write_samples	bink/track_decoder.c	bink/3e4560.c
+0x3e46d0	track_write_alternating	bink/track_decoder.c	bink/3e4560.c
 0x3e4750	track_read_lines	bink/track_decoder.c	bink/3e4560.c
 0x3e4a40	track_decode_block	bink/track_decoder.c	bink/3e4560.c
 0x3e4e00	track_decoder_open	bink/track_decoder.c	bink/3e4560.c

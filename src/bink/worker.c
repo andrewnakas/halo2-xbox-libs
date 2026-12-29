@@ -1,7 +1,8 @@
 // The helper threads of the movie player: one reads the files ahead, the other moves decoded sound into the sound buffers. All
-// movies share them; a movie gives a job to each one that it needs. A job has a mutex, so that others can keep the thread away
-// from the job's data (job_lock, job_unlock). Begin with worker_create and worker_add_job; worker_main is what the thread does.
-// The functions for two threads or two jobs serve movie_close and movie_next_frame, which stop both kinds of work at once.
+// movies share them; a movie gives a job to each one that it needs. A job has a mutex: whoever locks the job (job_lock,
+// job_unlock) keeps the thread from running it, though the thread still asks how urgent it is. Begin with worker_create and
+// worker_add_job; worker_main is what the thread does. The functions for two threads or two jobs serve movie_close and
+// movie_next_frame, which stop both kinds of work at once.
 // @flags /O2
 #include "bink_lib.h"
 
@@ -23,7 +24,7 @@ void __stdcall Sleep(u32 time);
 #define THREAD_PRIORITY_BELOW_NORMAL (-1)
 #define THREAD_PRIORITY_TIME_CRITICAL 15
 
-#define k_most_jobs 16                       // so many jobs the thread can choose from; the least urgent ones beyond that wait
+#define k_most_jobs 16                       // the thread chooses from so many of the most urgent jobs; the others wait
 #define k_worker_stack 0x3000                // bytes
 
 // Waits until both objects were signaled, in whichever order. Of two mutexes the caller has both then; while it waits for the
@@ -56,9 +57,9 @@ static void wait_for_both(void *a, void *b)
 	}
 }
 
-// Works for one round: runs the most urgent job that nobody else has locked, asks all jobs again, and so on, until no job wants
-// to run or the thread is no longer to run. So a job can run more than once in a round. If all jobs that want to run are locked
-// it asks again at once, without sleeping.
+// Works for one round: asks all jobs how urgent they are, runs the most urgent one that nobody else has locked, asks again, and
+// so on, until no job wants to run or the thread is to pause or end. So a job can run more than once in a round. Only the 16
+// most urgent jobs are tried; if all of them are locked it asks again at once, without sleeping.
 // @retail 0x3e3d80
 static void worker_run_jobs(s_worker *worker)
 {
@@ -154,9 +155,9 @@ static u32 __stdcall worker_main(void *parameter)
 	return 0;
 }
 
-// Makes a helper thread that works for a round at most `rate` times a second, 1 to 1000: it sleeps 1000 / rate milliseconds
-// between two rounds. A negative rate means the same with a priority below normal. The thread does not run before worker_resume;
-// worker_end ends and frees it. Returns 0 if there is no memory or no thread.
+// Makes a helper thread that works for a round at most about `rate` times a second, 1 to 1000: between two rounds it sleeps
+// 1000 / rate milliseconds, rounded down. A negative rate means the same with a priority below normal. The thread does not run before
+// worker_resume; worker_end ends and frees it. Returns 0 if there is no memory or no thread.
 // @retail 0x3e3ef0
 s_worker *__stdcall worker_create(s32 rate)
 {
@@ -266,7 +267,8 @@ void __stdcall worker_pause_two(s_worker *a, s_worker *b)
 	}
 }
 
-// The body of worker_resume. worker_remove_two_jobs has it inside, too.
+// Starts a thread that has not run yet, or gives a paused one its mutex back. The body of worker_resume, which
+// worker_remove_two_jobs has inside, too.
 static __inline void resume(s_worker *worker)
 {
 	if (worker->state == k_worker_not_started)
@@ -281,7 +283,8 @@ static __inline void resume(s_worker *worker)
 	}
 }
 
-// Starts a thread that has not run yet, or lets a paused one go on. Only the one who paused it can do that.
+// Starts a thread that has not run yet, or lets a paused one go on. Only the thread that paused it can do that, because it has
+// the mutex.
 // @retail 0x3e40d0
 void __stdcall worker_resume(s_worker *worker)
 {
@@ -299,9 +302,9 @@ void __stdcall worker_end(s_worker *worker)
 
 // The four functions that lock or unlock a job do not use the thread that is given with it.
 
-// Locks a job if nobody else has locked it: the thread that runs it stays away then. Returns 1 if that went well, or if `job` is
-// null or has no mutex (then there is nothing to keep away); else 0. As with any mutex of the system, who has locked it can lock
-// it again, and must unlock it as often.
+// Locks a job if nobody else has locked it: then the helper thread does not run it. Returns 1 if that went well, or if `job` is
+// null or has no mutex, because then no thread runs it; else 0. As with any mutex of the system, the thread that has locked it
+// can lock it again, and must unlock it as often.
 // @retail 0x3e4180
 s32 __stdcall job_try_lock(s_worker *worker, s_job *job)
 {
@@ -415,16 +418,25 @@ static s32 worker_remove_job(s_worker *worker, s_job *job, s32 end)
 	return ended;
 }
 
-// Takes job `a` from `worker_a` and job `b` from `worker_b`; does nothing for a worker that is null. When it returns, no thread
-// works with the jobs any more. If `end` is 1, a thread that has lost its last job ends. Returns which threads have ended:
-// k_first_worker_ended, k_second_worker_ended, both, or 0.
+// Ends one thread and frees it, and pauses the other one for a moment, so that it has finished the job that it runs. Waits for
+// both at the same time.
+#define END_AND_PAUSE(ending, other) \
+	worker_tell_to_end(ending); \
+	(other)->state = k_worker_pause_wanted; \
+	wait_for_both((ending)->handle, (other)->mutex); \
+	worker_free(ending); \
+	(other)->state = k_worker_paused; \
+	worker_resume(other);
+
+// Takes job `a` from `worker_a` and job `b` from `worker_b`. Does nothing for a worker that is null; any other must have a job, see
+// unlink_job. When it returns, no thread works with the jobs any more. If `end` is 1, a thread that has lost its last job ends.
+// Returns which threads have ended: k_first_worker_ended, k_second_worker_ended, both, or 0.
 // @retail 0x3e4380
 s32 __stdcall worker_remove_two_jobs(s_worker *worker_a, s_job *a, s_worker *worker_b, s_job *b, s32 end)
 {
-	s32 found = 0;
+	s32 found = 0;          // bit 0: `a` was in the list of its thread, bit 1: `b` was
 	s32 result;
 
-	// bit 0: `a` was found, bit 1: `b` was
 	if (unlink_job(worker_a, a))
 		found |= 1;
 	if (unlink_job(worker_b, b))
@@ -449,25 +461,14 @@ s32 __stdcall worker_remove_two_jobs(s_worker *worker_a, s_job *a, s_worker *wor
 				}
 				else
 				{
-					// waits for the end of the one, and for a pause of the other, at the same time
-					worker_tell_to_end(worker_a);
-					worker_b->state = k_worker_pause_wanted;
-					wait_for_both(worker_a->handle, worker_b->mutex);
-					worker_free(worker_a);
-					worker_b->state = k_worker_paused;
-					worker_resume(worker_b);
+					END_AND_PAUSE(worker_a, worker_b)
 					result = k_first_worker_ended;
 				}
 				goto removed;
 			}
 			if (worker_b->jobs == 0)
 			{
-				worker_tell_to_end(worker_b);
-				worker_a->state = k_worker_pause_wanted;
-				wait_for_both(worker_b->handle, worker_a->mutex);
-				worker_free(worker_b);
-				worker_a->state = k_worker_paused;
-				worker_resume(worker_a);
+				END_AND_PAUSE(worker_b, worker_a)
 				result = k_second_worker_ended;
 				goto removed;
 			}

@@ -7,7 +7,8 @@
 
 BINK5551 segment para public 'CODE'
 
-; with `blue` the blue part is shifted by 0, as in the original
+; Converts one row. `blue` is 1 if there is an instruction that puts the blue part into its place, although it stands there already
+; (a shift by 0): as in the original only one of the four rows below has it.
 row_5551 macro to, odd, blue
 	local next
 next:

@@ -59,7 +59,7 @@ s32 __stdcall sound_buffer_set_mixbins(void *buffer, const s_bins *bins);
 s32 __stdcall sound_buffer_set_data(void *buffer, void *data, u32 size);
 s32 __stdcall sound_device_create_buffer(void *device, const s_buffer_description *description, void **buffer, void *);
 s32 __stdcall sound_create_device(void *, void **device, void *);
-u32 __stdcall sound_device_release(void *system);
+u32 __stdcall sound_device_release(void *device);
 s32 __stdcall sound_buffer_unlock(void *buffer, void *data, u32 size, void *data_2, u32 size_2);
 u32 __stdcall sound_buffer_release(void *buffer);
 
@@ -84,8 +84,11 @@ static s32 g_sound_device_users;             // open tracks, and sound_output_sy
 #define k_safe_distance      0x400           // so many bytes in front of the play position are not written
 #define k_reading_distance   0x400           // two readings of a position that lie less apart than this are right
 #define k_buffer_time        600             // ms that the sound buffer holds
-#define k_chunk_time         50              // ms, the least that is worth writing
-#define k_late_percent       90              // of the sound buffer; with more room or after more time playing has overtaken the writing
+#define k_chunk_time         50              // ms: usually no less than this is written at once
+#define k_buffer_unit        1024            // bytes; the size of the sound buffer is a multiple of this
+#define k_chunk_unit         256             // and that of a chunk of this
+#define k_late_percent       90              // of the sound buffer: with so much room, or after so much of its time, playing has
+                                             // overtaken the writing
 #define k_position_period    12              // ms that must have gone by before the positions are read again
 #define k_start_timeout      50              // ms without a move, then the sound buffer is started again
 #define WAVE_FORMAT_PCM      1
@@ -93,8 +96,8 @@ static s32 g_sound_device_users;             // open tracks, and sound_output_sy
 #define DSBCAPS_CTRLVOLUME   0x80
 #define k_dsbplay_looping    1
 
-// Turns a volume of 0 to 32767 into hundredths of a decibel for the sound buffer. A tenth of the volume is 33 dB less; 0 is
-// silence.
+// Turns a volume of 0 to 32767 into hundredths of a decibel for the sound buffer. A tenth of the volume is 33 dB less, which is
+// quieter than a tenth of the amplitude (20 dB less); 0 is silence.
 static __inline s32 to_decibel(s32 volume)
 {
 	s32 result;
@@ -230,10 +233,11 @@ static __inline u32 way_in_ring(u32 from, u32 to, u32 size)
 	return from <= to ? to - from : size - from + to;
 }
 
-// Tells whether the sound buffer takes data, and works out how much. It reads the positions again only if that was more than 12 ms
-// ago. If playing has overtaken the writing, it clears two chunks from the hardware's write position on, lets the writing go on
-// behind them, and sets `ran_dry`. Returns 1, or 0 if there is too little room, if the track is paused or off, or if the
-// positions make no sense. A sound buffer that has not been started yet takes data without any of these tests but the second.
+// Returns 1 if the sound buffer takes data; `available` says how much. Returns 0 if the track is paused or off. If the sound
+// buffer has not been started yet, nothing else is tested. If it plays, the result is also 0 if there is less room than a chunk,
+// unless a rest of the last room was left, or if the positions make no sense; they are read again only if the last time was more
+// than 12 ms ago. If playing has overtaken the writing, clears two chunks from the hardware's write position on, lets the writing
+// go on behind them, and sets `ran_dry`.
 // @retail 0x3e3380
 static s32 __stdcall sound_output_ready(s_track *track)
 {
@@ -304,8 +308,9 @@ static s32 __stdcall sound_output_lock(s_track *track, u8 **data, u32 *size)
 	return 0;
 }
 
-// Plays the sound buffer in a loop, and waits until the play position is in the first chunk. Starts it again if it has not moved
-// at all within 50 ms. As in the original it waits without a limit and without letting other threads run.
+// Plays the sound buffer in a loop, and waits until the play position is no further than the end of the first chunk. Starts it
+// again if the position has not moved at all within 50 ms. As in the original it waits without a limit, and does not give way to
+// other threads.
 // @retail 0x3e35c0
 static void sound_output_start(s_track_output *output)
 {
@@ -379,7 +384,7 @@ static void __stdcall sound_output_set_mixbins(s_track *track, const u32 *bins, 
 	if (count > k_most_bins)
 		count = k_most_bins;
 	OUTPUT(track)->bin_count = count;
-	memcpy(OUTPUT(track)->bins, bins, count * 4);
+	memcpy(OUTPUT(track)->bins, bins, count * sizeof(u32));
 	sound_output_update(OUTPUT(track));
 }
 
@@ -394,7 +399,7 @@ static void __stdcall sound_output_set_mixbin_volumes(s_track *track, const u32 
 	if (count > k_most_bins)
 		count = k_most_bins;
 	OUTPUT(track)->bin_volume_count = count;
-	memcpy(OUTPUT(track)->volume_bins, bins, count * 4);
+	memcpy(OUTPUT(track)->volume_bins, bins, count * sizeof(u32));
 	for (i = 0; i < count; i++)
 	{
 		volume = volumes[i];
@@ -405,8 +410,8 @@ static void __stdcall sound_output_set_mixbin_volumes(s_track *track, const u32 
 	sound_output_update(OUTPUT(track));
 }
 
-// Turns the track on or off. Off stops the sound buffer, waits until it stands, and clears it. On lets it begin anew: it starts as
-// soon as it has been filled again. Returns whether the track is on now.
+// Turns the track on or off. Off stops the sound buffer, waits until it has stopped, and clears it. On lets it begin anew: it
+// starts as soon as it has been filled again. Returns whether the track is on now.
 // @retail 0x3e3850
 static s32 __stdcall sound_output_turn_on(s_track *track, s32 on)
 {
@@ -533,8 +538,8 @@ static s32 __stdcall sound_output_open(s_track *track, u32 rate, s32 bits, s32 c
 	format.block_size = (u16)((format.bits >> 3) * format.channels);
 	track->ran_dry = 0;
 	format.extra = 0;
-	OUTPUT(track)->size = (format.bytes_per_second * k_buffer_time / 1000 + 1023) & ~1023;
-	OUTPUT(track)->chunk_size = (format.bytes_per_second * k_chunk_time / 1000 + 255) & ~255;
+	OUTPUT(track)->size = ROUND_UP(format.bytes_per_second * k_buffer_time / 1000, k_buffer_unit);
+	OUTPUT(track)->chunk_size = ROUND_UP(format.bytes_per_second * k_chunk_time / 1000, k_chunk_unit);
 	OUTPUT(track)->most_available = OUTPUT(track)->size * k_late_percent / 100;
 	OUTPUT(track)->longest_time = k_buffer_time * k_late_percent / 100;
 	track->latency = 0;
