@@ -1,8 +1,13 @@
-// The lists of the picture decoder. A plane is packed as nine lists of values (block types, colors, patterns, runs, motion
-// ...), and for each row of blocks each list gives as many values as it says itself. A value is a symbol of 4 bits, or two
-// of them, packed with one of 16 ready code tables; the plane says first which table a list uses and what its symbols stand
-// for (symbols_read). Then the functions list_read_... read one row of a list each. Included by plane_decoder.c, whose
-// static function calls them with arguments in registers.
+// The lists of the picture decoder. A plane is packed as nine lists of values (e_list: block types, colors, patterns, runs,
+// motion ...). In front of each row of blocks every list whose values are used up gets new ones, and says itself how many. The
+// functions list_read_... read them.
+//
+// In seven of the lists a value is a symbol of 4 bits, or two of them, or a symbol and a sign. The symbols are packed with one of
+// 16 ready code tables, in which frequent symbols take fewer bits. In front of the first row the plane says for each list which
+// table it uses, and what its symbols stand for (symbols_read). The two lists of first coefficients are packed as differences
+// instead (list_read_first_values).
+//
+// Included by plane_decoder.c, whose static function calls these with arguments in registers.
 // @flags /O2
 #include "bink_bits.h"
 #include "layout_checks.h"
@@ -10,7 +15,9 @@
 void *__cdecl memcpy(void *, const void *, unsigned int);
 void *__cdecl memset(void *, int, unsigned int);
 
-extern const u8 g_codes_0[16];   // for the next bits: how many of them are used (high half), and the symbol (low half)
+// The code tables. The index is the next bits of the stream, as many as the longest code has; an entry says how many of them the
+// code takes (high half), and which symbol it is (low half).
+extern const u8 g_codes_0[16];
 extern const u8 g_codes_1[32];
 extern const u8 g_codes_2[32];
 extern const u8 g_codes_3[32];
@@ -32,10 +39,10 @@ static const u8 *g_code_tables[16] =
 	g_codes_0, g_codes_1, g_codes_2, g_codes_3, g_codes_4, g_codes_5, g_codes_6, g_codes_7,
 	g_codes_8, g_codes_9, g_codes_10, g_codes_11, g_codes_12, g_codes_13, g_codes_14, g_codes_15
 };
-static const u8 g_code_table_bits[16] = { 4, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 7, 7, 7 };   // the most bits that a table needs
+static const u8 g_code_table_bits[16] = { 4, 5, 5, 5, 5, 5, 5, 6, 6, 6, 6, 6, 6, 7, 7, 7 };   // bits of the longest code of each table
 
-// Merges two lists of `count` symbols into one; each bit says from which one the next symbol comes, until one of them is
-// used up. Returns the number of bits used.
+// Merges two lists of `count` symbols into one. Each bit of `bits`, the lowest first, says from which one the next symbol comes:
+// 0 = `a`, 1 = `b`. When one of them is used up, the rest of the other follows. Returns the number of bits used.
 // @retail 0x3e5110
 static u32 symbols_merge(u8 *out, u32 bits, const u8 *a, const u8 *b, u32 count)
 {
@@ -76,6 +83,7 @@ static u32 symbols_merge(u8 *out, u32 bits, const u8 *a, const u8 *b, u32 count)
 	return used;
 }
 
+// Merges two lists with bits of the stream; it can take up to `bit_count`, which is 2 * count - 1.
 #define MERGE(out, a, b, count, bit_count, mask) \
 	if (left >= (bit_count)) \
 		value = bits & (mask); \
@@ -84,8 +92,23 @@ static u32 symbols_merge(u8 *out, u32 bits, const u8 *a, const u8 *b, u32 count)
 	used = symbols_merge(out, value, a, b, count); \
 	BITS_SKIP(used)
 
-// Reads which of the 16 code tables is used, and which value each of its 16 symbols stands for: the order is given as steps
-// of a merge sort, or as a list of the first few.
+// puts two neighbors, i and i + 1, into `out`; one bit says whether they change places
+#define READ_PAIR(out) \
+	BITS_GET_1(value); \
+	if (value) \
+	{ \
+		(out)[i] = (u8)(i + 1); \
+		(out)[i + 1] = (u8)i; \
+	} \
+	else \
+	{ \
+		(out)[i] = (u8)i; \
+		(out)[i + 1] = (u8)(i + 1); \
+	}
+
+// Reads which of the 16 code tables a list uses, and which value each of its 16 symbols stands for. The values are the numbers 0
+// to 15 in another order, which is packed in one of three ways: table 0 has no order, all symbols stand for themselves; else a
+// bit tells whether the order is given as the steps of a merge sort (0), or by naming the first few values (1).
 // @retail 0x3e5180
 static void symbols_read(s_bits *stream, const u8 **table, u32 *table_bits, u8 *symbols)
 {
@@ -101,6 +124,7 @@ static void symbols_read(s_bits *stream, const u8 **table, u32 *table_bits, u8 *
 	*table_bits = g_code_table_bits[index];
 	if (index == 0)
 	{
+		// each symbol stands for itself
 		for (i = 0; i < 16; i++)
 			symbols[i] = (u8)i;
 	}
@@ -109,39 +133,20 @@ static void symbols_read(s_bits *stream, const u8 **table, u32 *table_bits, u8 *
 		BITS_GET_1(value);
 		if (value == 0)
 		{
+			// a merge sort: pairs are put in order, and then `count` times neighboring groups are merged, to 4, 8 and 16
 			BITS_GET(count, u32, 2, 3);
 			if (count == 0)
 			{
 				for (i = 0; i < 16; i += 2)
 				{
-					BITS_GET_1(value);
-					if (value)
-					{
-						symbols[i] = (u8)(i + 1);
-						symbols[i + 1] = (u8)i;
-					}
-					else
-					{
-						symbols[i] = (u8)i;
-						symbols[i + 1] = (u8)(i + 1);
-					}
+					READ_PAIR(symbols);
 				}
 			}
 			else
 			{
 				for (i = 0; i < 16; i += 2)
 				{
-					BITS_GET_1(value);
-					if (value)
-					{
-						pairs[i] = (u8)(i + 1);
-						pairs[i + 1] = (u8)i;
-					}
-					else
-					{
-						pairs[i] = (u8)i;
-						pairs[i + 1] = (u8)(i + 1);
-					}
+					READ_PAIR(pairs);
 				}
 				if (count == 1)
 				{
@@ -174,8 +179,9 @@ static void symbols_read(s_bits *stream, const u8 **table, u32 *table_bits, u8 *
 		}
 		else
 		{
+			// the first count + 1 values by themselves, 4 bits each; the others follow in rising order
 			BITS_GET(count, u32, 3, 7);
-			rest = 0xffff;
+			rest = 0xffff;          // a bit for each value that has not come yet
 			for (i = 0; i <= count; i++)
 			{
 				BITS_GET(value, u32, 4, 15);
@@ -199,29 +205,31 @@ static void symbols_read(s_bits *stream, const u8 **table, u32 *table_bits, u8 *
 typedef struct s_list              // 0x30 bytes
 {
 	u8 *read;                      // 0x0: the next value
-	u8 *end;                       // 0x4: behind the last one of this row
+	u8 *end;                       // 0x4: behind the last one that was read; if both are the same more are read
 	u32 bits;                      // 0x8: of a value; only list_read_first_values uses it
-	u32 has_sign;                  // 0xc: one of these bits is the sign; the same function
+	u32 sign_bit;                  // 0xc: the highest of these bits if it is a sign, else 0; the same function
 	u8 symbols[16];                // 0x10: what the symbols of the code table stand for
-	u32 table_bits;                // 0x20
+	u32 table_bits;                // 0x20: bits of the longest code
 	const u8 *table;               // 0x24
-	u32 count_bits;                // 0x28: of the number of values in a row
-	u8 *data;                      // 0x2c: memory for a row
+	u32 count_bits;                // 0x28: of the number that says how many values follow
+	u8 *data;                      // 0x2c: memory for them
 } s_list;
 CHECK_SIZE(s_list, 0x30);
 
-typedef struct s_color_tables      // 0x184 bytes: for the high half of a color, one table for each high half before it
+// The high half of a color has 16 code tables: the high half of the color before says which one is used. The low half uses the
+// table in the s_list.
+typedef struct s_color_tables      // 0x184 bytes
 {
 	u8 symbols[16][16];            // 0x0
 	u32 table_bits[16];            // 0x100
 	const u8 *tables[16];          // 0x140
-	u32 last;                      // 0x180: the previous high half
+	u32 last;                      // 0x180: the high half of the color before
 } s_color_tables;
 CHECK_SIZE(s_color_tables, 0x184);
 
 typedef void (__cdecl *read_colors)(s_list *list, s_bits *stream, s_color_tables *tables);
 
-// reads the next symbol through a code table
+// reads a symbol with a code table, and gives what it stands for
 #define BITS_SYMBOL(value, table, table_bits, symbols) \
 	if (left >= (table_bits)) \
 	{ \
@@ -250,13 +258,12 @@ typedef void (__cdecl *read_colors)(s_list *list, s_bits *stream, s_color_tables
 		} \
 	}
 
-// no values follow in this plane: `read` never meets `end`, so that no more rows are read
+// a list that says "0 values" has none for the rest of the plane: `read` is behind `end` now and never meets it again
 #define LIST_ENDS(list) \
 	(list)->read = (list)->data + 4; \
 	(list)->end = (list)->data
 
-// Reads the symbols for colors: 16 orders for the high half, one for each high half that can go before, and one for the low
-// half.
+// Reads the code tables of the colors: 16 for the high half (s_color_tables), and one for the low half.
 // @retail 0x3e5810
 static void list_read_color_symbols(s_list *list, s_bits *stream, s_color_tables *tables)
 {
@@ -268,10 +275,13 @@ static void list_read_color_symbols(s_list *list, s_bits *stream, s_color_tables
 	tables->last = 0;
 }
 
-static const u8 g_type_repeats[4] = { 4, 8, 12, 32 };     // how often the symbols from 12 on repeat the last one
+#define k_first_repeat 12                                  // the symbols from here on are no block types
+static const u8 g_type_repeats[4] = { 4, 8, 12, 32 };     // how often each of them repeats the last type
 
-// Reads the block types of a row, if the last ones are used up. A symbol from 12 on repeats the last type 4, 8, 12 or 32
-// times.
+// The functions list_read_... do nothing if the last values of the list are not used up. The new ones begin with their number;
+// for some lists a bit follows that says whether they are all the same.
+
+// Reads block types. A symbol from k_first_repeat on repeats the last type 4, 8, 12 or 32 times.
 // @retail 0x3e5880
 static void list_read_types(s_list *list, s_bits *stream)
 {
@@ -299,12 +309,13 @@ static void list_read_types(s_list *list, s_bits *stream)
 			do
 			{
 				BITS_SYMBOL(symbol, table, table_bits, list->symbols);
-				if (symbol >= 12)
+				if (symbol >= k_first_repeat)
 				{
 					value = (last << 8) | last;
-					run = g_type_repeats[symbol - 12];
+					run = g_type_repeats[symbol - k_first_repeat];
 					value |= value << 16;
 					count -= run;
+					// four at a time if the place allows it; every run is a multiple of 4
 					if ((u32)out & 3)
 					{
 						do
@@ -343,7 +354,8 @@ static void list_read_types(s_list *list, s_bits *stream)
 	BITS_STORE(stream);
 }
 
-// As in the original a row of only one color is told by a count below 0: the loop then runs once.
+// Reads colors; `convert` changes each one for the version of the movie. If a bit says that all are the same, only one is read: as
+// in the original `count` then becomes -20 - count, so that the loop ends at once, and is computed back behind it.
 #define READ_COLORS(convert) \
 	s32 count; \
 	u32 value, table_bits, last; \
@@ -387,22 +399,21 @@ static void list_read_types(s_list *list, s_bits *stream)
 	} \
 	BITS_STORE(stream)
 
-// Reads the colors of a row of blocks, if the last ones are used up. In files of the older versions a color is packed as a
-// sign and a size around 128.
+// Reads colors in files of the older versions (k_movie_old): there a color is packed as a sign and its distance from 128.
 // @retail 0x3e5b00
 static void list_read_signed_colors(s_list *list, s_bits *stream, s_color_tables *tables)
 {
 	READ_COLORS(color = (u8)(((color & 0x80) ? -(color & 0x7f) : (color & 0x7f)) + 0x80));
 }
 
-// Reads the colors of a row of blocks, if the last ones are used up.
+// Reads colors.
 // @retail 0x3e5dd0
 static void list_read_colors(s_list *list, s_bits *stream, s_color_tables *tables)
 {
 	READ_COLORS((void)0);
 }
 
-// Reads the lengths of runs for a row of blocks, if the last ones are used up.
+// Reads the lengths of runs, each less one.
 // @retail 0x3e6090
 static void list_read_runs(s_list *list, s_bits *stream)
 {
@@ -444,8 +455,8 @@ static void list_read_runs(s_list *list, s_bits *stream)
 	BITS_STORE(stream);
 }
 
-// Reads the patterns of blocks with two colors for a row of blocks, if the last ones are used up: a byte is a line of 8
-// pixels.
+// Reads the patterns of blocks with two colors: a byte for each line of 8 pixels, in which a bit is 1 for the second color. The low
+// half of the byte comes first.
 // @retail 0x3e62a0
 static void list_read_patterns(s_list *list, s_bits *stream)
 {
@@ -481,7 +492,7 @@ static void list_read_patterns(s_list *list, s_bits *stream)
 	BITS_STORE(stream);
 }
 
-// Reads one of the two parts of the motion of a row of blocks, if the last ones are used up: numbers with a sign, -15 to 15.
+// Reads one of the two parts of the motion of blocks, in pixels: numbers with a sign, -15 to 15.
 // @retail 0x3e64a0
 static void list_read_motion(s_list *list, s_bits *stream)
 {
@@ -537,7 +548,8 @@ static void list_read_motion(s_list *list, s_bits *stream)
 	BITS_STORE(stream);
 }
 
-// Writes the same 16 bits `bytes` times, twice as often as it should be; what is too much is overwritten by the next values.
+// Fills `bytes` bytes with the same 16 bits. As in the original it writes twice as many: what is too much is overwritten by the
+// next values, or lies in the room that a list has behind its values (k_list_extra).
 static __inline void fill_16(void *to, u16 value, u32 bytes)
 {
 	__asm
@@ -557,8 +569,9 @@ static __inline void fill_16(void *to, u16 value, u32 bytes)
 	}
 }
 
-// Reads the first coefficients of the transformed blocks of a row, if the last ones are used up. Each is given as the
-// difference to the one before; 8 differences share their number of bits.
+// Reads the first coefficients of transformed blocks, 16 bits each. The first of them is packed as it is, with list->bits bits.
+// Each other one is packed as its difference to the one before. Up to 8 differences in a row take the same number of bits, and
+// one more for the sign if they are not 0; with 0 bits the coefficients stay the same.
 // @retail 0x3e6720
 static void list_read_first_values(s_list *list, s_bits *stream)
 {
@@ -574,7 +587,7 @@ static void list_read_first_values(s_list *list, s_bits *stream)
 	if (count != 0)
 	{
 		out = (s16 *)list->data;
-		if (list->has_sign)
+		if (list->sign_bit)
 		{
 			BITS_GET(value, s16, list->bits - 1, BITS_MASK(list->bits - 1));
 			if (value)
@@ -628,23 +641,25 @@ static void list_read_first_values(s_list *list, s_bits *stream)
 	BITS_STORE(stream);
 }
 
-// `bits` / 8 and `more` bytes, a multiple of 4
-#define ROW_SIZE(bits, more) (((bits) / 8 + (more) + 3) & ~3)
+#define k_list_extra 512             // so many values more than a row of blocks can use fit into a list
 
-// Sets how many bytes each of the 9 lists needs for a plane that is `width` pixels wide.
+// the bytes of a list whose values for a row of blocks take `bits` bits, with room for k_list_extra more; a multiple of 4
+#define LIST_SIZE(bits, value_size) (((bits) / 8 + k_list_extra * (value_size) + 3) & ~3)
+
+// Sets `sizes` to the number of bytes that each of the nine lists (e_list) needs for a plane that is `width` pixels wide.
 // @retail 0x3e6a40
 void __stdcall list_get_sizes(u32 *sizes, u32 width)
 {
 	u32 blocks = width / 8;
-	u32 pixels = width / 8 * 8;
+	u32 byte_bits = width / 8 * 8;               // the bits of one byte for each block of a row
 
-	sizes[0] = ROW_SIZE(pixels, 512);               // block types
-	sizes[1] = ROW_SIZE(width / 16 * 8, 512);       // types of doubled blocks
-	sizes[2] = ROW_SIZE(pixels * 64, 512);          // colors
-	sizes[3] = ROW_SIZE(pixels * 8, 512);           // patterns
-	sizes[4] = ROW_SIZE(pixels, 512);               // motion to the side
-	sizes[5] = ROW_SIZE(pixels, 512);               // motion up and down
-	sizes[6] = ROW_SIZE(blocks * 16, 1024);         // first coefficients of whole blocks
-	sizes[7] = ROW_SIZE(blocks * 16, 1024);         // and of differences
-	sizes[8] = ROW_SIZE(pixels * 48, 512);          // runs
+	sizes[_list_types] = LIST_SIZE(byte_bits, 1);
+	sizes[_list_doubled_types] = LIST_SIZE(width / 16 * 8, 1);
+	sizes[_list_colors] = LIST_SIZE(byte_bits * 64, 1);
+	sizes[_list_patterns] = LIST_SIZE(byte_bits * 8, 1);
+	sizes[_list_motion_x] = LIST_SIZE(byte_bits, 1);
+	sizes[_list_motion_y] = LIST_SIZE(byte_bits, 1);
+	sizes[_list_first_values] = LIST_SIZE(blocks * 16, 2);
+	sizes[_list_first_differences] = LIST_SIZE(blocks * 16, 2);
+	sizes[_list_runs] = LIST_SIZE(byte_bits * 48, 1);
 }

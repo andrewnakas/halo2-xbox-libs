@@ -1,4 +1,5 @@
-// The clock of the movie player: the processor's fast counter, watched by the system's slow one.
+// The clock of the movie player: a fast counter (QueryPerformanceCounter), corrected by a slow one (GetTickCount) when the two
+// move apart.
 // @flags /O2
 #include "bink_lib.h"
 
@@ -10,17 +11,18 @@ s32 __stdcall QueryPerformanceCounter(__int64 *count);
 u32 __stdcall GetTickCount(void);
 
 #define k_most_difference 200                // milliseconds that the two may move apart from one call to the next
+#define k_went_back 0xc0000000               // the difference of two times has no sign: above this it is a step back
 
-static s32 g_clock_unread = 1;             // 1 = the clock was not read yet
-static s32 g_clock_correction;             // milliseconds that are added to the fast counter
-static __int64 g_clock_frequency;          // of the fast counter; 0 = there is none
-static __int64 g_clock_start;              // its first reading
-static u32 g_clock_last_time;              // the last result
-static u32 g_clock_last_ticks;             // GetTickCount at that time
+static s32 g_clock_unread = 1;               // 1 = the clock was not read yet
+static s32 g_clock_correction;               // milliseconds that are added to the time of the fast counter
+static __int64 g_clock_frequency;            // of the fast counter, per second; 0 = there is none
+static __int64 g_clock_start;                // its first reading
+static u32 g_clock_last_time;                // the last result
+static u32 g_clock_last_ticks;               // GetTickCount at that time
 
-// Returns a time in milliseconds. From the fast clock, if there is one, it counts from the first call, which returns 0; if that
-// clock has moved away from the slow one by more than 200 ms, it is set right. If it goes back a little the last time is returned
-// again. Without a fast clock the result is that of GetTickCount.
+// Returns the time in milliseconds. With the fast counter it is the time since the first call, which returns 0. If the counter
+// has moved away from GetTickCount by more than 200 ms since the last call, that difference is made good at once. The time never
+// goes back: the last one is returned again instead. Without a fast counter the result is that of GetTickCount.
 // @retail 0x3e4560
 u32 __stdcall movie_get_time(void)
 {
@@ -45,6 +47,7 @@ u32 __stdcall movie_get_time(void)
 		QueryPerformanceCounter(&now);
 		ticks = GetTickCount();
 		time = (u32)((unsigned __int64)((now - g_clock_start) * 1000) / (unsigned __int64)g_clock_frequency) + g_clock_correction;
+		// how far each of the two has moved since the last call
 		slow = ticks - g_clock_last_ticks;
 		fast = time - g_clock_last_time;
 		if (abs(slow - fast) > k_most_difference)
@@ -53,7 +56,7 @@ u32 __stdcall movie_get_time(void)
 			g_clock_correction += behind;
 			time += behind;
 		}
-		if (time - g_clock_last_time > 0xc0000000)          // it went back a little
+		if (time - g_clock_last_time > k_went_back)
 			return g_clock_last_time;
 		g_clock_last_ticks = ticks;
 		g_clock_last_time = time;

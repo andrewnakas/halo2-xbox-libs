@@ -27,8 +27,8 @@
 // @symbol cftfx41 0x3710b0       the last steps for 64 or 128 numbers, which are 32 or 64 complex values
 // @symbol cftexp1 0x371120       all steps after the first, one after the other, first kind
 // @symbol cftexp2 0x371520       the same for the second kind
-// @symbol cftrec1 0x3719c0       all steps after the first by calling itself for each quarter, first kind
-// @symbol cftrec2 0x371a60       the same for the second kind
+// @symbol cftrec1 0x3719c0       the same as cftexp1 for long ones: one step, then cftrec1 or cftrec2 for each quarter
+// @symbol cftrec2 0x371a60       the same as cftexp2 for long ones: one step, then cftrec1 or cftrec2 for each quarter
 // @symbol cftfsub 0x371b00       the whole complex transform, forward
 // @symbol cftbsub 0x371c30       the whole complex transform, backward
 // @symbol rdft 0x371d60          the Fourier transform of real values, forward or backward; an entry

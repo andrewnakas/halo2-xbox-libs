@@ -445,16 +445,16 @@ address,name,what it holds
 43bcf0,g_codes_13,code table 13
 43bd70,g_codes_14,code table 14
 43bdf0,g_codes_15,code table 15
-43be78,g_code_table_bits,the most bits that a code of each table takes
+43be78,g_code_table_bits,bits of the longest code of each table
 43be88,g_type_repeats,how often the symbols from 12 on repeat the last block type
 43be90,g_second_color_masks,for four bits of a pattern: which of four pixels have the second color
 43bed0,g_first_color_masks,and which have the first
 43bf10,g_second_color_masks_wide,the same for two bits; each pixel twice
 43bf20,g_first_color_masks_wide,and for the first color
 43bfd8,g_bit_counts,how many bits a number up to 128 takes; the compiler sees that it is never used
-43c080,g_transform_factors,what the coefficients of whole blocks are multiplied with; one table for each step
+43c080,g_transform_factors,what the coefficients of whole blocks are multiplied by; one table for each step size
 43d0a0,g_transform_factors_moved,the same for blocks that are added to a moved one
-43e108,g_pixel_orders,orders in which runs fill the 64 pixels of a block
+43e108,g_pixel_orders,the 16 ways on which runs fill the 64 pixels of a block
 43e544,g_havok_default_filter_callback_table,callbacks of hkNullCollisionFilter
 43e574,g_dispatch_largest,the largest double
 43e57c,g_dispatch_smallest,the smallest normal double
@@ -681,16 +681,16 @@ address,name,what it holds
 466d5c,g_asn1_largest_message,2000 bytes: more is not decoded
 466d60,g_movie_block_pointers,where the addresses of the reserved blocks go
 466d64,g_movie_block_sizes,the sizes of the reserved blocks in bytes
-466d68,g_movie_block_room,room in both lists: number of blocks
-466d6c,g_processor_has_mmx,-1 = not tested yet
-466d70,g_mmx_gray_to_32,00010101h twice: copies a brightness to red; green and blue
+466d68,g_movie_block_room,entries of each of the two lists
+466d6c,g_processor_has_mmx,1 = the processor has MMX; 0 = it has not; -1 = not tested yet
+466d70,g_mmx_gray_to_32,00010101h twice: puts a level of 8 bits into red; green and blue
 466d80,g_mmx_gray_to_32_2,the same again
 466d98,g_mmx_black,four times 16: the darkest brightness
 466da0,g_mmx_scale,four times 1.164 (255 / 219); 14 bits behind the point
 466da8,g_mmx_top,four times 7f00h: added and subtracted with saturation it cuts to 0..255
-466db0,g_mmx_gray_to_16,four times the number that copies a brightness to red; green and blue of a 16-bit pixel
-466db8,g_mmx_scale_16,four times the factor that makes the brightness as short as a part of a 16-bit pixel
-466dc0,g_mmx_top_16,like mmx_top for the largest value of such a part
+466db0,g_mmx_gray_to_16,four times the number that puts a level into red; green and blue of a 16-bit pixel
+466db8,g_mmx_scale_16,four times the factor that makes a level of 4 or 5 bits from the brightness
+466dc0,g_mmx_top_16,like mmx_top for the largest such level
 466dc8,g_mmx_no_color,eight times 80h: the color differences of gray
 466dd8,g_havok_solver_workspace_registration,the record of the working memory of the solver
 466de4,g_havok_pointer_array_registration,Startup registration record for the Havok pointer array service
@@ -1053,33 +1053,33 @@ address,name,what it holds
 484848,g_online_time_step,what is added while the clock stands still
 484850,g_chip_interrupt,the interrupt of the network chip
 4848c0,g_signature_file_next_number,behind the numbers of the caller's signatures
-4848c8,g_next_frame_rate_divisor,belongs to next_frame_rate
+4848c8,g_next_frame_rate_divisor,divides g_next_frame_rate
 4848d0,g_movie_error,text of the last error
 4849d0,g_movie_first_block_sizes,the first list for the sizes of reserved blocks
 484a50,g_movie_first_block_pointers,the first list for the places of their addresses
 484ad0,g_movie_reserved_size,bytes of all reserved blocks
 484ad4,g_movie_block_count,number of reserved blocks
 484ad8,g_clock_last_time,the last result in milliseconds
-484ae0,g_clock_start,first reading of the fast clock
-484ae8,g_clock_frequency,of the fast clock; 0 = there is none
-484af0,g_clock_last_ticks,the slow clock at that time
-484af4,g_movie_allocate_function,allocates memory; null = malloc
-484af8,g_movie_free_function,frees what movie_allocate_function gave
+484ae0,g_clock_start,first reading of the fast counter
+484ae8,g_clock_frequency,of the fast counter; per second; 0 = there is none
+484af0,g_clock_last_ticks,GetTickCount at the time of the last result
+484af4,g_movie_allocate_function,the function of the game that allocates memory; null = malloc
+484af8,g_movie_free_function,the function of the game that frees it
 484afc,g_fast_shift,the fast converter needs a multiple of 1 << fast_shift pixels
 484b00,g_fast_odd,and for rows that begin with an odd one
-484b04,g_single_odd,the same for rows that begin with an odd pixel
+484b04,g_single_odd,the same for rows that begin with an odd column
 484b08,g_fast_pixels,1 << fast_shift
 484b0c,g_trial_even,the way to double the height that is measured next
 484b10,g_slow_rows,converts two rows; any number of pixels
-484b14,g_single_even,what the functions that double the height call
-484b18,g_trial_odd,the same for rows that begin with an odd pixel
-484b1c,g_start_ticks,processor ticks for two rows; measured by compare_starts
-484b20,g_height_measuring,the ways to double the height are being compared
-484b24,g_start_times,the state of compare_starts: one entry of s_converter::times
-484b28,g_fast_even,the fast converter for rows that begin with an even pixel of the picture
+484b14,g_single_even,the converter that the functions call that double the height
+484b18,g_trial_odd,the same for rows that begin with an odd column
+484b1c,g_start_ticks,when the two rows were begun; then how many ticks of the processor they took
+484b20,g_height_measuring,the two ways to double the height are being compared
+484b24,g_start_trial,the entry of s_converter::trials that compare_starts works with
+484b28,g_fast_even,the fast converter for rows that begin with an even column of the picture
 484b2c,g_fast_mask,fast_pixels - 1
 484b30,g_slow_row,converts one row; any number of pixels
-484b34,g_height_times,the state of compare_heights: another entry
+484b34,g_height_trial,the entry of s_converter::trials that compare_heights works with
 484b4c,g_havok_default_filter_type,Describes the class of the default collision filter
 509438,g_placement_visible_node_count,Holds the number of octree cells found in view for the placed models
 51f0f0,g_shader_cache,
@@ -1422,9 +1422,9 @@ address,name,what it holds
 56cfa8,g_open_track_count,opened tracks of all movies; as in the original it is never counted down
 56cfac,g_reader,the helper thread that reads the files ahead
 56cfb0,g_feeder,the helper thread that moves decoded sound into the sound system
-56cfb4,g_next_frame_rate,frame rate for the next movie with k_movie_frame_rate; k_not_set
-56cfb8,g_next_ring_size,bytes of the file's ring for the next movie with k_movie_ring_size; k_not_set
-56cfbc,g_next_read_rate,bytes per second for the next movie with k_movie_read_rate; k_not_set
+56cfb4,g_next_frame_rate,frame rate for the next movie with k_movie_frame_rate; or k_not_set
+56cfb8,g_next_ring_size,bytes of the file's ring for the next movie with k_movie_ring_size; or k_not_set
+56cfbc,g_next_read_rate,bytes per second of an imitated slower drive for the next movie with k_movie_read_rate; or k_not_set
 56cfc0,g_next_track_count,number of tracks that the next movie plays
 56cfc4,g_next_track_ids,the ids of these tracks
 56cfe4,g_next_open_file,function that opens the file of the next movie with k_movie_own_files
@@ -1434,13 +1434,13 @@ address,name,what it holds
 5709fc,g_create_sound_device,the function that makes the device
 570a0c,g_sound_device_users,open tracks; plus one during the test in sound_output_system
 570a10,g_clock_unread,1 = the clock was not read yet
-570a14,g_clock_correction,milliseconds that are added to the fast clock
-570a18,g_line_run_lengths,lengths of runs of lines in groups of 8
-570a28,g_band_ends,where the bands end in Hz
+570a14,g_clock_correction,milliseconds that are added to the time of the fast counter
+570a18,g_line_run_lengths,lengths of runs of lines; in groups of 8 lines
+570a28,g_band_starts,where the bands start in Hz
 570a90,g_band_levels,the level for each packed number: 10 ^ (0.0664 * i)
 570e90,g_float_scales,2 ^ (i - 23)
 570f00,g_code_tables,the 16 code tables
-570f40,g_light_times_4,the brightness times four. Nothing in the executable reads it
+570f40,g_light_times_4,the level of each brightness times four. Nothing in the executable reads it
 571350,g_light_16,brightness as an index into blue_16; green_16 and red_16. Nothing in the executable fills it; so it is 0
 571760,g_blue_16_table,the table that begins 256 entries in front of blue_16
 571b60,g_blue_16,blue of a 16-bit pixel for -256..511

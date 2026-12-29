@@ -1,4 +1,5 @@
-// The converters of the movie player for surfaces with 32 bits for each pixel, without transparency.
+// The converters of the movie player for surfaces with 32 bits for each pixel, without transparency: red, green and blue have 8
+// bits each, the upper 8 are 0.
 // @flags /O2
 #define PIXEL u32
 #define GRAY(from, alpha) g_gray_32[*from++]
@@ -93,7 +94,7 @@ static u32 rgb32_color_rows_both(u32 count, u32 x)
 	COLOR_ROWS(PUT_BOTH, 2)
 }
 
-// One row without colors.
+// One row without colors. Written out, like the next one, only for the compiler: here the pointers move behind the store.
 // @retail 0x3ed8e0
 static void rgb32_gray_row(u32 x, u32 count)
 {
@@ -138,46 +139,59 @@ static u32 rgb32_color_rows(u32 count, u32 x)
 	COLOR_ROWS(PUT, 1)
 }
 
-// in assembly, see the .asm files
+// The fast converters, with MMX: the first two in convert_rgb32_mmx.asm, the others, which both formats with 32 bits share, in
+// convert_shared32_mmx.asm.
+
+// Two rows with colors, 4 pixels at a time.
 // @retail 0x3edc20
-void __stdcall rgb32_mmx(u32 count);
+void __stdcall rgb32_mmx(u32 fours);
+
+// The same for rows that begin with an odd column.
 // @retail 0x3ede70
-void __stdcall rgb32_odd_mmx(u32 count);
+void __stdcall rgb32_odd_mmx(u32 fours);
+
+// Two rows without colors, doubled in width, 8 pixels at a time.
 // @retail 0x3f4980
-void __stdcall wide_gray_32_mmx(u32 count);
+void __stdcall wide_gray_32_mmx(u32 fours);
+
+// Two rows with colors, doubled in width, 4 pixels at a time.
 // @retail 0x3f4b40
-void __stdcall wide_32_mmx(u32 count);
+void __stdcall wide_32_mmx(u32 fours);
+
+// The same for rows that begin with an odd column.
 // @retail 0x3f4dc0
-void __stdcall wide_odd_32_mmx(u32 count);
+void __stdcall wide_odd_32_mmx(u32 fours);
+
+// Two rows without colors, 8 pixels at a time.
 // @retail 0x3f50e0
-void __stdcall gray_32_mmx(u32 count);
+void __stdcall gray_32_mmx(u32 fours);
 
 #pragma data_seg("BINKDATA")
 static s_converter g_rgb32_converter =
 {
-	sizeof(PIXEL),
-	{ 2, rgb32_mmx },
-	{ 2, rgb32_odd_mmx },
-	{ 3, gray_32_mmx },
-	{ 2, wide_32_mmx },
-	{ 2, wide_odd_32_mmx },
-	{ 3, wide_gray_32_mmx },
-	{ 0 },
-	{ rgb32_color_row, rgb32_color_rows, rgb32_gray_row, rgb32_gray_rows },
-	{ rgb32_color_row_wide, rgb32_color_rows_wide, rgb32_gray_row_wide, rgb32_gray_rows_wide },
-	{ rgb32_color_row_high, rgb32_color_rows_high, rgb32_gray_row_high, rgb32_gray_rows_high },
-	{ rgb32_color_row_both, rgb32_color_rows_both, rgb32_gray_row_both, rgb32_gray_rows_both },
+	sizeof(PIXEL),                             // pixel_size
+	{ k_four_pixels, rgb32_mmx },              // color
+	{ k_four_pixels, rgb32_odd_mmx },          // color_odd
+	{ k_eight_pixels, gray_32_mmx },           // gray
+	{ k_four_pixels, wide_32_mmx },            // wide
+	{ k_four_pixels, wide_odd_32_mmx },        // wide_odd
+	{ k_eight_pixels, wide_gray_32_mmx },      // wide_gray
+	{ 0 },                                     // trials
+	{ rgb32_color_row, rgb32_color_rows, rgb32_gray_row, rgb32_gray_rows },  // plain
+	{ rgb32_color_row_wide, rgb32_color_rows_wide, rgb32_gray_row_wide, rgb32_gray_rows_wide },  // twice_wide
+	{ rgb32_color_row_high, rgb32_color_rows_high, rgb32_gray_row_high, rgb32_gray_rows_high },  // twice_high
+	{ rgb32_color_row_both, rgb32_color_rows_both, rgb32_gray_row_both, rgb32_gray_rows_both },  // twice_both
 };
 #pragma data_seg()
 
-// Copies a part of a picture to a surface of this format: 32 bits a pixel.
+// Copies a part of a picture to a surface of this format.
 // @retail 0x3edb70
 void __stdcall movie_copy_picture_rgb32(PICTURE_PARAMETERS)
 {
 	COPY_PICTURE(g_rgb32_converter)
 }
 
-// Copies the changed blocks of a part of a picture to a surface of this format: 32 bits a pixel.
+// Copies the blocks that changed in a part of a picture to a surface of this format.
 // @retail 0x3edbc0
 void __stdcall movie_copy_blocks_rgb32(BLOCKS_PARAMETERS)
 {

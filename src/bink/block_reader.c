@@ -1,34 +1,41 @@
-// The movie player's readers of a block of 8x8: transform coefficients, or differences of pixels. Both send the highest bits
-// first and find the places through a list of groups, which are split up only where something in them is not zero.
+// The movie player's readers of a block of 8x8 values: transform coefficients (block_read_coefficients), or differences of pixels
+// (block_add_differences). They are packed in a way that suits blocks in which most values are 0 and most others small, not place
+// by place: in a first pass come the values whose highest bit is the highest one of the block, in the next pass those that begin
+// one bit lower, and so on. To find them, a list holds the places whose value has not begun yet, as groups of up to 20 neighbors.
+// In each pass one bit for each group says whether something in it begins now; only then the group is split up.
 // @flags /O2
 #include "bink_bits.h"
 
-// an entry of the list: the first place, and what stands there
+// An entry of the list: the first place of a group and how large the group is. An entry of 0 is finished; no group is packed as 0,
+// because one of twenty never begins at place 0.
 #define ENTRY(place, kind) (((place) << 2) + (kind))
-#define k_sixteen 0                  // four groups of four places, the first one comes at once
-#define k_split 1                    // four groups of four places
-#define k_four 2
-#define k_one 3
+#define k_twenty 0                   // the first four places are opened at once, the others stay as a group of sixteen
+#define k_sixteen 1                  // is split into four groups of four
+#define k_four 2                     // is opened: each of its places is looked at
+#define k_one 3                      // one place
 
-// opens a group of sixteen: its last twelve places go to the end of the list
+// splits a group of sixteen: the first four places stay here and are asked for next, the other twelve go to the end of the list
 #define SPLIT_GROUP \
 	place >>= 2; \
 	*at = (u8)ENTRY(place, k_four); \
-	*end++ = (u8)ENTRY(place, 16 + k_four); \
-	*end++ = (u8)ENTRY(place, 32 + k_four); \
-	*end++ = (u8)ENTRY(place, 48 + k_four);
+	*end++ = (u8)ENTRY(place + 4, k_four); \
+	*end++ = (u8)ENTRY(place + 8, k_four); \
+	*end++ = (u8)ENTRY(place + 12, k_four);
 
-// a coefficient with `count` more bits below its highest one, and its sign
+// Reads a coefficient that begins in this pass: the `count` bits below its highest one, which is `high`, and its sign.
 #define COEFFICIENT(place) \
 	BITS_GET(value, s16, count, BITS_MASK(count)) \
 	value |= high; \
 	BITS_GET_1(bit) \
 	coefficients[place] = (u16)(bit ? -value : value);
 
+// The same for the last pass: the coefficient is 1 or -1, only its sign is read.
 #define COEFFICIENT_1(place) \
 	BITS_GET_1(bit) \
 	coefficients[place] = (u16)(bit ? -1 : 1);
 
+// Looks at one place of an opened group. A bit of 1: its value begins in a later pass, so the place goes to the front of the list,
+// which this pass does not see any more. 0: it begins now, and READ reads it.
 #define PLACE(READ) \
 	BITS_GET_1(bit) \
 	if (bit) \
@@ -38,6 +45,7 @@
 		READ(place) \
 	}
 
+// One pass over the list, from `start` to `end`; `end` moves while it runs. READ is what to do for a value that begins now.
 #define PASS(READ) \
 	{ \
 	u8 place; \
@@ -52,11 +60,11 @@
 			{ \
 				switch (place & 3) \
 				{ \
-				case k_sixteen: \
+				case k_twenty: \
 					place >>= 2; \
-					*at = (u8)ENTRY(place, 16 + k_split); \
+					*at = (u8)ENTRY(place + 4, k_sixteen); \
 					goto four_##READ; \
-				case k_split: \
+				case k_sixteen: \
 					SPLIT_GROUP \
 					continue; \
 				case k_four: \
@@ -83,18 +91,19 @@
 	} \
 	}
 
+// copies two neighbors from the order in which they are packed to their place in the block; ADD_ROW below has the same order
 #define COPY(to, from) ((u32 *)block)[to] = ((u32 *)coefficients)[from];
 
-// Reads the coefficients of a block, all but the first, which it leaves alone. They come bit by bit, the highest bits of all
-// of them first, and end up in their usual order, row by row.
+// Reads the coefficients of a block, all but the first, which it leaves alone. One that begins in a pass is read whole, with all of
+// its lower bits. At the end they are put into their usual order, row by row.
 // @retail 0x3ebe60
 void __stdcall block_read_coefficients(s16 *block, s_bits *stream)
 {
 	__int64 cleared[16] = { 0 };
 	u16 *coefficients = (u16 *)cleared;
-	u8 list[132];
+	u8 list[132];                        // begins in the middle, because it grows at both ends
 	u8 *start, *end, *at;
-	u8 total, count;
+	u8 total, count;                     // bits of the largest coefficient, and those that are left
 	u32 bit;
 	s16 high, value;
 	BITS_LOCALS;
@@ -103,9 +112,9 @@ void __stdcall block_read_coefficients(s16 *block, s_bits *stream)
 	BITS_GET(total, u8, 4, 15)
 	start = list + 68;
 	end = start + 6;
-	start[0] = ENTRY(4, k_sixteen);
-	start[1] = ENTRY(24, k_sixteen);
-	start[2] = ENTRY(44, k_sixteen);
+	start[0] = ENTRY(4, k_twenty);
+	start[1] = ENTRY(24, k_twenty);
+	start[2] = ENTRY(44, k_twenty);
 	start[3] = ENTRY(1, k_one);
 	start[4] = ENTRY(2, k_one);
 	start[5] = ENTRY(3, k_one);
@@ -156,7 +165,8 @@ void __stdcall block_read_coefficients(s16 *block, s_bits *stream)
 	COPY(31, 31)
 }
 
-// a difference of one bit, with its sign; the caller gives the most changes that may come
+// Reads a difference that begins in this pass: its highest bit is `high`, now only its sign follows. It is noted in `places`,
+// because its lower bits come in the later passes.
 #define DIFFERENCE(place) \
 	places[found++] = place; \
 	BITS_GET_1(bit) \
@@ -164,18 +174,19 @@ void __stdcall block_read_coefficients(s16 *block, s_bits *stream)
 	if (changes++ == most) \
 		goto done;
 
-// Reads the differences of a block in the same way. It ends when more than `most` bits of differences have come. They stay
-// in the order in which they were packed.
+// Reads the differences of a block, which must be all 0 before. Each pass first gives one more bit to every difference that has
+// begun already, and then finds those that begin now. Each bit that is 1 counts as a change, and the reading ends with change
+// number `most` + 1, or after the last pass. The differences stay in the order in which they were packed.
 // @retail 0x3ec770
 void __cdecl block_read_differences(s8 *block, s_bits *stream, s32 most)
 {
 	u8 list[132];
-	u8 places[64];
+	u8 places[64];                       // of the differences that have begun
 	u8 *start, *end, *at;
-	u8 count, total;
+	u8 count, total;                     // passes that are left, and all
 	s8 high, value;
 	s32 i;
-	s32 found;
+	s32 found;                           // how many of `places` are used
 	s32 changes = 0;
 	u32 bit;
 	BITS_LOCALS;
@@ -185,16 +196,16 @@ void __cdecl block_read_differences(s8 *block, s_bits *stream, s32 most)
 	total++;
 	start = list + 68;
 	end = start + 4;
-	start[0] = ENTRY(4, k_sixteen);
-	start[1] = ENTRY(24, k_sixteen);
-	start[2] = ENTRY(44, k_sixteen);
+	start[0] = ENTRY(4, k_twenty);
+	start[1] = ENTRY(24, k_twenty);
+	start[2] = ENTRY(44, k_twenty);
 	start[3] = ENTRY(0, k_four);
 	found = 0;
 	high = (s8)(1 << (total - 1));
 	for (count = total; count > 0; count--)
 	{
-		// always `high`: the two arms differ only in how they widen it, which no code is left of. It keeps this copy apart
-		// from `high` until the registers are given out; a plain copy would be replaced by `high`
+		// Only for the compiler: `value` is always `high`. The two arms differ in how they widen it, of which no code is left. That
+		// keeps this copy apart from `high` until the registers are given out; a plain copy would be replaced by `high`.
 		value = high > 0 ? high : (u16)high;
 		for (i = 0; i < found; i++)
 		{
@@ -213,7 +224,7 @@ done:
 	BITS_STORE(stream);
 }
 
-// the differences stand in the order in which they were packed: always two neighbours together
+// Adds two neighbors, or a row of eight pixels. n, a, b, c, d: where the differences stand in the order in which they are packed.
 #define ADD_PAIR(x, y, n) \
 	line[x] = from[(y) * 8 + (x)] + ((u8 *)block)[n]; \
 	line[(x) + 1] = from[(y) * 8 + (x) + 1] + ((u8 *)block)[(n) + 1];
@@ -224,7 +235,8 @@ done:
 	ADD_PAIR(4, y, c) \
 	ADD_PAIR(6, y, d)
 
-// Reads differences from the stream and writes their sums with the 8x8 pixels `from`.
+// Reads the differences of a block and writes their sums with the 8x8 pixels `from`, which stand one behind the other, to the
+// picture at `to`. `most`: see block_read_differences. As in the original a sum outside of 0..255 is not cut.
 // @retail 0x3ecc50
 void __stdcall block_add_differences(u8 *to, u32 pitch, s_bits *stream, s32 most, const u8 *from)
 {

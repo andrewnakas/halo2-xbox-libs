@@ -77,7 +77,7 @@ next:
 	mov from, from_register
 	endm
 
-; Doubled width without colors, 8 pixels at a time.
+; Two rows without colors, doubled in width, 8 pixels at a time.
 ; @retail 0x3f4980
 	public _wide_gray_32_mmx@4
 _wide_gray_32_mmx@4 proc near
@@ -141,7 +141,7 @@ wide_rows macro odd
 	leave_row
 	endm
 
-; Doubled width, 4 pixels at a time.
+; Two rows with colors, doubled in width, 4 pixels at a time.
 ; @retail 0x3f4b40
 	public _wide_32_mmx@4
 _wide_32_mmx@4 proc near
@@ -149,7 +149,7 @@ _wide_32_mmx@4 proc near
 _wide_32_mmx@4 endp
 
 	align 16
-; The same for rows that begin with an odd pixel.
+; The same for rows that begin with an odd column.
 ; @retail 0x3f4dc0
 	public _wide_odd_32_mmx@4
 _wide_odd_32_mmx@4 proc near
@@ -207,7 +207,7 @@ next:
 	mov from, from_register
 	endm
 
-; Without colors, 8 pixels at a time.
+; Two rows without colors, 8 pixels at a time.
 ; @retail 0x3f50e0
 	public _gray_32_mmx@4
 _gray_32_mmx@4 proc near

@@ -11,12 +11,12 @@
 	extern _g_mmx_gray_to_16:qword, _g_mmx_scale_16:qword, _g_mmx_top_16:qword
 	extern _g_gray_16:dword
 
-three	equ _g_mmx_gray_to_16       ; four times 0421h: copies 5 bits to red, green and blue
-scale_16 equ _g_mmx_scale_16      ; the factor of the brightness
+three	equ _g_mmx_gray_to_16       ; four times the number that puts a level into red, green and blue; for each format another
+scale_16 equ _g_mmx_scale_16      ; the factor that makes a level of 4 or 5 bits from the brightness
 top_16	equ _g_mmx_top_16          ; like `top`
 gray_16	equ _g_gray_16            ; the pixel of each brightness
 
-; brightness of eight pixels to mm3 and mm6, as gray pixels
+; loads the brightness of eight pixels and makes gray pixels of it, in mm3 and mm6; moves both pointers on
 load_gray_16 macro from, to, step
 	movd mm3, dword ptr [from]
 	pxor mm4, mm4
@@ -74,7 +74,7 @@ next:
 	mov from, from_register
 	endm
 
-; Doubled width without colors, 8 pixels at a time.
+; Two rows without colors, doubled in width, 8 pixels at a time.
 ; @retail 0x3f40e0
 	public _wide_gray_16_mmx@4
 _wide_gray_16_mmx@4 proc near
@@ -116,7 +116,7 @@ wide_rows macro odd
 	leave_row
 	endm
 
-; Doubled width, 4 pixels at a time.
+; Two rows with colors, doubled in width, 4 pixels at a time.
 ; @retail 0x3f4220
 	public _wide_16_mmx@4
 _wide_16_mmx@4 proc near
@@ -124,7 +124,7 @@ _wide_16_mmx@4 proc near
 _wide_16_mmx@4 endp
 
 	align 16
-; The same for rows that begin with an odd pixel.
+; The same for rows that begin with an odd column.
 ; @retail 0x3f4480
 	public _wide_odd_16_mmx@4
 _wide_odd_16_mmx@4 proc near
@@ -153,7 +153,7 @@ next:
 	mov from, from_register
 	endm
 
-; Without colors, 8 pixels at a time.
+; Two rows without colors, 8 pixels at a time.
 ; @retail 0x3f4780
 	public _gray_16_mmx@4
 _gray_16_mmx@4 proc near
@@ -193,7 +193,7 @@ next:
 	endm
 
 	align 16
-; Without colors from the table, 4 pixels at a time, without MMX. Nothing calls it.
+; Two rows without colors, 4 pixels at a time, from the table g_gray_16 and without MMX. Nothing calls it.
 ; @retail 0x3f4890
 	public _gray_16_table@4
 _gray_16_table@4 proc near

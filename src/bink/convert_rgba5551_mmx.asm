@@ -52,7 +52,7 @@ end_rows_5551 macro
 	leave_row
 	endm
 
-; With colors, 4 pixels at a time.
+; Two rows with colors, 4 pixels at a time.
 ; @retail 0x3f2cd0
 	public _rgba5551_mmx@4
 _rgba5551_mmx@4 proc near
@@ -67,8 +67,8 @@ _rgba5551_mmx@4 proc near
 _rgba5551_mmx@4 endp
 
 	align 16
-; The same for rows that begin with an odd pixel. As in the original the second row goes on with the transparency of the
-; first one, whose pointer stays where it was.
+; The same for rows that begin with an odd column. As in the original the second row goes on with the transparency of the first
+; one: `alpha` stays where it was, and `alpha_2` gets the place behind both rows.
 ; @retail 0x3f2f30
 	public _rgba5551_odd_mmx@4
 _rgba5551_odd_mmx@4 proc near

@@ -30,7 +30,7 @@ rows_16	macro odd
 	leave_row
 	endm
 
-; With colors, 4 pixels at a time.
+; Two rows with colors, 4 pixels at a time.
 ; @retail 0x3f02e0
 	public _rgb16_mmx@4
 _rgb16_mmx@4 proc near
@@ -38,7 +38,7 @@ _rgb16_mmx@4 proc near
 _rgb16_mmx@4 endp
 
 	align 16
-; The same for rows that begin with an odd pixel.
+; The same for rows that begin with an odd column.
 ; @retail 0x3f0530
 	public _rgb16_odd_mmx@4
 _rgb16_odd_mmx@4 proc near

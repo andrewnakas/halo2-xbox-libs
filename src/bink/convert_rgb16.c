@@ -1,4 +1,7 @@
-// The converters of the movie player for surfaces with 16 bits for each pixel, without transparency.
+// The converters of the movie player for surfaces with 16 bits for each pixel, without transparency. Which bits are red, green and
+// blue stands in the tables and numbers that convert_set_surface has filled for the format of the surface.
+//
+// As in the original the slow converters with colors take the brightness of every pixel as 0, because nothing fills g_light_16.
 // @flags /O2
 #define PIXEL u16
 #define GRAY(from, alpha) (u16)g_gray_16[*from++]
@@ -121,48 +124,64 @@ static u32 rgb16_color_rows(u32 count, u32 x)
 	COLOR_ROWS(PUT, 1)
 }
 
-// in assembly, see the .asm files
+// The fast converters, with MMX: the first two in convert_rgb16_mmx.asm, the others, which all formats with 16 bits share, in
+// convert_shared16_mmx.asm.
+
+// Two rows with colors, 4 pixels at a time.
 // @retail 0x3f02e0
-void __stdcall rgb16_mmx(u32 count);
+void __stdcall rgb16_mmx(u32 fours);
+
+// The same for rows that begin with an odd column.
 // @retail 0x3f0530
-void __stdcall rgb16_odd_mmx(u32 count);
+void __stdcall rgb16_odd_mmx(u32 fours);
+
+// Two rows without colors, doubled in width, 8 pixels at a time.
 // @retail 0x3f40e0
-void __stdcall wide_gray_16_mmx(u32 count);
+void __stdcall wide_gray_16_mmx(u32 fours);
+
+// Two rows with colors, doubled in width, 4 pixels at a time.
 // @retail 0x3f4220
-void __stdcall wide_16_mmx(u32 count);
+void __stdcall wide_16_mmx(u32 fours);
+
+// The same for rows that begin with an odd column.
 // @retail 0x3f4480
-void __stdcall wide_odd_16_mmx(u32 count);
+void __stdcall wide_odd_16_mmx(u32 fours);
+
+// Two rows without colors, 8 pixels at a time.
 // @retail 0x3f4780
-void __stdcall gray_16_mmx(u32 count);
+void __stdcall gray_16_mmx(u32 fours);
+
+// The same without MMX, 4 pixels at a time, from the table g_gray_16. Nothing calls it.
 // @retail 0x3f4890
-void __stdcall gray_16_table(u32 count);      // nothing calls it
+void __stdcall gray_16_table(u32 fours);
 
 #pragma data_seg("BINKDATA")
 static s_converter g_rgb16_converter =
 {
-	sizeof(PIXEL),
-	{ 2, rgb16_mmx },
-	{ 2, rgb16_odd_mmx },
-	{ 3, gray_16_mmx },
-	{ 2, wide_16_mmx },
-	{ 2, wide_odd_16_mmx },
-	{ 3, wide_gray_16_mmx },
-	{ 0 },
-	{ rgb16_color_row, rgb16_color_rows, rgb16_gray_row, rgb16_gray_rows },
-	{ rgb16_color_row_wide, rgb16_color_rows_wide, rgb16_gray_row_wide, rgb16_gray_rows_wide },
-	{ rgb16_color_row_high, rgb16_color_rows_high, rgb16_gray_row_high, rgb16_gray_rows_high },
-	{ rgb16_color_row_both, rgb16_color_rows_both, rgb16_gray_row_both, rgb16_gray_rows_both },
+	sizeof(PIXEL),                             // pixel_size
+	{ k_four_pixels, rgb16_mmx },              // color
+	{ k_four_pixels, rgb16_odd_mmx },          // color_odd
+	{ k_eight_pixels, gray_16_mmx },           // gray
+	{ k_four_pixels, wide_16_mmx },            // wide
+	{ k_four_pixels, wide_odd_16_mmx },        // wide_odd
+	{ k_eight_pixels, wide_gray_16_mmx },      // wide_gray
+	{ 0 },                                     // trials
+	{ rgb16_color_row, rgb16_color_rows, rgb16_gray_row, rgb16_gray_rows },  // plain
+	{ rgb16_color_row_wide, rgb16_color_rows_wide, rgb16_gray_row_wide, rgb16_gray_rows_wide },  // twice_wide
+	{ rgb16_color_row_high, rgb16_color_rows_high, rgb16_gray_row_high, rgb16_gray_rows_high },  // twice_high
+	{ rgb16_color_row_both, rgb16_color_rows_both, rgb16_gray_row_both, rgb16_gray_rows_both },  // twice_both
 };
 #pragma data_seg()
 
-// Copies a part of a picture to a surface of this format: 16 bits a pixel, in any of the five orders.
+// Copies a part of a picture to a surface with 16 bits for each pixel. That is each such format, k_surface_5551 and
+// k_surface_4444 only for a movie without transparency; convert_set_surface must have been called for it.
 // @retail 0x3f0230
 void __stdcall movie_copy_picture_rgb16(PICTURE_PARAMETERS)
 {
 	COPY_PICTURE(g_rgb16_converter)
 }
 
-// Copies the changed blocks of a part of a picture to a surface of this format: 16 bits a pixel, in any of the five orders.
+// The same for the blocks that changed in a part of a picture.
 // @retail 0x3f0280
 void __stdcall movie_copy_blocks_rgb16(BLOCKS_PARAMETERS)
 {

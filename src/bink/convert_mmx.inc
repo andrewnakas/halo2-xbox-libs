@@ -1,6 +1,9 @@
-; The common part of the MMX converters. Every one of them converts two rows of the picture and leaves the pointers behind
-; the last pixel. The count is that of one row, in groups of four pixels, even for those that take eight at a time.
-; Registers: edi or esi = to, edx or ecx = from (brightness), ebp and ebx = from (color differences), eax = end of the row.
+; The common part of the MMX converters. Every one of them converts two rows of the picture and leaves the pointers of what it has
+; used behind the last pixel. The count is that of one row, in groups of four pixels, even for those that take eight at a time.
+; Registers, except in the YUY2 converters:
+;   with colors       edi = to, edx = brightness, ebp = U, ebx = V, ecx = transparency; eax is an index for the tables, and at the end
+;                     of each round it says where the row ends on the surface
+;   without colors    esi and edi = to, ecx and edx = brightness, for the first and the second row; eax = where the row ends
 
 	.686
 	.mmx
@@ -12,14 +15,14 @@ to	equ <_g_place[0]>              ; the first row
 to_2	equ <_g_place[4]>            ; the second
 from	equ <_g_place[8]>            ; brightness
 from_2	equ <_g_place[12]>
-from_u	equ <_g_place[16]>         ; color differences
+from_u	equ <_g_place[16]>         ; U and V
 from_v	equ <_g_place[20]>
 alpha	equ <_g_place[24]>          ; transparency
 alpha_2	equ <_g_place[28]>
 
 	extern _g_mmx_u_blue:dword, _g_mmx_v_green:dword, _g_mmx_u_green:dword, _g_mmx_v_red:dword
 
-u_blue	equ _g_mmx_u_blue          ; what a color difference adds to a part of the pixel
+u_blue	equ _g_mmx_u_blue          ; what U or V adds to a part of the pixel, the same number in both halves of an entry
 v_green	equ _g_mmx_v_green
 u_green	equ _g_mmx_u_green
 v_red	equ _g_mmx_v_red
@@ -30,7 +33,7 @@ black	equ _g_mmx_black            ; four times 16, the darkest brightness
 scale	equ _g_mmx_scale            ; four times 1.164 (255 / 219)
 top	equ _g_mmx_top                ; four times 7f00: added and subtracted with saturation it cuts to 0..255
 
-count	equ [esp + 20]                    ; the parameter, behind the four registers
+count	equ [esp + 20]                    ; the parameter, in groups of four pixels, behind the four registers
 
 enter_row macro
 	push ebx
@@ -47,8 +50,9 @@ leave_row macro
 	ret 4
 	endm
 
-; the brightness of four pixels to mm4, their blue, green and red differences to mm1, mm2, mm3; mm0 becomes 0.
-; Two pixels share a difference; with `odd` the row begins with the second pixel of a pair
+; Loads four pixels: their brightness, already as a level up to 255, to mm4, and what the colors add to blue, green and red to
+; mm1, mm2, mm3; mm0 becomes 0. Two pixels share U and V. With `odd` the row begins with the second pixel of a pair, so the four
+; pixels belong to three pairs.
 load_4	macro odd
 	movd mm4, dword ptr [edx]
 	pxor mm0, mm0
