@@ -6,7 +6,6 @@
 // @flags /O1 /Oi /Ob1 /Gz
 #include "d3d8_miniport.h"
 
-
 // Switches all units of the chip on, after keeping what was on for s_miniport::stop, and calculates the rates of its three clocks (memory, pixels,
 // core) from their dividers.
 // @retail 0x401c33
@@ -20,8 +19,9 @@ void s_miniport::read_clocks()
 	saved_interrupts = READ(registers, NV_PMC_INTR_EN_0);
 	REGISTER(registers, NV_PMC_ENABLE) = 0xffffffff;
 	s_clock *clocks = (s_clock *)clock_rates + 0;      // two pointers instead of the members, and this first value, only for the registers
-	clocks = (s_clock *)((byte *)this + 0xd0);         // this->clocks and this->clock_rates
-	dword *rates = (dword *)((byte *)this + 0xc4);
+	clocks = (s_clock *)((byte *)this + offsetof(s_miniport, clocks));
+	dword *rates = (dword *)((byte *)this + offsetof(s_miniport, clock_rates));
+	// each of the three registers has the divider in bits 0 to 7, the multiplier in 8 to 15 and the shift in 16 to 18
 	dword one = 1;
 	dword divider = READ(registers, NV_PRAMDAC_MPLL_COEFF) & 0xff;
 	dword multiplier = REGISTER(registers, NV_PRAMDAC_MPLL_COEFF) >> 8 & 0xff;
@@ -57,38 +57,40 @@ void s_miniport::claim_instance_memory()
 	s_registers *registers = this->registers;
 	saved_config_0 = READ(registers, NV_PFB_CFG0);
 	saved_config_1 = READ(registers, NV_PFB_CFG1);
-	field_b0 = ((READ(registers, 0x1218) & 0x100) != 0x100) + 2;
+	field_b0 = ((READ(registers, 0x1218) & 0x100) != 0x100) + 2;      // a register of the bus without a public name
 	dword offset;
 	dword end = (dword)MmClaimGpuInstanceMemory(k_instance_memory_size, (SIZE_T *)&offset);
 	instance_memory = end - k_instance_memory_size;
 	dword address = offset + NV_PRAMIN;
-	handle_table = address;      // 512 entries of 8 bytes
+	handle_table = address;
 	REGISTER(registers, NV_PFIFO_RAMHT) = offset >> 8 & 0x1f0 | NV_PFIFO_RAMHT_SEARCH_128;
-	address += 0x1000;
-	fifo_contexts = address;     // two of 64 bytes
-	address += 0x80;
+	address += k_handle_table_size;
+	fifo_contexts = address;
+	address += k_fifo_channels * k_fifo_context_size;
 	fifo_contexts_2 = address;
 	REGISTER(registers, NV_PFIFO_RAMFC) = (address & 0x1fc00 | 0x200) << 7 | fifo_contexts >> 8 & 0x1fc;
-	next_instance = INSTANCE(address + 0x20 - NV_PRAMIN);
+	next_instance = INSTANCE(address + 0x20 - NV_PRAMIN);      // the second part of the contexts has 32 bytes
+	// a register of the memory controller without a public name
 	set_register(&REGISTER(registers, 0x100214), READ(registers, 0x100214) & ~1);
 	for (dword i = NV_PRAMIN; i < NV_PRAMIN + k_instance_memory_size; i += 4)
 		REGISTER(registers, offset + i) = 0;
-	dword instance = next_instance;
+	dword instance = next_instance;      // 128 bytes for the table of the engine's channels, of which two dwords are used
 	next_instance = instance + 8;
 	context_table = instance;
 }
 
+// Writes a register of one byte, see set_register.
 __forceinline void set_register8(volatile byte *place, byte value) { *place = value; }
 
-// Sets registers of the display controller and of the bus behind it. What most of them do is not known.
+// Sets registers of the display controller, and two of the video unit (0x8088, 0x808c). What most of them do is not known.
 // @retail 0x401e96
 void s_miniport::start_display()
 {
 	s_registers *registers = this->registers;
-	REGISTER8(registers, NV_PRMCIO_CRX) = 0x1f;
+	REGISTER8(registers, NV_PRMCIO_CRX) = 0x1f;      // the lock of the registers behind the index
 	byte locked = READ8(registers, NV_PRMCIO_CR);
 	REGISTER8(registers, NV_PRMCIO_CRX) = 0x1f;
-	REGISTER8(registers, NV_PRMCIO_CR) = 0x57;      // unlocks the registers behind the index; 0x99 locks them again
+	REGISTER8(registers, NV_PRMCIO_CR) = 0x57;      // unlocks them; 0x99 locks them again
 	REGISTER8(registers, NV_PRMCIO_CRX) = 0x52;
 	byte value = READ8(registers, NV_PRMCIO_CR);
 	set_register8(&REGISTER8(registers, NV_PRMCIO_CRX), 0x52);
@@ -153,18 +155,19 @@ void s_miniport::reset_fifo()
 	REGISTER(registers, NV_PFIFO_CACHE1_HASH) = 0;
 	REGISTER(registers, NV_PFIFO_MODE) = dma_channels;
 	REGISTER(registers, NV_PFIFO_DMA) = 0;
-	REGISTER(registers, 0x250c) = 0;
+	REGISTER(registers, NV_PFIFO_SIZE) = 0;
 	REGISTER(registers, NV_PFIFO_CACHE1_DMA_STATE) = 0;
 	REGISTER(registers, NV_PFIFO_RUNOUT_PUT) = 0;
 	REGISTER(registers, NV_PFIFO_RUNOUT_GET) = 0;
 }
 
-// Resets the graphics engine, sets its debug registers and gives it copies of the tiles and the memory configuration.
+// Resets the graphics engine, sets its debug registers and gives it copies of the tiles and the memory configuration. The values for the debug
+// registers are data; the two that render states change are explained at k_debug_depth.
 // @retail 0x40203c
 void s_miniport::start_graphics()
 {
 	s_registers *registers = this->registers;
-	dword *settings = (dword *)((byte *)this + 0x7ec);      // debug_registers
+	dword *settings = (dword *)((byte *)this + offsetof(s_miniport, debug_registers));
 	set_register(&REGISTER(registers, NV_PMC_ENABLE), REGISTER(registers, NV_PMC_ENABLE) & ~NV_PMC_ENABLE_PGRAPH);      // off and on again is a reset
 	set_register(&REGISTER(registers, NV_PMC_ENABLE), REGISTER(registers, NV_PMC_ENABLE) | NV_PMC_ENABLE_PGRAPH);
 	settings[0] = 0;
@@ -231,11 +234,11 @@ void s_miniport::start_graphics()
 	REGISTER(registers, NV_PGRAPH_CTX_SWITCH3) = 0;
 	REGISTER(registers, NV_PGRAPH_CTX_SWITCH4) = 0;
 	REGISTER(registers, NV_PGRAPH_CTX_CONTROL) = NV_PGRAPH_CTX_CONTROL_DEVICE;
-	REGISTER(registers, 0x400764) = 0x8000000;
+	REGISTER(registers, k_pgraph_channel_state) = k_channel_state_none;
 	switch_graphics_channel(graphics_channel);
 }
 
-// Waits until the graphics engine is idle, and handles the interrupts that it needs for that.
+// Waits until the graphics engine is idle. Handles its interrupts and the retraces itself meanwhile, because the engine may wait for them.
 // @retail 0x4022b8
 void s_miniport::wait_for_graphics()
 {
@@ -254,7 +257,6 @@ void s_miniport::wait_for_graphics()
 	while (REGISTER(registers, NV_PGRAPH_STATUS) != 0);
 }
 
-
 // Makes another channel the current one of the graphics engine, k_no_channel for none.
 // @retail 0x4022f7
 void s_miniport::switch_graphics_channel(dword channel)
@@ -272,7 +274,7 @@ void s_miniport::switch_graphics_channel(dword channel)
 	if (channel == k_no_channel)
 	{
 		REGISTER(registers, NV_PGRAPH_CTX_CONTROL) = NV_PGRAPH_CTX_CONTROL_DEVICE | NV_PGRAPH_CTX_CONTROL_TIME;
-		REGISTER(registers, 0x400764) = 0x8000000;
+		REGISTER(registers, k_pgraph_channel_state) = k_channel_state_none;
 		REGISTER(registers, NV_PGRAPH_FIFO) = access | 1;
 		return;
 	}
@@ -295,7 +297,7 @@ void s_miniport::switch_graphics_channel(dword channel)
 	wait_for_graphics();
 	REGISTER(registers, NV_PGRAPH_CTX_USER) = REGISTER(registers, NV_PGRAPH_CTX_USER) & 0xe0ffffff | bits;
 	REGISTER(registers, NV_PGRAPH_CTX_CONTROL) = NV_PGRAPH_CTX_CONTROL_DEVICE | NV_PGRAPH_CTX_CONTROL_CHID | NV_PGRAPH_CTX_CONTROL_TIME;
-	set_register(&REGISTER(registers, 0x400764), REGISTER(registers, 0x400764) & 0xcfffffff);
+	set_register(&REGISTER(registers, k_pgraph_channel_state), REGISTER(registers, k_pgraph_channel_state) & ~0x30000000);
 }
 
 // Lets the engine write the state of its channel to instance memory.
@@ -317,7 +319,7 @@ void s_miniport::save_graphics_channel(dword channel)
 void s_miniport::start_fifo()
 {
 	s_registers *registers = this->registers;
-	REGISTER(registers, NV_PFIFO_CACHE1_DMA_FETCH) = 0xf0078;
+	REGISTER(registers, NV_PFIFO_CACHE1_DMA_FETCH) = 0xf0078;      // 15 requests of 32 bytes, trigger 128 bytes: see open_fifo_channel
 	REGISTER(registers, NV_PFIFO_DMA_TIMESLICE) = 0x101ffff;
 	REGISTER(registers, NV_PFIFO_DELAY_0) = fifo_delay & 0x3ff;
 	REGISTER(registers, NV_PFIFO_CACHES) = 0;
@@ -350,7 +352,7 @@ void s_miniport::switch_fifo_channel(dword channel)
 	REGISTER(registers, NV_PFIFO_CACHE1_PUSH0) = 0;
 	REGISTER(registers, NV_PFIFO_CACHE1_PULL0) = 0;
 	dword old = READ(registers, NV_PFIFO_CACHE1_PUSH1) & NV_PFIFO_CACHE1_PUSH1_CHID;
-	volatile dword *context = &REGISTER(registers, old * 64 + contexts);
+	volatile dword *context = &REGISTER(registers, old * k_fifo_context_size + contexts);
 	context[0] = READ(registers, NV_PFIFO_CACHE1_DMA_PUT);
 	context[1] = READ(registers, NV_PFIFO_CACHE1_DMA_GET);
 	context[2] = READ(registers, NV_PFIFO_CACHE1_REF);
@@ -376,7 +378,7 @@ void s_miniport::switch_fifo_channel(dword channel)
 	dword bit = 1 << channel;
 	if ((dma_channels & bit) && channel != k_queue_no_channel)
 		set_register(&REGISTER(registers, NV_PFIFO_CACHE1_PUSH1), READ(registers, NV_PFIFO_CACHE1_PUSH1) | NV_PFIFO_CACHE1_PUSH1_MODE_DMA);
-	context = &REGISTER(registers, channel * 64 + contexts);
+	context = &REGISTER(registers, channel * k_fifo_context_size + contexts);
 	REGISTER(registers, NV_PFIFO_CACHE1_DMA_PUT) = READ(context, 0);
 	REGISTER(registers, NV_PFIFO_CACHE1_DMA_GET) = READ(context, 0x4);
 	REGISTER(registers, NV_PFIFO_CACHE1_REF) = READ(context, 0x8);
@@ -398,7 +400,8 @@ void s_miniport::switch_fifo_channel(dword channel)
 	REGISTER(registers, NV_PFIFO_CACHES) = caches;
 }
 
-// Sets the queue up for a channel. `requests`, `trigger` and `size` (bytes) say how it fetches from memory.
+// Sets the queue up for the channel `channel_number`, which reads the push buffer that `object` describes. The first three say how it fetches from
+// memory: at most `requests` at a time, of `size` bytes each, as soon as `trigger` bytes are free in the queue.
 // @retail 0x4026ce
 void s_miniport::open_fifo_channel(dword requests, dword trigger, dword size, s_graphics_object *object)
 {
@@ -410,8 +413,8 @@ void s_miniport::open_fifo_channel(dword requests, dword trigger, dword size, s_
 		((volatile dword *)registers)[context_instance * 4 + NV_PRAMIN / 4 + i] = 0;
 	set_register(&((volatile dword *)registers)[context_table * 4 + NV_PRAMIN / 4 + channel], context_instance);
 	graphics_contexts[channel] = context_instance;
-	dword place = channel * 64 + fifo_contexts;
-	for (i = 0; i < 16; i++)
+	dword place = channel * k_fifo_context_size + fifo_contexts;
+	for (i = 0; i < k_fifo_context_size / 4; i++)
 		REGISTER(registers, place + i * 4) = 0;
 	volatile dword *context = &REGISTER(registers, place);
 	context[3] = object->instance;      // NV_PFIFO_CACHE1_DMA_INSTANCE, see switch_fifo_channel
@@ -453,22 +456,25 @@ void s_miniport::open_fifo_channel(dword requests, dword trigger, dword size, s_
 	used_channels |= 1 << channel;
 }
 
-// Writes one entry of the table in which the chip looks handles up. `hash` is the place, `type` the engine (k_engine_graphics or 0).
+// Writes one entry of the table in which the chip looks handles up. `hash` is the place, `engine` k_engine_graphics or 0.
 // @retail 0x402868
-void s_miniport::enter_handle(dword channel, dword instance, dword hash, dword handle, dword type)
+void s_miniport::enter_handle(dword channel, dword instance, dword hash, dword handle, dword engine)
 {
 	s_registers *registers = this->registers;
 	dword offset = handle_table + hash * 8;
 	REGISTER(registers, offset) = handle;
-	REGISTER(registers, offset + 4) = ((channel | 0xffffff80) << 8 | type) << 16 | instance & 0xffff;
+	REGISTER(registers, offset + 4) = ((channel | 0xffffff80) << 8 | engine) << 16 | instance & 0xffff;      // 0x80 becomes k_handle_valid
 }
 
 // a word of the channel's state in the chip's instance memory
 #define WORD(n) (((volatile dword *)registers)[(instance + INSTANCE(NV_PRAMIN)) * 4 + (n)])
 
 // Writes the state in which the graphics engine starts a channel into instance memory. The numbers are data, and for most words it is not known
-// what they stand for. Known by their shape: the 136 groups of four dwords are the vertex programs, the 768 dwords behind them the 192 vertex
-// constants, of which some get values at the end.
+// what they stand for. The byte offsets of the parts, by which one can find a word:
+//   0x33c   single values, then from 0x62c on blocks of zeros
+//   0x1a9c  the vertex programs, 136 instructions of four dwords: known by their shape, as the next part
+//   0x231c  the 192 vertex constants, of which some get values at the end
+//   0x2f1c  the rest, up to 0x369c; some words get values at the end
 // @retail 0x402898
 void s_miniport::fill_graphics_context()
 {
@@ -683,13 +689,12 @@ void s_miniport::fill_graphics_context()
 		WORD(next++) = 0xc001b;
 		WORD(next++) = 0;
 	}
-	dword part_a = next;
+	dword vertex_constants = next;
 	for (i = 0; i < 768; i++)
 		WORD(next++) = 0;
 	dword part_b = next;
 	for (i = 0; i < 104; i++)
 		WORD(next++) = 0;
-	dword part_c = next;
 	for (i = 0; i < 208; i++)
 		WORD(next++) = 0;
 	dword part_d = next;
@@ -709,32 +714,32 @@ void s_miniport::fill_graphics_context()
 	for (i = 0; i < 15; i++)
 		WORD(next++) = 0;
 	WORD(next) = 0;
-	next = part_a + 0xe0;
+	next = vertex_constants + 56 * 4;      // constant 56 = 1, 0, 0, 0 as floats
 	WORD(next++) = 0x3f800000;
 	WORD(next++) = 0;
 	WORD(next++) = 0;
 	WORD(next++) = 0;
-	next = part_a + 0xf0;
+	next = vertex_constants + 60 * 4;      // 60 = 2, 1, 0.5, 0
 	WORD(next++) = 0x40000000;
 	WORD(next++) = 0x3f800000;
 	WORD(next++) = 0x3f000000;
 	WORD(next++) = 0;
-	next = part_a + 0xf4;
+	next = vertex_constants + 61 * 4;      // 61 = 2, 1, 0, -1
 	WORD(next++) = 0x40000000;
 	WORD(next++) = 0x3f800000;
 	WORD(next++) = 0;
 	WORD(next++) = 0xbf800000;
-	next = part_a + 0xf8;
+	next = vertex_constants + 62 * 4;      // 62 = 0, -1, 0, 0
 	WORD(next++) = 0;
 	WORD(next++) = 0xbf800000;
 	WORD(next++) = 0;
 	WORD(next++) = 0;
-	next = part_a + 0xe4;
+	next = vertex_constants + 57 * 4;      // 57 = 0, 1, 0, 0
 	WORD(next++) = 0;
 	WORD(next++) = 0x3f800000;
 	WORD(next++) = 0;
 	WORD(next++) = 0;
-	next = part_a + 0xfc;
+	next = vertex_constants + 63 * 4;      // 63 = 0, 0, 0, 0
 	WORD(next++) = 0;
 	WORD(next++) = 0;
 	WORD(next++) = 0;

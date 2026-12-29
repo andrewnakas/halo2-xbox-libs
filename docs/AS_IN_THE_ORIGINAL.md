@@ -37,28 +37,29 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `3ebad0` `block_transform_add` ([transform.c](../src/bink/transform.c)): Writes the sum of a transformed block and the 8x8 pixels `old`. As in the original a sum outside of 0..255 is not cut.
 - `3f2f30` ([convert_rgba5551_mmx.asm](../src/bink/convert_rgba5551_mmx.asm)): As in the original the second row goes on with the transparency of the first one, whose pointer stays where it was.
 
-## d3d8 (20)
+## d3d8 (21)
 
 - `3f7870` `D3DDevice_SetRenderTarget` ([shaders_and_targets.cpp](../src/d3d8/shaders_and_targets.cpp)): At `for (dword i = 0; i < 2; i++)`: all of it twice, as in the original; the reason is not known.
-- `3f7ca0` `d3d_copy_rectangles` ([textures_and_viewport.cpp](../src/d3d8/textures_and_viewport.cpp)): As in the original: a whole surface of more than k_largest_pitch bytes loses what is left below a multiple of 4,096 bytes.
-- `3f8100` `D3DDevice_SetViewport` ([textures_and_viewport.cpp](../src/d3d8/textures_and_viewport.cpp)): As in the original, one that begins outside of the target is not noticed: its width or height becomes negative.
-- `3f8a50` `d3d_create_picture` ([textures_and_viewport.cpp](../src/d3d8/textures_and_viewport.cpp)): `height` and `width` get the two words of the header, as in the original.
+- `3f7ca0` `d3d_copy_rectangles` ([textures_and_viewport.cpp](../src/d3d8/textures_and_viewport.cpp)): As in the original: a whole surface of more than k_largest_pitch bytes loses what is left over after its last full line of k_copy_pitch bytes.
+- `3f8100` `D3DDevice_SetViewport` ([textures_and_viewport.cpp](../src/d3d8/textures_and_viewport.cpp)): As in the original, a viewport that begins outside of the target is not noticed: its width or height, which has no sign, becomes huge.
+- `3f8a50` `d3d_create_picture` ([textures_and_viewport.cpp](../src/d3d8/textures_and_viewport.cpp)): From here on `height` and `width` hold the two words of the header, as in the original.
 - `3f9f00` `d3d_draw_scaled_copy` ([swap_and_clear.cpp](../src/d3d8/swap_and_clear.cpp)): As in the original: the gaussian filter is written into the stage's states after these were sent, and is not marked in g_changes.
 - `3f9fc0` `D3DDevice_Clear` ([swap_and_clear.cpp](../src/d3d8/swap_and_clear.cpp)): At `case k_format_linear_a1r5g5b5:`: as in the original, though this format has five bits for green.
 - `3f9fc0` `D3DDevice_Clear` ([swap_and_clear.cpp](../src/d3d8/swap_and_clear.cpp)): At `return;`: as in the original: for a swizzled target the format that was sent above is not taken back here.
-- `3fbc10` `d3d_open_device` ([device.cpp](../src/d3d8/device.cpp)): Returns an error code; the caller cleans up after a failure (s_device::close). As in the original: whether the driver could be started is not looked at.
-- `3fc930` `d3d_create_buffers` ([device.cpp](../src/d3d8/device.cpp)): At `if (full_width != 1920)`: as in the original: such a picture gets no tile, and the reason is not known.
-- `3fc930` `d3d_create_buffers` ([device.cpp](../src/d3d8/device.cpp)): At `if (full_width != 1920)`: as in the original: such a picture gets no tile, and the reason is not known.
+- `3fbc10` `d3d_open_device` ([device.cpp](../src/d3d8/device.cpp)): Returns 0 or an error code; the caller cleans up after a failure (s_device::close). As in the original: whether the driver could be started is not looked at.
+- `3fbc10` `d3d_open_device` ([device.cpp](../src/d3d8/device.cpp)): These two are one byte larger than their memory, as in the original: the last number is the size - 1.
+- `3fc930` `d3d_create_buffers` ([device.cpp](../src/d3d8/device.cpp)): At `if (full_width != 1920)`: as in the original: such wide buffers get no tile, the depth buffer neither; the reason is not known.
+- `3fdbc0` `d3d_find_level` ([math_and_formats.cpp](../src/d3d8/math_and_formats.cpp)): At `dword d = depth;`: is counted down but not used, as in the original: a cube has no depth.
 - `3fe49b` `s_miniport::register_object` ([miniport.cpp](../src/d3d8/miniport.cpp)): As in the original, the place has 11 bits though the table has only 512 entries (claim_instance_memory); it does no harm, because all handles are below 32.
 - `3fe98d` `s_miniport::set_alarm` ([miniport.cpp](../src/d3d8/miniport.cpp)): As in the original: the timer gets only the low 32 bits, and handle_timer does not look whether the time has really come.
 - `3feff0` `s_miniport::handle_graphics` ([interrupts.cpp](../src/d3d8/interrupts.cpp)): At `dword channel = method >> 20 & 0x1f;`: as in the original: these bits are cut off above, so it is always channel 0.
 - `3ff6b1` `s_miniport::choose_video_mode` ([video_mode.cpp](../src/d3d8/video_mode.cpp)): As in the original: k_show_emulate_refresh starts the timer even if the function then fails, and nothing stops it when a later call wants no emulation; the timer goes on counting the retraces until the device is closed.
 - `400a20` `d3d_send_lights` ([state_changes.cpp](../src/d3d8/state_changes.cpp)): As in the original, a matrix that has no inverse is not noticed: then the chip gets what `inverse` holds by chance.
-- `401690` `d3d_film_after_swap` ([film.cpp](../src/d3d8/film.cpp)): At `header.bits = true_color != 0 ? 24 : 16;`: as in the original: the frames have 32.
+- `401690` `d3d_film_after_swap` ([film.cpp](../src/d3d8/film.cpp)): At `header.bits = true_color != 0 ? 24 : 16;`: as in the original: with true color the frames have 32.
 - `401690` `d3d_film_after_swap` ([film.cpp](../src/d3d8/film.cpp)): At `if (!GetDiskFreeSpaceExA("t:", &space, 0, 0))`: as in the original: it goes on, and `space` is what the stack holds.
 - `401c33` `s_miniport::read_clocks` ([chip_setup.cpp](../src/d3d8/chip_setup.cpp)): At `REGISTER(registers, NV_PMC_ENABLE) = value;`: without effect, as in the original.
 - `4022f7` `s_miniport::switch_graphics_channel` ([chip_setup.cpp](../src/d3d8/chip_setup.cpp)): Resets a part of the engine and clears 15 dwords in it, as in the original; the reason is not known.
-- `403320` `d3d_debug_print` ([patches.cpp](../src/d3d8/patches.cpp)): Prints a text for the debugger, at most 259 characters: a longer one is cut, and has no 0 at its end then, as in the original.
+- `403320` `d3d_debug_print` ([patches.cpp](../src/d3d8/patches.cpp)): As in the original, a text of 260 characters or more is cut to 260 and has no 0 at its end then: the debugger prints on until it finds one behind the buffer.
 
 ## dsound (11)
 

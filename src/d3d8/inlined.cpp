@@ -1,6 +1,8 @@
-// Public functions that the executable has only in line in the game's functions, so they have no address and no "@retail" line. The link with the
-// game (tools/gamelink.py) needs them: they give the library's inner functions the callers, and with these the calling conventions, that they have
-// in the executable.
+// Public functions that the executable has only in line in the game's functions, so they have no address and no "@retail" line. They set single
+// things of the device, make textures and palettes, and give the title the address of a resource's memory: begin with lock_level. At the end stand
+// functions that hand over to inner functions of the library, under the names by which the game's sources call these.
+// The link with the game (tools/gamelink.py) needs all of them: they give the library's inner functions the callers, and with these the calling
+// conventions, that they have in the executable.
 // @flags /O2 /Gz
 #include "d3d8_lib.h"
 #include "layout_checks.h"
@@ -13,14 +15,11 @@ struct s_box { dword left, top, right, bottom, front, back; };
 CHECK_SIZE(s_box, 0x18);
 struct s_description;
 
-#define k_lock_no_wait 0x20                     // `flags` of the functions that lock: the title knows that the chip is done with it
-#define k_lock_uncached 0x40
 #define k_usage_border_color 0x10000            // `usage` of a texture: the color outside comes from the texture itself
-#define k_gamma_bytes 0x300                     // red, green, blue: 256 values each
 #define k_callback_idle 1                       // `type` of a callback: only when the chip is idle
 #define k_front_buffer -1                       // `index` of a back buffer
 
-extern dword g_index_data;            // base of the indices of the next draw
+extern dword g_index_data;            // physical address of the indices for the next draws; nothing in the library reads it
 extern dword g_soft_display_filter;
 extern dword g_flicker_filter;
 extern dword g_soft_display_filter_known;
@@ -69,7 +68,7 @@ void __stdcall D3DDevice_KickPushBuffer()
 	d3d_kick(g_current_device);
 }
 
-// 1 while the chip still has commands in its queue or draws, else 0. Does not wait.
+// Returns 1 while the chip still has commands in its queue or draws, else 0. Does not wait.
 dword __stdcall D3DDevice_IsBusy()
 {
 	s_registers *registers = g_current_device->registers;
@@ -115,7 +114,8 @@ void __stdcall D3DDevice_SetRenderStateNotInline(int state, dword value)
 	set_render_state(state, value);
 }
 
-// Lets the vertices come from these streams, past the usual ones. `slots` says how; null goes back to the usual ones.
+// Lets the vertices come from these streams, past the usual ones. `slots` points to 16 slots, one for each input of the chip, whatever `count`, the
+// number of streams, is; null goes back to the usual streams.
 void __stdcall D3DDevice_SetVertexShaderInputDirect(const s_shader::s_slot *slots, dword count, const s_stream *streams)
 {
 	if (slots != 0)
@@ -187,21 +187,21 @@ void __stdcall D3DDevice_SetGammaRamp(dword flags, const byte *ramp)
 	}
 }
 
-// The depth buffer, with a new reference. ERROR_NOT_FOUND and null if there is none.
+// Gives the title the depth buffer, with a new reference. If there is none, `*result` is null and k_error_not_found is returned.
 HRESULT __stdcall D3DDevice_GetDepthStencilSurface(s_surface **result)
 {
 	s_surface *surface = g_current_device->depth_buffer;
 	if (surface == 0)
 	{
 		*result = 0;
-		return ERROR_NOT_FOUND;
+		return k_error_not_found;
 	}
 	d3d_add_reference(surface);
 	*result = surface;
 	return 0;
 }
 
-// The first back buffer whatever the index is, or the front buffer for the index -1, with a new reference. `type` is not looked at.
+// Gives the title a buffer with a new reference: the front buffer for the index -1, for all others the first back buffer. `type` is not looked at.
 void __stdcall D3DDevice_GetBackBuffer(int index, dword type, s_surface **result)
 {
 	s_surface *surface = index == k_front_buffer ? g_current_device->front_buffer : g_current_device->back_buffer;
@@ -209,7 +209,7 @@ void __stdcall D3DDevice_GetBackBuffer(int index, dword type, s_surface **result
 	*result = surface;
 }
 
-// The same as the result of the function.
+// Returns a buffer with a new reference: the front buffer for the index -1, for all others the first back buffer.
 s_surface *__stdcall D3DDevice_GetBackBuffer2(int index)
 {
 	s_surface *surface = index == k_front_buffer ? g_current_device->front_buffer : g_current_device->back_buffer;
@@ -217,7 +217,7 @@ s_surface *__stdcall D3DDevice_GetBackBuffer2(int index)
 	return surface;
 }
 
-// Makes a palette; `size` is a number from 0 to 3, see g_palette_sizes. The caller gets the one reference. Null without memory.
+// Makes a palette of 256, 128, 64 or 32 colors; `size` is the number of the size, from 0 to 3. The caller gets the one reference. Null without memory.
 s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
 {
 	s_resource *palette = (s_resource *)XMemAllocDefault(sizeof(s_resource), k_header_memory);
@@ -266,13 +266,14 @@ void __stdcall D3DResource_BlockUntilNotBusy(s_resource *resource)
 	d3d_wait_for_resource(resource);
 }
 
-// Describes a surface: size, format and so on.
+// Fills in the title's description of a surface, see d3d_describe_level.
 void __stdcall D3DSurface_GetDesc(s_surface *surface, s_description *description)
 {
 	d3d_describe_level(surface, 0, description);
 }
 
-// gives the title the address and the pitch of one level; `rectangle` of the callers is not looked at
+// Gives the title the address and the pitch (bytes from line to line) of one level, after waiting for the chip unless k_lock_no_wait is set. The
+// callers do not look at their `rectangle`: the address is always that of the level's first pixel.
 __forceinline void lock_level(s_surface *surface, dword face, dword level, s_locked *locked, dword flags)
 {
 	if (!(flags & k_lock_no_wait))
@@ -297,29 +298,29 @@ void __stdcall D3DSurface_UnlockRect(s_surface *surface)
 {
 }
 
-// The same as D3DSurface_LockRect for one level of a texture.
+// Gives the title the address and the pitch of one level of a texture, see lock_level.
 void __stdcall D3DTexture_LockRect(s_surface *texture, dword level, s_locked *locked, const s_rectangle *rectangle, dword flags)
 {
 	lock_level(texture, 0, level, locked, flags);
 }
 
-// Does nothing.
+// Does nothing, see D3DSurface_UnlockRect.
 void __stdcall D3DTexture_UnlockRect(s_surface *texture, dword level)
 {
 }
 
-// The same for one level of one face of a cube.
+// Gives the title the address and the pitch of one level of one face of a cube, see lock_level.
 void __stdcall D3DCubeTexture_LockRect(s_surface *texture, dword face, dword level, s_locked *locked, const s_rectangle *rectangle, dword flags)
 {
 	lock_level(texture, face, level, locked, flags);
 }
 
-// Does nothing.
+// Does nothing, see D3DSurface_UnlockRect.
 void __stdcall D3DCubeTexture_UnlockRect(s_surface *texture, dword face, dword level)
 {
 }
 
-// The same for one level of a volume, with the bytes from slice to slice too. `box` is not looked at.
+// Gives the title the address of one level of a volume, the bytes from line to line and those from slice to slice. `box` is not looked at.
 void __stdcall D3DVolumeTexture_LockBox(s_surface *texture, dword level, s_locked_box *locked, const s_box *box, dword flags)
 {
 	if (!(flags & k_lock_no_wait))
@@ -334,7 +335,7 @@ void __stdcall D3DVolumeTexture_LockBox(s_surface *texture, dword level, s_locke
 	locked->slice_pitch = bytes;
 }
 
-// Does nothing.
+// Does nothing, see D3DSurface_UnlockRect.
 void __stdcall D3DVolumeTexture_UnlockBox(s_surface *texture, dword level)
 {
 }
@@ -347,7 +348,8 @@ s_surface *__stdcall D3DTexture_GetSurfaceLevel2(s_surface *texture, dword level
 	return d3d_create_level_surface(bits, texture, format, size);
 }
 
-// Fills in the head of a palette whose memory the title has allocated itself.
+// Fills in the header of a palette whose memory the title has allocated itself; `data` is its physical address, `size` a number as in
+// D3DDevice_CreatePalette2.
 void __stdcall XGSetPaletteHeader(dword size, s_resource *palette, dword data)
 {
 	palette->common = 1 | k_type_palette | size << 30;
@@ -357,7 +359,7 @@ void __stdcall XGSetPaletteHeader(dword size, s_resource *palette, dword data)
 
 }
 
-// the names by which the game's sources call inner functions
+// The names by which the game's sources call inner functions of the library.
 struct D3DResource;
 struct D3DPixelContainer;
 enum _D3DCUBEMAP_FACES;
@@ -397,7 +399,8 @@ namespace D3D
 	}
 }
 
-// The same as D3D::MakeRequestedSpace, but with the parameters exchanged.
+// Makes room in the push buffer, `size` bytes if possible and at least `wanted`, and returns the write position. D3D::MakeRequestedSpace has the
+// two parameters the other way round.
 dword *__stdcall MakeRequestedSpace(dword size, dword wanted)
 {
 	return (dword *)d3d_make_space(wanted, size);

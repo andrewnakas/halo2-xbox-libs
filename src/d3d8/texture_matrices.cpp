@@ -2,7 +2,7 @@
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 
-// one row for the chip, which is a column of the title's matrix
+// Writes one row of a matrix for the chip, which is a column of the title's matrix.
 __forceinline void push_row(push_dword *push, float a, float b, float c, float d)
 {
 	((float *)push)[0] = a;
@@ -11,8 +11,9 @@ __forceinline void push_row(push_dword *push, float a, float b, float c, float d
 	((float *)push)[3] = d;
 }
 
-// Sends the matrices of the texture coordinates, rearranged for the number of coordinates that go in and come out. Vertex
-// programs do that themselves, so nothing is sent for them.
+// Sends the matrix of the texture coordinates for each stage that has one, and switches it off for the others. The title's matrix is rearranged for the
+// number of coordinates that go in (2 or 3) and come out (2 or 3; 3 or 4 if the last one divides). Sends nothing for transformed vertices, for vertex
+// programs, which do that themselves, and if the title uses all constants.
 // @retail 0x4001f0
 void __stdcall d3d_send_texture_matrices(s_device *device)
 {
@@ -30,12 +31,12 @@ void __stdcall d3d_send_texture_matrices(s_device *device)
 		}
 		dword index = g_stage_states[i][_ts_coordinates];
 		dword inputs;
-		dword generated = index & 0xffff0000;
+		dword generated = index & k_coordinates_generated;
 		if (generated != 0)
 			inputs = 3;      // they are made from a normal, a position or a reflection
 		else
 		{
-			index &= 0xffff;
+			index &= k_coordinates_set;
 			inputs = device->vertex_shader->coordinate_counts >> (index * 8) & 0xff;
 			if (inputs == 0)
 				inputs = 2;

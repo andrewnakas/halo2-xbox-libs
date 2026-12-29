@@ -1,7 +1,8 @@
 // Calculations: vectors and matrices, the specular power, and the sizes and formats of surfaces and textures. Begin with d3d_level_size, and
 // for how a texture lies in memory with d3d_find_level: all levels of a face one behind the other, then the next face at a multiple of 128 bytes.
 //
-// Sizes of swizzled and compressed textures are logarithms. Compressed ones are stored in blocks of 4 x 4 pixels, so no size counts as less than 2.
+// The sizes of swizzled and compressed textures are kept as logarithms (to the base 2). Compressed ones are stored in blocks of 4 x 4 pixels: a level can
+// be smaller than that, but it takes the memory of a whole block, so for the memory no logarithm counts as less than 2.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include "layout_checks.h"
@@ -20,7 +21,7 @@ void __stdcall d3d_normalize(float *vector)
 	vector[2] = scale * vector[2];
 }
 
-// Multiplies a vector, with `w` as its fourth component, with a matrix. The result has three components.
+// Multiplies a vector, with `w` as its fourth component, with a matrix, which must be aligned to 16 bytes. The result has three components.
 // @asm 0x3fd020
 // @retail 0x3fd020
 ASSEMBLY void __stdcall d3d_transform_vector(float *result, const float *vector, float w, const float *matrix)
@@ -52,7 +53,7 @@ ASSEMBLY void __stdcall d3d_transform_vector(float *result, const float *vector,
 	}
 }
 
-// Multiplies two matrices, which must be aligned to 16 bytes.
+// Multiplies two matrices. All three must be aligned to 16 bytes; `result` may be one of the others.
 // @asm 0x3fd080
 // @retail 0x3fd080
 ASSEMBLY void __stdcall d3d_multiply_matrices(float *result, const float *a, const float *b)
@@ -135,9 +136,10 @@ ASSEMBLY void __stdcall d3d_multiply_matrices(float *result, const float *a, con
 // @retail 0x3fd180
 dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword normalize)
 {
-	// Each element of the inverse is a determinant of 3 x 3 elements, put together from those of 2 x 2 (d01 .. d23), first of the columns x and y,
-	// then of z and w. The variables are used again for other things on the way: y0 to y3 hold the column w too, and at the end z0 to z3 and
-	// y0 to y3 are results like a20 to a33. Which are shared decides the registers.
+	// Each element of the inverse is a determinant of 3 x 3 elements, with its sign, divided by the determinant of the matrix (without `normalize` only the
+	// sign of that is taken over). They are put together from those of 2 x 2 (d01 .. d23), first of the columns x and y, then of z and w. The
+	// variables are used again for other things on the way: y0 to y3 hold the column w too, and at the end z0 to z3 and y0 to y3 are results
+	// like a20 to a33. Which are shared decides the registers.
 	float x0 = matrix[0], y0 = matrix[1];
 	float x1 = matrix[4], y1 = matrix[5];
 	float x2 = matrix[8], y2 = matrix[9];
@@ -249,10 +251,10 @@ dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword norm
 	return 0;
 }
 
-// by the logarithm of the power, three entries for each factor of 2
+// Both tables are read by the logarithm of the power: three entries for each factor of 2.
 extern const float g_specular_offsets[], g_specular_slopes[];
 #define k_entries_per_e 4.328084946f            // 3 / ln 2
-#define k_logarithm_of_64 4.158883095f
+#define k_logarithm_of_64 4.158883095f          // to the base e
 
 // Finds the two numbers that stand for a specular power in the chip: from tables, between whose entries it interpolates, or for a power
 // below 1 by a formula.
@@ -453,22 +455,8 @@ void __stdcall d3d_depth_scale(float *scale, s_surface *depth)
 	}
 }
 
-// True for the formats that store blocks of 4 x 4 pixels.
-__forceinline bool is_compressed(int format)
-{
-	bool compressed = false;
-	switch (format)
-	{
-	case k_format_dxt1:
-	case k_format_dxt3:
-	case k_format_dxt5:
-		compressed = true;
-	}
-	return compressed;
-}
-
+// The larger one of two numbers with a sign.
 __forceinline int maximum(int a, int b) { return a > b ? a : b; }
-__forceinline dword larger(dword a, dword b) { return a > b ? a : b; }
 
 // Calculates size, pitch and bytes of one level of a surface; of a volume the bytes of one slice. A linear surface has only one level, so `level` is
 // not looked at.
@@ -549,8 +537,8 @@ void __stdcall d3d_describe_level(const s_surface *surface, dword level, s_descr
 	description->bytes = bytes;
 }
 
-// Bytes of a line that is 1 << `width` pixels wide, at `bits` for each pixel; for the compressed formats of a line of blocks.
-__forceinline dword level_bytes(int format, dword width, dword bits)
+// Returns the bytes of a line that is 1 << `width` pixels wide, at `bits` for each pixel; for the compressed formats of a line of blocks.
+__forceinline dword line_bytes(int format, dword width, dword bits)
 {
 	switch (format)
 	{
@@ -586,7 +574,7 @@ void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level,
 		{
 			dword w = width;
 			dword h = height;
-			dword d = depth;
+			dword d = depth;      // is counted down but not used, as in the original: a cube has no depth
 			dword i = (surface->format & k_header_levels) >> 16;
 			dword total = 0;
 			for (; i != 0; i--)
@@ -614,7 +602,7 @@ void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level,
 		dword new_format = ((depth << 4 | height) << 4 | width) << 20 | surface->format & 0xfffff;
 		width = larger(width, least);
 		height = larger(height, least);
-		pitch = level_bytes(surface->format_code(), width, bits);
+		pitch = line_bytes(surface->format_code(), width, bits);
 		bytes = (1 << (height + width)) * bits >> 3;
 		*out_format = new_format;
 		*out_size = surface->size;
@@ -643,6 +631,7 @@ dword __stdcall d3d_make_format(dword width, dword height, dword depth, dword le
 	dword bits = properties & k_property_bits;
 	dword bytes = 0;
 	dword log_width, log_height, log_depth, line_width, line_height;
+	// swizzled or compressed, with sizes as logarithms; 0xd is the number before k_format_dxt3
 	if ((properties & k_property_swizzled) || (int)format == k_format_dxt1 || (int)format > 0xd && (int)format <= k_format_dxt5)
 	{
 		log_width = d3d_lowest_bit(width);

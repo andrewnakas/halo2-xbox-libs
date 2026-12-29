@@ -10,7 +10,8 @@ CHECK_SIZE(s_video_mode, 0xc);
 #define k_video_modes 185
 extern const s_video_mode g_video_modes[k_video_modes];
 
-// Tells the display where the picture is; for the second half picture one line higher.
+// Tells the display where the picture is, but not while a new mode waits for its first picture. In modes with half pictures the second one begins one
+// line higher.
 // @retail 0x3ff548
 void s_miniport::show_picture(dword address)
 {
@@ -42,7 +43,7 @@ void s_miniport::load_gamma(const byte *gamma)
 	}
 }
 
-// Returns what the kernel says about cable, region and allowed modes. Asks only once.
+// Returns what the kernel says about cable, region and allowed modes. Asks only until there is an answer that is not 0.
 // @retail 0x3ff619
 dword __stdcall d3d_video_settings()
 {
@@ -51,7 +52,8 @@ dword __stdcall d3d_video_settings()
 	return g_video_settings;
 }
 
-// Finds the first mode for the console's region and cable in the list; the last one of the list if there is none.
+// Finds where the modes for the console begin in the list: the first one for its region, and from there on the first one for its cable or for none. The
+// list is sorted by region, so the second search does not look at the region again. Returns the last mode of the list if there is none.
 // @retail 0x3ff638
 const s_video_mode *__stdcall d3d_first_video_mode()
 {
@@ -76,7 +78,7 @@ const s_video_mode *__stdcall d3d_first_video_mode()
 	return mode;
 }
 
-// lets the timer count the retraces; `interval` in nanoseconds
+// Lets the timer count the retraces; `interval` in nanoseconds.
 __forceinline void start_timer(s_miniport *miniport, dword interval)
 {
 	s_registers *registers = miniport->registers;
@@ -93,7 +95,9 @@ __forceinline void start_timer(s_miniport *miniport, dword interval)
 #define SAME_BIT(a, b) (!((~(a) ^ ~(b)) & 1))
 
 // Finds the mode that fits the title's wishes and keeps it for the next swap, which switches to it. Returns E_FAIL if there is
-// none that the console's settings allow. `pitch` is that of the pictures, in bytes. Without a cable no mode is looked for, and `display_mode` is 0.
+// none that the console's settings allow. `pitch` is that of the pictures, in bytes. Without a cable nothing is compared, and `display_mode` is 0.
+// If the title wants 50 or 60 pictures a second with k_show_emulate_refresh and the display can do the other number, the display gets that and the
+// timer counts the retraces that the title wanted.
 // As in the original: k_show_emulate_refresh starts the timer even if the function then fails, and nothing stops it when a later call wants no
 // emulation; the timer goes on counting the retraces until the device is closed.
 // @retail 0x3ff6b1
@@ -102,15 +106,15 @@ HRESULT s_miniport::choose_video_mode(dword width, dword height, dword refresh, 
 	format = d3d_linear_format(format);
 	const s_video_mode *mode = d3d_first_video_mode();
 	dword settings = d3d_video_settings();
-	dword first = mode->flags & k_mode_cable;
-	dword high = 0;
+	dword first_cable = mode->flags & k_mode_cable;
+	dword allowed_high = 0;      // the modes of high definition that the settings allow
 	dword cable = settings & k_mode_cable;
 	dword rate = settings & (k_mode_50_hertz | k_mode_60_hertz);
 	dword interlace = flags & (k_show_interlaced | k_show_progressive);
 	if (flags & k_show_fields)
 		interlace &= ~k_show_interlaced;
 	if (cable == AV_PACK_HDTV)
-		high = settings & k_mode_high_definition;
+		allowed_high = settings & k_mode_high_definition;
 	switch (refresh)
 	{
 	case 50:
@@ -133,11 +137,11 @@ HRESULT s_miniport::choose_video_mode(dword width, dword height, dword refresh, 
 		break;
 	}
 	dword video = 0;
-	if (cable != 0)
+	if (cable != AV_PACK_NONE)
 	{
-		for (; (mode->flags & k_mode_cable) == first; mode++)
+		for (; (mode->flags & k_mode_cable) == first_cable; mode++)
 		{
-			if (cable == AV_PACK_HDTV && !(high & mode->flags) && (mode->flags & k_mode_high_definition))
+			if (cable == AV_PACK_HDTV && !(allowed_high & mode->flags) && (mode->flags & k_mode_high_definition))
 				continue;
 			if (mode->width != width || mode->height != height)
 				continue;
