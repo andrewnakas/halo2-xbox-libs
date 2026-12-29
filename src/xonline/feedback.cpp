@@ -4,11 +4,11 @@
 #include "xonline_lib.h"
 #include "layout_checks.h"
 
+#define k_feedback_method 0                    // of k_service_feedback
 #define k_feedback_head 0x16                   // size of the message without its text
 #define k_feedback_answer_size 0x9c            // room for the answer
 #define k_feedback_tag 0x37                    // tags of the memory blocks
 #define k_feedback_task_tag 0x8036
-#define k_sent_users 20                        // are remembered for each user
 #define k_most_text 255                        // bytes of UTF-8
 
 #pragma pack(push, 1)
@@ -40,7 +40,7 @@ struct s_feedback_task            // 0x18 bytes
 CHECK_SIZE(s_feedback_task, 0x18);
 #pragma pack(pop)
 
-// Forgets about whom a player has sent feedback. Always 0.
+// Forgets about whom a player has sent feedback. Always returns 0.
 // @retail 0x3b8c8c
 HRESULT c_client::feedback_forget_sent(long player)
 {
@@ -53,8 +53,8 @@ HRESULT c_client::feedback_forget_sent(long player)
 	return 0;
 }
 
-// Notes that a player sends feedback of this kind about a user; 0 if he did so before. The last 20 users are remembered, and
-// for each a byte of kinds, so that kinds above 7 always count as new.
+// Notes that a player sends feedback of this kind about a user. Returns 1, or 0 if that is noted already. 20 users are remembered, of which the
+// one who came in first makes room for a new one, and for each a byte of kinds, so that kinds above 7 always count as new.
 // @retail 0x3b8cbb
 long c_client::feedback_note_sent(long player, s_user_id about, dword kind)
 {
@@ -75,8 +75,9 @@ long c_client::feedback_note_sent(long player, s_user_id about, dword kind)
 	return 1;
 }
 
-// Run: waits for the web request. 0 while it is under way, k_online_done at the end or if there was nothing to send. E_FAIL if there is
-// no answer or its status is not 200.
+// Waits for the feedback request. Returns 0 while it runs and k_online_done on success or if there is nothing to send.
+// Returns the request error on failure. After a successful request it gives E_FAIL if the reply buffer pointer is 0 or the HTTP status is other
+// than 200. It does not check the number of bytes in the buffer.
 // @retail 0x3b8d80
 HRESULT c_client::feedback_run(s_feedback_task *task)
 {
@@ -114,7 +115,7 @@ done:
 	return result;
 }
 
-// Clean-up of the task: gives up the request if it is still under way, and frees the message and the task.
+// Gives up the request if it is still under way, and frees the message and the task (cleanup function of the task).
 // @retail 0x3b8e19
 void c_client::feedback_end(s_feedback_task *task)
 {
@@ -128,9 +129,9 @@ void c_client::feedback_end(s_feedback_task *task)
 	memory_free(task, k_feedback_task_tag);
 }
 
-// Makes the task with memory for its message of `size` bytes, or without one if that is 0. E_OUTOFMEMORY without memory. If only that
-// for the message is missing the task is freed, but `*out` still points at it, and feedback_send closes it once more: a mistake of
-// the original.
+// Makes the task with memory for its message of `size` bytes, or without one if that is 0. Returns E_OUTOFMEMORY without memory. As in the
+// original, if only the memory for the message is missing, the task is freed but `*out` still points at it: feedback_send then closes the
+// task once more, so that it is freed twice.
 // @retail 0x3b8e55
 HRESULT c_client::feedback_make_task(s_feedback_task **out, dword size, void *event)
 {
@@ -169,9 +170,11 @@ done:
 	return result;
 }
 
-// Sends feedback about a user, with a text of up to 255 bytes of UTF-8 with its zero (a longer one is cut, without a zero), or without
-// one: then text->text is 0, `text` itself must not be. What was sent before is not sent again; the task is then finished at once. An
-// error if there is no memory or if the request cannot be started; the feedback counts as sent all the same.
+// Sends feedback about a user. `text` must point to a record. Set text->text to 0 to omit the text.
+// The limit is 255 bytes of UTF-8 including the final zero. Longer text is cut at 255 bytes without a final zero.
+// Without a client it returns k_online_not_started and leaves *out untouched.
+// feedback_note_sent records the feedback before the task is made. If it already knows the feedback, nothing is sent
+// and the task ends on its first run. Allocation and request startup errors leave the feedback recorded as sent.
 // @retail 0x3b8efe
 HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const s_feedback_text *text, void *event, s_feedback_task **out)
 {
@@ -182,6 +185,7 @@ HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const 
 	dword length = 0;
 	s_feedback_task *task = 0;
 	*out = 0;
+	// how large the request gets; 0 = nothing to send
 	if (feedback_note_sent(player, about, kind) == 1)
 	{
 		size = k_feedback_head;
@@ -193,6 +197,7 @@ HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const 
 			size = length + k_feedback_head;
 		}
 	}
+	// the task
 	result = feedback_make_task(&task, size, event);
 	if (FAILED(result))
 		goto failed;
@@ -200,6 +205,7 @@ HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const 
 		SetEvent(event);
 	else
 	{
+		// the request, with the text as UTF-8
 		s_feedback *body = task->body;
 		body->title_id = title_id;
 		body->from = online_users[player].id;
@@ -213,7 +219,8 @@ HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const 
 			WideCharToMultiByte(CP_UTF8, 0, text->text, count, body->text, length, 0, 0);
 		}
 		dword reply_size = k_feedback_answer_size;
-		result = web_request_send(k_service_feedback, 0, "/fbserver/fbserver.ashx", 0, &reply_size, 0, 0, (const byte *)task->body, size, k_request_timeout, event, 0, &task->request);
+		result = web_request_send(k_service_feedback, k_feedback_method, "/fbserver/fbserver.ashx", 0, &reply_size, 0, 0,
+			(const byte *)task->body, size, k_request_timeout, event, k_from_title, &task->request);
 	}
 	if (SUCCEEDED(result))
 	{

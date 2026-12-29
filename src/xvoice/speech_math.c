@@ -1,4 +1,4 @@
-// The runtime's functions for floats under names of their own; the speech codec calls these.
+// Functions of the C runtime under names of the codec's own.
 // @flags /O1 /Oi
 // @symbol __CIpow 0x372d48
 double fabs(double);
@@ -7,21 +7,21 @@ double sqrt(double);
 double pow(double, double);
 #pragma intrinsic(fabs, cos, sqrt, pow)
 
-// The magnitude of a number.
+// Returns the magnitude of a number.
 // @retail 0x34b7dc
 double absolute(double value)
 {
 	return fabs(value);
 }
 
-// Cosine.
+// Returns the cosine of an angle in radians.
 // @retail 0x34b7e3
 double cosine(double value)
 {
 	return cos(value);
 }
 
-// A number to a power.
+// Raises a number to a power.
 // @retail 0x34b7ea
 double power(double value, double exponent)
 {
@@ -30,7 +30,7 @@ double power(double value, double exponent)
 	return result;
 }
 
-// Square root.
+// Returns the square root of a number.
 // @retail 0x34b7f8
 double square_root(double value)
 {

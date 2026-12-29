@@ -1,9 +1,9 @@
-// Looks at notifications and packets, and turns bytes into samples and back. These small functions stand in a file of their own
+// Looks at notifications and packets, and turns bytes into samples and back. These small functions are in a file of their own
 // because the compiler must not see them when it compiles their callers.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-// True if the notification has been written. The processor does that. The one for the end is also written by
+// Returns true if the notification has been written. The processor does that. The one for the end is also written by
 // c_hardware_voice::unlink, when it takes out a voice that was not stopped before.
 // @retail 0x37f407
 long c_notifier::is_done(dword index)
@@ -29,7 +29,7 @@ dword c_hardware_voice::bytes_to_samples(dword bytes)
 	return samples;
 }
 
-// Returns how many bytes so many samples of each channel take. Of compressed data only whole blocks of 64 samples count: less
+// Returns how many bytes a number of samples of each channel takes. Of compressed data only whole blocks of 64 samples count: less
 // than 64 give 0.
 // @retail 0x37f43e
 dword c_hardware_voice::samples_to_bytes(dword samples)
@@ -39,7 +39,7 @@ dword c_hardware_voice::samples_to_bytes(dword samples)
 	return settings->format.block_size * samples;
 }
 
-// True if packets wait or play.
+// Returns true if packets wait or are in a part, whether it plays or is paused. Those that only wait to be given back do not count.
 // @retail 0x37f460
 long c_hardware_stream::has_packets()
 {

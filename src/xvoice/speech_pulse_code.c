@@ -1,35 +1,57 @@
-// Pulses on five tracks, places 0, 5, 10 .., 1, 6, 11 .. and so on: pulse_code_search finds and writes them (the work is done in
-// speech_pulse_search.c), pulses_decode makes the code vector from what was read.
+// Pulses on five tracks: places 0, 5, 10 and so on are the first track, 1, 6, 11 and so on the second. pulse_code_search
+// finds the pulses and writes them (speech_pulse_search.c does the search), pulses_decode makes the code vector from what was
+// read.
 // @flags /O1 /Oi
-#include "wmav_lib.h"
+#include "wmav_functions.h"
 #include "layout_checks.h"
 
 #define k_tracks 5
 #define k_most_places 20                                  // on a track
 
-typedef struct                  // 0xb90 bytes: twenty times the s_pulses of tracks_search, of which the first one holds the result
-{
-	short positions[20];         // 0x0
-	short count;                 // 0x28
-	int signs[729];              // 0x2c
-} s_found_pulses;
-CHECK_SIZE(s_found_pulses, 0xb90);
+// The search for pulse_code_search, whose locals it uses. A negative gain turns all signs around.
+#define SEARCH_TRACKS \
+	result = tracks_search(target, impulse, count, out, gain, track_list, track_sizes, k_tracks, pulses, kept, found); \
+	if (result != 0) \
+		return result; \
+	if (*gain < 0.0f) \
+	{ \
+		for (i = 0; i < found[0].count; i++) \
+			found[0].signs[i] = -found[0].signs[i]; \
+		for (i = 0; i < count; i++) \
+			out[i] *= -1.0f; \
+		*gain = -*gain; \
+	}
 
-void float_clear(float *values, short count);
-void pulse_from_code(short code, short tracks, short pulses, short *positions, short *signs);
-int tracks_search(const float *target, const float *impulse, short count, float *code, float *gain, short **tracks, short *track_counts,
-	short number, short *pulse_counts, short *keep_counts, short *candidates);
-int pulse_to_code(short *positions, short *signs, short step, int count, short *index);
-void packet_put_numbers(byte *packet, const void *values, int low, int high, short count);
+// The code of track i, if it has a single pulse, the `at`-th one of all. It ends the loop around it at an error.
+#define CODE_ONE_PULSE(at) \
+	positions[0] = (found[0].positions[at] - i) / k_tracks; \
+	signs[0] = (short)found[0].signs[at]; \
+	result = pulse_to_code(positions, signs, track_sizes[i], 1, &codes[i]); \
+	if (result != 0) \
+		break;
 
-// Finds the 5, 7 or 10 pulses on five tracks that fit the target best and writes their code; with 7 the first two tracks have two pulses.
-// `out` gets the code vector, `gain` its gain, never negative. `effort`, 1 to 4, says how many combinations are kept from track to track.
-// k_wmav_unexpected for a part that has not 80, 40 or 20 samples; else hands the error of a step on.
+// The same if it and those before it have two pulses each.
+#define CODE_TWO_PULSES \
+	positions[0] = (found[0].positions[i * 2] - i) / k_tracks; \
+	positions[1] = (found[0].positions[i * 2 + 1] - i) / k_tracks; \
+	signs[0] = (short)found[0].signs[i * 2]; \
+	signs[1] = (short)found[0].signs[i * 2 + 1]; \
+	result = pulse_to_code(positions, signs, track_sizes[i], 2, &codes[i]); \
+	if (result != 0) \
+		break;
+
+void pulse_from_code(short code, short track_size, short pulses, short *positions, short *signs);
+
+// Finds the 5, 7 or 10 pulses on five tracks that meet the target best, among the combinations that it tries, and writes their codes; with 7
+// the first two tracks have two pulses each. `out` gets the code vector and `gain` its gain, never negative. `effort`, 1 to 4, tells how many
+// combinations are kept from track to track. Returns 0, an error of the search, or k_wmav_unexpected for a part that does not have 80, 40 or
+// 20 samples; `out` and `gain` are set all the same then. As in the original a count of pulses other than 5, 7 or 10 is no error: nothing is
+// searched or written then, and `out` and `gain` stay as they were; no mode has such a count.
 // @retail 0x359873
-int pulse_code_search(const float *target, const float *filter, short pulse_count, short count, float *out, float *gain, byte *packet, short effort)
+int pulse_code_search(const float *target, const float *impulse, word pulse_count, short count, float *out, float *gain, byte *packet, short effort)
 {
 	short tracks[k_tracks][k_most_places];
-	s_found_pulses found;
+	s_pulses found[k_most_pulses];                  // the first one gets the result
 	short *track_list[k_tracks];
 	short track_sizes[k_tracks];
 	short kept[k_tracks];
@@ -40,7 +62,7 @@ int pulse_code_search(const float *target, const float *filter, short pulse_coun
 	int result = 0;
 	short i, j;
 
-	// how many combinations to keep behind each track; the value of the last one is not used
+	// How many combinations to keep from each track; the value of the last one is not used. Each case below sets them all
 	kept[0] = 3;
 	kept[1] = 3;
 	kept[2] = 3;
@@ -76,89 +98,39 @@ int pulse_code_search(const float *target, const float *filter, short pulse_coun
 		for (j = 0; j < track_sizes[i]; j++)
 			tracks[i][j] = i + j * k_tracks;
 	}
-	// The search. A negative gain turns all signs around; then each track gets its code, the place counted along the track.
+	// The search; then each track gets its code, the place counted along the track
 	if (pulse_count == 5)
 	{
 		pulses[0] = pulses[1] = pulses[2] = pulses[3] = pulses[4] = 1;
-		result = tracks_search(target, filter, count, out, gain, track_list, track_sizes, k_tracks, pulses, kept, found.positions);
-		if (result != 0)
-			return result;
-		if (*gain < 0.0f)
-		{
-			for (i = 0; i < found.count; i++)
-				found.signs[i] = -found.signs[i];
-			for (i = 0; i < count; i++)
-				out[i] *= -1.0f;
-			*gain = -*gain;
-		}
+		SEARCH_TRACKS
 		for (i = 0; i < k_tracks; i++)
 		{
-			positions[0] = (found.positions[i] - i) / k_tracks;
-			signs[0] = (short)found.signs[i];
-			result = pulse_to_code(positions, signs, track_sizes[i], 1, &codes[i]);
-			if (result != 0)
-				break;
+			CODE_ONE_PULSE(i)
 		}
 	}
 	else if (pulse_count == 7)
 	{
 		pulses[0] = pulses[1] = 2;
 		pulses[2] = pulses[3] = pulses[4] = 1;
-		result = tracks_search(target, filter, count, out, gain, track_list, track_sizes, k_tracks, pulses, kept, found.positions);
-		if (result != 0)
-			return result;
-		if (*gain < 0.0f)
-		{
-			for (i = 0; i < found.count; i++)
-				found.signs[i] = -found.signs[i];
-			for (i = 0; i < count; i++)
-				out[i] *= -1.0f;
-			*gain = -*gain;
-		}
+		SEARCH_TRACKS
 		for (i = 0; i < 2; i++)
 		{
-			positions[0] = (found.positions[i * 2] - i) / k_tracks;
-			positions[1] = (found.positions[i * 2 + 1] - i) / k_tracks;
-			signs[0] = (short)found.signs[i * 2];
-			signs[1] = (short)found.signs[i * 2 + 1];
-			result = pulse_to_code(positions, signs, track_sizes[i], 2, &codes[i]);
-			if (result != 0)
-				break;
+			CODE_TWO_PULSES
 		}
 		if (result != 0)
 			return result;
 		for (i = 2; i < k_tracks; i++)
 		{
-			positions[0] = (found.positions[i + 2] - i) / k_tracks;
-			signs[0] = (short)found.signs[i + 2];
-			result = pulse_to_code(positions, signs, track_sizes[i], 1, &codes[i]);
-			if (result != 0)
-				break;
+			CODE_ONE_PULSE(i + 2)
 		}
 	}
 	else if (pulse_count == 10)
 	{
 		pulses[0] = pulses[1] = pulses[2] = pulses[3] = pulses[4] = 2;
-		result = tracks_search(target, filter, count, out, gain, track_list, track_sizes, k_tracks, pulses, kept, found.positions);
-		if (result != 0)
-			return result;
-		if (*gain < 0.0f)
-		{
-			for (i = 0; i < found.count; i++)
-				found.signs[i] = -found.signs[i];
-			for (i = 0; i < count; i++)
-				out[i] *= -1.0f;
-			*gain = -*gain;
-		}
+		SEARCH_TRACKS
 		for (i = 0; i < k_tracks; i++)
 		{
-			positions[0] = (found.positions[i * 2] - i) / k_tracks;
-			positions[1] = (found.positions[i * 2 + 1] - i) / k_tracks;
-			signs[0] = (short)found.signs[i * 2];
-			signs[1] = (short)found.signs[i * 2 + 1];
-			result = pulse_to_code(positions, signs, track_sizes[i], 2, &codes[i]);
-			if (result != 0)
-				break;
+			CODE_TWO_PULSES
 		}
 	}
 	if (result != 0)
@@ -205,7 +177,8 @@ int pulse_code_search(const float *target, const float *filter, short pulse_coun
 	return 0;
 }
 
-// A code vector from the codes of its `pulses` (5 to 10) pulses on five tracks; the first pulses - 5 tracks have two of them.
+// Makes a code vector from the codes of its `pulses` (5 to 10) pulses on five tracks; the first pulses - 5 tracks have two of
+// them.
 // @retail 0x351dda
 void pulses_decode(word pulses, word count, float *out, const short *codes)
 {
@@ -228,8 +201,8 @@ void pulses_decode(word pulses, word count, float *out, const short *codes)
 	}
 }
 
-// From the code of one or two pulses of a track, see pulse_to_code, to places and signs. `track_size` is the count of places, a power of
-// two.
+// Turns the code of one or two pulses of a track into places and signs, the reverse of pulse_to_code but for two pulses at one place: these
+// always get the same sign. `track_size` is the count of places on the track, a power of two.
 // @retail 0x3522c4
 void pulse_from_code(short code, short track_size, short pulses, short *positions, short *signs)
 {

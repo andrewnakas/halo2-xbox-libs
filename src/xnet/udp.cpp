@@ -3,8 +3,8 @@
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
-// true for a port at which the packets of the channels come in: the usual one, or `own`, which this console has instead
-// (c_stack::port)
+// Returns true for a port at which the packets of the channels come in: the usual one, or `own`, which this console has instead
+// (c_stack::port).
 __forceinline bool is_secure_port(word port, word own)
 {
 	return port == k_channel_port || port == own;
@@ -54,21 +54,23 @@ void c_stack::udp_check_packet(s_packet *packet, s_ip_header *ip, s_udp_header *
 }
 
 // Gives a datagram, plain or decrypted, to the socket that it is for, or to every socket that wants it if it went to everybody.
-// One without protection is dropped if the socket has not allowed that (k_socket_plain), unless it comes from this console
-// itself. `clear`: the clear part of a split datagram.
+// One without protection is dropped if the socket has not allowed that (k_socket_plain), unless it was sent by this console to
+// itself; one to everybody always needs it. `clear`: the clear part of a split datagram.
 // @retail 0x3df8d3
-void c_stack::udp_receive_packet(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, const void *data, dword size, const void *clear, dword clear_size)
+void c_stack::udp_receive_packet(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, const void *data, dword size,
+	const void *clear, dword clear_size)
 {
 	s_ip_address to = ip->destination;
 	s_ip_address from = ip->source;
-	long found = 0;               // retail notes this although nothing depends on it
+	long found = 0;               // noted, but as in the original nothing depends on it: the test below ends a function that ends there anyway
 	long split = (packet->flags & k_packet_type) == k_packet_secure_split;
 	if (to.value == k_address_everybody)
 	{
 		// to every socket with this port that has asked for such packets
 		for (s_socket *socket = next_socket(0); socket != 0; socket = next_socket(socket))
 		{
-			if ((socket->flags & (k_socket_bound | k_socket_receive_closed | k_socket_split | k_socket_stream)) == k_socket_bound && socket->port == destination.value
+			if ((socket->flags & (k_socket_bound | k_socket_receive_closed | k_socket_split | k_socket_stream)) == k_socket_bound
+				&& socket->port == destination.value
 				&& (socket->remote_address.value == from.value || socket->remote_address.value == 0)
 				&& (socket->remote_port == source.value || socket->remote_port == 0) && (socket->flags & k_socket_broadcast)
 				&& ((packet->flags & k_packet_type) >= k_packet_message || (socket->flags & k_socket_plain)))
@@ -90,8 +92,9 @@ void c_stack::udp_receive_packet(s_packet *packet, s_ip_header *ip, s_port sourc
 	}
 }
 
-// Gives a datagram to a waiting request, or keeps it if there is room; else it is lost. If it does not fit into the request, the
-// rest is lost, and the request ends with WSAEMSGSIZE. `split` puts the size of the encrypted part in front, in two bytes.
+// Gives a datagram to a waiting request, or keeps it as long as less than `receive_size` bytes are kept, even if it goes beyond
+// that; else, or without memory, it is lost. If it does not fit into the request, the rest is lost, and the request ends with
+// WSAEMSGSIZE. `split` puts the size of the encrypted part in front, in two bytes.
 // @retail 0x3df710
 void c_stack::udp_deliver(s_socket *socket, s_ip_address address, word port, const void *data, dword size, const void *clear, dword clear_size, long split)
 {
@@ -99,6 +102,7 @@ void c_stack::udp_deliver(s_socket *socket, s_ip_address address, word port, con
 	dword count;
 	dword total = size;
 	dword first_size;
+	// the pieces of the data, with the size in front if the socket wants it
 	if (split)
 	{
 		first_size = size;
@@ -117,12 +121,13 @@ void c_stack::udp_deliver(s_socket *socket, s_ip_address address, word port, con
 		buffers[0].size = size;
 		count = 1;
 	}
+	// somebody waits for it: hand over as much as fits
 	s_receive_request *request = socket->receive;
 	if (request != 0)
 	{
 		s_overlapped *overlapped = request->overlapped;
 		tell_address(request, address, port);
-		dword part = MINIMUM(total, request->size);
+		dword part = MIN(total, request->size);
 		buffers_read(buffers, count, 0, request->data, part);
 		overlapped->bytes = part;
 		long status;
@@ -138,9 +143,10 @@ void c_stack::udp_deliver(s_socket *socket, s_ip_address address, word port, con
 		}
 		socket_finish_request(socket, request, status);
 	}
+	// keep it for later
 	else if (socket->received_size < (dword)socket->receive_size)
 	{
-		s_received *entry = (s_received *)heap_allocate(total + k_received_header_size, '9TEN');
+		s_received *entry = (s_received *)heap_allocate(total + k_received_header_size, k_received_tag);
 		if (entry != 0)
 		{
 			buffers_read(buffers, count, 0, (char *)entry->data, total);
@@ -194,15 +200,15 @@ long c_stack::udp_receive(s_socket *socket, s_receive_request *request)
 
 // Sends a datagram to the address of the request, or else to that of the socket. `flags`: more flags for the packet. What goes to
 // a made-up address is protected; what goes to everybody, too, unless the socket may talk plainly; all else is plain, and leaves
-// the console only if the socket may do that. Returns 0 if the packet is on its way, or a status. The steps: the address, the
-// parts of a split datagram, the type of the packet, its size, then the packet itself.
+// the console only if the socket may do that. Returns 0 once the packet is handed on, even if it is dropped then, or a status if
+// none was made. The steps: the address, the parts of a split datagram, the type of the packet, its size, then the packet itself.
 // @retail 0x3df3b2
 long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 {
 	s_ip_address address;
 	word port;
 	s_route **route;
-	const s_address *to = request->address;
+	const s_socket_address *to = request->address;
 	if (to != 0)
 	{
 		address.value = to->address;
@@ -244,7 +250,7 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 			flags |= k_packet_plain | k_packet_udp;
 		else
 		{
-			const s_certificate *certificate = CERTIFICATE;
+			const s_certificate *certificate = EXECUTABLE->certificate;
 			title.title_id = certificate->title_id;
 			title.version = certificate->version;
 			flags |= k_packet_secure_split;
@@ -272,7 +278,7 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 		clear_size = 0;
 		size = request->size;
 	}
-	s_packet *packet = packet_allocate('nTEN', flags, size, clear_size, sizeof(s_packet), &c_stack::udp_packet_sent);
+	s_packet *packet = packet_allocate(k_udp_packet_tag, flags, size, clear_size, sizeof(s_packet), &c_stack::udp_packet_sent);
 	if (packet == 0)
 		return NET_ERROR(WSAENOBUFS);
 	packet->data_size = request->size;
@@ -297,8 +303,8 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 	return 0;
 }
 
-// Is called when a datagram has left the console or was dropped (s_packet::release): makes room in the socket, goes on with a
-// request that waited for that, and frees the packet.
+// Makes room in the socket after a datagram has left the console or was dropped (s_packet::release), goes on with a request that
+// waited for room, and frees the packet.
 // @retail 0x3df850
 void c_stack::udp_packet_sent(s_packet *packet)
 {
@@ -325,7 +331,7 @@ void c_stack::udp_packet_sent(s_packet *packet)
 }
 
 // Sets the address and port to which the socket sends if a request names no other, and the only ones from which it takes
-// datagrams; 0 for both takes them back. Any change throws away the datagrams that nobody has read. With a new address a socket
+// datagrams; 0 for both takes them back. Any change throws away the datagrams that were not read yet. With a new address a socket
 // without a port gets one. Returns 0 or a status.
 // @retail 0x3df61c
 long c_stack::udp_connect(s_socket *socket, dword address, s_port port)

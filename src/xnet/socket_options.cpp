@@ -3,7 +3,7 @@
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
-// Gives an option of a socket: a number of four bytes, or of one byte if there is no room for four; `size` tells which. SO_LINGER
+// Gets an option of a socket: a number of four bytes, or of one byte if there is no room for four; `size` tells which. SO_LINGER
 // always gives four bytes, so there must be room for them.
 // @retail 0x3cda55
 long c_stack::call_getsockopt(dword handle, long level, long option, char *value, long *size)
@@ -16,6 +16,7 @@ long c_stack::call_getsockopt(dword handle, long level, long option, char *value
 		return SOCKET_ERROR;
 	memset(value, 0, *size);
 	long result;
+	// the value of the option, by its level
 	switch (level)
 	{
 	default:
@@ -86,6 +87,7 @@ unsupported:
 		break;
 	}
 store:
+	// gives it back, in one byte or in four
 	if (*size < sizeof(dword))
 	{
 		*value = (char)result;
@@ -125,12 +127,14 @@ long c_stack::call_setsockopt(dword handle, long level, long option, const char 
 		irql.raise();
 		switch (option)
 		{
+		default:
+			irql.lower();
+			goto bad_option;
 		case SO_LINGER:
 			if (!(socket->flags & k_socket_stream))
 			{
 				irql.lower();
-				error = WSAENOPROTOOPT;
-				goto bad;
+				goto bad_option;
 			}
 			socket->linger = *(const dword *)value;
 			break;
@@ -138,57 +142,47 @@ long c_stack::call_setsockopt(dword handle, long level, long option, const char 
 			if (socket->flags & (k_socket_stream | k_socket_split))
 			{
 				irql.lower();
-				error = WSAENOPROTOOPT;
-				goto bad;
+				goto bad_option;
 			}
 			socket->change(k_socket_broadcast, number ? k_socket_broadcast : 0);
-			goto good;
+			break;
 		case SO_REUSEADDR:
 			if ((socket->flags & k_socket_reuse) && number)
 			{
 				irql.lower();
-				error = WSAEINVAL;
-				goto done;
+				goto invalid;
 			}
 			socket->change(k_socket_reuse, number ? k_socket_reuse : 0);
-			goto good;
+			break;
 		case SO_EXCLUSIVEADDRUSE:
 			if ((socket->flags & k_socket_exclusive) && number)
 			{
 				irql.lower();
-				error = WSAEINVAL;
-				goto bad;
+				goto invalid;
 			}
 			socket->change(k_socket_exclusive, number ? k_socket_exclusive : 0);
-			goto good;
+			break;
 		case SO_DONTLINGER:
 			if (!(socket->flags & k_socket_stream))
 			{
 				irql.lower();
-				error = WSAENOPROTOOPT;
-				goto bad;
+				goto bad_option;
 			}
 			socket->linger_on = number == 0;
 			break;
 		case SO_SNDBUF:
-			error = socket_set_sizes(socket, number, socket->receive_size);
+			error = socket_set_sizes(socket, number, socket->receive_size);    // a status, in `error` only for the compiler (docs/STEERED.md)
 			if (FAILED(error))
 			{
 				irql.lower();
-				error = WSAEINVAL;
-				goto done;
+				goto invalid;
 			}
-			goto good;
-		default:
-			irql.lower();
-			error = WSAENOPROTOOPT;
-			goto bad_default;
+			break;
 		case k_option_plain:
 			if (socket->flags & k_socket_split)
 			{
 				irql.lower();
-				error = WSAENOPROTOOPT;
-				goto bad;
+				goto bad_option;
 			}
 			if (size == sizeof(dword) && (void *)value == client)
 				socket->set(k_socket_plain);
@@ -200,20 +194,19 @@ long c_stack::call_setsockopt(dword handle, long level, long option, const char 
 			socket->send_timeout = number;
 			break;
 		case SO_RCVBUF:
-			error = socket_set_sizes(socket, socket->send_size, number);
+			error = socket_set_sizes(socket, socket->send_size, number);    // a status, too
 			if (FAILED(error))
 			{
 				irql.lower();
-				error = WSAEINVAL;
-				goto done;
+				goto invalid;
 			}
 			break;
 		}
-good:
 		irql.lower();
 		break;
 	}
 	default:
+invalid:
 		error = WSAEINVAL;
 		break;
 	case k_protocol_tcp:
@@ -230,28 +223,22 @@ bad_option:
 			break;
 		}
 		break;
-// two labels at one place: worded for the compiler, which orders the exits by them
-bad_default: ;
-bad: ;
 	}
-done:
 	socket->signature = k_signature_free;
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
 }
 
-// Does one of two commands: tells how much can be read (FIONREAD), or sets whether calls wait (FIONBIO). What can be read is all
-// that a stream has got, or the first datagram; an empty datagram counts as one byte, so that it can be told from none.
+// Does one of two commands: tells how much can be read (FIONREAD), or sets whether calls wait (FIONBIO). What can be read is
+// what a stream has got up to the first gap, or the first datagram; an empty datagram counts as one byte, so that it can be told
+// from none.
 // @retail 0x3cd930
 long c_stack::call_ioctlsocket(dword handle, long command, dword *argument)
 {
 	long error = 0;
-	if (!sockets_started())
-	{
-		SetLastError(WSANOTINITIALISED);
+	if (!check_started(this))
 		return SOCKET_ERROR;
-	}
 	s_socket *socket = acquire_socket(handle);
 	if (socket == 0)
 		return SOCKET_ERROR;
@@ -293,8 +280,8 @@ long c_stack::call_ioctlsocket(dword handle, long command, dword *argument)
 }
 
 // Sets how many bytes may wait to be sent and to be read, within the limits of the parameters. As soon as a stream has begun to
-// connect, less than before to be read is an error (WSAEINVAL as a status), since the other side knows the window; the size for
-// sending is set all the same.
+// connect, the size for reading cannot get smaller, because the other side was told already how much it may send: this is an error
+// (WSAEINVAL as a status), and that size stays as it is. The size for sending is set anyway.
 // @retail 0x3cd9f9
 long c_stack::socket_set_sizes(s_socket *socket, long send_size, long receive_size)
 {

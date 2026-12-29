@@ -2,18 +2,13 @@
 // of keys, and with channel_derive_keys for the keys of a channel.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
-
-// The key exchange (Diffie-Hellman): both sides send base^private modulo the prime, and each raises the number of the other side
-// to its own private one. Both get the same result, which nobody can work out from what was sent. All numbers have 96 bytes, the
-// lowest one first.
-extern const dword g_exchange_prime[k_number_size / sizeof(dword)];
-extern const byte g_exchange_base[k_number_size];    // 2: a 2, then zeros
+#include "key_exchange.h"
 
 // The side that has asked for the channel, the initiator, sends with the first keys and receives with the second ones.
 __forceinline byte *first_keys(s_channel *channel, long initiator) { return initiator ? channel->send.hash_key : channel->receive.hash_key; }
 __forceinline byte *second_keys(s_channel *channel, long initiator) { return initiator ? channel->receive.hash_key : channel->send.hash_key; }
 
-// Makes the keys of both directions and the start values of the cipher from five digests of 20 bytes. Two of them, one behind the
+// Makes the keys of both directions and the start values of the cipher from five digests of 20 bytes. Two of them, one after the
 // other, fill the 40 bytes of each direction: 16 for the hash key, 24 for the cipher key. The fifth one gives the start values
 // (`vectors`). All digests are over the seed, whose first byte grows by one from digest to digest, and the random numbers of both
 // sides. `out`: first_keys.
@@ -40,23 +35,25 @@ __forceinline void finish_channel_keys(s_channel *channel, long initiator, const
 	channel->receive.vector = *(s_block8 *)(initiator ? vectors + sizeof(s_block8) : vectors);
 }
 
+enum { k_local_id_bits = 0xf };   // what stays of the random first byte of an id: its kind becomes k_key_local, and the bit below that 0, too
+
 // Makes a new random key for the local network, with its id. Always returns 0.
 // @retail 0x3d0a95
 long c_stack::make_key(s_block8 *id, void *key)
 {
 	random_bytes(id, sizeof(*id));
 	random_bytes(key, k_key_size);
-	*(byte *)id &= 0xf;           // the kind in the high bits: k_key_local
+	*(byte *)id &= k_local_id_bits;
 	return 0;
 }
 
 // Adds a key, and for one of the local network also the pair of numbers for the key exchange (Diffie-Hellman). Returns 0,
-// WSAEINVAL if the id is of no known kind, WSAEALREADY if the key is there already, or WSAENOMORE if the table is full.
+// WSAEINVAL if the id is of no known kind, WSAEALREADY if the id is there already, or WSAENOMORE if the table is full.
 // @retail 0x3d127f
 long c_stack::add_key(const s_block8 *id, const void *secret)
 {
-	byte private_number[k_number_size];
-	byte public_number[k_number_size];
+	byte private_number[k_exchange_size];
+	byte public_number[k_exchange_size];
 	byte type = KEY_KIND(id);
 	if (type != k_key_local && type != k_key_online && type != k_key_direct)
 		return WSAEINVAL;
@@ -78,7 +75,7 @@ long c_stack::add_key(const s_block8 *id, const void *secret)
 		security_key_count++;
 		entry->id = *id;
 		key_derive(id, secret, entry->key, sizeof(entry->key), entry->cipher_key, sizeof(entry->cipher_key));
-		// only a key of the local network has these two; for the others, what happens to stand on the stack is copied
+		// only a key of the local network has these two; for the others, what happens to be on the stack is copied
 		memcpy(entry->private_number, private_number, sizeof(private_number));
 		memcpy(entry->public_number, public_number, sizeof(public_number));
 		entry->listener = 0;
@@ -89,8 +86,9 @@ long c_stack::add_key(const s_block8 *id, const void *secret)
 }
 
 // Removes a key, its listener and the channels to consoles that use it. The last key of the table takes its place. Channels to
-// servers whose key the program knows are left out: their s_channel::direct_key still points to the same place in the table, and
-// so to another key. Returns 0, or WSAEINVAL if there is no such key.
+// servers whose key the program knows are left out, and their s_channel::direct_key stays as it is: one that points to the removed
+// key has the last one there now, and one that points to the last key points behind the end of the table. Returns 0, or WSAEINVAL
+// if there is no such key.
 // @retail 0x3d35d5
 long c_stack::remove_key(const s_block8 *id)
 {
@@ -160,14 +158,15 @@ void c_stack::key_derive(const s_block8 *id, const void *secret, void *hash_key,
 	XcDESKeyParity_36d200(cipher_key, cipher_size);
 }
 
-// True for a public number of the key exchange that would give the secret away: 0, 1, the prime minus one, and all above it.
+// Returns true for a public number of the key exchange that would give the secret away: 0, 1, the prime minus one, and all above
+// it.
 // @retail 0x3d00de
 long __stdcall is_weak_number(const byte *number)
 {
-	if (number[0] <= 1 && memcmp(number + 1, g_exchange_base + 1, k_number_size - 1) == 0)
+	if (number[0] <= 1 && memcmp(number + 1, g_exchange_base + 1, k_exchange_size - 1) == 0)
 		return 1;
-	const dword *prime = &g_exchange_prime[k_number_size / sizeof(dword) - 1];
-	const dword *part = (const dword *)number + k_number_size / sizeof(dword) - 1;
+	const dword *prime = &g_exchange_prime[k_exchange_size / sizeof(dword) - 1];
+	const dword *part = (const dword *)number + k_exchange_size / sizeof(dword) - 1;
 	for (; prime > g_exchange_prime; prime--, part--)
 		if (*prime != *part)
 			return *prime < *part;
@@ -182,9 +181,9 @@ void c_stack::channel_derive_keys(s_channel *channel, const s_console_address *o
 	const byte *private_number, const byte *public_number, const byte *other_number, long initiator)
 {
 	byte vectors[k_digest_size];
-	struct { byte number[k_number_size]; } seed;
+	struct { byte number[k_exchange_size]; } seed;
 	dword seed_size;
-	if (channel->flags & k_channel_online)
+	if (channel->is_online)
 	{
 		*(s_console_address *)&seed.number[initiator ? 0 : sizeof(*own)] = *own;
 		*(s_console_address *)&seed.number[initiator ? sizeof(*own) : 0] = channel->console;
@@ -192,7 +191,7 @@ void c_stack::channel_derive_keys(s_channel *channel, const s_console_address *o
 	}
 	else
 	{
-		if (memcmp(other_number, g_exchange_base, k_number_size) == 0)
+		if (memcmp(other_number, g_exchange_base, k_exchange_size) == 0)
 			memcpy(seed.number, public_number, sizeof(seed.number));
 		else
 			XcModExp_36d206(seed.number, other_number, private_number, g_exchange_prime, sizeof(seed.number) / sizeof(dword));

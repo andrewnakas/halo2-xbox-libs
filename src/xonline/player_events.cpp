@@ -7,7 +7,6 @@
 
 // c_player_events.counters: a counter is followed by what belongs to it, the newest first. The low byte of a counter has its size
 // with what follows, less one, in the lowest two bits, and its place above them.
-#define k_counter_words 15                     // dwords of all counters
 #define k_counter_news 0                       // then a bit for each kind of news that waits at the server, NEWS_BIT
 #define k_counter_2 2                          // not read here
 #define k_counter_messages 3                   // messages that came in, then the numbers of three
@@ -16,25 +15,23 @@
 #define k_counter_value 0xffffff00
 #define COUNTER_HEAD(place, size) ((place) << 2 | ((size) - 1))
 #define k_look_interval 15                     // ms
-#define k_newest 3                             // so many messages have their number behind a counter
+#define k_details_type_shift 24                // in what is after k_counter_details: the type of the message in the high byte,
+#define k_details_flags 0xffffff               // its flags below
 
 // c_player_events.seen
 #define k_seen_messages 1
 #define k_seen_details 2
 #define k_seen_removed 3
 
-#define k_most_notices 8
-
-// the flags of a notice, made from those of the message; the bits 16 to 23 of the message stand four places higher
-#define k_message_flag_10 0x10                 // meaning not known
-#define k_notice_4 4                           // the message has a text
-#define k_notice_8 8                           // flag 0x10 of the message
-#define k_notice_100 0x100                     // flag 0x20 of the message
+// Flags in the news of the server, besides k_wanted_... The notice for the title has the flags of a message instead (k_message_..), see
+// c_notices::add; the names of these two come from the flags that they become there.
+#define k_news_has_file 8
+#define k_news_has_text 0x10
 
 // what the title learns with a notice
 #define k_notices_more 1                       // more are in the queue
 #define k_notices_lost 2                       // there were more than the queue can hold
-#define k_notices_wait 0x80000000              // none yet: the list of messages is still being read
+#define k_notices_wait 0x80000000              // notices stay in the queue while the message list loads
 
 // Moves an index of the ring to the next place.
 __forceinline void advance(dword *index)
@@ -44,9 +41,9 @@ __forceinline void advance(dword *index)
 		*index = 0;
 }
 
-// How much a counter has grown since the last look, and the numbers of the last three messages that came with it, with their details
-// if wanted. `numbers` and `details` are places in the counters. True if it has grown; what was seen is updated then. If not, or if
-// `out` is 0, false.
+// Looks how much a counter has grown since the last look: `out->count`, which can be more than three. Gives the numbers of the last three
+// messages that came with it, the oldest first, with their details if wanted. `numbers` and `details` are places in the counters. True if it has
+// grown, and then it counts as seen. If not, false, with `out->count` 0 and the rest of `out` as it was. Also false if `out` is 0.
 // @retail 0x3bb89b
 long c_player_events::get_news(long with_details, dword numbers, dword details, dword *seen, dword *seen_details, s_message_news *out)
 {
@@ -101,7 +98,7 @@ void c_player_events::read_counters()
 	}
 }
 
-// An empty ring: a place is free if its number is 0.
+// Makes an empty ring: a place is free if its number is 0.
 // @symbol ??0c_notices@@QAE@XZ 0x3bb9ab
 c_notices::c_notices()
 {
@@ -112,7 +109,7 @@ c_notices::c_notices()
 		list[i].number = 0;
 }
 
-// The list of messages is still to be read, and the counters too. The rest follows in init.
+// Notes that the list of messages is still to be read, and the counters too. The rest follows in init.
 // @symbol ??0c_player_events@@QAE@XZ 0x3bb9c8
 c_player_events::c_player_events()
 {
@@ -120,7 +117,10 @@ c_player_events::c_player_events()
 	loading = 1;
 }
 
-// Puts a notice about a message into the ring. If it is full the oldest one is lost.
+// Puts a notice about a message into the ring. If it is full the oldest one is lost. `flags` are those in the news of the server: they get
+// the places that they have in a message, and the bits 16 to 23 come four places higher. As in the original events_add_notice gives the
+// flags of a message here, which have their places already: the notice of a message with a text then says that it has a file, and that a
+// message has a file is not told.
 // @retail 0x3bb9e2
 void c_notices::add(byte type, dword number, dword flags)
 {
@@ -132,17 +132,17 @@ void c_notices::add(byte type, dword number, dword flags)
 	}
 	list[end].number = number;
 	list[end].type = type;
-	if (flags & k_message_has_text)
-		notice_flags = k_notice_4;
-	if (flags & k_message_flag_10)
-		notice_flags |= k_notice_8;
+	if (flags & k_news_has_file)
+		notice_flags = k_message_has_file;
+	if (flags & k_news_has_text)
+		notice_flags |= k_message_has_text;
 	if (flags & k_wanted_by_listed_titles)
-		notice_flags |= k_notice_100;
+		notice_flags |= k_message_of_listed_title;
 	list[end].flags = (flags & 0xff0000) << 4 | notice_flags;
 	advance(&end);
 }
 
-// True if news about the watched players wait at the server.
+// Returns true if news about the watched players wait at the server.
 // @retail 0x3bba68
 long c_player_events::peer_news_wait()
 {
@@ -157,7 +157,7 @@ void c_player_events::add_notice(byte type, dword number, dword flags, long)
 	notices.add(type, number, flags);
 }
 
-// True if news about the players that this player watches wait at the server.
+// Returns true if news about the players that this player watches wait at the server.
 // @retail 0x3bba92
 long c_events::events_peer_news_wait(long player)
 {
@@ -171,31 +171,31 @@ void c_events::events_add_notice(long player, const s_message *message)
 	players[player].add_notice(message->type, message->number, message->flags, 0);
 }
 
-// After a change of the users: moves counters and notices to the new places. A new player, or an empty place, starts as if nothing
-// had been seen; the notices of the one before stay in the ring, as in the original.
+// After a change of the users: moves counters and notices to the new places. A new player, or an empty place, starts as if nothing had been
+// seen. As in the original two things stay with the old place: a player who has moved gets the counters of whoever is there now, because
+// the copy keeps the number by which read_counters asks the network library; and a new player finds the notices of the one before in the
+// ring.
 // @retail 0x3bbacf
 void c_events::events_change_players(const s_user *before, const s_user *after)
 {
-	c_player_events old[4];
+	c_player_events old[k_most_users];
 	memcpy(old, players, sizeof(players));
-	for (dword i = 0; i < 4; i++)
+	for (dword i = 0; i < k_most_users; i++)
 	{
 		dword j;
-		for (j = 0; j < 4; j++)
-			if (*(qword *)&before[j].id != 0 && *(qword *)&before[j].id == *(qword *)&after[i].id)
+		for (j = 0; j < k_most_users; j++)
+			if (before[j].id != 0 && before[j].id == after[i].id)
 				goto found;
-		players[i].seen[0] = k_nothing_seen;
-		players[i].seen[1] = k_nothing_seen;
-		players[i].seen[2] = k_nothing_seen;
-		players[i].seen[3] = k_nothing_seen;
+		FORGET_SEEN(players[i]);
 		continue;
 found:
 		players[i] = old[j];
 	}
 }
 
-// Takes the oldest notice out of the ring: 1 if there was one, else 0 and `out` is all zero. The flags (k_notices_..) say whether more
-// are there, whether some were lost, or that the messages are still being read; then no notice is given, unless `do_not_wait` is set.
+// Takes the oldest notice out of the ring and returns 1. The flags (k_notices_..) say whether more notices remain or any were lost.
+// While the message list loads, a clear `do_not_wait` leaves the ring untouched and sets k_notices_wait.
+// Returns 0 with `out` all zero when waiting or when the ring is empty.
 // @retail 0x3bbb79
 long c_notices::take(s_notice *out, long loading, dword do_not_wait, dword *flags)
 {
@@ -210,9 +210,7 @@ long c_notices::take(s_notice *out, long loading, dword do_not_wait, dword *flag
 		return 0;
 	*out = list[start];
 	list[start].number = 0;
-	start++;
-	if (start >= k_most_notices)
-		start = 0;
+	advance(&start);
 	if (lost != 0)
 	{
 		lost = 0;
@@ -223,8 +221,8 @@ long c_notices::take(s_notice *out, long loading, dword do_not_wait, dword *flag
 	return 1;
 }
 
-// The messages that came in and those that were removed since the last look. True if there are any. If `make_notices` is set, the
-// newest three that came in become notices, as far as the title wants to know of them.
+// Gives the messages that came in and those that were removed since the last look. True if there are any. If `make_notices` is set, the newest
+// three that came in become notices, as far as the title wants to know of them.
 // @retail 0x3bbc15
 long c_player_events::get_message_news(long make_notices, s_message_news *added, s_message_news *removed)
 {
@@ -235,8 +233,8 @@ long c_player_events::get_message_news(long make_notices, s_message_news *added,
 		dword count = added->count > k_newest ? k_newest : added->count;
 		for (dword i = 0; i < count; i++)
 		{
-			byte type = (byte)(added->details[i] >> 24);
-			dword flags = added->details[i] & 0xffffff;
+			byte type = (byte)(added->details[i] >> k_details_type_shift);
+			dword flags = added->details[i] & k_details_flags;
 			if (client->messages_is_wanted(type, flags))
 				add_notice(type, added->numbers[i], flags, 1);
 		}
@@ -244,7 +242,8 @@ long c_player_events::get_message_news(long make_notices, s_message_news *added,
 	return get_news(0, k_counter_removed, 0, &seen[k_seen_removed], 0, removed) | result;
 }
 
-// The next notice for the player: 1 if there was one, else 0. See c_notices::take.
+// Returns 1 and takes the next notice for the player, or 0 if the queue is empty or delivery waits for the message list.
+// See c_notices::take for the flags.
 // @retail 0x3bbcb4
 long c_player_events::get_notice(s_notice *out, dword *flags)
 {
@@ -255,18 +254,18 @@ long c_player_events::get_notice(s_notice *out, dword *flags)
 // @retail 0x3bbcd3
 void c_events::events_init(c_client *client)
 {
-	for (dword i = 0; i < 4; i++)
+	for (dword i = 0; i < k_most_users; i++)
 		players[i].init(i, client);
 }
 
-// The next notice for a player: 1 if there was one, else 0.
+// Returns 1 and takes the next notice for a player, or 0 if the queue is empty or delivery waits for the message list.
 // @retail 0x3bbcf6
 long c_events::events_get_notice(long player, s_notice *out, dword *flags)
 {
 	return players[player].get_notice(out, flags);
 }
 
-// The messages of a player that came in and those that were removed since the last look. True if there are any.
+// Gives the messages of a player that came in and those that were removed since the last look. True if there are any.
 // @retail 0x3bbd14
 long c_events::events_get_message_news(long player, long make_notices, s_message_news *added, s_message_news *removed)
 {

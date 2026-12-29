@@ -1,5 +1,5 @@
-// Physical addresses of memory, page by page: begin with physical_run. These functions stand in a file of their own because the
-// compiler must not see them when it compiles their callers.
+// Physical addresses of memory, page by page: begin with physical_run. These functions are in a file of their own because the
+// compiler must not see them when it compiles their callers in the other files.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 

@@ -1,5 +1,6 @@
-// Digests (SHA-1, HMAC, MD5) and the cipher (DES). Begin with hmac_digest and cipher_run, which every protected packet goes
-// through. MD5 is only for the password of PPP and takes three steps: md5_start, md5_add, md5_finish.
+// Digests (SHA-1, HMAC, MD5) and the cipher (DES). Begin with hmac_digest, which signs every protected packet, and cipher_run,
+// which encrypts the secret part of one. MD5 is here for the password of PPP (the online library uses it too) and takes three
+// steps: md5_start, md5_add, md5_finish.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
@@ -16,12 +17,13 @@ enum
 	k_cipher_table_count = 96,    // in dwords: what it makes from a key for the 3 * 16 rounds of triple DES
 };
 
-extern const dword g_md5_constants[64];    // one for each step
+// The number that each step of MD5 adds (RFC 1321): floor(2^32 * |sin(i + 1)|), i + 1 in radians.
+extern const dword g_md5_constants[64];
 
 extern "C" unsigned long __cdecl _lrotl(unsigned long, int);
 #pragma intrinsic(_lrotl)
 
-// the steps of the four rounds (RFC 1321)
+// Does a step of the four rounds, with the function of the round (RFC 1321).
 #define STEP(function, a, b, c, d, part, constant, shift) { a = b + _lrotl(function(b, c, d) + (part) + (constant) + a, shift); }
 #define F(x, y, z) ((((y) ^ (z)) & (x)) ^ (z))
 #define G(x, y, z) ((((x) ^ (y)) & (z)) ^ (y))
@@ -55,9 +57,10 @@ void __stdcall hmac_digest(const void *key, dword key_size, const void *a, dword
 	memcpy(out, digest, out_size);
 }
 
-// True if the keyed digest of two pieces of data begins with the `expected_size` bytes of `expected`.
+// Returns true if the keyed digest of two pieces of data begins with the `expected_size` bytes of `expected`.
 // @retail 0x3d0043
-long __stdcall hmac_is_right(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, const void *expected, dword expected_size)
+long __stdcall hmac_is_right(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, const void *expected,
+	dword expected_size)
 {
 	byte digest[k_digest_size];
 	XcHMAC_2d6f96(key, key_size, a, a_size, b, b_size, digest);
@@ -76,7 +79,7 @@ void c_stack::cipher_run(dword encrypt, const void *key, dword key_size, const v
 	XcBlockCryptCBC_36d1f4(cipher, size, data, data, table, encrypt, &feedback);
 }
 
-// Works the full block of 64 bytes into the state of the digest and clears the block. Always true.
+// Works the full block of 64 bytes into the state of the digest and clears the block. Always returns true.
 // @retail 0x3dfa0c
 long __stdcall md5_block(s_md5 *md5)
 {
@@ -146,7 +149,7 @@ long __stdcall md5_block(s_md5 *md5)
 	return 1;
 }
 
-// Begins an MD5 digest: no data yet. Always true.
+// Begins an MD5 digest: no data yet. Always returns true.
 // @retail 0x3dfc5e
 long __stdcall md5_start(s_md5 *md5)
 {
@@ -161,7 +164,7 @@ long __stdcall md5_start(s_md5 *md5)
 	return 1;
 }
 
-// Adds data to an MD5 digest. False if it was not begun.
+// Adds data to an MD5 digest. False if it was not begun with md5_start, or is ended already.
 // @retail 0x3dfc9c
 long __stdcall md5_add(s_md5 *md5, const void *data, dword size)
 {
@@ -190,7 +193,7 @@ long __stdcall md5_add(s_md5 *md5, const void *data, dword size)
 	do
 	{
 		dword index = position / k_dword_bits;
-		dword count = MINIMUM(left >> 2, 16 - index);
+		dword count = MIN(left >> 2, 16 - index);
 		part = &md5->block[index];
 		left -= count * 4;
 		position += count * k_dword_bits;
@@ -219,7 +222,8 @@ long __stdcall md5_add(s_md5 *md5, const void *data, dword size)
 	return result;
 }
 
-// Ends an MD5 digest and stores it in `digest`. False if it was not begun.
+// Ends an MD5 digest and stores it in `digest`; the next one has to begin with md5_start again. False if it was not begun, or is
+// ended already: then `digest` means nothing.
 // @retail 0x3dfdca
 long __stdcall md5_finish(s_md5 *md5)
 {
@@ -227,9 +231,9 @@ long __stdcall md5_finish(s_md5 *md5)
 	dword low = md5->bits_low;
 	dword position = low % k_md5_block_bits;
 	long result = md5->magic == k_md5_magic;
-	md5->block[position / k_dword_bits] |= 0x80 << (position % k_dword_bits);    // behind the data stands a bit that is set
+	md5->block[position / k_dword_bits] |= 0x80 << (position % k_dword_bits);    // after the data is a bit that is set
 	position += 8;
-	if (position > k_md5_size_place)    // no room for the size any more: it goes into one more block
+	if (position > k_md5_size_place)    // no room for the size anymore: it goes into one more block
 		result = result && md5_block(md5);
 	md5->block[14] = low;
 	md5->block[15] = high;

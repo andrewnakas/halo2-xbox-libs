@@ -1,5 +1,5 @@
 // The memory of the two signal processors, which they see through page tables: begin with c_signal_processor::map_memory. What
-// runs on them stands in effects.cpp and encoder.cpp.
+// runs on them is in effects.cpp and encoder.cpp.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
@@ -16,7 +16,7 @@ void c_signal_processor::free_scratch()
 {
 	if (scratch.address && scratch.size)
 	{
-		MmLockUnlockBufferPages(scratch.address, scratch.size, 1);
+		MmLockUnlockBufferPages(scratch.address, scratch.size, k_unlock_pages);
 		if (scratch.address)
 		{
 			sound_pool_free(scratch.address);
@@ -83,10 +83,10 @@ void c_signal_processor::write(dword offset, const void *data, dword size)
 	memcpy((byte *)memory->address + offset, data, size);
 }
 
-// Gives the effects `size` bytes of memory of their own, behind the blocks of map_blocks. Memory that is large enough already
+// Gives the effects `size` bytes of memory of their own, after the blocks of map_blocks. Memory that is large enough already
 // stays. The processor only sees whole pages of it: a rest is left out. Fails if there are too few reserved entries, or if there
-// is no memory. In the second case, as in the executable, the old memory is lost, and the new size is noted without memory behind it: a second call with
-// the same size then does nothing and returns 0.
+// is no memory. In the second case, as in the original, the address of the old memory is lost and the new size is noted all the
+// same: a second call with this size does nothing and returns 0, though there is no memory.
 // @retail 0x383da1
 HRESULT c_signal_processor::allocate_scratch(dword size)
 {
@@ -99,11 +99,11 @@ HRESULT c_signal_processor::allocate_scratch(dword size)
 	{
 		s_shared_memory old = scratch;
 		scratch.size = size;
-		scratch.address = sound_pool_allocate(data_tag, size, 1);
+		scratch.address = sound_pool_allocate(k_data_tag, size, 1);
 		if (!scratch.address)
 		no_memory:
 			return E_OUTOFMEMORY;
-		MmLockUnlockBufferPages(scratch.address, size, 0);
+		MmLockUnlockBufferPages(scratch.address, size, k_lock_pages);
 		for (dword i = 0; i < pages; i++)
 		{
 			table[page + i].address = MmGetPhysicalAddress((byte *)scratch.address + i * PAGE_SIZE);
@@ -112,7 +112,7 @@ HRESULT c_signal_processor::allocate_scratch(dword size)
 		APU(EFFECTS_PAGE_COUNT) = first_reserved() + pages;
 		if (old.size)
 		{
-			MmLockUnlockBufferPages(old.address, old.size, 1);
+			MmLockUnlockBufferPages(old.address, old.size, k_unlock_pages);
 			if (old.address)
 				sound_pool_free(old.address);
 		}

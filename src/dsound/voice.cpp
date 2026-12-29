@@ -4,7 +4,7 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-// Takes a reference to the device; the voice stands in no list yet. attach gives it its hardware side and its settings.
+// Takes a reference to the device; the voice is in no list yet. attach gives it its hardware side and its settings.
 // @retail 0x37be27
 c_voice::c_voice(c_device *in)
 {
@@ -140,15 +140,15 @@ HRESULT __stdcall c_voice::set_filter(const s_filter *filter)
 	return voice->set_filter(filter);
 }
 
-// Reads the volumes and the pitch that the processor uses at the moment. Fails if the voice has no processor voices.
+// Reads the volumes and the pitch that the processor uses at the moment for the first of the voice's processor voices. Fails if it has none.
 // @retail 0x37a67a
 HRESULT __stdcall c_voice::get_levels(s_voice_levels *levels)
 {
 	return voice->get_levels(levels);
 }
 
-// Marks 3-D values of the voice as changed; `bits` holds CHANGED_ bits. Without k_ds3d_deferred in `deferred` it also brings all
-// marked changes to the processor.
+// Marks 3-D values of the voice as changed; `bits` holds k_changed_ bits. Without k_ds3d_deferred in `deferred` it also brings all
+// marked changes to the processor, if the voice plays (update_3d).
 __forceinline void c_voice::mark_3d_change(dword bits, dword deferred)
 {
 	settings->voice_3d->dirty |= bits;
@@ -158,7 +158,8 @@ __forceinline void c_voice::mark_3d_change(dword bits, dword deferred)
 
 // Sets where the voice is, in units of the title's space. This function and those below need a voice with k_voice_3d, because only
 // that has the values. With k_ds3d_deferred in `deferred` the change is only marked and waits for the next update_3d; else it
-// reaches the processor at once, with all others that are marked. All of these functions return 0.
+// reaches the processor at once, with all others that are marked, or when the voice starts if it does not play. All of these
+// functions return 0.
 // @retail 0x37c031
 HRESULT __stdcall c_voice::set_3d_position(float x, float y, float z, dword deferred)
 {
@@ -218,7 +219,6 @@ HRESULT __stdcall c_voice::set_rolloff_factor(float factor, dword deferred)
 // @retail 0x37c0e9
 HRESULT __stdcall c_voice::set_reverb(const s_voice_reverb_values *reverb, dword deferred)
 {
-	// worded for the compiler: a copy of the whole record comes out differently
 	settings->voice_3d->reverb.values.direct = reverb->direct;
 	settings->voice_3d->reverb.values.direct_hf = reverb->direct_hf;
 	settings->voice_3d->reverb.values.room = reverb->room;

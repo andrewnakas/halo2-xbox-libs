@@ -5,15 +5,7 @@
 
 extern "C" double log10(double);
 
-// Converts a number to an integer by cutting its fraction off. The same function stands a second time in reverb.cpp, which says
-// why; both must stay equal.
-// @retail 0x379d4b
-long __stdcall float_to_long(float value)
-{
-	__asm cvttss2si eax, value
-}
-
-// Turns a factor from 0 to 1 into a volume in hundredths of a decibel: 0 at full strength, -10000 (silence) at 0.
+// Turns a factor from 0 to 1 into a volume in hundredths of a decibel, which is 0 at full strength, -10000 (silence) at 0.
 // @retail 0x379d54
 long __stdcall factor_to_volume(float factor)
 {

@@ -1,6 +1,6 @@
 // XNet, the network stack: one object (c_stack) with everything from the network chip up to the sockets of the program.
 // Used by every file of src/xnet. Begin with c_stack in the last third of this file: first the fields, then the functions, sorted by source
-// file. How a protected packet is built stands above s_packet. What the words mean:
+// file. The comment above s_packet shows how a protected packet is built. What the words mean:
 //   channel          a protected connection to another console or to a server of the online service. Every packet in it is signed, and all
 //                    of its data is encrypted but for the part that the program itself wants to be readable. The program and the sockets
 //                    know the other side only by a made-up address, 0.n.n.i: i is the place of the channel in the table, n.n a running
@@ -10,12 +10,15 @@
 //   stream           a connection by TCP; its bytes are numbered. A confirmation (an ACK) gives the next number that the side which sends it
 //                    expects, so everything in front of that has arrived. The window tells how many more bytes that side can take.
 //   probe            a small packet that is sent to measure the way to another console or a server.
-//   network order    the high byte first, as numbers stand in packets. Addresses are always kept that way: 127.0.0.1 is 0x100007f.
+//   network order    the high byte first, as numbers are in packets. Addresses are always kept that way: 127.0.0.1 is 0x100007f.
 //   lease            an address that a DHCP server lends to this console for a limited time.
 //   tick             200 ms, the unit of c_stack::time and of all timers (s_timer). Where a time has another unit, its comment says so.
 #pragma once
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
+#include "win32_values.h"
+#include "cipher_sizes.h"
+#include "network_values.h"
 
 // ---- numbers with a meaning
 
@@ -25,8 +28,6 @@
 #define WSAEACCES              10013
 #define WSAEFAULT              10014
 #define WSAEINVAL              10022
-#define WSAEWOULDBLOCK         10035
-#define WSAEINPROGRESS         10036
 #define WSAEALREADY            10037
 #define WSAENOTSOCK            10038
 #define WSAEMSGSIZE            10040
@@ -35,13 +36,9 @@
 #define WSAESOCKTNOSUPPORT     10044
 #define WSAEAFNOSUPPORT        10047
 #define WSAEADDRINUSE          10048
-#define WSAEADDRNOTAVAIL       10049
-#define WSAECONNRESET          10054
-#define WSAENOBUFS             10055
 #define WSAEISCONN             10056
 #define WSAENOTCONN            10057
 #define WSAESHUTDOWN           10058
-#define WSAETIMEDOUT           10060
 #define WSAECONNREFUSED        10061
 #define WSAEHOSTUNREACH        10065
 #define WSANOTINITIALISED      10093
@@ -50,15 +47,14 @@
 #define WSASYSCALLFAILURE      10107
 #define WSAHOST_NOT_FOUND      11001
 
-// an error code as a status: inside the stack 0 or more is good, below 0 is bad
+// Turns an error code into a status: inside the stack 0 or more is good, below 0 is bad.
 #define NET_ERROR(code) ((long)(0x80070000 | (code)))
 #define k_status_pending ((dword)NET_ERROR(WSA_IO_PENDING))
 
-#define MINIMUM(a, b) ((a) < (b) ? (a) : (b))
-#define MAXIMUM(a, b) ((a) > (b) ? (a) : (b))
-
-// times in ticks
+// Give times in ticks. Milliseconds are rounded down.
 #define SECONDS(n) ((n) * 5)
+#define MILLISECONDS(n) (SECONDS(n) / 1000)
+#define FIFTHS_OF_SECOND(n) (SECONDS(n) / 5)        // the same number, since a tick is a fifth of a second
 #define MINUTES(n) ((n) * 300)
 // other times
 #define k_minute 60                   // in seconds, as the next two
@@ -66,8 +62,7 @@
 #define k_day 86400
 #define k_system_time_second 10000000  // of KeQuerySystemTime
 #define k_second_microseconds 1000000
-#define k_never 0xffffffff
-#define LEASE_RENEW_TIME(time) ((time) / 2)         // when a lease shall be renewed, and when any server may do it, after so much of its time:
+#define LEASE_RENEW_TIME(time) ((time) / 2)         // when a lease is to be renewed, and when any server may do it: after this part of its time:
 #define LEASE_REBIND_TIME(time) ((time) * 7 / 8)    // the usual values of RFC 2131
 #define MILLISECONDS_FROM_NOW(n) ((n) * -10000)     // a waiting time for the kernel: in units of 100 ns, below 0 for "from now on"
 enum
@@ -76,21 +71,13 @@ enum
 	k_first_time = 0x69780,       // c_stack::time begins with one day, so that no time in the past is below 0
 };
 
-enum                              // sizes for the ciphers
-{
-	k_key_size = 16,              // of a key that the program or a ticket gives
-	k_des_key_size = 8,
-	k_triple_des_key_size = 24,
-	k_number_size = 96,           // of the numbers of the key exchange
-	k_digest_size = 20,           // of SHA-1 and HMAC
-};
 enum
 {
 	k_channel_data_limit = 0x518,     // the most data in one packet of a channel
-	k_datagram_data_limit = 0x554,    // in a datagram without protection
+	k_datagram_data_limit = 0x554,    // in a datagram that goes through no channel; in a protected one to everybody with its s_title
 	k_default_segment_size = 0x200,   // of a stream, if the other side tells none
 	k_least_segment_size = 0x58,      // smaller ones are not believed
-	k_same_confirmations_limit = 4,   // so many in a row mean that a packet was lost
+	k_same_confirmations_limit = 4,   // this many in a row mean that a packet was lost
 };
 
 enum                              // result of network_get_own_address
@@ -114,8 +101,8 @@ enum                              // result of network_get_channel_state
 	k_connect_state_none = 3,     // closed, or unknown
 };
 
-// a flag of network_start_probe, for servers: each packet of every second pair is 1 KB larger, and there is a first result when half of
-// the wanted pairs have come back
+// a flag of network_start_probe, for servers: each packet of every second try, a pair or a single one, is 1 KB larger, and there is a first
+// result when half of the wanted ones have come back
 enum { k_probe_large_packets = 0x80000000 };
 
 // addresses and ports, in network order
@@ -140,7 +127,7 @@ enum                              // types in the Ethernet header, in network or
 #define k_lookup_port          NETWORK_ORDER(1256)    // our own port for questions to name servers
 enum
 {
-	k_channel_port = 0x20c,       // 3074: all protected packets
+	k_channel_port = 0x20c,       // 3074: protected packets come in here, and also at c_stack::port if a router passes another one on to us
 	k_first_free_port = 0x400,    // these two in the machine's own order: the ports for sockets that do not ask for one
 	k_last_free_port = 0x4e7,
 	k_free_port_count = k_last_free_port - k_first_free_port + 1,
@@ -171,16 +158,6 @@ enum                              // c_stack::flags: how far the start and the s
 
 // calls and options of Windows Sockets (public names)
 #define STATUS_BIOS_FAILED_TO_CONNECT_INTERRUPT 0xc000016e
-#define LMEM_ZEROINIT          0x40
-#define INFINITE               0xffffffff
-#define SOCKET_ERROR           (-1)
-#define INVALID_SOCKET         0xffffffff
-#define AF_INET                2
-#define SOCK_STREAM            1
-#define SOCK_DGRAM             2
-#define SD_RECEIVE             0
-#define SD_SEND                1
-#define SOL_SOCKET             0xffff
 #define SO_ACCEPTCONN          2
 #define SO_REUSEADDR           4
 #define SO_EXCLUSIVEADDRUSE    (~SO_REUSEADDR)
@@ -194,11 +171,9 @@ enum                              // c_stack::flags: how far the start and the s
 #define SO_TYPE                0x1008
 #define TCP_NODELAY            1
 #define FIONREAD               0x4004667f
-#define FIONBIO                0x8004667e
 #define MSG_PARTIAL            0x8000
 #define FD_SETSIZE             64
 #define INADDR_NONE            0xffffffff      // inet_addr: this is no address
-enum { k_option_plain = 0x4001 };     // ours: the socket may talk to anybody without protection. The value has to be the online library's object
 
 enum                              // protocols in the IP header
 {
@@ -212,7 +187,7 @@ enum                              // s_socket::flags
 {
 	k_socket_pooled = 1,                  // the memory comes from the stack's own heap
 	k_socket_stream = 2,
-	k_socket_split = 4,                   // each datagram begins with the size of its encrypted part
+	k_socket_split = 4,                   // a datagram begins with the size of its encrypted part, unless one comes in that is not split
 	k_socket_send_closed = 8,
 	k_socket_receive_closed = 0x10,
 	k_socket_bound = 0x20,
@@ -236,7 +211,7 @@ enum                              // s_socket::flags
 	k_socket_options = 0x3e0000,
 	k_socket_held = 0x400000,             // the program has its handle, or a function still uses it: its memory must stay
 	k_socket_gone = 0x800000,             // closed; only the memory is left
-	k_socket_ending = 0x1000000,          // closed by the program, but the connection still comes to its end
+	k_socket_ending = 0x1000000,          // closed by the program, but the connection still has to end properly
 	k_socket_plain = 0x2000000,           // see k_option_plain
 };
 
@@ -246,10 +221,10 @@ enum                              // s_socket::state of a stream: the states of 
 	k_state_listen = 1,
 	k_state_syn_sent = 2,
 	k_state_syn_received = 3,
-	k_state_established = 4,      // from here on the connection stands, or stood
+	k_state_established = 4,      // from here on the connection is established, or was
 	k_state_fin_wait_1 = 5,       // we have closed; our FIN is not confirmed yet
 	k_state_fin_wait_2 = 6,       // it is confirmed, the other side still sends
-	k_state_closing = 7,          // from here on the other side has closed, too
+	k_state_closing = 7,          // from here on the other side has closed; here we have, too
 	k_state_time_wait = 8,        // both have closed: waits for late packets
 	k_state_close_wait = 9,       // only the other side has closed
 	k_state_last_ack = 10,        // after that we have closed, too; our FIN is not confirmed yet
@@ -273,7 +248,7 @@ enum                              // options of the TCP header
 	k_segment_size_option_size = 4,   // kind, size of the option, and the number in two bytes
 };
 enum { k_tcp_max_window = 0xffff };       // the 16 bits of s_tcp_fields::window cannot tell more
-enum { k_received_header_size = 0x14 };   // of s_received and s_segment: what stands in front of the data
+enum { k_received_header_size = 0x14 };   // of s_received and s_segment: what is in front of the data
 enum { k_packet_header_size = 0x14 };     // of s_packet: the part that every packet has
 enum { k_datagram_socket_size = 0x60 };   // a socket for datagrams has only the first part of s_socket
 
@@ -330,12 +305,13 @@ enum { k_short_port = 1000 };
 #define PACKET_SECRET_SIZE(flags) (((flags) >> 5) & 0x7f8)       // size of the secret part, which is encrypted
 #define PACKET_PORT_SIZE(flags) (((flags) >> 16) & 3)           // bytes for each port, see port_size
 #define PACKET_OPTIONS_SIZE(flags) (((flags) >> 18) & 0x3c)     // size of the options in the IP header
-#define PACKET_SET_PADDING(size) ((size) << 4)                  // the first three the other way round
+#define PACKET_SET_PADDING(size) ((size) << 4)                  // the other way round, as the next ones: puts a size into the flags
 #define PACKET_SET_SECRET_SIZE(size) (((size) & ~7) << 5)
+#define PACKET_SET_SECRET_BLOCKS(blocks) ((blocks) << 8)        // the same size, counted in blocks of the cipher
 #define PACKET_SET_PORT_SIZE(size) ((size) << 16)
 #define PACKET_SET_OPTIONS_SIZE(size) (((size) & ~3) << 18)
 
-// stores `value` if *destination is `comparand`; returns what *destination was before, in both cases
+// Stores `value` if *destination is `comparand`. Returns what *destination was before, in both cases.
 inline dword compare_exchange(volatile dword *destination, dword value, dword comparand)
 {
 	__asm
@@ -347,26 +323,14 @@ inline dword compare_exchange(volatile dword *destination, dword value, dword co
 	}
 }
 
-// adds one to a number that others may change at the same moment; returns the new value
-inline long increment(long *number)
-{
-	__asm
-	{
-		mov eax, 1
-		mov ecx, number
-		xadd [ecx], eax
-		inc eax
-	}
-}
-
 #define OFFSET_OF(type, member) ((dword)&((type *)0)->member)
-// the structure around one of its members, to which `pointer` leads
+// Gives the structure around one of its members, to which `pointer` leads.
 #define AROUND(type, member, pointer) ((type *)((byte *)(pointer) - OFFSET_OF(type, member)))
 
-// 1 if the flag is set, else 0
+// Gives 1 if the flag is set, else 0.
 #define HAS_FLAG(flags, flag) (((flags) / (flag)) & 1)
 
-// marks a free socket as in use; returns what the signature was
+// Marks a free socket as in use. Returns what the signature was.
 inline dword acquire_signature(dword *signature)
 {
 	__asm
@@ -380,8 +344,7 @@ inline dword acquire_signature(dword *signature)
 
 // For work that must not be disturbed: raise() remembers the interrupt level of the processor and lifts it to dispatch level, lower() goes
 // back to it. At dispatch level no other thread runs, and the kernel makes no deferred procedure calls. In such calls the stack does all that
-// no program has asked for: the ticks, and the work after an interrupt of the chip. The interrupts themselves still come. Worded for the
-// compiler: a structure, so that the byte lies at the start of its stack slot, as in retail.
+// no program has asked for: the ticks, and the work after an interrupt of the chip. The interrupts themselves still come.
 struct s_irql
 {
 	KIRQL value;
@@ -389,8 +352,8 @@ struct s_irql
 	void lower() { KfLowerIrql(value); }
 };
 
-// Lists in a ring, with a head of the same type. Macros, because retail reaches a link inside a structure through the structure, not through a
-// pointer to the link
+// Lists in a ring, with a head of the same type. Macros, because the original reaches a link inside a structure through the structure, not through a
+// pointer to the link.
 #define LINK_INITIALIZE(head) ((head)->Flink = (head)->Blink = (head))
 #define LINK_REMOVE(entry) \
 	{ \
@@ -399,7 +362,7 @@ struct s_irql
 		previous_->Flink = next_; \
 		next_->Blink = previous_; \
 	}
-// the same, and notes that the entry stands in no list
+// Does the same, and notes that the entry is in no list.
 #define LINK_TAKE_OUT(entry) \
 	{ \
 		LINK_REMOVE(entry); \
@@ -414,8 +377,9 @@ struct s_irql
 		next_->Blink = (entry); \
 		head_->Flink = (entry); \
 	}
-// puts an entry into the middle of a list, behind `before`; the same as LINK_INSERT_FIRST, but it reads the next link twice, as retail does
-#define LINK_INSERT_BEHIND(before, entry) \
+// Puts an entry into the middle of a list, after `before`. Does the same as LINK_INSERT_FIRST, but it reads the next link twice, as in the
+// original.
+#define LINK_INSERT_AFTER(before, entry) \
 	{ \
 		(entry)->Flink = (before)->Flink; \
 		(entry)->Blink = (before); \
@@ -434,7 +398,7 @@ struct s_irql
 
 struct s_block8 { dword low, high; };     // 8 bytes: an id, a random number, a time or a block of the cipher
 
-struct s_overlapped               // the caller's request block: tells how a request ends that the caller does not wait for
+struct s_overlapped               // the caller's record of a request that the caller does not wait for: tells how it ends. For files see overlapped.h
 {
 	void *request;                // the kept s_receive_request or s_send_request, while it waits
 	dword flags;                  // 0x4: of the result: 0 or MSG_PARTIAL
@@ -444,13 +408,13 @@ struct s_overlapped               // the caller's request block: tells how a req
 };
 
 struct s_buffer { dword size; char *data; };
-struct s_address { short family; word port; dword address; byte zero[8]; };
+struct s_socket_address { short family; word port; dword address; byte zero[8]; };
 struct s_fd_set { dword count; dword sockets[FD_SETSIZE]; };
 
 struct s_request                  // the start of the next two: a call that may have to wait, for data or for room
 {
 	KEVENT *event;                // is set at the end: that of the caller's s_overlapped or, if the call itself waits, that of the socket
-	s_overlapped *overlapped;     // 0x4: gets the result; 0 if the call has not begun to wait
+	s_overlapped *overlapped;     // 0x4: gets the result: the caller's or, if the call itself waits, one of its own; else 0
 };
 
 struct s_receive_request          // 0x1c bytes
@@ -461,7 +425,7 @@ struct s_receive_request          // 0x1c bytes
 	dword *bytes;                 // 0xc: gets the number of bytes
 	char *data;                   // 0x10: where the next bytes go
 	dword size;                   // 0x14: how many more there is room for
-	s_address *address;           // 0x18: gets the address of the sender, or 0
+	s_socket_address *address;           // 0x18: gets the address of the sender, or 0
 };
 
 struct s_send_request             // 0x18 bytes
@@ -470,8 +434,8 @@ struct s_send_request             // 0x18 bytes
 	s_overlapped *overlapped;     // 0x4
 	s_buffer *buffers;            // 0x8
 	dword buffer_count;           // 0xc
-	dword size;                   // 0x10: of all buffers; afterwards, how much was taken
-	s_address *address;           // 0x14: where to, or 0 for the address of the socket
+	dword size;                   // 0x10: of all buffers; afterward, how much was taken
+	s_socket_address *address;           // 0x14: where to, or 0 for the address of the socket
 };
 
 struct __single_inheritance c_stack;
@@ -514,13 +478,14 @@ struct s_socket;
 struct s_segment;
 struct s_route;
 
-// A protected packet, behind its Ethernet and IP headers:
+// A protected packet, after its Ethernet and IP headers:
 //   UDP header
-//   index            the address of the channel at the receiver, 0 for a packet to everybody. Its low byte, which is 0 in every such address,
-//                    holds a code for the type (k_code_...) and the size of the padding. All four bytes are 0 for a message outside of a
-//                    channel
-//   secret part      encrypted, padded to a multiple of 8 bytes. The fields begin in the padding: the ports, and for TCP the 12 bytes of its
-//                    header from the sequence number up to the checksum, which does not go with them. What is left of the padding is zeros
+//   index            three bytes of the address of the channel at the receiver, 0 for a packet to everybody. The fourth byte, which is 0 in
+//                    every such address, holds a code for the type (k_code_...) and the size of the padding. All four bytes are 0 for a
+//                    message outside of a channel
+//   secret part      encrypted, padded to a multiple of 8 bytes. The padding is zeros, and at its end as much of the fields as there is room
+//                    for: the ports, and for TCP the 12 bytes of its header from the sequence number up to the checksum, which does not go
+//                    with them
 //   rest of fields   what did not fit into the padding, readable for everybody, as all that follows
 //   clear part       only in packets of the type k_packet_secure_split
 //   size             one byte, the size of the secret part in units of 8 bytes; only if there are both a secret and a clear part
@@ -539,7 +504,7 @@ struct s_packet                   // the header of every packet buffer
 		byte timer_data[0x10];    // 0x14: a s_timer
 		struct
 		{
-			byte unknown_14[8];
+			byte link_place[8];   // 0x14: here is `link`
 			s_socket *socket;     // 0x1c: that sent it
 			dword data_size;      // 0x20
 		};
@@ -549,7 +514,8 @@ struct s_packet                   // the header of every packet buffer
 	__forceinline long has_unsplit_datagram() const { return (flags & k_packet_type) == k_packet_udp || (flags & k_packet_type) == k_packet_secure_udp; }
 	__forceinline long has_stream() const { return (flags & k_packet_type) == k_packet_tcp || (flags & k_packet_type) == k_packet_secure_tcp; }
 	s_timer *timer() { return (s_timer *)timer_data; }
-	// works out the sizes of the parts from the flags; `fields_inside`: how much of the fields lies in the padding. See packets.cpp
+	// works out the sizes of the parts from the size of the packet and its flags; `fields_inside`: how much of the fields lies in the padding,
+	// `clear_size`: with the byte for the size, if there is one. See packets.cpp
 	void get_parts(dword *secret_size, dword *padding, dword *fields_inside, dword *fields_size, dword *clear_size, byte *code, byte *units);
 	byte *ethernet_header();
 	byte *transport_header();
@@ -587,7 +553,8 @@ struct s_packet_list
 #pragma pack(push, 1)
 struct s_mac { byte bytes[6]; };          // a hardware address
 enum { k_mac_group = 1 };                 // in the first byte: the address does not stand for one machine but for a group
-// all ones: everybody. Macros: retail reaches the bytes through the structure around them
+// Set an address to all ones, which stands for everybody, and ask for it. Macros, because the original reaches the bytes through the structure
+// around them.
 #define MAC_SET_EVERYBODY(mac) (*(dword *)&(mac).bytes[0] = 0xffffffff, *(word *)&(mac).bytes[4] = 0xffff)
 #define MAC_IS_EVERYBODY(mac) (*(dword *)&(mac).bytes[0] == 0xffffffff && *(word *)&(mac).bytes[4] == 0xffff)
 #pragma pack(pop)
@@ -599,7 +566,7 @@ enum                              // s_neighbor::state
 	k_neighbor_silent = 2,        // did not answer
 	k_neighbor_asked = 3,         // plus the number of tries that are left
 };
-enum { k_neighbor_count = 64, k_neighbor_places = 5 };    // an address may stand at one of five places of the table, see c_stack::neighbors
+enum { k_neighbor_count = 64, k_neighbor_places = 5 };    // an address may be at one of five places of the table, see c_stack::neighbors
 enum                              // what arp_find does if it does not know the address
 {
 	k_neighbor_only_find = 0,
@@ -617,7 +584,7 @@ struct s_neighbor                 // 0x18 bytes: a machine on the local network 
 
 	__declspec(noinline) s_neighbor() {}
 };
-// The constructors of s_neighbor and s_ip_address do nothing. They are here because retail calls them for the arrays in c_stack, and marked
+// The constructors of s_neighbor and s_ip_address do nothing. They are here because the original calls them for the arrays in c_stack, and marked
 // `noinline` because it does call them; both are one function there.
 
 struct s_ip_address               // in network order: the low byte is the first number
@@ -631,8 +598,7 @@ struct s_ip_address               // in network order: the low byte is the first
 	__forceinline long multicast() const { return (value & 0xf0) == 0xe0; }
 	bool is_made_up() const { return value != 0 && (value & 0xff) == 0; }    // 0.n.n.i: that of a channel
 	s_ip_address(dword address) : value(address) {}
-	void class_mask(dword *mask);
-	s_ip_address class_mask();   // the same one
+	s_ip_address class_mask();
 	long is_host();
 };
 // @symbol ??0s_neighbor@@QAE@XZ 0x3cd272
@@ -641,12 +607,12 @@ struct s_ip_address               // in network order: the low byte is the first
 
 struct s_service_session          // what the online library has for the servers of a service: a ticket, and numbers for the key exchange
 {
-	byte private_number[k_number_size];
-	byte public_number[k_number_size];    // 0x60
+	byte private_number[k_exchange_size];
+	byte public_number[k_exchange_size];    // 0x60
 	byte key[k_key_size];         // 0xc0
 	dword ticket_index;           // 0xd0: one ticket may be good for several services; they share a channel
 	dword ticket_size;            // 0xd4: the largest size of what network_make_request writes
-	dword user_bits;              // 0xd8: a byte for each user: who is signed in
+	dword user_bits;              // 0xd8: a byte for each user that the ticket names: some flags and the place in the ticket
 };
 
 struct c_client                   // the online library
@@ -659,7 +625,7 @@ struct c_client                   // the online library
 	// answer must have comes back: the caller has to compare it
 	long network_check_reply(dword service_id, const void *times, dword count, void *digest, dword digest_size, const void *answer, dword answer_size);
 	// the address of a service, 0 if it has none
-	dword network_get_service_address(long service_id);
+	dword network_get_service_address(dword service_id);
 
 	// what the stack does for it: these functions are part of this library (network_entries.cpp, settings_disk.cpp)
 	void network_set_client(c_client *client);
@@ -669,15 +635,15 @@ struct c_client                   // the online library
 	long network_store_notices(dword user, const dword *notices, dword count);
 	long network_add_notice_event(dword user, HANDLE event);
 	long network_remove_notice_event(dword user, dword number);
-	long network_set_presence(dword user, dword state, const s_block8 *session_id, dword size, const void *data, long now);
+	long network_set_presence(dword user, dword state, const qword *session_id, dword size, const void *data, long now);
 	void network_set_send_rate(dword rate, dword seconds);
 	void network_read_system_time();
 	void network_log_off();
 	void network_set_timer(s_event_timer *timer, HANDLE event, dword milliseconds);
 	void network_hold(long hold);
 	dword network_most_channel_data();
-	void network_log_on(dword address, const s_block8 *user_ids, HANDLE event);
-	long network_test_router(dword address, long close);
+	void network_log_on(dword address, const qword *user_ids, HANDLE event);
+	dword network_test_router(dword address, dword close);
 	dword network_poll_logon(byte *own_id, dword *reason);
 	void network_configure_if_idle();
 };
@@ -687,10 +653,14 @@ struct s_socket                   // 0x60 bytes for datagrams, 0xe8 for a stream
 	s_socket *next;
 	s_socket *previous;           // 0x4
 	dword signature;              // 0x8: k_signature_...
-	dword flags;                  // 0xc: k_socket_...
+	union
+	{
+		dword flags;              // 0xc: k_socket_...
+		struct { dword : 24; dword is_ending : 1; };    // the same as k_socket_ending
+	};
 	KEVENT event;                 // 0x10: for callers that wait
 	s_receive_request *receive;   // 0x20: a request that waits for data
-	LIST_ENTRY received;          // 0x24: s_received or s_segment, what nobody has read yet
+	LIST_ENTRY received;          // 0x24: s_received or s_segment, what was not read yet
 	dword received_size;          // 0x2c
 	s_send_request *send;         // 0x30: a request that waits for room
 	LIST_ENTRY sending;           // 0x34: packets that are on their way, or of a stream those that are not confirmed
@@ -705,7 +675,7 @@ struct s_socket                   // 0x60 bytes for datagrams, 0xe8 for a stream
 	long send_size;               // 0x58: how much may wait to be sent
 	long receive_size;            // 0x5c: how much may wait to be read
 	// from here on only for streams
-	s_socket *parent;             // 0x60: the listening socket that made this one, as long as nobody has accepted it
+	s_socket *parent;             // 0x60: the listening socket that made this one, as long as the program has not accepted it
 	LIST_ENTRY children;          // 0x64: the connections that a listening socket has made; in such a connection its link in that list
 	s_timer timer;                // 0x6c
 	byte state;                   // 0x7c: k_state_...
@@ -729,7 +699,7 @@ struct s_socket                   // 0x60 bytes for datagrams, 0xe8 for a stream
 	dword first_sequence;         // 0x98: our first sequence number
 	dword confirmed;              // 0x9c: up to here the other side has confirmed
 	dword send_next;              // 0xa0: the next number to be sent
-	dword send_end;               // 0xa4: behind everything that waits
+	dword send_end;               // 0xa4: after everything that waits
 	dword window_sequence;        // 0xa8: number and confirmation of the packet that told the window last
 	dword window_start;           // 0xac
 	dword send_window;            // 0xb0: how much the other side can take from there on
@@ -763,7 +733,7 @@ enum                              // s_parameters::flags
 {
 	k_parameters_choose_address = 2,          // do not ask for an address but choose one of 169.254.x.x
 	k_parameters_choose_without_dhcp = 4,     // choose one if no server answers
-	k_parameters_no_settings = 0x80,          // do not begin with the settings on the disk
+	k_parameters_no_settings = 0x80,          // do not begin to look for an address with the settings on the disk
 };
 
 enum { k_reassembly_unit = 256 }; // bytes, for s_parameters::reassembly_units
@@ -797,7 +767,7 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte request_tries;           // 0x1b
 	byte inform_tries;            // 0x1c
 	byte lease_seconds;           // 0x1d: between the messages for a lease
-	byte unknown_1e;
+	byte unknown_1e;              // nothing reads it
 	byte renew_seconds;           // 0x1f
 	byte min_lease_minutes;       // 0x20
 	byte max_lease_days;          // 0x21
@@ -814,9 +784,9 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte ppp_lost_time;           // 0x2c: after which a silent server counts as lost, in units of k_lost_time_unit
 	byte guess_attempts;          // 0x2d: of an address of our own
 	byte guess_tries;             // 0x2e
-	byte guess_time;              // 0x2f: in ticks, as the next one
+	byte guess_time;              // 0x2f: in fifths of a second, as the next one
 	byte check_time;              // 0x30
-	byte unknown_31;
+	byte unknown_31;              // nothing reads it
 	byte max_send_kilobytes;      // 0x32
 	byte max_receive_kilobytes;   // 0x33
 	byte wait_seconds;            // 0x34: half of the time that a closed stream waits for late packets
@@ -837,7 +807,7 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte keep_alive_seconds;      // 0x43
 	byte lost_time;               // 0x44: after which a silent channel counts as lost, in units of k_lost_time_unit
 	byte max_replies;             // 0x45: consoles that a listener answers at the same time
-	byte unknown_46;
+	byte unknown_46;              // nothing reads it
 	byte listen_kilobits;         // 0x47: rate for the answers, if the program gives none
 	byte reply_seconds;           // 0x48: how long a listener waits for the second probe of a pair
 	byte probe_kilobits;          // 0x49: rate for probes, if the program gives none
@@ -845,36 +815,19 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte invite_tries;            // 0x4b
 	byte probe_seconds;           // 0x4c: between two probes for the same target
 	byte probe_tries;             // 0x4d: probes without any answer
-	byte unknown_4e;
+	byte unknown_4e;              // nothing reads it
 	byte data_tries;              // 0x4f: probes for the data only
 };
 
 struct s_start                    // what all start functions get
 {
 	const s_parameters *parameters;    // 0 for the defaults
-	void *field_4;                // never read
+	void *field_4;                // the second parameter of start_stack, which is always 0; nothing reads it
 	LARGE_INTEGER counter;        // 0x8: the performance counter
 	dword random[5];              // 0x10: from the settings on the disk; new ones for the next start come back
 };
 
-struct s_md5                      // an MD5 digest while it is made
-{
-	dword magic;                  // k_md5_magic from md5_start to md5_finish
-	dword block[16];              // 0x4: the data that does not fill a block yet
-	dword state[4];               // 0x44
-	dword bits_low;               // 0x54: how many bits have come in
-	union
-	{
-		dword bits_high;          // 0x58
-		struct
-		{
-			byte unused_58[3];
-			byte digest_size;     // 0x5b: PPP wants the size in front of the digest; the number of bits is not needed any more then
-		};
-	};
-	byte digest[16];              // 0x5c
-	dword unknown_6c;
-};
+#include "md5.h"
 
 struct s_noise                    // where bytes are collected
 {
@@ -890,7 +843,7 @@ struct s_received                 // data waiting in a datagram socket
 	dword size;                   // 0x8
 	dword address;                // 0xc
 	word port;                    // 0x10
-	word unknown_12;
+	word pad_12;
 	byte data[1];                 // 0x14
 };
 
@@ -901,7 +854,7 @@ struct s_segment                  // data waiting in a stream socket
 	dword end_sequence;           // 0xc
 	word start;                   // 0x10: of the data, from the start of this structure
 	byte flags;                   // 0x12
-	byte unknown_13;
+	byte pad_13;
 	byte data[1];                 // 0x14
 };
 
@@ -909,19 +862,9 @@ struct s_capture                  // a ring that keeps the last packets, for som
 {
 	dword size;                   // with this header
 	byte *first;                  // 0x4: the oldest entry
-	byte *end;                    // 0x8: behind the newest one
-	dword free;                   // 0xc: free bytes; the ring lies behind this
+	byte *end;                    // 0x8: after the newest one
+	dword free;                   // 0xc: free bytes; the ring lies after this
 };
-
-struct s_certificate              // a part of the header of the program that runs; the header has its address at 0x118
-{
-	byte unknown_00[8];
-	dword title_id;               // 0x8
-	byte unknown_0c[0xa0];
-	dword version;                // 0xac
-	byte lan_key[k_key_size];     // 0xb0: all copies of the program have the same
-};
-#define CERTIFICATE (*(const s_certificate **)0x10118)
 
 enum { k_ip_version_4 = 0x40 };       // in s_ip_header::version
 #pragma pack(push, 1)
@@ -955,9 +898,9 @@ struct s_tcp_fields
 	word urgent;                  // 0xe
 };
 struct s_tcp_header { s_port source, destination; s_tcp_fields fields; };
-// the size of the whole TCP header with its options, in bytes
+// Returns the size of the whole TCP header with its options, in bytes.
 __forceinline dword tcp_header_size(const s_tcp_fields *tcp) { return (tcp->offset >> 2) & 0x3c; }
-// the other way round: what s_tcp_fields::offset gets for a header of this size
+// Gives the other way round what s_tcp_fields::offset gets for a header of this size.
 #define TCP_OFFSET(size) ((size) / sizeof(dword) << 4)
 enum { k_tcp_fields_sent = 12 };  // a protected packet has only the part of s_tcp_fields in front of the checksum
 // what the checksums of UDP and TCP count in front of the packet: a part of the IP header, so that a wrong address is found out, too
@@ -965,7 +908,7 @@ struct s_pseudo_header
 {
 	dword source, destination;
 	byte zero, protocol;
-	word size;                    // 0xa: of the packet behind the IP header, in network order
+	word size;                    // 0xa: of the packet after the IP header, in network order
 
 	__forceinline void fill(dword from, dword to, byte protocol_number, word network_size)
 	{
@@ -981,12 +924,13 @@ struct s_ethernet_header { s_mac destination, source; word type; };
 enum
 {
 	k_pppoe_version = 0x11,       // s_pppoe_message::version
+	k_pppoe_session_data = 0,     // s_pppoe_message::code of what goes through a session; the other codes are in ppp.cpp
 	k_pppoe_head_size = 6,        // of s_pppoe_message without the protocol
 	k_ppp_head_size = 8,          // with the protocol
 	k_ppp_ip_packet = 0x2100,     // s_pppoe_message::protocol, in network order: the data is an IP packet
 };
 
-struct s_pppoe_message            // behind the Ethernet header; with a session it stands in front of every packet
+struct s_pppoe_message            // after the Ethernet header; with a session it is in front of every packet
 {
 	byte version;
 	byte code;                    // 0x1
@@ -1000,6 +944,7 @@ enum { k_wire_overhead = 26 };    // counts for the send rate with each packet: 
 #define WIRE_BITS(size) (((size) + k_wire_overhead) * 8)    // of a packet of this size
 
 struct s_open_packet { s_ip_header ip; s_secure_header udp; };    // the headers of a message outside of a channel: the index is 0
+enum { k_index_size = sizeof(dword) };    // of that index: such a message is made as a plain UDP packet (k_packet_udp), which has no room for one
 
 enum { k_packet_digest_size = 10 };    // a protected packet has only the first part of its digest
 struct s_trailer                  // 0xc bytes: at the end of a protected packet
@@ -1012,8 +957,9 @@ struct s_trailer                  // 0xc bytes: at the end of a protected packet
 	};
 
 	// Fills the place of the digest with the upper half of the packet's number, the index and zeros. Then the digest can be made: over
-	// what stands behind the secret part, up to these fields (signed_size in channel_packets.cpp), and then over the secret part
-	__forceinline void begin_digest(const dword &number, const dword &packet_index)
+	// what is after the secret part, up to these fields (signed_size in channel_packets.cpp), and then over the secret part. The index comes by
+	// reference only for the compiler (docs/STEERED.md)
+	__forceinline void begin_digest(dword number, const dword &packet_index)
 	{
 		signed_part.sequence_high = (word)(number >> 16);
 		signed_part.index = packet_index;
@@ -1034,7 +980,7 @@ struct s_lookup;
 struct s_probe_set;
 struct s_listener;
 
-enum { k_online_id_size = 20 };   // by which the online service knows a console; the id of the machine is a part of it
+enum { k_machine_id_offset = 8 };    // in the online id: there stands the id of the machine, 8 bytes
 struct s_console_address          // 0x24 bytes: how to reach another console
 {
 	dword address;
@@ -1051,8 +997,8 @@ struct s_security_key             // 0xf4 bytes: an entry of c_stack::security_k
 	s_block8 id;
 	byte key[k_key_size];         // 0x8
 	byte cipher_key[k_triple_des_key_size];    // 0x18
-	byte private_number[k_number_size];    // 0x30
-	byte public_number[k_number_size];    // 0x90
+	byte private_number[k_exchange_size];    // 0x30
+	byte public_number[k_exchange_size];    // 0x90
 	s_listener *listener;         // 0xf0: answers the probes for this key, or 0
 };
 
@@ -1074,7 +1020,7 @@ enum                              // s_channel::state
 enum                              // s_channel::flags
 {
 	k_channel_local = 1,          // to a console on the same network
-	k_channel_online = 2,         // to a console through the internet
+	k_channel_online = 2,         // to a console with a key of the online service
 	k_channel_server = 4,         // to a server
 	k_channel_closing = 8,        // the other side has been told, or has told us
 	k_channel_held = 0x10,        // the program has its address: it stays when the last probe is done
@@ -1083,7 +1029,7 @@ enum                              // s_channel::flags
 
 enum                              // why a channel is closed; the other side gets it with k_message_close
 {
-	k_close_by_stack = 0,         // it is lost, or of no use any more
+	k_close_by_stack = 0,         // it is lost, or of no use anymore
 	k_close_by_program = 1,
 	k_close_probes_done = 3,      // only probes have used it
 };
@@ -1097,7 +1043,7 @@ enum                              // the high 3 bits in the first byte of a key'
 };
 #define KEY_KIND(id) (*(const byte *)(id) & k_key_kind)
 
-// Messages of the stack: an s_attribute with the type and the size, the fields, and mostly some attributes behind them.
+// Messages of the stack: an s_attribute with the type and the size, the fields, and mostly some attributes after them.
 enum
 {
 	// outside of a channel: in packets to the port of the channels with the index 0
@@ -1135,7 +1081,7 @@ enum
 
 enum
 {
-	k_number_attribute_size = sizeof(s_attribute) + k_number_size,
+	k_number_attribute_size = sizeof(s_attribute) + k_exchange_size,
 	k_digest_attribute_size = sizeof(s_attribute) + k_digest_size,
 	k_request_size = 0x534,           // a request to a server is filled up to this size
 };
@@ -1143,7 +1089,7 @@ enum { k_pass_on_header_size = sizeof(s_attribute) + k_online_id_size };    // o
 
 enum                              // c_stack::search_state: the search for an address
 {
-	k_search_off = 0,             // not begun, or ended with an error
+	k_search_off = 0,             // not begun, or ended without an address
 
 	k_search_fixed = 1,           // the settings have an address
 	k_search_fixed_check = 2,     // asks whether somebody else has it
@@ -1157,7 +1103,7 @@ enum                              // c_stack::search_state: the search for an ad
 	k_search_discover = 9,        // looks for a DHCP server
 	k_search_request = 0xa,       // asks for the lease that it has offered
 	k_search_lease_check = 0xb,   // asks whether somebody else has the address
-	k_search_lease_ready = 0xc,   // the end, until half of the lease is over
+	k_search_lease_ready = 0xc,   // the end, until half of the lease has passed
 	k_search_renew = 0xd,         // asks the same server for more time
 	k_search_rebind = 0xe,        // asks all servers
 	k_search_decline = 0xf,       // somebody else has the address: gives it back
@@ -1178,6 +1124,7 @@ enum                              // c_stack::search_state: the search for an ad
 };
 
 enum { k_most_routers = 4, k_most_name_servers = 4 };    // that a connection knows
+enum { k_fixed_name_servers = 2 };                       // that the settings have room for
 
 enum                              // c_stack::state_flags
 {
@@ -1186,14 +1133,14 @@ enum                              // c_stack::state_flags
 	k_search_collects_servers = 4,
 	k_search_has_news = 8,        // there is a lease or a PPP session that is not saved yet
 	k_search_has_lease = 0x10,    // of the last time
-	k_search_own_name_servers = 0x40,    // they stand in the settings
+	k_search_own_name_servers = 0x40,    // they are in the settings
 	k_search_other_types = 0x80,  // PPP with the types 0x3c12 and 0x3c13; nothing here sets this
-	k_search_port_is_good = 0x100,    // forwarded_port was told for this connection
+	k_search_port_is_good = 0x100,    // forwarded_port is that of this connection
 };
 
 enum                              // flags of network_configure
 {
-	k_configure_test = 1,         // only tries the settings: nothing saved is used, and all is checked. The next two count only with this
+	k_configure_test = 1,         // only tries the settings: no saved lease is used, and all is checked. The next two count only with this
 	k_configure_answer_echo = 2,
 	k_configure_collect_servers = 4,    // ends with a list of the PPP servers
 };
@@ -1236,7 +1183,7 @@ enum                              // c_stack::ppp_logon
 };
 
 // s_network_state::link_state: what has happened in the search, for the program. The middle bits have another meaning for each way
-#define k_link_settled              1             // the search is over
+#define k_link_settled              1             // the search has ended
 #define k_link_ppp                  2
 #define k_link_fixed                4
 #define k_link_fixed_name_servers   8
@@ -1254,13 +1201,13 @@ enum                              // c_stack::ppp_logon
 #define k_fixed_router_silent       0x1000
 // DHCP
 #define k_dhcp_long_host_name       0x100
-#define k_dhcp_lease_is_over        0x200         // the saved one
+#define k_dhcp_lease_is_over        0x200         // the saved one, or too little of it is left
 #define k_dhcp_bad_lease            0x400         // the saved one
-#define k_dhcp_uses_saved           0x800         // nobody has answered: the saved lease is used all the same
+#define k_dhcp_uses_saved           0x800         // nobody has answered: the saved lease is used anyway
 #define k_dhcp_discover_sent        0x1000
 #define k_dhcp_got_offer            0x2000
 #define k_dhcp_request_sent         0x4000
-#define k_dhcp_got_lease            0x8000
+#define k_dhcp_got_lease            0x8000        // an acknowledgment: of a lease, or of a fixed address
 #define k_dhcp_inform_sent          0x10000
 #define k_dhcp_got_refusal          0x20000
 #define k_dhcp_decline_sent         0x40000
@@ -1315,22 +1262,13 @@ enum                              // c_stack::ppp_logon
 enum                              // c_stack::logon_state, and the result of network_poll_logon
 {
 	k_logon_none = 0,
-	k_logon_failed = 1,           // there is no channel to the server any more
+	k_logon_failed = 1,           // there is no channel to the server anymore
 	k_logon_connecting = 2,
 	k_logon_challenged = 3,       // the server has sent a challenge
 	k_logon_reading = 4,          // the disc is being read for it
 	k_logon_answered = 5,
 	k_logon_done = 6,
 	k_logon_changing = 7,         // other users: the channels are being renewed
-};
-
-enum                              // result of network_test_router, and c_stack::router_state
-{
-	k_router_none = 0,            // the server sees our own address
-	k_router_open = 1,            // the test was good, or it could not be made
-	k_router_silent = 2,          // the second server did not answer the echo
-	k_router_many_ports = 3,      // the router gives us another port for each target; also if there is no server to ask
-	k_router_unknown = 4,         // not known yet: ask again
 };
 
 enum                              // which part of s_user has changed
@@ -1340,22 +1278,21 @@ enum                              // which part of s_user has changed
 	k_user_data_changed = 4,
 };
 enum { k_user_count = 4 };
-enum { k_service_online = 1, k_service_second = 0x14 };   // numbers of services: the one that probe_online_service asks, and the server for the router test
 
 #pragma pack(push, 2)
 enum { k_lowest_rate = 4000, k_highest_rate = 100000000 };    // limits for the rates that the program gives, in bits per second
-enum { k_furthest_number = 0x1000 };  // a packet may be so far ahead of s_channel::received_number
+enum { k_furthest_number = 0x1000 };  // a packet may be this far ahead of s_channel::received_number
 enum { k_received_count = 32 };       // the bits of s_channel::received_bits
 enum { k_version_older = 1, k_version_newer = 2 };    // c_stack::version_flags
 
-enum { k_last_tickets = 8 };      // the answer to a ticket names it by its time: so many are remembered
+enum { k_last_tickets = 8 };      // the answer to a ticket names it by its time: this many times are remembered
 
 struct s_channel                  // 0x130 bytes: an entry of c_stack::channels
 {
 	union
 	{
 		word flags;
-		struct { word is_local : 1; word is_online : 1; word is_server : 1; word is_closing : 1; };
+		struct { word is_local : 1; word is_online : 1; word is_server : 1; word is_closing : 1; };    // the first four of them, each by itself
 	};
 	byte state;                   // 0x2
 	byte tries;                   // 0x3
@@ -1379,7 +1316,7 @@ struct s_channel                  // 0x130 bytes: an entry of c_stack::channels
 	word send_key_size;           // 0xb6
 	s_ip_address remote_address;  // 0xb8
 	word remote_port;             // 0xbc
-	word unknown_be;
+	word pad_be;
 	union
 	{
 		s_security_key *key;      // 0xc0
@@ -1389,8 +1326,8 @@ struct s_channel                  // 0x130 bytes: an entry of c_stack::channels
 	{
 		s_console_address console;    // 0xc4
 		struct { byte online_id[k_online_id_size]; dword address; word port; } outside;    // 0xc4: this console, seen by the server
-		struct { byte unknown_c4[0x24]; int64 time; } peer;    // 0xe8: time of the last message
-		struct { byte unknown_c4[0x1c]; dword count; dword unknown_e4; s_block8 times[k_last_tickets]; } server;    // 0xe0
+		struct { byte console_place[0x24]; int64 time; } peer;    // 0xe8: behind `console`: time of the last message
+		struct { byte outside_place[0x1c]; dword count; dword unknown_e4; s_block8 times[k_last_tickets]; } server;    // 0xe0: behind `outside`
 	};
 	dword probe_count;            // 0x128: targets of probes that use this channel
 	const s_security_key *direct_key;    // 0x12c: for a server whose key the program knows
@@ -1409,12 +1346,12 @@ struct s_key_message              // 0x80 bytes, attributes follow: k_message_as
 	s_block8 nonce;               // 0x18
 	s_block8 remote_nonce;        // 0x20
 	int64 time;                   // 0x28
-	s_block8 vector;              // 0x30: with which the cipher begins; all that follows is encrypted
+	s_block8 vector;              // 0x30: with which the cipher begins. Only `consoles` is encrypted; the attributes are readable
 	s_console_address consoles[2];    // 0x38: the side that asks first
 };
 
 enum { k_invite_channel = 1, k_invite_probe = 2 };    // what the invitation is for
-enum { k_invite_signed_size = 0x22 };     // the digest goes over all that stands in front of it
+enum { k_invite_signed_size = 0x22 };     // the digest goes over all that is in front of it
 enum { k_short_digest_size = 12 };        // this message and those of the probes have only the first part of their digest
 
 #pragma pack(push, 2)
@@ -1448,10 +1385,10 @@ struct s_probe_message            // 0x4e bytes: from a console that measures th
 	word unused_4;                // 0
 	s_block8 set_id;              // 0x6: s_probe_set::id, also the vector for the encrypted part
 	word target;                  // 0xe: number of the target in the set
-	byte probe;                   // 0x10: number of the pair
+	byte probe;                   // 0x10: number of the try, the same in both packets of a pair
 	byte flags;                   // 0x11: k_probe_...
 	s_block8 key_id;              // 0x12
-	s_console_address address;    // 0x1a: of the target; from here on encrypted
+	s_console_address address;    // 0x1a: of the target; this and the next field are encrypted
 	dword zero;                   // 0x3e
 	byte digest[k_short_digest_size];    // 0x42
 };
@@ -1467,7 +1404,7 @@ struct s_reply_message            // the answer
 	byte flags;                   // 0x11: k_probe_...
 	dword delay;                  // 0x12: microseconds from the arrival of the probe to this answer
 	dword gap;                    // 0x16: microseconds between the two probes of a pair, when they arrived
-	byte padding;                 // 0x1a: zeros behind the data
+	byte padding;                 // 0x1a: how many bytes after the data only fill up the last block of the cipher
 	byte digest[k_short_digest_size];    // 0x1b
 	byte data[1];                 // 0x27: of the console, encrypted
 };
@@ -1538,10 +1475,10 @@ enum
 
 	k_block_chip = 0x80000000,        // s_chip_block::control: the block belongs to the chip
 	k_block_error = 0x40000000,
-	k_block_framing_error = 0x20000000,    // the packet has some bits more than whole bytes; it is good all the same
+	k_block_framing_error = 0x20000000,    // the packet has some bits more than whole bytes; it is good anyway
 	k_block_errors = 0x3f800000,      // which errors
 	k_block_one_less = 0x40000,       // the size counts one byte too many
-	k_block_whole = 0x10000,          // the last block of a packet
+	k_block_last = 0x10000,           // the last block of a packet
 	k_block_size = 0xffff,            // the size of the data; of a packet to be sent, one less
 };
 #define CHIP(offset) (*(volatile dword *)(0xfef00000 + (offset)))
@@ -1565,7 +1502,7 @@ struct s_driver
 	dword version;                // 0xc
 };
 
-struct s_wire_name                // a name as it stands in a message: size and letters, size and letters, 0
+struct s_wire_name                // a name as it is in a message: size and letters, size and letters, 0
 {
 	byte labels[256];
 
@@ -1584,7 +1521,7 @@ struct s_lookup_result            // what the caller of network_start_lookup see
 	dword addresses[k_lookup_address_count];    // 0x8
 };
 
-struct s_lookup                   // 0x48 bytes and the name behind it: a question to the name servers
+struct s_lookup                   // 0x48 bytes and the name after it: a question to the name servers
 {
 	s_lookup *next;
 	s_timer timer;                // 0x4
@@ -1608,7 +1545,7 @@ enum                              // probes
 	k_channel_probe_size = sizeof(s_open_packet) + k_channel_message_size + sizeof(s_trailer),
 	k_channel_reply_head_size = 0x18,     // of s_channel_reply (probe_results.cpp) without its data
 	k_channel_answer_size = sizeof(s_open_packet) + k_channel_reply_head_size + sizeof(s_trailer),
-	k_invite_padding = 2,         // zeros behind s_server_message and s_invite_message
+	k_invite_padding = 2,         // zeros after s_server_message and s_invite_message
 	k_invite_secret_size = 0x48,  // all three
 	k_invite_packet_size = sizeof(s_open_packet) + k_invite_secret_size + sizeof(s_trailer),
 };
@@ -1619,7 +1556,7 @@ enum                              // s_quality::flags
 	k_quality_answered = 2,       // at least one pair, or the data
 	k_quality_refused = 4,        // the console does not want to be measured
 	k_quality_has_data = 8,
-	k_quality_half = 0x10,        // half of the pairs are through: the first result
+	k_quality_half = 0x10,        // half of the pairs have come back: the first result
 };
 
 enum { k_time_unknown = 0xffff };
@@ -1627,8 +1564,8 @@ enum { k_time_unknown = 0xffff };
 struct s_quality                  // 0x18 bytes: what the caller sees of one target
 {
 	byte flags;                   // k_quality_...
-	byte unknown_01;
-	word sent;                    // 0x2: pairs of probes
+	byte pad_01;
+	word sent;                    // 0x2: tries, each a pair of probes or a single one. For this console itself all count as sent and received
 	word received;                // 0x4
 	word data_size;               // 0x6
 	byte *data;                   // 0x8: what the console wants to tell
@@ -1683,7 +1620,7 @@ struct s_probe_target             // 0xac bytes
 		s_console_address console;    // 0x48
 		struct
 		{
-			byte unknown_48[10];
+			byte addresses[10];   // 0x48: the first three fields of `console`
 			s_mac mac;            // 0x52
 			byte online_id[k_online_id_size];    // 0x58
 		};
@@ -1691,9 +1628,9 @@ struct s_probe_target             // 0xac bytes
 	byte secret_address[sizeof(s_console_address)];    // 0x6c: with the next field the encrypted part of s_probe_message, made once
 	dword secret_zero;            // 0x90
 	s_channel *channel;           // 0x94
-	dword unknown_98;
+	dword unknown_98;             // nothing uses it
 	byte *data;                   // 0x9c
-	dword sent;                   // 0xa0: pairs of probes
+	dword sent;                   // 0xa0: tries, each a pair of probes or a single one
 	dword received;               // 0xa4
 	s_probe *probes;              // 0xa8
 };
@@ -1727,7 +1664,7 @@ enum                              // s_reply::state
 {
 	k_reply_free = 0,
 	k_reply_first = 1,            // waits for the second probe of the pair
-	k_reply_pair = 2,             // this and the next one stand in s_listener::waiting
+	k_reply_pair = 2,             // this and the next one are in s_listener::waiting
 	k_reply_data = 3,
 };
 
@@ -1735,7 +1672,7 @@ struct s_reply                    // 0x38 bytes: a console that asked
 {
 	LIST_ENTRY link;              // in s_listener::waiting
 	dword time;                   // 0x8
-	dword unknown_0c;
+	dword pad_0c;
 	int64 first_time;             // 0x10: the performance counter when the first probe of the pair came
 	int64 second_time;            // 0x18: and when the second one came
 	s_block8 set_id;              // 0x20
@@ -1778,7 +1715,7 @@ struct s_listener                 // answers the probes for a key
 	dword data_size;              // 0x30: of what the program wants to tell with the answers
 	byte *data;                   // 0x34
 	dword reply_count;            // 0x38
-	dword unknown_3c;
+	dword pad_3c;
 	s_reply replies[1];           // 0x40
 };
 
@@ -1799,13 +1736,13 @@ struct s_route                    // 0x1c bytes
 	word metric;                  // 0xe: of two routes with the same mask the lower one goes first
 	dword destination;            // 0x10
 	dword mask;                   // 0x14
-	dword gateway;                // 0x18
+	dword gateway;                // 0x18: the router that passes the packets on
 };
 
 // A notice: 1 to 4 dwords by which the online service tells that something has changed for a user. The first dword has the size, the place
 // in s_user::notices, and a stamp that grows with each change.
-#define NOTICE_LESS_ONE(header) ((header) & 3)            // the size minus one, as it stands there
-#define NOTICE_SIZE(header) (NOTICE_LESS_ONE(header) + 1)
+#define NOTICE_SIZE_LESS_ONE(header) ((header) & 3)            // the size minus one, as it is there
+#define NOTICE_SIZE(header) (NOTICE_SIZE_LESS_ONE(header) + 1)
 #define NOTICE_PLACE(header) (((header) >> 2) & 0x1f)
 #define NOTICE_STAMP(header) ((header) & 0xffffff00)
 #define NOTICE_WITHOUT_STAMP(header) ((header) & 0x7f)    // only the size and the place
@@ -1825,7 +1762,7 @@ struct s_user                     // 0x80 bytes: a user who is signed in, for th
 enum                              // offsets and sizes in s_challenge
 {
 	k_challenge_code = 0x11c,
-	k_challenge_answer = 0x91c,
+	k_challenge_code_end = 0x91c,     // no challenge is longer; from here on is room for the answer
 	k_challenge_answer_size = 0x128,
 	k_challenge_signature_size = 0x100,
 	k_disc_sector_size = 0x800,
@@ -1842,10 +1779,10 @@ struct s_challenge                // 0xa54 bytes
 	dword sector;                 // 0x4: of the disc, 0 = none
 	word start;                   // 0x8: from here on the sector goes into `digest`
 	word digest_start;            // 0xa: here lie the 20 bytes for `other_digest`
-	byte unknown_0c[0x10];
+	byte unknown_0c[0x10];        // nothing here looks at it
 	byte signature[k_challenge_signature_size];    // 0x1c: over the code, by the maker of the console; the code leaves its result here
-	byte code[k_disc_sector_size];    // 0x11c: afterwards the sector
-	dword unknown_91c;
+	byte code[k_disc_sector_size];    // 0x11c: afterward the sector
+	dword unknown_91c;            // nothing here looks at it
 	byte digest[k_digest_size];   // 0x920: the answer: digest of the sector, or k_challenge_read_error
 	byte other_digest[k_digest_size];    // 0x934
 	byte result[k_challenge_signature_size];    // 0x948: of the code, or k_challenge_bad_signature
@@ -1902,7 +1839,7 @@ struct s_settings                 // 0x1ec bytes, kept on the disk
 {
 	dword random[5];              // 0x0: goes into the random numbers of the next start, see random_start
 	dword field_14;               // 0x14: 0 in new settings; nothing here reads it
-	byte unknown_18[0x10];
+	byte unknown_18[0x10];        // nothing here uses it
 	byte digest[k_digest_size];   // 0x28: over all that follows, with the key of this console
 	dword magic;                  // 0x3c
 	word ways;                    // 0x40: k_ways_...
@@ -1910,7 +1847,7 @@ struct s_settings                 // 0x1ec bytes, kept on the disk
 	dword address;                // 0x48
 	dword mask;                   // 0x4c
 	dword router;                 // 0x50
-	dword name_servers[2];        // 0x54
+	dword name_servers[k_fixed_name_servers];    // 0x54
 	char host_name[0x28];         // 0x5c
 	char ppp_user[0x40];          // 0x84
 	char ppp_password[0x40];      // 0xc4
@@ -1927,7 +1864,7 @@ struct s_settings                 // 0x1ec bytes, kept on the disk
 	word port;                    // 0x192
 	s_mac ppp_mac;                // 0x194: of the server of the last PPP session
 	word ppp_session;             // 0x19a
-	byte unknown_19c[0x1e8 - 0x19c];
+	byte unknown_19c[0x1e8 - 0x19c]; // nothing here uses it
 	dword end_magic;              // 0x1e8
 };
 #pragma pack(pop)
@@ -1940,13 +1877,13 @@ enum                              // the stack's own heap (stack_base.cpp)
 
 struct s_heap_block               // 32 bytes, the unit of the heap; a block is one or more of them
 {
-	byte unused;                  // bytes at the end that were not asked for
+	byte unused;                  // bytes of the block that were not asked for, its head among them
 	byte used;                    // 0x1
 	word tag;                     // 0x2
 	word size;                    // 0x4: in units
 	word previous_size;           // 0x6
 	LIST_ENTRY link;              // 0x8: of a free block; the data starts here
-	byte unknown_10[16];
+	byte rest[16];                // 0x10: the rest of the unit
 };
 
 // what a driver of other code calls: the stack in the place of the chip's interrupt (chip.cpp)
@@ -1966,7 +1903,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	byte *heap;                   // 0x50
 	byte *heap_end;               // 0x54
 	LIST_ENTRY free_blocks[k_heap_list_count];    // 0x58: one list for each size up to k_heap_small_limit, the last one for all bigger blocks
-	byte random_state[0x104];     // 0x88: a stream cipher
+	byte random_state[k_rc4_state_size];     // 0x88
 	KDPC timer_dpc;               // 0x18c
 	KTIMER timer;                 // 0x1a8
 	LIST_ENTRY timers;            // 0x1d0
@@ -1977,13 +1914,13 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	KDPC chip_dpc;                // 0x1ec
 	dword chip_vector;            // 0x208
 	KIRQL chip_irql;              // 0x20c
-	byte unknown_20d[3];
+	byte pad_20d[3];
 	dword chip_speed;             // 0x210: k_chip_speed_10 or k_chip_speed_100
 	dword chip_link;              // 0x214: state of the cable
 	long send_wanted;             // 0x218
 	dword physical_offset;        // 0x21c: from the blocks to their physical addresses
 	long send_count;              // 0x220: blocks in use
-	long max_send_count;          // 0x224: with so many in use no further packet is begun; there is one block more, see chip_start
+	long max_send_count;          // 0x224: with this many in use no further packet is begun; there is one block more, see chip_start
 	s_chip_block *first_send;     // 0x228
 	s_chip_block *last_send;      // 0x22c
 	s_chip_block *done_send;      // 0x230
@@ -2003,7 +1940,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	dword asked_address;          // 0x294: the address that arp_check listens for, 0 = none
 	dword asked_strictly;         // 0x298
 	s_neighbor *last_neighbor;    // 0x29c
-	s_neighbor neighbors[k_neighbor_count];    // 0x2a0: one stands at the place `address % 59` or up to four places behind it
+	s_neighbor neighbors[k_neighbor_count];    // 0x2a0: one is at the place `address % 59` or up to four places after it
 	s_timer neighbor_timer;       // 0x8a0
 	s_capture *capture;           // 0x8b0
 	void (__stdcall *other_packets)(void *data, dword size);    // 0x8b4
@@ -2011,9 +1948,9 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	s_packet_list reassemblies;   // 0x8bc
 	dword reassembly_count;       // 0x8c4
 	byte search_state;            // 0x8c8: k_search_...
-	byte state_tries;             // 0x8c9
-	byte state_attempts;          // 0x8ca
-	byte unknown_8cb;
+	byte state_repeats;           // 0x8c9: how often the present state was entered again
+	byte search_attempts;         // 0x8ca: how many servers were looked for, or addresses chosen, since the search began
+	byte pad_8cb;
 	union
 	{
 		struct { byte state_flags_low, state_flags_high; };
@@ -2022,7 +1959,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	word port;                    // 0x8ce: of the protected packets
 	s_ip_address routers[k_most_routers];    // 0x8d0
 	s_ip_address name_servers[k_most_name_servers];    // 0x8e0
-	s_ip_address new_address;     // 0x8f0: this and the next three are what the search has found, until it is over
+	s_ip_address new_address;     // 0x8f0: this and the next three are what the search has found, until it has ended
 	s_ip_address new_mask;        // 0x8f4
 	s_ip_address new_name_servers[k_most_name_servers];    // 0x8f8
 	s_ip_address new_routers[k_most_routers];    // 0x908
@@ -2048,15 +1985,15 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	byte ppp_ip;                  // 0xa3d: as ppp_link, for the addresses
 	word ppp_receive_size;        // 0xa3e: the largest packet that we take
 	word ppp_send_size;           // 0xa40: that the server takes; nothing here reads it
-	word unknown_a42;
+	word pad_a42;
 	dword ppp_magic;              // 0xa44
-	dword ppp_remote_magic;       // 0xa48
+	dword ppp_remote_magic;       // 0xa48: the random number of the server; nothing here reads it
 	s_mac ppp_old_mac;            // 0xa4c: of the session before
 	word ppp_old_session;         // 0xa52
 	s_mac ppp_mac;                // 0xa54
 	word ppp_session;             // 0xa5a
 	word ppp_type;                // 0xa5c
-	word unknown_a5e;
+	word pad_a5e;
 	dword ppp_receive_time;       // 0xa60
 	dword ppp_echo_time;          // 0xa64
 	s_timer state_timer;          // 0xa68
@@ -2083,7 +2020,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	dword logon_state;            // 0xaf0
 	s_channel *server;            // 0xaf4: to the server of the logon
 	void *logon_event;            // 0xaf8
-	dword unknown_afc;
+	dword unknown_afc;            // nothing uses it
 	s_user users[k_user_count];   // 0xb00: who is signed in
 	union
 	{
@@ -2094,7 +2031,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	dword notices_number;         // 0xd08: of the packet that brought the last notices; the next keep-alive message confirms it
 	dword close_reason;           // 0xd0c: why the server of the logon has closed the channel
 	dword send_rate;              // 0xd10: bits per second through online channels, 0 = no limit
-	dword send_ahead;             // 0xd14: how long a packet may wait for its turn, in milliseconds
+	dword send_ahead;             // 0xd14: a packet that would be through at that rate only after this time is dropped, in milliseconds
 	dword send_done_milliseconds;    // 0xd18: when the last packet will be through at that rate, in milliseconds as KeTickCount
 	s_challenge *challenge;       // 0xd1c
 	dword router_state;           // 0xd20: k_router_...
@@ -2108,7 +2045,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	LIST_ENTRY sockets;           // 0xd38
 	LIST_ENTRY closing_sockets;   // 0xd40
 	HANDLE disk;                  // 0xd48
-	dword unknown_d4c;
+	dword pad_d4c;
 
 	void *operator new(unsigned int size);
 	c_stack();
@@ -2119,6 +2056,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	{
 		return forwarded_port != 0 && (state_flags_high & (k_search_port_is_good >> 8)) ? &forwarded_port : &channel->outside.port;
 	}
+	// the session with a service, or 0. The number comes by reference only for the compiler (docs/STEERED.md)
 	__forceinline s_service_session *service_session(const dword &id) { return client != 0 ? client->network_get_session(id) : 0; }
 	// the socket after this one, the first for 0; 0 at the end of the list
 	__forceinline s_socket *next_socket(s_socket *socket)
@@ -2127,7 +2065,9 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 		return next != (s_socket *)&sockets ? next : 0;
 	}
 
-	// ---- network_entries.cpp
+	// ---- network_entries.cpp. The program's calls go through the functions call_... Those here check that the stack is started, then the
+	// function without call_ does the work. Those in the files of the sockets check that the sockets are started, look at the handle and the
+	// arguments, and do the rest themselves or with the functions for sockets, streams and datagrams
 	long call_make_key(s_block8 *id, void *key);
 	long call_add_key(const s_block8 *id, const void *key);
 	long call_remove_key(const s_block8 *id);
@@ -2135,7 +2075,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	long call_get_machine_id(const s_console_address *console, s_block8 *out);
 	dword call_get_own_address(s_console_address *out);
 	long call_free_lookup(const s_lookup_result *result);
-	long call_listen(const s_block8 *key_id, const void *data, dword data_size, dword bits, dword flags);
+	long call_listen(const s_block8 *key_id, const void *data, dword data_size, dword bits_per_second, dword flags);
 	long call_free_probe(const s_probe_results *results);
 	long call_configure(const s_settings *settings, dword start_flags);
 	long call_get_state(s_network_state *state);
@@ -2181,16 +2121,18 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	dword call_socket(long family, long type, long protocol);
 	long call_closesocket(dword handle);
 	long call_shutdown(dword handle, long how);
-	long call_bind(dword handle, const s_address *address, long size);
-	long call_connect(dword handle, const s_address *address, long size);
+	long call_bind(dword handle, const s_socket_address *address, long size);
+	long call_connect(dword handle, const s_socket_address *address, long size);
 	long call_recv(dword handle, char *data, dword size, dword flags);
 	long call_wsa_recv(dword handle, s_buffer *buffers, dword count, dword *bytes, dword *flags, s_overlapped *overlapped, void *completion);
-	long call_recvfrom(dword handle, char *data, dword size, dword flags, s_address *address, long *address_size);
-	long call_wsa_recv_from(dword handle, s_buffer *buffers, dword count, dword *bytes, dword *flags, s_address *address, long *size, s_overlapped *overlapped, void *completion);
+	long call_recvfrom(dword handle, char *data, dword size, dword flags, s_socket_address *address, long *address_size);
+	long call_wsa_recv_from(dword handle, s_buffer *buffers, dword count, dword *bytes, dword *flags, s_socket_address *address, long *size,
+		s_overlapped *overlapped, void *completion);
 	long call_send(dword handle, const char *data, dword size, dword flags);
 	long call_wsa_send(dword handle, s_buffer *buffers, dword count, dword *bytes, dword flags, s_overlapped *overlapped, void *completion);
-	long call_sendto(dword handle, char *data, dword size, dword flags, const s_address *address, long address_size);
-	long call_wsa_send_to(dword handle, s_buffer *buffers, dword count, dword *bytes, dword flags, const s_address *address, long size, s_overlapped *overlapped, void *completion);
+	long call_sendto(dword handle, char *data, dword size, dword flags, const s_socket_address *address, long address_size);
+	long call_wsa_send_to(dword handle, s_buffer *buffers, dword count, dword *bytes, dword flags, const s_socket_address *address, long size,
+		s_overlapped *overlapped, void *completion);
 	long call_get_overlapped_result(dword handle, s_overlapped *overlapped, dword *bytes, long wait, dword *flags);
 	long call_cancel_requests(dword handle);
 
@@ -2268,7 +2210,8 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 
 	// ---- udp.cpp
 	void udp_check_packet(s_packet *packet, s_ip_header *ip, s_udp_header *udp, dword size);
-	void udp_receive_packet(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, const void *data, dword size, const void *clear, dword clear_size);
+	void udp_receive_packet(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, const void *data, dword size,
+		const void *clear, dword clear_size);
 	void udp_deliver(s_socket *socket, s_ip_address address, word port, const void *data, dword size, const void *clear, dword clear_size, long split);
 	long udp_receive(s_socket *socket, s_receive_request *request);
 	long udp_send(s_socket *socket, s_send_request *request, long flags);
@@ -2467,9 +2410,10 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 
 	// ---- probes.cpp
 	long start_probe(dword console_count, const s_console_address **consoles, const s_block8 **ids, const void **keys,
-		dword address_count, const s_ip_address *addresses, const dword *services, dword answers, dword bits, dword flags, HANDLE event, s_probe_results **out);
+		dword address_count, const s_ip_address *addresses, const dword *services, dword answers, dword bits_per_second, dword flags,
+		HANDLE event, s_probe_results **out);
 	long free_probe(const s_probe_results *results);
-	s_probe_set *probe_set_allocate(dword target_count, dword answers, dword bits, dword flags, void *event);
+	s_probe_set *probe_set_allocate(dword target_count, dword answers, dword bits_per_second, dword flags, void *event);
 	void probe_set_free(s_probe_set *set);
 	long probe_allocate_packet(dword size, packet_callback release, void *owner, s_packet **out);
 	void probe_free_packet(s_packet *packet);
@@ -2496,7 +2440,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	void sort(dword *numbers, long count);
 
 	// ---- probe_listener.cpp
-	long listen(const s_block8 *key_id, const void *data, dword data_size, dword bits, dword flags);
+	long listen(const s_block8 *key_id, const void *data, dword data_size, dword bits_per_second, dword flags);
 	void listener_free(s_listener *listener);
 	void listener_receive_probe(s_packet *packet, s_ip_address address, word port, void *data, dword size);
 	void listener_answer_next(s_listener *listener);
@@ -2505,8 +2449,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	void listener_packet_sent(s_packet *packet);
 };
 
-extern c_stack *g_network_stack;
-extern const int64 g_oldest_time;   // the oldest date that the clock can have
+extern const int64 g_oldest_time;   // January 1, 2002, the oldest date that the clock can have
 extern KINTERRUPT g_chip_interrupt;    // of the network chip
 extern long g_stack_lock;          // taken while the stack is started or stopped
 
@@ -2515,18 +2458,47 @@ extern "C"
 	void *__cdecl memcpy(void *, const void *, unsigned int);
 	void *__cdecl memset(void *, int, unsigned int);
 	int __cdecl memcmp(const void *, const void *, unsigned int);
-	void __stdcall SetLastError(dword);
-	dword __stdcall GetLastError();
-	dword __stdcall WaitForSingleObject(HANDLE, dword);
-	void *__stdcall LocalAlloc(unsigned int flags, unsigned long size);
-	void *__stdcall LocalFree(void *);
 	unsigned long __cdecl _byteswap_ulong(unsigned long);
 	unsigned short __cdecl _byteswap_ushort(unsigned short);
 }
 #pragma intrinsic(memcpy, memset, memcmp, _byteswap_ulong, _byteswap_ushort)
+#include "win32_functions.h"     // here and not at the top: see the end of this header
 
-// Takes memory from the kernel's pool and fills it with zeros; 0 if there is none. `tag` stays with the block, so that one can see later
-// whose it is: the bytes of every tag of the stack spell "NET" and one more letter, 'aTEN' stands for "NETa".
+// The tags of memory, by which one can see later what a block is for. The kernel gets the whole tag; in memory it spells "NET" and one more
+// letter or digit: 'aTEN' is "NETa". The stack's own heap keeps only the last two of these letters, "Ta" (s_heap_block::tag).
+enum
+{
+	k_route_tag = '7TEN',
+	k_datagram_socket_tag = '8TEN',
+	k_received_tag = '9TEN',      // a datagram that waits in its socket
+	k_stack_tag = 'DTEN',         // c_stack
+	k_probe_packet_tag = 'FTEN',
+	k_listener_tag = 'GTEN',
+	k_probe_set_tag = 'HTEN',
+	k_pppoe_tag = 'ITEN',         // packets of the search for a PPP server and of the end of a session
+	k_ppp_offers_tag = 'JTEN',    // c_stack::ppp_offers
+	k_ppp_control_tag = 'KTEN',
+	k_stream_socket_tag = 'aTEN',
+	k_received_segment_tag = 'bTEN',
+	k_receive_request_tag = 'cTEN',
+	k_send_request_tag = 'dTEN',
+	k_heap_tag = 'eTEN',          // the memory of the stack's own heap
+	k_select_tag = 'hTEN',        // all memory for one call of `select`
+	k_arp_packet_tag = 'iTEN',
+	k_dhcp_packet_tag = 'jTEN',
+	k_icmp_packet_tag = 'kTEN',
+	k_reassembly_tag = 'lTEN',
+	k_tcp_packet_tag = 'mTEN',
+	k_udp_packet_tag = 'nTEN',
+	k_security_keys_tag = 'oTEN',
+	k_channels_tag = 'pTEN',
+	k_open_message_tag = 'qTEN',  // packets of the messages outside of a channel
+	k_lookup_tag = 'tTEN',
+	k_question_packet_tag = 'uTEN',    // questions to a name server
+	k_channel_message_tag = 'vTEN',
+};
+
+// Takes memory from the kernel's pool and fills it with zeros; 0 if there is none. `tag`: k_..._tag.
 __forceinline void *allocate_zero(dword size, dword tag)
 {
 	void *result = ExAllocatePoolWithTag(size, tag);
@@ -2535,56 +2507,31 @@ __forceinline void *allocate_zero(dword size, dword tag)
 	return result;
 }
 
-long __stdcall ExQueryNonVolatileSetting_2d6f9c(dword index, dword *type, void *data, dword size, dword *result_size);
-void __stdcall Sleep(dword milliseconds);    // src/xapilib
-
-// functions of the kernel for digests, ciphers and numbers. They are called through small jumps, whose addresses stand in the names
-void __stdcall XcSHAFinal_2d6f84(void *context, void *digest);
-void __stdcall XcSHAUpdate_2d6f8a(void *context, const void *data, dword size);
-void __stdcall XcSHAInit_2d6f90(void *context);
-void __stdcall XcHMAC_2d6f96(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, void *digest);
-void __stdcall XcRC4Crypt_36d1e8(void *state, dword size, void *data);
-void __stdcall XcRC4Key_36d1ee(void *state, dword key_size, const void *key);
-void __stdcall XcBlockCryptCBC_36d1f4(dword cipher, dword size, void *out, const void *in, const void *table, dword encrypt, void *feedback);
-void __stdcall XcKeyTable_36d1fa(dword cipher, void *table, const void *key);
-void __stdcall XcDESKeyParity_36d200(void *key, dword size);
-dword __stdcall XcModExp_36d206(void *out, const void *base, const void *exponent, const void *modulus, dword size);
-byte __stdcall XcVerifyPKCS1Signature_36d20c(const void *signature, const void *key, const void *digest);
+#include "kernel_functions.h"
 
 // ---- functions that are no methods
-dword __stdcall checksum_add_3dfe90(dword sum, const void *data, dword size);   // checksum.asm: the 16 bit sum of the protocols
+
+#include "network_functions.h"        // the public ones. Not at the top: the number of declarations in front of c_stack counts (docs/STEERED.md, G)
+
+extern "C" dword __stdcall checksum_add_3dfe90(dword sum, const void *data, dword size);   // checksum.asm: the 16 bit sum of the protocols
 // network_entries.cpp
 long __stdcall network_configure(const s_settings *settings, dword start_flags);
-dword __stdcall network_get_own_address(s_console_address *out);
 // stack_base.cpp
 void __stdcall read_performance_counter(LARGE_INTEGER *counter);
 dword __stdcall counter_to_microseconds(const int64 *difference);
 // digests.cpp
 void __stdcall sha1_digest(const void *a, dword a_size, const void *b, dword b_size, const void *c, dword c_size, void *out, dword out_size);
 void __stdcall hmac_digest(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, void *out, dword out_size);
-long __stdcall hmac_is_right(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, const void *expected, dword expected_size);
-long __stdcall md5_start(s_md5 *md5);
-long __stdcall md5_add(s_md5 *md5, const void *data, dword size);
-long __stdcall md5_finish(s_md5 *md5);
+long __stdcall hmac_is_right(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, const void *expected,
+	dword expected_size);
 // packets.cpp
 long __stdcall port_size(word a, word b);
 long __stdcall attributes_are_whole(const s_attribute *attribute, dword size);
 const s_attribute *__stdcall find_attribute(const s_attribute *attribute, dword size, word type);
 // settings_disk.cpp
-HANDLE __stdcall open_settings_disk();
-long __stdcall close_settings_disk(HANDLE disk);
 long __stdcall save_settings(s_settings *settings);
 long __stdcall load_settings(s_settings *settings);
-long __stdcall save_connection(long always, long forget_session);
 // socket_calls.cpp
-dword __stdcall socket(long family, long type, long protocol);
-long __stdcall shutdown(dword handle, long how);
-long __stdcall ioctlsocket(dword handle, long command, dword *argument);
-long __stdcall setsockopt(dword handle, long level, long option, const char *value, long size);
-long __stdcall getsockopt(dword handle, long level, long option, char *value, long *size);
-long __stdcall connect(dword handle, const s_address *address, long size);
-long __stdcall select(long count, s_fd_set *read, s_fd_set *write, s_fd_set *except, const long *timeout);
-long __stdcall send(dword handle, const char *data, dword size, dword flags);
 s_socket *__stdcall acquire_socket(dword handle);
 // sockets.cpp
 dword __stdcall buffers_size(const s_buffer *buffers, dword count);
@@ -2592,13 +2539,13 @@ void __stdcall buffers_read(const s_buffer *buffers, dword count, dword offset, 
 // keys.cpp
 long __stdcall is_weak_number(const byte *number);
 
-// 0 or the thread's error code for a status
+// Turns a status into an error code of Windows, as report_error wants it. Returns 0 for a good status, 0 or more.
 __forceinline long error_of(long status)
 {
 	return SUCCEEDED(status) ? 0 : RtlNtStatusToDosError(status);
 }
 
-// true if there was an error; it goes to the thread
+// Gives an error to the thread, where WSAGetLastError finds it. Returns true if there was one.
 __forceinline bool report_error(dword error)
 {
 	if (error == 0)
@@ -2607,7 +2554,16 @@ __forceinline bool report_error(dword error)
 	return true;
 }
 
-// the address of the sender, for a caller who asks for it
+// Returns true if the sockets are started. If they are not, the thread gets the error.
+__forceinline bool check_started(c_stack *stack)
+{
+	if (stack->sockets_started())
+		return true;
+	SetLastError(WSANOTINITIALISED);
+	return false;
+}
+
+// Tells the address of the sender, if the caller asks for it.
 __forceinline void tell_address(s_receive_request *request, s_ip_address address, word port)
 {
 	if (request->address != 0)
@@ -2619,20 +2575,20 @@ __forceinline void tell_address(s_receive_request *request, s_ip_address address
 
 // ---- helpers for packets, timers and addresses
 
-// size of an IP header in bytes, from s_ip_header::version
+// Returns the size of an IP header in bytes, from s_ip_header::version.
 __forceinline dword ip_header_size(dword version) { return (version & 0xf) * sizeof(dword); }
 
-// how much of the fields of a protected packet lies in the padding of its secret part; the rest follows behind that part
-__forceinline dword fields_in_padding(dword padding, dword fields_size) { return MINIMUM(padding, fields_size); }
+// Returns how many bytes of the fields of a protected packet lie in the padding of its secret part. The rest follows after that part.
+__forceinline dword fields_in_padding(dword padding, dword fields_size) { return MIN(padding, fields_size); }
 
-// size of a packet with its Ethernet header, and with that of PPP if it has one
+// Returns the size of a packet with its Ethernet header, and with that of PPP if it has one.
 __forceinline dword raw_size(const s_packet *packet)
 {
 	return packet->size + HAS_FLAG(packet->flags, k_packet_ppp) * k_ppp_head_size + sizeof(s_ethernet_header);
 }
 
-// makes a stopped timer. It must not be in the list: timer_set with k_never stops one that is. The same as s_timer::initialize; there are
-// two of them because retail has the stores in both orders
+// Makes a stopped timer. It must not be in the list: timer_set with k_never stops one that is. The same as s_timer::initialize; there are
+// two of them because the original has the stores in both orders.
 __forceinline void initialize_timer(s_timer *timer, timer_callback callback)
 {
 	timer->next = 0;
@@ -2640,7 +2596,7 @@ __forceinline void initialize_timer(s_timer *timer, timer_callback callback)
 	timer->callback = callback;
 }
 
-// true if the bits of a mask are ones in front and zeros behind
+// Returns true if the bits of a mask are ones in front and zeros after.
 __forceinline bool is_mask(dword mask)
 {
 	dword zeros = ~_byteswap_ulong(mask);
@@ -2649,24 +2605,25 @@ __forceinline bool is_mask(dword mask)
 
 // ---- helpers for channels
 
-// how often a message is repeated, and how long it waits for the answer
+// Return how often a message is repeated, and how many seconds to wait for the answer.
 __forceinline byte tries_of(c_stack *stack, const s_channel *channel)
 {
-	return channel->flags & k_channel_server ? stack->parameters.server_tries : stack->parameters.connect_tries;
+	return channel->is_server ? stack->parameters.server_tries : stack->parameters.connect_tries;
 }
 
 __forceinline byte seconds_of(c_stack *stack, const s_channel *channel)
 {
-	return channel->flags & k_channel_server ? stack->parameters.server_seconds : stack->parameters.connect_seconds;
+	return channel->is_server ? stack->parameters.server_seconds : stack->parameters.connect_seconds;
 }
 
+// Starts the time that the channel waits for the next answer.
 __forceinline void start_channel_timer(c_stack *stack, s_channel *channel)
 {
 	dword now = stack->time;
 	stack->timer_set(&channel->timer, now + SECONDS(seconds_of(stack, channel)));
 }
 
-// the size with its padding: a whole number of blocks of the cipher
+// Returns the size with its padding: a whole number of blocks of the cipher.
 __forceinline dword padded_size(dword size)
 {
 	return (size + sizeof(s_block8) - 1) & ~(sizeof(s_block8) - 1);
@@ -2674,9 +2631,13 @@ __forceinline dword padded_size(dword size)
 
 // ---- helpers for the search for an address
 
-enum { k_ppp_offers_tag = 'JTEN' };       // of c_stack::ppp_offers
+// Returns true for a hardware address of zeros, which means none.
+__forceinline bool is_empty(const s_mac *mac)
+{
+	return *(dword *)mac == 0 && *(word *)(mac->bytes + 4) == 0;
+}
 
-// gives up the address that was in view and looks for a DHCP server
+// Gives up the address that was found and looks for a DHCP server.
 __forceinline void discover_anew(c_stack *stack)
 {
 	stack->new_address.value = 0;
@@ -2686,9 +2647,9 @@ __forceinline void discover_anew(c_stack *stack)
 
 // ---- helpers for the two sides of the probes
 
-// True if the rate of a sender allows its next packets: their turn comes at the next tick at the latest. Then they can be sent at once, and
-// the caller adds the time that they take. `last_end` is when the packets before them are through; `next` gets the time of their turn, which
-// is that or now, whichever is later. All times are milliseconds as KeTickCount.
+// Returns true if the rate of a sender allows its next packets: their turn comes at the next tick at the latest. Then they can be sent at
+// once, and the caller adds the time that they take. `last_end` is when the packets before them have been sent; `next` gets the time of their
+// turn, which is that or now, whichever is later. All times are milliseconds as KeTickCount.
 __forceinline bool is_turn(const c_stack *stack, dword last_end, dword &next)
 {
 	dword now = KeTickCount;
@@ -2701,7 +2662,7 @@ __forceinline bool is_turn(const c_stack *stack, dword last_end, dword &next)
 
 // ---- helpers for sockets
 
-// the event behind the caller's handle, with a reference; 0 if there is none
+// Returns the event behind the caller's handle, with a reference, or 0 if there is none.
 __forceinline KEVENT *reference_event(HANDLE handle)
 {
 	void *object;
@@ -2710,7 +2671,8 @@ __forceinline KEVENT *reference_event(HANDLE handle)
 	return 0;
 }
 
-// waits for an event at most so long; 0 = no limit. Returns the kernel's status: 0 if the event was set, STATUS_TIMEOUT if the time is over
+// Waits for an event, at most for a number of milliseconds; 0 stands for no limit. Returns the kernel's status: 0 if the event was set,
+// STATUS_TIMEOUT if the time has run out.
 __forceinline NTSTATUS wait_for_event(KEVENT *event, long milliseconds)
 {
 	LARGE_INTEGER time;
@@ -2718,7 +2680,7 @@ __forceinline NTSTATUS wait_for_event(KEVENT *event, long milliseconds)
 	return KeWaitForSingleObject(event, UserRequest, UserMode, 0, milliseconds != 0 ? &time : 0);
 }
 
-// the values with which a stream begins; the rest comes with the connection
+// Sets the values with which a stream begins. The rest comes with the connection.
 __forceinline void begin_stream(c_stack *stack, s_socket *socket)
 {
 	socket->linger_time = stack->parameters.linger_seconds;
@@ -2734,30 +2696,30 @@ __forceinline void begin_stream(c_stack *stack, s_socket *socket)
 
 // ---- helpers for streams
 
-// sequence numbers wrap around, so only their distance tells which one is earlier
-__forceinline bool is_before(dword a, const dword &b)
+// Tell which of two sequence numbers is the earlier one. The numbers wrap around, so only their distance says it.
+__forceinline bool is_before(dword a, dword b)
 {
 	return (long)(a - b) < 0;
 }
 
-__forceinline bool is_after(const dword &a, dword b)
+__forceinline bool is_after(dword a, dword b)
 {
 	return (long)(a - b) > 0;
 }
 
-// the packet that a link in s_socket::sending belongs to; 0 at the end of the list
+// Returns the packet that a link in s_socket::sending belongs to, or 0 at the end of the list.
 __forceinline s_stream_packet *packet_or_none(LIST_ENTRY *entry, const LIST_ENTRY *list)
 {
 	return entry != list ? (s_stream_packet *)PACKET_OF_LINK(entry) : 0;
 }
 
-// the oldest packet that is not confirmed; 0 if there is none
+// Returns the oldest packet that is not confirmed, or 0 if there is none.
 __forceinline s_stream_packet *first_packet(s_socket *socket)
 {
 	return packet_or_none(socket->sending.Flink, &socket->sending);
 }
 
-// both sides have closed: late packets may still come for some time, then the socket goes
+// Sets the time at which a socket goes that both sides have closed: until then late packets may still come. An earlier time stays.
 __forceinline void start_waiting(c_stack *stack, s_socket *socket)
 {
 	dword due = stack->time + SECONDS(stack->parameters.wait_seconds * 2);
@@ -2765,14 +2727,15 @@ __forceinline void start_waiting(c_stack *stack, s_socket *socket)
 		socket->close_time = stack->timer_set_before(&socket->timer, due - stack->time);
 }
 
-// ---- the sizes of the records. They stand here and not behind each record, because the number of declarations in front of a
-// class decides registers in a few functions (docs/STEERED.md, G)
+// ---- the sizes of the records, and the records of console_records.h. They are here at the end, because the number of declarations in front
+// of a class decides registers in a few functions (docs/STEERED.md, G)
 #include "layout_checks.h"
+#include "console_records.h"
 CHECK_SIZE(s_irql, 0x1);
 CHECK_SIZE(s_block8, 0x8);
 CHECK_SIZE(s_overlapped, 0x14);
 CHECK_SIZE(s_buffer, 0x8);
-CHECK_SIZE(s_address, 0x10);
+CHECK_SIZE(s_socket_address, 0x10);
 CHECK_SIZE(s_fd_set, 0x104);
 CHECK_SIZE(s_request, 0x8);
 CHECK_SIZE(s_receive_request, 0x1c);
@@ -2791,12 +2754,10 @@ CHECK_SIZE(c_client, 0x1);
 CHECK_SIZE(s_socket, 0xe8);
 CHECK_SIZE(s_parameters, 0x4c);
 CHECK_SIZE(s_start, 0x28);
-CHECK_SIZE(s_md5, 0x70);
 CHECK_SIZE(s_noise, 0x8);
 CHECK_SIZE(s_received, 0x18);
 CHECK_SIZE(s_segment, 0x18);
 CHECK_SIZE(s_capture, 0x10);
-CHECK_SIZE(s_certificate, 0xc0);
 CHECK_SIZE(s_ip_header, 0x14);
 CHECK_SIZE(s_udp_header, 0x8);
 CHECK_SIZE(s_secure_header, 0xc);

@@ -1,18 +1,17 @@
-// Strings of bytes: comparing without regard to case, strtok, and hand-written functions. More of these are assembly files:
-// memcpy.asm, strchr.asm, strstr.asm, compare_ascii.asm.
+// Strings of bytes: comparing without regard to case, cutting a text into parts (strtok), and, written by hand, copying, comparing and
+// searching. Begin with _strnicmp, and with strncpy for the hand-written functions. The rest of those are assembly files: memcpy.asm,
+// strchr.asm, strstr.asm, compare_ascii.asm.
 // @flags /O1
 #include "crt_lib.h"
 
 extern "C"
 {
-	int __cdecl __ascii_strnicmp(const char *, const char *, size_t);       // compare_ascii.asm
+	int __cdecl __ascii_strnicmp(const char *, const char *, size_t);       // compare_ascii.asm: for the locale "C"
 	int __cdecl __ascii_stricmp(const char *, const char *);
 }
 
-enum { k_set_size = 32 };
-#define IN_SET(set, c) ((set)[(c) >> 3] & (1 << ((c) & 7)))
-
-// Compares at most `count` characters without regard to case: 0 if they are equal, negative if `a` comes first, else positive.
+// Compares at most `count` characters of two strings without regard to case. Returns 0 if they are equal, a negative number if `a` has
+// the smaller character where they first differ, and a positive one if `b` has it.
 // @retail 0x320504
 extern "C" int __cdecl _strnicmp(const char *a, const char *b, size_t count)
 {
@@ -20,43 +19,45 @@ extern "C" int __cdecl _strnicmp(const char *a, const char *b, size_t count)
 	{
 		if (g_character_locale == 0)
 			return __ascii_strnicmp(a, b, count);
-		int x, y;
+		int lower_a, lower_b;
 		do
 		{
-			x = tolower((unsigned char)*a++);
-			y = tolower((unsigned char)*b++);
-		} while (--count && x && x == y);
-		return x - y;
+			lower_a = tolower((unsigned char)*a++);
+			lower_b = tolower((unsigned char)*b++);
+		} while (--count && lower_a && lower_a == lower_b);
+		return lower_a - lower_b;
 	}
 	return 0;
 }
 
-// Compares two strings without regard to case, with the same results as _strnicmp.
+// Compares two strings without regard to case. Returns what _strnicmp returns.
 // @retail 0x3205a1
 extern "C" int __cdecl _stricmp(const char *a, const char *b)
 {
 	if (g_character_locale == 0)
 		return __ascii_stricmp(a, b);
-	int x, y;
+	int lower_a, lower_b;
 	do
 	{
-		x = tolower((unsigned char)*a++);
-		y = tolower((unsigned char)*b++);
-	} while (x && x == y);
-	return x - y;
+		lower_a = tolower((unsigned char)*a++);
+		lower_b = tolower((unsigned char)*b++);
+	} while (lower_a && lower_a == lower_b);
+	return lower_a - lower_b;
 }
 
-// Cuts a text into parts at the characters in `delimiters`: the first call gives the text, the others 0. Returns the next part,
-// or 0 at the end. Each thread has its own place.
+// Cuts a text into parts at the characters in `delimiters`. The first call gives the text, the following ones null: each thread
+// remembers where it goes on. Returns the next part, or null if there is none. The part is not a copy: a 0 is written over the
+// delimiter after it.
 // @retail 0x373202
 extern "C" char *__cdecl strtok(char *text, const char *delimiters)
 {
 	unsigned char *p;
 	const unsigned char *d = (const unsigned char *)delimiters;
 	unsigned char *token;
-	unsigned char set[k_set_size];  // a bit for each character that is a delimiter
+	unsigned char set[k_set_size];  // of the delimiters
 	int i;
 	s_thread_data *thread = _getptd();
+	// a bit for each delimiter
 	for (i = 0; i < k_set_size; i++)
 		set[i] = 0;
 	do
@@ -66,6 +67,7 @@ extern "C" char *__cdecl strtok(char *text, const char *delimiters)
 		p = (unsigned char *)text;
 	else
 		p = thread->next_token;
+	// passes over the delimiters in front of the part, then goes to the one after it
 	while (IN_SET(set, *p) && *p)
 		p++;
 	token = p;
@@ -83,12 +85,12 @@ extern "C" char *__cdecl strtok(char *text, const char *delimiters)
 	return (char *)token;
 }
 
-// ---- written by hand; the arguments are on the stack
+// ---- written by hand
 
-// Copies at most `count` characters and fills the rest up with zeros; there is no 0 at the end if the text is as long as that.
-// Returns `to`. Works on four bytes at a time once `from` is aligned.
+// Copies at most `count` characters and fills the rest up with zeros. There is no 0 at the end if the text has `count` characters or
+// more. Returns `to`. It copies single bytes until `from` is aligned, then four at a time until one of them is the end.
 // @asm 0x3203e0
-extern "C" __declspec(naked) char *__cdecl strncpy(char *, const char *, unsigned int)
+extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, unsigned int count)
 {
 	__asm
 	{
@@ -172,7 +174,10 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *, const char *, unsigne
 		sub ecx, 1
 		je last_bytes
 	copy_words:
-		mov edx, 7efefeffh             // is one of the four bytes zero?
+		// Is one of the four bytes zero? With 7efefeffh added, the lowest byte passes a carry on if it is not zero, and so does each
+		// byte that gets one. The bits 8, 16, 24 and 31 show the carries; strchr.asm tells more. If one is missing there is a zero, or
+		// 80h in the highest byte: so each byte is tested then
+		mov edx, 7efefeffh
 		mov eax, [esi]
 		add edx, eax
 		xor eax, 0ffffffffh
@@ -226,9 +231,10 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *, const char *, unsigne
 	}
 }
 
-// Compares at most `count` characters: -1, 0 or 1.
+// Compares at most `count` characters of two strings. Returns 0 if they are equal, -1 if `a` has the smaller character where they first
+// differ, and 1 if `b` has it.
 // @asm 0x321340
-extern "C" __declspec(naked) int __cdecl strncmp(const char *, const char *, unsigned int)
+extern "C" __declspec(naked) int __cdecl strncmp(const char *a, const char *b, unsigned int count)
 {
 	__asm
 	{
@@ -237,17 +243,17 @@ extern "C" __declspec(naked) int __cdecl strncmp(const char *, const char *, uns
 		push edi
 		push esi
 		push ebx
-		mov ecx, [ebp + 16]
+		mov ecx, [ebp + 16]            // count
 		jecxz finish
 		mov ebx, ecx
-		mov edi, [ebp + 8]
+		mov edi, [ebp + 8]             // a
 		mov esi, edi
 		xor eax, eax
 		repne scasb                    // length of a with its end, at most count
 		neg ecx
 		add ecx, ebx
 		mov edi, esi
-		mov esi, [ebp + 12]
+		mov esi, [ebp + 12]            // b
 		repe cmpsb
 		mov al, [esi - 1]
 		xor ecx, ecx
@@ -267,35 +273,40 @@ extern "C" __declspec(naked) int __cdecl strncmp(const char *, const char *, uns
 	}
 }
 
-// How many characters at the start of `text` belong to `set`. The set becomes a map of 256 bits on the stack.
+// Makes a set of characters from the string `set`, the second argument: puts k_set_size zeros on the stack, a bit for each of the 256
+// characters, and sets the bits of those in the string. The upper bytes of eax are 0 afterward.
+#define MAKE_SET \
+	__asm xor eax, eax \
+	__asm push eax \
+	__asm push eax \
+	__asm push eax \
+	__asm push eax \
+	__asm push eax \
+	__asm push eax \
+	__asm push eax \
+	__asm push eax \
+	__asm mov edx, [ebp + 12] \
+	__asm align 4 \
+	__asm next_in_set: \
+	__asm mov al, [edx] \
+	__asm or al, al \
+	__asm je set_done \
+	__asm add edx, 1 \
+	__asm bts [esp], eax \
+	__asm jmp next_in_set \
+	__asm set_done:
+
+// Returns how many characters at the start of `text` belong to `set`, a string.
 // @asm 0x3218f0
-extern "C" __declspec(naked) unsigned int __cdecl strspn(const char *, const char *)
+extern "C" __declspec(naked) unsigned int __cdecl strspn(const char *text, const char *set)
 {
 	__asm
 	{
 		push ebp
 		mov ebp, esp
 		push esi
-		xor eax, eax
-		push eax
-		push eax
-		push eax
-		push eax
-		push eax
-		push eax
-		push eax
-		push eax
-		mov edx, [ebp + 12]
-		align 4
-	next_in_set:
-		mov al, [edx]
-		or al, al
-		je set_done
-		add edx, 1
-		bts [esp], eax
-		jmp next_in_set
-	set_done:
-		mov esi, [ebp + 8]
+		MAKE_SET
+		mov esi, [ebp + 8]             // text
 		or ecx, -1
 		align 4
 	next:
@@ -308,42 +319,24 @@ extern "C" __declspec(naked) unsigned int __cdecl strspn(const char *, const cha
 		jc next
 	finish:
 		mov eax, ecx
-		add esp, 32
+		add esp, k_set_size
 		pop esi
 		leave
 		ret
 	}
 }
 
-// The first character of `text` that belongs to `set`, 0 if there is none.
+// Returns the address of the first character of `text` that belongs to `set`, or null if there is none.
 // @asm 0x321940
-extern "C" __declspec(naked) char *__cdecl strpbrk(const char *, const char *)
+extern "C" __declspec(naked) char *__cdecl strpbrk(const char *text, const char *set)
 {
 	__asm
 	{
 		push ebp
 		mov ebp, esp
 		push esi
-		xor eax, eax
-		push eax
-		push eax
-		push eax
-		push eax
-		push eax
-		push eax
-		push eax
-		push eax
-		mov edx, [ebp + 12]
-		align 4
-	next_in_set:
-		mov al, [edx]
-		or al, al
-		je set_done
-		add edx, 1
-		bts [esp], eax
-		jmp next_in_set
-	set_done:
-		mov esi, [ebp + 8]
+		MAKE_SET
+		mov esi, [ebp + 8]             // text
 		align 4
 	next:
 		mov al, [esi]
@@ -354,31 +347,32 @@ extern "C" __declspec(naked) char *__cdecl strpbrk(const char *, const char *)
 		jnc next
 		lea eax, [esi - 1]
 	finish:
-		add esp, 32
+		add esp, k_set_size
 		pop esi
 		leave
 		ret
 	}
 }
 
-// The last `c` in the text, 0 if there is none. The 0 at the end can be looked for too.
+// Returns the address of the last `c` in the text, or null if there is none. With 0 for `c` it finds the end. It looks for the end
+// first and goes backward from there.
 // @asm 0x321fa0
-extern "C" __declspec(naked) char *__cdecl strrchr(const char *, int)
+extern "C" __declspec(naked) char *__cdecl strrchr(const char *text, int c)
 {
 	__asm
 	{
 		push ebp
 		mov ebp, esp
 		push edi
-		mov edi, [ebp + 8]
+		mov edi, [ebp + 8]             // text
 		xor eax, eax
 		or ecx, -1
-		repne scasb
+		repne scasb                    // to its end; ecx counts down from -1 meanwhile
 		add ecx, 1
-		neg ecx
+		neg ecx                        // the length with the 0
 		sub edi, 1
-		mov al, [ebp + 12]
-		std
+		mov al, [ebp + 12]             // c
+		std                            // backward
 		repne scasb
 		add edi, 1
 		cmp [edi], al

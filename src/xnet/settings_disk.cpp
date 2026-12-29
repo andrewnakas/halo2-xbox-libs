@@ -4,8 +4,6 @@
 #include "xnet.h"
 #include "layout_checks.h"
 
-#define INVALID_HANDLE_VALUE ((HANDLE)-1)
-
 enum
 {
 	k_sector_data_size = 0x1ec,       // as s_settings
@@ -42,12 +40,13 @@ HANDLE __stdcall open_settings_disk()
 	attributes.RootDirectory = 0;
 	attributes.ObjectName = &name;
 	attributes.Attributes = OBJ_CASE_INSENSITIVE;
-	if (FAILED(NtOpenFile(&disk, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &status, FILE_SHARE_READ | FILE_SHARE_WRITE, FILE_SYNCHRONOUS_IO_ALERT)))
+	if (FAILED(NtOpenFile(&disk, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &status, FILE_SHARE_READ | FILE_SHARE_WRITE,
+		FILE_SYNCHRONOUS_IO_ALERT)))
 		disk = INVALID_HANDLE_VALUE;
 	return disk;
 }
 
-// Closes the disk of open_settings_disk, if it is open. Always true.
+// Closes the disk of open_settings_disk, if it is open. Always returns true.
 // @retail 0x3cf8fc
 long __stdcall close_settings_disk(HANDLE disk)
 {
@@ -82,7 +81,7 @@ done:
 	}
 }
 
-// gives a sector its checksum
+// Gives a sector its checksum.
 __forceinline void set_checksum(s_sector *sector)
 {
 	sector->checksum = 0;
@@ -90,8 +89,8 @@ __forceinline void set_checksum(s_sector *sector)
 }
 
 // Reads the k_sector_data_size bytes of one of the 24 settings sectors; `data` must have room for all of them, since the size in
-// the last parameter does not count. True if that worked. False if there is no sector with this number, the disk is not open or
-// cannot be read, or the sector is damaged or was never written; `data` then stays as it was.
+// the last parameter does not count. Returns 1, or 0 if there is no sector with this number, if the disk is not open or cannot
+// be read, or if the sector is damaged or was never written; `data` then stays as it was.
 // @retail 0x3cf9d6
 long __stdcall read_settings_sector(HANDLE disk, dword index, void *data, dword)
 {
@@ -114,7 +113,7 @@ long __stdcall read_settings_sector(HANDLE disk, dword index, void *data, dword)
 }
 
 // Writes k_sector_data_size bytes into one of the 24 settings sectors, with marks and checksum; the size in the last parameter
-// does not count. False if there is no sector with this number, or the disk is not open or cannot be written.
+// does not count. Returns 1, or 0 if there is no sector with this number, or if the disk is not open or cannot be written.
 // @retail 0x3cfa8d
 long __stdcall write_settings_sector(HANDLE disk, dword index, const void *data, dword)
 {
@@ -137,28 +136,41 @@ long __stdcall write_settings_sector(HANDLE disk, dword index, const void *data,
 	return 1;
 }
 
-// Signs a copy of the network settings with the key of this console and writes it to the disk. True if it worked.
+// Returns the settings disk that the stack has open, or opens it if there is no stack. done_with_settings_disk goes with it.
+__forceinline HANDLE use_settings_disk()
+{
+	return g_network_stack != 0 ? g_network_stack->disk : open_settings_disk();
+}
+
+// Closes the settings disk if use_settings_disk has opened it.
+__forceinline void done_with_settings_disk(HANDLE disk)
+{
+	if (g_network_stack == 0)
+		close_settings_disk(disk);
+}
+
+// Signs a copy of the network settings with the key of this console and writes it to the disk. Returns 1, or 0 if it cannot be written.
 // @retail 0x3cfb30
 long __stdcall save_settings(s_settings *settings)
 {
-	HANDLE disk = g_network_stack != 0 ? g_network_stack->disk : open_settings_disk();
+	HANDLE disk = use_settings_disk();
 	s_settings copy = *settings;
 	copy.magic = k_settings_magic;
 	copy.end_magic = k_settings_end;
 	hmac_digest(&XboxHDKey, k_key_size, &copy.magic, k_signed_size, &copy.magic, sizeof(copy.magic), copy.digest, sizeof(copy.digest));
 	long result = write_settings_sector(disk, 0, &copy, sizeof(copy));
-	if (g_network_stack == 0)
-		close_settings_disk(disk);
+	done_with_settings_disk(disk);
 	return result;
 }
 
-// Reads the network settings from the disk. If their signature is not that of this console, the signed part is replaced by an
-// empty one, and that is saved. Always true, even if the disk can neither be read nor written. Nobody looks whether the read has
-// worked: if it has not, the signature is checked over what the caller has had in `settings`, and `random` keeps those bytes.
+// Reads the network settings from the disk. If their signature is not that of this console, the caller gets empty settings, which
+// are also saved: the signed part is zeros but for its two marks, and field_14 is 0. Only the copy on the disk then has the digest
+// that fits. Always returns true, even if the disk can neither be read nor written. It is not checked whether the read has worked:
+// if it has not, the signature is checked over what the caller has had in `settings`, and `random` keeps those bytes.
 // @retail 0x3cfbdc
 long __stdcall load_settings(s_settings *settings)
 {
-	HANDLE disk = g_network_stack != 0 ? g_network_stack->disk : open_settings_disk();
+	HANDLE disk = use_settings_disk();
 	read_settings_sector(disk, 0, settings, sizeof(*settings));
 	dword magic = k_settings_magic;
 	if (!hmac_is_right(&XboxHDKey, k_key_size, &settings->magic, k_signed_size, &magic, sizeof(magic), settings->digest, sizeof(settings->digest)))
@@ -169,13 +181,13 @@ long __stdcall load_settings(s_settings *settings)
 		settings->end_magic = k_settings_end;
 		save_settings(settings);
 	}
-	if (g_network_stack == 0)
-		close_settings_disk(disk);
+	done_with_settings_disk(disk);
 	return 1;
 }
 
-// Saves the lease and the PPP session, so that the next start can go on with them; without `always` only if they are new.
-// `forget_session` leaves the PPP session out. Always true, also if there is no stack or the disk cannot be written.
+// Saves the lease and the PPP session, so that the next start can use the lease and end the session; without `always` only
+// if they are new. `forget_session` leaves the PPP session out. Always returns true, also if there is no stack or the disk
+// cannot be written.
 // @retail 0x3cfc76
 long __stdcall save_connection(long always, long forget_session)
 {
@@ -194,8 +206,8 @@ long __stdcall save_connection(long always, long forget_session)
 	return 1;
 }
 
-// Takes over the port that the router passes on to this console; 0 stands for the usual one. It is saved on the disk only while
-// the address is a lease and the router is known (set_forwarded_port). Always true.
+// Notes which port the router passes on to this console; 0 stands for the usual one. It is saved on the disk only while
+// the address is a lease and the router is known (set_forwarded_port). Always returns true.
 // @retail 0x3cfce0
 long __stdcall network_set_forwarded_port(word number)
 {

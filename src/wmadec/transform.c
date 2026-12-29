@@ -1,4 +1,5 @@
-// From the spectrum to samples: begin with inverse_transform, at the end.
+// Turns the spectrum of a block into samples: the inverse modified discrete cosine transform (MDCT), and the Fourier transform that it is
+// made of, with SSE and without. Begin with inverse_transform, at the end.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
@@ -6,14 +7,24 @@ double __cdecl sin(double);
 double __cdecl cos(double);
 #pragma intrinsic(sin, cos)
 
-
 #define k_pi 3.141592653589793
 
-// Worded for the compiler: products and differences in parentheses. Without them it sorts sums of products another way.
-#define TIMES(a, b) ((a) * (b))
+// A difference, in parentheses like the products of TIMES. Worded for the compiler, as are the terms that do without: docs/STEERED.md.
 #define MINUS(a, b) ((a) - (b))
 
-// The fast Fourier transform of 2 ^ bits complex numbers, in place. Does without SSE.
+// Exchanges the complex numbers at p and q. Both pointers are at the imaginary part then.
+#define SWAP_COMPLEX \
+	a = *p; \
+	*p = *q; \
+	*q = a; \
+	p++; \
+	q++; \
+	a = *p; \
+	*p = *q; \
+	*q = a;
+
+// Calculates the Fourier transform of 2 ^ bits complex numbers in place, each a real part and then an imaginary part. With n numbers z the
+// result number m is the sum of z[k] * e ^ (-2 * pi * i * k * m / n) over all k. Does without SSE.
 // @retail 0x390ef1
 void __stdcall fourier_transform(float *values, long bits)
 {
@@ -22,25 +33,28 @@ void __stdcall fourier_transform(float *values, long bits)
 	long step = size;
 	long half;
 	double angle = 1.0 / count;
-	float x;
+	float even_sine;
 	float cosine = (float)cos(angle * k_pi);
 	float twice = (float)(sin((float)(angle * -k_pi)) * 2);
 	float sine = twice * 0.5f;
-	float w, y, z;
+	float even_cosine, odd_cosine, odd_sine;
 
-	// each pass takes sums and differences of numbers that lie `half` apart, and turns the differences
+	// Each pass replaces two numbers that lie `half` apart by their sum and their difference, and turns the difference by an angle that
+	// grows from pair to pair. It does two pairs at once, with a sine and a cosine for the first (even) and the second one (odd). For the
+	// next pass all angles are twice as large.
 	while (step > 4)
 	{
 		long i, j;
 
 		half = step >> 1;
-		w = 1.0f;
-		x = 0.0f;
-		y = 1.0f - TIMES(sine, twice);
-		z = TIMES(twice, cosine);
-		sine = z;
-		cosine = y;
-		twice = z + z;
+		even_cosine = 1.0f;
+		even_sine = 0.0f;
+		odd_cosine = 1.0f - TIMES(sine, twice);
+		odd_sine = TIMES(twice, cosine);
+		sine = odd_sine;
+		cosine = odd_cosine;
+		twice = odd_sine + odd_sine;
+		// the first two pairs: the angle of the first one is 0
 		for (i = 0; i < size; i += step)
 		{
 			float *p = &values[i], *q = &values[i + half];
@@ -62,17 +76,17 @@ void __stdcall fourier_transform(float *values, long bits)
 			q++;
 			b = MINUS(*p, *q);
 			*p += *q;
-			q[-1] = TIMES(a, y) - TIMES(b, z);
-			q[0] = TIMES(a, z) + TIMES(b, y);
+			q[-1] = TIMES(a, odd_cosine) - TIMES(b, odd_sine);
+			q[0] = TIMES(a, odd_sine) + TIMES(b, odd_cosine);
 		}
 		for (j = 4; j < half; j += 4)
 		{
 			long i;
 
-			w -= TIMES(twice, z);
-			x += TIMES(twice, y);
-			y -= TIMES(twice, x);
-			z += TIMES(twice, w);
+			even_cosine -= TIMES(twice, odd_sine);
+			even_sine += TIMES(twice, odd_cosine);
+			odd_cosine -= TIMES(twice, even_sine);
+			odd_sine += TIMES(twice, even_cosine);
 			for (i = j; i <= size; i += step)
 			{
 				float *p = &values[i], *q = &values[i + half];
@@ -84,8 +98,8 @@ void __stdcall fourier_transform(float *values, long bits)
 				q++;
 				b = MINUS(*p, *q);
 				*p += *q;
-				q[-1] = TIMES(a, w) - TIMES(b, x);
-				q[0] = TIMES(a, x) + TIMES(b, w);
+				q[-1] = TIMES(a, even_cosine) - TIMES(b, even_sine);
+				q[0] = TIMES(a, even_sine) + TIMES(b, even_cosine);
 				p++;
 				q++;
 				a = MINUS(*p, *q);
@@ -94,13 +108,13 @@ void __stdcall fourier_transform(float *values, long bits)
 				q++;
 				b = MINUS(*p, *q);
 				*p += *q;
-				q[-1] = TIMES(a, y) - TIMES(b, z);
-				q[0] = TIMES(a, z) + TIMES(b, y);
+				q[-1] = TIMES(a, odd_cosine) - TIMES(b, odd_sine);
+				q[0] = TIMES(a, odd_sine) + TIMES(b, odd_cosine);
 			}
 		}
 		step = half;
 	}
-	// the last pass turns nothing
+	// the last pass is for neighbors and turns nothing
 	if (step > 2)
 	{
 		long i;
@@ -120,7 +134,8 @@ void __stdcall fourier_transform(float *values, long bits)
 			*q = a;
 		}
 	}
-	// puts the numbers in order: each goes to the place whose number has the same bits backwards
+	// Puts the numbers in order: each goes to the place whose number has the same bits backward. i and j count floats: j / 2 is i / 2
+	// backward. Each round does four numbers: i / 2, whose lowest and highest bit are 0, and those that have one of these bits or both.
 	if (size > 4)
 	{
 		long middle = count / 2;
@@ -135,35 +150,14 @@ void __stdcall fourier_transform(float *values, long bits)
 			{
 				p = &values[i];
 				q = &values[j];
-				a = *p;
-				*p = *q;
-				*q = a;
-				p++;
-				q++;
-				a = *p;
-				*p = *q;
-				*q = a;
+				SWAP_COMPLEX
 				p += count + 1;
 				q += count + 1;
-				a = *p;
-				*p = *q;
-				*q = a;
-				p++;
-				q++;
-				a = *p;
-				*p = *q;
-				*q = a;
+				SWAP_COMPLEX
 			}
 			p = &values[i + 2];
 			q = &values[j + count];
-			a = *p;
-			*p = *q;
-			*q = a;
-			p++;
-			q++;
-			a = *p;
-			*p = *q;
-			*q = a;
+			SWAP_COMPLEX
 			k = middle;
 			while (k <= j)
 			{
@@ -175,8 +169,9 @@ void __stdcall fourier_transform(float *values, long bits)
 	}
 }
 
-// The same for memory at a multiple of 16 bytes, two complex numbers at a time; other memory goes to fourier_transform. The sines
-// and cosines come from one angle by doubling it.
+// Calculates the same as fourier_transform with SSE, two complex numbers at a time. `values` must be at a multiple of 16 bytes; if
+// not it calls fourier_transform. As in the original two complex numbers (bits = 1) at such a place stay as they are, which is not
+// their transform; no stream brings that about, because even the smallest block has 64 of them.
 // @asm 0x3911d1
 // @retail 0x3911d1
 void __stdcall fourier_transform_sse(float *values, long bits)
@@ -212,8 +207,9 @@ aligned:
 		fadd st(0), st
 		sub esp, 0x10
 		mov dword ptr [esp + 8], 0
+		// The passes are those of fourier_transform. edi = the size of all numbers, ecx = `step` and edx = `half` there, in floats.
 pass:
-		// st(0) = twice the sine, st(1) = the sine, st(2) = the cosine
+		// st(0) = twice the sine, st(1) = the sine, st(2) = the cosine; first the angle is doubled
 		fld st(0)
 		fmulp st(2), st
 		fmulp st(2), st
@@ -226,6 +222,7 @@ pass:
 		fstp dword ptr [esp + 0xc]
 		fld st(2)
 		fstp dword ptr [esp + 4]
+		// xmm7 = the cosines of the first and the second number, then their sines; xmm6 = the factors that move these on by one step
 		mov dword ptr [esp], 0x3f800000
 		movups xmm7, [esp]
 		mov dword ptr [esp], 0
@@ -242,6 +239,7 @@ pass:
 		shufps xmm4, xmm7, 0xdf
 		shufps xmm4, xmm4, 0xca
 		xorps xmm5, xmm5
+		// the first two numbers of each step: only the second one is turned
 first:
 		movaps xmm0, [esi + eax * 4]
 		movaps xmm1, [esi + edx * 4]
@@ -265,6 +263,7 @@ first:
 		sar edx, 1
 		cmp eax, edx
 		jge halve
+		// the next two numbers: new angles, then the same turn in each step
 group:
 		mov ebx, eax
 		add edx, eax
@@ -313,7 +312,7 @@ halve:
 		add esp, 0x10
 		cmp ecx, 2
 		jle reorder
-		// the last pass: neighbours
+		// the last pass, for neighbors
 		xor eax, eax
 last:
 		movaps xmm0, [esi + eax * 4]
@@ -328,6 +327,7 @@ last:
 		add eax, 4
 		cmp eax, edi
 		jl last
+		// Puts the numbers in order, as in fourier_transform. eax and ecx are i and j there, so ecx / 2 is eax / 2 with its bits backward.
 reorder:
 		cmp edi, 4
 		jle done
@@ -367,27 +367,38 @@ done:
 	}
 }
 
-// Turns the spectrum of a block into its samples, in place: the inverse MDCT, by way of a Fourier transform of half as many
-// complex numbers. The results are as many as the lines; the functions in output.c run through them forth and back to get twice
-// as many. `out`, which may be null, gets 0. Returns 0.
+// The next angle of the first turn in inverse_transform: the next sine and cosine come from the two before them (see s_oscillator).
+#define ADVANCE_ANGLE \
+	next_cosine = old_cosine - (float)(twice * sine); \
+	next_sine = old_sine + (float)(twice * cosine); \
+	old_cosine = cosine; \
+	cosine = next_cosine; \
+	old_sine = sine; \
+	sine = next_sine;
+
+// Turns the spectrum of a block into its samples, in place, with a Fourier transform of half as many complex numbers. From N lines X come
+// 2N samples: number n is -scale * the sum of X[k] * cos(pi / N * (n + 1/2 + N / 2) * (k + 1/2)) over all k. Each value stands for two of
+// them, so only N are kept; s_channel (wmadec_lib.h) says how the functions in output.c read them. `out`, which may be null, gets 0.
+// Returns 0.
 // @retail 0x3913cd
 long __stdcall inverse_transform(s_codec *codec, float *values, float scale, long *out)
 {
 	long count = codec->block_samples;
 	long half = count / 2;
-	long bits, quarter, i;
+	long bits, i;
 	const float *table;
 	double gain;
-	float *first, *last, *middle;
+	float *first, *last;
+	float *saved_odd;                             // where a line from the front waits for the second loop
 	float a, b, c, d, cosine, sine, old_cosine, old_sine, twice, next_cosine, next_sine;
-	float outer_cosine, outer_sine;
+	float old_cosine_2, old_sine_2;               // for the second turn
 
 	GET_LOG(bits, count);
 	gain = scale;
 	cosine = (float)gain;
 	first = values;
 	last = &values[count - 1];
-	middle = &values[count - 1];
+	saved_odd = &values[count - 1];
 	if (count >= 64 && count <= 2048)
 	{
 		table = g_sines_by_size[count >> 7];
@@ -396,8 +407,8 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 		sine = (float)(-scale * table[_sin_1]);
 		old_cosine = (float)(scale * table[_cos_3]);
 		old_sine = (float)(scale * table[_sin_3]);
-		outer_cosine = table[_cos_4];
-		outer_sine = table[_sin_4];
+		old_cosine_2 = table[_cos_4];
+		old_sine_2 = table[_sin_4];
 		twice = -table[_twice_sin_4];
 	}
 	else
@@ -413,27 +424,23 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 		old_sine = (float)(sin(angle) * gain);
 		angle = (float)(period * -k_pi);
 		twice = (float)(sin(angle) * 2);
-		outer_cosine = (float)cos(angle);
-		outer_sine = (float)(twice * -0.5f);
+		old_cosine_2 = (float)cos(angle);
+		old_sine_2 = (float)(twice * -0.5f);
 	}
-	// Pairs of values, one from the front and one from the back, become complex numbers and are turned by an angle that grows from
-	// pair to pair. The oscillator for the angles also brings in `scale`.
+	// The first turn. Complex number i is made of the lines 2i and count - 1 - 2i and turned by an angle that grows with i. The sines and
+	// cosines are already multiplied by `scale`. The first loop does the front half. To make room for number i it moves line 2i + 1 to the
+	// place where line count - 1 - 2i has just been read. The second loop finds it there, right beside the other line that it needs.
 	for (i = 0; i < half / 2; i++)
 	{
 		b = *last;
-		*middle = first[1];
+		*saved_odd = first[1];
 		a = first[0];
-		middle -= 2;
+		saved_odd -= 2;
 		last -= 2;
 		first[0] = (float)(a * cosine) - (float)(b * sine);
 		first[1] = (float)(a * sine) + (float)(b * cosine);
 		first += 2;
-		next_cosine = old_cosine - (float)(twice * sine);
-		next_sine = old_sine + (float)(twice * cosine);
-		old_cosine = cosine;
-		cosine = next_cosine;
-		old_sine = sine;
-		sine = next_sine;
+		ADVANCE_ANGLE
 	}
 	for (i = 0; i < half / 2; i++)
 	{
@@ -442,15 +449,11 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 		first[0] = (float)(a * cosine) - (float)(b * sine);
 		first[1] = (float)(b * cosine) + a * sine;
 		first += 2;
-		next_cosine = old_cosine - (float)(twice * sine);
-		next_sine = old_sine + (float)(twice * cosine);
-		old_cosine = cosine;
-		cosine = next_cosine;
-		old_sine = sine;
-		sine = next_sine;
+		ADVANCE_ANGLE
 	}
 	codec->fourier_transform(values, bits - 1);
-	// the results are turned once more and put in order, from both ends to the middle
+	// The second turn, which also puts the results in order, from both ends to the middle. The number at the front has the parts a and c, the
+	// one at the back d and b, the real part first.
 	cosine = 1.0f;
 	sine = 0.0f;
 	first = values;
@@ -463,10 +466,10 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 		b = last[1];
 		first[0] = (float)(a * cosine) - (float)(c * sine);
 		last[1] = (float)((float)(-sine) * a) - (float)(c * cosine);
-		next_cosine = outer_cosine - (float)(twice * sine);
-		next_sine = outer_sine + (float)(twice * cosine);
-		outer_cosine = cosine;
-		outer_sine = sine;
+		next_cosine = old_cosine_2 - (float)(twice * sine);
+		next_sine = old_sine_2 + (float)(twice * cosine);
+		old_cosine_2 = cosine;
+		old_sine_2 = sine;
 		cosine = next_cosine;
 		sine = next_sine;
 		first[1] = (float)(d * cosine) + (float)(b * sine);

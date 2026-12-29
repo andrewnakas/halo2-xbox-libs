@@ -1,34 +1,83 @@
-// Turning the texture stage states into a program of the color combiners. Each stage becomes one combiner, which has a half for the color and one
-// for alpha and makes A * B + C * D out of four inputs.
+// Turning the texture stage states into a program of the color combiners: d3d_send_combiners. Each stage becomes one combiner, which has a half for
+// the color and one for alpha and makes A * B + C * D out of four inputs. d3d_combiner_input makes the byte for each input.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include "layout_checks.h"
 
-dword __stdcall d3d_combiner_input(dword place, dword flags, dword argument);
+// what the chip can put into a combiner
+#define k_register_constant 1                   // the texture factor
+#define k_register_diffuse 4
+#define k_register_specular 5
+#define k_register_texture 8                    // and the stage
+#define k_register_current 12
+#define k_register_temporary 13
+#define k_no_texture 0xffffffff
 
-struct s_combiners           // what goes into the push buffer: four groups of eight values with their method in front
+// Turns an argument of a texture stage into an input of the combiners, a byte that is shifted to its place. `place` and `flags` are explained at
+// k_input_a in d3d8_lib.h. If the argument is a texture and none is set, the highest byte of the result is k_missing_texture, which
+// d3d_send_combiners looks for.
+// @retail 0x403360
+dword __stdcall d3d_combiner_input(dword place, dword flags, dword argument)
 {
-	dword color_inputs_method;
-	dword color_inputs[8];
-	dword color_outputs_method;
-	dword color_outputs[8];
-	dword alpha_inputs_method;
-	dword alpha_inputs[8];
-	dword alpha_outputs_method;
-	dword alpha_outputs[8];
+	dword input;
+	switch (argument & k_argument_kind)
+	{
+	case _argument_texture:
+	{
+		dword stage = flags & k_stage_number;
+		if (g_device.textures[stage] == 0)
+			input = k_no_texture;
+		else
+			input = stage + k_register_texture;
+		break;
+	}
+	case _argument_factor:
+		input = k_register_constant;
+		break;
+	case _argument_specular:
+		input = k_register_specular;
+		*(volatile dword *)&g_device.flags |= k_device_stages_use_specular;      // volatile only for the compiler
+		break;
+	case _argument_temporary:
+		input = k_register_temporary;
+		break;
+	case _argument_current:
+		input = k_register_current;
+		if (!(flags & k_first_stage))      // the first stage has no result before it, it gets the diffuse color
+			break;
+		// falls through to the next case
+	case _argument_diffuse:
+		input = k_register_diffuse;
+		break;
+	default:
+		NOT_REACHED;
+	}
+	// alpha instead of the color: k_input_alpha, k_alpha_half and k_argument_alpha are the same bit
+	dword mapping = (place | flags | argument) >> 1 & 0x10;
+	mapping |= ((place ^ argument) & k_input_complement) << 1;     // 1 - x; twice is nothing
+	mapping |= place & k_input_signed;                             // 2 * x - 1
+	return (mapping | input) << (place >> 13 & 0x78);            // the number of the input, bits 16 and 17 of `place`, times 8: D is the lowest byte
+}
+
+#define k_combiner_count 8                      // that the chip has; the program uses one for each stage
+
+struct s_combiners           // what goes into the push buffer: four commands with a value for each combiner
+{
+	dword color_inputs_header;
+	dword color_inputs[k_combiner_count];
+	dword color_outputs_header;
+	dword color_outputs[k_combiner_count];
+	dword alpha_inputs_header;
+	dword alpha_inputs[k_combiner_count];
+	dword alpha_outputs_header;
+	dword alpha_outputs[k_combiner_count];
 };
 CHECK_SIZE(s_combiners, 0x90);
 
-// the place of an input, for d3d_combiner_input, and how it is read
-#define A 0x30000
-#define B 0x20000
-#define C 0x10000
-#define D 0
-#define k_complement 0x10
-#define ALPHA 0x20
-#define k_signed 0x40
+#define k_group_dwords (1 + k_combiner_count)   // a group in s_combiners: the header of the command and its values
 
-// inputs that are numbers: nothing, read as 1 - x or 2 * x - 1
+// finished inputs. A can be the diffuse color or the result so far, with k_a_alpha its alpha. The others are constants: an input that is 0, read as 1
+// - x, is 1, and read as 2 * x - 1 it is -1
 #define k_a_diffuse 0x4000000
 #define k_a_current 0xc000000
 #define k_a_alpha 0x10000000
@@ -45,14 +94,18 @@ CHECK_SIZE(s_combiners, 0x90);
 #define k_output_four_times 0x20000
 #define k_output_dot_product 0x820000           // shifted right by 4: the output is that of A * B, a dot product, and goes to alpha as well
 
-// `flags`: the number of the stage and
-#define k_first_stage 0x10
-#define k_alpha_half 0x20
-#define k_alpha_group 0x48                      // the distance from the values for the color to those for alpha
-#define k_last_half 0x80
+// more bits of `flags`, besides those that d3d_combiner_input looks at
+#define k_alpha_group (2 * k_group_dwords * sizeof(dword))      // the distance in bytes from the values for the color to those for alpha: 0x48
+#define k_last_half 0x80                        // the stage is complete after this half
 
-// Turns the texture stage states into a program of the color combiners and sends it, if there is no pixel shader. Returns
-// `changed` with the bits of what has to be sent because of that; with a pixel shader it does nothing and returns `changed` as it is.
+// Turns the texture stage states into a program of the color combiners and sends it. If the new program or the one before has a bump operation, the
+// textures and their programs have to be sent again too: returns `changed` with the bits for these. With a pixel shader it does nothing and returns
+// `changed` as it is.
+//
+// The outer loop goes from stage to stage until one has no color operation. The inner loop runs twice for each: for the color, then for alpha. Its
+// switch turns the operation into the four inputs of the combiner and says where the result goes; behind it both are stored. A dot product needs
+// only one pass, because the chip puts its result into alpha as well; so does a first stage without an operation, which passes the diffuse color on.
+// At `finish` the combiners that are not used are cleared and everything goes into the push buffer.
 // @retail 0x403400
 dword __stdcall d3d_send_combiners(s_device *device, dword changed)
 {
@@ -62,9 +115,10 @@ dword __stdcall d3d_send_combiners(s_device *device, dword changed)
 	device->flags &= ~(k_device_bump_stages | k_device_stages_use_specular);
 	dword first = 0;
 	if (g_render_states[_rs_point_sprite] != 0)
-		first = 3;      // a point sprite has only the last stage
+		first = k_stage_count - 1;      // a point sprite has only the last stage
 	s_combiners combiners;
-	dword *out = combiners.color_inputs;
+	// the color input of the current combiner. Its output and its two values for alpha stand in the next groups, each k_group_dwords further on
+	dword *color_input = combiners.color_inputs;
 	dword stage = first;
 	dword flags = first | k_first_stage;
 	const dword *states = g_stage_states[first];
@@ -78,21 +132,21 @@ dword __stdcall d3d_send_combiners(s_device *device, dword changed)
 		for (;;)
 		{
 			dword output = usual_output;
-			dword input, more, part;
+			dword input, blend_argument, place, part;
 			switch (operation)
 			{
 			case _op_disable:
 				if (flags & k_first_stage)
 				{
 					dword alpha = flags & k_alpha_half;
-					input = alpha << 23 | k_a_diffuse | k_b_one;
+					input = alpha << 23 | k_a_diffuse | k_b_one;      // in the half for alpha that sets k_a_alpha
 					if (alpha == 0)
 					{
-						out[0] = input;      // the groups are nine dwords apart
-						out[9] = output;
-						out[18] = input | k_a_alpha;
-						out[27] = output;
-						out++;
+						color_input[0] = input;
+						color_input[k_group_dwords] = output;
+						color_input[2 * k_group_dwords] = input | k_a_alpha;
+						color_input[3 * k_group_dwords] = output;
+						color_input++;
 						stage++;
 						goto finish;
 					}
@@ -104,116 +158,120 @@ dword __stdcall d3d_send_combiners(s_device *device, dword changed)
 				}
 				break;
 			case _op_argument_1:
-				input = d3d_combiner_input(A, flags, argument1) | k_b_one;
+				input = d3d_combiner_input(k_input_a, flags, argument1) | k_b_one;
 				break;
 			case _op_argument_2:
-				input = d3d_combiner_input(D, flags, argument2) | k_c_one;
+				input = d3d_combiner_input(k_input_d, flags, argument2) | k_c_one;
 				break;
 			case _op_modulate_4x:
 				output |= k_output_four_times;
 				goto modulate;
 			case _op_modulate_2x:
 				output |= k_output_twice;
+				// falls through to the next case
 			case _op_modulate:
 modulate:
-				part = d3d_combiner_input(A, flags, argument1);
-				input = part | d3d_combiner_input(B, flags, argument2);
+				part = d3d_combiner_input(k_input_a, flags, argument1);
+				input = part | d3d_combiner_input(k_input_b, flags, argument2);
 				break;
 			case _op_add_signed_2x:
 				output |= k_output_twice | k_output_minus_half;
+				// falls through to the next case
 			case _op_add_signed:
 				output |= k_output_minus_half;
+				// falls through to the next case
 			case _op_add:
-				part = d3d_combiner_input(A, flags, argument1) | k_b_one | k_c_one;
-				input = part | d3d_combiner_input(D, flags, argument2);
+				part = d3d_combiner_input(k_input_a, flags, argument1) | k_b_one | k_c_one;
+				input = part | d3d_combiner_input(k_input_d, flags, argument2);
 				break;
 			case _op_subtract:
-				part = d3d_combiner_input(A, flags, argument1) | k_b_one | k_c_minus_one;
-				input = part | d3d_combiner_input(D, flags, argument2);
+				part = d3d_combiner_input(k_input_a, flags, argument1) | k_b_one | k_c_minus_one;
+				input = part | d3d_combiner_input(k_input_d, flags, argument2);
 				break;
 			case _op_add_smooth:
-				part = d3d_combiner_input(A, flags, argument1) | k_b_one;
-				part |= d3d_combiner_input(C | k_complement, flags, argument1);
-				input = part | d3d_combiner_input(D, flags, argument2);
+				part = d3d_combiner_input(k_input_a, flags, argument1) | k_b_one;
+				part |= d3d_combiner_input(k_input_c | k_input_complement, flags, argument1);
+				input = part | d3d_combiner_input(k_input_d, flags, argument2);
 				break;
 			case _op_blend_diffuse_alpha:
 			case _op_blend_current_alpha:
 			case _op_blend_texture_alpha:
 			case _op_blend_factor_alpha:
-				more = operation - _op_blend_diffuse_alpha;      // _argument_diffuse, _argument_current, _argument_texture, _argument_factor
-				part = d3d_combiner_input(A, flags, argument1);
-				part |= d3d_combiner_input(B | ALPHA, flags, more);
-				part |= d3d_combiner_input(C | ALPHA | k_complement, flags, more);
-				input = part | d3d_combiner_input(D, flags, argument2);
+				blend_argument = operation - _op_blend_diffuse_alpha;      // the operations are in the order of _argument_diffuse and the three after it
+				part = d3d_combiner_input(k_input_a, flags, argument1);
+				part |= d3d_combiner_input(k_input_b | k_input_alpha, flags, blend_argument);
+				part |= d3d_combiner_input(k_input_c | k_input_alpha | k_input_complement, flags, blend_argument);
+				input = part | d3d_combiner_input(k_input_d, flags, argument2);
 				break;
 			case _op_blend_texture_alpha_premultiplied:
-				part = d3d_combiner_input(A, flags, argument1) | k_b_one;
-				part |= d3d_combiner_input(C | ALPHA | k_complement, flags, _argument_texture);
-				input = part | d3d_combiner_input(D, flags, argument2);
+				part = d3d_combiner_input(k_input_a, flags, argument1) | k_b_one;
+				part |= d3d_combiner_input(k_input_c | k_input_alpha | k_input_complement, flags, _argument_texture);
+				input = part | d3d_combiner_input(k_input_d, flags, argument2);
 				break;
 			case _op_premodulate:
 				if (flags & k_first_stage)
 				{
-					part = d3d_combiner_input(A, flags, argument1);
-					part |= d3d_combiner_input(B, flags, _argument_texture);
+					part = d3d_combiner_input(k_input_a, flags, argument1);
+					part |= d3d_combiner_input(k_input_b, flags, _argument_texture);
 				}
 				else
 				{
-					part = d3d_combiner_input(A, flags, argument1);
+					part = d3d_combiner_input(k_input_a, flags, argument1);
 					part |= k_b_one;
 				}
 				input = part;
 				break;
 			case _op_modulate_alpha_add_color:
-				part = d3d_combiner_input(A, flags, argument1) | k_b_one;
-				part |= d3d_combiner_input(C | ALPHA, flags, argument1);
-				input = part | d3d_combiner_input(D, flags, argument2);
+				part = d3d_combiner_input(k_input_a, flags, argument1) | k_b_one;
+				part |= d3d_combiner_input(k_input_c | k_input_alpha, flags, argument1);
+				input = part | d3d_combiner_input(k_input_d, flags, argument2);
 				break;
 			case _op_modulate_color_add_alpha:
-				more = A;
+				place = k_input_a;
 				goto add_alpha;
 			case _op_modulate_inverse_alpha_add_color:
-				part = d3d_combiner_input(A, flags, argument1) | k_b_one;
-				part |= d3d_combiner_input(C | ALPHA | k_complement, flags, argument1);
-				input = part | d3d_combiner_input(D, flags, argument2);
+				part = d3d_combiner_input(k_input_a, flags, argument1) | k_b_one;
+				part |= d3d_combiner_input(k_input_c | k_input_alpha | k_input_complement, flags, argument1);
+				input = part | d3d_combiner_input(k_input_d, flags, argument2);
 				break;
 			case _op_modulate_inverse_color_add_alpha:
-				more = A | k_complement;
+				place = k_input_a | k_input_complement;
 add_alpha:
-				part = d3d_combiner_input(more, flags, argument1);
-				part |= d3d_combiner_input(B, flags, argument2);
-				input = part | d3d_combiner_input(C | ALPHA, flags, argument1) | k_d_one;
+				part = d3d_combiner_input(place, flags, argument1);
+				part |= d3d_combiner_input(k_input_b, flags, argument2);
+				input = part | d3d_combiner_input(k_input_c | k_input_alpha, flags, argument1) | k_d_one;
 				break;
 			case _op_bump:
 			case _op_bump_luminance:
-				input = d3d_combiner_input(A, flags, _argument_current) | k_b_one;
+				input = d3d_combiner_input(k_input_a, flags, _argument_current) | k_b_one;
 				device->flags |= k_device_bump_stages;
 				break;
 			case _op_dot_product:
-				part = d3d_combiner_input(A | k_signed, flags, argument1);
-				input = part | d3d_combiner_input(B | k_signed, flags, argument2);
+				part = d3d_combiner_input(k_input_a | k_input_signed, flags, argument1);
+				input = part | d3d_combiner_input(k_input_b | k_input_signed, flags, argument2);
 				output = (usual_output | k_output_dot_product) >> 4;
-				out[18] = 0;
-				out[27] = 0;
+				color_input[2 * k_group_dwords] = 0;
+				color_input[3 * k_group_dwords] = 0;
 				flags |= k_last_half;
 				break;
 			case _op_multiply_add:
-				part = d3d_combiner_input(A, flags, argument0) | k_b_one;
-				part |= d3d_combiner_input(C, flags, argument1);
-				input = part | d3d_combiner_input(D, flags, argument2);
+				part = d3d_combiner_input(k_input_a, flags, argument0) | k_b_one;
+				part |= d3d_combiner_input(k_input_c, flags, argument1);
+				input = part | d3d_combiner_input(k_input_d, flags, argument2);
 				break;
 			case _op_interpolate:
 				{
-				dword sum = d3d_combiner_input(A, flags, argument0);
-				sum |= d3d_combiner_input(B, flags, argument1);
-				sum |= d3d_combiner_input(C | k_complement, flags, argument0);
-				input = sum | d3d_combiner_input(D, flags, argument2);
+				dword first_three = d3d_combiner_input(k_input_a, flags, argument0);      // not `part`, only for the compiler
+				first_three |= d3d_combiner_input(k_input_b, flags, argument1);
+				first_three |= d3d_combiner_input(k_input_c | k_input_complement, flags, argument0);
+				input = first_three | d3d_combiner_input(k_input_d, flags, argument2);
 				}
 				break;
 			default:
-				__assume(0);
+				NOT_REACHED;
 			}
-			if ((input & 0xff000000) == 0xff000000)      // a texture that is not set: the color goes on as it came
+			// a texture that is not set: the diffuse color, or the result so far, goes on instead; `output` still counts
+			if ((input & k_missing_texture) == k_missing_texture)
 			{
 				if (flags & k_first_stage)
 					input = k_a_diffuse | k_b_one;
@@ -221,9 +279,10 @@ add_alpha:
 					input = k_a_current | k_b_one;
 				input |= flags & k_alpha_half ? k_a_alpha : 0;
 			}
+			// store it; after the color the same for alpha
 			dword group = flags & k_alpha_group;
-			*(dword *)((byte *)out + group) = input;
-			*(dword *)((byte *)out + group + 36) = output;
+			*(dword *)((byte *)color_input + group) = input;
+			*(dword *)((byte *)color_input + group + k_group_dwords * 4) = output;
 			if (flags & k_last_half)
 				break;
 			flags |= k_last_half | k_alpha_group | k_alpha_half;
@@ -232,9 +291,9 @@ add_alpha:
 			argument2 = states[_ts_alpha_argument_2];
 			operation = states[_ts_alpha_operation];
 		}
-		out++;
+		color_input++;
 		stage++;
-		if (stage == 4)
+		if (stage == k_stage_count)
 			break;
 		states = g_stage_states[stage];
 		operation = states[_ts_color_operation];
@@ -243,24 +302,25 @@ add_alpha:
 	while (operation != _op_disable);
 finish:
 	dword count = stage - first;
-	dword i = 8 - count;
+	dword i = k_combiner_count - count;
 	do
 	{
-		out[0] = 0;
-		out[9] = 0;
-		out[18] = 0;
-		out[27] = 0;
-		out++;
+		color_input[0] = 0;
+		color_input[k_group_dwords] = 0;
+		color_input[2 * k_group_dwords] = 0;
+		color_input[3 * k_group_dwords] = 0;
+		color_input++;
 	}
 	while (--i != 0);
-	combiners.color_inputs_method = METHOD(8, NV097_SET_COMBINER_COLOR_ICW);
-	combiners.color_outputs_method = METHOD(8, NV097_SET_COMBINER_COLOR_OCW);
-	combiners.alpha_inputs_method = METHOD(8, NV097_SET_COMBINER_ALPHA_ICW);
-	combiners.alpha_outputs_method = METHOD(8, NV097_SET_COMBINER_ALPHA_OCW);
+	combiners.color_inputs_header = METHOD(k_combiner_count, NV097_SET_COMBINER_COLOR_ICW);
+	combiners.color_outputs_header = METHOD(k_combiner_count, NV097_SET_COMBINER_COLOR_OCW);
+	combiners.alpha_inputs_header = METHOD(k_combiner_count, NV097_SET_COMBINER_ALPHA_ICW);
+	combiners.alpha_outputs_header = METHOD(k_combiner_count, NV097_SET_COMBINER_ALPHA_OCW);
 	push_dword *start = begin_push(device);
 	push_1(start, METHOD(1, NV097_SET_COMBINER_CONTROL), count);
 	memcpy((dword *)start + 2, &combiners, sizeof(combiners));
-	push_dword *push = start + 38;
+	push_dword *push = start + 2 + sizeof(combiners) / 4;
+	// if the title has not switched the specular color on, the chip calculates it only for a stage that uses it
 	if (((device->flags ^ old_flags) & k_device_stages_use_specular) && g_render_states[_rs_specular] == 0)
 	{
 		push_1(push, METHOD(1, NV097_SET_SPECULAR_ENABLE), device->flags >> 6 & 1);      // k_device_stages_use_specular

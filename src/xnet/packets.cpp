@@ -1,12 +1,12 @@
 // Packets: making and freeing them, where their parts lie, lists of packets, and the attributes that messages are made of. Begin
-// with packet_allocate; how a protected packet is built stands above s_packet in xnet.h.
+// with packet_allocate; the comment above s_packet in xnet.h shows how a protected packet is built.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
 enum { k_front_size = 24 };       // room in front of the IP header: for Ethernet and PPP, or for the next hop while the packet is queued
 
-// the place behind the IP header and its options
-__forceinline byte *behind_ip_header(const s_packet *packet)
+// Returns the place after the IP header and its options.
+__forceinline byte *after_ip_header(const s_packet *packet)
 {
 	return packet->data + PACKET_OPTIONS_SIZE(packet->flags) + sizeof(s_ip_header);
 }
@@ -18,6 +18,7 @@ __forceinline byte *behind_ip_header(const s_packet *packet)
 // @retail 0x3d0732
 s_packet *c_stack::packet_allocate(dword tag, dword flags, dword size, dword clear_size, dword header, packet_callback release)
 {
+	// what lies in front of the packet
 	dword type = flags & k_packet_type;
 	dword total = header;
 	if (total == 0)
@@ -27,6 +28,7 @@ s_packet *c_stack::packet_allocate(dword tag, dword flags, dword size, dword cle
 	if (type >= k_packet_ip)
 	{
 		total += sizeof(s_ip_header);
+		// a protected packet: the padding, the fields that do not fit into it, the clear part
 		if (type >= k_packet_message)
 		{
 			dword padding = padded_size(size) - size;
@@ -35,11 +37,11 @@ s_packet *c_stack::packet_allocate(dword tag, dword flags, dword size, dword cle
 			size += padding;
 			if (type > k_packet_message)
 			{
-				dword more = PACKET_PORT_SIZE(flags) * 2;
+				dword fields_size = PACKET_PORT_SIZE(flags) * 2;    // the ports, and what is sent of a TCP header
 				if (type == k_packet_secure_tcp)
-					more += k_tcp_fields_sent;
-				if (more > padding)
-					total += more - padding;
+					fields_size += k_tcp_fields_sent;
+				if (fields_size > padding)
+					total += fields_size - padding;
 				if (type == k_packet_secure_split && clear_size > 0)
 				{
 					total += clear_size;
@@ -58,6 +60,7 @@ s_packet *c_stack::packet_allocate(dword tag, dword flags, dword size, dword cle
 			total += sizeof(s_tcp_header);
 	}
 	total += size;
+	// the memory and the head
 	s_packet *packet = (s_packet *)((flags & k_packet_from_heap) ? heap_allocate(total, tag) : ExAllocatePoolWithTag(total, tag));
 	if (packet != 0)
 	{
@@ -83,7 +86,7 @@ void c_stack::packet_free(s_packet *packet)
 		ExFreePool(packet);
 }
 
-// Lets go of a packet that a socket does not need any more: frees it at once, or, if it is still on its way out, as soon as it is
+// Lets go of a packet that a socket does not need anymore: frees it at once, or, if it is still on its way out, as soon as it is
 // released there.
 // @retail 0x3cd848
 void c_stack::packet_drop(s_packet *packet)
@@ -101,11 +104,11 @@ byte *s_packet::ethernet_header()
 	return data - (HAS_FLAG(flags, k_packet_ppp) << 3) - sizeof(s_ethernet_header);    // worded for the compiler: `<< 3` for `* k_ppp_head_size`
 }
 
-// Returns the place of the header behind the IP header: UDP, TCP or that of a channel.
+// Returns the place of the header after the IP header: UDP, TCP or that of a channel.
 // @retail 0x3d03fe
 byte *s_packet::transport_header()
 {
-	return behind_ip_header(this);
+	return after_ip_header(this);
 }
 
 // Writes both ports, given in network order, to the place that the type of the packet has for them. A protected packet has two,
@@ -113,7 +116,7 @@ byte *s_packet::transport_header()
 // @retail 0x3d040e
 void s_packet::set_ports(word source, word destination)
 {
-	byte *ports = behind_ip_header(this);
+	byte *ports = after_ip_header(this);
 	if ((flags & k_packet_type) >= k_packet_message)
 	{
 		dword count = PACKET_PORT_SIZE(flags);
@@ -148,11 +151,11 @@ long __stdcall port_size(word a, word b)
 	return 2;
 }
 
-// Returns the place where the data begins.
+// Returns the place where the data begins, behind the headers of a fixed size; in a packet of a stream TCP options may come first.
 // @retail 0x3d0501
 byte *s_packet::payload()
 {
-	byte *result = behind_ip_header(this);
+	byte *result = after_ip_header(this);
 	if ((flags & k_packet_type) >= k_packet_message)
 		return result + sizeof(s_secure_header);
 	if (has_unsplit_datagram())
@@ -169,23 +172,25 @@ byte *s_packet::clear_payload()
 	dword secret_size = PACKET_SECRET_SIZE(flags);
 	dword padding = PACKET_PADDING(flags);
 	dword fields_size = PACKET_PORT_SIZE(flags) * 2;
-	return data + PACKET_OPTIONS_SIZE(flags) - fields_in_padding(padding, fields_size) + fields_size + secret_size + sizeof(s_ip_header) + sizeof(s_secure_header);
+	return after_ip_header(this) + sizeof(s_secure_header) + secret_size + fields_size - fields_in_padding(padding, fields_size);
 }
 
-// Returns the place of the TCP header without its ports; a protected packet has it at its end.
+// Returns the place of the TCP header after its ports (s_tcp_fields). Of a protected packet only its first 12 bytes are there, up to the
+// checksum, in front of the trailer.
 // @retail 0x3d0821
 byte *s_packet::tcp_fields()
 {
 	if ((flags & k_packet_type) >= k_packet_message)
 		return data + size - sizeof(s_trailer) - k_tcp_fields_sent;
-	return data + PACKET_OPTIONS_SIZE(flags) + sizeof(s_ip_header) + 2 * sizeof(word);
+	return after_ip_header(this) + 2 * sizeof(word);    // two ports
 }
 
 // Works out the sizes of the parts of a protected packet from its flags and its size; see s_packet for the parts. The size of the
 // clear part counts the size byte, if there is one. The last two pointers may be 0: `out_code` gets the code that goes into the
 // index, `out_units` the size byte, but only if the packet has one.
 // @retail 0x3cfd9b
-void s_packet::get_parts(dword *out_secret_size, dword *out_padding, dword *out_fields_inside, dword *out_fields_size, dword *out_clear_size, byte *out_code, byte *out_units)
+void s_packet::get_parts(dword *out_secret_size, dword *out_padding, dword *out_fields_inside, dword *out_fields_size, dword *out_clear_size,
+	byte *out_code, byte *out_units)
 {
 	dword secret_size = PACKET_SECRET_SIZE(flags);
 	dword padding = PACKET_PADDING(flags);
@@ -197,7 +202,7 @@ void s_packet::get_parts(dword *out_secret_size, dword *out_padding, dword *out_
 	{
 		fields_size = PACKET_PORT_SIZE(flags);
 		code += (byte)fields_size;
-		fields_size <<= 1;        // two ports; worded for the compiler, `*= 2` gives other registers
+		fields_size <<= 1;        // two ports
 		if (type == k_packet_secure_udp)
 			code += k_code_udp;
 		else if (type == k_packet_secure_tcp)
@@ -239,7 +244,7 @@ void s_packet_list::add_first(s_packet *packet)
 	head = packet;
 }
 
-// Puts a packet behind all others.
+// Puts a packet after all others.
 // @retail 0x3cfe92
 void s_packet_list::add_last(s_packet *packet)
 {
@@ -317,7 +322,7 @@ void s_packet_list::free_all(c_stack *stack)
 		stack->packet_free(remove_first());
 }
 
-// True if the attributes fill the message exactly.
+// Returns true if the attributes fill the message exactly.
 // @retail 0x3d007c
 long __stdcall attributes_are_whole(const s_attribute *attribute, dword size)
 {

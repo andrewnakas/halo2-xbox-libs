@@ -1,9 +1,13 @@
-; Intel's signal processing library: Fourier transforms of long vectors, for which the vector is seen as a matrix with `count` rows of
-; `stride` elements. Four columns at a time are cut out and turned into rows of a buffer (fft_columns_to_rows, with the twiddle factors), transformed
-; there and put back (fft_rows_to_columns). fft_.._join_halves is the last radix-2 step that joins the transforms of two halves.
-; Hand-written assembly: seven general registers, the same loop written out for aligned and unaligned vectors and for both directions, MASM's
-; own filler. The numbers stand in groups of 4 real and 4 imaginary parts (32 bytes), those of fft_split_.. in two arrays. `count` is a multiple
-; of 4, for the joining steps of 16, and is not checked; factors and buffer stand at multiples of 16.
+; Intel's signal processing library: the parts of the Fourier transform of a long vector, which is seen as a matrix with `count` rows of
+; `stride` elements. fft_columns_to_rows cuts out four columns at a time, multiplies them by the twiddle factors (complex numbers of
+; magnitude 1, which turn each element by an angle of its own) and writes them as rows of a buffer, there as pairs of a real and an
+; imaginary part. The caller in fft_tables.asm transforms these rows, which leaves them in groups of 4 (see below), and
+; fft_rows_to_columns puts them back.
+; fft_.._join_halves is the last radix-2 step, which joins the transforms of two halves: the sums of the first half and the turned second
+; half go to the first half, the differences to the second.
+; Hand-written assembly: seven general registers, the same loop written out for aligned and unaligned vectors and for both directions,
+; MASM's own filler. The numbers are in groups of 4 real and 4 imaginary parts (32 bytes), those of fft_split_.. in two arrays. `count` is
+; a multiple of 4, for the joining steps of 16, and is not checked; factors and buffer are at multiples of 16.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -14,20 +18,7 @@
 	.model flat
 	option scoped
 
-save_all macro
-	push ebx
-	push esi
-	push edi
-	push ebp
-	endm
-
-restore_all macro
-	pop ebp
-	pop edi
-	pop esi
-	pop ebx
-	ret
-	endm
+	include ipps_registers.inc
 
 ; Four complex numbers at from_re, from_im times the factors: re = f*v - g*w, im = f*w + g*v with f, g at factor_re, factor_im and v, w the
 ; parts of the vector. minus, plus: subps and addps, or the reverse for the conjugate factor. load: movaps or movups for the vector
@@ -46,14 +37,14 @@ multiply_4 macro re, v, g, im, factor_re, factor_im, from_re, from_im, load, min
 
 ; ---- four columns to rows ----
 
-; numbers 0 and 1 in low, 2 and 3 in high, from real parts in re and imaginary parts in im
+; Weaves real parts (re) and imaginary parts (im) into pairs: numbers 0 and 1 go to re, 2 and 3 to high.
 weave	macro re, im, high
 	movaps high, re
 	unpcklps re, im
 	unpckhps high, im
 	endm
 
-; two rows of four numbers (xmm0, xmm2 and xmm4, xmm6) become two columns of the result: edi, edi + eax, edx, edx + eax are its rows
+; Two rows of four numbers (xmm0, xmm2 and xmm4, xmm6) become two columns of the result: edi, edi + eax, edx, edx + eax are its rows.
 store_columns macro at
 	movlps qword ptr [edi + at], xmm0
 	movlps qword ptr [edi + at + 8], xmm4
@@ -65,7 +56,7 @@ store_columns macro at
 	movhps qword ptr [edx + eax + at + 8], xmm6
 	endm
 
-; two rows of the source at esi, with the factors at ebx + at
+; Two rows of the source at esi, with the factors at ebx + at.
 two_rows macro at, load, minus, plus
 	multiply_4 xmm0, xmm1, xmm2, xmm3, ebx + at, ebx + at + 16, esi, esi + 16, load, minus, plus
 	multiply_4 xmm4, xmm5, xmm6, xmm7, ebx + at + 32, ebx + at + 48, esi + ebp, esi + ebp + 16, load, minus, plus
@@ -91,7 +82,7 @@ rows:
 	jg rows
 	endm
 
-; the same with real parts at esi, imaginary parts at ecx
+; The same with real parts at esi, imaginary parts at ecx.
 two_rows_apart macro at, load, minus, plus
 	multiply_4 xmm0, xmm1, xmm2, xmm3, ebx + at, ebx + at + 16, esi, ecx, load, minus, plus
 	multiply_4 xmm4, xmm5, xmm6, xmm7, ebx + at + 32, ebx + at + 48, esi + ebp, ecx + ebp, load, minus, plus
@@ -122,9 +113,10 @@ rows:
 
 _TEXT	segment para public 'CODE'
 
+; Cuts four columns out of the matrix, multiplies them by the factors and writes them as four rows, one after the other, as pairs, `count`
+; elements each.
+; `factors` has for each row four real parts, then four imaginary parts. Direction 1 is forward, otherwise the factors are conjugated.
 ; void fft_columns_to_rows(const float *source, complex *dest, const float *factors, int direction, int stride, int count)
-; factors: for each row four real parts, then four imaginary parts. dest: the four columns one behind the other, as pairs, `count` elements each.
-; direction 1 is forward, otherwise the factors are conjugated
 ; @asm 0x36a180
 	public _fft_columns_to_rows
 _fft_columns_to_rows	proc near
@@ -169,8 +161,9 @@ done:
 	restore_all
 _fft_columns_to_rows	endp
 
-; void fft_split_columns_to_rows(const float *re, const float *im, complex *dest, const float *factors, int direction, int stride, int count): the same from two arrays
 	align 16
+; Does the same as fft_columns_to_rows for a source in two arrays.
+; void fft_split_columns_to_rows(const float *re, const float *im, complex *dest, const float *factors, int direction, int stride, int count)
 ; @asm 0x36a700
 	public _fft_split_columns_to_rows
 _fft_split_columns_to_rows	proc near
@@ -222,14 +215,14 @@ _fft_split_columns_to_rows	endp
 
 ; ---- rows back to columns ----
 
-; two floats from each of two places, woven: first, second, first, second
+; Two floats from each of two places, woven: first, second, first, second.
 load_woven macro x, t, first, second
 	movlps x, qword ptr [first]
 	movlps t, qword ptr [second]
 	unpcklps x, t
 	endm
 
-; four rows (edi, edi + eax, edx, edx + eax) give two rows of the result, as pairs
+; Four rows (edi, edi + eax, edx, edx + eax) give two rows of the result, as pairs.
 load_pairs macro at
 	load_woven xmm0, xmm1, edi + at, edi + at + 16
 	load_woven xmm2, xmm3, edi + eax + at, edi + eax + at + 16
@@ -237,7 +230,7 @@ load_pairs macro at
 	load_woven xmm6, xmm7, edx + eax + at, edx + eax + at + 16
 	endm
 
-; the same in groups of 4 real and 4 imaginary parts
+; The same in groups of 4 real and 4 imaginary parts.
 load_groups macro at
 	load_woven xmm0, xmm1, edi + at, edi + eax + at
 	load_woven xmm2, xmm3, edx + at, edx + eax + at
@@ -257,23 +250,24 @@ store_two_rows macro
 	lea esi, [esi + ebp*2]
 	endm
 
-split_loop macro load_two_rows
+; Puts all rows back, four a turn: ecx counts them.
+split_loop macro load_two_rows, store
 	local rows
 rows:
 	load_two_rows 0
-	store_two_rows
+	store
 	load_two_rows 8
-	store_two_rows
+	store
 	add edi, 32
 	add edx, 32
 	sub ecx, 4
 	jg rows
 	endm
 
-; void fft_rows_to_columns(float *dest, const float *source, int stride, int count, int interleaved)
-; dest: four columns of the matrix, `stride` elements from row to row. The source is in groups of 4 real and 4 imaginary parts; interleaved 1: the
-; result is in pairs, otherwise in groups, too
 	align 16
+; Puts four rows back as four columns of the matrix, with `stride` elements from row to row. The source is in groups of 4 real and 4 imaginary
+; parts. With `interleaved` 1 the result is in pairs, otherwise in groups, too.
+; void fft_rows_to_columns(float *dest, const float *source, int stride, int count, int interleaved)
 ; @asm 0x36acf0
 	public _fft_rows_to_columns
 _fft_rows_to_columns	proc near
@@ -297,11 +291,11 @@ interleaved textequ <[esp + 32]>
 	mov ecx, count
 	jne groups
 	align 16
-	split_loop load_pairs
+	split_loop load_pairs, store_two_rows
 	jmp done
 	align 16
 groups:
-	split_loop load_groups
+	split_loop load_groups, store_two_rows
 done:
 	pop ebp
 	pop edi
@@ -309,7 +303,7 @@ done:
 	ret
 _fft_rows_to_columns	endp
 
-; the same to two arrays
+; The same to two arrays.
 store_two_rows_apart macro
 	movlps qword ptr [esi], xmm0
 	movlps qword ptr [esi + 8], xmm2
@@ -323,8 +317,9 @@ store_two_rows_apart macro
 	lea ebx, [ebx + ebp*2]
 	endm
 
-; void fft_split_rows_to_columns(float *re, float *im, const float *source, int stride, int count): the same with two arrays as result
 	align 16
+; Does the same as fft_rows_to_columns with two arrays as the result.
+; void fft_split_rows_to_columns(float *re, float *im, const float *source, int stride, int count)
 ; @asm 0x36aea0
 	public _fft_split_rows_to_columns
 _fft_split_rows_to_columns	proc near
@@ -344,28 +339,20 @@ count	textequ <[esp + 36]>
 	shl ebp, 2
 	mov ecx, count
 	align 16
-rows:
-	load_groups 0
-	store_two_rows_apart
-	load_groups 8
-	store_two_rows_apart
-	add edi, 32
-	add edx, 32
-	sub ecx, 4
-	jg rows
+	split_loop load_groups, store_two_rows_apart
 	restore_all
 _fft_split_rows_to_columns	endp
 
 ; ---- the last radix-2 step ----
 
-; `product` and what stands at `at` give their sum (in product) and the difference
+; `product` and what is at `at` give their sum (in product) and the difference
 add_and_subtract macro product, difference, at
 	movaps difference, [at]
 	subps difference, product
 	addps product, [at]
 	endm
 
-; the same for a vector at any address
+; The same for a vector at any address.
 add_and_subtract_u macro product, difference, at
 	movups difference, [at]
 	movaps xmm7, difference
@@ -373,7 +360,7 @@ add_and_subtract_u macro product, difference, at
 	addps product, xmm7
 	endm
 
-; the sums to the first half of the vector, the differences to the second
+; The sums to the first half of the vector, the differences to the second.
 store_as_groups macro move
 	prefetchnta byte ptr [esi + eax + 64]
 	move [esi + eax], xmm0
@@ -392,8 +379,9 @@ store_as_pairs macro move
 	move [esi + eax + 16], xmm6
 	endm
 
-; a quarter of the vector, each turn 4 numbers of the first half and 4 of the second. In the second quarter the factors are multiplied by -j
-; (forward), which changes places and signs of their parts
+; A quarter of the vector, each turn 4 numbers of the first half and 4 of the second. ecx starts with the length of the whole vector, four times
+; as much, so it goes down by 16; the same in quarter_apart. In the second quarter the factors are multiplied by -j (forward), which changes
+; places and signs of their parts.
 quarter macro move, combine, store, factor_re, factor_im, minus, plus
 	local groups
 groups:
@@ -418,9 +406,10 @@ both_quarters macro move, combine, store, minus, plus
 	quarter move, combine, store, edx + eax + 16, edx + eax, plus, minus
 	endm
 
+; Makes a function that joins the transforms of the two halves of a vector.
 ; void name(float *vector, int count, const float *factors, int interleaved)
 ; count: elements of the whole vector. The two halves are transforms in groups of 4 real and 4 imaginary parts; interleaved 1: the result is in
-; pairs, otherwise in groups. The factors reach over a quarter of a turn
+; pairs, otherwise in groups. The factors reach over a quarter of a turn.
 last_step macro name, minus, plus
 	public name
 name	proc near
@@ -465,16 +454,16 @@ name	endp
 	endm
 
 	align 16
-; the last step forward
+; Joins the two halves of a forward transform.
 ; @asm 0x36af90
 	last_step _fft_forward_join_halves, subps, addps
 
 	align 16
-; the last step of the inverse transform
+; Joins the two halves of an inverse transform.
 ; @asm 0x36b3d0
 	last_step _fft_inverse_join_halves, addps, subps
 
-; the same on two arrays: esi and ebx are the first halves, edi and ebp the second
+; The same on two arrays: esi and ebx are the first halves, edi and ebp the second.
 quarter_apart macro move, combine, factor_re, factor_im, minus, plus
 	local groups
 groups:
@@ -507,6 +496,7 @@ both_quarters_apart macro move, combine, minus, plus
 	quarter_apart move, combine, edx + eax*2 + 16, edx + eax*2, plus, minus
 	endm
 
+; Makes a function that does the same on two arrays.
 ; void name(float *re, float *im, int count, const float *factors)
 last_step_apart macro name, minus, plus
 	public name
@@ -539,12 +529,12 @@ name	endp
 	endm
 
 	align 16
-; the last step forward, in two arrays
+; Joins the two halves of a forward transform, in two arrays.
 ; @asm 0x36b810
 	last_step_apart _fft_split_forward_join_halves, subps, addps
 
 	align 16
-; the last step of the inverse transform, in two arrays
+; Joins the two halves of an inverse transform, in two arrays.
 ; @asm 0x36ba60
 	last_step_apart _fft_split_inverse_join_halves, addps, subps
 

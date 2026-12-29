@@ -3,19 +3,19 @@
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
-// the data that a link in the list of a socket belongs to; 0 at the end of the list
+// Returns the data that a link in the list of a socket belongs to, or 0 at the end of the list.
 __forceinline s_segment *segment_or_none(LIST_ENTRY *entry, const LIST_ENTRY *list)
 {
 	return entry != list ? (s_segment *)entry : 0;
 }
 
-// the one before; the last one for 0
+// Returns the data in front of this one; for 0 the last one of the list.
 __forceinline s_segment *previous_segment(s_socket *socket, s_segment *segment)
 {
 	return segment_or_none(segment == 0 ? socket->received.Blink : segment->link.Blink, &socket->received);
 }
 
-// the one behind; the first one for 0
+// Returns the data after this one; for 0 the first one of the list.
 __forceinline s_segment *next_segment(s_socket *socket, s_segment *segment)
 {
 	if (segment == 0)
@@ -23,13 +23,14 @@ __forceinline s_segment *next_segment(s_socket *socket, s_segment *segment)
 	return segment_or_none(segment->link.Flink, &socket->received);
 }
 
-// the number of the first byte of the data
+// Returns the sequence number of the first byte of the data.
 __forceinline dword first_sequence(const s_segment *segment)
 {
 	return segment->end_sequence - segment->size;
 }
 
-// how many bytes may be sent now: up to the end of the other side's window or of the congestion window, whichever comes first
+// Returns how many bytes may be sent now: up to the end of the other side's window or of the congestion window, whichever comes
+// first.
 __forceinline long room_of(const s_socket *socket)
 {
 	dword end = socket->send_window + socket->window_start;
@@ -37,36 +38,38 @@ __forceinline long room_of(const s_socket *socket)
 	return (is_after(end, limit) ? limit : end) - socket->send_next;
 }
 
-// true if a packet fits into the windows; one without data always does
+// Returns true if a packet fits into the windows; one without data always does.
 __forceinline bool may_send(s_socket *socket, const s_stream_packet *packet)
 {
 	return packet->data_size == 0 || (long)packet->data_size <= room_of(socket);
 }
 
-// notes that `packet`, the first one that waits to be sent, is under way
-__forceinline void step_behind(s_socket *socket, const s_stream_packet *packet)
+// Notes that `packet`, the first one that waits to be sent, is under way.
+__forceinline void step_after(s_socket *socket, const s_stream_packet *packet)
 {
 	socket->send_next = packet->end_sequence;
 	socket->unsent = packet_or_none(packet->link.Flink, &socket->sending);
 }
 
-// cuts bytes off the end of received data
+// Cuts bytes off the end of received data.
 __forceinline void cut_end(s_segment *segment, dword size)
 {
 	segment->size -= size;
 	segment->end_sequence -= size;
 }
 
-// true if received data reaches into the data behind it; `overlap` gets how many bytes both have
-__forceinline bool overlaps(const s_segment *segment, const s_segment *behind, dword &overlap)
+// Returns true if received data ends behind the start of the data after it; `overlap` gets the bytes from that start to its end,
+// which can be more than either has.
+__forceinline bool overlaps(const s_segment *segment, const s_segment *next, dword &overlap)
 {
-	if (!is_after(segment->end_sequence, first_sequence(behind)))
+	if (!is_after(segment->end_sequence, first_sequence(next)))
 		return false;
-	overlap = segment->end_sequence - first_sequence(behind);
+	overlap = segment->end_sequence - first_sequence(next);
 	return true;
 }
 
-// after a loss: half of what is under way is the limit for the quick growth of the congestion window, but at least two packets
+// Lowers the limits after a loss: half of what is under way is the limit for the quick growth of the congestion window, but at
+// least two packets.
 __forceinline void lower_slow_start_limit(s_socket *socket)
 {
 	socket->slow_start_limit = (socket->send_next - socket->confirmed) / 2;
@@ -74,7 +77,7 @@ __forceinline void lower_slow_start_limit(s_socket *socket)
 		socket->slow_start_limit = socket->send_segment_size * 2;
 }
 
-// lets more data be under way without a confirmation, up to the largest window
+// Lets more data be under way without a confirmation, up to the largest window.
 __forceinline void grow_congestion_window(s_socket *socket, dword more)
 {
 	socket->congestion_window += more;
@@ -84,22 +87,23 @@ __forceinline void grow_congestion_window(s_socket *socket, dword more)
 
 // Cuts data into packets and queues them; `flags` are more flags for the packets. If there is not enough room for all, only one
 // packet is made. Returns 0, and `request->size` tells how much was taken. Returns a status if nothing was taken for lack of
-// memory or the connection is broken; in the second case `request->size` also counts what was not queued any more.
+// memory or the connection is broken; in the second case `request->size` also counts what was not queued anymore.
 // @retail 0x3de502
 long c_stack::tcp_send(s_socket *socket, s_send_request *request, long flags)
 {
+	// how much now: all, or one packet
 	long status = 0;
 	s_buffer *buffer = request->buffers;
 	dword left = request->size;
 	dword most = socket->send_segment_size;
-	dword room = MAXIMUM(socket->send_size - socket->sending_size, most);
+	dword room = MAX(socket->send_size - socket->sending_size, most);
 	if (left > room)
 		request->size = left = most;
 	char *data = buffer->data;
 	dword data_left = buffer->size;
 	while (left > 0)
 	{
-		dword size = MINIMUM(most, left);
+		dword size = MIN(most, left);
 		s_packet *packet = tcp_allocate_packet(socket, socket->remote_address.value, socket->port, socket->remote_port, flags, size,
 			sizeof(s_stream_packet), &c_stack::tcp_packet_sent);
 		if (packet == 0)
@@ -109,6 +113,7 @@ long c_stack::tcp_send(s_socket *socket, s_send_request *request, long flags)
 				status = NET_ERROR(WSAENOBUFS);
 			break;
 		}
+		// the data of a packet may come from several buffers of the request
 		left -= size;
 		byte *to = packet->payload();
 		if (size <= data_left)
@@ -128,7 +133,7 @@ long c_stack::tcp_send(s_socket *socket, s_send_request *request, long flags)
 					data = buffer->data;
 					data_left = buffer->size;
 				}
-				dword part = MINIMUM(rest, data_left);
+				dword part = MIN(rest, data_left);
 				memcpy(to, data, part);
 				to += part;
 				data += part;
@@ -136,6 +141,7 @@ long c_stack::tcp_send(s_socket *socket, s_send_request *request, long flags)
 				rest -= part;
 			}
 		}
+		// into the queue, if the connection is not broken; the last packet asks the other side to hand the data on at once
 		s_irql irql;
 		irql.raise();
 		status = socket->status;
@@ -155,7 +161,8 @@ long c_stack::tcp_send(s_socket *socket, s_send_request *request, long flags)
 // Makes a packet for a stream, a protected one if the other side has a made-up address. `socket` may be 0. Returns 0 if there is
 // no memory.
 // @retail 0x3dd6d3
-s_packet *c_stack::tcp_allocate_packet(s_socket *socket, dword address, word port, word remote_port, dword flags, dword size, dword header, packet_callback release)
+s_packet *c_stack::tcp_allocate_packet(s_socket *socket, dword address, word port, word remote_port, dword flags, dword size, dword header,
+	packet_callback release)
 {
 	if (s_ip_address(address).is_made_up())
 		flags |= PACKET_SET_PORT_SIZE(port_size(port, remote_port)) | k_packet_secure_tcp;
@@ -165,13 +172,13 @@ s_packet *c_stack::tcp_allocate_packet(s_socket *socket, dword address, word por
 		if (socket != 0 && (socket->flags & k_socket_plain))
 			flags |= k_packet_plain;
 	}
-	s_packet *packet = packet_allocate('mTEN', flags, size, 0, header, release);
+	s_packet *packet = packet_allocate(k_tcp_packet_tag, flags, size, 0, header, release);
 	if (packet != 0)
 		packet->set_ports(port, remote_port);
 	return packet;
 }
 
-// Numbers a packet and puts it behind the others that wait to be sent or confirmed. If no other one waits to be sent, it goes out
+// Numbers a packet and puts it after the others that wait to be sent or confirmed. If no other one waits to be sent, it goes out
 // at once, as far as the windows allow that.
 // @retail 0x3de0f0
 void c_stack::tcp_queue_packet(s_socket *socket, s_packet *packet_, byte flags, dword size)
@@ -201,8 +208,9 @@ void c_stack::tcp_queue_packet(s_socket *socket, s_packet *packet_, byte flags, 
 	}
 }
 
-// Sends the next packet if the windows allow it. False if it has to wait; if then nothing is on its way that could be confirmed,
-// the timer is set to ask again.
+// Sends the next packet if the windows allow it. True means that the packet behind it is the next one now, even if tcp_send_packet
+// could not send this one: it is repeated then. False if it has to wait; if then nothing is on its way that could be confirmed, the
+// timer is set to ask again.
 // @retail 0x3ddf2a
 long c_stack::tcp_send_next(s_socket *socket)
 {
@@ -217,19 +225,19 @@ long c_stack::tcp_send_next(s_socket *socket)
 		}
 		packet->send_time = time;
 		tcp_send_packet(socket, packet, packet->tries != 0);
-		step_behind(socket, packet);
+		step_after(socket, packet);
 		return 1;
 	}
 	if (socket->send_next == socket->confirmed)
 	{
 		socket->set(k_socket_window_closed);
-		socket->repeat_time = timer_set_before(&socket->timer, MAXIMUM(socket->repeat_delay, (dword)SECONDS(parameters.min_wait_seconds)));
+		socket->repeat_time = timer_set_before(&socket->timer, MAX(socket->repeat_delay, (dword)SECONDS(parameters.min_wait_seconds)));
 	}
 	return 0;
 }
 
-// Returns the sequence number for a packet without data: that of the next byte, but as soon as the connection stands not beyond
-// the window of the other side.
+// Returns the sequence number for a packet without data: that of the next byte. Once the connection is established, it is at most
+// the end of the other side's window.
 // @retail 0x3dd2ef
 dword c_stack::tcp_next_sequence(s_socket *socket)
 {
@@ -276,7 +284,8 @@ void c_stack::tcp_send_packet(s_socket *socket, s_stream_packet *packet, long ag
 	packet->tries++;
 }
 
-// Is called when a packet has left the console or was dropped (s_packet::release); frees it if it is confirmed already.
+// Drops the sender's reference to a packet that has left the console or was dropped (s_packet::release), and frees the packet if
+// it is confirmed already.
 // @retail 0x3dd744
 void c_stack::tcp_packet_sent(s_packet *packet)
 {
@@ -302,7 +311,7 @@ s_socket *c_stack::tcp_repeat(s_socket *socket)
 		if (packet->tries == 0)   // it is sent although there is no room for it
 		{
 			tcp_send_packet(socket, packet, 0);
-			step_behind(socket, packet);
+			step_after(socket, packet);
 			return socket;
 		}
 	}
@@ -317,19 +326,23 @@ s_socket *c_stack::tcp_repeat(s_socket *socket)
 	return socket;
 }
 
-// Repeats the first packet of the queue at once and slows down, because several confirmations in a row said the same, so it was
-// lost (RFC 2581, fast retransmit).
+// Each confirmation that frees no packet shows that a later packet has arrived behind the lost one. When the lost one is repeated, so many
+// count as arrived, and the window grows by them (RFC 2581).
+enum { k_segments_arrived = 3 };
+
+// Repeats the first packet of the queue at once and slows down, because several confirmations in a row have freed no packet: then
+// it counts as lost (RFC 2581, fast retransmit).
 // @retail 0x3ddc34
 void c_stack::tcp_repeat_early(s_socket *socket)
 {
 	lower_slow_start_limit(socket);
-	socket->congestion_window = socket->send_segment_size * 3 + socket->slow_start_limit;
+	socket->congestion_window = socket->send_segment_size * k_segments_arrived + socket->slow_start_limit;
 	socket->set(k_socket_recovering);
 	socket->same_confirmations = 0;
 	tcp_send_packet(socket, first_packet(socket), 1);
 }
 
-// Finds out if the window of the other side is still closed: true if the first packet of the queue does not fit into it. If it
+// Finds out if the window of the other side is still closed. True if the first packet of the queue does not fit into it. If it
 // fits now and was sent before, it is sent again; one that was never sent is left to the caller.
 // @retail 0x3ddbd3
 long c_stack::tcp_window_is_closed(s_socket *socket)
@@ -350,8 +363,9 @@ long c_stack::tcp_window_is_closed(s_socket *socket)
 	return 1;
 }
 
-// Takes a confirmation of the other side, up to `confirmed`: frees the packets, adapts how much may be under way, and sends the
-// next ones.
+// Takes a confirmation of the other side: frees the packets that have arrived whole, adapts how much may be under way, and sends the
+// next ones. `confirmed` is the number of the next byte that the other side expects. If it lies inside of a packet, only
+// socket->confirmed moves on; that packet stays, and does not count as progress.
 // @retail 0x3de6a1
 void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 {
@@ -395,7 +409,7 @@ void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 	}
 	if (count != 0)
 	{
-		// there is progress: the timer begins anew, and a sender that waits for room can go on
+		// there is progress: the timer starts over, and a sender that waits for room can go on
 		socket->clear(k_socket_window_closed);
 		socket->clear(k_socket_recovering);
 		socket->repeat_time = 0;
@@ -444,10 +458,10 @@ void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 		;
 }
 
-// Takes a packet for a connection that stands or comes to its end. The steps: what it confirms, with the window of the other
+// Takes a packet for a connection that is established or ending. The steps: what it confirms, with the window of the other
 // side; the next state if that was our FIN; then its data, cut to our window, straight to a waiting request as far as that goes,
 // and the rest into the list of received data. Returns the socket, or 0 if there is nothing more to do with the packet: the
-// connection is broken, the socket is gone, or it only waits for late packets (k_state_time_wait).
+// connection is broken, the socket is gone, or with this packet it begins to wait for late ones only (k_state_time_wait).
 // @retail 0x3de91e
 s_socket *c_stack::tcp_receive_data(s_socket *socket, const s_tcp_fields *tcp, byte *data, dword size)
 {
@@ -492,7 +506,7 @@ s_socket *c_stack::tcp_receive_data(s_socket *socket, const s_tcp_fields *tcp, b
 	}
 	if (socket->state < k_state_closing && size != 0)
 	{
-		// cuts off what we have already, and what lies behind the window
+		// cuts off what we have already, and what lies after the window
 		socket->unconfirmed += size;
 		if (sequence != socket->receive_next || size > socket->receive_window)
 		{
@@ -506,7 +520,7 @@ s_socket *c_stack::tcp_receive_data(s_socket *socket, const s_tcp_fields *tcp, b
 			sequence = first;
 			size = end - sequence;
 		}
-		if (socket->flags & k_socket_receive_closed)    // nobody will read it
+		if (socket->flags & k_socket_receive_closed)    // it will not be read
 		{
 			tcp_send_socket_reset(socket);
 			tcp_break(socket, NET_ERROR(WSAECONNRESET));
@@ -523,7 +537,7 @@ s_socket *c_stack::tcp_receive_data(s_socket *socket, const s_tcp_fields *tcp, b
 			sequence += part;
 		}
 		// the rest goes into the list; without memory it is lost, and the other side will repeat it
-		s_segment *segment = (s_segment *)heap_allocate(size + k_received_header_size, 'bTEN');
+		s_segment *segment = (s_segment *)heap_allocate(size + k_received_header_size, k_received_segment_tag);
 		if (segment == 0)
 			return socket;
 		segment->end_sequence = sequence + size;
@@ -533,7 +547,7 @@ s_socket *c_stack::tcp_receive_data(s_socket *socket, const s_tcp_fields *tcp, b
 		memcpy(segment->data, data, size);
 		if (sequence == socket->receive_next)
 		{
-			// the next bytes: they can be read, and with them those behind a gap that they close
+			// the next bytes: they can be read, and with them those after a gap that they close
 			dword total;
 			s_segment *last = previous_segment(socket, 0);
 			if (last != 0 && last->end_sequence != sequence)
@@ -567,7 +581,7 @@ s_socket *c_stack::tcp_receive_data(s_socket *socket, const s_tcp_fields *tcp, b
 }
 
 // Finds the part of the received sequence numbers `start` to `end` that lies in the window. False if there is none; a packet
-// without any is good if it lies in the window or right behind it.
+// without any is good if it lies in the window or right after it.
 // @retail 0x3dd1d2
 long c_stack::tcp_clip_to_window(s_socket *socket, dword start, dword end, dword *from, dword *to)
 {
@@ -638,36 +652,39 @@ dword c_stack::tcp_give_data(s_socket *socket, dword flags, const byte *data, dw
 	return part;
 }
 
-// Puts data that was missing into the first gap of the list. Returns how many more bytes can be read now: these, and those behind
-// them up to the next gap.
+// Puts data that was missing into the first gap of the list. The data begins at the first missing byte (receive_next, `sequence`),
+// and the list must have data behind the gap. Returns how many more bytes can be read now: these, and those after them up to the
+// next gap.
 // @retail 0x3dd418
 dword c_stack::tcp_fill_gap(s_socket *socket, dword sequence, s_segment *segment)
 {
 	s_segment *before = previous_segment(socket, 0);
 	while (before = previous_segment(socket, before), before != 0 && before->end_sequence != sequence)
 		;
-	s_segment *behind = next_segment(socket, before);
+	s_segment *next = next_segment(socket, before);
 	dword overlap;
-	if (overlaps(segment, behind, overlap))
+	if (overlaps(segment, next, overlap))
 		cut_end(segment, overlap);
 	socket->insert_segment(segment, before);
 	dword size = segment->size;
 	dword total = size;
 	do
 	{
-		if (segment->end_sequence != first_sequence(behind))
+		if (segment->end_sequence != first_sequence(next))
 			break;
-		total += behind->size;
-		segment = behind;
-		behind = segment_or_none(behind->link.Flink, &socket->received);
+		total += next->size;
+		segment = next;
+		next = segment_or_none(next->link.Flink, &socket->received);
 	}
-	while (behind != 0);
+	while (next != 0);
 	if (total > size)
 		socket->unconfirmed += k_confirm_now;
 	return total;
 }
 
-// Keeps data that came too early, behind a gap. What is there already is not kept twice.
+// Keeps data that came too early, after a gap. What is there already is not kept twice. As in the original only that part of the
+// new data is kept that lies in front of the next segment: what reaches beyond that one is thrown away, and the other side has to
+// send it again.
 // @retail 0x3dd4ca
 void c_stack::tcp_keep_early(s_socket *socket, dword sequence, s_segment *segment)
 {
@@ -676,9 +693,9 @@ void c_stack::tcp_keep_early(s_socket *socket, dword sequence, s_segment *segmen
 	{
 		while (before = previous_segment(socket, before), before != 0 && is_before(sequence, before->end_sequence))
 			;
-		s_segment *behind = next_segment(socket, before);
+		s_segment *next = next_segment(socket, before);
 		dword overlap;
-		if (overlaps(segment, behind, overlap))
+		if (overlaps(segment, next, overlap))
 		{
 			if (overlap >= segment->size)
 			{
@@ -693,7 +710,7 @@ void c_stack::tcp_keep_early(s_socket *socket, dword sequence, s_segment *segmen
 		LINK_INSERT_LAST(&socket->received, &segment->link);
 }
 
-// Puts received data into the list, behind `after` or at the front.
+// Puts received data into the list, after `after` or at the front.
 // @retail 0x3dd2c2
 void s_socket::insert_segment(s_segment *segment, s_segment *after)
 {
@@ -703,7 +720,7 @@ void s_socket::insert_segment(s_segment *segment, s_segment *after)
 	}
 	else
 	{
-		LINK_INSERT_BEHIND(&after->link, &segment->link);
+		LINK_INSERT_AFTER(&after->link, &segment->link);
 	}
 }
 

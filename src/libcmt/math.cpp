@@ -1,26 +1,23 @@
-// Mathematical functions in C++: ceil and floor, classes and parts of a number, and pow for infinite arguments. The others are
-// assembly: math_x87.cpp and the files math_*.asm.
-// @flags /O1
+// The mathematical functions in C++: ceil and floor, the parts and the class of a number, and pow for infinite arguments. Begin with
+// round_to_whole. The other functions are assembly, in math_x87.cpp and the files math_*.asm.
+// @flags /O1 /Ob1
 #include "crt_math.h"
 
 extern "C"
 {
+	// the control words for ceil and floor: no exceptions, 64 bits; ceil rounds up, floor down
 	extern unsigned int g_ceil_control, g_floor_control;
 	int __cdecl _d_inttype(double);
 }
 
-enum { k_double_half_exponent = 1022 };                   // exponent, as a double stores it, of 0.5 up to 1
-
-#pragma auto_inline(off)
-
-// The next whole number that is not smaller. Infinite numbers stay as they are; one that is no number reports a domain error.
-// An inexact result is an exception only if the program has not masked it.
-// @retail 0x320fc6
-extern "C" double __cdecl ceil(double x)
+// Rounds x to a whole number, for ceil and floor. `rounding_control` is the control word for that and says in which direction; _ctrlfp
+// sets it and returns the one before, which each end puts back. An infinite number comes back as it is; a NaN is a domain error. If x
+// was not whole the result is inexact, which is an exception only if the program has not masked it.
+__forceinline double round_to_whole(const double &x, unsigned int rounding_control, int operation)
 {
 	double result;
-	unsigned int control = _ctrlfp(g_ceil_control, k_x87_whole_word);
-	if ((TOP_WORD(x) & k_double_exponent) == k_double_exponent)
+	unsigned int control = _ctrlfp(rounding_control, k_x87_whole_word);
+	if (IS_SPECIAL(x))
 	{
 		switch (_sptype(x))
 		{
@@ -29,9 +26,9 @@ extern "C" double __cdecl ceil(double x)
 			_ctrlfp(control, k_x87_whole_word);
 			return x;
 		case _special_quiet_nan:
-			return _handle_qnan1(_operation_ceil, x, control);
+			return _handle_qnan1(operation, x, control);
 		default:
-			return _except1(k_fault_invalid, _operation_ceil, x, x + 1.0, control);
+			return _except1(k_fault_invalid, operation, x, x + 1.0, control);
 		}
 	}
 	result = _frnd(x);
@@ -47,50 +44,27 @@ extern "C" double __cdecl ceil(double x)
 			_ctrlfp(control, k_x87_whole_word);
 			return result;
 		}
-		return _except1(k_fault_inexact, _operation_ceil, x, result, control);
+		return _except1(k_fault_inexact, operation, x, result, control);
 	}
 }
 
-// The next whole number that is not larger, otherwise the same as ceil.
+// Returns the next whole number that is not smaller than x.
+// @retail 0x320fc6
+extern "C" double __cdecl ceil(double x)
+{
+	return round_to_whole(x, g_ceil_control, _operation_ceil);
+}
+
+// Returns the next whole number that is not larger than x.
 // @retail 0x321099
 extern "C" double __cdecl floor(double x)
 {
-	double result;
-	unsigned int control = _ctrlfp(g_floor_control, k_x87_whole_word);
-	if ((TOP_WORD(x) & k_double_exponent) == k_double_exponent)
-	{
-		switch (_sptype(x))
-		{
-		case _special_infinite:
-		case _special_minus_infinite:
-			_ctrlfp(control, k_x87_whole_word);
-			return x;
-		case _special_quiet_nan:
-			return _handle_qnan1(_operation_floor, x, control);
-		default:
-			return _except1(k_fault_invalid, _operation_floor, x, x + 1.0, control);
-		}
-	}
-	result = _frnd(x);
-	if (result == x)
-	{
-		_ctrlfp(control, k_x87_whole_word);
-		return result;
-	}
-	else
-	{
-		if (control & _x87_inexact)
-		{
-			_ctrlfp(control, k_x87_whole_word);
-			return result;
-		}
-		return _except1(k_fault_inexact, _operation_floor, x, result, control);
-	}
+	return round_to_whole(x, g_floor_control, _operation_floor);
 }
 
 // ---- parts of a number
 
-// Rounds to a whole number, as the control word says.
+// Rounds a number to a whole one, in the direction that the control word says.
 // @retail 0x324a88
 extern "C" double __cdecl _frnd(double x)
 {
@@ -104,17 +78,17 @@ extern "C" double __cdecl _frnd(double x)
 	return result;
 }
 
-// The same fraction with another exponent: the size of the result is 0.5 or more, but less than 1, times 2 to the power of
-// `exponent`.
+// Returns x with another exponent. Its fraction counts as 0.5 or more but less than 1, and the result is that times 2 to the power of
+// `exponent`, with the sign of x.
 // @retail 0x324a99
 extern "C" double __cdecl _set_exp(double x, int exponent)
 {
 	double result = x;
-	TOP_WORD(result) = (TOP_WORD(x) & 0x800f) | ((exponent + k_double_half_exponent) << 4);
+	TOP_WORD(result) = (TOP_WORD(x) & (k_double_sign | k_double_top_fraction)) | ((exponent + k_double_half_exponent) << k_double_exponent_shift);
 	return result;
 }
 
-// What kind of special number this is (_special_..), 0 for an ordinary one.
+// Returns the kind of a special number (_special_..), or 0 for an ordinary one.
 // @retail 0x324ac3
 extern "C" int __cdecl _sptype(double x)
 {
@@ -125,29 +99,29 @@ extern "C" int __cdecl _sptype(double x)
 	if ((TOP_WORD(x) & (k_double_exponent | k_double_quiet)) == (k_double_exponent | k_double_quiet))
 		return _special_quiet_nan;
 	if ((TOP_WORD(x) & (k_double_exponent | k_double_quiet)) == k_double_exponent
-		&& ((HIGH_LONG(x) & 0x7ffff) || LOW_LONG(x)))
-		return _special_signalling_nan;
+		&& ((HIGH_LONG(x) & (k_double_high_fraction >> 1)) || LOW_LONG(x)))
+		return _special_signaling_nan;
 	return 0;
 }
 
-// Splits a number into a fraction, whose size is 0.5 or more but less than 1, and an exponent of 2. For 0 both are 0.
+// Splits a number into a fraction, which it returns, and an exponent of 2, which it stores in *exponent_out. The fraction is 0.5 or more
+// but less than 1, with the sign of x. For 0 both are 0.
 // @retail 0x324b1e
-extern "C" double __cdecl _decomp(double x, int *result)
+extern "C" double __cdecl _decomp(double x, int *exponent_out)
 {
 	int exponent;
-	double mantissa;
+	double fraction;
 	if (x == 0.0)
 	{
-		mantissa = 0.0;
+		fraction = 0.0;
 		exponent = 0;
 	}
-	else if ((TOP_WORD(x) & k_double_exponent) == 0
-		&& ((HIGH_LONG(x) & 0xfffff) || LOW_LONG(x)))
+	else if (IS_DENORMAL(x))
 	{
 		int negative;
-		exponent = -1021;             // the smallest exponent of a normal number
+		exponent = k_smallest_normal_exponent;                  // shift until the highest bit of the fraction is in its place
 		negative = x < 0.0;
-		while (!(TOP_WORD(x) & 0x10))
+		while (!(TOP_WORD(x) & k_double_unstored))
 		{
 			HIGH_LONG(x) <<= 1;
 			if (LOW_LONG(x) & 0x80000000)
@@ -155,26 +129,26 @@ extern "C" double __cdecl _decomp(double x, int *result)
 			LOW_LONG(x) <<= 1;
 			exponent--;
 		}
-		TOP_WORD(x) &= ~0x10;
+		TOP_WORD(x) &= ~k_double_unstored;
 		if (negative)
 			TOP_WORD(x) |= k_double_sign;
-		mantissa = _set_exp(x, 0);
+		fraction = _set_exp(x, 0);
 	}
 	else
 	{
-		mantissa = _set_exp(x, 0);
-		exponent = ((TOP_WORD(x) >> 4) & 0x7ff) - k_double_half_exponent;
+		fraction = _set_exp(x, 0);
+		exponent = ((TOP_WORD(x) >> k_double_exponent_shift) & k_double_special) - k_double_half_exponent;
 	}
-	*result = exponent;
-	return mantissa;
+	*exponent_out = exponent;
+	return fraction;
 }
 
-// The class of a number (_FPCLASS_).
+// Returns the class of a number (_FPCLASS_.. of float.h).
 // @retail 0x372f59
 extern "C" int __cdecl _fpclass(double x)
 {
 	int sign;
-	if ((TOP_WORD(x) & k_double_exponent) == k_double_exponent)
+	if (IS_SPECIAL(x))
 	{
 		switch (_sptype(x))
 		{
@@ -189,7 +163,7 @@ extern "C" int __cdecl _fpclass(double x)
 		}
 	}
 	sign = TOP_WORD(x) & k_double_sign;
-	if ((TOP_WORD(x) & k_double_exponent) == 0 && ((HIGH_LONG(x) & 0xfffff) != 0 || LOW_LONG(x) != 0))
+	if (IS_DENORMAL(x))
 		return sign ? _FPCLASS_ND : _FPCLASS_PD;
 	if (x == 0.0)
 		return sign ? _FPCLASS_NZ : _FPCLASS_PZ;
@@ -198,7 +172,8 @@ extern "C" int __cdecl _fpclass(double x)
 
 // ---- pow
 
-// Is x a whole number? _integer_kind_none, _integer_kind_odd or _integer_kind_even.
+// Tells whether x is a whole number. Returns _integer_kind_none if not, else _integer_kind_odd or _integer_kind_even. An infinite x
+// passes for an even one: the caller has to look for that first.
 // @retail 0x373843
 extern "C" int __cdecl _d_inttype(double x)
 {
@@ -216,18 +191,18 @@ extern "C" int __cdecl _d_inttype(double x)
 	return _integer_kind_none;
 }
 
-// x to the power of y if one of them is infinite. Returns 0, or 1 if there is no result (1 or -1 to an infinite power), which is
-// not a number then.
+// Stores x to the power of y in *result, if one of the two is infinite. Returns 0; or 1 if there is no such power, for 1 or -1 to an
+// infinite power: then *result is a NaN.
 // @retail 0x3738a8
 extern "C" int __cdecl _powhlp(double x, double y, double *result)
 {
 	int error = 0;
-	double size = x < 0.0 ? -x : x;
+	double magnitude = x < 0.0 ? -x : x;
 	if (IS_INFINITE(y))
 	{
-		if (size > 1.0)
+		if (magnitude > 1.0)
 			*result = g_infinity;
-		else if (size < 1.0)
+		else if (magnitude < 1.0)
 			*result = 0.0;
 		else
 		{
@@ -237,9 +212,9 @@ extern "C" int __cdecl _powhlp(double x, double y, double *result)
 	}
 	else if (IS_MINUS_INFINITE(y))
 	{
-		if (size > 1.0)
+		if (magnitude > 1.0)
 			*result = 0.0;
-		else if (size < 1.0)
+		else if (magnitude < 1.0)
 			*result = g_infinity;
 		else
 		{

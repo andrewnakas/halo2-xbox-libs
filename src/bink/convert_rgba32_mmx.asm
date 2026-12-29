@@ -57,7 +57,7 @@ rows_32a macro odd
 	leave_row
 	endm
 
-; With colors, 4 pixels at a time.
+; Converts two rows with colors, 4 pixels at a time.
 ; @retail 0x3eeff0
 	public _rgba32_mmx@4
 _rgba32_mmx@4 proc near
@@ -65,7 +65,7 @@ _rgba32_mmx@4 proc near
 _rgba32_mmx@4 endp
 
 	align 16
-; The same for rows that begin with an odd pixel.
+; Converts two rows with colors that begin with an odd column, 4 pixels at a time.
 ; @retail 0x3ef290
 	public _rgba32_odd_mmx@4
 _rgba32_odd_mmx@4 proc near

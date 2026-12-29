@@ -1,13 +1,27 @@
-// Chat codec: the voice effect of a voice mask, and its two forms, that of the caller (with a check sum) and that of the encoder.
+// Chat codec: the voice effect of a voice mask. An effect has two forms: s_voice_effect_block, which the caller keeps and which has a
+// check sum, and s_voice_effect, with which the encoder works. The seven values unset_0 to unset_6 are copied from one form to the other, but
+// nothing sets or uses them. Begin with voice_effect_from_mask.
 // @flags /O2
 #include "chat_codec.h"
 
-// head of an effect: field_0, and field_8 with field_a
+// Head of an effect: two constants, whose names are only a guess. Nothing compares them.
 #define k_effect_kind 0x1811
-#define k_effect_version 0x30100
+#define k_effect_version 0x30100       // both numbers of `version`
 
-// Makes the effect for a mask and writes it in the caller's form, with its check sum. k_chat_codec_error_effect or
-// k_chat_codec_error_mask for a null pointer, else 0.
+// Returns the check sum of an effect: the sum of its head.
+static __forceinline dword voice_effect_sum_head(const s_voice_effect *effect)
+{
+	dword sum = effect->kind;
+	int i;
+
+	for (i = 0; i < 2; i++)
+		sum += effect->version[i];
+	return sum;
+}
+
+// Makes the effect for a mask and writes it in the caller's form, with its check sum. Returns 0, k_chat_codec_error_effect if
+// `effect` is null, or k_chat_codec_error_mask if `mask` is. As in the original gain_change and the unset values get whatever the
+// stack holds; that does no harm, because the encoder finds gain_change itself and does not use the others.
 // @retail 0x33bf10
 word voice_effect_from_mask(s_voice_effect_block *effect, const s_voice_mask *mask)
 {
@@ -20,22 +34,23 @@ word voice_effect_from_mask(s_voice_effect_block *effect, const s_voice_mask *ma
 		result = k_chat_codec_error_mask;
 	else
 	{
-		local.field_0 = k_effect_kind;
-		*(dword *)&local.field_8 = k_effect_version;
+		local.kind = k_effect_kind;
+		*(dword *)&local.version = k_effect_version;
 		voice_effect_set(mask, &local);
 		voice_effect_export(&local, effect);
 	}
 	return result;
 }
 
-// Turns the values of a mask, each 0 to 1 or negative for "leave it", into those of the effect: pitch times 0.5 to 3.5,
-// spectrum stretched by 0.65 to 1.5, robot at 50 to 500 Hz, and how much voice is left when whispering. Returns 0.
+// Turns the values of a mask, each 0 to 1 or negative for "leave it", into those of the effect: the frequency times 0.5 to
+// 3.5, the envelope read at 0.65 to 1.5 times the frequency, a robot at 50 to 500 Hz, and how much voicing is left when
+// whispering, 0 to 1. Returns 0.
 // @retail 0x33c8d0
 word voice_effect_set(const s_voice_mask *mask, s_voice_effect *effect)
 {
 	float value;
 
-	effect->pitch_factor = effect->stretch = 1.0f;
+	effect->pitch_factor = effect->envelope_scale = 1.0f;
 	effect->is_changed = 0;
 	effect->is_robot = 0;
 	effect->is_whisper = 0;
@@ -56,13 +71,13 @@ word voice_effect_set(const s_voice_mask *mask, s_voice_effect *effect)
 	if (mask->spectrum >= 0.0f)
 	{
 		effect->is_changed = 1;
-		effect->stretch = mask->spectrum;
-		value = effect->stretch * 0.85f + 0.65f;
+		effect->envelope_scale = mask->spectrum;
+		value = effect->envelope_scale * 0.85f + 0.65f;
 		if (value < 0.65f)
 			value = 0.65f;
 		else if (value > 1.5f)
 			value = 1.5f;
-		effect->stretch = value;
+		effect->envelope_scale = value;
 	}
 	if (mask->robot >= 0.0f)
 	{
@@ -97,84 +112,62 @@ word voice_effect_copy(s_voice_effect *to, const s_voice_effect *from)
 	to->is_robot = from->is_robot;
 	to->is_whisper = from->is_whisper;
 	to->is_changed = from->is_changed;
-	to->stretch = from->stretch;
+	to->envelope_scale = from->envelope_scale;
 	to->pitch_factor = from->pitch_factor;
-	to->field_10 = from->field_10;
-	to->field_20 = from->field_20;
-	to->field_28 = from->field_28;
-	to->field_24 = from->field_24;
-	to->field_14 = from->field_14;
-	to->field_18 = from->field_18;
-	to->field_1c = from->field_1c;
+	to->unset_0 = from->unset_0;
+	to->unset_4 = from->unset_4;
+	to->unset_6 = from->unset_6;
+	to->unset_5 = from->unset_5;
+	to->unset_1 = from->unset_1;
+	to->unset_2 = from->unset_2;
+	to->unset_3 = from->unset_3;
 	to->robot_frequency = from->robot_frequency;
 	to->robot_factor = from->robot_factor;
 	to->whisper_voicing = from->whisper_voicing;
 	return 0;
 }
 
-// Writes an effect in the caller's form, with a check sum. Returns 0.
+// What voice_effect_export and voice_effect_import both copy, from one form to the other: all but `kind` and the check sum.
+#define COPY_VALUES(to, from) \
+	*(dword *)&to->version = *(dword *)&from->version; \
+	to->pitch_factor = from->pitch_factor; \
+	to->unset_0 = from->unset_0; \
+	to->envelope_scale = from->envelope_scale; \
+	to->gain_change = from->gain_change; \
+	to->unset_4 = from->unset_4; \
+	to->unset_6 = from->unset_6; \
+	to->unset_5 = from->unset_5; \
+	to->unset_1 = from->unset_1; \
+	to->unset_2 = from->unset_2; \
+	to->unset_3 = from->unset_3; \
+	to->is_changed = from->is_changed; \
+	to->is_robot = from->is_robot; \
+	to->is_whisper = from->is_whisper; \
+	to->whisper_voicing = from->whisper_voicing; \
+	to->robot_factor = from->robot_factor; \
+	to->robot_frequency = from->robot_frequency;
+
+// Writes an effect in the caller's form, with the sum of its head, by which voice_effect_import recognizes it. Returns 0.
 // @retail 0x33cad0
 word voice_effect_export(const s_voice_effect *from, s_voice_effect_block *to)
 {
-	dword sum;
-	int i;
-
-	to->field_0 = from->field_0;
-	sum = from->field_0;
-	for (i = 0; i < 2; i++)
-		sum += (&from->field_8)[i];
-	to->check_sum = sum;
-	*(dword *)&to->field_8 = *(dword *)&from->field_8;
-	to->pitch_factor = from->pitch_factor;
-	to->field_10 = from->field_10;
-	to->stretch = from->stretch;
-	to->gain_change = from->gain_change;
-	to->field_28 = from->field_20;
-	to->field_30 = from->field_28;
-	to->field_2c = from->field_24;
-	to->field_1c = from->field_14;
-	to->field_20 = from->field_18;
-	to->field_24 = from->field_1c;
-	to->is_changed = from->is_changed;
-	to->is_robot = from->is_robot;
-	to->is_whisper = from->is_whisper;
-	to->whisper_voicing = from->whisper_voicing;
-	to->robot_factor = from->robot_factor;
-	to->robot_frequency = from->robot_frequency;
+	to->kind = from->kind;
+	to->check_sum = voice_effect_sum_head(from);
+	COPY_VALUES(to, from)
 	return 0;
 }
 
-// Reads an effect from the caller's form. k_chat_codec_error_check_sum if the sum is wrong, else 0; it covers only the head.
+// Reads an effect from the caller's form. Returns 0, or k_chat_codec_error_check_sum if the sum is wrong; `to` is filled then,
+// too. The sum covers only the head, not the values. An effect of zeros only is right, too, and changes nothing.
 // @retail 0x33cb70
 word voice_effect_import(const s_voice_effect_block *from, s_voice_effect *to)
 {
 	dword result = 0;
-	dword sum;
-	int i;
 
-	to->field_0 = from->field_0;
+	to->kind = from->kind;
 	to->check_sum = from->check_sum;
-	*(dword *)&to->field_8 = *(dword *)&from->field_8;
-	to->pitch_factor = from->pitch_factor;
-	to->field_10 = from->field_10;
-	to->stretch = from->stretch;
-	to->gain_change = from->gain_change;
-	to->field_20 = from->field_28;
-	to->field_28 = from->field_30;
-	to->field_24 = from->field_2c;
-	to->field_14 = from->field_1c;
-	to->field_18 = from->field_20;
-	to->field_1c = from->field_24;
-	to->is_changed = from->is_changed;
-	to->is_robot = from->is_robot;
-	to->is_whisper = from->is_whisper;
-	to->whisper_voicing = from->whisper_voicing;
-	to->robot_factor = from->robot_factor;
-	to->robot_frequency = from->robot_frequency;
-	sum = to->field_0;
-	for (i = 0; i < 2; i++)
-		sum += (&to->field_8)[i];
-	if (sum != from->check_sum)
+	COPY_VALUES(to, from)
+	if (voice_effect_sum_head(to) != from->check_sum)
 		result = k_chat_codec_error_check_sum;
 	return (word)result;
 }

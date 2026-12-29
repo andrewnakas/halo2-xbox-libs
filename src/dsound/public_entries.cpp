@@ -1,9 +1,10 @@
 // What the title calls: for the library itself, then for the device (sound_device_), the buffers (sound_buffer_) and the streams
-// (sound_stream_). Begin with sound_create_device, sound_create_buffer and sound_create_stream, which stand in device.cpp because
+// (sound_stream_). Begin with sound_create_device, sound_create_buffer and sound_create_stream, which are in device.cpp because
 // they make the device. Most functions here only find the object behind the title's pointer and call its method. What that does
-// in detail, and when it fails, stands there, in device.cpp, buffer.cpp and stream.cpp.
+// in detail, and when it fails, is there, in device.cpp, buffer.cpp and stream.cpp.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
+#include "win32_functions.h"
 
 extern "C"
 {
@@ -11,19 +12,15 @@ extern "C"
 	dword __stdcall XGetSectionSize(void *section);
 	void *__stdcall XLoadSectionByHandle(void *section);
 	long __stdcall XFreeSectionByHandle(void *section);
-	dword __stdcall GetLastError();
-	void *__stdcall CreateFileA(const char *name, dword access, dword share, void *security, dword creation, dword flags, void *source);
-	dword __stdcall GetFileSize(void *file, dword *high);
-	long __stdcall ReadFile(void *file, void *buffer, dword size, dword *read, void *overlapped);
-	long __stdcall CloseHandle(void *handle);
 }
 
-#define k_invalid_handle ((void *)-1)
-#define OPEN_EXISTING  3
+// The movie player, which calls some of them, is C code, so all of these are C functions.
+extern "C"
+{
 
 // Chooses the 3-D functions that know no height and need no center speaker.
 // @retail 0x379f5b
-void sound_use_flat_3d()
+void __stdcall sound_use_flat_3d()
 {
 	c_library_lock lock;
 	flat_3d_install();
@@ -31,7 +28,7 @@ void sound_use_flat_3d()
 
 // Handles what the library may not do in an interrupt. The title has to call it regularly. Does nothing without a device.
 // @retail 0x37b844
-void sound_run_events()
+void __stdcall sound_run_events()
 {
 	c_library_lock lock;
 	if (g_sound_device)
@@ -55,8 +52,9 @@ HRESULT __stdcall sound_load_effects_image(const char *name, const s_effect_map 
 	{
 		if (flags & k_image_in_section)
 		{
+			// from a section of the executable
 			handle = XGetSectionHandleA(name);
-			if (handle == k_invalid_handle)
+			if (handle == INVALID_HANDLE_VALUE)
 				result = HRESULT_FROM_WIN32(GetLastError());
 			if (SUCCEEDED(result))
 			{
@@ -73,8 +71,9 @@ HRESULT __stdcall sound_load_effects_image(const char *name, const s_effect_map 
 		}
 		else
 		{
+			// from a file
 			handle = CreateFileA(name, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
-			if (handle == k_invalid_handle)
+			if (handle == INVALID_HANDLE_VALUE)
 				result = HRESULT_FROM_WIN32(GetLastError());
 			if (SUCCEEDED(result))
 			{
@@ -84,7 +83,7 @@ HRESULT __stdcall sound_load_effects_image(const char *name, const s_effect_map 
 			}
 			if (SUCCEEDED(result))
 			{
-				image = sound_allocate(data_tag, size, 0);
+				image = sound_allocate(k_data_tag, size, 0);
 				result = HRESULT_FROM_POINTER(image);
 			}
 			if (SUCCEEDED(result))
@@ -96,16 +95,17 @@ HRESULT __stdcall sound_load_effects_image(const char *name, const s_effect_map 
 	}
 	if (SUCCEEDED(result))
 		result = g_sound_device->load_effects_image(image, size, map, description);
+	// the processor has a copy now, or there was an error: section or memory and file are given back in both cases
 	if (flags & k_image_in_section)
 	{
-		if (handle && handle != k_invalid_handle)
+		if (handle && handle != INVALID_HANDLE_VALUE)
 			XFreeSectionByHandle(handle);
 	}
 	else
 	{
 		if (image)
 			sound_free(image);
-		if (handle && handle != k_invalid_handle)
+		if (handle && handle != INVALID_HANDLE_VALUE)
 			CloseHandle(handle);
 	}
 	return result;
@@ -118,14 +118,14 @@ dword __stdcall sound_device_release(s_device *device)
 	return static_cast<c_device *>(device)->release();
 }
 
-// Tells what is free and how much memory the library has taken.
+// Gets how many processor voices and pages are free, and how much memory the library has taken.
 // @retail 0x37b5ae
 HRESULT __stdcall sound_device_get_caps(s_device *device, s_device_caps *caps)
 {
 	return static_cast<c_device *>(device)->get_caps(caps);
 }
 
-// Tells which speakers the console plays for, as SPEAKERS_ bits.
+// Gets which speakers the console plays for, as k_speakers_ bits.
 // @retail 0x37b5ca
 HRESULT __stdcall sound_device_get_speaker_configuration(s_device *device, dword *configuration)
 {
@@ -154,7 +154,7 @@ HRESULT __stdcall sound_device_set_mixbin_headroom(s_device *device, dword mixbi
 	return static_cast<c_device *>(device)->set_mixbin_headroom(mixbin, headroom);
 }
 
-// Starts all voices that wait for each other (_pause_for_group).
+// Starts all voices that wait for each other (_pause_for_group) and for nothing else.
 // @retail 0x37b657
 HRESULT __stdcall sound_device_start_group(s_device *device)
 {
@@ -170,12 +170,13 @@ HRESULT __stdcall sound_device_create_buffer(s_device *device, const s_buffer_de
 
 // Makes a stream, a voice that plays packets one after the other. The last parameter is not used.
 // @retail 0x37d4e2
-HRESULT __stdcall sound_device_create_stream(s_device *device, const s_stream_description *description, c_stream_interface **out, void *unused)
+HRESULT __stdcall sound_device_create_stream(s_device *device, const s_stream_description *description, c_media_object **out, void *unused)
 {
 	return static_cast<c_device *>(device)->create_stream(description, out, unused);
 }
 
-// Brings all 3-D and reverb values to the processor that were set with k_ds3d_deferred.
+// Brings the 3-D and reverb values to the processor that were set with k_ds3d_deferred: those of the listener, and those of the voices
+// that play. c_device::commit_deferred_settings says what the others miss.
 // @retail 0x37d141
 HRESULT __stdcall sound_device_commit_deferred_settings(s_device *device)
 {
@@ -206,7 +207,8 @@ HRESULT __stdcall sound_device_set_rolloff_factor(s_device *device, float factor
 
 // Sets the direction in which the listener looks, and the one to the top of the head.
 // @retail 0x37d54e
-HRESULT __stdcall sound_device_set_orientation(s_device *device, float front_x, float front_y, float front_z, float top_x, float top_y, float top_z, dword deferred)
+HRESULT __stdcall sound_device_set_orientation(s_device *device, float front_x, float front_y, float front_z, float top_x, float top_y,
+	float top_z, dword deferred)
 {
 	return static_cast<c_device *>(device)->set_orientation(front_x, front_y, front_z, top_x, top_y, top_z, deferred);
 }
@@ -233,7 +235,7 @@ HRESULT __stdcall sound_buffer_unlock(void *, void *, void *, void *, void *)
 	return 0;
 }
 
-// Plays a buffer; `flags` holds PLAY_ bits. The two parameters before it are not used.
+// Plays a buffer; `flags` holds k_play_ bits. The two parameters before it are not used.
 // @retail 0x37b6df
 HRESULT __stdcall sound_buffer_play(s_buffer *buffer, dword unused, dword unused_2, dword flags)
 {
@@ -247,7 +249,7 @@ HRESULT __stdcall sound_buffer_stop(s_buffer *buffer)
 	return static_cast<c_buffer *>(buffer)->stop();
 }
 
-// Stops a buffer at a time, in the way that the STOP_ bits say; at once if the time is 0 or has passed. The time is a system time
+// Stops a buffer at a time, in the way that the k_stop_ bits say; at once if the time is 0 or has passed. The time is a system time
 // in units of 100 ns; a negative one counts from now.
 // @retail 0x37b71b
 HRESULT __stdcall sound_buffer_stop_at(s_buffer *buffer, qword time, dword flags)
@@ -255,21 +257,21 @@ HRESULT __stdcall sound_buffer_stop_at(s_buffer *buffer, qword time, dword flags
 	return static_cast<c_buffer *>(buffer)->stop_at(time, flags);
 }
 
-// Pauses a buffer or lets it go on; `mode` is a PAUSE_ number. For a buffer that does not play the result is `mode`.
+// Pauses a buffer or lets it go on; `mode` is an e_pause. For a buffer that does not play the result is `mode`.
 // @retail 0x37b73f
 HRESULT __stdcall sound_buffer_pause(s_buffer *buffer, dword mode)
 {
 	return static_cast<c_buffer *>(buffer)->pause(mode);
 }
 
-// Tells what a buffer does at the moment, as BUFFER_ bits.
+// Gets what a buffer does at the moment, as k_buffer_ bits.
 // @retail 0x37b75b
 HRESULT __stdcall sound_buffer_get_status(s_buffer *buffer, dword *status)
 {
 	return static_cast<c_buffer *>(buffer)->get_status(status);
 }
 
-// Tells where a buffer plays, and from where on the title may write new samples; both in bytes.
+// Gets where a buffer plays, and from where on the title may write new samples; both in bytes.
 // @retail 0x37b777
 HRESULT __stdcall sound_buffer_get_play_position(s_buffer *buffer, dword *play, dword *write)
 {
@@ -283,7 +285,7 @@ HRESULT __stdcall sound_buffer_set_play_position(s_buffer *buffer, dword positio
 	return static_cast<c_buffer *>(buffer)->set_play_position(position);
 }
 
-// Tells where the title may write `size` bytes of samples, from `offset` on. That can be two pieces, one at the end of the buffer
+// Gets where the title may write `size` bytes of samples, from `offset` on. That can be two pieces, one at the end of the buffer
 // and one at its beginning; the second is only given if neither `second` nor `second_size` is null. DSBLOCK_ bits in `flags`
 // replace `offset` or `size`, see c_buffer::lock.
 // @retail 0x37b7b3
@@ -342,7 +344,7 @@ HRESULT __stdcall sound_buffer_set_mixbin_volumes(s_buffer *buffer, const s_mixb
 	return static_cast<c_buffer *>(buffer)->set_mixbin_volumes(volumes);
 }
 
-// Reads the volumes and the pitch that the processor uses for a buffer at the moment.
+// Reads the volumes and the pitch that the processor uses at the moment for the first of a buffer's processor voices.
 // @retail 0x37b7e3
 HRESULT __stdcall sound_buffer_get_levels(s_buffer *buffer, s_voice_levels *levels)
 {
@@ -401,85 +403,88 @@ HRESULT __stdcall sound_buffer_set_reverb(s_buffer *buffer, const s_voice_reverb
 
 // Sets the volume of a stream in hundredths of a decibel, 0 or below.
 // @retail 0x37b7ff
-HRESULT __stdcall sound_stream_set_volume(c_stream_interface *stream, long volume)
+HRESULT __stdcall sound_stream_set_volume(c_media_object *stream, long volume)
 {
 	return static_cast<c_stream *>(stream)->set_volume(volume);
 }
 
 // Sets the pitch of a stream: 0 = 48,000 samples a second, and 4096 more or less for each octave above or below.
 // @retail 0x37b804
-HRESULT __stdcall sound_stream_set_pitch(c_stream_interface *stream, long pitch)
+HRESULT __stdcall sound_stream_set_pitch(c_media_object *stream, long pitch)
 {
 	return static_cast<c_stream *>(stream)->set_pitch(pitch);
 }
 
 // Sets one of the two oscillators of a stream.
 // @retail 0x37b809
-HRESULT __stdcall sound_stream_set_oscillator(c_stream_interface *stream, const s_oscillator *oscillator)
+HRESULT __stdcall sound_stream_set_oscillator(c_media_object *stream, const s_oscillator *oscillator)
 {
 	return static_cast<c_stream *>(stream)->set_oscillator(oscillator);
 }
 
 // Sets one of the two envelopes of a stream.
 // @retail 0x37b80e
-HRESULT __stdcall sound_stream_set_envelope(c_stream_interface *stream, const s_envelope *envelope)
+HRESULT __stdcall sound_stream_set_envelope(c_media_object *stream, const s_envelope *envelope)
 {
 	return static_cast<c_stream *>(stream)->set_envelope(envelope);
 }
 
 // Sets the filter of a stream; null = send the old one again.
 // @retail 0x37b813
-HRESULT __stdcall sound_stream_set_filter(c_stream_interface *stream, const s_filter *filter)
+HRESULT __stdcall sound_stream_set_filter(c_media_object *stream, const s_filter *filter)
 {
 	return static_cast<c_stream *>(stream)->set_filter(filter);
 }
 
 // Sets by how much a stream always stays below its volume, in hundredths of a decibel.
 // @retail 0x37b818
-HRESULT __stdcall sound_stream_set_headroom(c_stream_interface *stream, dword headroom)
+HRESULT __stdcall sound_stream_set_headroom(c_media_object *stream, dword headroom)
 {
 	return static_cast<c_stream *>(stream)->set_headroom(headroom);
 }
 
 // Sets the mix bins that the channels of a stream go to, with their volumes; null = the usual ones for this kind of stream.
 // @retail 0x37c70a
-HRESULT __stdcall sound_stream_set_mixbins(c_stream_interface *stream, const s_mixbins *mixbins)
+HRESULT __stdcall sound_stream_set_mixbins(c_media_object *stream, const s_mixbins *mixbins)
 {
 	return static_cast<c_stream *>(stream)->set_mixbins(mixbins);
 }
 
 // Sets the volumes of a stream in single mix bins, in hundredths of a decibel.
 // @retail 0x37b81d
-HRESULT __stdcall sound_stream_set_mixbin_volumes(c_stream_interface *stream, const s_mixbins *volumes)
+HRESULT __stdcall sound_stream_set_mixbin_volumes(c_media_object *stream, const s_mixbins *volumes)
 {
 	return static_cast<c_stream *>(stream)->set_mixbin_volumes(volumes);
 }
 
 // Lets a stream play into a buffer, null = no longer into any.
 // @retail 0x37c705
-HRESULT __stdcall sound_stream_set_output(c_stream_interface *stream, s_buffer *output)
+HRESULT __stdcall sound_stream_set_output(c_media_object *stream, s_buffer *output)
 {
 	return static_cast<c_stream *>(stream)->set_output(output);
 }
 
-// Pauses a stream or lets it go on; `mode` is a PAUSE_ number.
+// Pauses a stream or lets it go on; `mode` is an e_pause.
 // @retail 0x37b822
-HRESULT __stdcall sound_stream_pause(c_stream_interface *stream, dword mode)
+HRESULT __stdcall sound_stream_pause(c_media_object *stream, dword mode)
 {
 	return static_cast<c_stream *>(stream)->pause(mode);
 }
 
-// Stops a stream and gives its packets back. The FLUSH_ bits in `flags` say how; without any it happens at once, whatever the
-// time. The time is a system time in units of 100 ns; a negative one counts from now.
+// Stops a stream and gives its packets back. The k_flush_ bits in `flags` say how; without any it happens at once, whatever the
+// time. The time is a system time in units of 100 ns; a negative one counts from now. c_stream::flush_at says when the packets come
+// back later, or not at all.
 // @retail 0x37b827
-HRESULT __stdcall sound_stream_flush_at(c_stream_interface *stream, qword time, dword flags)
+HRESULT __stdcall sound_stream_flush_at(c_media_object *stream, qword time, dword flags)
 {
 	return static_cast<c_stream *>(stream)->flush_at(time, flags);
 }
 
-// Reads the volumes and the pitch that the processor uses for a stream at the moment.
+// Reads the volumes and the pitch that the processor uses at the moment for the first of a stream's processor voices.
 // @retail 0x37b83f
-HRESULT __stdcall sound_stream_get_levels(c_stream_interface *stream, s_voice_levels *levels)
+HRESULT __stdcall sound_stream_get_levels(c_media_object *stream, s_voice_levels *levels)
 {
 	return static_cast<c_stream *>(stream)->get_levels(levels);
+}
+
 }

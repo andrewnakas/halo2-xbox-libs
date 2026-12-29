@@ -14,8 +14,8 @@ struct s_server_request           // k_message_ask_server, 0x7c bytes; the ticke
 	dword index;                  // 0x8
 	s_block8 nonce;               // 0xc
 	dword user_bits;              // 0x14: from the session
-	s_attribute number_header;    // 0x18
-	byte number[k_number_size];   // 0x1c
+	s_attribute public_number_header;    // 0x18
+	byte public_number[k_exchange_size];    // 0x1c
 };
 CHECK_SIZE(s_server_request, 0x7c);
 
@@ -31,10 +31,10 @@ struct s_direct_request           // k_message_ask_direct, 0x20 bytes; the ticke
 };
 CHECK_SIZE(s_direct_request, 0x20);
 
-enum { k_open_message_tag = 'qTEN' };     // of the memory for the packets of these messages
+
 enum { k_cipher_des = 1, k_cipher_triple_des = 2 };    // flags of the next two: which cipher the server wants
 
-struct s_server_answer            // k_message_answer_server, 0x40 bytes; number, challenge and ticket answer follow
+struct s_server_answer            // k_message_answer_server, 0x40 bytes; number, ticket answer and maybe a challenge follow
 {
 	s_attribute header;
 	word unused_4;
@@ -43,7 +43,7 @@ struct s_server_answer            // k_message_answer_server, 0x40 bytes; number
 	dword remote_index;           // 0xc
 	s_block8 nonce;               // 0x10
 	s_block8 remote_nonce;        // 0x18
-	byte online_id[k_online_id_size];    // 0x20: from here on encrypted. This is how the server knows this console
+	byte online_id[k_online_id_size];    // 0x20: from here to the end of this record encrypted. This is how the server knows this console
 	dword address;                // 0x34: and how it sees us
 	word port;                    // 0x38
 	word lost_delay;              // 0x3a: in seconds
@@ -52,10 +52,11 @@ struct s_server_answer            // k_message_answer_server, 0x40 bytes; number
 };
 CHECK_SIZE(s_server_answer, 0x40);
 
-// true for an address that a side can have made up, 0.n.n.i: the first number is 0, the three others are not all 0
+// Returns true for an address that a side can have made up, 0.n.n.i: the first number is 0, the three others are not all 0. The same
+// as s_ip_address::is_made_up, which gives other code.
 __forceinline bool is_index(dword index) { return (index & 0xffffff00) != 0 && (byte)index == 0; }
 
-// takes over which cipher the server wants, for both directions; false if it is none that we know
+// Takes over which cipher the server wants, for both directions. False if it is none that we know.
 __forceinline bool set_cipher(s_channel *channel, word flags)
 {
 	if (flags & k_cipher_des)
@@ -73,11 +74,11 @@ __forceinline bool set_cipher(s_channel *channel, word flags)
 	return true;
 }
 
-// The size of the filler that makes a request to a server k_request_size bytes long; 0 if the request, with its ticket, is so
-// long already. `total`: its size without the filler.
+// Returns the size in bytes of the filler that makes a request to a server k_request_size bytes long. `total`: the size of the
+// request with its ticket. The result is 0 if the filler would have no room for more than its header.
 __forceinline dword filler_size(dword total)
 {
-	return total + sizeof(dword) < k_request_size ? k_request_size - total : 0;
+	return total + sizeof(s_attribute) < k_request_size ? k_request_size - total : 0;
 }
 
 // Fills in the headers of the packet for a request to a server.
@@ -90,9 +91,9 @@ __forceinline void fill_headers(c_stack *stack, const s_channel *channel, s_pack
 	open->udp.index = 0;
 }
 
-// Puts a ticket for `digest`, the digest of the request, behind a request to a server and sends the packet. Without a ticket
-// nothing is sent. `expected` is the room for the ticket with its header. If the ticket is shorter, the filler behind it, which
-// is `padding` bytes of random numbers, grows by the difference; a packet without a filler gets shorter instead.
+// Puts a ticket for `digest`, the digest of the request, after a request to a server and sends the packet. Without a ticket
+// nothing is sent. `expected` is the room for the ticket with its header, `padding` the size of the filler after it, a header and
+// random bytes. If the ticket is shorter than expected, the filler grows by the difference; a packet without one gets shorter.
 __forceinline void send_with_ticket(c_stack *stack, s_packet *packet, s_channel *channel, s_attribute *attribute, void *digest, dword expected, dword &padding)
 {
 	dword ticket_size = expected - sizeof(s_attribute);
@@ -116,11 +117,7 @@ __forceinline void send_with_ticket(c_stack *stack, s_packet *packet, s_channel 
 	stack->ip_send(packet, 0);
 }
 
-// True if the size is a whole number of blocks of the cipher. Worded for the compiler: a function of its own, because retail has
-// a second copy of the size (docs/STEERED.md).
-__forceinline bool is_whole(dword size) { return size % sizeof(s_block8) == 0; }
-
-#pragma pack(push, 2)
+#pragma pack(push, 2)             // the messages have no gaps, and a dword may be at a multiple of 2
 struct s_direct_answer            // k_message_answer_direct, 0x24 bytes; the ticket answer follows
 {
 	s_attribute header;
@@ -136,12 +133,13 @@ struct s_direct_answer            // k_message_answer_direct, 0x24 bytes; the ti
 CHECK_SIZE(s_direct_answer, 0x24);
 #pragma pack(pop)
 
-// True if the answer of a server is good: its ticket answer fits one of our last tickets, and its digest, which the online
-// library works out from that, is right.
+// Returns true if the answer of a server is good: its ticket answer fits one of our last tickets, and the digest of the
+// message, which the online library finds in that, is right.
 __forceinline bool is_good_answer(c_stack *stack, s_channel *channel, const s_service_session *session, const void *message, const s_attribute *ticket)
 {
 	byte expected_digest[k_digest_size];
-	return stack->client->network_check_reply(channel->service_id, channel->server.times, channel->server.count < k_last_tickets ? channel->server.count : k_last_tickets,
+	return stack->client->network_check_reply(channel->service_id, channel->server.times, channel->server.count < k_last_tickets
+		? channel->server.count : k_last_tickets,
 		expected_digest, sizeof(expected_digest), ticket + 1, ticket->size - sizeof(*ticket))
 		&& hmac_is_right(session->key, k_key_size, message, (const byte *)ticket - (const byte *)message, 0, 0, expected_digest, sizeof(expected_digest));
 }
@@ -175,8 +173,9 @@ void c_stack::receive_open_message(s_packet *packet, s_ip_address address, s_por
 }
 
 // Sends a console the request for a channel, or the answer, by the state of the channel. If a first request through the internet
-// stayed without answer, the server also passes on an invitation, unless `without_invitation` is set. Nothing is sent without
-// memory, nor through the internet before the logon is done; channel_timed_out tries again.
+// stayed without answer, the server also passes on an invitation, unless `without_invitation` is set or the other console is
+// behind the same router. Nothing is sent without memory, nor through the internet before the logon is done; channel_timed_out
+// tries again.
 // @retail 0x3d3286
 void c_stack::channel_ask_console(s_channel *channel, long without_invitation)
 {
@@ -185,16 +184,16 @@ void c_stack::channel_ask_console(s_channel *channel, long without_invitation)
 	dword size = sizeof(s_key_message) + k_digest_attribute_size;
 	if (!channel->is_online)
 		size += k_number_attribute_size;
-	s_packet *packet = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, size + sizeof(dword), 0, 0, 0);
+	s_packet *packet = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, size + k_index_size, 0, 0, 0);
 	if (packet == 0)
 		return;
 	s_open_packet *open = (s_open_packet *)packet->data;
 	ip_begin_header(packet, 0, k_protocol_udp);
-	if (channel->flags & k_channel_online)
+	if (channel->is_online)
 	{
 		open->ip.source = address;
 		open->udp.source = port;
-		// where to: the address that has answered before, or the console behind the same router as we, or its public address
+		// where to: the address that a message has come from before, or the console behind the same router as we, or its public address
 		if (channel->remote_address.value != 0)
 		{
 			open->ip.destination = channel->remote_address;
@@ -241,8 +240,8 @@ void c_stack::channel_ask_console(s_channel *channel, long without_invitation)
 		open->udp.source = k_channel_port;
 		open->udp.destination = k_channel_port;
 	}
-	// the message: both addresses are encrypted, everything is signed. On the local network a number of the key exchange goes with it.
-	// The console that has asked first stands first in `consoles`
+	// the message: both addresses are encrypted, everything is signed. On the local network our public number of the key exchange goes with it.
+	// The console that has asked is first in `consoles`
 	open->udp.index = 0;
 	s_key_message *message = (s_key_message *)(open + 1);
 	s_security_key *key = channel->key;
@@ -272,25 +271,27 @@ void c_stack::channel_ask_console(s_channel *channel, long without_invitation)
 	}
 	random_bytes(&message->vector, sizeof(message->vector));
 	cipher_run(1, key->cipher_key, sizeof(key->cipher_key), &message->vector, message->consoles, sizeof(message->consoles));
-	s_attribute *number = (s_attribute *)((byte *)message + message->size);
-	if (channel->flags & k_channel_online)
-		number = (s_attribute *)message;
+	// the digest stands after this part: the public number or, through the internet, the message itself
+	s_attribute *last_part = (s_attribute *)((byte *)message + message->size);
+	if (channel->is_online)
+		last_part = (s_attribute *)message;
 	else
 	{
-		number->type = k_attribute_number;
-		number->size = k_number_attribute_size;
-		memcpy(number + 1, key->public_number, sizeof(key->public_number));
+		last_part->type = k_attribute_number;
+		last_part->size = k_number_attribute_size;
+		memcpy(last_part + 1, key->public_number, sizeof(key->public_number));
 	}
-	s_attribute *attribute = (s_attribute *)((byte *)number + number->size);
-	attribute->type = k_attribute_digest;
-	attribute->size = k_digest_attribute_size;
-	hmac_digest(key->key, k_key_size, message, (byte *)attribute - (byte *)message, 0, 0, attribute + 1, k_digest_size);
+	s_attribute *digest = (s_attribute *)((byte *)last_part + last_part->size);
+	digest->type = k_attribute_digest;
+	digest->size = k_digest_attribute_size;
+	hmac_digest(key->key, k_key_size, message, (byte *)digest - (byte *)message, 0, 0, digest + 1, k_digest_size);
 	ip_send(packet, 0);
 }
 
 // Takes the request of another console for a channel, or its answer to ours, and checks it; a bad message is ignored. For a
-// request it finds or makes the channel, makes the keys unless this request already has them, and sends the answer. After an
-// answer it makes the keys, unless it came already, and opens the channel.
+// request it finds or makes the channel, makes the keys, and sends the answer; if the channel is answering this same request
+// already, the keys stay. After an answer it makes the keys and opens the channel; if the channel is open already and the other
+// side's nonce is still the same, the keys stay.
 // @retail 0x3d430a
 void c_stack::receive_console_message(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
@@ -298,12 +299,12 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 	if (message->size < sizeof(*message))
 		return;
 	const byte *id = (const byte *)&message->key_id;
-	byte type = KEY_KIND(id);
+	byte key_kind = KEY_KIND(id);
 	if (KEY_KIND(id) == k_key_online && server == 0)
 		return;
 	s_channel *channel = 0;
 	s_security_key *key;
-	// a request has the key for us, an answer the channel
+	// a request names the key, by its id, and an answer our channel, by its made-up address
 	if (message->type == k_message_ask_console)
 	{
 		key = key_find(&message->key_id);
@@ -329,14 +330,14 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 		if (!is_index(message->remote_index))
 			return;
 	}
-	// the number of the key exchange, and the digest
-	const s_attribute *number = 0;
-	if (type != k_key_online)
+	// the public number of the other side, and the digest
+	const s_attribute *public_number = 0;
+	if (key_kind != k_key_online)
 	{
-		number = find_attribute((const s_attribute *)message, size, k_attribute_number);
-		if (number == 0 || number->size != k_number_attribute_size)
+		public_number = find_attribute((const s_attribute *)message, size, k_attribute_number);
+		if (public_number == 0 || public_number->size != k_number_attribute_size)
 			return;
-		if (is_weak_number((const byte *)(number + 1)))
+		if (is_weak_number((const byte *)(public_number + 1)))
 			return;
 	}
 	const s_attribute *digest = find_attribute((const s_attribute *)message, size, k_attribute_digest);
@@ -347,8 +348,9 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 	const byte *hash_key = key->key;
 	if (!hmac_is_right(hash_key, k_key_size, message, (const byte *)digest - (const byte *)message, 0, 0, digest + 1, k_digest_size))
 		return;
-	// the message must be for this console and come from the one that it names
-	const s_console_address *first = &message->consoles[0];    // the one that has asked first
+	// The message must be for this console. On the local network it must also come from the hardware address that it names; through the
+	// internet its sender is not compared, but the addresses that it names must be possible ones
+	const s_console_address *first = &message->consoles[0];    // the one that has asked
 	cipher_run(0, key->cipher_key, sizeof(key->cipher_key), &message->vector, message->consoles, sizeof(message->consoles));
 	s_console_address own;
 	get_own_address(&own);
@@ -414,14 +416,15 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 			channel_reset_times(channel);
 			channel->nonce = message->nonce;
 			random_bytes(&channel->remote_nonce, sizeof(channel->remote_nonce));
-			channel_derive_keys(channel, &own, hash_key, k_key_size, key->private_number, key->public_number, number != 0 ? (const byte *)(number + 1) : 0, 0);
+			channel_derive_keys(channel, &own, hash_key, k_key_size, key->private_number, key->public_number,
+				public_number != 0 ? (const byte *)(public_number + 1) : 0, 0);
 			start_channel_timer(this, channel);
 		}
 		channel->peer.time = message->time;
-		if ((channel->flags & k_channel_online) && address.value != 0 && port != 0)
+		if (channel->is_online && address.value != 0 && port != 0)
 		{
 			channel->remote_address = address;
-			channel->remote_port = (word)(dword &)port;    // read as a whole dword: only this gives the code of retail (docs/STEERED.md)
+			channel->remote_port = (word)(dword &)port;    // read as a whole dword: only this gives the code of the original (docs/STEERED.md)
 		}
 		channel_ask_console(channel, 0);
 	}
@@ -429,7 +432,7 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 	{
 		// an answer: the channel is open
 		channel->peer.time = message->time;
-		if (channel->flags & k_channel_online)
+		if (channel->is_online)
 		{
 			channel->remote_address = address;
 			channel->remote_port = port;
@@ -438,7 +441,8 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 		{
 			channel->remote_nonce = message->remote_nonce;
 			channel->remote_index = message->remote_index;
-			channel_derive_keys(channel, &own, hash_key, k_key_size, key->private_number, key->public_number, number != 0 ? (const byte *)(number + 1) : 0, 1);
+			channel_derive_keys(channel, &own, hash_key, k_key_size, key->private_number, key->public_number,
+				public_number != 0 ? (const byte *)(public_number + 1) : 0, 1);
 			timer_set(&channel->timer, k_never);
 		}
 		channel_opened(channel, 1);
@@ -461,6 +465,7 @@ void c_stack::receive_invitation(s_packet *packet, s_ip_address address, word po
 		probe_receive_invitation(packet, address, port, data, size);
 		return;
 	}
+	// only from somebody who has the same key
 	s_security_key *key = key_find(&invite->key_id);
 	if (key == 0)
 		return;
@@ -471,7 +476,7 @@ void c_stack::receive_invitation(s_packet *packet, s_ip_address address, word po
 	if (type == k_message_invitation)
 	{
 		// a console wants a channel, or to measure us: with this packet to it our router lets its packets in
-		s_packet *answer = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, invite->size + sizeof(dword), 0, 0, 0);
+		s_packet *answer = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, invite->size + k_index_size, 0, 0, 0);
 		if (answer == 0)
 			return;
 		answer->ethernet_header();    // the result is not used
@@ -486,13 +491,15 @@ void c_stack::receive_invitation(s_packet *packet, s_ip_address address, word po
 		memcpy(message, invite, invite->size);
 		message->unused_4 = 0;
 		message->type = k_message_invited;
-		hmac_digest(hash_key, k_key_size, message, k_invite_signed_size, message + 1, message->size - sizeof(*message), message->digest, sizeof(message->digest));
+		hmac_digest(hash_key, k_key_size, message, k_invite_signed_size, message + 1, message->size - sizeof(*message), message->digest,
+			sizeof(message->digest));
 		ip_send(answer, 0);
 	}
 	else if (type == k_message_invited && (invite->flags & k_invite_channel))
 	{
+		// the answer to our invitation
 		s_channel *channel = channel_find(invite->index);
-		if (channel != 0 && channel->state == k_channel_connecting && (channel->flags & k_channel_online)
+		if (channel != 0 && channel->state == k_channel_connecting && channel->is_online
 			&& memcmp(&channel->nonce, &invite->nonce, sizeof(channel->nonce)) == 0)
 		{
 			channel->remote_address = address;
@@ -500,6 +507,17 @@ void c_stack::receive_invitation(s_packet *packet, s_ip_address address, word po
 			channel_ask_console(channel, 1);
 		}
 	}
+}
+
+// Finds what a server answers to our ticket, which must be the last part of the message. Returns 0 if it is missing or not the last.
+__forceinline const s_attribute *find_ticket_answer(const s_attribute *message, dword size)
+{
+	const s_attribute *ticket = find_attribute(message, size, k_attribute_ticket_answer);
+	if (ticket == 0)
+		return 0;
+	if ((const byte *)ticket - (const byte *)message + ticket->size != size)
+		return 0;
+	return ticket;
 }
 
 // Sends a server of the online service the request for a channel, with a ticket from the online library. Without a ticket or
@@ -516,14 +534,15 @@ void c_stack::channel_ask_server(s_channel *channel)
 	dword user_bits = session->user_bits;
 	dword total = expected + sizeof(s_server_request);
 	dword padding = filler_size(total);
-	s_packet *packet = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, padding + total + sizeof(dword), 0, 0, 0);
+	s_packet *packet = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, padding + total + k_index_size, 0, 0, 0);
 	if (packet == 0)
 		return;
 	s_open_packet *open = (s_open_packet *)packet->data;
 	s_server_request *request = (s_server_request *)(open + 1);
 	fill_headers(this, channel, packet, open);
+	// the request: who asks, our public number, and the ticket with a digest over all in front of it
 	request->header.type = k_message_ask_server;
-	request->header.size = sizeof(*request) - sizeof(request->number_header) - sizeof(request->number);
+	request->header.size = sizeof(*request) - sizeof(request->public_number_header) - sizeof(request->public_number);
 	request->unused_4 = 0;
 	request->for_logon = 0;
 	if (server == channel)
@@ -531,10 +550,10 @@ void c_stack::channel_ask_server(s_channel *channel)
 	request->index = channel->address;
 	request->user_bits = user_bits;
 	request->nonce = channel->nonce;
-	s_attribute *number = &request->number_header;
-	number->type = k_attribute_number;
-	number->size = k_number_attribute_size;
-	memcpy(request->number, public_number, sizeof(request->number));
+	s_attribute *public_number_header = &request->public_number_header;
+	public_number_header->type = k_attribute_number;
+	public_number_header->size = k_number_attribute_size;
+	memcpy(request->public_number, public_number, sizeof(request->public_number));
 	s_attribute *attribute = (s_attribute *)(request + 1);
 	byte digest[k_digest_size];
 	XcHMAC_2d6f96(session_key, k_key_size, request, (byte *)attribute - (byte *)request, 0, 0, digest);
@@ -550,23 +569,23 @@ void c_stack::receive_server_answer(s_packet *packet, s_ip_address address, word
 	s_server_answer *message = (s_server_answer *)data;
 	if (message->header.size < sizeof(*message))
 		return;
+	// does it belong to what we have sent?
 	s_channel *channel = channel_find(message->index);
-	if (channel == 0 || !(channel->flags & k_channel_server) || channel->state != k_channel_connecting)
+	if (channel == 0 || !channel->is_server || channel->state != k_channel_connecting)
 		return;
 	if (memcmp(&channel->nonce, &message->nonce, sizeof(channel->nonce)) != 0)
 		return;
 	if (!is_index(message->remote_index))
 		return;
+	// the public number of the server, and what answers our ticket, which must be the last part
 	const s_attribute *attribute = find_attribute(&message->header, size, k_attribute_number);
 	if (attribute == 0 || attribute->size != k_number_attribute_size)
 		return;
-	const byte *number = (const byte *)(attribute + 1);
-	if (is_weak_number(number))
+	const byte *public_number = (const byte *)(attribute + 1);
+	if (is_weak_number(public_number))
 		return;
-	const s_attribute *ticket = find_attribute(&message->header, size, k_attribute_ticket_answer);
+	const s_attribute *ticket = find_ticket_answer(&message->header, size);
 	if (ticket == 0)
-		return;
-	if ((const byte *)ticket - (const byte *)message + ticket->size != size)
 		return;
 	s_service_session *session = service_session(channel->service_id);
 	if (session == 0)
@@ -578,8 +597,11 @@ void c_stack::receive_server_answer(s_packet *packet, s_ip_address address, word
 	if (!set_cipher(channel, message->flags))
 		return;
 	channel->remote_nonce = message->remote_nonce;
-	channel_derive_keys(channel, 0, session_key, k_key_size, ((s_service_session *volatile &)session)->private_number /* loaded twice in retail: docs/STEERED.md */, session->public_number, number, 1);
-	cipher_run(0, channel->receive.cipher_key, k_triple_des_key_size, &channel->remote_nonce, message->online_id, sizeof(*message) - OFFSET_OF(s_server_answer, online_id));
+	// `volatile` for the compiler: the original loads `session` twice (docs/STEERED.md)
+	channel_derive_keys(channel, 0, session_key, k_key_size,
+		((s_service_session *volatile &)session)->private_number, session->public_number, public_number, 1);
+	cipher_run(0, channel->receive.cipher_key, k_triple_des_key_size, &channel->remote_nonce, message->online_id,
+		sizeof(*message) - OFFSET_OF(s_server_answer, online_id));
 	if (message->zero != 0)
 		return;
 	channel->remote_index = message->remote_index;
@@ -593,12 +615,15 @@ void c_stack::receive_server_answer(s_packet *packet, s_ip_address address, word
 	timer_set(&channel->timer, k_never);
 	if (channel == server)
 	{
+		// the server of the logon: it wants an answer to a challenge, whose size must be whole blocks of the cipher; or all is done
 		const s_attribute *sent_challenge = find_attribute(&message->header, size, k_attribute_challenge);
-		if (sent_challenge != 0 && sent_challenge->size >= k_challenge_code && sent_challenge->size <= k_challenge_answer && is_whole(sent_challenge->size - sizeof(*sent_challenge)))
+		if (sent_challenge != 0 && sent_challenge->size >= k_challenge_code && sent_challenge->size <= k_challenge_code_end
+			&& (sent_challenge->size - sizeof(*sent_challenge)) % sizeof(s_block8) == 0)
 		{
-			cipher_run(0, channel->receive.cipher_key, k_triple_des_key_size, &channel->remote_nonce, (void *)(sent_challenge + 1), sent_challenge->size - sizeof(*sent_challenge));
+			cipher_run(0, channel->receive.cipher_key, k_triple_des_key_size, &channel->remote_nonce,
+				(void *)(sent_challenge + 1), sent_challenge->size - sizeof(*sent_challenge));
 			memcpy(challenge, sent_challenge, sent_challenge->size);
-			memset((byte *)challenge + k_challenge_answer, 0, OFFSET_OF(s_challenge, status) - k_challenge_answer);
+			memset((byte *)challenge + k_challenge_code_end, 0, OFFSET_OF(s_challenge, status) - k_challenge_code_end);
 			logon_state = k_logon_challenged;
 			channel->state = k_channel_challenged;
 		}
@@ -622,7 +647,7 @@ void c_stack::channel_ask_direct(s_channel *channel)
 	dword user_bits = session->user_bits;
 	dword total = expected + sizeof(s_direct_request);
 	dword padding = filler_size(total);
-	s_packet *packet = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, padding + total + sizeof(dword), 0, 0, 0);
+	s_packet *packet = packet_allocate(k_open_message_tag, k_packet_from_heap | k_packet_udp, padding + total + k_index_size, 0, 0, 0);
 	if (packet == 0)
 		return;
 	s_open_packet *open = (s_open_packet *)packet->data;
@@ -646,6 +671,7 @@ void c_stack::channel_ask_direct(s_channel *channel)
 // @retail 0x3d4b08
 void c_stack::receive_direct_answer(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
+	// the checks are those of receive_server_answer, but no public number comes with this one
 	s_direct_answer *message = (s_direct_answer *)data;
 	if (message->header.size < sizeof(*message))
 		return;
@@ -656,13 +682,11 @@ void c_stack::receive_direct_answer(s_packet *packet, s_ip_address address, word
 		return;
 	if (!is_index(message->remote_index))
 		return;
-	const s_attribute *ticket = find_attribute(&message->header, size, k_attribute_ticket_answer);
+	const s_attribute *ticket = find_ticket_answer(&message->header, size);
 	if (ticket == 0)
 		return;
-	if ((const byte *)ticket - (const byte *)message + ticket->size != size)
-		return;
 	s_service_session *session = service_session(channel->service_id);
-	if (ticket->type != k_attribute_ticket_answer || session == 0)
+	if (ticket->type != k_attribute_ticket_answer || session == 0)    // the type is always right: find_attribute looks for it
 		return;
 	if (!is_good_answer(this, channel, session, message, ticket))
 		return;
@@ -670,6 +694,7 @@ void c_stack::receive_direct_answer(s_packet *packet, s_ip_address address, word
 	if (!set_cipher(channel, message->flags))
 		return;
 	channel->remote_nonce = message->remote_nonce;
+	// the keys come from the one that the program knows and that of the ticket
 	channel_derive_direct_keys(channel, channel->direct_key->key, k_key_size, (byte *)key, k_key_size, 1);
 	channel->remote_index = message->remote_index;
 	channel->keep_alive_delay = SECONDS(message->keep_alive_delay);

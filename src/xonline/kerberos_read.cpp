@@ -1,9 +1,10 @@
-// Online library: the Kerberos messages of the logon as ASN.1: the module with its tables, and one function for each structure that is
-// read. kerberos_decode (kerberos.cpp) begins: it calls asn1_decode, which finds the function of a type k_type_.. in the table
-// g_kerberos_readers; that one calls the functions of the members. The structures are in xonline_asn1.h, and RFC 4120 has their
-// description. Each function reads the value at the place where `from` stands and returns 1, or 0 at the first thing that is wrong; the
-// error stands in the decoder then (ASN1_ERR_..). Tag 0 as an argument means the tag of the type itself. Values may come in all ways that
-// BER allows. A function for a list or a member with a tag of its own is written out for each use, as in the original.
+// Online library: the Kerberos messages of the logon as ASN.1: the module with its tables, and one function for each structure that is read.
+// kerberos_decode (kerberos.cpp) begins: it calls asn1_decode, which finds the function of a type k_type_.. in the table g_kerberos_readers;
+// that one calls the functions of the members. The structures are in xonline_asn1.h, and RFC 4120 has their description. Each function reads
+// the value at the place where `from` is and returns 1, or 0 at the first thing that is wrong; the error is in the decoder then (ASN1_ERR_..),
+// or asn1_decode makes it ASN1_ERR_CORRUPT. A string of bytes in parts can leave an error in the decoder with a result of 1, too; asn1_decode
+// returns it. Tag 0 as an argument means the tag of the type itself; APPLICATION(..) and CONTEXT(..) have the numbers of RFC 4120. Lengths may
+// be open, and strings may come in parts. A list or a member with a tag of its own has a function for each use.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
@@ -12,7 +13,7 @@
 #define k_module_name 0x3562726b                // the bytes "krb5"
 #define k_kerberos_type_count 51
 
-// one member of a structure with its own tag around it; leaves the function with 0 if something is wrong
+// Reads one member of a structure, with its own tag around it, by `call`. Leaves the function with 0 if something is wrong.
 #define READ_FIELD(tag, call) \
 	if (!asn1_open_structure(body, tag, &item, &item_end)) \
 		return 0; \
@@ -21,7 +22,7 @@
 	if (!asn1_close_structure(body, item, item_end)) \
 		return 0;
 
-// the body of a reader that puts a tag of its own around another type
+// Makes the body of a reader for a type that is another type with a tag of its own around it.
 #define READ_WHOLE(own_tag, function) \
 	s_decoder *body; \
 	byte *body_end; \
@@ -33,7 +34,39 @@
 		return 0; \
 	return 1;
 
-extern const void *const g_kerberos_writers[], *const g_kerberos_readers[];   // one entry for each type
+// Reads the entries of a list up to its end into `*value`; `call` reads the value of the new `*entry` out of `body`. `next` is not looked at.
+#define READ_ENTRIES(entry_type, call) \
+	dword next; \
+	entry_type **entry = value; \
+	while (asn1_has_more(body, body_end)) \
+	{ \
+		if (!asn1_peek_tag(body, &next)) \
+			return 0; \
+		*entry = (entry_type *)asn1_allocate(body, sizeof(entry_type)); \
+		if (*entry == 0) \
+			return 0; \
+		if (!(call)) \
+			return 0; \
+		entry = &(*entry)->next; \
+	} \
+	*entry = 0;
+
+// Makes the body of a reader of a list that has a tag of its own around the one of the list; `call` reads an entry.
+#define READ_LIST(own_tag, entry_type, call) \
+	s_decoder *outer, *body; \
+	byte *outer_end, *body_end; \
+	if (!asn1_open_structure(from, tag ? tag : own_tag, &outer, &outer_end)) \
+		return 0; \
+	if (!asn1_open_structure(outer, k_tag_sequence, &body, &body_end)) \
+		return 0; \
+	READ_ENTRIES(entry_type, call) \
+	if (!asn1_close_structure(outer, body, body_end)) \
+		return 0; \
+	if (!asn1_close_structure(from, outer, outer_end)) \
+		return 0; \
+	return 1;
+
+extern const void *const g_kerberos_writers[], *const g_kerberos_readers[];   // by the number of the type; null for a function that nothing here needs
 extern const release_type g_kerberos_releasers[];                             // none is used
 extern const dword g_kerberos_type_sizes[];
 
@@ -41,38 +74,15 @@ extern const dword g_kerberos_type_sizes[];
 // @retail 0x3bbd36
 void __stdcall kerberos_init_module(s_asn_module *module)
 {
-	asn1_init_module(module, k_module_version, k_rules_der, k_module_flags, k_kerberos_type_count, g_kerberos_writers, g_kerberos_readers, g_kerberos_releasers, g_kerberos_type_sizes, k_module_name);
+	asn1_init_module(module, k_module_version, k_rules_der, k_module_flags, k_kerberos_type_count, g_kerberos_writers, g_kerberos_readers,
+		g_kerberos_releasers, g_kerberos_type_sizes, k_module_name);
 }
 
 // Reads the parts of a principal's name into a list.
 // @retail 0x3bbe52
 static long __stdcall kerberos_read_names(s_decoder *from, dword tag, s_string_list **value)
 {
-	s_decoder *outer, *body;
-	byte *outer_end, *body_end;
-	dword next;
-	if (!asn1_open_structure(from, tag ? tag : CONTEXT(1), &outer, &outer_end))
-		return 0;
-	if (!asn1_open_structure(outer, k_tag_sequence, &body, &body_end))
-		return 0;
-	s_string_list **entry = value;
-	while (asn1_has_more(body, body_end))
-	{
-		if (!asn1_peek_tag(body, &next))
-			return 0;
-		*entry = (s_string_list *)asn1_allocate(body, sizeof(s_string_list));
-		if (*entry == 0)
-			return 0;
-		if (!asn1_read_string(body, k_tag_general_string, &(*entry)->value))
-			return 0;
-		entry = &(*entry)->next;
-	}
-	*entry = 0;
-	if (!asn1_close_structure(outer, body, body_end))
-		return 0;
-	if (!asn1_close_structure(from, outer, outer_end))
-		return 0;
-	return 1;
+	READ_LIST(CONTEXT(1), s_string_list, asn1_read_string(body, k_tag_general_string, &(*entry)->value))
 }
 
 // Reads a number and a time: an entry of the list of last requests.
@@ -111,22 +121,9 @@ static long __stdcall kerberos_read_typed_bytes_list(s_decoder *from, dword tag,
 {
 	s_decoder *body;
 	byte *body_end;
-	dword next;
 	if (!asn1_open_structure(from, tag ? tag : k_tag_sequence, &body, &body_end))
 		return 0;
-	s_typed_bytes_list **entry = value;
-	while (asn1_has_more(body, body_end))
-	{
-		if (!asn1_peek_tag(body, &next))
-			return 0;
-		*entry = (s_typed_bytes_list *)asn1_allocate(body, sizeof(s_typed_bytes_list));
-		if (*entry == 0)
-			return 0;
-		if (!kerberos_read_typed_bytes(body, 0, &(*entry)->value))
-			return 0;
-		entry = &(*entry)->next;
-	}
-	*entry = 0;
+	READ_ENTRIES(s_typed_bytes_list, kerberos_read_typed_bytes(body, 0, &(*entry)->value));
 	if (!asn1_close_structure(from, body, body_end))
 		return 0;
 	return 1;
@@ -138,22 +135,9 @@ static long __stdcall kerberos_read_typed_time_list(s_decoder *from, dword tag, 
 {
 	s_decoder *body;
 	byte *body_end;
-	dword next;
 	if (!asn1_open_structure(from, tag ? tag : k_tag_sequence, &body, &body_end))
 		return 0;
-	s_typed_time_list **entry = value;
-	while (asn1_has_more(body, body_end))
-	{
-		if (!asn1_peek_tag(body, &next))
-			return 0;
-		*entry = (s_typed_time_list *)asn1_allocate(body, sizeof(s_typed_time_list));
-		if (*entry == 0)
-			return 0;
-		if (!kerberos_read_typed_time(body, 0, &(*entry)->value))
-			return 0;
-		entry = &(*entry)->next;
-	}
-	*entry = 0;
+	READ_ENTRIES(s_typed_time_list, kerberos_read_typed_time(body, 0, &(*entry)->value));
 	if (!asn1_close_structure(from, body, body_end))
 		return 0;
 	return 1;
@@ -198,7 +182,7 @@ long __stdcall kerberos_read_error(s_decoder *from, dword tag, s_kerberos_error 
 	s_decoder *outer, *body, *item;
 	byte *outer_end, *body_end, *item_end;
 	dword next;
-	if (!asn1_open_structure(from, tag ? tag : APPLICATION(30), &outer, &outer_end))
+	if (!asn1_open_structure(from, tag ? tag : APPLICATION(KRB_ERROR), &outer, &outer_end))
 		return 0;
 	if (!asn1_open_structure(outer, k_tag_sequence, &body, &body_end))
 		return 0;
@@ -253,7 +237,8 @@ long __stdcall kerberos_read_error(s_decoder *from, dword tag, s_kerberos_error 
 	return 1;
 }
 
-// Reads encrypted data (EncryptedData): type of the encryption, version of the key if there is one, and the bytes.
+// Reads the encryption type, the optional key version and the encrypted bytes (EncryptedData).
+// A nonempty byte string in one piece points into the input message. The decoder copies a string that comes in parts.
 // @retail 0x3bc77a
 long __stdcall kerberos_read_encrypted(s_decoder *from, dword tag, s_encrypted *value)
 {
@@ -280,62 +265,14 @@ long __stdcall kerberos_read_encrypted(s_decoder *from, dword tag, s_encrypted *
 // @retail 0x3bc92d
 static long __stdcall kerberos_read_reply_part_items(s_decoder *from, dword tag, s_typed_bytes_list **value)
 {
-	s_decoder *outer, *body;
-	byte *outer_end, *body_end;
-	dword next;
-	if (!asn1_open_structure(from, tag ? tag : CONTEXT(12), &outer, &outer_end))
-		return 0;
-	if (!asn1_open_structure(outer, k_tag_sequence, &body, &body_end))
-		return 0;
-	s_typed_bytes_list **entry = value;
-	while (asn1_has_more(body, body_end))
-	{
-		if (!asn1_peek_tag(body, &next))
-			return 0;
-		*entry = (s_typed_bytes_list *)asn1_allocate(body, sizeof(s_typed_bytes_list));
-		if (*entry == 0)
-			return 0;
-		if (!kerberos_read_item(body, 0, &(*entry)->value))
-			return 0;
-		entry = &(*entry)->next;
-	}
-	*entry = 0;
-	if (!asn1_close_structure(outer, body, body_end))
-		return 0;
-	if (!asn1_close_structure(from, outer, outer_end))
-		return 0;
-	return 1;
+	READ_LIST(CONTEXT(12), s_typed_bytes_list, kerberos_read_item(body, 0, &(*entry)->value))
 }
 
 // Reads the list of items in an answer (tag 2).
 // @retail 0x3bc9e7
 static long __stdcall kerberos_read_reply_items(s_decoder *from, dword tag, s_typed_bytes_list **value)
 {
-	s_decoder *outer, *body;
-	byte *outer_end, *body_end;
-	dword next;
-	if (!asn1_open_structure(from, tag ? tag : CONTEXT(2), &outer, &outer_end))
-		return 0;
-	if (!asn1_open_structure(outer, k_tag_sequence, &body, &body_end))
-		return 0;
-	s_typed_bytes_list **entry = value;
-	while (asn1_has_more(body, body_end))
-	{
-		if (!asn1_peek_tag(body, &next))
-			return 0;
-		*entry = (s_typed_bytes_list *)asn1_allocate(body, sizeof(s_typed_bytes_list));
-		if (*entry == 0)
-			return 0;
-		if (!kerberos_read_item(body, 0, &(*entry)->value))
-			return 0;
-		entry = &(*entry)->next;
-	}
-	*entry = 0;
-	if (!asn1_close_structure(outer, body, body_end))
-		return 0;
-	if (!asn1_close_structure(from, outer, outer_end))
-		return 0;
-	return 1;
+	READ_LIST(CONTEXT(2), s_typed_bytes_list, kerberos_read_item(body, 0, &(*entry)->value))
 }
 
 // Reads a ticket (Ticket).
@@ -345,7 +282,7 @@ long __stdcall kerberos_read_ticket(s_decoder *from, dword tag, s_kerberos_ticke
 	s_decoder *outer, *body, *item;
 	byte *outer_end, *body_end, *item_end;
 	dword next;
-	if (!asn1_open_structure(from, tag ? tag : APPLICATION(1), &outer, &outer_end))
+	if (!asn1_open_structure(from, tag ? tag : APPLICATION(k_application_ticket), &outer, &outer_end))
 		return 0;
 	if (!asn1_open_structure(outer, k_tag_sequence, &body, &body_end))
 		return 0;
@@ -455,7 +392,7 @@ long __stdcall kerberos_read_application_reply(s_decoder *from, dword tag, s_app
 {
 	s_decoder *outer, *body, *item;
 	byte *outer_end, *body_end, *item_end;
-	if (!asn1_open_structure(from, tag ? tag : APPLICATION(15), &outer, &outer_end))
+	if (!asn1_open_structure(from, tag ? tag : APPLICATION(KRB_AP_REP), &outer, &outer_end))
 		return 0;
 	if (!asn1_open_structure(outer, k_tag_sequence, &body, &body_end))
 		return 0;
@@ -476,7 +413,7 @@ long __stdcall kerberos_read_application_reply_part(s_decoder *from, dword tag, 
 	s_decoder *outer, *body, *item;
 	byte *outer_end, *body_end, *item_end;
 	dword next;
-	if (!asn1_open_structure(from, tag ? tag : APPLICATION(27), &outer, &outer_end))
+	if (!asn1_open_structure(from, tag ? tag : APPLICATION(k_application_ap_rep_part), &outer, &outer_end))
 		return 0;
 	if (!asn1_open_structure(outer, k_tag_sequence, &body, &body_end))
 		return 0;
@@ -506,26 +443,26 @@ long __stdcall kerberos_read_application_reply_part(s_decoder *from, dword tag, 
 // @retail 0x3bd5bc
 long __stdcall kerberos_read_as_reply(s_decoder *from, dword tag, s_kerberos_reply *value)
 {
-	READ_WHOLE(APPLICATION(11), kerberos_read_reply)
+	READ_WHOLE(APPLICATION(KRB_AS_REP), kerberos_read_reply)
 }
 
 // Reads the answer to a request for a ticket (TGS-REP).
 // @retail 0x3bd60e
 long __stdcall kerberos_read_tgs_reply(s_decoder *from, dword tag, s_kerberos_reply *value)
 {
-	READ_WHOLE(APPLICATION(13), kerberos_read_reply)
+	READ_WHOLE(APPLICATION(KRB_TGS_REP), kerberos_read_reply)
 }
 
 // Reads the encrypted part of an AS-REP.
 // @retail 0x3bd660
 long __stdcall kerberos_read_as_reply_part(s_decoder *from, dword tag, s_kerberos_reply_part *value)
 {
-	READ_WHOLE(APPLICATION(25), kerberos_read_reply_part)
+	READ_WHOLE(APPLICATION(k_application_as_rep_part), kerberos_read_reply_part)
 }
 
 // Reads the encrypted part of a TGS-REP. The caller tries it for the answer to a logon, too.
 // @retail 0x3bd6b2
 long __stdcall kerberos_read_tgs_reply_part(s_decoder *from, dword tag, s_kerberos_reply_part *value)
 {
-	READ_WHOLE(APPLICATION(26), kerberos_read_reply_part)
+	READ_WHOLE(APPLICATION(k_application_tgs_rep_part), kerberos_read_reply_part)
 }

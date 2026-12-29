@@ -1,5 +1,6 @@
 // What the online library needs: the logon with the challenge of the server, the users and their notices, timers, the test of the
-// router. Begin with log_on, poll_logon and log_off; test_router at the end stands for itself.
+// router. Begin with log_on, poll_logon and log_off. test_router at the end is not a step of poll_logon: the online library calls
+// it as the last step of the logon. It uses the server of the logon, or another one if there is none.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
@@ -7,13 +8,12 @@
 
 enum
 {
-	k_log_off_seconds = 5,        // so long log_off waits for the disc
-	k_log_off_wait_milliseconds = 10,     // and after this time it looks again whether the read is over
+	k_log_off_seconds = 5,        // how long log_off waits for the disc
+	k_log_off_wait_milliseconds = 10,     // and after this time it looks again whether the read has ended
 	k_event_timer_extra = 25,     // milliseconds that set_event_timer adds; the code does not show why
-	k_service_not_for_router_test = 0x11,     // test_router does not ask its servers; which service it is does not show here
 };
 
-// lets go of the disc drive after the read for a challenge, if it is still there
+// Releases the disc drive after the read for a challenge, if that was not done yet.
 __forceinline void release_disc_drive(s_challenge *const &challenge)
 {
 	if (challenge->device != 0)
@@ -25,9 +25,9 @@ __forceinline void release_disc_drive(s_challenge *const &challenge)
 
 void __fastcall run_server_code(void *code, const void *version);
 
-extern OBJECT_STRING g_disc_drive_name;
+extern OBJECT_STRING g_network_cdrom_device;
 
-// closes the channel for the test of the router, if that is wanted, and forgets it
+// Closes the channel for the test of the router, if that is wanted, and forgets it.
 __forceinline void end_router_test(c_stack *stack, long close)
 {
 	if (stack->router_channel != 0 && close)
@@ -35,7 +35,7 @@ __forceinline void end_router_test(c_stack *stack, long close)
 	stack->router_channel = 0;
 }
 
-// Takes over which online library is there; with 0 there is none any more, and the logon ends.
+// Sets the object of the online library, which the stack asks for tickets. 0 says that it is gone: then the logon ends.
 // @retail 0x3d36f5
 void c_stack::set_client(c_client *client)
 {
@@ -62,7 +62,7 @@ void c_stack::log_on(dword address, const s_block8 *ids, HANDLE event_handle)
 		if (address != 0)
 		{
 			server = channel_find(address);
-			if (server != 0 && (server->flags & k_channel_server))
+			if (server != 0 && server->is_server)
 			{
 				if (ids != 0)
 				{
@@ -134,9 +134,9 @@ void c_stack::log_off()
 
 // Returns the state of the logon (k_logon_...), and first does its next step if the server has sent a challenge. If that has
 // code, the code is run, but only with a good signature; if it names a sector, that is read from the disc. The results, or what
-// has gone wrong, go back as soon as the read is over, or at once without one. The three pointers may be 0: `own_id` gets the
-// online id of this console, or zeros as long as it is not known; `changed` whether there is a lease or a PPP session to be
-// saved; `reason` why the server has closed the channel.
+// has gone wrong, go back as soon as the read has ended, or at once without one. The three pointers may be 0: `own_id` gets the
+// online id of this console, or zeros as long as the logon is not done; `changed` whether there is a lease or a PPP session to
+// be saved; `reason` why the server has closed the channel.
 // @retail 0x3d2d0f
 dword c_stack::poll_logon(byte *own_id, dword *changed, dword *reason)
 {
@@ -165,13 +165,14 @@ dword c_stack::poll_logon(byte *own_id, dword *changed, dword *reason)
 		if (challenge->sector != 0)
 		{
 			void *device;
-			NTSTATUS status = ObReferenceObjectByName(&g_disc_drive_name, OBJ_CASE_INSENSITIVE, 0, 0, &device);
+			NTSTATUS status = ObReferenceObjectByName(&g_network_cdrom_device, OBJ_CASE_INSENSITIVE, 0, 0, &device);
 			if (SUCCEEDED(status))
 			{
 				challenge->device = device;
 				LARGE_INTEGER offset;
 				offset.QuadPart = (qword)challenge->sector * k_disc_sector_size;
-				IRP *request = IoBuildSynchronousFsdRequest(IRP_MJ_READ, (DEVICE_OBJECT *)device, challenge->code, k_disc_sector_size, &offset, (KEVENT *)logon_event, &challenge->status);
+				IRP *request = IoBuildSynchronousFsdRequest(IRP_MJ_READ, (DEVICE_OBJECT *)device, challenge->code, k_disc_sector_size, &offset,
+					(KEVENT *)logon_event, &challenge->status);
 				challenge->status.Status = STATUS_PENDING;
 				if (request == 0)
 					status = STATUS_INSUFFICIENT_RESOURCES;
@@ -188,7 +189,8 @@ dword c_stack::poll_logon(byte *own_id, dword *changed, dword *reason)
 		if (SUCCEEDED(challenge->status.Status))
 		{
 			if (challenge->start < k_disc_sector_size)
-				sha1_digest(challenge->code + challenge->start, k_disc_sector_size - challenge->start, 0, 0, 0, 0, challenge->digest, sizeof(challenge->digest));
+				sha1_digest(challenge->code + challenge->start, k_disc_sector_size - challenge->start, 0, 0, 0, 0, challenge->digest,
+					sizeof(challenge->digest));
 			if (challenge->digest_start <= k_disc_sector_size - k_digest_size)
 				memcpy(challenge->other_digest, challenge->code + challenge->digest_start, sizeof(challenge->other_digest));
 		}
@@ -225,7 +227,7 @@ dword c_stack::poll_logon(byte *own_id, dword *changed, dword *reason)
 }
 
 // Calls the code of a challenge. edi gives it the 256 bytes in front of it, s_challenge::signature, where it leaves its result,
-// and edx `version`. Afterwards the registers that belong to the caller are as before, and so are the control flags, such as that
+// and edx `version`. Afterward the registers that belong to the caller are as before, and so are the control flags, such as that
 // for the direction. eax, ecx and edx are 0, so that nothing of what the code has left there stays.
 // @asm 0x3d0c9f
 // @retail 0x3d0c9f
@@ -275,7 +277,7 @@ long c_stack::change_users(const qword *ids)
 	{
 		logon_state = k_logon_changing;
 
-		// the users, each with the news that the server has not confirmed. `s_watch` has the users and what stands behind them in c_stack:
+		// the users, each with the news that the server has not confirmed. `s_watch` has the users and what is after them in c_stack:
 		// worded for the compiler, only for the registers (docs/STEERED.md)
 		struct s_watch { s_user users[k_user_count]; union { byte changes[k_user_count]; dword any_change; }; };
 		s_user new_users[k_user_count];
@@ -303,7 +305,7 @@ long c_stack::change_users(const qword *ids)
 		s_channel *channel = channels;
 		for (dword count = parameters.max_channels; count > 0; count--)
 		{
-			if ((channel->flags & k_channel_server) && channel->state > k_channel_new)
+			if (channel->is_server && channel->state > k_channel_new)
 			{
 				if (channel->state == k_channel_connecting)
 				{
@@ -324,8 +326,9 @@ done:
 	return result;
 }
 
-// Ends the change of users as soon as no channel to a server is being connected or renewed any more: the logon is done again, and
-// its event is set.
+// Ends the change of users as soon as no channel to a server is being connected or renewed anymore: the logon is done again, and
+// its event is set. As in the original channel_close does not call this for a channel that was still being connected, so that
+// the change does not end if that was the last one.
 // @retail 0x3d192c
 void c_stack::check_users_changed()
 {
@@ -334,7 +337,7 @@ void c_stack::check_users_changed()
 	s_channel *channel = channels;
 	for (dword count = parameters.max_channels; count > 0; count--)
 	{
-		if ((channel->flags & k_channel_server)
+		if (channel->is_server
 			&& (channel->state == k_channel_renewing || (channel->state >= k_channel_connecting && channel->state <= k_channel_challenged)))
 			return;
 		channel++;
@@ -343,9 +346,10 @@ void c_stack::check_users_changed()
 	KeSetEvent((KEVENT *)logon_event, 1, 0);
 }
 
-// Takes over what the service shall tell others about the user at place `index` of `users`: state, session and some data. What
-// has changed goes to the server with the next keep-alive message, or at once if `now` is set and the logon is done. False if
-// there is no such place or too much data; nobody checks whether there is a user at this place.
+// Notes what the service is to tell others about the user at place `index` of `users`: state, session and some data. What
+// has changed goes to the server of the logon with the next keep-alive message. With `now` that message is sent at once, if there
+// is a server, the logon is done, and there is something to tell: a change, or notices to confirm. False if there is no such place
+// or too much data; it is not checked whether there is a user at this place.
 // @retail 0x3d2fea
 long c_stack::set_presence(dword index, dword state, const s_block8 *session_id, dword size, const void *data, long now)
 {
@@ -386,7 +390,8 @@ long c_stack::set_presence(dword index, dword state, const s_block8 *session_id,
 	return result;
 }
 
-// Returns the first dword behind the header of the notice at place 0; 0 if there is no such user.
+// Returns the first dword after the header of the notice at place 0: its bits tell which lists of the online service have changed
+// for the user. 0 if `index` is not below k_user_count.
 // @retail 0x3d197f
 dword c_stack::get_first_notice(dword index)
 {
@@ -397,8 +402,8 @@ dword c_stack::get_first_notice(dword index)
 }
 
 // Copies the newest notices of a user into a list of `count` dwords. Each header in the list says which notice is wanted there;
-// one that the user does not have comes back without a stamp and with zeros. The first header that does not fit ends this. False
-// only if there is no such user.
+// one that the user does not have comes back without a stamp and with zeros. The first header that does not fit, into the list or
+// to the notice that is kept, ends this, and the rest of the list stays as it is. False only if `index` is not below k_user_count.
 // @retail 0x3d19ad
 long c_stack::read_notices(dword index, dword *notices, dword count)
 {
@@ -420,7 +425,7 @@ long c_stack::read_notices(dword index, dword *notices, dword count)
 				break;
 			dword own = *entry;
 			dword stamp = NOTICE_STAMP(own);
-			if (NOTICE_STAMP(own) > 0 && (NOTICE_PLACE(own) != place || NOTICE_LESS_ONE(own) != size - 1))
+			if (NOTICE_STAMP(own) > 0 && (NOTICE_PLACE(own) != place || NOTICE_SIZE_LESS_ONE(own) != size - 1))
 				break;
 			if (stamp > 0)
 				memcpy(list, entry, size * sizeof(dword));
@@ -442,7 +447,7 @@ long c_stack::read_notices(dword index, dword *notices, dword count)
 }
 
 // Takes over the notices of a user, a list of `count` dwords, that are newer than the known ones, and if there are any, sets the
-// events that wait for them. False only if there is no such user.
+// events that wait for them. False only if `index` is not below k_user_count.
 // @retail 0x3d1a9b
 long c_stack::store_notices(dword index, const dword *notices, dword count)
 {
@@ -484,8 +489,8 @@ long c_stack::store_notices(dword index, const dword *notices, dword count)
 	return result;
 }
 
-// Lets an event be set when a user gets a new notice. Returns its number, 1 to 3, or 0 if there is no such user or no room. For a
-// handle that is no event a number comes back, too, but nothing will be set.
+// Lets an event be set when a user gets a new notice. Returns its number, 1 to 3, or 0 if `index` is not below k_user_count or if
+// the user has three events already. For a handle that is no event a number comes back, too, but nothing will be set.
 // @retail 0x3d1b75
 long c_stack::add_notice_event(dword index, HANDLE handle)
 {
@@ -531,19 +536,21 @@ done:
 	return result;
 }
 
-// Sets how many bits a second may go out through online channels (0 = no limit), and how many seconds a packet may have to wait
-// for its turn at that rate; one that would have to wait longer is dropped.
+// Sets how many bits a second may go out through online channels, all but that of the logon together (0 = no limit). No packet waits
+// for that: send_protected_packet works out when each would be through at this rate, one after the other, and drops one that would
+// be through only in `ahead` seconds or later (at least 1, at most an hour). Datagrams with a clear part and the messages of the stack
+// itself do not count.
 // @retail 0x3d1c46
 void c_stack::set_send_rate(dword rate, dword ahead)
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	send_rate = rate != 0 ? MINIMUM(MAXIMUM(rate, k_lowest_rate), k_highest_rate) : 0;
-	send_ahead = MINIMUM(MAXIMUM(ahead, 1), k_hour) * 1000;    // in milliseconds
+	send_rate = rate != 0 ? MIN(MAX(rate, k_lowest_rate), k_highest_rate) : 0;
+	send_ahead = MIN(MAX(ahead, 1), k_hour) * 1000;    // in milliseconds
 	send_done_milliseconds = KeTickCount;
 	KfLowerIrql(irql);
 }
 
-// Reads the clock again; the messages that open a channel carry its time.
+// Reads the clock again; the messages that open a channel to another console carry its time.
 // @retail 0x3d1ccc
 void c_stack::read_system_time()
 {
@@ -568,13 +575,13 @@ void c_stack::set_event_timer(s_event_timer *timer, HANDLE handle, dword delay)
 	}
 	if (delay != INFINITE)
 	{
-		// milliseconds to ticks: the first tick comes when the rest of the current one is over
+		// milliseconds to ticks: the first tick comes when the rest of the current one has passed
 		dword passed = KeTickCount - last_tick_milliseconds;
 		if (passed > k_tick_milliseconds)
 			passed = k_tick_milliseconds;
 		dword left = k_tick_milliseconds - passed;
 		delay += k_event_timer_extra;
-		delay = delay < left ? 0 : (delay - left + k_tick_milliseconds - 1) * SECONDS(1) / 1000;    // rounded up; retail multiplies by the ticks of a second
+		delay = delay < left ? 0 : MILLISECONDS(delay - left + k_tick_milliseconds - 1);    // rounded up
 		delay = delay + time + 1;
 		timer->event = reference_event(handle);
 	}
@@ -582,7 +589,7 @@ void c_stack::set_event_timer(s_event_timer *timer, HANDLE handle, dword delay)
 	irql.lower();
 }
 
-// Sets the event of a timer of set_event_timer when its time is over, and lets go of it.
+// Sets the event of a timer of set_event_timer when its time has run out, and lets go of it.
 // @retail 0x3d0cba
 void c_stack::event_timer_due(s_timer *timer)
 {
@@ -595,12 +602,53 @@ void c_stack::event_timer_due(s_timer *timer)
 	}
 }
 
+// Closes a channel that the test of the router has used, if that is wanted, and forgets it.
+__forceinline void drop_router_channel(c_stack *stack, s_channel *channel, long close)
+{
+	if (close)
+		stack->channel_close(channel, k_close_by_stack);
+	stack->router_channel = 0;
+}
+
+// Goes on with the last step of the router's test. As long as no echo has come from the second server, it is asked for again; when it
+// comes, receive_channel_message sets k_router_open. After the last try the router is k_router_silent. If the channel is lost in the
+// meantime, the test cannot be made: k_router_open, too.
+__forceinline void go_on_with_echo(c_stack *stack, long close)
+{
+	s_channel *channel = stack->router_channel;
+	if (channel->state >= k_channel_open)
+	{
+		byte seconds = seconds_of(stack, channel);
+		dword now = stack->time;
+		if (now - stack->router_time > (dword)SECONDS(seconds))
+		{
+			if (stack->router_tries == 0)
+			{
+				stack->router_state = k_router_silent;
+				drop_router_channel(stack, channel, close);
+			}
+			else
+			{
+				stack->router_tries--;
+				stack->router_time = now;
+				stack->channel_send_echo(channel);
+			}
+		}
+	}
+	else
+	{
+		stack->router_state = k_router_open;
+		drop_router_channel(stack, channel, close);
+	}
+}
+
 // Tests what the router does with the port of this console: compares how two servers see it, and asks the second one, at the
 // made-up address `other_address`, for an echo. Returns k_router_..., and has to be called again as long as that is
 // k_router_unknown; if the test cannot be made, k_router_open for lack of a second server and k_router_many_ports for lack of a
-// first one. `close`: the channel to the second server is closed at the end. The steps of the test: choose the first server; see
-// whether there is a router at all; compare the port with that of the second server; wait for the echo. The last step stands
-// first in the code, because it is done in later calls.
+// first one. `close`: the channel to the second server is closed at the end, if the test has noted it in router_channel; it has
+// not if that channel is open already and shows another port at once. The steps of the test: choose the first server; see whether
+// there is a router at all; compare the port with that of the second server; wait for the echo. The last step is first in the
+// code, because it is done in later calls.
 // @retail 0x3d3d5c
 long c_stack::test_router(dword other_address, long close)
 {
@@ -609,41 +657,9 @@ long c_stack::test_router(dword other_address, long close)
 	irql.raise();
 	if (router_state > k_router_none)
 	{
-		// the last step, or the result that is there already. As long as no echo has come, it is asked for again; when it comes,
-		// receive_channel_message sets k_router_open. After the last try the router is k_router_silent. If the channel is lost in the
-		// meantime, the test cannot be made
+		// the last step, or the result that is there already
 		if (router_state == k_router_unknown)
-		{
-			s_channel *channel = router_channel;
-			if (channel->state >= k_channel_open)
-			{
-				byte seconds = seconds_of(this, channel);
-				dword now = time;
-				if (now - router_time > (dword)SECONDS(seconds))
-				{
-					if (router_tries == 0)
-					{
-						router_state = k_router_silent;
-						if (close)
-							channel_close(channel, k_close_by_stack);
-						router_channel = 0;
-					}
-					else
-					{
-						router_tries--;
-						router_time = now;
-						channel_send_echo(channel);
-					}
-				}
-			}
-			else
-			{
-				router_state = k_router_open;
-				if (close)
-					channel_close(channel, k_close_by_stack);
-				router_channel = 0;
-			}
-		}
+			go_on_with_echo(this, close);
 		else
 			end_router_test(this, close);
 		result = router_state;
@@ -660,7 +676,8 @@ long c_stack::test_router(dword other_address, long close)
 			first = channels;
 			for (dword count = parameters.max_channels; count > 0; count--)
 			{
-				if (first->state != k_channel_free && (first->flags & k_channel_server) && first->service_id != k_service_not_for_router_test && first->service_id != k_service_second)
+				if (first->state != k_channel_free && first->is_server && first->service_id != k_service_not_for_router_test
+					&& first->service_id != k_service_probe)
 				{
 					if (first->state >= k_channel_open)
 						goto found;
@@ -697,12 +714,12 @@ found:
 		else
 		{
 			// there is one, and nothing says that it passes a port on. The second server, which must have another address than the first:
-			// if it sees another port, the test is over; if it sees the same one, it is asked for the echo
+			// if it sees another port, the test has ended; if it sees the same one, it is asked for the echo
 			s_channel *channel = router_channel;
 			if (channel == 0)
 			{
 				channel = channel_find(other_address);
-				if (channel == 0 || !(channel->flags & k_channel_server) || channel->remote_address.value == first->remote_address.value)
+				if (channel == 0 || !channel->is_server || channel->remote_address.value == first->remote_address.value)
 				{
 					result = k_router_open;
 					goto done;

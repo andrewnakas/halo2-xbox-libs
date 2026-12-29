@@ -1,7 +1,8 @@
 // Names (DNS, RFC 1035): questions to the name servers and their answers. Begin with start_lookup, then lookup_receive; the
-// methods of s_wire_name at the end write and read names as they stand in the messages.
+// methods of s_wire_name at the end write and read names as they are in the messages.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "atomic_numbers.h"
 #include "layout_checks.h"
 
 struct s_label                    // a part of a name
@@ -14,7 +15,7 @@ struct s_label                    // a part of a name
 };
 CHECK_SIZE(s_label, 0x2);
 
-extern "C" int __cdecl _strnicmp(const char *, const char *, unsigned int);
+extern "C" int __cdecl _strnicmp(const char *, const char *, unsigned int);    // src/libcmt/strings.cpp
 
 extern "C" unsigned int __cdecl strlen(const char *);
 #pragma intrinsic(strlen)
@@ -23,7 +24,7 @@ enum                              // numbers in the messages of RFC 1035
 {
 	k_name_is_answer = 0x8000,    // s_name_message::flags
 	k_name_kind = 0x7800,         // 0 = a usual question
-	k_name_recurse = 0x100,       // the server shall ask others if it does not know the answer
+	k_name_recurse = 0x100,       // the server is to ask others if it does not know the answer
 	k_name_result = 0xf,
 	k_name_unknown = 3,           // a result: there is no such name
 	k_name_type_address = 1,
@@ -31,12 +32,12 @@ enum                              // numbers in the messages of RFC 1035
 	k_longest_name = 255,
 	k_longest_label = 63,
 	k_label_is_pointer = 0xc0,    // these two bits in the place of a size; the place in the message is told by
-	k_pointer_high_bits = 0x3f,   // the rest of that byte and the byte behind it
+	k_pointer_high_bits = 0x3f,   // the rest of that byte and the byte after it
 };
 enum                              // sizes in the messages
 {
-	k_question_tail_size = 2 * sizeof(word),    // behind the name of a question: type and class
-	k_answer_head_size = 3 * sizeof(word) + sizeof(dword),    // behind the name of an answer: type, class, how long it is good, size of the content
+	k_question_tail_size = 2 * sizeof(word),    // after the name of a question: type and class
+	k_answer_head_size = 3 * sizeof(word) + sizeof(dword),    // after the name of an answer: type, class, how long it is good, size of the content
 };
 
 struct s_name_message             // the names and answers follow
@@ -59,7 +60,7 @@ long c_stack::start_lookup(const char *name, HANDLE event, s_lookup_result **out
 	if (!wire.encode(name))
 		return WSAEFAULT;
 	dword size = wire.size();
-	s_lookup *lookup = (s_lookup *)heap_allocate_zero(size + sizeof(s_lookup), 'tTEN');
+	s_lookup *lookup = (s_lookup *)heap_allocate_zero(size + sizeof(s_lookup), k_lookup_tag);
 	if (lookup == 0)
 		return WSAENOBUFS;
 	if (event != 0)
@@ -118,7 +119,8 @@ long c_stack::free_lookup(const s_lookup_result *result)
 }
 
 // Sends the question to the next name server and starts the timer for the answer. The lookup ends with WSAHOST_NOT_FOUND if we
-// know no name server. Without memory for the packet no timer runs any more: the lookup then waits until it is freed.
+// know no name server. Without memory for the packet no timer runs anymore: then only a late answer to an earlier question ends
+// the lookup, or the caller, who frees it.
 // @retail 0x3d6d6b
 void c_stack::lookup_ask(s_lookup *lookup)
 {
@@ -132,7 +134,8 @@ void c_stack::lookup_ask(s_lookup *lookup)
 	}
 	s_ip_address server = name_servers[lookup->tries % count];
 	dword size = lookup->name->size();
-	s_packet *packet = packet_allocate('uTEN', k_packet_plain | k_packet_from_heap | k_packet_udp, sizeof(s_name_message) + size + k_question_tail_size, 0, 0, 0);
+	s_packet *packet = packet_allocate(k_question_packet_tag, k_packet_plain | k_packet_from_heap | k_packet_udp,
+		sizeof(s_name_message) + size + k_question_tail_size, 0, 0, 0);
 	if (packet == 0)
 		return;
 	s_udp_header *udp = (s_udp_header *)packet->transport_header();
@@ -152,8 +155,14 @@ void c_stack::lookup_ask(s_lookup *lookup)
 	send_ip_packet(packet, server, k_protocol_udp, 0);
 }
 
+// Returns how many bytes of a message are left from `from` on; `end` is the place after its last byte.
+inline dword bytes_left(const byte *from, const byte *end)
+{
+	return end - from;
+}
+
 // Takes an answer of a name server: up to k_lookup_address_count addresses, with which the lookup ends, or that there is no such
-// name. After any other answer the lookup goes on until its time is over.
+// name. Any other answer is ignored, and the lookup goes on.
 // @retail 0x3d6e80
 void c_stack::lookup_receive(s_packet *packet, s_udp_header *udp, dword size)
 {
@@ -183,10 +192,12 @@ void c_stack::lookup_receive(s_packet *packet, s_udp_header *udp, dword size)
 	const byte *end = (const byte *)message + size;
 	const byte *part = (const byte *)(message + 1);
 	s_wire_name name;
-	if (part - end == 0)          // this difference and two more only for the code of the comparison (docs/STEERED.md)
+	if (part - end == 0)          // no question in it; a difference only for the code of the comparison (docs/STEERED.md)
 		return;
 	part = name.decode(message, end, part);
-	if (part == 0 || (dword)(end - part) < k_question_tail_size)
+	if (part == 0)
+		return;
+	if (bytes_left(part, end) < k_question_tail_size)
 		return;
 	part += k_question_tail_size;
 	if (!name.matches(lookup->name->labels))
@@ -196,7 +207,9 @@ void c_stack::lookup_receive(s_packet *packet, s_udp_header *udp, dword size)
 	for (word answers = _byteswap_ushort(message->answer_count); answers > 0; answers--)
 	{
 		part = name.decode(message, end, part);
-		if (part == 0 || (dword)(end - part) < k_answer_head_size)
+		if (part == 0)
+			return;
+		if (bytes_left(part, end) < k_answer_head_size)
 			return;
 		word type = *(const word *)part;
 		part += sizeof(type);
@@ -209,7 +222,7 @@ void c_stack::lookup_receive(s_packet *packet, s_udp_header *udp, dword size)
 		if (_byteswap_ushort(type) == k_name_type_address && _byteswap_ushort(answer_class) == k_name_class_internet && content_size == sizeof(dword))
 		{
 			lookup->result.addresses[found++] = *(const dword *)part;
-			if (found - k_lookup_address_count == 0)    // see above
+			if (found == k_lookup_address_count)
 				break;
 		}
 		part += content_size;
@@ -243,7 +256,8 @@ void c_stack::lookup_finish(s_lookup *lookup, dword status)
 		KeSetEvent(lookup->event, 1, 0);
 }
 
-// Writes a name in the form of the messages: "www.name.com" becomes 3 "www" 4 "name" 3 "com" 0. False if it is not a good name.
+// Writes a name in the form of the messages: "www.name.com" becomes 3 "www" 4 "name" 3 "com" 0. A good name has 1 to 253 bytes, and
+// each part between the dots 1 to 63; a dot at the end is allowed. For any other the result is false, and `labels` an empty name.
 // @retail 0x3d6b06
 long s_wire_name::encode(const char *name)
 {
@@ -252,7 +266,7 @@ long s_wire_name::encode(const char *name)
 	dword size = strlen(name);
 	if (size + 2 <= k_longest_name)
 	{
-		// takes the name over with a dot in front; then each dot becomes the size of the part behind it
+		// takes the name over with a dot in front; then each dot becomes the size of the part after it
 		labels[0] = '.';
 		memcpy(labels + 1, name, size + 1);
 		while (*label != 0)
@@ -283,13 +297,13 @@ failed:
 	return 1;
 }
 
-// Reads a name out of a message, from `from` on. Returns the place behind it in the message, or 0 if the name is damaged. Where a
-// part of the name should begin, a pointer may stand instead: a byte with its two highest bits set and one more, which give an
-// earlier place in the message where the name goes on. The name then ends behind the first such pointer, else behind its 0.
+// Reads a name out of a message, from `from` on. Returns the place after it in the message, or 0 if the name is damaged. Where a
+// part of the name should begin, there may be a pointer instead: a byte with its two highest bits set and one more, which give an
+// earlier place in the message where the name goes on. The name then ends after the first such pointer, else after its 0.
 // @retail 0x3d6b8c
 const byte *s_wire_name::decode(const void *message, const byte *end, const byte *from)
 {
-	const byte *behind = 0;
+	const byte *after = 0;
 	const byte *start = from;
 	byte *out = labels;
 	const byte *last = labels + k_longest_name;
@@ -304,18 +318,21 @@ const byte *s_wire_name::decode(const void *message, const byte *end, const byte
 			if (last - out <= count)
 				goto failed;
 			*out++ = count;
-			if (count <= 0)       // the number has no sign; `== 0` gives another jump (docs/STEERED.md)
-				return behind != 0 ? behind : in;
-			memcpy(out, in, count);
-			out += count;
-			in += count;
-			count = *in++;
+			if (count > 0)
+			{
+				memcpy(out, in, count);
+				out += count;
+				in += count;
+				count = *in++;
+			}
+			else
+				return after != 0 ? after : in;
 		}
-		if (end - in == 0)        // as in lookup_receive
+		if (bytes_left(in, end) == 0)
 			goto failed;
 		word offset = ((count & k_pointer_high_bits) << 8) | *in;
-		if (behind == 0)
-			behind = in + 1;
+		if (after == 0)
+			after = in + 1;
 		end = start;
 		start = (const byte *)message + offset;
 	}

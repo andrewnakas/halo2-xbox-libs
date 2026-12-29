@@ -14,6 +14,8 @@ three_b	equ _g_mmx_gray_to_32_2   ; the same again
 
 BINK32MX segment para public 'CODE'
 
+; Eight pixels at a time: limits their levels to 0..255, puts each level into both words of a pixel, multiplies it into red, green and
+; blue (three_a), and then doubles the whole pixel.
 wide_gray_row macro to, from, to_register, from_register
 	local next
 	mov to_register, to
@@ -77,7 +79,7 @@ next:
 	mov from, from_register
 	endm
 
-; Doubled width without colors, 8 pixels at a time.
+; Converts two rows without colors, doubled in width, 8 pixels at a time.
 ; @retail 0x3f4980
 	public _wide_gray_32_mmx@4
 _wide_gray_32_mmx@4 proc near
@@ -141,7 +143,7 @@ wide_rows macro odd
 	leave_row
 	endm
 
-; Doubled width, 4 pixels at a time.
+; Converts two rows with colors, doubled in width, 4 pixels at a time.
 ; @retail 0x3f4b40
 	public _wide_32_mmx@4
 _wide_32_mmx@4 proc near
@@ -149,7 +151,7 @@ _wide_32_mmx@4 proc near
 _wide_32_mmx@4 endp
 
 	align 16
-; The same for rows that begin with an odd pixel.
+; Converts two rows with colors that begin with an odd column, doubled in width, 4 pixels at a time.
 ; @retail 0x3f4dc0
 	public _wide_odd_32_mmx@4
 _wide_odd_32_mmx@4 proc near
@@ -160,6 +162,7 @@ BINK32X2 ends
 
 BINK32M	segment para public 'CODE'
 
+; Eight gray pixels at a time in the width of the picture: like wide_gray_row, but without doubling the pixels at the end.
 gray_row macro to, from, to_register, from_register
 	local next
 	mov to_register, to
@@ -207,7 +210,7 @@ next:
 	mov from, from_register
 	endm
 
-; Without colors, 8 pixels at a time.
+; Converts two rows without colors, 8 pixels at a time.
 ; @retail 0x3f50e0
 	public _gray_32_mmx@4
 _gray_32_mmx@4 proc near

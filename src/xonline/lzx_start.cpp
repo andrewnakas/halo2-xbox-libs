@@ -4,17 +4,18 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-// Sets the code lengths of all symbols, and those of the block before, to 0.
+// Sets the code lengths of the main code and of the code of the lengths, and those of the block before, to 0. The small code for the low bits
+// is read again with each block that has one.
 // @retail 0x3c984b
 void __stdcall lzx_clear_lengths(s_unpacker *unpacker)
 {
-	memset(unpacker->main_lengths, 0, unpacker->slots * 8 + k_literals);
-	memset(unpacker->old_main_lengths, 0, unpacker->slots * 8 + k_literals);
+	memset(unpacker->main_lengths, 0, unpacker->slots * k_slot_symbols + k_literals);
+	memset(unpacker->old_main_lengths, 0, unpacker->slots * k_slot_symbols + k_literals);
 	memset(unpacker->length_lengths, 0, k_length_symbols);
 	memset(unpacker->old_length_lengths, 0, k_length_symbols);
 }
 
-// Back to the state before the first block.
+// Goes back to the state before the first block.
 // @retail 0x3c98b8
 void __stdcall lzx_reset_state(s_unpacker *unpacker)
 {
@@ -42,7 +43,7 @@ void c_client::lzx_reset(s_unpacker *unpacker)
 }
 
 // Gives the unpacker its window, memory of the caller; `size` is a power of two. The size of the window decides how many slots there are for
-// distances. Always true.
+// distances. Always returns true.
 // @retail 0x3c991f
 bool c_client::lzx_init(byte *window, dword size, s_unpacker *unpacker)
 {
@@ -61,8 +62,10 @@ bool c_client::lzx_init(byte *window, dword size, s_unpacker *unpacker)
 	return true;
 }
 
-// Unpacks one block of a cabinet to `out`; *written is the size of what came out, 0 if the data are bad, and may be left out. False if they
-// are bad.
+// Unpacks one cabinet block to `out`. Returns true if lzx_unpack_blocks reports success and false if it detects bad data.
+// It does not detect every error. The caller may pass 0 for `written`. Otherwise *written receives the number of bytes unpacked
+// on success or 0 on failure. Either result counts as one frame.
+// At least four bytes after the packed data must be readable. The unpacker reads ahead, but only damaged data can use those bytes.
 // @retail 0x3c997f
 bool c_client::lzx_unpack(s_unpacker *unpacker, dword unpacked_size, const byte *data, dword packed_size, byte *out, dword *written)
 {

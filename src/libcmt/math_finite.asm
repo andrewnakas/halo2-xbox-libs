@@ -1,9 +1,10 @@
-; C library: sinh, cosh, tanh, exp, log and pow for the floating point unit. Each entry is for one class of arguments and
-; stands in the jump table of its function, for the dispatcher in math_dispatch.asm. Behind them stand the frames in which all
-; of this runs: begin with __ctrandisp1, which math_entries.asm jumps to, and _math_finish, where errors are reported. cl, ch:
-; signs of the arguments, as in math_dispatch.asm. A label that nothing here jumps to is an entry of a jump table; those tables
-; lie among the data. No table of this program leads to the code for log, which came along with the rest; pow has its own file,
-; math_pow.asm.
+; The hand-written functions that go through a dispatcher: sinh, cosh, tanh, exp, and the frame of fmod, whose calculation is in
+; math_x87.cpp. Begin with __ctrandisp1, which math_entries.asm jumps to: it opens the frame, calls the dispatcher (math_dispatch.asm),
+; which jumps to the code for the class of the argument, and calls _math_finish, where errors are reported.
+;
+; A label that nothing here jumps to or calls is an entry of a jump table; those tables lie among the data. The arguments are where
+; math_dispatch.asm says: in st and st(1), with their signs in cl and ch. Nothing in this program leads to the code for log and for a pow
+; of this kind: the program's pow has its own file, math_pow.asm.
 
 	.686
 	.model flat
@@ -20,11 +21,11 @@
 	extern _g_dispatch_half:qword      ; 0.5
 	extern _g_dispatch_infinity:qword      ; infinity
 	extern _g_dispatch_infinity_80:tbyte      ; infinity
-	extern _g_dispatch_largest:qword      ; the largest number
+	extern _g_dispatch_largest:qword      ; the largest double
 	extern _g_dispatch_minus_infinity_80:tbyte      ; minus infinity
 	extern _g_dispatch_scale_down:qword      ; -1536.0
 	extern _g_dispatch_scale_up:qword      ; 1536.0
-	extern _g_dispatch_smallest:qword      ; the smallest normal number
+	extern _g_dispatch_smallest:qword      ; the smallest normal double
 	extern _g_dispatch_zero:qword      ; 0.0
 	extern _g_largest_exponent:tbyte      ; larger exponents are not tried: 32767.5
 	extern _g_no_matherr:dword      ; do not call matherr
@@ -40,13 +41,13 @@
 
 	include math_frame.inc
 
-call_flags	textequ <byte ptr [ebp - 2c8h]>
+call_flags	textequ <byte ptr [ebp - 2c8h]>   ; how the function was called
 FROM_REGISTERS	equ 1   ; the arguments came on the floating point stack
-TWO_ARGUMENTS	equ 2
-result_copy	textequ <qword ptr [ebp - 2d0h]>   ; as a double
-result_high_word	textequ <word ptr [ebp - 2cah]>
-EXPONENT_WORD	equ 7ff0h   ; in it; all set: infinite or no number
-FRAME_SIZE	equ 2d0h
+TWO_ARGUMENTS	equ 2   ; the entries set and clear it, but nothing tests it: the report of an error looks at DESCRIPTION_ARGUMENTS
+result_copy	textequ <qword ptr [ebp - 2d0h]>   ; the result as a double
+result_high_word	textequ <word ptr [ebp - 2cah]>   ; its highest 16 bits,
+EXPONENT_WORD	equ 7ff0h   ; ... and the exponent in these; all set: infinite or a NaN
+FRAME_SIZE	equ 2d0h   ; in bytes
 
 ; the structure for __87except
 error_kind	textequ <dword ptr [ebp - 8eh]>
@@ -59,7 +60,7 @@ error_y_address	textequ <[ebp - 7eh]>
 error_result	textequ <qword ptr [ebp - 76h]>
 
 _TEXT	segment para public 'CODE'
-; sinh = (e^x - e^-x) / 2
+; Returns the hyperbolic sine of st, (e^x - e^-x) / 2. tanh and cosh are after it, and what sinh and cosh do for infinite numbers.
 ; @asm 0x3732d0
 	public __fFSINH
 __fFSINH	proc near
@@ -70,7 +71,7 @@ __fFSINH	proc near
 	call _inverse
 	fsubp st(1), st
 	jmp half
-; tanh
+; tanh = (e^x - e^-x) / (e^x + e^-x); 1 or -1 for large numbers
 tanh_finite:
 	fld st(0)
 	fabs
@@ -91,14 +92,14 @@ tanh_finite:
 	fsubp st(1), st
 	fdivrp st(1), st
 	ret
-; cosh
+; cosh = (e^x + e^-x) / 2
 cosh_finite:
 	mov outcome, TEST_LARGE
 	call _power_of_e
 	or bl, bl
 	je _cosh_too_large
 	call _add_inverse
-half:
+half:   ; 1 less in the exponent
 	fld1
 	fchs
 	fxch
@@ -120,14 +121,15 @@ give_sign::
 	jmp __rtchsifneg
 __fFSINH	endp
 
-; cosh too large
+; Returns infinity for a cosh that is too large, and notes that error.
 ; @asm 0x373365
 	public _cosh_too_large
 _cosh_too_large	proc near
 	jmp overflow_one
 _cosh_too_large	endp
 
-; tanh of a large number
+; Returns 1 with the sign of the argument, for tanh of a large number, and notes that this is inexact. The entry tanh_infinite notes
+; nothing.
 ; @asm 0x37336a
 	public _tanh_is_one
 _tanh_is_one	proc near
@@ -137,22 +139,23 @@ tanh_infinite:
 	jmp give_sign
 _tanh_is_one	endp
 
-; e to the power of st, without 1 where that is more exact (bh = 0)
+; Returns e to the power of x, which is in st, or e^x - 1 if x is small: e^x is near to 1 then, and this keeps more digits. bh says which: 0
+; for e^x - 1. bl is 0 if the exponent was too large; then st is infinity, or 0 if x is negative, see _exponent_too_large.
 ; @asm 0x373378
 	public _power_of_e
 _power_of_e	proc near
 	fldl2e
 	fmulp st(1), st
 	xor ebx, ebx
-	call __ffexpm1
+	call __ffexpm1   ; does not come back here if the exponent is too large
 	not bl
-	test conditions, C0
+	test conditions, C0   ; the fraction was below 0: 1 / (1 + z), less 1, instead of z
 	je no_borrow
 	call _inverse
 	fxch
 	fstp st(0)
 no_borrow:
-	test dl, C3
+	test dl, C3   ; the whole part is 0: leave out the 1
 	jne drop_exponent
 	not bh
 	fld1
@@ -162,7 +165,7 @@ drop_exponent:
 	jmp _math_drop_under
 _power_of_e	endp
 
-; e^x + e^-x
+; Returns e^x + e^-x for the e^x in st, which is without its 1 if bh is 0.
 ; @asm 0x3733a9
 	public _add_inverse
 _add_inverse	proc near
@@ -177,7 +180,7 @@ plus_done:
 	ret
 _add_inverse	endp
 
-; e^-x from e^x, both without 1 if bh = 0
+; Returns e^-x in st, and leaves the e^x that was there in st(1). Both are without their 1 if bh is 0.
 ; @asm 0x3733bb
 	public _inverse
 _inverse	proc near
@@ -193,7 +196,8 @@ divide:
 	ret
 _inverse	endp
 
-; a function of two arguments, called with both in registers
+; Runs the function of two arguments that edx describes, for a call with both in registers, st(1) and st. If the program has a matherr it
+; keeps the arguments for that.
 ; @asm 0x3733cc
 	public __cintrindisp2
 __cintrindisp2	proc near
@@ -221,7 +225,8 @@ keep_arguments_2:
 	jmp arguments_kept_2
 __cintrindisp2	endp
 
-; a function of one argument, called with it in a register
+; Runs the function of one argument that edx describes, for a call with the argument in st. If the program has a matherr it keeps the
+; argument for that.
 ; @asm 0x37340a
 	public __cintrindisp1
 __cintrindisp1	proc near
@@ -246,7 +251,7 @@ keep_argument:
 	jmp argument_kept
 __cintrindisp1	endp
 
-; a function of two arguments, called with both on the stack
+; Runs the function of two arguments that edx describes, for a call with both on the stack.
 ; @asm 0x373447
 	public __ctrandisp2
 __ctrandisp2	proc near
@@ -265,7 +270,7 @@ __ctrandisp2	proc near
 	wait
 	fnstcw saved_control
 	or call_flags, TWO_ARGUMENTS
-	mov byte ptr [ebp - 8fh], 1   ; nobody reads it
+	mov byte ptr [ebp - 8fh], 1   ; nothing reads it
 	call __trandisp2
 	call _math_finish
 	pop ebx
@@ -273,7 +278,13 @@ __ctrandisp2	proc near
 	ret
 __ctrandisp2	endp
 
-; the end of a function: its result is in st; the second entry is for calls with registers
+; Ends a function whose result is in st: looks for errors, reports one to __87except, which may change the result, and restores the control
+; word. The second entry, look_for_errors, is for calls with the arguments in registers.
+;
+; With _g_skip_math_errors it only restores the control word. Else `outcome` says what to do. An error (ERROR_..) that the function has
+; noted is reported, with the result as it is. TEST_LARGE asks for a test whether the result is too large for a double, TEST_SIZE whether
+; it is too large or too small. If there is no such error, an inexact result is reported, unless the caller has masked that. In a report
+; of a result that such a test finds too large or too small its exponent is 1536 less or more, as IEEE 754 says, so that it fits.
 ; @asm 0x37348f
 	public _math_finish
 _math_finish	proc near
@@ -289,7 +300,7 @@ look_for_errors::
 	je look_at_large
 	cmp al, TEST_SIZE
 	je look_at_size
-	or al, al
+	or al, al   ; never 0 here: that went to look_at_precision
 	je leave_function
 	movsx eax, al
 	mov error_kind, eax
@@ -335,7 +346,7 @@ underflow:
 	fnstsw ax
 	sahf
 	jae report
-	fmul _g_dispatch_zero
+	fmul _g_dispatch_zero   ; too small even so: 0
 	jmp report
 overflow:
 	mov error_kind, ERROR_OVERFLOW
@@ -350,7 +361,9 @@ overflow:
 	fnstsw ax
 	sahf
 	jbe report
-	fmul _g_dispatch_infinity
+	fmul _g_dispatch_infinity   ; too large even so: infinite
+; fill in the structure for __87except. As in the original the arguments of the function are missing in the structure if they came in
+; registers and the program has no matherr: the handler of an exception, which gets them too, then sees what the stack holds by chance
 report:
 	push esi
 	push edi
@@ -388,7 +401,7 @@ arguments_ready:
 	jmp leave_function
 _math_finish	endp
 
-; a function of one argument, called with it on the stack
+; Runs the function of one argument that edx describes, for a call with the argument on the stack.
 ; @asm 0x3735dd
 	public __ctrandisp1
 __ctrandisp1	proc near
@@ -410,7 +423,9 @@ __ctrandisp1	proc near
 	ret
 __ctrandisp1	endp
 
-; loads a double; one that is no number keeps all of its bits
+; Loads a double from the stack into st. An infinite number or a NaN is loaded by way of 80 bits, because that keeps a signaling NaN a
+; signaling one. As in the original __fload forgets to shift the low half of the fraction into its place, as __fload_withFB does: the
+; lowest bits of a NaN change on the way.
 ; @asm 0x373610
 	public __fload
 __fload	proc near
@@ -440,7 +455,12 @@ loaded:
 	ret
 __fload	endp
 
-; pow: 2 to the power of y * log2(x)
+; Returns x to the power of y, both ordinary numbers. The second entry, exp_finite, returns e to the power of x, and is all that is used of
+; this. Both make a power of 2: of y * log2(|x|) for pow, of x * log2(e) for exp. For x below 0, y must be a whole number, and an odd one
+; makes the result negative.
+;
+; From exponent_ready on the two share the calculation. __ffexpm1 splits the power into n, the nearest whole number, and the rest f, and
+; gives 2^|f| - 1. The 1 is added, an f below 0 inverts the number, and fscale adds n to its exponent.
 ; @asm 0x37364c
 	public _pow_finite
 _pow_finite	proc near
@@ -456,11 +476,11 @@ exp_finite:
 	xor ch, ch
 	fldl2e
 	fmulp st(1), st
-exponent_ready:
+exponent_ready:   ; ch: not 0 if the result is negative
 	call __ffexpm1
 	fld1
 	faddp st(1), st
-	test conditions, C0
+	test conditions, C0   ; the fraction was below 0
 	je not_inverted
 	fld1
 	fdivrp st(1), st
@@ -479,7 +499,7 @@ negative_base:
 	or eax, eax
 	je invalid
 	xor ch, ch
-	cmp eax, 2
+	cmp eax, INTEGER_EVEN
 	je power_of_size
 	not ch
 power_of_size:
@@ -492,7 +512,7 @@ invalid::
 	jmp _math_invalid_of_two
 _pow_finite	endp
 
-; a division by zero, with two arguments
+; Returns infinity for 0 to a power below 0, and notes a division by zero. Is not used here.
 ; @asm 0x3736b4
 	public _pow_of_zero
 _pow_of_zero	proc near
@@ -503,7 +523,7 @@ _pow_of_zero	proc near
 	ret
 _pow_of_zero	endp
 
-; log
+; Returns the natural logarithm of st. A number that is not above 0 is a domain error. Is not used here.
 ; @asm 0x3736c6
 	public __fFLN
 __fFLN	proc near
@@ -519,7 +539,7 @@ __fFLN	proc near
 	ret
 __fFLN	endp
 
-; log of zero
+; Returns minus infinity for the logarithm of 0, and notes a division by zero. Is not used here.
 ; @asm 0x3736e0
 	public _log_of_zero
 _log_of_zero	proc near
@@ -529,7 +549,8 @@ _log_of_zero	proc near
 	ret
 _log_of_zero	endp
 
-; log of infinity
+; Returns infinity for the logarithm of infinity; minus infinity is a domain error. After it are two more logarithms, to base 10 and to
+; base e, and what a pow does for 1 to a power and for 0 to a power. Nothing of it is used here, except for zero_result.
 ; @asm 0x3736f0
 	public _log_of_infinity
 _log_of_infinity	proc near
@@ -547,14 +568,14 @@ log_common:
 	jne invalid
 	fyl2x
 	ret
-	jmp _math_one_of_two
-	call _math_integer_kind
+	jmp _math_one_of_two   ; the entry for 1 to a power
+	call _math_integer_kind   ; the entry for 0 to a power
 	fstp st(0)
 	fstp st(0)
 	or cl, cl
 	jne zero_to_negative
 	fldz
-	cmp eax, 1
+	cmp eax, INTEGER_ODD
 	jne zero_done
 	or ch, ch
 	je zero_done
@@ -564,7 +585,7 @@ zero_done:
 zero_to_negative:
 	mov outcome, ERROR_DIVISION
 	fld _g_dispatch_infinity_80
-	cmp eax, 1
+	cmp eax, INTEGER_ODD
 	jne zero_done
 	or ch, ch
 	je zero_done
@@ -580,7 +601,8 @@ invalid_one:
 	jmp _math_invalid
 _log_of_infinity	endp
 
-; 2 to the power of a number that is very large; leaves the function that called for it
+; Returns 2 to the power of a number that is too large for the unit: infinity, negative if ch is not 0, or 0 if the power is below 0; 0 is
+; noted as an error. __ffexpm1 jumps here, and this returns to the caller of the function that has called __ffexpm1.
 ; @asm 0x37374c
 	public _exponent_too_large
 _exponent_too_large	proc near
@@ -603,7 +625,8 @@ small:
 	jmp _math_zero
 _exponent_too_large	endp
 
-; too large, with two arguments or one
+; Returns infinity for a function of two arguments whose result is too large, and notes that error. The second entry, overflow_one, is for
+; one argument.
 ; @asm 0x37377b
 	public _math_overflow_of_two
 _math_overflow_of_two	proc near
@@ -615,7 +638,7 @@ overflow_one::
 	ret
 _math_overflow_of_two	endp
 
-; exp of infinity
+; Returns e to the power of an infinite number: infinity, or 0 if it is negative.
 ; @asm 0x37378d
 	public _exp_of_infinity
 _exp_of_infinity	proc near
@@ -626,7 +649,8 @@ _exp_of_infinity	proc near
 	ret
 _exp_of_infinity	endp
 
-; 2^f - 1 for the fraction of st, without its sign; the whole part is in st(1), dl: sign of the whole part
+; Splits st into n, the nearest whole number, and the rest f. Returns 2^|f| - 1 in st and n in st(1). dl says how n compares with 0, and
+; `conditions` how f does: C0 for below, C3 for equal. If the power is too large it goes to _exponent_too_large.
 ; @asm 0x37379a
 	public __ffexpm1
 __ffexpm1	proc near
@@ -656,7 +680,8 @@ __ffexpm1	proc near
 	ret
 __ffexpm1	endp
 
-; is st a whole number? 0: no, 1: odd, 2: even
+; Is st a whole number? Returns INTEGER_NONE, INTEGER_ODD or INTEGER_EVEN in eax, and leaves st as it is. Only the code for pow in this
+; file calls it, which the program does not use.
 ; @asm 0x3737dd
 	public _math_integer_kind
 _math_integer_kind	proc near
@@ -676,23 +701,24 @@ _math_integer_kind	proc near
 	fnstsw ax
 	sahf
 	je even_number
-	mov eax, 1
+	mov eax, INTEGER_ODD
 type_known:
 	ret
 no_whole_number:
-	mov eax, 0
+	mov eax, INTEGER_NONE
 	jmp type_known
 even_number:
-	mov eax, 2
+	mov eax, INTEGER_EVEN
 	jmp type_known
 _math_integer_kind	endp
 
-; pow with an infinite argument
+; Returns st(1) to the power of st, one of them infinite, by way of __powhlp, which must not change the state of the unit. Notes a domain
+; error if there is no such power. Is not used here.
 ; @asm 0x373811
 	public _pow_of_infinity
 _pow_of_infinity	proc near
 	push esi
-	sub esp, 74h
+	sub esp, RESULT_AND_STATE
 	mov esi, esp
 	push esi
 	sub esp, 8
@@ -705,7 +731,7 @@ _pow_of_infinity	proc near
 	add esp, 14h
 	frstor dword ptr [esi + 8]
 	fld qword ptr [esi]
-	add esp, 74h
+	add esp, RESULT_AND_STATE
 	pop esi
 	test eax, eax
 	je pow_done

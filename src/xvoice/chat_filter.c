@@ -1,40 +1,51 @@
-// Chat codec: the filter of linear prediction: from an envelope, from and to reflection coefficients, and its cepstrum.
+// Chat codec: the filter of linear prediction: from an envelope (envelope_to_filter, in the encoder), from and to reflection coefficients,
+// and its cepstrum, from which the decoder makes the envelope again.
 // @symbol __CIasin 0x373014
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
+#define k_max_filter_order 18
+
 double asin(double);
 double sin(double);
 
-// Finds the filter of linear prediction for an envelope given as binary logarithms. `gain` gets the binary logarithm of its
-// gain. `envelope` is warped by it, see spectrum_warp.
+// Finds the filter of linear prediction, `order` + 1 coefficients, for an envelope of 256 energies given as binary logarithms.
+// `gain` gets the binary logarithm of its gain. The envelope is changed: spectrum_warp works on it in place. The inverse
+// transform of the energies at every fourth place is the autocorrelation, and that gives the filter.
 // @retail 0x34a340
 void envelope_to_filter(float *envelope, int order, float *gain, float *coefficients, float *reflections)
 {
-	float spectrum[130];
+	float spectrum[k_envelope_circle + 2];
 	float error;
 	int i, k;
 
 	spectrum_warp(envelope, envelope);
-	for (i = 0, k = 0; i < 256; i += 4, k += 2)
+	for (i = 0, k = 0; i < k_spectrum_size; i += k_spectrum_size / k_envelope_size, k += 2)
 	{
 		spectrum[k] = exp2_fast(envelope[i]);
 		spectrum[k + 1] = 0.0f;
 	}
-	spectrum[128] = exp2_fast(envelope[255]);
-	spectrum[129] = 0.0f;
-	fft_inverse(spectrum, 7, k_fft_divide_inverse);
-	vector_scale(spectrum + 1, order, 0.999998987f, spectrum + 1);
+	spectrum[k_envelope_circle] = exp2_fast(envelope[k_spectrum_size - 1]);
+	spectrum[k_envelope_circle + 1] = 0.0f;
+	fft_inverse(spectrum, k_envelope_order, k_fft_divide_inverse);
+	vector_scale(spectrum + 1, order, 0.999998987f, spectrum + 1);     // as if a trace of noise were added: the filter stays stable
 	filter_from_correlation(spectrum, order, coefficients, reflections, &error);
 	*gain = log2_fast(error) * 0.5f;
 }
 
-// Finds a prediction filter and its reflection coefficients from the autocorrelation, by the method of Levinson and Durbin.
-// `error` gets what is left of the energy.
+// Makes the filter of order `i` + 1 from that of order `i` and one more reflection coefficient. `up` and `down` count the places.
+#define ADD_REFLECTION(filter, last, reflection, i, up, down) \
+	filter[i + 1] = -reflection; \
+	for (up = 1, down = i; up <= i; up++, down--) \
+		filter[up] = last[up] - reflection * last[down];
+
+// Finds a prediction filter and its reflection coefficients from the autocorrelation, by the method of Levinson and Durbin:
+// from the filter of each order that of the next one. `coefficients` gets `order` + 1 values, the first one 1, and
+// `reflections` `order` values; `order` is at most 18. `error` gets what is left of the energy.
 // @retail 0x357ab0
 void filter_from_correlation(const float *correlation, int order, float *coefficients, float *reflections, float *error)
 {
-	float work[19];
+	float work[k_max_filter_order + 1];
 	float left = correlation[0];
 	float *now, *before, *swap;
 	float sum;
@@ -42,7 +53,7 @@ void filter_from_correlation(const float *correlation, int order, float *coeffic
 
 	if (left == 0.0f)
 		left = 9.99999991e-38f;
-	if (order & 1)
+	if (order & 1)                       // the two change places in each round: the last filter has to be in `coefficients`
 	{
 		now = work;
 		before = coefficients;
@@ -57,7 +68,7 @@ void filter_from_correlation(const float *correlation, int order, float *coeffic
 	for (i = 0; i < order; i++)
 	{
 		sum = 0.0f;
-		j = i + 1;
+		j = i + 1;                       // not used, is here for the compiler only
 		for (k = 0; k <= i; k++)
 			sum += now[k] * correlation[i + 1 - k];
 		sum /= left;
@@ -69,19 +80,18 @@ void filter_from_correlation(const float *correlation, int order, float *coeffic
 		swap = now;
 		now = before;
 		before = swap;
-		now[i + 1] = -sum;
-		for (k = 1, j = i; k <= i; k++, j--)
-			now[k] = before[k] - sum * before[j];
+		ADD_REFLECTION(now, before, sum, i, k, j)
 		left *= 1.0f - sum * sum;
 	}
 	*error = left;
 }
 
-// A prediction filter from its reflection coefficients.
+// Makes a prediction filter from its reflection coefficients, the last step of filter_from_correlation alone. `filter` gets
+// `order` + 1 values, the first one 1; `order` is at most 18.
 // @retail 0x358a20
-void filter_from_reflections(const float *reflection, float *filter, int order)
+void filter_from_reflections(const float *reflections, float *filter, int order)
 {
-	float work[19];
+	float work[k_max_filter_order + 1];
 	float *before, *swap;
 	float k;
 	int i, j, n;
@@ -99,10 +109,8 @@ void filter_from_reflections(const float *reflection, float *filter, int order)
 		swap = filter;
 		filter = before;
 		before = swap;
-		k = reflection[i];
-		filter[i + 1] = -k;
-		for (j = 1, n = i; j <= i; j++, n--)
-			filter[j] = before[j] - k * before[n];
+		k = reflections[i];
+		ADD_REFLECTION(filter, before, k, i, j, n)
 	}
 }
 
@@ -120,7 +128,7 @@ void filter_widen(const float *in, float *out, int order, float factor)
 	}
 }
 
-// Arc sines of the reflection coefficients; these are what is quantized.
+// Turns reflection coefficients into their arc sines; these are what is quantized.
 // @retail 0x34a2e0
 void reflections_to_angles(int count, const float *in, float *out)
 {
@@ -132,7 +140,7 @@ void reflections_to_angles(int count, const float *in, float *out)
 	}
 }
 
-// The way back.
+// Turns arc sines back into reflection coefficients.
 // @retail 0x34a310
 void reflections_from_angles(int count, const float *in, float *out)
 {
@@ -144,7 +152,8 @@ void reflections_from_angles(int count, const float *in, float *out)
 	}
 }
 
-// The cepstrum of a prediction filter, `count` values, by recursion.
+// Makes the cepstrum of a prediction filter, `count` values, by recursion. The first one is the gain; the others say how the
+// levels of the spectrum, as logarithms, are put together from cosines. cepstrum_to_envelope makes the spectrum from it.
 // @retail 0x355e30
 void filter_to_cepstrum(float gain, const float *filter, int order, float *cepstrum, int count)
 {

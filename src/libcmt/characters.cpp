@@ -1,13 +1,15 @@
-// Single characters: small and capital letters, and characters of several bytes, of which this version of the library knows none.
-// The classes of characters are in character_classes.cpp: tolower and toupper match only if the compiler does not see _isctype.
+// Single characters: small and capital letters, and the way between bytes and wide characters. In other versions of the library a
+// character can have several bytes, in this one it has one. The classes of characters are in character_classes.cpp, a file of its own
+// because tolower and toupper match only if the compiler does not see _isctype.
 // @flags /O1
 #include "crt_lib.h"
 #include <errno.h>
 
 // ---- letters
 
-// The small letter of a wide character. Only the locale "C" really does it: in any other the character comes back as it is, as
-// in the original.
+// Returns the small letter of A..Z, any other character as it is. As in the original this holds only for the locale "C": in any other
+// every character comes back as it is, so that _wcsicmp and _wcsnicmp tell capitals from small letters. Nothing in this program sets
+// another locale.
 // @retail 0x321846
 extern "C" wchar_t __cdecl towlower(wchar_t c)
 {
@@ -20,24 +22,24 @@ extern "C" wchar_t __cdecl towlower(wchar_t c)
 	return c;
 }
 
-// The small letter of a character, or the character itself.
+// Returns the small letter of a capital letter, any other character as it is. `c` is EOF or 0 to 255: it is a place in a table.
 // @retail 0x32188d
 extern "C" int __cdecl tolower(int c)
 {
-	return IS_CLASS(c, _UPPER) ? c + 0x20 : c;
+	return IS_CLASS(c, _UPPER) ? c + ('a' - 'A') : c;
 }
 
-// The capital letter of a character, or the character itself.
+// Returns the capital letter of a small letter, any other character as it is. `c` as for tolower.
 // @retail 0x3218be
 extern "C" int __cdecl toupper(int c)
 {
-	return IS_CLASS(c, _LOWER) ? c - 0x20 : c;
+	return IS_CLASS(c, _LOWER) ? c - ('a' - 'A') : c;
 }
 
 // ---- bytes and wide characters
 
-// One character of a text as a wide one. This version knows only characters of one byte. Returns the number of bytes, 0 at the
-// end of the text and without a text. `to` can be 0.
+// Turns the first character of a text into a wide character, which it stores in *to unless `to` is null. Returns how many bytes the
+// character has: 1; or 0 at the end of the text, for a null text and for `count` 0.
 // @retail 0x326289
 extern "C" int __cdecl mbtowc(wchar_t *to, const char *from, size_t count)
 {
@@ -54,8 +56,8 @@ extern "C" int __cdecl mbtowc(wchar_t *to, const char *from, size_t count)
 	return 1;
 }
 
-// A wide character as bytes. This version knows only those below 256. Returns the number of bytes, -1 for any other (errno
-// EILSEQ), and 0 if `to` is 0.
+// Turns a wide character into the bytes of a character, which it stores in *to. Returns how many bytes these are: 1; -1 for a character
+// above 255 (errno EILSEQ); or 0 if `to` is null.
 // @retail 0x3264b9
 extern "C" int __cdecl wctomb(char *to, wchar_t c)
 {

@@ -1,6 +1,6 @@
-// Starting another title or the dashboard. The console restarts for it; a page of memory that outlives the restart
-// (LaunchDataPage) says what comes next and carries data for it. Begin with XLaunchNewImageA and XapipLaunchNewImageInternal;
-// XapiBootToDash is for errors.
+// Starting another title or the dashboard. The console restarts for this. A page of memory that outlives the restart (the launch
+// data page, LaunchDataPage) says what comes next and carries data for it. Begin with XLaunchNewImageA and
+// XapipLaunchNewImageInternal. XapiBootToDash is for errors.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
@@ -8,19 +8,13 @@ typedef DWORD (WINAPI *launch_hook)(const char *path, void *data, DWORD flags, D
 
 extern "C"
 {
-	extern launch_hook g_launch_hooks[];                      // functions that take over XLaunchNewImageA
-	extern launch_hook g_launch_hooks_end[];                  // end of that table
-	extern char g_dashboard_partition[];                      // "\\Device\\Harddisk0\\Partition2\\"
+	extern launch_hook g_launch_hooks[];                      // functions that do the work of XLaunchNewImageA in its place
+	extern launch_hook g_launch_hooks_end[];                  // the end of g_launch_hooks
 	extern char g_update_path_format[];                       // "\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
-	extern OBJECT_STRING g_drive_d;                           // "\\??\\D:", where the title was started from
 }
 
-#define k_short_path_size 360
-
-#define k_saved_head 8                         // bytes of an s_saved_d_drive in front of the texts
-
-// Starts another title, or the dashboard if `path` is 0. The first entry in the table of launch hooks takes over, if there is
-// one (XOnline has one). Returns only on failure, with an error code.
+// Starts another title, or the dashboard if `path` is 0. The first entry in the table of launch hooks that is not 0 does the
+// work, if there is one. The online library puts one there. Returns only on failure, with an error code.
 // @retail 0x2d07f2
 int WINAPI XLaunchNewImageA(const char *path, void *data)
 {
@@ -30,15 +24,17 @@ int WINAPI XLaunchNewImageA(const char *path, void *data)
 	return XapipLaunchNewImageInternal(path, data, 0, LDT_TITLE);
 }
 
-// Writes into the launch data page what is to be started next: the path, with the target of drive D: and a semicolon in front
-// if `with_d_drive` is set, and 3,072 bytes of data unless `type` is LDT_NONE. Without `d_drive` the disc drive is the target; a path
-// that is too long is cut. The page outlives the restart. STATUS_NO_MEMORY if there is no page.
+// Writes into the launch data page what is to be started next. The page outlives the restart. It gets the path, and the 3,072
+// bytes of `data` unless `type` is LDT_NONE. `title_id` is the title that may take the data; those of the types LDT_FROM_DASHBOARD
+// and k_ldt_for_any_title every title may take. If `with_d_drive` is set, the target of drive D: and a semicolon are in front of the
+// path; without `d_drive` the target is the disc drive. A path that is too long is cut. With `path` 0 the page names no program, and
+// the next restart starts the dashboard. Returns 0, or STATUS_NO_MEMORY if there is no page.
 // @retail 0x2d0834
 NTSTATUS WINAPI XWriteTitleInfoNoReboot(const char *path, const char *d_drive, BOOL with_d_drive, DWORD type, DWORD title_id, void *data)
 {
-	if (*(PLAUNCH_DATA_PAGE volatile *)LaunchDataPage == 0)      // volatile only for the compiler
+	if (0 == *LaunchDataPage)
 		*LaunchDataPage = (PLAUNCH_DATA_PAGE)MmAllocateContiguousMemory(PAGE_SIZE);
-	if (*LaunchDataPage == 0)
+	if (0 == *LaunchDataPage)
 		return STATUS_NO_MEMORY;
 	MmPersistContiguousMemory(*LaunchDataPage, PAGE_SIZE, TRUE);
 	if (d_drive == 0)
@@ -64,8 +60,9 @@ NTSTATUS WINAPI XWriteTitleInfoNoReboot(const char *path, const char *d_drive, B
 	return 0;
 }
 
-// Takes the data that the title before this one has left, 3,072 bytes, and frees their page. ERROR_NOT_FOUND if there are none, or if
-// they are for another title; the page stays then.
+// Takes the data that the title before this one has left, 3,072 bytes, with its type (an LDT_ number), and frees its page. Returns
+// 0. If there is no page, or if its data is for another title and its type is neither LDT_FROM_DASHBOARD nor k_ldt_for_any_title,
+// returns ERROR_NOT_FOUND and leaves everything as it is.
 // @retail 0x2d0915
 DWORD WINAPI XGetLaunchInfo(DWORD *type, void *data)
 {
@@ -99,60 +96,46 @@ DWORD WINAPI XWriteTitleInfoAndRebootA(const char *path, const char *d_drive, DW
 	return RtlNtStatusToDosError(status);
 }
 
-// Copies the target of drive D:, or the name of the disc drive if D: cannot be asked.
+// Copies the target of drive D: to `d_drive`, which has room for `size` bytes. If the drive has no target that can be read, the
+// name of the disc drive is copied.
 // @retail 0x2d0e12
 void WINAPI XapipUpdateGetCurrentDDriveMapping(char *d_drive, DWORD size)
 {
-	char target[k_launch_path_size];
-	OBJECT_ATTRIBUTES attributes;
-	OBJECT_STRING link;
-	HANDLE handle;
-	NTSTATUS status;
-
-	d_drive[0] = 0;
-	InitializeObjectAttributes(&attributes, &g_drive_d, OBJ_CASE_INSENSITIVE, 0, 0);
-	status = NtOpenSymbolicLinkObject(&handle, &attributes);
-	if (NT_SUCCESS(status))
-	{
-		link.Length = 0;
-		link.MaximumLength = sizeof(target);
-		link.Buffer = target;
-		status = NtQuerySymbolicLinkObject(handle, &link, 0);
-		NtClose(handle);
-	}
-	if (NT_SUCCESS(status))
-		lstrcpynA(d_drive, target, size < link.Length + 1 ? size : link.Length + 1);
-	else
-		lstrcpynA(d_drive, k_disc_drive, size);
+	copy_d_drive_target(d_drive, size);
 }
 
-// Saves the target of drive D: and the path of the program in the unused part of the launch data page, so that the next title
-// finds its drive D: again. Does nothing if both are too long for it.
+// Saves the target of drive D: and the path of the program in the unused part of the launch data page, as an s_saved_d_drive, so
+// that the program that starts next can connect its drive D: again. Without launch data the page gets the type LDT_TITLE; the
+// record keeps the real type, and XapiInitProcess puts it back. The reason for that is not known, since XapiInitProcess frees a
+// page of the type LDT_NONE only after the record has been read. Does nothing if the record with both texts does not fit.
 // @retail 0x2d0ea4
 void WINAPI XapipUpdateSaveDDriveMappingToLaunchPage(const char *d_drive, const char *path)
 {
 	PLAUNCH_DATA_PAGE page = *LaunchDataPage;
 	DWORD length = strlen(d_drive) + 1;
-	if (strlen(path) + length + k_saved_head < sizeof(page->Pad))
+	if (strlen(path) + length + offsetof(s_saved_d_drive, text) < sizeof(page->Pad))
 	{
+		// writes the fields of an s_saved_d_drive one after the other; the moving pointer is there only for the compiler
 		BYTE *saved = page->Pad;
-		*(WORD *)saved = 1;
+		*(WORD *)saved = 1;                                        // valid
 		saved += sizeof(WORD);
-		*(WORD *)saved = (WORD)length;
+		*(WORD *)saved = (WORD)length;                             // length
 		saved += sizeof(WORD);
-		*(DWORD *)saved = page->Header.dwLaunchDataType;
+		*(DWORD *)saved = page->Header.dwLaunchDataType;           // type
 		saved += sizeof(DWORD);
 		if (page->Header.dwLaunchDataType == LDT_NONE)
 			page->Header.dwLaunchDataType = LDT_TITLE;
-		strcpy((char *)saved, d_drive);
+		strcpy((char *)saved, d_drive);                            // text
 		saved += length;
 		strcpy((char *)saved, path);
 	}
 }
 
-// Restarts the console into a program on drive D:, of the title's update (T:\$U\) or, with k_launch_drive_y, on the partition of
-// the dashboard; into the dashboard if `path` is 0. `type` counts only with `data`. Returns only on failure: ERROR_INVALID_PARAMETER
-// for any other path.
+// Restarts the console into a program. `path` may name one on drive D:, one of the title's update (T:\$U\) or, with
+// k_launch_drive_y, one on the partition of the dashboard (Y:). If `path` is 0 the dashboard starts. `type`, an LDT_ number,
+// counts only for a program that gets `data`. Returns only on failure, with an error code: ERROR_INVALID_PARAMETER if the path is
+// another one, or too long on T: or Y:, else that there is no memory for the launch data page. That error can come too late: the
+// target of drive D: is saved in the page first, see the remark at the end. A path on drive D: that is too long is cut.
 // @retail 0x2d111e
 DWORD WINAPI XapipLaunchNewImageInternal(const char *path, void *data, DWORD flags, DWORD type)
 {
@@ -167,6 +150,7 @@ DWORD WINAPI XapipLaunchNewImageInternal(const char *path, void *data, DWORD fla
 	const char *launch_path;
 	const char *launch_drive;
 	XapipUpdateGetCurrentDDriveMapping(d_drive, sizeof(d_drive));
+	// the launch data page needs the name of a device in front of the path, not a drive letter
 	if ((path[0] == 'D' || path[0] == 'd') && path[1] == ':' && path[2] == '\\')
 	{
 		launch_path = path + 3;
@@ -197,7 +181,9 @@ DWORD WINAPI XapipLaunchNewImageInternal(const char *path, void *data, DWORD fla
 	}
 	NTSTATUS status;
 	status = XWriteTitleInfoNoReboot(launch_path, launch_drive, with_d_drive, data != 0 ? type : LDT_NONE, title_id, data);
-	// as in the original: `status` is looked at only afterwards, so without memory for the page this writes through a null pointer
+	// A program on drive D: that gets no data does without the record: its path in the page names the target already. As in the original
+	// `status` is looked at only after the record was written: if there was no memory for the launch data page, that goes through a null
+	// pointer.
 	if (!on_d_drive || data != 0)
 		XapipUpdateSaveDDriveMappingToLaunchPage(d_drive, path);
 	if (NT_SUCCESS(status))
@@ -210,14 +196,20 @@ invalid:
 	return ERROR_INVALID_PARAMETER;
 }
 
-// Restarts into the dashboard, which gets a reason (a number LDT_LAUNCH_DASHBOARD_REASON_) and two parameters. If this is the
-// dashboard itself, the console restarts with an error. Returns only if the page for the reason cannot be made.
+// Restarts into the dashboard, which gets a reason (a number LDT_LAUNCH_DASHBOARD_REASON_) and two parameters. If the title is
+// the dashboard itself, the console restarts with an error. Returns only if there is no memory for the launch data page.
 // @retail 0x2d1ad8
 void WINAPI XapiBootToDash(DWORD reason, DWORD parameter_1, DWORD parameter_2)
 {
 	if (EXECUTABLE->certificate->title_id != k_dashboard_title_id)
 	{
-		struct { DWORD reason; DWORD title_id; DWORD parameters[2]; BYTE unknown_10[0xbf0]; } data;   // the launch data of the dashboard
+		struct                               // the launch data of the dashboard
+		{
+			DWORD reason;
+			DWORD title_id;
+			DWORD parameters[2];
+			BYTE rest[sizeof((*LaunchDataPage)->LaunchData) - 4 * sizeof(DWORD)];   // 0
+		} data;
 		memset(&data, 0, sizeof(data));
 		data.reason = reason;
 		data.title_id = 0;

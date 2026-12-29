@@ -1,6 +1,7 @@
-// Online library: starting another executable: the update of a title, or the dashboard. title_update_start is what the title calls;
-// online_launch_title_update chooses between the two places of the update, and online_launch_image leaves a page with paths and data in
-// memory for the executable that comes next and restarts the console. None of them returns if all goes well.
+// Online library: starting another executable. online_launch_image is the place to begin: it leaves a page with paths and data in memory for the
+// executable that comes next and restarts the console. XLaunchNewImageA (src/xapilib/launch.cpp) calls it for all titles that use this library,
+// also for the dashboard. The other two start the update of a title: title_update_start is what the title calls (online_launch_update), and
+// online_launch_title_update chooses between the two places of the update. None of them returns if all goes well.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -16,52 +17,49 @@ extern "C"
 	void __stdcall XapipUpdateSaveDDriveMappingToLaunchPage(const char *d_drive, const char *path);
 }
 
-#define EXECUTABLE ((s_executable *)0x10000)
-#define k_executable_starts_dashboard 0x10      // s_executable.flags: instead of an update; named after its only use, below
-
-// s_launch_data.type
+// s_launch_data.type: for the dashboard one of LDT_LAUNCH_DASHBOARD_REASON_..
 #define k_launch_title_update 0
 #define k_launch_with_logon 8                   // the online dashboard gets the logon record; LDT_LAUNCH_DASHBOARD_REASON_SERVER_INFO
-#define k_dashboard_error_general 1             // parameter_1 with LDT_LAUNCH_DASHBOARD_REASON_ERROR, as in xapi_lib.h
 #define k_logon_record_offset (sizeof(s_launch_data) - sizeof(s_logon_record))   // where it is in the launch data
+// reasons for which the ordinary dashboard is started: up to the first number, and from the second up to the third; all others are for the
+// online dashboard. What the second range is for is not visible here
+#define k_last_ordinary_reason 5
+#define k_ordinary_reasons_from 0x100
+#define k_ordinary_reasons_end 0x10000
 
-// flags of online_launch_image
-#define k_launch_update_dashboard 1             // looks for a newer dashboard first
-#define k_launch_allow_y 2                      // paths on drive Y are allowed
+// Opens a file only to see in `status` whether it is there, with the variables of the function that uses it.
+#define OPEN_TO_SEE(path_of_device) \
+	RtlInitAnsiString(&name, path_of_device); \
+	attributes.RootDirectory = 0; \
+	attributes.ObjectName = &name; \
+	attributes.Attributes = OBJ_CASE_INSENSITIVE; \
+	status = NtOpenFile(&file, GENERIC_READ | SYNCHRONIZE, &attributes, &io, FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_ALERT)
 
-#define k_monitor_reboot 2                      // what the debug monitor is told
-
-__forceinline s_processor *current_processor() { __asm mov eax, fs:[0x20] }
-
-// tells a debug monitor, if there is one, that the console restarts
-__forceinline void tell_monitor_reboot()
-{
-	s_debug_monitor *monitor = current_processor()->monitor;
-	if (monitor != 0)
-		monitor->notify(k_monitor_reboot, 0);
-}
-
-extern const char g_online_partition2_path[];  // "\\Device\\Harddisk0\\Partition2\\"
+extern const char g_online_dashboard_partition[];  // "\\Device\\Harddisk0\\Partition2\\"
 extern const char g_online_update_path_format[];  // "\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
 
-// Restarts the console with another executable: from the disc (d:\), the update folder of the title (t:\$u\) or, if allowed, drive Y. Without a
-// path the dashboard, or if the type of the launch data is not one of the usual ones the online dashboard, from the hard disk or else
-// from the disc. `type` (LDT_..) is that of the page in memory if there are data. Returns only after an error, a number of Win32:
-// k_error_bad_parameter for any other path, or one that is too long.
+// Restarts the console with another executable: from where drive D points to (d:\, mostly the disc), the update folder of the title (t:\$u\) or,
+// if allowed, drive Y. Without a path it starts the dashboard; the reason in data->type decides whether that is the ordinary one or the online
+// dashboard. That one is looked for on the hard disk (not for an executable of the domain GSRV) and then on the disc, and gets the logon with it
+// if that is the reason; if it is not there, the ordinary one starts. As in the original an error in saving the logon is not noticed: the place
+// for it is then all 0. `data` are left in memory for the executable, and `type` (LDT_..) says what they are; for the dashboard it does not
+// count. Returns only after an error, a number of Win32: ERROR_INVALID_PARAMETER for any other path, or for one on t: or y: that is too long. One
+// on d: is cut off instead.
 // @retail 0x3b0272
 dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword flags, dword type)
 {
-	char d_drive[360];
-	char full_path[360];
+	char d_drive[k_short_path_size];
+	char full_path[k_short_path_size];
 	const char *drive;
 	if (path == 0)
 	{
+		// a dashboard: without a path and drive it is the ordinary one
 		drive = 0;
 		if (data != 0)
 		{
-			if (data->type <= 5 || (data->type >= 0x100 && data->type < 0x10000))
+			if (data->type <= k_last_ordinary_reason || (data->type >= k_ordinary_reasons_from && data->type < k_ordinary_reasons_end))
 			{
-				if (EXECUTABLE->certificate->domain == k_domain_gsrv)     // as in the original: without effect, both are 0 already
+				if (EXECUTABLE->certificate->domain == k_domain_gsrv)     // as in the original without effect: path and drive are 0 already
 				{
 					path = 0;
 					drive = 0;
@@ -87,11 +85,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 				{
 					if (flags & k_launch_update_dashboard)
 						XapipUpdateDashIfNecessary(data);
-					RtlInitAnsiString(&name, "\\Device\\Harddisk0\\partition2\\XODash\\xonlinedash.xbe");
-					attributes.RootDirectory = 0;
-					attributes.ObjectName = &name;
-					attributes.Attributes = OBJ_CASE_INSENSITIVE;
-					status = NtOpenFile(&file, GENERIC_READ | SYNCHRONIZE, &attributes, &io, FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_ALERT);
+					OPEN_TO_SEE("\\Device\\Harddisk0\\partition2\\XODash\\xonlinedash.xbe");
 					if (NT_SUCCESS(status))
 					{
 						path = "xonlinedash.xbe";
@@ -101,11 +95,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 				}
 				if (EXECUTABLE->certificate->domain == k_domain_gsrv || !NT_SUCCESS(status))
 				{
-					RtlInitAnsiString(&name, "\\Device\\Cdrom0\\XODash\\xonlinedash.xbe");
-					attributes.RootDirectory = 0;
-					attributes.ObjectName = &name;
-					attributes.Attributes = OBJ_CASE_INSENSITIVE;
-					status = NtOpenFile(&file, GENERIC_READ | SYNCHRONIZE, &attributes, &io, FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_ALERT);
+					OPEN_TO_SEE("\\Device\\Cdrom0\\XODash\\xonlinedash.xbe");
 					if (NT_SUCCESS(status))
 					{
 						path = "xonlinedash.xbe";
@@ -120,6 +110,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 		return XWriteTitleInfoAndRebootA(path, drive, data != 0 ? LDT_LAUNCH_DASHBOARD : LDT_NONE, EXECUTABLE->certificate->title_id, data);
 	}
 
+	// another executable: its path as the launch data page needs it, then the page and the restart
 	dword title_id = EXECUTABLE->certificate->title_id;
 	long with_d_drive = 1;
 	long on_d_drive = 0;
@@ -142,10 +133,10 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 			if (online_print(full_path, sizeof(full_path), g_online_update_path_format, title_id, path) < 0)
 				goto invalid;
 		}
-		else if ((flags & k_launch_allow_y) && (path[0] == 'Y' || path[0] == 'y') && path[1] == ':' && path[2] == '\\')
+		else if ((flags & k_launch_drive_y) && (path[0] == 'Y' || path[0] == 'y') && path[1] == ':' && path[2] == '\\')
 		{
 			path += 3;
-			if (online_print(full_path, sizeof(full_path), "%s%s", g_online_partition2_path, path) < 0)
+			if (online_print(full_path, sizeof(full_path), "%s%s", g_online_dashboard_partition, path) < 0)
 				goto invalid;
 		}
 		else
@@ -162,20 +153,22 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 	{
 		if (g_online_client != 0)
 			g_online_client->client_flush_files();
-		tell_monitor_reboot();
+		tell_monitor_restart();
 		HalReturnToFirmware(HalQuickRebootRoutine);
 	}
 	return RtlNtStatusToDosError(status);
 invalid:
-	return k_error_bad_parameter;
+	return ERROR_INVALID_PARAMETER;
 }
 
-// Starts the update of a title: the one on the hard disk if it is there and valid, else the one on the disc. If the executable has the flag
-// k_executable_starts_dashboard, the dashboard is started instead, and shows an error. Returns only after an error, and then 0 all the same.
+// Starts the update of a title: the one on the hard disk if it is there and valid, else the one on drive D, wherever that is now. If the
+// executable has the flag k_executable_no_title_drives, the dashboard is started instead, and shows an error; only if that fails the update
+// is tried.
+// Returns only after an error, and then 0 anyway.
 // @retail 0x3b056f
 HRESULT __stdcall online_launch_title_update(s_launch_data *data)
 {
-	if (EXECUTABLE->flags & k_executable_starts_dashboard)
+	if (EXECUTABLE->flags & k_executable_no_title_drives)
 	{
 		s_launch_data page;
 		memset(&page, 0, sizeof(page));
@@ -192,8 +185,8 @@ HRESULT __stdcall online_launch_title_update(s_launch_data *data)
 	return 0;
 }
 
-// Starts the update of the running title. `number` is a number of the caller that goes into the launch data as it is; what stands behind
-// `version` in them is not cleared. Returns only after an error, and then 0 all the same; k_online_not_started without a client.
+// Starts the update of the running title. `number` is a number of the caller that goes into the launch data as it is; what is after
+// `version` in them is not cleared. Returns only after an error, and then 0 anyway; k_online_not_started without a client.
 // @retail 0x3b05ef
 HRESULT c_client::title_update_start(dword number)
 {

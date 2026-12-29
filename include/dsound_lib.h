@@ -10,14 +10,21 @@
 //   a processor voice  one of the 256 voices of the processor. A voice takes up to three of them, one for each two channels
 //   the hardware side  the object that plays a buffer or a stream on the processor (c_hardware_voice and the classes made from it)
 //   a mix bin          one of the 32 sums into which the processor mixes its voices
-//   a frame            32 samples of each channel: the processor works on so many at a time
+//   a frame            32 samples of each channel: the processor works on this many at a time
 //   to signal          to set an event of the kernel, for which a thread of the title may wait
 //   deferred procedure what the kernel calls soon after an interrupt, for work that the interrupt has left. It runs at a raised
 //                      interrupt level: nothing may wait there
 #pragma once
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
+#include "win32_values.h"
+#include "console_records.h"
+#include "media_objects.h"
 #include "dsound_registers.h"
+
+#define k_lock_pages   0        // the last parameter of MmLockUnlockBufferPages
+#define k_unlock_pages 1
+
 #include "layout_checks.h"
 
 extern "C"
@@ -27,22 +34,17 @@ extern "C"
 	int memcmp(const void *, const void *, unsigned int);
 }
 
-// ---- results of the public functions (public names of Windows)
+// ---- results of the public functions, besides those in win32_values.h
 
-#define E_PENDING             0x8000000a
-#define E_ABORT               0x80004004
-#define E_FAIL                0x80004005
-#define E_OUTOFMEMORY         0x8007000e
 #define k_dserr_invalidcall     0x88780032
 #define k_dserr_nodriver        0x88780078
 
 // ---- memory
 
-#define PAGE_SHIFT 12
 #define k_page_mask  0xfff
 
-enum { object_tag = 0x626f5344, data_tag = 0x61645344 };   // the kernel records a four-character tag with each block of its pool
-enum { pool_block = 0x6c6f6f70, heap_block = 0x706f6c73 }; // the mark in front of a block of sound_allocate: where it came from
+enum { k_object_tag = 0x626f5344, k_data_tag = 0x61645344 };   // the kernel records a four-character tag with each block of its pool
+enum { k_pool_block = 0x6c6f6f70, k_heap_block = 0x706f6c73 }; // the mark in front of a block of sound_allocate: where it came from
 
 void *__stdcall sound_allocate(dword tag, dword size, long zero);
 void __stdcall sound_free(void *block);
@@ -51,15 +53,14 @@ void __stdcall sound_pool_free(void *block);
 void *__stdcall sound_contiguous_allocate(dword size, dword alignment, dword protection, long zero);
 void __stdcall sound_contiguous_free(void *block);
 
-// @symbol ??2@YAPAXI@Z 0x379c7f
-void *__cdecl operator new(unsigned int size);
-inline void __cdecl operator delete(void *block) { sound_free(block); }
-
-#define OBJECT_NEW void *operator new(unsigned int size) { return sound_allocate(object_tag, size, 1); }   // in a class whose `new` is inline
+// Stands in the classes whose objects do not count their references: their memory is the library's too. `new` fills it with 0.
+#define OBJECT_MEMORY \
+	void *operator new(unsigned int size) { return sound_allocate(k_object_tag, size, 1); } \
+	void operator delete(void *block) { sound_free(block); }
 #define HRESULT_FROM_POINTER(p) ((p) ? 0 : E_OUTOFMEMORY)          // of memory that was just allocated
 
 // Worded for the compiler: the references to the library's statistics are set by start-up code in the executable. That happens when
-// an object with a constructor stands in front of them, even if the constructor comes to nothing. The text is made up.
+// an object with a constructor is in front of them, even if the constructor comes to nothing. The text is made up.
 inline long debugging() { return 0; }
 struct s_debug_setup
 {
@@ -95,7 +96,7 @@ inline void list_insert_tail(s_list *list, s_list *entry)
 	entry->prev->next = entry;
 }
 
-// Puts an entry at the head of a list, or behind another entry.
+// Puts an entry at the head of a list, or after another entry.
 inline void list_insert_head(s_list *list, s_list *entry)
 {
 	entry->next = list->next;
@@ -104,10 +105,15 @@ inline void list_insert_head(s_list *list, s_list *entry)
 	entry->prev->next = entry;
 }
 
-#define LIST_INIT(entry) ((entry).next = (entry).prev = &(entry))   // an empty list, or an entry that stands in none
+#define LIST_INIT(entry) ((entry).next = (entry).prev = &(entry))   // an empty list, or an entry that is in none
 s_list *__stdcall list_unlink(s_list *entry);
 void __stdcall list_move_to_tail(s_list *list, s_list *entry);
 s_list *__stdcall list_move_first(s_list *to, s_list *from);
+
+// What the title can ask for with c_device::get_caps
+extern dword g_free_voices, g_free_3d_voices;      // c_processor counts them
+extern dword g_free_pages;                         // c_page_pool
+extern dword g_pool_bytes, g_contiguous_bytes;     // memory.cpp
 
 // ---- locks
 
@@ -132,7 +138,6 @@ CHECK_SIZE(c_library_lock, 0x4);
 
 #define k_dpc_object 0x13                       // KDPC::Type once the object has been initialized; the library spoils it at the end
 
-inline byte current_irql() { __asm movzx eax, byte ptr fs:[0x24] }     // the interrupt level
 inline dword current_dpc() { __asm mov eax, fs:[0x58] }                // not 0 in a deferred procedure
 
 // The two classes below have their bodies here because the compiler looks into them: their callers rely on which
@@ -177,7 +182,7 @@ public:
 CHECK_SIZE(c_irql_lock, 0x8);
 
 extern long g_fpu_saves;                      // how many of these objects want the state kept at the moment
-extern FLOATING_SAVE_AREA g_fpu_state;
+extern KFLOATING_SAVE g_fpu_state;
 
 // Lets a deferred procedure calculate with floating point numbers while it lives: it keeps the state of the code that was
 // interrupted. Does nothing for other callers.
@@ -192,19 +197,18 @@ public:
 	__declspec(noinline) void save()
 	{
 		if (current_dpc() && g_fpu_saves++ == 0)
-			KeSaveFloatingPointState((PKFLOATING_SAVE)&g_fpu_state);
+			KeSaveFloatingPointState(&g_fpu_state);
 	}
 	__declspec(noinline) void restore()
 	{
 		if (current_dpc() && --g_fpu_saves == 0)
-			KeRestoreFloatingPointState((PKFLOATING_SAVE)&g_fpu_state);
+			KeRestoreFloatingPointState(&g_fpu_state);
 	}
 };
 CHECK_SIZE(c_fpu_state, 0x1);
 
 // ---- units
 
-#define k_volume_silent         (-10000)        // volumes are in hundredths of a decibel, 0 = full strength
 #define k_pitch_octave          4096            // pitches: 0 = the processor's own rate, and this much more for each octave
 #define k_lowest_pitch          (-32767)
 #define k_highest_pitch         8191
@@ -219,7 +223,7 @@ CHECK_SIZE(c_fpu_state, 0x1);
 // Returns the value, or the nearer end if it lies outside of the range from `low` to `high`.
 inline long limit(long value, long low, long high) { return value < low ? low : value > high ? high : value; }
 
-long __stdcall float_to_long(float value);
+long __stdcall float_to_long(float value);               // reverb.cpp; the other three are in units.cpp
 long __stdcall factor_to_volume(float factor);
 long __stdcall factor_to_pitch(float factor);
 long __stdcall rate_to_pitch(dword rate);
@@ -231,6 +235,7 @@ long __stdcall rate_to_pitch(dword rate);
 // @symbol ?add_reference@c_object@@UAGKXZ 0x379d0c
 // @symbol ?release@c_object@@UAGKXZ 0x379d2a
 // @symbol ?destroy@c_object@@UAGXXZ 0x379d19
+// @symbol ??2c_object@@SAPAXI@Z 0x379c7f
 class c_object
 {
 public:
@@ -241,10 +246,13 @@ public:
 	virtual dword __stdcall add_reference() { return ++references; }
 	virtual dword __stdcall release();
 	virtual void __stdcall destroy();
+
+	void *operator new(unsigned int size);                               // filled with 0; memory.cpp
+	void operator delete(void *block) { sound_free(block); }
 };
 CHECK_SIZE(c_object, 0x8);
 
-// Both leave a null pointer alone and set any other to null afterwards.
+// Both leave a null pointer alone and set any other to null afterward.
 #define FREE(p) if (p) { sound_free(p); (p) = 0; }
 #define RELEASE(p) if (p) { (p)->release(); (p) = 0; }
 

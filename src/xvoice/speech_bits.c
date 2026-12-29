@@ -1,11 +1,13 @@
-// Bits in memory: writing and reading numbers at bit positions, code trees, and the packets of the search.
+// Bits in memory: writes and reads numbers at bit positions, follows code trees, and keeps the packets in which the search
+// collects the bits of a frame. Begin with bits_put and bits_get, which show the order of the bits: the highest one first.
 // @flags /O1 /Oi
-#include "wmav_lib.h"
+#include "wmav_functions.h"
 
 void *memcpy(void *, const void *, unsigned int);
 #pragma intrinsic(memcpy)
 
-// Writes the lower `count` bits of a number at a bit position, the highest one first. The rest of the last byte becomes 0.
+// Writes the lower `count` bits of a number at a bit position, the highest one first. The bits after them in the last byte
+// become 0.
 // @retail 0x341c65
 void bits_put(byte *to, int position, int value, int count)
 {
@@ -32,7 +34,8 @@ void bits_put(byte *to, int position, int value, int count)
 	}
 }
 
-// Copies `count` bits from one bit position to another, eight at a time; bits behind them in the last byte are overwritten.
+// Copies `count` bits from one bit position to another, eight at a time. The bits after them in the last byte are
+// overwritten. If neither position is the start of a byte, a byte of `from` after the last one may be read too.
 // @retail 0x3426d1
 void bits_move(const byte *from, int from_position, byte *to, int to_position, int count)
 {
@@ -49,7 +52,7 @@ void bits_move(const byte *from, int from_position, byte *to, int to_position, i
 	from_bit = from_position - from_byte * 8;
 	to_byte = to_position / 8;
 	to_bit = to_position - to_byte * 8;
-	// four ways: each side may begin on a byte or within one
+	// Four ways, since each side may begin at a byte or within one
 	if (from_bit == 0)
 	{
 		if (to_bit == 0)
@@ -116,7 +119,7 @@ void bits_move(const byte *from, int from_position, byte *to, int to_position, i
 	}
 }
 
-// How many bits a number below the value needs, at most 32.
+// Returns how many bits a number needs that is smaller than `value`; at most 32.
 // @retail 0x347821
 word bits_for_count(dword value)
 {
@@ -162,8 +165,11 @@ dword bits_get(const byte *from, int position, int count)
 	return value;
 }
 
-// Follows a code tree to a leaf: a leaf has its top bit set, a node holds the width of the next step and the distance to its
-// children. k_wmav_need_data if the bits end first.
+// Reads the code that a tree describes, a word for each node. A leaf has its top bit set and the value in its lower 12 bits;
+// any other node has the number of bits to read next (3 bits) and the distance to its children (12 bits). The first step
+// reads 2 bits.
+// `depth` limits the steps; if there is no leaf by then, the lower 12 bits of the last node are the value. Returns
+// k_wmav_need_data if the bits end first; `position` is past the last complete step.
 // @retail 0x3478aa
 HRESULT bits_get_tree_code(const word *tree, short depth, word *out, const byte *data, int *position, int size)
 {
@@ -194,21 +200,26 @@ HRESULT bits_get_tree_code(const word *tree, short depth, word *out, const byte 
 	return k_wmav_ok;
 }
 
-// Reads some numbers from low to high, each with as many bits as this range needs. k_wmav_need_data, and nothing is read, if they
-// are not all there.
+// `width` becomes the bits that a number needs that takes `range` values, 16384 at most: `power` is a signed short, and with more values the
+// loop would never end.
+#define FIND_WIDTH \
+	while (power < range) \
+	{ \
+		power += power; \
+		width++; \
+	}
+
+// Reads `count` numbers from `low` to `high`, each with as many bits as this range needs; if it is no power of two, bits that no
+// encoder writes give a number above `high`. Returns k_wmav_need_data if they are not all there; then nothing is read.
 // @retail 0x347920
-HRESULT bits_get_numbers(const byte *data, int *position, int size, short *out, int low, int high, short count)
+HRESULT bits_get_numbers(const byte *data, int *position, int size, short *out, short low, short high, short count)
 {
 	short range = high - low + 1;
 	short power = 1;
 	short width = 0;
 	short i;
 
-	while (power < range)
-	{
-		power += power;
-		width++;
-	}
+	FIND_WIDTH
 	if (*position + count * width > size)
 		return k_wmav_need_data;
 	for (i = 0; i < count; i++)
@@ -227,7 +238,8 @@ void packet_clear(s_wmav_packet *packet)
 	packet->read = 0;
 }
 
-// Appends numbers from low to high to a packet, each with as many bits as this range needs, less `low`. It does not look whether they fit.
+// Appends numbers from `low` to `high` to a packet, each less `low` and with as many bits as this range needs. It does not
+// check whether there is room.
 // @retail 0x34c65d
 void packet_put_numbers(s_wmav_packet *packet, const short *values, short low, short high, short count)
 {
@@ -236,11 +248,7 @@ void packet_put_numbers(s_wmav_packet *packet, const short *values, short low, s
 	short width = 0;
 	short i;
 
-	while (power < range)
-	{
-		power += power;
-		width++;
-	}
+	FIND_WIDTH
 	for (i = 0; i < count; i++)
 	{
 		bits_put(packet->data, packet->bits, values[i] - low, width);
@@ -248,7 +256,7 @@ void packet_put_numbers(s_wmav_packet *packet, const short *values, short low, s
 	}
 }
 
-// Copies a packet.
+// Copies a packet: the bytes that its bits fill and the one after them, as far as the buffer goes.
 // @retail 0x34c6c3
 void packet_copy(const s_wmav_packet *from, s_wmav_packet *to)
 {
@@ -263,8 +271,9 @@ void packet_copy(const s_wmav_packet *from, s_wmav_packet *to)
 	memcpy(to->data, from->data, size);
 }
 
-// Makes `out` of a packet and behind it the bits of another one; returns the number of bits. What goes beyond k_wmav_superframe_bytes is
-// lost.
+// Makes `out` of a packet and, after it, next->bits bits of another one, from its position `read` on, which is always 0 here;
+// returns the number of bits. Bits for which k_wmav_superframe_bytes has no room are lost. As in the original the last bit that
+// fits is written but not counted; that would need 40,000 bits, and the longest superframe has little more than 1,000.
 // @retail 0x34c70c
 int packet_join(const s_wmav_packet *first, const s_wmav_packet *next, s_wmav_packet *out)
 {

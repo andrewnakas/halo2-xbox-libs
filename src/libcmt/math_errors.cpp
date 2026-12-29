@@ -1,5 +1,5 @@
-// Errors of the mathematical functions; crt_math.h tells how they are reported. Begin with _except1, for functions in C++, and
-// _87except, for those in assembly.
+// Errors of the mathematical functions; crt_math.h tells how they are reported. Begin at the end, with _except1, for functions in C++, and
+// _87except, for those in assembly. Both try _handle_exc first, which deals with masked exceptions, and if one is left _raise_exc.
 // @flags /O1
 #include "crt_lib.h"
 #include "crt_math.h"
@@ -12,7 +12,7 @@ CHECK_SIZE(s_function_name, 0x8);
 
 extern "C"
 {
-	extern const s_function_name g_function_names[k_operation_names];
+	extern const s_function_name g_function_names[k_operation_names];      // by the numbers of the functions (_operation_.. in crt_math.h)
 
 	void __cdecl _raise_exc(_FPIEEE_RECORD *, unsigned int *control, unsigned int flags, unsigned int operation,
 		const double *argument, double *result);
@@ -31,14 +31,9 @@ enum                              // exceptions of the system, with their public
 	STATUS_FLOAT_UNDERFLOW = 0xc0000093
 };
 
-enum                              // exponents of a double, for a fraction of 0.5 or more and less than 1
-{
-	k_smallest_normal_exponent = -1021,
-	k_smallest_exponent = -1074,    // below it nothing is left
-	k_exception_scale = 1536        // a result that is too small comes with its exponent raised by this
-};
+enum { k_exception_scale = 1536 };  // a result that is too small for a double comes with its exponent raised by this, as IEEE 754 says
 
-// The name of a function, 0 if the table has none.
+// Returns the name of a mathematical function, or null if the table has none.
 __forceinline char *function_name(int operation)
 {
 	for (int i = 0; i < k_operation_names; i++)
@@ -47,17 +42,17 @@ __forceinline char *function_name(int operation)
 	return 0;
 }
 
-#pragma auto_inline(off)
-
-// Raises an exception of the system for a floating point error (k_fault_.. in `flags`) of the mathematical function `operation`.
-// At least one flag must be set, else the code of the exception is not known.
-// The handler can change the result and the control word; both are taken back from the record.
+// Raises an exception of the system for a floating point error (k_fault_.. in `flags`) of the mathematical function `operation`. At least
+// one flag must be set, else the code of the exception is not known; of several the last one below counts. The handler gets the record,
+// and can change three things in it, which come back in *result and *control: the result, the modes of rounding and precision, and
+// Enable. By that it can only take masks off, not set them. The two modes do not come through well, see the second `switch` at the end.
 // @retail 0x324411
 extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control, unsigned int flags,
 	unsigned int operation, const double *argument, double *result)
 {
 	unsigned long code;
 	unsigned int status;
+	// which exception it is
 	*(int *)&record->Cause = 0;
 	*(int *)&record->Enable = 0;
 	*(int *)&record->Status = 0;
@@ -86,6 +81,7 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 		record->Cause.InvalidOperation = 1;
 		code = STATUS_FLOAT_INVALID_OPERATION;
 	}
+	// what the unit says: exceptions that are not masked, exceptions so far, modes
 	record->Enable.InvalidOperation = (*control & _x87_invalid) ? 0 : 1;
 	record->Enable.ZeroDivide = (*control & _x87_zero_divide) ? 0 : 1;
 	record->Enable.Overflow = (*control & _x87_overflow) ? 0 : 1;
@@ -106,7 +102,7 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 
 	switch (*control & k_x87_rounding)
 	{
-	case k_x87_towards_zero: record->RoundingMode = _FpRoundChopped; break;
+	case k_x87_toward_zero: record->RoundingMode = _FpRoundChopped; break;
 	case k_x87_up: record->RoundingMode = _FpRoundPlusInfinity; break;
 	case k_x87_down: record->RoundingMode = _FpRoundMinusInfinity; break;
 	case k_x87_nearest: record->RoundingMode = _FpRoundNearest; break;
@@ -117,6 +113,7 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 	case k_x87_53_bits: record->Precision = _FpPrecision53; break;
 	case k_x87_24_bits: record->Precision = _FpPrecision24; break;
 	}
+	// the function, its first argument and its result; the caller has filled in the second argument
 	record->Operation = operation;
 	record->Operand1.OperandValid = 1;
 	record->Operand1.Format = _FpFormatFp64;
@@ -127,7 +124,7 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 	_clrfp();
 	RaiseException(code, 0, 1, (const unsigned long *)&record);
 
-	// the handler may have changed the modes
+	// what the handler has changed
 	if (record->Enable.InvalidOperation)
 		*control &= ~_x87_invalid;
 	if (record->Enable.ZeroDivide)
@@ -140,12 +137,14 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 		*control &= ~_x87_inexact;
 	switch (record->RoundingMode)
 	{
-	case _FpRoundChopped: *control |= k_x87_towards_zero; break;
+	case _FpRoundChopped: *control |= k_x87_toward_zero; break;
 	case _FpRoundPlusInfinity: *control = (*control & ~k_x87_rounding) | k_x87_up; break;
 	case _FpRoundMinusInfinity: *control = (*control & ~k_x87_rounding) | k_x87_down; break;
 	case _FpRoundNearest: *control &= ~k_x87_rounding; break;
 	}
-	switch (record->Precision)               // clears the rounding bits, not its own, as in the original
+	// As in the original this clears the bits of the rounding just set, and not those of the precision: the rounding that the handler of
+	// the exception has chosen is lost, and a lower precision does not arrive.
+	switch (record->Precision)
 	{
 	case _FpPrecision24: *control &= ~k_x87_rounding; break;
 	case _FpPrecision53: *control = (*control & ~k_x87_rounding) | k_x87_53_bits; break;
@@ -154,8 +153,12 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 	*result = record->Result.Value.Fp64Value;
 }
 
-// The answer to errors that are masked in `control`: sets the status bits and replaces the result by the one that IEEE 754 asks
-// for. Returns 1 if nothing is left to raise, else 0.
+// Deals with the exceptions that are raised in `flags` and masked in `control`: with the first of invalid operation, division by zero,
+// overflow and underflow, and besides with an inexact result. Sets their bits in the status word, that of underflow only if the result is
+// not exact, and stores in *result what the function returns then. For a result that is too large that is infinity or the largest double,
+// as the rounding says; for one that is too small a denormal number or 0. As in the original the bits that a denormal number has no room
+// for are cut off and not rounded. Such a result comes in with k_exception_scale added to its exponent, so that a double can hold it, or
+// as 0. Returns 1 if nothing is left to raise, else 0.
 // @retail 0x3246b5
 extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned int control)
 {
@@ -175,7 +178,7 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 		_set_statfp(_x87_overflow);
 		switch (control & k_x87_rounding)
 		{
-		case k_x87_towards_zero: *result = *result > 0.0 ? g_largest_double : -g_largest_double; break;
+		case k_x87_toward_zero: *result = *result > 0.0 ? g_largest_double : -g_largest_double; break;
 		case k_x87_up: *result = *result > 0.0 ? g_infinity : -g_largest_double; break;
 		case k_x87_down: *result = *result > 0.0 ? g_largest_double : -g_infinity; break;
 		case k_x87_nearest: *result = *result > 0.0 ? g_infinity : -g_infinity; break;
@@ -189,19 +192,19 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 			inexact = 1;
 		if (*result != 0.0)
 		{
-			int unscaled, exponent, negative;
+			int scaled_exponent, exponent, negative;
 			u_double_parts x;
-			x.value = _decomp(*result, &unscaled);
-			exponent = unscaled - k_exception_scale;
-			if (exponent < k_smallest_exponent)
+			x.value = _decomp(*result, &scaled_exponent);
+			exponent = scaled_exponent - k_exception_scale;
+			if (exponent < k_underflow_exponent)
 			{
-				x.value *= 0.0;
+				x.value *= 0.0;            // 0 with the sign of x
 				inexact = 1;
 			}
-			else
+			else                          // shift the fraction down until the exponent is one that a double has
 			{
 				negative = x.value < 0.0;
-				x.words[3] = (x.words[3] & 0xf) | 0x10;
+				x.words[3] = (x.words[3] & k_double_top_fraction) | k_double_unstored;
 				for (; exponent < k_smallest_normal_exponent; exponent++)
 				{
 					if ((x.low & 1) && !inexact)
@@ -230,7 +233,8 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 	return left == 0;
 }
 
-// Sets errno for a kind of error of matherr: EDOM or ERANGE; the others leave it.
+// Sets errno for a kind of error (_DOMAIN, _SING, ...): EDOM for a domain error, ERANGE for an infinite or too large result. Any other
+// leaves it as it is.
 // @retail 0x3248a2
 extern "C" void __cdecl _set_errno(int kind)
 {
@@ -246,7 +250,8 @@ extern "C" void __cdecl _set_errno(int kind)
 	}
 }
 
-// The kind of error for matherr (_DOMAIN, _SING, ...) that the flags stand for; 0: none.
+// Returns the kind of error (_DOMAIN, _SING, ...) that the flags (k_fault_..) stand for, or 0 if there is none. Of several flags the
+// first one below counts.
 // @retail 0x3248ca
 extern "C" int __cdecl _errcode(unsigned int flags)
 {
@@ -266,8 +271,8 @@ extern "C" int __cdecl _errcode(unsigned int flags)
 	return kind;
 }
 
-// Asks the program's matherr about an error, and sets errno if that does not settle it. Restores the control word. Returns the
-// result, which matherr may have changed.
+// Asks the program's matherr about an error, and sets errno if matherr returns 0. Restores the control word. Returns the result, which
+// matherr may have changed. If the function has no name in the table, matherr is not asked.
 // @retail 0x3248f7
 extern "C" double __cdecl _umatherr(int kind, int operation, double first, double second, double result,
 	unsigned int control)
@@ -276,7 +281,7 @@ extern "C" double __cdecl _umatherr(int kind, int operation, double first, doubl
 	if ((exception.name = function_name(operation)) != 0)
 	{
 		exception.type = kind;
-		// as integers, so that a signalling NaN stays one
+		// as integers, so that a signaling NaN stays one
 		*(__int64 *)&exception.arg1 = *(__int64 *)&first;
 		*(__int64 *)&exception.arg2 = *(__int64 *)&second;
 		*(__int64 *)&exception.retval = *(__int64 *)&result;
@@ -290,7 +295,8 @@ extern "C" double __cdecl _umatherr(int kind, int operation, double first, doubl
 	return result;
 }
 
-// The argument is not a number: a domain error, with the argument as result. Restores the control word.
+// Reports that the argument is a quiet NaN: that is a domain error, but no exception. Restores the control word. Returns the argument, or
+// what matherr has made of it.
 // @retail 0x324995
 extern "C" double __cdecl _handle_qnan1(int operation, double x, unsigned int control)
 {
@@ -301,8 +307,9 @@ extern "C" double __cdecl _handle_qnan1(int operation, double x, unsigned int co
 	return x;
 }
 
-// The end of a function with one argument that has an error: raises the exception or corrects the result, then reports to
-// matherr or errno. Restores the control word and returns the result.
+// Ends a function with one argument, x, that has met an error (k_fault_.. in `flags`): corrects the result or raises the exception, and
+// tells matherr or sets errno. For a result that is only inexact it does neither of these two. Restores the control word and returns the
+// result.
 // @retail 0x3249e8
 extern "C" double __cdecl _except1(unsigned int flags, int operation, double x, double result, unsigned int control)
 {
@@ -321,9 +328,10 @@ extern "C" double __cdecl _except1(unsigned int flags, int operation, double x, 
 	return result;
 }
 
-// An error of a function that is written for the floating point unit, with kind, name, arguments and result in `error`: raises
-// the exception or corrects the result, asks matherr, sets errno, restores the control word. An argument that is a quiet NaN
-// raises nothing; it counts as a domain error for matherr and errno only.
+// Ends a function in assembly, with one argument or two, that has met an error, as _except1 does for one in C++. `error` has the kind of
+// the error, the name, the arguments and the result, and gets the new result. *control_word is what the program had, and is only read: the
+// unit gets it back, with the changes that the handler of an exception has made, if there was one. _error_kind_not_a_number is no
+// exception; it counts as a domain error only for matherr and errno.
 // @retail 0x3293f0
 extern "C" void __cdecl _87except(int operation, struct _exception *error, unsigned short *control_word)
 {
@@ -350,6 +358,7 @@ extern "C" void __cdecl _87except(int operation, struct _exception *error, unsig
 		break;
 	case _error_kind_not_a_number:
 		error->type = _DOMAIN;
+		// falls through to the next case
 	default:
 		goto finish;
 	}

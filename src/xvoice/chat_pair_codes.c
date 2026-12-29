@@ -1,11 +1,13 @@
-// Chat codec: vector quantization of two values in two stages; the second stage works on what the first left over, turned by the angle
-// that belongs to the first number.
+// Chat codec: a pair of values becomes two numbers (pair_quantize) and comes back (pair_dequantize): vector quantization in two stages.
+// The first number is the place of a near pair in a table; the second one is that of the nearest pair in another table for what is left
+// over, turned and scaled by what belongs to the first number. Of the nearest and the second nearest pair of the first table that one
+// is taken with which both numbers together come closest.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
 #define k_largest_float 3.40282e38f
 
-// The table of the second stage: `other` if the first number is one of the special ones.
+// Returns the table of the second stage: `other` if the first number is one of the special ones, else `usual`.
 static __inline const float *choose_table(int code, const float *usual, const float *other, int special_count, const int *special)
 {
 	int i;
@@ -16,7 +18,7 @@ static __inline const float *choose_table(int code, const float *usual, const fl
 	return usual;
 }
 
-// The square of the distance between two pairs.
+// Returns the square of the distance between two pairs.
 static __inline float distance_2(const float *a, const float *b)
 {
 	float sum, d;
@@ -28,7 +30,7 @@ static __inline float distance_2(const float *a, const float *b)
 	return sum;
 }
 
-// Turns a pair back by an angle, given as cosine and sine.
+// Takes the turn and the scale of the second table back: as complex numbers, divides a pair by the conjugate of `rotation`.
 static __inline void turn_back(const float *from, const float *rotation, float *to)
 {
 	float scale = 1.0f / (rotation[0] * rotation[0] + rotation[1] * rotation[1]);
@@ -39,7 +41,16 @@ static __inline void turn_back(const float *from, const float *rotation, float *
 	to[1] = y;
 }
 
-// The pair for two numbers: one from the first table, plus one from the second, turned by the angle that belongs to the first.
+// Adds the pair `code` of the second table to `values`, with the turn and the scale of `rotation` taken back: the last step of both
+// functions, so that the encoder has the same pair as the decoder.
+#define ADD_SECOND_PAIR(code, table, count, rotation, values) \
+	pair_get(code, table, count, rest); \
+	turn_back(rest, rotation, turned); \
+	values[0] += turned[0]; \
+	values[1] += turned[1];
+
+// Makes the pair for two numbers: one from the first table, plus one from the second, turned and scaled by what belongs to the
+// first number.
 // @retail 0x352570
 void pair_dequantize(int *codes, float *values, int count, const float *table, const float *rotations, int count_2, const float *table_2,
 	const float *special_table_2, int special_count, const int *special)
@@ -48,13 +59,11 @@ void pair_dequantize(int *codes, float *values, int count, const float *table, c
 	float turned[2];
 
 	pair_get(codes[0], table, count, values);
-	pair_get(codes[1], choose_table(codes[0], table_2, special_table_2, special_count, special), count_2, rest);
-	turn_back(rest, &rotations[codes[0] * 2], turned);
-	values[0] += turned[0];
-	values[1] += turned[1];
+	ADD_SECOND_PAIR(codes[1], choose_table(codes[0], table_2, special_table_2, special_count, special), count_2,
+		&rotations[codes[0] * 2], values)
 }
 
-// The places of the `kept` nearest pairs in a table, the nearest first. `kept` is at most 2.
+// Finds the places of the `kept` nearest pairs in a table, the nearest first. `kept` is at most 2.
 // @retail 0x352640
 static void pair_find_best(const float *values, const float *table, int count, int kept, int *indices)
 {
@@ -84,8 +93,8 @@ static void pair_find_best(const float *values, const float *table, int count, i
 	}
 }
 
-// Finds the two numbers for a pair of values: tries the `kept` best ones of the first table, each with its best one of the
-// second. `values` is then what the decoder will have.
+// Finds the two numbers for a pair of values: tries the `kept` nearest pairs of the first table (1 or 2 of them), each with
+// the best one of the second. `values` is then what the decoder will have.
 // @retail 0x3527e0
 void pair_quantize(int *codes, float *values, int kept, int count, const float *table, const float *rotations, int count_2,
 	const float *table_2, const float *special_table_2, int special_count, const int *special)
@@ -105,16 +114,14 @@ void pair_quantize(int *codes, float *values, int kept, int count, const float *
 	{
 		code = indices[i];
 		pair_get(code, table, count, vector);
+		// what the first table left over, turned and scaled: times the conjugate of the rotation; there the second table is searched
 		a = values[0] - vector[0];
 		b = values[1] - vector[1];
 		rest[0] = a * rotations[code * 2] + b * rotations[code * 2 + 1];
 		rest[1] = b * rotations[code * 2] - a * rotations[code * 2 + 1];
 		second_table = choose_table(code, table_2, special_table_2, special_count, special);
 		code_2 = pair_find_nearest(rest, second_table, count_2);
-		pair_get(code_2, second_table, count_2, rest);
-		turn_back(rest, &rotations[code * 2], turned);
-		vector[0] += turned[0];
-		vector[1] += turned[1];
+		ADD_SECOND_PAIR(code_2, second_table, count_2, &rotations[code * 2], vector)
 		distance = distance_2(values, vector);
 		if (distance < best)
 		{

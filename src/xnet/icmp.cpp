@@ -1,5 +1,5 @@
-// The control protocol of the internet (ICMP, RFC 792): the one function icmp_receive. Worded for the compiler: it has a file of
-// its own, because it must not see the bodies of the functions that it calls.
+// The control protocol of the internet (ICMP, RFC 792): the one function icmp_receive. It has a file of its own because the
+// compiler must not see the bodies of the functions that it calls.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 #include "layout_checks.h"
@@ -10,7 +10,7 @@ enum                              // s_control_message::type
 	k_icmp_redirect = 5,
 	k_icmp_echo_request = 8,
 };
-// s_control_message::code of a redirect: what shall go to the other router. This stack makes no difference between them: it
+// s_control_message::code of a redirect: what is to go to the other router. This stack makes no difference between them: it
 // always changes only the way to the one address that the message names.
 enum
 {
@@ -22,7 +22,7 @@ enum
 enum
 {
 	k_icmp_head_size = 8,         // of a message up to its data
-	k_redirect_least_data = 8,    // of the packet that a redirect is about there are its header and at least so many bytes
+	k_redirect_least_data = 8,    // of the packet that a redirect is about there are its header and at least this many bytes
 	k_echo_most_size = 0x48,      // a longer echo request is not answered; with the 8 bytes of the head
 };
 
@@ -36,15 +36,15 @@ struct s_control_message
 };
 CHECK_SIZE(s_control_message, 0x1c);
 
-// size of an IP header; 0 if it is not one of version 4
+// Returns the size of an IP header, or 0 if it is not one of version 4.
 __forceinline dword header_size(const s_ip_header *header)
 {
 	return (header->version & 0xf0) == k_ip_version_4 ? ip_header_size(header->version) : 0;
 }
 
 // Takes an ICMP message: follows a router that names a better one (redirect), and answers echo requests ("ping") if that is
-// switched on (k_configure_answer_echo). Damaged messages and all others are ignored, and an echo request also if there is no
-// memory for the answer.
+// switched on (k_search_answers_echo, which only the test of the settings sets). Damaged messages and all others are ignored,
+// and an echo request also if there is no memory for the answer.
 // @retail 0x3dffcc
 void c_stack::icmp_receive(s_packet *packet, s_ip_header *ip, void *data, dword size)
 {
@@ -56,7 +56,8 @@ void c_stack::icmp_receive(s_packet *packet, s_ip_header *ip, void *data, dword 
 	if (packet->flags & (k_packet_broadcast | k_packet_loopback))
 		return;
 	if (message->type == k_icmp_redirect && search_state != k_search_ppp_ready
-		&& (message->code == k_redirect_network || message->code == k_redirect_host || message->code == k_redirect_service_network || message->code == k_redirect_service_host))
+		&& (message->code == k_redirect_network || message->code == k_redirect_host || message->code == k_redirect_service_network
+			|| message->code == k_redirect_service_host))
 	{
 		size -= k_icmp_head_size;
 		if (size < sizeof(message->packet))
@@ -74,7 +75,7 @@ void c_stack::icmp_receive(s_packet *packet, s_ip_header *ip, void *data, dword 
 		if (options_size > 0 || size > k_echo_most_size)
 			return;
 		// the answer is a copy of the request with another type; send_ip_packet makes a new IP header
-		s_packet *answer = packet_allocate('kTEN', k_packet_plain | k_packet_from_heap | k_packet_ip, size, 0, 0, 0);
+		s_packet *answer = packet_allocate(k_icmp_packet_tag, k_packet_plain | k_packet_from_heap | k_packet_ip, size, 0, 0, 0);
 		if (answer != 0)
 		{
 			byte *to = answer->data;

@@ -1,8 +1,20 @@
-// C library: floating point arithmetic: the control and status words of the unit, special numbers, and errors of the mathematical functions.
+// The C library: the mathematical functions, their errors, special numbers, and the control and status words of the floating point unit.
+//
+// Words:
+//   the unit         the floating point unit of the processor (x87). Its registers are a stack: st is the top, st(1) the one below
+//   the status word  the unit notes in it which exceptions have happened (_x87_..), and the outcome of a comparison
+//   the control word says how the unit rounds, how many bits a result has (the precision), and which exceptions are masked: with a
+//                    masked one the unit goes on with a result of its own, else the system raises an exception
+//   a NaN            "not a number": the result of an invalid operation, such as 0 / 0. A quiet one goes through further calculations, a
+//                    signaling one makes each of them invalid
+//   a domain error   the argument is one for which the function has no value, such as acos(2)
+//   matherr          a function that a program can have to learn of errors and to change results. This one has none (g_no_matherr)
 //
 // How an error is reported. A function notices it by its argument or by the exceptions in the status word. If the program has masked the
-// exception, the result becomes what IEEE 754 asks for; else an exception of the system is raised, whose handler may change the result.
-// Then matherr is asked, if the program has one (this one has none), and errno is set. Begin with _except1 and _87except in math_errors.cpp.
+// exception, the function returns the result that IEEE 754 asks for, the standard for floating point numbers (but it cuts off an underflow
+// and does not round it); else an exception of the system is raised, whose handler may change the result. Then matherr is asked, if there
+// is one, but not about a result that is only inexact. If that does not settle the matter, errno becomes EDOM for a domain error, and
+// ERANGE for an infinite or too large result; other errors leave errno as it is. Begin with _except1 and _87except in math_errors.cpp.
 //
 // The hand-written functions leave through math_exits.asm, or, if they go through the dispatcher in math_dispatch.asm, through math_finish.
 // This file has the addresses of the assembly functions and of the entries inside of them; the .asm files name it in a comment for the checker.
@@ -87,12 +99,13 @@ enum                              // the rest of the control word
 	k_x87_nearest = 0,
 	k_x87_down = 0x400,
 	k_x87_up = 0x800,
-	k_x87_towards_zero = 0xc00,
-	k_x87_affine = 0x1000,          // two infinities, with signs
-	k_x87_whole_word = 0xffff
+	k_x87_toward_zero = 0xc00,
+	k_x87_affine = 0x1000,          // there are two infinities, with signs; newer units know nothing else
+	k_x87_whole_word = 0xffff,
+	k_x87_usual = 0x27f             // what a program normally has: 53 bits, rounding to the nearest number, all exceptions masked
 };
 
-enum                              // the exceptions once more, as the functions for errors count them
+enum                              // the exceptions once more, with the numbers that math_errors.cpp uses
 {
 	k_fault_overflow = 1,
 	k_fault_underflow = 2,
@@ -105,8 +118,8 @@ enum                              // the exceptions once more, as the functions 
 
 enum                              // kinds of error beside those of math.h (_DOMAIN .. _PLOSS)
 {
-	_error_kind_not_a_number = 7,  // the argument was a quiet NaN
-	_error_kind_inexact = 8
+	_error_kind_not_a_number = 7,  // the argument was a quiet NaN; pow says so of a signaling one, see math_pow.asm
+	_error_kind_inexact = 8        // the result had to be rounded
 };
 
 enum                              // numbers of the mathematical functions, see g_function_names
@@ -120,12 +133,12 @@ enum                              // numbers of the mathematical functions, see 
 	k_operation_names = 29          // length of the table of names
 };
 
-enum                              // from _sptype
+enum                              // special numbers, from _sptype
 {
 	_special_infinite = 1,
 	_special_minus_infinite = 2,
 	_special_quiet_nan = 3,
-	_special_signalling_nan = 4
+	_special_signaling_nan = 4
 };
 
 enum                              // from _d_inttype and its relatives in assembly
@@ -145,8 +158,33 @@ CHECK_SIZE(u_double_parts, 0x8);
 
 #define HIGH_LONG(x) (((u_double_parts *)&(x))->high)
 #define LOW_LONG(x) (((u_double_parts *)&(x))->low)
-#define TOP_WORD(x) (((unsigned short *)&(x))[3])      // sign, 11 bits of exponent, 4 bits of the fraction
-enum { k_double_sign = 0x8000, k_double_exponent = 0x7ff0, k_double_quiet = 8 };  // in the top word; the last one makes a NaN quiet
+#define TOP_WORD(x) (((unsigned short *)&(x))[3])
+
+// The parts of a double. The bit of the fraction before the point is not stored: it is 1 in a normal number, and 0 in a denormal one, which is
+// too small for that.
+enum
+{
+	k_double_sign = 0x8000,         // in the top word: the sign,
+	k_double_exponent = 0x7ff0,     // ... the exponent; all bits set: infinite or a NaN; none set: 0 or a denormal number
+	k_double_exponent_shift = 4,    // ... which begins above four bits of the fraction
+	k_double_top_fraction = 0xf,    // ... and the first bits of the fraction
+	k_double_quiet = 8,             // the highest of these: it makes a NaN quiet
+	k_double_unstored = 0x10,       // where the bit before the point is while a number is shifted
+	k_double_high_fraction = 0xfffff,                    // in the high half: the fraction
+	k_double_high_1 = 0x3ff00000,   // the high half of 1.0
+	k_double_bias = 0x3ff,          // is added to the exponent when it is stored
+	k_double_special = 0x7ff        // the exponent, as it is stored, of what is infinite or a NaN
+};
+
+enum                              // exponents of a double as _decomp gives them: for a fraction of 0.5 or more and less than 1
+{
+	k_smallest_normal_exponent = -1021,
+	k_underflow_exponent = -1074,   // a result with a smaller exponent becomes 0. The smallest denormal number has -1073
+	k_double_half_exponent = 1022   // is added to such an exponent when it is stored
+};
+
+#define IS_SPECIAL(x) ((TOP_WORD(x) & k_double_exponent) == k_double_exponent)       // infinite or a NaN
+#define IS_DENORMAL(x) ((TOP_WORD(x) & k_double_exponent) == 0 && ((HIGH_LONG(x) & k_double_high_fraction) || LOW_LONG(x)))
 #define IS_INFINITE(x) (HIGH_LONG(x) == 0x7ff00000 && LOW_LONG(x) == 0)
 #define IS_MINUS_INFINITE(x) (HIGH_LONG(x) == 0xfff00000 && LOW_LONG(x) == 0)
 
@@ -167,7 +205,7 @@ extern "C"
 	double __cdecl _frnd(double);
 	int __cdecl _sptype(double);
 	double __cdecl _set_exp(double, int exponent);
-	double __cdecl _decomp(double, int *exponent);
+	double __cdecl _decomp(double x, int *exponent_out);
 
 	double __cdecl _handle_qnan1(int operation, double, unsigned int control);
 	double __cdecl _except1(unsigned int flags, int operation, double x, double result, unsigned int control);

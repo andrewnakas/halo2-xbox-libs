@@ -1,20 +1,18 @@
-// Sets up the audio processor, its two signal processors and the output: begin with c_hardware::open. What comes afterwards, the
-// voices and their interrupts, stands in processor.cpp.
+// Sets up the audio processor, its two signal processors and the output: begin with c_hardware::open. What comes afterward is in
+// processor.cpp, the voices, and in processor_events.cpp, their interrupts.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 #include "layout_checks.h"
 
-extern const s_mixbin_volume *g_space_mixbins;
-
-// the register 0x3ff10; nothing here shows what its bits do
+// The register 0x3ff10; nothing here shows what its bits do.
 union u_control { dword value; struct { dword field_0_0 : 1; dword field_0_1 : 2; dword field_0_3 : 1; dword rest : 28; }; };
 CHECK_SIZE(u_control, 0x4);
 
 union u_switch { dword value; struct { dword on : 1; dword rest : 31; }; };   // a register with a switch in bit 0
 CHECK_SIZE(u_switch, 0x4);
 
-// How many samples of each channel fit into the ring with plain samples: two channels, two bytes a sample. In processor.cpp the
-// same number comes from g_ring_sizes, as in the executable.
+// Returns how many samples of each channel fit into the ring with plain samples: two channels, two bytes a sample. In
+// processor.cpp the same number comes from g_ring_sizes.
 inline dword ring_samples() { return k_sample_ring_size / 4; }
 
 // Returns the size of both output rings together, in bytes.
@@ -34,7 +32,7 @@ c_hardware::c_hardware(c_device_settings *in)
 }
 
 // Frees the signal processors and those shared blocks that belong to this object. The others belong to the shared heap, which
-// frees them when nobody holds it any more.
+// frees them when nothing holds it anymore.
 // @retail 0x384744
 c_hardware::~c_hardware()
 {
@@ -100,6 +98,7 @@ HRESULT c_hardware::open()
 HRESULT c_hardware::allocate_shared_memory()
 {
 	HRESULT result = 0;
+	// how large each block is, and to a multiple of what its address goes
 	struct { dword size, alignment; } blocks[k_shared_count];
 	blocks[_shared_scratch].size = SCRATCH_SIZE;
 	blocks[_shared_scratch].alignment = PAGE_SIZE;
@@ -133,6 +132,7 @@ HRESULT c_hardware::allocate_shared_memory()
 	blocks[_shared_encoder].alignment = 0x4000;
 	blocks[_shared_encoder_pages].size = (blocks[_shared_encoder].size >> PAGE_SHIFT) * sizeof(s_page_entry);
 	blocks[_shared_encoder_pages].alignment = 0x4000;
+	// the shared heap, which may be there already; then the blocks
 	if (g_shared_heap)
 		heap = SHARE(c_shared_heap, g_shared_heap);
 	else
@@ -201,7 +201,7 @@ HRESULT c_hardware::init_voices()
 	APU_WAIT(8 * 4);
 	// every voice stands alone: its next one is itself
 	for (dword i = 0; i < k_voice_count; i++)
-		g_processor_voices[i].next_and_pitch = i & 0xffff;
+		PROCESSOR_VOICES[i].next_and_pitch = i & k_voice_number_mask;
 	APU(VOICES_ADDRESS) = g_shared_memory[_shared_voices].physical;
 	APU_AT(0x2038) = g_shared_memory[_shared_7].physical;
 	APU_AT(0x203c) = g_shared_memory[_shared_8].physical;
@@ -215,8 +215,10 @@ HRESULT c_hardware::init_voices()
 	APU_AT(0x202ac) = 0xfff;
 	APU(PAGE) = k_returns_page;
 	APU(PAGE_ADDRESS) = g_shared_memory[_shared_returns].physical;
-	APU(SPACE_MIXBINS) = (((g_space_mixbins[3].mixbin & k_mixbin_number_mask) << 8 | g_space_mixbins[2].mixbin & k_mixbin_number_mask) << 8
-		| g_space_mixbins[1].mixbin & k_mixbin_number_mask) << 8 | g_space_mixbins[0].mixbin & k_mixbin_number_mask;
+	APU(SPACE_MIXBINS) = (((g_space_mixbins.entries[3].mixbin & k_mixbin_number_mask) << 8
+		| g_space_mixbins.entries[2].mixbin & k_mixbin_number_mask) << 8
+		| g_space_mixbins.entries[1].mixbin & k_mixbin_number_mask) << 8
+		| g_space_mixbins.entries[0].mixbin & k_mixbin_number_mask;
 	return 0;
 }
 
@@ -272,15 +274,16 @@ HRESULT c_hardware::start_signal_processors()
 // Sets the position of one of the four rings of the effects to its start.
 __forceinline void rewind_effects_ring(dword ring)
 {
-	dword start = APU_AT(APU_EFFECTS_RING_START + ring * APU_RING_REGISTERS);
-	APU_AT(APU_EFFECTS_RING_POSITION + ring * APU_RING_REGISTERS) = start;
+	dword start = APU_AT(APU_EFFECTS_RING_START + ring * APU_RING_STRIDE);
+	APU_AT(APU_EFFECTS_RING_POSITION + ring * APU_RING_STRIDE) = start;
 }
 
 // Sets up and starts the signal processor of the effects; the first time it also loads its program. Fails if there is no memory
-// for the object; the processor starts all the same.
+// for the object; the processor starts anyway.
 // @retail 0x3840c1
 HRESULT c_hardware::init_effects()
 {
+	// the memory that it works in: tells it each page, in a table and once more in registers
 	APU(SCRATCH_PAGES_ADDRESS) = g_shared_memory[_shared_scratch_pages].physical;
 	APU_AT(0x3ff00) = 0;
 	APU_AT(0x3ff04) = 0;
@@ -303,6 +306,7 @@ HRESULT c_hardware::init_effects()
 	APU_WAIT(2 * 4);
 	APU(SCRATCH_START) = 0;
 	APU(SCRATCH_SIZE) = SCRATCH_SIZE;
+	// its program
 	HRESULT result = 0;
 	if (!effects)
 	{
@@ -328,20 +332,21 @@ HRESULT c_hardware::init_effects()
 }
 
 // Sets up and starts the signal processor of the encoder; the first time it also loads its program. Also used to start it again
-// after an error. Fails if there is no memory for the object; the processor starts all the same.
+// after an error. Fails if there is no memory for the object; the processor starts anyway.
 // @retail 0x384200
 HRESULT c_hardware::init_encoder()
 {
 	HRESULT result = 0;
 	APU(ENCODER_RESET) = k_signal_processor_halted;
-	long created = encoder == 0;
-	if (created)
+	long first_time = encoder == 0;
+	if (first_time)
 	{
 		encoder = new c_encoder;
 		result = HRESULT_FROM_POINTER(encoder);
 		if (SUCCEEDED(result))
 			encoder->open(effects);
 	}
+	// the pages of the output rings, and where each ring begins and ends
 	APU(RING_PAGES_ADDRESS) = g_shared_memory[_shared_ring_pages].physical;
 	APU_AT(0x5ff00) = 0;
 	APU_AT(0x5ff04) = 0;
@@ -357,11 +362,12 @@ HRESULT c_hardware::init_encoder()
 			table[page + n].control = 0;
 		}
 		dword start = page << PAGE_SHIFT;
-		APU_AT(APU_OUTPUT_RING_START + i * APU_RING_REGISTERS) = start;
-		APU_AT(APU_OUTPUT_RING_END + i * APU_RING_REGISTERS) = g_ring_sizes[i] + start;
+		APU_AT(APU_OUTPUT_RING_START + i * APU_RING_STRIDE) = start;
+		APU_AT(APU_OUTPUT_RING_END + i * APU_RING_STRIDE) = g_ring_sizes[i] + start;
 		page += n;
 	}
-	if (SUCCEEDED(result) && created)
+	// which ring gets what
+	if (SUCCEEDED(result) && first_time)
 	{
 		encoder->set_analog_output(_ring_samples, k_sample_ring_size);
 		encoder->set_digital_output(_ring_encoded, k_encoded_ring_size);
@@ -405,8 +411,8 @@ void c_hardware::hold_marks(long on)
 	switch_register(APU_HOLD, on);
 }
 
-// Stops or starts the front end, the part of the processor that carries out the writes to the voice registers. `mode` is a
-// FRONT_END_ number.
+// Stops or starts the front end, the part of the processor that carries out the writes to the voice registers. `mode` is an
+// e_front_end.
 // @retail 0x3844cb
 void c_hardware::set_front_end(dword mode)
 {
@@ -430,7 +436,7 @@ void c_hardware::set_front_end(dword mode)
 	APU(FRONT_END) = value;
 }
 
-// Stops or starts the processing of voices and effects. `mode` is a RUN_ number.
+// Stops or starts the processing of voices and effects. `mode` is an e_run.
 // @retail 0x384526
 void c_hardware::set_run_mode(dword mode)
 {
@@ -480,7 +486,7 @@ void c_hardware::init_ring_registers()
 	APU_AT(0x2024) = 0x100;
 	APU_AT(0x2028) = 0x100;
 	APU(OUTPUT_RING_POSITION) = k_sample_ring_first;
-	APU_AT(APU_OUTPUT_RING_POSITION + APU_RING_REGISTERS) = k_sample_ring_size + k_encoded_ring_first;
+	APU_AT(APU_OUTPUT_RING_POSITION + APU_RING_STRIDE) = k_sample_ring_size + k_encoded_ring_first;
 }
 
 // Stops the processing of the voices if `idle` is not 0, or lets it go on. Returns 1 if the processor was running and has been
@@ -539,14 +545,14 @@ void c_hardware::shut_down()
 	set_run_mode(_run_stop);
 	// all three lists of voices are empty
 	APU(LIST_TOP) = k_voice_number_none;
-	APU_AT(APU_LIST_TOP + APU_LIST_SIZE) = k_voice_number_none;
-	APU_AT(APU_LIST_TOP + 2 * APU_LIST_SIZE) = k_voice_number_none;
+	APU_AT(APU_LIST_TOP + APU_LIST_STRIDE) = k_voice_number_none;
+	APU_AT(APU_LIST_TOP + 2 * APU_LIST_STRIDE) = k_voice_number_none;
 	APU(LIST_CURRENT) = k_voice_number_none;
-	APU_AT(APU_LIST_CURRENT + APU_LIST_SIZE) = k_voice_number_none;
-	APU_AT(APU_LIST_CURRENT + 2 * APU_LIST_SIZE) = k_voice_number_none;
+	APU_AT(APU_LIST_CURRENT + APU_LIST_STRIDE) = k_voice_number_none;
+	APU_AT(APU_LIST_CURRENT + 2 * APU_LIST_STRIDE) = k_voice_number_none;
 	APU(LIST_NEXT) = k_voice_number_none;
-	APU_AT(APU_LIST_NEXT + APU_LIST_SIZE) = k_voice_number_none;
-	APU_AT(APU_LIST_NEXT + 2 * APU_LIST_SIZE) = k_voice_number_none;
+	APU_AT(APU_LIST_NEXT + APU_LIST_STRIDE) = k_voice_number_none;
+	APU_AT(APU_LIST_NEXT + 2 * APU_LIST_STRIDE) = k_voice_number_none;
 	APU(EFFECTS_RESET) = k_signal_processor_off;
 	APU(ENCODER_RESET) = k_signal_processor_halted;
 	output.close();

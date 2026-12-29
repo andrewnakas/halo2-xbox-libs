@@ -2,7 +2,7 @@
 // @flags /O2
 #include "chat_codec.h"
 
-// The next random number, seed * 16807 modulo 2^31 - 1. It is also the new seed.
+// Returns the next random number, seed * 16807 modulo 2^31 - 1. It is also the new seed.
 // @retail 0x36c430
 int random_next(int *seed)
 {

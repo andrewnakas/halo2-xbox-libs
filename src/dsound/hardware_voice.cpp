@@ -1,11 +1,11 @@
 // The hardware side of a voice, a buffer's or a stream's: taking processor voices, starting, pausing and stopping. Begin with
-// c_hardware_voice::start. At the end stands c_notifier: the memory in which the processor reports that a voice has ended, or
+// c_hardware_voice::start. At the end is c_notifier: the memory in which the processor reports that a voice has ended, or
 // that a part of a stream was played.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 #include "layout_checks.h"
 
-extern dword g_forced_ends;
+extern dword g_forced_ends;                     // how often a voice was stopped by force; nothing reads it
 
 #define k_stop_timeout 5000000                  // half a second, in units of 100 ns
 
@@ -82,6 +82,7 @@ HRESULT c_hardware_voice::set_format()
 		}
 		voice_count = count;
 	}
+	// the size of a sample, and mono or stereo
 	switch (settings->format.tag)
 	{
 	case WAVE_FORMAT_PCM:
@@ -110,6 +111,7 @@ HRESULT c_hardware_voice::set_format()
 		stereo = 0;
 	else
 		stereo = 1;
+	// the processor voices, if it has them already
 	if (flags & k_state_has_voices)
 	{
 		wait_for_room(voice_count * 2);
@@ -177,8 +179,8 @@ void c_hardware_voice::return_voices()
 	{
 		for (dword i = 0; i < voice_count; i++)
 		{
-			memset(&g_processor_voices[voices[i]], 0, sizeof(s_voice_registers));
-			g_processor_voices[voices[i]].next_and_pitch = voices[i];
+			memset(&PROCESSOR_VOICES[voices[i]], 0, sizeof(s_voice_registers));
+			PROCESSOR_VOICES[voices[i]].next_and_pitch = voices[i];
 		}
 		notifier.clear();
 		processor->return_voices(this);
@@ -217,19 +219,19 @@ void c_hardware_voice::start()
 			format_bits &= ~k_format_stays;
 		byte list;
 		c_hardware_voice *after;
-		dword place;              // where the processor puts the next voice: behind this processor voice, or at the head of the list
+		dword place;              // where the processor puts the next voice: after this processor voice, or at the head of the list
 		find_place(&list, &after);
 		if (after)
 			place = after->voices[after->voice_count - 1];
 		else
 			place = PLACE_AT_HEAD(list);
 		dword pause = flags & k_state_any_pause ? k_voice_paused : 0;
-		// each one is put behind the same place, so the last one goes first
+		// each one is put after the same place, so the last one goes first
 		wait_for_room(voice_count * 7);
 		for (long i = voice_count - 1; i >= 0; i--)
 		{
-			dword start = start_bits & 0xffff0000 | voices[i];
-			pause = pause & 0xffff0000 | voices[i];
+			dword start = start_bits & ~k_voice_number_mask | voices[i];
+			pause = pause & ~k_voice_number_mask | voices[i];
 			APU(VOICE) = voices[i];
 			APU(VOICE_LOCK) = 1;
 			APU(VOICE_FORMAT) = voice_format(i);
@@ -248,11 +250,11 @@ void c_hardware_voice::start()
 		APU_WAIT(k_queue_size);
 		processor->busy--;
 		level.lower();
-		flags;                    // the executable reads them here once more, for nothing
+		flags;                    // read once more, for nothing
 	}
 }
 
-// Finds out into which of the processor's lists the voice belongs, and behind which other voice; 0 = at the head. A voice that
+// Finds out into which of the processor's lists the voice belongs, and after which other voice; 0 = at the head. A voice that
 // plays into a buffer comes directly in front of that buffer, because the processor must play it first.
 // @retail 0x380e6d
 void c_hardware_voice::find_place(byte *list, c_hardware_voice **after)
@@ -290,13 +292,14 @@ void c_hardware_voice::find_place(byte *list, c_hardware_voice **after)
 // Links a processor voice to the one that the processor plays after it. The pitch in the high half stays.
 __forceinline void set_next_voice(dword number, dword next)
 {
-	volatile dword *link = &g_processor_voices[number].next_and_pitch;
-	dword value = *link & 0xffff0000 | next;
+	volatile dword *link = &PROCESSOR_VOICES[number].next_and_pitch;
+	dword value = *link & ~k_voice_number_mask | next;
 	*link = value;
 }
 
-// The last step of `unlink`. A stop that was under way is complete; else the voice has come to its end, which is noted as the
-// processor would do it, and with `report` the deferred procedure looks at the voice afterwards.
+// Notes that the voice is out of the processor's list, as the last step of `unlink`. A stop that was under way is complete; else the
+// voice has ended, which is noted as the processor would do it, and with `report` the deferred procedure looks at the voice
+// afterward.
 __forceinline void c_hardware_voice::note_stop_or_end(long report)
 {
 	if (flags & k_state_stopping)
@@ -314,8 +317,8 @@ __forceinline void c_hardware_voice::note_stop_or_end(long report)
 }
 
 // Takes the voice out of the list that the processor works through, without stopping the processor. If the voice was stopped
-// before (k_state_stopping), the stop is complete now. If not, it has come to its end: that is noted as the processor would do it,
-// and with `report` the deferred procedure looks at the voice afterwards.
+// before (k_state_stopping), the stop is complete now. If not, it has ended: that is noted as the processor would do it,
+// and with `report` the deferred procedure looks at the voice afterward.
 // @retail 0x380ee1
 void c_hardware_voice::unlink(long report)
 {
@@ -326,7 +329,7 @@ void c_hardware_voice::unlink(long report)
 	c_hardware_voice *before, *after;
 	dword before_number, after_number;
 
-	// the voice before this one and the one behind it
+	// the voice before this one and the one after it
 	if (list == active_entry.prev)
 	{
 		before = 0;
@@ -348,7 +351,7 @@ void c_hardware_voice::unlink(long report)
 		after_number = after->voices[0];
 	}
 
-	// whoever leads to this voice leads to the one behind it from now on
+	// whoever leads to this voice leads to the one after it from now on
 	if (before)
 		set_next_voice(before_number, after_number);
 	else
@@ -376,8 +379,8 @@ void c_hardware_voice::unlink(long report)
 		if (after)
 		{
 			current = after_number;
-			next = g_processor_voices[after_number].next_and_pitch;
-			next &= 0xffff;
+			next = PROCESSOR_VOICES[after_number].next_and_pitch;
+			next &= k_voice_number_mask;
 			if (next == k_voice_number_none)
 				next = top;
 			new_next = next;
@@ -415,6 +418,7 @@ void c_hardware_voice::stop_voice(dword wait)
 	set_pause(flags & ~k_state_paused_for_group);
 	if ((flags & k_state_plays) == k_state_plays)
 	{
+		// tells the processor to stop its voices
 		level.raise();
 		processor->busy++;
 		keep_flags(&flags, k_state_kept_by_stop);
@@ -434,6 +438,7 @@ void c_hardware_voice::stop_voice(dword wait)
 		KeQuerySystemTime(&stop_time);
 		if (!wait)
 			start_timer(k_check_stop, 0, 0);
+		// the buffer into which it plays: does another voice still play into that?
 		if (settings->output)
 		{
 			c_hardware_buffer *output = settings->output->hardware;
@@ -468,7 +473,7 @@ void c_hardware_voice::wait_for_stop()
 	}
 }
 
-// Handles the event k_check_stop: takes a voice out of the processor's list if it was stopped half a second ago and still stands
+// Handles the event k_check_stop: takes a voice out of the processor's list if it was stopped half a second ago and is still
 // there. The event comes again until the voice has left the list.
 // @retail 0x3811a6
 void c_hardware_voice::check_stop()
@@ -484,8 +489,8 @@ void c_hardware_voice::check_stop()
 		stop_timer(k_check_stop);
 }
 
-// Takes a voice out of the processor's list that does not leave it by itself, while the processor passes over the voices. Then
-// looks at what the voice has played.
+// Takes a voice out of the processor's list that does not leave it by itself. Meanwhile the processor passes over the voices, or at
+// least was asked to: set_idle waits for that only a short time. Then looks at what the voice has played.
 // @retail 0x3810bd
 void c_hardware_voice::end_now()
 {
@@ -499,7 +504,7 @@ void c_hardware_voice::end_now()
 	poll();
 }
 
-// Begins the release of the envelopes; the voice ends when that is over. Does nothing if the voice does not play.
+// Begins the release of the envelopes; the voice ends when that has ended. Does nothing if the voice does not play.
 // @retail 0x381122
 void c_hardware_voice::release_note()
 {
@@ -519,8 +524,9 @@ void c_hardware_voice::release_note()
 }
 
 // Sets the reasons for a pause; `reasons` holds bits of k_state_any_pause, all others are ignored. Without any reason the voice
-// goes on. Fails if the voice is to wait for a group and that becomes too large. The voice then waits all the same, though it is
-// not counted, and leave_group takes it off the count later nevertheless, as in the executable.
+// goes on. Fails if the voice is to wait for a group and that becomes too large. As in the original the voice then waits all the
+// same, though it is not counted: c_processor::start_group starts it without a place in its list, and if it stops waiting before
+// that, leave_group takes it off the count.
 // @retail 0x3811fa
 HRESULT c_hardware_voice::set_pause(dword reasons)
 {
@@ -541,7 +547,7 @@ HRESULT c_hardware_voice::set_pause(dword reasons)
 			dword value = reasons ? k_voice_paused : 0;
 			wait_for_room(voice_count);
 			for (dword i = 0; i < voice_count; i++)
-				APU(VOICE_PAUSE) = value & 0xffff0000 | voices[i];
+				APU(VOICE_PAUSE) = value & ~k_voice_number_mask | voices[i];
 		}
 		keep_flags(&flags, (word)~k_state_any_pause);
 		set_flags(&flags, (word)reasons);
@@ -549,19 +555,19 @@ HRESULT c_hardware_voice::set_pause(dword reasons)
 	return result;
 }
 
-// Returns the place in the samples at which the processor is, in bytes. It goes back when a loop begins again. 0 if the voice has
-// no processor voices, or if the processor has not begun with it yet.
+// Returns the place in the samples at which the processor is, in bytes. It goes back when a loop begins again. Returns 0 if the
+// voice has no processor voices, or if the processor has not begun with it yet.
 // @retail 0x38185a
 dword c_hardware_voice::play_position_bytes()
 {
 	dword result = 0;
 	c_irql_lock lock;
-	if ((flags & k_state_has_voices) && !(g_processor_voices[voices[voice_count - 1]].state & k_voice_state_new))
+	if ((flags & k_state_has_voices) && !(PROCESSOR_VOICES[voices[voice_count - 1]].state & k_voice_state_new))
 	{
 		APU_WAIT(3 * 4);
 		APU(VOICE) = voices[0];
 		APU(VOICE_LOCK) = 1;
-		dword samples = g_processor_voices[voices[0]].position & k_voice_position_bits;
+		dword samples = PROCESSOR_VOICES[voices[0]].position & k_voice_position_bits;
 		APU(VOICE_LOCK) = 0;
 		result = samples_to_bytes(samples);
 	}

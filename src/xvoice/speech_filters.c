@@ -1,21 +1,19 @@
-// The filters of the codec: synthesis_filter and prediction_filter turn excitation into speech and back, high_pass_filter takes the lowest
-// frequencies out of the input.
+// The filters of the speech codec: synthesis_filter turns excitation into speech, prediction_filter turns speech into what
+// the prediction leaves of it, and high_pass_filter takes the lowest frequencies out of the encoder's input. The first two are
+// mostly assembly for SSE; begin with the plain loops at the end of each, which do the same one sample at a time.
 // @flags /O1 /Oi
-#include "wmav_lib.h"
+#include "wmav_functions.h"
 
 void *memcpy(void *, const void *, unsigned int);
 #pragma intrinsic(memcpy)
 
-#define k_high_pass_order 4
 #define k_work_samples 0x410                              // history and samples that prediction_filter has room for
 
-int cpu_has_sse(void);
+extern const float g_high_pass_zeros_22k[][5], g_high_pass_poles_22k[5], g_high_pass_zeros_16k[][5], g_high_pass_poles_16k[5],
+	g_high_pass_zeros_11k[][5], g_high_pass_poles_11k[5], g_high_pass_zeros_8k[][5], g_high_pass_poles_8k[5];
 
-extern const float g_high_pass_zeros_22k[5], g_high_pass_poles_22k[5], g_high_pass_zeros_16k[5], g_high_pass_poles_16k[5],
-	g_high_pass_zeros_11k[5], g_high_pass_poles_11k[5], g_high_pass_zeros_8k[5], g_high_pass_poles_8k[5];
-
-// Lattice filter with `order` zeros and poles, from 16-bit samples to floats; the state goes on from call to call. 1e-6 is added to each
-// sample, so that the values never become too small for the processor's fast way.
+// Runs a lattice filter over 16-bit samples and gives floats. `poles` has `order` coefficients, `zeros` one more; `state` (order + 1 values)
+// goes on from call to call. 1e-6 is added to each sample, so that the values never get so small that the processor becomes slow.
 // @retail 0x341eae
 void lattice_filter(const short *in, float *out, float *state, const float *poles, const float *zeros, int count, int order)
 {
@@ -40,7 +38,8 @@ void lattice_filter(const short *in, float *out, float *state, const float *pole
 	}
 }
 
-// The high-pass filter in front of the encoder and behind the decoder, as a lattice.
+// Takes the lowest frequencies out of the encoder's input. The sample rate chooses the coefficients; an unknown one gets
+// those of 8000 Hz.
 // @retail 0x34260a
 void high_pass_filter(const short *in, float *out, float *state, int count, dword samples_per_second)
 {
@@ -50,33 +49,33 @@ void high_pass_filter(const short *in, float *out, float *state, int count, dwor
 	{
 	case 22050:
 		poles = g_high_pass_poles_22k;
-		zeros = g_high_pass_zeros_22k;
+		zeros = g_high_pass_zeros_22k[0];
 		break;
 	case 16000:
 		poles = g_high_pass_poles_16k;
-		zeros = g_high_pass_zeros_16k;
+		zeros = g_high_pass_zeros_16k[0];
 		break;
 	case 11025:
 		poles = g_high_pass_poles_11k;
-		zeros = g_high_pass_zeros_11k;
+		zeros = g_high_pass_zeros_11k[0];
 		break;
 	case 8000:
 		poles = g_high_pass_poles_8k;
-		zeros = g_high_pass_zeros_8k;
+		zeros = g_high_pass_zeros_8k[0];
 		break;
-	default:
+	default:                                // the same again; one body for both gives other bytes
 		poles = g_high_pass_poles_8k;
-		zeros = g_high_pass_zeros_8k;
+		zeros = g_high_pass_zeros_8k[0];
 		break;
 	}
 	lattice_filter(in, out, state, poles, zeros, count, k_high_pass_order);
 }
 
-// Widens the peaks of a prediction filter: coefficient n is multiplied by a factor to the power of n.
+// Widens the peaks of a prediction filter: coefficient n, counted from 1, is multiplied by `weight` to the power of n.
 // @retail 0x3428fe
 void lpc_weight(float *out, const float *in, float weight, word order)
 {
-	float factors[16];
+	float factors[k_most_order];
 	short i;
 
 	factors[0] = weight;
@@ -86,9 +85,11 @@ void lpc_weight(float *out, const float *in, float weight, word order)
 		out[i] = in[i] * factors[i];
 }
 
-// From the excitation to speech: the filter with poles, to[n] = from[n] - filter[0] * to[n - 1] - filter[1] * to[n - 2] ..; count is a
-// multiple of 4. SSE code for orders 10 and 16. `load`: the history, newest value first, is written in front of `to`, where there must be
-// room for `order` values; without it they stand there already. `save`: the end goes to the history.
+// Turns excitation into speech: the filter with poles, to[n] = from[n] - filter[0] * to[n - 1] - filter[1] * to[n - 2] and so
+// on. `count` must be a multiple of 4 and not 0.
+// The filter reads the last `order` outputs in front of `to`. With `load` it first writes the history there, newest value
+// first; without it they are there already. With `save` the last outputs go to the history. Orders 10 and 16 have code for
+// SSE.
 // @asm 0x342966
 // @retail 0x342966
 void synthesis_filter(float *to, const float *from, const float *filter, float *history, short count, short order, short load, short save)
@@ -98,7 +99,8 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			movsx eax, word ptr order
 			cmp eax, 0
 			je done
-			// as in the original: no test of the count follows, the jump looks at the order again
+			// as in the original `count` is not compared with 0, and the jump looks at the order again: a count of 0 would not
+			// end here, the loops below would run on through memory; no caller has it
 			movsx eax, word ptr count
 			je done
 			movsx eax, word ptr load
@@ -116,7 +118,8 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			jne load_one
 		loaded:
 	}
-	// four samples at a time: SSE for the coefficients that need only older samples, the processor's stack of floats for the first three
+	// Four samples at a time. filter[3] and the ones above it only need outputs of earlier rounds, so SSE takes them for all four at once. The
+	// first three coefficients also need outputs of this round: the processor's stack of floats takes them, one sample after the other.
 	if (cpu_has_sse() && (word)order == 10)
 	{
 		// four times each the coefficients filter[3] (m11) and filter[4] (m10); the others stay in registers. The names have no meaning:
@@ -151,6 +154,8 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			movsx ecx, word ptr count
 			shr ecx, 2
 		four_10:
+			// xmm7: four values of excitation, less filter[9] down to filter[3] times earlier outputs; beside it, on the stack of floats, the
+			// sums of the first three coefficients with earlier outputs
 			movups xmm7, [esi]
 			add edi, 0x10
 			movups xmm0, [edi]
@@ -193,6 +198,7 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			movups xmm1, m11
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
+			// the four values one by one; each output is stored and goes into the ones after it
 			movss temp, xmm7
 			shufps xmm7, xmm7, 0xe5
 			fld dword ptr temp
@@ -284,6 +290,7 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			movsx ecx, word ptr count
 			shr ecx, 2
 		four_16:
+			// as for order 10: filter[15] down to filter[3] in xmm7, the first three on the stack of floats
 			movups xmm7, [esi]
 			add edi, 0x10
 			movups xmm0, [edi]
@@ -350,6 +357,7 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			movups xmm1, m11
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
+			// the four values one by one
 			movss temp, xmm7
 			shufps xmm7, xmm7, 0xe5
 			fld dword ptr temp
@@ -391,6 +399,7 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 	}
 	else
 	{
+		// any other order, or no SSE: one sample after the other
 		__asm
 		{
 			mov edi, to
@@ -417,6 +426,7 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			jne one_sample
 		}
 	}
+	// the last outputs into the history, newest value first
 	__asm
 	{
 		movsx eax, word ptr save
@@ -439,9 +449,51 @@ done:
 	;
 }
 
-// From speech to what the prediction leaves: the filter with zeros, to[n] = from[n] + filter[0] * from[n - 1] + filter[1] * from[n - 2] ..;
-// `to` may be `from`. The history, newest value first, is read and written. SSE code for orders 10 and 16, count must then be a multiple of
-// 4. Returns 0.
+// The last pass of prediction_filter's code for SSE, the same for both orders: adds the products with filter[4] down to filter[0], four samples a
+// round. `offset` is the place of the first sample in `work`, in bytes.
+#define ADD_LAST_FIVE(offset, next) \
+	__asm mov esi, filter \
+	__asm movss xmm0, [esi] \
+	__asm shufps xmm0, xmm0, 0 \
+	__asm movss xmm1, [esi + 4] \
+	__asm shufps xmm1, xmm1, 0 \
+	__asm movss xmm2, [esi + 8] \
+	__asm shufps xmm2, xmm2, 0 \
+	__asm movss xmm3, [esi + 0xc] \
+	__asm shufps xmm3, xmm3, 0 \
+	__asm movss xmm4, [esi + 0x10] \
+	__asm shufps xmm4, xmm4, 0 \
+	__asm lea edx, work \
+	__asm add edx, offset \
+	__asm mov edi, to \
+	__asm mov ecx, fours \
+	__asm next: \
+	__asm movups xmm7, [edi] \
+	__asm movups xmm6, [edx] \
+	__asm mulps xmm6, xmm4 \
+	__asm addps xmm7, xmm6 \
+	__asm movups xmm5, [edx + 4] \
+	__asm mulps xmm5, xmm3 \
+	__asm addps xmm7, xmm5 \
+	__asm movups xmm6, [edx + 8] \
+	__asm mulps xmm6, xmm2 \
+	__asm addps xmm7, xmm6 \
+	__asm movups xmm5, [edx + 0xc] \
+	__asm mulps xmm5, xmm1 \
+	__asm addps xmm7, xmm5 \
+	__asm movups xmm6, [edx + 0x10] \
+	__asm mulps xmm6, xmm0 \
+	__asm addps xmm7, xmm6 \
+	__asm add edx, 0x10 \
+	__asm movups [edi], xmm7 \
+	__asm add edi, 0x10 \
+	__asm dec ecx \
+	__asm jne next
+
+// Turns speech into what the prediction leaves of it: the filter with zeros, to[n] = from[n] + filter[0] * from[n - 1] +
+// filter[1] * from[n - 2] and so on. `to` may be `from`. The history, newest value first, is read and written. count + order
+// must not be above k_work_samples; with SSE the order must be 10 or 16, and `count` a multiple of 4 and not 0. Always returns
+// 0.
 // @asm 0x342d86
 // @retail 0x342d86
 int prediction_filter(float *to, const float *from, const float *filter, float *history, word count, word order)
@@ -458,10 +510,13 @@ int prediction_filter(float *to, const float *from, const float *filter, float *
 		for (i = 0; i < coefficients; i++)
 			work[i] = history[coefficients - 1 - i];
 		memcpy(work + coefficients, from, samples * sizeof(float));
+		// The coefficients in groups of 5 or 6, since each needs a register: the first pass writes the sums for the last coefficients, the
+		// next ones add to them. Four samples at a time.
 		if (order == 10)
 		{
 			__asm
 			{
+			// the samples themselves and filter[9] down to filter[5]
 			mov esi, filter
 			movss xmm0, [esi + 0x14]
 			shufps xmm0, xmm0, 0
@@ -502,49 +557,14 @@ int prediction_filter(float *to, const float *from, const float *filter, float *
 			dec ecx
 			movups [edi], xmm7
 			jne front_10
-			mov esi, filter
-			movss xmm0, [esi]
-			shufps xmm0, xmm0, 0
-			movss xmm1, [esi + 4]
-			shufps xmm1, xmm1, 0
-			movss xmm2, [esi + 8]
-			shufps xmm2, xmm2, 0
-			movss xmm3, [esi + 0xc]
-			shufps xmm3, xmm3, 0
-			movss xmm4, [esi + 0x10]
-			shufps xmm4, xmm4, 0
-			lea edx, work
-			add edx, 0x14
-			mov edi, to
-			mov ecx, fours
-		back_10:
-			movups xmm7, [edi]
-			movups xmm6, [edx]
-			mulps xmm6, xmm4
-			addps xmm7, xmm6
-			movups xmm5, [edx + 4]
-			mulps xmm5, xmm3
-			addps xmm7, xmm5
-			movups xmm6, [edx + 8]
-			mulps xmm6, xmm2
-			addps xmm7, xmm6
-			movups xmm5, [edx + 0xc]
-			mulps xmm5, xmm1
-			addps xmm7, xmm5
-			movups xmm6, [edx + 0x10]
-			mulps xmm6, xmm0
-			addps xmm7, xmm6
-			add edx, 0x10
-			movups [edi], xmm7
-			add edi, 0x10
-			dec ecx
-			jne back_10
+			ADD_LAST_FIVE(0x14, back_10)
 			}
 		}
 		else if (order == 16)
 		{
 			__asm
 			{
+			// the samples themselves and filter[15] down to filter[10]
 			mov esi, filter
 			movss xmm0, [esi + 0x28]
 			shufps xmm0, xmm0, 0
@@ -590,6 +610,7 @@ int prediction_filter(float *to, const float *from, const float *filter, float *
 			dec ecx
 			movups [edi], xmm7
 			jne front_16
+			// filter[9] down to filter[5]
 			mov esi, filter
 			movss xmm0, [esi + 0x14]
 			shufps xmm0, xmm0, 0
@@ -627,43 +648,7 @@ int prediction_filter(float *to, const float *from, const float *filter, float *
 			add edi, 0x10
 			dec ecx
 			jne middle_16
-			mov esi, filter
-			movss xmm0, [esi]
-			shufps xmm0, xmm0, 0
-			movss xmm1, [esi + 4]
-			shufps xmm1, xmm1, 0
-			movss xmm2, [esi + 8]
-			shufps xmm2, xmm2, 0
-			movss xmm3, [esi + 0xc]
-			shufps xmm3, xmm3, 0
-			movss xmm4, [esi + 0x10]
-			shufps xmm4, xmm4, 0
-			lea edx, work
-			add edx, 0x2c
-			mov edi, to
-			mov ecx, fours
-		back_16:
-			movups xmm7, [edi]
-			movups xmm6, [edx]
-			mulps xmm6, xmm4
-			addps xmm7, xmm6
-			movups xmm5, [edx + 4]
-			mulps xmm5, xmm3
-			addps xmm7, xmm5
-			movups xmm6, [edx + 8]
-			mulps xmm6, xmm2
-			addps xmm7, xmm6
-			movups xmm5, [edx + 0xc]
-			mulps xmm5, xmm1
-			addps xmm7, xmm5
-			movups xmm6, [edx + 0x10]
-			mulps xmm6, xmm0
-			addps xmm7, xmm6
-			add edx, 0x10
-			movups [edi], xmm7
-			add edi, 0x10
-			dec ecx
-			jne back_16
+			ADD_LAST_FIVE(0x2c, back_16)
 			}
 		}
 		else
@@ -678,8 +663,9 @@ int prediction_filter(float *to, const float *from, const float *filter, float *
 			mov edi, to
 			sub edi, 0x10
 			mov ecx, fours
-		// as in the original: wrong for other orders, each four samples get only one coefficient; no caller has such an order
-		two_blocks:
+		// as in the original this is wrong: with an order other than 10 or 16 each group of four samples gets only one of the
+		// coefficients; no caller has such an order
+		one_coefficient_each:
 			movups xmm7, [esi]
 			movups xmm6, [edx]
 			movss xmm0, [ebx]
@@ -692,12 +678,13 @@ int prediction_filter(float *to, const float *from, const float *filter, float *
 			add edx, 0x10
 			dec ecx
 			movups [edi], xmm7
-			jne two_blocks
+			jne one_coefficient_each
 			}
 		}
 	}
 	else
 	{
+		// the same without SSE, one sample at a time
 		float sum;
 
 		coefficients = order;
@@ -714,6 +701,7 @@ int prediction_filter(float *to, const float *from, const float *filter, float *
 			to[i] = sum;
 		}
 	}
+	// the last samples are the history of the next call
 	for (i = 0; i < coefficients; i++)
 		history[i] = work[samples + coefficients - 1 - i];
 	return 0;

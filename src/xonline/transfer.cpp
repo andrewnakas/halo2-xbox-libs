@@ -1,106 +1,93 @@
 // Online library: asynchronous transfers: tasks for one read or write of a file (file_transfer_...), for sending or receiving on a socket
-// (socket_transfer_...), and for connecting a socket (socket_connect_...). Each has an _init, which fills in the task, a _start, a _run
-// and a _get_result. The record belongs to the caller and is mostly a part of a larger one. In front of them the two functions for memory
-// from the title.
+// (socket_transfer_...), and for connecting a socket (socket_connect_...). Each has an _init, which fills in the task, a _start and a _run;
+// the first two also have a _get_result. The record belongs to the caller and is mostly a part of a larger one; such a one must not go to
+// task_close, because its clean-up frees the record. In front of them are the two functions for memory from the title.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
+#include "title_memory.h"
 #include "layout_checks.h"
-
-extern "C"
-{
-	int __stdcall GetOverlappedResult(void *, s_overlapped *, dword *, int);
-}
-
-// Sockets
-#define FIONBIO 0x8004667e
-#define WSAEWOULDBLOCK 10035
 
 // Tags of memory
 #define k_tag_online 0x21880000          // is added to each of the tags
-#define k_tag_unknown 0x2000             // stands in for a tag that the caller does not know
 #define k_tag_transfer 0x8002
 #define k_tag_socket_transfer 0x8003
 
+#define FD_SETSIZE 64                    // of the sockets of Win32: the most in one s_fd_set
+
 #pragma pack(push, 4)
-struct s_socket_set { dword count; long sockets[64]; };
-CHECK_SIZE(s_socket_set, 0x104);
-struct s_wait { long seconds; long microseconds; };
+struct s_fd_set { dword count; long sockets[FD_SETSIZE]; };     // sockets to ask about, `count` of them
+CHECK_SIZE(s_fd_set, 0x104);
 CHECK_SIZE(s_wait, 0x8);
 #pragma pack(pop)
 
-// @symbol ?XMemAlloc@@YGPAXKK@Z 0x12280
-void *__stdcall XMemAlloc(dword size, dword tag);        // of the title: these two give and take back all memory of the library
-// @symbol ?XMemFree@@YGXPAXK@Z 0x122c0
-void __stdcall XMemFree(void *memory, dword tag);
-long __stdcall ioctlsocket(long socket, long command, dword *argument);
-long __stdcall select(long, s_socket_set *read, s_socket_set *write, s_socket_set *failed, const s_wait *wait);
-long __stdcall WSAGetOverlappedResult(long socket, s_overlapped *, dword *done, long wait, dword *flags);
-long __stdcall WSARecv(long socket, s_buffer *, dword count, dword *done, dword *flags, s_overlapped *, void *);
-long __stdcall WSASend(long socket, s_buffer *, dword count, dword *done, dword flags, s_overlapped *, void *);
-
-// The next five only hand over; without them the compiler makes other code.
-__forceinline long set_blocking(long socket, long command, dword *argument)
+// Gives a command to a socket (ioctlsocket). Returns SOCKET_ERROR if it fails. This function and the next four only
+// hand over to one of the sockets (docs/STEERED.md).
+__forceinline long control_socket(long socket, long command, dword *argument)
 {
 	return ioctlsocket(socket, command, argument);
 }
 
-// See connect.
+// Connects a socket (connect). Returns SOCKET_ERROR if it fails or, on a socket that does not wait, has only begun.
 __forceinline long connect_to(long socket, const s_socket_address *address, long size)
 {
 	return connect(socket, address, size);
 }
 
-// See WSAGetOverlappedResult.
+// Looks whether a transfer is done (WSAGetOverlappedResult). Returns 0 if not, or after an error; WSAGetLastError says which.
 __forceinline long get_result(long socket, s_overlapped *overlapped, dword *done, long wait, dword *flags)
 {
 	return WSAGetOverlappedResult(socket, overlapped, done, wait, flags);
 }
 
-// See WSASend.
+// Starts to send the buffers (WSASend). Returns SOCKET_ERROR if it fails or if it is still under way.
 __forceinline long send_buffers(long socket, s_buffer *buffers, dword count, dword *done, dword flags, s_overlapped *overlapped, void *routine)
 {
 	return WSASend(socket, buffers, count, done, flags, overlapped, routine);
 }
 
-// See WSARecv.
+// Starts to receive (WSARecv), with the same results; the sockets of the console use only the first buffer.
 __forceinline long receive_buffers(long socket, s_buffer *buffers, dword count, dword *done, dword *flags, s_overlapped *overlapped, void *routine)
 {
 	return WSARecv(socket, buffers, count, done, flags, overlapped, routine);
 }
 
-// Memory from the title, with a tag that shows it belongs to this library; 0 if there is none.
+// Allocates memory from the title, with a tag that shows it belongs to this library. Returns 0 if there is none.
 // @retail 0x3c205d
 void *__stdcall online_allocate(dword size, dword tag)
 {
 	return XMemAlloc(size, tag | k_tag_online);
 }
 
-// Gives such memory back. Tag 0 = the caller does not know it. Nothing happens for address 0.
+// Gives such memory back. With tag 0 the caller does not know the tag. Nothing happens for address 0.
 // @retail 0x3c2073
 void __stdcall online_free(void *memory, dword tag)
 {
 	if (memory != 0)
-		XMemFree(memory, tag != 0 ? tag | k_tag_online : k_tag_online | k_tag_unknown);
+		XMemFree(memory, tag != 0 ? tag | k_tag_online : k_tag_online | k_no_tag);
 }
 
-// Looks whether the transfer is done: 0 while it runs, k_online_done, or the error of the system.
+// Sets the result of a transfer after an error of the system, `last_error`: 0 if it is only not done yet, else the error.
+#define TAKE_ERROR(transfer, last_error) \
+	dword error = last_error; \
+	if (error == ERROR_IO_PENDING || error == ERROR_IO_INCOMPLETE) \
+		transfer->result = 0; \
+	else \
+		transfer->result = HRESULT_FROM_WIN32(error);
+
+// Looks whether the transfer is done. Returns 0 while it runs, k_online_done, or the error of the system.
 // @retail 0x3c2128
 HRESULT c_client::file_transfer_run(s_transfer *transfer)
 {
 	if (GetOverlappedResult(transfer->file, &transfer->overlapped, &transfer->done, 0) == 0)
 	{
-		dword error = GetLastError();
-		if (error == ERROR_IO_PENDING || error == ERROR_IO_INCOMPLETE)
-			transfer->result = 0;
-		else
-			transfer->result = HRESULT_FROM_WIN32(error);
+		TAKE_ERROR(transfer, GetLastError())
 	}
 	else
 		transfer->result = k_online_done;
 	return transfer->result;
 }
 
-// Clean-up of a transfer that has memory of its own. It does not wait for the end.
+// Frees a transfer that has memory of its own (cleanup function of the task). It does not wait for the end.
 // @retail 0x3c2184
 void c_client::file_transfer_free(s_transfer *transfer)
 {
@@ -147,7 +134,7 @@ void c_client::file_transfer_init(void *file, void *data, dword size, s_large po
 	transfer->cleanup = &c_client::file_transfer_free;
 }
 
-// How many bytes a transfer has moved, and its memory; both may be left out. Returns its result.
+// Gives how many bytes a transfer has moved, and its memory; both may be left out. Returns its result.
 // @retail 0x3c224d
 HRESULT c_client::file_transfer_get_result(s_transfer *transfer, dword *size, void **data)
 {
@@ -158,14 +145,14 @@ HRESULT c_client::file_transfer_get_result(s_transfer *transfer, dword *size, vo
 	return transfer->result;
 }
 
-// Clean-up of a transfer or connection that has memory of its own. The socket stays open.
+// Frees a transfer or connection that has memory of its own (cleanup function of the task). The socket stays open.
 // @retail 0x3c2271
 void c_client::socket_transfer_free(s_socket_transfer *transfer)
 {
 	memory_free(transfer, k_tag_socket_transfer);
 }
 
-// How many bytes a transfer has moved, its flags and its buffers; each may be left out. Returns its result.
+// Gives how many bytes a transfer has moved, its flags and its buffers; each may be left out. Returns its result.
 // @retail 0x3c2282
 HRESULT c_client::socket_transfer_get_result(s_socket_transfer *transfer, dword *size, dword *flags, s_buffer **buffers)
 {
@@ -178,12 +165,12 @@ HRESULT c_client::socket_transfer_get_result(s_socket_transfer *transfer, dword 
 	return transfer->result;
 }
 
-// Looks whether the socket is connected: 0 while it is not, k_online_done, k_e_connect_failed, or the error of select. No event tells when
-// the connection stands, so it sets the event each time: the task is called again at once.
+// Looks whether the socket is connected. Returns 0 while it is not, k_online_done, k_e_address_not_available, or the error of select. No event tells
+// when the connection is established, so it sets the event each time: the task is called again at once.
 // @retail 0x3c22b3
 HRESULT c_client::socket_connect_run(s_socket_transfer *transfer)
 {
-	s_socket_set write, failed;
+	s_fd_set write, failed;
 	s_wait wait = { 0, 0 };
 	if (transfer->event != 0)
 		SetEvent(transfer->event);
@@ -199,7 +186,7 @@ HRESULT c_client::socket_connect_run(s_socket_transfer *transfer)
 	{
 		transfer->result = k_online_done;
 		if (failed.count != 0)
-			transfer->result = k_e_connect_failed;
+			transfer->result = k_e_address_not_available;
 	}
 	return transfer->result;
 }
@@ -210,7 +197,7 @@ HRESULT c_client::socket_connect_start(const s_socket_address *address, s_socket
 {
 	HRESULT result = 0;
 	dword on = 1;
-	if (set_blocking(transfer->socket, FIONBIO, &on) == SOCKET_ERROR)
+	if (control_socket(transfer->socket, FIONBIO, &on) == SOCKET_ERROR)
 		return HRESULT_FROM_WIN32(WSAGetLastError());
 	if (connect_to(transfer->socket, address, sizeof(*address)) == SOCKET_ERROR)
 	{
@@ -237,17 +224,13 @@ void c_client::socket_connect_init(long socket, void *event, s_socket_transfer *
 	transfer->cleanup = &c_client::socket_transfer_free;
 }
 
-// Looks whether the transfer is done: 0 while it runs, k_online_done, or the error of the sockets.
+// Looks whether the transfer is done. Returns 0 while it runs, k_online_done, or the error of the sockets.
 // @retail 0x3c2429
 HRESULT c_client::socket_transfer_run(s_socket_transfer *transfer)
 {
 	if (get_result(transfer->socket, &transfer->overlapped, &transfer->done, 0, &transfer->flags) == 0)
 	{
-		dword error = WSAGetLastError();
-		if (error == ERROR_IO_PENDING || error == ERROR_IO_INCOMPLETE)
-			transfer->result = 0;
-		else
-			transfer->result = HRESULT_FROM_WIN32(error);
+		TAKE_ERROR(transfer, WSAGetLastError())
 	}
 	else
 		transfer->result = k_online_done;

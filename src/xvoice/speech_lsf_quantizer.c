@@ -1,7 +1,8 @@
-// Quantises the line spectral frequencies of a superframe: begin with lsf_quantize, at the end. A multi-stage vector quantiser keeps the best
-// eight paths; errors weigh more where they would be heard.
-// Multi-stage: the vector is the sum of one entry from each stage's table, each stage codes what the ones before it miss. A path is the choice of
-// an entry in each stage so far. Frequencies are fractions of the sample rate, 0 to 0.5.
+// Codes the line spectral frequencies of a superframe: begin with lsf_quantize, at the end. Frequencies are fractions of the
+// sample rate, 0 to 0.5.
+// A vector of them is coded in stages: it is the sum of one entry from each stage's table, and each stage codes what the ones
+// before it miss. A path is the choice of an entry in each stage so far; the best eight paths go on from stage to stage.
+// Errors weigh more where they would be heard.
 // @flags /O1 /Oi
 // @symbol __CIpow 0x372d48
 // @symbol _g_lsf_16_high_sizes 0x42d4b8
@@ -18,27 +19,20 @@
 // @symbol _g_pair_16_middle_sizes 0x42d4b8
 // @symbol _g_pair_16_middle_stages 0x42d4bc
 // @symbol _g_pair_16_middle_widths 0x42d4b4
-#include "wmav_lib.h"
+#include "wmav_functions.h"
 
 double pow(double, double);
-void *memset(void *, int, unsigned int);
-#pragma intrinsic(memset)
 
-#define k_wmav_frames 3                                   // of a superframe
 #define k_paths 8                                         // that are kept from stage to stage
 #define k_most_stages 4
 #define k_most_length 32                                  // of a vector: a pair of 16
 #define k_huge_distance 1e30f
 #define k_most_numbers 10                                 // room for indices in a superframe
 
-int cpu_has_sse(void);
-void lsf_stabilize(float *lsf, int samples_per_second, short count);
-void lsf_to_lpc(const float *lsf, float *filter, int order);
-
 extern const float g_sine[0x401];      // sine, a period in 1024 steps
-extern const float g_lsf_means[4][16];      // mean line spectral frequencies
+extern const float g_lsf_means[4][16];      // mean line spectral frequencies, a row for each sample rate from 8000 to 22050 Hz
 
-// Mixtures of the last superframe and this one: shares of the former in the first and in the second frame, with scale and offset
+// The mixtures of the superframe before with this one: its shares in the first and in the second frame, with their scale and offset
 extern const float g_mixture_scale_22k, g_mixture_offset_22k, g_mixture_scale_16k, g_mixture_offset_16k, g_mixture_scale_11k,
 	g_mixture_offset_11k, g_mixture_scale_8k, g_mixture_offset_8k;
 extern const word g_mixtures_22k[], g_mixtures_16k[], g_mixtures_11k[], g_mixtures_8k[];
@@ -49,9 +43,9 @@ extern const int g_pair_16_low_length, g_pair_16_middle_length, g_pair_16_high_l
 extern const int g_lsf_16_middle_start, g_lsf_16_high_start;
 extern const int g_lsf_16_low_length, g_lsf_16_middle_length, g_lsf_16_high_length;     // how long they are
 
-// Multi-stage code books: bits of the indices, stages, entries of each stage
-// (low, middle, high: the parts of 16 coefficients; pair: what the mixture misses in the first two frames. The linker folded constants with
-// equal contents, so some names stand for one address, and the compiler must not know it)
+// The code books: for each one the width of the indices, the count of stages, and the entries of each stage. low, middle and high are the
+// parts of 16 coefficients, `pair` is what the mixture misses in the first two frames. The linker folded constants with equal contents, so
+// some names stand for one address, and the compiler must not know that.
 extern const word g_lsf_16_high_widths[], g_pair_16_low_widths[], g_pair_16_middle_widths[], g_pair_16_high_widths[], g_lsf_16_middle_widths[],
 	g_lsf_16_low_widths[], g_pair_10_widths[], g_lsf_10_widths[];
 extern const int g_lsf_16_high_stages, g_pair_16_low_stages, g_pair_16_middle_stages, g_pair_16_high_stages, g_lsf_16_low_stages,
@@ -80,22 +74,23 @@ extern const float *g_encoder_lsf_high_vectors_at_22k, *g_encoder_lsf_middle_vec
 	*g_encoder_lsf_high_vectors_at_16k, *g_encoder_lsf_middle_vectors_at_16k, *g_encoder_lsf_low_vectors_at_16k, *g_encoder_lsf_vectors_at_11k,
 	*g_encoder_lsf_vectors_at_8k;
 
-// How much an error in each line spectral frequency would be heard: the gain of the synthesis filter there, 1 / |A|^2, to the power of 0.3;
-// 4000 where A is almost 0. The two highest ones count less.
+// Tells how much an error in each line spectral frequency would be heard: the gain of the synthesis filter there, 1 / |A|^2,
+// to the power of 0.3, or 4000 where A is almost 0. The two highest frequencies count less.
 // @retail 0x34fc71
 void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 {
 	int i, table_index;
-	float scale = 512.0f;
+	float scale = 512.0f;       // steps of the table for half a period: the loop counts a frequency in half periods
 
-	// |A(e^jw)|^2 of the prediction filter at each frequency; sine and cosine interpolated from the table
+	// |A|^2 of the prediction filter A at each frequency; sine and cosine are interpolated from the table, which has 1024 steps for a period:
+	// 0x400 bytes, a quarter, after the sine is the cosine. In the second half of the period (0x200) both have the other sign
 	__asm
 	{
 			movsx ebx, order
 			mov i, ebx
 			mov edi, weights
 			mov edx, lsf
-		next_weight:
+		next_weight:            // a frequency; the two sums of its terms, real and imaginary part, stay on the stack of floats
 			fld dword ptr [edx]
 			fadd st, st(0)
 			add edx, 4
@@ -105,7 +100,7 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 			mov esi, lpc
 			lea ebx, [g_sine]
 			fld st(2)
-		next_term:
+		next_term:              // a coefficient of the filter times cosine and sine of its angle
 			fld st(0)
 			fmul scale
 			fist table_index
@@ -156,7 +151,7 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 			dec ecx
 			jne next_term
 			fstp st(0)
-			fmul st, st(0)
+			fmul st, st(0)      // the squares of both parts together are |A|^2
 			fxch st(1)
 			mov ebx, i
 			fmul st, st(0)
@@ -168,6 +163,7 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 			mov i, ebx
 			jne next_weight
 	}
+	// the gain from it, and its power
 	for (i = 0; i < order; i++)
 	{
 		if (weights[i] < 1e-12f)
@@ -179,9 +175,32 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 	weights[order - 1] *= 0.16f;
 }
 
-// Multi-stage vector quantiser that keeps the best eight paths from stage to stage. `out` receives the vector of the best one, `indices`
-// its entries; with `all` (nobody asks for it) those of all eight, one behind the other. Each stage has a gain and an offset for its
-// entries. `order` is the length of the vectors, at most 32, `stages` at most 4. Always k_wmav_ok.
+// A loop of vector_quantize_stages, which computes the distance with the processor's stack of floats, from the last coefficient to the first. The
+// jump into it goes to `next`.
+#define ADD_TERMS_X87(add, next) \
+	__asm add: \
+	__asm faddp st(1), st \
+	__asm next: \
+	__asm fld dword ptr [edx + ecx*4 - 4] \
+	__asm fadd st, st(2) \
+	__asm fld dword ptr [ebx + ecx*4 - 4] \
+	__asm fmul st, st(4) \
+	__asm faddp st(1), st \
+	__asm fsub dword ptr [edi + ecx*4 - 4] \
+	__asm fmul st, st(0) \
+	__asm fmul dword ptr [esi + ecx*4 - 4] \
+	__asm dec ecx \
+	__asm jne add \
+	__asm faddp st(1), st \
+	__asm fstp distance \
+	__asm fstp st(0) \
+	__asm fstp st(0)
+
+// Codes a vector in stages and keeps the best eight paths from stage to stage. In each stage every path so far is tried with every entry: a first
+// block of assembly computes the distance from the target, a second one puts it into the sorted list of the best eight; then the sums of these
+// paths are made for the next stage. `out` receives the vector of the best path and `indices` its entries, one for each stage. If `all` is 1,
+// which no caller asks for, they receive the vectors and the entries of all eight, one path after the other. Each stage has a gain
+// and an offset for its entries. `order` is the length of the vectors, at most 32, `stages` at most 4. Always returns k_wmav_ok.
 // @retail 0x34fdb6
 HRESULT vector_quantize_stages(const float *target, const float *weights, float *out, const float *codebook, int stages, const int *sizes, word *indices,
 	int order, int all, const float *gains, const float *offsets)
@@ -196,18 +215,19 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 	const float *entry;
 	float *sum;
 	int path_count;
-	int stage, i, j, m, result_count;
+	int stage, path, entry_index, j, m, result_count;
 
-	// Loops instead of memset, for the compiler only
-	for (i = 0; i < k_paths; i++)
+	for (path = 0; path < k_paths; path++)
+	{
 		for (j = 0; j < k_most_stages; j++)
-			paths[i][j] = 0;
-	for (i = 0; i < k_paths; i++)
-		for (j = 0; j < k_most_stages; j++)
-			old_paths[i][j] = 0;
-	for (i = 0; i < k_paths; i++)
+		{
+			paths[path][j] = 0;
+			old_paths[path][j] = 0;
+		}
+	}
+	for (path = 0; path < k_paths; path++)
 		for (m = 0; m < k_most_length; m++)
-			sums[i][m] = 0.0f;
+			sums[path][m] = 0.0f;
 	vectors = codebook;
 	gain = gains;
 	path_count = 1;
@@ -215,17 +235,19 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 	// 1. Stage by stage: each path so far with each entry of the stage
 	for (stage = 0; stage < stages; stage++)
 	{
-		for (i = 0; i < k_paths; i++)
-			best_distances[i] = k_huge_distance;
+		for (path = 0; path < k_paths; path++)
+			best_distances[path] = k_huge_distance;
 		if (stage > 0)
 			vectors += sizes[stage - 1] * order;
-		for (i = 0; i < path_count; i++)
+		for (path = 0; path < path_count; path++)
 		{
 			entry = vectors;
-			sum = sums[i];
-			for (j = 0; j < sizes[stage]; j++)
+			sum = sums[path];
+			for (entry_index = 0; entry_index < sizes[stage]; entry_index++)
 			{
-				// Distance = sum of weights * (sum + bias + gain * vector - target)^2, in ways of their own for order 5, 6, 10 and multiples of 4
+				// The distance: the sum of weight * (sum so far + offset + gain * entry - target)^2. SSE takes four coefficients at a time: all of
+				// them if the order is a multiple of 4; for order 5, 6 and 10 the first 1 or 2 go through the processor's stack of floats. Other
+				// orders use only that, and so does a processor without SSE
 				__asm
 				{
 					mov eax, sse
@@ -233,7 +255,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					je no_sse
 					mov edi, entry
 					mov ecx, order
-					cmp ecx, 5
+					cmp ecx, 5          // five: one with the stack of floats, four with SSE
 					jne not_five
 					mov esi, gain
 					movss xmm0, [esi]
@@ -279,7 +301,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					fstp st(0)
 					jmp measured
 				not_five:
-					cmp ecx, 6
+					cmp ecx, 6          // six: two and four
 					jne not_six
 					mov esi, gain
 					movss xmm0, [esi]
@@ -334,7 +356,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					fstp st(0)
 					jmp measured
 				not_six:
-					cmp ecx, 0xa
+					cmp ecx, 0xa        // ten: two and twice four
 					jne not_ten
 					mov esi, gain
 					movss xmm0, [esi]
@@ -399,7 +421,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					fstp st(0)
 					fstp st(0)
 					jmp measured
-				not_ten:
+				not_ten:                // a multiple of four: all with SSE
 					mov eax, ecx
 					shr eax, 2
 					shl eax, 2
@@ -442,7 +464,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					addps xmm7, xmm0
 					movss distance, xmm7
 					jmp measured
-				any_order:
+				any_order:              // one after the other, from the last to the first
 					mov esi, gain
 					fld dword ptr [esi]
 					mov esi, stage_offset
@@ -453,25 +475,9 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					mov ebx, entry
 					mov edx, sum
 					jmp next_term
-				add_term:
-					faddp st(1), st
-				next_term:
-					fld dword ptr [edx + ecx*4 - 4]
-					fadd st, st(2)
-					fld dword ptr [ebx + ecx*4 - 4]
-					fmul st, st(4)
-					faddp st(1), st
-					fsub dword ptr [edi + ecx*4 - 4]
-					fmul st, st(0)
-					fmul dword ptr [esi + ecx*4 - 4]
-					dec ecx
-					jne add_term
-					faddp st(1), st
-					fstp distance
-					fstp st(0)
-					fstp st(0)
+					ADD_TERMS_X87(add_term, next_term)
 					jmp measured
-				no_sse:
+				no_sse:                 // the same loop once more
 					xor eax, eax
 					mov esi, gain
 					fld dword ptr [esi]
@@ -484,27 +490,13 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					mov ebx, entry
 					mov edx, sum
 					jmp next_term_x87
-				add_term_x87:
-					faddp st(1), st
-				next_term_x87:
-					fld dword ptr [edx + ecx*4 - 4]
-					fadd st, st(2)
-					fld dword ptr [ebx + ecx*4 - 4]
-					fmul st, st(4)
-					faddp st(1), st
-					fsub dword ptr [edi + ecx*4 - 4]
-					fmul st, st(0)
-					fmul dword ptr [esi + ecx*4 - 4]
-					dec ecx
-					jne add_term_x87
-					faddp st(1), st
-					fstp distance
-					fstp st(0)
-					fstp st(0)
+					ADD_TERMS_X87(add_term_x87, next_term_x87)
 				measured:
 				}
 				entry += order;
-				// Puts the distance into the sorted list of the best eight, with the path that leads to it
+				// Puts the distance into the sorted list of the best eight, with the path that leads to it: worse ones move down by one place. The
+				// first three stages copy only the entries that a path has by then. A path is a row of `paths`, 0x10 bytes: ebx + 0x60 is the last
+				// but one, ebx + 0x70 the last, and ebx goes back by a row with each place
 				__asm
 				{
 					fld distance
@@ -521,7 +513,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					je found_place
 					dec ecx
 					jne next_place
-				found_place:
+				found_place:            // ecx, the place, becomes how many places of the list are from here to its end
 					neg ecx
 					add ecx, 8
 					mov eax, stage
@@ -550,7 +542,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					jne move_down
 				place_free:
 					fstp dword ptr [edi + 0x1c]
-					mov eax, i
+					mov eax, path
 					mov edx, 4
 					mul edx
 					mov edx, eax
@@ -566,10 +558,10 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					dec ecx
 					jge copy_index
 				store_last:
-					mov eax, j
+					mov eax, entry_index
 					mov [ebx + 0x70], eax
 					jmp inserted
-				first_stage:
+				first_stage:            // a path has one entry
 					lea edi, best_distances
 					lea ebx, paths
 					dec ecx
@@ -585,10 +577,10 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					jne move_down_1
 				place_free_1:
 					fstp dword ptr [edi + 0x1c]
-					mov eax, j
+					mov eax, entry_index
 					mov [ebx + 0x70], eax
 					jmp inserted
-				second_stage:
+				second_stage:           // two entries: the first one from the old path
 					lea edi, best_distances
 					lea ebx, paths
 					dec ecx
@@ -606,17 +598,17 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					jne move_down_2
 				place_free_2:
 					fstp dword ptr [edi + 0x1c]
-					mov eax, i
+					mov eax, path
 					mov edx, 4
 					mul edx
 					mov edx, eax
 					lea esi, old_paths
 					mov eax, [esi + edx*4]
 					mov [ebx + 0x70], eax
-					mov eax, j
+					mov eax, entry_index
 					mov [ebx + 0x74], eax
 					jmp inserted
-				third_stage:
+				third_stage:            // three entries
 					lea edi, best_distances
 					lea ebx, paths
 					dec ecx
@@ -636,7 +628,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					jne move_down_3
 				place_free_3:
 					fstp dword ptr [edi + 0x1c]
-					mov eax, i
+					mov eax, path
 					mov edx, 4
 					mul edx
 					mov edx, eax
@@ -645,7 +637,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					mov [ebx + 0x70], eax
 					mov eax, [esi + edx*4 + 4]
 					mov [ebx + 0x74], eax
-					mov eax, j
+					mov eax, entry_index
 					mov [ebx + 0x78], eax
 					jmp inserted
 				too_far:
@@ -656,17 +648,18 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 		}
 		// 2. The new paths and the sums of their entries
 		path_count = path_count * sizes[stage] < k_paths ? path_count * sizes[stage] : k_paths;
-		for (i = 0; i < path_count; i++)
+		for (path = 0; path < path_count; path++)
 		{
-			memset(sums[i], 0, sizeof(sums[i]));
+			for (m = 0; m < k_most_length; m++)
+				sums[path][m] = 0.0f;
 			entry = codebook;
 			for (j = 0; j <= stage; j++)
 			{
 				if (j > 0)
 					entry += sizes[j - 1] * order;
-				old_paths[i][j] = paths[i][j];
+				old_paths[path][j] = paths[path][j];
 				for (m = 0; m < order; m++)
-					sums[i][m] = ((gains[j] * entry[old_paths[i][j] * order + m]) + sums[i][m]) + offsets[j];
+					sums[path][m] = gains[j] * entry[old_paths[path][j] * order + m] + sums[path][m] + offsets[j];
 			}
 		}
 		gain++;
@@ -674,33 +667,53 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 	}
 	// 3. The result
 	result_count = all == 1 ? k_paths : 1;
-	for (i = 0; i < result_count; i++)
+	for (path = 0; path < result_count; path++)
 	{
 		for (j = 0; j < stages; j++)
-			indices[i * stages + j] = (word)old_paths[i][j];
+			indices[path * stages + j] = (word)old_paths[path][j];
 		for (m = 0; m < order; m++)
-			out[i * order + m] = sums[i][m];
+			out[path * order + m] = sums[path][m];
 	}
 	return k_wmav_ok;
 }
 
-// Quantises the line spectral frequencies of one frame or of three: the last one alone, the first two from it and the superframe before.
-// `lpcs` are the prediction filters (for the weights), `out` receives the frequencies as the decoder will have them, `filters` their
-// prediction filters, `indices` and `widths` the numbers for the packet and their bits, `previous` the last frame for the next superframe.
-// k_wmav_fail for other counts, orders and sample rates, and for a rate that does not go with the order.
+// One vector for lsf_quantize: finds its entries in the code book `book` (g_lsf_10 stands for g_lsf_10_stages, g_lsf_10_sizes, g_lsf_10_widths)
+// with the vectors, gains and offsets that `tables` has for a sample rate, and appends the indices and their widths for the packet.
+#define CODE_VECTOR(from, weights, to, length, book, tables, rate, first_index) \
+	result = vector_quantize_stages(from, weights, to, tables##_vectors_at_##rate, book##_stages, book##_sizes, first_index, length, 0, \
+		tables##_gains_at_##rate, tables##_offsets_at_##rate); \
+	if (result != k_wmav_ok) \
+		return result; \
+	for (i = 0; i < book##_stages; i++) \
+		widths[index_count++] = book##_widths[i];
+
+// The same for a vector of order 16, whose low, middle and high frequencies have a code book each.
+#define CODE_THREE_PARTS(from, weights, to, book, tables, rate, first_index) \
+	CODE_VECTOR(from, weights, to, book##_low_length, book##_low, tables##_low, rate, first_index) \
+	CODE_VECTOR(from + book##_middle_start, weights + book##_middle_start, to + book##_middle_start, book##_middle_length, book##_middle, \
+		tables##_middle, rate, &indices[index_count]) \
+	CODE_VECTOR(from + book##_high_start, weights + book##_high_start, to + book##_high_start, book##_high_length, book##_high, \
+		tables##_high, rate, &indices[index_count])
+
+// Codes the line spectral frequencies of three frames, or of a single one. The last frame is coded by itself, the first two
+// as a mixture of it and of the last frame of the superframe before (`previous`, as the decoder has it) and what the mixture misses. `lpcs` are
+// the prediction filters, from which the weights come. `out` receives the frequencies as the decoder will have them and `filters` their
+// prediction filters; `indices` and `widths`, ten each, receive the numbers for the packet and their bits. After three frames
+// `previous` becomes the last one of them; a single frame leaves it as it is.
+// Returns k_wmav_fail for another count, order or sample rate, and for a rate that does not go with the order.
 // @retail 0x350490
 HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *indices, short frames, float **lsfs, float **out,
 	float **lpcs, float **filters, float *previous)
 {
-	float residual[k_wmav_frames][k_most_order];
-	float weights[k_wmav_frames][k_most_order];
+	float differences[k_most_superframe_frames][k_most_order];
+	float weights[k_most_superframe_frames][k_most_order];
 	float pair_weights[2 * k_most_order];
-	float previous_residual[k_most_order];
-	float missing[2 * k_most_order];
+	float previous_difference[k_most_order];
+	float correction[2 * k_most_order];
 	float best_first[k_most_order], best_second[k_most_order], first_mixture[k_most_order], second_mixture[k_most_order];
 	HRESULT result;
-	int number = 0;
-	int rate_index, i, j, k, frame, m, index, last_frame;
+	int index_count = 0;
+	int rate_index, i, j, k, m, n, best_mixture, last_frame;
 	float scale, offset, error, least_error, share, first_difference, second_difference;
 	const word *mixtures;
 
@@ -725,17 +738,17 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 	default:
 		return k_wmav_fail;
 	}
-	// 1. All frequencies without the mean, and their weights
+	// 1. The distances of all frequencies from their mean, and their weights
 	for (i = 0; i < k_most_numbers; i++)
 	{
 		widths[i] = 0;
 		indices[i] = 0;
 	}
-	for (frame = 0; frame < frames; frame++)
+	for (k = 0; k < frames; k++)
 	{
 		for (j = 0; j < order; j++)
-			residual[frame][j] = lsfs[frame][j] - g_lsf_means[rate_index][j];
-		lsf_weights(lsfs[frame], lpcs[frame], weights[frame], order);
+			differences[k][j] = lsfs[k][j] - g_lsf_means[rate_index][j];
+		lsf_weights(lsfs[k], lpcs[k], weights[k], order);
 	}
 	last_frame = frames - 1;
 	// 2. The last frame: ten frequencies at once, or sixteen in three parts
@@ -743,23 +756,11 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 	{
 		if (samples_per_second == 8000)
 		{
-			result = vector_quantize_stages(residual[last_frame], weights[last_frame], out[last_frame], g_encoder_lsf_vectors_at_8k,
-					g_lsf_10_stages, g_lsf_10_sizes, indices, 10, 0,
-				g_encoder_lsf_gains_at_8k, g_encoder_lsf_offsets_at_8k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_lsf_10_stages; i++)
-				widths[number++] = g_lsf_10_widths[i];
+			CODE_VECTOR(differences[last_frame], weights[last_frame], out[last_frame], 10, g_lsf_10, g_encoder_lsf, 8k, indices)
 		}
 		else if (samples_per_second == 11025)
 		{
-			result = vector_quantize_stages(residual[last_frame], weights[last_frame], out[last_frame], g_encoder_lsf_vectors_at_11k,
-					g_lsf_10_stages, g_lsf_10_sizes, indices, 10, 0,
-				g_encoder_lsf_gains_at_11k, g_encoder_lsf_offsets_at_11k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_lsf_10_stages; i++)
-				widths[number++] = g_lsf_10_widths[i];
+			CODE_VECTOR(differences[last_frame], weights[last_frame], out[last_frame], 10, g_lsf_10, g_encoder_lsf, 11k, indices)
 		}
 		else
 			return k_wmav_fail;
@@ -768,55 +769,11 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 	{
 		if (samples_per_second == 16000)
 		{
-			result = vector_quantize_stages(residual[last_frame], weights[last_frame], out[last_frame], g_encoder_lsf_low_vectors_at_16k,
-					g_lsf_16_low_stages, g_lsf_16_low_sizes, indices, g_lsf_16_low_length, 0,
-				g_encoder_lsf_low_gains_at_16k, g_encoder_lsf_low_offsets_at_16k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_lsf_16_low_stages; i++)
-				widths[number++] = g_lsf_16_low_widths[i];
-			result = vector_quantize_stages(residual[last_frame] + g_lsf_16_middle_start, weights[last_frame] + g_lsf_16_middle_start,
-					out[last_frame] + g_lsf_16_middle_start, g_encoder_lsf_middle_vectors_at_16k, g_lsf_16_middle_stages, g_lsf_16_middle_sizes,
-					&indices[number], g_lsf_16_middle_length, 0,
-				g_encoder_lsf_middle_gains_at_16k, g_encoder_lsf_middle_offsets_at_16k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_lsf_16_middle_stages; i++)
-				widths[number++] = g_lsf_16_middle_widths[i];
-			result = vector_quantize_stages(residual[last_frame] + g_lsf_16_high_start, weights[last_frame] + g_lsf_16_high_start,
-					out[last_frame] + g_lsf_16_high_start, g_encoder_lsf_high_vectors_at_16k, g_lsf_16_high_stages, g_lsf_16_high_sizes,
-					&indices[number], g_lsf_16_high_length, 0,
-				g_encoder_lsf_high_gains_at_16k, g_encoder_lsf_high_offsets_at_16k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_lsf_16_high_stages; i++)
-				widths[number++] = g_lsf_16_high_widths[i];
+			CODE_THREE_PARTS(differences[last_frame], weights[last_frame], out[last_frame], g_lsf_16, g_encoder_lsf, 16k, indices)
 		}
 		else if (samples_per_second == 22050)
 		{
-			result = vector_quantize_stages(residual[last_frame], weights[last_frame], out[last_frame], g_encoder_lsf_low_vectors_at_22k,
-					g_lsf_16_low_stages, g_lsf_16_low_sizes, indices, g_lsf_16_low_length, 0,
-				g_encoder_lsf_low_gains_at_22k, g_encoder_lsf_low_offsets_at_22k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_lsf_16_low_stages; i++)
-				widths[number++] = g_lsf_16_low_widths[i];
-			result = vector_quantize_stages(residual[last_frame] + g_lsf_16_middle_start, weights[last_frame] + g_lsf_16_middle_start,
-					out[last_frame] + g_lsf_16_middle_start, g_encoder_lsf_middle_vectors_at_22k, g_lsf_16_middle_stages, g_lsf_16_middle_sizes,
-					&indices[number], g_lsf_16_middle_length, 0,
-				g_encoder_lsf_middle_gains_at_22k, g_encoder_lsf_middle_offsets_at_22k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_lsf_16_middle_stages; i++)
-				widths[number++] = g_lsf_16_middle_widths[i];
-			result = vector_quantize_stages(residual[last_frame] + g_lsf_16_high_start, weights[last_frame] + g_lsf_16_high_start,
-					out[last_frame] + g_lsf_16_high_start, g_encoder_lsf_high_vectors_at_22k, g_lsf_16_high_stages, g_lsf_16_high_sizes,
-					&indices[number], g_lsf_16_high_length, 0,
-				g_encoder_lsf_high_gains_at_22k, g_encoder_lsf_high_offsets_at_22k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_lsf_16_high_stages; i++)
-				widths[number++] = g_lsf_16_high_widths[i];
+			CODE_THREE_PARTS(differences[last_frame], weights[last_frame], out[last_frame], g_lsf_16, g_encoder_lsf, 22k, indices)
 		}
 		else
 			return k_wmav_fail;
@@ -850,27 +807,28 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 			offset = g_mixture_offset_22k;
 			break;
 		}
-		for (frame = 0; frame < order; frame++)
-			previous_residual[frame] = previous[frame] - g_lsf_means[rate_index][frame];
+		for (k = 0; k < order; k++)
+			previous_difference[k] = previous[k] - g_lsf_means[rate_index][k];
 		least_error = k_huge_distance;
-		index = 0;
+		best_mixture = 0;
 		for (i = 0; i < g_lsf_mixture_count; i++)
 		{
 			error = 0.0f;
 			for (j = 0; j < order; j++)
 			{
 				share = mixtures[i * order * 2 + j] * scale + offset;
-				first_mixture[j] = (1.0f - share) * out[2][j] + share * previous_residual[j];
+				first_mixture[j] = (1.0f - share) * out[2][j] + share * previous_difference[j];
 				share = mixtures[(i * 2 + 1) * order + j] * scale + offset;
-				second_mixture[j] = (1.0f - share) * out[2][j] + share * previous_residual[j];
-				first_difference = (float)(residual[0][j] - first_mixture[j]);
-				second_difference = (float)(residual[1][j] - second_mixture[j]);
-				error = (error + (first_difference * first_difference) * weights[0][j]) + (second_difference * second_difference) * weights[1][j];
+				second_mixture[j] = (1.0f - share) * out[2][j] + share * previous_difference[j];
+				first_difference = (float)(differences[0][j] - first_mixture[j]);
+				second_difference = (float)(differences[1][j] - second_mixture[j]);
+				error += (first_difference * first_difference) * weights[0][j];
+				error += (second_difference * second_difference) * weights[1][j];
 			}
 			if (error < least_error)
 			{
 				least_error = error;
-				index = i;
+				best_mixture = i;
 				for (j = 0; j < order; j++)
 				{
 					best_first[j] = first_mixture[j];
@@ -878,102 +836,53 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *
 				}
 			}
 		}
-		// 4. What the mixture misses, with the sign turned, both frames in turn: quantised like the last frame
-		indices[number] = (word)index;
-		widths[number] = g_lsf_mixture_width;
-		number++;
+		// 4. What must be subtracted from the mixture, a pair for each frequency, one value for each frame; coded like the last frame
+		indices[index_count] = (word)best_mixture;
+		widths[index_count] = g_lsf_mixture_width;
+		index_count++;
 		for (i = 0; i < order; i++)
 		{
-			missing[i * 2] = (residual[0][i] - best_first[i]) * -1.0f;
-			missing[i * 2 + 1] = (residual[1][i] - best_second[i]) * -1.0f;
+			correction[i * 2] = (differences[0][i] - best_first[i]) * -1.0f;
+			correction[i * 2 + 1] = (differences[1][i] - best_second[i]) * -1.0f;
 			pair_weights[i * 2] = weights[0][i];
 			pair_weights[i * 2 + 1] = weights[1][i];
 		}
 		if (order == 10)
 		{
-		if (samples_per_second == 8000)
-		{
-			result = vector_quantize_stages(missing, pair_weights, missing, g_encoder_pair_vectors_at_8k, g_pair_10_stages, g_pair_10_sizes, &indices[number], 20, 0,
-				g_encoder_pair_gains_at_8k, g_encoder_pair_offsets_at_8k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_pair_10_stages; i++)
-				widths[number++] = g_pair_10_widths[i];
-		}
-		else if (samples_per_second == 11025)
-		{
-			result = vector_quantize_stages(missing, pair_weights, missing, g_encoder_pair_vectors_at_11k, g_pair_10_stages, g_pair_10_sizes, &indices[number], 20, 0,
-				g_encoder_pair_gains_at_11k, g_encoder_pair_offsets_at_11k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_pair_10_stages; i++)
-				widths[number++] = g_pair_10_widths[i];
-		}
-		else
-			return k_wmav_fail;
+			if (samples_per_second == 8000)
+			{
+				CODE_VECTOR(correction, pair_weights, correction, 20, g_pair_10, g_encoder_pair, 8k, &indices[index_count])
+			}
+			else if (samples_per_second == 11025)
+			{
+				CODE_VECTOR(correction, pair_weights, correction, 20, g_pair_10, g_encoder_pair, 11k, &indices[index_count])
+			}
+			else
+				return k_wmav_fail;
 		}
 		else if (order == 16)
 		{
-		if (samples_per_second == 16000)
-		{
-			result = vector_quantize_stages(missing, pair_weights, missing, g_encoder_pair_low_vectors_at_16k, g_pair_16_low_stages,
-					g_pair_16_low_sizes, &indices[number], g_pair_16_low_length, 0,
-				g_encoder_pair_low_gains_at_16k, g_encoder_pair_low_offsets_at_16k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_pair_16_low_stages; i++)
-				widths[number++] = g_pair_16_low_widths[i];
-			result = vector_quantize_stages(missing + g_pair_16_middle_start, pair_weights + g_pair_16_middle_start, missing + g_pair_16_middle_start,
-					g_encoder_pair_middle_vectors_at_16k, g_pair_16_middle_stages, g_pair_16_middle_sizes, &indices[number], g_pair_16_middle_length, 0,
-				g_encoder_pair_middle_gains_at_16k, g_encoder_pair_middle_offsets_at_16k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_pair_16_middle_stages; i++)
-				widths[number++] = g_pair_16_middle_widths[i];
-			result = vector_quantize_stages(missing + g_pair_16_high_start, pair_weights + g_pair_16_high_start, missing + g_pair_16_high_start,
-					g_encoder_pair_high_vectors_at_16k, g_pair_16_high_stages, g_pair_16_high_sizes, &indices[number], g_pair_16_high_length, 0,
-				g_encoder_pair_high_gains_at_16k, g_encoder_pair_high_offsets_at_16k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_pair_16_high_stages; i++)
-				widths[number++] = g_pair_16_high_widths[i];
-		}
-		else if (samples_per_second == 22050)
-		{
-			result = vector_quantize_stages(missing, pair_weights, missing, g_encoder_pair_low_vectors_at_22k, g_pair_16_low_stages,
-					g_pair_16_low_sizes, &indices[number], g_pair_16_low_length, 0,
-				g_encoder_pair_low_gains_at_22k, g_encoder_pair_low_offsets_at_22k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_pair_16_low_stages; i++)
-				widths[number++] = g_pair_16_low_widths[i];
-			result = vector_quantize_stages(missing + g_pair_16_middle_start, pair_weights + g_pair_16_middle_start, missing + g_pair_16_middle_start,
-					g_encoder_pair_middle_vectors_at_22k, g_pair_16_middle_stages, g_pair_16_middle_sizes, &indices[number], g_pair_16_middle_length, 0,
-				g_encoder_pair_middle_gains_at_22k, g_encoder_pair_middle_offsets_at_22k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_pair_16_middle_stages; i++)
-				widths[number++] = g_pair_16_middle_widths[i];
-			result = vector_quantize_stages(missing + g_pair_16_high_start, pair_weights + g_pair_16_high_start, missing + g_pair_16_high_start,
-					g_encoder_pair_high_vectors_at_22k, g_pair_16_high_stages, g_pair_16_high_sizes, &indices[number], g_pair_16_high_length, 0,
-				g_encoder_pair_high_gains_at_22k, g_encoder_pair_high_offsets_at_22k);
-			if (result != k_wmav_ok)
-				return result;
-			for (i = 0; i < g_pair_16_high_stages; i++)
-				widths[number++] = g_pair_16_high_widths[i];
+			if (samples_per_second == 16000)
+			{
+				CODE_THREE_PARTS(correction, pair_weights, correction, g_pair_16, g_encoder_pair, 16k, &indices[index_count])
+			}
+			else if (samples_per_second == 22050)
+			{
+				CODE_THREE_PARTS(correction, pair_weights, correction, g_pair_16, g_encoder_pair, 22k, &indices[index_count])
+			}
+			else
+				return k_wmav_fail;
 		}
 		else
 			return k_wmav_fail;
-		}
-		else
-			return k_wmav_fail;
-		// 5. Put together, with the mean
-		for (k = 0; k < order; k++)
+		// 5. The first two frames as the decoder will have them
+		for (n = 0; n < order; n++)
 		{
-			out[0][k] = g_lsf_means[rate_index][k] - missing[k * 2] + best_first[k];
-			out[1][k] = g_lsf_means[rate_index][k] - missing[k * 2 + 1] + best_second[k];
+			out[0][n] = g_lsf_means[rate_index][n] - correction[n * 2] + best_first[n];
+			out[1][n] = g_lsf_means[rate_index][n] - correction[n * 2 + 1] + best_second[n];
 		}
 	}
+	// 6. The mean comes back to the last frame, all frames get their filters, and the last one of three is kept for the next superframe
 	for (m = 0; m < order; m++)
 		out[last_frame][m] += g_lsf_means[rate_index][m];
 	for (i = 0; i < frames; i++)

@@ -1,15 +1,17 @@
-// The four requests for files that the game loads from its online service. The constructor only marks them as constructed; the destructor
-// does nothing, but is registered all the same. These were compiled for size.
+// Constructs the four requests with which the game loads files from its online service. The constructor only marks a request as
+// initialized; the destructor does nothing, but is registered anyway. All pairs of functions are alike. In the original these were
+// compiled for size.
 // @flags /O1
 #include "initializers_lib.h"
 #include "layout_checks.h"
 
 #define k_request_initialized 1
 
+// The beginning of a request: 8 of its 0x30 bytes.
 struct s_pending_request
 {
-	long unknown_0;
-	byte flags;                     // 0x4: k_request_initialized, and others that are set later
+	const void *definition;         // 0x0: the file's name and version, and what to do when it has come
+	byte flags;                     // 0x4: k_request_initialized; the game sets others later
 };
 CHECK_SIZE(s_pending_request, 0x8);
 extern s_pending_request g_network_configuration_online_file, g_bungienet_user_settings_request,
@@ -21,7 +23,7 @@ void destroy_network_configuration_online_file()
 {
 }
 
-// The request for the configuration of the network.
+// Constructs the request for the configuration of the network.
 // @retail 0x376a30
 void construct_network_configuration_online_file()
 {
@@ -35,7 +37,7 @@ void destroy_bungienet_user_settings_request()
 {
 }
 
-// The request for the settings of the users from bungie.net.
+// Constructs the request for the settings that the online service keeps for each player who is signed in.
 // @retail 0x376a70
 void construct_bungienet_user_settings_request()
 {
@@ -49,7 +51,7 @@ void destroy_online_daily_message_request()
 {
 }
 
-// The request for the message of the day.
+// Constructs the request for the message of the day.
 // @retail 0x376a90
 void construct_online_daily_message_request()
 {
@@ -63,7 +65,7 @@ void destroy_matchmaking_hopper_request()
 {
 }
 
-// The request for the list of matchmaking hoppers.
+// Constructs the request for the list of hoppers: the kinds of games that players can choose for matchmaking.
 // @retail 0x3778b0
 void construct_matchmaking_hopper_request()
 {

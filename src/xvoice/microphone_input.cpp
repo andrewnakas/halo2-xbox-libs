@@ -3,14 +3,14 @@
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 
-// Nobody has spoken yet, and the voice is not changed.
+// Starts empty: nobody has spoken yet, and the voice is not changed.
 // @retail 0x334606
 s_encoder_input::s_encoder_input() : spurt(0), packet_number(0), spurt_time(0), talking(0), was_talking(0), silence_time(0)
 {
 	memset(&voice_effect, 0, sizeof(voice_effect));
 }
 
-// Not open yet.
+// Makes an encoder that is not open yet.
 // @retail 0x334629
 c_chat_encoder::c_chat_encoder() : codec(0), threshold(0)
 {
@@ -27,27 +27,29 @@ HRESULT c_microphone_input::add_packet(byte *data, BOOL is_talking)
 	return 0;
 }
 
-// Copies the next packet to `output` and numbers it. Nobody looks whether it is new; true always.
+// Copies the next packet to `output` and numbers it. Always returns true; it is not checked whether the packet is new.
 // @retail 0x3346cf
 BOOL c_microphone_input::take_packet()
 {
 	memcpy(output.data, input[output_index].data, output.size);
-	output.time = frame;
+	output.frame_number = frame_number;
 	output_index = (output_index - 1) & (k_headset_packet_count - 1);
-	frame = (frame + 1) & k_packet_number_mask;
+	frame_number = (frame_number + 1) & k_packet_number_mask;
 	return 1;
 }
 
-// Encodes `output` to a chat packet, which stays valid until the next call. The packet belongs to this object.
+// Encodes the frame in `output` to a chat packet. The packet belongs to this object and stays valid until the next call.
 // @retail 0x334710
 byte *c_microphone_input::encode_packet()
 {
-	encoder->encode(output.data, output.time, encoded.data);
+	encoder->encode(output.data, output.frame_number, encoded.data);
 	return encoded.data;
 }
 
-// Encodes the next waiting frame of a mail. E_FAIL if the encoder fails; `written` gets the bytes. Nobody looks whether a frame
-// waits: if the title is late by more than the ring holds, newer frames have taken the place of the oldest.
+// Encodes the next frame of a mail from the ring. `written` gets the bytes that were written to `out`, 0 after an error. Returns
+// E_FAIL if the encoder fails. `size`, the room in `out`, is not looked at, see c_mail_encoder::encode. It is not checked whether
+// a frame waits: if the title is late by more than the four that the ring holds, newer frames have taken the places of older
+// ones, and the next frame need not be the oldest.
 // @retail 0x334729
 HRESULT c_microphone_input::encode_mail(byte *out, DWORD size, DWORD *written)
 {
@@ -65,8 +67,9 @@ HRESULT c_microphone_input::flush_mail(byte *out, DWORD size, DWORD *written)
 	return mail_encoder->flush(out, size, written);
 }
 
-// Finds out whether somebody speaks, or takes the title's word for it if it wanted that. In the second case the spurts are not
-// counted: all packets have the same number of a spurt, and the receiver never fits its delay to the network.
+// Finds out whether somebody speaks, or takes the title's word for it if it wanted that. That word is about the packet that came
+// last, which need not be the one in `output`. The spurts are not counted then: all packets have the same number of a spurt, and so
+// the receiver never changes its delay.
 // @retail 0x334796
 void c_microphone_input::detect_voice()
 {
@@ -76,7 +79,7 @@ void c_microphone_input::detect_voice()
 		encoder->detect_voice(output.data);
 }
 
-// Takes the next frame and finds out whether somebody speaks, see is_voice_detected. True always.
+// Takes the next frame and finds out whether somebody speaks; is_voice_detected tells it then. Returns true always.
 // @retail 0x3347b2
 BOOL c_microphone_input::process_chat_frame()
 {
@@ -101,11 +104,11 @@ BOOL c_microphone_input::process_mail_frame()
 	return 0;
 }
 
-// Counts a frame that nobody uses. True always.
+// Counts a frame that is not used. Always returns true.
 // @retail 0x33481b
 BOOL c_microphone_input::skip_frame()
 {
-	frame = (frame + 1) & k_packet_number_mask;
+	frame_number = (frame_number + 1) & k_packet_number_mask;
 	return 1;
 }
 
@@ -138,7 +141,8 @@ void c_microphone_input::finish_mail(byte *buffer, DWORD size)
 	mail_encoder->write_sizes(buffer, size);
 }
 
-// See c_chat_encoder::set_voice_mask. E_FAIL without an encoder.
+// Changes the voice from the next frame on. Returns E_FAIL without an encoder, or if the codec refuses the mask; then the voice
+// is not changed anymore.
 // @retail 0x3348b4
 HRESULT c_microphone_input::set_voice_mask(const _XHV_VOICE_MASK *mask)
 {
@@ -147,7 +151,8 @@ HRESULT c_microphone_input::set_voice_mask(const _XHV_VOICE_MASK *mask)
 	return encoder->set_voice_mask(mask);
 }
 
-// Whether somebody spoke in the last frame; false without an encoder.
+// Returns true if somebody spoke when detect_voice looked last; false without an encoder. In the mail mode and in the inactive mode
+// nothing looks, so this is still the result from the chat or loopback mode before.
 // @retail 0x3348c8
 BOOL c_microphone_input::is_voice_detected()
 {
@@ -156,21 +161,20 @@ BOOL c_microphone_input::is_voice_detected()
 	return encoder->input.talking;
 }
 
-// Allocates `bytes`. E_OUTOFMEMORY.
+// Allocates `bytes` for a packet. Returns E_OUTOFMEMORY without memory.
 // @retail 0x3348d4
 HRESULT c_microphone_input::c_packet_buffer::allocate(DWORD bytes)
 {
 	size = bytes;
 	data = (byte *)voice_engine_allocate(bytes, k_tag_buffers);
-	if (data == 0)
+	if (0 == data)
 		return E_OUTOFMEMORY;
-	if (size == 0)
-		return 0;
 	return 0;
 }
 
-// Takes the next frame; if nobody speaks, it becomes silence. True always. The test for an encoder comes too late, as in the
-// original: detect_voice has used it already.
+// Takes the next frame; if nobody speaks, it becomes silence. Always returns true. As in the original the test for an encoder
+// comes too late, because detect_voice has used it already: without one, which can happen after an error of
+// c_local_talker::prepare_chat, the program stops there.
 // @retail 0x3348f9
 BOOL c_microphone_input::process_loopback_frame()
 {
@@ -184,7 +188,7 @@ BOOL c_microphone_input::process_loopback_frame()
 	return 0;
 }
 
-// Allocates the buffers for packets. E_OUTOFMEMORY.
+// Allocates the buffers for packets. Returns E_OUTOFMEMORY without memory.
 // @retail 0x33497a
 HRESULT c_microphone_input::open()
 {
@@ -200,7 +204,9 @@ done:
 	return result;
 }
 
-// Deletes the encoder of the chat. The buffer `encoded` stays; as in the original it is lost if open_encoder makes a new one.
+// Deletes the encoder of the chat. The buffer `encoded` stays. As in the original the buffers of this encoder and of that for
+// mails are lost (10 bytes, and 3200) if a mode is enabled once more after an error that came while the local talkers were
+// prepared for it, because open_encoder and open_mail_encoder make new ones without a look at the old.
 // @retail 0x3349ac
 void c_microphone_input::close_encoder()
 {
@@ -211,7 +217,7 @@ void c_microphone_input::close_encoder()
 	}
 }
 
-// Deletes the encoder of the mails. Its buffers stay; as in the original they are lost if open_mail_encoder makes new ones.
+// Deletes the encoder of the mails. Its buffers stay, see close_encoder.
 // @retail 0x3349c3
 void c_microphone_input::close_mail_encoder()
 {
@@ -222,7 +228,8 @@ void c_microphone_input::close_mail_encoder()
 	}
 }
 
-// Makes the encoder of the chat, which loopback uses too, if there is none yet. E_OUTOFMEMORY; nothing is left then.
+// Makes the encoder of the chat, which loopback uses too, if there is none yet. Returns E_OUTOFMEMORY without memory; nothing is
+// left then.
 // @retail 0x3349da
 HRESULT c_microphone_input::open_encoder()
 {
@@ -244,7 +251,8 @@ HRESULT c_microphone_input::open_encoder()
 	return result;
 }
 
-// Makes the encoder of the mails and its ring of frames, if there is none yet. E_OUTOFMEMORY; no encoder is left then.
+// Makes the encoder of the mails and its ring of frames, if there is none yet. Returns E_OUTOFMEMORY without memory; no encoder
+// is left then.
 // @retail 0x334a37
 HRESULT c_microphone_input::open_mail_encoder()
 {
@@ -271,15 +279,15 @@ done:
 	return result;
 }
 
-// With `custom` the title says whether somebody speaks.
+// Starts with everything empty and nothing open. With `custom` the title says whether somebody speaks.
 // @retail 0x3350e8
 c_microphone_input::c_microphone_input(BOOL custom) :
-	input_index(0), output_index(0), encoder(0), frame(0), talking(0), custom_detection(custom), mail_encoder(0),
+	input_index(0), output_index(0), encoder(0), frame_number(0), talking(0), custom_detection(custom), mail_encoder(0),
 	mail_input_index(0), mail_output_index(0), restarts_codec(1)
 {
 }
 
-// Its packet buffers free themselves.
+// Frees the packet buffers, which do that themselves. The encoders must be closed already.
 // @retail 0x335161
 c_microphone_input::~c_microphone_input()
 {

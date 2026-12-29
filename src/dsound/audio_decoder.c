@@ -1,14 +1,8 @@
-// Two functions of the audio decoder; all others stand in src/wmadec, and include/wmadec_lib.h explains the words of the decoder
+// Two functions of the audio decoder; all others are in src/wmadec, and include/wmadec_lib.h explains the words of the decoder
 // (block, line, band). Begin with codec_dequantize_low_rate: it turns the values of a block at a low bit rate into its spectrum.
 // codec_choose_windows chooses the windows at the two ends of a block.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
-
-// A product, always in parentheses of its own. Worded for the compiler: the parentheses decide the order in which it takes the
-// factors.
-#define TIMES(a, b) ((a) * (b))
-
-#define k_noise_unit 1.862645149e-9f   // 2^-29: brings the random numbers to about -2.5 .. 2.5
 
 // Chooses the windows with which a block fades in and out, and sets the oscillators that calculate the same curves. Where two
 // blocks meet the smaller one gives the size. Returns 0, or k_decoder_bad_data for a size that no window has: only 64, 128 and so on
@@ -21,27 +15,27 @@ long __stdcall codec_choose_windows(s_codec *codec)
 	switch (size)
 	{
 	case 64:
-		codec->rising_window = codec->windows[5];
+		codec->rising_window = codec->windows[_window_64];
 		break;
 	case 128:
-		codec->rising_window = codec->windows[4];
+		codec->rising_window = codec->windows[_window_128];
 		break;
 	case 256:
-		codec->rising_window = codec->windows[3];
+		codec->rising_window = codec->windows[_window_256];
 		break;
 	case 512:
-		codec->rising_window = codec->windows[2];
+		codec->rising_window = codec->windows[_window_512];
 		break;
 	case 1024:
-		codec->rising_window = codec->windows[1];
+		codec->rising_window = codec->windows[_window_1024];
 		break;
 	case 2048:
-		codec->rising_window = codec->windows[0];
+		codec->rising_window = codec->windows[_window_2048];
 		break;
 	default:
 		return k_decoder_bad_data;
 	}
-	// The curve is a quarter of a sine wave. Its first value lies half a step behind 0, so the value before it lies as far in front.
+	// The curve is a quarter of a sine wave. Its first value lies half a step after 0, so the value before it lies as far in front.
 	table = g_sines_by_size[size >> 7];
 	codec->rising.sine = table[_sin_1];
 	codec->rising.cosine = table[_cos_1];
@@ -49,27 +43,27 @@ long __stdcall codec_choose_windows(s_codec *codec)
 	codec->rising.old_cosine = table[_cos_1];
 	codec->rising.step = table[_sin_2] * 2.0f;
 
-	// the other end, against the next block
+	// the other end, against the next block. The falling window is the rising one of the same size, read backward from its end
 	size = codec->next_size >= codec->size ? codec->size : codec->next_size;
 	switch (size)
 	{
 	case 2048:
-		codec->falling_window = codec->windows[0] + 2048;
+		codec->falling_window = codec->windows[_window_2048] + 2048;
 		break;
 	case 1024:
-		codec->falling_window = codec->windows[1] + 1024;
+		codec->falling_window = codec->windows[_window_1024] + 1024;
 		break;
 	case 512:
-		codec->falling_window = codec->windows[2] + 512;
+		codec->falling_window = codec->windows[_window_512] + 512;
 		break;
 	case 256:
-		codec->falling_window = codec->windows[3] + 256;
+		codec->falling_window = codec->windows[_window_256] + 256;
 		break;
 	case 128:
-		codec->falling_window = codec->windows[4] + 128;
+		codec->falling_window = codec->windows[_window_128] + 128;
 		break;
 	case 64:
-		codec->falling_window = codec->windows[5] + 64;
+		codec->falling_window = codec->windows[_window_64] + 64;
 		break;
 	default:
 		return k_decoder_bad_data;
@@ -84,20 +78,6 @@ long __stdcall codec_choose_windows(s_codec *codec)
 	return 0;
 }
 
-// Returns a random number: 5/16 of the next number of a simple generator (a linear congruential one) less the same of the number
-// before.
-__forceinline long get_noise(s_codec *codec)
-{
-	long value, noise;
-
-	codec->noise_seed = codec->noise_seed * 1664525 + 1013904223;
-	value = codec->noise_seed >> 2;
-	value += value >> 2;
-	noise = value - codec->last_noise;
-	codec->last_noise = value;
-	return noise;
-}
-
 // Turns the values of a channel into its spectrum: each value times the weight of its line and the gain, divided by the largest
 // weight. If the block has noise, every line gets some, and a band without values gets noise alone, at a level of its own. If it has
 // none, the lines outside of the range from first_line to before last_line are 0. Always returns 0.
@@ -110,8 +90,8 @@ long __stdcall codec_dequantize_low_rate(s_codec *codec, s_channel *channel, flo
 	float scale = TIMES(inverse_divisor, gain_factor);
 	float *out = channel->output;
 	long band = 0;
-	long value_index = 0;         // of its own, because `values` leaves out the empty bands
-	const byte *is_empty = channel->is_empty;
+	long value_index = 0;         // of its own, because `values` leaves out the noise bands
+	const byte *noise_flags = channel->noise_flags;
 	long i = 0;
 	const long *band_gains = channel->band_gains;
 	const float *band_levels = channel->band_levels;
@@ -124,7 +104,7 @@ long __stdcall codec_dequantize_low_rate(s_codec *codec, s_channel *channel, flo
 	}
 	else
 	{
-		long noise_band;          // of its own, because the levels and gains are only there for the empty bands
+		long noise_band;          // of its own, because the levels and gains are only there for the noise bands
 		float last_scale;
 		float noise_scale = TIMES(codec->noise_level, k_noise_unit);
 		long end = codec->first_line;
@@ -154,7 +134,7 @@ long __stdcall codec_dequantize_low_rate(s_codec *codec, s_channel *channel, flo
 			if (i >= codec->band_edges[band + 1])
 				band++;
 			end = codec->band_edges[band + 1] < codec->last_line ? codec->band_edges[band + 1] : codec->last_line;
-			if (is_empty[band] == 1)
+			if (noise_flags[band] == 1)
 			{
 				float level = TIMES(TIMES(TIMES(decoder_gain_factor(band_gains[noise_band]), band_levels[noise_band]), inverse_divisor), k_noise_unit);
 				for (; i < end; i++)
@@ -166,7 +146,7 @@ long __stdcall codec_dequantize_low_rate(s_codec *codec, s_channel *channel, flo
 			}
 			else
 			{
-				if (codec->last_line < end)     // never true, because `end` was cut above. Worded for the compiler: the executable tests it again
+				if (codec->last_line < end)     // never true, because `end` was cut above: as in the original the test has no effect
 					end = codec->last_line;
 				for (; i < end; i++, value_index++)
 				{
@@ -177,7 +157,7 @@ long __stdcall codec_dequantize_low_rate(s_codec *codec, s_channel *channel, flo
 				}
 			}
 		} while (i < codec->last_line);
-		// from last_line on: only noise, with the weight of the line before it, the last one that has values
+		// from last_line on: only noise, with the weight of the line before it
 		end = codec->block_samples;
 		last_scale = TIMES(scale, weights[codec->last_line - 1]);
 		last_scale = TIMES(last_scale, noise_scale);

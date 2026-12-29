@@ -2,18 +2,7 @@
 // takes the first one that fits.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
-
-// takes one from a number that others may change at the same moment; returns the new value
-inline long decrement(long *number)
-{
-	__asm
-	{
-		mov eax, 0xffffffff
-		mov ecx, number
-		xadd [ecx], eax
-		dec eax
-	}
-}
+#include "atomic_numbers.h"
 
 // Finds the first route that fits an address and adds a reference to it, which route_release takes back. Returns 0 if there is
 // none, and always for the address 0. The last answer is remembered.
@@ -47,6 +36,7 @@ s_route *c_stack::route_find(s_ip_address destination)
 // @retail 0x3d1114
 void c_stack::route_add(s_ip_address destination, s_ip_address mask, s_ip_address gateway, word flags, word metric)
 {
+	// are the numbers good?
 	destination.value &= mask.value;
 	if (!destination.is_host() && !(flags & k_route_default))
 		return;
@@ -55,6 +45,8 @@ void c_stack::route_add(s_ip_address destination, s_ip_address mask, s_ip_addres
 	dword hosts = ~_byteswap_ulong(mask.value);
 	if (hosts & (hosts + 1))
 		return;
+	// a route for the same addresses is used again, else there is a new one. Default routes, whose mask is 0, are the same only if
+	// their gateway is, too: there may be one for each router
 	s_route *route;
 	s_route *next;
 	for (route = (s_route *)routes.Flink; route != (s_route *)&routes; route = next)
@@ -66,7 +58,7 @@ void c_stack::route_add(s_ip_address destination, s_ip_address mask, s_ip_addres
 			goto found;
 		}
 	}
-	route = (s_route *)heap_allocate_zero(sizeof(s_route), '7TEN');
+	route = (s_route *)heap_allocate_zero(sizeof(s_route), k_route_tag);
 	if (route == 0)
 		return;
 	route->references = 1;
@@ -78,6 +70,7 @@ found:
 	route->destination = destination.value;
 	route->mask = mask.value;
 	route->gateway = gateway.value;
+	// put it into its place in the list
 	s_route *place;
 	for (place = (s_route *)routes.Flink; place != (s_route *)&routes; place = next)
 	{
@@ -118,7 +111,9 @@ void c_stack::route_remove_all()
 }
 
 // Adds a route for one address because the router `source` says that `gateway` is better for it. Only the router that we use for
-// the address can say so, and only for a router on our own network.
+// the address can say so, and only for a router on our own network. The reference that route_find gives is taken back if it is
+// not that router. As in the original the reference of route_find stays when route_redirect has added a new route, so that the
+// memory of the route used so far is not freed when that one is removed.
 // @retail 0x3d120e
 void c_stack::route_redirect(s_ip_address destination, s_ip_address source, s_ip_address gateway)
 {

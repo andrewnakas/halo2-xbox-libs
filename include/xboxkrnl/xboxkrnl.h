@@ -7,7 +7,8 @@
 
 /**
  * @file xboxkrnl.h
- * @brief The complete interface to the Xbox-Kernel.
+ * @brief The interface to the kernel of the Xbox: first the types and macros, then its functions and variables. The functions with
+ * FASTCALL stand together at the end.
  */
 
 #pragma once
@@ -15,10 +16,6 @@
 
 #include <xboxkrnl/xboxdef.h>
 #include <xboxkrnl/ntstatus.h>
-
-/* stop clang from crying */
-
-/* MSVC-compatibility for structure-packing */
 
 #if defined(__cplusplus)
 extern "C"
@@ -649,11 +646,12 @@ typedef struct _OBJECT_ATTRIBUTES
 /*
     VOID InitializeObjectAttributes (
         OUT POBJECT_ATTRIBUTES p,
-        IN PUNICODE_STRING n,
+        IN PANSI_STRING n,
         IN ULONG a,
         IN HANDLE r,
-        IN PSECURITY_DESCRIPTOR s
+        IN PSECURITY_DESCRIPTOR s    (ignored)
     );
+    Fills in p: n is the name of the object, a holds OBJ_ flags, r is the directory in which the name is looked up.
 */
 #define InitializeObjectAttributes(p, n, a, r, s) { \
     (p)->RootDirectory = r; \
@@ -1094,7 +1092,8 @@ typedef struct _SINGLE_LIST_ENTRY
 } SINGLE_LIST_ENTRY, *PSINGLE_LIST_ENTRY, SLIST_ENTRY, *PSLIST_ENTRY;
 
 /**
- * Serves as a header for a singly linked list. Initialized by ExInitializeSListHead
+ * Serves as a header for a singly linked list, for InterlockedPushEntrySList, InterlockedPopEntrySList and InterlockedFlushSList.
+ * The kernel has no function that initializes it: whoever uses it sets it to zero.
  */
 typedef struct _SLIST_HEADER
 {
@@ -1794,7 +1793,7 @@ extern XBAPI XBOX_KEY_DATA XboxEEPROMKey;
 extern XBAPI XBOX_KEY_DATA XboxAlternateSignatureKeys[];
 
 /**
- * Writes a number of USHORT values from the specified port address into a buffer.
+ * Writes a number of USHORT values from a buffer to the specified port address.
  * @param Port The memory mapped I/O address of the port. E.g., `(PUSHORT)0x0cf8` for port 0x0CF8.
  * @param Buffer Pointer to a buffer containing the values to be written.
  * @param Count Specifies the number of values to be written to the port.
@@ -1807,7 +1806,7 @@ XBAPI VOID NTAPI WRITE_PORT_BUFFER_USHORT
 );
 
 /**
- * Writes a number of ULONG values from the specified port address into a buffer.
+ * Writes a number of ULONG values from a buffer to the specified port address.
  * @param Port The memory mapped I/O address of the port. E.g., `(PULONG)0x0cf8` for port 0x0CF8.
  * @param Buffer Pointer to a buffer containing the values to be written.
  * @param Count Specifies the number of values to be written to the port.
@@ -1820,7 +1819,7 @@ XBAPI VOID NTAPI WRITE_PORT_BUFFER_ULONG
 );
 
 /**
- * Writes a number of UCHAR values from the specified port address into a buffer.
+ * Writes a number of UCHAR values from a buffer to the specified port address.
  * @param Port The memory mapped I/O address of the port. E.g., `(PUCHAR)0x0cf8` for port 0x0CF8.
  * @param Buffer Pointer to a buffer containing the values to be written.
  * @param Count Specifies the number of values to be written to the port.
@@ -2576,7 +2575,7 @@ XBAPI NTSTATUS NTAPI ObCreateObject
 );
 
 /**
- * yields execution of the current thread for one timeslice
+ * Yields execution of the current thread, if another one is ready to run; otherwise returns STATUS_NO_YIELD_PERFORMED.
  */
 XBAPI NTSTATUS NTAPI NtYieldExecution(void);
 
@@ -2608,9 +2607,9 @@ XBAPI NTSTATUS NTAPI NtWriteFile
  * Waits until the specified object attains a state of "signaled". Also see NtWaitForSingleObject.
  * @param Handle The handle to the wait object.
  * @param WaitMode Specifies the processor mode in which the wait is to occur.
- * @param Alertable Specifies whether an alert can be delivered when the object is waiting (watch out for the STATUS_ALERTED return value).
- * @param Timeout An optional (set to NULL when not used) pointer to an absolute or relative time over which the wait is to occur. If an explicit timeout value of zero is specified, then no wait occurs if the wait cannot be satisfied immediately.
- * @return The wait completion status. Can be STATUS_SUCCESS (specified object satisifed the wait), STATUS_TIMEOUT (a timeout occured), STATUS_ALERTED (the wait was aborted to deliver an alert to the current thread) or STATUS_USER_APC (the wait was aborted to deliver a user APC to the current thread).
+ * @param Alertable Specifies whether an alert can be delivered when the thread is waiting (watch out for the STATUS_ALERTED return value).
+ * @param Timeout Points to a time in units of 100 ns: a negative one counts from now, a positive one is a system time, and 0 only looks whether the wait is satisfied already. NULL waits forever.
+ * @return The wait completion status. Can be STATUS_SUCCESS (specified object satisfied the wait), STATUS_ABANDONED_WAIT_0 (the same, but the thread that owned the mutex has ended without releasing it), STATUS_TIMEOUT (a timeout occurred), STATUS_ALERTED (the wait was aborted to deliver an alert to the current thread) or STATUS_USER_APC (the wait was aborted to deliver a user APC to the current thread).
  */
 XBAPI NTSTATUS NTAPI NtWaitForSingleObjectEx
 (
@@ -2621,11 +2620,11 @@ XBAPI NTSTATUS NTAPI NtWaitForSingleObjectEx
 );
 
 /**
- * Waits until the specified object attains a state of "signaled". When used with a semaphore, the semaphore gets decremented and the threaad continues, or the thread waits until the semaphore-count becomes non-zero and then decrements the seamphore count and continues.
+ * Waits until the specified object attains a state of "signaled". When used with a semaphore, the thread waits until the count of the semaphore is not zero, decrements it and continues.
  * @param Handle The handle to the wait object.
- * @param Alertable Specifies whether an alert can be delivered when the object is waiting (watch out for the STATUS_ALERTED return value).
- * @param Timeout An optional (set to NULL when not used) pointer to an absolute or relative time over which the wait is to occur. If an explicit timeout value of zero is specified, then no wait occurs if the wait cannot be satisfied immediately.
- * @return The wait completion status. Can be STATUS_SUCCESS (specified object satisifed the wait), STATUS_TIMEOUT (a timeout occured), STATUS_ALERTED (the wait was aborted to deliver an alert to the current thread) or STATUS_USER_APC (the wait was aborted to deliver a user APC to the current thread).
+ * @param Alertable Specifies whether an alert can be delivered when the thread is waiting (watch out for the STATUS_ALERTED return value).
+ * @param Timeout Points to a time in units of 100 ns: a negative one counts from now, a positive one is a system time, and 0 only looks whether the wait is satisfied already. NULL waits forever.
+ * @return The wait completion status. Can be STATUS_SUCCESS (specified object satisfied the wait), STATUS_ABANDONED_WAIT_0 (the same, but the thread that owned the mutex has ended without releasing it), STATUS_TIMEOUT (a timeout occurred), STATUS_ALERTED (the wait was aborted to deliver an alert to the current thread) or STATUS_USER_APC (the wait was aborted to deliver a user APC to the current thread).
  */
 XBAPI NTSTATUS NTAPI NtWaitForSingleObject
 (
@@ -2640,9 +2639,9 @@ XBAPI NTSTATUS NTAPI NtWaitForSingleObject
  * @param Handles An array of handles to wait objects.
  * @param WaitType Specifies the type of wait to perform (WaitAll or WaitAny)
  * @param WaitMode Specifies the processor mode in which the wait is to occur.
- * @param Alertable Specifies whether an alert can be delivered when the object is waiting (watch out for the STATUS_ALERTED return value).
- * @param Timeout An optional (set to NULL when not used) pointer to an absolute or relative time over which the wait is to occur. If an explicit timeout value of zero is specified, then no wait occurs if the wait cannot be satisfied immediately.
- * @return The wait completion status. The index of the object in the array that satisfied the wait is returned. Can also be STATUS_TIMEOUT (a timeout occured), STATUS_ALERTED (the wait was aborted to deliver an alert to the current thread) or STATUS_USER_APC (the wait was aborted to deliver a user APC to the current thread).
+ * @param Alertable Specifies whether an alert can be delivered when the thread is waiting (watch out for the STATUS_ALERTED return value).
+ * @param Timeout Points to a time in units of 100 ns: a negative one counts from now, a positive one is a system time, and 0 only looks whether the wait is satisfied already. NULL waits forever.
+ * @return The wait completion status. The index of the object in the array that satisfied the wait is returned, or STATUS_ABANDONED_WAIT_0 plus its index if it is a mutex whose owner has ended without releasing it. Can also be STATUS_TIMEOUT (a timeout occurred), STATUS_ALERTED (the wait was aborted to deliver an alert to the current thread) or STATUS_USER_APC (the wait was aborted to deliver a user APC to the current thread).
  */
 XBAPI NTSTATUS NTAPI NtWaitForMultipleObjectsEx
 (
@@ -3094,9 +3093,9 @@ XBAPI NTSTATUS NTAPI NtCreateTimer
  * Create a semaphore object with the specified initial and maximum count.
  * @param SemaphoreHandle A pointer to a variable that receives the value of the semaphore object handle.
  * @param ObjectAttributes An optional pointer to a structure that specifies the object's attributes.
- * @param InitialCount The initial count for the semaphore, this value must be positive and less than or equal to the maximum count.
+ * @param InitialCount The initial count for the semaphore, this value must be between zero and the maximum count.
  * @param MaximumCount The maximum count for the semaphore, this value must be greater than zero.
- * @return STATUS_SUCCESS on success or error code.
+ * @return STATUS_SUCCESS for a new semaphore, STATUS_OBJECT_NAME_EXISTS if an existing one is opened, or an error code.
  */
 XBAPI NTSTATUS NTAPI NtCreateSemaphore
 (
@@ -3107,7 +3106,7 @@ XBAPI NTSTATUS NTAPI NtCreateSemaphore
 );
 
 /**
- * Creates a mutant object (mutex), sets its initial count to one (which means "signaled"), and opens a handle to the object.
+ * Creates a mutant object (mutex) and opens a handle to it. The new mutex is signaled unless InitialOwner is TRUE.
  * @param MutantHandle A pointer to a variable that receives the mutant object handle.
  * @param ObjectAttributes A pointer to a OBJECT_ATTRIBUTES-structure that specifies object attributes.
  * @param InitialOwner A boolean value that specifies whether the creator of the mutant object wants immediate ownership.
@@ -3142,7 +3141,7 @@ XBAPI NTSTATUS NTAPI NtCreateFile
 );
 
 
-/* values for CreateDisposition */
+/* values of Win32 for CreateFile; CreateDisposition has numbers of its own, FILE_SUPERSEDE to FILE_OVERWRITE_IF below */
 /*
 #define CREATE_NEW 1
 #define CREATE_ALWAYS 2
@@ -3230,7 +3229,7 @@ XBAPI NTSTATUS NTAPI NtCreateFile
 #define FILE_OVERWRITE_IF 0x00000005
 #define FILE_MAXIMUM_DISPOSITION 0x00000005
 
-/* values of the IoStatusBlock */
+/* what NtCreateFile puts into the Information of its IoStatusBlock */
 #define FILE_SUPERSEDED 0x00000000
 #define FILE_OPENED 0x00000001
 #define FILE_CREATED 0x00000002
@@ -3284,7 +3283,7 @@ XBAPI NTSTATUS NTAPI NtCreateDirectoryObject
 /**
  * Closes an object handle.
  * @param Handle Handle to an object
- * @return STATE_SUCCESS on success, error code (e.g. STATUS_INVALID_HANDLE, STATUS_HANDLE_NOT_CLOSABLE) otherwise
+ * @return STATUS_SUCCESS on success, error code (e.g. STATUS_INVALID_HANDLE, STATUS_HANDLE_NOT_CLOSABLE) otherwise
  */
 XBAPI NTSTATUS NTAPI NtClose
 (
@@ -3292,9 +3291,9 @@ XBAPI NTSTATUS NTAPI NtClose
 );
 
 /**
- * Resets an even object to the non-signaled state.
+ * Resets an event object to the non-signaled state.
  * @param EventHandle A HANDLE to the event object that is to be reset.
- * @return STATE_SUCCESS on success, an NTSTATUS error code otherwise.
+ * @return STATUS_SUCCESS on success, an NTSTATUS error code otherwise.
  */
 XBAPI NTSTATUS NTAPI NtClearEvent
 (
@@ -3317,7 +3316,8 @@ XBAPI NTSTATUS NTAPI NtAllocateVirtualMemory
 );
 
 /**
- * Flags for NtAllocateVirtualMemory
+ * Flags for virtual memory: PAGE_ for the Protect of NtAllocateVirtualMemory, MEM_ for its AllocationType, MEM_DECOMMIT and
+ * MEM_RELEASE for the FreeType of NtFreeVirtualMemory, and MEM_FREE for the State that NtQueryVirtualMemory gives
  */
 #define PAGE_NOACCESS 0x01
 #define PAGE_READONLY 0x02
@@ -3409,7 +3409,7 @@ XBAPI VOID NTAPI MmLockUnlockBufferPages
 /**
  * Checks whether a page fault would occur for a read operation on a specified address.
  * @param VirtualAddress The virtual address to be checked.
- * @return TRUE if a page fault would occur, FALSE if not.
+ * @return TRUE if no page fault would occur, FALSE if one would.
  */
 XBAPI BOOLEAN NTAPI MmIsAddressValid
 (
@@ -3649,6 +3649,7 @@ XBAPI LONG NTAPI KeResetEvent
 /**
  * Removes a DPC object from the deferred procedure call queue
  * @param Dpc A pointer to the DPC object
+ * @return TRUE if it was in the queue, FALSE if not
  **/
 XBAPI BOOLEAN NTAPI KeRemoveQueueDpc
 (
@@ -3850,7 +3851,7 @@ XBAPI VOID NTAPI KeInitializeApc
 
 /**
  * Returns a pointer to the thread object belonging to the current thread.
- * @return A pointer to an opaque thread object.
+ * @return A pointer to its KTHREAD.
  */
 XBAPI PKTHREAD NTAPI KeGetCurrentThread(void);
 
@@ -4254,7 +4255,7 @@ extern XBAPI OBJECT_TYPE ExSemaphoreObjectType;
 #define REG_DWORD_BIG_ENDIAN 5
 #define REG_MULTI_SZ 7
 
-/* Offsets for ExSaveNonVolatileSetting / ExQueryNonVolatileSetting */
+/* Numbers of the settings for ExSaveNonVolatileSetting / ExQueryNonVolatileSetting */
 #define XC_TIMEZONE_BIAS                  0x0000
 #define XC_TZ_STD_NAME                    0x0001
 #define XC_TZ_STD_DATE                    0x0002
@@ -4365,7 +4366,7 @@ extern XBAPI OBJECT_TYPE ExEventObjectType;
 /**
  * Allocates pool memory and returns a pointer to the allocated block.
  * @param NumberOfBytes The number of bytes to allocate.
- * @param Tag The pool tag to use for the allocated memory. Specify the pool tag as a character literal of up to four characters delimited by single quotation marks (for example, 'Tag1'). The string is usually specified in reverse order (for example, '1gaT'). Each ASCII character in the tag must be a value in the range 0x20 (space) to 0x126 (tilde). Each allocation code path should use a unique pool tag to help debuggers and verifiers identify the code path.
+ * @param Tag The pool tag to use for the allocated memory. Specify the pool tag as a character literal of up to four characters delimited by single quotation marks (for example, 'Tag1'). The string is usually specified in reverse order (for example, '1gaT'). Each ASCII character in the tag must be a value in the range 0x20 (space) to 0x7E (tilde). Each allocation code path should use a unique pool tag to help debuggers and verifiers identify the code path.
  * @return NULL if there is insufficient memory in the free pool to satisfy the request. Otherwise, the routine returns a pointer to the allocated memory.
  */
 XBAPI PVOID NTAPI ExAllocatePoolWithTag
@@ -4402,8 +4403,8 @@ XBAPI VOID NTAPI DbgUnLoadImageSymbols
 );
 
 /**
- * WARNING: This function crashes my XBox, so probably don't use.
  * Displays a prompt-string on the debugging console, then reads a line of text from the debugging console.
+ * WARNING: This function is reported to crash the console, so better do not use it.
  * @param Prompt The string that gets output on the debugging console.
  * @param Response Specifies where to store the response string read from the debugging console.
  * @param MaximumResponseLength Maximum number of characters that fit into the response-buffer.
@@ -4645,7 +4646,7 @@ XBAPI PLIST_ENTRY FASTCALL ExfInterlockedInsertHeadList
  * @param Destination A pointer to an integer that will be compared and possibly replaced.
  * @param Exchange A pointer to an integer that will replace the one at Destination if the comparison results in equality.
  * @param Comparand A pointer to an integer with which the value at Destination will be compared.
- * @return The inital value of the variable at Destination when the call occured.
+ * @return The initial value of the variable at Destination when the call occurred.
  */
 XBAPI LONGLONG FASTCALL ExInterlockedCompareExchange64
 (

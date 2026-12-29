@@ -59,24 +59,24 @@ dword __stdcall c_buffer::release()
 HRESULT __stdcall c_buffer::set_data(void *data, dword size)
 {
 	HRESULT result = 0;
-	long any = data || size;
+	long has_new_data = data || size;
 	c_library_lock lock;
 	if (g_sound_shut_down)
 		return E_FAIL;
 	if (data != buffer_settings->data || size != buffer_settings->size)
 	{
-		result = hardware->release_data(any);
+		result = hardware->release_data(has_new_data);
 		if (SUCCEEDED(result))
 			result = buffer_settings->set_data(data, size);
-		if (SUCCEEDED(result) && any)
+		if (SUCCEEDED(result) && has_new_data)
 			result = hardware->data_changed();
 	}
 	return result;
 }
 
-// Plays the buffer; `flags` holds PLAY_ bits. A buffer that was stopped goes on where it was, unless k_play_from_start is set.
-// Fails if too few processor voices or pages are free, or if the group with which it is to start is too large. The first two
-// parameters are not used.
+// Plays the buffer; `flags` holds k_play_ bits, which do not count for a buffer that reads a mix bin. A buffer that was stopped goes
+// on where it was, unless k_play_from_start is set or it has to wait, as with k_play_with_group. Fails if too few processor voices
+// or pages are free, or if the group with which it is to start is too large. The first two parameters are not used.
 // @retail 0x37a7df
 HRESULT __stdcall c_buffer::play(dword unused, dword unused_2, dword flags)
 {
@@ -86,7 +86,7 @@ HRESULT __stdcall c_buffer::play(dword unused, dword unused_2, dword flags)
 	return hardware->play(flags);
 }
 
-// Stops at once. The buffer keeps its position for the next start.
+// Stops the buffer at once. It keeps its position for the next start, unless it reads a mix bin.
 // @retail 0x37a830
 HRESULT __stdcall c_buffer::stop()
 {
@@ -96,7 +96,7 @@ HRESULT __stdcall c_buffer::stop()
 	return hardware->stop(0);
 }
 
-// Stops at a time, in the way that the STOP_ bits say; at once if the time is 0 or has passed. The time is a system time in units
+// Stops at a time, in the way that the k_stop_ bits say; at once if the time is 0 or has passed. The time is a system time in units
 // of 100 ns; a negative one counts from now.
 // @retail 0x37a87f
 HRESULT __stdcall c_buffer::stop_at(qword time, dword flags)
@@ -107,8 +107,8 @@ HRESULT __stdcall c_buffer::stop_at(qword time, dword flags)
 	return hardware->stop_at(time, flags);
 }
 
-// Pauses the buffer or lets it go on; `mode` is a PAUSE_ number. Fails for _pause_before_start, which is for streams only, and if
-// the group with which the buffer is to start is too large; in the second case it pauses all the same. For a buffer that does not
+// Pauses the buffer or lets it go on; `mode` is an e_pause. Fails for _pause_before_start, which is for streams only, and if
+// the group with which the buffer is to start is too large; in the second case it pauses anyway. For a buffer that does not
 // play it does nothing and returns `mode` itself.
 // @retail 0x37a8d8
 HRESULT __stdcall c_buffer::pause(dword mode)
@@ -119,7 +119,7 @@ HRESULT __stdcall c_buffer::pause(dword mode)
 	return hardware->pause(mode);
 }
 
-// Tells what the buffer does at the moment, as BUFFER_ bits.
+// Gets what the buffer does at the moment, as k_buffer_ bits.
 // @retail 0x37a929
 HRESULT __stdcall c_buffer::get_status(dword *status)
 {
@@ -129,8 +129,9 @@ HRESULT __stdcall c_buffer::get_status(dword *status)
 	return hardware->get_status(status);
 }
 
-// Tells where the buffer plays, and from where on the title may write new samples; both in bytes. Either pointer may be null. If
-// the buffer does not play both are the place where it will go on.
+// Gets where the buffer plays, and from where on the title may write new samples; both in bytes. Either pointer may be null. If
+// the buffer does not play both are the place where it will go on. With a loop that does not begin at 0 the second can be wrong: see
+// c_hardware_buffer::get_position.
 // @retail 0x37a97a
 HRESULT __stdcall c_buffer::get_play_position(dword *play, dword *write)
 {
@@ -140,7 +141,8 @@ HRESULT __stdcall c_buffer::get_play_position(dword *play, dword *write)
 	return hardware->get_position(play, write);
 }
 
-// Lets the buffer go on at another place, given in bytes. A stopped buffer begins there when it is started again.
+// Lets the buffer go on at another place, given in bytes. A stopped buffer begins there when it is started again. One that loops leaves
+// its loop first if the place is the end of the loop or lies after it; if that fails, so does this.
 // @retail 0x37aab1
 HRESULT __stdcall c_buffer::set_play_position(dword position)
 {
@@ -150,10 +152,10 @@ HRESULT __stdcall c_buffer::set_play_position(dword position)
 	return hardware->set_position(position);
 }
 
-// Tells where to write `size` bytes from `offset` on. Behind its end the buffer goes on at its beginning, so that may be two
+// Gets where to write `size` bytes from `offset` on. After its end the buffer goes on at its beginning, so that may be two
 // pieces. The second one is only given if neither `second` nor `second_size` is null; it is null and 0 if one piece is enough.
-// DSBLOCK_FROMWRITECURSOR takes the place from which on the title may write, not `offset`, and DSBLOCK_ENTIREBUFFER takes the
-// size of the buffer, not `size`. Nothing is locked: the buffer plays on.
+// DSBLOCK_FROMWRITECURSOR takes the second position of get_play_position, not `offset`, and DSBLOCK_ENTIREBUFFER takes the size of
+// the buffer, not `size`. The memory is not locked: the buffer plays on.
 // @retail 0x37a9cf
 HRESULT __stdcall c_buffer::lock(dword offset, dword size, void **first, dword *first_size, void **second, dword *second_size, dword flags)
 {
@@ -245,7 +247,8 @@ HRESULT __stdcall c_buffer::set_mixbins(const s_mixbins *mixbins)
 	return c_voice::set_mixbins(mixbins);
 }
 
-// Reads the volumes and the pitch that the processor uses at the moment. Fails if the buffer has no processor voices.
+// Reads the volumes and the pitch that the processor uses at the moment for the first of the buffer's processor voices. Fails if the buffer has no
+// processor voices.
 // @retail 0x37b2d0
 HRESULT __stdcall c_buffer::get_levels(s_voice_levels *levels)
 {
@@ -257,7 +260,7 @@ HRESULT __stdcall c_buffer::get_levels(s_voice_levels *levels)
 
 // Sets where the buffer is, in units of the title's space. This function and those below need a buffer with k_voice_3d. With
 // k_ds3d_deferred in `deferred` the change is only marked: it takes effect with c_device::commit_deferred_settings, with the next
-// change of this buffer without that flag, or when the buffer starts.
+// change by one of these functions without that flag, or when the buffer starts.
 // @retail 0x37c3bf
 HRESULT __stdcall c_buffer::set_3d_position(float x, float y, float z, dword deferred)
 {

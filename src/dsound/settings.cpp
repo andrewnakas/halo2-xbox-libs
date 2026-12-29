@@ -3,28 +3,29 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 #include "layout_checks.h"
+#include "guid.h"
 
-extern "C" dword __stdcall XGetAudioFlags();
+extern "C" dword __stdcall XGetAudioFlags();    // src/libcmt/audio_flags.cpp
 
-extern s_mixbins g_space_voice_mixbins;   // for voices placed in space
-extern s_mixbins g_no_mixbins;            // none
-extern s_mixbins *g_usual_mixbins[];      // by the number of channels / 2
+// The mix bins that a voice goes to if the title does not choose any, all at full volume.
+extern s_mixbins g_space_voice_mixbins;   // for voices in space and all others with k_voice_first_64
+extern s_mixbins g_no_mixbins;            // none, for a voice that plays into another buffer
+extern s_mixbins *g_usual_mixbins[4];     // for the others, by the number of channels / 2
 
 dword __stdcall format_from_wave(s_voice_format *out, const s_wave_format *format);
 
-extern const s_listener_values g_default_listener;
-extern const s_reverb_values g_default_reverb;
-extern const s_voice_3d_values g_default_voice_3d;
+// The values that the reverb and a voice in space have until the title sets others; those of the listener are in g_default_listener.
+extern const s_reverb_values g_default_reverb;      // the room that the public specification of this reverb (I3DL2) calls generic
+extern const s_sized_voice_3d_values g_default_voice_3d;
 extern const s_voice_reverb_values g_default_voice_reverb;
-extern const s_wave_format g_mixing_format;   // of buffers that play a mix bin instead of samples
+extern const s_wave_format g_mixing_format;   // of buffers that play a mix bin instead of samples: one channel, samples of 24 bits in four bytes
 
-// Where the center speaker stands in the mix bins of a voice in space, if the title wants one: behind the four other speakers.
+// Where the center speaker is in the mix bins of a voice in space, if the title wants one: after the four other speakers.
 #define k_center_place 4
 
-struct s_guid { dword data[4]; };
-CHECK_SIZE(s_guid, 0x10);
 struct s_wave_format_extensible { s_wave_format format; s_guid kind; };
 CHECK_SIZE(s_wave_format_extensible, 0x28);
+// the GUIDs that Windows has for the WAVE_FORMAT_ numbers
 extern const s_guid g_pcm_guid;     // plain samples
 extern const s_guid g_adpcm_guid;   // compressed
 
@@ -42,11 +43,11 @@ static dword __fastcall lowest_set_bit(dword mask)
 // @retail 0x37cc6a
 c_device_settings::c_device_settings()
 {
-	listener.values = g_default_listener;
+	listener.values = g_default_listener.values;
 	listener.dirty = k_changed_listener;
 	reverb.dirty = k_changed_reverb;
 	reverb.values = g_default_reverb;
-	listener.dirty = k_changed_listener;     // these two are set once more, as in the executable
+	listener.dirty = k_changed_listener;     // these two are set a second time, without effect
 	reverb.dirty = k_changed_reverb;
 	dword configuration = g_forced_speaker_configuration;
 	if ((configuration & k_speakers_kind) > k_speakers_surround || (configuration & ~k_speakers_valid))
@@ -58,14 +59,14 @@ c_device_settings::c_device_settings()
 	set_effect_map(0);
 }
 
-// Notes which effects have a purpose for the library; without a map, none.
+// Notes which of the title's effects is the listener's reverb; without a map none is.
 // @retail 0x37a110
 void c_device_settings::set_effect_map(const s_effect_map *map)
 {
 	if (map)
 		effect_map = *map;
 	else
-		memset(&effect_map, -1, sizeof(effect_map));
+		memset(&effect_map, -1, sizeof(effect_map));      // all k_effect_none
 }
 
 // Takes over flags, format and mix bins, and sets all else to its first value. A voice in space (k_voice_3d) gets its values and a
@@ -83,11 +84,11 @@ HRESULT c_voice_settings::open_voice(dword in_flags, const s_wave_format *in_for
 		headroom = 600;               // six decibels
 	if (flags & k_voice_3d)
 	{
-		voice_3d = (s_voice_space *)sound_allocate(data_tag, sizeof(s_voice_space), 1);
+		voice_3d = (s_voice_space *)sound_allocate(k_data_tag, sizeof(s_voice_space), 1);
 		result = HRESULT_FROM_POINTER(voice_3d);
 		if (SUCCEEDED(result))
 		{
-			voice_3d->values = g_default_voice_3d;
+			voice_3d->values = g_default_voice_3d.values;
 			voice_3d->reverb.values = g_default_voice_reverb;
 			voice_3d->dirty = k_changed_voice;
 			voice_3d->reverb.dirty = k_changed_voice_reverb;
@@ -95,7 +96,7 @@ HRESULT c_voice_settings::open_voice(dword in_flags, const s_wave_format *in_for
 	}
 	if (SUCCEEDED(result) && (flags & (k_voice_3d | k_voice_wants_result)))
 	{
-		result_3d = (s_voice_3d_result *)sound_allocate(data_tag, sizeof(s_voice_3d_result), 1);
+		result_3d = (s_voice_3d_result *)sound_allocate(k_data_tag, sizeof(s_voice_3d_result), 1);
 		result = HRESULT_FROM_POINTER(result_3d);
 		flags |= k_voice_has_result;
 	}
@@ -126,8 +127,8 @@ void c_voice_settings::set_mixbin_volumes(const s_mixbins *in)
 		volumes[in->entries[i].mixbin] = in->entries[i].volume;
 }
 
-// Adds a mix bin to the list until it stands there once for each channel. A voice has eight places: if they do not suffice, the
-// last entries make room.
+// Adds a mix bin to the list until it is there once for each channel. A voice has eight places: if they do not suffice, the last
+// entries make room, though this mix bin may be among them; then it is there less often in the end.
 // @retail 0x37a500
 void c_voice_settings::fill_mixbins(dword mixbin)
 {
@@ -147,7 +148,7 @@ void c_voice_settings::fill_mixbins(dword mixbin)
 }
 
 // Sets the mix bins that the channels go to, with their volumes; without a list the usual ones for this kind of voice. If the
-// voice plays into a buffer that others can play into, the mix bin of that is added. Worded for the compiler: it has to stand in
+// voice plays into a buffer that others can play into, the mix bin of that is added. Worded for the compiler: it has to be in
 // front of set_format, whose code comes out differently if the compiler has not seen it.
 // @retail 0x37bc89
 void c_voice_settings::set_mixbins(const s_mixbins *in)
@@ -187,12 +188,12 @@ void c_voice_settings::set_mixbins(const s_mixbins *in)
 	}
 }
 
-// Takes over a format and the pitch for its sample rate. If the format names its speakers and `take_speakers` is set, the
-// channels go to these, but not those of a voice in the first 64 (k_voice_first_64). True if they do.
+// Takes over a format and the pitch for its sample rate. If the format names its speakers and `take_speakers` is set, the channels
+// go to these, but not those of a voice in the first 64 (k_voice_first_64). Returns true if the mix bins were set for that.
 // @retail 0x37c825
 long c_voice_settings::set_format(const s_wave_format *in, long take_speakers)
 {
-	long done = 0;
+	long set_speakers = 0;
 	dword mask = format_from_wave(&format, in);
 	if (mask && !(flags & k_voice_first_64) && take_speakers)
 	{
@@ -208,10 +209,10 @@ long c_voice_settings::set_format(const s_wave_format *in, long take_speakers)
 			bins.count++;
 		}
 		set_mixbins(&bins);
-		done = 1;
+		set_speakers = 1;
 	}
 	pitch = rate_to_pitch(format.rate);
-	return done;
+	return set_speakers;
 }
 
 // Sets the buffer that the voice plays into, null for none. If others can play into it (k_voice_is_output), all channels go to the
@@ -225,6 +226,7 @@ void c_voice_settings::set_output(c_buffer *new_output)
 	{
 		if (output->buffer_settings->flags & k_voice_is_output)
 		{
+			// all mix bins but that of the old buffer
 			dword mixbin = output->buffer_settings->input_mixbin;
 			byte kept[k_mixbins_per_voice];
 			dword count = 0;
@@ -282,7 +284,7 @@ c_buffer_settings::~c_buffer_settings()
 HRESULT c_buffer_settings::set_data(void *in, dword in_size)
 {
 	HRESULT result = 0;
-	if (flags & k_voice_data_of_title)
+	if (flags & k_voice_borrows_data)
 		data = 0;
 	else
 		FREE(data);
@@ -291,13 +293,13 @@ HRESULT c_buffer_settings::set_data(void *in, dword in_size)
 	{
 		if (in)
 		{
-			flags |= k_voice_data_of_title;
+			flags |= k_voice_borrows_data;
 			data = in;
 		}
 		else
 		{
-			flags &= ~k_voice_data_of_title;
-			data = sound_allocate(data_tag, size, 0);
+			flags &= ~k_voice_borrows_data;
+			data = sound_allocate(k_data_tag, size, 0);
 			result = HRESULT_FROM_POINTER(data);
 		}
 	}
@@ -327,11 +329,12 @@ HRESULT c_buffer_settings::set_position_events(dword count, const s_position_eve
 	if (count)
 	{
 		dword size = count * sizeof(s_position_event);
-		position_events = (s_position_event *)sound_allocate(data_tag, size, 0);
+		position_events = (s_position_event *)sound_allocate(k_data_tag, size, 0);
 		result = HRESULT_FROM_POINTER(position_events);
 		if (SUCCEEDED(result))
 		{
 			memcpy(position_events, in, size);
+			// sorts them: two neighbors in the wrong order change places, and it begins again at the first one
 			while (i < position_event_count - 1)
 			{
 				if (position_events[i].position > position_events[i + 1].position)
@@ -386,7 +389,7 @@ void __stdcall format_from_adpcm(s_voice_format *out, const s_wave_format *forma
 }
 
 // Takes over a format that names its kind by a GUID. Returns the mask of its speakers. Of a kind that is neither plain samples nor
-// compressed nothing is taken over.
+// compressed nothing is copied.
 // @retail 0x37da3e
 dword __stdcall format_from_extensible(s_voice_format *out, const s_wave_format *format)
 {
@@ -399,7 +402,7 @@ dword __stdcall format_from_extensible(s_voice_format *out, const s_wave_format 
 }
 
 // Takes over the public wave format. Returns the mask of its speakers, 0 if the format has none. Of a format with another tag
-// nothing is taken over.
+// nothing is copied.
 // @retail 0x37da87
 dword __stdcall format_from_wave(s_voice_format *out, const s_wave_format *format)
 {

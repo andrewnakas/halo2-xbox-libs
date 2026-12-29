@@ -18,7 +18,7 @@ long __stdcall network_configure(const s_settings *settings, dword start_flags)
 	return g_network_stack->call_configure(settings, start_flags);
 }
 
-// Tells what is known about the connection: address, routers, name servers, errors.
+// Gets what is known about the connection: address, routers, name servers, errors.
 // @retail 0x3cd0b5
 long __stdcall network_get_state(s_network_state *state)
 {
@@ -75,9 +75,9 @@ long __stdcall network_address_for_direct_server(const s_console_address *server
 
 // Takes the id of the machine out of a console's address; an error if the address has no online part.
 // @retail 0x3cd11a
-long __stdcall network_get_machine_id(const s_console_address *console, s_block8 *out)
+long __stdcall network_get_machine_id(const s_console_address *console, void *out)
 {
-	return g_network_stack->call_get_machine_id(console, out);
+	return g_network_stack->call_get_machine_id(console, (s_block8 *)out);
 }
 
 // Starts to ask the name servers for the addresses of a name. The result in `out` fills itself; `event`, which may be 0, is set
@@ -101,21 +101,24 @@ long __stdcall network_free_lookup(const s_lookup_result *result)
 // Lets this console answer the probes for a key, changes how it does so and with what data, or stops that: `flags` (k_listen_...)
 // say which.
 // @retail 0x3cd147
-long __stdcall network_listen(const s_block8 *key_id, const void *data, dword data_size, dword bits, dword flags)
+long __stdcall network_listen(const s_block8 *key_id, const void *data, dword data_size, dword bits_per_second, dword flags)
 {
-	return g_network_stack->call_listen(key_id, data, data_size, bits, flags);
+	return g_network_stack->call_listen(key_id, data, data_size, bits_per_second, flags);
 }
 
-// Starts to measure the way to several consoles and servers: the time there and back, and the rate in both directions. The
-// results in `out` fill themselves.
+// Starts to measure the way to several consoles and servers: the time there and back, and the rate in both directions. `answers`
+// is how many answered pairs of probes are wanted from each, k_most_answers at the most, 0 if only the data of the listeners is
+// wanted; one that does not answer enough is finished with fewer. `bits_per_second` is the rate for sending, 0 for the usual one.
+// The results in `out` fill themselves.
 // @retail 0x3cd156
 long __stdcall network_start_probe(dword console_count, const s_console_address **consoles, const s_block8 **key_ids, const void **keys,
-	dword service_count, const s_ip_address *addresses, const dword *services, dword answers, dword bits, dword flags, HANDLE event, s_probe_results **out)
+	dword service_count, const s_ip_address *addresses, const dword *services, dword answers, dword bits_per_second, dword flags,
+	HANDLE event, s_probe_results **out)
 {
 	c_stack *stack = g_network_stack;
 	if (stack == 0)
 		return WSANOTINITIALISED;
-	return stack->start_probe(console_count, consoles, key_ids, keys, service_count, addresses, services, answers, bits, flags, event, out);
+	return stack->start_probe(console_count, consoles, key_ids, keys, service_count, addresses, services, answers, bits_per_second, flags, event, out);
 }
 
 // Frees the results of network_start_probe, also while they are still being measured.
@@ -135,12 +138,12 @@ dword __stdcall network_get_own_address(s_console_address *out)
 
 // Gives the made-up address for a server of the online service.
 // @retail 0x3cd316
-long __stdcall network_address_for_server(s_ip_address address, dword service_id, dword *out)
+long __stdcall network_address_for_server(dword address, dword service_id, dword *out)
 {
 	c_stack *stack = g_network_stack;
 	if (stack == 0)
 		return WSANOTINITIALISED;
-	return stack->address_for_server(address, service_id, out);
+	return stack->address_for_server(*(const s_ip_address *)&address, service_id, out);
 }
 
 // Gives the console, and the id of the key, behind a made-up address.
@@ -182,7 +185,7 @@ long __stdcall network_probe_online_service(long unused, HANDLE event, s_probe_r
 	return g_network_stack->probe_online_service(unused, event, out);
 }
 
-// ---- behind the entries: each of these methods calls the one without `call_` in its name, or fails if there is no stack
+// ---- what the entries call: each of these methods calls the one without `call_` in its name, or fails if there is no stack
 
 // Makes a new random key for the local network, with its id.
 // @retail 0x3ccfe0
@@ -230,7 +233,7 @@ long c_stack::call_get_machine_id(const s_console_address *console, s_block8 *ou
 	return get_machine_id(console, out);
 }
 
-// Gives the address of this console. k_own_no_address without a stack.
+// Gives the address of this console. Returns k_own_no_address without a stack.
 // @retail 0x3cd041
 dword c_stack::call_get_own_address(s_console_address *out)
 {
@@ -250,11 +253,11 @@ long c_stack::call_free_lookup(const s_lookup_result *result)
 
 // Makes, changes or stops the listener of a key, as `flags` (k_listen_...) say.
 // @retail 0x3cd061
-long c_stack::call_listen(const s_block8 *key_id, const void *data, dword data_size, dword bits, dword flags)
+long c_stack::call_listen(const s_block8 *key_id, const void *data, dword data_size, dword bits_per_second, dword flags)
 {
 	if (this == 0)
 		return WSANOTINITIALISED;
-	return listen(key_id, data, data_size, bits, flags);
+	return listen(key_id, data, data_size, bits_per_second, flags);
 }
 
 // Frees a set of probes by its results.
@@ -266,7 +269,7 @@ long c_stack::call_free_probe(const s_probe_results *results)
 	return free_probe(results);
 }
 
-// Takes new settings and begins the search for an address anew.
+// Takes new settings and starts the search for an address over.
 // @retail 0x3cd088
 long c_stack::call_configure(const s_settings *settings, dword start_flags)
 {
@@ -275,7 +278,7 @@ long c_stack::call_configure(const s_settings *settings, dword start_flags)
 	return configure(settings, start_flags);
 }
 
-// Tells what the search for an address has found so far.
+// Gets what the search for an address has found so far.
 // @retail 0x3cd099
 long c_stack::call_get_state(s_network_state *state)
 {
@@ -311,7 +314,7 @@ long c_stack::call_get_channel_state(dword address)
 	return get_channel_state(address);
 }
 
-// Starts the probes for the service k_service_online: 24 answers are wanted, and each packet of every second pair is 1 KB larger.
+// Starts the probes for the service k_service_presence: 24 answers are wanted, and each packet of every second pair is 1 KB larger.
 // Returns WSAEACCES if the online library does not have the address of the service.
 // @retail 0x3cd2a6
 long c_stack::probe_online_service(long, HANDLE event, s_probe_results **out)
@@ -319,8 +322,8 @@ long c_stack::probe_online_service(long, HANDLE event, s_probe_results **out)
 	if (this == 0)
 		return WSANOTINITIALISED;
 	long error = WSAEACCES;
-	dword service = k_service_online;
-	dword address = client != 0 ? client->network_get_service_address(k_service_online) : 0;
+	dword service = k_service_presence;
+	dword address = client != 0 ? client->network_get_service_address(k_service_presence) : 0;
 	dword addresses[1];
 	addresses[0] = address;
 	if (address != 0)
@@ -345,8 +348,8 @@ long c_client::network_change_users(const qword *ids)
 	return g_network_stack->change_users(ids);
 }
 
-// Returns the first dword behind the header of the notice at place 0; its bits tell which lists of the online service have
-// changed for the user. 0 if there is no such user.
+// Returns the first dword after the header of the notice at place 0; its bits tell which lists of the online service have
+// changed for the user. Returns 0 if `user` is not below k_user_count.
 // @retail 0x3cf929
 dword c_client::network_get_first_notice(dword user)
 {
@@ -354,7 +357,7 @@ dword c_client::network_get_first_notice(dword user)
 }
 
 // Copies the newest notices of a user into a list of `count` dwords; each header in it says which notice is wanted. False only if
-// there is no such user.
+// `user` is not below k_user_count: how far the list was filled is not told.
 // @retail 0x3cf934
 long c_client::network_read_notices(dword user, dword *notices, dword count)
 {
@@ -362,14 +365,15 @@ long c_client::network_read_notices(dword user, dword *notices, dword count)
 }
 
 // Takes over the notices of a user, `count` dwords, that are newer than the known ones, and sets the events that wait for them.
-// False only if there is no such user.
+// False only if `user` is not below k_user_count, not if there was nothing new.
 // @retail 0x3cf93f
 long c_client::network_store_notices(dword user, const dword *notices, dword count)
 {
 	return g_network_stack->store_notices(user, notices, count);
 }
 
-// Lets an event be set when a user gets a new notice. Returns its number, 1 to 3, or 0 if there is no such user or no room.
+// Lets an event be set when a user gets a new notice. Returns its number, 1 to 3, or 0 if `user` is not below k_user_count or has
+// three events already. A handle that is no event gets a number, too.
 // @retail 0x3cf94a
 long c_client::network_add_notice_event(dword user, HANDLE event)
 {
@@ -383,16 +387,17 @@ long c_client::network_remove_notice_event(dword user, dword number)
 	return g_network_stack->remove_notice_event(user, number);
 }
 
-// Sets what the online service tells others about the user with this number (0 to 3): state, session and some data. It goes to
-// the server with the next keep-alive message, or at once if `now` is set and the logon is done. False if the number or the size
-// of the data is too large.
+// Sets what the online service tells others about the user with this number (0 to 3): state, session and some data. What has changed
+// goes to the server with the next keep-alive message, or, if `now` is set and the logon at a server is done, at once. False if the
+// number or the size of the data is too large.
 // @retail 0x3cf960
-long c_client::network_set_presence(dword user, dword state, const s_block8 *session_id, dword size, const void *data, long now)
+long c_client::network_set_presence(dword user, dword state, const qword *session_id, dword size, const void *data, long now)
 {
-	return g_network_stack->set_presence(user, state, session_id, size, data, now);
+	return g_network_stack->set_presence(user, state, (const s_block8 *)session_id, size, data, now);
 }
 
-// Limits how many bits a second go out through the online channels; `seconds` is how long a packet may have to wait for its turn.
+// Limits how many bits a second go out through the online channels (0 = no limit). A packet that would be through at this rate only
+// in `seconds` or later is dropped, see set_send_rate.
 // @retail 0x3cf96f
 void c_client::network_set_send_rate(dword rate, dword seconds)
 {
@@ -437,16 +442,16 @@ dword c_client::network_most_channel_data()
 // Begins the logon at the server with this made-up address; `event` is set at each step, then network_poll_logon has to be
 // called.
 // @retail 0x3cfbc6
-void c_client::network_log_on(dword address, const s_block8 *user_ids, HANDLE event)
+void c_client::network_log_on(dword address, const qword *user_ids, HANDLE event)
 {
-	g_network_stack->log_on(address, user_ids, event);
+	g_network_stack->log_on(address, (const s_block8 *)user_ids, event);
 }
 
-// Tests what the router does with the port of this console, with the help of a second server at the made-up address `address`,
-// whose channel is closed afterwards if `close` is set. Returns k_router_..., and has to be called again as long as that is
-// k_router_unknown.
+// Tests what the router does with the port of this console, with the help of a second server at the made-up address `address`.
+// Returns k_router_..., and has to be called again as long as that is k_router_unknown. With `close` the channel to the second server
+// is closed at the end, but not always one that was open before, see test_router.
 // @retail 0x3cfbd1
-long c_client::network_test_router(dword address, long close)
+dword c_client::network_test_router(dword address, dword close)
 {
 	return g_network_stack->test_router(address, close);
 }
@@ -459,6 +464,6 @@ dword c_client::network_poll_logon(byte *own_id, dword *reason)
 	dword changed = 0;
 	dword result = g_network_stack->poll_logon(own_id, &changed, reason);
 	if (changed)
-		save_connection(1, 0);
+		save_connection(1, 0);    // in any case, with the PPP session
 	return result;
 }

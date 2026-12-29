@@ -1,22 +1,35 @@
 // The base library: what the title and its libraries call instead of Windows. Most functions have the names of Win32 and do what its
 // public documentation says; the comments tell what is different here. A title starts in startup.cpp (mainCRTStartup), and most of the
 // rest is a thin layer over the kernel: begin with CreateFileA and ReadFile in file_io.cpp for the usual form.
-// This header has what all parts need: the executable's header, the processor's block, error numbers, the records of files, content and
-// time, and the functions. The heap has its own header, xapi_heap.h.
+// This header has what all parts need: the records of files, content and time, and the functions. The executable's header and the
+// processor's block are in console_records.h, error numbers in win32_values.h. The heap has its own header, xapi_heap.h.
 //
 // Words that all comments use:
 //   the title         the game
-//   a status          a result of the kernel (NTSTATUS), 0 or positive if all is well. XapiSetLastNTError turns it into an error code
-//   an error code     a number of Win32, 0 if all is well. GetLastError returns the last one of the thread
+//   the owner         whoever has set up the console: the settings that can be chosen in the dashboard are the owner's
+//   a status          a result of the kernel (NTSTATUS), negative if something failed. XapiSetLastNTError turns it into an error code
+//   an error code     a number of Win32, 0 if all is well
+//   the last error    the error code that the thread has set last; GetLastError returns it
 //   the dashboard     the console's own program, which runs when no title does
+//   a debug monitor   a program that watches the title. On an ordinary console there is none
+//   a path            begins with a drive letter (D:\name) and is looked up in the kernel's folder of these letters, ObDosDevicesDirectory().
+//                     A path of the kernel begins with \Device or with \?? and needs no such folder
 //   content           what was added to a title later. It has a signed file, whose head is an s_content_header
 //   the title's update   newer programs of the title, in the folder T:\$U of the disk
-//   a utility drive   a partition of the disk for temporary files, which titles share (see s_cache_table)
+//   a utility drive   a drive for temporary files (Z: and N:). It stands for a cache partition, one of a number that all titles share
+//   a time            units of 100 ns since the year 1601, if nothing else is said
 #pragma once
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
+#include "win32_values.h"
+#include "win32_functions.h"
+#include "overlapped.h"
+#include "kernel_functions.h"
+#include "title_memory.h"
 #include "layout_checks.h"
 #pragma warning(disable: 4035)   // inline functions that leave their result in eax
+#include "console_records.h"
+#include "signatures.h"
 
 extern "C"
 {
@@ -35,140 +48,20 @@ extern "C"
 // @symbol __tls_array 0x4
 // @symbol __tls_index 0x480100
 
-// ---- the header of the running executable, always mapped at 0x10000
-
-#define k_alternate_titles 16
-
-struct s_certificate                         // 0x1ec bytes
-{
-	DWORD size;                              // in bytes
-	DWORD time;                              // in seconds since 1970
-	DWORD title_id;                          // 0x8
-	WCHAR title_name[40];                    // 0xc
-	DWORD alternate_title_ids[k_alternate_titles];   // 0x5c: other titles whose data this one may use; the list ends with 0
-	DWORD allowed_media;                     // 0x9c
-	DWORD region;                            // 0xa0
-	DWORD rating;                            // 0xa4
-	DWORD disk_number;                       // 0xa8
-	DWORD version;                           // 0xac
-	BYTE keys[0x1ec - 0xb0];
-};
-CHECK_SIZE(s_certificate, 0x1ec);
-
-struct s_tls_directory
-{
-	BYTE *data_start;                        // the first values of a thread's variables
-	BYTE *data_end;
-	DWORD *index;                            // where the start-up code notes how to find a thread's variables
-	void **callbacks;
-	DWORD zero_size;                         // 0x10: bytes that follow and are only cleared
-	DWORD characteristics;
-};
-CHECK_SIZE(s_tls_directory, 0x18);
-
-struct s_executable
-{
-	DWORD magic;
-	BYTE signature[0x100];
-	DWORD base;                              // 0x104
-	DWORD headers_size;                      // 0x108
-	DWORD image_size;                        // 0x10c
-	DWORD image_header_size;                 // 0x110
-	DWORD time;                              // 0x114
-	s_certificate *certificate;              // 0x118
-	DWORD section_count;                     // 0x11c
-	XBE_SECTION_HEADER *sections;            // 0x120
-	DWORD flags;                             // 0x124: k_executable_ flags
-	void *entry;                             // 0x128
-	s_tls_directory *tls;                    // 0x12c
-	DWORD stack_size;                        // 0x130
-	DWORD heap_reserve;                      // 0x134
-	DWORD heap_commit;                       // 0x138
-	BYTE unknown_13c[0x184 - 0x13c];         // not used in this library
-};
-CHECK_SIZE(s_executable, 0x184);
-
-#define k_executable_base 0x10000
-#define EXECUTABLE ((s_executable *)k_executable_base)
-
-#define k_executable_utility_drive 1           // the title wants drive Z: at its start
-#define k_executable_format_utility_drive 2    // and formatted each time
-#define k_executable_no_disk 8                 // the title does without the disk
-#define k_executable_no_title_drives 0x10      // no drives T: and U:
-#define k_executable_cluster_shift 30          // the upper two bits: a cluster of a utility drive has 16,384 bytes, shifted by them
-
 #define k_dashboard_title_id 0xfffe0000
 
-// ---- the processor block behind fs
-
-struct s_debug_monitor                       // only on consoles for developers
-{
-	BYTE unknown_00[0x14];
-	int (__stdcall *notify)(DWORD code, void *data);   // 0x14: a k_monitor_ code
-	BYTE unknown_18[0x24 - 0x18];
-	struct s_monitor_startup { BOOLEAN valid; DWORD tls_offset; } *startup;   // 0x24: where in a thread's variables its last error is
-};
-CHECK_SIZE(s_debug_monitor, 0x28);
-
-#define k_monitor_restart 2                    // the console is about to restart
-#define k_monitor_allocated 10                 // with an s_heap_notify
-#define k_monitor_freed 11                     // the same
-#define k_monitor_exception 12                 // an exception that nobody handles; TRUE if the monitor has dealt with it
-
-struct s_processor
-{
-	KTHREAD *thread;
-	BYTE unknown_04[0x250 - 4];
-	s_debug_monitor *monitor;                // 0x250
-};
-CHECK_SIZE(s_processor, 0x254);
-
-__forceinline s_processor *current_processor() { __asm mov eax, fs:[0x20] }
-__forceinline KIRQL current_irql() { __asm movzx eax, byte ptr fs:[0x24] }
+// The thread that runs. The interrupt level, current_irql, is in console_records.h
 __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 
 // ---- Win32
 
-#define INVALID_HANDLE_VALUE ((HANDLE)-1)
 #define WINAPI __stdcall
-#define INFINITE 0xffffffff
-#define WAIT_FAILED 0xffffffff
-#define INVALID_SET_FILE_POINTER 0xffffffff
 #define INVALID_FILE_SIZE 0xffffffff
-#define k_any_address 0xffffffff               // XPhysicalAlloc may choose the address
-#define CREATE_NEW 1                         // what CreateFileA does if the file is there or missing
-#define CREATE_ALWAYS 2
-#define OPEN_EXISTING 3
-#define OPEN_ALWAYS 4
-#define TRUNCATE_EXISTING 5
-#define FILE_BEGIN 0
-#define FILE_CURRENT 1
-#define FILE_END 2
-#define EXCEPTION_EXECUTE_HANDLER 1
-#define EXCEPTION_CONTINUE_SEARCH 0
-#define EXCEPTION_CONTINUE_EXECUTION -1
-#define LMEM_ZEROINIT 0x40
+#define k_any_address 0xffffffff               // for XPhysicalAlloc: the memory may be anywhere
 #define k_path_size 260                        // characters of a path, with the 0 at the end
-#define k_unicode_mark 0xfeff                  // stands in front of a text in UTF-16
-#define PAGE_SHIFT 12
+#define k_unicode_mark 0xfeff                  // is in front of a text in UTF-16
 
-#define ERROR_FILE_NOT_FOUND 2
-#define ERROR_PATH_NOT_FOUND 3
-#define ERROR_ACCESS_DENIED 5
-#define ERROR_INVALID_HANDLE 6
-#define ERROR_NOT_ENOUGH_MEMORY 8
-#define ERROR_INVALID_DATA 13
-#define ERROR_NO_MORE_FILES 18
-#define ERROR_NOT_SUPPORTED 50
-#define ERROR_FILE_EXISTS 80
 #define ERROR_CANNOT_MAKE 82
-#define ERROR_INVALID_PARAMETER 87
-#define ERROR_DISK_FULL 112
-#define ERROR_INSUFFICIENT_BUFFER 122
-#define ERROR_NEGATIVE_SEEK 131
-#define ERROR_ALREADY_EXISTS 183
-#define ERROR_IO_INCOMPLETE 996
-#define ERROR_NOT_FOUND 1168
 #define ERROR_NO_MATCH 1169
 
 // statuses that the kernel's public header leaves out
@@ -176,16 +69,6 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 #define STATUS_DISK_FULL ((DWORD)0xc000007f)
 #define STATUS_INTERNAL_DB_CORRUPTION ((DWORD)0xc00000e4)
 #define STATUS_NOT_A_DIRECTORY ((DWORD)0xc0000103)
-#define STATUS_UNRECOGNIZED_VOLUME ((DWORD)0xc000014f)
-
-// flags of CreateFileA
-#define FILE_FLAG_WRITE_THROUGH 0x80000000
-#define FILE_FLAG_OVERLAPPED 0x40000000
-#define FILE_FLAG_NO_BUFFERING 0x20000000
-#define FILE_FLAG_RANDOM_ACCESS 0x10000000
-#define FILE_FLAG_SEQUENTIAL_SCAN 0x8000000
-#define FILE_FLAG_DELETE_ON_CLOSE 0x4000000
-#define FILE_FLAG_BACKUP_SEMANTICS 0x2000000
 
 // how the kernel is asked to open a file or folder: who else may use it (k_share_), what is wanted (k_read_), and the options (k_open_)
 #define k_share_read_write (FILE_SHARE_READ | FILE_SHARE_WRITE)
@@ -193,65 +76,40 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 #define k_read_directory (SYNCHRONIZE | FILE_LIST_DIRECTORY)
 #define k_open_directory (FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_BACKUP_INTENT)
 #define k_open_for_sizes (FILE_DIRECTORY_FILE | FILE_SYNCHRONOUS_IO_NONALERT | FILE_OPEN_FOR_FREE_SPACE_QUERY)
-#define k_open_new_file (FILE_SYNCHRONOUS_IO_NONALERT | FILE_WRITE_THROUGH)
+#define k_open_write_through (FILE_SYNCHRONOUS_IO_NONALERT | FILE_WRITE_THROUGH)
 
 // bits of the setting XC_MISC, besides XC_MISC_FLAG_DISABLE_DST
 #define k_misc_power_down 1                    // the console switches itself off
 #define k_misc_no_auto_logon 4
 
-// attributes of XMemAllocDefault and of the title's allocator
-#define k_attribute_physical 0x80000000        // memory that is contiguous in physical memory too
-#define k_attribute_zero 0x40000000            // cleared
-#define k_attribute_protection_shift 28        // two bits: the index in g_physical_protections
-#define k_attribute_alignment_shift 24         // four bits: the power of 2 to which physical memory is aligned; 0 stands for a page
-#define k_alignment_page 12
+// attributes of XMemAllocDefault and of the title's allocator, besides those in title_memory.h
+#define k_alignment_page PAGE_SHIFT
 #define k_alignment_low_memory 1               // not an alignment: a page in the first 16 megabytes
-#define k_memory_attributes 0x24830000         // of all memory that this library takes from the title: from its heap, not cleared
-
-typedef struct _OVERLAPPED
-{
-	ULONG_PTR Internal, InternalHigh;
-	DWORD Offset, OffsetHigh;
-	HANDLE hEvent;
-} OVERLAPPED;
-CHECK_SIZE(OVERLAPPED, 0x14);
+#define k_low_memory_last 0xffffff             // the last byte of these
 
 typedef DWORD (WINAPI *thread_start)(void *);
 
 // ---- starting another title. The kernel's public header has the launch data page and the LDT_ numbers
 
-#define k_launch_update_dashboard 1            // flags of XapipLaunchNewImageInternal and of a launch hook: a hook may update the dashboard first
-#define k_launch_drive_y 2                     // the path may be on drive Y:
-
-#define k_ldt_for_any_title 3                  // type of launch data that whatever title comes next may take, as with LDT_FROM_DASHBOARD
-#define k_launch_path_size sizeof((*LaunchDataPage)->Header.szLaunchPath)   // 520
+#define k_ldt_for_any_title 3                  // a type of launch data: whatever title comes next may take it, as with LDT_FROM_DASHBOARD
+#define k_launch_path_size sizeof((*LaunchDataPage)->Header.szLaunchPath)   // 520 bytes
 #define k_disc_drive "\\Device\\Cdrom0"
 
-#define k_dashboard_error_general 1            // first parameter of XapiBootToDash with LDT_LAUNCH_DASHBOARD_REASON_ERROR
 #define k_dashboard_error_disk 2               // the disk cannot be used
 #define k_dashboard_error_rating 4             // the owner does not allow this rating, which is the second parameter
 
-struct s_saved_d_drive                       // stands behind the header of the launch data, where the page has room (Pad)
+struct s_saved_d_drive                       // is after the header of the launch data, where the page has room (Pad)
 {
-	WORD valid;                              // 1 if it is there
-	WORD length;                             // of the first of the two texts, with its 0
+	WORD valid;                              // 1 if the record is there
+	WORD length;                             // bytes of the first of the two texts, with its 0
 	DWORD type;                              // of the launch data
 	char text[1];                            // 0x8: the target of drive D:, then the path of the program
 };
 CHECK_SIZE(s_saved_d_drive, 0xc);
 
-// Tells a debug monitor that the console restarts.
-__forceinline void tell_monitor_restart()
-{
-	s_debug_monitor *monitor = current_processor()->monitor;
-	if (monitor != 0)
-		monitor->notify(k_monitor_restart, 0);
-}
-
 // ---- the signed file of content (ContentMeta.xbx). The title's update has one as well
-
-#define k_digest_size 20                       // of SHA-1
-#define k_key_size XBOX_KEY_LENGTH             // 16
+// A digest is the SHA-1 checksum of some data; a signature is a digest made with a key, so that only who has the key can make it (that of
+// the online service has a certificate in front of the digest). For the files of content themselves a plain digest does (k_signature_content).
 
 struct s_content_section
 {
@@ -262,14 +120,13 @@ CHECK_SIZE(s_content_section, 0x1c);
 
 #define k_content_file_magic 0x46534358        // 'XCSF'
 #define k_content_usable 1                     // whoever loads or lists content wants this flag; XInstallContentSignaturesEx sets or clears it
-#define k_content_has_options 0x80000000
 
 struct s_content_header                      // 0x88 bytes
 {
 	BYTE signature[k_digest_size];             // of all that follows, up to header_size
 	DWORD magic;                             // 0x14: k_content_file_magic
 	DWORD header_size;                       // 0x18: in the file; it may be shorter or longer than this record
-	DWORD content_type;                      // 0x1c
+	DWORD content_type;                      // 0x1c: 1 in the files that the libraries write; none of them reads it
 	DWORD flags;                             // 0x20: k_content_ flags
 	DWORD title_id;                          // 0x24
 	DWORD offering_low, offering_high;       // 0x28: the number under which it is offered
@@ -280,22 +137,36 @@ struct s_content_header                      // 0x88 bytes
 };
 CHECK_SIZE(s_content_header, 0x88);
 
+#define k_content_options_version 1
+
 struct s_content_options                     // 0x70 bytes
 {
 	WORD size;                               // of this record: 0x70
-	WORD version;                            // 1
-	BYTE unknown_04[0x6c];
+	WORD version;                            // k_content_options_version
+	DWORD field_4;                           // src/xonlines/signature_file.cpp writes 0 into these two; only the signature covers them
+	DWORD field_8;
+	BYTE signature[k_online_signature_size]; // 0xc: of the head from the title id on and the 12 bytes in front, with the key of the logon
 };
 CHECK_SIZE(s_content_options, 0x70);
+
+struct s_content_files                       // the section s_content_header.files; src/xonlines/signature_file.cpp writes it and has the records in it
+{
+	DWORD hash_count;
+	DWORD given_count;                       // 0x4: how many s_given_signature there are, also for numbers that no signature has
+	DWORD tree_offset;                       // 0x8: from the start of this record to the tree, a multiple of 4
+	BYTE data[1];                            // 0xc: the hashes, k_digest_size bytes each; an s_given_signature for each given one; their values; the tree
+};
+CHECK_SIZE(s_content_files, 0x10);
 
 struct s_loaded_content                      // the block that holds the signatures of a piece of content
 {
 	DWORD magic;                             // 0x0: k_loaded_content_magic
-	BYTE *field_4;                           // both point to the place in `files` that its third number names; nothing here uses them
-	BYTE *field_8;
-	DWORD *files;                            // 0xc: files_data
-	s_content_options *options;              // 0x10: options_data
-	BYTE digest[k_digest_size];                // 0x14: of the file's head from the title id on, and the first 12 bytes of the options
+	BYTE *tree;                              // 0x4: the tree of the files, `tree_offset` bytes from the start of `files`
+	BYTE *tree_again;                        // 0x8: the same address; no library reads either of the two
+	s_content_files *files;                  // 0xc: files_data
+	s_content_options *options;              // 0x10: options_data, also if the file has no options; `size` in them is 0 then
+	BYTE digest[k_digest_size];                // 0x14: of the file's head from the title id on, and the first 12 bytes of the options.
+	                                         // Without options only its first four bytes have a value, 0
 	s_content_options options_data;          // 0x28
 	BYTE files_data[1];                      // 0x98
 };
@@ -303,7 +174,24 @@ CHECK_SIZE(s_loaded_content, 0x9c);
 
 #define k_loaded_content_magic 0x66736378      // 'xcsf'
 
-typedef BYTE sha_context[0x74];
+typedef BYTE sha_context[0x74];                // the state of a SHA-1 digest between two pieces of data
+
+struct s_segment_descriptor                  // a segment of memory as the processor wants it described
+{
+	WORD limit_low;                          // the limit is the last page or byte of the segment
+	WORD base_low;
+	DWORD base_middle : 8;
+	DWORD type : 5;                          // k_code_segment
+	DWORD privilege : 2;
+	DWORD present : 1;
+	DWORD limit_high : 4;
+	DWORD system : 1;                        // free for the system
+	DWORD reserved : 1;
+	DWORD wide : 1;                          // 32 bits
+	DWORD pages : 1;                         // the limit counts pages
+	DWORD base_high : 8;
+};
+CHECK_SIZE(s_segment_descriptor, 0x8);
 
 struct s_thread_notify                       // whoever wants to know when a thread begins or ends brings this record
 {
@@ -318,8 +206,6 @@ extern "C"
 	NTSTATUS WINAPI XWriteTitleInfoNoReboot(const char *path, const char *d_drive, BOOL with_d_drive, DWORD type, DWORD title_id, void *data);
 	DWORD WINAPI XGetLaunchInfo(DWORD *type, void *data);
 	DWORD WINAPI XWriteTitleInfoAndRebootA(const char *path, const char *d_drive, DWORD type, DWORD title_id, void *data);
-	void *WINAPI XMemAllocDefault(SIZE_T size, DWORD attributes);
-	void WINAPI XMemFreeDefault(void *memory, DWORD attributes);
 	BOOL WINAPI BuildUpdateFilePath(const char *name, char *path, DWORD *size);
 	HRESULT WINAPI XapipUpdateMountDashPartition(void);
 	HRESULT WINAPI XoUpdateLoadXBEInfo(const char *path, s_certificate *certificate);
@@ -337,8 +223,6 @@ extern "C"
 	HANDLE WINAPI HeapCreate(DWORD options, SIZE_T initial, SIZE_T maximum);
 	BOOL WINAPI HeapDestroy(HANDLE heap);
 	BOOL WINAPI HeapFree(HANDLE heap, DWORD flags, void *memory);
-	void *WINAPI LocalAlloc(UINT flags, SIZE_T size);
-	void *WINAPI LocalFree(void *memory);
 	void *WINAPI XPhysicalAlloc(SIZE_T size, ULONG_PTR address, ULONG_PTR alignment, DWORD protect);
 	void *WINAPI XPhysicalAllocEx(SIZE_T size, ULONG_PTR lowest, ULONG_PTR highest, ULONG_PTR alignment, DWORD protect);
 	void WINAPI XPhysicalProtect(void *address, SIZE_T size, DWORD protect);
@@ -347,13 +231,15 @@ extern "C"
 	NTSTATUS WINAPI XapiValidateDiskPartitionEx(OBJECT_STRING *name, ULONG cluster_size);
 	NTSTATUS WINAPI XapiFormatFATVolume(OBJECT_STRING *name);
 	NTSTATUS WINAPI XapiCopySectionToFile(HANDLE section, char *path, DWORD size, const char *name);
-	NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *directory, const char *name, BOOL create, const WCHAR *title, BOOL touch);
+	NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *directory, const char *name, BOOL create, const WCHAR *title,
+		BOOL touch);
 	NTSTATUS WINAPI XapiSetupPerTitleDriveLetters(DWORD title_id, const WCHAR *title);
 	void WINAPI XapiBootToDash(DWORD reason, DWORD parameter_1, DWORD parameter_2);
 	void WINAPI XapiInitProcess(void);
 	void WINAPI XapiInitAutoPowerDown(void);
 	void WINAPI XapiApplyKernelPatches(void);
 	void WINAPI XapiRestrictCodeSelectorLimit(void);
+	qword WINAPI XapiChangeCodeSelectorLimit(s_segment_descriptor descriptor);   // code_selector.asm; returns the old one
 	DWORD WINAPI XGetParentalControlSetting(void);
 	BOOL WINAPI XMountUtilityDrive(BOOL format);
 	HANDLE WINAPI XGetSectionHandleA(const char *name);
@@ -361,37 +247,21 @@ extern "C"
 	BOOL WINAPI XFreeSectionByHandle(HANDLE section);
 	DWORD WINAPI XGetSectionSize(HANDLE section);
 
-	DWORD WINAPI GetLastError(void);
-	void WINAPI SetLastError(DWORD error);
 	DWORD WINAPI XapiSetLastNTError(NTSTATUS status);
-	BOOL WINAPI GetOverlappedResult(HANDLE file, OVERLAPPED *overlapped, DWORD *transferred, BOOL wait);
-	DWORD WINAPI WaitForSingleObject(HANDLE object, DWORD milliseconds);
-	BOOL WINAPI CloseHandle(HANDLE object);
 	BOOL WINAPI DuplicateHandle(HANDLE, HANDLE source, HANDLE, HANDLE *target, DWORD access, BOOL inherit, DWORD options);
 	void WINAPI XapiCallThreadNotifyRoutines(BOOL create);
 	BOOL WINAPI SetThreadPriority(HANDLE thread, int priority);
 	DWORD WINAPI ResumeThread(HANDLE thread);
-	void WINAPI RaiseException(DWORD code, DWORD flags, DWORD count, const ULONG_PTR *arguments);
-	BOOL WINAPI SwitchToThread(void);
 	typedef LONG (WINAPI *exception_filter)(void *pointers);
 	exception_filter WINAPI SetUnhandledExceptionFilter(exception_filter filter);
 	LONG WINAPI UnhandledExceptionFilter(void *pointers);
 	void WINAPI XRegisterThreadNotifyRoutine(s_thread_notify *notify, BOOL add);
 	void WINAPI XapiThreadStartup(thread_start start, void *parameter);
 	HANDLE WINAPI CreateThread(void *security, DWORD stack_size, thread_start start, void *parameter, DWORD flags, DWORD *id);
-	DWORD WINAPI GetCurrentThreadId(void);
 
-	BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, OVERLAPPED *overlapped);
-	BOOL WINAPI WriteFile(HANDLE file, const void *buffer, DWORD size, DWORD *written, OVERLAPPED *overlapped);
-	BOOL WINAPI SetEndOfFile(HANDLE file);
-	DWORD WINAPI SetFilePointer(HANDLE file, LONG distance, LONG *distance_high, DWORD method);
 	BOOL WINAPI SetFilePointerEx(HANDLE file, LARGE_INTEGER distance, LARGE_INTEGER *position, DWORD method);
 	BOOL WINAPI GetFileTime(HANDLE file, LARGE_INTEGER *creation, LARGE_INTEGER *access, LARGE_INTEGER *write);
-	BOOL WINAPI FlushFileBuffers(HANDLE file);
 	BOOL WINAPI GetFileSizeEx(HANDLE file, LARGE_INTEGER *size);
-	DWORD WINAPI GetFileSize(HANDLE file, DWORD *size_high);
-	HANDLE WINAPI CreateFileA(const char *path, DWORD access, DWORD share, void *security, DWORD disposition, DWORD flags, HANDLE model);
-	BOOL WINAPI DeleteFileA(const char *path);
 	NTSTATUS WINAPI XapiNukeDirectory(const char *path, HANDLE root);
 
 	s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD title_id, const char *path);
@@ -402,35 +272,76 @@ extern "C"
 	void WINAPI XShaHmacInitialize(const BYTE *key, DWORD key_size, BYTE *context);
 	void WINAPI XShaHmacComputeFinal(BYTE *context, const BYTE *key, DWORD key_size, BYTE *digest);
 	void WINAPI sha_hmac_update(BYTE *context, const void *data, DWORD size);
-	void WINAPI XcSHAFinal_2d6f84(BYTE *context, BYTE *digest);
-	void WINAPI XcSHAUpdate_2d6f8a(BYTE *context, const void *data, DWORD size);
-	void WINAPI XcSHAInit_2d6f90(BYTE *context);
-	void WINAPI XcHMAC_2d6f96(const void *key, DWORD key_size, const void *data, DWORD size, const void *data_2, DWORD size_2, BYTE *digest);
+}
+
+// ---- what several files would else write out
+
+// Turns a status of the kernel into the result of a Win32 function: TRUE for a success, else FALSE with the last error set.
+__forceinline BOOL win32_result(NTSTATUS status)
+{
+	if (NT_SUCCESS(status))
+		return TRUE;
+	XapiSetLastNTError(status);
+	return FALSE;
+}
+
+// Prepares `path` for a call of the kernel: `name` gets the text, and `attributes` say that it counts from the folder `root` (0 for a full
+// path of the kernel) and that upper and lower case are the same.
+__forceinline void set_path(OBJECT_ATTRIBUTES *attributes, OBJECT_STRING *name, const char *path, HANDLE root)
+{
+	RtlInitAnsiString(name, path);
+	InitializeObjectAttributes(attributes, name, OBJ_CASE_INSENSITIVE, root, 0);
+}
+
+extern "C" OBJECT_STRING g_drive_d;            // "\\??\\D:", where the title was started from; for an update, where the title itself is
+
+// Copies the target of drive D: to `d_drive`, which has room for `size` bytes, or the name of the disc drive if the target cannot be read.
+__forceinline void copy_d_drive_target(char *d_drive, DWORD size)
+{
+	char target[k_launch_path_size];
+	OBJECT_ATTRIBUTES attributes;
+	OBJECT_STRING link;
+	HANDLE handle;
+	NTSTATUS status;
+
+	d_drive[0] = 0;
+	InitializeObjectAttributes(&attributes, &g_drive_d, OBJ_CASE_INSENSITIVE, 0, 0);
+	status = NtOpenSymbolicLinkObject(&handle, &attributes);
+	if (NT_SUCCESS(status))
+	{
+		link.Length = 0;
+		link.MaximumLength = sizeof(target);
+		link.Buffer = target;
+		status = NtQuerySymbolicLinkObject(handle, &link, 0);
+		NtClose(handle);
+	}
+	if (NT_SUCCESS(status))
+		lstrcpynA(d_drive, target, size < link.Length + 1 ? size : link.Length + 1);
+	else
+		lstrcpynA(d_drive, k_disc_drive, size);
 }
 
 // ---- signatures of saved games and content
 
 struct s_signature_context                   // 0x7c bytes
 {
-	DWORD flags;                             // a k_signature_ number
-	const BYTE *key;                         // 0x4: k_key_size bytes; 0 for content
-	BYTE sha[0x74];                          // 0x8
+	DWORD kind;                              // a k_signature_ number
+	const BYTE *key;                         // 0x4: k_key_size bytes, 20 for k_signature_online; 0 for content
+	sha_context sha;                         // 0x8
 };
 CHECK_SIZE(s_signature_context, 0x7c);
 
-#define k_signature_roamable 0                 // of a saved game; good on any console
-#define k_signature_local 1                    // of a saved game; good on this console only
-#define k_signature_content 2                  // a digest without a key
-#define k_signature_content_4 4                // the same; what the difference is does not show
-#define k_signature_online 8                   // XOnline makes it (g_online_signature_begin_call and the two others)
+// the kinds of signature, k_signature_ numbers, are in signatures.h
 
-// ---- the utility drives: sector 4 of the disk says which title owns which cache partition, the one mounted last first
+// ---- the utility drives. A table in sector 4 of the disk says which title has which cache partition. The title that mounted drive Z: last
+// is first, so that the entry at the end is the oldest. An entry that is only temporary is not valid, so that the next title may take its
+// partition: a temporary one for drive Z: goes to the end, and one for drive N: to the end too, or next to it if drive Z: is there
 
 struct s_cache_partition
 {
 	DWORD title_id;
 	DWORD partition;                         // counted from 0; the first is partition 3 of the disk
-	DWORD valid;                             // 0: the partition may be taken
+	DWORD valid;                             // 0 if another title may take the partition
 };
 CHECK_SIZE(s_cache_partition, 0xc);
 
@@ -438,22 +349,21 @@ CHECK_SIZE(s_cache_partition, 0xc);
 #define k_cache_table_end 0xaa550000
 #define k_cache_table_version 2
 #define k_cache_table_offset 0x800             // on the disk, in bytes
-#define k_sector_size 512
-#define k_cache_partitions 41
-#define k_first_cache_partition 3
+#define k_most_cache_partitions 41             // for which the table has room; a disk can have fewer
+#define k_first_cache_partition 3              // its number on the disk
 
 struct s_cache_table                         // 0x200 bytes
 {
 	DWORD magic;
 	DWORD version;                           // k_cache_table_version
-	s_cache_partition entries[k_cache_partitions];   // 0x8, one for each partition
-	DWORD unknown_1f4;
+	s_cache_partition entries[k_most_cache_partitions];   // 0x8, one for each partition
+	DWORD unknown_1f4;                       // nothing here uses it
 	DWORD end;                               // 0x1f8
-	DWORD unknown_1fc;
+	DWORD unknown_1fc;                       // nothing here uses it
 };
 CHECK_SIZE(s_cache_table, 0x200);
 
-struct s_file_time { DWORD low, high; };     // the 64-bit time as two halves, 4-byte aligned
+struct s_file_time { DWORD low, high; };     // a time as two halves, 4-byte aligned
 CHECK_SIZE(s_file_time, 0x8);
 
 struct s_file_attribute_data                 // 0x24 bytes
@@ -466,24 +376,21 @@ CHECK_SIZE(s_file_attribute_data, 0x24);
 
 extern "C"
 {
-	NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *partition, BOOL *format);
+	NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *format);
 	BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size);
 	DWORD WINAPI XQueryValue(ULONG index, ULONG *type, void *value, ULONG size, ULONG *length);
 	NTSTATUS WINAPI XapiNukeDirectoryFromHandle(HANDLE directory, FILE_DIRECTORY_INFORMATION *buffer);
-	NTSTATUS WINAPI ExQueryNonVolatileSetting_2d6f9c(ULONG index, ULONG *type, void *value, ULONG size, ULONG *length);
-	// the title's allocator, from which its libraries take all memory; 0 if there is none
-	void *WINAPI title_allocate_012280(SIZE_T size, DWORD attributes);
-	void WINAPI title_free_0122c0(void *memory, DWORD attributes);
 	BOOL WINAPI GetDiskFreeSpaceExA(const char *path, ULARGE_INTEGER *available, ULARGE_INTEGER *total, ULARGE_INTEGER *free);
 	CCHAR __fastcall lowest_bit_number(DWORD bits);
 }
 
 // ---- finding files, content and saved games
 
-#define k_find_content 0x434f4e54              // 'CONT': what a handle for XFindClose begins with
-#define k_find_save 0x53425645                 // 'SBVE'
-#define k_find_nick 0x4e49434b                 // 'NICK': has no handle of the kernel, only memory; nothing in this library makes one
-#define k_find_other 0xbe4bea00                // the same, but with a handle
+// the first field of what a handle for XFindClose points to
+#define k_find_content 0x434f4e54              // 'CONT': an s_find_content
+#define k_find_save 0x53425645                 // 'SBVE': an s_find_save
+#define k_find_nick 0x4e49434b                 // 'NICK': only memory, without a handle of the kernel; nothing in this library makes one
+#define k_find_other 0xbe4bea00                // an s_find_other; nothing in this library makes one either
 
 #define k_name_key L"Name"                     // the files with names are texts with lines "Name=value"
 #define k_line_end L"\r\n"
@@ -496,13 +403,13 @@ CHECK_SIZE(s_system_time, 0x10);
 
 struct s_time_zone                           // 0xac bytes
 {
-	LONG bias;                               // minutes: the world's time less the local time
+	LONG bias;                               // minutes: what must be taken from the world's time to get the local time
 	WCHAR standard_name[32];                 // 0x4
-	s_system_time standard_date;             // 0x44
-	LONG standard_bias;                      // 0x54: added to it in winter
+	s_system_time standard_date;             // 0x44: when winter time begins, see RtlpCutoverTimeToSystemTime
+	LONG standard_bias;                      // 0x54: is added to `bias` in winter
 	WCHAR daylight_name[32];                 // 0x58
-	s_system_time daylight_date;             // 0x98
-	LONG daylight_bias;                      // 0xa8: added to it in summer
+	s_system_time daylight_date;             // 0x98: when summer time begins
+	LONG daylight_bias;                      // 0xa8: is added to `bias` in summer
 };
 CHECK_SIZE(s_time_zone, 0xac);
 
@@ -550,4 +457,10 @@ extern "C"
 	BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_file_time *file_time);
 	BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_INTEGER *result, const LARGE_INTEGER *now, BOOLEAN this_year);
 	DWORD WINAPI video_cable_kind(void);     // src/dsound/video_cable.cpp
+
+	extern HANDLE g_process_heap;                             // the heap that LocalAlloc uses; start-up makes it
+	extern DWORD g_thread_storage_size;                       // bytes for the variables of a thread, with 4 for the pointer in front
+	extern qword g_original_code_descriptor;                  // that of the kernel's code segment before its limit was lowered; 0 if it was not
+	extern const s_tls_directory g_tls_directory;             // the variables that each thread has for itself
+	extern char g_dashboard_partition[];                      // "\\Device\\Harddisk0\\Partition2\\": the partition of the dashboard
 }

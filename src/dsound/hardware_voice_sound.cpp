@@ -6,10 +6,10 @@
 
 #define k_register_silent 0xfff      // the registers take a volume in 12 bits: how many 1/64 of a decibel it lies below full strength
 
-extern const s_head_filter g_plain_head_filter;   // lets the sound through unchanged
+extern const s_head_filter g_plain_head_filter;   // for a sound from straight ahead, the same as the last two of g_head_filters
 
-// Packs the numbers of the eight mix bins into two register values, five bits each. The voice's own come first, as they stand in
-// the settings, also those that stand there twice; each place that is left gets the lowest number that is not there yet. `bins`
+// Packs the numbers of the eight mix bins into two register values, five bits each. The voice's own come first, as they are in
+// the settings, also those that are there twice; each place that is left gets the lowest number that is not there yet. `bins`
 // gets six of them, three in each half. The last two go into the low ten bits of `more_bins`, whose other bits stay.
 // @retail 0x380ae6
 void c_hardware_voice::compute_mixbins(dword *bins, dword *more_bins)
@@ -39,6 +39,9 @@ void c_hardware_voice::compute_mixbins(dword *bins, dword *more_bins)
 		*more_bins |= used[i] << (i - 6) * k_mixbin_number_bits;
 }
 
+// True if the voice has a result of the 3-D sound, with k_voice_has_result set. A macro, because an inline function gives other code.
+#define HAS_3D_RESULT(settings) ((settings)->result_3d && ((settings)->flags & k_voice_has_result))
+
 // Calculates the volumes in the eight mix bins as the registers take them, three values for each processor voice (see
 // WRITE_VOLUMES). Each processor voice plays only into the mix bins of its own channels and is silent in the others.
 // @retail 0x380b97
@@ -47,7 +50,7 @@ void c_hardware_voice::compute_volumes(dword *volumes)
 	dword values[k_mixbins_per_voice];
 	long has_result = 0;          // the voice has a result of the 3-D sound: then these are its volumes for each kind of mix bin
 	long common, front, rear, center, reverb;
-	if (settings->result_3d && (settings->flags & k_voice_has_result))
+	if (HAS_3D_RESULT(settings))
 	{
 		common = settings->result_3d->cone_volume + settings->result_3d->distance_volume;
 		common = limit(common, k_volume_silent, 0);
@@ -119,7 +122,7 @@ void c_hardware_voice::compute_pitch(dword *pitch)
 	else
 	{
 		value = settings->pitch;
-		if (settings->result_3d && (settings->flags & k_voice_has_result))
+		if (HAS_3D_RESULT(settings))
 			value += settings->result_3d->doppler_pitch;
 		if (settings->output && settings->output->hardware)
 		{
@@ -205,7 +208,7 @@ HRESULT c_hardware_voice::update_pitch()
 }
 
 // Sets one of the two oscillators: number 0 moves pitch, filter and volume, number 1 only the pitch. With any other index the
-// settings stay as they are; they are sent to the processor all the same.
+// settings stay as they are; if there are processor voices they are sent anyway.
 // @retail 0x38144f
 HRESULT c_hardware_voice::set_oscillator(const s_oscillator *values)
 {
@@ -244,7 +247,7 @@ HRESULT c_hardware_voice::set_oscillator(const s_oscillator *values)
 }
 
 // Sets one of the two envelopes. The amounts `pitch` and `filter` only count for number 0. With any other index than 0 and 1 the
-// settings stay as they are; they are sent to the processor all the same.
+// settings stay as they are; if there are processor voices they are sent anyway.
 // @retail 0x38157e
 HRESULT c_hardware_voice::set_envelope(const s_envelope *values)
 {
@@ -308,14 +311,15 @@ HRESULT c_hardware_voice::set_filter(const s_filter *in)
 		values.coefficients[2] = filter_2;
 		values.coefficients[3] = filter_3;
 	}
-	// the first 64 voices need their filter for the reverb, so it is never off
+	// the first 64 voices need their filter for the reverb, so it cannot be switched off
 	if ((settings->flags & k_voice_first_64) && values.mode == k_filter_off)
 		values.mode = k_filter_for_reverb;
+	// the values as the registers take them, two in each
 	filter_mode = values.mode;
 	filter_quality = values.quality;
 	filter_bits = values.coefficients[0] & 0xffff;
 	filter_bits |= values.coefficients[1] << 16;
-	if (settings->result_3d && (settings->flags & k_voice_has_result))
+	if (HAS_3D_RESULT(settings))
 	{
 		filter_bits_2 = settings->result_3d->direct_filter & 0xffff;
 		filter_bits_2 |= settings->result_3d->reverb_filter << 16;
@@ -341,9 +345,9 @@ HRESULT c_hardware_voice::set_filter(const s_filter *in)
 	return 0;
 }
 
-// Sends the head filters for the voice's direction to the processor. A voice without 3-D sound, or with DS3DMODE_DISABLE, gets
-// one that changes nothing. The voice has two places for the filters and uses these in turn, so that the one in use never
-// changes.
+// Sends the head filters for the voice's direction to the processor. A voice without a result of the 3-D sound, or with
+// DS3DMODE_DISABLE, gets that of a sound from straight ahead. For each of the two parameters null stands for what the voice itself
+// has. The voice has two places for the filters and uses these in turn, so that the one in use never changes.
 // @retail 0x3812e0
 void c_hardware_voice::update_head_filter(const s_voice_3d *voice, const s_voice_3d_result *result)
 {
@@ -359,13 +363,13 @@ void c_hardware_voice::update_head_filter(const s_voice_3d *voice, const s_voice
 		filters[0] = filters[1] = &g_plain_head_filter;
 	dword number = voices[0] * k_head_filters_per_voice + filter_set;     // the place that is not in use
 	filter_set = !filter_set;
-	APU_WAIT(19 * 4);
+	APU_WAIT((k_head_filter_pairs + 4) * 4);
 	number &= 0xffff;
 	APU(HEAD_FILTER) = number;
 	const s_head_filter *left = filters[0];
 	const s_head_filter *right = filters[1];
 	dword i;
-	for (i = 0; i < 15; i++)
+	for (i = 0; i < k_head_filter_pairs; i++)
 		(&APU(HEAD_FILTER_VALUES))[i] = right->values[i * 2 + 1] << 24 | left->values[i * 2 + 1] << 16 | right->values[i * 2] << 8 | left->values[i * 2];
 	dword last = right->values[i * 2] << 8 | left->values[i * 2];
 	long delay;
@@ -373,13 +377,13 @@ void c_hardware_voice::update_head_filter(const s_voice_3d *voice, const s_voice
 		delay = result->azimuth >= 0.0f ? left->delay : -right->delay;
 	else
 		delay = 0;
-	APU(HEAD_FILTER_LAST) = delay << 25 | last;
+	APU(HEAD_FILTER_LAST) = delay << k_head_filter_delay_shift | last;
 	APU(VOICE) = voices[0];
 	APU(VOICE_HEAD_FILTER) = number;
 }
 
 // Reads the volumes and the pitch that the processor uses at the moment for the first of the voice's processor voices. What the
-// 3-D sound contributes to them stands in fields of its own, which are 0 if the voice has no result of the 3-D sound. Fails if
+// 3-D sound contributes to them is in fields of its own, which are 0 if the voice has no result of the 3-D sound. Fails if
 // the voice has no processor voices.
 // @retail 0x3818e5
 HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
@@ -389,11 +393,12 @@ HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 		result = k_dserr_invalidcall;
 	else
 	{
+		// takes the volumes apart that compute_volumes has packed
 		dword values[k_mixbins_per_voice];
-		dword volumes_0 = g_processor_voices[voices[0]].volumes[0];
-		dword volumes_1 = g_processor_voices[voices[0]].volumes[1];
-		dword volumes_2 = g_processor_voices[voices[0]].volumes[2];
-		dword pitch = g_processor_voices[voices[0]].next_and_pitch;
+		dword volumes_0 = PROCESSOR_VOICES[voices[0]].volumes[0];
+		dword volumes_1 = PROCESSOR_VOICES[voices[0]].volumes[1];
+		dword volumes_2 = PROCESSOR_VOICES[voices[0]].volumes[2];
+		dword pitch = PROCESSOR_VOICES[voices[0]].next_and_pitch;
 		dword i;
 		values[0] = volumes_0 >> 4 & 0xfff;
 		values[1] = volumes_0 >> 20;
@@ -404,11 +409,12 @@ HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 		values[6] = volumes_0 & 0xf;
 		values[7] = volumes_0 >> 16 & 0xf;
 		values[6] |= (volumes_1 & 0xf) << 4;
-		values[7] |= (volumes_1 & 0xf) << 4;  // the same bits again, not volumes_1 >> 16, as in the executable
+		values[7] |= (volumes_1 & 0xf) << 4;  // as in the original not volumes_1 >> 16: the volume of the eighth mix bin comes back wrong
 		values[6] |= (volumes_2 & 0xf) << 8;
 		values[7] |= (volumes_2 >> 16 & 0xf) << 8;
 		for (dword k = 0; k < k_mixbins_per_voice; k++)
 			values[k] = values[k] * 100 >> 6;   // from 1/64 of a decibel to 1/100
+		// the voice's own mix bins, then empty places
 		levels->mixbin_count = settings->mixbin_count;
 		for (i = 0; i < settings->mixbin_count; i++)
 		{
@@ -421,7 +427,7 @@ HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 			levels->volumes[i].volume = k_volume_silent;
 		}
 		levels->pitch = (short)(pitch >> 16);
-		if (settings->result_3d && (settings->flags & k_voice_has_result))
+		if (HAS_3D_RESULT(settings))
 		{
 			levels->distance_volume = settings->result_3d->distance_volume;
 			levels->cone_volume = settings->result_3d->cone_volume;
@@ -441,8 +447,8 @@ HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 	return result;
 }
 
-// Calculates the 3-D sound of the voice anew and sends what has changed to the processor. Does nothing while the voice does not
-// play; the changes stay marked and wait for the start.
+// Calculates the 3-D sound of the voice again and sends what has changed to the processor. Does nothing while the voice does not
+// play; the voice's own changes stay marked and wait for the start.
 // @retail 0x382032
 void c_hardware_voice::update_3d()
 {
@@ -515,8 +521,8 @@ HRESULT c_hardware_voice::connect_output()
 }
 
 // Takes the voice out of the inputs of the buffer into which it plays; if it plays it is stopped before. Does nothing without
-// such a buffer. The settings still name the buffer at this moment, so what goes to the processor still counts with it, as in the
-// executable. Always returns 0.
+// such a buffer. As in the original the settings still name the buffer when the registers are written, so that its pitch stays in
+// the pitch of the voice until that is set the next time. Always returns 0.
 // @retail 0x3821c4
 HRESULT c_hardware_voice::disconnect_output()
 {

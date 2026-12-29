@@ -1,11 +1,17 @@
-; Intel's signal processing library: sums of products. `short` in a name: elements of 16 bits, with a sum of 64
-; bits unless it is `scaled`; that is one of 32 bits, which may overflow. Vectors may stand at any address that suits their elements.
-; A count of 0 gives 0, except in sum_products_float, sum_products_short and sum_products_short_scaled: where `a` does not stand at a multiple of
-; 16 (float) or 8, these multiply elements even then, as in the original.
+; Intel's signal processing library: sums of the products of two vectors. Each group has a function for two real vectors, for two complex ones
+; and for a real and a complex one: float (begin with sum_products_float); 16-bit elements with a sum of 64 bits (`short`); and 16-bit elements
+; with a sum of 32 bits, which may overflow and is `scaled` at the end.
 ;
-; Hand-written assembly: sums run ahead by one turn of the loop (the products of the last turn are added while the next ones are loaded),
+; Vectors may be at any address that suits their elements. A count of 0 gives 0, except in sum_products_float, sum_products_short and
+; sum_products_short_scaled: where `a` is not at a multiple of 16 (float) or 8, these multiply one or two elements even then. Only
+; sum_products_float is called, and never with 0.
+;
+; The shuffles of 16-bit elements: 0d8h brings two complex numbers into the order re, re, im, im, and 4eh exchanges these two halves; 44h repeats
+; the first two of four elements, 0eeh the last two.
+;
+; Hand-written assembly: the sums are one turn of the loop behind (products are added while the next ones are loaded),
 ; ebp serves as loop counter where the general registers do not suffice and waits in an MMX register or below the stack pointer
-; meanwhile, epilogues are written out at every end, MASM's own long filler stands in front of the loops.
+; meanwhile, epilogues are written out at every end, MASM's own long filler is in front of the loops.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -16,7 +22,8 @@
 	.model flat
 	option scoped
 
-; x, two long: divided by 2 to the power of ecx, a half rounded to the even neighbour; limit_16 comes after it
+; Divides x, two long, by 2 to the power of ecx, which is above 0. A half is rounded to the even neighbor; limit_16 comes after it. Rounding
+; may overflow: half of 7fffffffh becomes negative; and from an ecx of 32 on only the sign of x - 1 is left, 0 or -1.
 divide_rounded macro x, shift, half, one, sum
 	movd shift, ecx
 	pcmpeqd half, half
@@ -33,15 +40,15 @@ divide_rounded macro x, shift, half, one, sum
 	psrad x, shift
 	endm
 
-; x, two long, limited to 16 bits
+; Limits x, two long, to 16 bits.
 limit_16 macro x
 	packssdw x, x
 	punpcklwd x, x
 	psrad x, 16
 	endm
 
-; x, two long, times 2 to the power of -ecx, limited to 16 bits before the multiplication and (limit_16) after it. Right down to an ecx of -14:
-; -15 changes the sign, since 8000h is negative, and less gives 0, as in the original
+; Multiplies x, two long, by 2 to the power of -ecx, limited to 16 bits before the multiplication and (limit_16) after it. That is right down
+; to an ecx of -14: -15 changes the sign, since 8000h is negative, and less gives 0.
 multiply_limited macro x, power, t
 	neg ecx
 	movd power, ecx
@@ -72,7 +79,7 @@ leave_2	macro
 	ret
 	endm
 
-; the product of two short, added to ebx:ecx
+; Adds the product of two short to ebx:ecx.
 add_product macro a_at, b_at
 	movsx eax, word ptr [a_at]
 	movsx edx, word ptr [b_at]
@@ -82,7 +89,7 @@ add_product macro a_at, b_at
 	adc ebx, edx
 	endm
 
-; the same, subtracted
+; Subtracts the product of two short from ebx:ecx.
 subtract_product macro a_at, b_at
 	movsx eax, word ptr [a_at]
 	movsx edx, word ptr [b_at]
@@ -92,7 +99,7 @@ subtract_product macro a_at, b_at
 	sbb ebx, edx
 	endm
 
-; the low half of x is added to ebx:ecx, the high half moves down
+; Adds the low half of x to ebx:ecx, and moves the high half down.
 add_low macro x
 	movd eax, x
 	psrlq x, 32
@@ -101,7 +108,7 @@ add_low macro x
 	adc ebx, edx
 	endm
 
-; what is left of x is added
+; Adds what is left of x.
 add_high macro x
 	movd eax, x
 	cdq
@@ -116,7 +123,7 @@ subtract_high macro x
 	sbb ebx, edx
 	endm
 
-; a 64-bit sum between ebx:ecx and two MMX registers
+; Load and keep a 64-bit sum: from two MMX registers to ebx:ecx, and back.
 load_sum macro low, high
 	movd ecx, low
 	movd ebx, high
@@ -127,7 +134,7 @@ keep_sum macro low, high
 	movd high, ebx
 	endm
 
-; the same to memory
+; Stores a 64-bit sum from two MMX registers in memory.
 store_sum macro low, high, at_low, at_high
 	movd eax, low
 	movd ebx, high
@@ -135,9 +142,34 @@ store_sum macro low, high, at_low, at_high
 	mov [at_high], ebx
 	endm
 
+; Multiplies x, two long, by 2 to the power of -scale, limits it to 16 bits, stores it with `store` in *sum and returns by the macro `leave_with`.
+; t1 to t4 are lost.
+store_scaled macro x, t1, t2, t3, t4, store, leave_with
+	local multiplied, divided
+	mov ecx, scale
+	mov edi, sum
+	cmp ecx, 0
+	jg divided
+	jl multiplied
+	limit_16 x
+	store [edi], x
+	leave_with
+multiplied:
+	multiply_limited x, t1, t2
+	limit_16 x
+	store [edi], x
+	leave_with
+divided:
+	divide_rounded x, t1, t2, t3, t4
+	limit_16 x
+	store [edi], x
+	leave_with
+	endm
+
 _TEXT	segment para public 'CODE'
 
-; void sum_products_float(const float *a, const float *b, int count, float *sum): the sum of the products a[i] * b[i]
+; Calculates the sum of the products a[i] * b[i].
+; void sum_products_float(const float *a, const float *b, int count, float *sum)
 ; @asm 0x365ee0
 	public _sum_products_float
 _sum_products_float	proc near
@@ -239,7 +271,7 @@ loop_16_b:
 loop_align:
 	test esi, 0fh
 	je a_aligned
-	; single elements until a stands at a multiple of 16
+	; single elements until a is at a multiple of 16
 	movss xmm0, [esi]
 	mulss xmm0, [edi]
 	addps xmm7, xmm0
@@ -255,8 +287,10 @@ a_aligned:
 _sum_products_float	endp
 	align 16
 
-; void sum_products_complex(const complex *a, const complex *b, int count, complex *sum): the same with complex numbers
-; xmm6 gathers re*re and im*im, xmm7 re*im and im*re
+; Calculates the sum of the products of complex numbers. xmm6 gathers re*re and im*im, xmm7 re*im and im*re.
+; The shuffle 0b1h exchanges the two parts of each number for the second kind. For a single number at the end 14h brings its parts in b into the
+; order re, im, im, re, so that one multiplication makes all four products; 0e4h then clears the upper two in xmm0, which are in xmm1 by then.
+; void sum_products_complex(const complex *a, const complex *b, int count, complex *sum)
 ; @asm 0x366020
 	public _sum_products_complex
 _sum_products_complex	proc near
@@ -347,7 +381,9 @@ loop_2_unaligned:
 _sum_products_complex	endp
 	align 16
 
-; void sum_products_real_complex(const float *a, const complex *b, int count, complex *sum): real times complex
+; Calculates the sum of the products of a real and a complex vector. Each real number is twice in its register, to multiply both parts; xmm6
+; and xmm7 hold two partial sums each.
+; void sum_products_real_complex(const float *a, const complex *b, int count, complex *sum)
 ; @asm 0x366120
 	public _sum_products_real_complex
 _sum_products_real_complex	proc near
@@ -449,10 +485,15 @@ loop_8_unaligned:
 	addps xmm7, xmm3
 	jmp rest
 _sum_products_real_complex	endp
-	org $ + 8		; zeros in retail, not a filler
+	org $ + 8		; zeros in the original, not a filler
 
-; void sum_products_short_scaled(const short *a, const short *b, int count, long *sum, int scale): the sum is divided by 2 to the power of scale (multiplied
-; if negative) and limited to 16 bits
+; Calculates the sum of the products of elements of 16 bits, divides it by 2 to the power of `scale` (divide_rounded; if `scale` is
+; negative it multiplies, see multiply_limited) and limits it to 16 bits. As in the original the three functions
+; sum_products_.._short_scaled are wrong at the ends of their range: a sum just below 2^31 becomes negative when it is rounded up, with a
+; `scale` of 32 or more 0 becomes -1, with one of -15 the sign changes, and with less all becomes 0; but nothing in the program calls them.
+; A `count` of 0 is not allowed, see the head of the file.
+;
+; void sum_products_short_scaled(const short *a, const short *b, int count, long *sum, int scale)
 ; @asm 0x366230
 	public _sum_products_short_scaled
 _sum_products_short_scaled	proc near
@@ -525,29 +566,13 @@ store:
 	movq mm6, mm7
 	psrlq mm7, 32
 	paddd mm7, mm6
-	mov ecx, scale
-	mov edi, sum
-	cmp ecx, 0
-	jg divided
-	jl multiplied
-	limit_16 mm7
-	movd [edi], mm7
-	leave_3
-multiplied:
-	multiply_limited mm7, mm0, mm1
-	limit_16 mm7
-	movd [edi], mm7
-	leave_3
-divided:
-	divide_rounded mm7, mm0, mm1, mm2, mm3
-	limit_16 mm7
-	movd [edi], mm7
-	leave_3
+	store_scaled mm7, mm0, mm1, mm2, mm3, movd, leave_3
 _sum_products_short_scaled	endp
 	align 16
 
-; void sum_products_complex_short_scaled(const complex short *a, const complex short *b, int count, complex long *sum, int scale): the same with complex numbers.
-; mm6: re*re and im*im, subtracted at the end, mm7: re*im and im*re
+; Calculates the sum of the products of two complex vectors, scaled and limited like that of sum_products_short_scaled. mm6: re*re and im*im,
+; subtracted at the end; mm7: re*im and im*re.
+; void sum_products_complex_short_scaled(const complex short *a, const complex short *b, int count, complex long *sum, int scale)
 ; @asm 0x366370
 	public _sum_products_complex_short_scaled
 _sum_products_complex_short_scaled	proc near
@@ -604,28 +629,12 @@ store:
 	psubd mm0, mm6
 	paddd mm1, mm7
 	punpckldq mm0, mm1
-	mov ecx, scale
-	mov edi, sum
-	cmp ecx, 0
-	jg divided
-	jl multiplied
-	limit_16 mm0
-	movq [edi], mm0
-	leave_2
-multiplied:
-	multiply_limited mm0, mm1, mm2
-	limit_16 mm0
-	movq [edi], mm0
-	leave_2
-divided:
-	divide_rounded mm0, mm1, mm2, mm3, mm4
-	limit_16 mm0
-	movq [edi], mm0
-	leave_2
+	store_scaled mm0, mm1, mm2, mm3, mm4, movq, leave_2
 _sum_products_complex_short_scaled	endp
 	align 16
 
-; void sum_products_real_complex_short_scaled(const short *a, const complex short *b, int count, complex long *sum, int scale): real times complex
+; Calculates the sum of the products of a real and a complex vector; both its parts are scaled and limited like that of sum_products_short_scaled.
+; void sum_products_real_complex_short_scaled(const short *a, const complex short *b, int count, complex long *sum, int scale)
 ; @asm 0x366480
 	public _sum_products_real_complex_short_scaled
 _sum_products_real_complex_short_scaled	proc near
@@ -679,30 +688,13 @@ loop_rest:
 	jg loop_rest
 store:
 	paddd mm7, mm1
-	mov ecx, scale
-	mov edi, sum
-	cmp ecx, 0
-	jg divided
-	jl multiplied
-	limit_16 mm7
-	movq [edi], mm7
-	leave_3
-multiplied:
-	multiply_limited mm7, mm0, mm1
-	limit_16 mm7
-	movq [edi], mm7
-	leave_3
-divided:
-	divide_rounded mm7, mm0, mm1, mm2, mm3
-	limit_16 mm7
-	movq [edi], mm7
-	leave_3
+	store_scaled mm7, mm0, mm1, mm2, mm3, movq, leave_3
 _sum_products_real_complex_short_scaled	endp
 	align 16
 
-; void sum_products_short(const short *a, const short *b, int count, __int64 *sum): elements of 16 bits, a sum of 64 bits.
-; Exact but for two neighbours in the loop whose products are both (-32768)^2: pmaddwd makes -2^31 of their sum 2^31. So in the two below, too
-; ebx:ecx is the sum, ebp the counter
+; Calculates the sum of the products of elements of 16 bits, as a number of 64 bits. It is exact but for two neighbors in the loop whose products
+; are both (-32768)^2: pmaddwd makes -2^31 of their sum 2^31. The two below have the same fault. ebx:ecx is the sum, ebp the counter.
+; void sum_products_short(const short *a, const short *b, int count, __int64 *sum)
 ; @asm 0x366590
 	public _sum_products_short
 _sum_products_short	proc near
@@ -777,8 +769,9 @@ store:
 _sum_products_short	endp
 	align 16
 
-; void sum_products_real_complex_short(const short *a, const complex short *b, int count, complex __int64 *sum): the same, real times complex
-; mm5:mm4 is the real part, mm7:mm6 the imaginary part
+; Calculates the sum of the products of a real and a complex vector, each part as a number of 64 bits: mm5:mm4 is the real part, mm7:mm6 the
+; imaginary part.
+; void sum_products_real_complex_short(const short *a, const complex short *b, int count, complex __int64 *sum)
 ; @asm 0x366680
 	public _sum_products_real_complex_short
 _sum_products_real_complex_short	proc near
@@ -845,7 +838,8 @@ store:
 _sum_products_real_complex_short	endp
 	align 16
 
-; void sum_products_complex_short(const complex short *a, const complex short *b, int count, complex __int64 *sum): the same with complex numbers
+; Calculates the sum of the products of two complex vectors, each part as a number of 64 bits, in the same registers.
+; void sum_products_complex_short(const complex short *a, const complex short *b, int count, complex __int64 *sum)
 ; @asm 0x366780
 	public _sum_products_complex_short
 _sum_products_complex_short	proc near

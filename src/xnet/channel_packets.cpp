@@ -14,20 +14,9 @@ struct s_dword_message { s_attribute header; dword value; };    // k_message_clo
 CHECK_SIZE(s_dword_message, 0x8);
 enum { k_renew_ticket_size = 0x514 };    // room for the longest ticket that can go through a channel
 
-// How much of a packet, behind its secret part, goes into the digest as it is: what is readable of the fields and the clear part,
+// How much of a packet, after its secret part, goes into the digest as it is: what is readable of the fields and the clear part,
 // then the number of the packet and the index (4 bytes each, see s_trailer), and zeros up to a multiple of 4.
 __forceinline dword signed_size(dword readable_size) { return (readable_size + 2 * sizeof(dword) + 3) & ~3; }
-
-// True if the digest in the trailer of an encrypted packet is the right one. It is lost afterwards: the fields that belong to the
-// digest take its place. `data` is where the secret part begins, `digest` is room for k_packet_digest_size bytes. The references
-// are worded for the compiler.
-__forceinline bool has_right_digest(const void *hash_key, const byte *data, const dword &secret_size, const dword &fields_size, const dword &fields_inside,
-	const dword &clear_size, s_trailer *trailer, dword sequence, const dword &index, byte *digest)
-{
-	memcpy(digest, trailer->digest, k_packet_digest_size);
-	trailer->begin_digest(sequence, index);
-	return hmac_is_right(hash_key, k_key_size, data + secret_size, signed_size(fields_size - fields_inside + clear_size), data, secret_size, digest, k_packet_digest_size) != 0;
-}
 
 // Changes the type of a packet and leaves its other flags alone. Returns all flags as they are then.
 __forceinline dword set_type(s_packet *packet, dword type)
@@ -38,6 +27,86 @@ __forceinline dword set_type(s_packet *packet, dword type)
 }
 
 __forceinline word network_order(word value) { return _byteswap_ushort(value); }
+
+// Notes in the channel that the packet has come whose number lies `distance` after s_channel::received_number. If that is beyond the bits,
+// these move on until it is the last of them.
+__forceinline void note_received(s_channel *channel, dword distance)
+{
+	if (distance < k_received_count)
+		channel->received_bits |= 1 << distance;
+	else
+	{
+		if (distance >= 2 * k_received_count - 1)
+			channel->received_bits = 1 << (k_received_count - 1);
+		else
+			channel->received_bits = (channel->received_bits >> (distance - (k_received_count - 1))) | 1 << (k_received_count - 1);
+		channel->received_number += distance - (k_received_count - 1);
+	}
+}
+
+// Takes a channel into use when its first good packet comes. That shows that the other side has the keys, too, so the packets that have
+// waited are sent. If the server of the logon had sent a challenge, its first packet also says that the logon is done.
+__forceinline void begin_use(c_stack *stack, s_channel *channel, const s_ip_header *ip, const s_udp_header *udp)
+{
+	if (channel->state == k_channel_challenged)
+	{
+		stack->channel_opened(channel, 0);
+		stack->logon_state = k_logon_done;
+		KeSetEvent((KEVENT *)stack->logon_event, 1, 0);
+	}
+	if (channel->is_online)
+	{
+		channel->remote_address = ip->source;
+		channel->remote_port = udp->source;
+	}
+	channel->state = k_channel_in_use;
+	stack->timer_set(&channel->timer, k_never);
+	stack->channel_send_kept(channel);
+}
+
+// Copies the digest out of a trailer before it is checked, and puts the fields in its place that it covers, too (begin_digest). The index
+// comes by reference only for the compiler (docs/STEERED.md).
+__forceinline void take_digest(s_trailer *trailer, byte *digest, dword sequence, const dword &index)
+{
+	memcpy(digest, trailer->digest, k_packet_digest_size);
+	trailer->begin_digest(sequence, index);
+}
+
+// Reads the ports of a protected packet after its secret part is decrypted. Each takes `port_bytes` bytes, 0 to 2 (see k_short_port). They
+// are the first of the fields, of which `fields_inside` bytes lie at the end of the secret part and the rest right after it.
+__forceinline void read_ports(const byte *payload, dword secret_size, dword fields_inside, dword port_bytes, s_port *source, s_port *destination)
+{
+	if (port_bytes == 0)
+		source->value = destination->value = network_order(k_short_port);
+	else
+	{
+		const byte *p = payload + secret_size - fields_inside;
+		if (port_bytes == 1)
+		{
+			source->value = network_order(p[0] + k_short_port);
+			destination->value = network_order(p[1] + k_short_port);
+		}
+		else
+		{
+			source->value = ((const word *)p)[0];
+			destination->value = ((const word *)p)[1];
+		}
+	}
+}
+
+// Notes in version_flags if a packet to everybody comes from a console with this title, but another version of it. `title` leads to the
+// two dwords of its s_title: the title id, then the version.
+__forceinline void note_other_version(c_stack *stack, const dword *title)
+{
+	if (*title++ == EXECUTABLE->certificate->title_id)
+	{
+		dword version = EXECUTABLE->certificate->version;
+		if (*title < version)
+			stack->version_flags |= k_version_older;
+		else if (*title > version)
+			stack->version_flags |= k_version_newer;
+	}
+}
 
 // Encrypts and signs a packet and sends it through a channel; without a channel it goes to everybody on the local network with
 // the key of the program. What the send rate does not allow is marked, so that ip_send lets it be dropped.
@@ -80,7 +149,8 @@ void c_stack::send_protected_packet(s_packet *packet, s_channel *channel, s_rout
 		{
 			ip->source = address;
 			header->source = port;
-			// the send rate: each packet moves the time at which the line is free again; what would have to wait too long is dropped
+			// the send rate: each packet of a stream and each unsplit datagram moves the time at which the line is free again; what would have to
+			// wait too long is dropped
 			if (send_rate > 0 && channel != server)
 			{
 				dword flags = packet->flags;
@@ -134,12 +204,13 @@ void c_stack::send_protected_packet(s_packet *packet, s_channel *channel, s_rout
 		cipher_run(1, cipher_key, cipher_size, &feedback, data, secret_size);
 	}
 	trailer->begin_digest(sequence, *index);
-	hmac_digest(hash_key, k_key_size, data + secret_size, signed_size(fields_size - fields_inside + clear_size), data, secret_size, trailer->digest, sizeof(trailer->digest));
+	hmac_digest(hash_key, k_key_size, data + secret_size, signed_size(fields_size - fields_inside + clear_size), data, secret_size,
+		trailer->digest, sizeof(trailer->digest));
 	ip_send(packet, route);
 }
 
 // Decrypts a packet that was sent already, so that it can be changed and sent again. Its digest is lost. False if the packet must
-// not be sent again: the channel is not open any more, the digest does not fit its keys, as when they have changed, or the secret
+// not be sent again: the channel is not open anymore, the digest does not fit its keys, as when they have changed, or the secret
 // part is not a whole number of blocks.
 // @retail 0x3d16ad
 long c_stack::packet_unprotect(s_packet *packet, dword address)
@@ -154,7 +225,9 @@ long c_stack::packet_unprotect(s_packet *packet, dword address)
 	dword sequence = (packet->sequence_high << 16) | trailer->sequence;
 	byte *data = header + sizeof(s_secure_header);
 	byte digest[k_packet_digest_size];
-	if (!has_right_digest(channel->send.hash_key, data, secret_size, fields_size, fields_inside, clear_size, trailer, sequence, ((s_secure_header *)header)->index, digest))
+	take_digest(trailer, digest, sequence, ((s_secure_header *)header)->index);
+	if (!hmac_is_right(channel->send.hash_key, k_key_size, data + secret_size, signed_size(fields_size - fields_inside + clear_size), data, secret_size,
+		digest, k_packet_digest_size))
 		return 0;
 	if (secret_size > 0)
 	{
@@ -242,7 +315,7 @@ void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_
 	dword fields_inside = 0;
 	dword port_bytes = 0;
 	dword fields_size = 0;
-	dword clear_size = 0;
+	dword clear_size = 0;            // with the byte behind it that has the size of the secret part, if there is one
 	dword flags = PACKET_SET_PADDING(padding);
 	if (type == k_code_message)
 	{
@@ -271,9 +344,9 @@ void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_
 			flags |= k_packet_secure_split;
 			if (type == k_code_split)
 			{
-				dword units = ((byte *)trailer)[-1];
-				flags |= (units << 8) | k_packet_has_size;    // PACKET_SET_SECRET_SIZE(secret_size); worded for the compiler, retail has no mask here
-				secret_size = units * sizeof(s_block8);
+				dword blocks = ((byte *)trailer)[-1];
+				flags |= PACKET_SET_SECRET_BLOCKS(blocks) | k_packet_has_size;
+				secret_size = blocks * sizeof(s_block8);
 				if (size < fields_size - fields_inside + secret_size + sizeof(s_trailer) + 1)
 					return;
 				clear_size = fields_inside - fields_size - secret_size + size - sizeof(s_trailer);
@@ -296,21 +369,13 @@ void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_
 		return;
 	// the digest
 	byte digest[k_packet_digest_size];
-	if (!has_right_digest(hash_key, payload, secret_size, fields_size, fields_inside, clear_size, trailer, sequence, header->index, digest))
+	take_digest(trailer, digest, sequence, header->index);
+	if (!hmac_is_right(hash_key, k_key_size, payload + secret_size, signed_size(fields_size - fields_inside + clear_size), payload, secret_size,
+		digest, k_packet_digest_size))
 	{
-		// another key: is it a console with this title, but another version of it?
+		// it was signed with another key
 		if (broadcast)
-		{
-			const dword *title = (const dword *)(payload + secret_size + (fields_size - fields_inside));
-			if (*title++ == CERTIFICATE->title_id)
-			{
-				dword version = CERTIFICATE->version;
-				if (*title < version)
-					version_flags |= k_version_older;
-				else if (*title > version)
-					version_flags |= k_version_newer;
-			}
-		}
+			note_other_version(this, (const dword *)(payload + secret_size + (fields_size - fields_inside)));
 		return;
 	}
 	// the secret part
@@ -336,35 +401,9 @@ void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_
 	}
 	if (!broadcast)
 	{
-		// the packet is good: its number counts as seen. If it lies beyond the bits, these move on until it is the last of them
-		if (distance < k_received_count)
-			channel->received_bits |= 1 << distance;
-		else
-		{
-			if (distance >= 2 * k_received_count - 1)
-				channel->received_bits = 1 << (k_received_count - 1);
-			else
-				channel->received_bits = (channel->received_bits >> (distance - (k_received_count - 1))) | 1 << (k_received_count - 1);
-			channel->received_number += distance - (k_received_count - 1);
-		}
-		// the first packet shows that the other side has the keys, too: the packets that have waited can go
+		note_received(channel, distance);
 		if (channel->state < k_channel_in_use)
-		{
-			if (channel->state == k_channel_challenged)
-			{
-				channel_opened(channel, 0);
-				logon_state = k_logon_done;
-				KeSetEvent((KEVENT *)logon_event, 1, 0);
-			}
-			if (channel->flags & k_channel_online)
-			{
-				channel->remote_address = ip->source;
-				channel->remote_port = udp->source;
-			}
-			channel->state = k_channel_in_use;
-			timer_set(&channel->timer, k_never);
-			channel_send_kept(channel);
-		}
+			begin_use(this, channel, ip, udp);
 		ip->source.value = channel->address;
 		channel->receive_time = time;
 	}
@@ -373,29 +412,13 @@ void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_
 		receive_channel_message(packet, channel, sequence, payload, secret_size - padding);
 		return;
 	}
-	// the ports, for the sockets
 	s_port source, destination;
-	if (port_bytes == 0)
-		source.value = destination.value = network_order(k_short_port);
-	else
-	{
-		const byte *p = payload + secret_size - fields_inside;
-		if (port_bytes == 1)
-		{
-			source.value = network_order(p[0] + k_short_port);
-			destination.value = network_order(p[1] + k_short_port);
-		}
-		else
-		{
-			source.value = ((const word *)p)[0];
-			destination.value = ((const word *)p)[1];
-		}
-	}
+	read_ports(payload, secret_size, fields_inside, port_bytes, &source, &destination);
 	if (source.value == 0 || destination.value == 0)
 		return;
 	if (packet->has_stream())
 	{
-		// the part of the TCP header behind the ports; its options stand in front of the data
+		// the part of the TCP header after the ports; its options are in front of the data
 		s_tcp_fields *tcp = (s_tcp_fields *)((byte *)trailer - k_tcp_fields_sent);
 		dword header_size = tcp_header_size(tcp);
 		if (header_size < sizeof(s_tcp_header) || header_size > secret_size - padding + sizeof(s_tcp_header))
@@ -404,7 +427,8 @@ void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_
 		tcp_receive_packet(packet, ip, source, destination, tcp, payload + header_size, secret_size - header_size - padding);
 	}
 	else
-		udp_receive_packet(packet, ip, source, destination, payload, secret_size - padding, payload + secret_size + fields_size - fields_inside, clear_size - HAS_FLAG(flags, k_packet_has_size));
+		udp_receive_packet(packet, ip, source, destination, payload, secret_size - padding, payload + secret_size + fields_size - fields_inside,
+			clear_size - HAS_FLAG(flags, k_packet_has_size));
 }
 
 // Sends a message of the stack itself through a channel: a header with the type and the size, then up to two pieces of data.
@@ -412,7 +436,7 @@ void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_
 // @retail 0x3d27a0
 void c_stack::channel_send_message(s_channel *channel, word type, const void *data, dword size, const void *more, dword more_size)
 {
-	s_packet *packet = packet_allocate('vTEN', k_packet_from_heap | k_packet_message, size + more_size + sizeof(s_attribute), 0, 0, 0);
+	s_packet *packet = packet_allocate(k_channel_message_tag, k_packet_from_heap | k_packet_message, size + more_size + sizeof(s_attribute), 0, 0, 0);
 	if (packet == 0)
 		return;
 	ip_begin_header(packet, channel->address, 0);
@@ -446,7 +470,8 @@ void c_stack::channel_send_echo(s_channel *channel)
 void c_stack::channel_send_presence(s_channel *channel)
 {
 	// the number of the last notices, then for each user with news: k_user_..._changed, the id, and what these bits say
-	struct { s_attribute header; dword sequence; byte data[k_user_count * (2 * sizeof(byte) + 2 * sizeof(s_block8) + sizeof(dword) + sizeof(users[0].data))]; } message;
+	struct { s_attribute header; dword sequence;
+		byte data[k_user_count * (2 * sizeof(byte) + 2 * sizeof(s_block8) + sizeof(dword) + sizeof(users[0].data))]; } message;
 	dword sent = channel->sent_count;
 	byte *out = message.data;
 	if (channel == server)
@@ -507,10 +532,8 @@ void c_stack::channel_send_presence(s_channel *channel)
 void c_stack::channel_renew(s_channel *channel)
 {
 	channel->state = k_channel_renewing;
-	// the same as tries_of and start_channel_timer; worded for the compiler, retail tests the flag as a bit field here
-	channel->tries = channel->is_server ? parameters.server_tries : parameters.connect_tries;
-	dword now = time;
-	timer_set(&channel->timer, now + SECONDS(channel->is_server ? parameters.server_seconds : parameters.connect_seconds));
+	channel->tries = tries_of(this, channel);
+	start_channel_timer(this, channel);
 	s_service_session *session = client->network_get_session(channel->service_id);
 	if (session == 0)
 		return;
@@ -529,7 +552,9 @@ void c_stack::channel_renew(s_channel *channel)
 
 // Takes a message for the stack itself: the other side closes the channel, shows that it is still there, sends notices for the
 // users, passes on a message of another console, answers a probe or an echo, or confirms a new ticket. A message of another type
-// or with a wrong size is ignored. If the last notice of a message is cut off, the complete ones in front of it count.
+// is ignored, as is one whose header has another size than the message, or whose size does not fit its type; a keep-alive message
+// and the answer to an echo may be longer than their header. If the last notice of a message is cut off, the complete ones in
+// front of it count.
 // @retail 0x3d5076
 void c_stack::receive_channel_message(s_packet *packet, s_channel *channel, dword sequence, void *data, dword size)
 {

@@ -1,11 +1,9 @@
-// The audio processor with its 256 voices. Begin with c_processor::open and c_processor::take_voices. Behind them: starting it
+// The audio processor with its 256 voices. Begin with c_processor::open and c_processor::take_voices. After them: starting it
 // again after an error (restart_encoder, restart_signal_processors), the headroom of the mix bins, starting a group of voices
-// together (start_group), and the title's effects and reverb. Its interrupt and its timers stand in processor_events.cpp, and
+// together (start_group), and the title's effects and reverb. Its interrupt and its timers are in processor_events.cpp, and
 // hardware.cpp sets up the hardware.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
-
-extern dword g_free_voices, g_free_3d_voices;
 
 static dword g_last_mark;         // number of the last mark that was sent to the processor
 
@@ -22,14 +20,14 @@ __forceinline bool take_ended_voice(c_processor *processor, c_hardware_voice **v
 	return true;
 }
 
-extern dword g_encoder_restarts, g_signal_processor_restarts;
+extern dword g_encoder_restarts, g_signal_processor_restarts;      // how often they were started again after an error; nothing reads them
 
-// How many samples of each channel fit into the ring with plain samples: two channels, two bytes a sample.
+// Returns how many samples of each channel fit into the ring with plain samples: two channels, two bytes a sample.
 inline dword ring_samples() { return g_ring_sizes[_ring_samples] / 4; }
 
 extern KINTERRUPT g_processor_interrupt;
 
-// these stand in processor_events.cpp
+// these are in processor_events.cpp
 BOOLEAN __stdcall processor_interrupt(PKINTERRUPT, void *context);
 void __stdcall processor_dpc(PKDPC, void *context, void *, void *);
 void __stdcall processor_timer_dpc(PKDPC, void *context, void *, void *);
@@ -79,7 +77,7 @@ c_processor::~c_processor()
 }
 
 // Sets up the processor with its pages, timers and interrupt. Fails if there is no memory, if the codec does not answer, or if
-// the interrupt is taken.
+// the kernel does not connect the interrupt.
 // @retail 0x37f298
 HRESULT c_processor::open()
 {
@@ -184,7 +182,7 @@ void c_processor::return_voices(c_hardware_voice *voice)
 	busy--;
 }
 
-// Waits until the processor has carried out all that stands in its queue: sends a number, the mark, and waits until it arrives in
+// Waits until the processor has carried out all that is in its queue: sends a number, the mark, and waits until it arrives in
 // memory. Goes on after 100 microseconds even if it does not arrive.
 // @retail 0x37e835
 void c_processor::wait_for_marks()
@@ -200,7 +198,7 @@ void c_processor::wait_for_marks()
 		KeStallExecutionProcessor(1);
 }
 
-// Lets every voice that runs, or that has come to its end, look at what it has played (c_hardware_voice::poll).
+// Lets every voice that runs, or that has ended, look at what it has played (c_hardware_voice::poll).
 // @retail 0x37e898
 void c_processor::poll_voices()
 {
@@ -266,7 +264,7 @@ void c_processor::restart_signal_processors()
 	APU_AT(0x200c) = 0;
 	APU_AT(0x2020) = 0x600;
 	APU(OUTPUT_RING_POSITION) = k_sample_ring_first;
-	APU_AT(APU_OUTPUT_RING_POSITION + APU_RING_REGISTERS) = g_ring_sizes[_ring_samples] + k_encoded_ring_first;
+	APU_AT(APU_OUTPUT_RING_POSITION + APU_RING_STRIDE) = g_ring_sizes[_ring_samples] + k_encoded_ring_first;
 	KeStallExecutionProcessor(k_signal_processors_start_time);
 	set_run_mode(_run_normal);
 	output.channels[_output_digital]->start(k_start_where_it_is);
@@ -279,7 +277,7 @@ void c_processor::restart_signal_processors()
 // @retail 0x37ea92
 void c_processor::voice_ended(dword number)
 {
-	if (number < k_voice_count && !busy && !(g_processor_voices[number].format & k_format_stays))
+	if (number < k_voice_count && !busy && !(PROCESSOR_VOICES[number].format & k_format_stays))
 	{
 		c_hardware_voice *voice = voices[number];
 		if (number == voice->voices[voice->voice_count - 1] && voice->active_entry.next != &voice->active_entry)
@@ -287,7 +285,7 @@ void c_processor::voice_ended(dword number)
 	}
 }
 
-// Sets the headroom register behind those of the 32 mix bins, 0 to 7. What it belongs to does not show here. Always returns 0.
+// Sets the headroom register after those of the 32 mix bins, 0 to 7. What it belongs to does not show here. Always returns 0.
 // @retail 0x37ec93
 HRESULT c_processor::set_headroom(dword headroom)
 {
@@ -333,21 +331,24 @@ void c_processor::leave_group(c_hardware_voice *voice)
 
 // Starts all voices that wait for each other, at the same sample. Those that have another reason for a pause go on waiting for
 // that. Fails if there is no memory for the list of their numbers; then all go on waiting. The list has places for the voices
-// that join_group has counted. One that it has refused waits, too, and is started here as well: its numbers go behind the end of
-// the list, as in the executable.
+// that join_group has counted. As in the original a voice that join_group has refused waits all the same
+// (c_hardware_voice::set_pause). If no other voice was counted, nothing starts and it goes on waiting. Otherwise, if it plays,
+// its numbers go past the end of the list here, and because there are more than k_group_limit then, the function waits forever
+// for more room than the queue has.
 // @retail 0x37ed47
 HRESULT c_processor::start_group()
 {
 	HRESULT result = 0;
-	dword value = 0;
+	dword resume = 0;             // for APU_VOICE_PAUSE: no k_voice_paused, and the number of the voice
 	if (group_count)
 	{
-		word *numbers = (word *)sound_allocate(data_tag, group_count * sizeof(word), 1);
+		word *numbers = (word *)sound_allocate(k_data_tag, group_count * sizeof(word), 1);
 		result = HRESULT_FROM_POINTER(numbers);
 		if (SUCCEEDED(result))
 		{
 			c_irql_lock lock;
 			busy++;
+			// the numbers of their processor voices
 			dword i, count = 0;
 			for (i = 0; i < k_voice_count; i++)
 			{
@@ -362,14 +363,15 @@ HRESULT c_processor::start_group()
 					voice->flags &= ~k_state_paused_for_group;
 				}
 			}
+			// starts them in one go
 			group_count = 0;
 			wait_for_room(count + k_group_extra_writes);
 			APU(VOICE) = numbers[0];
 			APU(VOICE_LOCK) = 1;
 			for (i = 0; i < count; i++)
 			{
-				value = value & 0xffff0000 | numbers[i];
-				APU(VOICE_PAUSE) = value;
+				resume = resume & ~k_voice_number_mask | numbers[i];
+				APU(VOICE_PAUSE) = resume;
 			}
 			APU(VOICE_LOCK) = 0;
 			busy--;

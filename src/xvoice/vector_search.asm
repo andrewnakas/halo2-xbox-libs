@@ -1,6 +1,8 @@
-; Intel's signal processing library: smallest and largest element of a vector, and the index of an element of known value.
-; Hand-written assembly: `nop`s behind `align` shift the loops, an MMX comparison loop without an end condition, x87 values kept on the
-; stack over a jump into the middle of the loop. .._of_blocks: SSE; .._x87: with `fcomi`.
+; Intel's signal processing library: the smallest or largest element of a vector, and the index of an element of known value. Three macros
+; make the first ones: extreme_16s (MMX) and extreme_32f (SSE) for whole blocks (.._of_blocks), index_of_extreme (.._x87, with `fcomip`)
+; for value and index.
+; Hand-written assembly: `nop`s after `align` shift the loops, an MMX comparison loop without an end condition, x87 values kept on the
+; stack over a jump into the middle of the loop.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -13,8 +15,9 @@
 
 	extern _g_first_set_bits:dword	; index of the lowest bit that is set, for 4 bits
 
-; int name(const short *vector, int count): count is a multiple of 16 and not 0; take: pminsw or pmaxsw. The result is in the low 16 bits, the
-; upper ones hold another element
+; Makes a function that returns the smallest (take: pminsw) or largest (pmaxsw) short. count is a multiple of 16 and not 0. Both halves of the
+; result hold the element.
+; int name(const short *vector, int count)
 extreme_16s	macro name, take
 	public name
 name	proc near
@@ -61,7 +64,9 @@ last:
 name	endp
 	endm
 
-; float name(const float *vector, int count): count is a multiple of 8 and not 0, vector at a multiple of 16
+; Makes a function that returns the smallest (take: minps) or largest (maxps) float. count is a multiple of 8 and not 0, vector at a multiple of
+; 16 bytes.
+; float name(const float *vector, int count)
 extreme_32f	macro name, take
 	public name
 name	proc near
@@ -102,8 +107,9 @@ last:
 name	endp
 	endm
 
-; kind name(const kind *vector, int count, int *index): returns the smallest (better_if: jb) or largest (ja) element, which stays on the x87
-; stack; index gets the place of the first one. count is at least 1
+; Makes a function that returns the smallest (better_if: jb) or largest (ja) element, which stays on the x87 stack; index gets the place of the
+; first one. count is at least 1.
+; kind name(const kind *vector, int count, int *index)
 index_of_extreme	macro name, better_if, kind, bytes, shift
 	public name
 name	proc near
@@ -149,65 +155,39 @@ last:
 name	endp
 	endm
 
-_TEXT	segment para public 'CODE'
-	nop
-	nop
-
-; the smallest
-; @asm 0x366ba2
-	extreme_16s _smallest_short_of_blocks, pminsw
-	align 16
-	nop
-	nop
-
-; the largest
-; @asm 0x366c12
-	extreme_16s _largest_short_of_blocks, pmaxsw
-	align 16
-	nop
-	nop
-	nop
-
-; int find_short(const short *vector, short value): index of the first element equal to value, which must be there: the search
-; has no other end, and 16 elements are read at a time
-; @asm 0x366c83
-	public _find_short
-_find_short	proc near
-vector	textequ <[esp + depth + 4]>
-value	textequ <[esp + depth + 8]>
-depth = 0
-	mov eax, vector
-	movd mm0, value
-	xor ecx, ecx
-	pshufw mm0, mm0, 0
-loop_16:
-	movq mm1, [eax + ecx*2]
-	movq mm2, [eax + ecx*2 + 8]
-	pcmpeqw mm1, mm0
-	pcmpeqw mm2, mm0
-	movq mm3, [eax + ecx*2 + 16]
-	movq mm4, [eax + ecx*2 + 24]
+; Finds the first 8 bytes at eax that have an element equal to those in mm0. mm7 gets the comparison, all bits set in the elements that are equal,
+; and ecx the index of the first element of the 8 bytes; it starts with 0. bytes: size of an element, compare: the instruction for this size,
+; in_eight: elements in 8 bytes. Something must be equal: the search has no other end.
+find_eight_bytes macro bytes, compare, in_eight
+	local next_32, found, in_first, in_second, in_third, found_eight
+next_32:
+	movq mm1, [eax + ecx*bytes]
+	movq mm2, [eax + ecx*bytes + 8]
+	compare mm1, mm0
+	compare mm2, mm0
+	movq mm3, [eax + ecx*bytes + 16]
+	movq mm4, [eax + ecx*bytes + 24]
 	por mm1, mm2
-	pcmpeqw mm3, mm0
-	pcmpeqw mm4, mm0
+	compare mm3, mm0
+	compare mm4, mm0
 	por mm3, mm4
 	por mm1, mm3
 	pmovmskb edx, mm1
 	test edx, edx
 	jne found
-	add ecx, 16
-	jmp loop_16
-	; which 8 bytes?
+	add ecx, 4*in_eight
+	jmp next_32
+	;; which 8 bytes?
 found:
-	movq mm1, [eax + ecx*2]
-	movq mm2, [eax + ecx*2 + 8]
-	pcmpeqw mm1, mm0
-	pcmpeqw mm2, mm0
-	movq mm3, [eax + ecx*2 + 16]
-	movq mm4, [eax + ecx*2 + 24]
-	pcmpeqw mm3, mm0
+	movq mm1, [eax + ecx*bytes]
+	movq mm2, [eax + ecx*bytes + 8]
+	compare mm1, mm0
+	compare mm2, mm0
+	movq mm3, [eax + ecx*bytes + 16]
+	movq mm4, [eax + ecx*bytes + 24]
+	compare mm3, mm0
 	pmovmskb edx, mm1
-	pcmpeqw mm4, mm0
+	compare mm4, mm0
 	test edx, edx
 	jne in_first
 	pmovmskb edx, mm2
@@ -218,20 +198,54 @@ found:
 	jne in_third
 	pmovmskb edx, mm4
 	movq mm7, mm4
-	add ecx, 12
-	jmp in_four
+	add ecx, 3*in_eight
+	jmp found_eight
 in_first:
 	movq mm7, mm1
-	jmp in_four
+	jmp found_eight
 in_second:
 	movq mm7, mm2
-	add ecx, 4
-	jmp in_four
+	add ecx, in_eight
+	jmp found_eight
 in_third:
 	movq mm7, mm3
-	add ecx, 8
-	; mm7: all bits set in the elements that are equal
-in_four:
+	add ecx, 2*in_eight
+found_eight:
+	endm
+
+_TEXT	segment para public 'CODE'
+	nop
+	nop
+
+; Finds the smallest short.
+; @asm 0x366ba2
+	extreme_16s _smallest_short_of_blocks, pminsw
+	align 16
+	nop
+	nop
+
+; Finds the largest short.
+; @asm 0x366c12
+	extreme_16s _largest_short_of_blocks, pmaxsw
+	align 16
+	nop
+	nop
+	nop
+
+; Finds the index of the first element that is equal to `value`. It must be there: the search has no other end, and 16 elements are read at a
+; time.
+; int find_short(const short *vector, short value)
+; @asm 0x366c83
+	public _find_short
+_find_short	proc near
+vector	textequ <[esp + depth + 4]>
+value	textequ <[esp + depth + 8]>
+depth = 0
+	mov eax, vector
+	movd mm0, value
+	xor ecx, ecx
+	pshufw mm0, mm0, 0
+	find_eight_bytes 2, pcmpeqw, 4
 	packsswb mm7, mm7
 	psrlq mm7, 32
 	lea eax, _g_first_set_bits
@@ -247,13 +261,13 @@ _find_short	endp
 	nop
 	nop
 
-; the smallest
+; Finds the smallest float.
 ; @asm 0x366d42
 	extreme_32f _smallest_float_of_blocks, minps
 	align 16
 	nop
 
-; the largest
+; Finds the largest float.
 ; @asm 0x366da1
 	extreme_32f _largest_float_of_blocks, maxps
 	align 16
@@ -261,7 +275,9 @@ _find_short	endp
 	nop
 	nop
 
-; int find_dword(const long *vector, long value): the same with elements of 4 bytes (float vectors too: compared as bits)
+; Finds the index of the first element of 4 bytes that is equal to `value`. It must be there, as for find_short; 8 elements are read at a time.
+; Also for vectors of float, since it compares the bits.
+; int find_dword(const long *vector, long value)
 ; @asm 0x366e03
 	public _find_dword
 _find_dword	proc near
@@ -272,57 +288,7 @@ depth = 0
 	movd mm0, value
 	xor ecx, ecx
 	punpckldq mm0, mm0
-loop_8:
-	movq mm1, [eax + ecx*4]
-	movq mm2, [eax + ecx*4 + 8]
-	pcmpeqd mm1, mm0
-	pcmpeqd mm2, mm0
-	movq mm3, [eax + ecx*4 + 16]
-	movq mm4, [eax + ecx*4 + 24]
-	por mm1, mm2
-	pcmpeqd mm3, mm0
-	pcmpeqd mm4, mm0
-	por mm3, mm4
-	por mm1, mm3
-	pmovmskb edx, mm1
-	test edx, edx
-	jne found
-	add ecx, 8
-	jmp loop_8
-	; which 8 bytes?
-found:
-	movq mm1, [eax + ecx*4]
-	movq mm2, [eax + ecx*4 + 8]
-	pcmpeqd mm1, mm0
-	pcmpeqd mm2, mm0
-	movq mm3, [eax + ecx*4 + 16]
-	movq mm4, [eax + ecx*4 + 24]
-	pcmpeqd mm3, mm0
-	pmovmskb edx, mm1
-	pcmpeqd mm4, mm0
-	test edx, edx
-	jne in_first
-	pmovmskb edx, mm2
-	test edx, edx
-	jne in_second
-	pmovmskb edx, mm3
-	test edx, edx
-	jne in_third
-	pmovmskb edx, mm4
-	movq mm7, mm4
-	add ecx, 6
-	jmp in_two
-in_first:
-	movq mm7, mm1
-	jmp in_two
-in_second:
-	movq mm7, mm2
-	add ecx, 2
-	jmp in_two
-in_third:
-	movq mm7, mm3
-	add ecx, 4
-in_two:
+	find_eight_bytes 4, pcmpeqd, 2
 	packssdw mm7, mm7
 	packsswb mm7, mm7
 	lea eax, _g_first_set_bits
@@ -335,19 +301,19 @@ in_two:
 	ret
 _find_dword	endp
 
-; the smallest float
+; Finds the smallest float.
 ; @asm 0x366eb4
 	index_of_extreme _find_smallest_float_x87, jb, dword, 4, 2
 
-; the largest float
+; Finds the largest float.
 ; @asm 0x366efd
 	index_of_extreme _find_largest_float_x87, ja, dword, 4, 2
 
-; the smallest double
+; Finds the smallest double.
 ; @asm 0x366f4d
 	index_of_extreme _find_smallest_double_x87, jb, qword, 8, 3
 
-; the largest double
+; Finds the largest double.
 ; @asm 0x366f9d
 	index_of_extreme _find_largest_double_x87, ja, qword, 8, 3
 

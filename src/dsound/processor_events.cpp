@@ -3,8 +3,8 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-extern dword *g_encoder_guard;                 // a word in the encoder's memory that has this value until something overwrites it
-enum { encoder_guard_value = 0xcccccc };
+extern dword *g_encoder_guard;                 // a word in the encoder's program that has this value until something overwrites it
+enum { k_encoder_guard_value = 0xcccccc };
 
 BOOLEAN __stdcall processor_take_interrupts(void *context);
 
@@ -87,7 +87,7 @@ void c_processor::handle_front_end()
 }
 
 // Carries out a method, a command that the processor leaves to the library. There is one that counts, k_method_voice_ended: the
-// processor voice `value` has come to its end. All others are ignored.
+// processor voice `value` has ended. All others are ignored.
 // @retail 0x37f052
 void c_processor::handle_trap(dword method, dword value)
 {
@@ -95,8 +95,8 @@ void c_processor::handle_trap(dword method, dword value)
 		voice_ended(value);
 }
 
-// Stops the processor when the console shuts down or restarts. From now on the methods that take the library's lock do nothing
-// and fail.
+// Stops the processor when the console shuts down or restarts. First it sets g_sound_shut_down: from then on the methods that look at it
+// do nothing, and return E_FAIL if they return anything.
 // @retail 0x37ef49
 void __stdcall processor_shut_down(PHAL_SHUTDOWN_REGISTRATION registration)
 {
@@ -133,8 +133,8 @@ void c_processor::run_timers()
 	}
 }
 
-// Starts a timer, or puts one without a time, an event, into the list of events. True if it waits now, false if the time of a
-// timer is 0 or has passed.
+// Puts a timer into the list of timers, or one with k_timer_event into the list of events. True if it was accepted, which an event always
+// is. False if the time of a timer is 0 or has passed; if the timer waited already, it goes on waiting at its old place.
 // @retail 0x37f245
 long c_processor::start_timer(s_voice_timer *added)
 {
@@ -150,7 +150,8 @@ long c_processor::start_timer(s_voice_timer *added)
 }
 
 // Puts a timer into the list, which is in the order of time. The time is a system time in units of 100 ns; a negative one counts
-// from now. A timer that waits already gets the new time. False if the time is 0 or has passed.
+// from now. A timer that waits already moves to the place for the new time. False if the time is 0 or has passed; the list then stays
+// as it is.
 // @retail 0x37f11a
 long c_processor::add_timer(s_voice_timer *added)
 {
@@ -181,7 +182,7 @@ long c_processor::add_timer(s_voice_timer *added)
 	return waits;
 }
 
-// Puts an event into the list that run_events works off, if it does not stand there yet. Always true.
+// Puts an event into the list that run_events works off, if it is not there yet. Always returns true.
 // @retail 0x37eae2
 long c_processor::add_event(s_voice_timer *timer)
 {
@@ -244,6 +245,6 @@ void c_processor::run_events()
 			lock.raise();
 		}
 	}
-	if (*g_encoder_guard != encoder_guard_value)
+	if (*g_encoder_guard != k_encoder_guard_value)
 		restart_signal_processors();
 }

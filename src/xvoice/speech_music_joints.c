@@ -1,32 +1,27 @@
-// Where speech and music meet in the decoder: fades from one to the other, and fills the filters with the end of the music before speech
-// begins.
+// Joins speech and music in the decoder: fades from one to the other, and gives the speech filters the end of the music as
+// their past. This build has no music decoder, so nothing here runs in the game. Begin with decoder_blend_music_into_speech
+// and decoder_blend_speech_into_music.
 // @flags /O1 /Oi
-#include "wmav_lib.h"
+#include "wmav_functions.h"
 
 void *memcpy(void *, const void *, unsigned int);
 void *memset(void *, int, unsigned int);
 #pragma intrinsic(memcpy, memset)
 
-#define k_prime_block 80                                  // samples that the post filter takes at once
 #define k_blend_block 64
 #define k_blend_blocks 7
 #define k_filtered_blocks 4                               // of them go through the speech filters
 #define k_blend_step 0.0022271716f                        // 1 / (7 * 64 + 1)
 #define k_first_share 0.31076923f                         // 0.3 and a step; after 64 samples it is 1
 #define k_share_step 0.01076923f                          // 0.7 / 65
-#define MIN(a, b) ((a) < (b) ? (a) : (b))
 
-void float_clear(float *values, word count);
-void lpc_weight(float *out, const float *in, float weight, word order);
-void synthesis_filter(float *to, const float *from, const float *filter, float *history, short count, short order, short load, short save);
-int prediction_filter(float *to, const float *from, const float *filter, float *history, word count, word order);
-void lsf_to_lpc(const float *lsf, float *filter, int order);
-HRESULT post_filter_block(const float *input, float *out, const float *filter, float *state, word lag, word count, word mode, word order, word history, word min_lag,
-	word max_lag, word shape, int take_tilt_out, byte high_pass, void *forward, void *inverse, word *overlap_left, int enabled,
-	float unused);
+// Declared here with one parameter more than the definition has: nothing reads `unused`.
+HRESULT post_filter_block(const float *input, float *out, const float *filter, float *state, short lag, short count, short mode, word order,
+	short history, short min_lag, short max_lag, word shape, int take_tilt_out, byte high_pass, void *forward, void *inverse, short *overlap_left,
+	int enabled, float unused);
 
-// Remembers where the last samples of the music stand, from `start` to `end`, at most a superframe of them, for
-// decoder_blend_music_into_speech. Always k_wmav_ok.
+// Remembers where the samples of the last music are that the caller does not get, from `start` to `end`, because speech begins
+// there; decoder_blend_music_into_speech fades them out. At most a superframe of them. Always returns k_wmav_ok.
 // @retail 0x346109
 HRESULT decoder_note_music_tail(s_wmav_decoder *decoder, word end, word start)
 {
@@ -36,7 +31,7 @@ HRESULT decoder_note_music_tail(s_wmav_decoder *decoder, word end, word start)
 	return k_wmav_ok;
 }
 
-// Fades on a straight line from the end of the music to the speech that was just decoded.
+// Fades in a straight line from the end of the music to the superframe of speech that was just decoded.
 // @retail 0x346150
 void decoder_blend_music_into_speech(s_wmav_decoder *decoder)
 {
@@ -58,8 +53,8 @@ void decoder_blend_music_into_speech(s_wmav_decoder *decoder)
 	}
 }
 
-// Fills the filters from the music in front of the speech: what the prediction leaves of it becomes the old excitation. Nothing
-// for an order that is not 2 to 16.
+// Prepares the speech filters after music: the residual of the music in front of the speech becomes the old excitation, and
+// its last samples the history of the synthesis filter. Does nothing for an order that is not 2 to 16.
 // @retail 0x3461b2
 void decoder_prime_speech(s_wmav_decoder *decoder)
 {
@@ -74,7 +69,7 @@ void decoder_prime_speech(s_wmav_decoder *decoder)
 		music = (float *)((byte *)decoder->output - (decoder->history_samples << 2));
 		old_excitation = decoder->excitation_history;
 		order = decoder->order;
-		// histories go backwards: the newest value first
+		// the filters keep their histories backward, the newest value first
 		for (i = 0; i < order; i++)
 			history[i] = music[-1 - i];
 		memcpy(decoder->last_lsf, decoder->lsfs[0], order * sizeof(float));
@@ -85,7 +80,8 @@ void decoder_prime_speech(s_wmav_decoder *decoder)
 	}
 }
 
-// Runs the post filter over the music in front of the speech, 80 samples at a time, so that its state fits. Nothing for an
+// Prepares the memory of the post filter after music by running the filter over the end of the music in front of the speech: as many blocks of 80
+// samples as stay below history_samples. Its output is dropped, and the memory of its high-pass filter is cleared again. Does nothing for an
 // order that is not 2 to 16.
 // @retail 0x3462a3
 void decoder_prime_post_filter(s_wmav_decoder *decoder)
@@ -120,16 +116,19 @@ void decoder_prime_post_filter(s_wmav_decoder *decoder)
 		music = music_end - count;
 		float_clear((float *)decoder->post_filter, k_post_filter_state);
 		for (i = 0; i < count; i += k_prime_block)
-			post_filter_block(music + i, filtered, filter, (float *)decoder->post_filter, lag, k_prime_block, mode, decoder->order, (word)decoder->history_samples,
-				(word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt, decoder->post_filter_high_pass, decoder->forward_fft,
+			post_filter_block(music + i, filtered, filter, (float *)decoder->post_filter, lag, k_prime_block, mode, decoder->order,
+				(word)decoder->history_samples,
+				(word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt,
+					decoder->post_filter_high_pass, decoder->forward_fft,
 				decoder->inverse_fft, &decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
-		memset(high_pass_memory, 0, 6 * sizeof(float));
+		memset(high_pass_memory, 0, k_post_filter_high_pass_size * sizeof(float));
 	}
 }
 
-// Goes from speech to the music that follows, in 7 blocks of 64 samples: the first 4 run through the speech filters, all of them through
-// the post filter, whose share gets smaller. `out` may be `in`. A call may end between two blocks, the next one goes on. k_wmav_fail if the
-// music ends within one of these blocks, or for an order that is not 2 to 16; else hands an error of the post filter on.
+// Blends the end of the speech into the music that follows, for 7 blocks of 64 samples. The first 4 run through the filters
+// of the last speech, all of them through the post filter, whose share gets smaller from sample to sample. `out` may be `in`.
+// A call may end between two blocks, and the next one goes on there. Samples after the last block are not written to `out`.
+// Returns k_wmav_fail if `count` ends within one of these blocks, or for an order that is not 2 to 16; else the error of the post filter.
 // @retail 0x346417
 HRESULT decoder_blend_speech_into_music(s_wmav_decoder *decoder, const short *in, short *out, word count)
 {
@@ -157,7 +156,7 @@ HRESULT decoder_blend_speech_into_music(s_wmav_decoder *decoder, const short *in
 	if (mode != k_post_filter_silence)
 		mode = k_post_filter_music;
 	done = 0;
-	// the filters go on from the speech; weight is the share of the music as it is
+	// The filters go on from the speech. `weight` is the share of the signal that has not gone through the post filter
 	if (decoder->blend_blocks == 0)
 	{
 		memcpy(residual_history, decoder->output_history, decoder->order * sizeof(float));
@@ -188,8 +187,10 @@ HRESULT decoder_blend_speech_into_music(s_wmav_decoder *decoder, const short *in
 			synthesis_filter(residual, residual, weighted, residual_history + k_most_order, k_blend_block, decoder->order, 1, 1);
 			memcpy(input, residual, k_blend_block * sizeof(float));
 		}
-		result = post_filter_block(input, residual, filter, (float *)decoder->post_filter, decoder->last_pitch, k_blend_block, mode, decoder->order, (word)(decoder->max_lag + k_lag_margin),
-			(word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt, decoder->post_filter_high_pass, decoder->forward_fft,
+		result = post_filter_block(input, residual, filter, (float *)decoder->post_filter, decoder->last_pitch, k_blend_block, mode,
+			decoder->order, (word)(decoder->max_lag + k_lag_margin),
+			(word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt,
+				decoder->post_filter_high_pass, decoder->forward_fft,
 			decoder->inverse_fft, &decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
 		if (result)
 			return result;
@@ -206,7 +207,8 @@ HRESULT decoder_blend_speech_into_music(s_wmav_decoder *decoder, const short *in
 	return k_wmav_ok;
 }
 
-// Keeps the last samples that were played in front of the output buffer, where the filters look for the past.
+// Keeps the last samples of music in front of the output buffer, where the speech filters look for the past. Always returns
+// k_wmav_ok.
 // @retail 0x346748
 HRESULT decoder_note_history(s_wmav_decoder *decoder, const short *samples, word count)
 {

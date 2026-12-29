@@ -1,14 +1,80 @@
-// What formats the speech codec knows: the tables of rates, modes and post filters are searched here, and a format is filled in or checked.
-// speech_encoder_init_format makes one for the encoder; speech_check_format looks at the one that a stream brings.
+// Knows the formats of the speech codec: looks rates, mode codes and post filters up in the tables, fills a format in and
+// checks one. Begin with speech_encoder_init_format, which makes a format for the encoder; speech_encoder_set_up has it
+// checked by speech_check_format. The decoder does not use this file.
 // @flags /O1 /Oi
-#include "wmav_lib.h"
+#include "wmav_functions.h"
 
-extern const s_wmav_rates g_speech_rates[4];
+#define k_sample_rates 4                                  // that the codec knows
+
+extern const s_wmav_rates g_speech_rates[k_sample_rates];
 extern const s_wmav_postfilter g_speech_post_filters_8k[4], g_speech_post_filters_11k[2], g_speech_post_filters_16k[4], g_speech_post_filters_22k[2];
 extern const s_wmav_mode_tree g_speech_mode_trees_8k[4], g_speech_mode_trees_11k[2], g_speech_mode_trees_16k[4], g_speech_mode_trees_22k[2];
-extern const int g_encoder_mode_costs[][9];
+extern const s_wmav_speech_mode g_encoder_modes[];
 
-// The row of a sample rate, channel count and bit rate; null if there is none.
+#define ROWS(table) (sizeof(table) / sizeof(table[0]))
+
+// The rest of a function that looks a row up: `result` becomes the first row for the sample rate and the bit rate. A row that is made for
+// speech only counts if `mode` says so, the others count in every mode.
+#define FIND_ROW(tables) \
+	switch (samples_per_second) \
+	{ \
+	case 22050: \
+		list = tables##_22k; \
+		count = ROWS(tables##_22k); \
+		break; \
+	case 16000: \
+		list = tables##_16k; \
+		count = ROWS(tables##_16k); \
+		break; \
+	case 11025: \
+		list = tables##_11k; \
+		count = ROWS(tables##_11k); \
+		break; \
+	case 8000: \
+		list = tables##_8k; \
+		count = ROWS(tables##_8k); \
+		break; \
+	default: \
+		return 0; \
+	} \
+	for (i = 0; i < count; i++) \
+	{ \
+		if (list[i].bits_per_second == bytes_per_second * 8) \
+		{ \
+			if (mode == k_wmav_speech_only && list[i].speech_only == 1) \
+			{ \
+				result = &list[i]; \
+				break; \
+			} \
+			if (list[i].speech_only == 0) \
+			{ \
+				result = &list[i]; \
+				break; \
+			} \
+		} \
+	}
+
+// Finds the rows of a format in all three tables; without one of them the function ends.
+#define FIND_ROWS(samples_per_second, channels, bytes_per_second, mode) \
+	rate = speech_find_rate(samples_per_second, channels, bytes_per_second); \
+	if (rate == 0) \
+		return k_wmav_bad_format; \
+	postfilter = speech_find_post_filter(samples_per_second, bytes_per_second, mode); \
+	if (postfilter == 0) \
+		return k_wmav_bad_format; \
+	tree = speech_find_mode_tree(samples_per_second, bytes_per_second, mode); \
+	if (tree == 0) \
+		return k_wmav_bad_format;
+
+// Writes the lengths of the modes' codes, a number of three bits each; a code has twice that number of bits and two more.
+#define PACK_CODE_LENGTHS(to) \
+	for (i = 0; i < k_tree_modes; i++) \
+	{ \
+		bits_put((byte *)to, position, tree->modes[i].length, 3); \
+		position += 3; \
+	}
+
+// Finds the row of a sample rate, count of channels and bit rate. Returns null if there is none.
 // @retail 0x33d3e5
 const s_wmav_rate *speech_find_rate(dword samples_per_second, int channels, dword bytes_per_second)
 {
@@ -17,7 +83,7 @@ const s_wmav_rate *speech_find_rate(dword samples_per_second, int channels, dwor
 	const s_wmav_rate *list;
 	word i, count;
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < k_sample_rates; i++)
 	{
 		rates = &g_speech_rates[i];
 		if (rates->samples_per_second == samples_per_second && rates->channels == channels)
@@ -39,7 +105,7 @@ const s_wmav_rate *speech_find_rate(dword samples_per_second, int channels, dwor
 	return result;
 }
 
-// The post filter's row for a sample rate and bit rate; null if there is none.
+// Finds the settings of the post filter for a sample rate and bit rate, as FIND_ROW says. Returns null if there are none.
 // @retail 0x33d450
 const s_wmav_postfilter *speech_find_post_filter(dword samples_per_second, dword bytes_per_second, int mode)
 {
@@ -47,47 +113,11 @@ const s_wmav_postfilter *speech_find_post_filter(dword samples_per_second, dword
 	const s_wmav_postfilter *list;
 	word i, count;
 
-	switch (samples_per_second)
-	{
-	case 22050:
-		list = g_speech_post_filters_22k;
-		count = 2;
-		break;
-	case 16000:
-		list = g_speech_post_filters_16k;
-		count = 4;
-		break;
-	case 11025:
-		list = g_speech_post_filters_11k;
-		count = 2;
-		break;
-	case 8000:
-		list = g_speech_post_filters_8k;
-		count = 4;
-		break;
-	default:
-		return 0;
-	}
-	for (i = 0; i < count; i++)
-	{
-		if (list[i].bits_per_second == bytes_per_second * 8)
-		{
-			if (mode == k_wmav_speech_only && list[i].speech_only == 1)
-			{
-				result = &list[i];
-				break;
-			}
-			if (list[i].speech_only == 0)
-			{
-				result = &list[i];
-				break;
-			}
-		}
-	}
+	FIND_ROW(g_speech_post_filters)
 	return result;
 }
 
-// The lengths of the modes' codes for a sample rate and bit rate; null if there is none.
+// Finds the lengths of the modes' codes for a sample rate and bit rate, as FIND_ROW says. Returns null if there are none.
 // @retail 0x33d4db
 const s_wmav_mode_tree *speech_find_mode_tree(dword samples_per_second, dword bytes_per_second, int mode)
 {
@@ -95,55 +125,19 @@ const s_wmav_mode_tree *speech_find_mode_tree(dword samples_per_second, dword by
 	const s_wmav_mode_tree *list;
 	word i, count;
 
-	switch (samples_per_second)
-	{
-	case 22050:
-		list = g_speech_mode_trees_22k;
-		count = 2;
-		break;
-	case 16000:
-		list = g_speech_mode_trees_16k;
-		count = 4;
-		break;
-	case 11025:
-		list = g_speech_mode_trees_11k;
-		count = 2;
-		break;
-	case 8000:
-		list = g_speech_mode_trees_8k;
-		count = 4;
-		break;
-	default:
-		return 0;
-	}
-	for (i = 0; i < count; i++)
-	{
-		if (list[i].bits_per_second == bytes_per_second * 8)
-		{
-			if (mode == k_wmav_speech_only && list[i].speech_only == 1)
-			{
-				result = &list[i];
-				break;
-			}
-			if (list[i].speech_only == 0)
-			{
-				result = &list[i];
-				break;
-			}
-		}
-	}
+	FIND_ROW(g_speech_mode_trees)
 	return result;
 }
 
-// How many bits a number of samples has at a bit rate, rounded up.
+// Returns how many bits a number of samples takes at a bit rate, rounded up.
 // @retail 0x33d566
 dword speech_samples_to_bits(dword samples, dword samples_per_second, dword bits_per_second)
 {
 	return (dword)(((int64)samples * bits_per_second + samples_per_second - 1) / samples_per_second);
 }
 
-// k_wmav_ok if the tables have a row with these values, else k_wmav_bad_argument. A null pointer stands for any value; the mode can only be
-// k_wmav_speech_only.
+// Checks whether the tables have a stream with these values. Returns k_wmav_ok or k_wmav_bad_argument. A null pointer stands for any
+// value. The only mode that passes is k_wmav_speech_only, since this build has no music.
 // @retail 0x33d5a1
 HRESULT speech_check_config(dword *samples_per_second, word *channels, dword *bytes_per_second, word *packet_size, word *buffer_packets, int *mode)
 {
@@ -155,7 +149,7 @@ HRESULT speech_check_config(dword *samples_per_second, word *channels, dword *by
 	int mode_ok = 1;
 	word i, j;
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < k_sample_rates; i++)
 	{
 		const s_wmav_rates *rates = &g_speech_rates[i];
 
@@ -191,14 +185,15 @@ HRESULT speech_check_config(dword *samples_per_second, word *channels, dword *by
 	return k_wmav_bad_argument;
 }
 
-// How many bits the decoder's buffer must hold: the given number of packets, and two superframes at their largest. k_wmav_fail
-// for a sample rate that is not in the tables.
+// Computes how many bits the decoder's buffer must hold: the given number of packets and two superframes of the largest size.
+// Returns k_wmav_fail for a sample rate that is not in the tables.
 // @retail 0x33d6d9
 HRESULT speech_decoder_buffer_bits(dword samples_per_second, dword bytes_per_second, dword packet_size, word packets, word frames,
 	word music_samples, int speech_only, dword *out)
 {
 	int richest_mode, music_head_bits;
-	dword speech_bits, music_bits; dword packet_bits;
+	dword speech_bits, music_bits;
+	dword packet_bits;
 
 	switch (samples_per_second)
 	{
@@ -221,8 +216,9 @@ HRESULT speech_decoder_buffer_bits(dword samples_per_second, dword bytes_per_sec
 	default:
 		return k_wmav_fail;
 	}
-	// the frames in the richest mode, with the longest code of a mode; both kinds rounded up to bytes
-	speech_bits = (g_encoder_mode_costs[richest_mode][0] + 17) * frames + 1;
+	// Speech: a flag, and the frames in the richest mode, with 17 bits more for each (the longest code of a mode has 16). Music: its samples at
+	// the full bit rate, with a head. Both are rounded up to bytes
+	speech_bits = (g_encoder_modes[richest_mode].bits + 17) * frames + 1;
 	music_bits = 0;
 	if (speech_only == 0)
 		music_bits = speech_samples_to_bits(music_samples, samples_per_second, bytes_per_second * 8) + music_head_bits + 2;
@@ -233,7 +229,8 @@ HRESULT speech_decoder_buffer_bits(dword samples_per_second, dword bytes_per_sec
 	return k_wmav_ok;
 }
 
-// Fills in a format from the tables. k_wmav_bad_format if they have no such row.
+// Fills a format in from the tables. Returns k_wmav_bad_format if a row is missing, or if buffer_packets is above the
+// most_lookahead_packets of the rate; the format may be filled in part then.
 // @retail 0x33d783
 HRESULT speech_fill_format(s_wmav_format *format, dword samples_per_second, int channels, dword bytes_per_second, int buffer_packets, int mode)
 {
@@ -242,15 +239,8 @@ HRESULT speech_fill_format(s_wmav_format *format, dword samples_per_second, int 
 	const s_wmav_mode_tree *tree;
 	int i, position;
 
-	rate = speech_find_rate(samples_per_second, channels, bytes_per_second);
-	if (rate == 0)
-		return k_wmav_bad_format;
-	postfilter = speech_find_post_filter(samples_per_second, bytes_per_second, mode);
-	if (postfilter == 0)
-		return k_wmav_bad_format;
-	tree = speech_find_mode_tree(samples_per_second, bytes_per_second, mode);
-	if (tree == 0)
-		return k_wmav_bad_format;
+	FIND_ROWS(samples_per_second, channels, bytes_per_second, mode)
+	// the numbers
 	format->samples_per_second = samples_per_second;
 	format->channels = (word)channels;
 	format->bytes_per_second = bytes_per_second;
@@ -267,32 +257,35 @@ HRESULT speech_fill_format(s_wmav_format *format, dword samples_per_second, int 
 	format->lookahead_packets = (word)buffer_packets;
 	if ((word)buffer_packets > rate->most_lookahead_packets)
 		return k_wmav_bad_format;
+	// the flags
 	format->flags = 0;
 	format->flags |= postfilter->enabled;
-	format->flags |= postfilter->by_part << 1;
-	format->flags |= postfilter->shape << 2;
-	format->flags |= postfilter->tilt << 6;
-	format->flags |= (mode != k_wmav_speech_only) << 11 | postfilter->high_pass << 7;
-	format->flags |= (rate->analysis->order == 16) << 12;
-	format->flags |= rate->analysis->prediction_kind << 13;
-	format->flags |= ((word)buffer_packets | 0x30) << 15 | rate->analysis->mean_kind << 14;
-	format->flags |= postfilter->step_code << 21;
+	format->flags |= postfilter->by_part << k_wmav_by_part_bit;
+	format->flags |= postfilter->shape << k_wmav_shape_bit;
+	format->flags |= postfilter->tilt << k_wmav_tilt_bit;
+	format->flags |= (mode != k_wmav_speech_only) << k_wmav_music_bit | postfilter->high_pass << k_wmav_high_pass_bit;
+	format->flags |= (rate->analysis->order == 16) << k_wmav_order_16_bit;
+	format->flags |= rate->analysis->prediction_kind << k_wmav_prediction_bit;
+	format->flags |= (word)buffer_packets << k_wmav_buffer_bit | k_wmav_flag_music_options | k_wmav_flag_20
+		| rate->analysis->mean_kind << k_wmav_mean_bit;
+	format->flags |= postfilter->step_code << k_wmav_step_bit;
+	// the lengths of the codes for the modes
 	format->mode_tree[0] = 0;
 	format->mode_tree[1] = 0;
 	position = 0;
-	for (i = 0; i < k_tree_modes; i++)
-	{
-		bits_put((byte *)format->mode_tree, position, tree->modes[i].length, 3);
-		position += 3;
-	}
-	format->field_30 = 0;
-	if (speech_decoder_buffer_bits(format->samples_per_second, format->bytes_per_second, format->packet_size, format->lookahead_packets + format->buffer_packets + 1,
+	PACK_CODE_LENGTHS(format->mode_tree)
+	// the size of the decoder's buffer
+	format->music_options = 0;
+	if (speech_decoder_buffer_bits(format->samples_per_second, format->bytes_per_second, format->packet_size,
+		format->lookahead_packets + format->buffer_packets + 1,
 		format->superframe_frames, 0, format->mode == k_wmav_speech_only, &format->decoder_buffer_bits))
 		return k_wmav_bad_format;
 	return k_wmav_ok;
 }
 
-// k_wmav_ok if speech_fill_format could have made the format, else k_wmav_fail or, if the tables have no such stream, k_wmav_bad_format.
+// Checks a format. Returns k_wmav_ok if speech_fill_format makes the same one for its rate, mode and buffer; the tag, field_24 and the
+// highest eight bits of the flags are not looked at. Returns k_wmav_fail for a difference or for values that speech_check_config refuses,
+// k_wmav_bad_format if the tables have no row for it.
 // @retail 0x33d985
 HRESULT speech_check_format(s_wmav_format *format)
 {
@@ -304,17 +297,10 @@ HRESULT speech_check_format(s_wmav_format *format)
 	int i, position;
 	dword size;
 
-	if (!speech_check_config(&format->samples_per_second, &format->channels, &format->bytes_per_second, &format->packet_size, &format->buffer_packets, &format->mode))
+	if (!speech_check_config(&format->samples_per_second, &format->channels, &format->bytes_per_second, &format->packet_size,
+		&format->buffer_packets, &format->mode))
 	{
-		rate = speech_find_rate(format->samples_per_second, format->channels, format->bytes_per_second);
-		if (rate == 0)
-			return k_wmav_bad_format;
-		postfilter = speech_find_post_filter(format->samples_per_second, format->bytes_per_second, format->mode);
-		if (postfilter == 0)
-			return k_wmav_bad_format;
-		tree = speech_find_mode_tree(format->samples_per_second, format->bytes_per_second, format->mode);
-		if (tree == 0)
-			return k_wmav_bad_format;
+		FIND_ROWS(format->samples_per_second, format->channels, format->bytes_per_second, format->mode)
 		if (format->packet_size == rate->packet_size
 			&& format->frame_samples == rate->layout->frame_samples
 			&& format->superframe_frames == rate->layout->superframe_frames
@@ -325,33 +311,29 @@ HRESULT speech_check_format(s_wmav_format *format)
 			&& format->lookahead_packets == format->buffer_packets
 			&& format->buffer_packets <= rate->most_lookahead_packets
 			&& (format->flags & k_wmav_flag_post_filter) == postfilter->enabled
-			&& ((format->flags >> 1) & 1) == postfilter->by_part
-			&& (word)((format->flags >> 2) & 0xf) == postfilter->shape
-			&& ((format->flags >> 6) & 1) == postfilter->tilt
-			&& (word)((format->flags >> 7) & 0xf) == postfilter->high_pass
-			&& ((format->flags >> 11) & 1) == (dword)(format->mode != k_wmav_speech_only))
+			&& ((format->flags >> k_wmav_by_part_bit) & 1) == postfilter->by_part
+			&& (word)((format->flags >> k_wmav_shape_bit) & 0xf) == postfilter->shape
+			&& ((format->flags >> k_wmav_tilt_bit) & 1) == postfilter->tilt
+			&& (word)((format->flags >> k_wmav_high_pass_bit) & 0xf) == postfilter->high_pass
+			&& ((format->flags >> k_wmav_music_bit) & 1) == (dword)(format->mode != k_wmav_speech_only))
 		{
 			analysis = rate->analysis;
-			if (((format->flags >> 12) & 1) == (dword)(analysis->order == 16)
-				&& (word)((format->flags >> 13) & 1) == analysis->prediction_kind
-				&& (word)((format->flags >> 14) & 1) == analysis->mean_kind
-				&& (word)((format->flags >> 15) & 0xf) == format->buffer_packets
-				&& (format->flags & k_wmav_flag_field_30)
+			if (((format->flags >> k_wmav_order_16_bit) & 1) == (dword)(analysis->order == 16)
+				&& (word)((format->flags >> k_wmav_prediction_bit) & 1) == analysis->prediction_kind
+				&& (word)((format->flags >> k_wmav_mean_bit) & 1) == analysis->mean_kind
+				&& (word)((format->flags >> k_wmav_buffer_bit) & 0xf) == format->buffer_packets
+				&& (format->flags & k_wmav_flag_music_options)
 				&& (format->flags & k_wmav_flag_20)
-				&& (word)((format->flags >> 21) & 7) == postfilter->step_code)
+				&& (word)((format->flags >> k_wmav_step_bit) & 7) == postfilter->step_code)
 			{
-				// the lengths of the modes' codes, as speech_fill_format packs them
+				// The lengths of the modes' codes, packed as speech_fill_format does it
 				position = 0;
 				bits[0] = 0;
 				bits[1] = 0;
-				for (i = 0; i < k_tree_modes; i++)
-				{
-					bits_put((byte *)bits, position, tree->modes[i].length, 3);
-					position += 3;
-				}
+				PACK_CODE_LENGTHS(bits)
 				if (format->mode_tree[0] == bits[0]
 					&& format->mode_tree[1] == bits[1]
-					&& format->field_30 == 0)
+					&& format->music_options == 0)
 				{
 					if (speech_decoder_buffer_bits(format->samples_per_second, format->bytes_per_second, format->packet_size,
 							format->buffer_packets + format->lookahead_packets + 1,
@@ -365,9 +347,11 @@ HRESULT speech_check_format(s_wmav_format *format)
 	return k_wmav_fail;
 }
 
-// Fills in a format for the encoder. k_wmav_bad_argument if the tables have no such stream.
+// Fills a format in for the encoder. Returns k_wmav_bad_argument for values that speech_check_config refuses; else the result of
+// speech_fill_format.
 // @retail 0x337ece
-HRESULT __stdcall speech_encoder_init_format(s_wmav_format *format, dword samples_per_second, word channels, dword bytes_per_second, word buffer_packets, int mode)
+HRESULT __stdcall speech_encoder_init_format(s_wmav_format *format, dword samples_per_second, word channels, dword bytes_per_second,
+	word buffer_packets, int mode)
 {
 	HRESULT result = speech_check_config(&samples_per_second, &channels, &bytes_per_second, 0, &buffer_packets, &mode);
 
@@ -376,7 +360,7 @@ HRESULT __stdcall speech_encoder_init_format(s_wmav_format *format, dword sample
 	return result;
 }
 
-// Clears the entries of the music encoder: this build has none.
+// Clears the table of the music encoder's functions: this build has no music encoder.
 // @retail 0x33d589
 void encoder_clear_music_functions(s_wmav_encoder_functions *functions)
 {

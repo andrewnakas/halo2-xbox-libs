@@ -1,18 +1,14 @@
 // Online library: requests to a service with a fixed page (service_task_...), and requests in one datagram that is repeated until the
 // answer comes (datagram_...).
 //   service_task_init   fills in the task; the caller adds body and reply, and service_task_run then sends the request itself
-//   datagram_start      sends at once; datagram_run waits and repeats, datagram_get_result has the answer, datagram_close ends it
+//   datagram_start      sends at once, unless the method was called too often just before; datagram_run waits and repeats,
+//                       datagram_get_result has the answer, datagram_close ends it
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
 #define IPPROTO_UDP 17
 #define k_service_task_timeout 180000      // ms: 3 minutes
 
-// s_service_task.state
-#define k_service_task_send 0
-#define k_service_task_wait 1              // for the answer
-#define k_service_task_answered 2          // here a method of the task may look at the answer
-#define k_service_task_done 3
 
 // s_datagram.state
 #define k_datagram_closed 0                // or not begun
@@ -21,7 +17,7 @@
 #define k_datagram_wait 3                  // for the answer
 #define k_datagram_done 4
 
-// The last error of the sockets as an HRESULT.
+// Returns the last error of the sockets as an HRESULT.
 __forceinline HRESULT socket_error()
 {
 	dword error = WSAGetLastError();
@@ -31,7 +27,8 @@ __forceinline HRESULT socket_error()
 // Starts the request of a task for one page. Results as web_request_init.
 __forceinline HRESULT c_client::start_request(s_service_task *task, s_service_name *service, s_task *before)
 {
-	return web_request_init(service->service, task->request.method, service->path, (byte *)task->reply, task->reply_size, service->headers, service->headers_size, (const byte *)task->body, task->body_size, k_service_task_timeout, task->event, &task->request, 0, before);
+	return web_request_init(service->service, task->request.method, service->path, (byte *)task->reply, task->reply_size, service->headers,
+		service->headers_size, (const byte *)task->body, task->body_size, k_service_task_timeout, task->event, &task->request, 0, before);
 }
 
 // Sets which method of the service the request counts as for the limits.
@@ -41,8 +38,8 @@ void c_client::service_task_set_method(s_service_task *task, dword method)
 	task->request.method = method;
 }
 
-// Run: sends the request, waits for its answer, and ends. Returns 0 until then, k_online_done at the end, or an error; the state goes on also
-// after an error. A task may have a function of its own for each state (task->steps).
+// Sends the request, waits for its answer, and ends: the run of a task for one page. Returns 0 until then, k_online_done at the end, or an
+// error; the state goes on also after an error. A task may have a function of its own for each state (task->steps).
 // @retail 0x3c64e3
 HRESULT c_client::service_task_run(s_service_task *task)
 {
@@ -56,7 +53,7 @@ HRESULT c_client::service_task_run(s_service_task *task)
 		{
 		case k_service_task_send:
 			result = start_request(task, task->service, task->before);
-			if (result == 0)           // says nothing, but retail has the test
+			if (result == 0)           // changes nothing, but the original has the test
 				result = 0;
 			task->state = k_service_task_wait;
 			break;
@@ -71,6 +68,7 @@ HRESULT c_client::service_task_run(s_service_task *task)
 			break;
 		case k_service_task_answered:
 			task->state = k_service_task_done;
+			// falls through to the next case
 		case k_service_task_done:
 			result = task->result;
 			if (SUCCEEDED(result))
@@ -82,7 +80,7 @@ HRESULT c_client::service_task_run(s_service_task *task)
 	return result;
 }
 
-// Clean-up: ends the request, calls task->close and frees the task.
+// Ends the request, calls task->close and frees the task (cleanup function of the task).
 // @retail 0x3c65ae
 void c_client::service_task_close(s_service_task *task)
 {
@@ -99,7 +97,8 @@ void c_client::service_task_close(s_service_task *task)
 	}
 }
 
-// The answer without its head, and its size in bytes; both may be left out. Returns the result of the request.
+// Gives the answer without its head (with `raw` the whole datagram) and its size in bytes; both may be left out. Returns the result of the
+// request. Only once datagram_run is done: before that the places of size and result hold the time-out and the repetitions that are left.
 // @retail 0x3c65f4
 HRESULT c_client::datagram_get_result(s_datagram *task, const void **data, dword *size)
 {
@@ -127,11 +126,16 @@ void c_client::service_task_init(s_service_task *task, s_service_name *service, 
 		SetEvent(event);
 }
 
-// Sends a request as a datagram, after a delay if the limits of the method demand it. Without an answer it is repeated `tries` times,
-// after `timeout` ms each. The caller may lend a socket for several requests; if *shared_socket is INVALID_SOCKET, the new one is put
-// there. Returns 0, k_online_too_often, or an error of the system or the sockets; after an error nothing stays open but a shared socket.
+// Starts a datagram request and delays the first send if the method's limits require it. If no answer comes, the task sends the
+// request again up to `tries` times, with a wait of `timeout` ms each time. The caller must keep `body` and `reply` until the
+// request is closed. The task does not copy them.
+// The caller can share a socket across requests. If *shared_socket is INVALID_SOCKET, the task puts the new socket there.
+// Returns 0, k_online_too_often, or a system or socket error. On failure the task closes its own event and any unshared socket.
+// The caller keeps the shared socket and any event it supplies. A receive can still be pending on the shared socket if a later
+// step fails. The failure path does not cancel it.
 // @retail 0x3c6669
-HRESULT c_client::datagram_start(dword method, const void *body, dword size, void *reply, dword reply_size, long tries, dword timeout, void *event, s_datagram *task, const s_request_options *address, long *shared_socket)
+HRESULT c_client::datagram_start(dword method, const void *body, dword size, void *reply, dword reply_size, long tries, dword timeout,
+	void *event, s_datagram *task, const s_request_options *address, long *shared_socket)
 {
 	HRESULT result;
 	void *own_event = 0;
@@ -145,6 +149,7 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 	task->tries = tries;
 	task->timeout = timeout;
 	web_request_get_address(&address->address, &target);
+	// the event and the socket, which the caller may have
 	if (event == 0)
 	{
 		own_event = CreateEventA(0, 0, 0, 0);
@@ -166,8 +171,8 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 			result = socket_error();
 			goto failed;
 		}
-		if (address->flags & k_request_socket_option)
-			setsockopt(socket, SOL_SOCKET, k_option_plain, this, 4);
+		if (address->flags & k_request_plain_socket)
+			setsockopt(socket, SOL_SOCKET, k_option_plain, this, k_option_plain_size);
 		if (shared_socket != 0)
 			*shared_socket = socket;
 	}
@@ -176,11 +181,13 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 		result = socket_error();
 		goto failed;
 	}
+	// ready for the answer before anything is sent
 	socket_transfer_init(socket, &task->reply, 1, 0, event, &task->receive);
 	socket_transfer_init(socket, &task->body, 1, 0, event, &task->send);
-	result = socket_transfer_start(&task->receive, 0);
+	result = socket_transfer_start(&task->receive, k_socket_receive);
 	if (FAILED(result))
 		goto failed;
+	// now, or when the limits of the method allow it
 	task->service = address->address.service;
 	task->method = method;
 	result = web_request_begin_call(task->service, method, 0, size, &delay, &task->number);
@@ -194,7 +201,7 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 	else
 	{
 		task->time = GetTickCount();
-		result = socket_transfer_start(&task->send, 1);
+		result = socket_transfer_start(&task->send, k_socket_send);
 		if (FAILED(result))
 			goto failed;
 		task->state = k_datagram_sending;
@@ -240,9 +247,19 @@ void c_client::datagram_close(s_datagram *task, long close)
 	}
 }
 
-// Run: waits for the answer and checks its head; without an answer the request is sent again after a time. Returns 0 until then,
-// k_online_done when the answer is there, k_e_connection_timed_out if none came, k_online_bad_reply if its head is not complete, the error that
-// its head names, or an error of the sockets; E_FAIL if the request was not started. The result stays for later calls.
+// A step of datagram_run: sends the request and starts the time for its answer. An error leaves the switch.
+#define SEND_REQUEST(task) \
+	task->time = GetTickCount(); \
+	result = socket_transfer_start(&task->send, k_socket_send); \
+	if (FAILED(result)) \
+		break; \
+	network_set_timer(&task->timer, task->send.overlapped.event, task->timeout); \
+	task->state = k_datagram_sending;
+
+// Sends the request if it had to wait, then waits for the answer and checks its head (not with `raw`); without an answer the request is sent
+// again after a time. Returns 0 until then, k_online_done when the answer is there, k_e_connection_timed_out if none came, k_online_bad_reply
+// if its head is not complete, the error that its head names, or an error of the sockets; E_FAIL if the request was not started. The result
+// stays for later calls.
 // @retail 0x3c690d
 HRESULT c_client::datagram_run(s_datagram *task)
 {
@@ -250,15 +267,11 @@ HRESULT c_client::datagram_run(s_datagram *task)
 	dword size = 0;
 	switch (task->state)
 	{
+	// the first time, when the limits of the method allow it
 	case k_datagram_delay:
 		if ((long)(GetTickCount() - task->time) <= 0)
 			return 0;
-		task->time = GetTickCount();
-		result = socket_transfer_start(&task->send, 1);
-		if (FAILED(result))
-			break;
-		network_set_timer(&task->timer, task->send.overlapped.event, task->timeout);
-		task->state = k_datagram_sending;
+		SEND_REQUEST(task)
 		return 0;
 	case k_datagram_sending:
 		result = task_continue(&task->send);
@@ -268,6 +281,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 				break;
 			task->state = k_datagram_wait;
 		}
+		// goes on, also as long as it is being sent: an answer to an earlier try can come
 	case k_datagram_wait:
 		result = task_continue(&task->receive);
 		if (result != 0)
@@ -288,17 +302,17 @@ HRESULT c_client::datagram_run(s_datagram *task)
 			else
 			{
 				byte space[sizeof(s_web_request)];      // only to read the head with
-				long body;
+				long head_ended;
 				s_request *request = (s_request *)space;
 				memset(space, 0, sizeof(space));
 				request->buffer = buffers->data;
 				request->address.service = task->service;
 				request->method = task->method;
 				request->head = k_head_reading;
-				result = web_request_read_head(request, received, &body);
+				result = web_request_read_head(request, received, &head_ended);
 				if (FAILED(result))
 					break;
-				if (body == 0)
+				if (!head_ended)
 				{
 					result = k_online_bad_reply;
 					break;
@@ -311,6 +325,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 			}
 			break;
 		}
+		// no answer yet: once more after a time
 		if (GetTickCount() - task->time > task->timeout)
 		{
 			if (task->tries == 0)
@@ -319,12 +334,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 				break;
 			}
 			task->tries--;
-			task->time = GetTickCount();
-			result = socket_transfer_start(&task->send, 1);
-			if (FAILED(result))
-				break;
-			network_set_timer(&task->timer, task->send.overlapped.event, task->timeout);
-			task->state = k_datagram_sending;
+			SEND_REQUEST(task)
 		}
 		return 0;
 	case k_datagram_done:

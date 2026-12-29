@@ -7,15 +7,15 @@
 enum
 {
 	k_chip_buffer_size = 0x800,       // room for each received packet
-	k_chip_buffer_start = 2,          // bytes in front of the packet in its buffer: so the IP header stands at a multiple of 4
+	k_chip_buffer_start = 2,          // bytes in front of the packet in its buffer: so the IP header is at a multiple of 4
 	k_most_blocks = PAGE_SIZE / 2 / sizeof(s_chip_block),    // for each direction: the blocks of both have one page together
 	k_receive_control = k_block_chip | k_chip_buffer_size - k_chip_buffer_start - 1,    // of an empty block: the chip may fill it
 	k_least_packet = 42,              // Ethernet header and ARP message: anything smaller is dropped
-	k_ethernet_most_data = 1500,      // behind the Ethernet header; also the limit up to which its last word is a size and not a type
+	k_ethernet_most_data = 1500,      // after the Ethernet header; also the limit up to which its last word is a size and not a type
 	k_ethernet_most_size = 1518,      // with the header of 14 bytes and the checksum of 4
 	k_wrapped_type_start = 0x3aaaa,   // the bytes aa aa 03 00, see s_wrapped_type
 	k_chip_interrupt_line = 4,
-	k_stop_tries = 500,               // how often chip_disable looks whether the chip has stopped,
+	k_stop_tries = 500,               // how often chip_disable checks whether the chip has stopped,
 	k_stop_microseconds = 10,         // and after what time it looks again
 	k_flush_tries = 10000,            // the same for chip_flush, which waits until all packets are sent
 	k_flush_microseconds = 50,
@@ -26,7 +26,7 @@ enum
 	k_driver_broadcast = 1,           // flag of s_adapter::packet_received: a packet to everybody
 };
 
-struct s_short_packet             // the first part of s_packet: enough for a packet that comes in, which nobody keeps or releases
+struct s_short_packet             // the first part of s_packet: enough for a packet that comes in, which is neither kept nor released
 {
 	void *data;
 	word size;
@@ -57,32 +57,33 @@ __forceinline s_packet *first_packet(const s_packet_list *list)
 	return list->head;
 }
 
-struct s_adapter_address { word unknown_00; s_mac mac; dword address; };
+struct s_adapter_address { word unknown_00; s_mac mac; dword address; };       // nothing here sets unknown_00
 CHECK_SIZE(s_adapter_address, 0xc);
 
-// the header of 8 bytes that stands behind an Ethernet header with a size in the place of the type (RFC 1042)
+// The header of 8 bytes that is after an Ethernet header with a size in the place of the type (RFC 1042).
 struct s_wrapped_type { dword start; word organization; word type; };
 CHECK_SIZE(s_wrapped_type, 0x8);
 
-// the memory that a block stands for; `physical_offset` turns our addresses into those of the chip
+// Returns the memory that a block stands for; `physical_offset` turns our addresses into those of the chip.
 __forceinline byte *buffer_of(const s_chip_block *block, dword physical_offset)
 {
 	return (byte *)(block->address - physical_offset);
 }
 
-// the block behind this one; behind the last one comes the first
+// Returns the block after this one; after the last one comes the first.
 __forceinline s_chip_block *next_send_block(const c_stack *stack, s_chip_block *block)
 {
 	return block == stack->last_send ? stack->first_send : block + 1;
 }
 
-// some packets have their size in the place of the type; no type is that small
+// Returns true if what is in the place of the type is the size of the packet: no type is that small.
 __forceinline bool is_size(word type)
 {
 	return _byteswap_ushort(type) <= k_ethernet_most_data;
 }
 
-// a field of the processor block in which other code leaves its driver
+// Returns the driver that other code has installed, or 0: the member `network_driver` of s_processor. Read by assembly of its own only for the
+// compiler: with current_processor() it loads two values of chip_start in another order (docs/STEERED.md).
 inline s_driver *installed_driver()
 {
 	__asm
@@ -98,7 +99,7 @@ inline s_driver *installed_driver()
 // @retail 0x3d6726
 long c_stack::chip_start(s_start *start)
 {
-	volatile dword *chip = &CHIP(0);    // the registers as dwords: each stands at its offset / 4
+	volatile dword *chip = &CHIP(0);    // the registers as dwords: each is at its offset / 4
 	dword size, type;
 	byte random, seed;
 	long result = base_start(start);
@@ -108,6 +109,7 @@ long c_stack::chip_start(s_start *start)
 	driver = installed_driver();
 	if (driver != 0)
 	{
+		// the driver does everything itself, and says what the hardware address is
 		if (driver->magic != k_driver_magic)
 			return NET_ERROR(WSASYSCALLFAILURE);
 		HalRegisterShutdownNotification(&shutdown, 1);
@@ -212,7 +214,7 @@ long c_stack::chip_start(s_start *start)
 	return 0;
 }
 
-// First half of the stop: resets the chip and lets go of its interrupt.
+// Resets the chip and lets go of its interrupt: the first half of the stop.
 // @retail 0x3d6513
 void c_stack::chip_halt()
 {
@@ -232,7 +234,7 @@ void c_stack::chip_halt()
 	ticks_stop();
 }
 
-// Second half of the stop: frees the packets that are still on their way out, and the memory of the chip.
+// Frees the packets that are still on their way out, and the memory of the chip: the second half of the stop.
 // @retail 0x3d657d
 void c_stack::chip_stop()
 {
@@ -259,7 +261,7 @@ void c_stack::chip_stop()
 void c_stack::chip_reset()
 {
 	chip_disable();
-	volatile dword *chip = &CHIP(0);    // the registers as dwords: each stands at its offset / 4
+	volatile dword *chip = &CHIP(0);    // the registers as dwords: each is at its offset / 4
 	chip[k_chip_command / 4] = k_command_reset;
 	KeStallExecutionProcessor(10);    // microseconds, as below
 	chip[k_chip_command / 4] = 0;
@@ -316,7 +318,7 @@ void c_stack::chip_disable()
 	CHIP(k_chip_command) = 0;
 }
 
-// Switches the interrupts of the chip off and leaves the rest to chip_run, which the kernel calls soon. Always true: the
+// Switches the interrupts of the chip off and leaves the rest to chip_run, which the kernel calls soon. Always returns true: the
 // interrupt was for us.
 // @retail 0x3d5f3c
 byte c_stack::chip_interrupt()
@@ -326,15 +328,16 @@ byte c_stack::chip_interrupt()
 	return 1;
 }
 
-// Is called by the kernel for each interrupt of the chip. True if the interrupt was for us, so always.
+// Hands an interrupt of the chip to the stack; the kernel calls this for each one. Returns true if the interrupt was for us, so
+// always.
 // @retail 0x3d606e
 BOOLEAN __stdcall chip_interrupt_routine(KINTERRUPT *, void *stack)
 {
 	return ((c_stack *)stack)->chip_interrupt();
 }
 
-// Is called by the kernel soon after an interrupt, at dispatch level (a deferred procedure call): does the work that
-// chip_interrupt has left.
+// Does the work that chip_interrupt has left. The kernel calls this soon after the interrupt, at dispatch level (a deferred
+// procedure call).
 // @retail 0x3d671a
 void __stdcall chip_routine(KDPC *, void *stack, void *, void *)
 {
@@ -346,16 +349,16 @@ void __stdcall chip_routine(KDPC *, void *stack, void *, void *)
 // @retail 0x3d66be
 void c_stack::chip_run()
 {
-	volatile dword *chip = &CHIP(0);    // the registers as dwords: each stands at its offset / 4
+	volatile dword *chip = &CHIP(0);    // the registers as dwords: each is at its offset / 4
 	for (;;)
 	{
-		dword link = CHIP(k_chip_cable_change);
+		dword cable_change = CHIP(k_chip_cable_change);
 		dword events = chip[k_chip_interrupts / 4];
 		if (events == 0)
 			break;
 		if (events & k_interrupt_cable)
-			chip_check_cable(link, 0);
-		CHIP(k_chip_cable_change) = link;
+			chip_check_cable(cable_change, 0);
+		CHIP(k_chip_cable_change) = cable_change;
 		chip[k_chip_interrupts / 4] = events;
 		chip_receive();
 		chip_finish_sent();
@@ -371,7 +374,7 @@ void c_stack::chip_run()
 void c_stack::chip_check_cable(long, long first)
 {
 	CHIP(k_chip_adapter);         // reads the register; the value is not used
-	dword link = ((dword (__stdcall *)(long))PhyGetLinkState)(first == 0);    // the header has a parameter of one byte; retail passes a long
+	dword link = ((dword (__stdcall *)(long))PhyGetLinkState)(first == 0);    // the header has a parameter of one byte; the original passes a long
 	if (first == 0)
 	{
 		if (link == chip_link)
@@ -392,7 +395,7 @@ void c_stack::chip_check_cable(long, long first)
 
 // Looks through the blocks that the chip has filled: hands the packets for this console or for everybody to receive_packet, drops
 // those for others and those with an error, and gives the chip all buffers back. A packet whose only error is that of its frame
-// (some bits too many) is good all the same; the chip may then have counted one byte too many.
+// (some bits too many) is good anyway; the chip may then have counted one byte too many.
 // @retail 0x3d607a
 void c_stack::chip_receive()
 {
@@ -400,7 +403,7 @@ void c_stack::chip_receive()
 	dword control;
 	while (!((control = block->control) & k_block_chip))
 	{
-		if ((control & k_block_whole) && (!(control & k_block_error) || (control & k_block_errors) == k_block_framing_error) && (flags & k_stack_receiving))
+		if ((control & k_block_last) && (!(control & k_block_error) || (control & k_block_errors) == k_block_framing_error) && (flags & k_stack_receiving))
 		{
 			byte *data = buffer_of(block, physical_offset);
 			dword packet_flags = 0;
@@ -413,7 +416,7 @@ void c_stack::chip_receive()
 			{
 				if (is_size((word)type))
 				{
-					// a size instead of a type: takes the type out of the header behind it, which is cut out
+					// a size instead of a type: takes the type out of the header after it, which is cut out
 					byte *old = data;
 					s_wrapped_type *wrapped = (s_wrapped_type *)(data + sizeof(s_ethernet_header));
 					if (wrapped->start != k_wrapped_type_start || wrapped->organization != 0)
@@ -443,8 +446,8 @@ next:
 	next_receive = block;
 }
 
-// True if one more packet can be sent. If not, output_run is called again as soon as there is room: by chip_finish_sent, or by
-// the driver through s_adapter::has_room.
+// Returns true if one more packet can be sent. If not, output_run is called again as soon as there is room: by chip_finish_sent,
+// or by the driver through s_adapter::has_room.
 // @retail 0x3d5fdb
 long c_stack::chip_has_room()
 {
@@ -465,6 +468,7 @@ void c_stack::chip_send(s_packet *packet)
 		driver->send(packet, packet->ethernet_header(), raw_size(packet));
 		return;
 	}
+	// the next block gets the packet, whose memory stays where it is until chip_finish_sent
 	byte *data = packet->ethernet_header();
 	dword size = raw_size(packet);
 	s_chip_block *block = next_send;
@@ -475,7 +479,7 @@ void c_stack::chip_send(s_packet *packet)
 	if (size <= first_size)
 	{
 		packet->flags &= ~k_packet_two_blocks;
-		block->control = (size - 1) | k_block_chip | k_block_whole;
+		block->control = (size - 1) | k_block_chip | k_block_last;
 	}
 	else
 	{
@@ -485,7 +489,7 @@ void c_stack::chip_send(s_packet *packet)
 		block = next_send_block(this, block);
 		send_count++;
 		block->address = MmGetPhysicalAddress(data + first_size);
-		block->control = (size - first_size - 1) | k_block_chip | k_block_whole;
+		block->control = (size - first_size - 1) | k_block_chip | k_block_last;
 		first->control = (first_size - 1) | k_block_chip;
 	}
 	next_send = next_send_block(this, block);
@@ -501,6 +505,7 @@ void c_stack::chip_finish_sent()
 	s_packet *packet;
 	while ((packet = first_packet(&chip_packets)) != 0)
 	{
+		// its last block: does the chip still have it?
 		s_chip_block *block = done_send;
 		if (packet->flags & k_packet_two_blocks)
 			block = next_send_block(this, block);
@@ -520,7 +525,7 @@ void c_stack::chip_finish_sent()
 	}
 }
 
-// Sends what is queued and waits until the chip is through with it, at most half a second. A driver is only asked to do that, and
+// Sends what is queued and waits until the chip has sent it, at most half a second. A driver is only asked to do that, and
 // only if its version is new enough (k_driver_flush_version).
 // @retail 0x3d64ac
 void c_stack::chip_flush()
@@ -544,7 +549,7 @@ void c_stack::chip_flush()
 	}
 }
 
-// Wakes the sender and looks for received packets in every tick, in case an interrupt was lost. A driver does not need that.
+// Looks for received packets in every tick, and wakes the sender if packets wait, in case an interrupt was lost. A driver does not need that.
 // @retail 0x3d63cd
 void c_stack::chip_tick()
 {
@@ -568,9 +573,9 @@ void c_stack::chip_set_mac(const s_mac *wanted)
 	}
 	else
 	{
-		s_mac *current = &mac;        // the pointer is there for the code of the other branch (docs/STEERED.md)
+		s_mac *current = &mac;        // the address in use
 		s_mac copy = own_mac;
-		if (wanted != 0 && (*(const dword *)&wanted->bytes[0] != 0 || *(const word *)&wanted->bytes[4] != 0) && !(wanted->bytes[0] & k_mac_group))
+		if (wanted != 0 && !is_empty(wanted) && !(wanted->bytes[0] & k_mac_group))
 			copy = *wanted;
 		if (memcmp(current, &copy, sizeof(copy)) != 0)
 		{
@@ -583,7 +588,7 @@ void c_stack::chip_set_mac(const s_mac *wanted)
 	}
 }
 
-// Is called by the kernel when the console is switched off or started anew: saves the connection and ends it.
+// Saves the connection and ends it. The kernel calls this when the console is switched off or restarted.
 // @retail 0x3d660b
 void __stdcall system_shuts_down(HAL_SHUTDOWN_REGISTRATION *registration)
 {
@@ -610,15 +615,15 @@ dword s_adapter::get_address(void *out_)
 	return result;
 }
 
-// Is called by the driver when it has sent a packet: releases it.
+// Releases a packet that the driver has sent (the driver calls this).
 // @retail 0x3d6660
 void s_adapter::packet_sent(s_packet *packet)
 {
 	(AROUND(c_stack, adapter, this)->*packet->release)(packet);
 }
 
-// Is called by the driver when it has received a packet; hands it on. `flags`: k_driver_broadcast or 0. `type`: from the Ethernet
-// header.
+// Hands on a packet that the driver has received (the driver calls this). `flags`: k_driver_broadcast or 0. `type`: from the
+// Ethernet header.
 // @retail 0x3d6671
 void s_adapter::packet_received(dword flags, void *data, word size, dword type)
 {
@@ -627,7 +632,7 @@ void s_adapter::packet_received(dword flags, void *data, word size, dword type)
 	AROUND(c_stack, adapter, this)->receive_packet((s_packet *)&packet, type);
 }
 
-// Is called by the driver when it can take packets again: goes on with the output.
+// Goes on with the output once the driver can take packets again (the driver calls this).
 // @retail 0x3d66b3
 void s_adapter::has_room()
 {

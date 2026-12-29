@@ -75,8 +75,12 @@ CHECK_SIZE(s_dhcp_message, 0xf1);
 struct s_dhcp_packet { s_udp_header udp; s_dhcp_message message; };
 CHECK_SIZE(s_dhcp_packet, 0xf9);
 
-// These three look for an option: every answer needs the type and the server, a lease also needs its time. False if it is missing
-// or makes no sense.
+// True in the states in which we have asked for a lease: for the old one, for a new one, or for more time. A macro, because an inline
+// function gives other code.
+#define WAITS_FOR_LEASE(state) \
+	((state) == k_search_saved || (state) == k_search_request || (state) == k_search_renew || (state) == k_search_rebind)
+
+// Finds the type of a DHCP message, which every answer needs. True if it is an offer, a confirmation or a refusal.
 __forceinline bool find_type(s_dhcp_message *message, dword size, const byte **out)
 {
 	const byte *type;
@@ -88,13 +92,13 @@ __forceinline bool find_type(s_dhcp_message *message, dword size, const byte **o
 	return false;
 }
 
-// The server, whose address has to be one of a host.
+// Finds the address of the server, which every answer needs. False if it is missing or not that of a host.
 __forceinline bool find_server(s_dhcp_message *message, dword size, s_ip_address **out)
 {
 	return message->find_option(size, k_dhcp_option_server, sizeof(s_ip_address), 0, (const byte **)out, 0) && (*out)->is_host();
 }
 
-// The time of the lease in seconds, in network order; it has to last `least_minutes` at least.
+// Finds the time of the lease in seconds, in network order. False if it is missing or shorter than `least_minutes`.
 __forceinline bool find_time(s_dhcp_message *message, dword size, const dword **out, const byte &least_minutes)
 {
 	return message->find_option(size, k_dhcp_option_time, sizeof(dword), 0, (const byte **)out, 0) && _byteswap_ulong(**out) >= (dword)least_minutes * k_minute;
@@ -139,12 +143,12 @@ __forceinline void take_lists(c_stack *stack, s_dhcp_message *message, dword siz
 }
 
 // Sends the DHCP message that fits the state: discover, request, decline or inform. Only a renewal goes straight to the server,
-// all others go to everybody. Without memory nothing is sent; when the time of the state is over, address_timed_out decides
+// all others go to everybody. Without memory nothing is sent; when the time of the state has run out, address_timed_out decides
 // whether there is another try.
 // @retail 0x3d9a57
 void c_stack::dhcp_send()
 {
-	s_packet *packet = packet_allocate('jTEN', k_packet_plain | k_packet_from_heap | k_packet_udp, k_dhcp_message_size, 0, 0, 0);
+	s_packet *packet = packet_allocate(k_dhcp_packet_tag, k_packet_plain | k_packet_from_heap | k_packet_udp, k_dhcp_message_size, 0, 0, 0);
 	if (packet == 0)
 		return;
 	s_dhcp_packet *datagram = (s_dhcp_packet *)packet->transport_header();
@@ -222,7 +226,8 @@ void c_stack::dhcp_send()
 			*out++ = k_dhcp_option_name_servers;
 		}
 	}
-	if (new_address.value != 0 && (search_state == k_search_saved || search_state == k_search_discover || search_state == k_search_request || search_state == k_search_decline))
+	if (new_address.value != 0 && (search_state == k_search_saved || search_state == k_search_discover || search_state == k_search_request
+		|| search_state == k_search_decline))
 	{
 		*out++ = k_dhcp_option_address;
 		*out++ = sizeof(dword);
@@ -249,8 +254,9 @@ void c_stack::dhcp_send()
 
 // Takes an answer of a DHCP server and goes to the next state of the search: after an offer the lease is asked for; a
 // confirmation brings the lease, or for a fixed address only the name servers; after a refusal the search begins again, or ends
-// if the lease was to be renewed (address_failed). An answer that is too short, or belongs to another question or another
-// machine, is ignored. One that is damaged in another way or does not fit the state only leaves its bit in link_state
+// if the lease was to be renewed (address_failed). The address then stays in use if only its own server was asked
+// (k_search_renew), and is given up if all were (k_search_rebind). An answer that is too short, or belongs to another question
+// or another machine, is ignored. One that is damaged in another way or does not fit the state only leaves its bit in link_state
 // (k_dhcp_...).
 // @retail 0x3db0f1
 void c_stack::dhcp_receive(s_packet *packet, s_udp_header *udp, dword size)
@@ -263,7 +269,8 @@ void c_stack::dhcp_receive(s_packet *packet, s_udp_header *udp, dword size)
 		return;
 	if (memcmp(&message->mac, &mac, sizeof(mac)) != 0)
 		return;
-	if (message->operation != k_dhcp_from_server || message->hardware_type != k_dhcp_ethernet || message->hardware_size != sizeof(s_mac) || message->magic != k_dhcp_magic)
+	if (message->operation != k_dhcp_from_server || message->hardware_type != k_dhcp_ethernet || message->hardware_size != sizeof(s_mac)
+		|| message->magic != k_dhcp_magic)
 	{
 		link_state |= k_dhcp_bad_message;
 		return;
@@ -284,7 +291,7 @@ void c_stack::dhcp_receive(s_packet *packet, s_udp_header *udp, dword size)
 	// a refusal
 	if (*type == k_dhcp_nak)
 	{
-		if (search_state != k_search_saved && search_state != k_search_request && search_state != k_search_renew && search_state != k_search_rebind)
+		if (!WAITS_FOR_LEASE(search_state))
 		{
 			link_state |= k_dhcp_early_refusal;
 			return;
@@ -292,7 +299,7 @@ void c_stack::dhcp_receive(s_packet *packet, s_udp_header *udp, dword size)
 		link_state |= k_dhcp_got_refusal;
 		if (search_state != k_search_saved && search_state != k_search_request)
 		{
-			if (search_state == k_search_renew || search_state == k_search_rebind)
+			if (search_state == k_search_renew || search_state == k_search_rebind)    // always true here: as in the original the test has no effect
 				address_failed(0);
 		}
 		else
@@ -325,8 +332,8 @@ void c_stack::dhcp_receive(s_packet *packet, s_udp_header *udp, dword size)
 		return;
 	}
 
-	// a confirmation: of a lease, or the answer to k_dhcp_inform, which has no lease time and no mask
-	if (search_state != k_search_saved && search_state != k_search_request && search_state != k_search_renew && search_state != k_search_rebind && search_state != k_search_inform)
+	// a confirmation: of a lease, or the answer to k_dhcp_inform, in which a lease time and a mask are not looked for
+	if (!WAITS_FOR_LEASE(search_state) && search_state != k_search_inform)
 	{
 		link_state |= k_dhcp_early_lease;
 		return;
@@ -369,7 +376,7 @@ void c_stack::dhcp_receive(s_packet *packet, s_udp_header *udp, dword size)
 	lease_mac = ((s_ethernet_header *)packet->ethernet_header())->source;
 	lease_start = time;
 	lease_time = _byteswap_ulong(*time_option);
-	lease_time = MINIMUM(lease_time, (dword)parameters.max_lease_days * k_day);
+	lease_time = MIN(lease_time, (dword)parameters.max_lease_days * k_day);
 	renew_time = LEASE_RENEW_TIME(lease_time);
 	rebind_time = LEASE_REBIND_TIME(lease_time);
 	if (search_state == k_search_renew || search_state == k_search_rebind)
@@ -383,8 +390,8 @@ void c_stack::dhcp_receive(s_packet *packet, s_udp_header *udp, dword size)
 
 // Looks for an option in a row of options. True if it is there and has the size `wanted` or, with `several`, once or more times
 // that size; then `out` gets the place of its data, and `out_size`, which may be 0, the size in bytes. A damaged row ends the
-// search. `overload`, which may be 0 too, gets the value of the option that says where more options are, but only if that one
-// stands in front of the wanted one.
+// search. On the way `overload`, which may be 0 too, gets the value of the option that says where more options are: it counts
+// also if the wanted option is not found, so that the caller can look there.
 // @retail 0x3d961a
 long __stdcall find_dhcp_option(const byte *options, dword size, byte code, dword wanted, long several, const byte **out, dword *out_size, byte *overload)
 {

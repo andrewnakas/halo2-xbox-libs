@@ -29,7 +29,7 @@ enum
 };
 
 // Finds the entry of a neighbor. If there is none, `create` (k_neighbor_...) says whether to return 0, to make an entry, or to
-// make one and ask the neighbor at once. A new entry goes to a free one of the five places where the address may stand. If none
+// make one and ask the neighbor at once. A new entry goes to a free one of the five places where the address may be. If none
 // is free, it replaces one of the last four that is not being asked; the first place is never replaced. Returns 0 if all four are
 // being asked.
 // @retail 0x3dc970
@@ -65,7 +65,7 @@ s_neighbor *c_stack::arp_find(s_ip_address address, long create)
 		entry->address = address.value;
 		if (create == k_neighbor_create_and_ask)
 		{
-			entry->state = parameters.ask_tries + k_neighbor_asked;
+			entry->state = parameters.ask_tries + k_neighbor_asked;    // arp_timer_due counts it down to k_neighbor_asked
 			entry->time = timer_set_before(&neighbor_timer, SECONDS(parameters.ask_seconds));
 			arp_send(k_arp_request, this->address, address.value, 0);
 		}
@@ -82,7 +82,7 @@ found:
 // @retail 0x3dc8b9
 void c_stack::arp_send(word operation, s_ip_address source, dword target, const s_mac *to)
 {
-	s_packet *packet = packet_allocate('iTEN', k_packet_first | k_packet_has_ethernet | k_packet_from_heap, sizeof(s_arp_message), 0, 0, 0);
+	s_packet *packet = packet_allocate(k_arp_packet_tag, k_packet_first | k_packet_has_ethernet | k_packet_from_heap, sizeof(s_arp_message), 0, 0, 0);
 	if (packet == 0)
 		return;
 	s_ethernet_header *ethernet = (s_ethernet_header *)packet->ethernet_header();
@@ -174,7 +174,7 @@ void c_stack::arp_receive(s_packet *packet)
 	s_ip_address *target = (s_ip_address *)&message->target;
 	if (target->value != 0 && !target->is_host())
 		return;
-	// somebody has the address that we want, or asks for it
+	// Is this the address that arp_check listens for? The sender has it; with `strict` the target counts, too, of a question or an answer
 	dword asked = asked_address;
 	if (sender->value == asked && asked != 0)
 	{
@@ -211,8 +211,9 @@ void c_stack::arp_receive(s_packet *packet)
 	}
 }
 
-// Asks whether somebody has the address `target`, and listens for that: address_taken is called if so. 0 ends the listening. With
-// k_address_everybody our own address is told to everybody instead. `strict`: somebody who asks for the same address counts, too.
+// Asks who has the address `target`, and listens for it: address_taken is called when the sender of an ARP message has it. With
+// `strict` it is enough that a question or an answer has it as its target. 0 for `target` ends the listening. With
+// k_address_everybody our own address is announced to everybody instead.
 // @retail 0x3dcd20
 void c_stack::arp_check(s_ip_address source, s_ip_address target, long strict)
 {
@@ -227,7 +228,7 @@ void c_stack::arp_check(s_ip_address source, s_ip_address target, long strict)
 	}
 }
 
-// Forgets all neighbors. The packets that wait for them are released, or just freed if `quiet` is set.
+// Forgets all neighbors. Each packet that waits for one is given to its release function; with `quiet` it is freed without that.
 // @retail 0x3dc6a1
 void c_stack::arp_reset(long quiet)
 {

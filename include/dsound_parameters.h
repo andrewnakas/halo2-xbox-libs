@@ -27,7 +27,7 @@ CHECK_SIZE(s_vector, 0xc);
 #define k_changed_distance_factor       0x00800000
 #define k_changed_rolloff_factor        0x01000000
 #define k_changed_doppler_factor        0x02000000
-#define k_changed_speakers              0x04000000      // the SPACE_ flags
+#define k_changed_speakers              0x04000000      // the k_space_ flags
 #define k_changed_offset                0x08000000      // this one and the next four are calculated
 #define k_changed_distance              0x10000000
 #define k_changed_angles                0x20000000
@@ -67,8 +67,8 @@ CHECK_SIZE(s_vector, 0xc);
 #define DS3DMODE_HEADRELATIVE         1               // the position is relative to the listener
 #define DS3DMODE_DISABLE              2
 // The change is only marked. It reaches the processor with commit_deferred_settings, or with the next change without this flag: one of
-// the listener's values brings the marked changes of all, one of a voice those of that voice. A voice that does not play takes its
-// own changes when it starts.
+// the listener's values brings the marked changes of all, one of a voice those of that voice, for which it takes the listener's marked
+// values into account too. A voice that does not play takes its own changes when it starts.
 #define k_ds3d_deferred                 1
 
 struct s_listener_values          // 0x3c bytes; distances in units of the title's space, speeds in such units a second
@@ -83,10 +83,14 @@ struct s_listener_values          // 0x3c bytes; distances in units of the title
 };
 CHECK_SIZE(s_listener_values, 0x3c);
 
+struct s_sized_listener_values { dword size; s_listener_values values; };      // as in the title's calls: with its size in front
+CHECK_SIZE(s_sized_listener_values, 0x40);
+extern const s_sized_listener_values g_default_listener;
+
 struct s_listener                 // 0x50 bytes
 {
-	dword dirty;                  // CHANGED_ bits
-	dword known;                  // CHANGED_ bits of the calculated values that were calculated at least once
+	dword dirty;                  // k_changed_ bits
+	dword known;                  // k_changed_ bits of the calculated values that were calculated at least once
 	s_listener_values values;     // 0x8
 	s_vector right;               // 0x44: follows from front and top
 };
@@ -119,7 +123,7 @@ struct s_voice_reverb_values      // 0x24 bytes: a voice in that room
 	long direct;                  // volume of the direct sound
 	long direct_hf;               // volume of its high frequencies
 	long room;                    // volume of what goes to the reverb
-	long room_hf;                 // volume of its high frequencies; nothing here reads it
+	long room_hf;                 // volume of its high frequencies; the library only stores it, see sound_3d_reverb
 	float room_rolloff_factor;
 	long obstruction;             // something between voice and listener: volume of the high frequencies
 	float obstruction_lf_ratio;   // the part of it that also holds for low frequencies
@@ -148,14 +152,17 @@ struct s_voice_3d_values          // 0x48 bytes
 };
 CHECK_SIZE(s_voice_3d_values, 0x48);
 
+struct s_sized_voice_3d_values { dword size; s_voice_3d_values values; };      // as in the title's calls: with its size in front
+CHECK_SIZE(s_sized_voice_3d_values, 0x4c);
+
 struct s_voice_3d                 // 0x7c bytes
 {
-	dword dirty;                  // CHANGED_ bits
-	dword known;                  // CHANGED_ bits of the calculated values that were calculated at least once
+	dword dirty;                  // k_changed_ bits
+	dword known;                  // k_changed_ bits of the calculated values that were calculated at least once
 	s_voice_3d_values values;     // 0x8
 	float *rolloff_points;        // 0x50: a curve of the title's own, 0 = none
 	dword rolloff_count;          // 0x54
-	dword flags;                  // 0x58: SPACE_ bits
+	dword flags;                  // 0x58: k_space_ bits
 	s_vector offset;              // 0x5c: the direction from the listener to the voice, of length 1 (flat_3d_offset names the exceptions)
 	float distance;               // 0x68
 	float speed;                  // how fast it moves away from the listener
@@ -173,7 +180,7 @@ CHECK_SIZE(s_voice_space, 0xa4);
 
 struct s_voice_3d_result          // 0x38 bytes: what the parameters come to in the units of the processor
 {
-	dword dirty;                  // RESULT_ bits
+	dword dirty;                  // k_result_ bits
 	long distance_volume;         // 0x4
 	long cone_volume;             // 0x8
 	long front_volume;            // 0xc
@@ -194,7 +201,7 @@ CHECK_SIZE(s_voice_3d_result, 0x38);
 
 struct s_head_filter              // what one ear hears of a sound from some direction
 {
-	byte values[31];              // they go into the processor's registers as they are
+	byte values[2 * k_head_filter_pairs + 1];     // they go into the processor's registers as they are
 	byte delay;                   // how much later the sound comes to the ear that is turned away. In the register it is below 0 if
 	                              // that is the right ear
 };
@@ -256,21 +263,19 @@ enum e_mixbin
 #define k_mixbin_number_mask (k_mixbin_count - 1) // and what they can hold
 #define k_mixbins_per_voice 8
 
-struct s_mixbin_volume { dword mixbin; long volume; };
-CHECK_SIZE(s_mixbin_volume, 0x8);
 struct s_mixbins { dword count; s_mixbin_volume *entries; };
 CHECK_SIZE(s_mixbins, 0x8);
+extern s_mixbins g_space_mixbins;               // those that a voice in space plays into, without the reverb
 
 struct s_effect_map               // which effects of the title's image have a purpose for the library
 {
 	dword reverb;                 // number of the effect that is the listener's reverb, or k_effect_none
-	dword field_4;
+	dword unknown_4;              // the title gives it, k_effect_none without a map; nothing here reads it
 };
 CHECK_SIZE(s_effect_map, 0x8);
 #define k_effect_none 0xffffffff
 
 // public names of Windows, but for the last one
-#define WAVE_FORMAT_PCM        1
 #define WAVE_FORMAT_EXTENSIBLE 0xfffe
 #define WAVE_FORMAT_PACKED     0x69           // the console's compressed format: ADPCM, four bits a sample in blocks of 64
 #define k_packed_block_samples   64
@@ -279,13 +284,13 @@ struct s_wave_format              // the public wave format header
 {
 	word tag;
 	word channels;
-	dword rate;
-	dword bytes_per_second;
-	word block_size;
-	word bits;
-	word extra_size;
-	word samples_per_block;
-	dword channel_mask;
+	dword rate;                   // 0x4: samples per second
+	dword bytes_per_second;       // 0x8
+	word block_size;              // 0xc: bytes of one sample of all channels; of WAVE_FORMAT_PACKED of a block of 64
+	word bits;                    // 0xe: of a sample
+	word extra_size;              // 0x10: bytes that follow
+	word samples_per_block;       // 0x12: from here on only with WAVE_FORMAT_EXTENSIBLE
+	dword channel_mask;           // 0x14: which speakers the channels are for
 };
 CHECK_SIZE(s_wave_format, 0x18);
 
@@ -364,7 +369,7 @@ CHECK_SIZE(s_voice_levels, 0x5c);
 
 // ---- settings
 
-extern dword g_speaker_configuration;         // which speakers the console plays for, as SPEAKERS_ bits
+extern dword g_speaker_configuration;         // which speakers the console plays for, as k_speakers_ bits
 extern dword g_forced_speaker_configuration;  // the same, forced by the title; 0xffffffff = take that of the console
 
 #define k_speakers_kind         0xffff          // one of the next three
@@ -380,7 +385,7 @@ extern dword g_forced_speaker_configuration;  // the same, forced by the title; 
 
 class c_buffer;
 
-// What holds for all voices.
+// The settings that apply to all voices.
 // @symbol ??_7c_device_settings@@6B@ 0x4170e4
 // @symbol ??_Gc_device_settings@@UAEPAXI@Z 0x37ccf9
 // @symbol ??0c_device_settings@@QAE@XZ 0x37cc6a
@@ -397,7 +402,8 @@ public:
 };
 CHECK_SIZE(c_device_settings, 0xb4);
 
-// flags of a buffer or stream, as the title gives them; those with a name in brackets are public ones of DirectSound
+// Flags of a buffer or stream. The title gives them, but for k_voice_has_result and k_voice_borrows_data, which the library sets.
+// Names in brackets are the public ones of DirectSound.
 #define k_voice_3d              0x10            // the voice is placed in space (DSBCAPS_CTRL3D)
 #define k_voice_mixes           0x2000          // a buffer that mixes what other voices play into it
 #define k_voice_mute_far        0x20000         // silent from the maximum distance on (DSBCAPS_MUTE3DATMAXDISTANCE)
@@ -408,16 +414,15 @@ CHECK_SIZE(c_device_settings, 0xb4);
 #define k_voice_wants_result    0x400000        // has an s_voice_3d_result though it is not placed in space
 #define k_voice_has_result      0x1000000       // set by the library when there is one
 #define k_voice_packet_per_part 0x20000000      // a stream: each part of the list has only one packet
-#define k_voice_packets_at_once 0x40000000      // a stream: packets that were played go back to the title in the deferred procedure, not in
-                                              // sound_run_events
-#define k_voice_data_of_title   0x80000000      // the samples are memory of the title
+                                              // 0x40000000: k_voice_packets_at_once, see media_objects.h
+#define k_voice_borrows_data    0x80000000      // the samples are memory of the title or of the effects, so the buffer does not free them
 
 #define k_voice_plays_returns   (k_voice_plays_return | k_voice_plays_return_only)
 #define k_voice_reads_mixbin    (k_voice_mixes | k_voice_plays_returns)
 #define k_voice_is_output       (k_voice_mixes | k_voice_plays_return)              // other voices can play into it
 #define k_voice_first_64        (k_voice_3d | k_voice_takes_first_64)
 
-// What buffers and streams have in common.
+// The settings that buffers and streams have in common.
 // @symbol ??_7c_voice_settings@@6B@ 0x417130
 // @symbol ??_Gc_voice_settings@@UAEPAXI@Z 0x37cdaf
 // @symbol ??1c_voice_settings@@UAE@XZ 0x37c7d8
@@ -437,7 +442,8 @@ public:
 	s_voice_3d_result *result_3d; // 0xb8
 
 	virtual ~c_voice_settings();
-	dword sample_size() const { return (dword)format.bits * format.channels / 8; }   // bytes, one sample of all channels
+	// The bytes of one sample of all channels, rounded down: 0 for one channel of the compressed format, which has 4 bits.
+	dword sample_size() const { return (dword)format.bits * format.channels / 8; }
 	byte processor_voices() const { return (byte)(((format.channels - 1) >> 1) + 1); }   // how many the format needs
 	void set_mixbin_volumes(const s_mixbins *volumes);
 	void fill_mixbins(dword mixbin);
@@ -451,7 +457,7 @@ CHECK_SIZE(c_voice_settings, 0xbc);
 struct s_buffer_description       // 0x18 bytes, what the title gives
 {
 	dword size;                   // of this structure
-	dword flags;                  // VOICE_ bits
+	dword flags;                  // k_voice_ bits
 	dword bytes;                  // of the samples, 0 = sound_buffer_set_data comes later
 	const s_wave_format *format;  // not used if the buffer reads a mix bin
 	const s_mixbins *mixbins;     // 0 = the usual ones
@@ -459,6 +465,7 @@ struct s_buffer_description       // 0x18 bytes, what the title gives
 };
 CHECK_SIZE(s_buffer_description, 0x18);
 
+// The settings of a buffer.
 // @symbol ??_7c_buffer_settings@@6B@ 0x41718c
 // @symbol ??_Gc_buffer_settings@@UAEPAXI@Z 0x37d4a3
 // @symbol ??1c_buffer_settings@@UAE@XZ 0x37cecc
@@ -466,7 +473,7 @@ class c_buffer_settings : public c_voice_settings   // 0xe0 bytes
 {
 public:
 	void *data;                   // 0xbc
-	dword size;                   // 0xc0: this one and the next four in bytes
+	dword size;                   // 0xc0: this one and the next four in bytes; the loop counts from play_start on
 	dword play_start;             // 0xc4
 	dword play_length;            // 0xc8
 	dword loop_start;             // 0xcc
@@ -486,7 +493,7 @@ CHECK_SIZE(c_buffer_settings, 0xe0);
 
 struct s_stream_description       // 0x18 bytes, what the title gives
 {
-	dword flags;                  // VOICE_ bits
+	dword flags;                  // k_voice_ bits
 	dword packet_count;           // how many packets may wait at the same time
 	const s_wave_format *format;
 	dword callback;
@@ -495,6 +502,7 @@ struct s_stream_description       // 0x18 bytes, what the title gives
 };
 CHECK_SIZE(s_stream_description, 0x18);
 
+// The settings of a stream.
 // @symbol ??_7c_stream_settings@@6B@ 0x41719c
 // @symbol ??_Gc_stream_settings@@UAEPAXI@Z 0x37d03d
 class c_stream_settings : public c_voice_settings   // 0xc8 bytes

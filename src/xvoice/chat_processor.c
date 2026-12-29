@@ -1,7 +1,6 @@
-// Chat codec: asks the processor what it can, because the transforms use SSE.
+// Chat codec: asks the processor what it can (processor_check), because the transforms use SSE.
 // @flags /O2 /QIf
 #include "chat_codec.h"
-#include "layout_checks.h"
 
 typedef struct s_processor             // 0x2c bytes
 {
@@ -12,14 +11,15 @@ typedef struct s_processor             // 0x2c bytes
 	dword features;                    // 0x10  bits of edx after cpuid 1
 	dword cache_a;                     // 0x14  eax and edx after cpuid 2: codes of the caches
 	dword cache_d;                     // 0x18
-	int mmx;                           // 0x1c  the next three: 0 or 1
-	int unknown_20;
+	int mmx;                           // 0x1c  this, `sse` and `sse2`: 0 or 1
+	int unknown_20;                    // nothing sets or reads it
 	int sse;                           // 0x24
 	int sse2;                          // 0x28
 } s_processor;
 CHECK_SIZE(s_processor, 0x2c);
 
-// Fills in what cpuid says about the processor. Needs a processor that has cpuid.
+// Fills in what cpuid says about the processor. Needs a processor that has cpuid. As in the original `type` is always 0, because
+// its bits were cut off already for `family`; nothing reads it.
 // @asm 0x348810
 // @retail 0x348810
 void processor_identify(s_processor *processor)
@@ -73,7 +73,7 @@ void processor_identify(s_processor *processor)
 	}
 }
 
-// 0 if the processor is of family 6 and has SSE, which the codec needs, else -1.
+// Returns 0 if the processor is of family 6 and has SSE, which the codec needs, else -1.
 // @retail 0x348890
 int processor_check(void)
 {

@@ -19,9 +19,14 @@
 #define NV_PMC_INTR_0 0x100
 #define NV_PMC_INTR_EN_0 0x140
 #define NV_PMC_ENABLE 0x200
-#define NV_PBUS_PCI_NV_0 0x1800
-#define NV_PBUS_PCI_NV_1 0x1804
-#define NV_PBUS_PCI_NV_2 0x1808
+// The chip's PCI configuration space, whose layout is that of the PCI standard, is seen from register 0x1800 on
+#define NV_PBUS_PCI_NV_0 0x1800               // manufacturer and device
+#define NV_PBUS_PCI_NV_1 0x1804               // command and status
+#define NV_PBUS_PCI_NV_2 0x1808               // revision
+#define k_pbus_pci_latency 0x180c               // in its second byte how long the chip may keep the bus
+#define k_pbus_pci_rom 0x1830                   // address of the chip's ROM, 0 = none
+#define k_pbus_pci_own 0x184c                   // the chip's own; what it does is not known. s_miniport::start uses its PCI number, k_pci_own
+#define k_pci_own (k_pbus_pci_own - NV_PBUS_PCI_NV_0)
 #define NV_PFIFO_DELAY_0 0x2040
 #define NV_PFIFO_DMA_TIMESLICE 0x2044
 #define NV_PFIFO_TIMESLICE 0x204c
@@ -36,6 +41,7 @@
 #define NV_PFIFO_CACHES 0x2500
 #define NV_PFIFO_MODE 0x2504
 #define NV_PFIFO_DMA 0x2508
+#define NV_PFIFO_SIZE 0x250c
 #define NV_PFIFO_CACHE0_PUSH0 0x3000
 #define NV_PFIFO_CACHE0_PULL0 0x3050
 #define NV_PFIFO_CACHE0_HASH 0x3058
@@ -135,13 +141,17 @@
 #define NV_PMC_ENABLE_PGRAPH 0x1000
 #define NV_PFIFO_RAMHT_SEARCH_128 0x3000000
 #define NV_PFIFO_INTR_0_CACHE_ERROR 1
+#define NV_PFIFO_INTR_0_RUNOUT 0x10
+#define NV_PFIFO_INTR_0_RUNOUT_OVERFLOW 0x100
 #define NV_PFIFO_INTR_0_DMA_PUSHER 0x1000
+#define NV_PFIFO_INTR_0_DMA_PT 0x10000
 #define NV_PFIFO_INTR_0_SEMAPHORE 0x100000
 #define NV_PFIFO_INTR_0_ACQUIRE_TIMEOUT 0x1000000
 #define NV_PFIFO_CACHE1_PUSH1_CHID 0x1f
 #define NV_PFIFO_CACHE1_PUSH1_MODE_DMA 0x100
 #define NV_PFIFO_CACHE1_DMA_PUSH_STATE 0x10   // it is reading just now
 #define NV_PFIFO_CACHE1_DMA_PUSH_STATUS 0x1000    // it was stopped by an error
+#define NV_PFIFO_CACHE1_PULL0_HASH_BUSY 0x1000    // it is looking up a handle just now
 #define k_low_mark 0x10                         // of NV_PFIFO_CACHE1_STATUS and NV_PFIFO_RUNOUT_STATUS: empty
 #define NV_PGRAPH_INTR_NOTIFY 1
 #define NV_PGRAPH_INTR_CONTEXT_SWITCH 0x1000
@@ -155,19 +165,26 @@
 #define NV_PGRAPH_CTX_CONTROL_CHID 0x10000    // it has a channel
 #define NV_PGRAPH_CTX_CONTROL_TIME 0x100
 
+// a register of the engine without a public name: this value goes in when the engine has no channel, and two other bits are taken out when it gets
+// one
+#define k_pgraph_channel_state 0x400764
+#define k_channel_state_none 0x8000000
+
 // NV_PGRAPH_RDI_INDEX and .._DATA reach memory inside the graphics engine: part in the high half, place in the low one. The engine has copies of the
 // memory controller's settings there
 #define k_rdi_cfg0 0xea0000
 #define k_rdi_cfg1 0xea0004
 #define k_rdi_zcomp_offset 0xea000c
-#define RDI_TILE(index) ((index) * 4 + 0x10 & 0x1ffc | 0xea0000)
-#define RDI_TILE_LIMIT(index) ((index) * 4 + 0x30 & 0x1ffc | 0xea0000)
-#define RDI_TILE_PITCH(index) ((index) * 4 + 0x50 & 0x1ffc | 0xea0000)
-#define RDI_ZCOMP(index) ((index) * 4 + 0x90 & 0x1ffc | 0xea0000)
+#define RDI_ENTRY(index, start) ((index) * 4 + (start) & 0x1ffc | 0xea0000)      // of a table that begins at `start`, 4 bytes for each entry
+#define RDI_TILE(index) RDI_ENTRY(index, 0x10)
+#define RDI_TILE_LIMIT(index) RDI_ENTRY(index, 0x30)
+#define RDI_TILE_PITCH(index) RDI_ENTRY(index, 0x50)
+#define RDI_ZCOMP(index) RDI_ENTRY(index, 0x90)
 
 // tiles: one more setting for compressed depth, in the memory controller and in the engine. The names are ours
 #define k_pfb_zcomp_offset 0x100324
 #define k_pgraph_zcomp_offset 0x4009a0
+#define k_tile_registers 16                     // bytes from a register of one tile to the same register of the next, in both units
 #define k_tile_valid 1
 #define k_tile_bank 2
 #define k_zcomp_valid 0x80000000
@@ -178,7 +195,13 @@
 #define k_display_50_hertz 0x40000000
 #define k_display_high_definition 0x80000000    // the fourth kind is VGA
 
-#define k_queue_no_channel 1                    // the queue is switched to this channel, which nobody uses, when it has none
+#define k_queue_no_channel 1                    // the queue is switched to this channel, which has no user, when it has none
+
+#define k_crystal_rate 16666666                 // hertz: the crystal from which the chip makes its clocks
+
+// two places inside the engine that switch the noise for DXT1 textures, for NV_PGRAPH_RDI_INDEX
+#define k_rdi_noise 0xe00050
+#define k_rdi_noise_2 0xdf0008
 
 #define k_field_port 0x80c0                     // a port of the console: bit 5 tells which half picture is shown
 
@@ -203,38 +226,71 @@
 #define NV097_KELVIN_PRIMITIVE 0x97
 #define NV09F_IMAGE_BLIT 0x9f
 
-#define k_last_of_memory 0x7ffafff              // 128 MB without the last 20 KB, which are the chip's instance memory
-#define k_instance_memory_size 0x5000
+#define k_instance_memory_size 0x5000           // bytes: 20 KB, the last ones of the memory
+#define k_last_of_memory (k_highest_address - k_instance_memory_size)     // the last byte in front of them, of 128 MB
 #define k_channel_state_size 0x37f0             // the state of a channel in the graphics engine
 #define k_kelvin_object_size 0x330              // the 3-D object, all others have 16 bytes
 #define INSTANCE(bytes) ((bytes) >> 4)        // instance memory is counted in 16 bytes
-#define k_engine_graphics 1                     // `engine` of an object: the graphics engine, or none for memory objects
+#define k_engine_graphics 1                     // `engine` of an object: the graphics engine, or 0 for memory objects
+#define k_handle_entry_size 8                   // bytes of an entry in the table of handles
+#define k_handle_table_size (512 * k_handle_entry_size)
+#define k_fifo_context_size 64                  // bytes of an s_fifo_context
+#define k_fifo_contexts_2_size 32               // bytes of the second part of these contexts, for all channels
+#define k_context_table_size 128                // bytes: where the contexts of the graphics engine's channels are
+#define k_fifo_channels 2                       // there is room for this many channels: 0, and k_queue_no_channel
+
+// The state of a channel in the queue, as the chip keeps it in instance memory while another channel has the queue: the NV_PFIFO_CACHE1_ registers of
+// these names, see s_miniport::switch_fifo_channel
+struct s_fifo_context
+{
+	volatile dword put, get;               // DMA_PUT and DMA_GET: how far the push buffer is written and read
+	volatile dword reference;              // REF
+	volatile dword instance;               // DMA_INSTANCE: the memory object of the push buffer, address in instance memory / 16
+	volatile dword state;                  // DMA_STATE: the command that is being read
+	volatile dword fetch;                  // DMA_FETCH, see s_miniport::open_fifo_channel
+	volatile dword engine;
+	volatile dword pull;                   // PULL1
+	volatile dword acquire_value, acquire_time, acquire_timeout;      // ACQUIRE_VALUE, .._TIMESTAMP, .._TIMEOUT
+	volatile dword semaphore;
+	volatile dword subroutine;             // DMA_SUBROUTINE
+	dword unknown_34[3];                   // nothing here uses them
+};
+CHECK_SIZE(s_fifo_context, k_fifo_context_size);
 
 // the second dword of an entry in the table of handles: channel in the bits from 24 on, engine from 16 on, then the address of the object / 16
 #define k_handle_valid 0x80000000
 
 #define k_chip_address 0xfd000000               // where the console has the chip's registers
+#define k_chip_bus 1                            // its place among the PCI devices: bus and slot
+#define k_chip_slot 0
+#define k_chip_interrupt 3                      // its interrupt line
 
-// a register of the graphics chip by its byte offset
+// Stands for a register of the graphics chip, by its byte offset.
 #define REGISTER(base, offset) (*(volatile dword *)((byte *)(base) + (offset)))
 #define REGISTER8(base, offset) (*(volatile byte *)((byte *)(base) + (offset)))
 
+// Reads a register.
 __forceinline dword read_register(const void *base, dword offset)
 {
-	dword value = *(volatile dword *)((byte *)base + offset);
-	return value;
+	return REGISTER(base, offset);
 }
 
+// Reads a register of one byte.
 __forceinline byte read_register8(const void *base, dword offset)
 {
-	byte value = *(volatile byte *)((byte *)base + offset);
-	return value;
+	return REGISTER8(base, offset);
 }
 
+// Call the two functions above, with any pointer to the registers.
 #define READ(base, offset) read_register((void *)(base), offset)
 #define READ8(base, offset) read_register8((void *)(base), offset)
 
+// Writes a register, or a member that the interrupt reads.
 __forceinline void set_register(volatile dword *place, dword value) { *place = value; }
+
+// Writes a register, by its byte offset. s_miniport::stop and handle_timer write to REGISTER themselves, only for the compiler
+// (docs/STEERED.md).
+#define WRITE(base, offset, value) set_register(&REGISTER(base, offset), value)
 
 void __stdcall d3d_split_address(dword address, dword *base, dword *place, dword agp);
 byte __stdcall d3d_handle_interrupt(void *interrupt, s_miniport *miniport);
@@ -243,9 +299,8 @@ dword __stdcall d3d_handle_fifo(s_miniport *miniport);
 void __stdcall d3d_shut_down(void **routine);
 void __stdcall d3d_stop_on_error(dword type, dword source, dword method, dword data);
 
-
-// the chip's clock, in nanoseconds. As in the original, the high half is read twice, but the first value is thrown away and not compared: if the
-// low half runs over between the last two reads (it does so every 4.29 seconds), the result is 2 to the power of 32 too large
+// Returns the time on the chip's clock, in nanoseconds. As in the original, the high half is read twice, but the first value is thrown away and
+// not compared: if the low half runs over between the last two reads (it does so every 4.29 seconds), the result is 2 to the power of 32 too large
 __forceinline qword chip_time(s_registers *registers)
 {
 	LARGE_INTEGER time;
@@ -256,9 +311,9 @@ __forceinline qword chip_time(s_registers *registers)
 }
 
 extern dword g_video_settings;     // what the kernel says about cable, region and allowed modes (k_mode_ bits), 0 = not asked yet
-extern dword g_shown_picture;      // the address of the picture that the display shows
+extern dword g_shown_picture;      // the address of the last picture that show_picture got; for a second half picture the display begins above it
 
-// lets the interrupt functions run by hand until the chip has emptied its queue
+// Waits until the chip has emptied its queue. Calls the functions for interrupts itself meanwhile, because the chip may need them to go on.
 __forceinline void drain(s_miniport *miniport, s_registers *registers)
 {
 	while (!(REGISTER8(registers, NV_PFIFO_CACHE1_STATUS) & k_low_mark) || !(REGISTER8(registers, NV_PFIFO_RUNOUT_STATUS) & k_low_mark)

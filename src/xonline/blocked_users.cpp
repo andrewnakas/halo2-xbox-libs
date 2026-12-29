@@ -10,89 +10,76 @@
 
 #define k_block_change_tag 0x8035              // tag of the memory blocks
 
-// Tells the server that a user is blocked, and notes the change for the task that has the file; that one is noted even if the
-// message cannot be sent. k_friends_not_started without that task, k_friends_own_name if the player wants to block himself, else an
-// error of memory or of the sending. If there is no memory for the note the message is not freed, as in the original.
+// Notes that a user is to be blocked (`block` 1) or unblocked (0), for the task that has the file, and tells the server with `message`.
+__forceinline HRESULT change_blocked(c_client *client, long player, const s_user_id &who, dword message, long block)
+{
+	s_friends_message *body = 0;
+	if (client->blocked_task == 0)
+		return k_friends_not_started;
+	if (who.id == client->online_users[player].id)
+		return k_friends_own_name;
+	HRESULT result = client->friends_new_message(message, k_request_one_target, &body);
+	if (FAILED(result))
+		return result;
+	body->user_id = client->players[player].user_id;
+	body->target = who.id;
+	s_block_change *change;
+	if (client->players[player].changes == 0)
+	{
+		change = client->players[player].changes = (s_block_change *)client->memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
+		if (change == 0)
+			return E_OUTOFMEMORY;
+	}
+	else
+	{
+		s_block_change *last = client->players[player].changes;
+		while (last->next != 0)
+			last = last->next;
+		change = last->next = (s_block_change *)client->memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
+		if (change == 0)
+			return E_OUTOFMEMORY;
+	}
+	change->block = block;
+	change->id = who.id;
+	SetEvent(client->blocked_task->event);
+	return client->friends_send_message(body, k_request_one_target, k_answer_room, client->blocked_task, k_presence_server, 0);
+}
+
+// Blocks a user: notes the change for the task that has the file, and starts to tell the server. The change stays noted even if the message
+// cannot be sent. Returns 0 if the message is under way, k_online_not_started without a client, k_friends_not_started without that task,
+// k_friends_own_name if `who` is the player, else an error of memory or of the sending. As in the original the message is lost if there is no
+// memory for the note: it is neither sent nor freed. blocked_unblock_user does the same.
 // @retail 0x3b5bd8
 HRESULT c_client::blocked_block_user(long player, s_user_id who)
 {
 	if (this == 0)
 		return k_online_not_started;
-	s_friends_message *body = 0;
-	if (blocked_task == 0)
-		return k_friends_not_started;
-	if (who.id == online_users[player].id)
-		return k_friends_own_name;
-	HRESULT result = friends_new_message(k_presence_block, k_request_one_target, &body);
-	if (FAILED(result))
-		return result;
-	body->user_id = players[player].user_id;
-	body->target = who.id;
-	s_block_change *change;
-	if (players[player].changes == 0)
-	{
-		change = players[player].changes = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
-		if (change == 0)
-			return E_OUTOFMEMORY;
-	}
-	else
-	{
-		s_block_change *last = players[player].changes;
-		while (last->next != 0)
-			last = last->next;
-		change = last->next = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
-		if (change == 0)
-			return E_OUTOFMEMORY;
-	}
-	change->block = 1;
-	change->id = who.id;
-	SetEvent(blocked_task->event);
-	return friends_send_message(body, k_request_one_target, k_answer_room, blocked_task, k_presence_server, 0);
+	return change_blocked(this, player, who, k_presence_block, 1);
 }
 
-// Tells the server that a user is no longer blocked, and notes the change for the task that has the file. The same results as those
-// of blocked_block_user.
+// Unblocks a user: notes the change for the task that has the file, and starts to tell the server. Returns the same as blocked_block_user.
 // @retail 0x3b5cf4
 HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
 {
 	if (this == 0)
 		return k_online_not_started;
-	s_friends_message *body = 0;
-	if (blocked_task == 0)
-		return k_friends_not_started;
-	if (who.id == online_users[player].id)
-		return k_friends_own_name;
-	HRESULT result = friends_new_message(k_presence_unblock, k_request_one_target, &body);
-	if (FAILED(result))
-		return result;
-	body->user_id = players[player].user_id;
-	body->target = who.id;
-	s_block_change *change;
-	if (players[player].changes == 0)
-	{
-		change = players[player].changes = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
-		if (change == 0)
-			return E_OUTOFMEMORY;
-	}
-	else
-	{
-		s_block_change *last = players[player].changes;
-		while (last->next != 0)
-			last = last->next;
-		change = last->next = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
-		if (change == 0)
-			return E_OUTOFMEMORY;
-	}
-	change->block = 0;
-	change->id = who.id;
-	SetEvent(blocked_task->event);
-	return friends_send_message(body, k_request_one_target, k_answer_room, blocked_task, k_presence_server, 0);
+	return change_blocked(this, player, who, k_presence_unblock, 0);
 }
 
-// Run of the task that reads the blocked users of a player from the file and copies them for the title. Changes that are noted
-// are brought into the file before, but only the notes of the first player are looked at, as in the original. 0 while it works,
-// k_online_done at the end, also if the file has no list of the player: nothing is copied then. At the end and after an error the task is
-// cleaned up, but not freed.
+// Makes the query for a list of blocked users: the buffer of the task is the key, whose first bytes are the user, and gets the list.
+__forceinline void set_list_query(s_friends_task *task)
+{
+	memset(&task->query, 0, sizeof(task->query));
+	task->query.key = task->list;
+	task->query.data = task->list;
+	task->query.data_size = sizeof(s_block_list);
+}
+
+// Reads the blocked users of a player from the file and copies them for the title: the run of the task that blocked_get_start has made. If
+// changes are noted it first lets the other task bring them into the file. As in the original it only waits for the changes of the first
+// player: a user whom another player has blocked a moment ago can be missing in the list that the title gets, or one who was unblocked can
+// still be in it. Returns 0 while it works, k_online_done at the end, also if the file has no list of the player: nothing is copied then. At
+// the end and after an error the task is cleaned up, but not freed.
 // @retail 0x3b5e30
 HRESULT c_client::blocked_get_run(s_friends_task *task)
 {
@@ -101,6 +88,7 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 	switch (task->state)
 	{
 	case k_friends_state_open:
+		// lets the other task store the noted changes first, then opens the file
 		if (blocked_task != 0 && players[0].changes != 0)
 		{
 			result = task_continue(blocked_task);
@@ -112,7 +100,7 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 			result = blocked_file_open(task);
 			if (result != 0)
 			{
-				if (result == 1 && blocked_task != 0)
+				if (result == k_file_in_use && blocked_task != 0)
 					result = task_continue(blocked_task);
 				SetEvent(task->event);
 				goto finish;
@@ -120,25 +108,26 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 			else
 				task->state = k_friends_state_find;
 		}
+		// falls through to the next case
 	case k_friends_state_find:
+		// looks for the list in the file and starts to read it
 		result = task_continue(blocked_file_task);
 		if (result != k_online_done)
 			break;
-		memset(&task->query, 0, sizeof(task->query));
-		task->query.key = task->list;
-		task->query.data = task->list;
-		task->query.data_size = sizeof(s_block_list);
+		set_list_query(task);
 		result = cache_find(blocked_file, &task->query);
 		if (FAILED(result))
-			goto failed;
+			goto clean_up;
 		if (task->query.found != 0 && task->query.pending != 0)
 		{
 			result = cache_read(blocked_file, blocked_file_task, &task->query);
 			if (FAILED(result))
-				goto failed;
+				goto clean_up;
 		}
 		task->state = k_friends_state_found;
+		// falls through to the next case
 	case k_friends_state_found:
+		// waits until the list is read, if the file has one, copies it for the title and closes the file
 		result = task_continue(blocked_file_task);
 		if (result != k_online_done)
 			break;
@@ -150,14 +139,17 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 		}
 		result = blocked_file_close(task);
 		if (FAILED(result))
-			goto failed;
+			goto clean_up;
 		task->state = k_friends_state_close;
+		// falls through to the next case
 	case k_friends_state_close:
+		// waits until the file is closed
 		result = task_continue(blocked_file_task);
 		if (result != k_online_done)
 			break;
 		blocked_file_release(task);
 		task->state = k_friends_state_done;
+		// falls through to the next case
 	case k_friends_state_done:
 		result = k_online_done;
 		done = 1;
@@ -167,15 +159,15 @@ finish:
 	if (SUCCEEDED(result) && !done)
 		result = 0;
 	else
-failed:
+clean_up:
 		friends_task_clean_up(task);
 	return result;
 }
 
-// Run of the task that brings noted changes of the blocked users into the file, one player after the other. The states follow in the
-// order idle, open, find, found, saved, then find again for the next player, or close and idle. k_online_idle if there is nothing to do
-// and no message to the server is under way, else 0. Errors of the server are not reported. An error of the file is returned and
-// ends the work of the task for good.
+// Brings the noted changes of the blocked users into the file, one player after the other: the run of the task that blocked_start has made. The
+// states follow in the order idle, open, find, found, saved, then find again for the next player, or close and idle. Returns k_online_idle in
+// the state idle as long as no message to the server is under way, else 0. Errors of the server are not reported. An error of the file is
+// returned and ends the work of the task for good; from then on the result is k_online_idle.
 // @retail 0x3b5fd4
 HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 {
@@ -185,10 +177,11 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 	switch (task->state)
 	{
 	case k_friends_state_saved:
+		// waits until the list is written, then takes the next player whose list has changes; if there is none it closes the file
 		result = task_continue(blocked_file_task);
 		if (result != k_online_done)
 			goto finish;
-		for (i = 0; i < 4; i++)
+		for (i = 0; i < k_most_users; i++)
 			if (players[i].changes != 0)
 			{
 				task->player = i;
@@ -198,9 +191,11 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 			}
 		result = blocked_file_close(task);
 		if (FAILED(result))
-			goto failed;
+			goto clean_up;
 		task->state = k_friends_state_close;
+		// falls through to the next case
 	case k_friends_state_close:
+		// waits until the file is closed
 		result = task_continue(blocked_file_task);
 		if (result != k_online_done)
 			goto finish;
@@ -208,16 +203,19 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 		task->state = k_friends_state_idle;
 		break;
 	case k_friends_state_idle:
-		for (i = 0; i < 4; i++)
+		// checks whether a player has changes
+		for (i = 0; i < k_most_users; i++)
 			if (players[i].changes != 0)
 			{
 				task->state = k_friends_state_open;
 				task->player = i;
 				break;
 			}
-		if (i >= 4)
+		if (i >= k_most_users)
 			break;
+		// falls through to the next case
 	case k_friends_state_open:
+		// opens the file
 		result = blocked_file_open(task);
 		if (result != 0)
 		{
@@ -225,29 +223,31 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 			goto finish;
 		}
 		task->state = k_friends_state_find;
+		// falls through to the next case
 	case k_friends_state_find:
+		// looks for the player's list in the file and starts to read it
 		result = task_continue(blocked_file_task);
 		if (result != k_online_done)
 			goto finish;
-		memset(&task->query, 0, sizeof(task->query));
-		task->query.key = task->list;
-		task->query.data = task->list;
-		task->query.data_size = sizeof(s_block_list);
+		set_list_query(task);
 		((s_block_list *)task->list)->user_id = players[task->player].user_id;
 		result = cache_find(blocked_file, &task->query);
 		if (FAILED(result))
-			goto failed;
+			goto clean_up;
 		if (task->query.found != 0 && task->query.pending != 0)
 		{
 			result = cache_read(blocked_file, blocked_file_task, &task->query);
 			if (FAILED(result))
-				goto failed;
+				goto clean_up;
 		}
 		else
 			SetEvent(task->event);
 		task->state = k_friends_state_found;
 		break;
 	case k_friends_state_found:
+		// waits until the list is read, carries out all changes that were noted, and starts to write it. As in the original the
+		// buffer is not cleared if the file has no list of blocked users for this player: the changes then go into the list that
+		// the buffer still holds, which can be that of another player, and this is stored as the list of this one
 		result = task_continue(blocked_file_task);
 		if (result != k_online_done)
 			goto finish;
@@ -264,11 +264,11 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 				memory_free(change, k_block_change_tag);
 			}
 			if (!blocked_list_is_valid(list))
-				list->version = 0;
+				list->version = k_list_no_version;
 		}
-		result = cache_store(blocked_file, blocked_file_task, task->list, task->list, 1);
+		result = cache_store(blocked_file, blocked_file_task, task->list, task->list, k_save_now);
 		if (FAILED(result))
-			goto failed;
+			goto clean_up;
 		task->state = k_friends_state_saved;
 		break;
 	}
@@ -282,7 +282,7 @@ done:
 			result = k_online_idle;
 	}
 	else
-failed:
+clean_up:
 		friends_task_clean_up(task);
 	return result;
 }

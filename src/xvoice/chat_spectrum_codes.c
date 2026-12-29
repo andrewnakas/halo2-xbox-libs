@@ -1,18 +1,38 @@
-// Chat codec: vector quantization of the spectrum. The 12 values are taken in six pairs, each predicted from those before it. The first four
-// pairs have a code book with two stages: the second one works on what the first left over, turned by an angle that belongs to the first
-// number. The last two pairs have a small book with one stage.
+// Chat codec: the 12 spectrum parameters become numbers (spectrum_quantize) and come back (spectrum_dequantize): vector quantization. They
+// are taken in six pairs, each predicted from those before it. The first four pairs have a code book with two stages, see
+// chat_pair_codes.c. The last two pairs have a small book with one stage.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
 #define k_voiced_enough 0.8f              // above it the tables for voiced frames are used
+#define k_tried_pairs 2                   // of the first table, see pair_quantize
 
-extern const float g_voiced_mean[12], g_unvoiced_mean[12];
+extern const float g_voiced_mean[k_chat_codec_order], g_unvoiced_mean[k_chat_codec_order];
 extern const float *const g_voiced_predictors[6];          // matrices with two rows
 extern const float *const g_unvoiced_predictors[6];
 extern const s_pair_code_book g_voiced_code_book, g_unvoiced_code_book, g_code_book_2, g_code_book_3, g_code_book_4;
 extern const s_small_code_book *const g_small_code_books[2];
 
-// Multiplies a matrix of `rows` rows with a vector.
+// The tables for a frame: mean, predictors and the code books of the first four pairs. All but the last three books depend on its
+// voicing.
+#define CHOOSE_TABLES(voicing) \
+	if (voicing > k_voiced_enough) \
+	{ \
+		mean = g_voiced_mean; \
+		predictors = g_voiced_predictors; \
+		books[0] = &g_voiced_code_book; \
+	} \
+	else \
+	{ \
+		mean = g_unvoiced_mean; \
+		predictors = g_unvoiced_predictors; \
+		books[0] = &g_unvoiced_code_book; \
+	} \
+	books[1] = &g_code_book_2; \
+	books[2] = &g_code_book_3; \
+	books[3] = &g_code_book_4;
+
+// Multiplies a matrix of `rows` rows by a vector of `columns` values.
 // @retail 0x347b10
 static void matrix_multiply(const float *matrix, const float *vector, int columns, float *out, int rows)
 {
@@ -30,33 +50,21 @@ static void matrix_multiply(const float *matrix, const float *vector, int column
 	}
 }
 
-// Quantizes the 12 spectrum parameters in six pairs. Each pair is first predicted from those before it, and only the difference
-// is searched in a code book. `spectrum` is then what the decoder will have.
+// Encodes the 12 spectrum parameters in six pairs. After subtracting the means, it predicts each pair from the earlier
+// pairs as the decoder reconstructs them. It looks up only the difference from the prediction in a code book.
+// `codes` gets two numbers per pair. The second number is zero for the last two pairs. After the means go back in,
+// `spectrum` holds the values the decoder gets. `count` is always 12.
 // @retail 0x347bf0
 void spectrum_quantize(float *spectrum, int *codes, int count, float voicing)
 {
 	const s_pair_code_book *books[4];
 	const float *const *predictors;
 	const float *mean;
-	float residual[12];
+	float residual[k_chat_codec_order];
 	float prediction[2];
 	int i, n, k;
 
-	if (voicing > k_voiced_enough)
-	{
-		mean = g_voiced_mean;
-		predictors = g_voiced_predictors;
-		books[0] = &g_voiced_code_book;
-	}
-	else
-	{
-		mean = g_unvoiced_mean;
-		predictors = g_unvoiced_predictors;
-		books[0] = &g_unvoiced_code_book;
-	}
-	books[1] = &g_code_book_2;
-	books[2] = &g_code_book_3;
-	books[3] = &g_code_book_4;
+	CHOOSE_TABLES(voicing)
 	for (i = 0; i < count; i++)
 		residual[i] = spectrum[i] - (double)mean[i];
 	n = 0;
@@ -66,7 +74,7 @@ void spectrum_quantize(float *spectrum, int *codes, int count, float voicing)
 		for (i = 0; i < 2; i++)
 			residual[n + i] -= prediction[i];
 		if (k < 4)
-			pair_quantize(&codes[n], &residual[n], 2, books[k]->count, books[k]->pairs, books[k]->rotations, books[k]->count_2,
+			pair_quantize(&codes[n], &residual[n], k_tried_pairs, books[k]->count, books[k]->pairs, books[k]->rotations, books[k]->count_2,
 				books[k]->pairs_2, books[k]->special_pairs_2,
 				books[k]->special_count, books[k]->specials);
 		else
@@ -85,32 +93,18 @@ void spectrum_quantize(float *spectrum, int *codes, int count, float voicing)
 		spectrum[i] = residual[i] + mean[i];
 }
 
-// Turns the numbers of spectrum_quantize back into the 12 spectrum parameters.
+// Turns the numbers of spectrum_quantize back into the 12 spectrum parameters. `count` is always 12.
 // @retail 0x347eb0
 void spectrum_dequantize(int *codes, float *spectrum, int count, float voicing)
 {
 	const float *mean;
 	const float *const *predictors;
 	const s_pair_code_book *books[4];
-	float residual[12];
+	float residual[k_chat_codec_order];
 	float prediction[2];
 	int i, k, n;
 
-	if (voicing > k_voiced_enough)
-	{
-		mean = g_voiced_mean;
-		predictors = g_voiced_predictors;
-		books[0] = &g_voiced_code_book;
-	}
-	else
-	{
-		mean = g_unvoiced_mean;
-		predictors = g_unvoiced_predictors;
-		books[0] = &g_unvoiced_code_book;
-	}
-	books[1] = &g_code_book_2;
-	books[2] = &g_code_book_3;
-	books[3] = &g_code_book_4;
+	CHOOSE_TABLES(voicing)
 	n = 0;
 	for (k = 0; k < 6; k++)
 	{

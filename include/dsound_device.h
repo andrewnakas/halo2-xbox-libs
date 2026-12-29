@@ -55,22 +55,14 @@ CHECK_SIZE(c_voice, 0x1c);
 // sound_load_effects_image
 #define k_image_in_section      1               // the name is that of a section of the executable, not of a file
 
-// sound_buffer_play
+// sound_buffer_play. A buffer that reads a mix bin does not look at these (c_hardware_buffer::play)
 #define k_play_looping          1               // repeats the loop
 #define k_play_from_start       2               // from the beginning, not from where the buffer has stopped
 #define k_play_with_group       4               // waits for sound_device_start_group
 
 // sound_buffer_stop_at
-#define k_stop_by_release       1               // begins the release of the envelopes; the buffer stops when that is over
-#define k_stop_leave_loop       2               // with k_stop_by_release: plays what is behind the loop in the meantime
-
-// sound_stream_flush_at stops a stream and gives its packets back. Without flags it does both at once, whatever the time. With these
-// flags it begins to stop at the given time, or at once if the time is 0 or has passed; when the stream has stopped,
-// sound_run_events gives the packets back.
-#define k_flush_later           1               // stops without a release of the envelopes
-#define k_flush_by_release      2               // begins the release; the stream stops when that is over
-#define k_flush_after_release   4               // the same, but the stream itself looks for the end of the release, not the event that the
-                                              // other two start, and the status then shows k_stream_release_ended
+#define k_stop_by_release       1               // begins the release of the envelopes; the buffer stops when that has ended
+#define k_stop_leave_loop       2               // with k_stop_by_release: plays on past the end of the loop in the meantime
 
 // sound_buffer_pause and sound_stream_pause. _pause_before_start is for streams only: the stream takes packets, but does not start
 // until _pause_over. If it plays already, _pause_before_start does the same as _pause_over.
@@ -81,19 +73,17 @@ enum e_pause { _pause_over, _pause_now, _pause_for_group, _pause_before_start };
 #define k_buffer_paused         2
 #define k_buffer_looping        4
 
-// c_stream::get_status
-#define k_stream_takes_packets  0x00001         // there is a free place for a packet
-#define k_stream_playing        0x10000
-#define k_stream_paused         0x20000
-#define k_stream_starved        0x40000         // paused because it has no packets
-#define k_stream_release_ended  0x80000
+// The status of a stream (k_stream_) and the flags of sound_stream_flush_at (k_flush_) are in media_objects.h.
 
-// what the title holds: pointers into the objects below
+// What the title has a pointer to: s_device and s_buffer hold no data, they are bases of the objects below (c_device, c_buffer)
 struct s_device {};
 CHECK_SIZE(s_device, 0x1);
-HRESULT __stdcall sound_buffer_play(struct s_buffer *buffer, dword unused, dword unused_2, dword flags);
-HRESULT __stdcall sound_buffer_get_status(struct s_buffer *buffer, dword *status);
-HRESULT __stdcall sound_buffer_set_data(struct s_buffer *buffer, void *data, dword size);
+extern "C"
+{
+	HRESULT __stdcall sound_buffer_play(struct s_buffer *buffer, dword unused, dword unused_2, dword flags);
+	HRESULT __stdcall sound_buffer_get_status(struct s_buffer *buffer, dword *status);
+	HRESULT __stdcall sound_buffer_set_data(struct s_buffer *buffer, void *data, dword size);
+}
 struct s_buffer
 {
 	HRESULT play(dword unused, dword unused_2, dword flags) { return sound_buffer_play(this, unused, unused_2, flags); }
@@ -101,27 +91,9 @@ struct s_buffer
 	HRESULT set_data(void *data, dword size) { return sound_buffer_set_data(this, data, size); }
 };
 CHECK_SIZE(s_buffer, 0x1);
-struct s_stream_info              // c_stream::get_info
-{
-	dword field_0;                // always 5
-	dword block_size;             // of the data
-	dword field_8;                // always 0
-	dword lookahead;              // bytes that the stream reads ahead
-};
-CHECK_SIZE(s_stream_info, 0x10);
-class __declspec(novtable) c_stream_interface
-{
-public:
-	c_stream_interface() {}
-	virtual dword __stdcall add_reference() = 0;
-	virtual dword __stdcall release() = 0;
-	virtual HRESULT __stdcall get_info(s_stream_info *info) = 0;
-	virtual HRESULT __stdcall get_status(dword *status) = 0;
-	virtual HRESULT __stdcall add_packet(const void *packet, const void *unused) = 0;
-	virtual HRESULT __stdcall end_after_packets() = 0;
-	virtual HRESULT __stdcall flush() = 0;
-};
 
+// A buffer: the title fills its memory itself, and it plays from there, once or in a loop. Some buffers play what is in a mix bin instead
+// (k_voice_reads_mixbin).
 // @symbol ??_7c_buffer@@6B@ 0x417150
 // @symbol ??_Gc_buffer@@UAEPAXI@Z 0x37c1ef
 // @symbol ??0c_buffer@@QAE@PAVc_device@@@Z 0x37c1d7
@@ -165,7 +137,8 @@ public:
 };
 CHECK_SIZE(c_buffer, 0x24);
 
-// @symbol ??_7c_stream@@6Bc_stream_interface@@@ 0x417170
+// A stream: the title hands it packets of samples, which it plays one after the other.
+// @symbol ??_7c_stream@@6Bc_media_object@@@ 0x417170
 // @symbol ??_7c_stream@@6Bc_voice@@@ 0x417160
 // @symbol ??_Ec_stream@@W3AEPAXI@Z 0x3321c5
 // @symbol ?add_reference@c_stream@@W3AGKXZ 0x37b184
@@ -176,7 +149,7 @@ CHECK_SIZE(c_buffer, 0x24);
 // @symbol ?add_reference@c_stream@@UAGKXZ 0x37ab40
 // @symbol ?release@c_stream@@UAGKXZ 0x37ab87
 // @symbol ??1c_stream@@UAE@XZ 0x37ab02
-class c_stream : public c_stream_interface, public c_voice   // 0x28 bytes
+class c_stream : public c_media_object, public c_voice   // 0x28 bytes
 {
 public:
 	c_stream_settings *stream_settings;   // 0x20
@@ -186,9 +159,9 @@ public:
 	virtual ~c_stream();
 	virtual dword __stdcall add_reference();
 	virtual dword __stdcall release();
-	virtual HRESULT __stdcall get_info(s_stream_info *info);
+	virtual HRESULT __stdcall get_info(s_media_info *info);
 	virtual HRESULT __stdcall get_status(dword *status);
-	virtual HRESULT __stdcall add_packet(const void *packet, const void *unused);
+	virtual HRESULT __stdcall add_packet(const s_media_packet *packet, const s_media_packet *out);
 	virtual HRESULT __stdcall end_after_packets();
 	virtual HRESULT __stdcall flush();
 	HRESULT __stdcall open(const s_stream_description *description);
@@ -210,7 +183,7 @@ CHECK_SIZE(c_stream, 0x28);
 extern c_device *g_sound_device;
 HRESULT __stdcall sound_share_device(c_device **out);
 
-// the voice in space to which an entry of c_device::voices belongs
+// Returns the voice in space to which an entry of c_device::voices belongs.
 inline c_voice *space_voice(s_list *entry) { return CONTAINING_RECORD(entry, c_voice, entry); }
 
 struct s_device_caps              // sound_device_get_caps
@@ -224,7 +197,7 @@ CHECK_SIZE(s_device_caps, 0x10);
 
 enum { k_silence_buffers = 4, k_silence_size = 0x40 };      // the size in bytes
 
-// The device: the title makes its buffers and streams with it and sets what holds for all of them.
+// The device: the title makes its buffers and streams with it and sets what applies to all of them.
 // @symbol ??_7c_device@@6B@ 0x417120
 // @symbol ??_Gc_device@@UAEPAXI@Z 0x37bc6e
 // @symbol ??0c_device@@QAE@XZ 0x37a132
@@ -256,7 +229,7 @@ public:
 	void __stdcall run_events();
 	HRESULT __stdcall commit_deferred_settings();
 	HRESULT __stdcall create_buffer(const s_buffer_description *description, s_buffer **out, void *unused);
-	HRESULT __stdcall create_stream(const s_stream_description *description, c_stream_interface **out, void *unused);
+	HRESULT __stdcall create_stream(const s_stream_description *description, c_media_object **out, void *unused);
 	HRESULT __stdcall set_distance_factor(float factor, dword deferred);
 	HRESULT __stdcall set_doppler_factor(float factor, dword deferred);
 	HRESULT __stdcall set_rolloff_factor(float factor, dword deferred);

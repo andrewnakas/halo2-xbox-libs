@@ -1,8 +1,9 @@
-// Pitch and class of one part of the input: begin with part_analyse, which finds the candidates for the pitch, and part_classify. The class
-// comes from energy, correlation and zero crossings, with limits for each sample rate. encoder_analyse_parts calls both.
+// Finds the pitch and the class of one part of the input: begin with part_analyze, which measures the part and finds the
+// candidates for its pitch, and part_classify. encoder_analyze_parts calls both; speech_input_analysis.c then compares each
+// part with its neighbors.
 // @flags /O1 /Oi
 // @symbol __CIpow 0x372d48
-#include "wmav_lib.h"
+#include "wmav_functions.h"
 #include "layout_checks.h"
 
 // y[n] = gain * x[n] - a[0] * y[n - 1] - a[1] * y[n - 2] - a[2] * y[n - 3]; a[3] is not used
@@ -14,25 +15,21 @@ double pow(double, double);
 double fabs(double);
 double sqrt(double);
 
-double absolute(double value);
-int cpu_has_sse(void);
-float dot_product(const float *a, const float *b, int count);
-
 #define k_low_pass_order 3
 #define k_smallest_energy 1e-5f                           // stands for 0 in front of a logarithm
 #define k_smallest_sum 1e-6f                              // and in front of a division
-// limits of part_classify, in dB
-#define k_least_level_range 15.0f                         // the levels of speech and of noise lie at least so far apart
-#define k_silence_energy 30.0f                            // a part with less is silence in any case
+#define k_most_correlation 0.9999f                        // of two pieces that are not the same samples
+// limits of part_classify, in dB unless they say parts
+#define k_least_level_range 15.0f                         // the levels of speech and of noise are at least this far apart
+#define k_silence_energy 30.0f                            // a part with less is silence by itself
 #define k_energy_jump 25.0                                // more than this from one part to the next is a jump
 #define k_hangover_parts 6                                // start value of the hangover, see part_classify
-#define k_most_counted_parts 500
 
 extern const s_low_pass g_low_pass_8k, g_low_pass_11k, g_low_pass_16k, g_low_pass_22k;
 
-// Follows the level of speech and the level of noise, in dB, with one more part of the input, whose mean square is `power`. The noise level
-// is the smallest smoothed power of about 1.5 seconds. The speech level is set here only once, from the largest one, when the first 1.5
-// seconds are over; after that part_classify moves it.
+// Follows the level of speech and the level of noise, in dB, with one more part of the input, whose mean square is `power`.
+// The noise level is the smallest smoothed power of about 1.5 seconds. The speech level is set only once here, from the
+// largest smoothed power, when the first 1.5 seconds are nearly over; after that part_classify moves it.
 // @retail 0x33e163
 void pitch_track_energy_levels(s_wmav_pitch_analysis *analysis, float power)
 {
@@ -42,12 +39,12 @@ void pitch_track_energy_levels(s_wmav_pitch_analysis *analysis, float power)
 	float weight;
 
 	parts_per_sample = (float)analysis->parts / analysis->frame_samples;
-	// how many parts are 1.5 seconds; energies_seen stops there
+	// 1. How many parts make 1.5 seconds; energies_seen stops there
 	analysis->energies_seen++;
 	wanted = (int)(parts_per_sample * (analysis->samples_per_second * 1.5f) + 0.2f);
 	if (analysis->energies_seen > wanted)
 		analysis->energies_seen = wanted;
-	// The smoothed power follows a loud part at once (weight of the old value near 0.05), one near the noise slowly (up to 0.8).
+	// 2. The smoothed power follows a loud part at once (weight of the old value near 0.05), one near the noise slowly (up to 0.8)
 	lowest_squared = analysis->minimum;
 	above_lowest_squared = power - analysis->minimum;
 	above_lowest_squared = (float)(above_lowest_squared * above_lowest_squared);
@@ -60,7 +57,7 @@ void pitch_track_energy_levels(s_wmav_pitch_analysis *analysis, float power)
 	if (weight < 0.05f)
 		weight = 0.05f;
 	analysis->smoothed = (float)((1.0f - weight) * power + weight * analysis->smoothed);
-	// into the ring, whose smallest value is the noise
+	// 3. It goes into the ring, whose smallest value is the noise
 	analysis->energies[analysis->energy_index] = analysis->smoothed;
 	analysis->energy_index++;
 	if (analysis->energy_index >= analysis->energy_count)
@@ -75,7 +72,8 @@ void pitch_track_energy_levels(s_wmav_pitch_analysis *analysis, float power)
 			extreme = analysis->energies[i];
 	analysis->minimum = extreme;
 	analysis->noise_level = 10.0f * (float)log10(extreme * analysis->frame_samples / analysis->parts);
-	// 1.5 seconds are over, once: the first speech level. The rest of the ring gets the smallest value.
+	// 4. Once, one part before the 1.5 seconds are full: the first speech level. The places of the ring that no part has filled get the
+	// smallest value; the next part fills the one that is left out here (wanted - 1)
 	if (analysis->energies_seen == wanted - 1)
 	{
 		for (i = wanted; i < analysis->energy_count; i++)
@@ -90,7 +88,8 @@ void pitch_track_energy_levels(s_wmav_pitch_analysis *analysis, float power)
 	}
 }
 
-// How often the samples cross their mean, as a share of their count, 0 to 1. 0 for no samples.
+// Returns how often the samples cross their mean, as a share of their count. A pair of neighbors also counts if one of them, or both,
+// equal the mean, so constant samples give nearly 1. Returns 0 for no samples.
 // @retail 0x33e311
 float zero_crossing_rate(const float *samples, int count)
 {
@@ -110,8 +109,8 @@ float zero_crossing_rate(const float *samples, int count)
 	return (float)crossings / count;
 }
 
-// Low-pass filter in front of the search for the pitch. `out` holds `size` filtered samples: the old ones move down by `count`, and the
-// filtered new ones follow them. A sample rate that is not known takes the filter of 8000 Hz.
+// Runs the low-pass filter in front of the search for the pitch. `out` holds `size` filtered samples: the old ones move down
+// by `count`, and the new ones follow them. An unknown sample rate takes the filter of 8000 Hz.
 // @retail 0x33e37f
 void pitch_low_pass(const float *samples, float *out, int size, int count, dword samples_per_second)
 {
@@ -137,7 +136,7 @@ void pitch_low_pass(const float *samples, float *out, int size, int count, dword
 		gain = g_low_pass_8k.gain;
 		a = g_low_pass_8k.a;
 		break;
-	default:
+	default:                                // the same again; one body for both gives other bytes
 		gain = g_low_pass_8k.gain;
 		a = g_low_pass_8k.a;
 		break;
@@ -154,9 +153,14 @@ void pitch_low_pass(const float *samples, float *out, int size, int count, dword
 	}
 }
 
-// Finds the five best pitch lags of a part in the `size` low-pass filtered samples: correlation of every n-th sample first, then of all
-// samples around each of the five. The best one becomes the pitch. Without any peak the pitch is the shortest lag and the correlation 0.
-// Places that stay empty in the list get a correlation of -100, so that nobody takes them. `work` receives every n-th sample.
+// Finds up to five candidates for the pitch lag of a part in the `size` low-pass filtered samples. A first search takes only
+// every n-th sample (n is part->step) and lists the five highest peaks of the correlation, the highest first; a second one
+// takes all samples and looks around each of them for the best lag. The list keeps its order then, though the correlations
+// have changed; the candidate with the best one becomes the pitch. Without any peak above 0 the pitch is the shortest lag
+// and the correlation 0.
+//
+// An empty place in the list gets lag 100 and correlation -100, which makes it very expensive for part_smooth_pitch. `work`
+// receives every n-th sample.
 // @retail 0x33e42e
 void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_part *part)
 {
@@ -164,12 +168,12 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 	float *peaks = part->peaks;
 	int step = part->step;
 	int lag_low, lag_high, count, i, j, k, compared, overlap, shortest, longest, lag, early_start, late_start, rising, skipped;
-	float longest_sum, product_sum, early_energy, late_energy, best, x, y;
+	float longest_sum, product_sum, early_energy, late_energy, best, one, other, root;
 	const float *sample;
 	const float *value;
 	float *peak_out, *peak, *first_peak;
 
-	// 1. Every step-th sample, with three zeros behind them, because the SSE code takes four lags at a time
+	// 1. Every step-th sample, with three zeros after them, because the SSE code takes four lags at a time
 	skipped = 0;
 	for (i = 0, k = 0; i < size; i++)
 	{
@@ -182,7 +186,7 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 	work[k++] = 0.0f;
 	work[k] = 0.0f;
 	work[k + 1] = 0.0f;
-	// the range of lags, in steps
+	// The range of lags, in steps
 	count = size / step;
 	lag_high = part->max_lag / step;
 	if (lag_high * step > part->max_lag)
@@ -193,6 +197,8 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 	// 2. values[lag] = sum of work[i] * work[i + lag], not divided by the energies
 	if (cpu_has_sse())
 	{
+		// four lags at a time: xmm7 gets their sums, each sample is multiplied by the four that are `lag` to `lag` + 3 places after it. A
+		// last group may reach beyond lag_high
 		__asm
 		{
 			mov eax, lag_high
@@ -232,6 +238,7 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 	}
 	else
 	{
+		// one lag after the other
 		__asm
 		{
 			mov ecx, lag_low
@@ -265,7 +272,8 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 			jle one_lag
 		}
 	}
-	// 3. Only the peaks stay: a value counts where the curve turns down, everything else is 0
+	// 3. Only the peaks stay: a value counts where the curve turns down, everything else is 0. The first lag counts too if the curve goes down
+	// from it, the last one if the curve does not go down to it
 	value = values + lag_low;
 	rising = 1;
 	peak_out = first_peak = peaks + lag_low;
@@ -308,7 +316,8 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 			part->candidates[j] = (float)(i * step);
 		}
 	}
-	// 5. Around each of them all lags, now over all samples and divided by the energies. A lag of 0 is an empty place and ends the list.
+	// 5. Around each of them all lags, now over all samples: the sum of the products, divided by the root of the product of both energies. A
+	// lag of 0 is an empty place and ends the list.
 	for (i = 0; i < k_pitch_candidates; i++)
 	{
 		if ((float)part->min_lag > part->candidates[i])
@@ -342,38 +351,38 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 		{
 			for (j = 0; j < compared - overlap; j++)
 			{
-				x = *sample++;
-				early_energy += x * x;
+				one = *sample++;
+				early_energy += one * one;
 			}
 			for (j = compared - overlap; j < compared; j++)
 			{
-				x = *sample++;
-				product_sum = x * x;
+				one = *sample++;
+				product_sum = one * one;
 				early_energy += product_sum;
 				late_energy += product_sum;
 			}
 			for (j = compared; j < size; j++)
 			{
-				x = *sample++;
-				late_energy += x * x;
+				one = *sample++;
+				late_energy += one * one;
 			}
 		}
 		else
 		{
 			for (j = 0; j < compared; j++)
 			{
-				x = sample[0];
-				early_energy += x * x;
-				x = sample[longest];
+				one = sample[0];
+				early_energy += one * one;
+				one = sample[longest];
 				sample++;
-				late_energy += x * x;
+				late_energy += one * one;
 			}
 		}
 		if (early_energy < k_smallest_sum)
 			early_energy = k_smallest_sum;
 		if (late_energy < k_smallest_sum)
 			late_energy = k_smallest_sum;
-		// the longest lag
+		// the longest lag; k_most_correlation does not limit it as it does the others
 		longest_sum = 0.0f;
 		for (j = 0; j < compared; j++)
 			longest_sum += samples[j] * samples[j + longest];
@@ -388,17 +397,17 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 		{
 			if (lag % 2 == 0)
 			{
-				x = samples[early_start];
-				y = samples[early_start + compared];
+				one = samples[early_start];
+				other = samples[early_start + compared];
 				early_start++;
-				early_energy = early_energy - x * x + y * y;
+				early_energy = early_energy - one * one + other * other;
 			}
 			else
 			{
 				late_start--;
-				x = samples[late_start];
-				y = samples[late_start + compared];
-				late_energy = late_energy + x * x - y * y;
+				one = samples[late_start];
+				other = samples[late_start + compared];
+				late_energy = late_energy + one * one - other * other;
 			}
 			__asm
 			{
@@ -424,10 +433,10 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 				early_energy = k_smallest_sum;
 			if (late_energy < k_smallest_sum)
 				late_energy = k_smallest_sum;
-			x = (float)sqrt(late_energy * early_energy);
-			if (product_sum > 0.9999f * x)
-				product_sum = 0.9999f * x;
-			product_sum /= x;
+			root = (float)sqrt(late_energy * early_energy);
+			if (product_sum > k_most_correlation * root)
+				product_sum = k_most_correlation * root;
+			product_sum /= root;
 			if (product_sum > best)
 			{
 				best = product_sum;
@@ -435,7 +444,7 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 				part->candidate_values[i] = product_sum;
 			}
 		}
-		// the best candidate so far is the pitch
+		// The best candidate so far is the pitch
 		if (i == 0)
 		{
 			part->correlation = best;
@@ -450,7 +459,7 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 			}
 		}
 	}
-	// no peak at all
+	// No peak at all
 	if (i == 0)
 	{
 		part->correlation = 0.0f;
@@ -463,8 +472,153 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 	}
 }
 
-// Sorts a part into silence, unvoiced, voiced or transition, by energy, zero crossings, correlation and peaks; the parts before have their
-// say too. The same rules stand here four times, once for each sample rate, with the same numbers. `sub` and `part` are the same part.
+// The first half of part_classify: chooses the class of the part by its energy, and for a loud part by its zero crossings. Of the part
+// before only the energy counts here: a jump from it speaks for a transition. The tests are in this order: silent by itself; in the lowest fifth
+// of the range between the levels; below its middle; and louder parts, with zero crossings below 0.2, below 0.5, below 0.7 and above. In each of
+// them a high peakiness, which comes from single peaks, speaks for a transition, a high correlation for voiced, a low one and many crossings for
+// unvoiced. The three limits are parameters because the sample rates have them as floats or as doubles, with the same values. Some
+// of the tests are never true, see part_classify; one more asks for a peakiness below 0.2, which is at least 1 (the tests like that one
+// have 2.2).
+#define CLASSIFY_ALONE(quiet_peakiness, many_crossings, low_correlation) \
+	if (part->energy < k_silence_energy) \
+		type = k_class_silence; \
+	else if (part->energy < 0.2f * range + noise_level) \
+	{ \
+		if (part->peakiness > quiet_peakiness || fabs(last_energy - part->energy) > k_energy_jump) \
+			type = k_class_transition; \
+		else if (part->zero_crossings > 0.4 && noise_crossings * 2.0f < part->zero_crossings) \
+			type = k_class_unvoiced; \
+		else \
+			type = k_class_silence; \
+	} \
+	else if (part->energy < 0.5f * range + noise_level) \
+	{ \
+		if (fabs(last_energy - part->energy) > k_energy_jump || part->peakiness > 1.7f) \
+			type = k_class_transition; \
+		else if (part->zero_crossings < 0.5f && part->correlation > 0.7f) \
+			type = k_class_voiced; \
+		else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > many_crossings \
+			|| part->zero_crossings > 0.3 && noise_crossings * 2.0f < part->zero_crossings) \
+			type = k_class_unvoiced; \
+		else \
+			type = k_class_silence; \
+	} \
+	else if (part->zero_crossings < 0.2f) \
+	{ \
+		if (part->energy < 0.3f * range + noise_level && part->peakiness < 2.2f && fabs(part->energy - last_energy) < 20.0) \
+		{ \
+			if (part->correlation < low_correlation) \
+				type = k_class_unvoiced; \
+			else \
+				type = k_class_voiced; \
+		} \
+		else if (part->correlation < 0.4f && part->peakiness < 1.4f && part->energy < 0.4f * range + noise_level) \
+			type = k_class_unvoiced; \
+		else if (part->correlation > 0.6f || part->peakiness < 1.5f && part->correlation > 0.4f) \
+			type = k_class_voiced; \
+		else \
+			type = k_class_transition; \
+	} \
+	else if (part->zero_crossings < 0.5f) \
+	{ \
+		if (part->energy < 0.3f * range + noise_level && part->peakiness < 0.2f && fabs(part->energy - last_energy) < 20.0) \
+			type = k_class_unvoiced; \
+		else if (part->peakiness > 1.7f) \
+			type = k_class_transition; \
+		else if (part->correlation > 0.6f) \
+			type = k_class_voiced; \
+		else if (part->peakiness > 1.5f) \
+			type = k_class_transition; \
+		else if (part->correlation < 0.4f && part->peakiness < 1.3f && part->energy < 0.6f * range + noise_level) \
+			type = k_class_unvoiced; \
+		else if (part->zero_crossings > 0.4f && part->correlation < 0.5f) \
+			type = k_class_unvoiced; \
+		else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->peakiness < 1.3f) \
+			type = k_class_unvoiced; \
+		else \
+			type = k_class_transition; \
+	} \
+	else if (part->zero_crossings < 0.7f) \
+	{ \
+		if (part->energy < 0.3f * range + noise_level && part->peakiness < 2.2f && fabs(part->energy - last_energy) < 20.0) \
+			type = k_class_unvoiced; \
+		else if (part->correlation > 0.7f) \
+			type = k_class_voiced; \
+		else if (part->correlation < 0.3f) \
+		{ \
+			if (part->peakiness > 1.6f) \
+				type = k_class_transition; \
+			else \
+				type = k_class_unvoiced; \
+		} \
+		else if (part->correlation > 0.6f) \
+		{ \
+			if (part->peakiness > 1.6f) \
+				type = k_class_transition; \
+			else if (0.7f * range + noise_level < part->energy) \
+				type = k_class_voiced; \
+			else \
+				type = k_class_unvoiced; \
+		} \
+		else \
+		{ \
+			if (part->peakiness > 1.6f) \
+				type = k_class_transition; \
+			else \
+				type = k_class_unvoiced; \
+		} \
+	} \
+	else \
+	{ \
+		if (part->peakiness > 1.7f) \
+			type = k_class_transition; \
+		else if (part->correlation > 0.85f) \
+			type = k_class_voiced; \
+		else \
+			type = k_class_unvoiced; \
+	}
+
+// Then the parts before. A silent part after at least three parts with sound gets another class anyway (the hangover); active_count tells
+// how many parts in a row had sound of their own. What is wrong here is told at part_classify.
+#define CLASSIFY_AFTER_SOUND \
+	last_energy = part->energy; \
+	own_type = type; \
+	if (type != k_class_silence) \
+		hangover = k_hangover_parts; \
+	else \
+	{ \
+		if (active_count < 3) \
+			hangover = 0; \
+		hangover--; \
+		if (hangover <= 0) \
+			hangover = 0; \
+		else \
+		{ \
+			if (part->energy < 0.2f * range + noise_level) \
+				type = k_class_unvoiced; \
+			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f) \
+				type = k_class_unvoiced; \
+			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f) \
+				type = k_class_voiced; \
+			else if (fabs(last_energy - part->energy) > k_energy_jump || part->peakiness > 2.0f) \
+				type = k_class_transition; \
+			else \
+				type = k_class_unvoiced; \
+		} \
+	} \
+	part->type = type; \
+	if (own_type != k_class_silence) \
+		active_count++; \
+	else \
+		active_count = 0;
+
+// Sorts a part into silence, unvoiced, voiced or transition, by its energy, zero crossings, correlation and peaks; the parts
+// before have their say too. All sample rates have the same rules, but the code is there once for each. `sub` and `part` are the
+// same part. As in the original some rules for loud parts never apply, because such a part has at least half of the range between
+// the two levels and is then tested for less than 0.3 or 0.4 of it: a loud part with few zero crossings is therefore never sorted
+// as unvoiced, however low its correlation is. The hangover, which would give up to five silent parts after speech another class,
+// ends as in the original after the first of them, because active_count is 0 from then on; and its test for a jump of the energy
+// compares the new energy with itself.
 // @retail 0x33e9a1
 void part_classify(s_wmav_pitch_analysis *analysis, s_wmav_part *sub)
 {
@@ -477,7 +631,6 @@ void part_classify(s_wmav_pitch_analysis *analysis, s_wmav_part *sub)
 	float speech_level = analysis->speech_level;
 	float noise_level = analysis->noise_level;
 	float old_level, new_level, range;
-	const float *energy;
 	int type, own_type;
 
 	// Energies are compared with places between the two levels: noise_level + share * range
@@ -489,549 +642,40 @@ void part_classify(s_wmav_pitch_analysis *analysis, s_wmav_part *sub)
 	}
 	if (analysis->samples_per_second == 8000)
 	{
-		// 1. The class of the part alone: by its energy, then for a loud part by its zero crossings
-		energy = &part->energy;
-		if (*energy < k_silence_energy)
-			type = k_class_silence;
-		else if (*energy < 0.2f * range + noise_level)
-		{
-			if (part->peakiness > 2.5f || fabs(last_energy - *energy) > k_energy_jump)
-				type = k_class_transition;
-			else if (part->zero_crossings > 0.4 && noise_crossings * 2.0f < part->zero_crossings)
-				type = k_class_unvoiced;
-			else
-				type = k_class_silence;
-		}
-		else if (*energy < 0.5f * range + noise_level)
-		{
-			if (fabs(last_energy - *energy) > k_energy_jump || part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-				type = k_class_voiced;
-			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5 || part->zero_crossings > 0.3 && noise_crossings * 2.0f < part->zero_crossings)
-				type = k_class_unvoiced;
-			else
-				type = k_class_silence;
-		}
-		else if (part->zero_crossings < 0.2f)
-		{
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-			{
-				if (part->correlation < 0.6f)
-					type = k_class_unvoiced;
-				else
-					type = k_class_voiced;
-			}
-			else if (part->correlation < 0.4f && part->peakiness < 1.4f && *energy < 0.4f * range + noise_level)
-				type = k_class_unvoiced;
-			else if (part->correlation > 0.6f || part->peakiness < 1.5f && part->correlation > 0.4f)
-				type = k_class_voiced;
-			else
-				type = k_class_transition;
-		}
-		else if (part->zero_crossings < 0.5f)
-		{
-			// as in the original: a peakiness is at least 1, so this is never true; the like tests above and below have 2.2
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 0.2f && fabs(*energy - last_energy) < 20.0)
-				type = k_class_unvoiced;
-			else if (part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->correlation > 0.6f)
-				type = k_class_voiced;
-			else if (part->peakiness > 1.5f)
-				type = k_class_transition;
-			else if (part->correlation < 0.4f && part->peakiness < 1.3f && *energy < 0.6f * range + noise_level)
-				type = k_class_unvoiced;
-			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
-				type = k_class_unvoiced;
-			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->peakiness < 1.3f)
-				type = k_class_unvoiced;
-			else
-				type = k_class_transition;
-		}
-		else if (part->zero_crossings < 0.7f)
-		{
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-				type = k_class_unvoiced;
-			else if (part->correlation > 0.7f)
-				type = k_class_voiced;
-			else if (part->correlation < 0.3f)
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-			else if (part->correlation > 0.6f)
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else if (0.7f * range + noise_level < *energy)
-					type = k_class_voiced;
-				else
-					type = k_class_unvoiced;
-			}
-			else
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-		}
-		else
-		{
-			if (part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->correlation > 0.85f)
-				type = k_class_voiced;
-			else
-				type = k_class_unvoiced;
-		}
-		// 2. A silent part behind at least three parts with sound gets another class all the same. The hangover would do so for five parts,
-		// but active_count is 0 behind the first one, and that ends it. Also as in the original: last_energy has the new energy already, so
-		// the test for a jump below is never true.
-		last_energy = *energy;
-		own_type = type;
-		if (type != k_class_silence)
-			hangover = k_hangover_parts;
-		else
-		{
-			if (active_count < 3)
-				hangover = 0;
-			hangover--;
-			if (hangover <= 0)
-				hangover = 0;
-			else
-			{
-				if (*energy < 0.2f * range + noise_level)
-					type = k_class_unvoiced;
-				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
-					type = k_class_unvoiced;
-				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-					type = k_class_voiced;
-				else if (fabs(last_energy - *energy) > k_energy_jump || part->peakiness > 2.0f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-		}
-		// 3. How many parts in a row had a class other than silence, without step 2
-		part->type = type;
-		if (own_type != k_class_silence)
-			active_count++;
-		else
-			active_count = 0;
+		CLASSIFY_ALONE(2.5f, 0.5, 0.6f)
+		CLASSIFY_AFTER_SOUND
 	}
 	else if (analysis->samples_per_second == 11025)
 	{
-		// 11025 Hz: as above
-		energy = &part->energy;
-		if (*energy < k_silence_energy)
-			type = k_class_silence;
-		else if (*energy < 0.2f * range + noise_level)
-		{
-			if (part->peakiness > 2.5f || fabs(last_energy - *energy) > k_energy_jump)
-				type = k_class_transition;
-			else if (part->zero_crossings > 0.4 && noise_crossings * 2.0f < part->zero_crossings)
-				type = k_class_unvoiced;
-			else
-				type = k_class_silence;
-		}
-		else if (*energy < 0.5f * range + noise_level)
-		{
-			if (fabs(last_energy - *energy) > k_energy_jump || part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-				type = k_class_voiced;
-			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5f || part->zero_crossings > 0.3 && noise_crossings * 2.0f < part->zero_crossings)
-				type = k_class_unvoiced;
-			else
-				type = k_class_silence;
-		}
-		else if (part->zero_crossings < 0.2f)
-		{
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-			{
-				if (part->correlation < 0.6f)
-					type = k_class_unvoiced;
-				else
-					type = k_class_voiced;
-			}
-			else if (part->correlation < 0.4f && part->peakiness < 1.4f && *energy < 0.4f * range + noise_level)
-				type = k_class_unvoiced;
-			else if (part->correlation > 0.6f || part->peakiness < 1.5f && part->correlation > 0.4f)
-				type = k_class_voiced;
-			else
-				type = k_class_transition;
-		}
-		else if (part->zero_crossings < 0.5f)
-		{
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 0.2f && fabs(*energy - last_energy) < 20.0)
-				type = k_class_unvoiced;
-			else if (part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->correlation > 0.6f)
-				type = k_class_voiced;
-			else if (part->peakiness > 1.5f)
-				type = k_class_transition;
-			else if (part->correlation < 0.4f && part->peakiness < 1.3f && *energy < 0.6f * range + noise_level)
-				type = k_class_unvoiced;
-			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
-				type = k_class_unvoiced;
-			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->peakiness < 1.3f)
-				type = k_class_unvoiced;
-			else
-				type = k_class_transition;
-		}
-		else if (part->zero_crossings < 0.7f)
-		{
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-				type = k_class_unvoiced;
-			else if (part->correlation > 0.7f)
-				type = k_class_voiced;
-			else if (part->correlation < 0.3f)
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-			else if (part->correlation > 0.6f)
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else if (0.7f * range + noise_level < *energy)
-					type = k_class_voiced;
-				else
-					type = k_class_unvoiced;
-			}
-			else
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-		}
-		else
-		{
-			if (part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->correlation > 0.85f)
-				type = k_class_voiced;
-			else
-				type = k_class_unvoiced;
-		}
-		last_energy = *energy;
-		own_type = type;
-		if (type != k_class_silence)
-			hangover = k_hangover_parts;
-		else
-		{
-			if (active_count < 3)
-				hangover = 0;
-			hangover--;
-			if (hangover <= 0)
-				hangover = 0;
-			else
-			{
-				if (*energy < 0.2f * range + noise_level)
-					type = k_class_unvoiced;
-				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
-					type = k_class_unvoiced;
-				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-					type = k_class_voiced;
-				else if (fabs(last_energy - *energy) > k_energy_jump || part->peakiness > 2.0f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-		}
-		part->type = type;
-		if (own_type != k_class_silence)
-			active_count++;
-		else
-			active_count = 0;
+		CLASSIFY_ALONE(2.5f, 0.5f, 0.6f)
+		CLASSIFY_AFTER_SOUND
 	}
 	else if (analysis->samples_per_second == 16000)
 	{
-		// 16000 Hz: as above
-		energy = &part->energy;
-		if (*energy < k_silence_energy)
-			type = k_class_silence;
-		else if (*energy < 0.2f * range + noise_level)
-		{
-			if (part->peakiness > 2.5f || fabs(last_energy - *energy) > k_energy_jump)
-				type = k_class_transition;
-			else if (part->zero_crossings > 0.4 && noise_crossings * 2.0f < part->zero_crossings)
-				type = k_class_unvoiced;
-			else
-				type = k_class_silence;
-		}
-		else if (*energy < 0.5f * range + noise_level)
-		{
-			if (fabs(last_energy - *energy) > k_energy_jump || part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-				type = k_class_voiced;
-			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5f || part->zero_crossings > 0.3 && noise_crossings * 2.0f < part->zero_crossings)
-				type = k_class_unvoiced;
-			else
-				type = k_class_silence;
-		}
-		else if (part->zero_crossings < 0.2f)
-		{
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-			{
-				if (part->correlation < 0.6f)
-					type = k_class_unvoiced;
-				else
-					type = k_class_voiced;
-			}
-			else if (part->correlation < 0.4f && part->peakiness < 1.4f && *energy < 0.4f * range + noise_level)
-				type = k_class_unvoiced;
-			else if (part->correlation > 0.6f || part->peakiness < 1.5f && part->correlation > 0.4f)
-				type = k_class_voiced;
-			else
-				type = k_class_transition;
-		}
-		else if (part->zero_crossings < 0.5f)
-		{
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 0.2f && fabs(*energy - last_energy) < 20.0)
-				type = k_class_unvoiced;
-			else if (part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->correlation > 0.6f)
-				type = k_class_voiced;
-			else if (part->peakiness > 1.5f)
-				type = k_class_transition;
-			else if (part->correlation < 0.4f && part->peakiness < 1.3f && *energy < 0.6f * range + noise_level)
-				type = k_class_unvoiced;
-			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
-				type = k_class_unvoiced;
-			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->peakiness < 1.3f)
-				type = k_class_unvoiced;
-			else
-				type = k_class_transition;
-		}
-		else if (part->zero_crossings < 0.7f)
-		{
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-				type = k_class_unvoiced;
-			else if (part->correlation > 0.7f)
-				type = k_class_voiced;
-			else if (part->correlation < 0.3f)
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-			else if (part->correlation > 0.6f)
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else if (0.7f * range + noise_level < *energy)
-					type = k_class_voiced;
-				else
-					type = k_class_unvoiced;
-			}
-			else
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-		}
-		else
-		{
-			if (part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->correlation > 0.85f)
-				type = k_class_voiced;
-			else
-				type = k_class_unvoiced;
-		}
-		last_energy = *energy;
-		own_type = type;
-		if (type != k_class_silence)
-			hangover = k_hangover_parts;
-		else
-		{
-			if (active_count < 3)
-				hangover = 0;
-			hangover--;
-			if (hangover <= 0)
-				hangover = 0;
-			else
-			{
-				if (*energy < 0.2f * range + noise_level)
-					type = k_class_unvoiced;
-				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
-					type = k_class_unvoiced;
-				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-					type = k_class_voiced;
-				else if (fabs(last_energy - *energy) > k_energy_jump || part->peakiness > 2.0f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-		}
-		part->type = type;
-		if (own_type != k_class_silence)
-			active_count++;
-		else
-			active_count = 0;
+		CLASSIFY_ALONE(2.5f, 0.5f, 0.6f)
+		CLASSIFY_AFTER_SOUND
 	}
 	else
 	{
-		// all other sample rates (22050 Hz): as above
-		energy = &part->energy;
-		if (*energy < k_silence_energy)
-			type = k_class_silence;
-		else if (*energy < 0.2f * range + noise_level)
-		{
-			if (part->peakiness > 2.5 || fabs(last_energy - *energy) > k_energy_jump)
-				type = k_class_transition;
-			else if (part->zero_crossings > 0.4 && noise_crossings * 2.0f < part->zero_crossings)
-				type = k_class_unvoiced;
-			else
-				type = k_class_silence;
-		}
-		else if (*energy < 0.5f * range + noise_level)
-		{
-			if (fabs(last_energy - *energy) > k_energy_jump || part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-				type = k_class_voiced;
-			else if (part->zero_crossings > 0.4f && part->correlation < 0.4f || part->zero_crossings > 0.5 || part->zero_crossings > 0.3 && noise_crossings * 2.0f < part->zero_crossings)
-				type = k_class_unvoiced;
-			else
-				type = k_class_silence;
-		}
-		else if (part->zero_crossings < 0.2f)
-		{
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-			{
-				if (part->correlation < 0.6)
-					type = k_class_unvoiced;
-				else
-					type = k_class_voiced;
-			}
-			else if (part->correlation < 0.4f && part->peakiness < 1.4f && *energy < 0.4f * range + noise_level)
-				type = k_class_unvoiced;
-			else if (part->correlation > 0.6f || part->peakiness < 1.5f && part->correlation > 0.4f)
-				type = k_class_voiced;
-			else
-				type = k_class_transition;
-		}
-		else if (part->zero_crossings < 0.5f)
-		{
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 0.2f && fabs(*energy - last_energy) < 20.0)
-				type = k_class_unvoiced;
-			else if (part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->correlation > 0.6f)
-				type = k_class_voiced;
-			else if (part->peakiness > 1.5f)
-				type = k_class_transition;
-			else if (part->correlation < 0.4f && part->peakiness < 1.3f && *energy < 0.6f * range + noise_level)
-				type = k_class_unvoiced;
-			else if (part->zero_crossings > 0.4f && part->correlation < 0.5f)
-				type = k_class_unvoiced;
-			else if (part->zero_crossings > 0.3f && part->correlation < 0.3f && part->peakiness < 1.3f)
-				type = k_class_unvoiced;
-			else
-				type = k_class_transition;
-		}
-		else if (part->zero_crossings < 0.7f)
-		{
-			if (*energy < 0.3f * range + noise_level && part->peakiness < 2.2f && fabs(*energy - last_energy) < 20.0)
-				type = k_class_unvoiced;
-			else if (part->correlation > 0.7f)
-				type = k_class_voiced;
-			else if (part->correlation < 0.3f)
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-			else if (part->correlation > 0.6f)
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else if (0.7f * range + noise_level < *energy)
-					type = k_class_voiced;
-				else
-					type = k_class_unvoiced;
-			}
-			else
-			{
-				if (part->peakiness > 1.6f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-		}
-		else
-		{
-			if (part->peakiness > 1.7f)
-				type = k_class_transition;
-			else if (part->correlation > 0.85f)
-				type = k_class_voiced;
-			else
-				type = k_class_unvoiced;
-		}
-		last_energy = *energy;
-		own_type = type;
-		if (type != k_class_silence)
-			hangover = k_hangover_parts;
-		else
-		{
-			if (active_count < 3)
-				hangover = 0;
-			hangover--;
-			if (hangover <= 0)
-				hangover = 0;
-			else
-			{
-				if (*energy < 0.2f * range + noise_level)
-					type = k_class_unvoiced;
-				else if (part->zero_crossings > 0.4f && part->correlation < 0.4f)
-					type = k_class_unvoiced;
-				else if (part->zero_crossings < 0.5f && part->correlation > 0.7f)
-					type = k_class_voiced;
-				else if (fabs(last_energy - *energy) > k_energy_jump || part->peakiness > 2.0f)
-					type = k_class_transition;
-				else
-					type = k_class_unvoiced;
-			}
-		}
-		part->type = type;
-		if (own_type != k_class_silence)
-			active_count++;
-		else
-			active_count = 0;
+		CLASSIFY_ALONE(2.5, 0.5, 0.6)
+		CLASSIFY_AFTER_SOUND
 	}
 	if (active_count > k_most_counted_parts)
 		active_count = k_most_counted_parts;
 	if (voiced_count > k_most_counted_parts)
 		voiced_count = k_most_counted_parts;
-	// Voiced parts move the level of speech: up at once, down slowly and only behind the third in a row
+	// Voiced parts move the level of speech: up at once, down slowly and only from the fourth in a row on
 	if (type == k_class_voiced)
 	{
 		voiced_count++;
 		if (voiced_count > 3)
 		{
 			old_level = (float)pow(10.0, speech_level * 0.1f);
-			new_level = (float)pow(10.0, *energy * 0.1f);
+			new_level = (float)pow(10.0, part->energy * 0.1f);
 			analysis->speech_level = 10.0f * (float)log10((old_level * 0.9f) + new_level * 0.1f);
 		}
-		if (analysis->speech_level < *energy)
-			analysis->speech_level = *energy;
+		if (analysis->speech_level < part->energy)
+			analysis->speech_level = part->energy;
 	}
 	else
 		voiced_count = 0;
@@ -1041,7 +685,8 @@ void part_classify(s_wmav_pitch_analysis *analysis, s_wmav_part *sub)
 	analysis->last_energy = last_energy;
 }
 
-// How far the larger of two pitches is from the nearest multiple of the smaller one, as a share: 0 is an exact multiple.
+// Returns how far the longer of two pitch lags is from the nearest multiple of the shorter one, as a share of the larger of those two
+// values; 0 is an exact multiple.
 // @retail 0x33f1f3
 float pitch_multiple_error(float a, float b)
 {
@@ -1064,7 +709,7 @@ float pitch_multiple_error(float a, float b)
 	}
 }
 
-// The places of the lowest and of the second lowest value; the first one of equals. There must be at least two.
+// Finds the places of the lowest and of the second lowest value, the first one of equals. There must be at least two values.
 // @retail 0x33f274
 void find_two_lowest(const float *values, int count, int *best, int *second)
 {
@@ -1096,38 +741,46 @@ void find_two_lowest(const float *values, int count, int *best, int *second)
 	}
 }
 
-// The number of the candidate with the best correlation within 20 percent of a given pitch; if there is none, of the one nearest to it.
+// Returns the number of the candidate that has the best correlation among those near a given pitch: they differ by less than
+// 20 percent of the longer lag. If there is none, it returns the one with the nearest lag. The places that pitch_find_candidates left without a
+// candidate count as well: they have a lag of 100 and a correlation of -100.
 // @retail 0x33f2e8
 int pitch_nearest_candidate(float pitch, s_wmav_part *part)
 {
 	int best_close = -1;
 	int nearest = -1;
-	volatile int *nearest_slot = &nearest;       // `nearest`, volatile for the compiler only: the original reads it from memory each time
 	float best_value = 0.0f;
-	float larger, difference;
+	float larger;
 	int i;
 
 	for (i = 0; i < k_pitch_candidates; i++)
 	{
-		larger = part->candidates[i] > pitch ? part->candidates[i] : pitch;
-		difference = part->candidates[i] - pitch;
-		if (fabs(difference) / larger < 0.2)
+		larger = MAX(part->candidates[i], pitch);
+		if (fabs(part->candidates[i] - pitch) / larger < 0.2)
 		{
-			if (best_close < 0 || part->candidate_values[i] > best_value)
+			// the first one that is near, then each with a better correlation
+			if (best_close < 0)
+			{
+				best_value = part->candidate_values[i];
+				best_close = i;
+			}
+			else if (part->candidate_values[i] > best_value)
 			{
 				best_value = part->candidate_values[i];
 				best_close = i;
 			}
 		}
-		if (*nearest_slot < 0 || absolute(difference) < absolute(part->candidates[*nearest_slot] - pitch))
-			*nearest_slot = i;
+		if (nearest < 0)
+			nearest = i;
+		else if (absolute(part->candidates[i] - pitch) < absolute(part->candidates[nearest] - pitch))
+			nearest = i;
 	}
 	if (best_close < 0)
 		best_close = nearest;
 	return best_close;
 }
 
-// Frees the buffers of the pitch analysis, as many as there are.
+// Frees the buffers of the pitch analysis; missing ones are left out.
 // @retail 0x33f3aa
 void pitch_analysis_free(s_wmav_pitch_analysis *analysis)
 {
@@ -1145,8 +798,8 @@ void pitch_analysis_free(s_wmav_pitch_analysis *analysis)
 		speech_free(analysis->unused);
 }
 
-// Sets up a part: the range of its lags in samples, where `step` thins out the samples of the first search, and the buffers, which all
-// parts share. The longest lag is 15 ms.
+// Sets up a part: the range of its lags in samples, the step of the first search (every step-th sample), and the buffers,
+// which all parts share. The longest lag is 15 ms.
 // @retail 0x33f405
 void part_analysis_init(s_wmav_part *part, s_wmav_pitch_analysis *analysis, dword samples_per_second, short min_lag, int step)
 {
@@ -1158,10 +811,13 @@ void part_analysis_init(s_wmav_part *part, s_wmav_pitch_analysis *analysis, dwor
 	part->unused = analysis->unused;
 }
 
-// Allocates the buffers of the pitch analysis and sets its start values. A frame has `samples` samples and `parts` parts; the low-pass
-// filtered input keeps `filtered_count` samples. k_wmav_no_memory leaves what was allocated for pitch_analysis_free.
+// Allocates the buffers of the pitch analysis and sets its start values. A frame has `samples` samples and `parts` parts; the
+// low-pass filtered input keeps `filtered_count` samples. After k_wmav_no_memory pitch_analysis_free frees what was
+// allocated; for that the caller has to clear the record first, since an early failure leaves the last three pointers as
+// they were.
 // @retail 0x33f453
-HRESULT pitch_analysis_init(s_wmav_pitch_analysis *analysis, dword samples_per_second, word samples, word parts, int mode, int filtered_count, dword step, short max_lag)
+HRESULT pitch_analysis_init(s_wmav_pitch_analysis *analysis, dword samples_per_second, word samples, word parts, int mode, int filtered_count,
+	dword step, short max_lag)
 {
 	int i, size;
 	float parts_per_sample;
@@ -1179,7 +835,7 @@ HRESULT pitch_analysis_init(s_wmav_pitch_analysis *analysis, dword samples_per_s
 	analysis->active_count = 0;
 	analysis->last_energy = 30.0f;
 	analysis->noise_crossings = 0.1f;
-	// the ring for the noise level: a little more than the 1.5 seconds that pitch_track_energy_levels looks at
+	// The ring for the noise level: a little more than the 1.5 seconds that pitch_track_energy_levels looks at
 	analysis->energy_count = (int)(parts_per_sample * (samples_per_second * 1.52f) + 0.2f);
 	analysis->energies = speech_allocate(analysis->energy_count * sizeof(float));
 	if (analysis->energies == 0)
@@ -1193,7 +849,7 @@ HRESULT pitch_analysis_init(s_wmav_pitch_analysis *analysis, dword samples_per_s
 	analysis->energy_index = 0;
 	analysis->speech_level = 60.0f;
 	analysis->noise_level = 30.0f;
-	// three more for the zeros behind the samples, see pitch_find_candidates
+	// Three more for the zeros after the samples, see pitch_find_candidates
 	analysis->decimated = speech_allocate(filtered_count * sizeof(float) / step + 3 * sizeof(float));
 	if (analysis->decimated == 0)
 		return k_wmav_no_memory;
@@ -1218,34 +874,36 @@ HRESULT pitch_analysis_init(s_wmav_pitch_analysis *analysis, dword samples_per_s
 	return k_wmav_ok;
 }
 
-// Works out energy, zero crossings, peaks and pitch candidates of a part, which begins at `samples`.
+// Measures a part, which begins at `samples`: energy, zero crossings, peaks and the candidates for its pitch.
 // @retail 0x33f5bb
-void part_analyse(s_wmav_pitch_analysis *analysis, const float *samples, s_wmav_part *part)
+void part_analyze(s_wmav_pitch_analysis *analysis, const float *samples, s_wmav_part *part)
 {
 	int count = analysis->frame_samples / analysis->parts;
 	int i;
-	float energy, inverse, mean, magnitudes;
+	float energy, mean, magnitudes;
 
 	energy = dot_product(samples, samples, count);
 	if (energy < k_smallest_energy)
 		energy = k_smallest_energy;
 	part->energy = 10.0f * (float)log10(energy);
-	inverse = 1.0f / count;
 	mean = 1.0f / count * energy;
 	part->power = mean;
 	part->zero_crossings = zero_crossing_rate(samples, count);
-	// root of the mean square over the mean magnitude: 1 for a flat signal, more with single peaks
+	// The root of the mean square over the mean magnitude: 1 if all samples are equally large, more with single peaks. Without any sound the
+	// lower limits of both decide
 	magnitudes = 0.0f;
 	for (i = 0; i < count; i++)
 		magnitudes += (float)fabs(samples[i]);
 	if (magnitudes < k_smallest_sum)
 		magnitudes = k_smallest_sum;
 	part->peakiness = (float)sqrt(mean) / (1.0f / count * magnitudes);
+	// the pitch
 	pitch_low_pass(samples, analysis->filtered, analysis->filtered_count, count, analysis->samples_per_second);
 	pitch_find_candidates(analysis->filtered, analysis->decimated, analysis->filtered_count, part);
 }
 
-// Shows the first `parts` parts of the input to pitch_track_energy_levels before their analysis begins, so that the noise level is known.
+// Shows the first `parts` parts of the input to pitch_track_energy_levels before their analysis begins, so that the noise
+// level is known.
 // @retail 0x33f696
 void pitch_prime_energy_levels(s_wmav_pitch_analysis *analysis, const float *samples, int parts)
 {

@@ -1,15 +1,18 @@
-; Intel's signal processing library: the Fourier transforms of 1, 2, 4 and 8 numbers that are written out. fft_split_..: complex
-; numbers, real and imaginary parts in two arrays; fft_real_..: 2, 4 or 8 real numbers and the packed half of their spectrum (1: fft_real.asm).
+; Intel's signal processing library: the Fourier transforms of 1, 2, 4 and 8 numbers, written out. fft_split_..: complex numbers, real and
+; imaginary parts in two arrays; begin with fft_split_forward_4. fft_real_..: 2, 4 or 8 real numbers and the packed half of their spectrum;
+; begin with fft_real_forward_4 (a single number: fft_real.asm).
 ; scaled: the result is multiplied by a factor; without one, forward and inverse together multiply by the length. Each may work in place.
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function aligns the stack to 16 through ebx (`push ebx; mov ebx, esp;
-; and esp, -16`), also those that keep nothing there, and reads its arguments at [ebx + 8] on; `sub esp, 12` behind one saved register only keeps the
+; and esp, -16`), also those that keep nothing there, and reads its arguments at [ebx + 8] on; `sub esp, 12` after one saved register only keeps the
 ; alignment; values are copied with `movss` between registers (VC takes `movaps`), and a scheduler has moved the stores between the
-; sums. VC 7.1 makes an ebp frame or none for the same C. So it stands here as assembly with the compiler's own registers.
+; sums. VC 7.1 makes an ebp frame or none for the same C. So it is here as assembly with the compiler's own registers.
 ;
-; A transform of four begins with a0 +- a2 and a1 +- a3; forward, element 1 is (a0 - a2) - i (a1 - a3), inverse with + i. A transform of eight
-; is one of the elements with even index (to elements 0, 2, 4, 6 of the result), one of those with odd index (to 1, 3, 5, 7), and the sums
-; of both, the odd ones turned by an eighth for each step: that is the multiplication by sqrt(0.5).
+; A transform of four begins with a0 +- a2 and a1 +- a3; forward, element 1 is (a0 - a2) - i (a1 - a3), inverse with + i.
+; A transform of eight does this twice. fft_split_.. keeps the results in the destination: that of elements 0, 2, 4, 6 as results 0, 2, 1, 3 at
+; places 0, 2, 4, 6, and that of elements 1, 3, 5, 7 in the same order at places 1, 3, 5, 7. Then result k of the odd ones is turned by k
+; eighths of a circle, clockwise forward and the other way for the inverse; for k = 1 and 3 that is the sum and the difference of its real and
+; its imaginary part, times sqrt(0.5) or -sqrt(0.5). The sum with result k of the even ones is element k, the difference element k + 4.
 ; The spectrum of real numbers is packed as re 0, re n/2, re 1, im 1, re 2, im 2, ..
 
 	comment ~ for the checker: this file has the addresses of the functions
@@ -25,32 +28,12 @@
 	extern _g_root_half:dword	; sqrt(0.5)
 	extern _g_minus_root_two:dword	; -sqrt(2)
 	extern _g_root_two:dword	; sqrt(2)
-
-; n bytes of filler in front of a label at a multiple of 16, as Intel's compiler writes them. They are data because MASM has no
-; spelling for these forms of `lea esi, [esi]` and `lea edi, [edi]` (an index byte without an index, or a displacement of 0)
-fill	macro n
-	if n eq 1
-	db 90h
-	elseif n eq 2
-	db 8bh, 0f6h
-	elseif n eq 5
-	db 90h, 8dh, 74h, 26h, 0
-	elseif n eq 6
-	db 8dh, 0b6h, 0, 0, 0, 0
-	elseif n eq 9
-	db 8bh, 0f6h, 8dh, 0bch, 27h, 0, 0, 0, 0
-	elseif n eq 10
-	db 8dh, 76h, 0, 8dh, 0bch, 27h, 0, 0, 0, 0
-	elseif n eq 13
-	db 8dh, 0b6h, 0, 0, 0, 0, 8dh, 0bch, 27h, 0, 0, 0, 0
-	elseif n eq 14
-	db 8dh, 0b4h, 26h, 0, 0, 0, 0, 8dh, 0bch, 27h, 0, 0, 0, 0
-	endif
-	endm
+	include ipps_filler.inc
 
 _TEXT	segment para public 'CODE'
 
-; void fft_split_1(const float *from_re, const float *from_im, float *to_re, float *to_im): one number, a copy
+; Copies one number: the transform of length 1.
+; void fft_split_1(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x353c08 intel
 	public _fft_split_1
 _fft_split_1	proc near
@@ -75,7 +58,8 @@ to_im	textequ <[ebx + 20]>
 _fft_split_1	endp
 	fill 2
 
-; void fft_split_scaled_1(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor): one number
+; Multiplies one number by the factor: the transform of length 1.
+; void fft_split_scaled_1(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x353c28 intel
 	public _fft_split_scaled_1
 _fft_split_scaled_1	proc near
@@ -104,7 +88,8 @@ factor	textequ <[ebx + 24]>
 _fft_split_scaled_1	endp
 	fill 13
 
-; void fft_split_2(const float *from_re, const float *from_im, float *to_re, float *to_im): sum and difference, the same in both directions
+; Transforms two numbers: their sum and their difference, the same in both directions.
+; void fft_split_2(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x353c68 intel
 	public _fft_split_2
 _fft_split_2	proc near
@@ -139,7 +124,8 @@ to_im	textequ <[ebx + 20]>
 _fft_split_2	endp
 	fill 14
 
-; void fft_split_scaled_2(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor): the same with a factor
+; Transforms two numbers and multiplies the result by the factor.
+; void fft_split_scaled_2(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x353cc8 intel
 	public _fft_split_scaled_2
 _fft_split_scaled_2	proc near
@@ -180,7 +166,8 @@ factor	textequ <[ebx + 24]>
 _fft_split_scaled_2	endp
 	fill 9
 
-; void fft_split_forward_4(const float *from_re, const float *from_im, float *to_re, float *to_im): four numbers, forward
+; Transforms four numbers forward.
+; void fft_split_forward_4(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x353d38 intel
 	public _fft_split_forward_4
 _fft_split_forward_4	proc near
@@ -241,7 +228,8 @@ to_im	textequ <[ebx + 20]>
 _fft_split_forward_4	endp
 	fill 14
 
-; void fft_split_inverse_4(const float *from_re, const float *from_im, float *to_re, float *to_im): four numbers, inverse
+; Transforms four numbers back.
+; void fft_split_inverse_4(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x353e08 intel
 	public _fft_split_inverse_4
 _fft_split_inverse_4	proc near
@@ -302,7 +290,8 @@ to_im	textequ <[ebx + 20]>
 _fft_split_inverse_4	endp
 	fill 14
 
-; void fft_split_forward_scaled_4(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor): the factor goes to the first sums
+; Transforms four numbers forward, with the factor on the sums and differences of the first step.
+; void fft_split_forward_scaled_4(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x353ed8 intel
 	public _fft_split_forward_scaled_4
 _fft_split_forward_scaled_4	proc near
@@ -373,7 +362,8 @@ factor	textequ <[ebx + 24]>
 _fft_split_forward_scaled_4	endp
 	fill 9
 
-; void fft_split_inverse_scaled_4(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor): the same, inverse
+; Transforms four numbers back, with the factor on the sums and differences of the first step.
+; void fft_split_inverse_scaled_4(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x353fc8 intel
 	public _fft_split_inverse_scaled_4
 _fft_split_inverse_scaled_4	proc near
@@ -444,7 +434,8 @@ factor	textequ <[ebx + 24]>
 _fft_split_inverse_scaled_4	endp
 	fill 9
 
-; void fft_split_forward_8(const float *from_re, const float *from_im, float *to_re, float *to_im): eight numbers, forward; the halves are written to the result and read back from there
+; Transforms eight numbers forward, in three steps, see the head of the file.
+; void fft_split_forward_8(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x3540b8 intel
 	public _fft_split_forward_8
 _fft_split_forward_8	proc near
@@ -501,6 +492,7 @@ to_im	textequ <[ebx + 20]>
 	addss xmm3, xmm2
 	movss [edi + 16], xmm0
 	movss [edi + 24], xmm3
+	; the elements with odd index
 	movss xmm3, [ecx + 4]
 	movss xmm0, [ecx + 20]
 	movss xmm2, xmm3
@@ -540,6 +532,7 @@ to_im	textequ <[ebx + 20]>
 	subss xmm3, xmm4
 	addss xmm4, xmm2
 	movss [edi + 20], xmm3
+	; the odd results are turned and joined with the even ones
 	movss xmm2, [edi]
 	movss xmm6, [edi + 4]
 	movss [edi + 28], xmm4
@@ -616,7 +609,8 @@ to_im	textequ <[ebx + 20]>
 _fft_split_forward_8	endp
 	fill 5
 
-; void fft_split_inverse_8(const float *from_re, const float *from_im, float *to_re, float *to_im): eight numbers, inverse
+; Transforms eight numbers back.
+; void fft_split_inverse_8(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x354368 intel
 	public _fft_split_inverse_8
 _fft_split_inverse_8	proc near
@@ -673,6 +667,7 @@ to_im	textequ <[ebx + 20]>
 	subss xmm2, xmm3
 	movss [edi + 16], xmm0
 	movss [edi + 24], xmm2
+	; the elements with odd index
 	movss xmm3, [eax + 4]
 	movss xmm0, [eax + 20]
 	movss xmm2, xmm3
@@ -711,6 +706,7 @@ to_im	textequ <[ebx + 20]>
 	movss [ecx + 20], xmm1
 	addss xmm3, xmm0
 	movss [ecx + 28], xmm3
+	; the odd results are turned and joined with the even ones
 	movss xmm1, [edi]
 	movss xmm5, [edi + 4]
 	movss [edi + 20], xmm6
@@ -788,7 +784,8 @@ to_im	textequ <[ebx + 20]>
 _fft_split_inverse_8	endp
 	fill 5
 
-; void fft_split_forward_scaled_8(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor): eight numbers, forward, with a factor
+; Transforms eight numbers forward, with the factor on the sums and differences of the first step.
+; void fft_split_forward_scaled_8(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x354618 intel
 	public _fft_split_forward_scaled_8
 _fft_split_forward_scaled_8	proc near
@@ -855,6 +852,7 @@ factor	textequ <[ebx + 24]>
 	addss xmm4, xmm3
 	movss [edi + 16], xmm0
 	movss [edi + 24], xmm4
+	; the elements with odd index
 	movss xmm4, [eax + 4]
 	movss xmm0, [eax + 20]
 	movss xmm2, xmm4
@@ -902,6 +900,7 @@ factor	textequ <[ebx + 24]>
 	subss xmm4, xmm5
 	movss [edi + 20], xmm4
 	addss xmm5, xmm3
+	; the odd results are turned and joined with the even ones
 	movss xmm3, [edi]
 	movss [edi + 28], xmm5
 	movss xmm2, [edx]
@@ -977,7 +976,8 @@ factor	textequ <[ebx + 24]>
 	ret
 _fft_split_forward_scaled_8	endp
 
-; void fft_split_inverse_scaled_8(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor): eight numbers, inverse, with a factor
+; Transforms eight numbers back, with the factor on the sums and differences of the first step.
+; void fft_split_inverse_scaled_8(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x354908 intel
 	public _fft_split_inverse_scaled_8
 _fft_split_inverse_scaled_8	proc near
@@ -1044,6 +1044,7 @@ factor	textequ <[ebx + 24]>
 	subss xmm3, xmm4
 	movss [edi + 16], xmm0
 	movss [edi + 24], xmm3
+	; the elements with odd index
 	movss xmm5, [edx + 4]
 	movss xmm0, [edx + 20]
 	movss xmm2, xmm5
@@ -1090,6 +1091,7 @@ factor	textequ <[ebx + 24]>
 	movss [ecx + 20], xmm0
 	subss xmm3, xmm4
 	movss [ecx + 28], xmm5
+	; the odd results are turned and joined with the even ones
 	movss xmm2, [edi]
 	movss xmm1, [edi + 4]
 	movss [edi + 20], xmm7
@@ -1166,7 +1168,8 @@ factor	textequ <[ebx + 24]>
 	ret
 _fft_split_inverse_scaled_8	endp
 
-; void fft_real_2(const float *from, float *to): sum and difference
+; Transforms two real numbers: their sum and their difference.
+; void fft_real_2(const float *from, float *to)
 ; @asm 0x354bf8 intel
 	public _fft_real_2
 _fft_real_2	proc near
@@ -1190,7 +1193,8 @@ to	textequ <[ebx + 12]>
 _fft_real_2	endp
 	fill 2
 
-; void fft_real_scaled_2(const float *from, float *to, float factor): the same with a factor
+; Transforms two real numbers and multiplies the result by the factor.
+; void fft_real_scaled_2(const float *from, float *to, float factor)
 ; @asm 0x354c28 intel
 	public _fft_real_scaled_2
 _fft_real_scaled_2	proc near
@@ -1218,7 +1222,8 @@ factor	textequ <[ebx + 16]>
 _fft_real_scaled_2	endp
 	fill 5
 
-; void fft_real_forward_4(const float *from, float *to): four real numbers to re 0, re 2, re 1, im 1
+; Transforms four real numbers to re 0, re 2, re 1, im 1.
+; void fft_real_forward_4(const float *from, float *to)
 ; @asm 0x354c68 intel
 	public _fft_real_forward_4
 _fft_real_forward_4	proc near
@@ -1252,7 +1257,8 @@ to	textequ <[ebx + 12]>
 _fft_real_forward_4	endp
 	fill 6
 
-; void fft_real_inverse_4(const float *from, float *to): back to four real numbers; element 1 counts twice, for itself and element 3
+; Transforms back to four real numbers. Element 1 counts twice, for itself and for element 3.
+; void fft_real_inverse_4(const float *from, float *to)
 ; @asm 0x354cc8 intel
 	public _fft_real_inverse_4
 _fft_real_inverse_4	proc near
@@ -1288,7 +1294,8 @@ to	textequ <[ebx + 12]>
 _fft_real_inverse_4	endp
 	fill 14
 
-; void fft_real_forward_scaled_4(const float *from, float *to, float factor): forward with a factor
+; Transforms four real numbers, with the factor on the sums and differences of the first step.
+; void fft_real_forward_scaled_4(const float *from, float *to, float factor)
 ; @asm 0x354d38 intel
 	public _fft_real_forward_scaled_4
 _fft_real_forward_scaled_4	proc near
@@ -1328,7 +1335,8 @@ factor	textequ <[ebx + 16]>
 _fft_real_forward_scaled_4	endp
 	fill 1
 
-; void fft_real_inverse_scaled_4(const float *from, float *to, float factor): inverse with a factor
+; Transforms back to four real numbers, with the factor on the values that the last sums and differences are made of.
+; void fft_real_inverse_scaled_4(const float *from, float *to, float factor)
 ; @asm 0x354da8 intel
 	public _fft_real_inverse_scaled_4
 _fft_real_inverse_scaled_4	proc near
@@ -1370,7 +1378,8 @@ factor	textequ <[ebx + 16]>
 _fft_real_inverse_scaled_4	endp
 	fill 9
 
-; void fft_real_forward_8(const float *from, float *to): eight real numbers to re 0, re 4, re 1, im 1, re 2, im 2, re 3, im 3
+; Transforms eight real numbers to re 0, re 4, re 1, im 1, re 2, im 2, re 3, im 3.
+; void fft_real_forward_8(const float *from, float *to)
 ; @asm 0x354e28 intel
 	public _fft_real_forward_8
 _fft_real_forward_8	proc near
@@ -1440,7 +1449,10 @@ to	textequ <[ebx + 12]>
 _fft_real_forward_8	endp
 	fill 2
 
-; void fft_real_inverse_8(const float *from, float *to): back to eight real numbers; even_3: the last of the four sums of the elements with even index
+; Transforms back to eight real numbers. The frequencies 0, 2 and 4 give four values that repeat in the second half; even_3 is the last of them,
+; for numbers 3 and 7. The frequencies 1 and 3 give values whose sign changes in the second half. Each of these stands for a pair of frequencies,
+; so they count twice; for the odd numbers they are turned by an eighth of a circle, too, and twice sqrt(0.5) is sqrt(2).
+; void fft_real_inverse_8(const float *from, float *to)
 ; @asm 0x354f28 intel
 	public _fft_real_inverse_8
 _fft_real_inverse_8	proc near
@@ -1519,7 +1531,8 @@ even_3	textequ <[esp + 4]>
 _fft_real_inverse_8	endp
 	fill 14
 
-; void fft_real_forward_scaled_8(const float *from, float *to, float factor): forward with a factor
+; Transforms eight real numbers, with the factor on the sums and differences of the first step.
+; void fft_real_forward_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x355058 intel
 	public _fft_real_forward_scaled_8
 _fft_real_forward_scaled_8	proc near
@@ -1598,7 +1611,8 @@ factor	textequ <[ebx + 16]>
 _fft_real_forward_scaled_8	endp
 	fill 10
 
-; void fft_real_inverse_scaled_8(const float *from, float *to, float factor): inverse with a factor
+; Transforms back to eight real numbers, with the factor on the sums and differences of the first steps.
+; void fft_real_inverse_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x355188 intel
 	public _fft_real_inverse_scaled_8
 _fft_real_inverse_scaled_8	proc near

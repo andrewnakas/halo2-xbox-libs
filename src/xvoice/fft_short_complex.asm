@@ -1,11 +1,12 @@
-; Intel's signal processing library: copying a vector of 16-bit complex numbers, long blocks page by page; and the Fourier transforms of
-; 1, 2, 4 and 8 complex numbers, forward and inverse, plain and with a factor on the result (`scaled`).
+; Intel's signal processing library: ippsCopy_16sc copies a vector of 16-bit complex numbers, one of 0x5000 bytes or more page by page (counted
+; from the first multiple of 8 in the destination). The Fourier transforms of 1, 2, 4 and 8 complex numbers follow, forward and inverse, plain and
+; with a factor on the result (`scaled`); begin with fft_complex_2 and the macro transform_4.
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function, also those that keep nothing on the stack, begins with
 ; `push ebx; mov ebx, esp; and esp, -16` and reads its arguments at [ebx + 8] on; arguments of calls are stored to the bottom of the frame,
-; not pushed; x/4096 rounded towards zero is `sar 11; shr 20; add; sar 12`; every way out has its own copy of the epilogue; the filler in front of
+; not pushed; x/4096 rounded toward zero is `sar 11; shr 20; add; sar 12`; every way out has its own copy of the epilogue; the filler in front of
 ; aligned labels and between the functions has the forms of that compiler (`8d742600`, `8db600000000`, `8dbf00000000`); scalar SSE
-; code interleaved by a scheduler, with loads from slots stored a few lines before. So it stands here as assembly with the compiler's own
+; code interleaved by a scheduler, with loads from slots stored a few lines before. So it is here as assembly with the compiler's own
 ; registers and slots.
 ;
 ; The transforms take (const float *from, float *to) and, the `scaled` ones, a factor; a number is two floats, real part first. The first step
@@ -27,29 +28,11 @@
 	extern _stream_copy_bytes:near	; int (const byte *source, byte *dest, int bytes), `movntq` stores (vector_fill.asm)
 	extern _g_minus_root_half:dword	; -sqrt(0.5)
 	extern _g_root_half:dword	; sqrt(0.5)
+	include ipps_filler.inc
 
-; n bytes of filler in front of a label at a multiple of 16, as Intel's compiler writes them. They are data because MASM has no
-; spelling for these forms of `lea esi, [esi]` and `lea edi, [edi]` (an index byte without an index, or a displacement of 0)
-fill	macro n
-	if n eq 1
-	db 90h
-	elseif n eq 2
-	db 8bh, 0f6h
-	elseif n eq 3
-	db 8dh, 76h, 0
-	elseif n eq 5
-	db 90h, 8dh, 74h, 26h, 0
-	elseif n eq 6
-	db 8dh, 0b6h, 0, 0, 0, 0
-	elseif n eq 12
-	db 8dh, 0b6h, 0, 0, 0, 0, 8dh, 0bfh, 0, 0, 0, 0
-	elseif n eq 13
-	db 8dh, 0b6h, 0, 0, 0, 0, 8dh, 0bch, 27h, 0, 0, 0, 0
-	endif
-	endm
-
-; void name(const float *from, float *to): four numbers. minus_r, minus_i: byte offsets of the element that gets (a0 - a2) - i (a1 - a3), plus_r, plus_i:
-; of the one with + i
+; Makes a function that transforms four numbers. minus_r, minus_i: byte offsets of the element that gets (a0 - a2) - i (a1 - a3); plus_r, plus_i:
+; of the one with + i.
+; void name(const float *from, float *to)
 transform_4	macro name, plus_r, minus_r, minus_i, plus_i
 	public name
 name	proc near
@@ -106,7 +89,8 @@ to	textequ <[ebx + 12]>
 name	endp
 	endm
 
-; void name(const float *from, float *to, float factor): the same with a factor on the result
+; Makes the same function with a factor, which is applied to the sums and differences of the first step.
+; void name(const float *from, float *to, float factor)
 transform_norm_4	macro name, plus_r, minus_r, minus_i, plus_i
 	public name
 name	proc near
@@ -173,10 +157,26 @@ factor	textequ <[ebx + 16]>
 name	endp
 	endm
 
+; Has `copy` copy the vector (eax to edx, ecx numbers of 4 bytes) and returns 0.
+copy_and_return macro copy
+	mov [esp], eax
+	lea eax, [ecx + ecx]
+	add eax, eax
+	mov [esp + 4], edx
+	mov [esp + 8], eax
+	call copy
+	xor eax, eax
+	mov esp, ebx
+	pop ebx
+	ret 12
+	endm
+
 _TEXT	segment para public 'CODE'
 
-; int __stdcall ippsCopy_16sc(const short *source, short *dest, int count): copies count complex numbers of 4 bytes; the areas must not overlap.
-; 2048 to 4095 of them with stores that pass the cache, more by copy_bytes_by_page; 0, or -8 for a null pointer, -6 for a count below 1
+; Copies count elements of 4 bytes, made for complex numbers of two short; the chat codec copies floats with it. The areas must not overlap.
+; int __stdcall ippsCopy_16sc(const void *source, void *dest, int count)
+; 2048 to 4095 elements go by stores that pass the cache, more by copy_bytes_by_page. Returns 0, or -8 for a null pointer, -6 for a count
+; below 1
 ; @asm 0x352998 intel
 	public _ippsCopy_16sc@12
 _ippsCopy_16sc@12	proc near
@@ -200,38 +200,11 @@ count	textequ <[ebx + 16]>
 	jl short_vector
 	cmp ecx, 1000h
 	jge long_vector
-	mov [esp], eax
-	lea eax, [ecx + ecx]
-	add eax, eax
-	mov [esp + 4], edx
-	mov [esp + 8], eax
-	call _stream_copy_bytes
-	xor eax, eax
-	mov esp, ebx
-	pop ebx
-	ret 12
+	copy_and_return _stream_copy_bytes
 long_vector:
-	mov [esp], eax
-	lea eax, [ecx + ecx]
-	add eax, eax
-	mov [esp + 4], edx
-	mov [esp + 8], eax
-	call _copy_bytes_by_page
-	xor eax, eax
-	mov esp, ebx
-	pop ebx
-	ret 12
+	copy_and_return _copy_bytes_by_page
 short_vector:
-	mov [esp], eax
-	lea eax, [ecx + ecx]
-	add eax, eax
-	mov [esp + 4], edx
-	mov [esp + 8], eax
-	call _copy_bytes
-	xor eax, eax
-	mov esp, ebx
-	pop ebx
-	ret 12
+	copy_and_return _copy_bytes
 no_vector:
 	mov eax, 0fffffff8h
 	mov esp, ebx
@@ -245,8 +218,10 @@ no_count:
 _ippsCopy_16sc@12	endp
 	fill 5
 
-; void *copy_bytes_by_page(const byte *source, byte *dest, int bytes): single bytes until dest is at a multiple of 8; from 0x5000 bytes on
-; the source is read into the cache a page of 4096 bytes at a time before it is copied. Returns dest; copies nothing for a size below 1
+; Copies bytes and returns dest, also for a size below 1, when there is nothing to copy. The areas must not overlap.
+; void *copy_bytes_by_page(const byte *source, byte *dest, int bytes)
+; Single bytes go first, until dest is at a multiple of 8. If at least 0x5000 bytes are left then, the source is read into the cache a page
+; of 4096 bytes at a time before it is copied
 ; @asm 0x352a38 intel
 	public _copy_bytes_by_page
 _copy_bytes_by_page	proc near
@@ -295,7 +270,7 @@ aligned:
 	mov esp, ebx
 	pop ebx
 	ret
-	; bytes up to the next page of the source; the lowest three bits of its address are left out, as in the original
+	; bytes up to the next page of the source, or up to 7 more: the lowest three bits of its address are left out
 by_pages:
 	mov eax, ebp
 	and eax, 0ff8h
@@ -372,7 +347,8 @@ only_head:
 _copy_bytes_by_page	endp
 	fill 6
 
-; void fft_complex_1(const float *from, float *to): one number, a copy
+; Copies one number: the transform of length 1.
+; void fft_complex_1(const float *from, float *to)
 ; @asm 0x352b78 intel
 	public _fft_complex_1
 _fft_complex_1	proc near
@@ -393,7 +369,8 @@ to	textequ <[ebx + 12]>
 _fft_complex_1	endp
 	fill 6
 
-; void fft_complex_scaled_1(const float *from, float *to, float factor): one number, times the factor
+; Multiplies one number by the factor: the transform of length 1.
+; void fft_complex_scaled_1(const float *from, float *to, float factor)
 ; @asm 0x352b98 intel
 	public _fft_complex_scaled_1
 _fft_complex_scaled_1	proc near
@@ -418,7 +395,8 @@ factor	textequ <[ebx + 16]>
 _fft_complex_scaled_1	endp
 	fill 1
 
-; void fft_complex_2(const float *from, float *to): sum and difference, the same in both directions
+; Transforms two numbers: their sum and their difference, the same in both directions.
+; void fft_complex_2(const float *from, float *to)
 ; @asm 0x352bc8 intel
 	public _fft_complex_2
 _fft_complex_2	proc near
@@ -449,7 +427,8 @@ to	textequ <[ebx + 12]>
 _fft_complex_2	endp
 	fill 1
 
-; void fft_complex_scaled_2(const float *from, float *to, float factor): the same with a factor
+; Transforms two numbers and multiplies the result by the factor.
+; void fft_complex_scaled_2(const float *from, float *to, float factor)
 ; @asm 0x352c18 intel
 	public _fft_complex_scaled_2
 _fft_complex_scaled_2	proc near
@@ -486,27 +465,32 @@ factor	textequ <[ebx + 16]>
 _fft_complex_scaled_2	endp
 	fill 12
 
-; four numbers, forward
+; Transforms four numbers forward.
 ; @asm 0x352c88 intel
 	transform_4 _fft_complex_forward_4, 24, 8, 12, 28
 	fill 2
 
-; four numbers, inverse
+; Transforms four numbers back.
 ; @asm 0x352d48 intel
 	transform_4 _fft_complex_inverse_4, 8, 24, 28, 12
 	fill 2
 
-; four numbers, forward, with a factor
+; Transforms four numbers forward and multiplies the result by the factor.
 ; @asm 0x352e08 intel
 	transform_norm_4 _fft_complex_forward_scaled_4, 24, 8, 12, 28
 	fill 13
 
-; four numbers, inverse, with a factor
+; Transforms four numbers back and multiplies the result by the factor.
 ; @asm 0x352ef8 intel
 	transform_norm_4 _fft_complex_inverse_scaled_4, 8, 24, 28, 12
 	fill 13
 
-; void fft_complex_forward_8(const float *from, float *to): two transforms of four, over the elements with even and with odd index, then the last step
+; Transforms eight numbers forward. First come two transforms of four, over the elements with even and with odd index. Their results 0, 2, 1 and
+; 3 go to the places of these elements in `to` for a while, the even ones whole, of the odd ones only the real parts: their imaginary parts stay
+; in registers and on the stack. The last step overwrites all this. In it result k of the odd ones is turned by k eighths of a circle, clockwise
+; forward and the other way for the inverse; the sum with result k of the even ones is element k, the difference element k + 4.
+; The three transforms below are built alike.
+; void fft_complex_forward_8(const float *from, float *to)
 ; @asm 0x352fe8 intel
 	public _fft_complex_forward_8
 _fft_complex_forward_8	proc near
@@ -578,6 +562,7 @@ odd_3_i	textequ <[esp + 48]>
 	movss [edx + 48], xmm6
 	movss even_3_i, xmm4
 	movss [edx + 52], xmm4
+	; elements 1, 5, 3, 7
 	movss xmm6, [eax + 8]
 	movss xmm0, [eax + 40]
 	movss xmm2, xmm6
@@ -619,6 +604,7 @@ odd_3_i	textequ <[esp + 48]>
 	addss xmm7, xmm0
 	movss xmm1, xmm5
 	movss [edx + 56], xmm6
+	; both together
 	movss xmm0, odd_0_r
 	addss xmm1, xmm0
 	movss odd_3_i, xmm7
@@ -687,7 +673,8 @@ odd_3_i	textequ <[esp + 48]>
 _fft_complex_forward_8	endp
 	fill 12
 
-; void fft_complex_inverse_8(const float *from, float *to): eight numbers, inverse
+; Transforms eight numbers back.
+; void fft_complex_inverse_8(const float *from, float *to)
 ; @asm 0x3532c8 intel
 	public _fft_complex_inverse_8
 _fft_complex_inverse_8	proc near
@@ -759,6 +746,7 @@ odd_3_i	textequ <[esp + 48]>
 	movss [edx + 32], xmm6
 	movss even_1_i, xmm4
 	movss [edx + 36], xmm4
+	; elements 1, 5, 3, 7
 	movss xmm6, [eax + 8]
 	movss xmm0, [eax + 40]
 	movss xmm3, xmm6
@@ -800,6 +788,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm7, xmm0
 	movss xmm1, xmm5
 	movss [edx + 56], xmm6
+	; both together
 	movss xmm0, odd_0_r
 	addss xmm1, xmm0
 	movss odd_3_i, xmm7
@@ -868,7 +857,8 @@ odd_3_i	textequ <[esp + 48]>
 _fft_complex_inverse_8	endp
 	fill 12
 
-; void fft_complex_forward_scaled_8(const float *from, float *to, float factor): the factor is applied to the sums and differences of the first step
+; Transforms eight numbers forward, with the factor on the sums and differences of the first step.
+; void fft_complex_forward_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x3535a8 intel
 	public _fft_complex_forward_scaled_8
 _fft_complex_forward_scaled_8	proc near
@@ -949,6 +939,7 @@ odd_3_i	textequ <[esp + 48]>
 	movss [edx + 32], xmm6
 	movss even_1_i, xmm4
 	movss [edx + 36], xmm4
+	; elements 1, 5, 3, 7
 	movss xmm7, [eax + 8]
 	movss xmm1, [eax + 40]
 	movss xmm3, xmm7
@@ -992,6 +983,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm3, xmm2
 	addss xmm7, xmm2
 	movss odd_3_r, xmm3
+	; both together
 	movss xmm2, odd_0_r
 	movss xmm4, even_0_i
 	movss [edx + 56], xmm3
@@ -1066,7 +1058,8 @@ odd_3_i	textequ <[esp + 48]>
 _fft_complex_forward_scaled_8	endp
 	fill 12
 
-; void fft_complex_inverse_scaled_8(const float *from, float *to, float factor): inverse with a factor
+; Transforms eight numbers back, with the factor on the sums and differences of the first step.
+; void fft_complex_inverse_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x3538d8 intel
 	public _fft_complex_inverse_scaled_8
 _fft_complex_inverse_scaled_8	proc near
@@ -1147,6 +1140,7 @@ odd_3_i	textequ <[esp + 48]>
 	movss [edx + 32], xmm6
 	movss even_1_i, xmm5
 	movss [edx + 36], xmm5
+	; elements 1, 5, 3, 7
 	movss xmm7, [eax + 8]
 	movss xmm1, [eax + 40]
 	movss xmm4, xmm7
@@ -1190,6 +1184,7 @@ odd_3_i	textequ <[esp + 48]>
 	addss xmm3, xmm2
 	subss xmm7, xmm2
 	movss odd_3_r, xmm3
+	; both together
 	movss xmm2, odd_0_r
 	movss [edx + 56], xmm3
 	movss xmm3, xmm4

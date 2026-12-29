@@ -1,5 +1,6 @@
-; Intel's signal processing library: products of vectors, a part of the Fourier transform.
-; Hand-written assembly: MASM's filler in front of the loops, loops that run backwards with ecx as counter and index, no saved frame.
+; Intel's signal processing library: two products of vectors for the Fourier transform. scale_floats multiplies a vector by a number,
+; multiply_complex two complex vectors with each other.
+; Hand-written assembly: MASM's filler in front of the loops, loops that run backward with ecx as counter and index, no saved frame.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -10,8 +11,9 @@
 	.model flat
 	option scoped
 
-; element ecx of a and b (edx, ebx) and the next three, real parts apart from imaginary parts, their product to eax.
-; ahead: distance of the cache lines that are fetched, 0 for none; store_4: how the result is written
+; Multiplies four complex numbers of a (edx) and b (ebx), from index ecx on, and writes them to the same places at eax. In memory each
+; number has its real part first; for the multiplication the real parts are separate from the imaginary parts.
+; ahead: how many bytes ahead a cache line is fetched, 0 for none; store_4: how the result is written.
 multiply_4 macro ahead, store_4
 	if ahead
 	prefetcht0 byte ptr [ebx + ecx*8 - ahead]
@@ -56,8 +58,9 @@ store_around_cache macro x, at
 
 _TEXT	segment para public 'CODE'
 
-; void scale_floats(float factor, float *vector, int count): multiplies a vector by a number, from its end to its beginning.
-; Single elements until the end of the rest stands at a multiple of 16, then 8 at a time. A count of 0 changes nothing.
+; Multiplies a vector by a number, from its end to its beginning. Single elements come first, until the end of the rest is at a multiple of
+; 16, then 8 at a time. A count of 0 changes nothing.
+; void scale_floats(float factor, float *vector, int count)
 ; @asm 0x365700
 	public _scale_floats
 _scale_floats	proc near
@@ -114,10 +117,12 @@ done:
 	ret
 _scale_floats	endp
 
-; void multiply_complex(const complex *a, const complex *b, complex *dest, int count): dest[i] = a[i] * b[i], from the end to the
-; beginning; dest may be a or b. Fewer than 516 elements plainly, more with prefetch; these go around the cache if the end of dest stands at a
-; multiple of 16 and dest is not b (whether it is a is not asked, as in the original).
 	align 16
+; Multiplies two vectors of complex numbers element by element, from the end to the beginning; `dest` may be `a` or `b`. Fewer than 516
+; elements go plainly, 516 and more with prefetch. These go around the cache if the end of `dest` is at a multiple of 16 and `dest` is not `b`; whether
+; it is `a` is not asked, which only costs time. Nothing calls it.
+;
+; void multiply_complex(const complex *a, const complex *b, complex *dest, int count)
 ; @asm 0x365790
 	public _multiply_complex
 _multiply_complex	proc near
@@ -140,7 +145,7 @@ count	textequ <[esp + 20]>
 	test eax, 0fh
 	mov eax, dest
 	jne loop_long
-	jmp loop_other
+	jmp loop_streaming
 	align 16
 loop_short:
 	multiply_4 0, store_halves
@@ -154,10 +159,10 @@ loop_long:
 	jge loop_long
 	jmp rest
 	align 16
-loop_other:
+loop_streaming:
 	multiply_4 32, store_around_cache
 	sub ecx, 4
-	jge loop_other
+	jge loop_streaming
 	sfence
 rest:
 	add ecx, 3

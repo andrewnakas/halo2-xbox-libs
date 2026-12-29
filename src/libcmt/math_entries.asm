@@ -1,6 +1,7 @@
-; C library: the entries of sinh, cosh, tanh, exp and fmod. Each has two: one for the argument on the stack, as in C, and one
-; with a name that begins with __CI, which compiled code calls with the argument on the floating point stack. They hand the
-; description of the function (name, number, jump table) to the frames in math_finite.asm, which call the dispatcher.
+; The entries of sinh, cosh, tanh, exp and fmod. Each function has two: one for arguments on the stack, as in C, and one for calls from
+; compiled code, with the arguments in registers of the floating point unit. The second has a name that begins with __CI; that of exp has
+; none, it is the second jump in _exp. All of them load edx with the description of the function and jump to one of the four functions of
+; math_finite.asm that open the frame and call the dispatcher. The result comes back in st.
 
 	.686
 	.model flat
@@ -10,7 +11,6 @@
 	~
 
 	extern __cintrindisp1:near
-
 	extern __cintrindisp2:near
 	extern __ctrandisp1:near
 	extern __ctrandisp2:near
@@ -21,7 +21,7 @@
 	extern _g_tanh_description:byte      ; tanh
 
 _TEXT	segment para public 'CODE'
-; sinh, argument on the stack
+; Returns in st the hyperbolic sine of x, which is on the stack.
 ; @asm 0x372d14
 	public _sinh
 _sinh	proc near
@@ -30,7 +30,7 @@ from_stack::
 	jmp __ctrandisp1
 _sinh	endp
 
-; cosh
+; Returns in st the hyperbolic cosine of x, which is on the stack.
 ; @asm 0x372d1e
 	public _cosh
 _cosh	proc near
@@ -38,7 +38,7 @@ _cosh	proc near
 	jmp from_stack
 _cosh	endp
 
-; tanh
+; Returns in st the hyperbolic tangent of x, which is on the stack.
 ; @asm 0x372d25
 	public _tanh
 _tanh	proc near
@@ -46,7 +46,7 @@ _tanh	proc near
 	jmp from_stack
 _tanh	endp
 
-; the same three, argument in st
+; Returns the hyperbolic sine of st.
 ; @asm 0x372d2c
 	public __CIsinh
 __CIsinh	proc near
@@ -55,6 +55,7 @@ from_register::
 	jmp __cintrindisp1
 __CIsinh	endp
 
+; Returns the hyperbolic cosine of st.
 ; @asm 0x372d36
 	public __CIcosh
 __CIcosh	proc near
@@ -62,6 +63,7 @@ __CIcosh	proc near
 	jmp from_register
 __CIcosh	endp
 
+; Returns the hyperbolic tangent of st.
 ; @asm 0x372d3d
 	public __CItanh
 __CItanh	proc near
@@ -71,12 +73,13 @@ __CItanh	endp
 _TEXT	ends
 
 _TEXT2	segment para public 'CODE'   ; at an address of its own, as in the original
-; exp, argument on the stack; the second jump is the entry for an argument in st
+; Returns in st e to the power of x, which is on the stack. The second jump, 4 bytes after the first, is __CIexp, the entry for x in st.
 ; @asm 0x372ff8
-	public _exp
+	public _exp, __CIexp
 _exp	proc near
 	jmp exp_from_stack
 	align 4
+__CIexp::
 	jmp exp_from_register
 exp_from_stack:
 	mov edx, offset _g_exp_description
@@ -88,7 +91,8 @@ _exp	endp
 _TEXT2	ends
 
 _TEXT3	segment para public 'CODE'   ; at an address of its own, as in the original
-; fmod, arguments on the stack; behind it the entry for arguments in st(1) and st
+; Returns the remainder of x / y with the sign of x, both on the stack. As in the original fmod takes an infinite y as a domain error; the
+; C standard asks for x then.
 ; @asm 0x373b60
 	public _fmod
 _fmod	proc near
@@ -96,6 +100,7 @@ _fmod	proc near
 	jmp __ctrandisp2
 _fmod	endp
 
+; Does the same as fmod for x in st(1) and y in st.
 ; @asm 0x373b6a
 	public __CIfmod
 __CIfmod	proc near

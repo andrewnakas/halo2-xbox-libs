@@ -1,6 +1,6 @@
-; C library: strchr, which looks at four bytes at a time once the text is aligned. Its exit for the unaligned start
-; stands in front of the entry; strstr comes in behind the first two instructions with c in eax and the return address,
-; text on the stack.
+; Returns the address of the first c in a text, or null if there is none; with 0 for c it finds the end. It looks at single bytes until
+; the text is aligned, then at four at a time. One of its exits, found_byte, is in front of the entry. strstr comes in after the
+; first two instructions, at _strchr_loaded, with c in eax and with the return address and the text on the stack.
 ; char *strchr(const char *text, int c)
 ; @asm 0x3219e0
 
@@ -40,12 +40,16 @@ next_byte:
 	test edx, 3
 	jne next_byte
 aligned:
-	or ebx, eax   ; c in all four bytes
+	or ebx, eax   ; c in two bytes, and soon in all four
 	push edi
 	mov eax, ebx
 	shl ebx, 16
 	push esi
 	or ebx, eax
+; Has the word a byte that is c, or one that is zero? For the first question c is taken off with xor: then such a byte is zero too. A
+; zero byte is found by adding 7efefeffh. Then the lowest byte passes a carry on to the next unless it is zero, and so does each byte
+; that gets one; in the highest byte the carry goes from its lower seven bits into bit 31. The bits 8, 16, 24 and 31 show the carries:
+; where one has come in, the sum differs from the word. The lowest that is missing belongs to a zero byte, or to 80h in the highest byte
 next_word:
 	mov ecx, [edx]
 	mov edi, 7efefeffh
@@ -63,9 +67,9 @@ next_word:
 	jne maybe_found
 	and eax, 81010100h
 	je next_word
-	and eax, 1010100h
+	and eax, 1010100h   ; in the lower three bytes it is a zero for sure
 	jne not_found_pop
-	and esi, 80000000h
+	and esi, 80000000h   ; in the highest it was 80h if this bit is set
 	jne next_word
 not_found_pop:
 	pop esi
@@ -74,7 +78,7 @@ not_found:
 	pop ebx
 	xor eax, eax
 	ret
-maybe_found:
+maybe_found:   ; one of the bytes may be c, or the highest one differs from c by 80h; or the text ends here: test each byte
 	mov eax, [edx - 4]
 	cmp al, bl
 	je found_0

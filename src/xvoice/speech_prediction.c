@@ -1,25 +1,29 @@
-// Linear prediction: the autocorrelation of windowed samples, and from it the filter. encoder_analyse_parts calls both.
+// Linear prediction, which guesses each sample from the ones before it: the autocorrelation of windowed samples
+// (autocorrelate_windowed), and from that the filter with the smallest error (levinson_durbin). encoder_analyze_parts calls
+// both. The filter is made step by step, with one coefficient more each time; the new one is called the reflection coefficient of
+// that step, and the filter is stable only if all of these lie between -1 and 1.
 // @flags /O1 /Oi
-#include "wmav_lib.h"
+#include "wmav_functions.h"
 
 void *memset(void *, int, unsigned int);
 double fabs(double);
 #pragma intrinsic(memset, fabs)
 
-int cpu_has_sse(void);
-
-// Autocorrelation of windowed samples, times the lag window: correlation[lag] for `count` lags, over `total` samples. The SSE code takes
-// four lags at a time, so it writes up to three values more.
+// Computes the autocorrelation of windowed samples for `lag_count` lags, from 0 on, and multiplies each value by its lag window. There are
+// `sample_count` samples, at most k_most_window; `lag_count` is at least 1 and not above that. The code for SSE takes four samples and four
+// lags at a time, so `sample_count` must be a multiple of 4, and `correlation` needs room for `lag_count` rounded up to a multiple of 4.
 // @retail 0x351178
-void autocorrelate_windowed(const float *samples, float *correlation, int count, int total, const float *lag_window, const float *window)
+void autocorrelate_windowed(const float *samples, float *correlation, int lag_count, int sample_count, const float *lag_window,
+	const float *window)
 {
-	float work[0x404];
+	float work[k_most_window + 4];
 
+	// 1. The samples times the window, and three zeros after them, since four lags at a time read three samples too far
 	if (cpu_has_sse())
 	{
 		__asm
 		{
-			mov ecx, total
+			mov ecx, sample_count
 			cmp ecx, 0
 			jle done
 			shr ecx, 2
@@ -47,7 +51,7 @@ void autocorrelate_windowed(const float *samples, float *correlation, int count,
 	{
 		__asm
 		{
-			mov ecx, total
+			mov ecx, sample_count
 			cmp ecx, 0
 			jle done
 			dec ecx
@@ -64,15 +68,16 @@ void autocorrelate_windowed(const float *samples, float *correlation, int count,
 			jge store_product
 			fstp dword ptr [edx + ecx*4 + 4]
 		}
-		work[total] = 0.0f;
-		work[total + 1] = 0.0f;
-		work[total + 2] = 0.0f;
+		work[sample_count] = 0.0f;
+		work[sample_count + 1] = 0.0f;
+		work[sample_count + 2] = 0.0f;
 	}
+	// 2. For each lag the sum of the products of samples that are this far apart
 	if (cpu_has_sse())
 	{
 		__asm
 		{
-			mov eax, count
+			mov eax, lag_count
 			mov ecx, eax
 			shr ecx, 2
 			test eax, 3
@@ -85,7 +90,7 @@ void autocorrelate_windowed(const float *samples, float *correlation, int count,
 			xorps xmm7, xmm7
 			lea esi, work
 			lea edx, [esi + ebx*4]
-			mov eax, total
+			mov eax, sample_count
 			sub eax, ebx
 		next_sample:
 			movups xmm0, xmmword ptr [edx]
@@ -109,13 +114,13 @@ void autocorrelate_windowed(const float *samples, float *correlation, int count,
 		__asm
 		{
 			xor ecx, ecx
-			mov ebx, total
+			mov ebx, sample_count
 			dec ebx
 			mov edx, correlation
 			lea esi, work
 			lea edi, work
 		one_lag:
-			cmp ecx, count
+			cmp ecx, lag_count
 			jge ready
 			mov eax, ebx
 			fldz
@@ -136,9 +141,10 @@ void autocorrelate_windowed(const float *samples, float *correlation, int count,
 		ready:
 		}
 	}
+	// 3. Times the lag window
 	__asm
 	{
-		mov ecx, count
+		mov ecx, lag_count
 		cmp ecx, 0
 		jle done
 		dec ecx
@@ -157,15 +163,24 @@ void autocorrelate_windowed(const float *samples, float *correlation, int count,
 	}
 }
 
-// From the autocorrelation to the prediction filter and the reflection coefficients, by the Levinson-Durbin recursion. Returns the energy
-// that the prediction leaves. Without energy or for an unstable filter the filter before (`previous`) stands in, the reflection
-// coefficients are 0, and so is the result.
+// Leaves levinson_durbin with the filter of the call before.
+#define TAKE_PREVIOUS \
+	for (i = 0; i < order; i++) \
+	{ \
+		filter[i] = previous[i]; \
+		reflection[i] = 0.0f; \
+	} \
+	return 0.0f;
+
+// Computes the prediction filter and its reflection coefficients from the autocorrelation, by the Levinson-Durbin recursion.
+// Returns the energy that the prediction leaves, and keeps the filter in `previous`. If there is hardly any energy (at most
+// 1) or the filter would not be stable, `previous` is taken instead, the reflection coefficients are 0, and so is the result.
 // @retail 0x3512db
 float levinson_durbin(const float *correlation, float *filter, float *reflection, float *previous, int order)
 {
-	float correlation_copy[17];
-	float changes[16];
-	float error[17];
+	float correlation_copy[k_most_order + 1];
+	float changes[k_most_order];
+	float error[k_most_order + 1];
 	float residual_energy;
 	int i, j;
 
@@ -175,27 +190,17 @@ float levinson_durbin(const float *correlation, float *filter, float *reflection
 	error[0] = correlation[0];
 	if (error[0] <= 1.0f)
 	{
-		for (i = 0; i < order; i++)
-		{
-			filter[i] = previous[i];
-			reflection[i] = 0.0f;
-		}
-		return 0.0f;
+		TAKE_PREVIOUS
 	}
-	// order 1
+	// Order 1
 	reflection[0] = -(correlation[1] / error[0]);
 	if (fabs(reflection[0]) >= 1.0)
 	{
-		for (i = 0; i < order; i++)
-		{
-			filter[i] = previous[i];
-			reflection[i] = 0.0f;
-		}
-		return 0.0f;
+		TAKE_PREVIOUS
 	}
 	filter[0] = reflection[0];
 	error[1] = (float)((1.0f - reflection[0] * reflection[0]) * error[0]);
-	// each step adds a coefficient and corrects the ones before
+	// Each step adds a coefficient and corrects the ones before
 	for (i = 1; i < order; i++)
 	{
 		reflection[i] = correlation[i + 1];
@@ -204,12 +209,7 @@ float levinson_durbin(const float *correlation, float *filter, float *reflection
 		reflection[i] = -(reflection[i] / error[i]);
 		if (fabs(reflection[i]) >= 1.0)
 		{
-			for (i = 0; i < order; i++)
-			{
-				filter[i] = previous[i];
-				reflection[i] = 0.0f;
-			}
-			return 0.0f;
+			TAKE_PREVIOUS
 		}
 		filter[i] = reflection[i];
 		for (j = 0; j < i; j++)

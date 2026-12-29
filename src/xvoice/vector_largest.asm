@@ -14,7 +14,8 @@
 
 _TEXT	segment para public 'CODE'
 
-; int __stdcall ippsMax_32f(const float *vector, int count, float *result): 0, -8 (null pointer) or -6 (count below 1)
+; Finds the largest element of a vector, *result. Returns 0, or -8 for a null pointer and -6 for a count below 1.
+; int __stdcall ippsMax_32f(const float *vector, int count, float *result)
 ; @asm 0x366b4c intel
 	public _ippsMax_32f@12
 _ippsMax_32f@12	proc near

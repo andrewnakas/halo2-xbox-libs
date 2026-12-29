@@ -75,7 +75,7 @@ HRESULT c_hardware_buffer::map_data()
 	return result;
 }
 
-// Lets the buffer play what the effects return in its mix bin: one frame of 32 samples, which the effects write anew all the time.
+// Lets the buffer play what the effects return in its mix bin: one frame of 32 samples, which the effects write again and again.
 // @retail 0x382be3
 void c_hardware_buffer::use_returns()
 {
@@ -88,9 +88,11 @@ void c_hardware_buffer::use_returns()
 	}
 }
 
-// Plays the buffer; `play_flags` holds PLAY_ bits. A buffer that was stopped goes on where it was, unless k_play_from_start is set.
-// A buffer that reads a mix bin always loops, and the other bits do not count for it. Fails if too few processor voices or pages
-// are free, or if the group with which the buffer is to start is too large.
+// Plays the buffer; `play_flags` holds k_play_ bits. A buffer that was stopped goes on where it was, unless k_play_from_start is set
+// or it has a reason for a pause, as with k_play_with_group: then it begins at the start. For a buffer that reads a mix bin the bits
+// do not count: one that plays what the effects return always loops, and one with k_voice_mixes has no range at all. Fails if too few
+// processor voices or pages are free, or if the group with which the buffer is to start is too large; it then does not start, but
+// counts as waiting for the group all the same (set_pause).
 // @retail 0x382d22
 HRESULT c_hardware_buffer::play(dword play_flags)
 {
@@ -118,7 +120,7 @@ HRESULT c_hardware_buffer::play(dword play_flags)
 	return result;
 }
 
-// Stops the buffer, at once or by the release of its envelopes; `stop_flags` holds STOP_ bits. Does nothing if it does not play.
+// Stops the buffer, at once or by the release of its envelopes; `stop_flags` holds k_stop_ bits. Does nothing if it does not play.
 // Can fail only if the buffer is to leave its loop first; then it plays on.
 // @retail 0x382dd2
 HRESULT c_hardware_buffer::stop(dword stop_flags)
@@ -146,7 +148,7 @@ HRESULT c_hardware_buffer::stop(dword stop_flags)
 	return result;
 }
 
-// Stops the buffer at a time, or at once if the time is 0 or has passed; `stop_flags` holds STOP_ bits. The time is a system time
+// Stops the buffer at a time, or at once if the time is 0 or has passed; `stop_flags` holds k_stop_ bits. The time is a system time
 // in units of 100 ns; a negative one counts from now.
 // @retail 0x38303b
 HRESULT c_hardware_buffer::stop_at(qword time, dword stop_flags)
@@ -157,8 +159,8 @@ HRESULT c_hardware_buffer::stop_at(qword time, dword stop_flags)
 	return result;
 }
 
-// Goes on at another place, `to` bytes from the beginning. Behind the end of a loop the buffer leaves the loop; if that fails, so
-// does the function. A buffer that does not play keeps the place for its next start.
+// Goes on at another place, `to` bytes from the beginning. If the buffer loops and `to` is the end of the loop or lies after it, the
+// buffer first leaves the loop; if that fails, so does the function. A buffer that does not play keeps the place for its next start.
 // @retail 0x382e62
 HRESULT c_hardware_buffer::set_position(dword to)
 {
@@ -166,7 +168,7 @@ HRESULT c_hardware_buffer::set_position(dword to)
 	c_irql_level level;
 	if ((flags & k_state_plays) == k_state_plays)
 	{
-		volatile dword *state = &g_processor_voices[voices[voice_count - 1]].state;
+		volatile dword *state = &PROCESSOR_VOICES[voices[voice_count - 1]].state;
 		while (*state & k_voice_state_new) {}
 		if ((flags & (k_state_loops | k_state_plays)) == (k_state_loops | k_state_plays) && to >= settings->loop_start + settings->loop_length)
 			result = play(0);
@@ -191,9 +193,11 @@ HRESULT c_hardware_buffer::set_position(dword to)
 	return result;
 }
 
-// Tells where the buffer plays, and from where on the title may write new samples; both in bytes, and either pointer may be null.
+// Gets where the buffer plays, and from where on the title may write new samples; both in bytes, and either pointer may be null.
 // The second place lies ahead of the first by one frame, or by one block of the format if that is larger, and goes on at the
-// start of the loop or of the buffer. In a buffer that does not play both are where it will go on. Always returns 0.
+// start of the loop or of the buffer. As in the original this second place is wrong in a loop that does not begin at 0 or at a
+// multiple of its length: the start of the loop is not taken off before the remainder is calculated. In a buffer that does not
+// play both are where it will go on. Always returns 0.
 // @retail 0x382918
 HRESULT c_hardware_buffer::get_position(dword *play, dword *write)
 {
@@ -228,12 +232,12 @@ HRESULT c_hardware_buffer::get_position(dword *play, dword *write)
 	return 0;
 }
 
-// Pauses the buffer or lets it go on; `mode` is a PAUSE_ number. Fails for _pause_before_start, and if the group becomes too
-// large. For a buffer that does not play it does nothing and returns `mode` itself, as the executable does.
+// Pauses the buffer or lets it go on; `mode` is an e_pause. Fails for _pause_before_start, and if the group becomes too large; in
+// that case it waits all the same (set_pause). As in the original a buffer that does not play stays as it is, and `mode` itself
+// comes back: a number that is no failure.
 // @retail 0x382863
 HRESULT c_hardware_buffer::pause(dword mode)
 {
-	HRESULT result;
 	c_irql_lock lock;
 	if ((flags & k_state_plays) == k_state_plays)
 	{
@@ -248,7 +252,7 @@ HRESULT c_hardware_buffer::pause(dword mode)
 	return mode;
 }
 
-// Tells what the buffer does at the moment, as BUFFER_ bits. Always returns 0.
+// Gets what the buffer does at the moment, as k_buffer_ bits. Always returns 0.
 // @retail 0x3828d6
 HRESULT c_hardware_buffer::get_status(dword *status)
 {
@@ -267,7 +271,7 @@ HRESULT c_hardware_buffer::get_status(dword *status)
 	return 0;
 }
 
-// Checks whether the buffer has come to its end, and if so stops it. True if it has.
+// Checks whether the buffer has ended, and if so stops it. True if it has.
 // @retail 0x3829f7
 dword c_hardware_buffer::poll()
 {
@@ -283,7 +287,7 @@ dword c_hardware_buffer::poll()
 }
 
 // Signals the events of all positions that were passed since the last look, and those that wait for the stop if the buffer has
-// stopped.
+// stopped. If the buffer is now at an earlier position than at the last look, it counts as having begun the loop again.
 // @retail 0x382c35
 void c_hardware_buffer::check_positions()
 {
@@ -337,17 +341,16 @@ void c_hardware_buffer::pass_events(dword to, dword signal)
 	last_position = to;
 }
 
-// Signals the events that wait for the stop (k_dsbpn_offsetstop). They stand at the end of the list, because it is sorted by the
+// Signals the events that wait for the stop (k_dsbpn_offsetstop). They are at the end of the list, because it is sorted by the
 // positions.
 // @retail 0x382a9f
 void c_hardware_buffer::signal_stop_events()
 {
 	for (dword i = settings->position_event_count; i > 0; i--)
 	{
-		s_position_event *behind = &settings->position_events[i];   // worded for the compiler: the event is the one before this place
-		if (behind[-1].position != k_dsbpn_offsetstop)
+		if (settings->position_events[i - 1].position != k_dsbpn_offsetstop)
 			break;
-		NtSetEvent((HANDLE)behind[-1].event, 0);
+		NtSetEvent((HANDLE)settings->position_events[i - 1].event, 0);
 	}
 }
 
@@ -404,7 +407,7 @@ void c_hardware_buffer::free_if_stopped()
 		stop_timer(_buffer_free);
 }
 
-// Stops the buffer and takes over another format from the settings. If the new format needs another number of processor voices
+// Stops the buffer and changes to another format, that of the settings. If the new format needs another number of processor voices
 // the old ones are given back first. Fails if too few are free.
 // @retail 0x382fe3
 HRESULT c_hardware_buffer::set_format()
@@ -426,8 +429,9 @@ HRESULT c_hardware_buffer::set_format()
 	return result;
 }
 
-// Starts one of the buffer's timers, or one of its events, for which the time does not count; `index` is a number from
-// _buffer_check_stop to _buffer_pause. True if it waits now, false if the time of a timer is 0 or has passed.
+// Starts one of the buffer's timers or events; `index` is a number from _buffer_check_stop to _buffer_pause. `time` is a system time in
+// units of 100 ns, a negative one counts from now; for an event it does not count. True if the timer or event was accepted,
+// false if the time of a timer is 0 or has passed.
 // @retail 0x382ad9
 long c_hardware_buffer::start_timer(dword index, qword time, dword value)
 {
@@ -444,7 +448,8 @@ void c_hardware_buffer::stop_timer(dword index)
 	processor->cancel_timer(&timers[index]);
 }
 
-// Does what one of the buffer's timers or events stands for. `value` holds the flags or the mode that it was started with.
+// Does what one of the buffer's timers or events stands for. `value` holds the flags or the mode that it was started with. Nothing in
+// the library starts _buffer_play and _buffer_pause.
 // @retail 0x3830fd
 void c_hardware_buffer::handle(dword index, dword value)
 {

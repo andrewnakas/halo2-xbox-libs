@@ -1,26 +1,18 @@
-// The search for the console's own address: the states on the way to it (k_search_...), and what the settings and the program get
-// to know. Begin with configure, then address_set_state, which does the work of each state, and address_timed_out, which goes on
-// when no answer comes.
+// The search for the console's own address: the states on the way to it (k_search_...), and what is noted in the settings and
+// reported to the program. Begin with configure, whose steps are the take_... functions in front of it, then address_set_state,
+// which does the work of each state, and address_timed_out, which goes on when no answer comes.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
 extern "C"
 {
 	int __cdecl _wcsnicmp(const wchar_t *, const wchar_t *, unsigned int);
-	int __stdcall MultiByteToWideChar(unsigned int page, dword flags, const char *from, int from_size, wchar_t *to, int to_size);
+	int __stdcall MultiByteToWideChar(unsigned int code_page, dword flags, const char *text, int size, wchar_t *result, int result_size);
 }
-
-#define CP_UTF8 65001
 
 enum { k_link_local_first = 169, k_link_local_second = 254 };    // 169.254.x.x: a machine may choose one of these for itself (RFC 3927)
 
-// true for a hardware address of zeros: none
-__forceinline bool is_empty(const s_mac *mac)
-{
-	return *(dword *)mac == 0 && *(word *)(mac->bytes + 4) == 0;
-}
-
-// true if we have a lease and know the hardware address that it came from, which stands for the router
+// Returns true if we have a lease and know the hardware address that it came from, which stands for the router.
 __forceinline bool knows_router(const c_stack *stack)
 {
 	return stack->search_state >= k_search_lease_ready && stack->search_state <= k_search_rebind && !is_empty(&stack->lease_mac);
@@ -35,10 +27,148 @@ long c_stack::address_start()
 	return 0;
 }
 
-// Takes new settings and begins the search for an address anew, by one of four ways: PPP, a fixed address, an address that we
+// Takes over the settings that hold for every way to an address: our own hardware address and fixed name servers.
+__forceinline void take_common_settings(c_stack *stack, const s_settings *settings)
+{
+	if (settings->ways & k_ways_own_mac)
+	{
+		if (!is_empty(&settings->mac) && !(settings->mac.bytes[0] & k_mac_group))
+		{
+			stack->link_state |= k_link_own_mac;
+			stack->chip_set_mac(&settings->mac);
+		}
+		else
+			stack->link_state |= k_link_failed | k_link_bad_mac;
+	}
+	if (settings->ways & k_ways_fixed_name_servers)
+	{
+		stack->link_state |= k_link_fixed_name_servers;
+		stack->state_flags |= k_search_own_name_servers;
+		s_ip_address *out = stack->new_name_servers;
+		for (long i = 0; i < k_fixed_name_servers; i++)
+		{
+			s_ip_address server(settings->name_servers[i]);
+			if (server.value != 0)
+			{
+				if (!server.is_host())
+					stack->link_state |= k_link_failed | k_link_bad_name_server;
+				else
+					*out++ = server;
+			}
+		}
+	}
+}
+
+// Takes over the names and the password for PPP. A search that only collects PPP servers does not need them.
+__forceinline void take_ppp_names(c_stack *stack, const s_settings *settings)
+{
+	if (!(stack->state_flags & k_search_collects_servers))
+	{
+		if (!stack->copy_text(stack->ppp_user, sizeof(stack->ppp_user), settings->ppp_user, sizeof(settings->ppp_user)))
+			stack->link_state |= k_link_failed | k_ppp_long_user;
+		if (!stack->copy_text(stack->ppp_password, sizeof(stack->ppp_password), settings->ppp_password, sizeof(settings->ppp_password)))
+			stack->link_state |= k_link_failed | k_ppp_long_password;
+		if (!stack->copy_text(stack->ppp_server_name, sizeof(stack->ppp_server_name), settings->ppp_server_name, sizeof(settings->ppp_server_name)))
+			stack->link_state |= k_link_failed | k_ppp_long_server_name;
+		if (!stack->copy_text(stack->ppp_service, sizeof(stack->ppp_service), settings->ppp_service, sizeof(settings->ppp_service)))
+			stack->link_state |= k_link_failed | k_ppp_long_service;
+	}
+}
+
+// Takes over the fixed address, its mask and the router. A wrong part is replaced: the address and the router by 0, the mask by the
+// usual one for the address.
+__forceinline void take_fixed_address(c_stack *stack, const s_settings *settings)
+{
+	stack->new_address.value = settings->address;
+	stack->new_mask.value = settings->mask;
+	stack->new_routers[0].value = settings->router;
+	if (!stack->new_address.is_host())
+	{
+		stack->new_address.value = 0;
+		stack->link_state |= k_link_failed | k_fixed_bad_address;
+	}
+	if (stack->new_mask.value == 0 || !is_mask(stack->new_mask.value))
+	{
+		stack->new_mask = stack->new_address.class_mask();
+		stack->link_state |= k_link_failed | k_fixed_bad_mask;
+	}
+	if (!stack->new_routers[0].is_host() || (stack->new_address.value != 0
+		&& (stack->new_address.value & stack->new_mask.value) != (stack->new_routers[0].value & stack->new_mask.value)))
+	{
+		stack->new_routers[0].value = 0;
+		stack->link_state |= k_link_failed | k_fixed_bad_router;
+	}
+}
+
+// Returns true if everything in the saved lease is possible: its date, its time and its addresses.
+__forceinline bool is_possible_lease(const c_stack *stack, const s_settings *settings)
+{
+	if (settings->lease_date < g_oldest_time)
+		return false;
+	if (settings->lease_time < (dword)stack->parameters.min_saved_hours * k_hour
+		|| settings->lease_time > (dword)stack->parameters.max_saved_days * k_day)
+		return false;
+	if (!((s_ip_address *)&settings->lease_address)->is_host())
+		return false;
+	if (!is_mask(settings->lease_mask))
+		return false;
+	if (!((s_ip_address *)&settings->lease_server)->is_host())
+		return false;
+	s_ip_address *part = (s_ip_address *)settings->lease_routers;
+	s_ip_address *end = part + k_most_routers;
+	for (dword i = 0; i < 2; i++)    // the routers, then the name servers
+	{
+		for (; part < end && part->value != 0; part++)
+			if (!part->is_host())
+				return false;
+		part = (s_ip_address *)settings->lease_name_servers;
+		end = part + k_most_name_servers;
+	}
+	return true;
+}
+
+// Takes over the lease of the last time if everything in it is possible and enough of its time is left. If not, link_state tells which
+// it was, and only the address is taken over, if it is a possible one. Without a saved lease nothing is noted.
+__forceinline void take_saved_lease(c_stack *stack, const s_settings *settings)
+{
+	int64 now;
+	stack->new_address.value = settings->lease_address;
+	if (stack->new_address.value != 0 && !stack->new_address.is_host())
+		stack->new_address.value = 0;
+	else if (settings->lease_date == 0)
+		return;
+	else if (is_possible_lease(stack, settings))
+	{
+		KeQuerySystemTime((LARGE_INTEGER *)&now);
+		if (now >= settings->lease_date && now < settings->lease_date + (int64)((qword)settings->lease_time * k_system_time_second))
+		{
+			dword left = settings->lease_time - (dword)((now - settings->lease_date) / k_system_time_second);
+			if (left >= (dword)stack->parameters.min_saved_hours * k_hour)
+			{
+				stack->lease_start = stack->time;
+				stack->renew_time = LEASE_RENEW_TIME(left);
+				stack->rebind_time = LEASE_REBIND_TIME(left);
+				stack->lease_time = left;
+				stack->new_address.value = settings->lease_address;
+				stack->new_mask.value = settings->lease_mask;
+				stack->lease_server.value = settings->lease_server;
+				memcpy(stack->new_routers, settings->lease_routers, sizeof(stack->new_routers));
+				if (!(stack->state_flags & k_search_own_name_servers))
+					memcpy(stack->new_name_servers, settings->lease_name_servers, sizeof(stack->new_name_servers));
+				stack->state_flags |= k_search_has_lease;
+				return;
+			}
+		}
+		stack->link_state |= k_dhcp_lease_is_over;
+		return;
+	}
+	stack->link_state |= k_dhcp_bad_lease;
+}
+
+// Takes new settings and starts the search for an address over, by one of four ways: PPP, a fixed address, an address that we
 // choose ourselves, or DHCP, for which the lease of the last time may still be good. `start_flags` are k_configure_... Without
-// settings it only ends the answers to echo requests. Returns 0, or WSAENOBUFS; what is wrong with the settings stands in
-// link_state afterwards.
+// settings it only ends the answers to echo requests. Returns 0, or WSAENOBUFS; what is wrong with the settings is in
+// link_state afterward.
 // @retail 0x3daaff
 long c_stack::configure(const s_settings *settings, dword start_flags)
 {
@@ -74,7 +204,6 @@ long c_stack::configure(const s_settings *settings, dword start_flags)
 		port_router_mac = settings->port_mac;
 		forwarded_port = _byteswap_ushort(settings->port);
 	}
-	// what holds for every way: the cable, the hardware address, fixed name servers
 	if (!(PhyGetLinkState(0) & XNET_ETHERNET_LINK_ACTIVE))
 	{
 		link_state |= k_link_failed | k_link_no_cable;
@@ -82,48 +211,13 @@ long c_stack::configure(const s_settings *settings, dword start_flags)
 		irql.lower();
 		return 0;
 	}
-	if (settings->ways & k_ways_own_mac)
-	{
-		if (!is_empty(&settings->mac) && !(settings->mac.bytes[0] & k_mac_group))
-		{
-			link_state |= k_link_own_mac;
-			chip_set_mac(&settings->mac);
-		}
-		else
-			link_state |= k_link_failed | k_link_bad_mac;
-	}
-	if (settings->ways & k_ways_fixed_name_servers)
-	{
-		link_state |= k_link_fixed_name_servers;
-		state_flags |= k_search_own_name_servers;
-		s_ip_address *out = new_name_servers;
-		for (long i = 0; i < 2; i++)
-		{
-			s_ip_address server(settings->name_servers[i]);
-			if (server.value != 0)
-			{
-				if (!server.is_host())
-					link_state |= k_link_failed | k_link_bad_name_server;
-				else
-					*out++ = server;
-			}
-		}
-	}
-	// the four ways. PPP: name and password, and the session of the last time, which has to be ended
+	take_common_settings(this, settings);
+	// the four ways to an address
 	if (settings->ways & k_ways_ppp)
 	{
 		link_state |= k_link_ppp;
-		if (!(state_flags & k_search_collects_servers))
-		{
-			if (!copy_text(ppp_user, sizeof(ppp_user), settings->ppp_user, sizeof(settings->ppp_user)))
-				link_state |= k_link_failed | k_ppp_long_user;
-			if (!copy_text(ppp_password, sizeof(ppp_password), settings->ppp_password, sizeof(settings->ppp_password)))
-				link_state |= k_link_failed | k_ppp_long_password;
-			if (!copy_text(ppp_server_name, sizeof(ppp_server_name), settings->ppp_server_name, sizeof(settings->ppp_server_name)))
-				link_state |= k_link_failed | k_ppp_long_server_name;
-			if (!copy_text(ppp_service, sizeof(ppp_service), settings->ppp_service, sizeof(settings->ppp_service)))
-				link_state |= k_link_failed | k_ppp_long_service;
-		}
+		take_ppp_names(this, settings);
+		// the session of the last time: if its server makes an offer again it is ended first
 		ppp_old_mac = settings->ppp_mac;
 		ppp_old_session = settings->ppp_session;
 		ppp_receive_time = time;
@@ -131,27 +225,10 @@ long c_stack::configure(const s_settings *settings, dword start_flags)
 		irql.lower();
 		return 0;
 	}
-	else if (settings->ways & k_ways_fixed_address)    // the address, its mask and a router stand in the settings
+	else if (settings->ways & k_ways_fixed_address)
 	{
 		link_state |= k_link_fixed;
-		new_address.value = settings->address;
-		new_mask.value = settings->mask;
-		new_routers[0].value = settings->router;
-		if (!new_address.is_host())
-		{
-			new_address.value = 0;
-			link_state |= k_link_failed | k_fixed_bad_address;
-		}
-		if (new_mask.value == 0 || !is_mask(new_mask.value))
-		{
-			new_mask = new_address.class_mask();
-			link_state |= k_link_failed | k_fixed_bad_mask;
-		}
-		if (!new_routers[0].is_host() || (new_address.value != 0 && (new_address.value & new_mask.value) != (new_routers[0].value & new_mask.value)))
-		{
-			new_routers[0].value = 0;
-			link_state |= k_link_failed | k_fixed_bad_router;
-		}
+		take_fixed_address(this, settings);
 		address_set_state(new_address.value != 0 ? k_search_fixed : k_search_off, 0);
 		irql.lower();
 		return 0;
@@ -167,64 +244,7 @@ long c_stack::configure(const s_settings *settings, dword start_flags)
 		if (!copy_text(host_name, sizeof(host_name), settings->host_name, sizeof(settings->host_name)))
 			link_state |= k_link_failed | k_dhcp_long_host_name;
 		if (!(state_flags & k_search_is_test))
-		{
-			// the lease of the last time: is everything in it possible, and is there enough time left?
-			new_address.value = settings->lease_address;
-			if (new_address.value != 0 && !new_address.is_host())
-			{
-				new_address.value = 0;
-				goto bad_lease;
-			}
-			if (settings->lease_date != 0)
-			{
-				if (settings->lease_date < g_oldest_time)
-					goto bad_lease;
-				if (settings->lease_time < (dword)parameters.min_saved_hours * k_hour || settings->lease_time > (dword)parameters.max_saved_days * k_day)
-					goto bad_lease;
-				if (!((s_ip_address *)&settings->lease_address)->is_host())
-					goto bad_lease;
-				if (!is_mask(settings->lease_mask))
-					goto bad_lease;
-				if (!((s_ip_address *)&settings->lease_server)->is_host())
-					goto bad_lease;
-				s_ip_address *part = (s_ip_address *)settings->lease_routers;
-				s_ip_address *end = part + k_most_routers;
-				for (dword i = 0; i < 2; i++)    // the routers, then the name servers
-				{
-					for (; part < end && part->value != 0; part++)
-						if (!part->is_host())
-							goto bad_lease;
-					part = (s_ip_address *)settings->lease_name_servers;
-					end = part + k_most_name_servers;
-				}
-				int64 now;
-				KeQuerySystemTime((LARGE_INTEGER *)&now);
-				if (now >= settings->lease_date && now < settings->lease_date + (int64)((qword)settings->lease_time * k_system_time_second))
-				{
-					dword left = settings->lease_time - (dword)((now - settings->lease_date) / k_system_time_second);
-					if (left >= (dword)parameters.min_saved_hours * k_hour)
-					{
-						lease_start = time;
-						renew_time = LEASE_RENEW_TIME(left);
-						rebind_time = LEASE_REBIND_TIME(left);
-						lease_time = left;
-						new_address.value = settings->lease_address;
-						new_mask.value = settings->lease_mask;
-						lease_server.value = settings->lease_server;
-						memcpy(new_routers, settings->lease_routers, sizeof(new_routers));
-						if (!(state_flags & k_search_own_name_servers))
-							memcpy(new_name_servers, settings->lease_name_servers, sizeof(new_name_servers));
-						state_flags |= k_search_has_lease;
-						goto start;
-					}
-				}
-				link_state |= k_dhcp_lease_is_over;
-				goto start;
-bad_lease:
-				link_state |= k_dhcp_bad_lease;
-			}
-		}
-start:
+			take_saved_lease(this, settings);
 		address_set_state(k_search_dhcp, 0);
 	}
 	irql.lower();
@@ -246,7 +266,7 @@ void c_stack::address_reset()
 	{
 		s_channel *end = channel + parameters.max_channels;
 		for (; channel < end; channel++)
-			if (channel->state != k_channel_free && !(channel->flags & k_channel_local))
+			if (channel->state != k_channel_free && !channel->is_local)
 				channel_close(channel, k_close_by_stack);
 	}
 	s_ip_address none(0);
@@ -271,19 +291,20 @@ void c_stack::address_stop()
 	ppp_offers = 0;
 }
 
-// Enters a state of the search, or the same one once more if `again` is set: does what the state needs and starts its timer. The
-// search for a DHCP or PPP server and the choice of an address have a limited number of attempts. After the last one the search
-// ends with an error; but if there is no DHCP server, and the parameters allow it, we choose an address ourselves. A new state
-// counts `transaction` up; a caller that has to keep the old number counts it down first.
+// Enters a state of the search, or the same one once more if `again` is set: does what the state needs and sets or stops its
+// timer. The search for a DHCP or PPP server and the choice of an address have a limited number of attempts; repeats do not count
+// as such. After the last attempt the search ends with an error, or, if it was for a DHCP server and the parameters allow it, we
+// choose an address ourselves. What follows when the repeats within one attempt bring no answer is decided in address_timed_out.
+// A change of state adds one to `transaction`; a caller that has to keep the old number subtracts one first.
 // @retail 0x3da4de
 void c_stack::address_set_state(byte state, long again)
 {
 	transaction += state != search_state;
 	search_state = state;
 	if (again == 0)
-		state_tries = 0;
-	else if (state_tries < 0xff)
-		state_tries++;
+		state_repeats = 0;
+	else if (state_repeats < 0xff)
+		state_repeats++;
 	arp_check(0, 0, 0);    // ends the last question
 
 	// what the state does
@@ -313,18 +334,19 @@ void c_stack::address_set_state(byte state, long again)
 		arp_check(new_address, new_address, 1);
 		break;
 	case k_search_choose_probe:
-		if (state_tries == 0)
+		if (state_repeats == 0)
 		{
-			if (state_attempts++ >= parameters.guess_attempts)
+			if (search_attempts++ >= parameters.guess_attempts)
 			{
 				link_state |= k_link_failed;
 				address_set_state(k_search_off, 0);
 				return;
 			}
-			// 169.254.x.x, where each x is 1 to 254. The first try is always the same address for the same console, the others are random
+			// 169.254.x.x, where each x is 1 to 254. The first try comes from the hardware address, so it is always the same; the others
+			// are random
 			((byte *)&new_address)[0] = k_link_local_first;
 			((byte *)&new_address)[1] = k_link_local_second;
-			if (state_attempts == 1)
+			if (search_attempts == 1)
 			{
 				((byte *)&new_address)[2] = (byte)((mac.bytes[0] ^ mac.bytes[2] ^ mac.bytes[4]) % 254 + 1);
 				((byte *)&new_address)[3] = (byte)((mac.bytes[1] ^ mac.bytes[3] ^ mac.bytes[5]) % 254 + 1);
@@ -341,7 +363,7 @@ void c_stack::address_set_state(byte state, long again)
 		arp_check(new_address, new_routers[0], 0);
 		break;
 	case k_search_discover:
-		if (state_tries == 0 && state_attempts++ >= parameters.lease_attempts)
+		if (state_repeats == 0 && search_attempts++ >= parameters.lease_attempts)
 		{
 			if (parameters.flags & k_parameters_choose_without_dhcp)
 			{
@@ -363,7 +385,7 @@ void c_stack::address_set_state(byte state, long again)
 		dhcp_send();
 		break;
 	case k_search_ppp_server:
-		if (state_tries == 0 && state_attempts++ >= parameters.ppp_attempts)
+		if (state_repeats == 0 && search_attempts++ >= parameters.ppp_attempts)
 		{
 			address_failed(k_link_failed | k_link_no_answer);
 			return;
@@ -400,10 +422,10 @@ void c_stack::address_set_state(byte state, long again)
 		when = time + SECONDS(parameters.ask_seconds);
 		break;
 	case k_search_choose_wait:
-		when = time + SECONDS(parameters.check_time) / SECONDS(1);    // so many ticks; worded for the compiler: retail has both factors
+		when = time + FIFTHS_OF_SECOND(parameters.check_time);
 		break;
 	case k_search_choose_probe:
-		when = time + SECONDS(parameters.guess_time) / SECONDS(1);    // the same
+		when = time + FIFTHS_OF_SECOND(parameters.guess_time);
 		break;
 	case k_search_inform:
 	case k_search_saved:
@@ -444,21 +466,21 @@ void c_stack::address_set_state(byte state, long again)
 		when = time + SECONDS(parameters.ppp_seconds);
 		break;
 	}
-	if (when < time)              // the sum was too large for a dword, or the time is over already
+	if (when < time)              // the sum was too large for a dword, or the time has run out already
 		when = time;
 	timer_set(&state_timer, when);
 }
 
-// Goes on with the search when the time of a state is over: repeats the state, or goes to the next one after enough tries. The
-// states stand in four groups: a fixed address, DHCP, PPP, an address that we choose ourselves. `again`, in the middle of the
+// Goes on with the search when the time of a state has run out: repeats the state, or goes to the next one after enough tries. The
+// states are in four groups: a fixed address, DHCP, PPP, an address that we choose ourselves. `again`, in the middle of the
 // second group, is where all of them repeat the state.
 // @retail 0x3dbbe6
 void c_stack::address_timed_out(s_timer *timer)
 {
 	switch (search_state)
 	{
-	// a fixed address: a test (k_configure_test) looks whether the address is free and the router there; then, if the settings have no name
-	// servers, a DHCP server is asked for them
+	// a fixed address: a test (k_configure_test) checks whether the address is free and the router there; then a DHCP server is
+	// asked for name servers, unless the settings say that they are fixed too (k_ways_fixed_name_servers)
 	case k_search_fixed:
 		if (state_flags & k_search_is_test)
 			address_set_state(k_search_fixed_check, 0);
@@ -468,7 +490,7 @@ void c_stack::address_timed_out(s_timer *timer)
 			address_set_state(k_search_inform, 0);
 		break;
 	case k_search_fixed_check:
-		if (state_tries >= parameters.ask_tries)
+		if (state_repeats >= parameters.ask_tries)
 		{
 			if (new_routers[0].value != 0)
 				address_set_state(k_search_fixed_router, 0);
@@ -481,7 +503,7 @@ void c_stack::address_timed_out(s_timer *timer)
 			goto again;
 		break;
 	case k_search_fixed_router:
-		if (state_tries >= parameters.ask_tries)
+		if (state_repeats >= parameters.ask_tries)
 		{
 			link_state |= k_link_failed | k_fixed_router_silent;
 			address_set_state(state_flags & k_search_own_name_servers ? k_search_fixed_ready : k_search_inform, 0);
@@ -490,7 +512,7 @@ void c_stack::address_timed_out(s_timer *timer)
 			goto again;
 		break;
 	case k_search_inform:
-		if (state_tries >= parameters.inform_tries)
+		if (state_repeats >= parameters.inform_tries)
 			address_set_state(k_search_fixed_ready, 0);
 		else
 			goto again;
@@ -501,13 +523,13 @@ void c_stack::address_timed_out(s_timer *timer)
 		address_set_state(state_flags & k_search_has_lease ? k_search_saved_check : k_search_discover, 0);
 		break;
 	case k_search_saved:
-		if (state_tries >= parameters.reboot_tries)
+		if (state_repeats >= parameters.reboot_tries)
 			address_set_state(k_search_discover, 0);
 		else
 			goto again;
 		break;
 	case k_search_discover:
-		if (state_tries >= parameters.offer_tries)
+		if (state_repeats >= parameters.offer_tries)
 		{
 			if (state_flags & k_search_has_lease)
 			{
@@ -526,7 +548,7 @@ void c_stack::address_timed_out(s_timer *timer)
 			goto again;
 		break;
 	case k_search_request:
-		if (state_tries >= parameters.request_tries)
+		if (state_repeats >= parameters.request_tries)
 			discover_anew(this);
 		else
 		{
@@ -535,13 +557,13 @@ again:
 		}
 		break;
 	case k_search_saved_check:
-		if (!(state_flags & k_search_is_test) || state_tries >= parameters.ask_tries)
+		if (!(state_flags & k_search_is_test) || state_repeats >= parameters.ask_tries)
 			address_set_state(k_search_saved, 0);
 		else
 			goto again;
 		break;
 	case k_search_lease_check:
-		if (!(state_flags & k_search_is_test) || state_tries >= parameters.ask_tries)
+		if (!(state_flags & k_search_is_test) || state_repeats >= parameters.ask_tries)
 			address_set_state(k_search_lease_ready, 0);
 		else
 			goto again;
@@ -571,7 +593,7 @@ again:
 		ppp_next_state(k_search_ppp_server);
 		break;
 	case k_search_ppp_server:
-		if (state_tries >= parameters.ppp_find_tries)
+		if (state_repeats >= parameters.ppp_find_tries)
 		{
 			if (!(state_flags & k_search_collects_servers) || ppp_offers->count == 0)
 				address_failed(k_link_failed | k_link_no_answer);
@@ -582,7 +604,7 @@ again:
 			goto again;
 		break;
 	case k_search_ppp_session:
-		if (state_tries >= parameters.ppp_session_tries)
+		if (state_repeats >= parameters.ppp_session_tries)
 			address_set_state(k_search_ppp_server, 0);
 		else
 			goto again;
@@ -590,7 +612,7 @@ again:
 	case k_search_ppp_link:
 	case k_search_ppp_password:
 	case k_search_ppp_address:
-		if (state_tries >= parameters.ppp_option_tries)
+		if (state_repeats >= parameters.ppp_option_tries)
 			address_failed(k_link_failed | k_link_no_answer);
 		else
 		{
@@ -612,18 +634,18 @@ again:
 	case k_search_choose:
 		new_routers[0].value = 0;
 		lease_server.value = 0;
-		state_attempts = 0;
+		search_attempts = 0;
 		new_mask.value = 0xffff;  // 255.255.0.0
 		address_set_state(k_search_choose_probe, 0);
 		break;
 	case k_search_choose_probe:
-		if (state_tries >= parameters.guess_tries)
+		if (state_repeats >= parameters.guess_tries)
 			address_set_state(k_search_choose_announce, 0);
 		else
 			goto again;
 		break;
 	case k_search_choose_announce:
-		if (state_tries >= parameters.guess_tries)
+		if (state_repeats >= parameters.guess_tries)
 			address_set_state(k_search_choose_ready, 0);
 		else
 			goto again;
@@ -634,8 +656,9 @@ again:
 	}
 }
 
-// Ends the search, once for each: takes over the address, the mask, the routers and the name servers that it found; without an
-// address (k_search_off) all of them stay 0. Then adds the routes and tells the address to everybody; with PPP neither is needed.
+// Puts to use what the search has found: the address, the mask, the routers and the name servers; without an address
+// (k_search_off) all of them stay 0. Then adds the routes and tells the address to everybody; with PPP neither is needed. This is
+// done once for each search: later calls, as after a renewal of the lease, change nothing.
 // @retail 0x3d97a0
 void c_stack::address_settled()
 {
@@ -664,9 +687,10 @@ void c_stack::address_settled()
 	}
 }
 
-// Goes on with the search when another machine has the address that arp_check has asked for. If it is that of the router, the
-// router is there, as it should be. If it is one that we want for ourselves, we cannot have it; for an address that we have
-// chosen ourselves it is enough that another machine asks for it, too.
+// Goes on with the search when arp_receive has found the address that arp_check listens for. If it is that of the router, the
+// router is there, as it should be. If it is one that we want for ourselves, we cannot have it; an address that we have chosen
+// ourselves is also lost if another machine names it as the target of its question or answer. The hardware address, which the
+// callers pass, is not used: the state says all.
 // @retail 0x3da9b5
 void c_stack::address_taken(const s_mac *)
 {
@@ -774,7 +798,7 @@ long c_stack::store_connection(s_settings *settings)
 				dword passed = (time - lease_start) / SECONDS(1);
 				if (passed <= lease_time)
 				{
-					dword left = MINIMUM(lease_time - passed, (dword)parameters.max_saved_days * k_day);
+					dword left = MIN(lease_time - passed, (dword)parameters.max_saved_days * k_day);
 					if (left >= (dword)parameters.min_saved_hours * k_hour)
 					{
 						settings->lease_date = now;
@@ -794,8 +818,9 @@ long c_stack::store_connection(s_settings *settings)
 	return result;
 }
 
-// Takes over that the router passes the port `number` on to this console; 0 stands for the usual port. If we have a lease and
-// know the router, both go into the settings, too, and the result is true: they have to be saved.
+// Sets the port that the stack uses for its protected packets to `number`, which the router passes on to this console; 0 stands
+// for the usual port. If we have a lease and know the router, port and router go into the settings, too, and the result is 1: the
+// caller has to save them. Else it is 0.
 // @retail 0x3d99be
 long c_stack::set_forwarded_port(s_settings *settings, word number)
 {
@@ -816,7 +841,7 @@ long c_stack::set_forwarded_port(s_settings *settings, word number)
 	return result;
 }
 
-// Copies a text of the settings, which ends with a 0 or after `from_size` letters. False, and an empty text, if it does not fit.
+// Copies a text of the settings, which ends with a 0 or after `from_size` bytes. False, and an empty text, if it does not fit.
 // @retail 0x3d953a
 long c_stack::copy_text(char *to, dword to_size, const char *from, dword from_size)
 {
@@ -833,8 +858,9 @@ long c_stack::copy_text(char *to, dword to_size, const char *from, dword from_si
 	return 1;
 }
 
-// Compares the first halves of two names in UTF-8 without regard to case; a mistake of the original, see below. True if these are
-// equally long and equal. An empty name equals only an empty one.
+// Compares the first halves of two names in UTF-8 without regard to case. True if these are equally long and equal; an empty name
+// equals only an empty one. As in the original this is all that is compared of the names of PPPoE servers and services, because
+// the number of letters is halved once too often: "north-1" and "north-2" are the same for it.
 // @retail 0x3d9596
 long c_stack::same_name_first_half(const char *a, dword a_size, const char *b, dword b_size)
 {
@@ -843,7 +869,7 @@ long c_stack::same_name_first_half(const char *a, dword a_size, const char *b, d
 	wchar_t wide_b[k_longest_text];
 	if (a_size == 0 || b_size == 0)
 		return a_size == b_size;
-	// the library already returns the number of letters: with these divisions only the first half of the names is compared
+	// the library already returns the number of letters, not of bytes: these divisions are the mistake
 	dword a_count = MultiByteToWideChar(CP_UTF8, 0, a, a_size, wide_a, k_longest_text);
 	a_count /= 2;
 	dword b_count = MultiByteToWideChar(CP_UTF8, 0, b, b_size, wide_b, k_longest_text);
