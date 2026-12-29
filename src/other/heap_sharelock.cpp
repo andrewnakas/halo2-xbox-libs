@@ -15,7 +15,7 @@ void __stdcall Sleep(dword milliseconds);
 
 long g_heap_sharelock_semaphore_makers;
 
-// Free. Limits that make no sense are reported; there may be 0x100 readers at most.
+// Makes a free lock. It is reported if `spins` is not above 0, or `shared` is not from 1 to k_maximum_threads.
 // @symbol ??0c_sharelock@@QAE@JJ@Z 0x32fea0
 c_sharelock::c_sharelock(long spins, long shared)
 {
@@ -29,14 +29,14 @@ c_sharelock::c_sharelock(long spins, long shared)
 		maximum_spins = spins;
 	else
 		report_failure("Maximum spins invalid in constructor for SHARELOCK", true);
-	if (shared > 0 && shared <= k_usual_waiting)
+	if (shared > 0 && shared <= k_maximum_threads)
 		maximum_shared = shared;
 	else
 		report_failure("Maximum share invalid in constructor for SHARELOCK", true);
 }
 
-// Makes a semaphore, if there is none. One thread at a time does so, for all locks; the others look again each millisecond.
-// False if the kernel has none.
+// Makes one of the two semaphores, if there is none. Only one thread at a time does so for all locks of this class; the others
+// look again each millisecond. False if the kernel gives none.
 // @retail 0x32ff50
 bool c_sharelock::create_semaphore(void **semaphore)
 {
@@ -44,7 +44,7 @@ bool c_sharelock::create_semaphore(void **semaphore)
 	{
 		if (atomic_increment(&g_heap_sharelock_semaphore_makers) == 1 && *semaphore == 0)
 		{
-			*semaphore = CreateSemaphoreA(0, 0, k_usual_waiting, 0);
+			*semaphore = CreateSemaphoreA(0, 0, k_maximum_threads, 0);
 			atomic_decrement(&g_heap_sharelock_semaphore_makers);
 			return *semaphore != 0 ? true : false;
 		}
@@ -54,7 +54,8 @@ bool c_sharelock::create_semaphore(void **semaphore)
 	return true;
 }
 
-// Wakes one thread that waits for writing, or, if there is none, one that waits for reading. A failure is reported.
+// Wakes one thread that sleeps until it can write, or, if there is none, one that sleeps until it can read. A failure is
+// reported.
 // @retail 0x32ffd0
 void c_sharelock::wake()
 {
@@ -63,6 +64,7 @@ void c_sharelock::wake()
 	{
 		if (writers > 1)
 		{
+			// the others go on sleeping
 			atomic_add(&exclusive_waiting, writers - 1);
 			writers = 1;
 		}
@@ -82,7 +84,7 @@ void c_sharelock::wake()
 			if (!ReleaseSemaphore(shared_semaphore, readers, 0))
 				report_failure("Normal wakeup failed in WakeAllSleepers()", true);
 		}
-		else if (readers < 0)
+		else if (readers < 0)           // more threads were woken than slept; the next ones to sleep wake at once
 			atomic_add(&shared_waiting, readers);
 		if (writers < 0)
 			atomic_add(&exclusive_waiting, writers);
@@ -99,8 +101,8 @@ c_sharelock::~c_sharelock()
 		report_failure("Close semaphore in destructor for SHARELOCK", true);
 }
 
-// Sleeps until wake, unless the lock has become free. False if that takes `timeout` milliseconds; then the thread stays counted
-// in `waiting`, as in the original.
+// Sleeps until another thread calls wake, unless the lock is free now or the kernel gives no semaphore. True: try again. False
+// if the sleep takes `timeout` milliseconds or fails; then the thread stays counted in `waiting`, as in the original.
 inline bool c_sharelock::sleep(volatile long *waiting, void **semaphore, long timeout)
 {
 	if (*semaphore != 0 || create_semaphore(semaphore))
@@ -117,8 +119,9 @@ inline bool c_sharelock::sleep(volatile long *waiting, void **semaphore, long ti
 	return true;
 }
 
-// Waits until the caller, who is counted in both numbers, has the lock alone. Its counts are taken back before each sleep.
-// False if a sleep takes `timeout` milliseconds, or at once if that is 0; then the lock is not claimed.
+// Waits until the caller has the lock alone. It is counted in `exclusive` and `total` already; both counts are taken back while
+// it sleeps. False if a sleep takes `timeout` milliseconds or fails, or at once if `timeout` is 0; then the caller does not
+// have the lock and is not counted any more.
 // @retail 0x330160
 bool c_sharelock::wait_exclusive(long timeout)
 {
@@ -139,8 +142,8 @@ bool c_sharelock::wait_exclusive(long timeout)
 	return true;
 }
 
-// Waits until nobody writes or wants to, and there are no more than maximum_shared readers. The caller is counted in `total`,
-// which is taken back before each sleep. False as in wait_exclusive.
+// Waits until the caller can read: no writer is counted, and no more than maximum_shared threads. It is counted in `total`
+// already; that is taken back while it sleeps. False as in wait_exclusive.
 // @retail 0x330260
 bool c_sharelock::wait_shared(long timeout)
 {

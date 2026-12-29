@@ -1,25 +1,26 @@
 // Heap library: the lock of a whole heap (c_thread_safe), which also says whether the other locks have to be claimed at all. To
-// have the whole heap for itself a thread calls claim_global, claims all other locks, and calls engage_global; release_global
-// is the way back. c_heap::lock_all does that.
+// have the whole heap for itself a thread calls claim_global, claims all other locks, and calls engage_global. On the way back
+// it calls release_global first and then gives the other locks back. c_heap::lock_all and unlock_all do that.
 // @flags /O2 /GX
 #include "other_lib.h"
 
-// Without lock_needed the heap belongs to one thread, or its callers take care of it, and no lock is ever claimed.
+// Makes the lock of a heap; nobody has it yet. If `needed` is false no lock of the heap is ever claimed: the heap belongs to
+// one thread, or its callers see to it that only one works on it at a time.
 // @symbol ??0c_thread_safe@@QAE@_N@Z 0x32ec10
-c_thread_safe::c_thread_safe(bool lock_needed)
+c_thread_safe::c_thread_safe(bool needed)
 {
-	active = lock_needed;
+	locks_needed = needed;
 	claimed_by = k_nobody;
 	engaged_by = k_nobody;
 	recursion = 0;
 }
 
-// Claims the lock of the heap. False if there is nothing more to do: the heap has no locks, or this thread has it already,
-// which is counted.
+// Claims the lock of the heap. True if the thread did not have it: then it has to claim the other locks and call engage_global.
+// False if there is nothing more to do: the heap has no locks, or this thread has the lock already, which is counted.
 // @retail 0x32ec50
 bool c_thread_safe::claim_global()
 {
-	if (active)
+	if (locks_needed)
 	{
 		long thread = GetCurrentThreadId();
 		if (thread != claimed_by)
@@ -38,7 +39,7 @@ bool c_thread_safe::claim_global()
 // @retail 0x32ecb0
 void c_thread_safe::engage_global()
 {
-	if (active)
+	if (locks_needed)
 	{
 		long thread = GetCurrentThreadId();
 		if (thread == claimed_by)
@@ -48,12 +49,12 @@ void c_thread_safe::engage_global()
 	}
 }
 
-// Gives the lock back. True if that was the last claim of the thread. With `force` another thread may do it; without, that is
-// reported.
+// Takes back one claim. True if that was the last one: then the lock is free, and the caller has to give the other locks back.
+// With `force` a thread may take back the claim of another one; without, that is reported. So is a call if nobody has the lock.
 // @retail 0x32ece0
 bool c_thread_safe::release_global(bool force)
 {
-	if (active)
+	if (locks_needed)
 	{
 		long thread = GetCurrentThreadId();
 		if (thread == claimed_by || (force && claimed_by != k_nobody))
@@ -73,7 +74,7 @@ bool c_thread_safe::release_global(bool force)
 	return false;
 }
 
-// A lock that is still claimed is reported.
+// Reports a lock that is still claimed.
 // @symbol ??1c_thread_safe@@QAE@XZ 0x32ed60
 c_thread_safe::~c_thread_safe()
 {

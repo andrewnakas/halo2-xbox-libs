@@ -1,13 +1,13 @@
-// Heap library: what a bucket belongs to: its heap, the pages, the parent cache, and the tables that give the page of an
-// address.
+// Heap library: what a bucket belongs to: its heap, the page headers, the parent cache, and the tables that give the page of an
+// address. Begin with set_connections.
 // @flags /O2 /GX
 #include "other_lib.h"
 
-// Belongs to nothing yet; the constructor of the heap calls set_connections.
+// Belongs to nothing yet. The constructor of the heap has set_connections called.
 // @symbol ??0c_connections@@QAE@XZ 0x32f740
 c_connections::c_connections()
 {
-	active = false;
+	connected = false;
 	heap = 0;
 	new_pages = 0;
 	parent = 0;
@@ -15,7 +15,7 @@ c_connections::c_connections()
 	shared_find = 0;
 }
 
-// Takes a page out of the page tables.
+// Takes a page out of the page tables: that of the heap and, if there is one, the shared one.
 // @retail 0x32f760
 void c_connections::delete_from_find(c_page *page)
 {
@@ -25,7 +25,7 @@ void c_connections::delete_from_find(c_page *page)
 		own_find->delete_page(page);
 }
 
-// Enters a page in the page tables.
+// Enters a page in the same tables.
 // @retail 0x32f790
 void c_connections::insert_in_find(c_page *page)
 {
@@ -35,14 +35,14 @@ void c_connections::insert_in_find(c_page *page)
 		shared_find->insert_page(page);
 }
 
-// Takes over the connections the first time. Later calls must name the same shared table, pages and parent, otherwise a failure
-// is reported.
+// Tells the bucket what it belongs to. If it knows that already, nothing changes, and it is reported if the shared table, the
+// page headers or the parent are others than before.
 // @retail 0x32f7c0
 void c_connections::set_connections(c_heap *new_heap, c_new_pages *pages, c_cache *new_parent, c_find *new_own_find, c_find *new_shared_find)
 {
-	if (!active)
+	if (!connected)
 	{
-		active = true;
+		connected = true;
 		heap = new_heap;
 		new_pages = pages;
 		parent = new_parent;
@@ -62,5 +62,5 @@ c_connections::~c_connections()
 	parent = 0;
 	new_pages = 0;
 	heap = 0;
-	active = false;
+	connected = false;
 }
