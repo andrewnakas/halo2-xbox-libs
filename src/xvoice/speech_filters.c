@@ -1,5 +1,6 @@
 // The filters of the speech codec: synthesis_filter turns excitation into speech, prediction_filter turns speech into what
-// the prediction leaves of it, and high_pass_filter takes the lowest frequencies out of the encoder's input.
+// the prediction leaves of it, and high_pass_filter takes the lowest frequencies out of the encoder's input. The first two are
+// mostly assembly for SSE; begin with the plain loops at the end of each, which do the same one sample at a time.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -155,6 +156,8 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			movsx ecx, word ptr count
 			shr ecx, 2
 		four_10:
+			// xmm7: four values of excitation, less filter[9] down to filter[3] times earlier outputs; beside it, on the stack of floats, the
+			// sums of the first three coefficients with earlier outputs
 			movups xmm7, [esi]
 			add edi, 0x10
 			movups xmm0, [edi]
@@ -197,6 +200,7 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			movups xmm1, m11
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
+			// the four values one by one; each output is stored and goes into the ones after it
 			movss temp, xmm7
 			shufps xmm7, xmm7, 0xe5
 			fld dword ptr temp
@@ -288,6 +292,7 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			movsx ecx, word ptr count
 			shr ecx, 2
 		four_16:
+			// as for order 10: filter[15] down to filter[3] in xmm7, the first three on the stack of floats
 			movups xmm7, [esi]
 			add edi, 0x10
 			movups xmm0, [edi]
@@ -354,6 +359,7 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			movups xmm1, m11
 			mulps xmm0, xmm1
 			subps xmm7, xmm0
+			// the four values one by one
 			movss temp, xmm7
 			shufps xmm7, xmm7, 0xe5
 			fld dword ptr temp
@@ -685,7 +691,7 @@ int prediction_filter(float *to, const float *from, const float *filter, float *
 			sub edi, 0x10
 			mov ecx, fours
 		// as in the original: wrong for other orders, each four samples get only one coefficient; no caller has such an order
-		two_blocks:
+		one_coefficient_each:
 			movups xmm7, [esi]
 			movups xmm6, [edx]
 			movss xmm0, [ebx]
@@ -698,7 +704,7 @@ int prediction_filter(float *to, const float *from, const float *filter, float *
 			add edx, 0x10
 			dec ecx
 			movups [edi], xmm7
-			jne two_blocks
+			jne one_coefficient_each
 			}
 		}
 	}

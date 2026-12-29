@@ -58,9 +58,9 @@ int chat_codec_get_info(s_chat_codec_info *info)
 	return 0;
 }
 
-// Encodes a frame of 160 samples to 8 bytes. `effect` changes the voice; null, or an effect of zeros only, leaves it as it is. A
-// k_chat_codec_error_... for a wrong argument or an effect with a wrong check sum, else 0; after an error the samples are lost. Whether
-// the decoder has read what is overwritten in the ring is not checked.
+// Encodes a frame of 160 samples to 8 bytes. `effect` changes the voice; null, or an effect of zeros only, leaves it as it is.
+// Returns 0, or a k_chat_codec_error_... for a wrong argument or an effect with a wrong check sum; then no sample was read and
+// nothing was written. Whether the decoder has read what is overwritten in the ring is not checked.
 // @retail 0x337670
 int chat_codec_encode(s_chat_codec *codec, s_chat_codec_io *io, const s_voice_effect_block *effect)
 {
@@ -97,7 +97,8 @@ int chat_codec_encode(s_chat_codec *codec, s_chat_codec_io *io, const s_voice_ef
 }
 
 // Encodes a frame of 320 samples at 16000 per second to 8 bytes. Only every second sample is used, without a filter before,
-// so what lies above 4000 Hz comes out again at a lower frequency. Effect and errors as in chat_codec_encode.
+// so what lies above 4000 Hz comes out again at a lower frequency. All else, effect and errors too, is as in chat_codec_encode;
+// the body is the same but for the last argument of encoder_analyze_frame.
 // @retail 0x3377e0
 int chat_codec_encode_16khz(s_chat_codec *codec, s_chat_codec_io *io, const s_voice_effect_block *effect)
 {
@@ -135,8 +136,8 @@ int chat_codec_encode_16khz(s_chat_codec *codec, s_chat_codec_io *io, const s_vo
 
 // Decodes 8 bytes to a frame of 160 samples. If the decoder was opened for it, `parameters` gets the gain, 12 filter
 // coefficients and 12 reflection coefficients, 25 values in all; else it is not used. As in the original the filter begins with its
-// first coefficient, which is always 1, so that the last one is missing. A k_chat_codec_error_... for a wrong argument or if there is
-// no whole frame, else 0.
+// first coefficient, which is always 1, so that the last one is missing. Returns 0, or a k_chat_codec_error_... for a wrong
+// argument or if there is no whole frame.
 // @retail 0x337950
 int chat_codec_decode(s_chat_codec *codec, s_chat_codec_io *io, float *parameters)
 {
@@ -157,7 +158,7 @@ int chat_codec_decode(s_chat_codec *codec, s_chat_codec_io *io, float *parameter
 		return k_chat_codec_error_not_decoder;
 	decoder = codec->state.decoder;
 	codec->io = io;
-	if (concealment_is_frame_good(decoder->fade) != 0)
+	if (concealment_is_frame_good(decoder->concealment) != 0)
 	{
 		CHECK_IO(io)
 		if (decoder_needs_frame(decoder))
@@ -179,10 +180,10 @@ int chat_codec_decode(s_chat_codec *codec, s_chat_codec_io *io, float *parameter
 		if (io->samples == 0)
 			return k_chat_codec_error_samples;
 	}
-	conceal_frame(decoder->fade, &params);
+	conceal_frame(decoder->concealment, &params);
 	decoder_synthesize_frame(decoder, &params, io->samples, &io->sample_count, reflections, filter);
 	i = decoder_needs_frame(decoder);
-	concealment_note_frame(decoder->fade, i);
+	concealment_note_frame(decoder->concealment, i);
 	if (decoder->gives_parameters != 0)
 	{
 		*parameters = params.gain;
@@ -237,7 +238,7 @@ int chat_decoder_delete(s_chat_codec **codec)
 		return k_chat_codec_error_not_decoder;
 	state = block->state.decoder;
 	block->magic = 0;
-	concealment_free(&state->fade);
+	concealment_free(&state->concealment);
 	chat_codec_free(state->packet, k_chat_memory_packet);
 	decoder_state_free(&block->state.decoder);
 	free_functions(&block->functions);
@@ -279,7 +280,9 @@ int chat_encoder_create(s_chat_codec **codec, dword mode)
 // Makes a decoder. If `mode` is not 0 it gives out the parameters of each frame. Returns 0; k_chat_codec_error_pointer for a
 // null pointer; k_chat_codec_error_memory without memory, and also if the processor has no SSE. What *codec is after such an
 // error depends on the step, as in the original: null if the first allocation failed; a decoder that was freed already if its
-// state or `fade` could not be made; and one that the caller must still close if one of the last two allocations failed.
+// state is not complete or `concealment` could not be made; and one that the caller must still close if one of the last two
+// allocations failed. Without memory for the state itself the program stops: chat_decoder_delete
+// reads through null.
 // @retail 0x337dc0
 int chat_decoder_create(s_chat_codec **codec, dword mode)
 {
@@ -300,7 +303,7 @@ int chat_decoder_create(s_chat_codec **codec, dword mode)
 		return k_chat_codec_error_memory;
 	}
 	state = block->state.decoder;
-	if (concealment_create(&state->fade) != 0)
+	if (concealment_create(&state->concealment) != 0)
 	{
 		chat_decoder_delete(codec);
 		return k_chat_codec_error_memory;

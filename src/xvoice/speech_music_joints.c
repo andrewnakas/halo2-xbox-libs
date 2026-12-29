@@ -21,12 +21,13 @@ void lpc_weight(float *out, const float *in, float weight, word order);
 void synthesis_filter(float *to, const float *from, const float *filter, float *history, short count, short order, short load, short save);
 int prediction_filter(float *to, const float *from, const float *filter, float *history, word count, word order);
 void lsf_to_lpc(const float *lsf, float *filter, int order);
+// the definition has one parameter less: nothing reads `unused`
 HRESULT post_filter_block(const float *input, float *out, const float *filter, float *state, word lag, word count, word mode, word order, word history, word min_lag,
 	word max_lag, word shape, int take_tilt_out, byte high_pass, void *forward, void *inverse, word *overlap_left, int enabled,
 	float unused);
 
-// Remembers the samples of the last music that do not count any more, from `start` to `end`, for
-// decoder_blend_music_into_speech; at most a superframe of them. Always k_wmav_ok.
+// Remembers where the samples of the last music stand that the caller does not get, from `start` to `end`, because speech begins
+// there; decoder_blend_music_into_speech fades them out. At most a superframe of them. Always k_wmav_ok.
 // @retail 0x346109
 HRESULT decoder_note_music_tail(s_wmav_decoder *decoder, word end, word start)
 {

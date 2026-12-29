@@ -68,14 +68,21 @@ BOOL c_mode::uses_headphone()
 	return g_voice_engine->params.headphone;
 }
 
+// The place of a local talker in the list of a mode; talker_count if it is not there.
+static __forceinline DWORD find_talker(const c_mode *mode, const c_local_talker *talker)
+{
+	DWORD i;
+	for (i = 0; i < mode->talker_count; i++)
+		if (talker == mode->talkers[i])
+			break;
+	return i;
+}
+
 // Puts a local talker who enters the mode into the list, and starts the headphone anew.
 // @retail 0x333139
 void c_mode::add_talker(c_local_talker *talker)
 {
-	DWORD i;
-	for (i = 0; i < talker_count; i++)
-		if (talker == talkers[i])
-			break;
+	DWORD i = find_talker(this, talker);
 	if (i == talker_count)
 	{
 		talkers[i] = talker;
@@ -90,10 +97,7 @@ void c_mode::remove_talker(c_local_talker *talker)
 {
 	if (talker_count > 0)
 	{
-		DWORD i;
-		for (i = 0; i < talker_count; i++)
-			if (talker == talkers[i])
-				break;
+		DWORD i = find_talker(this, talker);
 		if (i < talker_count)
 		{
 			reset_talker(talkers[i]);

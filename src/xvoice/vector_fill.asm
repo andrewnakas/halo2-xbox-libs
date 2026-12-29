@@ -3,7 +3,7 @@
 ; and copy_bytes; the macros set_64s, set_64sc and prefetch_vector make the functions for 8 and 16 bytes and for reading ahead.
 ; Any address will do; a count of 0 writes nothing. The fills return dest, the copies the number of bytes.
 ;
-; Hand-written assembly: `nop`s behind `align` shift single loops by hand, the tails are ladders of blocks that no compiler lays out like
+; Hand-written assembly: `nop`s after `align` shift single loops by hand, the tails are ladders of blocks that no compiler lays out like
 ; this, and MASM's own long filler (`lea esp, [esp + 0]`, `add eax, 0`) stands between them. `near ptr`: retail has the long form of a jump
 ; that would reach short.
 ;
@@ -230,7 +230,7 @@ loop_page:
 	jle last_page
 	mov dl, [eax]
 	mov dl, [eax + 0fffh]
-	mov edx, 80h
+	mov edx, 80h	; lines of 32 bytes in 4096
 loop_line:
 	ahead byte ptr [eax]
 	add eax, 32
@@ -325,7 +325,7 @@ source_odd:
 	add ecx, ebx
 	test ecx, 0ffffffc0h
 	je tail
-	; the source at a multiple of 8; the destination at one of 16, or anywhere behind source_odd
+	; the source at a multiple of 8; the destination at one of 16, or anywhere after source_odd
 by_8:
 	sub ecx, 64
 loop_source_at_8:
@@ -706,7 +706,7 @@ _fill_bytes	endp
 	nop
 	nop
 
-; void *fill_words(word value, word *dest, int count): the same with elements of 2 bytes
+; void *fill_words(word value, word *dest, int count): fills `count` elements of 2 bytes; returns dest
 ; @asm 0x35bfd3
 	public _fill_words
 _fill_words	proc near
@@ -846,7 +846,7 @@ done:
 	ret
 _fill_words	endp
 
-; void *fill_dwords(long value, long *dest, int count): the same with elements of 4 bytes
+; void *fill_dwords(long value, long *dest, int count): fills `count` elements of 4 bytes; returns dest
 ; @asm 0x35c140
 	public _fill_dwords
 _fill_dwords	proc near
@@ -968,7 +968,7 @@ done:
 _fill_dwords	endp
 	align 16
 
-; void *fill_qwords(__int64 value, __int64 *dest, int count): the same with elements of 8 bytes
+; void *fill_qwords(__int64 value, __int64 *dest, int count): fills `count` elements of 8 bytes; returns dest
 ; @asm 0x35c290
 	set_64s _fill_qwords, movq, <>
 	align 16
@@ -1116,7 +1116,8 @@ _stream_copy_bytes	endp
 	nop
 	nop
 
-; void *stream_clear_bytes(byte *dest, int bytes): the same as clear_bytes with `movntq`
+; void *stream_clear_bytes(byte *dest, int bytes): clears; returns dest. Like clear_bytes, but what is written in blocks of 8 bytes and more at a
+; multiple of 8 goes around the cache by `movntq`. The three fills below differ from theirs in the same way
 ; @asm 0x35c682
 	public _stream_clear_bytes
 _stream_clear_bytes	proc near
@@ -1241,7 +1242,7 @@ _stream_clear_bytes	endp
 	nop
 	nop
 
-; void *stream_fill_bytes(byte value, byte *dest, int count): the same as fill_bytes with `movntq`
+; void *stream_fill_bytes(byte value, byte *dest, int count): fills with a value; returns dest
 ; @asm 0x35c7b3
 	public _stream_fill_bytes
 _stream_fill_bytes	proc near
@@ -1369,7 +1370,7 @@ _stream_fill_bytes	endp
 	align 16
 	nop
 
-; void *stream_fill_words(word value, word *dest, int count): the same as fill_words with `movntq`
+; void *stream_fill_words(word value, word *dest, int count): fills `count` elements of 2 bytes; returns dest
 ; @asm 0x35c8f1
 	public _stream_fill_words
 _stream_fill_words	proc near
@@ -1512,7 +1513,7 @@ done:
 _stream_fill_words	endp
 	align 16
 
-; void *stream_fill_dwords(long value, long *dest, int count): the same as fill_dwords with `movntq`
+; void *stream_fill_dwords(long value, long *dest, int count): fills `count` elements of 4 bytes; returns dest
 ; @asm 0x35ca60
 	public _stream_fill_dwords
 _stream_fill_dwords	proc near

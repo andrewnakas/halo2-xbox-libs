@@ -22,6 +22,7 @@ float dot_product(const float *a, const float *b, int count);
 #define k_low_pass_order 3
 #define k_smallest_energy 1e-5f                           // stands for 0 in front of a logarithm
 #define k_smallest_sum 1e-6f                              // and in front of a division
+#define k_most_correlation 0.9999f                        // of two pieces that are not the same samples
 // limits of part_classify, in dB unless they say parts
 #define k_least_level_range 15.0f                         // the levels of speech and of noise lie at least so far apart
 #define k_silence_energy 30.0f                            // a part with less is silence by itself
@@ -33,7 +34,7 @@ extern const s_low_pass g_low_pass_8k, g_low_pass_11k, g_low_pass_16k, g_low_pas
 
 // Follows the level of speech and the level of noise, in dB, with one more part of the input, whose mean square is `power`.
 // The noise level is the smallest smoothed power of about 1.5 seconds. The speech level is set only once here, from the
-// largest smoothed power, when the first 1.5 seconds are over; after that part_classify moves it.
+// largest smoothed power, when the first 1.5 seconds are nearly over; after that part_classify moves it.
 // @retail 0x33e163
 void pitch_track_energy_levels(s_wmav_pitch_analysis *analysis, float power)
 {
@@ -76,7 +77,8 @@ void pitch_track_energy_levels(s_wmav_pitch_analysis *analysis, float power)
 			extreme = analysis->energies[i];
 	analysis->minimum = extreme;
 	analysis->noise_level = 10.0f * (float)log10(extreme * analysis->frame_samples / analysis->parts);
-	// 4. When 1.5 seconds are over, once: the first speech level. The rest of the ring gets the smallest value
+	// 4. Once, one part before the 1.5 seconds are full: the first speech level. The places of the ring that no part has filled get the
+	// smallest value; the next part fills the one that is left out here (wanted - 1)
 	if (analysis->energies_seen == wanted - 1)
 	{
 		for (i = wanted; i < analysis->energy_count; i++)
@@ -156,9 +158,11 @@ void pitch_low_pass(const float *samples, float *out, int size, int count, dword
 	}
 }
 
-// Finds the five best pitch lags of a part in the `size` low-pass filtered samples: first the correlation of every n-th
-// sample (n is part->step), then that of all samples around each of the five best lags. The best one becomes the pitch.
-// Without any peak the pitch is the shortest lag and the correlation 0.
+// Finds up to five candidates for the pitch lag of a part in the `size` low-pass filtered samples. A first search takes only
+// every n-th sample (n is part->step) and lists the five highest peaks of the correlation, the highest first; a second one
+// takes all samples and looks around each of them for the best lag. The list keeps its order then, though the correlations
+// have changed; the candidate with the best one becomes the pitch. Without any peak above 0 the pitch is the shortest lag
+// and the correlation 0.
 // An empty place in the list gets lag 100 and correlation -100, which makes it very expensive for part_smooth_pitch. `work`
 // receives every n-th sample.
 // @retail 0x33e42e
@@ -173,7 +177,7 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 	const float *value;
 	float *peak_out, *peak, *first_peak;
 
-	// 1. Every step-th sample, with three zeros behind them, because the SSE code takes four lags at a time
+	// 1. Every step-th sample, with three zeros after them, because the SSE code takes four lags at a time
 	skipped = 0;
 	for (i = 0, k = 0; i < size; i++)
 	{
@@ -312,7 +316,8 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 			part->candidates[j] = (float)(i * step);
 		}
 	}
-	// 5. Around each of them all lags, now over all samples and divided by the energies. A lag of 0 is an empty place and ends the list.
+	// 5. Around each of them all lags, now over all samples: the sum of the products, divided by the root of the product of both energies. A
+	// lag of 0 is an empty place and ends the list.
 	for (i = 0; i < k_pitch_candidates; i++)
 	{
 		if ((float)part->min_lag > part->candidates[i])
@@ -377,7 +382,7 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 			early_energy = k_smallest_sum;
 		if (late_energy < k_smallest_sum)
 			late_energy = k_smallest_sum;
-		// the longest lag
+		// the longest lag, whose correlation has no limit
 		longest_sum = 0.0f;
 		for (j = 0; j < compared; j++)
 			longest_sum += samples[j] * samples[j + longest];
@@ -428,9 +433,10 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 				early_energy = k_smallest_sum;
 			if (late_energy < k_smallest_sum)
 				late_energy = k_smallest_sum;
+			// here `x` is what the sum is divided by
 			x = (float)sqrt(late_energy * early_energy);
-			if (product_sum > 0.9999f * x)
-				product_sum = 0.9999f * x;
+			if (product_sum > k_most_correlation * x)
+				product_sum = k_most_correlation * x;
 			product_sum /= x;
 			if (product_sum > best)
 			{
@@ -570,11 +576,11 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 			type = k_class_unvoiced; \
 	}
 
-// Then the parts before. A silent part behind at least three parts with sound gets another class all the same (the hangover); active_count
+// Then the parts before. A silent part after at least three parts with sound gets another class all the same (the hangover); active_count
 // tells how many parts in a row had sound of their own.
-// As in the original, the hangover would last for five parts, but active_count is 0 behind the first one, and that ends it; and last_energy
+// As in the original, the hangover would last for five parts, but active_count is 0 after the first one, and that ends it; and last_energy
 // has the new energy already, so the test for a jump is never true.
-#define CLASSIFY_BEHIND_SOUND \
+#define CLASSIFY_AFTER_SOUND \
 	last_energy = *energy; \
 	own_type = type; \
 	if (type != k_class_silence) \
@@ -634,28 +640,28 @@ void part_classify(s_wmav_pitch_analysis *analysis, s_wmav_part *sub)
 	if (analysis->samples_per_second == 8000)
 	{
 		CLASSIFY_ALONE(2.5f, 0.5, 0.6f)
-		CLASSIFY_BEHIND_SOUND
+		CLASSIFY_AFTER_SOUND
 	}
 	else if (analysis->samples_per_second == 11025)
 	{
 		CLASSIFY_ALONE(2.5f, 0.5f, 0.6f)
-		CLASSIFY_BEHIND_SOUND
+		CLASSIFY_AFTER_SOUND
 	}
 	else if (analysis->samples_per_second == 16000)
 	{
 		CLASSIFY_ALONE(2.5f, 0.5f, 0.6f)
-		CLASSIFY_BEHIND_SOUND
+		CLASSIFY_AFTER_SOUND
 	}
 	else
 	{
 		CLASSIFY_ALONE(2.5, 0.5, 0.6)
-		CLASSIFY_BEHIND_SOUND
+		CLASSIFY_AFTER_SOUND
 	}
 	if (active_count > k_most_counted_parts)
 		active_count = k_most_counted_parts;
 	if (voiced_count > k_most_counted_parts)
 		voiced_count = k_most_counted_parts;
-	// Voiced parts move the level of speech: up at once, down slowly and only behind the third in a row
+	// Voiced parts move the level of speech: up at once, down slowly and only from the fourth in a row on
 	if (type == k_class_voiced)
 	{
 		voiced_count++;
@@ -676,8 +682,8 @@ void part_classify(s_wmav_pitch_analysis *analysis, s_wmav_part *sub)
 	analysis->last_energy = last_energy;
 }
 
-// Tells how far the larger of two pitches is from the nearest multiple of the smaller one, as a share; 0 is an exact
-// multiple.
+// Tells how far the longer of two pitch lags is from the nearest multiple of the shorter one, as a share of the larger of
+// those two values; 0 is an exact multiple.
 // @retail 0x33f1f3
 float pitch_multiple_error(float a, float b)
 {
@@ -797,7 +803,8 @@ void part_analysis_init(s_wmav_part *part, s_wmav_pitch_analysis *analysis, dwor
 
 // Allocates the buffers of the pitch analysis and sets its start values. A frame has `samples` samples and `parts` parts; the
 // low-pass filtered input keeps `filtered_count` samples. After k_wmav_no_memory pitch_analysis_free frees what was
-// allocated.
+// allocated; for that the caller has to clear the record first, since an early failure leaves the last three pointers as
+// they were.
 // @retail 0x33f453
 HRESULT pitch_analysis_init(s_wmav_pitch_analysis *analysis, dword samples_per_second, word samples, word parts, int mode, int filtered_count, dword step, short max_lag)
 {
@@ -831,7 +838,7 @@ HRESULT pitch_analysis_init(s_wmav_pitch_analysis *analysis, dword samples_per_s
 	analysis->energy_index = 0;
 	analysis->speech_level = 60.0f;
 	analysis->noise_level = 30.0f;
-	// Three more for the zeros behind the samples, see pitch_find_candidates
+	// Three more for the zeros after the samples, see pitch_find_candidates
 	analysis->decimated = speech_allocate(filtered_count * sizeof(float) / step + 3 * sizeof(float));
 	if (analysis->decimated == 0)
 		return k_wmav_no_memory;

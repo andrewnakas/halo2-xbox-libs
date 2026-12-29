@@ -91,8 +91,8 @@ void c_mail_mode::shut_down()
 	}
 }
 
-// Does what process_frame has queued: encodes frames, finishes mails, and tells the title about mails that have ended. If a talker was
-// unregistered meanwhile, _mail_work_stopped gives the title k_not_used as the port.
+// Does the queued work: encodes frames, finishes mails, and tells the title about mails that have ended. process_frame has queued it, or
+// stop_mail or remove_talker. If a talker was unregistered meanwhile, _mail_work_stopped gives the title k_not_used as the port.
 // @retail 0x33426e
 void c_mail_mode::do_work()
 {
@@ -211,7 +211,8 @@ void c_mail_mode::queue_recording_end(c_local_talker *talker)
 	}
 }
 
-// Opens the mode with its sound. An error of a step is returned after everything was freed; g_opens_headphones stays set.
+// Opens the mode with its sound. An error of a step is returned after everything was freed; if it comes from the sound,
+// g_opens_headphones stays set.
 // @retail 0x33442a
 HRESULT c_mail_mode::open()
 {
@@ -229,7 +230,8 @@ HRESULT c_mail_mode::open()
 	return result;
 }
 
-// Queues a frame for encoding, or ends the mail if it has reached its duration.
+// Queues a frame for encoding, or ends the mail if it has reached its duration. If the queue is full the frame is dropped, but it
+// counts for the duration.
 // @retail 0x334476
 void c_mail_mode::queue_frame(c_local_talker *talker)
 {
@@ -250,7 +252,8 @@ void c_mail_mode::queue_frame(c_local_talker *talker)
 }
 
 // Queues what is to be done when the title ends a mail. If the talker records, the title is told that the mail was stopped,
-// and then the recording is finished; else the title hears that a played mail has ended, whether there was one or not.
+// and then the recording is finished; else the title hears that a played mail has ended, whether there was one or not. The
+// two steps of a recording are two entries: if the queue has room for one only, the recording is never finished.
 // @retail 0x3344bc
 void c_mail_mode::queue_stop(c_local_talker *talker)
 {
@@ -288,8 +291,8 @@ void c_mail_mode::remove_talker(c_local_talker *talker)
 	c_mode::remove_talker(talker);
 }
 
-// Ends recording and playing at a port. With `notify` do_work finishes a recording and tells the title; without it the caller
-// must do that with c_local_talker::finish_mail. Returns 0.
+// Ends recording and playing at a port. With `notify` do_work finishes a recording and tells the title, if the queue has room;
+// without it the caller must finish a recording with c_local_talker::finish_mail. Returns 0.
 // @retail 0x334563
 HRESULT c_mail_mode::stop_mail(c_local_talker *talker, BOOL notify)
 {
@@ -303,7 +306,8 @@ HRESULT c_mail_mode::stop_mail(c_local_talker *talker, BOOL notify)
 	return result;
 }
 
-// Takes a frame of all who record, and looks which mails have been played to their end.
+// Takes the next frame of all talkers in the mode and queues those that belong to a recording; then looks which mails have been
+// played to their end.
 // @retail 0x3345b5
 void c_mail_mode::process_frame()
 {

@@ -1,4 +1,4 @@
-// Chat codec: windows, factors for the samples that are transformed: large in the middle, small at both ends.
+// Chat codec: windows. A window is a row of factors for the samples that are transformed: large in the middle, small at both ends.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
@@ -21,9 +21,9 @@ void window_symmetric(const float *in, const float *window, float *out, int coun
 		*out = *in * *window;
 }
 
-// Multiplies samples by the window a - b cos(2 pi i / (count - 1)), from both ends at once. The cosines are not looked up:
-// the next term b cos(..) is always the last one times twice the first cosine, less the one before; three variables take
-// turns for that.
+// Multiplies samples, at least four, by the window a - b cos(2 pi i / (count - 1)), from both ends at once. The cosines are not
+// looked up: the next term b cos(..) is always the last one times twice the first cosine, less the one before; three
+// variables take turns for that.
 // @retail 0x349a10
 void window_cosine(float *samples, int count, float a, float b)
 {

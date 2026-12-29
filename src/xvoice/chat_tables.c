@@ -1,4 +1,4 @@
-// Chat codec: the search for the nearest entry of a table, single values or pairs, and reading an entry.
+// Chat codec: finds the nearest entry of a table, of single values or of pairs, and reads an entry.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
@@ -25,7 +25,7 @@ int table_find_nearest(float value, const float *table, int count)
 	return best;
 }
 
-// Returns the value at a place; the first one if the place is behind the end.
+// Returns the value at a place; the first one if the place is past the end.
 // @retail 0x34b7c0
 float table_get(const float *table, int count, int index)
 {
@@ -62,7 +62,7 @@ int pair_find_nearest(const float *values, const float *table, int count)
 	return index;
 }
 
-// Gives out the pair at a place; the first one if the place is behind the end.
+// Gives out the pair at a place; the first one if the place is past the end.
 // @retail 0x352540
 void pair_get(dword code, const float *table, dword count, float *values)
 {

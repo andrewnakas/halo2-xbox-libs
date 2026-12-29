@@ -1,6 +1,6 @@
-// Sums, products, copies and convolutions of vectors: one small thing in each function. Some stand here twice under two names
-// (convolve_start and speech_convolve, float_muladd and speech_muladd, float_dot_product and speech_dot_product); the callers
-// use both.
+// Sums, products, copies and convolutions of vectors: one small thing in each function, and at the end the step from one seed of
+// the noise to the next. Some stand here twice under two names (convolve_start and speech_convolve, float_muladd and
+// speech_muladd, float_dot_product and speech_dot_product); the callers use both.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -8,13 +8,13 @@ double fabs(double);
 void *memcpy(void *, const void *, unsigned int);
 #pragma intrinsic(memcpy, fabs)
 
-
 int cpu_has_sse(void);
 float float_dot_product(const float *a, const float *b, word count);
 
 // Gives the first `count` samples of the convolution of `a` with `b`, the output of the filter `b` for the input `a`; the C
-// code at the end shows it best. The code for SSE needs a count that is a multiple of 4 and at least 8, and computes the
-// first four sums of each block with the processor's stack of floats.
+// code at the end shows it best. The code for SSE needs a count that is a multiple of 4 and at least 8, and makes four sums at a
+// time (`block`): the products with the last four values of `a` that they need come from the processor's stack of floats, those
+// with each earlier value of `a` are added to all four at once (`next`).
 // @retail 0x342263
 void convolve_start(float *to, const float *a, const float *b, short count)
 {
@@ -169,8 +169,7 @@ float float_max_signed(const float *values, short count, short *index)
 	return most;
 }
 
-// Finds the largest value and its place, the last one of equals. There must be at least one value, else this is
-// float_max_signed.
+// Does the same as float_max_signed, but there must be at least one value: it is read in any case.
 // @retail 0x342413
 float float_max(const float *values, short count, short *index)
 {

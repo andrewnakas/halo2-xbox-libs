@@ -1,4 +1,5 @@
-// Chat codec: the filter of linear prediction: from an envelope, from and to reflection coefficients, and its cepstrum.
+// Chat codec: the filter of linear prediction: from an envelope (envelope_to_filter, in the encoder), from and to reflection coefficients,
+// and its cepstrum, from which the decoder makes the envelope again.
 // @symbol __CIasin 0x373014
 // @flags /O2 /QIf
 #include "chat_codec.h"
@@ -6,8 +7,9 @@
 double asin(double);
 double sin(double);
 
-// Finds the filter of linear prediction for an envelope given as binary logarithms. `gain` gets the binary logarithm of its
-// gain. `envelope` is warped by it, see spectrum_warp.
+// Finds the filter of linear prediction, `order` + 1 coefficients, for an envelope of 256 energies given as binary logarithms.
+// `gain` gets the binary logarithm of its gain. The envelope is changed: spectrum_warp works on it in place. The inverse
+// transform of the energies at every fourth place is the autocorrelation, and that gives the filter.
 // @retail 0x34a340
 void envelope_to_filter(float *envelope, int order, float *gain, float *coefficients, float *reflections)
 {
@@ -16,21 +18,22 @@ void envelope_to_filter(float *envelope, int order, float *gain, float *coeffici
 	int i, k;
 
 	spectrum_warp(envelope, envelope);
-	for (i = 0, k = 0; i < 256; i += 4, k += 2)
+	for (i = 0, k = 0; i < k_spectrum_size; i += 4, k += 2)
 	{
 		spectrum[k] = exp2_fast(envelope[i]);
 		spectrum[k + 1] = 0.0f;
 	}
-	spectrum[128] = exp2_fast(envelope[255]);
+	spectrum[128] = exp2_fast(envelope[k_spectrum_size - 1]);
 	spectrum[129] = 0.0f;
 	fft_inverse(spectrum, 7, k_fft_divide_inverse);
-	vector_scale(spectrum + 1, order, 0.999998987f, spectrum + 1);
+	vector_scale(spectrum + 1, order, 0.999998987f, spectrum + 1);     // as if a trace of noise were added: the filter stays stable
 	filter_from_correlation(spectrum, order, coefficients, reflections, &error);
 	*gain = log2_fast(error) * 0.5f;
 }
 
 // Finds a prediction filter and its reflection coefficients from the autocorrelation, by the method of Levinson and Durbin:
-// from the filter of each order that of the next one. `error` gets what is left of the energy.
+// from the filter of each order that of the next one. `coefficients` gets `order` + 1 values, the first one 1, and
+// `reflections` `order` values; `order` is at most 18. `error` gets what is left of the energy.
 // @retail 0x357ab0
 void filter_from_correlation(const float *correlation, int order, float *coefficients, float *reflections, float *error)
 {
@@ -78,9 +81,9 @@ void filter_from_correlation(const float *correlation, int order, float *coeffic
 }
 
 // Makes a prediction filter from its reflection coefficients, the last step of filter_from_correlation alone. `filter` gets
-// `order` + 1 values, the first one 1.
+// `order` + 1 values, the first one 1; `order` is at most 18.
 // @retail 0x358a20
-void filter_from_reflections(const float *reflection, float *filter, int order)
+void filter_from_reflections(const float *reflections, float *filter, int order)
 {
 	float work[19];
 	float *before, *swap;
@@ -100,7 +103,7 @@ void filter_from_reflections(const float *reflection, float *filter, int order)
 		swap = filter;
 		filter = before;
 		before = swap;
-		k = reflection[i];
+		k = reflections[i];
 		filter[i + 1] = -k;
 		for (j = 1, n = i; j <= i; j++, n--)
 			filter[j] = before[j] - k * before[n];

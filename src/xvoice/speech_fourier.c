@@ -88,7 +88,8 @@ void fourier_transform_complex(float *a, float *b, int log_count, int inverse)
 
 // Transforms 1 << log_count real samples into the lower half of their spectrum: pairs of a real and an imaginary part, from
 // frequency 0 to half the sample rate. That is two floats more than there are samples, so `data` must have room for them.
-// k_wmav_bad_argument for more than 1024 samples or a single one.
+// k_wmav_bad_argument for more than 1024 samples or a single one; but as in the original the number of samples is a word when it
+// is tested, so a log_count of 16 or more gets through and divides by 0. The only caller has 7.
 // @retail 0x33ddd6
 HRESULT fourier_transform_real(float *data, word log_count)
 {

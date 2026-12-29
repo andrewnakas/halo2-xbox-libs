@@ -87,7 +87,8 @@ void c_remote_talker::get_stream_packet(s_media_packet *out, DWORD number)
 	memset(out->buffer, 0, k_stream_packet_size);
 }
 
-// Takes the next packet from the queue. packet_size is 0 afterward if none is due or if it is missing.
+// Takes the next packet from the queue. For one missing packet the queue gives the last one a second time. packet_size is 0
+// afterward if none is due, or if it is missing and that was done already.
 // @retail 0x3358a5
 void c_remote_talker::fetch_packet()
 {
@@ -165,7 +166,7 @@ DWORD c_remote_talker::get_first_priority()
 // Sets the priority for a port, or for the speakers with port 4; the lower the number, the more important. k_priority_mute
 // makes the talker silent there, any other number makes a silent one heard again. Returns the error of the sound library, or
 // E_FAIL for a wrong port; as in the original the interrupt level stays raised after an E_FAIL for the port. Ports 5 to 7
-// count as wrong only as long as the speakers have few mix bins; else the number is written behind `priorities`, over `pairs`
+// count as wrong only as long as the speakers have few mix bins; else the number is written after `priorities`, over `pairs`
 // or `mixbins`.
 // @retail 0x3359ea
 HRESULT c_remote_talker::set_playback_priority(DWORD port, DWORD priority)
@@ -247,7 +248,8 @@ done:
 	return result;
 }
 
-// Makes the talker silent in the headphone of a port, until unmute_port; `pairs` keeps the volume.
+// Makes the talker silent in the headphone of a port, until unmute_port; `pairs` keeps the volume. As in the original all other
+// headphones get their volume from `pairs`, so one that was made silent before is heard again.
 // @retail 0x335b34
 void c_remote_talker::mute_port(DWORD port)
 {
@@ -280,7 +282,7 @@ void c_remote_talker::unmute_port(DWORD port)
 	KfLowerIrql(irql);
 }
 
-// Waits until the stream has stopped and starts it with two packets of silence.
+// Waits until the stream has stopped and starts it with two packets of silence, or as many of them as it takes.
 // @retail 0x335bd6
 void c_remote_talker::start_stream()
 {
@@ -551,7 +553,7 @@ done:
 }
 
 // Makes what the mail mode needs. An error of a step is returned after everything was freed. `packet` is not needed in this
-// mode; only `reset` clears it.
+// mode; it is only cleared, here and by `reset`.
 // @retail 0x336116
 HRESULT c_remote_talker::prepare_mail(_DSMIXBINS *in)
 {

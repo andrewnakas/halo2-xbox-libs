@@ -22,7 +22,7 @@ double cosine(double value);
 HRESULT lsf_quantize(short samples_per_second, word order, word *widths, word *indices, word frames, float **lsfs, float **out,
 	float **lpcs, float **filters, float *previous);
 
-extern const float g_lsf_means[4][16];  // line spectral frequencies to start from
+extern const float g_lsf_means[4][16];  // mean line spectral frequencies, a row for each sample rate from 8000 to 22050 Hz
 extern const float g_cosines_10[k_steps_10][5];  // cosines for order 10
 extern const float g_cosines_16[k_steps_16][8];  // for order 16
 
@@ -37,8 +37,8 @@ void lsf_interpolate(float *out, const float *from, const float *to, float weigh
 }
 
 // Keeps line spectral frequencies in order and apart, so that the filter is stable. The first one is at least 0.00075 of the
-// sample rate, each next one at least 1/160 above the one before, and the last one at most 0.49925. That last limit comes
-// after the distances, so it may break them and the order; then they are only sorted.
+// sample rate and each next one at least 1/160 above the one before; then the last one is limited to 0.49925. That may break
+// the distance and the order; then they are only sorted, so another one that lay above the limit may be the last.
 // @retail 0x3432e8
 void lsf_stabilize(float *lsf, dword samples_per_second, word count)
 {
@@ -100,8 +100,9 @@ static void lsf_expand_polynomial(const float *cosines, float *coefficients, int
 	}
 }
 
-// Turns line spectral frequencies into a prediction filter. The first, third and so on give one polynomial, the others the
-// second one; the filter is half of their sum. Does nothing for an odd order.
+// Turns line spectral frequencies into a prediction filter of `order` coefficients, 10 or 16 in this codec; for an odd order it
+// does nothing. The first, third and so on give one polynomial, the others the second one; the first is multiplied by 1 + z, the
+// second by 1 - z, and the filter is half of their sum.
 // @retail 0x343441
 void lsf_to_lpc(const float *lsf, float *filter, int order)
 {
@@ -119,6 +120,7 @@ void lsf_to_lpc(const float *lsf, float *filter, int order)
 		}
 		lsf_expand_polynomial(even, sum, half);
 		lsf_expand_polynomial(odd, difference, half);
+		// times 1 + z and 1 - z; the two arrays serve again for the results
 		even[0] = sum[0] + 1.0f;
 		odd[0] = difference[0] - 1.0f;
 		for (i = 1; i < half; i++)
@@ -169,27 +171,28 @@ float chebyshev_value(float x, const float *polynomial, int order)
 }
 
 // Finds the root between the last two steps in lpc_to_lsf: where a straight line between the two values crosses 0, and then, if the value
-// there is not 0 yet, the same once more between that place and the end on the other side. `angle` becomes the root.
+// there (`reference`, for the moment) is more than 0.00001 from 0, the same once more between that place and the end on the other side.
+// `angle` becomes the root.
 #define FIND_ROOT(order) \
-	value_magnitude = (float)fabs(value); \
-	first_magnitude = (float)fabs(first); \
-	distance_back = step * value_magnitude / (first_magnitude + value_magnitude); \
+	here_magnitude = (float)fabs(here); \
+	before_magnitude = (float)fabs(before); \
+	distance_back = step * here_magnitude / (before_magnitude + here_magnitude); \
 	interval_end = (i - 1) * step; \
 	angle = interval_end - distance_back; \
-	last = chebyshev_value((float)cos(angle), polynomial, order); \
-	if (fabs(last) > 0.00001f) \
+	reference = chebyshev_value((float)cos(angle), polynomial, order); \
+	if (fabs(reference) > 0.00001f) \
 	{ \
-		if (last * first > 0.0f) \
+		if (reference * before > 0.0f) \
 		{ \
-			first = last; \
-			middle_magnitude = (float)fabs(last); \
-			angle = interval_end - ((value_magnitude * distance_back) / (middle_magnitude + value_magnitude)); \
+			before = reference; \
+			middle_magnitude = (float)fabs(reference); \
+			angle = interval_end - ((here_magnitude * distance_back) / (middle_magnitude + here_magnitude)); \
 		} \
 		else \
 		{ \
-			value = last; \
-			middle_magnitude = (float)fabs(last); \
-			angle = (((step - distance_back) * first_magnitude) / (middle_magnitude + first_magnitude)) + (i - 2) * step; \
+			here = reference; \
+			middle_magnitude = (float)fabs(reference); \
+			angle = (((step - distance_back) * before_magnitude) / (middle_magnitude + before_magnitude)) + (i - 2) * step; \
 		} \
 	}
 
@@ -202,8 +205,8 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 {
 	float difference[8];
 	float sum[8];
-	float step, first, last, value;
-	float distance_back, interval_end, angle, first_magnitude, value_magnitude, middle_magnitude;
+	float step, before, reference, here;
+	float distance_back, interval_end, angle, before_magnitude, here_magnitude, middle_magnitude;
 	float *polynomial;
 	int steps, found, half;
 	int i;
@@ -229,12 +232,13 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 	polynomial = sum;
 	distance_back = k_pi;
 	step = distance_back / steps;
-	// 2. Step by step from angle 0 to pi. `first` is the value at the last step, `value` at this one, `last` the one whose sign counts. A
-	// change of sign means a root in between; the next root belongs to the other polynomial. Each step has a row of the table: the cosines of
-	// the angle's multiples, 5 floats (20 bytes) for order 10 and 8 (32 bytes, a shift by 5) for order 16.
+	// 2. Step by step from angle 0 to pi. `before` is the value at the last step, `here` at this one, `reference` the one where the search for
+	// this root began: if the sign of `here` differs from it, the root lies between the last two steps. The next root belongs to the other
+	// polynomial, whose search begins at the last step. Each step has a row of the table: the cosines of the angle's multiples, 5 floats (20
+	// bytes) for order 10 and 8 (32 bytes, a shift by 5) for order 16.
 	if (order == 10)
 	{
-		last = first = chebyshev_value(1.0f, polynomial, order);
+		reference = before = chebyshev_value(1.0f, polynomial, order);
 		for (i = 1; i < steps;)
 		{
 			__asm
@@ -262,10 +266,10 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 				fmul dword ptr [edi + 12]
 				faddp st(1), st
 				fadd dword ptr [edi + 16]
-				fstp value
+				fstp here
 			}
-			if (last * value > 0.0f)
-				first = value;
+			if (reference * here > 0.0f)
+				before = here;
 			else
 			{
 				FIND_ROOT(10)
@@ -296,15 +300,15 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 					fmul dword ptr [edi + 12]
 					faddp st(1), st
 					fadd dword ptr [edi + 16]
-					fst last
-					fstp first
+					fst reference
+					fstp before
 				}
 			}
 		}
 	}
 	else
 	{
-		last = first = chebyshev_value(1.0f, polynomial, order);
+		reference = before = chebyshev_value(1.0f, polynomial, order);
 		for (i = 1; i < steps;)
 		{
 			__asm
@@ -340,10 +344,10 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 				fmul dword ptr [edi + 24]
 				faddp st(1), st
 				fadd dword ptr [edi + 28]
-				fstp value
+				fstp here
 			}
-			if (last * value > 0.0f)
-				first = value;
+			if (reference * here > 0.0f)
+				before = here;
 			else
 			{
 				FIND_ROOT(order)
@@ -382,8 +386,8 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 					fmul dword ptr [edi + 24]
 					faddp st(1), st
 					fadd dword ptr [edi + 28]
-					fst last
-					fstp first
+					fst reference
+					fstp before
 				}
 			}
 		}
@@ -402,75 +406,59 @@ int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 	return 0;
 }
 
+// Leaves the function with an error if the encoder has another order or other tables than belong to its sample rate. `row` becomes the row of
+// g_lsf_means for this rate.
+#define CHECK_LSF_TABLES \
+	switch (encoder->samples_per_second) \
+	{ \
+	case 8000: \
+		kind = 0; \
+		order = 10; \
+		row = 0; \
+		break; \
+	case 11025: \
+		kind = 1; \
+		order = 10; \
+		row = 1; \
+		break; \
+	case 16000: \
+		kind = 0; \
+		order = 16; \
+		row = 2; \
+		break; \
+	case 22050: \
+		kind = 1; \
+		order = 16; \
+		row = 3; \
+		break; \
+	default: \
+		return k_wmav_bad_format; \
+	} \
+	if (kind != encoder->mean_kind || kind != encoder->prediction_kind || order != encoder->order) \
+		return k_wmav_fail;
+
 // Codes the line spectral frequencies of a superframe and makes the filters that the decoder will have. k_wmav_bad_format for
-// an unknown sample rate, k_wmav_fail if the format wants tables that do not exist, else the result of lsf_quantize.
+// an unknown sample rate, k_wmav_fail if the encoder has another order or other tables than belong to its rate, else the result
+// of lsf_quantize.
 // @retail 0x343748
 HRESULT encoder_quantize_lsf(s_wmav_encoder *encoder)
 {
 	word kind, order;
+	int row;                  // not used here
 
-	switch (encoder->samples_per_second)
-	{
-	case 8000:
-		kind = 0;
-		order = 10;
-		break;
-	case 11025:
-		kind = 1;
-		order = 10;
-		break;
-	case 16000:
-		kind = 0;
-		order = 16;
-		break;
-	case 22050:
-		kind = 1;
-		order = 16;
-		break;
-	default:
-		return k_wmav_bad_format;
-	}
-	if (kind != encoder->mean_kind || kind != encoder->prediction_kind || order != encoder->order)
-		return k_wmav_fail;
+	CHECK_LSF_TABLES
 	return lsf_quantize((short)encoder->samples_per_second, encoder->order, encoder->lsf_widths, encoder->lsf_indices, encoder->superframe_frames,
 		encoder->lsfs, encoder->quantized_lsfs, encoder->filters, encoder->quantized_filters, encoder->last_quantized_lsf);
 }
 
-// Forgets the line spectral frequencies of the superframe before: the mean stands in for them. k_wmav_bad_format for an
-// unknown sample rate, k_wmav_fail if the format wants tables that do not exist.
+// Forgets the line spectral frequencies of the superframe before: the mean stands in for them. Errors as in encoder_quantize_lsf.
 // @retail 0x3437f1
 HRESULT encoder_reset_last_lsf(s_wmav_encoder *encoder)
 {
 	word kind, order;
 	int row;
 
-	switch (encoder->samples_per_second)
-	{
-	case 8000:
-		kind = 0;
-		order = 10;
-		row = 0;
-		break;
-	case 11025:
-		kind = 1;
-		order = 10;
-		row = 1;
-		break;
-	case 16000:
-		kind = 0;
-		order = 16;
-		row = 2;
-		break;
-	case 22050:
-		kind = 1;
-		order = 16;
-		row = 3;
-		break;
-	default:
-		return k_wmav_bad_format;
-	}
-	if (kind != encoder->mean_kind || kind != encoder->prediction_kind || order != encoder->order)
-		return k_wmav_fail;
+	CHECK_LSF_TABLES
 	memcpy(encoder->last_quantized_lsf, g_lsf_means[row], encoder->order * sizeof(float));
 	return k_wmav_ok;
 }

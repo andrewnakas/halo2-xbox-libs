@@ -7,7 +7,6 @@ double log10(double);
 void convolve_sparse(float *out, const float *a, const float *b, short count);
 float speech_dot_product(const float *a, const float *b, short count);
 
-
 extern const float g_unvoiced_gain_limits[];        // borders between the gains of the table below
 extern const float g_unvoiced_gains[];
 extern const float g_silence_level_limits[];
@@ -72,7 +71,7 @@ void gain_quantize_unvoiced(float *gain, short *index)
 }
 
 // Codes the gains of the pitch part and of the code vector together: finds the one of 128 pairs that leaves the least of the
-// target. `pitch` is the pitch part behind the filter and `energy` its energy, `impulse` the response of the filter, `code`
+// target. `pitch` is the pitch part after the filter and `energy` its energy, `impulse` the response of the filter, `code`
 // the code vector in front of it, `scale` the predicted gain of the code vector.
 // It gives both gains, the index for the packet, how much of the target's energy they take away (`match`), and the factor
 // from which the next gains are predicted.

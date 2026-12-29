@@ -95,7 +95,8 @@ float log2_fast(float value)
 }
 
 // 2 to the power of `value`, the reverse of log2_fast. As in the original it is wrong for a negative number that is not
-// whole: the number is cut off toward 0, and the rest is taken for a positive one. -0.25 gives 1.5.
+// whole: the number is cut off toward 0 for the exponent, and of 1 plus the rest only the fraction bits are used, which is
+// right only if the rest is not negative. -0.25 gives 1.5, and -0.75 gives 1.
 // @retail 0x357a60
 float exp2_fast(float value)
 {

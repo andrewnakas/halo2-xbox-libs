@@ -17,6 +17,11 @@
 	decoder->functions.start_superframe = 0; \
 	decoder->functions.free = 0;
 
+// Fills in line spectral frequencies that are evenly spaced, those of a flat spectrum. The unit is the sample rate, so they lie below 0.5.
+#define FILL_EVEN_LSF(to) \
+	for (i = 0; i < decoder->order; i++) \
+		to[i] = (float)(i + 1) / (float)(decoder->order * 2 + 2);
+
 // Allocates a buffer of the decoder; without memory the function ends.
 #define ALLOCATE(buffer, size) \
 	decoder->buffer = speech_allocate(size); \
@@ -43,7 +48,7 @@ void *memset(void *, int, unsigned int);
 
 HRESULT decoder_read_mode_tree(s_wmav_decoder *decoder, s_wmav_format *format);
 void float_clear(float *values, word count);
-int bits_for_count(int value);
+word bits_for_count(dword value);
 short decoder_mode_bits(s_wmav_decoder *decoder, int mode);
 HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format);
 void __stdcall speech_decoder_delete(s_wmav_decoder *decoder);
@@ -106,8 +111,8 @@ HRESULT __stdcall speech_decoder_init(s_wmav_decoder *decoder, s_wmav_format *fo
 		return k_wmav_bad_argument;
 	if (format->tag == k_wmav_tag)
 	{
-		format->frame_samples = 160;
-		format->superframe_frames = 3;
+		format->frame_samples = k_most_frame_samples;                 // as in all formats
+		format->superframe_frames = k_most_superframe_frames;
 		if ((format->flags & k_wmav_flag_field_30) == 0)
 			format->field_30 = 16;
 		flag_20 = (format->flags >> k_wmav_20_bit) & 1;
@@ -141,7 +146,8 @@ HRESULT __stdcall speech_decoder_init(s_wmav_decoder *decoder, s_wmav_format *fo
 
 // Gives a decoder its format, buffers and start values. k_wmav_fail for a null pointer or if it was done before (`ready`),
 // k_wmav_bad_format if the lengths of the mode codes make no sense, k_wmav_no_memory if a buffer cannot be allocated. After
-// an error speech_decoder_delete frees what was allocated.
+// an error speech_decoder_delete frees what was allocated. As in the original `ready` is set before the last buffer is
+// allocated; if that one fails, a second try fails too.
 // @retail 0x33ac36
 HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 {
@@ -230,15 +236,14 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->unused_packet_size = decoder->packet_size;
 	decoder->packet_number_width = 4;
 	decoder->joint_lsf_width = 1;
-	decoder->music_length_width = (word)bits_for_count(decoder->music_frame_samples * 2 / 32);
+	decoder->music_length_width = (word)bits_for_count(decoder->music_frame_samples * 2 / k_music_length_unit);
 	decoder->field_1c = 0;
 	decoder->field_20 = 0;
 	decoder->field_24 = 0;
 	decoder->packet_number = 0;
 	decoder->state = k_decoder_new;
 	decoder->skip_bits = 0;
-	// 3. A list of line spectral frequencies for each frame. The ones in front of the first frame are evenly spaced, a flat spectrum; the
-	// unit is the sample rate, so they lie below 0.5
+	// 3. A list of line spectral frequencies for each frame, and the ones in front of the first frame
 	ALLOCATE(unused_filters, decoder->superframe_frames * sizeof(float *))
 	for (i = 0; i < decoder->superframe_frames; i++)
 		decoder->unused_filters[i] = 0;
@@ -253,8 +258,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	{
 		ALLOCATE(lsfs[i], decoder->order * sizeof(float))
 	}
-	for (i = 0; i < decoder->order; i++)
-		decoder->last_superframe_lsf[i] = (float)(i + 1) / (float)(decoder->order * 2 + 2);
+	FILL_EVEN_LSF(decoder->last_superframe_lsf)
 	// 4. The old excitation and the other memories. Then the lags: their limits and how their codes are spread, as in search_code_frame
 	decoder->max_lag = (int)((float)(decoder->samples_per_second * k_longest_lag_seconds) + 0.2f);
 	decoder->min_lag = (int)((float)(decoder->samples_per_second * k_shortest_lag_seconds) + 0.2f);
@@ -267,8 +271,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	float_clear(decoder->output_history, decoder->order);
 	for (count = 0; count < k_post_filter_state; count++)
 		decoder->post_filter[count] = 0;
-	for (i = 0; i < decoder->order; i++)
-		decoder->last_lsf[i] = (float)(i + 1) / (float)(decoder->order * 2 + 2);
+	FILL_EVEN_LSF(decoder->last_lsf)
 	for (i = 0; i < k_gain_factors; i++)
 		decoder->gain_factors[i] = 1.0f;
 	lag_range_128th = (float)((decoder->max_lag - decoder->min_lag) * (1.0 / 128.0));
@@ -395,8 +398,7 @@ void speech_decoder_reset_state(s_wmav_decoder *decoder)
 	decoder->superframes = 0;
 	decoder->old_superframes = 0;
 	decoder->superframe_bits = 0;
-	for (i = 0; i < decoder->order; i++)
-		decoder->last_superframe_lsf[i] = (float)(i + 1) / (float)(decoder->order * 2 + 2);
+	FILL_EVEN_LSF(decoder->last_superframe_lsf)
 	decoder->seed = 0;
 	float_clear(decoder->excitation_history, (word)decoder->history_samples);
 	decoder->last_type = k_class_unvoiced;

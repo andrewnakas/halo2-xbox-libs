@@ -25,33 +25,28 @@ extern int g_fft_users;
 	if (need > size) \
 		size = need;
 
-// Transforms 2^`order` real values in place, `order` 6 to 9. The result is one complex value more than half as many, so
-// `data` must have room for two values more.
+// Transforms `data` of 2^`order` = `size` values with one of the tables, and copies the result back.
+#define TRANSFORM(function, spec, size) \
+	{ \
+		function(data, out, spec, g_fft_work); \
+		ippsCopy_16sc(out, data, size + 2); \
+	}
+
+// Transforms 2^`order` real values in place, `order` 6 to 9; with another order nothing happens. The result is one complex value
+// more than half as many, so `data` must have room for two values more.
 // @retail 0x3481c0
 void fft_forward(float *data, int order)
 {
 	float out[1026];
 
 	if (order == 9)
-	{
-		ippsFFTFwd_RToCCS_32f(data, out, g_fft_512, g_fft_work);
-		ippsCopy_16sc(out, data, 512 + 2);
-	}
+		TRANSFORM(ippsFFTFwd_RToCCS_32f, g_fft_512, 512)
 	else if (order == 8)
-	{
-		ippsFFTFwd_RToCCS_32f(data, out, g_fft_256, g_fft_work);
-		ippsCopy_16sc(out, data, 256 + 2);
-	}
+		TRANSFORM(ippsFFTFwd_RToCCS_32f, g_fft_256, 256)
 	else if (order == 7)
-	{
-		ippsFFTFwd_RToCCS_32f(data, out, g_fft_128, g_fft_work);
-		ippsCopy_16sc(out, data, 128 + 2);
-	}
+		TRANSFORM(ippsFFTFwd_RToCCS_32f, g_fft_128, 128)
 	else if (order == 6)
-	{
-		ippsFFTFwd_RToCCS_32f(data, out, g_fft_64, g_fft_work);
-		ippsCopy_16sc(out, data, 64 + 2);
-	}
+		TRANSFORM(ippsFFTFwd_RToCCS_32f, g_fft_64, 64)
 }
 
 // Transforms a spectrum of fft_forward back into 2^`order` real values, in place. With k_fft_divide_inverse the result is
@@ -64,48 +59,24 @@ void fft_inverse(float *data, int order, int flag)
 	if (flag == k_fft_divide_inverse)
 	{
 		if (order == 9)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_512, g_fft_work);
-			ippsCopy_16sc(out, data, 512 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_512, 512)
 		else if (order == 8)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_256, g_fft_work);
-			ippsCopy_16sc(out, data, 256 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_256, 256)
 		else if (order == 7)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_128, g_fft_work);
-			ippsCopy_16sc(out, data, 128 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_128, 128)
 		else if (order == 6)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_64, g_fft_work);
-			ippsCopy_16sc(out, data, 64 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_64, 64)
 	}
 	else
 	{
 		if (order == 9)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_512_plain, g_fft_work);
-			ippsCopy_16sc(out, data, 512 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_512_plain, 512)
 		else if (order == 8)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_256_plain, g_fft_work);
-			ippsCopy_16sc(out, data, 256 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_256_plain, 256)
 		else if (order == 7)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_128_plain, g_fft_work);
-			ippsCopy_16sc(out, data, 128 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_128_plain, 128)
 		else if (order == 6)
-		{
-			ippsFFTInv_CCSToR_32f(data, out, g_fft_64_plain, g_fft_work);
-			ippsCopy_16sc(out, data, 64 + 2);
-		}
+			TRANSFORM(ippsFFTInv_CCSToR_32f, g_fft_64_plain, 64)
 	}
 }
 
@@ -178,7 +149,8 @@ void fft_free_tables(void)
 }
 
 // Transforms `count` samples whose middle becomes time 0: the second half stands at the beginning, the first one at the end,
-// and between them all is 0. `out` needs room for 2^`order` + 2 values.
+// and between them all is 0. `out` gets the spectrum as pairs of real and imaginary part, and needs room for 2^`order` + 2
+// values.
 // @retail 0x3497e0
 void fft_centered(const float *in, int count, float *out, int order)
 {
@@ -204,13 +176,13 @@ void pairs_split(const float *in, float *a, float *b, int count)
 
 // Gives the energy at each frequency of a spectrum whose real and imaginary parts are two vectors.
 // @retail 0x357060
-void spectrum_energies(const float *re, const float *im, int count, float *out)
+void spectrum_energies(const float *real, const float *imaginary, int count, float *out)
 {
 	for (; count > 0; count--)
 	{
-		*out++ = *re * *re + *im * *im;
-		re++;
-		im++;
+		*out++ = *real * *real + *imaginary * *imaginary;
+		real++;
+		imaginary++;
 	}
 }
 

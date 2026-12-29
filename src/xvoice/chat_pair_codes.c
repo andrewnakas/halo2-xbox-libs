@@ -1,5 +1,6 @@
-// Chat codec: vector quantization of two values in two stages; the second stage works on what the first left over, turned by the angle
-// that belongs to the first number.
+// Chat codec: a pair of values becomes two numbers (pair_quantize) and comes back (pair_dequantize): vector quantization in two stages.
+// The first number is the place of the nearest pair in a table; the second one is that of the nearest pair in another table for what is left
+// over, turned by an angle that belongs to the first number.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 

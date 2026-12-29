@@ -1,6 +1,6 @@
 // Reads what surrounds the superframes in the stream: the head of a packet (decoder_begin_packet), its time, and the bit that
 // tells whether a superframe is speech or music (decoder_read_superframe_kind). The functions stream_... take the bits out of
-// the packet.
+// the packet. decoder_read_mode_tree reads the codes of the modes from the format, when a decoder is set up.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -30,7 +30,7 @@ HRESULT decoder_restart_music(s_wmav_decoder *decoder)
 // Reads the head of a packet: its number, whether the frames of a superframe share their line spectral frequencies, how many
 // superframes begin in the packet (a count with all bits set goes on in the next count), and how many bits at its start still
 // belong to a superframe before. Then compares the number with the one that must come next (in_sequence).
-// `bit` is the position in the packet and moves behind the head. k_wmav_need_data if the packet is too short; the decoder is
+// `bit` is the position in the packet and moves past the head. k_wmav_need_data if the packet is too short; the decoder is
 // then as before.
 // @retail 0x33a788
 HRESULT decoder_read_packet_header(s_wmav_decoder *decoder, byte *data, int *bit, int size)
@@ -164,8 +164,8 @@ HRESULT stream_fetch_bits(s_wmav_stream *stream, dword *added)
 }
 
 // Moves the stream to a position in the packet, `used`, which counts bits. If it lies within a byte, the rest of that byte is
-// made ready, and `used` moves on to the end of it. k_wmav_fail behind the end of the packet; as in the original, a position
-// within the first byte behind the end still reads that byte.
+// made ready, and `used` moves on to the end of it. k_wmav_fail past the end of the packet; as in the original, a position
+// within the first byte past the end still reads that byte.
 // @retail 0x33aa44
 HRESULT stream_skip_to(s_wmav_stream *stream, dword *used)
 {
@@ -197,7 +197,7 @@ HRESULT stream_skip_to(s_wmav_stream *stream, dword *used)
 // missing in between, the decoder is reset, and the bits of the superframe that cannot be completed are skipped. The packet
 // must already stand in decoder->stream; nothing reads `data` and `size`.
 // k_wmav_fail without `new_packet`, for a head that is cut off, or if more than 32 bits come together; else the result of
-// stream_skip_to.
+// stream_skip_to. As in the original a head that is cut off still adds superframes, as many as began in the packet before.
 // @retail 0x33b3e8
 HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *data, dword size, int new_packet, dword *used)
 {

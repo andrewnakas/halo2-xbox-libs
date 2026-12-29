@@ -1,5 +1,5 @@
-// Chat codec: finds a creaky voice, where the pitch seems to be twice as long as before (creak_detect), and keeps what that
-// needs of the frames before.
+// Chat codec: finds a creaky voice, where every second pulse is weak and the pitch seems to be twice as long as before
+// (creak_detect), and keeps what that needs of the frames before (creak_note_frame).
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
@@ -38,8 +38,9 @@ void creak_note_frame(s_frame_parameters *params, s_creak_detector *state)
 	state->pitch = pitch;
 }
 
-// Compares the cepstrum of a frame with that of the frames before: `level` gets the difference in loudness and `distance` the
-// mean square of that in shape. Then the state gets the new one, with a tenth of the old one if both are alike.
+// Compares the cepstrum of a frame, whose gain and filter are given, with `cepstrum`, that of the frames before: `level` gets the
+// difference in loudness, as a binary logarithm, and `distance` the mean square of the weighted differences in shape. Then
+// `cepstrum` gets the new one, with a tenth of the old one if both are alike.
 // @retail 0x348ba0
 static void creak_compare_spectrum(float *cepstrum, float *distance, const float *coefficients, int order, float gain, float *level)
 {
@@ -50,13 +51,13 @@ static void creak_compare_spectrum(float *cepstrum, float *distance, const float
 	filter_to_cepstrum(gain, coefficients, order, values, k_cepstrum_size);
 	*level = (float)fabs(cepstrum[0] - values[0]);
 	*distance = 0.0f;
-	for (i = 1; i <= 12; i++)
+	for (i = 1; i <= k_cepstrum_size - 1; i++)
 	{
 		values[i] = g_cepstrum_weights[i - 1] * values[i];
 		change = values[i] - cepstrum[i];
 		*distance += change * change;
 	}
-	*distance *= 1.0f / 12.0f;
+	*distance *= 1.0f / (k_cepstrum_size - 1);
 	if (*distance < 0.05f)
 	{
 		for (i = 0; i < k_cepstrum_size; i++)
@@ -102,8 +103,8 @@ short creak_detector_free(s_creak_detector **out)
 }
 
 // Returns 1 if the voice creaks, else 0: after a steady pitch the period seems to be twice as long, but the sound has not
-// changed. Every second pulse is weak then, and the real pitch is the old one. The better the sound agrees, the shorter the
-// pitch must have been steady.
+// changed. Every second pulse is weak then, and the real pitch is the old one. The better the sound agrees, the shorter is the
+// time for which the pitch must have been steady. `coefficients` and `order` are the filter of the frame.
 // @retail 0x348ee0
 int creak_detect(s_frame_parameters *params, s_creak_detector *state, const float *coefficients, int order)
 {

@@ -18,8 +18,8 @@
 	.model flat
 	option scoped
 
-; x, two long: divided by 2 to the power of ecx, a half rounded to the even neighbor; limit_16 comes after it. As in the original, rounding
-; may overflow: half of 7fffffffh becomes negative
+; x, two long: divided by 2 to the power of ecx, which is above 0; a half is rounded to the even neighbor; limit_16 comes after it. As in the
+; original, rounding may overflow: half of 7fffffffh becomes negative; and from an ecx of 32 on only the sign of x - 1 is left, 0 or -1
 divide_rounded macro x, shift, half, one, sum
 	movd shift, ecx
 	pcmpeqd half, half
@@ -351,7 +351,7 @@ _sum_products_complex	endp
 	align 16
 
 ; void sum_products_real_complex(const float *a, const complex *b, int count, complex *sum): the sum of the products of a real and a complex
-; vector. Each real number is doubled to multiply both parts; xmm6 and xmm7 hold two partial sums each
+; vector. Each real number stands twice in its register, to multiply both parts; xmm6 and xmm7 hold two partial sums each
 ; @asm 0x366120
 	public _sum_products_real_complex
 _sum_products_real_complex	proc near

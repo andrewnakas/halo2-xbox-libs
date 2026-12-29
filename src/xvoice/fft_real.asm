@@ -514,8 +514,8 @@ _ippsFFTInitAlloc_R_32f@16	endp
 ; Transforms n real numbers to their spectrum, n/2 + 1 complex numbers.
 ; int __stdcall ippsFFTFwd_RToCCS_32f(const float *from, float *to, const spec *spec, byte *work)
 ; Element k is the sum of from[i] * exp(-2*pi*j*i*k/n), times the factor if the spec has the flag for this direction. `to` may be `from`,
-; with room for n + 2 floats. work: work space at any address, or 0, then it is allocated here; up to n = 8 it is not used.
-; The steps for a longer vector: each even number and the odd one behind it count as one complex number, and these n/2 numbers are
+; with room for n + 2 floats (for n = 1 only 2). work: work space at any address, or 0, then it is allocated here; up to n = 8 it is not used.
+; The steps for a longer vector: each even number and the odd one after it count as one complex number, and these n/2 numbers are
 ; transformed. Up to 512 of them are read through the order table; more are put in order first, then 1024 go through fft_radix4_forward and
 ; longer vectors through fft_forward_long. Then (recombine) the first element gives both real ends of the spectrum, fft_recombine_real makes
 ; all between them, and the last end moves from to[1] to its place.
@@ -784,7 +784,7 @@ _ippsFFTFwd_RToCCS_32f@16	endp
 ; Transforms a spectrum of n/2 + 1 complex numbers back to n real ones.
 ; int __stdcall ippsFFTInv_CCSToR_32f(const float *from, float *to, const spec *spec, byte *work)
 ; Without a factor in either direction they come back n times as large. `to` may be `from`. The imaginary parts of the first and the last
-; number are not read.
+; number are not read. work as in the forward transform: at any address, or 0, then it is allocated here.
 ; Up to n = 8 the spectrum is packed into the result first (re n/2 goes to place 1) and transformed there; the loop copy_8 is never used,
 ; since it wants 14 numbers and more, as in the original.
 ; The steps for a longer vector are those of the forward transform in reverse: both real ends give the first of n/2 complex numbers,
@@ -1098,8 +1098,9 @@ good:
 _ippsFFTGetBufSize_R_32f@8	endp
 	fill 4
 
-; int __stdcall ippsFFTFree_R_32f(spec *spec): releases a description that ippsFFTInitAlloc_R_32f has
-; made; 0, -8 for a null pointer, -17 for something else
+; Releases a description that ippsFFTInitAlloc_R_32f has made, with its tables. 0, -8 for a null pointer, -17 if the first number of the
+; description is not 6.
+; int __stdcall ippsFFTFree_R_32f(spec *spec)
 ; @asm 0x355d38 intel
 	public _ippsFFTFree_R_32f@4
 _ippsFFTFree_R_32f@4	proc near

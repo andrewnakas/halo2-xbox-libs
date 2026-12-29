@@ -13,7 +13,7 @@ int abs(int);
 
 float speech_dot_product(const float *a, const float *b, short count);
 void float_copy(const float *from, float *to, word count);
-void mean_magnitude(const float *values, float *deviation, word size);
+void mean_magnitude(const float *values, float *mean, word size);
 int cpu_has_sse(void);
 float dot_product(const float *a, const float *b, short count);
 void speech_convolve(float *out, const float *a, const float *b, short count);
@@ -22,7 +22,7 @@ extern const float g_noise[k_noise_values];
 
 // Tells where the noise of a silent part begins in g_noise, from the seed and the number of the part; for the decoder.
 // noise_code_for_silence should compute the same for the encoder. As in the original it does not always: here `number *
-// k_place_factor` is a signed number and overflows if `number` is above 42953, there it is unsigned. Both sides then take
+// k_place_factor` is a signed number and overflows if `number` is above 42953, there it is unsigned. Both sides then can take
 // different noise.
 // @retail 0x351ecc
 short noise_position(word seed, word part, word count)
@@ -50,8 +50,9 @@ void noise_code_for_silence(word seed, short count, float *out, const float *tar
 	*gain = (float)(magnitude * 0.699999988f) / noise_level;
 }
 
-// Finds the piece of the noise, one of 256, that fits the target best behind the filter, and its gain, which is at least 0.7
-// of what would give the piece the energy of the target. `index` gets the number for the packet.
+// Finds the piece of the noise, one of 256, that fits the target best after the filter, and its gain, which is at least 0.7
+// of what would give the piece the energy of the target. `out` gets the piece as it stands in the table and `index` the number
+// for the packet. For SSE `count` must be a multiple of 4.
 // The filtered pieces are found from one another: a piece that begins one value earlier is the last one, moved by a sample,
 // plus the filter's response to the new value.
 // @retail 0x358d9f
@@ -93,6 +94,7 @@ void noise_code_search(const float *target, const float *filter, short count, fl
 				shr ecx, 2
 				xorps xmm6, xmm6
 				xorps xmm7, xmm7
+			// xmm0: the new value of the noise, four times. xmm6 collects the energy of the filtered piece, xmm7 its product with the target
 			next:
 				movups xmm1, [ebx]
 				mulps xmm1, xmm0
@@ -111,6 +113,7 @@ void noise_code_search(const float *target, const float *filter, short count, fl
 				dec ecx
 				addps xmm7, xmm2
 				jne next
+				// each was made as four sums
 				movaps xmm4, xmm6
 				shufps xmm4, xmm4, 14
 				addps xmm6, xmm4

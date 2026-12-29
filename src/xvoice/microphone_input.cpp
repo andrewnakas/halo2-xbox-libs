@@ -46,9 +46,10 @@ byte *c_microphone_input::encode_packet()
 	return encoded.data;
 }
 
-// Encodes the oldest frame of a mail in the ring. `written` gets the bytes that were written to `out`. E_FAIL if the encoder
-// fails. Nobody looks whether a frame waits: if the title is late by more than the ring holds, newer frames have taken the
-// place of the oldest.
+// Encodes the oldest frame of a mail in the ring. `written` gets the bytes that were written to `out`, 0 after an error. E_FAIL
+// if the encoder fails. As in the original `size`, the room in `out`, is not looked at, see c_mail_encoder::encode. Nobody
+// looks whether a frame waits: if the title is late by more than the ring holds, newer frames have taken the place of the
+// oldest.
 // @retail 0x334729
 HRESULT c_microphone_input::encode_mail(byte *out, DWORD size, DWORD *written)
 {

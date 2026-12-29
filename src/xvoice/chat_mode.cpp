@@ -25,7 +25,7 @@ void c_chat_mode::schedule_decoding(c_remote_talker *talker)
 	work_time++;
 }
 
-// Makes what a local talker needs for the chat, see c_local_talker::prepare_chat. E_FAIL if the title wants no packets, else
+// Makes what a local talker needs for the chat, see c_local_talker::prepare_chat. E_FAIL if the title wants no packets;
 // E_OUTOFMEMORY.
 // @retail 0x33353c
 HRESULT c_chat_mode::prepare_talker(c_local_talker *talker)
@@ -318,7 +318,8 @@ void c_chat_mode::move_samples()
 		memcpy(remotes[i]->samples + k_stream_packet_size, remotes[i]->samples, k_stream_packet_size);
 }
 
-// Takes the packets that are due from the queues of all remote talkers. E_FAIL if there is none.
+// Takes the next packet from the queues of all remote talkers, as soon as it is time for one in any of them, whether the packets
+// have come or not. E_FAIL if it is not time yet, or if there are no remote talkers.
 // @retail 0x333a1f
 HRESULT c_chat_mode::fetch_packets()
 {
@@ -522,9 +523,9 @@ void c_chat_mode::remove_talker(c_local_talker *talker)
 	c_mode::remove_talker(talker);
 }
 
-// Finishes the work of the last frame and queues that of this one. The timer begins with it as late as possible: a unit of
-// time is half a millisecond, and all must be done after 19 ms. If no packet of a remote talker is due, the frames decoded
-// last are played once more.
+// Finishes the work of the last frame and queues that of this one. The timer begins with it as late as possible, so that all
+// should be done 19 ms from now; a unit of time is half a millisecond. An entry that run_work leaves is done by the next call or
+// by do_work. If it is not time for a packet of any remote talker, the frames decoded last are played once more.
 // @retail 0x333dcb
 void c_chat_mode::process_frame()
 {

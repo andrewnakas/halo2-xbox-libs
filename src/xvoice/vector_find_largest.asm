@@ -1,6 +1,7 @@
 ; Intel's signal processing library: the largest element of a vector and its index. Output of Intel's C compiler: stack aligned through ebx,
 ; arguments of calls stored to the bottom of the frame or, for functions that take them off, pushed (see fft_real.asm); `fcomi` and `fcmovnbe`, which VC
-; never makes. ippsMinIndx_32f has its public name from retail's symbols, though it looks for the largest, not the smallest element.
+; never makes. ippsMinIndx_32f is the name in the table of functions, though it looks for the largest, not the smallest element; C code calls it
+; vector_find_largest (ipps_lib.h).
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -117,7 +118,7 @@ _ippsMinIndx_32f@16	endp
 ; Returns the largest element; *index gets the place of the first one.
 ; float find_largest_float(const float *vector, int count, int *index)
 ; Single elements up to a multiple of 16 bytes; then blocks of 800h elements, whose largest is found with the SSE unit and looked up only if
-; it beats the one before; a last block of a multiple of 8, which has 1 to 800h elements; and the last 0 to 7 alone.
+; it beats the one before; a last block of 8 to 800h elements, a multiple of 8; and the last 0 to 7 alone.
 ; edi: elements done; esi: index of the largest so far, but in the loop over the blocks their address, while the index waits in saved_best
 ; @asm 0x356ec4 intel
 	public _find_largest_float

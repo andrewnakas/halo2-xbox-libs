@@ -22,11 +22,21 @@
 		*gain = -*gain; \
 	}
 
+// The code of track i, if it and those before it have two pulses each. It ends the loop around it at an error.
+#define CODE_TWO_PULSES \
+	positions[0] = (found[0].positions[i * 2] - i) / k_tracks; \
+	positions[1] = (found[0].positions[i * 2 + 1] - i) / k_tracks; \
+	signs[0] = (short)found[0].signs[i * 2]; \
+	signs[1] = (short)found[0].signs[i * 2 + 1]; \
+	result = pulse_to_code(positions, signs, track_sizes[i], 2, &codes[i]); \
+	if (result != 0) \
+		break;
+
 void float_clear(float *values, short count);
 void pulse_from_code(short code, short track_size, short pulses, short *positions, short *signs);
-int tracks_search(const float *target, const float *impulse, short count, float *code, float *gain, short **tracks, short *track_counts,
+HRESULT tracks_search(const float *target, const float *impulse, short count, float *code, float *gain, short **tracks, short *track_counts,
 	short number, short *pulse_counts, short *keep_counts, s_pulses *candidates);
-int pulse_to_code(short *positions, short *signs, short track_size, int count, short *index);
+HRESULT pulse_to_code(short *positions, short *signs, short track_size, int count, short *index);
 void packet_put_numbers(byte *packet, const void *values, int low, int high, short count);
 
 // Finds the 5, 7 or 10 pulses on five tracks that meet the target best and writes their codes; with 7 the first two tracks
@@ -48,7 +58,8 @@ int pulse_code_search(const float *target, const float *impulse, short pulse_cou
 	int result = 0;
 	short i, j;
 
-	// How many combinations to keep from each track; the value of the last one is not used
+	// How many combinations to keep from each track; the value of the last one is not used. As in the original the first three are set twice:
+	// each case below sets them all
 	kept[0] = 3;
 	kept[1] = 3;
 	kept[2] = 3;
@@ -105,13 +116,7 @@ int pulse_code_search(const float *target, const float *impulse, short pulse_cou
 		SEARCH_TRACKS
 		for (i = 0; i < 2; i++)
 		{
-			positions[0] = (found[0].positions[i * 2] - i) / k_tracks;
-			positions[1] = (found[0].positions[i * 2 + 1] - i) / k_tracks;
-			signs[0] = (short)found[0].signs[i * 2];
-			signs[1] = (short)found[0].signs[i * 2 + 1];
-			result = pulse_to_code(positions, signs, track_sizes[i], 2, &codes[i]);
-			if (result != 0)
-				break;
+			CODE_TWO_PULSES
 		}
 		if (result != 0)
 			return result;
@@ -130,13 +135,7 @@ int pulse_code_search(const float *target, const float *impulse, short pulse_cou
 		SEARCH_TRACKS
 		for (i = 0; i < k_tracks; i++)
 		{
-			positions[0] = (found[0].positions[i * 2] - i) / k_tracks;
-			positions[1] = (found[0].positions[i * 2 + 1] - i) / k_tracks;
-			signs[0] = (short)found[0].signs[i * 2];
-			signs[1] = (short)found[0].signs[i * 2 + 1];
-			result = pulse_to_code(positions, signs, track_sizes[i], 2, &codes[i]);
-			if (result != 0)
-				break;
+			CODE_TWO_PULSES
 		}
 	}
 	if (result != 0)

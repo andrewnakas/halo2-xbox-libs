@@ -50,7 +50,7 @@ first_16_high macro dest, factors, before
 	radix4_step_values dest, dest + 16, 32
 	endm
 
-; the passes behind the first step; finish: label behind them
+; the passes after the first step; finish: label after them
 passes_after_8 macro
 	radix4_pass 64, 2, 0
 	radix4_pass 256, 8, 192

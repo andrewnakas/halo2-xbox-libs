@@ -36,7 +36,7 @@ void lsf_stabilize(float *lsf, int samples_per_second, short count);
 void lsf_to_lpc(const float *lsf, float *filter, int order);
 
 extern const float g_sine[0x401];      // sine, a period in 1024 steps
-extern const float g_lsf_means[4][16];      // mean line spectral frequencies
+extern const float g_lsf_means[4][16];      // mean line spectral frequencies, a row for each sample rate from 8000 to 22050 Hz
 
 // The mixtures of the superframe before with this one: its shares in the first and in the second frame, with their scale and offset
 extern const float g_mixture_scale_22k, g_mixture_offset_22k, g_mixture_scale_16k, g_mixture_offset_16k, g_mixture_scale_11k,
@@ -88,7 +88,8 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 	int i, table_index;
 	float scale = 512.0f;
 
-	// |A|^2 of the prediction filter A at each frequency; sine and cosine are interpolated from the table
+	// |A|^2 of the prediction filter A at each frequency; sine and cosine are interpolated from the table, which has 1024 steps for a period:
+	// 0x400 bytes, a quarter, after the sine stands the cosine. In the second half of the period (0x200) both have the other sign
 	__asm
 	{
 			movsx ebx, order
@@ -225,8 +226,9 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 			sum = sums[i];
 			for (j = 0; j < sizes[stage]; j++)
 			{
-				// The distance: the sum of weight * (sum so far + offset + gain * entry - target)^2. SSE takes four coefficients at a time; for order
-				// 5, 6 and 10 the first 1 or 2 go through the processor's stack of floats, other orders and processors use only that
+				// The distance: the sum of weight * (sum so far + offset + gain * entry - target)^2. SSE takes four coefficients at a time: all of
+				// them if the order is a multiple of 4; for order 5, 6 and 10 the first 1 or 2 go through the processor's stack of floats. Other
+				// orders use only that, and so does a processor without SSE
 				__asm
 				{
 					mov eax, sse
@@ -506,7 +508,8 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 				}
 				entry += order;
 				// Puts the distance into the sorted list of the best eight, with the path that leads to it: worse ones move down by one place. The
-				// first three stages copy only the entries that a path has by then
+				// first three stages copy only the entries that a path has by then. A path is a row of `paths`, 0x10 bytes: ebx + 0x60 is the last
+				// but one, ebx + 0x70 the last, and ebx goes back by a row with each place
 				__asm
 				{
 					fld distance

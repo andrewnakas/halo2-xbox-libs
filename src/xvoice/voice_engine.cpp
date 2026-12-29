@@ -168,8 +168,8 @@ HRESULT CXHVEngine::SubmitIncomingVoicePacket(_XUID xuid, void *data, DWORD size
 	return E_FAIL;
 }
 
-// True while a remote talker speaks, as their last frame told: see c_chat_mode::is_talking. False also for unknown ones and
-// without the chat mode.
+// True while a remote talker speaks: if the engine had a packet of theirs for the last frame and decoded it, see
+// c_chat_mode::is_talking. False also for unknown ones and without the chat mode.
 // @retail 0x33299e
 BOOL CXHVEngine::IsTalking(_XUID xuid)
 {
@@ -335,8 +335,9 @@ HRESULT CXHVEngine::GetSRCInfo(DWORD port, DWORD *size, void **buffer, DWORD *po
 	return 0;
 }
 
-// Begins to record a voice mail, see c_mail_mode::record_mail. E_FAIL if nobody is registered at the port or the mail mode is
-// not enabled.
+// Begins to record a voice mail of at most `duration` ms into `buffer` of `size` bytes, which must have room for the header of
+// 92 bytes; see c_mail_mode::record_mail. E_FAIL if nobody is registered at the port, if the mail mode is not enabled or if the
+// talker is not in it.
 // @retail 0x332ce1
 HRESULT CXHVEngine::VoiceMailRecord(DWORD port, DWORD duration, DWORD size, byte *buffer)
 {
@@ -346,7 +347,9 @@ HRESULT CXHVEngine::VoiceMailRecord(DWORD port, DWORD duration, DWORD size, byte
 	return E_FAIL;
 }
 
-// Begins to play a voice mail, see c_mail_mode::play_mail. Fails as VoiceMailRecord does.
+// Begins to play a voice mail in the headphone or, with `speakers`, in the center speaker, see c_mail_mode::play_mail. `data`
+// must stay until the end. E_FAIL if nobody is registered at the port, if the mail mode is not enabled, or if it is not a mail
+// or another one is still open; E_OUTOFMEMORY, or the error of the sound library.
 // @retail 0x332d1e
 HRESULT CXHVEngine::VoiceMailPlay(DWORD port, DWORD size, const byte *data, BOOL speakers)
 {
@@ -357,7 +360,7 @@ HRESULT CXHVEngine::VoiceMailPlay(DWORD port, DWORD size, const byte *data, BOOL
 }
 
 // Ends recording or playing. The title is told in the next call of DoWork, also if nothing was going on, but not if the work
-// queue is full. Fails as VoiceMailRecord does.
+// queue is full. E_FAIL if nobody is registered at the port or the mail mode is not enabled.
 // @retail 0x332d5b
 HRESULT CXHVEngine::VoiceMailStop(DWORD port)
 {

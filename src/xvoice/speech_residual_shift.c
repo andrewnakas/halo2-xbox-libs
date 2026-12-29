@@ -4,7 +4,7 @@
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
-#define k_most_ahead 10                                   // samples behind a half that its last piece may reach
+#define k_most_ahead 10                                   // samples after a half that its last piece may reach
 #define k_most_piece 90                                   // a half with them
 
 void float_clear(float *values, word count);

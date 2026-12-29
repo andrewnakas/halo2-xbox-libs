@@ -1,10 +1,12 @@
 // Knows the formats of the speech codec: looks rates, mode codes and post filters up in the tables, fills a format in and
-// checks one. speech_encoder_init_format makes a format for the encoder; speech_check_format tests one that comes with a
-// stream.
+// checks one. Begin with speech_encoder_init_format, which makes a format for the encoder; speech_encoder_set_up has it
+// checked by speech_check_format. The decoder does not use this file: speech_decoder_set_up takes a format as it comes.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
-extern const s_wmav_rates g_speech_rates[4];
+#define k_sample_rates 4                                  // that the codec knows
+
+extern const s_wmav_rates g_speech_rates[k_sample_rates];
 extern const s_wmav_postfilter g_speech_post_filters_8k[4], g_speech_post_filters_11k[2], g_speech_post_filters_16k[4], g_speech_post_filters_22k[2];
 extern const s_wmav_mode_tree g_speech_mode_trees_8k[4], g_speech_mode_trees_11k[2], g_speech_mode_trees_16k[4], g_speech_mode_trees_22k[2];
 extern const int g_encoder_mode_costs[][9];
@@ -67,7 +69,7 @@ const s_wmav_rate *speech_find_rate(dword samples_per_second, int channels, dwor
 	const s_wmav_rate *list;
 	word i, count;
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < k_sample_rates; i++)
 	{
 		rates = &g_speech_rates[i];
 		if (rates->samples_per_second == samples_per_second && rates->channels == channels)
@@ -133,7 +135,7 @@ HRESULT speech_check_config(dword *samples_per_second, word *channels, dword *by
 	int mode_ok = 1;
 	word i, j;
 
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < k_sample_rates; i++)
 	{
 		const s_wmav_rates *rates = &g_speech_rates[i];
 
@@ -269,9 +271,9 @@ HRESULT speech_fill_format(s_wmav_format *format, dword samples_per_second, int 
 	return k_wmav_ok;
 }
 
-// Checks a format: k_wmav_ok if speech_fill_format makes the same one for its rate, mode and buffer; only field_24 is not
-// compared. k_wmav_fail for a difference or for values that speech_check_config refuses, k_wmav_bad_format if the tables have
-// no row for it.
+// Checks a format: k_wmav_ok if speech_fill_format makes the same one for its rate, mode and buffer. The tag, field_24, the
+// unknown fields and the highest eight bits of the flags are not looked at. k_wmav_fail for a difference or for values that
+// speech_check_config refuses, k_wmav_bad_format if the tables have no row for it.
 // @retail 0x33d985
 HRESULT speech_check_format(s_wmav_format *format)
 {

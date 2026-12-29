@@ -5,6 +5,8 @@
 double log(double);
 double exp(double);
 
+#define k_pitch_numbers 85.12109375f    // 255 / ln(160 / 8): so many numbers for a factor of e
+
 // The number of a pitch, 0 to 255: 0 is 160 samples, and each step is 1.2 percent shorter. 5.075 is the natural logarithm of 160.
 // @retail 0x348090
 int pitch_quantize(float pitch)
@@ -14,10 +16,10 @@ int pitch_quantize(float pitch)
 	pitch = pitch > k_pitch_minimum ? pitch : k_pitch_minimum;
 	pitch = pitch > k_pitch_maximum ? k_pitch_maximum : pitch;
 	level = (float)(5.075173854827881 - log(pitch));
-	return round_to_int(level * 85.12109375f);
+	return round_to_int(level * k_pitch_numbers);
 }
 
-// The pitch with this number, in samples.
+// The pitch with this number, in samples. 0.01174797 is 1 / k_pitch_numbers.
 // @retail 0x3480f0
 float pitch_dequantize(int code)
 {

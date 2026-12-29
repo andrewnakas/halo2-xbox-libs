@@ -3,11 +3,11 @@
 A list for readers and reviewers of the places in `src/` and `include/` where the source is written the way it is because the compiler
 then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
 all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling),
-and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4, 379d4b, 37c0e9, 382a9f and 38467b, on wmadec at 38a2d3, and on xvoice at 33c400, 357ab0, 34f706 and 369d4b.
+and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4, 379d4b, 37c0e9, 382a9f and 38467b, on wmadec at 38a2d3, and on xvoice at 33c400, 357ab0, 34f706, 369d4b, 33cc20, 359873 and the second one at 356650.
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**112 entries** in groups A to F, which name 132 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
+**115 entries** in groups A to F, which name 134 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -52,7 +52,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fa5e0 `d3d8/push_buffer.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
 - 401690 `d3d8/film.cpp`: `const dword &size = SECTORS(bytes)`. Why: the same cause.
 
-## C. Tests, branches and stores without effect (22)
+## C. Tests, branches and stores without effect (25)
 
 ### Invented, or without any sense as they stand
 
@@ -76,6 +76,9 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 33c400 `xvoice/chat_encoder.c`: `*out = envelope[(short)(i * scale)];` in front of lines that store there again. Plausible. Why: the read is still there in retail (90 rows without it).
 - 357ab0 `xvoice/chat_filter.c`: `j = i + 1;`, which nothing uses. Plausible. Why: decides registers of the loop (22 rows without it).
 - 34f706 `xvoice/speech_epochs.c`: the same two lines for silence and unvoiced and once more as `default`. Plausible. Why: retail has both (3 rows with one of them).
+- 33cc20 `xvoice/chat_concealment.c`: `params = frame`, a second name for the parameter, used in its place throughout. Plausible. Why: decides registers (7 rows without it).
+- 356650 `xvoice/chat_pitch_list.c`: `kept` holds first the raised score and then the pitch's own, by way of `raised`. Plausible. Why: with a variable for each, 68 rows are wrong.
+- 359873 `xvoice/speech_pulse_code.c`: three entries of `kept` are set before a `switch` that sets them in every case, and `case 4` and `default` do the same. Plausible. Why: retail has both (9 rows without the first, 16 with one arm for the two cases).
 - 349c50 `xvoice/chat_window.c`: five endings that all return 161, the last behind a test. Plausible (a table). Why: retail has a comparison left over whose jump is gone.
 - 32116c, 3211fe `libcmt/float_control.cpp`: `case k_x87_nearest: result |= _RC_NEAR; break;`, both of them 0. Plausible (the original may name the constant too). Why: an empty case would vanish, retail tests for it.
 - 388777 `wmadec/asf_stream.c`: `if (stream->superframe_left == 0)` twice inside itself. Plausible if the inner part was a macro or an inline function. Why: reason not recorded.
@@ -120,7 +123,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 34fdb6 `xvoice/speech_lsf_quantizer.c`: three arrays cleared by nested loops, while the same function uses `memset` for the same array later. Why: more temporaries (0 rows with two such loops).
 - 350490 `xvoice/speech_lsf_quantizer.c`: which of its 28 loops share an index variable was found by random trial (IDIOMS: about 1 in 100 assignments fits); in one of them `frame` counts coefficients.
 - 34434a `xvoice/speech_input_analysis.c`: three `goto done;` in a long if/else tree that would arrive there anyway; the places were found by script. Why: which of the equal blocks is kept.
-- 33e9a1 `xvoice/speech_pitch.c`: `energy = &part->energy;` in every arm of the chain of sample rates, and the code behind the chain in every arm too (more than 100 lines each; the source has them in the macros CLASSIFY_ALONE and CLASSIFY_BEHIND_SOUND). Plausible as macros or as copied code. Why: the names of the variables count once per copy; the pointer stays in a register.
+- 33e9a1 `xvoice/speech_pitch.c`: `energy = &part->energy;` in every arm of the chain of sample rates, and the code behind the chain in every arm too (more than 100 lines each; the source has them in the macros CLASSIFY_ALONE and CLASSIFY_AFTER_SOUND). Plausible as macros or as copied code. Why: the names of the variables count once per copy; the pointer stays in a register.
 - 34685d `xvoice/speech_decode_frame.c`: `short codes[9]`, a size chosen to fit the frame; `gain_factor = 1.0f` set before `gain = 0.0f`, and `(float)(gain * gain_factor)`. Why: place of slots, order of a product.
 - 3c0af3 `xonline/cache_tasks.cpp`: `else state = 1;` twice in nested ifs in place of one condition. Plausible. Why: the registers of the constants 0 and 1.
 - 3d63fb `xnet/chip.cpp`: `s_mac *current = &mac; .. *current = copy;` for `mac = copy`. Plausible. Why: changed the code of the *other* branch (8 rows).

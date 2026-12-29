@@ -1,6 +1,6 @@
 // Codes a superframe of speech, frame by frame: begin with encoder_encode_speech, at the end. The other functions are the
 // encoder's own decoder, which makes the samples that the caller may want, and what must be prepared when speech follows
-// music.
+// music, which does not happen in this build.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -15,10 +15,10 @@ void search_save_memory(const s_wmav_search *from, s_wmav_memory *to);
 void search_begin_frame(s_wmav_encoder *encoder, s_wmav_search *search, int superframe, int frame);
 HRESULT search_begin_mode(const s_wmav_mode_choice *choice, const s_wmav_search *from, s_wmav_search **searches, short index);
 void float_clear(float *values, word count);
-void prediction_filter(float *to, const float *from, const float *filter, const float *history, word count, word order);
+int prediction_filter(float *to, const float *from, const float *filter, const float *history, word count, word order);
 void packet_clear(byte *packet);
 void packet_put_numbers(byte *packet, word *values, int low, dword high, int count);
-void packet_join(byte *first, const byte *next, byte *out);
+int packet_join(byte *first, const byte *next, byte *out);
 void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame);
 HRESULT search_make_residual(s_wmav_search *search);
 void search_warp_residual(s_wmav_search *search);
@@ -30,7 +30,8 @@ word encoder_pick_mode(s_wmav_encoder *encoder, s_wmav_search **searches, s_wmav
 void noise_next_seed(word *seed);
 void lsf_interpolate(float *out, const float *from, const float *to, float weight, word order);
 void lsf_to_lpc(const float *lsf, float *filter, int order);
-void post_filter_block(const float *input, float *out, const float *filter, float *state, word lag, word count, word mode, word order, word history, word min_lag,
+// the definition has one parameter less: nothing reads `unused`
+HRESULT post_filter_block(const float *input, float *out, const float *filter, float *state, word lag, word count, word mode, word order, word history, word min_lag,
 	word max_lag, word shape, int take_tilt_out, byte high_pass, void *forward, void *inverse, word *overlap_left, int enabled,
 	float unused);
 void synthesis_filter(float *to, const float *from, const float *filter, float *history, short count, short order, short load, short save);
@@ -191,7 +192,7 @@ void encoder_blend_music_into_speech(s_wmav_encoder *encoder, int superframe)
 	}
 }
 
-// Prepares the memory of the post filter for speech behind music by running the filter over the last samples in front of it,
+// Prepares the memory of the post filter for speech after music by running the filter over the last samples in front of it,
 // 80 at a time; its output is dropped. Always k_wmav_ok.
 // @retail 0x341471
 HRESULT encoder_prime_post_filter(s_wmav_encoder *encoder, const s_wmav_search *search)
@@ -234,9 +235,9 @@ HRESULT encoder_prime_post_filter(s_wmav_encoder *encoder, const s_wmav_search *
 	return k_wmav_ok;
 }
 
-// Prepares the histories of the speech coder for speech behind music, from the samples in front of it. k_wmav_fail for an
+// Prepares the histories of the speech coder for speech after music, from the samples in front of it. k_wmav_fail for an
 // order that is not 2 to 16. As in the original nothing is returned at the end, so the result is what prediction_filter left
-// behind: 0.
+// after: 0.
 // @retail 0x3415c4
 HRESULT encoder_prime_speech(s_wmav_encoder *encoder)
 {
@@ -279,7 +280,8 @@ HRESULT encoder_prime_speech(s_wmav_encoder *encoder)
 
 // Codes a superframe of speech: tries the modes that encoder_list_modes gives for each frame, and writes the bits of the best
 // one. The bits stand in encoder->coded, their count in coded_bits. k_wmav_fail if the line spectral frequencies do not have
-// the expected bits; else the first error of the search.
+// the expected bits; else the first error of the search. The two steps for speech after music never run in this build, since
+// speech_started is always 1.
 // @retail 0x34193a
 HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe)
 {
@@ -331,7 +333,7 @@ HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe)
 			more = encoder_try_next_mode(encoder, choice_index, searches, choice);
 			choice_index++;
 		} while (more == 1);
-		// 2. The best one; the frames behind it may take as many bits less as it costs
+		// 2. The best one; the frames after it may take as many bits less as it costs
 		winner = encoder_pick_mode(encoder, searches, choice);
 		search = searches[winner];
 		if (frame < frames - 1)
@@ -360,7 +362,7 @@ HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe)
 	}
 	if (encoder->speech_started == 0)
 		encoder_blend_music_into_speech(encoder, superframe);
-	// A bit with 0: no padding behind the superframe
+	// A bit with 0: no padding after the superframe
 	bits_put(encoder->coded, encoder->coded_written, 0, encoder->end_bit_width);
 	encoder->coded_written += encoder->end_bit_width;
 	encoder->coded_bits = encoder->coded_written - encoder->coded_read;

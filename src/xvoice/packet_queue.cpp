@@ -1,8 +1,8 @@
 // The queue between the network and the decoder: puts the packets of a remote talker into order, keeps them until late ones can
-// have come too, and fits that delay to what the network does. Begin with add_packet and take_packet at the end.
+// have come too, and fits that delay to what the network does. Begin with add_packet and take_packet at the end; adapt_delay
+// chooses the delay.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
-#include "layout_checks.h"
 extern "C" double __cdecl fabs(double);
 
 #define k_loss_memory 30000.0          // ms: a spurt of that length replaces what was measured before, a shorter one a part of it
@@ -90,8 +90,8 @@ void c_packet_queue::set_defaults(s_queue_settings *settings)
 }
 
 // Finds out from the number of a packet, which has 12 bits, whether it is still in time. If so `time` gets when it must be
-// played, in ms since the start of the queue; else 0. _packet_out_of_range: it is so far away that the numbers must have
-// started anew.
+// played, in ms since the start of the queue; else 0. _packet_out_of_range: it is further from the number that is expected than
+// the longest delay, before or after it; out_of_range counts how often that happens in a row.
 // @retail 0x336384
 c_packet_queue::e_packet_state c_packet_queue::get_packet_time(DWORD index, ULONGLONG *time)
 {
@@ -260,10 +260,10 @@ void c_packet_queue::add_free(s_queued_packet *record)
 	free_list = record;
 }
 
-// Between two spurts: makes the delay a packet longer or shorter, if a larger or smaller share of late packets is wanted and
-// the share with that delay is nearer to it. For each delay the queue remembers the share of packets that came too late with
-// it, a mean in which long spurts count more. A delay that was never tried counts as if it had exactly the wanted share, so
-// it is tried.
+// Between two spurts: chooses the delay anew, so that about the share wanted_loss of the packets comes too late. If fewer were
+// late than that, a delay shorter by one packet may do; if more, one longer by a packet. It is taken only if its share is
+// nearer to the wanted one. For each delay the queue remembers the share of packets that came too late with it, a mean in
+// which long spurts count more. A delay that was never tried counts as if it had exactly the wanted share, so it is tried.
 // @retail 0x3365bb
 void c_packet_queue::adapt_delay()
 {
@@ -285,7 +285,7 @@ void c_packet_queue::adapt_delay()
 	late = 0;
 
 	// too few are late: a shorter delay. The output goes a packet ahead; the first packet, which would now be late, moves to the
-	// place behind it, or is dropped if that is taken
+	// place after it, or is dropped if that is taken
 	if (losses[i] < wanted_loss)
 	{
 		if (i > 0 && fabs(losses[i - 1] - wanted_loss) < fabs(losses[i] - wanted_loss))
@@ -414,7 +414,8 @@ done:
 	return result;
 }
 
-// Empties the queue and forgets what was measured. Returns 0.
+// Empties the queue, goes back to the first delay and forgets how many packets came too late with each. Returns 0. As in the
+// original `last_packet` and `out_of_range` stay as they are, although the next packets can be another talker's.
 // @retail 0x3369eb
 HRESULT c_packet_queue::flush()
 {
@@ -435,8 +436,8 @@ HRESULT c_packet_queue::flush()
 	return 0;
 }
 
-// Empties the queue and begins anew after the numbers have jumped. The packet `index` waits as long as `delay` says; earlier
-// ones that still come find their place in front of it.
+// Empties the queue and begins anew after the numbers have jumped. The time at which the next packet is due stays; the packet
+// `index` gets its place delay_packets after that one, and earlier ones that still come find theirs in front of it.
 // @retail 0x336a85
 void c_packet_queue::restart(DWORD index)
 {
@@ -497,12 +498,12 @@ s_queued_packet *c_packet_queue::take_free()
 	return take_first(&free_list, 0);
 }
 
-// Takes a packet from the network. The first one starts the queue; a new spurt is the moment to adapt the delay. A packet
-// that is too late is only counted. One that is far off is dropped, but with more than max_out_of_range of them in a row the
-// queue starts anew with the last of them. E_FAIL if there is one for the same time already; 0 also when it was dropped, or
-// when no free record is left. As in the original each number of a spurt that differs from the last one counts as a new
-// spurt, also that of the spurt before in a packet that comes late; and as `spurt` has the packet's number by then, the test
-// for a late packet's spurt is always true.
+// Takes a packet from the network. The first one starts the queue; a new spurt is the moment to adapt the delay. A packet that
+// is too late is only counted. One that is far off is dropped, but with more than max_out_of_range of them in a row the queue
+// starts anew with the last of them. E_FAIL if there is one for the same time already, which is found out only while a record
+// is free; 0 also when the packet was dropped, or when no record is free. As in the original each number of a spurt that
+// differs from the last one counts as a new spurt, also that of the spurt before in a packet that comes late; and as `spurt`
+// has the packet's number by then, the test for a late packet's spurt is always true.
 // @retail 0x336bed
 HRESULT c_packet_queue::add_packet(byte *packet)
 {

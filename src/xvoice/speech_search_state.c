@@ -61,7 +61,7 @@ void search_memory_init(s_wmav_memory *memory, short order)
 	memory->post_filter_mode = k_post_filter_silence;
 }
 
-// Copies a search up to the end of its old excitation; what stands behind it is made anew for each mode. k_wmav_fail if one
+// Copies a search up to the end of its old excitation; what stands after it is made anew for each mode. k_wmav_fail if one
 // of the two is null.
 // @retail 0x340efa
 HRESULT search_copy(const s_wmav_search *from, s_wmav_search *to)
@@ -223,9 +223,9 @@ void search_load_mode(s_wmav_search *search, short mode)
 	}
 }
 
-// Gives each part of a frame its pitch, on a line from the last frame's pitch to this one's, at the middle of the part. After
-// a frame without pitch, or if the pitch jumps by more than a tenth, the frame's own pitch stands everywhere.
-// As in the original the shares are exchanged: the first part gets most of the new pitch, the last one most of the old one;
+// Gives each part of a frame its pitch, from a line between the last frame's pitch and this one's, at the middle of the part.
+// After a frame without pitch, or if the pitch jumps by more than a tenth, the frame's own pitch stands everywhere.
+// As in the original the line runs the wrong way: the first part gets most of the new pitch, the last one most of the old one;
 // decoder_interpolate_pitch does the same.
 // @retail 0x3453b8
 void search_interpolate_pitch(s_wmav_search *search)

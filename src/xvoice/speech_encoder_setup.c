@@ -11,7 +11,7 @@ double exp(double);
 #define MAX(a, b) ((a) > (b) ? (a) : (b))
 #define k_history_samples 0x400                           // samples kept in front of the encoder's input
 #define k_first_pitch_seconds 0.005f                      // the pitch before the first part: 200 Hz
-#define k_spare_output 0x600                              // samples of the output buffer behind the packet; what for, is not known
+#define k_spare_output 0x600                              // samples of the output buffer after the packet; what for, is not known
 #define FREE(p) if (p) speech_free(p)
 
 // Allocates a buffer of the encoder; without memory the function ends.
@@ -20,15 +20,15 @@ double exp(double);
 	if (encoder->buffer == 0) \
 		return k_wmav_no_memory;
 
-int encoder_make_mode_codes(void *table, const s_wmav_mode_bits *modes, dword samples_per_second);
+HRESULT encoder_make_mode_codes(void *table, const s_wmav_mode_bits *modes, dword samples_per_second);
 void lsf_to_lpc(float *lsf, float *filter, int order);
 void search_memory_init(void *memory, word order);
 HRESULT rate_control_init(s_wmav_encoder *encoder);
-int pitch_analysis_init(s_wmav_pitch_analysis *pitch, dword samples_per_second, word samples, word parts, int mode, dword filtered_count, int step, word max_lag);
-void part_analysis_init(s_wmav_part *part, s_wmav_pitch_analysis *pitch, dword samples_per_second, word min_lag, int step);
+HRESULT pitch_analysis_init(s_wmav_pitch_analysis *analysis, dword samples_per_second, word samples, word parts, int mode, dword filtered_count, int step, word max_lag);
+void part_analysis_init(s_wmav_part *part, s_wmav_pitch_analysis *analysis, dword samples_per_second, word min_lag, int step);
 void fourier_transform_real();
 void fourier_inverse_real();
-void pitch_analysis_free(s_wmav_pitch_analysis *pitch);
+void pitch_analysis_free(s_wmav_pitch_analysis *analysis);
 
 extern const word g_encoder_mode_count;
 
@@ -52,11 +52,12 @@ HRESULT __stdcall speech_encoder_create(s_wmav_encoder **out)
 	return k_wmav_ok;
 }
 
-// Gives a new encoder its format, buffers and start values. k_wmav_bad_format for a format that the tables do not have;
-// k_wmav_no_memory if a buffer cannot be allocated, but k_wmav_fail for the first three; k_wmav_fail for a null pointer, for
-// an encoder that was set up before, or if the mode codes or the rate control cannot be made.
-// After an error speech_encoder_delete frees what was allocated. As in the original, that only works if `superframes` and
-// `time_stamps` were allocated before the error, since it moves both back by one entry in any case.
+// Gives a new encoder its format, buffers and start values. k_wmav_bad_format for a format that speech_check_format does not
+// accept; k_wmav_no_memory if a buffer cannot be allocated, but k_wmav_fail for the first three; k_wmav_fail for a null pointer,
+// for an encoder that was set up before, or if the steps of the post filter, the mode codes or the rate control make no sense.
+// As in the original `ready` is set at once, so after any error a second try fails too, and only speech_encoder_delete is left;
+// but that frees the encoder safely only if `superframes` and `time_stamps` were allocated before the error, since it moves
+// both back by one entry in any case.
 // @retail 0x337f67
 HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 {
@@ -370,7 +371,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	ALLOCATE(unused_lookahead_values, count * sizeof(int))
 	encoder->input_position = 0;
 	encoder->output_position = 0;
-	// 10. The list of superframes for the packet and the lookahead, with one more in front and one behind; the rate control; the analysis of
+	// 10. The list of superframes for the packet and the lookahead, with one more in front and one after; the rate control; the analysis of
 	// pitch and class for the parts of the whole input
 	count = encoder->lookahead_samples / (encoder->superframe_frames * encoder->frame_samples) + encoder->packet_superframes;
 	if (encoder->mode == k_wmav_music_mode_2 || encoder->mode == k_wmav_music_mode_0 || encoder->mode == k_wmav_music_mode_4)
@@ -411,8 +412,8 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	return k_wmav_ok;
 }
 
-// Frees an encoder and its buffers; those that are missing are left out, except in the case that speech_encoder_set_up names.
-// A null pointer is allowed.
+// Frees an encoder and its buffers; those that are missing are left out, but for `superframes` and `time_stamps`: both are moved
+// back by one entry before the test, so a null pointer among them is no longer one. For `encoder` itself null is allowed.
 // @retail 0x338e15
 void __stdcall speech_encoder_delete(s_wmav_encoder *encoder)
 {

@@ -13,8 +13,8 @@
 ; table: made by fft_make_swap_table (fft_tables.asm); that of fft_make_order_table is another one. An entry is twice the index of an
 ; element.
 ; First come pairs (i, j) of the lower half that change places, up to a single 0; then the indexes that stay where they are, up to another
-; 0. The first of these is 0 itself: the 0 that ends the pairs stands for it and is left in ecx. By then next_pair has read one entry too
-; far, so next_single reads that one again.
+; 0. The first of these is 0 itself: the 0 that ends the pairs stands for it and is left in ecx. By then the pointer has
+; gone one entry too far, so next_single steps back to that one.
 ; With m half the number of elements, one pair of the table stands for four exchanges: i and j; i + 1 and j + m; i + m and j + 1; i + m + 1
 ; and j + m + 1.
 ; esi (and eax or edx) points to the upper half of the vector, elements at `+ item` are the odd ones.
@@ -222,9 +222,9 @@ _swap_order_4	endp
 _swap_order_8	proc near
 	in_place_start 4
 	test edi, 7
-	jne odd_address
+	jne not_at_8
 	in_place_mmx done
-odd_address:
+not_at_8:
 	cmp ecx, 0
 	jle singles
 	align 16
@@ -270,9 +270,9 @@ _swap_order_16	endp
 _swap_order_complex	proc near
 	in_place_start 4
 	test edi, 7
-	jne odd_address
+	jne not_at_8
 	in_place_mmx done
-odd_address:
+not_at_8:
 	in_place_complex 4, dword, 4
 done:
 	restore_all
@@ -553,13 +553,13 @@ name	endp
 _copy_order_complex	proc near
 	to_other_real_start 4
 	test edi, 7
-	jne odd_address
+	jne not_at_8
 	test ebx, 7
-	jne odd_address
+	jne not_at_8
 	pairs_and_singles copy_mmx, 4, 8
 	emms
 	jmp done
-odd_address:
+not_at_8:
 	pairs_and_singles copy_complex_float, 4, 8
 	jmp done
 few:

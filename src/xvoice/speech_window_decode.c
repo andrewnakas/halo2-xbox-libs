@@ -16,8 +16,8 @@ void float_clear(float *values, short count);
 // @retail 0x351b77
 void window_add_pulse(short part, short width, float *out, short index, short start, short pitch, short samples, short *next, short no_first_window)
 {
-	short allowed[80];
-	short positions[32];
+	short allowed[k_half_frame];
+	short positions[k_most_extra_places];
 	short place_count, allowed_in_window, candidate_start, i, j, found_count, tries, place;
 	float sign;
 
@@ -43,8 +43,8 @@ void window_two_pulses(short code, short size, float *out)
 	short first, second, distance, sign, number, n;
 
 	float_clear(out, size);
-	sign = code & 0x200 ? -1 : 1;
-	number = code & 0x1ff;
+	sign = code & k_sign_of_2_pulses ? -1 : 1;
+	number = code & (k_pair_codes - 1);
 	first = 0;
 	second = 1;
 	distance = 1;

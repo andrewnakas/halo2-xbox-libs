@@ -6,7 +6,7 @@
 void *memcpy(void *, const void *, unsigned int);
 #pragma intrinsic(memcpy)
 
-// Writes the lower `count` bits of a number at a bit position, the highest one first. The bits behind them in the last byte
+// Writes the lower `count` bits of a number at a bit position, the highest one first. The bits after them in the last byte
 // become 0.
 // @retail 0x341c65
 void bits_put(byte *to, int position, int value, int count)
@@ -34,8 +34,8 @@ void bits_put(byte *to, int position, int value, int count)
 	}
 }
 
-// Copies `count` bits from one bit position to another, eight at a time. The bits behind them in the last byte are
-// overwritten.
+// Copies `count` bits from one bit position to another, eight at a time. The bits after them in the last byte are
+// overwritten. If neither position is the start of a byte, a byte of `from` after the last one may be read too.
 // @retail 0x3426d1
 void bits_move(const byte *from, int from_position, byte *to, int to_position, int count)
 {
@@ -169,7 +169,7 @@ dword bits_get(const byte *from, int position, int count)
 // any other node has the number of bits to read next (3 bits) and the distance to its children (12 bits). The first step
 // reads 2 bits.
 // `depth` limits the steps; if there is no leaf by then, the lower 12 bits of the last node are the value. k_wmav_need_data
-// if the bits end first; `position` stands behind the last complete step.
+// if the bits end first; `position` stands past the last complete step.
 // @retail 0x3478aa
 HRESULT bits_get_tree_code(const word *tree, short depth, word *out, const byte *data, int *position, int size)
 {
@@ -208,8 +208,8 @@ HRESULT bits_get_tree_code(const word *tree, short depth, word *out, const byte 
 		width++; \
 	}
 
-// Reads `count` numbers from `low` to `high`, each with as many bits as this range needs. k_wmav_need_data if they are not
-// all there; then nothing is read.
+// Reads `count` numbers from `low` to `high`, each with as many bits as this range needs; if it is no power of two, bits that no
+// encoder writes give a number above `high`. k_wmav_need_data if they are not all there; then nothing is read.
 // @retail 0x347920
 HRESULT bits_get_numbers(const byte *data, int *position, int size, short *out, int low, int high, short count)
 {
@@ -255,7 +255,7 @@ void packet_put_numbers(s_wmav_packet *packet, const short *values, short low, s
 	}
 }
 
-// Copies a packet, only as far as it has bits.
+// Copies a packet, only the bytes that it has bits in, and one more if the last of these is full.
 // @retail 0x34c6c3
 void packet_copy(const s_wmav_packet *from, s_wmav_packet *to)
 {
@@ -270,7 +270,8 @@ void packet_copy(const s_wmav_packet *from, s_wmav_packet *to)
 	memcpy(to->data, from->data, size);
 }
 
-// Makes `out` of a packet and, behind it, the bits of another one from its position `read` on; returns the number of bits.
+// Makes `out` of a packet and, after it, next->bits bits of another one, from its position `read` on, which is always 0 here;
+// returns the number of bits.
 // Bits for which k_wmav_superframe_bytes has no room are lost; as in the original, the last one that fits is written but not
 // counted.
 // @retail 0x34c70c

@@ -2,7 +2,7 @@
 ; pointer. Three macros, for float, double and short, make the six functions at the end.
 ; The count is at least 1; nothing checks it here. For 0 the float and short functions read the first element all the same, those for double
 ; give 0.
-; Hand-written assembly: double compared as pairs of integers with the rare cases (equal high halves) as blocks behind the `ret`, `test`
+; Hand-written assembly: double compared as pairs of integers with the rare cases (equal high halves) as blocks after the `ret`, `test`
 ; written as `and r, r`, epilogue in the middle, MASM's own filler.
 
 	comment ~ for the checker: this file has the addresses of the functions
@@ -143,7 +143,7 @@ depth = 24
 	mov edx, [esi - 4]
 	je store
 	and edx, edx
-	if_winning_sign other
+	if_winning_sign winning
 	sub eax, 4
 	jl rest
 	jmp loop_4
@@ -180,7 +180,7 @@ one_3:
 	;; magnitude wins
 one_4:
 	and edx, edx
-	if_winning_sign other_loop_4
+	if_winning_sign winning_loop_4
 	add esi, 32
 	sub eax, 4
 	jge loop_4
@@ -191,7 +191,7 @@ loop_1:
 	mov ecx, [esi]
 	mov ebx, [esi + 4]
 	and ebx, ebx
-	if_winning_sign near ptr other_loop_1
+	if_winning_sign near ptr winning_loop_1
 	cmp edx, ebx
 	if_worse one_5
 	je equal_5
@@ -203,58 +203,58 @@ one_5:
 	jg loop_1
 	jmp near ptr store
 	;; an element of the sign that wins was found: only such elements can be better, and they are when their bits are the larger number
-other:
+winning:
 	sub eax, 4
-	jl other_rest
-	jmp other_loop_4
+	jl winning_rest
+	jmp winning_loop_4
 	align 16
-other_loop_4:
+winning_loop_4:
 	mov ebx, [esi + 4]
 	cmp edx, ebx
-	if_worse_2 other_1
-	je other_equal_1
+	if_worse_2 winning_1
+	je winning_equal_1
 	mov edi, [esi]
 	mov edx, ebx
-other_1:
+winning_1:
 	mov ecx, [esi + 12]
 	cmp edx, ecx
-	if_worse_2 other_2
-	je other_equal_2
+	if_worse_2 winning_2
+	je winning_equal_2
 	mov edi, [esi + 8]
 	mov edx, ecx
-other_2:
+winning_2:
 	mov ebx, [esi + 20]
 	cmp edx, ebx
-	if_worse_2 other_3
-	je other_equal_3
+	if_worse_2 winning_3
+	je winning_equal_3
 	mov edi, [esi + 16]
 	mov edx, ebx
-other_3:
+winning_3:
 	mov ecx, [esi + 28]
 	cmp edx, ecx
-	if_worse_2 other_4
-	je other_equal_4
+	if_worse_2 winning_4
+	je winning_equal_4
 	mov edi, [esi + 24]
 	mov edx, ecx
-other_4:
+winning_4:
 	add esi, 32
 	sub eax, 4
-	jge other_loop_4
-other_rest:
+	jge winning_loop_4
+winning_rest:
 	add eax, 4
 	jle store
-other_loop_1:
+winning_loop_1:
 	mov ecx, [esi]
 	mov ebx, [esi + 4]
 	cmp edx, ebx
-	if_worse_2 other_5
-	je other_equal_5
+	if_worse_2 winning_5
+	je winning_equal_5
 	mov edi, ecx
 	mov edx, ebx
-other_5:
+winning_5:
 	add esi, 8
 	dec eax
-	jg other_loop_1
+	jg winning_loop_1
 store:
 	mov [ebp], edi
 	mov [ebp + 4], edx
@@ -295,35 +295,35 @@ equal_5:
 	jbe one_5
 	mov edi, ecx
 	jmp one_5
-other_equal_1:
+winning_equal_1:
 	mov ebx, [esi]
 	cmp edi, ebx
-	jae other_1
+	jae winning_1
 	mov edi, ebx
-	jmp other_1
-other_equal_2:
+	jmp winning_1
+winning_equal_2:
 	mov ecx, [esi + 8]
 	cmp edi, ecx
-	jae other_2
+	jae winning_2
 	mov edi, ecx
-	jmp other_2
-other_equal_3:
+	jmp winning_2
+winning_equal_3:
 	mov ebx, [esi + 16]
 	cmp edi, ebx
-	jae other_3
+	jae winning_3
 	mov edi, ebx
-	jmp other_3
-other_equal_4:
+	jmp winning_3
+winning_equal_4:
 	mov ecx, [esi + 24]
 	cmp edi, ecx
-	jae other_4
+	jae winning_4
 	mov edi, ecx
-	jmp other_4
-other_equal_5:
+	jmp winning_4
+winning_equal_5:
 	cmp edi, ecx
-	jae other_5
+	jae winning_5
 	mov edi, ecx
-	jmp other_5
+	jmp winning_5
 name	endp
 	endm
 

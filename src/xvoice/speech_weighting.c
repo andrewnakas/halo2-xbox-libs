@@ -1,8 +1,8 @@
 // The weighting filter, which lets the search make its errors where the speech hides them: begin with search_make_residual
 // and search_weight_target.
 // The filter is A(z / weight_in) / A(z / weight_out). A is the prediction filter with its leading 1, and A(z / w) means that
-// coefficient n is multiplied by w to the power of n (lpc_weight). In front of it stands the synthesis filter of the decoder,
-// 1 / A with the quantized coefficients (`synthesis`).
+// coefficient n is multiplied by w to the power of n (lpc_weight). In front of it stands the synthesis filter, 1 / A: that of the
+// decoder with the quantized coefficients (`synthesis`), or for noise the same A as in the weighting filter.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -16,9 +16,10 @@ void lsf_to_lpc(const float *lsf, float *filter, int order);
 
 // Runs the synthesis filter and the weighting filter. With `save` over an excitation: `out` is the weighted speech, and the
 // ends of the three filters go to `history` (16 values each: synthesis, zeros, poles). Without `save` over silence: `out` is
-// what the filters still give from earlier samples, and the histories stay as they are. Always 0.
+// what the filters still give from earlier samples, and the histories stay as they are. In front of `out` there must be room
+// for `order` values. Always 0.
 // @retail 0x34e7b7
-int weighting_zero_input(float *out, const float *filter, const float *synthesis, const float *excitation, short count, int save, float *history,
+int weighting_apply(float *out, const float *filter, const float *synthesis, const float *excitation, short count, int save, float *history,
 	float weight_in, float weight_out, short order)
 {
 	float work[k_most_order];
@@ -53,7 +54,7 @@ int weighting_zero_input(float *out, const float *filter, const float *synthesis
 }
 
 // Turns the weighted signal back into the excitation that would give it: runs all three filters in reverse, with empty
-// histories. The first sample stays as it is. Always 0.
+// histories. The first sample stays as it is. In front of `out` there must be room for `order` values. Always 0.
 // @retail 0x34e8c4
 int weighting_undo(float *out, const float *in, const float *filter, const float *synthesis, short count, float weight_in, float weight_out, short order)
 {
@@ -104,9 +105,9 @@ int weighting_impulse_response(float *out, const float *filter, const float *syn
 	return 0;
 }
 
-// Makes the filters of each part and the residual of the frame, which is what the prediction leaves of the speech. The
-// filters lie on a line between those of the last frame and of this one. The residual also covers 80 samples in front of the
-// frame (residual_before) and 80 behind it (at the end of plain_residual). Always k_wmav_ok.
+// Makes the filters of each part and the residual of the frame, which is what the prediction leaves of the speech. The filters
+// come from line spectral frequencies on a line between those of the last frame and of this one. The residual also covers 80 samples in front of the
+// frame (residual_before) and 80 after it (at the end of plain_residual). Always k_wmav_ok.
 // @retail 0x34ea44
 HRESULT search_make_residual(s_wmav_search *search)
 {
@@ -136,7 +137,7 @@ HRESULT search_make_residual(s_wmav_search *search)
 		lsf_interpolate(lsf, quantized_from, quantized_to, weight, order);
 		lsf_to_lpc(lsf, search->quantized_filters[i], order);
 	}
-	// 80 samples in front of the frame with the last filter, the frame part by part, and 80 samples behind it with the next filter
+	// 80 samples in front of the frame with the last filter, the frame part by part, and 80 samples after it with the next filter
 	before = search->residual_before;
 	float_copy(input - k_residual_margin, before, k_residual_margin);
 	residual = before + k_residual_margin;
@@ -158,7 +159,7 @@ HRESULT search_make_residual(s_wmav_search *search)
 }
 
 // Makes the target of the search: runs the speech that it must meet (at k_work_speech) through the weighting filter to
-// k_work_target. In both areas the samples stand behind `order` other values. Always k_wmav_ok.
+// k_work_target. In both areas the samples stand after `order` other values. Always k_wmav_ok.
 // @retail 0x34ec1f
 HRESULT search_weight_target(s_wmav_search *search)
 {

@@ -102,7 +102,7 @@ HRESULT c_chat_encoder::set_voice_mask(const _XHV_VOICE_MASK *in)
 HRESULT c_chat_encoder::open()
 {
 	HRESULT result = 0;
-	if (chat_encoder_open(&codec, 1))
+	if (chat_encoder_open(&codec, 1))          // the codec does not use the 1
 	{
 		result = E_OUTOFMEMORY;
 		close();
@@ -160,10 +160,10 @@ HRESULT c_mail_encoder::encode(byte *in, byte *out, DWORD, DWORD *written)
 	DWORD used = 0;
 	HRESULT result = 0;
 
-	short *mono = samples;
+	short *halved = samples;               // each the mean of two samples
 	for (DWORD i = 0; i < sizeof(samples) / sizeof(samples[0]); i++)
-		mono[i] = (((short *)in)[i * 2] + ((short *)in)[i * 2 + 1]) >> 1;
-	if (speech_encoder_encode(codec, mono, sizeof(samples), &used, 0, 0, out, format.block_align, written, 0, 0, 0, 0, 0, 0) < 0)
+		halved[i] = (((short *)in)[i * 2] + ((short *)in)[i * 2 + 1]) >> 1;
+	if (speech_encoder_encode(codec, halved, sizeof(samples), &used, 0, 0, out, format.block_align, written, 0, 0, 0, 0, 0, 0) < 0)
 	{
 		*written = 0;
 		result = E_FAIL;
@@ -329,7 +329,7 @@ HRESULT c_chat_decoder::decode(byte *in, byte *out)
 HRESULT c_chat_decoder::open()
 {
 	HRESULT result = 0;
-	if (chat_decoder_open(&codec, 0))
+	if (chat_decoder_open(&codec, 0))          // 0: it need not give out the parameters of the frames
 	{
 		result = E_OUTOFMEMORY;
 		close();
@@ -426,59 +426,54 @@ done:
 HRESULT c_mail_decoder::read_header(const byte *in, DWORD)
 {
 	HRESULT result = E_FAIL;
+	DWORD size, bytes;
+	s_mail_wave_header *header;
 
+	// "RIFF" and "WAVE", then the format, then the data; each test that fails ends it
 	memset(&format, 0, sizeof(format));
-	if (memcmp(in, "RIFF", 4) == 0)
-	{
-		in += 4;
-		DWORD size = *(DWORD *)in;
-		if (size > sizeof(s_mail_wave_header))
-		{
-			in += 4;
-			if (memcmp(in, "WAVE", 4) == 0)
-			{
-				in += 4;
-				if (memcmp(in, "fmt ", 4) == 0)
-				{
-					in += 4;
-					if (*(DWORD *)in == sizeof(s_mail_wave_header))
-					{
-						in += 4;
-						s_mail_wave_header *header = (s_mail_wave_header *)in;
-						if (header->tag == WAVE_FORMAT_WMAVOICE9 && header->bits_per_sample == 16 && header->channels == 1)
-						{
-							format.tag = WAVE_FORMAT_WMAVOICE9;
-							format.bytes_per_second = header->bytes_per_second;
-							format.block_align = header->block_align;
-							format.channels = header->channels;
-							format.samples_per_second = header->samples_per_second;
-							if (header->valid_bits == 16 && header->channel_mask == k_speaker_front_center && header->extra_size == k_mail_format_extra)
-							{
-								format.field_30 = header->codec_field_30;
-								format.flags = header->codec_flags;
-								format.mode_tree[0] = header->mode_tree[0];
-								format.mode_tree[1] = header->mode_tree[1];
-								in += sizeof(s_mail_wave_header);
-								if (memcmp(in, "data", 4) == 0)
-								{
-									in += 4;
-									DWORD bytes = *(DWORD *)in;
-									if (bytes == size - (k_mail_header_size - k_riff_head_size))
-									{
-										in += 4;
-										chunk = 0;
-										data = (byte *)in;
-										remaining = bytes;
-										result = 0;
-									}
-								}
-							}
-						}
-					}
-				}
-			}
-		}
-	}
+	if (memcmp(in, "RIFF", 4) != 0)
+		goto done;
+	in += 4;
+	size = *(DWORD *)in;
+	if (size <= sizeof(s_mail_wave_header))
+		goto done;
+	in += 4;
+	if (memcmp(in, "WAVE", 4) != 0)
+		goto done;
+	in += 4;
+	if (memcmp(in, "fmt ", 4) != 0)
+		goto done;
+	in += 4;
+	if (*(DWORD *)in != sizeof(s_mail_wave_header))
+		goto done;
+	in += 4;
+	header = (s_mail_wave_header *)in;
+	if (header->tag != WAVE_FORMAT_WMAVOICE9 || header->bits_per_sample != 16 || header->channels != 1)
+		goto done;
+	format.tag = WAVE_FORMAT_WMAVOICE9;
+	format.bytes_per_second = header->bytes_per_second;
+	format.block_align = header->block_align;
+	format.channels = header->channels;
+	format.samples_per_second = header->samples_per_second;
+	if (header->valid_bits != 16 || header->channel_mask != k_speaker_front_center || header->extra_size != k_mail_format_extra)
+		goto done;
+	format.field_30 = header->codec_field_30;
+	format.flags = header->codec_flags;
+	format.mode_tree[0] = header->mode_tree[0];
+	format.mode_tree[1] = header->mode_tree[1];
+	in += sizeof(s_mail_wave_header);
+	if (memcmp(in, "data", 4) != 0)
+		goto done;
+	in += 4;
+	bytes = *(DWORD *)in;
+	if (bytes != size - (k_mail_header_size - k_riff_head_size))
+		goto done;
+	in += 4;
+	chunk = 0;
+	data = (byte *)in;
+	remaining = bytes;
+	result = 0;
+done:
 	return result;
 }
 

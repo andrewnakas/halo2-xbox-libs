@@ -3,8 +3,8 @@
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 
-// Notes the time and the packet time of the first queue that starts, both in ms; for all later queues it does nothing. Each
-// queue then moves its own start to a multiple of that packet time, see round_to_common_start.
+// Notes the time and the packet time of the first queue that starts, both in ms; once that is noted it does nothing. Each queue
+// then moves its own start to a whole number of these packet times after the first one, see round_to_common_start.
 // @retail 0x336236
 void __stdcall c_packet_queue::set_common_start(ULONGLONG time, DWORD period)
 {

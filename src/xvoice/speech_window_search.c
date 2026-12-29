@@ -1,10 +1,10 @@
 // The encoder's search for pulses in windows around the epochs: begin with search_write_windows, which places the windows of
 // a frame, and window_code_search, which finds the pulses of a half frame, at the end.
-// An epoch is the place of the strongest sample of each pitch period. A window is a run of 24 or 16 places around it, in
-// which three or four pulses go: each pulse has a track, every third (fourth) place of the window, and chooses one of the 8
-// (4) places in it. A train is a pulse that repeats at the pitch until the end of the half frame.
+// An epoch is the place of a pitch pulse; the first one of a frame was found by speech_epochs.c, the others follow a pitch apart. A
+// window is a run of 24 or 16 places around an epoch, in which three or four pulses go: each pulse has a track, every third (fourth)
+// place of the window, and chooses one of the 8 (4) places in it. A train is a pulse that repeats at the pitch until the end of the half frame.
 // The searches rate a code vector by how much of the target's energy it takes away, product_target * product_target / total.
-// product_target is its product with the target and `total` its energy, both behind the filter. They could also fit the gain
+// product_target is its product with the target and `total` its energy, both after the filter. They could also fit the gain
 // of the pitch part at the same time: with product_pitch, its product with the pitch part, that gain is (cross * total -
 // product_target * product_pitch) / (energy * total - product_pitch * product_pitch), where `cross` is the product of the
 // target with the pitch part and `energy` that of the pitch part. search_code_frame has taken the pitch part out of the
@@ -16,13 +16,11 @@ double sqrt(double);
 void *memset(void *, int, unsigned int);
 int printf(const char *, ...);
 
-#define k_half_frame 80                                   // samples; the windows are only used at 8000 Hz
 #define k_best_codes 4                                    // code vectors that a search hands on
 #define k_index_stride 4                                  // numbers for each of them in `index`
-#define k_pair_codes 512
 #define k_signs_of_3_pulses 0x888                         // sign bits in the numbers of the packet
 #define k_signs_of_4_pulses 0x924
-#define k_sign_of_2_pulses 0x200
+#define k_most_sign_level 16.0f                           // in pulse_guess_signs
 #define k_smallest_determinant 1e-32f
 #define k_none ((short)k_no_epoch)
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
@@ -99,7 +97,7 @@ void window_search_extra_pulse(const float *target, const float *response, short
 	float filtered_code[k_half_frame];
 	float train[k_half_frame];
 	short allowed[k_half_frame];
-	short positions[32];
+	short positions[k_most_extra_places];
 	float twice = 0.0f;
 	float best_sign = 1.0f;
 	short candidate_start = 0;
@@ -124,7 +122,7 @@ void window_search_extra_pulse(const float *target, const float *response, short
 		*no_first_window = 0;
 	LIST_EXTRA_PLACES(*no_first_window, window, count)
 	place_count = place_count < found_count ? place_count : found_count;
-	// 2. A train at each of them behind the filter: its products with target and pitch part, and its energy
+	// 2. A train at each of them after the filter: its products with target and pitch part, and its energy
 	best = k_lowest_float;
 	float_clear(train, count);
 	for (i = 0; i < count; i += pitch)
@@ -264,7 +262,8 @@ void window_code_3_pulses(float *out, short *coded, const short *signs, short co
 	}
 }
 
-// Does the same for four pulses: 2 bits for each in `code`, 3 in `coded`.
+// Makes the code vector of four pulses in a window, as window_code_3_pulses does for three: 2 bits for each pulse in `code`, the
+// first one in the lowest, and 3 in `coded`, the first one in the highest, with the sign above the place.
 // @retail 0x359629
 void window_code_4_pulses(float *out, short *coded, const short *signs, short code, short count, const short *positions, short pitch)
 {
@@ -326,16 +325,16 @@ void pulse_guess_signs(short *signs, const float *unweighted, const float *corre
 	float level = float_dot_product(correlation, correlation, count);
 	short i;
 
-	if (level * 0.00390625f > signal_energy)
-		level = 16.0f;
+	if (level * (1.0f / (k_most_sign_level * k_most_sign_level)) > signal_energy)
+		level = k_most_sign_level;
 	else
 		level = (float)sqrt(level / signal_energy);
 	for (i = 0; i < count; i++)
 		signs[i] = level * unweighted[i] + correlation[i] * 2.0f >= 0.0f ? 1 : -1;
 }
 
-// Replaces an epoch by the nearest entry of the table of epochs, and gives its index. It must stand in front of
-// search_write_windows, else the compiler makes other code of that.
+// Replaces an epoch by the nearest entry of the table of epochs, and gives its index. If none is nearer than ten samples it
+// takes the first one. It must stand in front of search_write_windows, else the compiler makes other code of that.
 // @retail 0x3597a8
 void epoch_quantize(short *epoch, short *index)
 {
@@ -389,7 +388,15 @@ void epoch_quantize(short *epoch, short *index)
 		inverse = 1.0f / total; \
 		value = (pitch_gain * numerator + product_target * product_target) * inverse; \
 	}
-// And with this they put it into place i of the best four; the ones behind move down.
+// `i` becomes the place that `value` takes among the best four.
+#define FIND_RANK \
+	for (i = k_best_codes - 1; i >= 0; i--) \
+	{ \
+		if (value <= best[i]) \
+			break; \
+	} \
+	i++;
+// And with this they put the vector there; the ones after move down.
 #define KEEP_VECTOR \
 	for (j = k_best_codes - 1; j >= i + 1; j--) \
 	{ \
@@ -573,12 +580,7 @@ void window_search(const float *target, const float *unweighted, const float *fi
 			// Into the list of the best four
 			if (value > best[k_best_codes - 1])
 			{
-				for (i = k_best_codes - 1; i >= 0; i--)
-				{
-					if (value <= best[i])
-						break;
-				}
-				i++;
+				FIND_RANK
 				KEEP_VECTOR
 			}
 		}
@@ -683,12 +685,7 @@ void two_pulse_search(const float *filter, short count, float *codes, short *ind
 		// Into the list of the best four
 		if (value > best[k_best_codes - 1])
 		{
-			for (i = k_best_codes - 1; i >= 0; i--)
-			{
-				if (value <= best[i])
-					break;
-			}
-			i++;
+			FIND_RANK
 			if (i < k_best_codes)
 			{
 				KEEP_VECTOR
@@ -702,10 +699,10 @@ void two_pulse_search(const float *filter, short count, float *codes, short *ind
 	}
 }
 
-// Works out the windows of a frame from its epoch and writes the epoch's number, 6 bits, or 8 if it lies in the second half
-// (`in_second_half` 1). For each half frame `counts` gets the number of epochs in it, and `starts` the first place of its
-// first window, from the start of the half, or k_none. The epoch becomes the nearest one of the table. k_wmav_fail for more
-// than 11 windows. decoder_read_windows does the same on the other side.
+// Works out the windows of a frame from its epoch, in place of which it takes the nearest one of the table, and writes the number
+// of that to the packet: 6 bits, or 8 if it lies in the second half (`in_second_half` 1). For each half frame `counts` gets the
+// number of epochs in it, and `starts` the first place of its first window, from the start of the half, or k_none.
+// search->epoch stays as it is. k_wmav_fail for more than 11 windows. decoder_read_windows does the same on the other side.
 // @retail 0x35a7d0
 HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts, short *in_second_half)
 {
@@ -810,15 +807,15 @@ HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts
 
 // Finds the code vector of a half frame in the mode with windows and writes its numbers to the packet. `out` gets the vector
 // and `gain` its gain, never negative, which the caller codes. A half with windows gets three or four pulses (12 bits), one
-// without gets two anywhere (12 bits, or 10 with `few_bits` in the first half); with `one_pulse` an extra pulse follows (4, 5
-// or 6 bits).
+// without gets two anywhere (10 bits; they are written as 12 but for a first half before an epoch in the second one,
+// `epoch_in_second_half`); with `one_pulse` an extra pulse follows (4, 5 or 6 bits).
 // `target` is what the code vector must meet, `unweighted` the same before the weighting filter, and `plain` the target with
 // the pitch part still in it. `pitch_code`, `energy` and `cross` belong to the pitch part. search_code_frame sets `no_pitch`
 // and passes zeros for `plain` and for the pitch part.
 // @retail 0x35aad0
 void window_code_search(const float *plain, const float *unweighted, const float *target, const float *filter, short count, float *out,
 	const short *starts, short pitch, short window, const short *counts, short part, float *gain, const float *pitch_code, float energy,
-	float cross, int one_pulse, short no_pitch, short *next, byte *packet, short few_bits)
+	float cross, int one_pulse, short no_pitch, short *next, byte *packet, short epoch_in_second_half)
 {
 	float codes[k_best_codes * k_half_frame];
 	float with_pitch[k_half_frame];
@@ -838,7 +835,7 @@ void window_code_search(const float *plain, const float *unweighted, const float
 	float_clear(gains, k_best_codes);
 	window_count = counts[part];
 	{
-		// 1. The products of target and pitch part with a pulse at each place behind the filter
+		// 1. The products of target and pitch part with a pulse at each place after the filter
 		float *target_out = with_target;
 		float *pitch_out = with_pitch;
 
@@ -894,7 +891,7 @@ void window_code_search(const float *plain, const float *unweighted, const float
 		values[1] ^= 1;
 	}
 	// 4. The packet
-	if (few_bits == 1 && part == 0)
+	if (epoch_in_second_half == 1 && part == 0)
 		packet_put_numbers(packet, &values[0], 0, 0x3ff, 1);
 	else
 		packet_put_numbers(packet, &values[0], 0, 0xfff, 1);

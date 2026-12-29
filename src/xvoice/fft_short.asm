@@ -4,15 +4,15 @@
 ; scaled: the result is multiplied by a factor; without one, forward and inverse together multiply by the length. Each may work in place.
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function aligns the stack to 16 through ebx (`push ebx; mov ebx, esp;
-; and esp, -16`), also those that keep nothing there, and reads its arguments at [ebx + 8] on; `sub esp, 12` behind one saved register only keeps the
+; and esp, -16`), also those that keep nothing there, and reads its arguments at [ebx + 8] on; `sub esp, 12` after one saved register only keeps the
 ; alignment; values are copied with `movss` between registers (VC takes `movaps`), and a scheduler has moved the stores between the
 ; sums. VC 7.1 makes an ebp frame or none for the same C. So it stands here as assembly with the compiler's own registers.
 ;
 ; A transform of four begins with a0 +- a2 and a1 +- a3; forward, element 1 is (a0 - a2) - i (a1 - a3), inverse with + i.
-; A transform of eight does this twice and keeps the results in the destination: that of elements 0, 2, 4, 6 as results 0, 2, 1, 3 at places
-; 0, 2, 4, 6, and that of elements 1, 3, 5, 7 in the same order at places 1, 3, 5, 7. Then result k of the odd ones is turned by k eighths
-; of a circle, clockwise forward and the other way for the inverse, which for k = 1 and 3 is a multiplication by sqrt(0.5); the sum with
-; result k of the even ones is element k, the difference element k + 4.
+; A transform of eight does this twice. fft_split_.. keeps the results in the destination: that of elements 0, 2, 4, 6 as results 0, 2, 1, 3 at
+; places 0, 2, 4, 6, and that of elements 1, 3, 5, 7 in the same order at places 1, 3, 5, 7. Then result k of the odd ones is turned by k
+; eighths of a circle, clockwise forward and the other way for the inverse; for k = 1 and 3 that is the sum and the difference of its real and
+; its imaginary part, times sqrt(0.5) or -sqrt(0.5). The sum with result k of the even ones is element k, the difference element k + 4.
 ; The spectrum of real numbers is packed as re 0, re n/2, re 1, im 1, re 2, im 2, ..
 
 	comment ~ for the checker: this file has the addresses of the functions
@@ -306,7 +306,8 @@ to_im	textequ <[ebx + 20]>
 _fft_split_inverse_4	endp
 	fill 14
 
-; void fft_split_forward_scaled_4(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor): the factor goes to the first sums
+; four numbers, forward, with a factor on the sums and differences of the first step
+; void fft_split_forward_scaled_4(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x353ed8 intel
 	public _fft_split_forward_scaled_4
 _fft_split_forward_scaled_4	proc near
@@ -377,7 +378,8 @@ factor	textequ <[ebx + 24]>
 _fft_split_forward_scaled_4	endp
 	fill 9
 
-; void fft_split_inverse_scaled_4(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor): the same, inverse
+; four numbers, inverse, with a factor on the sums and differences of the first step
+; void fft_split_inverse_scaled_4(const float *from_re, const float *from_im, float *to_re, float *to_im, float factor)
 ; @asm 0x353fc8 intel
 	public _fft_split_inverse_scaled_4
 _fft_split_inverse_scaled_4	proc near
@@ -448,7 +450,7 @@ factor	textequ <[ebx + 24]>
 _fft_split_inverse_scaled_4	endp
 	fill 9
 
-; eight numbers, forward; the reads from [edi] and [eax] begin the last step, see the head of the file
+; eight numbers, forward, in three steps, see the head of the file
 ; void fft_split_forward_8(const float *from_re, const float *from_im, float *to_re, float *to_im)
 ; @asm 0x3540b8 intel
 	public _fft_split_forward_8
@@ -506,6 +508,7 @@ to_im	textequ <[ebx + 20]>
 	addss xmm3, xmm2
 	movss [edi + 16], xmm0
 	movss [edi + 24], xmm3
+	; the elements with odd index
 	movss xmm3, [ecx + 4]
 	movss xmm0, [ecx + 20]
 	movss xmm2, xmm3
@@ -545,6 +548,7 @@ to_im	textequ <[ebx + 20]>
 	subss xmm3, xmm4
 	addss xmm4, xmm2
 	movss [edi + 20], xmm3
+	; the odd results are turned and joined with the even ones
 	movss xmm2, [edi]
 	movss xmm6, [edi + 4]
 	movss [edi + 28], xmm4
@@ -679,6 +683,7 @@ to_im	textequ <[ebx + 20]>
 	subss xmm2, xmm3
 	movss [edi + 16], xmm0
 	movss [edi + 24], xmm2
+	; the elements with odd index
 	movss xmm3, [eax + 4]
 	movss xmm0, [eax + 20]
 	movss xmm2, xmm3
@@ -717,6 +722,7 @@ to_im	textequ <[ebx + 20]>
 	movss [ecx + 20], xmm1
 	addss xmm3, xmm0
 	movss [ecx + 28], xmm3
+	; the odd results are turned and joined with the even ones
 	movss xmm1, [edi]
 	movss xmm5, [edi + 4]
 	movss [edi + 20], xmm6
@@ -862,6 +868,7 @@ factor	textequ <[ebx + 24]>
 	addss xmm4, xmm3
 	movss [edi + 16], xmm0
 	movss [edi + 24], xmm4
+	; the elements with odd index
 	movss xmm4, [eax + 4]
 	movss xmm0, [eax + 20]
 	movss xmm2, xmm4
@@ -909,6 +916,7 @@ factor	textequ <[ebx + 24]>
 	subss xmm4, xmm5
 	movss [edi + 20], xmm4
 	addss xmm5, xmm3
+	; the odd results are turned and joined with the even ones
 	movss xmm3, [edi]
 	movss [edi + 28], xmm5
 	movss xmm2, [edx]
@@ -1052,6 +1060,7 @@ factor	textequ <[ebx + 24]>
 	subss xmm3, xmm4
 	movss [edi + 16], xmm0
 	movss [edi + 24], xmm3
+	; the elements with odd index
 	movss xmm5, [edx + 4]
 	movss xmm0, [edx + 20]
 	movss xmm2, xmm5
@@ -1098,6 +1107,7 @@ factor	textequ <[ebx + 24]>
 	movss [ecx + 20], xmm0
 	subss xmm3, xmm4
 	movss [ecx + 28], xmm5
+	; the odd results are turned and joined with the even ones
 	movss xmm2, [edi]
 	movss xmm1, [edi + 4]
 	movss [edi + 20], xmm7
@@ -1451,8 +1461,8 @@ _fft_real_forward_8	endp
 ; Back to eight real numbers.
 ; void fft_real_inverse_8(const float *from, float *to)
 ; The frequencies 0, 2 and 4 give four values that repeat in the second half; even_3 is the last of them, for numbers 3 and 7. The
-; frequencies 1 and 3 give values whose sign changes in the second half. Each of these stands for a pair of frequencies, so they are
-; multiplied by twice sqrt(0.5), which is sqrt(2)
+; frequencies 1 and 3 give values whose sign changes in the second half. Each of these stands for a pair of frequencies, so they
+; count twice; for the odd numbers they are turned by an eighth of a circle, too, and twice sqrt(0.5) is sqrt(2)
 ; @asm 0x354f28 intel
 	public _fft_real_inverse_8
 _fft_real_inverse_8	proc near
@@ -1610,7 +1620,7 @@ factor	textequ <[ebx + 16]>
 _fft_real_forward_scaled_8	endp
 	fill 10
 
-; the same with a factor
+; back to eight real numbers, with a factor on the sums and differences of the first steps
 ; void fft_real_inverse_scaled_8(const float *from, float *to, float factor)
 ; @asm 0x355188 intel
 	public _fft_real_inverse_scaled_8

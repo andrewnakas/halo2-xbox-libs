@@ -6,7 +6,7 @@
 
 #define MIN(a, b) ((a) < (b) ? (a) : (b))
 
-#define k_filter_taps 16                                  // of the filters between samples, 7 before the place, 8 behind it
+#define k_filter_taps 16                                  // of the filters between samples, 7 before the place, 8 after it
 #define k_candidates 4
 #define k_whole_lag 3                                     // `phase` of a lag without a fraction; the others are rows of g_excitation_filters_4
 
@@ -34,7 +34,7 @@ void excitation_at_lag(float *out, const float *excitation, float lag)
 		*out += g_excitation_filters_8[eighths][16 - i] * excitation[16 - i];
 }
 
-// Makes `count` new samples from the old excitation, each with its own lag. `excitation` points behind the old samples and is
+// Makes `count` new samples from the old excitation, each with its own lag. `excitation` points just past the old samples and is
 // written.
 // @retail 0x34353e
 void adaptive_code_along_lags(float *excitation, short count, const float *lags)
@@ -46,7 +46,7 @@ void adaptive_code_along_lags(float *excitation, short count, const float *lags)
 }
 
 // Makes the decoder's pitch part in `output`: `count` samples of the excitation a lag ago, the lag in quarters of a sample.
-// For a fraction the result is written behind the old excitation too, since a lag shorter than the part needs the new samples
+// For a fraction the result is written after the old excitation too, since a lag shorter than the part needs the new samples
 // again.
 // @retail 0x352043
 void adaptive_code_decode(float *excitation, word count, float *output, float lag)
@@ -181,7 +181,7 @@ void lag_to_code(float lag, const float *limits, int *index)
 
 // Writes the pitch part at the lag that was found to `output`, as the decoder will make it. If `phase` is 3 (a whole lag),
 // `excitation` is the old excitation itself. For the others it holds the old excitation already moved by the fraction;
-// `history` is then the old excitation, and the part is written behind it too.
+// `history` is then the old excitation, and the part is written after it too.
 // @retail 0x35ae04
 void adaptive_code_store(const float *excitation, float *output, float *history, float lag, int count, int phase)
 {
@@ -337,8 +337,8 @@ void excitation_interpolate(const float *excitation, float *output, int count, i
 }
 
 // Compares the whole lags from `low` to `high`: how much of the target's energy can the old excitation at the lag take away,
-// behind the filter? If one of them does better than `best_value`, it replaces that and `best_lag`, and the result is 1, else
-// 0. For fractions the caller moves the excitation and corrects the lag.
+// after the filter? If one of them does better than `best_value`, it replaces that and `best_lag`, and the result is 1, else
+// 0. For fractions the caller moves the excitation and corrects the lag. `count` must be a multiple of 4, for SSE.
 // @retail 0x35b0af
 int lag_search_range(const float *target, const float *excitation, const float *filter, int count, int low, int high, float *best_value, int *best_lag)
 {
@@ -610,7 +610,8 @@ void lag_search_candidates(const float *target, const float *excitation, const f
 }
 
 // Finds the pitch lag of a part that fits the target best, in steps of a quarter, a half or a whole sample; `limits` as in
-// lag_from_code. It gives the lag, its code (`index`) and the pitch part (`out`).
+// lag_from_code. It gives the lag, its code (`index`) and the pitch part (`out`). `excitation` begins with k_most_history old
+// samples; the `count` values after them are written, though the parameter says const, if the lag has a fraction.
 // With `near_guess`, which the encoder always sets, it looks at the `range` codes around the first guess `lag`; k_wmav_fail
 // if that lies outside of the limits. Without it, it would look through all lags.
 // @retail 0x35b4ec
@@ -711,7 +712,9 @@ HRESULT lag_search(const float *target, const float *excitation, const float *fi
 			highest_lag = (highest - quarters) * 0.5f + limits[1];
 		else
 			highest_lag = highest - halves - quarters + limits[2];
-		// 2. The whole lags in it, then halves and quarters where the limits allow them; the best of all stays in best_lag
+		// 2. The whole lags in it, then halves and quarters where the limits allow them; the best of all stays in best_lag. A search for a
+		// fraction counts whole lags too, those of the moved excitation: the limits plus 0.5, 0.75 or 0.25, the lower one rounded up (0.8 more
+		// and cut off)
 		first_whole = (int)(lowest_lag + 0.800000012f);
 		length = count;
 		score = -1.0f;

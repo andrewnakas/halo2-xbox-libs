@@ -1,7 +1,8 @@
 ; Intel's signal processing library: the step between the Fourier transform of n real numbers and the complex transform of half that length.
-; fft_real.asm uses fft_recombine_real with direction 1 behind the forward transform, and fft_recombine_real_to with direction -1 in front
-; of the inverse one.
-; Two elements are always made from each other, k and m - k of the m = n/2 complex numbers (a and b), from both ends of the vector at once.
+; fft_real.asm uses fft_recombine_real with direction 1 after the forward transform, and fft_recombine_real_to with direction -1 before
+; the inverse one.
+; Two elements are always made from each other, k and m - k of the m = n/2 complex numbers (a and b), from both ends of the vector at once;
+; the one in the middle, k = m/2, has a rule of its own.
 ; Let conj(b) be b with the sign of its imaginary part changed, d = a - conj(b), p and q the two parts of the factor k in the table, and j
 ; the imaginary unit. The new elements k and m - k are:
 ;   fft_recombine_real, forward:       conj(b) + (q - j*p)*d,            and the conjugate of a - (q - j*p)*d
@@ -52,7 +53,7 @@ load_down macro re, im, t
 	shufps im, t, 0ddh
 	endm
 
-; pairs of re and im, the first three of them behind `to`; the fourth stays in the upper half of rest
+; pairs of re and im, the first three of them after `to`; the fourth stays in the upper half of rest
 store_up macro re, im, rest, to
 	movlps qword ptr [to + 8], re
 	movhps qword ptr [to + 16], re

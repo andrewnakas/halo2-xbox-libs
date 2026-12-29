@@ -1,6 +1,7 @@
 ; Intel's signal processing library: the tables of the Fourier transforms, and the recursion that cuts a long transform into blocks that fit
 ; the cache. A transform of order n has 2^n elements. fft_make_long_tables makes the factors of a long transform, the macro start_large runs
-; one; both look in g_column_orders whether the vector is halved or taken as a matrix.
+; one; both look in g_column_orders whether the vector is halved or taken as a matrix. The library's allocation of memory, ippsMalloc_8u,
+; ippsMalloc_32u and ippsFree, stands here too.
 ; The order tables say which elements change places. The twiddle factors are complex numbers of magnitude 1, which turn the elements when
 ; smaller transforms are joined.
 ;
@@ -116,7 +117,7 @@ count	textequ <[ebx + 16]>
 factors	textequ <[ebx + 20]>
 buffer	textequ <[ebx + 24]>
 interleaved	textequ <[ebx + 28]>
-second	textequ <[esp + 36]>
+second	textequ <[esp + 36]>	;; the second half, or the factors of the next level
 	enter_frame 52
 	mov edi, spec
 	mov esi, vector
@@ -523,7 +524,7 @@ _TEXT	segment para public 'CODE'
 
 ; int *fft_make_swap_table(int order): table for swap_order_ and copy_order_ (fft_order.asm) with 2^(order - 2) entries and an end: pairs that change
 ; places, a 0, indexes that stay, a 0. Entries are four times an index below 2^(order - 2). For orders below 2 one entry without a value. 0 if there
-; is no memory
+; is no memory. As in the original, the count goes to ippsMalloc_32u times 4 already, so the table gets four times the memory it needs
 ; @asm 0x35cdc4 intel
 	public _fft_make_swap_table
 _fft_make_swap_table	proc near
@@ -615,7 +616,8 @@ _fft_make_swap_table	endp
 	fill 2
 
 ; int *fft_make_order_table(int order): table for fft_radix4_.._to and fft_split_radix4_.._to: for each index below 2^(order - 2) twice the index
-; with its bits reversed, then a 0. For orders below 2 one entry without a value. 0 if there is no memory
+; with its bits reversed, then a 0. For orders below 2 one entry without a value. 0 if there is no memory. Its memory is four times too
+; large, as in fft_make_swap_table
 ; @asm 0x35cec4 intel
 	public _fft_make_order_table
 _fft_make_order_table	proc near
@@ -857,7 +859,7 @@ loop_order:
 	mov [esp + 4], edx
 	mov edx, [esp + 12]
 	fill 3
-	; pairs (cos k, -sin k), three a turn
+	; pairs (cos k, -sin k), three each time round the loop
 loop_three:
 	mov eax, [esp + 4]
 	sub eax, ecx
@@ -912,7 +914,7 @@ regroup:
 	mov [esp + 4], edx
 	mov ebp, table
 	fill 12
-	; four pairs become 4 cosines and 4 sines
+	; four pairs become 4 cosines and 4 negated sines
 loop_group:
 	mov eax, [ebp + 4]
 	mov edx, [ebp + 12]
@@ -1177,7 +1179,7 @@ loop_row_of_column:
 	mov edi, sine
 	subss xmm0, [edi + esi]
 	movss [ebp + ecx*8 + 4], xmm0
-	jmp next_column
+	jmp next_row
 	fill 13
 second_quadrant:
 	mov esi, [esp + 52]
@@ -1196,7 +1198,7 @@ second_quadrant:
 	imul ebp, step
 	load_negated xmm1, esi + ebp
 	movss [edi + ecx*8 + 4], xmm1
-	jmp next_column
+	jmp next_row
 	fill 7
 third_quadrant:
 	lea ebp, [ecx + ecx]
@@ -1218,7 +1220,7 @@ third_quadrant:
 	mov esi, [edi + esi]
 	mov edi, [esp + 6ch]
 	mov [edi + ebp*4 + 4], esi
-	jmp next_column
+	jmp next_row
 	fill 5
 fourth_quadrant:
 	mov ebp, esi
@@ -1238,7 +1240,7 @@ fourth_quadrant:
 	mov ebp, [esi + ebp]
 	mov esi, [esp + 6ch]
 	mov [esi + edi*4 + 4], ebp
-next_column:
+next_row:
 	add edx, [esp + 72]
 	inc ecx
 	mov ebp, row_count
@@ -1321,7 +1323,7 @@ regroup:
 	jle finish
 	mov whole, ebp
 	fill 6
-	; four pairs become 4 cosines and 4 sines
+	; four pairs become 4 cosines and 4 negated sines
 loop_group:
 	mov eax, [edi + 4]
 	mov edx, [edi + 12]
@@ -1562,6 +1564,9 @@ loop_order:
 	mov edx, [esp + 36]
 	mov ebp, sine
 	fill 1
+	; eax is k; the pairs for k, 2k and 3k go to the third, the second and the fourth quarter. The table of sines ends at a quarter of a circle,
+	; so the angle is looked up by its distance from a quarter, and beyond that from half or three quarters of a circle, in elements:
+	; [esp + 64] and [esp + 48] are a quarter and a half less 2k, [esp + 60], [esp + 56] and [esp + 52] a quarter, a half and three quarters less 3k
 loop_angle:
 	mov esi, quarter
 	sub esi, eax

@@ -49,9 +49,10 @@ load_two macro x, at
 ; void name(const float *re, const float *im, float *dest_re, float *dest_im, int count, const float *factors, const int *order,
 ;           float *buffer)
 ; order and factors as in fft_radix4.asm. The first loop does two radix-4 steps at a time, on elements k and k + 1 of each quarter of the
-; source. It takes every other entry of the table, for even k; the lowest bit of the index is the highest one of its reverse, so the results
-; of k + 1 lie half the vector behind those of k.
-; For a power of 4 all other passes are radix 4, otherwise a pass of radix 2 comes first.
+; source. It takes every other entry of the table: an entry is twice a reversed index, and without the ones between them that is each even k
+; once. The lowest bit of an index is the highest one of its reverse, so the results of k + 1 lie half the vector after those of k.
+; For a power of 4, whose one bit stands at an even place (`test eax, 0aaaaaaaah` gives 0), all other passes are radix 4, otherwise a pass of
+; radix 2 comes first.
 split_fft_ordered macro name
 	public name
 name	proc near

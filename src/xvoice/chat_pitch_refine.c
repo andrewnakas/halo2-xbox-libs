@@ -7,13 +7,13 @@ double sqrt(double);
 
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 
-// Looks near a pitch, up to `share` of it and at most 4 samples away, for the one with which the samples resemble themselves
-// most, and returns it. `peak` gets how much, up to about 1. With a `share` of 0 it only measures the given pitch, rounded to
-// whole samples.
+// Looks near a pitch, up to `share` of it and at most 4 samples away, for the one with which `count` samples resemble themselves
+// most, one period later, and returns it. `peak` gets how much: about 1 if both are the same, 0 if they have nothing in common.
+// With a `share` of 0 it only measures the given pitch, rounded to whole samples.
 // @retail 0x34a160
 float pitch_refine_in_time(const float *samples, int count, float pitch, float *peak, float share)
 {
-	float near_peak[3];         // before the peak, the last one, behind the peak
+	float near_peak[3];         // before the peak, the last one, after the peak
 	float x, width, best, value, result, energy;
 	int range, first, end, i, best_i, lag;
 
@@ -75,8 +75,9 @@ float pitch_refine_in_time(const float *samples, int count, float pitch, float *
 		high = k_pitch_maximum; \
 	pitch_search(step, low, high, &best, count, heights, total, fixed, &center);
 
-// Tries pitches around the given one in two rounds, the second one finer. `refined` gets the best one, `explained` the share
-// of the peaks that it explains, 0 to 1, and `sum` the sum of all heights. Returns 0.
+// Tries pitches around the given one in two rounds, the second one finer. The peaks have a height and a frequency, a place in the
+// spectrum. `refined` gets the best pitch, `explained` how much of the heights it explains, 0 to 1, and `sum` the sum of all
+// heights (and 1e-10, so that it is never 0). Returns 0.
 // @retail 0x3571e0
 short pitch_refine_in_spectrum(float pitch, const float *heights, const float *frequencies, int count, float *sum, float *refined,
 	float *explained)
@@ -90,7 +91,8 @@ short pitch_refine_in_spectrum(float pitch, const float *heights, const float *f
 	float center;
 
 	for (i = 0; i < count; i++)
-		fixed[i] = round_to_int(frequencies[i] * 2048.0f + 0.001f);
+		fixed[i] = round_to_int(frequencies[i] * k_peak_scale + 0.001f);
+	// `spacing`: how far the pitches of the table lie apart here
 	pitch_get_table(&table, &table_count);
 	center = pitch;
 	at = table_find_nearest(center, table, table_count);
@@ -109,19 +111,18 @@ short pitch_refine_in_spectrum(float pitch, const float *heights, const float *f
 	SEARCH_AROUND(0.375f, 0.75f)
 	SEARCH_AROUND(0.125f, 0.25f)
 	*sum = total;
-	best *= 0.5f;
+	best *= 0.5f;               // twice the sum would be a perfect score
 	*explained = best / total;
 	*refined = center;
 	return 0;
 }
 
-// Copies the peaks and adds the distances between neighbours and next neighbours as if they were peaks, so that a missing
-// fundamental does no harm. Small ones are dropped if there are ten or more; as in the original the bound is 0.05 and `limit` is not
-// used. At most 100 come out.
+// Copies the peaks and adds the distances between neighbors and next neighbors as if they were peaks, so that a missing
+// fundamental does no harm. The height of such a distance is the product of both heights. Those below 0.05 are dropped if there
+// are ten or more; as in the original `limit` is not used. At most k_max_peaks come out.
 // @retail 0x357440
 void peaks_add_differences(const float *heights, const float *frequencies, int count, float limit, float *out_heights,
-	float *out_frequencies,
-	int *out_count)
+	float *out_frequencies, int *out_count)
 {
 	int n = 0;
 	int last, i, k;

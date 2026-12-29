@@ -16,7 +16,7 @@
 // @symbol _g_pair_16_middle_widths 0x42d4b4
 #include "wmav_lib.h"
 
-void bits_get_numbers(const byte *data, int *position, int size, word *out, short low, short high, int count);
+HRESULT bits_get_numbers(const byte *data, int *position, int size, word *out, short low, short high, int count);
 
 // The mixtures of the superframe before with this one: its shares in the first and in the second frame, with their scale and offset
 extern const float g_mixture_scale_22k, g_mixture_offset_22k, g_mixture_scale_16k, g_mixture_offset_16k, g_mixture_scale_11k,
@@ -66,7 +66,7 @@ void vector_dequantize_stages(float *out, const byte *codebook, int stages, cons
 }
 
 // Both take a code book by the first part of its names, g_lsf_10 for g_lsf_10_stages, g_lsf_10_widths, g_lsf_10_sizes and so on. READ_STAGES
-// reads the index of each stage to indices[first] and behind it; ADD_STAGES makes the vector that these indices stand for.
+// reads the index of each stage to indices[first] and the next ones; ADD_STAGES makes the vector that these indices stand for.
 #define READ_STAGES(book, first) \
 	for (i = 0; i < book##_stages; i++) \
 	{ \
@@ -118,12 +118,12 @@ HRESULT lsf_read_16(const byte *data, int *position, float *lsf)
 	return k_wmav_ok;
 }
 
-// Reads the line spectral frequencies of the first two frames of a superframe, order 10, as distances from the mean. `out`
+// Reads the line spectral frequencies of the first two frames of a superframe, order 10, as distances from the mean. `mixture`
 // gets a mixture of those of the superframe before (`previous`) and of the last frame (`lsf`), one frame after the other;
 // `correction` gets what must be subtracted from it, a pair for each frequency, one value for each frame.
 // `rate_index` is 0 for 8000 Hz and 1 for 11025. k_wmav_fail if the tables do not have the stages for which this is made.
 // @retail 0x351762
-HRESULT lsf_read_pair_10(const byte *data, int *position, const float *lsf, const float *previous, float *out, float *correction, short rate_index)
+HRESULT lsf_read_pair_10(const byte *data, int *position, const float *lsf, const float *previous, float *mixture, float *correction, short rate_index)
 {
 	word indices[4];
 	int end = *position;
@@ -148,18 +148,18 @@ HRESULT lsf_read_pair_10(const byte *data, int *position, const float *lsf, cons
 			first_share = g_mixtures_11k[(short)indices[0] * 20 + i] * g_mixture_scale_11k + (double)g_mixture_offset_11k;
 			second_share = g_mixtures_11k[(short)indices[0] * 20 + 10 + i] * g_mixture_scale_11k + (double)g_mixture_offset_11k;
 		}
-		out[i] = (1.0f - first_share) * lsf[i] + first_share * previous[i];
-		out[i + 10] = (1.0f - second_share) * lsf[i] + second_share * previous[i];
+		mixture[i] = (1.0f - first_share) * lsf[i] + first_share * previous[i];
+		mixture[i + 10] = (1.0f - second_share) * lsf[i] + second_share * previous[i];
 	}
 	ADD_STAGES(correction, g_pair_10, 1, 20)
 	return k_wmav_ok;
 }
 
 // Does the same as lsf_read_pair_10 for order 16, in three parts; `rate_index` is 0 for 16000 Hz and 1 for 22050. k_wmav_fail
-// if the tables have too many stages. As in the original it lets four pass, but behind the index of the mixture there is only
+// if the tables have too many stages. As in the original it lets four pass, but after the index of the mixture there is only
 // room for three.
 // @retail 0x3518d8
-HRESULT lsf_read_pair_16(const byte *data, int *position, const float *lsf, const float *previous, float *out, float *correction, short rate_index)
+HRESULT lsf_read_pair_16(const byte *data, int *position, const float *lsf, const float *previous, float *mixture, float *correction, short rate_index)
 {
 	word indices[4];
 	int end = *position;
@@ -189,8 +189,8 @@ HRESULT lsf_read_pair_16(const byte *data, int *position, const float *lsf, cons
 			first_share = g_mixtures_22k[(short)indices[0] * 32 + i] * g_mixture_scale_22k + (double)g_mixture_offset_22k;
 			second_share = g_mixtures_22k[(short)indices[0] * 32 + 16 + i] * g_mixture_scale_22k + (double)g_mixture_offset_22k;
 		}
-		out[i] = (1.0f - first_share) * lsf[i] + first_share * previous[i];
-		out[i + 16] = (1.0f - second_share) * lsf[i] + second_share * previous[i];
+		mixture[i] = (1.0f - first_share) * lsf[i] + first_share * previous[i];
+		mixture[i + 16] = (1.0f - second_share) * lsf[i] + second_share * previous[i];
 	}
 	first_index = 1;
 	ADD_STAGES(correction, g_pair_16_low, first_index, g_pair_16_low_length)

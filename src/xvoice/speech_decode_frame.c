@@ -14,9 +14,9 @@ void lsf_stabilize(float *lsf, dword samples_per_second, word count);
 void lsf_interpolate(float *out, const float *from, const float *to, float weight, word order);
 void lsf_to_lpc(const float *lsf, float *filter, int order);
 HRESULT lsf_read_16(void *data, int *position, float *lsf);
-HRESULT lsf_read_pair_16(void *data, int *position, float *lsf, const float *previous, float *out, float *mixture, word rate_index);
+HRESULT lsf_read_pair_16(void *data, int *position, float *lsf, const float *previous, float *mixture, float *correction, word rate_index);
 HRESULT lsf_read_10(void *data, int *position, float *lsf);
-HRESULT lsf_read_pair_10(void *data, int *position, float *lsf, const float *previous, float *out, float *mixture, word rate_index);
+HRESULT lsf_read_pair_10(void *data, int *position, float *lsf, const float *previous, float *mixture, float *correction, word rate_index);
 HRESULT bits_get_tree_code(const void *tree, int depth, short *out, void *data, int *position, int size);
 void decoder_prime_post_filter(s_wmav_decoder *decoder);
 double square_root(double value);
@@ -29,11 +29,12 @@ void float_clear(float *values, word count);
 void float_copy(const float *from, float *to, word count);
 void synthesis_filter(float *to, const float *from, const float *filter, float *history, short count, short order, short load, short save);
 void adaptive_code_along_lags(float *excitation, short count, const float *lags);
+// the definition has one parameter less: nothing reads `unused`
 HRESULT post_filter_block(const float *input, float *out, const float *filter, float *state, word lag, word count, word mode, word order, word history, word min_lag,
 	word max_lag, word shape, int take_tilt_out, byte high_pass, void *forward, void *inverse, word *overlap_left, int enabled,
 	float unused);
 HRESULT bits_get_numbers(const byte *data, int *position, int size, short *out, word low, word high, short count);
-void lag_from_code(short code, const short *ranges, float *lag);
+int lag_from_code(short code, const short *ranges, float *lag);
 void adaptive_code_decode(float *excitation, word count, float *output, float lag);
 void pulses_decode(word pulses, word count, float *out, const short *codes);
 void window_decode(word part, int has_window, word width, float *out, const short *codes, short has_extra, word start, word size, word pitch, short *next,
@@ -232,7 +233,7 @@ HRESULT decoder_read_mode(s_wmav_decoder *decoder)
 	word mode;
 	short i;
 
-	if (bits_get_tree_code(g_mode_code_tree, 8, &code, decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits))
+	if (bits_get_tree_code(g_mode_code_tree, k_mode_tree_depth, &code, decoder->superframe_data, &decoder->superframe_position, decoder->superframe_bits))
 		return k_wmav_fail;
 	mode = decoder->mode_tree[code];
 	FIND_MODE(mode, k_wmav_fail)
@@ -525,19 +526,19 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 		{
 			// The lag: the first part has the code in full, the others the difference from the code before. That one is limited first, in
 			// the encoder too, so that every difference leads to a valid code
-			short delta;
+			short lag_code;
 
 			if (part == 0)
 			{
-				READ(&delta, 0, (word)(decoder->lag_codes - 1), 1)
+				READ(&lag_code, 0, (word)(decoder->lag_codes - 1), 1)
 			}
 			else
 			{
-				READ(&delta, (word)decoder->lowest_lag, (word)decoder->highest_lag, 1)
-				delta += last_lag_code;
+				READ(&lag_code, (word)decoder->lowest_lag, (word)decoder->highest_lag, 1)
+				lag_code += last_lag_code;
 			}
-			last_lag_code = MIN(MAX(delta, -decoder->lowest_lag), decoder->lag_codes - decoder->highest_lag - 1);
-			lag_from_code(delta, &decoder->first_lag, &lag);
+			last_lag_code = MIN(MAX(lag_code, -decoder->lowest_lag), decoder->lag_codes - decoder->highest_lag - 1);
+			lag_from_code(lag_code, &decoder->first_lag, &lag);
 			decoder->part_pitches[part] = (word)lag;
 		}
 		// The new code vector. Silence takes a stretch of the noise table that both sides know, noise one that the packet names; windows

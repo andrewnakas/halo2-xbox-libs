@@ -1,7 +1,6 @@
 // Chat codec: asks the processor what it can (processor_check), because the transforms use SSE.
 // @flags /O2 /QIf
 #include "chat_codec.h"
-#include "layout_checks.h"
 
 typedef struct s_processor             // 0x2c bytes
 {
@@ -12,7 +11,7 @@ typedef struct s_processor             // 0x2c bytes
 	dword features;                    // 0x10  bits of edx after cpuid 1
 	dword cache_a;                     // 0x14  eax and edx after cpuid 2: codes of the caches
 	dword cache_d;                     // 0x18
-	int mmx;                           // 0x1c  the next three: 0 or 1
+	int mmx;                           // 0x1c  this, `sse` and `sse2`: 0 or 1
 	int unknown_20;
 	int sse;                           // 0x24
 	int sse2;                          // 0x28

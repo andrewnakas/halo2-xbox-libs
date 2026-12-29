@@ -4,8 +4,8 @@
 
 void *memcpy(void *, const void *, unsigned int);
 
-// Takes the constant part out of the samples. `count` is the number of samples that come out; with `halve` only every second
-// one of twice as many is used.
+// Takes the constant part out of the samples: each output is the change of the input plus `factor` times the last output.
+// `count` is the number of samples that come out; with `halve` only every second one of twice as many is used.
 // @retail 0x349310
 void input_high_pass(const short *input, float *output, int count, s_high_pass *state, int halve)
 {
@@ -14,7 +14,7 @@ void input_high_pass(const short *input, float *output, int count, s_high_pass *
 	float last_output = state->output;
 	float sample;
 
-	if ((last_output > 0.0f ? last_output : -last_output) < 1e-05f)
+	if ((last_output > 0.0f ? last_output : -last_output) < 1e-05f)    // so that silence ends in 0, not in ever smaller numbers
 		last_output = 0.0f;
 	if (halve)
 	{

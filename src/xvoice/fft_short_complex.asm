@@ -108,7 +108,7 @@ to	textequ <[ebx + 12]>
 name	endp
 	endm
 
-; void name(const float *from, float *to, float factor): the same with a factor on the result
+; void name(const float *from, float *to, float factor): the same with a factor, which is applied to the sums and differences of the first step
 transform_norm_4	macro name, plus_r, minus_r, minus_i, plus_i
 	public name
 name	proc near
@@ -249,7 +249,7 @@ no_count:
 _ippsCopy_16sc@12	endp
 	fill 5
 
-; Copies bytes and returns dest; nothing for a size below 1.
+; Copies bytes and returns dest; nothing for a size below 1. The areas must not overlap.
 ; void *copy_bytes_by_page(const byte *source, byte *dest, int bytes)
 ; Single bytes go first, until dest is at a multiple of 8. If at least 0x5000 bytes are left then, the source is read into the cache a page
 ; of 4096 bytes at a time before it is copied
@@ -514,7 +514,7 @@ _fft_complex_scaled_2	endp
 
 ; Eight numbers, forward.
 ; void fft_complex_forward_8(const float *from, float *to)
-; Two transforms of four, over the elements with even and with odd index, are kept in the destination. Then result k of the odd ones is
+; First two transforms of four, over the elements with even and with odd index. Then result k of the odd ones is
 ; turned by k eighths of a circle, clockwise forward and the other way for the inverse; the sum with result k of the even ones is element k,
 ; the difference element k + 4. The three transforms below are built alike
 ; @asm 0x352fe8 intel

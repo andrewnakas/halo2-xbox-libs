@@ -1,9 +1,11 @@
-// Chat codec: finds the pitch of a frame in its spectrum. pitch_find gets up to three candidates from chat_pitch_list.c and
-// compares how well they explain the lower harmonics.
+// Chat codec: finds the pitch of a frame in its spectrum. Begin with pitch_find: it gets up to three candidates from
+// chat_pitch_list.c and compares how well they explain the lower harmonics.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
 #define k_peak_levels 102                // values of the spectrum that are looked at, up to 1600 Hz
+#define k_bandwidth_levels (k_low_levels - 1)    // of these spectrum_find_bandwidth looks at so many,
+#define k_least_bandwidth 76             // and gives at least this
 
 // Gives out the table of the 89 pitches that are tried, and their number.
 // @retail 0x349010
@@ -34,10 +36,10 @@ short pitch_finder_free(s_pitch_finder **state)
 	return 0;
 }
 
-// Tells how many values of the spectrum from the lowest on hold 95 percent of the energy, and one more; at least 76, and up
-// to `count` + 1.
+// Tells how many of `count` energies from the lowest frequency on hold 95 percent of the sum, and one more; at least
+// k_least_bandwidth, and up to `count` + 1.
 // @retail 0x349090
-static int spectrum_find_bandwidth(const float *values, int count)
+static int spectrum_find_bandwidth(const float *energies, int count)
 {
 	float sum = 0.0f;
 	float limit;
@@ -45,50 +47,51 @@ static int spectrum_find_bandwidth(const float *values, int count)
 	int i;
 
 	for (i = last; i >= 0; i--)
-		sum += values[i];
+		sum += energies[i];
 	limit = sum * 0.05f;
 	sum = 0.0f;
 	for (i = last; i >= 0; i--)
 	{
-		sum += values[i];
+		sum += energies[i];
 		if (sum >= limit)
 			break;
 	}
 	i += 2;
-	return i < 76 ? 76 : i;
+	return i < k_least_bandwidth ? k_least_bandwidth : i;
 }
 
 // Finds the pitch of a frame in its spectrum: at most three candidates are compared by how well they explain the lower
-// harmonics. `spectrum` has complex values, 512 for the whole circle. Returns a period in samples; the state keeps it for the
-// next frame.
+// harmonics. `spectrum` has complex values, those of a transform of 512 samples. Returns a period in samples; the state keeps
+// it for the next frame, with its score.
 // @retail 0x349170
 float pitch_find(const float *spectrum, s_pitch_finder *state)
 {
-	float magnitudes[k_peak_levels];
-	int peaks[51];
+	float levels[k_peak_levels];           // first energies, then the eighth roots of these
+	int peaks[k_max_low_peaks + 3];        // as in the original one too few for the most peaks and four times k_no_peak
 	float scores[3];
 	float pitches[3];
 	float voicing[3];
 	float scale;
 	int i, count, peak_count, candidates, last, chosen, band, best;
 
-	spectrum_energies_of_pairs(spectrum, k_peak_levels, magnitudes);
-	ippsMinIndx_32f(magnitudes, k_peak_levels, &scale, &i);
-	count = spectrum_find_bandwidth(magnitudes, 96);
-	peaks_select(magnitudes, count, peaks, &peak_count, scale);
+	spectrum_energies_of_pairs(spectrum, k_peak_levels, levels);
+	vector_find_largest(levels, k_peak_levels, &scale, &i);
+	count = spectrum_find_bandwidth(levels, k_bandwidth_levels);
+	peaks_select(levels, count, peaks, &peak_count, scale);
 	if (scale > 0.0f)
 		scale = 1.0f / scale;
 	for (i = count - 1; i >= 0; i--)
 	{
-		magnitudes[i] *= scale;
-		magnitudes[i] = spectrum_compress(magnitudes[i]);
+		levels[i] *= scale;
+		levels[i] = spectrum_compress(levels[i]);
 	}
-	candidates = pitch_list_candidates(magnitudes, count, peaks, peak_count, pitches, scores, state->pitch, state->score, &chosen);
+	candidates = pitch_list_candidates(levels, count, peaks, peak_count, pitches, scores, state->pitch, state->score, &chosen);
 	band = voicing_get_band(count, pitches[candidates - 1]);
 	for (i = candidates - 1; i >= 0; i--)
 		voicing[i] = voicing_of_pitch(pitches[i], (const s_complex *)spectrum, band);
-	// They stand from the longest to the shortest. The chosen one wins, but for the longest if that explains a third more, or the
-	// shortest if that explains a tenth more. If the shortest is the chosen one, the longest needs only a seventh more.
+	// They stand from the longest to the shortest. If the shortest is the chosen one, it wins unless the longest explains 1 / 0.88
+	// times as much. Else the longest wins if it explains 1 / 0.75 times as much as the chosen one; if not, the shortest if it
+	// explains 1.1 times as much; if not, the chosen one.
 	last = candidates - 1;
 	best = 0;
 	if (chosen < last)
@@ -132,9 +135,10 @@ float pitch_between(float previous_pitch, float pitch, float previous_voicing, f
 	return best;
 }
 
-// Tries all pitches from `low` to `high`, `step` samples apart, and keeps the one whose multiples meet the peaks best, if it
-// is better than `best`. `frequencies` are places in a spectrum with 512 values for the whole circle, times 2048. To `total`,
-// the sum of all heights, each peak adds its height times 1 at a multiple, down to -1 half way between two.
+// Tries all pitches from `low` to `high`, `step` samples apart, and keeps the one whose harmonics meet the peaks best, if it is
+// better than `best`; then `best` and `pitch` change. `frequencies` are the places of the `count` peaks in the spectrum, times
+// k_peak_scale. The score of a pitch is `total`, the sum of all heights, and for each peak its height times a cosine, which is 1
+// at a harmonic and -1 half way between two: twice `total` at most.
 // @retail 0x366ff0
 void pitch_search(float step, float low, float high, float *best, int count, const float *heights, float total, const int *frequencies,
 	float *pitch)

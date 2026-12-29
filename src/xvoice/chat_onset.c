@@ -33,9 +33,9 @@ int onset_find(s_onset_finder *state, s_sample_ring *buffer, int offset, int cou
 	int i, shift;
 	float exact_shift;
 
-	sample_ring_get(buffer, offset, 161, samples);
+	sample_ring_get(buffer, offset, k_chat_codec_frame + 1, samples);
 
-	for (i = 0; i < 160; i += 2)
+	for (i = 0; i < k_chat_codec_frame; i += 2)
 	{
 		float change, level, a, b, scaled;
 
@@ -67,16 +67,17 @@ int onset_find(s_onset_finder *state, s_sample_ring *buffer, int offset, int cou
 	state->correlation_sum = correlation_sum;
 	state->best = best;
 
-	if (best > 80)
+	// the nearer the change lies to the middle, the further the window moves
+	if (best > k_chat_codec_block)
 	{
-		exact_shift = (float)(offset - (count >> 1)) * (160 - best) * 0.0125f;
+		exact_shift = (float)(offset - (count >> 1)) * (k_chat_codec_frame - best) * (1.0f / k_chat_codec_block);
 		ROUND(shift, exact_shift)
 		if (shift > k_most_shift)
 			shift = k_most_shift;
 	}
 	else
 	{
-		exact_shift = (offset - (count >> 1)) * best * 0.0125f;
+		exact_shift = (offset - (count >> 1)) * best * (1.0f / k_chat_codec_block);
 		ROUND(shift, exact_shift)
 		shift = -shift;
 		if (shift < -k_most_shift)

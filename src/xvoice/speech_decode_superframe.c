@@ -17,8 +17,8 @@ HRESULT decoder_copy_speech(s_wmav_decoder *decoder, short *buffer, dword size, 
 extern const short g_padding_lengths[16];     // bits of the padding
 extern const word g_mode_code_tree[];
 
-// Steps over the mode and the excitation of a frame without decoding them; the caller steps over its line spectral
-// frequencies. k_wmav_need_data if the bits are not all there, k_wmav_fail for an unknown mode. Nothing reads
+// Reads the mode of a frame and steps over the bits that its excitation has in that mode; the caller steps over its line
+// spectral frequencies. k_wmav_need_data if the bits are not all there, k_wmav_fail for an unknown mode. Nothing reads
 // samples_per_second.
 // @retail 0x3467f5
 HRESULT decoder_measure_frame(s_wmav_decoder *decoder, const byte *data, int *position, int size, dword samples_per_second)
@@ -26,7 +26,7 @@ HRESULT decoder_measure_frame(s_wmav_decoder *decoder, const byte *data, int *po
 	short code;
 	short bits;
 
-	if (bits_get_tree_code(g_mode_code_tree, 8, &code, data, position, size) == k_wmav_need_data)
+	if (bits_get_tree_code(g_mode_code_tree, k_mode_tree_depth, &code, data, position, size) == k_wmav_need_data)
 		return k_wmav_need_data;
 	bits = decoder_mode_bits(decoder, decoder->mode_tree[code]);
 	if (bits < 0)
@@ -184,7 +184,7 @@ HRESULT decoder_decode_superframe(s_wmav_decoder *decoder)
 // Takes bits from the packet until superframe_data holds a whole superframe. It takes as many as there is room for, then
 // measures where the superframe ends. `position` and `size` count bits of the packet, `samples` tells how many samples the
 // superframe will give.
-// On success `position` stands behind the superframe with its padding, while superframe_bits ends before the padding.
+// On success `position` stands past the superframe with its padding, while superframe_bits ends before the padding.
 // k_wmav_need_data if the packet ends first: its bits are kept for the next one, and `samples` is 0. k_wmav_fail if the bits
 // make no sense.
 // @retail 0x347598
@@ -218,8 +218,9 @@ HRESULT decoder_collect_superframe(s_wmav_decoder *decoder, const byte *data, dw
 }
 
 // Decodes the superframe that is ready, unless earlier speech is still waiting, and copies samples to `out`; `size` and
-// `written` count bytes. If there is nothing to decode it succeeds with 0 bytes. k_wmav_fail for a null pointer or if the
-// superframe makes no sense.
+// `written` count bytes. If no superframe is ready it succeeds with 0 bytes. k_wmav_fail for a null pointer or if the
+// superframe makes no sense. As in the original superframe_ready stays set: a call after the last sample was taken, before
+// the next superframe is collected, tries to decode the old one again, of which no bits are left, and fails.
 // @retail 0x34764d
 HRESULT decoder_synthesize(s_wmav_decoder *decoder, short *out, dword size, dword *written)
 {
@@ -252,7 +253,7 @@ HRESULT decoder_take_speech(s_wmav_decoder *decoder, dword samples, short *out, 
 }
 
 // Copies decoded speech to the buffer as 16-bit samples, cut off at their limits, and moves `used` on by the bytes it wrote.
-// It writes behind the first `*used` bytes, and `size` is the room from there on. What does not fit waits for the next call.
+// It writes after the first `*used` bytes, and `size` is the room from there on. What does not fit waits for the next call.
 // k_wmav_fail for a null pointer.
 // @retail 0x345e2c
 HRESULT decoder_copy_speech(s_wmav_decoder *decoder, short *buffer, dword size, dword *used)

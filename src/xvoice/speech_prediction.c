@@ -1,5 +1,7 @@
-// Linear prediction, which guesses each sample from the ones before it: the autocorrelation of windowed samples, and from
-// that the filter with the smallest error. encoder_analyze_parts calls both.
+// Linear prediction, which guesses each sample from the ones before it: the autocorrelation of windowed samples
+// (autocorrelate_windowed), and from that the filter with the smallest error (levinson_durbin). encoder_analyze_parts calls
+// both. The filter is made step by step, with one coefficient more each time; the new one is called the reflection coefficient of
+// that step, and the filter is stable only if all of these lie between -1 and 1.
 // @flags /O1 /Oi
 #include "wmav_lib.h"
 
@@ -17,7 +19,7 @@ void autocorrelate_windowed(const float *samples, float *correlation, int count,
 {
 	float work[k_most_window + 4];
 
-	// 1. The samples times the window, and three zeros behind them, since four lags at a time read three samples too far
+	// 1. The samples times the window, and three zeros after them, since four lags at a time read three samples too far
 	if (cpu_has_sse())
 	{
 		__asm

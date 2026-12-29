@@ -73,7 +73,7 @@ word decoder_state_free(s_decoder_state **out)
 }
 
 // Prepares the state for a new frame of parameters, if the last one is used up. The phases start anew if that was requested,
-// or behind the last of several marked frames; nothing ever does either, so they never do.
+// or after the last of several marked frames; nothing ever does either, so they never do.
 // @retail 0x33cf60
 static void decoder_begin_frame(s_decoder_state *decoder)
 {
@@ -97,7 +97,7 @@ static void decoder_begin_frame(s_decoder_state *decoder)
 
 // Keeps the parameters of a frame that is used up: the levels of the next one start from them.
 // @retail 0x33cfb0
-static void decoder_keep_frame(s_decoder_state *decoder, const s_frame_parameters *params, const float *magnitude, const float *phase)
+static void decoder_keep_frame(s_decoder_state *decoder, const s_frame_parameters *params, const float *levels, const float *phases)
 {
 	int i;
 
@@ -107,8 +107,8 @@ static void decoder_keep_frame(s_decoder_state *decoder, const s_frame_parameter
 			decoder->last_block_counts[i] = decoder->block_counts[i];
 		for (i = 0; i < 2; i++)
 			decoder->block_counts[i] = 0;
-		memcpy(decoder->last_levels, magnitude, k_chat_codec_levels * sizeof(float));
-		memcpy(decoder->last_phases, phase, k_chat_codec_levels * sizeof(float));
+		memcpy(decoder->last_levels, levels, k_chat_codec_levels * sizeof(float));
+		memcpy(decoder->last_phases, phases, k_chat_codec_levels * sizeof(float));
 		memcpy(decoder->last_half, &params->pitch, sizeof(decoder->last_half));
 		decoder->last_first_pitch = params->first_pitch;
 	}
@@ -121,18 +121,18 @@ static void decoder_keep_frame(s_decoder_state *decoder, const s_frame_parameter
 void decoder_synthesize_frame(s_decoder_state *decoder, s_frame_parameters *params, short *out, dword *written, float *reflections,
 	float *filter)
 {
-	float magnitude[65];
-	float phase[65];
+	float levels[k_chat_codec_levels];
+	float phases[k_chat_codec_levels];
 	float *output;
 	int count = 0;
 
 	decoder_begin_frame(decoder);
 	output_give_held(decoder->output, decoder->held, out);
 	output = decoder->output;
-	spectrum_to_envelope(params->spectrum, params->gain, magnitude, phase, reflections, filter);
-	decoder_synthesize_halves(decoder, params, output, magnitude, phase, &count);
+	spectrum_to_envelope(params->spectrum, params->gain, levels, phases, reflections, filter);
+	decoder_synthesize_halves(decoder, params, output, levels, phases, &count);
 	output_give_new(decoder->output, &decoder->held, count, out, (short *)written);
-	decoder_keep_frame(decoder, params, magnitude, phase);
+	decoder_keep_frame(decoder, params, levels, phases);
 }
 
 // Copies `count` bits from a ring to whole bytes. Writes one byte more than count / 8: with the bits that are left, or 0.
@@ -201,21 +201,22 @@ float decoder_get_last_pitch(s_decoder_state *decoder)
 	return decoder->last_half[0];
 }
 
-// Goes on by `count` frames in a ring and returns the new position. A frame ends behind a byte whose highest bit is 0. For
-// each frame the function goes on by the first of `steps`, in bytes; if no frame ends there, by the next one from that place,
-// and so on up to the 0 at the end of the list. k_frame_not_there if the ring does not hold as many frames, k_frame_lost if
-// none of the steps came to an end of a frame.
+// Goes on by `count` frames in a ring of `size` bytes, from `read`, and returns the new position. A frame ends after a byte whose
+// highest bit is 0. For each frame the function goes on by the first of `steps`, in bytes; if no frame ends there, by the next
+// one from that place, and so on up to the 0 at the end of the list; without `steps` it takes g_frame_steps.
+// k_frame_not_there if the ring does not hold as many frames up to `write`, k_frame_lost if none of the steps came to an end of
+// a frame.
 // @retail 0x33d270
 word ring_find_frame_end(byte *data, int read, int write, int size, int count, int *steps)
 {
-	int passed;
+	int write_is_ahead;             // `read` need not go around the end of the ring any more to come to `write`
 	int *step;
-	int last;
+	int continues;                  // the frame does not end here
 	int rest;
 
 	if (read == write)
 		return k_frame_not_there;
-	passed = write > read;
+	write_is_ahead = write > read;
 	if (steps == 0)
 		steps = g_frame_steps;
 	while (count > 0)
@@ -230,26 +231,26 @@ word ring_find_frame_end(byte *data, int read, int write, int size, int count, i
 				if (write > read)
 					return k_frame_not_there;
 				read = *step - rest;
-				passed = 1;
+				write_is_ahead = 1;
 			}
 			else
 				read += *step;
 			step++;
-			if (passed && read > write)
+			if (write_is_ahead && read > write)
 				return k_frame_not_there;
 			if (read != 0)
-				last = data[read - 1] & 0x80;
+				continues = data[read - 1] & 0x80;
 			else
-				last = data[size - 1] & 0x80;
-			if (*step == 0 && last)
+				continues = data[size - 1] & 0x80;
+			if (*step == 0 && continues)
 				return k_frame_lost;
 			if (write == read)
 			{
-				if (last)
+				if (continues)
 					return k_frame_not_there;
 				break;
 			}
-		} while (last);
+		} while (continues);
 	}
 	return read;
 }

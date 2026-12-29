@@ -24,9 +24,9 @@ void *memcpy(void *, const void *, unsigned int);
 
 void fourier_transform_real();
 void fourier_inverse_real();
-int cpu_has_sse( void);
+int cpu_has_sse(void);
 void encoder_filter_input(s_wmav_encoder *encoder);
-HRESULT encoder_analyze_parts(s_wmav_encoder *encoder);
+int encoder_analyze_parts(s_wmav_encoder *encoder);
 int encoder_cut_superframes(s_wmav_encoder *encoder);
 void encoder_blend_input_at_transitions(s_wmav_encoder *encoder);
 void encoder_keep_last_superframe(s_wmav_encoder *encoder, int count);
@@ -36,7 +36,7 @@ HRESULT encoder_classify_frames(s_wmav_encoder *encoder, int superframe);
 HRESULT encoder_reset_last_lsf(s_wmav_encoder *encoder);
 HRESULT encoder_quantize_lsf(s_wmav_encoder *encoder);
 HRESULT encoder_prime_speech(s_wmav_encoder *encoder);
-HRESULT encoder_music_buffer_room(s_wmav_encoder *encoder, int superframe);
+HRESULT encoder_update_music_buffer_bytes(s_wmav_encoder *encoder, int superframe);
 HRESULT rate_control_plan_superframe(s_wmav_encoder *encoder, int superframe);
 HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe);
 
@@ -50,7 +50,14 @@ HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe);
 	if (packet_time) \
 		*packet_time = time;
 
-// Cuts the input into superframes and codes those that begin in the packet. The one behind them in the list tells where the next packet begins.
+// Filters the input and analyzes its parts.
+#define ANALYZE_INPUT \
+	encoder_filter_input(encoder); \
+	result = encoder_analyze_parts(encoder); \
+	if (result != 0) \
+		return result;
+
+// Cuts the input into superframes and codes those that begin in the packet. The one after them in the list tells where the next packet begins.
 #define CODE_SUPERFRAMES(index) \
 	superframes = encoder_cut_superframes(encoder); \
 	encoder_blend_input_at_transitions(encoder); \
@@ -73,8 +80,8 @@ HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe);
 	}
 
 // Appends the bits of the superframe just coded to the buffer: a bit for the kind (`speech`: 1 for speech, 0 for music), for
-// speech a bit that tells whether the superframe is short and then its count of samples, then the coded bits. Notes where the
-// superframe begins and its time.
+// speech a bit that tells whether the superframe is short, for a short one its count of samples, then the coded bits. Notes
+// where the superframe begins and its time.
 // k_wmav_fail if the buffer is full. As in the original, the first check forgets the count of samples of a short superframe,
 // and the last one comes after the bits are written.
 // @retail 0x3391ea
@@ -136,7 +143,7 @@ HRESULT encoder_append_superframe(s_wmav_encoder *encoder, int speech, s_wmav_su
 	return k_wmav_ok;
 }
 
-// The packet ends within a superframe: its other bits go to left_buffer, the superframes behind it to the start of the buffer.
+// The packet ends within a superframe: its other bits go to left_buffer, the superframes after it to the start of the buffer.
 #define CUT_SUPERFRAME \
 	bits_move(encoder->buffer, new_bits, encoder->left_buffer, 0, *next_bits - new_bits); \
 	bits_move(encoder->buffer, *next_bits, encoder->buffer, 0, encoder->buffer_bits - *next_bits); \
@@ -144,10 +151,9 @@ HRESULT encoder_append_superframe(s_wmav_encoder *encoder, int speech, s_wmav_su
 	encoder->buffer_bits -= *next_bits;
 
 // Fills a packet: its head, the bits left over from the superframe that the last packet cut, then the first bits of the
-// buffer. The rest of a superframe that does not fit goes to left_buffer for the next packet. `samples` receives how many
-// samples the superframes that begin in the packet have, `time` the time of the first one.
-// k_wmav_fail if the left over bits are more than the packet can hold or its head can tell, or if the head has more than 32
-// bits.
+// buffer. The rest of a superframe that does not fit goes to left_buffer for the next packet, or for several. `samples` receives
+// how many samples the superframes that begin in the packet have, `time` the time of the first one.
+// k_wmav_fail if the head has no room for the count of left over bits, or if it has more than 32 bits.
 // @retail 0x3393a2
 HRESULT encoder_write_packet(s_wmav_encoder *encoder, byte *packet, dword size, dword *written, int *samples, int64 *time)
 {
@@ -213,7 +219,7 @@ HRESULT encoder_write_packet(s_wmav_encoder *encoder, byte *packet, dword size, 
 		for (; bytes < size; bytes++)
 			packet[bytes] = 0;
 	}
-	// 4. What lies behind the packet: the rest of the superframe that was cut goes to left_buffer, the other superframes to the start of the
+	// 4. What lies after the packet: the rest of the superframe that was cut goes to left_buffer, the other superframes to the start of the
 	// buffer
 	*written = size;
 	if (begin_count == most_count - 1)
@@ -385,7 +391,7 @@ HRESULT encoder_encode_superframe(s_wmav_encoder *encoder, int index)
 			if (result != 0)
 				return result;
 		}
-		result = encoder_music_buffer_room(encoder, index);
+		result = encoder_update_music_buffer_bytes(encoder, index);
 		if (result != 0)
 			return result;
 		result = rate_control_plan_superframe(encoder, index);
@@ -394,7 +400,7 @@ HRESULT encoder_encode_superframe(s_wmav_encoder *encoder, int index)
 		result = encoder_encode_speech(encoder, input_superframe);
 		if (result != 0)
 			return result;
-		result = encoder_append_superframe(encoder, 1, &encoder->superframes[index]);
+		result = encoder_append_superframe(encoder, k_superframe_speech, &encoder->superframes[index]);
 		if (result != 0)
 			return result;
 	}
@@ -402,13 +408,13 @@ HRESULT encoder_encode_superframe(s_wmav_encoder *encoder, int index)
 	{
 		if (encoder->superframes[index].samples != 0)
 		{
-			result = encoder_music_buffer_room(encoder, index);
+			result = encoder_update_music_buffer_bytes(encoder, index);
 			if (result != 0)
 				return result;
 			result = rate_control_plan_superframe(encoder, index);
 			if (result != 0)
 				return result;
-			result = encoder_append_superframe(encoder, 0, &encoder->superframes[index]);
+			result = encoder_append_superframe(encoder, k_superframe_music, &encoder->superframes[index]);
 			if (result != 0)
 				return result;
 		}
@@ -416,14 +422,15 @@ HRESULT encoder_encode_superframe(s_wmav_encoder *encoder, int index)
 	return k_wmav_ok;
 }
 
-// Takes samples until there are enough for a packet and for the lookahead behind it, then codes the packet. `input_size` and
+// Takes samples until there are enough for a packet and for the lookahead after it, then codes the packet. `input_size` and
 // `used` count bytes; `time` is the time of the first sample in units of 100 ns. Without enough samples it succeeds and
 // `written` is 0; the samples stay with the encoder.
 // `samples` (how many samples the superframes that begin in the packet have) and `packet_time` (the time of the first one)
 // may be null. `output` may be null too, else it receives the samples that the decoder will make of the packet, and
 // `output_written` their bytes.
-// k_wmav_bad_argument for another null pointer; k_wmav_fail for an encoder that is not set up, or if there is too little room
-// for the output, which is noticed only after the packet is written; else the error of a step.
+// k_wmav_bad_argument for another null pointer, but output_written is needed only with `output`, and nothing reads `reserved`.
+// k_wmav_fail for an encoder that is not set up, or if there is too little room for the output, which is noticed only after the
+// packet is written; else the error of a step.
 // @retail 0x339a62
 HRESULT __stdcall speech_encoder_encode(void *handle, const void *samples_in, dword input_size, dword *used, int64 time, byte *packet, dword packet_size,
 	dword *written, int *samples, int64 *packet_time, short *output, dword output_size, dword *output_written, void *reserved)
@@ -467,10 +474,7 @@ HRESULT __stdcall speech_encoder_encode(void *handle, const void *samples_in, dw
 	encoder->wants_output = 1;
 	if (output == 0)
 		encoder->wants_output = 0;
-	encoder_filter_input(encoder);
-	result = encoder_analyze_parts(encoder);
-	if (result != 0)
-		return result;
+	ANALYZE_INPUT
 	CODE_SUPERFRAMES(position)
 	// 3. Write the packet
 	encoder->packets++;
@@ -512,7 +516,7 @@ HRESULT __stdcall speech_encoder_encode(void *handle, const void *samples_in, dw
 	return k_wmav_ok;
 }
 
-// Codes the next packet at the end of the input, with silence behind the last sample. Call it until `written` is 0, then no
+// Codes the next packet at the end of the input, with silence after the last sample. Call it until `written` is 0, then no
 // bits are left; even that last call may still give samples to `output`. The arguments and errors are those of
 // speech_encoder_encode, without input.
 // @retail 0x339e42
@@ -546,10 +550,7 @@ HRESULT __stdcall speech_encoder_flush(void *handle, byte *packet, dword packet_
 			FILL_WITH_SILENCE
 			encoder->input_count += rest;
 		}
-		encoder_filter_input(encoder);
-		result = encoder_analyze_parts(encoder);
-		if (result != 0)
-			return result;
+		ANALYZE_INPUT
 	}
 	else if (encoder->input_count >= encoder->lookahead_samples - encoder->history)
 	{
@@ -557,10 +558,7 @@ HRESULT __stdcall speech_encoder_flush(void *handle, byte *packet, dword packet_
 		{
 			FILL_WITH_SILENCE
 		}
-		encoder_filter_input(encoder);
-		result = encoder_analyze_parts(encoder);
-		if (result != 0)
-			return result;
+		ANALYZE_INPUT
 	}
 	// No superframe is left, but bits may still wait
 	if (encoder->planned_superframes == 0)
