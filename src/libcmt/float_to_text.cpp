@@ -1,4 +1,5 @@
-// Text from floating point numbers, for printf. Begin with _cfltcvt; _fltout2 gets the decimal digits from $I10_OUTPUT.
+// Text from floating point numbers, for printf. Begin with _cfltcvt. It gets the decimal digits with _fltout2, whose work is done in
+// $I10_OUTPUT, at the end. (_fassign, among the small helpers, is for scanf.) The words are explained in crt_float.h.
 // @flags /O1
 #include "crt_float.h"
 #include <ctype.h>
@@ -19,9 +20,9 @@ enum
 	k_digits_are_decimals = 1
 };
 
-// ---- small helpers of printf
+// ---- small helpers of printf and scanf, reached through the pointers of install_float_conversions
 
-// Puts a decimal point behind the digits, in front of an exponent.
+// Puts a decimal point behind the digits of a text, in front of an exponent.
 // @retail 0x327965
 extern "C" void __cdecl _forcdecpt(char *text)
 {
@@ -42,7 +43,7 @@ extern "C" void __cdecl _forcdecpt(char *text)
 	} while (*text++);
 }
 
-// Removes the zeros at the end of the decimals, and a decimal point that nothing follows.
+// Removes the zeros at the end of the decimals from a text, and a decimal point that has nothing behind it then.
 // @retail 0x3279bd
 extern "C" void __cdecl _cropzeros(char *text)
 {
@@ -63,14 +64,14 @@ extern "C" void __cdecl _cropzeros(char *text)
 	}
 }
 
-// 1 if the number is 0 or more, else 0.
+// Returns 1 if the number is 0 or more, else 0.
 // @retail 0x327a08
 extern "C" int __cdecl _positive(double *value)
 {
 	return *value >= 0.0;
 }
 
-// Stores the number that a text stands for, as double or float.
+// Stores the number at the start of a text in *to, as a double, or as a float if `is_double` is 0.
 // @retail 0x327a22
 extern "C" void __cdecl _fassign(int is_double, char *to, char *text)
 {
@@ -98,8 +99,9 @@ static void __cdecl shift_text(char *text, int distance)
 		memmove(text + distance, text, strlen(text) + 1);
 }
 
-// Completes the digits in the buffer to d.ddde+ddd. `in_place`: they begin at the start of the buffer, with no room for the
-// point yet.
+// Makes d.ddde+ddd from the digits in the buffer: adds the sign, the point and the exponent. Returns the buffer. The caller has left room
+// for a minus sign. For %e it has left room for the point too, and `precision` is the number of decimals. For %g `in_place` is not 0:
+// there is no room for the point yet, and `precision` counts all digits.
 // @retail 0x327a83
 static char *__cdecl finish_exponent_form(char *buffer, int precision, int upper_case, s_decimal *number, char in_place)
 {
@@ -143,7 +145,7 @@ static char *__cdecl finish_exponent_form(char *buffer, int precision, int upper
 	return buffer;
 }
 
-// A number as d.ddde+ddd with `precision` decimals. Returns the buffer.
+// Prints a number as d.ddde+ddd with `precision` decimals, or with E if `upper_case` is not 0. Returns the buffer.
 // @retail 0x327b2c
 extern "C" char *__cdecl _cftoe(s_double_bits *value, char *buffer, int precision, int upper_case)
 {
@@ -155,14 +157,15 @@ extern "C" char *__cdecl _cftoe(s_double_bits *value, char *buffer, int precisio
 	return buffer;
 }
 
-// Completes the digits in the buffer to ddd.ddd, with zeros behind the point for small numbers. `in_place`: only the digits
-// that there are, for %g.
+// Makes ddd.ddd from the digits in the buffer: adds the sign, the point, and for a number below 1 the zeros in front of the digits.
+// Returns the buffer. The caller has left room for a minus sign. For %f `precision` is the number of decimals. For %g `in_place` is not
+// 0: `precision` counts all digits, and there are as many zeros as it takes.
 // @retail 0x327b8a
 static char *__cdecl finish_decimal_form(char *buffer, int precision, s_decimal *number, char in_place)
 {
 	char *p;
 	int exponent = number->exponent - 1;
-	if (in_place && exponent == precision)
+	if (in_place && exponent == precision)             // never: _cftog takes the other form then
 	{
 		p = buffer + exponent + (number->sign == '-');
 		*p++ = '0';
@@ -194,7 +197,7 @@ static char *__cdecl finish_decimal_form(char *buffer, int precision, s_decimal 
 	return buffer;
 }
 
-// A number as ddd.ddd with `precision` decimals. Returns the buffer.
+// Prints a number as ddd.ddd with `precision` decimals. Returns the buffer.
 // @retail 0x327c31
 extern "C" char *__cdecl _cftof(s_double_bits *value, char *buffer, int precision)
 {
@@ -206,8 +209,8 @@ extern "C" char *__cdecl _cftof(s_double_bits *value, char *buffer, int precisio
 	return buffer;
 }
 
-// A number with `precision` digits in all: with an exponent if that is below -4 or not smaller than the precision, else
-// without. Returns the buffer.
+// Prints a number with `precision` digits in all: as d.ddde+ddd if its exponent is below -4 or not smaller than the precision, else as
+// ddd.ddd. Returns the buffer.
 // @retail 0x327c83
 extern "C" char *__cdecl _cftog(s_double_bits *value, char *buffer, int precision, int upper_case)
 {
@@ -224,7 +227,7 @@ extern "C" char *__cdecl _cftog(s_double_bits *value, char *buffer, int precisio
 	magnitude = number.exponent - 1;
 	if (magnitude < -4 || magnitude >= precision)
 		return finish_exponent_form(buffer, precision, upper_case, &number, 1);
-	if (grown)
+	if (grown)                    // rounding has made one digit more, as from 9.99 to 10.0: drop the last one
 	{
 		while (*p++)
 			;
@@ -233,7 +236,8 @@ extern "C" char *__cdecl _cftog(s_double_bits *value, char *buffer, int precisio
 	return finish_decimal_form(buffer, precision, &number, 1);
 }
 
-// A number as text, in the form of printf's letter e, f or g. Returns the buffer.
+// Prints a double into a buffer in the form that `format`, a letter of printf, asks for: e, f, or for any other letter g. Returns the
+// buffer.
 // @retail 0x327d10
 extern "C" char *__cdecl _cfltcvt(s_double_bits *value, char *buffer, int format, int precision, int upper_case)
 {
@@ -246,9 +250,9 @@ extern "C" char *__cdecl _cfltcvt(s_double_bits *value, char *buffer, int format
 
 // ---- the digits
 
-// Copies `count` digits and rounds the last one. The first character is there for a carry: with one the exponent grows, without
-// one the rest moves up. As in the original: the text of an infinite number is rounded too, since nobody looks at is_number;
-// "%.2f" makes 1.#J of 1#INF.
+// Copies `count` digits of a number and rounds the last one; if there are fewer, zeros follow. In front of them is a 0 for a carry. If
+// that becomes 1 the exponent grows by one; else the digits move one to the front. As in the original, the text of an infinite number is
+// rounded too, since nobody looks at is_number: "%.2f" makes 1.#J of 1#INF.
 // @retail 0x329249
 extern "C" void __cdecl _fptostr(char *to, int count, s_decimal *number)
 {
@@ -275,17 +279,17 @@ extern "C" void __cdecl _fptostr(char *to, int count, s_decimal *number)
 		memmove(to, to + 1, strlen(to + 1) + 1);
 }
 
-// From double to 80 bits. Nothing is lost.
+// Turns a double into a number of 80 bits. No bit of the fraction is lost. As in the original, -0.0 becomes 0.
 // @retail 0x3292c8
 extern "C" void __cdecl __dtold(s_long_double_10 *to, s_double_bits *from)
 {
 	unsigned long high, low;
-	unsigned long implied = 0x80000000;                 // the bit before the point, which a double does not store
+	unsigned long implied = k_fraction_top_bit;         // a double does not store this bit, because it is 1 in every normal number
 	unsigned short exponent, stored;
 	int sign;
 	stored = (((unsigned short *)from)[3] >> 4) & k_double_special;
 	sign = ((unsigned short *)from)[3] & k_long_double_sign;
-	high = from->high & 0xfffff;
+	high = from->high & k_double_high_fraction;
 	low = from->low;
 	switch (stored)
 	{
@@ -300,7 +304,7 @@ extern "C" void __cdecl __dtold(s_long_double_10 *to, s_double_bits *from)
 			to->exponent = 0;
 			return;
 		}
-		exponent = stored + k_long_double_bias - k_double_bias + 1;
+		exponent = stored + k_long_double_bias - k_double_bias + 1;       // a denormal number: the loop below makes it a normal one
 		implied = 0;
 		break;
 	default:
@@ -309,7 +313,7 @@ extern "C" void __cdecl __dtold(s_long_double_10 *to, s_double_bits *from)
 	}
 	to->high = implied | (high << 11) | (low >> 21);
 	to->low = low << 11;
-	while (!(to->high & 0x80000000))
+	while (!(to->high & k_fraction_top_bit))
 	{
 		to->high = (to->high << 1) | (to->low >> 31);
 		to->low <<= 1;
@@ -318,8 +322,8 @@ extern "C" void __cdecl __dtold(s_long_double_10 *to, s_double_bits *from)
 	to->exponent = sign | exponent;
 }
 
-// The 17 decimal digits of a number, its sign and its exponent. Returns `number`; is_number is 0 for infinite ones and those
-// that are no numbers, whose digits are a text such as "1#INF".
+// Finds up to 17 decimal digits of a double, its sign and its exponent. `digits` is memory for them, to which number->digits points
+// afterwards. Returns `number`. For an infinite number or a NaN is_number is 0, and the digits are a text such as "1#INF".
 // @retail 0x329382
 extern "C" s_decimal *__cdecl _fltout2(s_double_bits value, s_decimal *number, char *digits)
 {
@@ -334,7 +338,7 @@ extern "C" s_decimal *__cdecl _fltout2(s_double_bits value, s_decimal *number, c
 	return number;
 }
 
-// The digits of 0.
+// Stores the digits of 0. Returns 1.
 __forceinline int write_zero(s_float_text *out)
 {
 	out->digits[0] = '0';
@@ -345,13 +349,16 @@ __forceinline int write_zero(s_float_text *out)
 	return 1;
 }
 
-// The decimal digits of a number of 80 bits: `digits` of them (21 at most), or with k_digits_are_decimals so many behind the
-// decimal point; zeros at the end are left out. Returns 0 if it is infinite or no number, and gives a text such as "1#INF"
-// then.
+// Finds the decimal digits of a number of 80 bits: `digits` of them, or with k_digits_are_decimals in `flags` so many behind the decimal
+// point, but never more than 21. Zeros at the end are left out. Returns 1. For an infinite number or a NaN returns 0 and gives a text
+// such as "1#INF".
+//
+// The number is multiplied by the power of ten that brings it below 1. Then each multiplication by ten moves the next digit in front of
+// the point. One digit more than asked for is made, to round the last one.
 // @retail 0x329a30
 extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned int flags, s_float_text *out)
 {
-	unsigned char tenth[12] = { 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xfb, 0x3f };  // 0.1, as a u_long_double
+	unsigned char tenth[12] = { 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xcc, 0xfb, 0x3f };  // 0.1 in the long form
 	u_long_double number, copy;
 	unsigned short sign, exponent;
 	int result = 1;
@@ -370,17 +377,17 @@ extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned 
 	if (exponent == k_long_double_special)
 	{
 		out->exponent = 1;
-		if ((value.high != 0x80000000 || value.low != 0) && !(value.high & 0x40000000))
+		if ((value.high != k_fraction_top_bit || value.low != 0) && !(value.high & k_fraction_quiet_bit))
 		{
 			strcpy(out->digits, "1#SNAN");
 			out->length = 6; result = 0;
 		}
-		else if (sign && value.high == 0xc0000000 && value.low == 0)
+		else if (sign && value.high == (k_fraction_top_bit | k_fraction_quiet_bit) && value.low == 0)
 		{
 			strcpy(out->digits, "1#IND");
 			out->length = 5; result = 0;
 		}
-		else if (value.high == 0x80000000 && value.low == 0)
+		else if (value.high == k_fraction_top_bit && value.low == 0)
 		{
 			strcpy(out->digits, "1#INF");
 			out->length = 5; result = 0;
@@ -400,7 +407,7 @@ extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned 
 		number.number.low = value.low;
 		number.number.extra = 0;
 		__multtenpow12(&number, -power, 1);
-		if (number.number.exponent >= k_long_double_bias)
+		if (number.number.exponent >= k_long_double_bias)       // 1 or more: the estimate was one too low
 		{
 			power++;
 			__ld12mul(&number, (u_long_double *)tenth);
@@ -417,6 +424,7 @@ zero:
 		}
 		if (digits > k_max_printed_digits)
 			digits = k_max_printed_digits;
+		// The exponent is taken out and its place used for the digits: the fraction moves up until the point stands below the highest byte
 		shift = number.number.exponent - (k_long_double_bias - 1);
 		number.number.exponent = 0;
 		for (i = 0; i < 8; i++)
@@ -427,8 +435,7 @@ zero:
 				__shr_12(&number);
 		}
 		p = out->digits;
-		// each step multiplies by ten; the digit comes out in the highest byte
-		for (i = digits + 1; i > 0; i--)
+		for (i = digits + 1; i > 0; i--)                        // ten times the number is (4 * x + x) * 2
 		{
 			copy = number;
 			__shl_12(&number);
@@ -438,13 +445,13 @@ zero:
 			*p++ = number.bytes[11] + '0';
 			number.bytes[11] = 0;
 		}
-		round = *--p;
+		round = *--p;                                           // the digit too many
 		p--;
 		if (round >= '5')
 		{
 			while (p >= out->digits && *p == '9')
 				*p-- = '0';
-			if (p < out->digits)
+			if (p < out->digits)                                // all were 9: 999 becomes 1000
 			{
 				p++;
 				out->exponent++;
@@ -458,7 +465,7 @@ zero:
 			if (p < out->digits)
 				return write_zero(out);
 		}
-		out->length = (char)(p - (char *)out - 3);
+		out->length = (char)(p - out->digits + 1);
 		out->digits[out->length] = 0;
 	}
 	return result;

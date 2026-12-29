@@ -264,7 +264,7 @@ address,name,what it holds
 415094,g_havok_action_members,the settings that hkAction declares
 4150b0,g_havok_constraint_members,the settings that hkConstraint declares
 415404,g_havok_shared_deactivator_callback_table,Lists the type callbacks for the shared deactivator that rejects both sleep tests
-415718,g_format_table,for format strings: low half: class of each character from ' ' on; high half: state that follows from class and state
+415718,g_format_table,for format strings; two tables in one: low half of a byte: the class of each character from ' ' on; high half: the state that follows from class and state
 416204,g_exit_one,1.0
 416218,g_exit_largest,the largest double
 416220,g_exit_smallest,the smallest normal double
@@ -489,9 +489,9 @@ address,name,what it holds
 461810,g_cpp_initializers_end,end of that table
 461814,g_c_initializers,functions that start parts of the C library
 46182c,g_c_initializers_end,end of that table
-461830,g_c_terminators,functions that end parts of the C library; not called by a quick exit
+461830,g_c_terminators,functions that end parts of the C library (__endstdio); a quick exit leaves them out
 461838,g_c_terminators_end,end of that table
-46183c,g_last_terminators,functions that are called at every exit
+46183c,g_last_terminators,functions that are called at every exit (remove_exception_filter)
 461844,g_last_terminators_end,end of that table
 461848,g_launch_hooks,functions that take over XLaunchNewImageA
 461850,g_launch_hooks_end,end of that table
@@ -531,8 +531,8 @@ address,name,what it holds
 461f90,g_ceil_control,control word for ceil: no exceptions; 64 bits; rounds up
 461f94,g_floor_control,control word for floor: no exceptions; 64 bits; rounds down
 461fa8,g_floating_point_initializer,optional start of the floating point library
-461fac,g_thread_begins,called when a thread begins
-461fb0,g_thread_ends,called when a thread ends
+461fac,g_thread_begins,called when a thread begins; here a function that does nothing
+461fb0,g_thread_ends,called when a thread ends; here a function that does nothing
 461fb4,g_acos_name,"acos"
 461fd0,g_function_names,the names of the mathematical functions; with their numbers
 4620b8,g_infinity,infinity
@@ -541,17 +541,17 @@ address,name,what it holds
 4620d8,g_minus_zero,-0.0
 4620e0,g_too_large_for_double,an 80-bit number that is too large for the other formats
 4620ec,g_too_small_for_double,an 80-bit number that is too small for them
-4620f8,g_fatal_exit,leaves the program after a fatal error
+4620f8,g_fatal_exit,ends the program after a fatal error; __buffer_overrun
 462380,g_character_classes,the classes of the characters 0..255; bits of ctype.h
 462384,g_wide_character_classes,the same for wide characters below 256
 462388,g_longest_character,bytes of the longest character of the locale
 46238c,g_decimal_point,the character in front of the decimals
 462398,g_error_numbers,errors of the system and the values of errno for them
-462500,g_no_file_handle,stands for file handle -1
+462500,g_no_file_handle,the entry that stands for file handle -1
 4625e0,g_locks,the numbered locks
 46270c,g_security_cookie,the guard frames carry it; to show that nothing has overwritten them
 462710,g_inconsistency_handler,called when the tables of an exception are damaged; terminate at the start
-462720,g_format_float,double to text
+462720,g_format_float,double to text; until install_float_conversions sets it and the next five it is float_not_loaded
 462724,g_drop_zeros,removes zeros at the end of the decimals
 462728,g_parse_float,text to float or double
 46272c,g_add_decimal_point,puts a decimal point behind the digits
@@ -562,7 +562,7 @@ address,name,what it holds
 462770,g_no_matherr,not 0: the program has no matherr of its own; so it is not called
 462778,g_exception_actions,exceptions of the system and the signals that they become
 462800,g_fatal_messages,the texts of fatal errors; with their numbers
-462898,g_kind_bits,the bit for each kind of character in a code page
+462898,g_kind_bits,the bit in g_character_kinds for each of the four kinds: 1; 2; 4 and 8
 4628a0,g_code_pages,the code pages with characters of two bytes
 4629cc,g_double_format,what a double looks like
 4629e4,g_single_format,what a float looks like
@@ -958,25 +958,25 @@ address,name,what it holds
 480c10,g_havok_deactivator_base_type,Describes the class at the root of the deactivators
 480c38,g_havok_shared_deactivator_type,Describes the class of the deactivator that never lets a body sleep
 480c80,g_no_memory_exception,the std::bad_alloc that operator new throws
-480c90,g_purecall_handler,called for a call of a function that a class only declares
+480c90,g_purecall_handler,a function of the program that is called when a virtual function without a body is called; nobody sets one here
 480cd4,g_skip_math_errors,not 0: mathematical functions leave without a look at the exceptions
-480cdc,g_new_handler,called when there is no memory; returns 0 to give up
-480ce8,g_character_locale,the locale of the characters; 0: "C"
-480cf8,g_locale_code_page,the code page of the locale
-480d00,g_withheld_permissions,permissions that a new file does not get
-480d04,g_exit_returns,the program goes on after the exit functions
-480d08,g_program_ends,the exit functions run or have run
+480cdc,g_new_handler,a function of the program that is called when there is no memory; it returns 0 to give up. Nobody sets one here
+480ce8,g_character_locale,the locale of the characters; 0: "C"; and nobody sets another
+480cf8,g_locale_code_page,the code page of the locale; nobody sets it here
+480d00,g_withheld_permissions,permissions (_S_..) that a new file does not get; nobody sets it here; so it is 0
+480d04,g_exit_returns,not 0: the program goes on after exit_program
+480d08,g_program_ends,1: exit_program runs or has run; nobody here reads it
 480d20,g_stream_changes,grows when a stream is opened or gets a buffer; nobody here reads it
 480d24,g_console_buffers,the buffers of stdout and stderr when these are the console
 480d2c,g_thread_notification,tells this library that a thread begins or ends
-480d48,g_new_stream_flags,flags that every stream begins with
+480d48,g_new_stream_flags,flags that every stream begins with; nobody sets any here
 480d50,g_static_locks,the critical sections of the locks that are made at the start
-480ed8,g_malloc_calls_new_handler,not 0: malloc; calloc and realloc ask the new handler too
+480ed8,g_malloc_calls_new_handler,not 0: malloc; calloc and realloc ask the new handler too; nobody sets it here
 480edc,g_previous_exception_filter,the filter for unhandled exceptions that was set before ours
-480ee0,g_message_hook,called in front of the text of a fatal error
-480ee4,g_create_lock,makes a critical section; returns 0 on failure
-480ee8,g_locale_code_page_wanted,the program asked for the code page of the locale
-480eec,g_default_file_mode,_O_BINARY: files are binary unless they are opened as text
+480ee0,g_message_hook,a function of the program that is called in front of the text of a fatal error; nobody sets one here
+480ee4,g_create_lock,makes a critical section; returns 0 on failure; it is set when the first lock is made
+480ee8,g_locale_code_page_wanted,1: the program asked for the code page of the locale
+480eec,g_default_file_mode,_O_BINARY: files are binary unless they are opened as text; nobody sets it here; so they are text unless they are opened as binary
 480ef0,g_heap_area_page_size,what c_area_source::get_page_size returns; 0 before the first call
 480ef8,g_heap_shared_find,room for the page table that heaps can share (a c_find)
 480f78,g_heap_shared_find_users,heaps that use that table now
@@ -1343,21 +1343,21 @@ address,name,what it holds
 5637d0,g_signature_file_signatures,signatures by number
 5637dc,g_movie_uses_mmx,whether the player uses MMX
 5637e0,g_code_page_locale,the locale of the current code page
-5637e4,g_multibyte_data,the current set of tables; which the threads share
-5637e8,g_code_page_is_multibyte,the current code page has characters of two bytes
-563800,g_character_kinds,kinds of the characters -1..255 in the current code page
+5637e4,g_multibyte_data,the copy of the tables of the current code page that the threads share
+5637e8,g_code_page_is_multibyte,1: the current code page has characters of two bytes
+563800,g_character_kinds,the kinds of the characters -1..255 in the current code page; a bit for each
 563904,g_code_page,the current code page; 0: only characters of one byte
 563920,g_code_page_case_info,from the table of code pages; what it means is not known
 563940,g_character_cases,copied for the threads; but filled by nobody here
-563a40,g_heap_kind,1: blocks keep the size that was asked for; 3: a heap for small blocks stands in front (not linked in)
+563a40,g_heap_kind,which heap malloc uses (_heap_of_system or _heap_small_blocks); nobody sets it; and with 0 it is the process heap; the sizes of malloc rounded up to 16
 563a44,g_file_handle_count,how many file handles there are
-563a60,g_file_handles,up to 64 blocks of 32 file handles
-563b60,g_early_thread_data,the data of threads that have no variables of their own
+563a60,g_file_handles,the table of file handles: up to 64 blocks of 32
+563b60,g_early_thread_data,the data of all threads that have no variables of their own
 563b64,g_streams,every stream; open or not
-563b68,g_stream_count,length of that table
+563b68,g_stream_count,how many entries that table has: 512; or 20 if there was too little memory
 563b6c,g_exit_functions_end,behind the last entry of the exit list
 563b70,g_exit_functions,the exit list: what atexit was given
-563b74,g_code_page_is_set,the tables of the code page are set up
+563b74,g_code_page_is_set,1: __initmbctable has run
 563b80,g_encoder_start,goes to the start of the encoder's memory
 563ea0,g_encoder_program,goes to 0x600
 5644a0,g_encoder_part_0,

@@ -1,7 +1,9 @@
-; C library: how hand-written mathematical functions report an error and leave, and helpers for arguments that are not numbers.
-; Begin with __math_exit. While such a function runs, the control word of its caller waits on top of the stack, above it the
-; return address and the arguments. eax: kind of error, ecx: name of the function, edx: its number, st: the result so far; the
-; new one comes back in st.
+; What the hand-written functions without a dispatcher share (acos, asin, pow): loading arguments that may be special, the control word,
+; 2 to a power, and the ways out, with and without a look for errors. Begin with __math_exit.
+;
+; While such a function runs, the control word of its caller waits on top of the stack; above it are the return address and the arguments.
+; The ways out expect it there. The number of the function is in edx and the address of its name in ecx, the result in st. An error is in
+; eax (ERROR_..); a function that reports one leaves the new result in st.
 
 	.686
 	.model flat
@@ -32,7 +34,8 @@ saved_control	textequ <word ptr [ebp + 8]>   ; control word of the caller
 	include math_errors.inc
 
 _TEXT	segment para public 'CODE'
-; reports an error of a function with two arguments
+; Reports an error of a function with two arguments to __87except, and leaves the result of that in st. The second entry,
+; _math_report_error, is for a function with one argument. Restores the control word of the caller.
 ; @asm 0x327f30
 	public __startTwoArgErrorHandling
 __startTwoArgErrorHandling	proc near
@@ -45,7 +48,6 @@ __startTwoArgErrorHandling	proc near
 	mov eax, [ebp + 1ch]
 	mov error_y_high, eax
 	jmp common
-; ... with one
 	public _math_report_error
 _math_report_error::
 	push ebp
@@ -77,7 +79,8 @@ __startTwoArgErrorHandling	endp
 _TEXT	ends
 
 _TEXT2	segment para public 'CODE'   ; at an address of its own, as in the original
-; 2 to the power of st
+; Returns 2 to the power of st. f2xm1 can do that only for a number between -1 and 1: it gets the fraction, and fscale adds the rest to
+; the exponent.
 ; @asm 0x327f84
 	public __twoToTOS
 __twoToTOS	proc near
@@ -94,7 +97,8 @@ __twoToTOS	proc near
 	ret
 __twoToTOS	endp
 
-; masks all exceptions, sets rounding to the nearest number and keeps the precision; the control word of the caller is on the stack above the return address
+; Sets the control word for the calculation: all exceptions masked, rounding to the nearest number, the precision as it was. The control
+; word of the caller is on the stack above the return address.
 ; @asm 0x327f99
 	public __load_CW
 __load_CW	proc near
@@ -106,8 +110,8 @@ __load_CW	proc near
 	ret
 __load_CW	endp
 
-; st is no number, its high half is in eax; a signalling one becomes quiet. Returns the kind of error: ERROR_NOT_A_NUMBER for a
-; quiet one, ERROR_DOMAIN for a signalling one
+; Makes the NaN in st a quiet one. Its high half is in eax. Returns the error in eax: ERROR_NOT_A_NUMBER if it was quiet already,
+; ERROR_DOMAIN if it was a signalling one.
 ; @asm 0x327fb0
 	public __convertTOStoQNaN
 __convertTOStoQNaN	proc near
@@ -121,8 +125,8 @@ signalling:
 	ret
 __convertTOStoQNaN	endp
 
-; loads the number at edx. Flags "equal": it is infinite or no number, and eax has its high half; else eax has only the bits of
-; its exponent, without sign. The load as 80 bits keeps a signalling one as it is
+; Loads the double at edx into st. The flags say "equal" if it is infinite or a NaN: then eax is its high half; else eax is only its
+; exponent, without the sign. Such a number is loaded by way of 80 bits, because that keeps a signalling NaN as it is.
 ; @asm 0x327fc9
 	public __fload_withFB
 __fload_withFB	proc near
@@ -150,7 +154,7 @@ not_finite:
 	ret
 __fload_withFB	endp
 
-; the same test for the number at [esp + 4]
+; Tests the double at [esp + 4] and returns the same flags and the same eax as __fload_withFB, but loads nothing.
 ; @asm 0x32800c
 	public __checkTOS_withFB
 __checkTOS_withFB	proc near
@@ -164,7 +168,7 @@ not_finite_2:
 	ret
 __checkTOS_withFB	endp
 
-; back to the caller of the function without a look at the exceptions; its control word is on the stack
+; Leaves a function without a look for errors: restores the control word and returns to the caller of the function.
 ; @asm 0x328022
 	public __fast_exit
 __fast_exit	proc near
@@ -176,8 +180,8 @@ control_is_usual:
 	ret
 __fast_exit	endp
 
-; the same with a look at the exceptions: a lost precision is reported if the caller has masked it. The other way round would
-; make sense, and __check_overflow_exit does it so; as in the original
+; Leaves a function that can have no other error than an inexact result. As in the original, that is reported if the caller has masked the
+; exception, and not if it is unmasked; __check_overflow_exit does it the right way round. With CONTROL_USUAL there is no test.
 ; @asm 0x32802f
 	public __math_exit
 __math_exit	proc near
@@ -201,8 +205,9 @@ control_is_usual_2:
 	ret
 __math_exit	endp
 
-; also looks whether the result is too large for a double, and whether an unmasked loss of precision is to be reported; the
-; second entry tests for results that are too small, too
+; Leaves a function after a test of the result: reports one that is too large for a double, and an inexact one if the caller has not masked
+; that. The second entry, _math_exit_test_range, also reports one that is too small; pow leaves by it. In a report of the first or
+; the third kind the exponent of the result is 1536 less or more, as IEEE 754 says, so that it fits.
 ; @asm 0x328059
 	public __check_overflow_exit
 __check_overflow_exit	proc near
@@ -250,7 +255,7 @@ control_is_usual_3:
 	ret
 underflow:
 	fld _g_exit_scale_up
-	fxch   ; the exponent comes back into the range
+	fxch
 	fscale
 	fstp st(1)
 	fld st(0)
@@ -261,7 +266,7 @@ underflow:
 	sahf
 	mov eax, ERROR_UNDERFLOW
 	jae report
-	fmul _g_exit_zero
+	fmul _g_exit_zero   ; too small even so: 0
 	jmp report
 overflow:
 	fld _g_exit_scale_down
@@ -276,7 +281,7 @@ overflow:
 	sahf
 	mov eax, ERROR_OVERFLOW
 	jbe report
-	fmul _g_exit_infinity
+	fmul _g_exit_infinity   ; too large even so: infinite
 	jmp report
 __check_overflow_exit	endp
 _TEXT2	ends

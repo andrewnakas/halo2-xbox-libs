@@ -1,4 +1,5 @@
-; C library: pow for the floating point unit, 2 to the power of y * log2(x), with its special cases. Begin with __pow_default.
+; pow, written by hand for the floating point unit: x to the power of y is 2 to the power of y * log2(x). Begin with __pow_default. The ways
+; out are in math_exits.asm.
 
 	.686
 	.model flat
@@ -23,7 +24,7 @@
 	include math_errors.inc
 
 _TEXT	segment para public 'CODE'
-; pow, arguments on the stack
+; Returns x to the power of y, both on the stack.
 ; @asm 0x372d44
 	public _pow
 _pow	proc near
@@ -31,7 +32,7 @@ _pow	proc near
 	align 4
 _pow	endp
 
-; pow, x in st(1) and y in st
+; pow for calls from compiled code: x is in st(1) and y in st, and the result comes back in st.
 ; @asm 0x372d48
 	public __CIpow
 __CIpow	proc near
@@ -47,7 +48,13 @@ pow_registers:
 	ret
 __CIpow	endp
 
-; pow; the second entry has loaded y, its high half is in eax. The control word waits on the stack, the arguments above it
+; Does the work of pow. The second entry, _pow_loaded, is for calls that have loaded y already and have its high half in eax. The control
+; word of the caller waits on the stack; above it are the return address, x at [esp + 8] and y at [esp + 10h].
+;
+; For x above 0 the formula holds. For x below 0 y must be a whole number, else it is a domain error; the result is that of -x, negative if
+; y is odd. 0 to a power below 0 is a division by zero, to one above 0 it is 0, and to 0 it is 1. An infinite x or y goes to __powhlp. If
+; one of them is a NaN the result is one. As in the original, a quiet one is reported as a domain error then, and a signalling one as
+; ERROR_NOT_A_NUMBER: everywhere else it is the other way round.
 ; @asm 0x372d63
 	public __pow_default
 __pow_default	proc near
@@ -70,7 +77,7 @@ control_set:
 	call __fload_withFB
 	je x_special
 	test eax, EXPONENT_BITS
-	je x_small
+	je x_small   ; 0 or a denormal number
 y_loaded:
 	mov cl, [esp + 0fh]
 	and cl, 80h
@@ -98,18 +105,18 @@ report:
 y_no_number:
 	lea edx, [esp + 8]
 	call __fload_withFB
-	test byte ptr [esp + 16h], 8   ; quiet
-	jne signalling
-	inc ecx
+	test byte ptr [esp + 16h], 8   ; is y quiet?
+	jne report_domain
+	inc ecx   ; ecx: y is a NaN, and nothing is reported yet
 	jmp both_loaded
-signalling:
+report_domain:
 	faddp st(1), st
 	mov eax, ERROR_DOMAIN
 	jmp report
 x_no_number:
-	test byte ptr [esp + 0eh], 8   ; quiet
-	jne signalling
-quiet:
+	test byte ptr [esp + 0eh], 8   ; is x quiet?
+	jne report_domain
+report_not_a_number:
 	faddp st(1), st
 	mov eax, ERROR_NOT_A_NUMBER
 	jmp report
@@ -134,8 +141,8 @@ both_loaded:
 	jne x_no_number
 infinite:
 	test ecx, ecx
-	jne quiet
-	sub esp, 74h
+	jne report_not_a_number
+	sub esp, 74h   ; room for the result and the state of the unit, which __powhlp must not change
 	mov ecx, esp
 	push ecx
 	sub esp, 10h
@@ -153,7 +160,7 @@ infinite:
 	je __fast_exit
 	mov eax, ERROR_DOMAIN
 	jmp report
-x_small:
+x_small:   ; a denormal number is an ordinary one, the rest is for 0
 	mov eax, [esp + 0ch]
 	and eax, FRACTION_BITS
 	or eax, [esp + 8]
@@ -164,7 +171,7 @@ x_small:
 	or eax, [esp + 10h]
 	je one
 	call _pow_integer_kind
-	mov ch, [esp + 0fh]
+	mov ch, [esp + 0fh]   ; the sign of x: -0 to an odd power is negative
 	shr ch, 7
 	test dword ptr [esp + 17h], 80h
 	je zero
@@ -198,7 +205,7 @@ x_negative:
 	jmp report
 __pow_default	endp
 
-; is st a whole number? cl = 0: no, 1: odd, 2: even
+; Is st a whole number? Returns _integer_kind_none (0), _integer_kind_odd (1) or _integer_kind_even (2) in cl, and takes st off.
 ; @asm 0x372f31
 	public _pow_integer_kind
 _pow_integer_kind	proc near

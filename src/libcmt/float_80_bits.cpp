@@ -1,5 +1,6 @@
-// Arithmetic with floating point numbers of 80 bits and 16 more of the fraction: sum, shifts, product, powers of ten, and
-// digits to number. Used in both directions between number and text.
+// Arithmetic with numbers in the long form of crt_float.h, for both directions between number and text. Begin with __mtold12, which makes
+// a number from decimal digits, and __multtenpow12, which multiplies one by a power of ten. The functions in front of them add and shift
+// all 96 bits as one whole number.
 // @flags /O1
 #include "crt_float.h"
 
@@ -7,12 +8,12 @@
 
 enum
 {
-	k_powers_per_digit = 7,         // the power is taken in digits of three bits; a table has the values 1..7 of each
-	k_infinite_top = 0x7fff8000,    // the highest long of infinity
+	k_powers_per_digit = 7,         // the tables have seven numbers for each digit of the power, see __multtenpow12
+	k_infinite_top = 0x7fff8000,    // the highest long of infinity: exponent and first bits of the fraction
 	k_minus_infinite_top = 0xffff8000
 };
 
-// Adds two longs. Returns the carry.
+// Stores a + b in *sum. Returns the carry, 1 or 0.
 // @retail 0x3295f0
 extern "C" int __cdecl __addl(unsigned long a, unsigned long b, unsigned long *sum)
 {
@@ -24,7 +25,7 @@ extern "C" int __cdecl __addl(unsigned long a, unsigned long b, unsigned long *s
 	return carry;
 }
 
-// a += b over all 96 bits.
+// Adds b to a, over all 96 bits. A carry out of the highest one is lost.
 // @retail 0x329611
 extern "C" void __cdecl __add_12(u_long_double *a, u_long_double *b)
 {
@@ -60,16 +61,17 @@ extern "C" void __cdecl __shr_12(u_long_double *a)
 	a->parts[0] = (a->parts[0] >> 1) | carry1;
 }
 
-// Turns decimal digits (0..9, not characters) into a number. They must not all be zero.
+// Turns `count` decimal digits (0..9, not characters) into a number in the long form. They must not all be zero, or the function does not
+// come back.
 // @retail 0x3296ca
 extern "C" void __cdecl __mtold12(const char *digits, unsigned int count, u_long_double *number)
 {
 	u_long_double other;
-	unsigned short exponent = k_long_double_bias + 79;      // the number is counted in units of the lowest of 80 bits
+	unsigned short exponent = k_long_double_bias + 79;      // of a whole number in the 80 bits of the fraction, before it is moved up
 	number->parts[0] = 0;
 	number->parts[1] = 0;
 	number->parts[2] = 0;
-	for (; count > 0; count--, digits++)
+	for (; count > 0; count--, digits++)               // ten times the number, (4 * x + x) * 2, plus the digit
 	{
 		other = *number;
 		__shl_12(number);
@@ -96,16 +98,19 @@ extern "C" void __cdecl __mtold12(const char *digits, unsigned int count, u_long
 	number->words[5] = exponent;
 }
 
-// a *= b, rounded to 80 bits. What is too large becomes infinite, what is too small 0.
+// Multiplies a by b, with a fraction rounded to 80 bits. A result that is too large becomes infinite, one that is too small 0.
+//
+// Both fractions are taken as five numbers of 16 bits. Each of a is multiplied with each of b and the products are added up at their
+// places in `product`, whose 96 bits are all fraction. Pairs whose product would begin below these 96 bits are left out.
 // @retail 0x329798
 extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 {
 	u_long_double product;
-	int lost = 0;                 // bits that were shifted out
+	int lost = 0;                 // bits that were 1 and were shifted out
 	int i, j, left;
 	unsigned short exponent_a, exponent_b, sign, exponent;
 	unsigned int count;
-	unsigned char *p;
+	unsigned char *carry_word;    // the place in `product` behind that of the four bytes being added
 	product.parts[0] = 0;
 	product.parts[1] = 0;
 	product.parts[2] = 0;
@@ -122,7 +127,7 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 		a->parts[0] = 0;
 		return;
 	}
-	if (exponent <= k_long_double_bias - 64)           // below that no bit is left
+	if (exponent <= k_long_double_bias - 64)           // so small that no bit would be left
 	{
 		a->parts[2] = 0;
 		a->parts[1] = 0;
@@ -149,25 +154,27 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 			return;
 		}
 	}
+	// multiply; the fraction is at bytes 0..9 of a number in the long form, and byte 8 has the highest 16 bits
 	i = 0;
-	p = &product.bytes[4];
+	carry_word = &product.bytes[4];
 	for (left = 5; left > 0; left--)
 	{
-		int x = i << 1;
-		int y = 8;
+		int a_byte = i << 1;
+		int b_byte = 8;
 		for (j = left; j > 0; j--)
 		{
-			unsigned long part = (unsigned long)*(unsigned short *)&a->bytes[x] * (unsigned long)*(unsigned short *)&b->bytes[y];
-			if (__addl(*(volatile unsigned long *)(p - 4), part, (unsigned long *)(p - 4)))
-				++*(unsigned short *)p;
-			x += 2;
-			y -= 2;
+			unsigned long part = (unsigned long)*(unsigned short *)&a->bytes[a_byte] * (unsigned long)*(unsigned short *)&b->bytes[b_byte];
+			if (__addl(*(volatile unsigned long *)(carry_word - 4), part, (unsigned long *)(carry_word - 4)))
+				++*(unsigned short *)carry_word;
+			a_byte += 2;
+			b_byte -= 2;
 		}
-		p += 2;
+		carry_word += 2;
 		i++;
 	}
+	// move the product until its highest bit is 1; or down, if the exponent is too small to be stored
 	exponent -= k_long_double_bias - 1;
-	while ((short)exponent > 0 && !(product.parts[2] & 0x80000000))
+	while ((short)exponent > 0 && !(product.parts[2] & k_fraction_top_bit))
 	{
 		__shl_12(&product);
 		exponent--;
@@ -186,10 +193,11 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 				__shr_12(&product);
 			} while (--count);
 			if (lost)
-				product.words[0] |= 1;
+				product.words[0] |= 1;               // for the rounding: not exactly in the middle
 		}
 	}
-	// the lowest 16 bits decide; from the middle to the even number
+	// round away the lowest 16 bits; from the middle to the even number. A carry goes through all the bits above, and one out of the
+	// highest makes the fraction 1.0 and the exponent one more
 	bool round_up = product.words[0] > 0x8000 || (product.parts[0] & 0x1ffff) == 0x18000;
 	if (round_up)
 	{
@@ -226,7 +234,12 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 	a->words[5] = exponent | sign;
 }
 
-// Multiplies a number by a power of ten. Without `keep_extra` it is cut to 64 bits first.
+// Multiplies a number in the long form by 10 to the power of `power`. If `keep_extra` is 0, its fraction is cut to 64 bits first; but with
+// power 0 nothing at all happens.
+//
+// The power is taken as a number in base 8, from the lowest digit on. For each digit a table has the seven numbers that the values 1..7
+// stand for: 10 to the powers 1..7, then 8, 16, .. 56, then 64, .. 448, and so on. There is one table for powers above 0 and one for
+// those below.
 // @retail 0x3299ba
 extern "C" void __cdecl __multtenpow12(u_long_double *number, int power, unsigned int keep_extra)
 {
@@ -253,7 +266,7 @@ extern "C" void __cdecl __multtenpow12(u_long_double *number, int power, unsigne
 		factor = table + digit;
 		if (factor->words[0] >= 0x8000)
 		{
-			// the table was rounded up here: take one off, so that number and extra bits fit together
+			// the 64 bits of the table are rounded up here, although the 16 below them are there too: take one off
 			rounded = *factor;
 			rounded.number.low--;
 			factor = &rounded;

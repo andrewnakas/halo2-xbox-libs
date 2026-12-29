@@ -1,7 +1,9 @@
-; C library: functions of the floating point unit with one or two arguments jump through a table to the code for the class of
-; their arguments (ordinary, 0, infinite, no number). These are the dispatchers, and the code for the special classes. Begin
-; with __trandisp1. edx: description of the function; cl and ch: signs of the arguments (NEGATIVE or 0). With two arguments,
-; the first is in st(1) with its sign in ch, the second in st with its sign in cl.
+; The dispatchers of the hand-written mathematical functions, and the code that several functions share for special arguments. A dispatcher
+; finds out the class of each argument (an ordinary number, 0, a NaN, infinite) and jumps through a table of the function to the code for
+; that class. Begin with __trandisp1. The frame and the description of a function are explained in include/math_frame.inc.
+;
+; In all of this one argument is in st with its sign in cl (NEGATIVE or 0). Of two arguments the first is in st(1) with its sign in ch,
+; the second in st with its sign in cl. The code takes them off and leaves the result in st.
 
 	.686
 	.model flat
@@ -18,14 +20,15 @@
 	include math_frame.inc
 
 _TEXT	segment para public 'CODE'
-; one argument, in st
+; Jumps to the code of a function for the class of its argument, which is in st. edx is the address of the description. Sets the control
+; word for the calculation, and cl to the sign of the argument.
 ; @asm 0x327d64
 	public __trandisp1
 __trandisp1	proc near
 	cmp byte ptr [edx + DESCRIPTION_NUMBER], OPERATION_SQRT
 	jne usual_control
-	mov bx, saved_control   ; sqrt keeps the precision that is set
-	or bh, 2   ; 53 bits at least, no exceptions
+	mov bx, saved_control   ; sqrt keeps the rounding of the caller, with a precision of 53 bits
+	or bh, 2
 	and bh, 0feh
 	mov bl, MASKS_LOW_BYTE
 	jmp control_known
@@ -41,13 +44,13 @@ control_known:
 	fnstsw status
 	mov outcome, 0
 	wait
-	mov cl, conditions
+	mov cl, conditions   ; what fxam says: C0, C2 and C3 are the class, C1 the sign. This makes a number 0..15 of them
 	shl cl, 1
 	sar cl, 1
 	rol cl, 1
 	mov al, cl
 	and al, 0fh
-	xlatb
+	xlatb   ; the offset of the class in the jump table
 	movsx eax, al
 	and ecx, NEGATIVE * 101h
 	mov ebx, edx
@@ -56,7 +59,7 @@ control_known:
 	jmp dword ptr [ebx]
 __trandisp1	endp
 
-; two arguments, in st(1) and st
+; The same for a function of two arguments, in st(1) and st. Sets ch and cl to their signs.
 ; @asm 0x327dcb
 	public __trandisp2
 __trandisp2	proc near
@@ -99,7 +102,7 @@ control_known_2:
 	and al, 0fh
 	xlatb
 	shl ah, 1
-	shl ah, 1
+	shl ah, 1   ; four times the class of the first argument
 	or al, ah
 	movsx eax, al
 	and ecx, NEGATIVE * 101h
@@ -109,7 +112,7 @@ control_known_2:
 	jmp dword ptr [ebx]
 __trandisp2	endp
 
-; the result is st, st(1) goes; the first entry notes an error, the second one does not
+; Returns st and takes st(1) off, and notes a domain error. The second entry, _math_drop_under, notes none.
 ; @asm 0x327e57
 	public _math_drop_under_invalid
 _math_drop_under_invalid	proc near
@@ -122,7 +125,7 @@ drop_top::
 	ret
 _math_drop_under_invalid	endp
 
-; the result is st(1), st goes; notes an error
+; Returns st(1) and takes st off, and notes a domain error.
 ; @asm 0x327e61
 	public __rtnospopde
 __rtnospopde	proc near
@@ -130,7 +133,7 @@ __rtnospopde	proc near
 	jmp drop_top
 __rtnospopde	endp
 
-; the result is 0; the second entry takes one argument
+; Returns 0 for a function of two arguments. The second entry, _math_zero, is for one argument.
 ; @asm 0x327e68
 	public _math_zero_of_two
 _math_zero_of_two	proc near
@@ -142,7 +145,7 @@ _math_zero::
 	ret
 _math_zero_of_two	endp
 
-; the result is 1; the second entry takes one argument
+; Returns 1 for a function of two arguments. The second entry, _math_one, is for one argument.
 ; @asm 0x327e6f
 	public _math_one_of_two
 _math_one_of_two	proc near
@@ -154,7 +157,7 @@ _math_one::
 	ret
 _math_one_of_two	endp
 
-; one argument is no number: a signalling one becomes quiet and counts as an error
+; Returns the argument, which is a NaN. A quiet one is noted as ERROR_NOT_A_NUMBER; a signalling one becomes quiet and is a domain error.
 ; @asm 0x327e76
 	public __tosnan1
 __tosnan1	proc near
@@ -170,7 +173,8 @@ signalling:
 	ret
 __tosnan1	endp
 
-; two arguments, the first is no number
+; Returns a NaN because the first of two arguments is one; the jump tables enter behind the fxch if it is the second. A quiet one is noted
+; as ERROR_NOT_A_NUMBER, a signalling one is a domain error. The sum of both arguments is a quiet NaN.
 ; @asm 0x327ea1
 	public _math_first_not_a_number
 _math_first_not_a_number	proc near
@@ -188,7 +192,7 @@ add_them:
 	ret
 _math_first_not_a_number	endp
 
-; two arguments, both are no numbers
+; Returns a NaN because both arguments are. If both are quiet that is noted as ERROR_NOT_A_NUMBER, else it is a domain error.
 ; @asm 0x327ecb
 	public __nan2
 __nan2	proc near
@@ -210,7 +214,8 @@ add_both:
 	ret
 __nan2	endp
 
-; an invalid operation, with one or two arguments; the third entry only notes the error
+; Returns a NaN, the result of an invalid operation, for a function of two arguments, and notes a domain error unless another error is
+; noted already. The second entry, _math_invalid, is for one argument; the third, _math_note_invalid, only notes the error.
 ; @asm 0x327f0a
 	public _math_invalid_of_two
 _math_invalid_of_two	proc near
@@ -229,7 +234,7 @@ test_sign:
 	ret
 _math_invalid_of_two	endp
 
-; the sign of the argument goes to the result
+; Gives the result in st the sign of the argument.
 ; @asm 0x327f27
 	public __rtchsifneg
 __rtchsifneg	proc near

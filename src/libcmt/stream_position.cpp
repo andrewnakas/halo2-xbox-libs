@@ -1,4 +1,5 @@
-// Streams: the position (fseek, ftell) and flushing (fflush).
+// Streams: the position (fseek, ftell) and flushing (fflush), which means to write what a buffer still holds. Begin with _flush, then
+// _fseek_lk and _ftell_lk.
 // @flags /O1
 #include "crt_files.h"
 
@@ -6,9 +7,9 @@ enum { _flush_written = 0, _flush_all = 1 };              // for flush_streams
 
 // ---- the position
 
-// Sets the position of a stream that the caller has locked. After it, a stream for reading fetches only 512 bytes at first.
-// Returns 0, or -1 on failure. As in the original: a failure of _ftell_lk or _flush is not noticed; the -1 of the first is even
-// added to `offset`.
+// Sets the position of a stream that the caller has locked. Returns 0, or -1 on failure. A stream that is only for reading, with a
+// buffer of _getbuf, reads only 512 bytes the next time. As in the original, a failure of _ftell_lk or _flush is not noticed, and the
+// -1 of the first is even added to `offset`.
 // @retail 0x322529
 extern "C" int __cdecl _fseek_lk(FILE *stream, long offset, int origin)
 {
@@ -26,12 +27,13 @@ extern "C" int __cdecl _fseek_lk(FILE *stream, long offset, int origin)
 	_flush(stream);
 	if (stream->_flag & _IORW)
 		stream->_flag &= ~(_IOWRT | _IOREAD);
-	else if ((stream->_flag & _IOREAD) && (stream->_flag & _IOMYBUF) && !(stream->_flag & k_stream_chosen_size))
+	else if ((stream->_flag & _IOREAD) && (stream->_flag & _IOMYBUF) && !(stream->_flag & _stream_chosen_size))
 		stream->_bufsiz = k_small_buffer_size;
 	return _lseek(stream->_file, offset, origin) == -1 ? -1 : 0;
 }
 
-// Sets the position of a stream, in bytes from the start, the current position or the end (SEEK_). Returns 0, or -1 on failure.
+// Sets the position of a stream. `offset` counts in bytes from the start, the current position or the end, as `origin` (SEEK_..) says.
+// Returns 0, or -1 on failure.
 // @retail 0x3225b8
 extern "C" int __cdecl fseek(FILE *stream, long offset, int origin)
 {
@@ -48,8 +50,9 @@ extern "C" int __cdecl fseek(FILE *stream, long offset, int origin)
 	return result;
 }
 
-// The position of a stream that the caller has locked: that of the file, corrected by what is in the buffer. In a text file
-// each line feed counts for two characters. -1 on failure.
+// Returns the position of a stream that the caller has locked, in bytes from the start, or -1 on failure. It is not that of the file:
+// what waits in the buffer to be written comes on top, and what was read into the buffer, but not taken out yet, comes off. In a text
+// file each line feed of the buffer stands for two bytes of the file.
 // @retail 0x322601
 extern "C" long __cdecl _ftell_lk(FILE *stream)
 {
@@ -63,12 +66,12 @@ extern "C" long __cdecl _ftell_lk(FILE *stream)
 		return -1;
 	if (!HAS_BIG_BUFFER(stream))
 		return position - stream->_cnt;
-	offset = stream->_ptr - stream->_base;
+	offset = stream->_ptr - stream->_base;               // how far the program is in the buffer, in bytes of the file
 	if (stream->_flag & (_IOWRT | _IOREAD))
 	{
 		if (FILE_HANDLE(file)->flags & _file_text)
 			for (p = stream->_base; p < stream->_ptr; p++)
-				if (*p == '\n')           // two characters in the file
+				if (*p == '\n')
 					offset++;
 	}
 	else if (!(stream->_flag & _IORW))
@@ -80,14 +83,15 @@ extern "C" long __cdecl _ftell_lk(FILE *stream)
 		return offset;
 	if (stream->_flag & _IOREAD)
 	{
-		if (stream->_cnt == 0)
+		if (stream->_cnt == 0)            // everything is taken out: the position of the file is right
 			offset = 0;
 		else
 		{
+			// go back to where the buffer begins in the file: `buffered` is how many bytes of the file it was made of
 			buffered = stream->_cnt + (stream->_ptr - stream->_base);
 			if (FILE_HANDLE(file)->flags & _file_text)
 			{
-				if (_lseek(file, 0, SEEK_END) == position)
+				if (_lseek(file, 0, SEEK_END) == position)          // at the end of the file: count them
 				{
 					end = stream->_base + buffered;
 					for (p = stream->_base; p < end; p++)
@@ -96,10 +100,10 @@ extern "C" long __cdecl _ftell_lk(FILE *stream)
 					if (stream->_flag & _stream_ends_with_mark)
 						buffered++;
 				}
-				else
+				else                      // as many as _filbuf asked for; and one more if the CR of the first LF was read before them
 				{
 					_lseek(file, position, SEEK_SET);
-					if (buffered <= k_small_buffer_size && (stream->_flag & _IOMYBUF) && !(stream->_flag & k_stream_chosen_size))
+					if (buffered <= k_small_buffer_size && (stream->_flag & _IOMYBUF) && !(stream->_flag & _stream_chosen_size))
 						buffered = k_small_buffer_size;
 					else
 						buffered = stream->_bufsiz;
@@ -113,7 +117,7 @@ extern "C" long __cdecl _ftell_lk(FILE *stream)
 	return position + offset;
 }
 
-// The position of a stream in bytes, -1 on failure.
+// Returns the position of a stream, in bytes from the start, or -1 on failure.
 // @retail 0x322763
 extern "C" long __cdecl ftell(FILE *stream)
 {
@@ -132,7 +136,8 @@ extern "C" long __cdecl ftell(FILE *stream)
 
 // ---- flushing
 
-// Writes what a buffer still holds and empties it; what was read is dropped. Returns 0, or EOF on failure.
+// Writes what the buffer of a stream still holds, and empties the buffer. If the stream was reading, the rest of what was read is
+// dropped. Returns 0, or EOF on failure (sets _IOERR).
 // @retail 0x322907
 extern "C" int __cdecl _flush(FILE *stream)
 {
@@ -156,8 +161,8 @@ extern "C" int __cdecl _flush(FILE *stream)
 	return result;
 }
 
-// Flushes a stream that the caller has locked, as _flush does. For one opened with the mode 'c' the system writes its own
-// buffers too. Returns 0, or EOF on failure.
+// Does what _flush does. If the stream was opened with the letter 'c' (_stream_commit), the system writes its own buffers too. The
+// caller has locked the stream. Returns 0, or EOF on failure.
 // @retail 0x322964
 extern "C" int __cdecl _fflush_lk(FILE *stream)
 {
@@ -168,8 +173,9 @@ extern "C" int __cdecl _fflush_lk(FILE *stream)
 	return 0;
 }
 
-// Flushes all streams. _flush_all: every one, returns how many it did; _flush_written: only those that can be written, returns 0
-// or EOF.
+// Flushes every open stream (_flush_all) and returns for how many that went well. Or flushes only the streams with the flag _IOWRT
+// (_flush_written): those that are only for writing, and of those for both the ones that were written last. Returns 0 then, or EOF if
+// one failed.
 // @retail 0x322992
 extern "C" int __cdecl flush_streams(int which)
 {
@@ -214,7 +220,7 @@ extern "C" int __cdecl flush_streams(int which)
 	return which == _flush_all ? count : result;
 }
 
-// Writes what the buffer of a stream holds, or with 0 the buffers of all that can be written. Returns 0, or EOF on failure.
+// Flushes a stream, or with null all streams with something to write, see flush_streams. Returns 0, or EOF on failure.
 // @retail 0x322a67
 extern "C" int __cdecl fflush(FILE *stream)
 {
@@ -233,7 +239,7 @@ extern "C" int __cdecl fflush(FILE *stream)
 	return result;
 }
 
-// Flushes every stream, returns how many.
+// Flushes every open stream. Returns for how many that went well.
 // @retail 0x322ab7
 extern "C" int __cdecl _flushall()
 {

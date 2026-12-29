@@ -1,11 +1,13 @@
-; C library: comparisons of two strings without regard to case, for the letters A..Z only: what _strnicmp and _stricmp do in
-; the locale "C".
+; Comparisons of two strings without regard to case, for the letters A..Z only: what _strnicmp and _stricmp (strings.cpp) do in the
+; locale "C".
 
 	.686
 	.model flat
 
 _TEXT	segment para public 'CODE'
 
+; Compares at most count characters. Returns 0 if they are equal, -1 if a has the smaller character where they first differ, and 1 if b
+; has it; capital letters count as small ones.
 ; int __ascii_strnicmp(const char *a, const char *b, unsigned count)
 ; @asm 0x3238e0
 	public ___ascii_strnicmp
@@ -25,7 +27,7 @@ ___ascii_strnicmp	proc near
 	mov dh, 20h
 	align 4
 next:
-	mov ah, [esi]
+	mov ah, [esi]   ; ah: from a, al: from b
 	or ah, ah
 	mov al, [edi]
 	je ended
@@ -69,6 +71,7 @@ _TEXT	ends
 
 _TEXT2	segment para public 'CODE'   ; at an address of its own, as in the original
 
+; Compares two strings. Returns what __ascii_strnicmp returns.
 ; int __ascii_stricmp(const char *a, const char *b)
 ; @asm 0x323950
 	public ___ascii_stricmp

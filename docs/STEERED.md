@@ -7,7 +7,7 @@ and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in 
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**108 entries** in groups A to F, which name 128 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
+**111 entries** in groups A to F, which name 132 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -84,7 +84,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fecc0 `d3d8/interrupts.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/hardware_voice.cpp`: the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
-## E. Spellings chosen by trial (52)
+## E. Spellings chosen by trial (55)
 
 Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -93,6 +93,9 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 390ef1 `wmadec/transform.c`: `TIMES` and `MINUS` on most but not all terms (the first difference of the first loop is written plainly), `*p = (*p + *q)` once against `*p += *q` elsewhere. Why: the same.
 - 391a77 `wmadec/filter.c`: `TIMES` on some of eight like lines, plain products on others. Why: moves the window of the scheduler (12 rows to 0).
 - 391ca6 `wmadec/filter_weights.c`: `TIMES` macro. Why: comment: sums of products are sorted another way without the parentheses.
+- 320fc6, 321099 `libcmt/math.cpp`: `round_to_whole(double &x, ..)`, the parameter by reference. Why: by value the inlined copy has a stack slot of its own (9 rows).
+- 321b9f `libcmt/stream_data.cpp`: `stream = from;`, a copy of the parameter that is used instead of it. Why: with the parameter itself 12 rows are wrong.
+- 347840 `libcmt/row_product.cpp`: `float sum = float_dot_product(a, b, count); return sum;`. Why: `return float_dot_product(a, b, count);` becomes a jump, retail calls.
 - 3582a0 `xvoice/chat_envelope.c`: `product *= (1.0f - (r[i] * r[i]))`. Why: place of one constant load behind the unrolled loop.
 - 358bf8 `xvoice/speech_gains.c`: `(f(..) * 2.0f)` in parentheses, three times. Why: place of the pushes against an `fstp`.
 - 35a4a8 `xvoice/speech_window_search.c`: `twice = (x * 2.0f)` and `twice = (-(x * 2.0f))`. Why: a node without code at the end of both arms delays one `push`.

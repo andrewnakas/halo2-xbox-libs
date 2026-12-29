@@ -1,9 +1,17 @@
-// Shared declarations of the C library (src/libcmt); the public ones come from the compiler's own headers. Here: the data of a thread,
-// numbered locks, errors, classes of characters, memory, and the functions of the system.
-// Streams and file handles: crt_files.h. Format strings: crt_format.h. Exceptions: crt_eh.h, crt_exception.h. Numbers: crt_float.h, crt_math.h.
+// The C library (src/libcmt). This header has what several of its files share: the data of a thread, the numbered locks, errors, classes
+// of characters, memory, and the functions of the system that the library calls. What the C standard makes public comes from the
+// compiler's own headers. Streams and file handles are in crt_files.h, format strings in crt_format.h, exceptions in crt_eh.h and
+// crt_exception.h, numbers as text in crt_float.h, and the mathematical functions in crt_math.h.
 //
-// Words. "The caller has locked it": a function whose name ends in _lk works on a stream or file that is locked already; the one without
-// this ending locks it around the call. "Fatal message": a number of g_fatal_messages; functions that start the library return one, or 0.
+// Words that all files use:
+//   the system         the console's kernel and, on top of it, src/xapilib, whose functions look like those of Windows
+//   ..._lk             a function whose name ends so works on a stream or file that its caller has locked. The function without this
+//                      ending takes the lock, calls it and releases the lock
+//   a start function   src/xapilib/startup.cpp calls it before the program's main function, by way of a table. In this order: _mtinit,
+//                      _ioinit, _fpmath, __onexitinit, __initstdio, __initmbctable, install_exception_filter. Nobody looks at its result
+//   a fatal message    the number of a text in g_fatal_messages, for an error that ends the program
+//   the new handler    a function of the program that is called when there is no memory and may free some. This program sets none
+//   the locale         whose rules for characters hold. Nothing in this program sets another than "C", the one that C begins with
 #pragma once
 #include <stddef.h>
 #include <stdarg.h>
@@ -41,11 +49,11 @@ struct s_thread_data              // 0x88 bytes, from _getptd
 	long handle;                  // 0x4: -1, nobody here sets another
 	int error;                    // 0x8: errno
 	unsigned long os_error;       // 0xc: the last error of the system
-	unsigned int field_10;
+	unsigned int unknown_10;
 	unsigned int random_seed;     // 0x14
 	unsigned char *next_token;    // 0x18: where strtok goes on
 	unsigned int unknown_1c[2];
-	void *buffer_24;              // 0x24: these are freed with the thread; nobody here fills them
+	void *buffer_24;              // 0x24: this one and those below are freed with the thread; nobody here fills them
 	int unknown_28;
 	void *buffer_2c;
 	int unknown_30;
@@ -56,11 +64,11 @@ struct s_thread_data              // 0x88 bytes, from _getptd
 	void *buffer_44;
 	void *buffer_48;
 	unsigned int unknown_4c[2];
-	void *exception_actions;      // 0x54: g_exception_actions, or a copy of its own
+	void *exception_actions;      // 0x54: the table g_exception_actions, or a copy of the thread's own
 	unsigned int unknown_58[2];
-	int *multibyte_data;          // 0x60: begins with the number of its users
+	int *multibyte_data;          // 0x60: s_multibyte_data (code_pages.cpp), which begins with the number of its users; nobody here sets it
 	int unknown_64;
-	void (__cdecl *terminate_handler)();                // 0x68
+	void (__cdecl *terminate_handler)();                // 0x68: what `terminate` calls first; 0: nothing
 	int unknown_6c;
 	void (__cdecl *translator)(unsigned int, void *);   // 0x70: turns exceptions of the system into C++ ones
 	int unknown_74;
@@ -109,13 +117,13 @@ enum                              // errors of the system, with their public nam
 	ERROR_NEGATIVE_SEEK = 131
 };
 
-enum                              // g_heap_kind
+enum                              // g_heap_kind. Nobody sets it: it stays 0, which means the process heap, with the sizes of malloc rounded up
 {
-	_heap_of_system = 1,
-	_heap_small_blocks = 3
+	_heap_of_system = 1,            // the process heap, with the sizes that were asked for
+	_heap_small_blocks = 3          // a heap for small blocks in front of it, which is not linked in
 };
 
-enum { k_max_block_size = 0xffffffe0 };
+enum { k_max_block_size = 0xffffffe0 };     // in bytes; for more than this malloc and its relatives do not even ask the heap
 
 #define ROUND_TO_16(size) ((size) + 15 & ~15)
 
@@ -126,10 +134,10 @@ extern "C"
 	extern char g_exit_returns;
 	extern exit_function *g_exit_functions;             // the exit list
 	extern exit_function *g_exit_functions_end;         // behind its last entry
-	extern const unsigned short *g_character_classes;   // -1 can be an index too
-	extern int g_longest_character;                     // in bytes
+	extern const unsigned short *g_character_classes;   // _DIGIT, _SPACE, ... of each character; EOF (-1) can be an index too
+	extern int g_longest_character;                     // of the locale, in bytes: 1
 	extern unsigned long g_character_locale;            // 0: "C"
-	extern char g_decimal_point;
+	extern char g_decimal_point;                        // '.'
 
 	s_thread_data *__cdecl _getptd();
 	void __stdcall _freefls(void *);
@@ -167,7 +175,12 @@ extern "C"
 
 // has the character one of the classes (_DIGIT, _SPACE, ...)?
 #define IS_CLASS(c, classes) (g_longest_character > 1 ? _isctype(c, classes) : (g_character_classes[c] & (classes)))
+// does a character of two bytes begin with this one?
 #define IS_LEAD_BYTE(c) (g_character_classes[(unsigned char)(c)] & _LEADBYTE)
 
-// evaluates its argument several times
+// a set of characters: 32 bytes with a bit for each of the 256 characters
+enum { k_set_size = 32 };
+#define IN_SET(set, c) ((set)[(c) >> 3] & (1 << ((c) & 7)))
+
+// the small letter of A..Z, any other character as it is; evaluates its argument several times
 #define ASCII_LOWER(c) ((c) >= 'A' && (c) <= 'Z' ? (c) + 0x20 : (c))

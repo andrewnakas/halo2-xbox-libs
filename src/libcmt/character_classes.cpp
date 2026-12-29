@@ -1,11 +1,12 @@
-// The classes of characters: letter, digit, space, ... (_ALPHA, _DIGIT, _SPACE of ctype.h). Begin with _isctype and iswctype.
+// The classes of characters: letter, digit, space, ... (_ALPHA, _DIGIT, _SPACE, ... of ctype.h). Begin with _isctype, and iswctype for
+// wide characters. Each function returns a number other than 0 for yes, and 0 for no.
 // @flags /O1
 #include "crt_lib.h"
 #undef isspace
 
 extern "C" extern const unsigned short *g_wide_character_classes;
 
-// Is the character a space, tab or line end? Not 0: yes. Characters of two bytes are none.
+// Is the character a space, a tab or a line end? One of two bytes (above 255) is not.
 // @retail 0x324efc
 extern "C" int __cdecl _ismbcspace(unsigned int c)
 {
@@ -14,7 +15,7 @@ extern "C" int __cdecl _ismbcspace(unsigned int c)
 	return IS_CLASS(c, _SPACE);
 }
 
-// Has the wide character one of the classes in `type`? Only characters below 256 have any.
+// Has the wide character one of the classes in `type`? Characters above 255 have none.
 // @retail 0x324f2c
 extern "C" int __cdecl iswctype(wint_t c, wctype_t type)
 {
@@ -26,7 +27,7 @@ extern "C" int __cdecl iswctype(wint_t c, wctype_t type)
 	return bits & type;
 }
 
-// Has the character one of the classes in `bits`? For -1..255; others have none.
+// Has the character one of the classes in `bits`? EOF (-1) and characters above 255 have none.
 // @retail 0x324f5c
 extern "C" int __cdecl _isctype(int c, int bits)
 {
@@ -35,21 +36,21 @@ extern "C" int __cdecl _isctype(int c, int bits)
 	return 0;
 }
 
-// Is the character a space, tab or line end? Not 0: yes.
+// Is the character a space, a tab or a line end?
 // @retail 0x3286b0
 extern "C" int __cdecl isspace(int c)
 {
 	return IS_CLASS(c, _SPACE);
 }
 
-// Is the wide character a space, tab or line end? Not 0: yes.
+// Is the wide character a space, a tab or a line end?
 // @retail 0x321e15
 extern "C" int __cdecl iswspace(wchar_t c)
 {
 	return iswctype(c, _SPACE);
 }
 
-// Is the wide character a letter or a digit? Not 0: yes.
+// Is the wide character a letter or a digit?
 // @retail 0x321e23
 extern "C" int __cdecl iswalnum(wchar_t c)
 {

@@ -1,5 +1,12 @@
-// C library: streams (FILE) and the file handles below them. A stream has a buffer and a file handle; a file handle is a number that
-// stands for a handle of the system and knows whether the file is text.
+// The C library: streams, and the file handles below them.
+//
+// Words:
+//   a file handle    a small number that stands for an open file: its place in the table g_file_handles (s_file_handle), which has the
+//                    handle of the system, as CreateFileA returns it. 0, 1 and 2 are input, output and error output of the console
+//   a stream         a file handle with a buffer in front of it (FILE of stdio.h). A stream with the flag _IOSTRG has no file: the
+//                    functions of the printf family print into memory with such a one
+//   a text file      a file that was not opened as binary. Each line in it ends in CR LF ("\r\n"), but the program sees only the LF;
+//                    and the character k_text_end ends the text
 #pragma once
 #include "crt_lib.h"
 #include <errno.h>
@@ -11,20 +18,20 @@
 
 enum                              // flags of a stream beside the public ones of stdio.h
 {
-	_stream_lent_buffer = 0x100,   // the buffer is not from _getbuf
-	k_stream_chosen_size = 0x400,   // the size of the buffer is not to be changed; nobody here sets it
+	_stream_lent_buffer = 0x100,   // the buffer is not from _getbuf (with _IOMYBUF it is)
+	_stream_chosen_size = 0x400,   // the program has chosen the size of the buffer: it stays; nobody here sets this
 	_stream_printf_buffer = 0x1000,                      // the buffer is there for one call of printf only
-	_stream_ends_with_mark = 0x2000,                     // the text ended with the character 0x1a
-	_stream_commit = 0x4000        // a flush goes on to the disk
+	_stream_ends_with_mark = 0x2000,                     // reading has met k_text_end
+	_stream_commit = 0x4000        // a flush also makes the system write its buffers to the disk
 };
 
 enum                              // s_file_handle::flags
 {
-	FILE_OPEN = 1,
-	_file_at_end = 2,              // the character 0x1a was read
-	_file_begins_with_newline = 4, // what was read last begins with a line feed; its carriage return was read before
-	_file_kind_8 = 8,              // treated like the console by some functions; nobody here sets it
-	_file_append = 0x20,
+	_file_open = 1,
+	_file_at_end = 2,              // k_text_end was read; reading gives nothing more until the position is set
+	_file_begins_with_newline = 4, // what was read last began with a line feed: its carriage return may have been read before that
+	_file_kind_8 = 8,              // a kind that has no position either, like the console; nobody here sets it
+	_file_append = 0x20,           // every write goes to the end
 	_file_console = 0x40,
 	_file_text = 0x80
 };
@@ -32,12 +39,13 @@ enum                              // s_file_handle::flags
 enum
 {
 	k_standard_streams = 3,         // stdin, stdout and stderr; also the first three file handles
-	k_streams = 20,                 // those with a place of their own: _iob
+	k_streams = 20,                 // those with a place of their own, _iob; the others are allocated
 	k_max_streams = 512,
-	k_buffer_size = 0x1000,
-	k_small_buffer_size = 0x200,
-	k_file_blocks = 64,             // of file handles
-	k_block_files = 32,             // file handles in each
+	k_buffer_size = 0x1000,         // of a stream, in bytes
+	k_small_buffer_size = 0x200,    // for the first read after a change of the position
+	k_file_blocks = 64,             // the table of file handles has so many blocks,
+	k_block_files = 32,             // ... with so many file handles in each,
+	k_block_shift = 5,              // ... which is 2 to the power of 5
 	k_text_end = 0x1a               // the character that ends a text file
 };
 
@@ -45,8 +53,8 @@ struct s_file_handle              // 0x28 bytes
 {
 	long os_handle;               // 0x0: -1: none
 	unsigned char flags;          // 0x4
-	char peeked;                  // 0x5: a character that was read too early, '\n': none
-	int lock_ready;               // 0x8
+	char peeked;                  // 0x5: a character that was read too early and comes first in the next read; '\n': none
+	int lock_ready;               // 0x8: not 0: `lock` has been made
 	unsigned char lock[k_critical_section_size];          // 0xc
 };
 CHECK_SIZE(s_file_handle, 0x28);
@@ -110,10 +118,11 @@ extern "C"
 	int __cdecl _setmode_lk(int, int);
 }
 
-#define FILE_HANDLE(file) (&g_file_handles[(file) >> 5][(file) & 0x1f])     // a macro, as the compiler inlines nothing inside of __try
+// the entry of a file handle; a macro, because from inside of a __try block an inline function would be called
+#define FILE_HANDLE(file) (&g_file_handles[(file) >> k_block_shift][(file) & (k_block_files - 1)])
 #define FILE_FLAGS(file) (((file) != -1 ? FILE_HANDLE(file) : &g_no_file_handle)->flags)
-#define IS_OPEN(file) ((unsigned int)(file) < g_file_handle_count && (FILE_HANDLE(file)->flags & FILE_OPEN))
+#define IS_OPEN(file) ((unsigned int)(file) < g_file_handle_count && (FILE_HANDLE(file)->flags & _file_open))
 
 #define IN_USE(stream) ((stream)->_flag & (_IOREAD | _IOWRT | _IORW))
-#define HAS_BUFFER(stream) ((stream)->_flag & (_IOMYBUF | _IONBF | _stream_lent_buffer))      // or is known to have none
+#define HAS_BUFFER(stream) ((stream)->_flag & (_IOMYBUF | _IONBF | _stream_lent_buffer))      // any, even the two bytes inside the stream
 #define HAS_BIG_BUFFER(stream) ((stream)->_flag & (_IOMYBUF | _stream_lent_buffer))

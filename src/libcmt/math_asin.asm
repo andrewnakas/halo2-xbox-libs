@@ -1,4 +1,5 @@
-; C library: asin for the floating point unit. Begin with _asin. Its sister acos is in math_x87.cpp.
+; asin, written by hand for the floating point unit. Begin with _asin. Its sister acos is in math_x87.cpp; the ways out are in
+; math_exits.asm.
 
 	.686
 	.model flat
@@ -22,7 +23,7 @@
 	include math_errors.inc
 
 _TEXT	segment para public 'CODE'
-; asin of st
+; asin for calls from compiled code: takes the argument from st and returns the result there.
 ; @asm 0x373014
 	public __CIasin
 __CIasin	proc near
@@ -34,13 +35,14 @@ __CIasin	proc near
 	ret
 __CIasin	endp
 
-; double asin(double x) = atan2(x, sqrt((1 + x) * (1 - x))); beyond -1..1 a domain error
+; Returns the angle whose sine is x, in radians: atan2(x, sqrt((1 + x) * (1 - x))). An x below -1 or above 1 is a domain error.
+; double asin(double x)
 ; @asm 0x373028
 	public _asin
 _asin	proc near
 	lea edx, [esp + 4]
 	call __fload_withFB
-; x in st and on the stack, eax and the flags as from __fload_withFB
+; __CIasin comes in here. x is in st and on the stack; eax and the flags are as from __fload_withFB
 	public _asin_loaded
 _asin_loaded::
 	push edx
@@ -66,8 +68,8 @@ finish:
 	mov edx, OPERATION_ASIN
 	lea ecx, _g_asin_name
 	jmp __math_exit
-not_below_1:
-	ja out_of_range   ; the sign is not in eax: this is for -2 and less, 2 and more
+not_below_1:   ; eax has only the exponent of x: equal is -2..-1 and 1..2, above is beyond
+	ja out_of_range
 	mov eax, [esp + 0ch]
 	mov ecx, eax
 	and eax, FRACTION_BITS
