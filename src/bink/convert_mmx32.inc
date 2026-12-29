@@ -1,6 +1,6 @@
 ; The MMX converters for 32 bits for each pixel.
 
-; adds the brightness, cuts to 0..255 and begins to put the parts together: the first two pixels stand in mm1 (blue and
+; adds the brightness, limits to 0..255 and begins to put the parts together: the first two pixels stand in mm1 (blue and
 ; green) and mm3 (red), the other two in mm4, mm5 and mm6
 pack_32	macro
 	paddw mm1, mm4

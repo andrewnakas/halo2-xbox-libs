@@ -7,7 +7,8 @@
 
 BINK5551 segment para public 'CODE'
 
-; with `blue` the blue part is shifted by 0, as in the original
+; Converts one row. `blue` is 1 if there is an instruction that puts the blue part into its place, although it stands there already
+; (a shift by 0): as in the original only one of the four rows below has it.
 row_5551 macro to, odd, blue
 	local next
 next:
@@ -52,7 +53,7 @@ end_rows_5551 macro
 	leave_row
 	endm
 
-; With colors, 4 pixels at a time.
+; Two rows with colors, 4 pixels at a time.
 ; @retail 0x3f2cd0
 	public _rgba5551_mmx@4
 _rgba5551_mmx@4 proc near
@@ -67,8 +68,8 @@ _rgba5551_mmx@4 proc near
 _rgba5551_mmx@4 endp
 
 	align 16
-; The same for rows that begin with an odd pixel. As in the original the second row goes on with the transparency of the
-; first one, whose pointer stays where it was.
+; The same for rows that begin with an odd column. As in the original the second row goes on with the transparency of the first
+; one: `alpha` stays where it was, and `alpha_2` gets the place behind both rows.
 ; @retail 0x3f2f30
 	public _rgba5551_odd_mmx@4
 _rgba5551_odd_mmx@4 proc near

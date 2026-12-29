@@ -39,7 +39,7 @@ cut_blue equ _g_blue_lost         ; and how many bits they lose
 cut_green equ _g_green_lost
 cut_red	equ _g_red_lost
 
-; adds the brightness, cuts to 0..255 and puts four pixels together in mm1
+; adds the brightness, limits to 0..255 and puts four pixels together in mm1
 pack_16	macro
 	paddw mm1, mm4
 	paddw mm2, mm4

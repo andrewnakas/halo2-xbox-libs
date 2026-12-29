@@ -1,4 +1,5 @@
-; MMX converters of the movie player for surfaces of the kind YUY2: brightness and color differences are only put in turn.
+; MMX converters of the movie player for surfaces of the kind YUY2. They only put the bytes into the order brightness, U,
+; brightness, V.
 ; @asm 0x3f3df0
 ; @asm 0x3f3ee0
 ; @asm 0x3f3f80
@@ -40,7 +41,7 @@ next:
 	mov to, edi
 	endm
 
-; With colors, 8 pixels at a time.
+; Two rows with colors, 8 pixels at a time.
 ; @retail 0x3f3df0
 	public _yuy2_mmx@4
 _yuy2_mmx@4 proc near
@@ -54,7 +55,7 @@ _yuy2_mmx@4 proc near
 	leave_row
 _yuy2_mmx@4 endp
 
-; writes the brightness of four pixels twice each, with the color differences in `colors`
+; writes the brightness of four pixels, each twice, with the U and V in `colors`; `bright` and `copy` are free registers
 put_wide macro to, from, bright, copy, colors
 	movd bright, dword ptr [from]
 	add from, 4
@@ -71,7 +72,7 @@ BINKYUY2 ends
 
 BINKYUY2MX segment para public 'CODE'
 
-; Doubled width without colors, 4 pixels at a time.
+; Two rows without colors, doubled in width, 4 pixels at a time.
 ; @retail 0x3f3ee0
 	public _yuy2_wide_gray_mmx@4
 _yuy2_wide_gray_mmx@4 proc near
@@ -102,7 +103,7 @@ BINKYUY2MX ends
 
 BINKYUY2X2 segment para public 'CODE'
 
-; Doubled width, 4 pixels at a time.
+; Two rows with colors, doubled in width, 4 pixels at a time.
 ; @retail 0x3f3f80
 	public _yuy2_wide_mmx@4
 _yuy2_wide_mmx@4 proc near
@@ -144,7 +145,7 @@ BINKYUY2X2 ends
 
 BINKYUY2M segment para public 'CODE'
 
-; Without colors, 4 pixels at a time.
+; Two rows without colors, 4 pixels at a time.
 ; @retail 0x3f4040
 	public _yuy2_gray_mmx@4
 _yuy2_gray_mmx@4 proc near

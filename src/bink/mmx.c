@@ -1,10 +1,10 @@
-// Tests once whether the processor has MMX, and decides whether the movie player uses it.
+// Decides whether the movie player uses MMX, the processor's instructions that work on eight bytes at once.
 // @flags /O2
 #include "bink_lib.h"
 
-static s32 g_processor_has_mmx = -1;       // -1 = not tested yet
+static s32 g_processor_has_mmx = -1;         // 1 = yes, 0 = no, -1 = not tested yet
 
-// Decides whether the player uses MMX: if the processor has it and `flags` does not forbid it (k_movie_no_mmx). The processor
+// Sets g_movie_uses_mmx: to 1 if the processor has MMX and `flags` does not forbid it (k_movie_no_mmx), else to 0. The processor
 // is only asked the first time.
 // @retail 0x372030
 void __cdecl movie_choose_mmx(u32 flags)
@@ -20,7 +20,7 @@ void __cdecl movie_choose_mmx(u32 flags)
 			pushfd
 			pop eax
 			mov ebx, eax
-			xor eax, 200000h          ; the flag ID can only be changed on processors with CPUID
+			xor eax, 200000h          ; the flag ID: it can only be changed on processors that have cpuid
 			push eax
 			popfd
 			pushfd
@@ -28,14 +28,14 @@ void __cdecl movie_choose_mmx(u32 flags)
 			push ebx
 			popfd
 			cmp eax, ebx
-			je no_cpuid
+			je no_mmx
 			mov eax, 1
 			cpuid
-			test edx, 800000h         ; the feature MMX
-			je no_cpuid
+			test edx, 800000h         ; the bit for MMX
+			je no_mmx
 			mov [found], 1
 			pop ebx
-		no_cpuid:                    ; as in the original ebx is still on the stack if there is no MMX
+		no_mmx:                      ; as in the original ebx is still on the stack if a jump leads here; the end of the function clears it
 		}
 		g_processor_has_mmx = found;
 	}

@@ -1,12 +1,16 @@
 // The converters of the movie player for surfaces with 4 bits for each of transparency, red, green and blue.
+//
+// As in the original only the fast converters with colors in the width of the picture bring the transparency along. The slow ones
+// look it up in g_alpha_4444, and those with colors the brightness in g_light_16: nothing fills these two tables, so both are 0.
+// The other fast ones are shared with rgb16 and write 0 for the transparency.
 // @flags /O2
 #define PIXEL u16
 #define GRAY(from, alpha) (u16)(g_gray_16[*from++] | g_alpha_4444[*alpha++])
 #define LUMA_TYPE s32
 #define LUMA(from) g_light_16[*from++]
-#define COLOR(y, b, g, r, alpha) (u16)(g_red_16[y + r] | g_green_16[y + g] | g_blue_16[y + b] | g_alpha_4444[*alpha++])
 #define COLOR_ONCE(y, b, g, r, alpha) (u16)(g_red_16[y + r] | g_green_16[y + g] | g_blue_16[y + b] | g_alpha_4444[*alpha])
 #define NEXT_ALPHA(alpha) alpha++;
+#define COLOR(y, b, g, r, alpha) COLOR_ONCE(y, b, g, r, alpha++)
 #include "convert_body.h"
 
 #pragma code_seg("BINK4444")
@@ -123,47 +127,60 @@ static u32 rgba4444_color_rows(u32 count, u32 x)
 	COLOR_ROWS_ONCE
 }
 
-// in assembly, see the .asm files
+// The fast converters, with MMX: the first two in convert_rgba4444_mmx.asm, the others, which all formats with 16 bits share, in
+// convert_shared16_mmx.asm.
+
+// Two rows with colors, 4 pixels at a time.
 // @retail 0x3f17b0
-void __stdcall rgba4444_mmx(u32 count);
+void __stdcall rgba4444_mmx(u32 fours);
+
+// The same for rows that begin with an odd column.
 // @retail 0x3f1a10
-void __stdcall rgba4444_odd_mmx(u32 count);
+void __stdcall rgba4444_odd_mmx(u32 fours);
+
+// Two rows without colors, doubled in width, 8 pixels at a time.
 // @retail 0x3f40e0
-void __stdcall wide_gray_16_mmx(u32 count);
+void __stdcall wide_gray_16_mmx(u32 fours);
+
+// Two rows with colors, doubled in width, 4 pixels at a time.
 // @retail 0x3f4220
-void __stdcall wide_16_mmx(u32 count);
+void __stdcall wide_16_mmx(u32 fours);
+
+// The same for rows that begin with an odd column.
 // @retail 0x3f4480
-void __stdcall wide_odd_16_mmx(u32 count);
+void __stdcall wide_odd_16_mmx(u32 fours);
+
+// Two rows without colors, 8 pixels at a time.
 // @retail 0x3f4780
-void __stdcall gray_16_mmx(u32 count);
+void __stdcall gray_16_mmx(u32 fours);
 
 #pragma data_seg("BINKDATA")
 static s_converter g_rgba4444_converter =
 {
-	sizeof(PIXEL),
-	{ 2, rgba4444_mmx },
-	{ 2, rgba4444_odd_mmx },
-	{ 3, gray_16_mmx },
-	{ 2, wide_16_mmx },
-	{ 2, wide_odd_16_mmx },
-	{ 3, wide_gray_16_mmx },
-	{ 0 },
-	{ rgba4444_color_row, rgba4444_color_rows, rgba4444_gray_row, rgba4444_gray_rows },
-	{ rgba4444_color_row_wide, rgba4444_color_rows_wide, rgba4444_gray_row_wide, rgba4444_gray_rows_wide },
-	{ rgba4444_color_row_high, rgba4444_color_rows_high, rgba4444_gray_row_high, rgba4444_gray_rows_high },
-	{ rgba4444_color_row_both, rgba4444_color_rows_both, rgba4444_gray_row_both, rgba4444_gray_rows_both },
+	sizeof(PIXEL),                             // pixel_size
+	{ k_four_pixels, rgba4444_mmx },           // color
+	{ k_four_pixels, rgba4444_odd_mmx },       // color_odd
+	{ k_eight_pixels, gray_16_mmx },           // gray
+	{ k_four_pixels, wide_16_mmx },            // wide
+	{ k_four_pixels, wide_odd_16_mmx },        // wide_odd
+	{ k_eight_pixels, wide_gray_16_mmx },      // wide_gray
+	{ 0 },                                     // trials
+	{ rgba4444_color_row, rgba4444_color_rows, rgba4444_gray_row, rgba4444_gray_rows },  // plain
+	{ rgba4444_color_row_wide, rgba4444_color_rows_wide, rgba4444_gray_row_wide, rgba4444_gray_rows_wide },  // twice_wide
+	{ rgba4444_color_row_high, rgba4444_color_rows_high, rgba4444_gray_row_high, rgba4444_gray_rows_high },  // twice_high
+	{ rgba4444_color_row_both, rgba4444_color_rows_both, rgba4444_gray_row_both, rgba4444_gray_rows_both },  // twice_both
 };
 #pragma data_seg()
 
-// Copies a part of a picture to a surface of this format: 4 bits each for transparency, red, green and blue.
+// Copies a part of a picture to a surface of this format.
 // @retail 0x3f1700
 void __stdcall movie_copy_picture_rgba4444(PICTURE_PARAMETERS)
 {
 	COPY_PICTURE(g_rgba4444_converter)
 }
 
-// Copies the changed blocks of a part of a picture to a surface of this format: 4 bits each for transparency, red, green and
-// blue.
+// Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover,
+// see convert_blocks.
 // @retail 0x3f1750
 void __stdcall movie_copy_blocks_rgba4444(BLOCKS_PARAMETERS)
 {
