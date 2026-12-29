@@ -177,29 +177,29 @@ address,name,what it holds
 408690,g_film_position,where the next picture goes in the file
 408698,g_film_file,
 40869c,g_film_options,FILM_ bits
-4086c4,g_input_types_begin,
-4086cc,g_input_types_end,
-4086d4,g_drivers_begin,
-4086ec,g_drivers_end,
-4086f0,g_more_hubs,
-4087a8,g_memory_unit_type,
-4087d0,g_memory_unit_need,
-4087e0,g_memory_unit_driver,
-408824,g_input_driver,
-40883c,g_input_driver_b,
-408854,g_input_need,
-408860,g_input_started,
-408864,g_start_page_left,
-408884,g_earphones_left,
-408888,g_microphones_left,
-40888c,g_free_voice_streams,
-408890,g_voice_rates,
-4088b0,g_microphone_type,
-4088bc,g_earphone_type,
-4088c8,g_wide_microphone_type,
-408910,g_communicator_need,
-40891c,g_communicators_started,
-408920,g_mount_lock,
+4086c4,g_input_types_begin,the types of input devices; collected by the linker from the object files; an entry may be 0
+4086cc,g_input_types_end,behind the last one of them
+4086d4,g_drivers_begin,the drivers of all classes; collected by the linker from the object files; an entry may be 0
+4086ec,g_drivers_end,behind the last one of them
+4086f0,g_more_hubs,set = room for 14 external hubs instead of 6; and a hub may sit behind a hub
+4087a8,g_memory_unit_type,the device type of the memory units
+4087d0,g_memory_unit_need,what the memory units need of USB
+4087e0,g_memory_unit_driver,the kernel's driver object of the memory units
+408824,g_input_driver,the driver of the input devices for one of its two classes
+40883c,g_input_driver_b,the same for the other class
+408854,g_input_need,what the input devices need of USB
+408860,g_input_started,set once input_start has run
+408864,g_start_page_left,bytes that are left of the first page of memory for usb_allocate_at_start
+408884,g_earphones_left,how many earphones may still be opened
+408888,g_microphones_left,how many microphones may still be opened
+40888c,g_free_voice_streams,the first free voice stream
+408890,g_voice_rates,the eight sample rates of the headsets
+4088b0,g_microphone_type,the device type of the ordinary microphones
+4088bc,g_earphone_type,the device type of the earphones
+4088c8,g_wide_microphone_type,the device type of the microphones with other rates
+408910,g_communicator_need,what a direction of a headset needs of USB
+40891c,g_communicators_started,set once headset_start has run
+408920,g_mount_lock,held while a memory unit is mounted or unmounted
 411a30,g_tls_directory,the first values of the variables that each thread has for itself
 411aac,g_content_metadata_name,"\\ContentMeta.xbx": the signed file in each folder of content
 411c84,g_drive_z,"\\??\\Z:"; the utility drive
@@ -899,7 +899,7 @@ address,name,what it holds
 47fc90,g_camera_axis_defaults_table,Stores default input indices; scale; bounds and enable flags for four camera control axes
 48004c,g_unused_table,
 4800ac,g_fmod_description,name; number and jump table of fmod
-480108,g_mounted_units,
+480108,g_mounted_units,one bit for each memory unit that is mounted
 48010c,g_online_signature_begin_call,set by online_signature_install; called by XCalculateSignatureBegin
 480110,g_online_signature_add_call,the same for XCalculateSignatureUpdate
 480114,g_online_signature_end_call,the same for XCalculateSignatureEnd
@@ -989,37 +989,37 @@ address,name,what it holds
 480fc8,g_heap_machine_memory,0x4000000 bytes: 64 MB. Never read
 480fcc,g_heap_page_size,0x1000 bytes: the smallest page that a heap accepts
 480fd0,g_heap_sharelock_semaphore_makers,threads that make a semaphore for a c_sharelock now
-480fd8,g_unit_globals,
-483fe8,g_input_device_count,
-483fea,g_input_devices_used,
-483fec,g_input_devices,
-483ff0,g_free_inputs,
-483ff4,g_attach_descriptor,
-484008,g_attach_request,
-484038,g_attach_index,
-484040,g_attach_timer,
-484068,g_attach_timer_dpc,
-484088,g_controller_count,
-484090,g_usb_nodes,
-484178,g_hub_descriptors,
-4841a8,g_hub_port_request,
-4841d8,g_hub_port_device,
-4841e0,g_hub_timer,
-484208,g_hub_timer_dpc,
-484224,g_hub_timer_purpose,
-484228,g_new_hub,
-484230,g_hub_count,
-484232,g_hubs_used,
-484234,g_hubs,
-48423c,g_interrupt_count,
+480fd8,g_unit_globals,the free units; the shared block and the sockets of the memory units
+483fe8,g_input_device_count,number of records for input devices
+483fea,g_input_devices_used,how many of them are used
+483fec,g_input_devices,the records of the input devices that are put in
+483ff0,g_free_inputs,the first free record for an open input device
+483ff4,g_attach_descriptor,the descriptor of the input device that is being attached
+484008,g_attach_request,the request to that device
+484038,g_attach_index,number of its record; nothing reads it
+484040,g_attach_timer,the time that it has for an answer
+484068,g_attach_timer_dpc,calls input_attach_timed_out
+484088,g_controller_count,number of USB host controllers
+484090,g_usb_nodes,the tree of hubs; devices and interfaces; and the state of the enumeration
+484178,g_hub_descriptors,the descriptor of the hub that is being attached: of its configuration; later of the hub itself
+4841a8,g_hub_port_request,the request that resets or disables a port of an external hub
+4841d8,g_hub_port_device,the device behind that port
+4841e0,g_hub_timer,the one timer of all external hubs
+484208,g_hub_timer_dpc,calls usb_hub_timed_out
+484224,g_hub_timer_purpose,what that timer waits for
+484228,g_new_hub,a new external hub that has not reported anything yet; or 0
+484230,g_hub_count,number of records for external hubs
+484232,g_hubs_used,how many of them are used
+484234,g_hubs,the records of the external hubs
+48423c,g_interrupt_count,how often the USB host controller has interrupted; nothing reads it
 484248,g_voice_timer,runs once for each frame of 20 ms
 484270,g_voice_timer_call,the deferred call of g_voice_timer
 48428c,g_voice_engine,the engine; null while there is none
 484290,g_headset_format,what microphones and headphones deliver and take: 16 bits; 16000 samples per second
-4842a8,g_headset_rates,
-4842ac,g_headset_open_counts,
-4842b0,g_microphones,
-484320,g_earphones,
+4842a8,g_headset_rates,the sample rate of each headset; a place in g_voice_rates
+4842ac,g_headset_open_counts,how many directions of each headset are open
+4842b0,g_microphones,the microphone of each port of the console
+484320,g_earphones,the earphone of each port of the console
 484390,g_opens_headphones,not 0 = some mode plays through the headphones; so they are opened with the microphones
 484394,g_codec_stack,upper end of the stack that the codecs use in deferred calls
 484398,g_first_queue_start,when the first queue has started; in ms; 0 = none yet
@@ -1320,7 +1320,7 @@ address,name,what it holds
 55e61c,g_golden_ratio_2,(1 + the square root of 5) / 2
 55e620,g_golden_ratio_2_again,the same number once more; nothing reads it
 55e628,g_icosahedron_corners,its twelve corners; nothing reads them
-55f000,g_host_memory,
+55f000,g_host_memory,the memory that the USB host controller shares with us; and what is free of it
 55f0c0,g_saved_floating_point_state,what floating_point_save saved
 55f0e0,g_power_down_dpc,runs XapiAutoPowerDownTimeout
 55f100,g_power_down_timer,time until the console switches itself off

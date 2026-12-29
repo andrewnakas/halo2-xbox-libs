@@ -286,11 +286,25 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `36cdc2` `signature_file_write_section` ([signature_file.cpp](../src/xonlines/signature_file.cpp)): At `memset(&g_signature_file_head.sections[2], 0, sizeof(s_head_signature));`: too much, as in the original: runs over the end of the head.
 - `36cef2` `XcsWriteSignatureFile` ([signature_file.cpp](../src/xonlines/signature_file.cpp)): If it fails before the writing, because the entries of the files take more than 64 KB or without memory, the file stays open; if the writing fails it is left empty. The memory for the second section is not freed, as in the original. Also as in the original: there must be at least one signature without a number of its own or one hash made here; otherwise g_signature_file_first_hash is still k_no_index, and the first loop runs far behind the table.
 
-## xpp (3)
+## xpp (17)
 
-- `40d9b3` `ohci_cancel_queued_requests` ([ohci_requests.cpp](../src/xpp/ohci_requests.cpp)): Has no value if no request is kept, so *end gets a random one: a mistake of the original.
-- `40e1cd` `usb_hub_halt_cleared` ([usb_hub.cpp](../src/xpp/usb_hub.cpp)): A request for a status has failed: sends it again; the fourth error in a row resets the hub. usb_hub_change_cleared uses it as well, for a request without data and buffer. The length does not fit there: a mistake of the original.
-- `40f5ef` `ohci_finish_flushed` ([ohci_interrupt.cpp](../src/xpp/ohci_interrupt.cpp)): The list is linked by `close.link`, but the original goes on with `queued`, a field that these requests do not have. A mistake: after the first request it follows whatever stands there.
+- the whole file ([memory_unit_disk.cpp](../src/xpp/memory_unit_disk.cpp)): At `#define k_verify_time 100`: 1 s, for each whole 64 KB. As in the original a smaller range gets no time at all.
+- `408d90` `c_needs::add_need` ([usb_start.cpp](../src/xpp/usb_start.cpp)): If more than four devices can sit in both sockets, the number above four goes into the lists of both. As in the original that is right for eight devices, but too few for five to seven.
+- `40b4df` `c_node::send_request` ([usb_nodes.cpp](../src/xpp/usb_nodes.cpp)): As in the original the type of the request is not looked at, so k_hid_set_report, which has the same number, clears the notes of the closed endpoints, too.
+- `40c84d` `usb_close_enumeration_endpoint` ([usb_enumeration.cpp](../src/xpp/usb_enumeration.cpp)): As in the original close.toggle is not set: after a failure it is the buffer of the last transfer, and one bit of what stands there is changed.
+- `40c8b2` `c_node::attach_done` ([usb_enumeration.cpp](../src/xpp/usb_enumeration.cpp)): As in the original old_endpoint is not closed here, so with each such device one endpoint is lost.
+- `40d9b3` `ohci_cancel_queued_requests` ([ohci_requests.cpp](../src/xpp/ohci_requests.cpp)): A mistake of the original: it has no value if none stays, and then *end gets what happens to stand there.
+- `40dc12` `ohci_dispatch_request` ([ohci_requests.cpp](../src/xpp/ohci_requests.cpp)): As in the original attaching a buffer to an isochronous endpoint, starting it and stopping it do the same by themselves, so that a callback would be called twice; the headset, their only user, gives none.
+- `40e092` `usb_hub_set_port` ([usb_hub.cpp](../src/xpp/usb_hub.cpp)): As in the original it is hub_reset_done in both cases if the hub is gone or has no such port.
+- `40e1cd` `usb_hub_halt_cleared` ([usb_hub.cpp](../src/xpp/usb_hub.cpp)): As in the original usb_hub_change_cleared uses this too, though its request has neither data nor a buffer: it goes out again as one for four bytes at address 0.
+- `40ea9c` `ohci_reset_root_port` ([ohci_ports.cpp](../src/xpp/ohci_ports.cpp)): As in the original the high half has no value: a 1 that happens to stand there clears a change of the port before anybody saw it.
+- `40eae9` `ohci_disable_root_port` ([ohci_ports.cpp](../src/xpp/ohci_ports.cpp)): At `u_port_status status;`: as in the original without a high half, see ohci_reset_root_port.
+- `40f136` `ohci_follow_sound_clock` ([ohci_interrupt.cpp](../src/xpp/ohci_interrupt.cpp)): As in the original a number below 0 is rounded towards 0 twice: the sound clock counts as one frame ahead only when it is 95 samples ahead, not 48.
+- `40f5ef` `ohci_finish_flushed` ([ohci_interrupt.cpp](../src/xpp/ohci_interrupt.cpp)): A mistake: the list is linked by `close.link`, but the original goes on with `queued`, which such a request does not use.
+- `40fc59` `ohci_start_isochronous` ([ohci_isochronous.cpp](../src/xpp/ohci_isochronous.cpp)): As in the original this waits only if exactly the frame that was noted at the stop has come, and not if it is still to come.
+- `410df6` `c_communicator::return_packets` ([headset.cpp](../src/xpp/headset.cpp)): Gives packets back to the title with E_ABORT and 0 bytes: all that wait, and before them one whose last transfer is under way, because it stands in the list no longer. As in the original only one such packet comes back, even if there are two.
+- `410f0c` `headset_create` ([headset.cpp](../src/xpp/headset.cpp)): Oddities, as in the original: a rate that is not in the table or not allowed becomes k_rate_none, and only the headset can refuse that.
+- `41136f` `memory_unit_read_header` ([memory_unit_header.cpp](../src/xpp/memory_unit_header.cpp)): As in the original it is looked at even if the memory unit has not told it; the status is an error then in any case.
 
 ## xvoice (63)
 

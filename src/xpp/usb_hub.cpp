@@ -1,17 +1,18 @@
-// The driver of external hubs. Begin with usb_hub_attach. Attaching goes on through usb_hub_configuration_read, usb_hub_configured,
-// usb_hub_descriptor_read and usb_hub_port_powered, once for each port. From then on the hub is waited for:
-//   usb_hub_changes_read       the hub tells which ports have changed
-//   usb_hub_ask_next_port      asks for the status of one of them after the other
-//   usb_hub_handle_port_changes  clears what has changed and acts on it; new devices are handed to the enumeration
+// The driver of external hubs. Begin with usb_hub_attach. The attachment goes on through usb_hub_configuration_read and
+// usb_hub_configured to usb_hub_descriptor_read, which reports it as done and gives the first port its power;
+// usb_hub_port_powered does the same for the others. From then on the hub is waited for:
+//   usb_hub_changes_read         the hub tells which ports have changed
+//   usb_hub_ask_next_port        asks for the status of one of them after the other
+//   usb_hub_handle_port_changes  acts on what has changed and clears it; new devices are handed to the enumeration
 // The other way round the enumeration has a port reset or disabled with usb_hub_set_port.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 #include "layout_checks.h"
 
-struct s_hub_descriptor { byte length, type, port_count; };
+struct s_hub_descriptor { byte length, type, port_count; };     // the beginning of it (USB)
 CHECK_SIZE(s_hub_descriptor, 0x3);
-struct s_hub_configuration { byte length, type; word total_length; byte interface_count, value; byte rest[0x2a]; };
+struct s_hub_configuration { byte length, type; word total_length; byte interface_count, value; byte rest[0x2a]; };    // as s_configuration
 CHECK_SIZE(s_hub_configuration, 0x30);
 
 extern union
@@ -19,26 +20,29 @@ extern union
 	byte bytes[0x30];
 	s_hub_configuration configuration;
 	s_hub_descriptor hub;
-} g_hub_descriptors;                    // the descriptor of the configuration, later of the hub
-extern s_request g_hub_port_request;     // resets and disables a port
-extern c_node *g_hub_port_device;       // the device behind that port
-extern KDPC g_hub_timer_dpc;
-extern dword g_hub_timer_purpose;       // HUB_TIMER_..., what the timer waits for; there is one for all hubs
+} g_hub_descriptors;                      // of the hub that is being attached: the descriptor of its configuration, later of the hub
+extern s_request g_hub_port_request;      // resets or disables a port
+extern c_node *g_hub_port_device;         // the device behind that port
+extern KDPC g_hub_timer_dpc;              // for g_hub_timer; there is one timer for all hubs,
+extern dword g_hub_timer_purpose;         // and this is what it waits for:
 
 #define k_hub_timer_request 0             // a request while a hub is being attached
 #define k_hub_timer_reset 1               // the reset of a port
-#define k_hub_timer_disable 2             // the end of a port
-#define k_hub_timer_new_hub 3             // a new hub that has nothing to report
+#define k_hub_timer_disable 2             // the disabling of a port
+#define k_hub_timer_new_hub 3             // the first report of a new hub
 
+#define k_hubs_most 14                    // records for external hubs, with g_more_hubs,
+#define k_hubs_usual 6                    // and without
 #define k_hub_ports_most 7                // more are not used
-#define k_hub_polling_interval 0x10       // ms
+#define k_hub_polling_interval 0x10       // frames
 #define k_hub_errors_most 3               // in a row; one more, and the hub is reset
-#define k_hub_descriptor_asked 8          // so much of the hub descriptor is asked for
+#define k_hub_descriptor_asked 8          // so many bytes of the hub descriptor are asked for
 
 #define k_setup_to_hub k_setup_class                    // s_setup::type of what a hub is asked and told
 #define k_setup_to_port (k_setup_class | k_setup_port)
 
-// features of a port and of the hub itself (USB), for k_set_feature and k_clear_feature. CHANGED = the bit that something has changed
+// Features of a port and of the hub itself (USB), for k_set_feature and k_clear_feature. Clearing one that ends in `changed` tells the hub
+// that we know of the change.
 #define k_feature_port_enable 1
 #define k_feature_port_reset 4
 #define k_feature_port_power 8
@@ -50,17 +54,22 @@ extern dword g_hub_timer_purpose;       // HUB_TIMER_..., what the timer waits f
 #define k_feature_hub_power_changed 0
 #define k_feature_hub_overcurrent_changed 1
 
-#define k_hub_power_changed 1             // bits of the hub's own status
+#define k_hub_power_changed 1             // bits of u_port_status::changed when it is the status of the hub itself
 #define k_hub_overcurrent_changed 2
+
+// Fills a request that ends when the hub has something to report: then usb_hub_changes_read reads it in hub->status.
+#define SET_WAIT_FOR_CHANGES(r, hub, node) \
+	SET_TRANSFER(r, (hub)->endpoint, &(hub)->status, (hub)->packet_size, k_direction_in, 1, usb_hub_changes_read, node)
 
 void __stdcall usb_hub_device_connected(s_request *request, void *context);
 void __stdcall usb_hub_changes_read(s_request *request, void *context);
 
-// Driver start of the external hubs: 14 if the title may have more of them, else 6.
+// Driver start of the external hubs: allocates the records for as many as there may be, and sets up their timer. What hubs need
+// of USB is not told here; c_needs::sum_needs knows it.
 // @retail 0x409347
 void __stdcall usb_hub_start(c_needs *)
 {
-	g_hub_count = g_more_hubs ? 14 : 6;
+	g_hub_count = g_more_hubs ? k_hubs_most : k_hubs_usual;
 	g_hubs_used = 0;
 	g_hubs = (s_hub *)usb_allocate_at_start(g_hub_count * sizeof(s_hub), 'HBSU');
 	memset(g_hubs, 0, g_hub_count * sizeof(s_hub));
@@ -68,8 +77,8 @@ void __stdcall usb_hub_start(c_needs *)
 	g_new_hub = 0;
 }
 
-// The order to reset a port was sent. If the hub has taken it, the end of the reset comes as a change of the port
-// (usb_hub_handle_port_changes); if not, the reset has failed, and the enumeration hears that now.
+// Ends the order to reset a port. If the hub has taken it, the end of the reset comes later, as a change of the port
+// (usb_hub_handle_port_changes). If not, the enumeration hears now that the reset has failed.
 // @retail 0x40dd2a
 void __stdcall usb_hub_reset_sent(s_request *request, void *context)
 {
@@ -80,7 +89,7 @@ void __stdcall usb_hub_reset_sent(s_request *request, void *context)
 	}
 }
 
-// A port is disabled, or that has failed: tells the enumeration.
+// Tells the enumeration that a port is disabled, or that this has failed.
 // @retail 0x40dd56
 void __stdcall usb_hub_port_disabled(s_request *request, void *context)
 {
@@ -88,34 +97,37 @@ void __stdcall usb_hub_port_disabled(s_request *request, void *context)
 	((c_node *)context)->port_disabled(request->status, g_hub_port_device);
 }
 
-// A device was connected: disables its port, which the reset by the enumeration enables again. Then usb_hub_device_connected
-// goes on, also if that has failed.
+// Disables the port of a new device; the reset by the enumeration enables it again. Then usb_hub_device_connected goes on, also
+// if this has failed.
 // @retail 0x40dd7a
 void __stdcall usb_hub_disable_before_enumeration(c_node *node)
 {
 	s_hub *hub = (s_hub *)node->get_extension();
-	SET_CONTROL(&hub->request, 0, 0, 0, 0, usb_hub_device_connected, node, k_setup_to_port, k_clear_feature, k_feature_port_enable, hub->port, 0);
+	SET_CONTROL_NO_DATA(&hub->request, usb_hub_device_connected, node, k_setup_to_port, k_clear_feature, k_feature_port_enable, hub->port);
 	node->send_request(&hub->request);
 }
 
-// Notes whether a hub is busy, and counts those that are.
+// Notes whether a hub is active, which means that it has reported something and is being asked about it, or that it is new.
+// Counts the hubs that are.
 // @retail 0x40ddd7
 void __stdcall usb_hub_set_active(s_hub *hub, dword active)
 {
 	if (hub->active && !active)
 	{
-		usb_hub_idle();
+		usb_hub_count_idle();
 		hub->active = 0;
 	}
 	else if (!hub->active && active)
 	{
-		usb_hub_active();
+		usb_hub_count_active();
 		hub->active = 1;
 	}
 }
 
-// Timer of the hubs. A request of the attachment has taken too long: cancels it. A port was not reset or disabled in time: tells the
-// enumeration that it has failed. A new hub had nothing to report for a while: it no longer counts as busy.
+// Acts when the timer of the hubs has run out:
+//   a request of the attachment has taken too long     cancels it
+//   a port was not reset or disabled in time           tells the enumeration that this has failed
+//   a new hub has not reported anything                no longer counts it as active
 // @retail 0x40de0d
 extern "C" void __stdcall usb_hub_timed_out(KDPC *, void *context, void *, void *)
 {
@@ -142,8 +154,8 @@ extern "C" void __stdcall usb_hub_timed_out(KDPC *, void *context, void *, void 
 	}
 }
 
-// Starts the timer: 10 s for a request of the attachment (the descriptors and the choice of the configuration), 75 ms for a new hub,
-// 500 ms to reset or disable a port. A new hub that the timer was running for no longer counts as busy.
+// Starts the timer of the hubs: 10 s for a request of an attachment, 75 ms for the first report of a new hub, 500 ms to reset
+// or disable a port. If it was running for a new hub, that one no longer counts as active.
 // @retail 0x40de7e
 void __stdcall usb_hub_start_timer(dword purpose)
 {
@@ -164,10 +176,11 @@ void __stdcall usb_hub_start_timer(dword purpose)
 	KeSetTimer(&g_hub_timer, due, &g_hub_timer_dpc);
 }
 
-// Takes one change bit of a port, acts on it and clears it at the hub; usb_hub_port_change_cleared calls this again for the next one.
-//   reset       the enumeration hears how it went, if it waits for that
-//   connection  the old device is removed; if there is a new one, usb_hub_disable_before_enumeration goes on with it
-//   the others  are only cleared
+// Takes one change of the port that was asked, acts on it and clears it at the hub. Then usb_hub_port_change_cleared calls this
+// again for the next one.
+//   reset        the enumeration hears how it went, if it waits for that
+//   connection   the old device is removed; if there is a new one, usb_hub_disable_before_enumeration goes on with it
+//   the others   are only cleared
 // @retail 0x40dee1
 void __stdcall usb_hub_handle_port_changes(c_node *node)
 {
@@ -199,7 +212,7 @@ void __stdcall usb_hub_handle_port_changes(c_node *node)
 		byte mask = 1 << (port - 1);
 		if (hub->status.current & k_port_connected)
 		{
-			if (hub->connected & mask)
+			if (hub->connected & mask)            // the old device was not reported as gone
 				node->device_removed(port);
 			usb_hub_disable_before_enumeration(node);
 			return;
@@ -233,12 +246,12 @@ void __stdcall usb_hub_handle_port_changes(c_node *node)
 		usb_hub_port_change_cleared(&hub->request, node);
 		return;
 	}
-	SET_CONTROL(&hub->request, 0, 0, 0, 0, usb_hub_port_change_cleared, node, k_setup_to_port, k_clear_feature, feature, hub->port, 0);
+	SET_CONTROL_NO_DATA(&hub->request, usb_hub_port_change_cleared, node, k_setup_to_port, k_clear_feature, feature, hub->port);
 	node->send_request(&hub->request);
 }
 
-// The endpoints of a hub are closed: frees it. If the hub was taken out, this ends its removal; otherwise its attachment has failed, and
-// the enumeration hears that. (It says k_usb_no_memory for each kind of failure.)
+// Frees a hub whose endpoints are closed. If it was taken out, this ends its removal. Otherwise its attachment has failed, and
+// the enumeration hears that, always with k_usb_no_memory, whatever the reason was.
 // @retail 0x40e02f
 void __stdcall usb_hub_closed(s_request *, void *context)
 {
@@ -261,8 +274,9 @@ void __stdcall usb_hub_closed(s_request *, void *context)
 		node->attach_done(k_usb_no_memory);
 }
 
-// Lets a hub reset or disable one of its ports, for the device `device` of the enumeration. The end is reported with hub_reset_done or
-// port_disabled; if the hub is gone or has no such port, with hub_reset_done in both cases.
+// Has the hub `node` reset one of its ports for the enumeration, or disable it if `disable` is not 0. `device` is the device
+// behind the port. The end is reported with hub_reset_done or port_disabled. As in the original it is hub_reset_done in both
+// cases if the hub is gone or has no such port.
 // @retail 0x40e092
 void __stdcall usb_hub_set_port(c_node *node, byte port, c_node *device, byte disable)
 {
@@ -281,7 +295,7 @@ void __stdcall usb_hub_set_port(c_node *node, byte port, c_node *device, byte di
 			done = usb_hub_port_disabled;
 			purpose = k_hub_timer_disable;
 		}
-		SET_CONTROL(&g_hub_port_request, 0, 0, 0, 0, done, node, k_setup_to_port, code, feature, port, 0);
+		SET_CONTROL_NO_DATA(&g_hub_port_request, done, node, k_setup_to_port, code, feature, port);
 		usb_hub_start_timer(purpose);
 		node->send_request(&g_hub_port_request);
 	}
@@ -289,7 +303,7 @@ void __stdcall usb_hub_set_port(c_node *node, byte port, c_node *device, byte di
 		node->hub_reset_done(k_usb_no_such_port, device);
 }
 
-// Closes the control endpoint of a hub, the last one. Also what follows when its interrupt endpoint is closed.
+// Closes the control endpoint of a hub, the last one to be closed. Also the callback of usb_hub_close.
 // @retail 0x40e179
 void __stdcall usb_hub_close_control(s_request *request, void *context)
 {
@@ -298,7 +312,7 @@ void __stdcall usb_hub_close_control(s_request *request, void *context)
 	node->send_request(request);
 }
 
-// Closes the endpoints of a hub, the interrupt endpoint first.
+// Closes the endpoints of a hub: first the interrupt endpoint, then usb_hub_close_control goes on.
 // @retail 0x40e19b
 void __stdcall usb_hub_close(c_node *node)
 {
@@ -307,7 +321,8 @@ void __stdcall usb_hub_close(c_node *node)
 	node->send_request(&hub->request);
 }
 
-// The halt of the interrupt endpoint is cleared: waits for changes again. If that has failed, the hub is reset.
+// Clears the halt of the interrupt endpoint on our side, too, after the hub has cleared it, and waits for changes again. If the
+// hub has not cleared it, the hub is reset.
 // @retail 0x40e1cd
 void __stdcall usb_hub_halt_cleared(s_request *request, void *context)
 {
@@ -326,12 +341,13 @@ void __stdcall usb_hub_halt_cleared(s_request *request, void *context)
 	}
 	SET_STATE(request, hub->endpoint, k_endpoint_state_data0);
 	node->send_request(request);
-	SET_TRANSFER(request, hub->endpoint, &hub->status, hub->packet_size, k_direction_in, 1, usb_hub_changes_read, node);
+	SET_WAIT_FOR_CHANGES(request, hub, node);
 	node->send_request(request);
 }
 
-// A request for a status has failed: sends it again; the fourth error in a row resets the hub. usb_hub_change_cleared uses it as well,
-// for a request without data and buffer. The length does not fit there: a mistake of the original.
+// Sends a request for a status again after an error; the fourth error in a row resets the hub. As in the original
+// usb_hub_change_cleared uses this too, though its request has neither data nor a buffer: it goes out again as one for four
+// bytes at address 0.
 __forceinline void retry_status_request(c_node *node, s_hub *hub, s_request *request)
 {
 	hub->errors++;
@@ -347,7 +363,7 @@ __forceinline void retry_status_request(c_node *node, s_hub *hub, s_request *req
 	}
 }
 
-// The status of a port has arrived. After an error it is asked for again; after the fourth error in a row the hub is reset.
+// Takes the status of a port, which is in hub->status, and handles its changes. After an error it is asked for again.
 // @retail 0x40e25e
 void __stdcall usb_hub_port_status_read(s_request *request, void *context)
 {
@@ -361,12 +377,10 @@ void __stdcall usb_hub_port_status_read(s_request *request, void *context)
 		usb_hub_handle_port_changes(node);
 	}
 	else
-	{
 		retry_status_request(node, hub, request);
-	}
 }
 
-// A change of the hub itself is cleared: goes on with the ports. After an error it is tried again, at most three times.
+// Asks for the ports next, because a change of the hub itself is cleared. After an error the order is sent again.
 // @retail 0x40e2b9
 void __stdcall usb_hub_change_cleared(s_request *request, void *context)
 {
@@ -375,9 +389,7 @@ void __stdcall usb_hub_change_cleared(s_request *request, void *context)
 	if (hub->flags & k_hub_removed)
 		usb_hub_close(node);
 	else if (request->status < 0)
-	{
 		retry_status_request(node, hub, request);
-	}
 	else
 	{
 		hub->errors = 0;
@@ -385,8 +397,8 @@ void __stdcall usb_hub_change_cleared(s_request *request, void *context)
 	}
 }
 
-// Driver detach: the hub is gone, and with it all devices behind it. Its endpoints are closed when the request under way ends, which it
-// does with an error; after k_hub_failed there is none, so they are closed here.
+// Driver detach: removes all devices behind a hub that was taken out. Its endpoints are closed when the request that is under
+// way ends, with an error because the hub is gone; after k_hub_failed there is none, so they are closed here.
 // @retail 0x40e314
 void __stdcall usb_hub_detach(c_node *node)
 {
@@ -409,8 +421,8 @@ void __stdcall usb_hub_detach(c_node *node)
 		usb_hub_close(node);
 }
 
-// The hub reports what has changed: bit 0 the hub itself, bit n port n. (Not as in s_hub::connected, where port 1 has bit 0.) After an
-// error the halt of the endpoint is cleared; after the fourth in a row the hub is reset.
+// Takes the report of a hub and asks about what has changed: bit 0 is the hub itself, bit n port n. (In s_hub::connected port 1
+// has bit 0.) After an error the halt of the endpoint is cleared; the fourth error in a row resets the hub.
 // @retail 0x40e364
 void __stdcall usb_hub_changes_read(s_request *request, void *context)
 {
@@ -443,14 +455,14 @@ void __stdcall usb_hub_changes_read(s_request *request, void *context)
 		}
 		else
 		{
-			SET_CONTROL(request, 0, 0, 0, 0, usb_hub_halt_cleared, node, k_setup_endpoint, k_clear_feature, k_feature_endpoint_halt, hub->number, 0);
+			SET_CONTROL_NO_DATA(request, usb_hub_halt_cleared, node, k_setup_endpoint, k_clear_feature, k_feature_endpoint_halt, hub->endpoint_address);
 			node->send_request(request);
 		}
 	}
 }
 
-// The status of the hub itself has arrived: clears one change of it, or goes on with the ports if there is none. After an error it is
-// asked for again; after the fourth in a row the hub is reset.
+// Takes the status of the hub itself, which is in hub->status: clears one change of it, or goes on with the ports if there is
+// none. After an error it is asked for again.
 // @retail 0x40e430
 void __stdcall usb_hub_status_read(s_request *request, void *context)
 {
@@ -483,11 +495,11 @@ void __stdcall usb_hub_status_read(s_request *request, void *context)
 		usb_hub_ask_next_port(node);
 		return;
 	}
-	SET_CONTROL(&hub->request, 0, 0, 0, 0, usb_hub_change_cleared, node, k_setup_to_hub, k_clear_feature, feature, 0, 0);
+	SET_CONTROL_NO_DATA(&hub->request, usb_hub_change_cleared, node, k_setup_to_hub, k_clear_feature, feature, 0);
 	node->send_request(&hub->request);
 }
 
-// A port has power, or has failed to get it: goes on with the next one, then waits for changes.
+// Gives the next port its power, whether the one before has got it or not. After the last one it waits for the first report.
 // @retail 0x40e4f0
 void __stdcall usb_hub_port_powered(s_request *request, void *context)
 {
@@ -496,7 +508,7 @@ void __stdcall usb_hub_port_powered(s_request *request, void *context)
 	if (hub->port == hub->port_count)
 	{
 		hub->port = 0;
-		SET_TRANSFER(&hub->request, hub->endpoint, &hub->status, hub->packet_size, k_direction_in, 1, usb_hub_changes_read, node);
+		SET_WAIT_FOR_CHANGES(&hub->request, hub, node);
 	}
 	else
 	{
@@ -506,8 +518,8 @@ void __stdcall usb_hub_port_powered(s_request *request, void *context)
 	node->send_request(&hub->request);
 }
 
-// Asks for the status of the next port with a change, or of the hub itself, which counts as port 0; waits for new changes if there is
-// none left.
+// Asks for the status of the next port that has changed, or of the hub itself, which counts as port 0. If none is left, it
+// waits for the next report.
 // @retail 0x40e55b
 void __stdcall usb_hub_ask_next_port(c_node *node)
 {
@@ -529,7 +541,7 @@ void __stdcall usb_hub_ask_next_port(c_node *node)
 	while (hub->port <= hub->port_count);
 	if (hub->port > hub->port_count)
 	{
-		SET_TRANSFER(&hub->request, hub->endpoint, &hub->status, hub->packet_size, k_direction_in, 1, usb_hub_changes_read, node);
+		SET_WAIT_FOR_CHANGES(&hub->request, hub, node);
 		usb_hub_set_active(hub, 0);
 	}
 	else if (hub->port == 0)
@@ -541,7 +553,8 @@ void __stdcall usb_hub_ask_next_port(c_node *node)
 	node->send_request(&hub->request);
 }
 
-// A change of a port was cleared, or that has failed: goes on with its next change, or with the next port.
+// Handles the next change of the port, or asks for the next port if there is none. The change before is cleared at the hub, or
+// that has failed, which makes no difference here.
 // @retail 0x40e62e
 void __stdcall usb_hub_port_change_cleared(s_request *, void *context)
 {
@@ -555,7 +568,8 @@ void __stdcall usb_hub_port_change_cleared(s_request *, void *context)
 		usb_hub_ask_next_port(node);
 }
 
-// A port has a new device and is disabled: hands the device to the enumeration and clears the change of the connection.
+// Hands a new device to the enumeration and clears the change of the connection. The port is disabled by now, unless that has
+// failed.
 // @retail 0x40e65e
 void __stdcall usb_hub_device_connected(s_request *, void *context)
 {
@@ -563,13 +577,14 @@ void __stdcall usb_hub_device_connected(s_request *, void *context)
 	s_hub *hub = (s_hub *)node->get_extension();
 	hub->status.changed &= ~k_port_connected;
 	byte mask = 1 << (hub->port - 1);
-	node->device_connected(hub->port, k_enumeration_tries);
+	node->device_connected(hub->port, k_enumeration_retries);
 	hub->connected |= mask;
-	SET_CONTROL(&hub->request, 0, 0, 0, 0, usb_hub_port_change_cleared, node, k_setup_to_port, k_clear_feature, k_feature_connection_changed, hub->port, 0);
+	SET_CONTROL_NO_DATA(&hub->request, usb_hub_port_change_cleared, node, k_setup_to_port, k_clear_feature, k_feature_connection_changed, hub->port);
 	node->send_request(&hub->request);
 }
 
-// The hub has told its number of ports: the attachment is done, and the ports get power, port 1 first. After an error the hub is closed.
+// Takes the hub descriptor, which has the number of ports. The hub is attached then, and the ports get their power, port 1
+// first. After an error the hub is closed.
 // @retail 0x40e6de
 void __stdcall usb_hub_descriptor_read(s_request *request, void *context)
 {
@@ -581,6 +596,7 @@ void __stdcall usb_hub_descriptor_read(s_request *request, void *context)
 		usb_hub_close(node);
 		return;
 	}
+	// the hub is attached
 	hub->port_count = g_hub_descriptors.hub.port_count;
 	if (hub->port_count > k_hub_ports_most)
 		hub->port_count = k_hub_ports_most;
@@ -588,12 +604,13 @@ void __stdcall usb_hub_descriptor_read(s_request *request, void *context)
 	g_new_hub = hub;
 	usb_hub_set_active(hub, 1);
 	node->attach_done(0);
+	// the power
 	hub->port = 1;
-	SET_CONTROL(&hub->request, 0, 0, 0, 0, usb_hub_port_powered, node, k_setup_to_port, k_set_feature, k_feature_port_power, 1, 0);
+	SET_CONTROL_NO_DATA(&hub->request, usb_hub_port_powered, node, k_setup_to_port, k_set_feature, k_feature_port_power, 1);
 	node->send_request(&hub->request);
 }
 
-// The hub is configured: asks for its hub descriptor. After an error the hub is closed.
+// Asks the hub, which is configured now, for its hub descriptor. After an error the hub is closed.
 // @retail 0x40e789
 void __stdcall usb_hub_configured(s_request *request, void *context)
 {
@@ -610,8 +627,8 @@ void __stdcall usb_hub_configured(s_request *request, void *context)
 	node->send_request(request);
 }
 
-// The configuration of the hub has arrived: opens its interrupt endpoint and selects the configuration. If it is too long, has no
-// endpoint, or the endpoint cannot be opened, the hub is closed.
+// Takes the descriptor of the hub's configuration: opens the interrupt endpoint and selects the configuration. The hub is
+// closed if the descriptor is longer than our room for it, or has no endpoint, or if the endpoint cannot be opened.
 // @retail 0x40e805
 void __stdcall usb_hub_configuration_read(s_request *request, void *context)
 {
@@ -620,6 +637,7 @@ void __stdcall usb_hub_configuration_read(s_request *request, void *context)
 	KeCancelTimer(&g_hub_timer);
 	if (request->status >= 0)
 	{
+		// looks for the first endpoint behind the descriptor of the configuration; a hub has only this one
 		dword offset = 0;
 		byte *descriptor = g_hub_descriptors.bytes;
 		if (g_hub_descriptors.configuration.total_length <= sizeof(g_hub_descriptors) && request->length >= g_hub_descriptors.configuration.total_length)
@@ -638,12 +656,12 @@ void __stdcall usb_hub_configuration_read(s_request *request, void *context)
 				hub->packet_size = (byte)endpoint->packet_size;
 			else
 				hub->packet_size = sizeof(hub->status);
-			hub->number = endpoint->address;
+			hub->endpoint_address = endpoint->address;
 			SET_OPEN(request, endpoint->address, endpoint->attributes & k_endpoint_type_mask, k_hub_polling_interval, hub->packet_size);
 			if (node->send_request(request) >= 0)
 			{
 				hub->endpoint = request->endpoint;
-				SET_CONTROL(request, 0, 0, 0, 0, usb_hub_configured, node, 0, k_set_configuration, g_hub_descriptors.configuration.value, 0, 0);
+				SET_CONTROL_NO_DATA(request, usb_hub_configured, node, 0, k_set_configuration, g_hub_descriptors.configuration.value, 0);
 				usb_hub_start_timer(k_hub_timer_request);
 				node->send_request(request);
 				return;
@@ -654,7 +672,8 @@ failed:
 	usb_hub_close_control(request, node);
 }
 
-// Driver attach: takes a free hub and asks for the configuration. Refuses the device if all hubs are in use.
+// Driver attach: takes a free record for a new hub and asks for the descriptor of its configuration. Refuses the hub if all
+// records are used.
 // @retail 0x40e92b
 void __stdcall usb_hub_attach(c_node *node)
 {
@@ -673,6 +692,7 @@ void __stdcall usb_hub_attach(c_node *node)
 		node->send_request(&hub->request);
 		SET_CONTROL(&hub->request, &g_hub_descriptors, sizeof(g_hub_descriptors), k_direction_in, 1, usb_hub_configuration_read, node,
 			k_setup_in, k_get_descriptor, DESCRIPTOR_VALUE(k_descriptor_configuration), 0, sizeof(g_hub_descriptors));
+		// From now on the timer gives this hub to usb_hub_timed_out. That fits, because only the requests of an attachment need the hub.
 		KeInitializeDpc(&g_hub_timer_dpc, usb_hub_timed_out, node);
 		usb_hub_start_timer(k_hub_timer_request);
 		node->send_request(&hub->request);

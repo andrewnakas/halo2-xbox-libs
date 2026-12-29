@@ -1,24 +1,24 @@
-// Host controller: the interrupt, finished transfers, and what had to wait for the end of a frame. Begin with ohci_interrupt: it only
-// keeps count of the frames and has the kernel call ohci_interrupt_dpc soon after, which does the work with the help of all the others.
+// Host controller: the interrupt, descriptors that are done, and what had to wait for the end of a frame. Begin with
+// ohci_interrupt: it keeps count of the frames and has the kernel call ohci_interrupt_dpc soon after, which does the rest with
+// the help of the others. That one also calls ohci_follow_sound_clock, which has nothing to do with interrupts: it keeps the
+// frames in step with the sound chip.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-#define VIRTUAL(type, address) ((type *)(g_host_memory.to_physical + (address)))
-#define ADDRESS(x) ((x) & ~k_link_flags)
 
-#define SOUND_CLOCK (*(volatile dword *)0xfe80200c)     // a counter of the sound chip, 48000 a second
-#define k_sound_ticks_per_frame 48
+#define SOUND_CLOCK (*(volatile dword *)0xfe80200c)     // a counter of the sound chip: samples, 48000 a second
+#define k_samples_per_frame 48
 #define k_clock_frames_least 20           // the clocks are compared again after so many frames, not earlier
-#define k_clock_frames_steady 25000       // if the drift has not changed for so many frames, the length of the frame is changed again
-#define k_clock_change_most 3             // more than this is not drift: something was set back, so it begins anew
+#define k_clock_frames_steady 25000       // if the drift has not changed for so many frames, the length of a frame is changed again
+#define k_clock_change_most 3             // frames. More than this at once is not drift: a clock was set back, so all begins anew
 #define k_frame_interval_least 11985      // the length of a frame is only moved between these two, in bit times
 #define k_frame_interval_most 12001
 
-extern dword g_interrupt_count;         // number of interrupts
+extern dword g_interrupt_count;           // nothing here reads it
 
-// How many bytes of a descriptor were transferred. `buffer` is 0 when all are; otherwise the controller has left it at the next one. The
-// rest may cross a page, and then the two addresses say nothing about each other but for their offsets.
+// Returns how many bytes of a descriptor were moved. `buffer` is 0 when all were; otherwise it is the address of the next byte.
+// The rest may cross a page, and then the two addresses have nothing in common but their offsets.
 __forceinline long transferred(s_transfer_descriptor *descriptor)
 {
 	if (descriptor->buffer != 0)
@@ -46,9 +46,10 @@ __forceinline void resume_endpoint(s_endpoint *endpoint)
 	}
 }
 
-// Interrupt routine: keeps the count of frames and leaves the rest to ohci_interrupt_dpc, with all interrupts of the controller off until
-// that is through. If there is nothing left to do they are switched on again here. Returns 1 if the interrupt came from the controller,
-// 0 if it did not, so that the kernel can ask others.
+// Interrupt routine: keeps the count of frames and leaves the rest to ohci_interrupt_dpc. Until that is through, all interrupts
+// of the controller are off; if there is nothing for it to do they are switched on again here. An overrun, more work than a
+// frame holds, is only acknowledged. Returns 1 if the interrupt came from the controller, else 0, so that the kernel can ask
+// others.
 // @retail 0x40f07c
 extern "C" BOOLEAN __stdcall ohci_interrupt(KINTERRUPT *, void *context)
 {
@@ -67,7 +68,7 @@ extern "C" BOOLEAN __stdcall ohci_interrupt(KINTERRUPT *, void *context)
 		}
 		if (interrupts & k_interrupt_frame_number)
 		{
-			// bit 15 has changed: 0x8000 more. If it looks as before, it has changed twice.
+			// Bit 15 of the count has changed: 0x8000 more. If it looks as before, it has changed twice.
 			host->frame_high += 0x10000 - ((host->shared->frame ^ host->frame_high) & 0x8000);
 			registers->interrupt_status = k_interrupt_frame_number;
 			interrupts &= ~k_interrupt_frame_number;
@@ -84,11 +85,13 @@ extern "C" BOOLEAN __stdcall ohci_interrupt(KINTERRUPT *, void *context)
 	return 0;
 }
 
-// Keeps the length of a frame in step with the clock of the sound chip, so that a headset gives and takes as many samples as the sound
-// chip plays. Compares how far both have come since the last look, and makes the frame one bit time longer or shorter if they drift apart.
+// Keeps the length of a frame in step with the clock of the sound chip, so that a headset gives and takes as many samples as
+// the sound chip plays. The first call notes how far apart the two clocks are. Later ones compare that with now, at most every
+// k_clock_frames_least frames; if the clocks drift apart, the frames become one bit time longer or shorter.
 // @retail 0x40f136
 void __fastcall ohci_follow_sound_clock(s_host *host)
 {
+	// the two clocks, read at the same moment
 	dword high = host->frame_high;
 	dword frame;
 	dword clock;
@@ -101,7 +104,7 @@ void __fastcall ohci_follow_sound_clock(s_host *host)
 	if (elapsed < k_clock_frames_least)
 		return;
 	long before = host->clock_offset;
-	long offset = frame * k_sound_ticks_per_frame - clock;
+	long offset = frame * k_samples_per_frame - clock;     // how far the sound clock is behind, in samples
 	if (before == 0)
 	{
 		// the first time: only takes the measure
@@ -110,12 +113,15 @@ void __fastcall ohci_follow_sound_clock(s_host *host)
 		host->clock_frame = frame;
 		return;
 	}
+	// How much more it is behind than at first, in whole frames. As in the original a number below 0 is rounded towards 0 twice: the sound
+	// clock counts as one frame ahead only when it is 95 samples ahead, not 48.
 	long drift = offset - before;
 	if (drift < 0)
-		drift += k_sound_ticks_per_frame - 1;
-	drift /= k_sound_ticks_per_frame;
+		drift += k_samples_per_frame - 1;
+	drift /= k_samples_per_frame;
 	long old_drift = host->clock_drift;
 	long change = drift - old_drift;
+	// the length of a frame changes if the drift has grown, or if it has stayed for a long time
 	long adjust = 0;
 	if (change == 0)
 	{
@@ -140,8 +146,9 @@ void __fastcall ohci_follow_sound_clock(s_host *host)
 	}
 	if (adjust)
 	{
+		// one bit time longer if the sound clock is behind, else shorter
 		volatile s_registers *registers = host->registers;
-		s_frame_interval interval;
+		u_frame_interval interval;
 		interval.value = registers->frame_interval;
 		if (drift > 0)
 		{
@@ -158,8 +165,8 @@ void __fastcall ohci_follow_sound_clock(s_host *host)
 	}
 }
 
-// The last descriptor of a request is through: unlocks the buffer and finishes the request with the status that it has. If the request
-// was to be cancelled but has ended by itself before, it is taken out of the list for that, and the endpoint need not wait for it.
+// Finishes a request whose last descriptor is done, with the status that it has, and unlocks its buffer. If it was to be
+// cancelled but has ended by itself before, it is taken out of the list for that, and the pause of its endpoint is over.
 // @retail 0x40f249
 void __fastcall ohci_request_done(s_host *host, s_endpoint *endpoint, s_request *request)
 {
@@ -191,9 +198,9 @@ void __fastcall ohci_request_done(s_host *host, s_endpoint *endpoint, s_request 
 	usb_finish_request(request);
 }
 
-// A descriptor is free again: counts it for its kind and starts requests that had to wait for one.
+// Ends the reservation of a descriptor that is free again, and starts requests that wait for one.
 // @retail 0x40f2c5
-void __fastcall ohci_descriptor_done(s_host *host, s_endpoint *endpoint)
+void __fastcall ohci_descriptor_freed(s_host *host, s_endpoint *endpoint)
 {
 	switch (endpoint->type)
 	{
@@ -212,12 +219,14 @@ void __fastcall ohci_descriptor_done(s_host *host, s_endpoint *endpoint)
 	}
 }
 
-// A descriptor ended with an error or a short packet: gives back the others of its request, which the controller has not used, and
-// finishes the request, after an error with k_usb_condition and the condition. A short packet is no error if the request allows it: then a
-// control request still has its status packet to come, and finishes with that. The controller has halted the endpoint; that is cleared
-// here, but not after an error of a bulk or interrupt endpoint: its driver has to do that, with a request to the device as well.
+// Takes back a descriptor that has ended with an error or a short packet, and with it the others of its request, which are
+// unused. The controller has halted the endpoint.
+//   a short packet that the request allows   is a success. A control request goes on with its status packet; any other one ends here
+//   anything else                            ends the request, with the condition in its status
+// Then the halt is cleared on our side, but not after an error of a bulk or interrupt endpoint: the device has halted that,
+// too, so its driver has to clear both.
 // @retail 0x40f2f7
-void __fastcall ohci_transfer_failed(s_host *host, s_transfer_descriptor *descriptor)
+void __fastcall ohci_descriptor_failed(s_host *host, s_transfer_descriptor *descriptor)
 {
 	s_request *request = descriptor->request;
 	s_endpoint *endpoint = descriptor->endpoint;
@@ -231,31 +240,33 @@ void __fastcall ohci_transfer_failed(s_host *host, s_transfer_descriptor *descri
 	else
 	{
 		if (descriptor->control.condition == k_condition_cancelled)
-			request->status = k_usb_cancelled;      // the same as what the next line gives
+			request->status = k_usb_cancelled;    // the next line gives the same
 		request->status = descriptor->control.condition | k_usb_condition;
 	}
-	dword next = ADDRESS(endpoint->head);
+	// Frees this descriptor and those behind it: up to the last one of the request, or to the status packet if that is still to come.
+	dword next = LINK_ADDRESS(endpoint->head);
 	byte last;
 	do
 	{
 		last = descriptor->flags & k_last_of_request;
 		ohci_free_descriptor(descriptor);
-		ohci_descriptor_done(host, endpoint);
+		ohci_descriptor_freed(host, endpoint);
 		descriptor = VIRTUAL(s_transfer_descriptor, next);
 		next = descriptor->next;
 	}
 	while (!(descriptor->kind == k_kind_status && !failed) && !last);
-	endpoint->head = ADDRESS(descriptor->address) | endpoint->head & k_link_flags;
+	endpoint->head = LINK_ADDRESS(descriptor->address) | endpoint->head & k_link_flags;
 	if (last)
 		ohci_request_done(host, endpoint, request);
 	if (endpoint->type == k_endpoint_control || !failed)
 		endpoint->head &= ~k_head_halted;
 }
 
-// The controller is through with a descriptor: counts its bytes and gives it back; the last one of a request finishes it with status 0.
-// Anything but k_condition_good goes to ohci_transfer_failed. The callers that cancel come here with k_condition_cancelled.
+// Takes back a descriptor that the controller is done with and adds its bytes to `length` of the request; the last one of a
+// request finishes it with status 0. If it did not go well, ohci_descriptor_failed goes on. Cancelled descriptors come here,
+// too, with k_condition_cancelled.
 // @retail 0x40f3eb
-void __fastcall ohci_transfer_done(s_host *host, s_transfer_descriptor *descriptor)
+void __fastcall ohci_descriptor_done(s_host *host, s_transfer_descriptor *descriptor)
 {
 	s_endpoint *endpoint = descriptor->endpoint;
 	s_request *request = descriptor->request;
@@ -267,13 +278,13 @@ void __fastcall ohci_transfer_done(s_host *host, s_transfer_descriptor *descript
 	}
 	if (descriptor->control.condition != k_condition_good)
 	{
-		ohci_transfer_failed(host, descriptor);
+		ohci_descriptor_failed(host, descriptor);
 		return;
 	}
 	request->length += transferred(descriptor);
 	byte last = descriptor->flags & k_last_of_request;
 	ohci_free_descriptor(descriptor);
-	ohci_descriptor_done(host, endpoint);
+	ohci_descriptor_freed(host, endpoint);
 	if (last)
 	{
 		request->status = 0;
@@ -281,8 +292,9 @@ void __fastcall ohci_transfer_done(s_host *host, s_transfer_descriptor *descript
 	}
 }
 
-// Takes the descriptors of cancelled requests out of their endpoints and finishes the requests, if the controller has left the endpoint
-// alone long enough. True if some have to wait for a later frame.
+// Cancels the requests of the list `cancelled`: takes their descriptors out of the endpoints and finishes them with
+// k_usb_cancelled. An endpoint that the controller may still be using has to wait. Returns 1 if some wait for a later frame,
+// else 0.
 // @retail 0x40f497
 byte __fastcall ohci_finish_cancelled(s_host *host, dword frame)
 {
@@ -306,11 +318,11 @@ byte __fastcall ohci_finish_cancelled(s_host *host, dword frame)
 		}
 		else
 		{
-			// Finds the first descriptor of the request. For ohci_transfer_done the list then begins behind it, as if the controller had
-			// worked it off; the descriptors in front of it are put back afterwards.
+			// Finds the first descriptor of the request. For ohci_descriptor_done the list of the endpoint then begins behind it, as if the
+			// controller were done with it; the descriptors in front of it are put back afterwards.
 			dword before = 0;
 			dword head = endpoint->head;
-			dword address = ADDRESS(head);
+			dword address = LINK_ADDRESS(head);
 			dword first = address;
 			s_transfer_descriptor *descriptor = VIRTUAL(s_transfer_descriptor, address);
 			while (request != descriptor->request)
@@ -321,13 +333,13 @@ byte __fastcall ohci_finish_cancelled(s_host *host, dword frame)
 				address = descriptor->next;
 				descriptor = VIRTUAL(s_transfer_descriptor, address);
 			}
-			endpoint->head = ADDRESS(descriptor->next) | head & k_link_flags;
+			endpoint->head = LINK_ADDRESS(descriptor->next) | head & k_link_flags;
 			descriptor->control.condition = k_condition_cancelled;
-			ohci_transfer_done(host, descriptor);
+			ohci_descriptor_done(host, descriptor);
 			if (before != 0)
 			{
-				VIRTUAL(s_transfer_descriptor, before)->next = ADDRESS(endpoint->head);
-				endpoint->head = ADDRESS(first) | endpoint->head & k_link_flags;
+				VIRTUAL(s_transfer_descriptor, before)->next = LINK_ADDRESS(endpoint->head);
+				endpoint->head = LINK_ADDRESS(first) | endpoint->head & k_link_flags;
 			}
 			resume_endpoint(endpoint);
 		}
@@ -336,23 +348,23 @@ byte __fastcall ohci_finish_cancelled(s_host *host, dword frame)
 	return left != 0 ? 1 : 0;
 }
 
-// Cancels everything that the controller has of an endpoint and frees the unused descriptor at the end of its list. The requests finish
-// with k_usb_cancelled before this returns.
+// Cancels all requests of an endpoint that the controller has, and frees the unused descriptor at the end of its list. The
+// requests are finished with k_usb_cancelled before this returns. The endpoint must be paused.
 // @retail 0x40f599
 void __fastcall ohci_cancel_running(s_host *host, s_endpoint *endpoint)
 {
 	byte done = 0;
 	while (!done)
 	{
-		dword address = ADDRESS(endpoint->head);
+		dword address = LINK_ADDRESS(endpoint->head);
 		if (address == 0)
 			break;
 		s_transfer_descriptor *descriptor = VIRTUAL(s_transfer_descriptor, address);
 		if (address != endpoint->tail)
 		{
 			descriptor->control.condition = k_condition_cancelled;
-			endpoint->head = ADDRESS(descriptor->next) | endpoint->head & k_link_flags;
-			ohci_transfer_done(host, descriptor);
+			endpoint->head = LINK_ADDRESS(descriptor->next) | endpoint->head & k_link_flags;
+			ohci_descriptor_done(host, descriptor);
 		}
 		else
 		{
@@ -364,8 +376,8 @@ void __fastcall ohci_cancel_running(s_host *host, s_endpoint *endpoint)
 	}
 }
 
-// Cancels everything that the controller has of the endpoints that ohci_flush_endpoint was asked to flush, and finishes those requests, if
-// the controller has left the endpoint alone long enough. True if some have to wait for a later frame.
+// Finishes the requests of the list `flushed`, after all that the controller has of their endpoints is cancelled. An endpoint
+// that the controller may still be using has to wait. Returns 1 if some wait for a later frame, else 0.
 // @retail 0x40f5ef
 byte __fastcall ohci_finish_flushed(s_host *host, dword frame)
 {
@@ -373,8 +385,8 @@ byte __fastcall ohci_finish_flushed(s_host *host, dword frame)
 	while (host->flushed != 0)
 	{
 		s_request *request = host->flushed;
-		// The list is linked by `close.link`, but the original goes on with `queued`, a field that these requests do not have. A mistake:
-		// after the first request it follows whatever stands there.
+		// A mistake: the list is linked by `close.link`, but the original goes on with `queued`, which such a request does not use. So after
+		// the first one it follows whatever happens to stand there. Nothing in this library flushes an endpoint.
 		host->flushed = request->queued;
 		s_endpoint *endpoint = (s_endpoint *)request->endpoint;
 		if (frame < endpoint->frame)
@@ -401,9 +413,9 @@ byte __fastcall ohci_finish_flushed(s_host *host, dword frame)
 	return left != 0 ? 1 : 0;
 }
 
-// Closes the endpoints that ohci_close_endpoint and ohci_close_isochronous were asked to close, if the controller has left them alone long
-// enough: cancels what is left, keeps the data toggle if the caller wants it, for when the endpoint is opened again, frees the endpoint
-// and finishes the request. True if some have to wait for a later frame.
+// Finishes the requests of the list `closed`: cancels what the controller has of the endpoint, notes for its next opening
+// whether it goes on with DATA0 or DATA1, and frees it. An endpoint that the controller may still be using has to wait. Returns
+// 1 if some wait for a later frame, else 0.
 // @retail 0x40f676
 byte __fastcall ohci_finish_closed(s_host *host, dword frame)
 {
@@ -432,9 +444,9 @@ byte __fastcall ohci_finish_closed(s_host *host, dword frame)
 			dword *toggle = request->close.toggle;
 			if (toggle != 0)
 			{
-				dword mask = 1 << endpoint->control.number;
+				dword mask = 1 << endpoint->control.endpoint_number;
 				if (endpoint->control.direction == k_direction_in)
-					mask <<= 16;
+					mask <<= k_in_toggle_shift;
 				if (endpoint->head & k_head_data1)
 					*toggle |= mask;
 				else
@@ -450,8 +462,8 @@ byte __fastcall ohci_finish_closed(s_host *host, dword frame)
 	return left != 0 ? 1 : 0;
 }
 
-// What follows an interrupt: finished transfers, requests that waited for the end of the frame, changes at the ports. Then it switches the
-// interrupts of the controller on again, which ohci_interrupt has switched off.
+// Does the work that an interrupt has brought: descriptors that are done, requests that waited for the end of a frame, changes
+// at the ports. At the end it switches the interrupts of the controller on again, which ohci_interrupt has switched off.
 // @retail 0x40f750
 extern "C" void __stdcall ohci_interrupt_dpc(KDPC *, void *context, void *, void *)
 {
@@ -463,10 +475,10 @@ extern "C" void __stdcall ohci_interrupt_dpc(KDPC *, void *context, void *, void
 	ohci_follow_sound_clock(host);
 	if (interrupts & k_interrupt_done)
 	{
-		// The controller puts each finished descriptor in front of the others: turns the list round, then takes them in their order.
+		// The controller puts each descriptor that is done in front of the others. Turns the list round, then takes them in their order.
 		s_transfer_descriptor *list = 0;
 		dword *done_head = &host->shared->done_head;
-		dword address = ADDRESS(*done_head);
+		dword address = LINK_ADDRESS(*done_head);
 		*done_head = 0;
 		while (address != 0)
 		{
@@ -482,7 +494,7 @@ extern "C" void __stdcall ohci_interrupt_dpc(KDPC *, void *context, void *, void
 			if (descriptor->control.isochronous)
 				ohci_isochronous_done(host, (s_isochronous_descriptor *)descriptor);
 			else
-				ohci_transfer_done(host, descriptor);
+				ohci_descriptor_done(host, descriptor);
 		}
 		interrupts &= ~k_interrupt_done;
 		registers->interrupt_status = k_interrupt_done;
@@ -494,7 +506,7 @@ extern "C" void __stdcall ohci_interrupt_dpc(KDPC *, void *context, void *, void
 		registers->interrupt_status = k_interrupt_frame;
 		registers->interrupt_disable = k_interrupt_frame;
 	}
-	// what waited for the end of a frame; if something has to wait longer, the start of the next one interrupts again
+	// What waited for the end of a frame. If something has to wait longer, the start of the next one interrupts again.
 	dword frame = ohci_current_frame(host);
 	if (ohci_finish_cancelled(host, frame))
 		again = 1;
@@ -513,6 +525,7 @@ extern "C" void __stdcall ohci_interrupt_dpc(KDPC *, void *context, void *, void
 		interrupts &= ~k_interrupt_root_hub;
 		registers->interrupt_status = k_interrupt_root_hub;
 	}
+	// anything else, k_interrupt_broken, is only acknowledged
 	if (interrupts != 0)
 		registers->interrupt_status = interrupts;
 	registers->interrupt_enable = k_interrupt_all;

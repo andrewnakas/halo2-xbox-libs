@@ -1,13 +1,14 @@
-// Host controller: the free lists, and small helpers. Begin with ohci_take_control_descriptors and ohci_take_descriptor: a transfer is
-// reserved its descriptors first and then takes them. A file of its own: the callers must not see these bodies, or the compiler would
-// use what it learns from them.
+// Host controller: the free lists of descriptors and isochronous blocks, and small helpers. Begin with
+// ohci_reserve_control_descriptors and ohci_take_descriptor: a transfer first reserves as many descriptors as it needs, and
+// then takes them one by one. The functions stand in a file of their own because the callers must not see their bodies: the
+// compiler would use what it learns from them and make other code.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-#define k_tag_free 0xff
+#define k_tag_free 0xff                   // s_transfer_descriptor::allocation_tag
 
-// Puts a transfer descriptor into the free list. Those who had reserved it count it as free themselves (ohci_descriptor_done).
+// Puts a transfer descriptor into the free list. This does not end its reservation; ohci_descriptor_freed does.
 // @retail 0x40ebf0
 void __stdcall ohci_free_descriptor(s_transfer_descriptor *descriptor)
 {
@@ -17,7 +18,7 @@ void __stdcall ohci_free_descriptor(s_transfer_descriptor *descriptor)
 	g_host_memory.descriptors = descriptor;
 }
 
-// The lowest `count` bits in reverse order.
+// Returns the lowest `count` bits of a number in reverse order.
 // @retail 0x40ec9a
 dword __fastcall ohci_reverse_bits(dword count, dword value)
 {
@@ -30,7 +31,7 @@ dword __fastcall ohci_reverse_bits(dword count, dword value)
 	return result;
 }
 
-// The number of the current frame in 32 bits.
+// Returns the number of the current frame in 32 bits.
 // @retail 0x40f112
 dword __fastcall ohci_current_frame(s_host *host)
 {
@@ -39,7 +40,7 @@ dword __fastcall ohci_current_frame(s_host *host)
 	return whole_frame(frame, high);
 }
 
-// Takes a block for an isochronous endpoint, its ring and the endpoint itself; 0 if there is none left.
+// Takes a block for an isochronous endpoint, which is its ring with the endpoint behind it; 0 if there is none left.
 // @retail 0x40f866
 void *__stdcall ohci_take_isochronous_block()
 {
@@ -49,8 +50,8 @@ void *__stdcall ohci_take_isochronous_block()
 	return block;
 }
 
-// Takes a transfer descriptor from the free list. There must be one: with an empty list it would write to address 0. That is why the
-// requests reserve theirs first. `tag` tells who has it, see allocation_tag.
+// Takes a transfer descriptor out of the free list. There must be one, because with an empty list this writes to address 0;
+// that is why requests reserve theirs first. `tag` notes who has it, see s_transfer_descriptor::allocation_tag.
 // @retail 0x40fec2
 s_transfer_descriptor *__stdcall ohci_take_descriptor(byte tag)
 {
@@ -62,32 +63,31 @@ s_transfer_descriptor *__stdcall ohci_take_descriptor(byte tag)
 	return descriptor;
 }
 
-// Reserves descriptors for a control request; false if there are not enough.
-// @retail 0x40fee2
-byte __stdcall ohci_take_control_descriptors(word count)
+// Takes `count` off what is left; returns 0 and takes nothing if that is less.
+__forceinline byte reserve(word &left, word count)
 {
 	long result;
-	if (g_host_memory.control_left < count)
+	if (left < count)
 		result = 0;
 	else
 	{
-		g_host_memory.control_left -= count;
+		left -= count;
 		result = 1;
 	}
 	return (byte)result;
 }
 
-// Reserves descriptors for a bulk request; false if there are not enough. Bulk and control requests have their own shares.
-// @retail 0x40ff01
-byte __stdcall ohci_take_bulk_descriptors(word count)
+// Reserves descriptors for a control request; returns 0 and reserves none if there are not enough.
+// @retail 0x40fee2
+byte __stdcall ohci_reserve_control_descriptors(word count)
 {
-	long result;
-	if (g_host_memory.bulk_left < count)
-		result = 0;
-	else
-	{
-		g_host_memory.bulk_left -= count;
-		result = 1;
-	}
-	return (byte)result;
+	return reserve(g_host_memory.control_left, count);
+}
+
+// Reserves descriptors for a bulk request; returns 0 and reserves none if there are not enough. Bulk and control requests have
+// shares of their own, so that they cannot block each other.
+// @retail 0x40ff01
+byte __stdcall ohci_reserve_bulk_descriptors(word count)
+{
+	return reserve(g_host_memory.bulk_left, count);
 }

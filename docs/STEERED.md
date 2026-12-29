@@ -3,11 +3,12 @@
 A list for readers and reviewers of the places in `src/` and `include/` where the source is written the way it is because the compiler
 then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
 all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling),
-and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4, 379d4b, 37c0e9, 382a9f and 38467b, and on wmadec at 38a2d3.
+and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4, 379d4b, 37c0e9, 382a9f and 38467b, on wmadec at 38a2d3,
+and on xpp at 40b969, 40d50e, 408f92, 40abf2, 40ff8c, 40bc9e, 40d912 and 4109de (each was tried without the spelling; so many rows are wrong then).
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**108 entries** in groups A to F, which name 128 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
+**116 entries** in groups A to F, which name 137 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -52,7 +53,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 3fa5e0 `d3d8/push_buffer.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
 - 401690 `d3d8/film.cpp`: `const dword &size = SECTORS(bytes)`. Why: the same cause.
 
-## C. Tests, branches and stores without effect (19)
+## C. Tests, branches and stores without effect (21)
 
 ### Invented, or without any sense as they stand
 
@@ -78,13 +79,15 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 388777 `wmadec/asf_stream.c`: `if (stream->superframe_left == 0)` twice inside itself. Plausible if the inner part was a macro or an inline function. Why: reason not recorded.
 - 332368 `dsound/audio_decoder.c`: `if (codec->last_line < end) end = codec->last_line;` a few lines after `end` was cut to `last_line` already. Why: retail tests it twice.
 - 37cc6a `dsound/settings.cpp`: `listener.dirty` and `reverb.dirty` get the same value twice. Why: retail stores them twice.
+- 40b969 `xpp/memory_unit_disk.cpp`: the code of the command is stored, cleared with the rest of it and stored again. Plausible (the first store is older). Why: retail stores it twice (5 rows).
+- 40d50e `xpp/memory_unit_command.cpp`: the flag of the first request is set before and after the timer is started. Plausible (the timer's part and the request's part each set it). Why: retail has both (5 rows; 4 with only the second one).
 
 ## D. Barrier and `volatile` that removes itself (2)
 
 - 3fecc0 `d3d8/interrupts.cpp`: `_ReadWriteBarrier();` behind the store of the flip count, which goes through a volatile helper. Plausible, since the count is shared with the interrupt. But it was put in because no order of the statements gave retail's order of a store and an `and`; it makes no code. The only barrier in the project.
 - 3808be, 3824ea `dsound/hardware_voice.cpp`: the parameter is `volatile word *`, and the body casts that away, `*(word *)flags |= set`. The flags really are shared with the interrupt. Why: a plain pointer gives the single `or word [ecx],dx`; a volatile one gives load and store.
 
-## E. Spellings chosen by trial (52)
+## E. Spellings chosen by trial (58)
 
 Each of these is harmless C, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -143,6 +146,12 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3ff920 `d3d8/state_changes.cpp`: `factor = height; factor = most / (factor * size);`, one variable for two things. Plausible. Why: place of one `fstp`.
 - 3ffa80 `d3d8/state_changes.cpp`: one pair `program`, `control` for all copies of a macro in place of an inline function's result. Plausible. Why: the inline function's result is joined with its target (148 rows).
 - 400900 `d3d8/state_changes.cpp`: `push += 7;` in the middle of a group of stores and the rest at `[-3]`, `[-2]`, `[-1]`; the group above it in the same function is written plainly. Why: the step stands between the stores in retail.
+- 408f92 `xpp/usb_start.cpp`: the first entries of three lists read as `needs[0]`, `needs[5]`, `needs[10]` of one array. Why: written by the names of the lists, the numbers are added in another order (2 rows).
+- 40abf2 `xpp/input_polling.cpp`: `abandoned`, a second name for the record that is closed after a failure. Why: with `input` itself the registers are others (25 rows).
+- 40ff8c `xpp/ohci_transfers.cpp`: `if (left != 0) {..} else ..; if (left != 0) {..}` instead of one `if` around all of it. Why: 24 rows.
+- 40bc9e `xpp/memory_unit_disk.cpp`: in `run_transfer`, which is inlined there, the length is read through `unit` and all else through `transfer`. Why: 10 rows.
+- 40d912, 40d94b `xpp/ohci_requests.cpp`: taking a request out of a queue is a macro. Why: as an inline function with pointers or references to the two ends of the queue each has 4 rows wrong; 40d984 matches in all forms.
+- 4109de `xpp/headset.cpp`: `idle_transfer` written out at the start of the function and called at the end of its loop. Why: with the call in both places 4 rows differ.
 
 ## F. Stand-ins, flags and compiler hints (8)
 
@@ -161,7 +170,7 @@ The stand-ins are not in retail; they replace parts of the game or of a library 
 
 These may well be genuine; the evidence is only that the compiled code reads or writes the way volatile data does.
 
-- 4098c5 `xpp/input_devices.cpp`: `((volatile s_public_type *)type)->changed` for one read. The interrupt side changes this word, and the read stands behind the raised interrupt level, so a fresh read makes sense; but the first test of it in the function is a plain read. Reason not recorded.
+- 4098c5 `xpp/input_devices.cpp`: `((volatile s_device_type *)type)->changed` for one read. The interrupt side changes this word, and the read stands behind the raised interrupt level, so a fresh read makes sense; but the first test of it in the function is a plain read. Reason not recorded.
 - 410c10 `xpp/headset.cpp`: `volatile word status[8]` in the result of a transfer, read by the completion routine. The controller writes such words, but at that time it has finished. Why: retail reads the word a second time.
 - 387503 `wmadec/audio_file.cpp`: `dword *volatile completed`: the *pointer* is volatile; for a counter that another thread watches one would expect the thing pointed to.
 - `bink_lib.h`, `bink/movie_file.c`: nearly every member of the file reader's state is volatile, also those that are set only when it is opened. It is shared with the reading thread or interrupt, so the habit is plausible, member by member it is not proven.

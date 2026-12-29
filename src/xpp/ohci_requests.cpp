@@ -1,11 +1,14 @@
-// Host controller: opening, closing and flushing of endpoints, cancelling of requests; the dispatcher of all requests. Begin with
-// ohci_dispatch_request, to which c_node::send_request hands each request. The other way in is ohci_cancel_request. Transfers and
-// isochronous endpoints have files of their own.
+// Host controller: the dispatcher of all requests; opening, closing and flushing of endpoints; cancelling. Begin with
+// ohci_dispatch_request, to which c_node::send_request hands each request. The other way in is ohci_cancel_request. Transfers
+// and isochronous endpoints have files of their own.
+// While the controller may be using an endpoint, its queue of descriptors must not be changed. So whatever takes something away
+// from an endpoint first pauses it (ohci_pause_endpoint) and is put into a list of the host: `cancelled`, `flushed` or
+// `closed`. When the frame is over, ohci_interrupt_dpc calls ohci_finish_cancelled and the like, which do the work.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-// Takes an endpoint from the free list; 0 if it is empty.
+// Takes an endpoint out of the free list; 0 if it is empty.
 // @retail 0x40d73c
 s_endpoint *__stdcall ohci_take_endpoint()
 {
@@ -15,8 +18,9 @@ s_endpoint *__stdcall ohci_take_endpoint()
 	return endpoint;
 }
 
-// Opens a control, bulk or interrupt endpoint and puts it into `endpoint` of the request. After k_usb_no_memory or k_usb_no_bandwidth that
-// is 0, or as it was if there was no endpoint left. The controller skips the endpoint until it has something to do.
+// Opens a control, bulk or interrupt endpoint and puts it into `endpoint` of the request. After k_usb_no_bandwidth that is 0;
+// after k_usb_no_memory, when there is no endpoint left, it stays as it was. The controller skips the endpoint until it has
+// something to do.
 // @retail 0x40d74f
 long __fastcall ohci_open_endpoint(s_host *host, s_request *request)
 {
@@ -28,16 +32,16 @@ long __fastcall ohci_open_endpoint(s_host *host, s_request *request)
 	else
 	{
 		memset(endpoint, 0, sizeof(*endpoint));
-		endpoint->address = (dword)endpoint - g_host_memory.to_physical;
+		endpoint->address = PHYSICAL(endpoint);
 		endpoint->type = request->open.type;
 		endpoint->interval = request->open.interval;
 		endpoint->bandwidth = usb_bus_time(request->open.packet_size, endpoint->type, request->open.low_speed);
-		endpoint->control.address = request->open.address;
-		endpoint->control.number = request->open.number;
+		endpoint->control.device_address = request->open.device_address;
+		endpoint->control.endpoint_number = request->open.endpoint_address;
 		if (endpoint->type == k_endpoint_control)
 			endpoint->control.direction = k_direction_setup;    // the descriptors say it
 		else
-			endpoint->control.direction = request->open.number & k_endpoint_in ? k_direction_in : k_direction_out;
+			endpoint->control.direction = request->open.endpoint_address & k_endpoint_in ? k_direction_in : k_direction_out;
 		endpoint->control.low_speed = request->open.low_speed;
 		endpoint->control.skip = 1;
 		endpoint->control.isochronous = 0;
@@ -45,11 +49,12 @@ long __fastcall ohci_open_endpoint(s_host *host, s_request *request)
 		endpoint->next_address = 0;
 		endpoint->head = 0;
 		endpoint->tail = 0;
+		// how it went on when it was closed the last time
 		if (request->open.toggle != 0)
 		{
-			dword mask = 1 << endpoint->control.number;
+			dword mask = 1 << endpoint->control.endpoint_number;
 			if (endpoint->control.direction == k_direction_in)
-				mask <<= 16;
+				mask <<= k_in_toggle_shift;
 			if (mask & *request->open.toggle)
 				endpoint->head = k_head_data1;
 		}
@@ -71,7 +76,8 @@ long __fastcall ohci_open_endpoint(s_host *host, s_request *request)
 	return result;
 }
 
-// Puts the state of an endpoint into `state` of the request: k_endpoint_state_halted, k_endpoint_state_busy. Returns 0, always.
+// Puts the state of an endpoint into `state` of the request, k_endpoint_state_halted and k_endpoint_state_busy. Always returns
+// 0.
 // @retail 0x40d8c3
 long __fastcall ohci_get_endpoint_state(s_host *, s_request *request)
 {
@@ -82,8 +88,8 @@ long __fastcall ohci_get_endpoint_state(s_host *, s_request *request)
 	return 0;
 }
 
-// Lets an endpoint begin again with DATA0 or DATA1 if asked to, and clears its halt unless k_endpoint_state_halted is asked for. This is
-// only our side: the halt in the device is cleared with a request to it.
+// Clears the halt of an endpoint, unless k_endpoint_state_halted is given, and lets it go on with a DATA0 or a DATA1 if one of
+// these is given. Always returns 0. This is only our side; the halt in the device is cleared with a request to it.
 // @retail 0x40d8e4
 long __fastcall ohci_set_endpoint_state(s_host *, s_request *request)
 {
@@ -98,8 +104,8 @@ long __fastcall ohci_set_endpoint_state(s_host *, s_request *request)
 	return 0;
 }
 
-// Takes a request out of a queue. It must be in it: nothing stops the search at the end. (A macro and not a function: with the queue as
-// pointers the compiler makes other code.)
+// Takes a request out of a queue. It must be in it, because nothing stops the search at the end. (A macro and not a function:
+// with pointers to the two ends of the queue the compiler makes other code.)
 #define UNLINK_REQUEST(first, last, request) \
 { \
 	s_request *before = 0; \
@@ -138,7 +144,7 @@ void __fastcall ohci_unlink_interrupt_request(s_endpoint *endpoint, s_request *r
 	UNLINK_REQUEST(endpoint->queue, endpoint->queue_end, request)
 }
 
-// Cancels all requests of an endpoint that the controller does not have yet. They finish with k_usb_cancelled before this returns.
+// Cancels all requests of an endpoint that still wait in a queue. They are finished with k_usb_cancelled before this returns.
 // @retail 0x40d9b3
 void __fastcall ohci_cancel_queued_requests(s_host *host, s_endpoint *endpoint)
 {
@@ -146,8 +152,9 @@ void __fastcall ohci_cancel_queued_requests(s_host *host, s_endpoint *endpoint)
 	{
 		s_request **link, **end;
 		s_request *request;
-		// Has no value if no request is kept, so *end gets a random one: a mistake of the original. It does no harm with bulk and control
-		// requests, whose queues are empty when the first entry is 0; an interrupt endpoint that is only flushed might stumble over it.
+		// The last request that stays in the queue. A mistake of the original: it has no value if none stays, and then *end gets what happens
+		// to stand there. That does no harm with bulk and control requests, because only the first entry tells whether their queue is empty;
+		// ohci_queue_interrupt_request looks at the end, so an interrupt endpoint that is only flushed may stumble over it.
 		s_request *last_kept;
 		switch (endpoint->type)
 		{
@@ -187,9 +194,9 @@ void __fastcall ohci_cancel_queued_requests(s_host *host, s_endpoint *endpoint)
 	}
 }
 
-// Lets the controller skip an endpoint. Its list may be changed when the current frame is over: this asks for the interrupt at the start
-// of a frame, and ohci_interrupt_dpc then does what waits. If an interrupt is waiting for ohci_interrupt_dpc already, the endpoint has to
-// stay alone for one frame more. resume_endpoint in ohci_interrupt.cpp is the opposite; each pause needs one.
+// Makes the controller skip an endpoint, and asks for an interrupt at the start of the next frame, when it has surely left it
+// alone. If other interrupts are waiting for ohci_interrupt_dpc already, the endpoint has to rest for one frame more. Each
+// pause needs a resume_endpoint (ohci_interrupt.cpp).
 // @retail 0x40da29
 void __fastcall ohci_pause_endpoint(s_host *host, s_endpoint *endpoint)
 {
@@ -206,20 +213,20 @@ void __fastcall ohci_pause_endpoint(s_host *host, s_endpoint *endpoint)
 	}
 }
 
-// At a reboot: switches the interrupts and the controller off.
+// Switches the interrupts and the controller off when the console restarts or is switched off.
 // @retail 0x40da66
 extern "C" void __stdcall ohci_shut_down(HAL_SHUTDOWN_REGISTRATION *registration)
 {
 	s_host *host = CONTAINING_RECORD(registration, s_host, shutdown);
 	KIRQL irql = KfRaiseIrql(g_host_memory.interrupts[host->index].Irql);
 	host->registers->interrupt_disable = k_interrupts_at_start;
-	host->registers->control = k_control_ratio;     // and state 0, reset
+	host->registers->control = k_control_ratio;     // with k_state_reset
 	KfLowerIrql(irql);
 }
 
-// Cancels a transfer. If it is still queued, it finishes with k_usb_cancelled before this returns 0. If the controller has it, it finishes
-// at the end of the frame, and this returns k_usb_cancelling; so it does if the request is being cancelled already or its endpoint is being
-// closed.
+// Cancels a transfer. One that still waits in a queue is finished with k_usb_cancelled before this returns 0. If the controller
+// has it, this returns k_usb_cancelling, and ohci_finish_cancelled finishes it after the frame, or it ends by itself before
+// that. It returns k_usb_cancelling, too, if the request is being cancelled already or its endpoint is being closed.
 // @retail 0x40daa1
 long __stdcall ohci_cancel_request(s_host *host, s_request *request)
 {
@@ -255,6 +262,7 @@ long __stdcall ohci_cancel_request(s_host *host, s_request *request)
 	}
 	else
 	{
+		// the controller has it
 		request->flags |= k_request_is_cancelled;
 		request->queued = host->cancelled;
 		host->cancelled = request;
@@ -266,8 +274,8 @@ done:
 	return result;
 }
 
-// Closes an endpoint: cancels its queued requests at once, and leaves the rest to ohci_finish_closed at the end of the frame. Always
-// returns k_usb_pending.
+// Begins to close an endpoint: cancels the requests that wait in a queue at once and leaves the rest to ohci_finish_closed
+// after the frame. Always returns k_usb_pending.
 // @retail 0x40db58
 long __fastcall ohci_close_endpoint(s_host *host, s_request *request)
 {
@@ -286,8 +294,9 @@ long __fastcall ohci_close_endpoint(s_host *host, s_request *request)
 	return k_usb_pending;
 }
 
-// Cancels all requests of an endpoint. Queued ones finish at once; if there were no others, this returns 0. If the controller has some,
-// it returns k_usb_pending, and ohci_finish_flushed cancels them at the end of the frame and finishes this request.
+// Cancels all requests of an endpoint. Those that wait in a queue are finished at once, and if there are no others this returns
+// 0. If the controller has some, it returns k_usb_pending; ohci_finish_flushed cancels them after the frame and then finishes
+// this request. Nothing in this library flushes an endpoint.
 // @retail 0x40dbbf
 long __fastcall ohci_flush_endpoint(s_host *host, s_request *request)
 {
@@ -306,9 +315,10 @@ long __fastcall ohci_flush_endpoint(s_host *host, s_request *request)
 	return result;
 }
 
-// Hands a request to the function that carries it out and returns the status. If that is not k_usb_pending or k_usb_cancelling, the request
-// is over: it gets the status, and its callback is called here. Attaching, starting and stopping isochronous endpoints does that itself
-// as well, so a callback would be called twice for them; their only user, the headset, gives none.
+// Hands a request to the function that carries it out and returns the status. If that is not k_usb_pending or k_usb_cancelling
+// the request is over: this puts the status into it and calls its callback. As in the original attaching a buffer to an
+// isochronous endpoint, starting it and stopping it do the same by themselves, so that a callback would be called twice; the
+// headset, their only user, gives none.
 // @retail 0x40dc12
 long __stdcall ohci_dispatch_request(s_host *host, s_request *request)
 {
@@ -334,10 +344,10 @@ long __stdcall ohci_dispatch_request(s_host *host, s_request *request)
 	case k_usb_attach_buffer:
 		result = ohci_attach_isochronous_buffer(host, request);
 		break;
-	case k_usb_start:
+	case k_usb_start_isochronous:
 		result = ohci_start_isochronous(host, request);
 		break;
-	case k_usb_stop:
+	case k_usb_stop_isochronous:
 		result = ohci_stop_isochronous(host, request);
 		break;
 	case k_usb_control:

@@ -1,15 +1,15 @@
-// Host controller: the ports of the root hub. Begin with ohci_root_hub_changed, what an interrupt of the root hub leads to. The
-// enumeration has a port reset with ohci_reset_root_port and hears of the end through the function that it hands over.
+// Host controller: the ports of the root hub. Begin with ohci_root_hub_changed, which the interrupt of the root hub leads to.
+// The enumeration has a port reset with ohci_reset_root_port, and hears of the end through the function that it hands over.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-#define k_low_speed_to_status 15          // moves k_port_low_speed to k_usb_reset_low_speed
+#define k_low_speed_to_status 15          // a shift: makes k_usb_reset_low_speed of k_port_low_speed
 
-// Tells the enumeration which ports of the root hub have lost or got a device. A port that has a new device but still counted as
-// connected has lost the old one meanwhile: that is reported first.
-// The same function stands in ohci_start.cpp. Its body has to be visible to the callers in both files: the compiler sees from it that the
-// pointer to the changes is not kept (docs/STEERED.md).
+// Tells the enumeration which ports of the root hub have lost or got a device. If a port has a new device and the old one was
+// never reported as gone, that comes first.
+// The same function stands in ohci_start.cpp. Its body has to be visible to the callers in both files: the compiler sees from
+// it that the pointer to the changes is not kept (docs/STEERED.md).
 // @retail 0x40ea0d
 void __fastcall ohci_report_port_changes(s_host *host, s_port_changes *changes)
 {
@@ -35,35 +35,36 @@ void __fastcall ohci_report_port_changes(s_host *host, s_port_changes *changes)
 	}
 }
 
-// Resets a port of the root hub; `done` is called when that is over, or after 100 ms with k_usb_failed. Only one port can be reset at a
-// time.
+// Resets a port of the root hub. `done` is called when that is over, or with k_usb_failed after 100 ms. There is room for only
+// one such reset at a time.
 // @retail 0x40ea9c
-void __stdcall ohci_reset_root_port(s_host *host, dword port, void (__stdcall *done)(long, void *), void *context)
+void __stdcall ohci_reset_root_port(s_host *host, dword port, port_callback done, void *context)
 {
 	host->port_done = done;
 	host->port_context = context;
-	s_port_status status;
+	// As in the original the high half has no value: a 1 that happens to stand there clears a change of the port before anybody saw it.
+	u_port_status status;
 	status.current = k_port_order_reset;
 	host->registers->root_port[port - 1] = status.value;
 	start_timer(&host->port_timer, -MILLISECONDS(100), &host->port_dpc);
 }
 
-// Disables a port of the root hub. Nobody is told when that is done.
+// Disables a port of the root hub. Nobody hears when that is done.
 // @retail 0x40eae9
 void __stdcall ohci_disable_root_port(s_host *host, dword port)
 {
-	s_port_status status;
+	u_port_status status;                 // as in the original without a high half, see ohci_reset_root_port
 	status.current = k_port_order_disable;
 	host->registers->root_port[port - 1] = status.value;
 }
 
-// Timer of ohci_reset_root_port: if the reset is still waited for, reports it as failed. If its end came just before, there is nothing
-// left to do.
+// Reports a reset of ohci_reset_root_port as failed when its timer has run out. If its end was reported just before, there is
+// nothing left to do.
 // @retail 0x40eb06
 extern "C" void __stdcall ohci_port_reset_timed_out(KDPC *, void *context, void *, void *)
 {
 	s_host *host = (s_host *)context;
-	void (__stdcall *done)(long, void *) = host->port_done;
+	port_callback done = host->port_done;
 	void *port_context = host->port_context;
 	if (done != 0)
 	{
@@ -73,32 +74,31 @@ extern "C" void __stdcall ohci_port_reset_timed_out(KDPC *, void *context, void 
 	}
 }
 
-// The interrupt of the root hub: looks at all ports for ends of resets, and for devices put in or taken out. A reset counts as good
-// here; `done` hears whether the device is a slow one.
+// Looks at all ports of the root hub after its interrupt: for resets that are over, and for devices that were put in or taken
+// out. The end of a reset is reported as a success, with k_usb_reset_low_speed if the device is a slow one.
 // @retail 0x40eb31
 void __fastcall ohci_root_hub_changed(s_host *host)
 {
 	volatile s_registers *registers = host->registers;
 	dword count = host->port_count;
-	s_port_status status;
+	u_port_status status;
 	status.value = registers->root_port[0];
 	s_port_changes changes;
 	memset(&changes, 0, sizeof(changes));
-	dword mask = 1;
+	dword mask = 1;                       // the bit of the port in `changes`
 	for (dword i = 0; i < count; i++)
 	{
 		status.value = registers->root_port[i];
 		if (status.changed & k_port_resetting)
 		{
-			struct { void (__stdcall *done)(long, void *); void *context; } wait;
-			wait.done = host->port_done;
-			wait.context = host->port_context;
-			if (wait.done != 0)
+			port_callback done = host->port_done;
+			void *context = host->port_context;
+			if (done != 0)
 			{
 				KeCancelTimer(&host->port_timer);
 				host->port_done = 0;
 				host->port_context = 0;
-				wait.done((status.value & k_port_low_speed) << k_low_speed_to_status, wait.context);
+				done((status.value & k_port_low_speed) << k_low_speed_to_status, context);
 			}
 		}
 		if (status.changed & k_port_connected)

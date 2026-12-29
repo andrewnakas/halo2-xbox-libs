@@ -1,31 +1,30 @@
-// Start of the USB stack: what the drivers need, the controllers, the memory for the nodes. Begin with usb_start, which calls the
-// rest in order. The drivers answer it through c_needs::add_need.
+// Starts USB: counts what all drivers need, allocates the memory for it and makes the host controller. Begin with usb_start,
+// which calls the rest in order. The drivers tell their needs with c_needs::add_need, and c_needs::sum_needs adds them up.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-extern byte g_controller_count;          // number of host controllers
+extern byte g_controller_count;           // number of host controllers
 
-// Raises the largest number so far if the value is larger.
+// Sets `*most` to the value if that is larger.
 __forceinline void raise(byte *most, byte value)
 {
 	if (value > *most)
 		*most = value;
 }
 
-#define k_needs_kept 4                    // so many of each kind; also the most devices in one of the lists
-
-// What all hubs together need, for 14 of them or for 6, see usb_hub_start. How the numbers come about is not known: 13 and 5 are one
-// less than the hubs.
+// What all hubs together need, for 14 of them or for 6, see usb_hub_start. The code does not show how the numbers come about; there is
+// one endpoint of each kind less than there are hubs.
 #define k_nodes_with_more_hubs 0x30
 #define k_nodes_with_few_hubs 0x10
-#define k_endpoints_with_more_hubs 13
+#define k_endpoints_with_more_hubs 13     // control endpoints, and as many interrupt endpoints
 #define k_endpoints_with_few_hubs 5
+#define k_nodes_extra 3                   // what for does not show either
 #define k_control_descriptors_least 13
 #define k_descriptors_per_interrupt_endpoint 3
 
-// Puts `count` times the value of `need` between the four largest values of a field that are kept so far, sorted downwards. What
-// falls out behind the fourth goes to the fifth place and is not used.
+// Puts the field of `need` into the sorted list, `count` times, if it is among the four largest values there. What falls out
+// behind the fourth place goes to the fifth and does not count.
 #define INSERT(field) \
 { \
 	i = 0; \
@@ -48,7 +47,7 @@ __forceinline void *operator new[](unsigned int size, dword tag) { return usb_al
 
 extern "C" void __stdcall usb_enumeration_timer(KDPC *, void *, void *, void *);
 
-// Begins the count of what all device types together need; nothing is counted yet.
+// Begins the count: nothing is needed yet. `in_types` is the title's list of device types, or 0.
 c_needs::c_needs(dword count, s_preallocation *in_types)
 {
 	type_count = count;
@@ -61,14 +60,15 @@ c_needs::c_needs(dword count, s_preallocation *in_types)
 	memset(&pool, 0, sizeof(pool));
 }
 
-// Starts everything: the drivers say what they need, then the memory, the nodes and the host controller are set up.
+// Starts USB. `types` is a list of `count` device types, with the number of devices that the title wants of each; without a
+// list (0) there is memory for as many as the console can have.
 // @retail 0x408c57
 void __stdcall usb_start(dword count, s_preallocation *types)
 {
 	c_needs needs(count, types);
 	for (s_driver **driver = g_drivers_begin; driver < g_drivers_end; driver++)
 		if (*driver != 0)
-			(*driver)->start(&needs);
+			(*driver)->start(&needs);     // calls needs.add_need
 	needs.sum_needs();
 	ohci_allocate_memory(&needs.pool);
 	g_usb_nodes.allocate(needs.node_count, needs.most_interfaces);
@@ -76,7 +76,8 @@ void __stdcall usb_start(dword count, s_preallocation *types)
 	ohci_find_controllers();
 }
 
-// Makes a controller with its root node and starts the hardware. Without memory it does nothing: there is no USB then.
+// Makes the record of a controller with `size` bytes of state behind it and a node for its root hub, and starts the hardware.
+// If there is no memory it does nothing, and the console has no USB then.
 // @retail 0x408cd0
 void __stdcall usb_add_controller(s_resources *resources, dword size)
 {
@@ -97,7 +98,7 @@ void __stdcall usb_add_controller(s_resources *resources, dword size)
 	}
 }
 
-// How many devices of a public type the title asked for; 0 if it did not name the type or gave no list.
+// Returns how many devices of a type the title wants: 0 if the type is not in its list, or if it gave none.
 // @retail 0x408d4d
 dword c_needs::preallocated_count(void *type)
 {
@@ -109,22 +110,25 @@ dword c_needs::preallocated_count(void *type)
 	return 0;
 }
 
-// True if the title gave no list of device types; the drivers then take their full numbers.
+// Returns 1 if the title gave no list of device types, else 0. The drivers then count with as many devices as there can be.
 // @retail 0x408d84
 long c_needs::no_preallocation()
 {
 	return types == 0;
 }
 
-// Notes what a driver needs. A driver may call it several times; the four largest values of each kind are kept. If more than four
-// devices may sit in both sockets, what is beyond four is added to both lists: right for eight, too few for five to seven.
+// Adds what a driver needs. A driver may call this several times. Each list keeps the four largest counts for each type of
+// endpoint, and the largest number of interfaces; the pool keeps the largest count of each kind of descriptor. Four are enough
+// because each list stands for four places, one at each port of the console. If more than four devices can sit in both sockets,
+// the number above four goes into the lists of both. As in the original that is right for eight devices, but too few for five
+// to seven.
 // @retail 0x408d90
 void c_needs::add_need(s_need *need)
 {
 	dword i, left;
 	dword count = need->count;
 	s_need *list;
-	switch (need->type)
+	switch (need->place)
 	{
 	case k_need_two_sockets:
 		list = two_sockets;
@@ -132,11 +136,11 @@ void c_needs::add_need(s_need *need)
 		if (need->count > k_needs_kept)
 		{
 			need->count -= k_needs_kept;
-			need->type = k_need_one_socket;
+			need->place = k_need_one_socket;
 			add_need(need);
 			need->count += k_needs_kept;
 			count -= k_needs_kept;
-			need->type = k_need_two_sockets;
+			need->place = k_need_two_sockets;
 		}
 		break;
 	case k_need_one_socket:
@@ -156,7 +160,7 @@ void c_needs::add_need(s_need *need)
 	raise(&pool.isochronous_descriptors, need->isochronous_descriptors);
 }
 
-// Adds up the needs of all drivers, and those of the hubs, to the numbers of nodes, endpoints and descriptors.
+// Adds up the needs of all drivers and of the hubs: the numbers of nodes, endpoints and descriptors.
 // @retail 0x408f92
 void c_needs::sum_needs()
 {
@@ -167,13 +171,15 @@ void c_needs::sum_needs()
 	node_count = k_nodes_with_few_hubs;
 	if (g_more_hubs)
 		node_count = k_nodes_with_more_hubs;
-	// The three lists as one array: for the compiler, which otherwise takes the numbers in another order.
+	// A node for each interface in each place. The three lists stand here as one array for the compiler: written by their names, the
+	// numbers are added in another order.
 	s_need *needs = at_port;
-	node_count += (needs[0].interfaces + needs[k_needs_per_list].interfaces + needs[2 * k_needs_per_list].interfaces) * 4 + 3;
+	node_count += (needs[0].interfaces + needs[k_needs_per_list].interfaces + needs[2 * k_needs_per_list].interfaces) * k_needs_kept + k_nodes_extra;
 	raise(&most_interfaces, at_port[0].interfaces);
 	raise(&most_interfaces, two_sockets[0].interfaces);
 	raise(&most_interfaces, one_socket[0].interfaces);
 	node_count += most_interfaces;
+	// the endpoints for the devices in all places
 	for (dword i = 0; i < k_needs_kept; i++)
 	{
 		interrupt_endpoints += at_port[i].interrupt_endpoints + two_sockets[i].interrupt_endpoints + one_socket[i].interrupt_endpoints;
@@ -183,6 +189,7 @@ void c_needs::sum_needs()
 		pool.isochronous_endpoints += two_sockets[i].isochronous_endpoints;
 		pool.isochronous_endpoints += one_socket[i].isochronous_endpoints;
 	}
+	// those of the hubs, and a control endpoint for the enumeration
 	if (g_more_hubs)
 	{
 		interrupt_endpoints += k_endpoints_with_more_hubs;
@@ -196,24 +203,27 @@ void c_needs::sum_needs()
 	control_endpoints++;
 	if (pool.control_descriptors < k_control_descriptors_least)
 		pool.control_descriptors = k_control_descriptors_least;
+	// Descriptors: one for each control and bulk endpoint, which marks the end of its queue, three for each interrupt endpoint, and what
+	// the largest requests need.
 	dword endpoints = control_endpoints + bulk_endpoints;
 	pool.descriptors = endpoints + interrupt_endpoints * k_descriptors_per_interrupt_endpoint + pool.bulk_descriptors + pool.control_descriptors;
 	pool.endpoints = endpoints + interrupt_endpoints;
 }
 
-// Allocates the nodes and puts them all into the free list.
+// Allocates the nodes, links them all into the free list and sets up the timer of the enumeration. It does not check whether it
+// got the memory.
 // @retail 0x4090db
 void c_nodes::allocate(dword node_count, dword max_interfaces)
 {
 	busy = 0;
-	free = 0;
+	first_free = 0;
 	count = (byte)node_count;
 	waiting = 0;
 	current = 0;
 	nodes = new('DBSU') c_node[count];
 	most_interfaces = (byte)max_interfaces;
 	for (signed char i = 0; i < count - 1; i++)
-		nodes[i].parent = i + 1;
+		nodes[i].next_free = i + 1;
 	KeInitializeDpc(&dpc, usb_enumeration_timer, 0);
 	KeInitializeTimerEx(&timer, NotificationTimer);
 }
