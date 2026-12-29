@@ -1,30 +1,98 @@
 # Reading the source
 
+The source gives the same machine code as the executable that was sold, which is called *retail* or *the original* here. This page says where
+things are, what names and comments mean, and why some lines look odd. The *title* in many comments is the program that uses the library, here
+the game.
+
 ## Where to start
 
-Each library has a folder in `src/` and a header in `include/`. The head of the header explains the words that all files of the library use;
-the first lines of each file say what is in it and where to begin. `docs/files/<library>.txt` lists the files with their subjects.
+Each library has a folder in `src/` and, but for the two small ones `imports` and `zlib`, at least one header in `include/`. The way in is always
+the same: read the head of the header, which explains the words that all files of the library use; then the file named below, whose first lines
+say what is in it and with which function to begin. `docs/files/<library>.txt` lists all files of a library with their subjects,
+`docs/words/<library>.txt` all functions with a sentence for each; xvoice has two of either, for the engine with the chat codec and for the speech
+codec.
 
-| Folder | What it is | Header |
-| --- | --- | --- |
-| [src/xapilib](../src/xapilib) | what the game calls instead of Windows: files, threads, heap, start-up, content | `xapi_lib.h`, `xapi_heap.h` |
-| [src/libcmt](../src/libcmt) | the C runtime with C++ exceptions | `crt_*.h` |
-| [src/d3d8](../src/d3d8) | Direct3D 8 with the driver of the graphics chip | `d3d8_lib.h`, `d3d8_miniport.h` |
-| [src/dsound](../src/dsound) | DirectSound with the driver of the audio chip | `dsound_*.h` |
-| [src/wmadec](../src/wmadec) | the Windows Media Audio decoder | `wmadec_lib.h` |
-| [src/xvoice](../src/xvoice) | voice: the engine, the chat codec (`chat_*`), the speech codec (`speech_*`), Intel's transforms (`fft_*`, `vector_*`) | `xhv_lib.h`, `chat_codec.h`, `wmav_lib.h`, `ipps_lib.h` |
-| [src/xpp](../src/xpp) | USB, controllers, memory units, the headset | `xpp_lib.h` |
-| [src/xnet](../src/xnet) | the network: Ethernet, IP, TCP, UDP, sockets, keys | `xnet.h` |
-| [src/xonline](../src/xonline) | the client of the online service: sign-in, friends, matchmaking, messages, statistics, storage | `xonline_lib.h`, `xonline_*.h` |
-| [src/xonlines](../src/xonlines) | the signature file of downloaded content | |
-| [src/bink](../src/bink) | the Bink video player | `bink_lib.h` |
-| [src/initializers](../src/initializers) | the game's start-up and exit functions: one for each global object or constant | `initializers_lib.h` |
-| [src/zlib](../src/zlib) | zlib 1.1.4, unchanged, in `orig/`; `one_call.cpp` has the two entries that the game calls | `orig/zlib.h` |
-| [src/other](../src/other) | a heap library (`heap_*`), the end of the physics library's code, two functions that hand over | `other_lib.h` |
-| [src/imports](../src/imports) | the jumps to the functions of the kernel | |
+To see in one file how the source reads, take [src/xpp/usb_hub.cpp](../src/xpp/usb_hub.cpp), the driver of USB hubs.
+
+### What a game sees of the console
+
+- **[src/xapilib](../src/xapilib)**, the base library: what the game calls instead of Windows. Files, threads, the heap, memory, the start of
+  the program, installed content, saved games. Most functions are a thin layer over the kernel. Begin with `file_io.cpp`; a program starts in
+  `startup.cpp`. Headers: `xapi_lib.h`, and `xapi_heap.h` for the heap.
+- **[src/libcmt](../src/libcmt)**, the C runtime: `malloc`, `printf`, files, strings, mathematics, and the machinery of C++ exceptions. Begin with
+  `heap.cpp`; exceptions begin in `exception_objects.cpp`. Headers: `crt_lib.h` first, then the other `crt_*.h` by subject.
+- **[src/imports](../src/imports)**, the jumps to the functions of the kernel, one instruction each. The one file, `kernel_imports.asm`, says for each what the
+  kernel's function does.
+
+### Picture and sound
+
+- **[src/d3d8](../src/d3d8)**, Direct3D 8 together with the driver of the graphics chip. The library writes commands into a ring in memory, the
+  push buffer, and the chip reads them there. Begin with `push_buffer.cpp`, then `swap_and_clear.cpp`; the driver begins in `miniport.cpp`.
+  Headers: `d3d8_lib.h`, and `d3d8_miniport.h` for the driver.
+- **[src/dsound](../src/dsound)**, DirectSound together with the driver of the audio chip: buffers and streams, the voices of the chip that play
+  them, 3-D sound, effects. Begin with `device.cpp`, then `buffer.cpp`; the chip's side begins in `processor.cpp`. Headers: `dsound_lib.h`, which
+  includes the others.
+- **[src/wmadec](../src/wmadec)**, the decoder for Windows Media Audio. Begin with `audio_file.cpp`; the decoding itself is in `decoder.c`. Header:
+  `wmadec_lib.h`.
+- **[src/bink](../src/bink)**, the Bink movie player: reads a movie ahead, decodes picture and sound, copies the picture to a surface. Begin with
+  `movie.c`. Header: `bink_lib.h`.
+
+### Players and the network
+
+- **[src/xpp](../src/xpp)**, USB and all that is plugged in: gamepads, memory units, headsets. Begin with `usb_nodes.cpp`, through which every request
+  goes; for a single kind of device with `input_devices.cpp`, `memory_unit.cpp` or `headset.cpp`. Header: `xpp_lib.h`.
+- **[src/xnet](../src/xnet)**, the network: everything from the chip up to the sockets, that is Ethernet, IP, TCP, UDP and the encrypted channels
+  between consoles. Begin with `stack.cpp` and `network_entries.cpp`; a packet that comes in begins in `output.cpp`. Header: `xnet.h`.
+- **[src/xonline](../src/xonline)**, the client of the online service: logon, friends, messages, teams, matchmaking, statistics, files. All work is
+  done by tasks, which the game calls again and again until they end. Begin with `api.cpp` and `task.cpp`, then `logon_start.cpp`. Headers:
+  `xonline_lib.h`; `xonline_asn1.h` for the tickets, `xonline_cache.h` for the cache files.
+- **[src/xonlines](../src/xonlines)**, two files: `signature_file.cpp` writes signature files, which say what the other files of a folder have to
+  look like, and `network_cable.cpp` tells the state of the network cable. Headers: `signatures.h`, and `xapi_lib.h`, which has the records of a
+  signature file.
+- **[src/xvoice](../src/xvoice)**, voice between players, in four parts. The engine carries the voices between headsets and network: begin with
+  `voice_engine.cpp`, header `xhv_lib.h`. The chat codec packs 20 ms of speech into 8 bytes: `chat_codec.c`, header `chat_codec.h`. The speech
+  codec is for voice mail: `speech_encoder.c` and `speech_decoder.c`, headers `wmav_lib.h` and, for its functions, `wmav_functions.h`. Intel's
+  Fourier transforms and vector functions, which the chat codec calls, are assembly: `fft_real.asm`, header `ipps_lib.h`.
+
+### The rest
+
+- **[src/initializers](../src/initializers)**, the start-up and exit functions that the compiler makes for the game's global objects and constants.
+  Begin with `game_constants.cpp` for the constants and `game_objects.cpp` for the objects. How the physics library describes its classes and their
+  settings is in `havok_classes.cpp`. Header: `initializers_lib.h`.
+- **[src/other](../src/other)**, mostly a heap library (`heap_*`), which the game uses for its network code: begin with `heap_front_end.cpp`, header
+  `other_lib.h`. Also the end of the physics library's code (`havok_default_filter.cpp`) and two functions that only hand over (`forwarding.cpp`).
+- **[src/zlib](../src/zlib)**, zlib 1.1.4, unchanged, in `orig/`. `one_call.cpp` has the two entries that the game calls.
+
+### Headers that several libraries share
+
+| Header | What is in it |
+| --- | --- |
+| `win32_values.h`, `win32_functions.h`, `overlapped.h` | numbers, functions and a record of Win32, under their public names |
+| `kernel_functions.h`, `cipher_sizes.h`, `md5.h` | digests and ciphers, and how long their keys are |
+| `key_exchange.h` | the public numbers of the key exchange between consoles, for the network and the online library |
+| `signatures.h` | the kinds of signature, and the functions that write signature files |
+| `network_values.h` | numbers with which the network and the online library talk to each other, among them the services of the online service |
+| `network_functions.h` | the public functions of the network library, for the title and the online library: the sockets, addresses, probes, settings on the disk |
+| `console_records.h` | the header of the running program, and the kernel's record of the processor |
+| `title_memory.h` | the functions of the game from which the libraries take their memory |
+| `device_types.h` | the kinds of USB devices, as a title names them |
+| `guid.h` | the number by which Windows and its files name a kind of thing, for the sound library, the audio decoder and the online library |
+| `voice_modes.h` | the modes of the voice engine, for the voice library and the game |
+| `controller_ports.h` | the ports for controllers, and the sockets of a gamepad, by number |
+| `media_objects.h` | what sound streams, headsets and the audio decoder have in common, and what the voice library needs of the sound library |
+| `atomic_numbers.h` | counting in one instruction, for numbers that a thread and an interrupt change |
+| `xl.h`, `layout_checks.h`, `placement_new.h` | short names of types, `MIN` and `MAX`; the check of record sizes; `new` in memory that is there already |
+| `xboxkrnl/` | the public header of the kernel, from nxdk |
+
+### Where the values of the tables are
+
+Most tables and first values are only declared: the source says what they hold, the values are in the executable.
+`config/globals.csv` has the address of each variable, but for some that only one function sees: a line `// @symbol` in the source has these.
+
+### Finding one thing
 
 To find a function by its address, search for `@retail 0x40e92b`, or look it up in [RENAMES.tsv](RENAMES.tsv), which also has the file it
-stood in before 2026-12-27. Named globals are in [config/globals.csv](../config/globals.csv).
+stood in before the files were sorted by subject (`-` if it had no line of its own then). Named globals are in [config/globals.csv](../config/globals.csv).
 
 The names were chosen here from what the code does, or are public ones. They are not the original developers' names, except where a public
 interface has them (`CreateFileA`, `XNetStartup`). [PROVENANCE.md](../PROVENANCE.md) has the rules.
@@ -40,21 +108,27 @@ The forms are those of [halo2-decompiled](https://github.com/kirklandsig/halo2-d
 | `_name` in an enum | one of its values |
 | `NAME` | a constant of a public document (Win32, NT, the chip's registers), or a macro that stands for code |
 | `g_name` | a global variable |
-| `g_<address>`, `function_<address>` | a global or a function whose purpose is unclear |
-| `field_1c`, `unknown_48` | a member of unclear purpose at that byte offset in hex |
+| `g_<address>` | a global whose purpose is unclear |
+| `data_<address>` | a global that the title uses, too, under its own name; `d3d8_lib.h` gives it a name for the sources here |
+| `field_1c` | a member of unclear purpose at that byte offset in hex, which some code or table sets or reads; the remark beside it says what is known |
+| `unknown_40` | a member at that offset that nothing here names: at most it is copied or cleared together with the whole record |
+| `format_field_24` | a copy of `field_24` of another record, here of the format |
+| `pad_3a` | a gap at that offset: it only brings the next member, or the end of the record, to a multiple of its size |
 
 | Comment | What it means |
 | --- | --- |
 | `// @retail 0x40e92b` | the function below is the one at this address of the retail executable |
 | `// @symbol ??1c_stream@@UAE@XZ 0x3a1234` | the same for what has no plain name: constructors, destructors, operators, tables of virtual functions |
-| `// @asm 0x342966` | this function was hand-written assembly in retail too (with `intel` behind it: made by another compiler) |
+| `// @asm 0x342966` | this function was hand-written assembly in retail too (with `intel` after the address: made by another compiler) |
 | `// @flags /O1 /Oi` | compiler options of this file |
-| `// 0x14` behind a member | its byte offset; `tools/layout.py check` compares it with the compiler's |
+| `// @ltcg`, `// @with FILE`, `// @nopin` | this file is linked with those files, and the linker makes the machine code of all of them at once (`tools/ltcg.py`) |
+| `// 0x14` after a member | its byte offset; `tools/layout.py check` compares it with the compiler's |
 
 `CHECK_SIZE(s_name, 0x1c);` stops compilation if the record has another size.
 
 ## Why the code looks the way it does
 
-It has to give the same machine code as retail. Reordering two statements or combining two variables can change that even if the function does
-the same. [STEERED.md](STEERED.md) lists the places that are worded only for the compiler, [IDIOMS.md](IDIOMS.md) what the compiler makes of
-which spelling. Mistakes of the original stay in, with a remark. The remarks come from reading the code; nobody has tried them out.
+Reordering two statements or combining two variables can change the machine code even if the function does the same.
+[STEERED.md](STEERED.md) lists the places that are worded only for the compiler (such as `0 == data`, where a constant stands first),
+[IDIOMS.md](IDIOMS.md) what the compiler makes of which spelling. Mistakes of the original stay in, with a remark;
+[AS_IN_THE_ORIGINAL.md](AS_IN_THE_ORIGINAL.md) has all these remarks together. They come from reading the code; hardly any was tried out.

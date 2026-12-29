@@ -1,5 +1,7 @@
 # Standing orders of a lane that reads a finished library strictly
 
+What a lane and the coordinator are is in [LANE.md](LANE.md).
+
 The library has names, sentences and files by subject, and it matches. You read each of your files as somebody who has never seen the project, from the
 first line to the last, and change what stops such a reader. Your prompt names your files.
 Read CONTRIBUTING.md first; `src/xpp/input_polling.cpp` and `src/dsound/hardware_voice.cpp` show the level we want.

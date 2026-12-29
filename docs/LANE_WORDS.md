@@ -1,5 +1,7 @@
 # Standing orders of a lane that makes code readable
 
+What a lane and the coordinator are is in [LANE.md](LANE.md).
+
 Your files match retail byte for byte already. You give them words: names, comments, constants. Your prompt names your files and your lane.
 Read CONTRIBUTING.md, the last chapter of docs/GUIDE.md, and as the example `src/xpp/usb_hub.cpp` with a part of `docs/words/xpp.txt`.
 You do not need docs/IDIOMS.md; docs/STEERED.md lists places that are worded only for the compiler (search it for your addresses).
@@ -10,7 +12,7 @@ You do not need docs/IDIOMS.md; docs/STEERED.md lists places that are worded onl
    mainly belong to your subject. Each function gets a name and a sentence (plain words, at most two sentences: what it does and, where it is not
    obvious, why or when). Order: by address.
 3. **Everything else directly in your files:** record fields (`field_1c`), parameters and locals (`a`, `b`, `value`), record names that say
-   little, macros for bare numbers with a meaning (HRESULT codes, request numbers, flags, states). Put `// volatile only for the compiler` or the like at steered places. Keep
+   little, constants (`k_name`) for bare numbers with a meaning (HRESULT codes, request numbers, flags, states). Put `// volatile only for the compiler` or the like at steered places. Keep
    the comments that are good. Do not touch files outside of your list, `include/`, `tools/`, `config/`. Do not commit.
 4. Never change what the code does or how it is worded beyond names: no moved statements, no other types, casts or parentheses. After each file:
    `./xl q <file>` must say that all functions match (a file takes under a second). At the end `./xl lib <folder>` for your files.

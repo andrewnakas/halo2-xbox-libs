@@ -1,0 +1,4 @@
+# The files of src/xonlines by subject: functions, and what the file holds. Shared records: xapi_lib.h for signature_file.cpp, console_records.h for
+# network_cable.cpp. Compiled with /O1 /Oi.
+network_cable.cpp: 36c47d | Online library: the state of the network cable. The title, which is the game, asks for it, and so does src/xonline/logon_start.cpp before a logon.
+signature_file.cpp: 36c4c5-36cef2 | Online library: writing a signature file. Such a file, "contentmeta.xbx", lies in a folder of content: files that a title, the game, got in addition to those on its disc. It says for each file of the folder, or for parts of one, what the bytes have to be. src/xapilib/content.cpp reads it. The signature of a part is either a SHA-1 that is computed here, called a hash below, or whatever bytes the caller gives for the part, called a given signature.
