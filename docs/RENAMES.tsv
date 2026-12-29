@@ -1567,12 +1567,12 @@ address	name	file	former file
 0x36c160	_ownippsMax_64f	xvoice/vector_extremes.asm	xvoice/36bcb0.asm
 0x36c360	_ownippsMax_16s	xvoice/vector_extremes.asm	xvoice/36bcb0.asm
 0x36c430	random_next	xvoice/chat_random.c	xvoice/36c430.c
-0x36c47d	XNetGetEthernetLinkStatus	xonlines/signature_file.cpp	xonlines/36c47d.cpp
+0x36c47d	XNetGetEthernetLinkStatus	xonlines/network_cable.cpp	xonlines/36c47d.cpp
 0x36c4c5	signature_file_clean_table	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36c50a	signature_file_clean_file	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36c528	signature_file_clean_signature	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36c538	signature_file_reset	xonlines/signature_file.cpp	xonlines/36c47d.cpp
-0x36c5d0	signature_file_grow_table	xonlines/signature_file.cpp	xonlines/36c47d.cpp
+0x36c5d0	signature_file_set_table_count	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36c651	signature_file_add_signature	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36c733	signature_file_remove_signature	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36c793	signature_file_compare_files	xonlines/signature_file.cpp	xonlines/36c47d.cpp
@@ -1580,10 +1580,10 @@ address	name	file	former file
 0x36c8af	XcsRegisterSignatureWithData	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36cb17	XcsCreateSignatureFile	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36cb61	XcsSetSignatureFileInformationEx	xonlines/signature_file.cpp	xonlines/36c47d.cpp
-0x36cbc6	signature_file_give_numbers	xonlines/signature_file.cpp	xonlines/36c47d.cpp
+0x36cbc6	signature_file_assign_numbers	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36cc88	signature_file_write_entry	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36cd3c	signature_file_link_tree	xonlines/signature_file.cpp	xonlines/36c47d.cpp
-0x36cd8e	signature_file_hash_section	xonlines/signature_file.cpp	xonlines/36c47d.cpp
+0x36cd8e	signature_file_compute_digest	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36cdc2	signature_file_write_section	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36cef2	XcsWriteSignatureFile	xonlines/signature_file.cpp	xonlines/36c47d.cpp
 0x36d1d7	signature_file_give_up	other/forwarding.cpp	other/2d6fb0.cpp

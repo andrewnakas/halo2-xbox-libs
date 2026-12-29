@@ -428,7 +428,7 @@ address,name,what it holds
 43b4c0,g_unvoiced_levels,six levels of unvoiced harmonics; binary logarithms
 43b4d8,g_unvoiced_level_pitches,the pitches between which these change; samples
 43b4f0,g_spline_weights,weights of four neighbours for 64 places between two samples
-43b900,g_signature_file_upper_case,each letter as capital
+43b900,g_signature_file_upper_case,each letter as a capital
 43baa0,g_codes_0,code table 0: every symbol has 4 bits
 43bab0,g_codes_1,code table 1
 43bad0,g_codes_2,code table 2
@@ -675,8 +675,8 @@ address,name,what it holds
 466d34,g_online_gateway_error_path,to the error
 466d48,g_online_gateway_ip_headers,head of the request to a WANIPConnection
 466d4c,g_online_gateway_ppp_headers,head of the request to a WANPPPConnection
-466d50,g_signature_file_first_hash,the lowest number of a hash made here; the numbers below are for the caller's signatures
-466d54,g_signature_file_handle,the open file; -1 = none
+466d50,g_signature_file_first_hash,the first number for hashes; also if there are none; k_first_hash_unknown until the numbers are handed out
+466d54,g_signature_file_handle,the open file or INVALID_HANDLE_VALUE
 466d58,g_asn1_largest_depth,5: so deep may decoders stand in each other
 466d5c,g_asn1_largest_message,2000 bytes: more is not decoded
 466d60,g_movie_block_pointers,where the addresses of the reserved blocks go
@@ -1052,7 +1052,7 @@ address,name,what it holds
 484840,g_online_last_time,what the clock said at the last call of kerberos_get_new_time
 484848,g_online_time_step,what is added while the clock stands still
 484850,g_chip_interrupt,the interrupt of the network chip
-4848c0,g_signature_file_next_number,behind the numbers of the caller's signatures
+4848c0,g_signature_file_given_end,the numbers below this one are for given signatures
 4848c8,g_next_frame_rate_divisor,belongs to next_frame_rate
 4848d0,g_movie_error,text of the last error
 4849d0,g_movie_first_block_sizes,the first list for the sizes of reserved blocks
@@ -1334,13 +1334,13 @@ address,name,what it holds
 55f160,g_root_exponents,x ^ (-1/4) for each exponent of a float; made by make_root_tables
 55f560,g_root_mantissas,x ^ (-1/4) for the upper 12 bits of the mantissa; made by make_root_tables
 563560,g_transform_without_sse,not 0 = the codec takes fourier_transform instead of fourier_transform_sse
-563580,g_signature_file_head,
-563610,g_signature_file_files,
-563620,g_signature_file_unnumbered,signatures without a number yet
-563640,g_signature_file_head_signature,
-5636c0,g_signature_file_folder,the folder of files that are given without their data; nothing writes it
-5637c8,g_signature_file_given_count,how many signatures the caller gave
-5637d0,g_signature_file_signatures,signatures by number
+563580,g_signature_file_head,the head of the file; until it is written description.offset is an address in memory
+563610,g_signature_file_files,the files with their parts
+563620,g_signature_file_unnumbered,the signatures that were entered without a number; they stay here when they get one
+563640,g_signature_file_options,the signature of the head
+5636c0,g_signature_file_folder,where files are opened that come without their data; nothing sets it
+5637c8,g_signature_file_given_count,how many given signatures there are
+5637d0,g_signature_file_signatures,the signatures by number
 5637dc,g_movie_uses_mmx,whether the player uses MMX
 5637e0,g_code_page_locale,the locale of the current code page
 5637e4,g_multibyte_data,the current set of tables; which the threads share

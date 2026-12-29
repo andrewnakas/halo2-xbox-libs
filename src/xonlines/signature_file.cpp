@@ -1,198 +1,141 @@
-// Security part of the online library: the state of the network cable, and the writer of content signature files (magic "XCSF"). Such a file
-// says what the other files of a folder have to look like. A caller begins with XcsCreateSignatureFile, sets title and flags with
-// XcsSetSignatureFileInformationEx, enters each file, or each part of one, with XcsRegisterSignatureWithData, and ends with
-// XcsWriteSignatureFile, which writes everything (storage_upload.cpp does so). There is one signature file at a time, in the globals below.
+// Online library: writing a signature file. Such a file, "contentmeta.xbx", lies in a folder of content: files that a title, the game, got in
+// addition to those on its disc. It says for each file of the folder, or for parts of one, what the bytes have to be.
+// src/xapilib/content.cpp reads it. The signature of a part is either a SHA-1 that is computed here, called a hash below, or whatever bytes
+// the caller gives for the part, called a given signature.
 //
-// In memory: a table of signatures with a number, another one of those that have none yet, and a table of the files with their parts.
-// On the disk: the head, then, if it is signed, its signature, then two sections: the information of the title, and s_body with the
-// signatures and the tree of the files, sorted by name. Each section has its hash in the head.
+// Begin with XcsCreateSignatureFile. XcsSetSignatureFileInformationEx takes title and flags, XcsRegisterSignatureWithData each file or part,
+// and XcsWriteSignatureFile writes everything. The state is in the globals below: there is one signature file at a time.
 //
-// All functions return 1 if they succeed and 0 if they fail, if nothing else is said. The last error is only set for some of the failures.
+// src/xonline/storage_upload.cpp does this twice when it sends a folder to the storage server: first with zeros as the signatures, to learn
+// how large the file becomes, then with the SHA-1 of each file, which it has computed by itself. So all of its signatures are given ones.
+//
+// Each signature has a number in the file, by which the parts refer to it: the given signatures have the numbers from 0 on, the hashes those
+// behind them. The numbers are handed out when the file is written. Until then a signature stands in g_signature_file_unnumbered only.
+//
+// The file on the disk (the first two records stand in include/xapi_lib.h):
+//   s_content_header    title, number of the offer, flags, and for each section behind it the place and the size, for the last two also the
+//                       SHA-1. The signature in front stays 0: src/xapilib/content.cpp makes it when a console installs the content
+//   s_content_options   only with k_content_has_options: a signature of the head from the title id on, with the key that the server gave at
+//                       the logon of the user
+//   the description     a block of bytes from the caller
+//   s_content_files     the hashes, the given signatures, and the files with their parts as a binary search tree by name
+//
+// Functions that return an int return 1 on success and 0 on failure, unless they say otherwise. Only some failures set the last error.
 // @flags /O1 /Oi
-#include "xl.h"
-#include <xboxkrnl/xboxkrnl.h>
-#include "layout_checks.h"
+#include "xapi_lib.h"
 
 extern "C"
 {
-	void *__cdecl memcpy(void *, const void *, unsigned int);
-	void *__cdecl memset(void *, int, unsigned int);
-	unsigned int __cdecl strlen(const char *);
-	int __cdecl sprintf(char *, const char *, ...);
 	void __cdecl qsort(void *, unsigned int, unsigned int, int (__cdecl *)(const void *, const void *));
-	void __stdcall SetLastError(dword);
-	int __stdcall CloseHandle(void *);
-	void *__stdcall CreateFileA(const char *, dword access, dword share, void *, dword disposition, dword flags, void *);
-	dword __stdcall GetFileSize(void *, dword *);
-	dword __stdcall SetFilePointer(void *, long, long *, dword);
-	int __stdcall SetEndOfFile(void *);
-	int __stdcall ReadFile(void *, void *, dword size, dword *read, void *);
-	int __stdcall WriteFile(void *, const void *, dword size, dword *written, void *);
-	void *__stdcall LocalAlloc(dword flags, dword size);
-	void *__stdcall LocalFree(void *);
-	void *__stdcall XCalculateSignatureBegin(dword flags);
-	dword __stdcall XCalculateSignatureUpdate(void *, const void *, dword);
-	dword __stdcall XCalculateSignatureEnd(void *, void *);
+	HANDLE WINAPI XCalculateSignatureBegin(DWORD flags);              // INVALID_HANDLE_VALUE on failure
+	DWORD WINAPI XCalculateSignatureUpdate(HANDLE signature, const void *data, DWORD size);
+	DWORD WINAPI XCalculateSignatureEnd(HANDLE signature, BYTE *out);
 }
+
+#define k_error_other 0xffffffff           // no error code of Win32: only says that something failed
+
+// flags of XcsRegisterSignatureWithData
+#define k_signature_of_part 1              // the signature is for a part of a file
+#define k_signature_made_here 2            // it is a hash: the SHA-1 of the part, computed here
+
+#define k_number_later (-1)                // as the number of a signature: it gets one when the file is written
+#define k_first_hash_unknown 0xffffffff    // as g_signature_file_first_hash: the numbers are not handed out yet
+
+#define k_table_step 32                    // the memory of a table grows by so many entries
+
+#define k_content_type 1                   // s_content_header.content_type; nothing in the libraries looks at it
+#define k_content_options_version 1
+#define k_files_alignment 32               // the offset of s_content_files is a multiple of this, until the options move it
+#define k_tree_part_size 10                // bytes of a part in s_tree_entry: offset, size and the number of its signature
+
+// ---- in memory
 
 struct s_table                    // a growing array of pointers
 {
 	void **entries;
-	dword count;                  // 0x4
-	dword capacity;               // 0x8
+	dword count;                  // 0x4: entries in use, some of which may be 0
+	dword capacity;               // 0x8: entries that there is memory for
 };
 CHECK_SIZE(s_table, 0xc);
 
-struct s_signature                // the hash follows
+struct s_signature
 {
-	long index;                   // below 0: without a number yet, -1 - its place in the second table
-	dword references;             // 0x4: how many of the two tables have it
-	dword size;                   // 0x8
-	dword flags;                  // 0xc: k_signature_..
-	byte hash[1];                 // 0x10
+	long number;                  // below 0 = it has none yet; then this is -1 - its place in g_signature_file_unnumbered
+	dword references;             // 0x4: in how many of the two tables it stands
+	dword size;                   // 0x8: bytes of `value`
+	dword flags;                  // 0xc: k_signature_of_part, k_signature_made_here
+	byte value[1];                // 0x10: the hash, or the bytes of the caller
 };
 CHECK_SIZE(s_signature, 0x14);
 
-struct s_part                     // 0xc bytes: a signed piece of a file
+struct s_part                     // a part of a file, in bytes
 {
 	dword offset;
 	dword size;                   // 0x4
-	long index;                   // 0x8: of its signature
+	long signature_number;        // 0x8: s_signature.number
 };
 CHECK_SIZE(s_part, 0xc);
 
-struct s_file                     // 0x20 bytes, the name follows
+struct s_file
 {
-	const char *name;
+	const char *name;             // behind this record, without a 0 at its end
 	dword name_length;            // 0x4
-	dword size;                   // 0x8
-	dword offset;                 // 0xc: of its entry from the start of the tree
-	dword entry_size;             // 0x10
-	s_table parts;                // 0x14
+	dword size;                   // 0x8: bytes
+	dword entry_offset;           // 0xc: from the start of the tree to its s_tree_entry
+	dword entry_size;             // 0x10: bytes of that entry with parts and name
+	s_table parts;                // 0x14: s_part
 };
 CHECK_SIZE(s_file, 0x20);
 
-// a piece of the file. The first one has in `offset` the address of its memory until the file is written
-struct s_section { dword offset; dword size; byte hash[20]; };
-CHECK_SIZE(s_section, 0x1c);
+// ---- in the file
 
-struct s_file_head                // 0x88 bytes: the head of a signature file
+struct s_content_files            // the section s_content_header.files
 {
-	byte unknown_00[0x14];
-	dword magic;                  // 0x14
-	dword size;                   // 0x18: of this head
-	dword version;                // 0x1c
-	dword flags;                  // 0x20: k_head_is_signed
-	dword information[4];         // 0x24: from the caller; the first is the number of the title
-	s_section sections[3];        // 0x34: information of the title, the signatures, the signature of the head
+	dword hash_count;
+	dword given_count;            // 0x4: how many s_given_signature there are, also for numbers that no signature has
+	dword tree_offset;            // 0x8: from the start of this record to the tree, a multiple of 4
+	byte data[1];                 // 0xc: the hashes, k_digest_size bytes each; an s_given_signature for each given one; their values; the tree
 };
-CHECK_SIZE(s_file_head, 0x88);
+CHECK_SIZE(s_content_files, 0x10);
 
-struct s_head_signature           // 0x70 bytes
+struct s_given_signature          // where in s_content_files the value of a given signature stands
 {
-	word size;
-	word version;                 // 0x2
-	dword unknown_4;
-	dword unknown_8;
-	byte signature[0x64];         // 0xc
+	dword size;                   // bytes
+	dword offset;                 // 0x4: from the first of these records
 };
-CHECK_SIZE(s_head_signature, 0x70);
+CHECK_SIZE(s_given_signature, 0x8);
 
-struct s_tree_entry               // a file in the tree; behind the parts the numbers of their signatures (words), then the name
+struct s_tree_entry               // a file in the tree
 {
-	word left, right;             // offsets of the subtrees from the start of the tree, 0 = none
+	word left;                    // offsets of the two subtrees from the start of the tree. 0 = none: only the root stands there
+	word right;                   // 0x2
 	word part_count;              // 0x4
 	word name_length;             // 0x6
-	dword size;                   // 0x8
-	struct { dword offset, size; } parts[1]; // 0xc
+	dword size;                   // 0x8: bytes of the file
+	struct { dword offset, size; } parts[1];   // 0xc: behind all parts the numbers of their signatures (words), then the name without a 0
 };
 CHECK_SIZE(s_tree_entry, 0x14);
 
-struct s_body                     // the second section
-{
-	dword plain_count;            // hashes made here: 20 bytes each, without a row
-	dword row_count;              // 0x4: signatures of the caller
-	dword tree;                   // 0x8: offset of the tree from here; a multiple of 4
-	byte data[1];                 // 0xc: the hashes, the rows, the signatures of the caller
-};
-CHECK_SIZE(s_body, 0x10);
+// ---- the signature file that is being made
 
-struct s_row { dword size, offset; };   // of a signature of the caller; the offset counts from the first row
-CHECK_SIZE(s_row, 0x8);
-
-extern "C"
-{
-	void __stdcall signature_file_clean_table(s_table *table, int (__stdcall *clean)(void *));
-	int __stdcall signature_file_clean_file(void *file);
-	int __stdcall signature_file_clean_signature(void *signature);
-	void __stdcall signature_file_reset();
-	int __stdcall signature_file_grow_table(s_table *table, dword count);
-	s_signature *__stdcall signature_file_add_signature(long index, dword flags, dword size);
-	void __stdcall signature_file_remove_signature(s_signature *signature);
-	int __cdecl signature_file_compare_files(const void *, const void *);
-	s_file *__stdcall signature_file_find_or_add_file(const char *name, dword size);
-	int __stdcall signature_file_give_numbers();
-	byte *__stdcall signature_file_write_entry(dword index, dword offset, s_tree_entry *entry);
-	word __stdcall signature_file_link_tree(byte *tree, dword first, dword end);
-	void __stdcall signature_file_hash_section(s_section *section, const void *data);
-	int __stdcall signature_file_write_section(s_section *section, const void *data);
-}
-
-void __stdcall XcSHAFinal_2d6f84(void *context, void *digest);                       // XcSHAFinal
-void __stdcall XcSHAUpdate_2d6f8a(void *context, const void *data, dword size);       // XcSHAUpdate
-void __stdcall XcSHAInit_2d6f90(void *context);                                     // XcSHAInit
-
-extern const byte g_signature_file_upper_case[];       // letters folded to upper case
-extern void *g_network_stack;                          // the network stack
-extern dword g_signature_file_first_hash;              // the lowest number with a hash made here
-extern void *g_signature_file_handle;                  // the file
-extern dword g_signature_file_next_number;             // the next number for the others
-extern s_file_head g_signature_file_head;
-extern s_table g_signature_file_files;                 // files
-extern s_table g_signature_file_unnumbered;            // signatures without a number
-extern s_head_signature g_signature_file_head_signature;
-extern dword g_5636b0;
-extern char g_signature_file_folder[0x104];            // the folder of the files
+extern const byte g_signature_file_upper_case[];       // each letter as a capital
+extern HANDLE g_signature_file_handle;                 // the open file, or INVALID_HANDLE_VALUE
+extern s_content_header g_signature_file_head;         // until the file is written, description.offset is the address of a copy in memory
+extern s_content_options g_signature_file_options;
+extern s_table g_signature_file_files;                 // s_file
+extern s_table g_signature_file_signatures;            // s_signature by number
+extern s_table g_signature_file_unnumbered;            // s_signature that were entered without a number, also after they got one
+extern dword g_signature_file_given_count;             // how many given signatures there are
+extern dword g_signature_file_given_end;               // the numbers below this one are for given signatures
+extern dword g_signature_file_first_hash;              // the first number for hashes, also if there are none; or k_first_hash_unknown
+extern char g_signature_file_folder[k_path_size];      // where files are opened that come without their data; nothing sets it
+extern dword g_5636b0;                                 // these two are only set to 0
 extern dword g_5637c4;
-extern dword g_signature_file_given_count;             // signatures given by the caller
-extern s_table g_signature_file_signatures;            // signatures by number
 
-#define k_signature_of_part 1              // of a part of a file; else the caller only gives a number and the signature
-#define k_signature_made_here 2            // the SHA-1 of the part
-#define k_hash_size 20
-#define k_hash_context_size 0x74           // bytes in which the kernel keeps a hash that is being made
-#define k_table_step 32                    // entries by which a table grows
-#define k_part_size 10                     // bytes of a part in the tree: offset, size and the number of its signature
-#define k_head_is_signed 0x80000000        // a signature follows the head
-#define k_sign_with_logon_key 8            // the kind of signature, see online_signature_install
-#define k_no_index 0xffffffff
-#define k_no_file (void *)-1
-#define ERROR_INVALID_PARAMETER 0x57
-#define k_error_other 0xffffffff
-#define GENERIC_READ 0x80000000
-#define k_generic_read_write 0xc0000000
-#define k_share_read 1
-#define CREATE_ALWAYS 2
-#define OPEN_EXISTING 3
-#define k_memory_zeroed 0x40               // LMEM_ZEROINIT
+// ---- tables
 
-struct s_processor { byte unknown_00[0x24c]; dword in_dpc; };
-CHECK_SIZE(s_processor, 0x250);
-__forceinline s_processor *current_processor() { __asm mov eax, fs:[0x20] }
-
-// The state of the network cable: speed and duplex, 0 without a link. Starts the hardware if the network is not started yet.
-// @retail 0x36c47d
-extern "C" dword __stdcall XNetGetEthernetLinkStatus()
-{
-	KIRQL irql = KeRaiseIrqlToDpcLevel();
-	if (g_network_stack == 0 && current_processor()->in_dpc == 0)
-		PhyInitialize(FALSE, 0);
-	dword state = PhyGetLinkState(FALSE);
-	KfLowerIrql(irql);
-	return state & XNET_ETHERNET_LINK_ACTIVE ? state : 0;
-}
-
-// Empties a table; its own memory stays. `clean`, or 0, says for each entry whether its memory is freed.
+// Empties a table, which keeps its array of pointers. `clean` is called for each entry and returns whether the entry is to be freed; if
+// `clean` is 0, all are.
 // @retail 0x36c4c5
 void __stdcall signature_file_clean_table(s_table *table, int (__stdcall *clean)(void *))
 {
@@ -208,7 +151,7 @@ void __stdcall signature_file_clean_table(s_table *table, int (__stdcall *clean)
 	table->count = 0;
 }
 
-// Frees the parts of a file, for signature_file_clean_table; always true.
+// The `clean` for the table of files: frees the parts of a file and their table. Always 1, so the file itself is freed as well.
 // @retail 0x36c50a
 int __stdcall signature_file_clean_file(void *item)
 {
@@ -218,40 +161,42 @@ int __stdcall signature_file_clean_file(void *item)
 	return 1;
 }
 
-// For signature_file_clean_table: one table less has the signature; true if it was the last one.
+// The `clean` for the two tables of signatures: counts one reference less. 1 if it was the last one, so a signature that stands in both
+// tables is freed with the second.
 // @retail 0x36c528
 int __stdcall signature_file_clean_signature(void *item)
 {
 	return --((s_signature *)item)->references == 0;
 }
 
-// Gives up everything that was entered. A signature file that is still open is emptied and closed. The information of the title is not
-// freed, as in the original.
+// Forgets everything that was entered. A signature file that is still open is emptied and closed, but not deleted. As in the original the
+// copy of the description is not freed.
 // @retail 0x36c538
-void __stdcall signature_file_reset()
+extern "C" void __stdcall signature_file_reset()
 {
-	if (g_signature_file_handle != k_no_file)
+	if (g_signature_file_handle != INVALID_HANDLE_VALUE)
 	{
-		SetFilePointer(g_signature_file_handle, 0, 0, 0);
+		SetFilePointer(g_signature_file_handle, 0, 0, FILE_BEGIN);
 		SetEndOfFile(g_signature_file_handle);
 		CloseHandle(g_signature_file_handle);
-		g_signature_file_handle = k_no_file;
+		g_signature_file_handle = INVALID_HANDLE_VALUE;
 	}
 	signature_file_clean_table(&g_signature_file_files, signature_file_clean_file);
 	signature_file_clean_table(&g_signature_file_signatures, signature_file_clean_signature);
 	signature_file_clean_table(&g_signature_file_unnumbered, signature_file_clean_signature);
-	g_signature_file_first_hash = k_no_index;
-	g_signature_file_next_number = 0;
+	g_signature_file_first_hash = k_first_hash_unknown;
+	g_signature_file_given_end = 0;
 	g_signature_file_given_count = 0;
 	g_5637c4 = 0;
 	memset(&g_signature_file_head, 0, sizeof(g_signature_file_head));
-	memset(&g_signature_file_head_signature, 0, sizeof(g_signature_file_head_signature));
+	memset(&g_signature_file_options, 0, sizeof(g_signature_file_options));
 	g_5636b0 = 0;
 }
 
-// Sets the length of a table and makes it larger if needed. Without memory the table stays as it was.
+// Sets the count of a table, which may also become smaller, and gets more memory if there is too little; the new memory is filled with 0.
+// Returns 0 if there is no memory; the table then stays as it was.
 // @retail 0x36c5d0
-int __stdcall signature_file_grow_table(s_table *table, dword count)
+int __stdcall signature_file_set_table_count(s_table *table, dword count)
 {
 	dword capacity = table->capacity;
 	if (count > capacity)
@@ -276,47 +221,53 @@ int __stdcall signature_file_grow_table(s_table *table, dword count)
 	return 1;
 }
 
-// Makes a signature with a number from the caller, or without one yet (index -1), and room for `size` bytes. The caller's signatures have
-// the low numbers, hashes made here the high ones. Returns 0 if the number does not keep to this, if it is taken, or without memory.
+// ---- entering signatures and files
+
+// Makes a signature with room for a value of `size` bytes, which the caller fills in, and puts it into the table of signatures without a
+// number (`number` is k_number_later) or into the one by number. Returns 0 if there is no memory, if the place in the table is taken, or if
+// the number does not fit: given signatures have to stay below the hashes.
+//
+// As in the original a number of the caller's own leads to a wrong place in the table: `place` gets no value then, and in the executable it
+// shares its memory with `flags`, which are taken for the place. src/xonline/storage_upload.cpp always gives k_number_later.
 // @retail 0x36c651
-s_signature *__stdcall signature_file_add_signature(long index, dword flags, dword size)
+s_signature *__stdcall signature_file_add_signature(long number, dword flags, dword size)
 {
 	s_table *table;
 	dword place;
-	if (index == -1)
+	if (number == k_number_later)
 	{
 		table = &g_signature_file_unnumbered;
 		place = g_signature_file_unnumbered.count;
-		index = -1 - place;
+		number = -1 - place;
 		if (!(flags & k_signature_made_here) && g_signature_file_given_count >= g_signature_file_first_hash)
 		{
-			SetLastError(k_error_other);
+			SetLastError(k_error_other);         // the given signatures have used up all numbers below the hashes
 			return 0;
 		}
 	}
 	else
 	{
-		table = &g_signature_file_signatures;     // retail gives `place` no value here
+		table = &g_signature_file_signatures;
 		if (flags & k_signature_made_here)
 		{
-			if ((dword)index < g_signature_file_next_number)
+			if ((dword)number < g_signature_file_given_end)
 			{
 				SetLastError(k_error_other);
 				return 0;
 			}
-			g_signature_file_first_hash = index;
+			g_signature_file_first_hash = number;       // as in the original the last number counts here, not the lowest
 		}
 		else
 		{
-			if ((dword)index >= g_signature_file_first_hash)
+			if ((dword)number >= g_signature_file_first_hash)
 			{
 				SetLastError(k_error_other);
 				return 0;
 			}
-			g_signature_file_next_number = index + 1;
+			g_signature_file_given_end = number + 1;    // as in the original the last number counts here, not the highest
 		}
 	}
-	if (!signature_file_grow_table(table, place + 1))
+	if (!signature_file_set_table_count(table, place + 1))
 		return 0;
 	s_signature **entry = (s_signature **)&table->entries[place];
 	if (*entry != 0)
@@ -324,36 +275,41 @@ s_signature *__stdcall signature_file_add_signature(long index, dword flags, dwo
 		SetLastError(k_error_other);
 		return 0;
 	}
-	*entry = (s_signature *)LocalAlloc(0, size + 0x10);                  // up to the hash
+	*entry = (s_signature *)LocalAlloc(0, size + offsetof(s_signature, value));
 	if (*entry == 0)
 		return 0;
 	(*entry)->references = 1;
-	(*entry)->index = index;
+	(*entry)->number = number;
 	(*entry)->size = size;
 	(*entry)->flags = flags;
 	if (!(flags & k_signature_made_here))
 	{
+		// there have to be as many numbers for given signatures as there are given signatures
 		g_signature_file_given_count++;
-		if (g_signature_file_given_count > g_signature_file_next_number)
-			g_signature_file_next_number = g_signature_file_given_count;
+		if (g_signature_file_given_count > g_signature_file_given_end)
+			g_signature_file_given_end = g_signature_file_given_count;
 	}
 	return *entry;
 }
 
-// Takes a signature out again and shortens its table to the last entry that is in use, but, as in the original, never below one.
+// Takes out and frees the signature that was added last. Its table then ends with the last entry in front of it that is in use, but, as in
+// the original, it never gets shorter than one entry.
+//
+// As in the original g_signature_file_given_end is not set back: if a given signature has failed, none has been entered since, and the last
+// one that remains is a given one, too, XcsWriteSignatureFile would count -1 hashes and write in front of its memory.
 // @retail 0x36c733
 void __stdcall signature_file_remove_signature(s_signature *signature)
 {
 	s_table *table;
 	dword place;
-	if (signature->index < 0)
+	if (signature->number < 0)
 	{
-		place = -1 - signature->index;
+		place = -1 - signature->number;
 		table = &g_signature_file_unnumbered;
 	}
 	else
 	{
-		place = signature->index;
+		place = signature->number;
 		table = &g_signature_file_signatures;
 	}
 	if (!(signature->flags & k_signature_made_here))
@@ -365,8 +321,11 @@ void __stdcall signature_file_remove_signature(s_signature *signature)
 	table->count = place + 1;
 }
 
-// Order of the files by name, for qsort; upper and lower case are the same. As in the original it compares up to the length of the longer
-// name, so it may read what stands behind the shorter one.
+// Compares two files by name, for qsort: below 0, 0 or above 0. Capitals and small letters are equal.
+//
+// As in the original it compares as many letters as the longer name has, so it reads on behind the end of the shorter one: if one name begins
+// with the other, the bytes that lie there decide the order. As in the original a letter above 0x7f counts as a negative number and is looked
+// up in front of g_signature_file_upper_case.
 // @retail 0x36c793
 int __cdecl signature_file_compare_files(const void *a, const void *b)
 {
@@ -383,7 +342,7 @@ int __cdecl signature_file_compare_files(const void *a, const void *b)
 	return left->name_length - right->name_length;
 }
 
-// puts the name behind the record; only for the compiler the length is a reference
+// Puts the name behind the record of the file. Only for the compiler `length` is a reference and goes through a pointer: docs/STEERED.md.
 __forceinline void set_name(s_file *file, const char *name, const dword &length)
 {
 	dword *to = &file->name_length;
@@ -392,13 +351,14 @@ __forceinline void set_name(s_file *file, const char *name, const dword &length)
 	memcpy((char *)file->name, name, length);
 }
 
-// The file with this name; makes it with this size, in bytes, if there is none. 0 without memory.
+// Returns the file with this name. If there is none it is added, with `size` as the number of its bytes; one that is there keeps the size
+// that it has. Returns 0 if there is no memory for a new one.
 // @retail 0x36c7f3
 s_file *__stdcall signature_file_find_or_add_file(const char *name, dword size)
 {
 	s_file wanted;
-	s_file *key = &wanted;
-	wanted.name = name;
+	s_file *key = &wanted;               // the comparison takes the addresses of two pointers, as they stand in the table
+	key->name = name;
 	key->name_length = strlen(name);
 	dword i;
 	for (i = 0; i < g_signature_file_files.count; i++)
@@ -407,64 +367,73 @@ s_file *__stdcall signature_file_find_or_add_file(const char *name, dword size)
 		if (signature_file_compare_files(&file, &key) == 0)
 			return file;
 	}
-	if (!signature_file_grow_table(&g_signature_file_files, i + 1))
+	if (!signature_file_set_table_count(&g_signature_file_files, i + 1))
 		return 0;
-	s_file *file = (s_file *)LocalAlloc(k_memory_zeroed, wanted.name_length + sizeof(s_file));
+	s_file *file = (s_file *)LocalAlloc(LMEM_ZEROINIT, key->name_length + sizeof(s_file));
 	if (file == 0)
 	{
 		g_signature_file_files.count--;
 		return 0;
 	}
 	g_signature_file_files.entries[i] = file;
-	set_name(file, name, wanted.name_length);
+	set_name(file, name, key->name_length);
 	file->size = size;
 	return file;
 }
 
-// Adds a signature, and with k_signature_of_part the part of the file `name` that it is for: `size` bytes from `offset` on, size 0 = up to the
-// end. With k_signature_made_here the signature is the SHA-1 of the part, else the `hash_size` bytes of the caller. `data` is the whole file in
-// memory with its size, or 0: then the file is opened, in a folder whose name nothing sets. `index` is the number of the signature, or -1
-// for any. If something fails the signature and the part are taken out again; the memory of a part that was in its table is lost, as in the
-// original.
+// Enters a signature. With k_signature_of_part it is for a part of the file `name`: `size` bytes from `offset` on, or all from there to the
+// end of the file if `size` is 0. With k_signature_made_here the signature is the SHA-1 of these bytes, otherwise the `value_size` bytes at
+// `value`. `number` is the number of the signature; only k_number_later, which needs a part, leads to the right place
+// (signature_file_add_signature).
+//
+// `data` is the file in memory, and `data_size` the number of its bytes. Only a hash reads the bytes, so for a given signature `data` may
+// be any address but 0, as in src/xonline/storage_upload.cpp. If it is 0, the file is opened on the disk, in the folder
+// g_signature_file_folder, which nothing sets.
+//
+// If it fails, signature and part are taken out again, but a file that was new stays in the table. As in the original the memory of a part
+// that was in its table already is not freed.
 // @retail 0x36c8af
-extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, const void *hash, dword hash_size, const char *name, dword offset, dword size, const byte *data, dword data_size)
+extern "C" int __stdcall XcsRegisterSignatureWithData(long number, dword flags, const void *value, dword value_size,
+	const char *name, dword offset, dword size, const byte *data, dword data_size)
 {
-	void *handle = k_no_file;
-	s_part *part = 0;
-	int added = 0;
+	HANDLE handle = INVALID_HANDLE_VALUE;
+	s_part *part = 0;                    // the new part, until it stands in the table of its file
+	int added = 0;                       // 1 when it stands there
 	dword read;
 	if (((flags & k_signature_of_part) && name == 0)
-		|| (!(flags & k_signature_made_here) && hash_size == 0)
-		|| (hash_size != 0 && hash == 0)
-		|| (index == -1 && !(flags & k_signature_of_part)))
+		|| (!(flags & k_signature_made_here) && value_size == 0)
+		|| (value_size != 0 && value == 0)
+		|| (number == k_number_later && !(flags & k_signature_of_part)))
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
 		return 0;
 	}
 	if (flags & k_signature_made_here)
-		hash_size = k_hash_size;
-	s_signature *signature = signature_file_add_signature(index, flags, hash_size);
+		value_size = k_digest_size;
+	s_signature *signature = signature_file_add_signature(number, flags, value_size);
 	if (signature == 0)
 		return 0;
+
+	// the part goes into the table of its file
 	s_file *file;
 	if (flags & k_signature_of_part)
 	{
 		if (data == 0)
 		{
-			char path[0x104];
+			char path[k_path_size];
 			sprintf(path, "%s\\%s", g_signature_file_folder, name);
-			handle = CreateFileA(path, GENERIC_READ, k_share_read, 0, OPEN_EXISTING, 0, 0);
-			if (handle == k_no_file)
+			handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
+			if (handle == INVALID_HANDLE_VALUE)
 				goto no_file;
 			data_size = GetFileSize(handle, 0);
-			if (data_size == 0xffffffff)               // an error
+			if (data_size == INVALID_FILE_SIZE)
 				goto failed;
 		}
 		file = signature_file_find_or_add_file(name, data_size);
 		if (file == 0)
 			goto failed;
 		if (size == 0)
-			size = file->size - offset;         // as in the original: an `offset` behind the end is not noticed then
+			size = file->size - offset;         // as in the original an `offset` behind the end is noticed neither here nor by the next test
 		if (offset + size > file->size)
 			goto failed;
 		part = (s_part *)LocalAlloc(0, sizeof(s_part));
@@ -472,22 +441,24 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 			goto failed;
 		part->offset = offset;
 		part->size = size;
-		part->index = signature->index;
+		part->signature_number = signature->number;
 		dword count = file->parts.count;
-		if (!signature_file_grow_table(&file->parts, count + 1))
+		if (!signature_file_set_table_count(&file->parts, count + 1))
 			goto failed;
 		file->parts.entries[count] = part;
 		part = 0;
 		added = 1;
 	}
+
+	// the value: the SHA-1 of the bytes in the file or in memory, or what the caller gives
 	if (flags & k_signature_made_here)
 	{
-		byte context[k_hash_context_size];
+		sha_context context;
 		XcSHAInit_2d6f90(context);
 		if (data == 0)
 		{
 			byte buffer[0x2000];
-			if (SetFilePointer(handle, offset, 0, 0) == 0xffffffff)
+			if (SetFilePointer(handle, offset, 0, FILE_BEGIN) == INVALID_SET_FILE_POINTER)
 				goto failed;
 			while (size != 0)
 			{
@@ -500,15 +471,16 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long index, dword flags, c
 		}
 		else
 			XcSHAUpdate_2d6f8a(context, data + offset, size);
-		XcSHAFinal_2d6f84(context, signature->hash);
+		XcSHAFinal_2d6f84(context, signature->value);
 	}
 	else
-		memcpy(signature->hash, hash, hash_size);
-	if (handle != k_no_file)
+		memcpy(signature->value, value, value_size);
+	if (handle != INVALID_HANDLE_VALUE)
 		CloseHandle(handle);
 	return 1;
+
 failed:
-	if (handle != k_no_file)
+	if (handle != INVALID_HANDLE_VALUE)
 		CloseHandle(handle);
 	if (part != 0)
 		LocalFree(part);
@@ -519,91 +491,102 @@ no_file:
 	return 0;
 }
 
-// Begins a signature file: gives up an earlier one and creates the file. The folder must not be empty text; otherwise it is not used.
+// ---- the file
+
+// Begins a signature file: forgets what was entered before and creates the file at `path`. Returns 0 if that is not possible, or if
+// `folder` is an empty string. As in the original this is all that `folder` is used for: g_signature_file_folder does not get it.
 // @retail 0x36cb17
 extern "C" int __stdcall XcsCreateSignatureFile(const char *path, const char *folder)
 {
 	signature_file_reset();
-	dword length = strlen(folder);
-	if (length == 0)
+	if (strlen(folder) == 0)
 		return 0;
-	g_signature_file_handle = CreateFileA(path, k_generic_read_write, 0, 0, CREATE_ALWAYS, 0, 0);
-	return g_signature_file_handle != k_no_file;
+	g_signature_file_handle = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, 0, CREATE_ALWAYS, 0, 0);
+	return g_signature_file_handle != INVALID_HANDLE_VALUE;
 }
 
-// Sets the number of the title, three more numbers, the flags (k_head_is_signed) and the block of information, of which it keeps a copy;
-// `size` in bytes. 0 without memory.
+// Sets what the caller decides about the head of the file (s_content_header): title, number of the offer, kind bits and k_content_ flags.
+// With k_content_has_options the head gets a signature. Keeps a copy of the description, `size` bytes, which may be 0. Returns 0 if there is
+// no memory for the copy. Must be called after XcsCreateSignatureFile, because that clears the head.
 // @retail 0x36cb61
-extern "C" int __stdcall XcsSetSignatureFileInformationEx(dword title_id, dword second, dword third, dword fourth, dword flags, const void *information, dword size)
+extern "C" int __stdcall XcsSetSignatureFileInformationEx(dword title_id, dword offering_low, dword offering_high, dword kind_bits,
+	dword flags, const void *description, dword size)
 {
-	g_signature_file_head.information[0] = title_id;
-	g_signature_file_head.information[1] = second;
-	g_signature_file_head.information[2] = third;
-	g_signature_file_head.information[3] = fourth;
+	g_signature_file_head.title_id = title_id;
+	g_signature_file_head.offering_low = offering_low;
+	g_signature_file_head.offering_high = offering_high;
+	g_signature_file_head.kind_bits = kind_bits;
 	g_signature_file_head.flags = flags;
-	g_signature_file_head.sections[0].size = size;
+	g_signature_file_head.description.size = size;
 	void *copy = LocalAlloc(0, size);
-	g_signature_file_head.sections[0].offset = (dword)copy;
+	g_signature_file_head.description.offset = (dword)copy;
 	if (copy == 0)
 		return 0;
-	memcpy(copy, information, size);
+	memcpy(copy, description, size);
 	return 1;
 }
 
-// Gives the signatures without a number the free ones: those of the caller the lowest, the hashes made here the ones behind all of these. 0
-// if the two ranges meet, or without memory.
+// Gives numbers to the signatures that have none and puts them into the table by number, too. Given signatures get the lowest free numbers,
+// hashes the free ones from g_signature_file_given_end on. Returns 0 if there is no memory, or if the numbers of the given signatures have
+// gone past the next one for a hash.
+//
+// As in the original the table by number always ends behind the signature that got its number last, so the hashes do not get into the file
+// if that is a given one.
 // @retail 0x36cbc6
-int __stdcall signature_file_give_numbers()
+int __stdcall signature_file_assign_numbers()
 {
-	dword low = 0;
-	dword high = g_signature_file_next_number;
+	dword next_given = 0;
+	dword next_hash = g_signature_file_given_end;
 	for (dword i = 0; i < g_signature_file_unnumbered.count; i++)
 	{
 		s_signature *signature = (s_signature *)g_signature_file_unnumbered.entries[i];
-		if (signature != 0 && signature->references <= 1)
+		if (signature != 0 && signature->references <= 1)        // it stands in this table only
 		{
-			dword *place = signature->flags & k_signature_made_here ? &high : &low;
-			while (*place < g_signature_file_signatures.count && g_signature_file_signatures.entries[*place] != 0)
-				(*place)++;
-			if (high < low)
+			dword *next = signature->flags & k_signature_made_here ? &next_hash : &next_given;
+			while (*next < g_signature_file_signatures.count && g_signature_file_signatures.entries[*next] != 0)
+				(*next)++;
+			if (next_hash < next_given)
 				return 0;
-			dword index = *place;
-			if (!signature_file_grow_table(&g_signature_file_signatures, index + 1))
+			dword number = *next;
+			if (!signature_file_set_table_count(&g_signature_file_signatures, number + 1))
 				return 0;
-			signature->index = index;
-			g_signature_file_signatures.entries[index] = signature;
+			signature->number = number;
+			g_signature_file_signatures.entries[number] = signature;
 			signature->references++;
-			if (high < g_signature_file_first_hash)
-				g_signature_file_first_hash = high;
-			*place = index + 1;
+			if (next_hash < g_signature_file_first_hash)         // so the first signature sets it, a given one as well
+				g_signature_file_first_hash = next_hash;
+			*next = number + 1;
 		}
 	}
 	return 1;
 }
 
-// Writes a file into the tree, `offset` bytes from its start: size, parts, numbers of their signatures, name. Returns the place behind it.
+// Writes the entry of a file, with its parts and its name, into the tree in memory. `index` is the place of the file in its table, `offset`
+// that of the entry in the tree, in bytes. Returns the address behind the entry.
 // @retail 0x36cc88
 byte *__stdcall signature_file_write_entry(dword index, dword offset, s_tree_entry *entry)
 {
 	s_file *file = (s_file *)g_signature_file_files.entries[index];
-	file->offset = offset;
+	file->entry_offset = offset;
 	entry->size = file->size;
 	entry->part_count = (word)file->parts.count;
 	entry->name_length = (word)file->name_length;
-	memcpy((byte *)entry->parts + entry->part_count * k_part_size, file->name, file->name_length);
+	memcpy((byte *)entry->parts + entry->part_count * k_tree_part_size, file->name, file->name_length);
 	for (dword i = 0; i < file->parts.count; i++)
 	{
 		s_part *part = (s_part *)file->parts.entries[i];
-		if (part->index < 0)
-			part->index = ((s_signature *)g_signature_file_unnumbered.entries[-1 - part->index])->index;
+		if (part->signature_number < 0)          // the signature had no number when the part was entered; it has one now
+			part->signature_number = ((s_signature *)g_signature_file_unnumbered.entries[-1 - part->signature_number])->number;
 		entry->parts[i].offset = part->offset;
 		entry->parts[i].size = part->size;
-		((word *)&entry->parts[entry->part_count])[i] = (word)part->index;
+		((word *)&entry->parts[entry->part_count])[i] = (word)part->signature_number;
 	}
 	return (byte *)entry + file->entry_size;
 }
 
-// Links the sorted files from `first` up to, not with, `end` as a tree. The root is the middle one. Returns its offset, 0 if there are none.
+// Links the entries of the files from `first` up to, but not including, `end` as a binary search tree. The files are sorted by name: the
+// middle one is the root, those in front of it are on its left, those behind it on its right. Returns the offset of the root in the tree, 0
+// if there are no files.
 // @retail 0x36cd3c
 word __stdcall signature_file_link_tree(byte *tree, dword first, dword end)
 {
@@ -611,165 +594,202 @@ word __stdcall signature_file_link_tree(byte *tree, dword first, dword end)
 		return 0;
 	dword middle = (first + end) >> 1;
 	s_file *file = (s_file *)g_signature_file_files.entries[middle];
-	s_tree_entry *entry = (s_tree_entry *)(file->offset + tree);
+	s_tree_entry *entry = (s_tree_entry *)(file->entry_offset + tree);
 	entry->left = signature_file_link_tree(tree, first, middle);
 	entry->right = signature_file_link_tree(tree, middle + 1, end);
-	return (word)file->offset;
+	return (word)file->entry_offset;
 }
 
-// Fills in the hash of a section: the SHA-1 of its data.
+// Fills in the digest of a section: the SHA-1 of its data.
 // @retail 0x36cd8e
-void __stdcall signature_file_hash_section(s_section *section, const void *data)
+void __stdcall signature_file_compute_digest(s_content_section *section, const void *data)
 {
-	byte context[k_hash_context_size];
+	sha_context context;
 	XcSHAInit_2d6f90(context);
 	XcSHAUpdate_2d6f8a(context, data, section->size);
-	XcSHAFinal_2d6f84(context, section->hash);
+	XcSHAFinal_2d6f84(context, section->digest);
 }
 
-// Writes a section, or without one the head and, if its flags ask for it, its signature. The signature takes room behind the head, so the
-// offsets of the two sections grow then. 0 if writing fails or if there can be no signature.
+// Writes the data of a section to its place in the file. If `section` is 0 it writes the head and, if the flags ask for them, the options
+// behind it, which hold the signature of the head. The two other sections move towards the end by the size of the options, so the head has to
+// be written before them.
+//
+// Returns 0 if a write fails, or if no signature can be begun, for example because nobody is logged on. As in the original it is not
+// noticed if the signature fails later: the file then has one that is all 0.
 // @retail 0x36cdc2
-int __stdcall signature_file_write_section(s_section *section, const void *data)
+int __stdcall signature_file_write_section(s_content_section *section, const void *data)
 {
-	s_section head;
+	s_content_section head;
 	dword written;
-	dword with_signature = 0;
+	dword with_options = 0;
 	if (section == 0)
 	{
-		with_signature = g_signature_file_head.flags >> 31;
+		with_options = (g_signature_file_head.flags & k_content_has_options) != 0;
 		section = &head;
-		head.size = g_signature_file_head.size;
+		head.size = g_signature_file_head.header_size;
 		head.offset = 0;
 		data = &g_signature_file_head;
-		if (with_signature)
+		if (with_options)
 		{
-			g_signature_file_head.sections[2].offset = g_signature_file_head.size;
-			g_signature_file_head.sections[2].size = sizeof(s_head_signature);
-			memset(g_signature_file_head.sections[2].hash, 0, sizeof(g_signature_file_head.sections[2].hash));
-			g_signature_file_head.sections[0].offset += sizeof(s_head_signature);
-			g_signature_file_head.sections[1].offset += sizeof(s_head_signature);
+			g_signature_file_head.options.offset = g_signature_file_head.header_size;
+			g_signature_file_head.options.size = sizeof(s_content_options);
+			memset(g_signature_file_head.options.digest, 0, sizeof(g_signature_file_head.options.digest));
+			g_signature_file_head.description.offset += sizeof(s_content_options);
+			g_signature_file_head.files.offset += sizeof(s_content_options);
 		}
 		else
-			memset(&g_signature_file_head.sections[2], 0, sizeof(s_head_signature));   // too much, as in the original: runs over the end of the head
+		{
+			// Clears the record of the section. As in the original the size is that of the options themselves, so the globals behind the
+			// head are cleared, too, among them the tables of the files and of the signatures without a number, whose memory is lost
+			// with all that they hold. This signature file does not need them any more.
+			memset(&g_signature_file_head.options, 0, sizeof(s_content_options));
+		}
 	}
-	if (SetFilePointer(g_signature_file_handle, section->offset, 0, 0) != 0xffffffff
+	if (SetFilePointer(g_signature_file_handle, section->offset, 0, FILE_BEGIN) != INVALID_SET_FILE_POINTER
 		&& WriteFile(g_signature_file_handle, data, section->size, &written, 0)
 		&& written == section->size)
 	{
 		int result = 1;
-		if (with_signature)
+		if (with_options)
 		{
-			g_signature_file_head_signature.size = sizeof(s_head_signature);
-			g_signature_file_head_signature.version = 1;
-			g_signature_file_head_signature.unknown_8 = 0;
-			g_signature_file_head_signature.unknown_4 = 0;
-			void *signature = XCalculateSignatureBegin(k_sign_with_logon_key);
-			if (signature == (void *)-1)
+			g_signature_file_options.size = sizeof(s_content_options);
+			g_signature_file_options.version = k_content_options_version;
+			g_signature_file_options.unknown_8 = 0;
+			g_signature_file_options.unknown_4 = 0;
+			HANDLE signature = XCalculateSignatureBegin(k_signature_online);
+			if (signature == INVALID_HANDLE_VALUE)
 				return 0;
-			XCalculateSignatureUpdate(signature, g_signature_file_head.information, g_signature_file_head.size - 0x24);          // from there to the end of the head
-			XCalculateSignatureUpdate(signature, &g_signature_file_head_signature, 0xc);           // what stands in front of the signature
-			XCalculateSignatureEnd(signature, g_signature_file_head_signature.signature);
-			result = WriteFile(g_signature_file_handle, &g_signature_file_head_signature, sizeof(g_signature_file_head_signature), &written, 0) && written == sizeof(g_signature_file_head_signature);
+			XCalculateSignatureUpdate(signature, &g_signature_file_head.title_id,
+				g_signature_file_head.header_size - offsetof(s_content_header, title_id));
+			XCalculateSignatureUpdate(signature, &g_signature_file_options, offsetof(s_content_options, signature));
+			XCalculateSignatureEnd(signature, g_signature_file_options.signature);
+			result = WriteFile(g_signature_file_handle, &g_signature_file_options, sizeof(g_signature_file_options), &written, 0)
+				&& written == sizeof(g_signature_file_options);
 		}
 		return result;
 	}
 	return 0;
 }
 
-// Gives out the numbers, puts signatures and files together, writes the file, closes it and gives up everything. If it fails before the
-// writing, because the entries of the files take more than 64 KB or without memory, the file stays open; if the writing
-// fails it is left empty. The memory for the second section is not freed, as in the original. Also as in the original: there must be at
-// least one signature without a number of its own or one hash made here; otherwise g_signature_file_first_hash is still k_no_index, and the
-// first loop runs far behind the table.
+// The records of the given signatures, which stand behind the hashes. Written out at each use only for the compiler: docs/STEERED.md.
+#define GIVEN_SIGNATURES(files) ((s_given_signature *)(files->data + files->hash_count * k_digest_size))
+
+// Writes everything that was entered into the signature file, closes the file and forgets it all. If writing fails, it returns 0 and leaves
+// the file empty. If it fails before that, because there is no memory or no number for a signature, or because the entries of the files take
+// too much room (the offset of an entry in the tree has to stay below 64 KB), the file stays open and nothing is forgotten:
+// signature_file_reset does that.
+//
+// As in the original the test of these offsets takes the files in the order in which they were entered, not in that of the tree, so an entry
+// that lies at 64 KB or behind can still get through, and the upper half of its offset is lost.
+//
+// As in the original it must not be called while no signature is entered: g_signature_file_first_hash is k_first_hash_unknown then, and the
+// loop over the given signatures runs far behind their table. As in the original the memory for the s_content_files is not freed.
 // @retail 0x36cef2
 extern "C" int __stdcall XcsWriteSignatureFile()
 {
-	if (!signature_file_give_numbers())
+	if (!signature_file_assign_numbers())
 		return 0;
+
+	// the size of the s_content_files up to the tree: its first fields, the hashes, and a record and the value for each given signature
 	dword i;
-	dword start = (g_signature_file_signatures.count - g_signature_file_first_hash) * k_hash_size + sizeof(s_body) - 4;
+	dword tree_offset = (g_signature_file_signatures.count - g_signature_file_first_hash) * k_digest_size + offsetof(s_content_files, data);
 	for (i = 0; i < g_signature_file_first_hash; i++)
 	{
 		s_signature *signature = (s_signature *)g_signature_file_signatures.entries[i];
-		start += sizeof(s_row);
+		tree_offset += sizeof(s_given_signature);
 		if (signature != 0)
-			start += signature->size;
+			tree_offset += signature->size;
 	}
-	start = (start + 3) & ~3;
-	dword total = 0;
+	tree_offset = (tree_offset + 3) & ~3;
+
+	// the size of the tree; an entry takes a multiple of 4 bytes
+	dword size = 0;
 	for (i = 0; i < g_signature_file_files.count; i++)
 	{
-		if ((word)total != total)          // offsets in the tree are words
+		if ((word)size != size)            // `size` is the offset of this entry by the order of entering, and offsets are words
 		{
 			SetLastError(k_error_other);
 			return 0;
 		}
 		s_file *file = (s_file *)g_signature_file_files.entries[i];
-		file->entry_size = (file->name_length + file->parts.count * k_part_size + 0xf) & ~3;     // 12 bytes in front of the parts; a multiple of 4
-		total += file->entry_size;
+		file->entry_size = (file->name_length + file->parts.count * k_tree_part_size + offsetof(s_tree_entry, parts) + 3) & ~3;
+		size += file->entry_size;
 	}
-	total += start;
-	s_body *body = (s_body *)LocalAlloc(k_memory_zeroed, total);
-	if (body == 0)
+
+	size += tree_offset;                   // from here on that of the whole s_content_files
+	s_content_files *files = (s_content_files *)LocalAlloc(LMEM_ZEROINIT, size);
+	if (files == 0)
 		return 0;
-	body->row_count = g_signature_file_first_hash;
-	body->plain_count = g_signature_file_signatures.count - g_signature_file_first_hash;
-	body->tree = start;
-	byte *to = body->data;
+	files->given_count = g_signature_file_first_hash;
+	files->hash_count = g_signature_file_signatures.count - g_signature_file_first_hash;
+	files->tree_offset = tree_offset;
+
+	// the hashes
+	byte *to = files->data;
 	for (i = g_signature_file_first_hash; i < g_signature_file_signatures.count; i++)
 	{
 		s_signature *signature = (s_signature *)g_signature_file_signatures.entries[i];
 		if (signature != 0)
 		{
-			memcpy(to, signature->hash, signature->size);
-			to += k_hash_size;
+			memcpy(to, signature->value, signature->size);
+			to += k_digest_size;
 		}
 	}
-	dword offset = g_signature_file_first_hash * sizeof(s_row);
-	byte *rows = body->data + body->plain_count * k_hash_size;
+
+	// The given signatures: their records, and behind all of these the values. The record of a number that no signature has stays 0
+	dword offset = g_signature_file_first_hash * sizeof(s_given_signature);
+	byte *given = (byte *)GIVEN_SIGNATURES(files);
 	for (i = 0; i < g_signature_file_first_hash; i++)
 	{
 		s_signature *signature = (s_signature *)g_signature_file_signatures.entries[i];
 		if (signature != 0)
 		{
-			((s_row *)(body->data + body->plain_count * k_hash_size))[i].size = signature->size;
-			((s_row *)(body->data + body->plain_count * k_hash_size))[i].offset = offset;
-			memcpy(rows + offset, signature->hash, signature->size);
+			GIVEN_SIGNATURES(files)[i].size = signature->size;
+			GIVEN_SIGNATURES(files)[i].offset = offset;
+			memcpy(given + offset, signature->value, signature->size);
 			offset += signature->size;
 		}
 	}
+
+	// The tree. Its root is the middle file by name and stands in front, so that the offset 0 can mean "no subtree". The others follow
+	// by name. They can be linked only when each has its place
 	qsort(g_signature_file_files.entries, g_signature_file_files.count, sizeof(void *), signature_file_compare_files);
 	dword middle = g_signature_file_files.count >> 1;
-	byte *tree = (byte *)body + start;
+	byte *tree = (byte *)files + tree_offset;
 	byte *next = signature_file_write_entry(middle, 0, (s_tree_entry *)tree);
 	for (i = 0; i < g_signature_file_files.count; i++)
 		if (i != middle)
 			next = signature_file_write_entry(i, next - tree, (s_tree_entry *)next);
 	((s_tree_entry *)tree)->left = signature_file_link_tree(tree, 0, middle);
 	((s_tree_entry *)tree)->right = signature_file_link_tree(tree, middle + 1, g_signature_file_files.count);
-	g_signature_file_head.size = sizeof(s_file_head);
-	g_signature_file_head.magic = 'FSCX';
-	g_signature_file_head.version = 1;
-	void *information = (void *)g_signature_file_head.sections[0].offset;
-	g_signature_file_head.sections[0].offset = sizeof(s_file_head);
-	signature_file_hash_section(&g_signature_file_head.sections[0], information);
-	g_signature_file_head.sections[1].offset = (g_signature_file_head.sections[0].offset + g_signature_file_head.sections[0].size + 0x1f) & ~0x1f;
-	g_signature_file_head.sections[1].size = total;
-	signature_file_hash_section(&g_signature_file_head.sections[1], body);
+
+	// The head. The offset of the description has been the address of its copy up to here; now it becomes the place in the file
+	g_signature_file_head.header_size = sizeof(s_content_header);
+	g_signature_file_head.magic = k_content_file_magic;
+	g_signature_file_head.content_type = k_content_type;
+	void *description = (void *)g_signature_file_head.description.offset;
+	g_signature_file_head.description.offset = sizeof(s_content_header);
+	signature_file_compute_digest(&g_signature_file_head.description, description);
+	g_signature_file_head.files.offset =
+		(g_signature_file_head.description.offset + g_signature_file_head.description.size + k_files_alignment - 1)
+		& ~(k_files_alignment - 1);
+	g_signature_file_head.files.size = size;
+	signature_file_compute_digest(&g_signature_file_head.files, files);
+
+	// the head goes first, because the options behind it move the other sections
 	int result = 0;
 	if (signature_file_write_section(0, 0)
-		&& signature_file_write_section(&g_signature_file_head.sections[0], information)
-		&& signature_file_write_section(&g_signature_file_head.sections[1], body))
+		&& signature_file_write_section(&g_signature_file_head.description, description)
+		&& signature_file_write_section(&g_signature_file_head.files, files))
 		result = 1;
 	else
 	{
-		SetFilePointer(g_signature_file_handle, 0, 0, 0);
+		SetFilePointer(g_signature_file_handle, 0, 0, FILE_BEGIN);
 		SetEndOfFile(g_signature_file_handle);
 	}
 	CloseHandle(g_signature_file_handle);
-	g_signature_file_handle = k_no_file;
-	g_signature_file_head.sections[0].offset = (dword)information;
+	g_signature_file_handle = INVALID_HANDLE_VALUE;
+	g_signature_file_head.description.offset = (dword)description;      // the address again; signature_file_reset does not free it
 	signature_file_reset();
 	return result;
 }
