@@ -1,6 +1,6 @@
 // Online library: the task that keeps the list of one player up to date, and the news it takes from the server. The task is made by
 // friends_enumerate_start (friends_start.cpp). friends_player_run is its run; it hands the answers to friends_take_news. When
-// friends_enumerate_finish asks for the end it writes the list into the file, and friends_player_task_end frees it.
+// friends_enumerate_finish asks for the end it writes the list into the file, and friends_player_task_end frees the task.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
@@ -105,10 +105,10 @@ void c_client::friends_player_task_end(s_friends_task *task)
 }
 
 // Takes the news about friends from the notification server: changes of the list, states, invitations, answers. The counters
-// that come with them go to the network library. k_online_wrong_size if the sizes do not fit; what stood in front of that place is
-// taken over all the same. k_online_unexpected if the server reports an error. An unknown change of the list gives E_INVALIDARG, but that and an
-// error of friends_set_entry are forgotten if a good change follows. A state with too much data is passed over. That the user is one of the
-// four is not checked, as in the original.
+// that come with them go to the network library. k_online_wrong_size if the sizes do not fit; the entries in front of that place are taken
+// over all the same, and so is one that has fewer bytes than its size says. k_online_unexpected if the server reports an error. An unknown change of
+// the list gives E_INVALIDARG, but that and an error of friends_set_entry are forgotten if a good change follows. A state with too much data is
+// passed over. That the user is one of the four is not checked, as in the original.
 // @retail 0x3b7b95
 HRESULT c_client::friends_take_news(s_friends_news *notice, qword size)
 {
@@ -290,7 +290,7 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 			{
 				if (!friends_list_is_valid(list, 0))
 					list->version = 0;   // the next logon takes the whole list from the server
-				task->list = players[task->player].friends;
+				task->list = players[task->player].friends;   // freed when it is stored
 				players[task->player].friends = 0;
 				result = cache_store(friends_file, friends_file_task, task->list, task->list, 1);
 				if (FAILED(result))
@@ -329,13 +329,14 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 		}
 	case k_friends_state_running:
 		// in another session the invitations to the last one do not count any more
-		if (memcmp(&players[task->player].last_session, &players[task->player].session, 8) != 0)
+		if (memcmp(&players[task->player].last_session, &players[task->player].session, k_session_size) != 0)
 		{
 			friends_forget_our_invitations(players[task->player].friends);
 			players[task->player].last_session = players[task->player].session;
 			players[task->player].flags |= k_player_friends_changed;
 		}
-		// no request under way: the next one, if news wait at the server
+		// no request under way: if the first news about the list are through, the title is told; else the next request, if news wait at the
+		// server
 		if (task->requests == 0)
 		{
 			if (!(players[task->player].flags & k_player_news_fetched) && !(network_get_first_notice(task->player) & (NEWS_BIT(k_news_list_0) | NEWS_BIT(k_news_list_1))))
@@ -412,6 +413,7 @@ finish:
 	if (SUCCEEDED(result))
 	{
 ready:
+		// the title is told once for all changes since the last time
 		if ((players[task->player].flags & k_player_friends_changed) && (players[task->player].flags & k_player_news_fetched) && task->state == k_friends_state_running)
 		{
 			players[task->player].flags &= ~k_player_friends_changed;

@@ -174,7 +174,7 @@ void c_cache::sign_blocks(byte *data, dword first, dword last)
 {
 	for (dword i = first; i <= last; i++)
 	{
-		byte digest[20];
+		byte digest[k_sha1_size];
 		XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), data + i * k_block, k_content, 0, 0, digest);
 		memcpy(data + i * k_block + k_content, digest, k_block - k_content);
 	}
@@ -392,12 +392,12 @@ HRESULT c_cache::open_file()
 {
 	HRESULT result = 0;
 	NTSTATUS status;
-	char path[100];
+	char path[k_cache_path_size];
 	IO_STATUS_BLOCK io;
 	HANDLE directory;
 	ANSI_STRING name;
 	OBJECT_ATTRIBUTES attributes;
-	online_print(path, sizeof(path), "\\Device\\Harddisk0\\partition1\\CACHE%.4s\\LocalCache%02d.bin", client->suffix(), kind);
+	online_print(path, sizeof(path), k_cache_path_format, client->suffix(), kind);
 	long again;
 	do
 	{
@@ -410,8 +410,8 @@ HRESULT c_cache::open_file()
 		{
 			if (status == STATUS_OBJECT_PATH_NOT_FOUND)
 			{
-				char folder[100];
-				online_print(folder, sizeof(folder), "\\Device\\Harddisk0\\partition1\\CACHE%.4s\\", client->suffix());
+				char folder[k_cache_path_size];
+				online_print(folder, sizeof(folder), k_cache_folder_format, client->suffix());
 				RtlInitAnsiString(&name, folder);
 				InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
 				status = NtCreateFile(&directory, SYNCHRONIZE | FILE_LIST_DIRECTORY, &attributes, &io, 0, FILE_ATTRIBUTE_NORMAL,
@@ -496,8 +496,9 @@ long c_cache::find_latest(long copy_key, s_query *query)
 }
 
 // Looks for a key in the table, from its start (`from_start` 1) or behind the last find. With `copy_key` the whole key goes to query->key.
-// query->pending says whether the kind has data, which must be read then. If the key is not there the place for a new entry is chosen among
-// those looked at: the first empty one, else the oldest. `entry` and `range` are what was found or chosen. Returns query->found.
+// If it is found query->pending says whether the kind has data, which must be read then. If not, the place for a new entry is chosen among
+// those looked at: the first empty one, else the oldest. `entry` and `range` are what was found or chosen, or 0 if the search began behind
+// the last entry. Returns query->found.
 // @retail 0x3bfe71
 long c_cache::find_key(long copy_key, s_query *query, long from_start)
 {
@@ -566,9 +567,10 @@ HRESULT c_cache::read_part(c_range *part, s_transfer *transfer)
 	return client->file_transfer_start(transfer, k_file_read);
 }
 
-// Puts the next piece of the data into the blocks at `out`, which are `place`. In front of the first piece (first_write) goes the mark, behind
-// the last one the mark and zeros. A piece is the last one if `last` is set and what is left of the range fits into `blocks` blocks. Returns
-// the source behind the copied bytes.
+// Puts the next piece of the data into the blocks at `out`, which are `place`. In front of the first piece (first_write) goes the mark; behind
+// the last one go zeros, and the same mark as the last byte of the range. A piece is the last one if `last` is set, as the only caller has it,
+// and what is left of the range fits into `blocks` blocks. Returns the source behind the copied bytes. As in the original the zeros are counted
+// without the signatures between the blocks: a few bytes in front of the last mark can keep what they had.
 // @retail 0x3c007a
 const byte *c_cache::pack_data(const byte *data, c_range *place, dword blocks, long last, byte *out)
 {
@@ -643,7 +645,7 @@ HRESULT c_cache::read_data(s_query *query, s_transfer *transfer)
 	return client->file_transfer_start(transfer, k_file_read);
 }
 
-// Starts to read what did not fit into the memory of the caller into the buffer.
+// Starts to read what did not fit into the memory of the caller into the buffer: as many bytes as read_size says for the rest.
 // @retail 0x3c02af
 HRESULT c_cache::read_rest(s_query *query, s_transfer *transfer)
 {

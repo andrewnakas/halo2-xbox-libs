@@ -198,8 +198,9 @@ void c_client::title_names_end(s_title_names_task *task)
 	memory_free(task, k_title_names_task_tag);
 }
 
-// Copies the name of a title in a language; `size` is the room in characters. If it is not known the text is empty and the search for it
-// begins. Each question moves the entry one place forward, away from the end. 0, or the error of ask_for_name.
+// Copies the name of a title in a language; `size` is the room in characters, at least 1. If there is no entry for the name yet, the text is
+// empty and the search begins; it is also empty while the search goes on, and when no name was found. Each question moves the entry one
+// place forward, away from the end. 0, or the error of ask_for_name.
 // @retail 0x3b3ed6
 HRESULT c_title_names::get_name(dword title_id, word language, dword size, wchar *out)
 {
@@ -233,8 +234,8 @@ HRESULT c_title_names::get_name(dword title_id, word language, dword size, wchar
 // Run: looks for the missing names in the file, asks the service for texts for the rest, four of one language at a time, and keeps those in the
 // file. k_online_news when a new name has come, else 0: the task never ends by itself, and an error is not returned, it only closes file
 // and request, and the next call begins again. After two failures of the server the names that are still missing become empty texts.
-// As in the original an answer with another status than 200 leads nowhere: the state stays k_title_names_wait_answer, and each further call
-// finds the same answer.
+// As in the original an answer without data or with another status than k_http_ok leads nowhere: the state stays k_title_names_wait_answer,
+// and each further call finds the same answer. Only a request that fails begins anew.
 // @retail 0x3b3f83
 HRESULT c_title_names::run_names_task(s_title_names_task *task)
 {
@@ -340,7 +341,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 			SetEvent(task->event);
 			break;
 		}
-		result = client->web_request_send(k_service_texts, 0, "/msgserver/msgserver.ashx", answer_buffer, &limit, 0, 0, request_buffer, request_size, k_long_timeout, task->event, 1, &request);
+		result = client->web_request_send(k_service_texts, k_texts_method, "/msgserver/msgserver.ashx", answer_buffer, &limit, 0, 0, request_buffer, request_size, k_long_timeout, task->event, 1, &request);
 		if (FAILED(result))
 		{
 			failures++;
@@ -453,8 +454,8 @@ failed:
 	return 0;
 }
 
-// The name of a title, or an empty text as long as it is not known; `size` is the room in characters. Without a task for names nothing is
-// looked for.
+// The name of a title, or an empty text as long as it is not known. `size` is the room in characters, at least 1. Without a task for names
+// nothing is looked for. 0, or the error of get_name.
 // @retail 0x3b45fc
 HRESULT c_client::title_name_get(dword title_id, word language, dword size, wchar *out)
 {

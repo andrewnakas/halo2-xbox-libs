@@ -41,19 +41,19 @@ long __stdcall asn1_write_tag(s_encoder *encoder, dword tag)
 			switch (bytes)
 			{
 			case 6:
-				*encoder->at = (byte)((number >> 28) | 0x80);
+				*encoder->at = (byte)((number >> 28) | k_tag_byte_more);
 				encoder->at++;
 			case 5:
-				*encoder->at = (byte)((number >> 21) | 0x80);
+				*encoder->at = (byte)((number >> 21) | k_tag_byte_more);
 				encoder->at++;
 			case 4:
-				*encoder->at = (byte)((number >> 14) | 0x80);
+				*encoder->at = (byte)((number >> 14) | k_tag_byte_more);
 				encoder->at++;
 			case 3:
-				*encoder->at = (byte)((number >> 7) | 0x80);
+				*encoder->at = (byte)((number >> 7) | k_tag_byte_more);
 				encoder->at++;
 			case 2:
-				*encoder->at = (byte)(number & 0x7f);
+				*encoder->at = (byte)(number & k_tag_byte_part);
 				encoder->at++;
 			}
 		}

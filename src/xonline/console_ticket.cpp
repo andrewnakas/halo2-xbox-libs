@@ -78,7 +78,7 @@ long c_client::ticket_key_decipher(byte *block, byte *digest)
 {
 	byte key[k_triple_des_key];
 	byte table[k_triple_des_table];
-	byte own_digest[20];
+	byte own_digest[k_sha1_size];
 
 	{
 		const byte *secret = XboxHDKey;
@@ -103,11 +103,47 @@ long c_client::ticket_key_decipher(byte *block, byte *digest)
 	return memcmp(own_digest, digest, sizeof(own_digest)) == 0;
 }
 
+// Decides about a saved ticket whose key fits, as judge_saved_ticket in services_ticket.cpp does: with `file_only` it is taken, unless more than
+// half of its life is over; else it is only kept to stand in for a new one, if it is that old. `was_read`: it was read from the disk, not found
+// in memory; then the file is saved later, as it has a new latest entry. A macro, since here a function gives other code.
+#define JUDGE_SAVED_TICKET(was_read) \
+	s_ticket *ticket = task->ticket; \
+	if (TICKET_IS_OLD(ticket, now)) \
+	{ \
+		if (task->file_only) \
+		{ \
+			task->state = k_ticket_not_saved; \
+			again = 1; \
+		} \
+		else \
+		{ \
+			task->ticket = 0; \
+			task->old_ticket = ticket; \
+			current->ticket_cache = k_saved_not_wanted; \
+			task->state = k_ticket_ask; \
+			again = 1; \
+		} \
+	} \
+	else if (task->file_only) \
+	{ \
+		current->ticket_cache = k_saved_used; \
+		task->from_file = 1; \
+		task->result = k_online_done; \
+		if (was_read) \
+			ticket_file_dirty = 1; \
+	} \
+	else \
+	{ \
+		current->ticket_cache = k_saved_not_wanted; \
+		task->state = k_ticket_ask; \
+		again = 1; \
+	}
+
 // Lets the task do its next step: the search in the file, the requests, or saving what they have brought. With `file_only` only a saved ticket
 // will do, and only as long as not more than half of its life is over; if there is none the result is k_logon_not_saved. Without it the file
 // is searched as well, but a ticket from it is only kept as `old_ticket` if it is past half of its life; a newer one is thrown away, as in the
 // original. Then the servers are asked for one user after the other and at last for the console, and the new ticket goes into the file if
-// that is open; an error there does not count. If the servers fail, old_ticket stands in, unless the logon has to have new tickets.
+// that is open; an error there does not count. If the task fails, old_ticket stands in, unless the logon has to have new tickets.
 // Returns 0 while it runs, then k_online_done or the error of the request that failed; k_logon_console_failed stands for
 // k_logon_ticket_failed if it was the one for the console.
 // @retail 0x3a23e4
@@ -161,37 +197,9 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 					task->state = FAILED(cache_read(ticket_file, ticket_file_task, &task->query)) ? k_ticket_not_saved : k_ticket_read_file;
 					again = 1;
 				}
-				else if (ticket_key_decipher(task->ticket->key, task->ticket->digest))     // the same in k_ticket_read_file
+				else if (ticket_key_decipher(task->ticket->key, task->ticket->digest))
 				{
-					s_ticket *ticket = task->ticket;
-					if (TICKET_IS_OLD(ticket, now))
-					{
-						if (task->file_only)
-						{
-							task->state = k_ticket_not_saved;
-							again = 1;
-						}
-						else
-						{
-							task->ticket = 0;
-							task->old_ticket = ticket;
-							current->ticket_cache = k_saved_not_wanted;
-							task->state = k_ticket_ask;
-							again = 1;
-						}
-					}
-					else if (task->file_only)
-					{
-						current->ticket_cache = k_saved_used;
-						task->from_file = 1;
-						task->result = k_online_done;
-					}
-					else
-					{
-						current->ticket_cache = k_saved_not_wanted;
-						task->state = k_ticket_ask;
-						again = 1;
-					}
+					JUDGE_SAVED_TICKET(0);
 				}
 				else
 				{
@@ -213,36 +221,7 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 				if (ticket_key_decipher(task->ticket->key, task->ticket->digest))
 				{
 					get_system_time_3303f3(&now);
-					s_ticket *ticket = task->ticket;
-					if (TICKET_IS_OLD(ticket, now))
-					{
-						if (task->file_only)
-						{
-							task->state = k_ticket_not_saved;
-							again = 1;
-						}
-						else
-						{
-							task->ticket = 0;
-							task->old_ticket = ticket;
-							current->ticket_cache = k_saved_not_wanted;
-							task->state = k_ticket_ask;
-							again = 1;
-						}
-					}
-					else if (task->file_only)
-					{
-						current->ticket_cache = k_saved_used;
-						task->from_file = 1;
-						task->result = k_online_done;
-						ticket_file_dirty = 1;
-					}
-					else
-					{
-						current->ticket_cache = k_saved_not_wanted;
-						task->state = k_ticket_ask;
-						again = 1;
-					}
+					JUDGE_SAVED_TICKET(1);
 				}
 				else
 				{
@@ -298,7 +277,7 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 					task_close(task->request);
 					task->request = 0;
 					task->user++;
-					// each request takes over the ticket of the one before it
+					// each request takes over the ticket of the one before it; after the last user it is the turn of the console, below
 					if (task->user < user_count)
 					{
 						result = ticket_request_start(0, task->ticket, user_list[task->user], task->event, &task->request);
@@ -395,7 +374,7 @@ HRESULT c_client::console_ticket_start(const s_machine *machine, dword file_only
 	task_init(task);
 	task->result = 0;
 	task->event = event;
-	task->state = k_ticket_requests;
+	task->state = k_ticket_requests;                    // replaced below, as in the original
 	task->run = &c_client::console_ticket_continue;
 	task->cleanup = &c_client::console_ticket_free;
 	task->file_only = file_only;

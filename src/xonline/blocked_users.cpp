@@ -10,6 +10,41 @@
 
 #define k_block_change_tag 0x8035              // tag of the memory blocks
 
+// Notes that a user is to be blocked (`block` 1) or unblocked (0), for the task that has the file, and tells the server with `message`.
+__forceinline HRESULT change_blocked(c_client *client, long player, const s_user_id &who, dword message, long block)
+{
+	s_friends_message *body = 0;
+	if (client->blocked_task == 0)
+		return k_friends_not_started;
+	if (who.id == client->online_users[player].id)
+		return k_friends_own_name;
+	HRESULT result = client->friends_new_message(message, k_request_one_target, &body);
+	if (FAILED(result))
+		return result;
+	body->user_id = client->players[player].user_id;
+	body->target = who.id;
+	s_block_change *change;
+	if (client->players[player].changes == 0)
+	{
+		change = client->players[player].changes = (s_block_change *)client->memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
+		if (change == 0)
+			return E_OUTOFMEMORY;
+	}
+	else
+	{
+		s_block_change *last = client->players[player].changes;
+		while (last->next != 0)
+			last = last->next;
+		change = last->next = (s_block_change *)client->memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
+		if (change == 0)
+			return E_OUTOFMEMORY;
+	}
+	change->block = block;
+	change->id = who.id;
+	SetEvent(client->blocked_task->event);
+	return client->friends_send_message(body, k_request_one_target, k_answer_room, client->blocked_task, k_presence_server, 0);
+}
+
 // Blocks a user: notes the change for the task that has the file, and tells the server. The change stays noted even if the message cannot be
 // sent. k_friends_not_started without that task, k_friends_own_name if `who` is the player, else an error of memory or of the sending. If
 // there is no memory for the note the message is not freed, as in the original.
@@ -18,36 +53,7 @@ HRESULT c_client::blocked_block_user(long player, s_user_id who)
 {
 	if (this == 0)
 		return k_online_not_started;
-	s_friends_message *body = 0;
-	if (blocked_task == 0)
-		return k_friends_not_started;
-	if (who.id == online_users[player].id)
-		return k_friends_own_name;
-	HRESULT result = friends_new_message(k_presence_block, k_request_one_target, &body);
-	if (FAILED(result))
-		return result;
-	body->user_id = players[player].user_id;
-	body->target = who.id;
-	s_block_change *change;
-	if (players[player].changes == 0)
-	{
-		change = players[player].changes = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
-		if (change == 0)
-			return E_OUTOFMEMORY;
-	}
-	else
-	{
-		s_block_change *last = players[player].changes;
-		while (last->next != 0)
-			last = last->next;
-		change = last->next = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
-		if (change == 0)
-			return E_OUTOFMEMORY;
-	}
-	change->block = 1;
-	change->id = who.id;
-	SetEvent(blocked_task->event);
-	return friends_send_message(body, k_request_one_target, k_answer_room, blocked_task, k_presence_server, 0);
+	return change_blocked(this, player, who, k_presence_block, 1);
 }
 
 // Unblocks a user: notes the change for the task that has the file, and tells the server. The same results as those of blocked_block_user.
@@ -56,36 +62,7 @@ HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
 {
 	if (this == 0)
 		return k_online_not_started;
-	s_friends_message *body = 0;
-	if (blocked_task == 0)
-		return k_friends_not_started;
-	if (who.id == online_users[player].id)
-		return k_friends_own_name;
-	HRESULT result = friends_new_message(k_presence_unblock, k_request_one_target, &body);
-	if (FAILED(result))
-		return result;
-	body->user_id = players[player].user_id;
-	body->target = who.id;
-	s_block_change *change;
-	if (players[player].changes == 0)
-	{
-		change = players[player].changes = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
-		if (change == 0)
-			return E_OUTOFMEMORY;
-	}
-	else
-	{
-		s_block_change *last = players[player].changes;
-		while (last->next != 0)
-			last = last->next;
-		change = last->next = (s_block_change *)memory_allocate_cleared(sizeof(s_block_change), k_block_change_tag);
-		if (change == 0)
-			return E_OUTOFMEMORY;
-	}
-	change->block = 0;
-	change->id = who.id;
-	SetEvent(blocked_task->event);
-	return friends_send_message(body, k_request_one_target, k_answer_room, blocked_task, k_presence_server, 0);
+	return change_blocked(this, player, who, k_presence_unblock, 0);
 }
 
 // Reads the blocked users of a player from the file and copies them for the title: the run of the task that blocked_get_start has made. If
@@ -172,8 +149,8 @@ clean_up:
 }
 
 // Brings the noted changes of the blocked users into the file, one player after the other: the run of the task that blocked_start has made. The
-// states follow in the order idle, open, find, found, saved, then find again for the next player, or close and idle. k_online_idle if there
-// is nothing to do and no message to the server is under way, else 0. Errors of the server are not reported. An error of the file is returned
+// states follow in the order idle, open, find, found, saved, then find again for the next player, or close and idle. k_online_idle in the state
+// idle as long as no message to the server is under way, else 0. Errors of the server are not reported. An error of the file is returned
 // and ends the work of the task for good; from then on the result is k_online_idle.
 // @retail 0x3b5fd4
 HRESULT c_client::blocked_keeper_run(s_friends_task *task)
@@ -187,7 +164,7 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 		result = task_continue(blocked_file_task);
 		if (result != k_online_done)
 			goto finish;
-		for (i = 0; i < 4; i++)
+		for (i = 0; i < k_most_users; i++)
 			if (players[i].changes != 0)
 			{
 				task->player = i;
@@ -207,14 +184,14 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 		task->state = k_friends_state_idle;
 		break;
 	case k_friends_state_idle:
-		for (i = 0; i < 4; i++)
+		for (i = 0; i < k_most_users; i++)
 			if (players[i].changes != 0)
 			{
 				task->state = k_friends_state_open;
 				task->player = i;
 				break;
 			}
-		if (i >= 4)
+		if (i >= k_most_users)
 			break;
 	case k_friends_state_open:
 		result = blocked_file_open(task);

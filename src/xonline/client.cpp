@@ -18,7 +18,7 @@ extern "C"
 #define k_heap_size                      0x20000     // bytes: the most for the library's own heap, if the title gives no size
 #define k_heap_start_size                0x1000      // what it has at once
 #define k_factory_serial_number          0x100       // XC_FACTORY_SERIAL_NUMBER
-#define k_machine_and_country            (sizeof(s_machine) + 4)     // bytes: machine, and country behind it
+
 #define k_sockets_version                0x200       // for WSAStartup
 #define k_sockets_description_size       0x190       // bytes of what it tells about the sockets, the WSADATA of Win32
 
@@ -31,7 +31,8 @@ void __stdcall WSACleanup();
 long __stdcall open_settings_disk();
 void __stdcall close_settings_disk(long);
 
-// Gives the number of the console's account, in two halves; 0 before the console has one.
+// Gives the number of the console's account: out[0] is the low half, out[1] the high one, both 0 before the console has an account. Returns 0,
+// or k_online_not_started without a client.
 // @retail 0x3a08e5
 HRESULT c_client::console_get_id(dword *out)
 {
@@ -92,8 +93,8 @@ HRESULT c_client::client_start(dword *heap_size)
 }
 
 // Ends the tasks of all cache files and closes the files, before the library ends or another program starts. Waits for the disk; a file that
-// still counts as busy is saved first. Errors are not reported, and the pointers to the closed tasks stay. True if there was no task, at
-// work or not, for the files with friends, blocked users, names of titles or new content; nobody looks at that.
+// still counts as busy is saved first, as far as that works. Errors are not reported, and the pointers to the closed tasks stay. True if
+// there was no task, at work or not, for the files with friends, blocked users, names of titles or new content; nobody looks at that.
 // @retail 0x3a0a96
 long c_client::client_flush_files()
 {
@@ -187,8 +188,8 @@ void c_client::client_stop()
 	network_set_client(0);
 }
 
-// Starts the sockets and makes the client. Each further call starts the sockets once more and counts one more user of the same client; each
-// call needs an XOnlineCleanup of its own. Every call makes all news about messages count as new again (events_init). `heap_size` as in
+// Starts the sockets and makes the client. Each further call starts the sockets once more and counts one more user of the same client. Every
+// call that succeeds needs an XOnlineCleanup of its own, and makes all news about messages count as new again (events_init). `heap_size` as in
 // client_start, whose error comes back if it fails; or E_OUTOFMEMORY, or the error of the sockets. A call that fails leaves nothing behind.
 // @retail 0x3a0c39
 HRESULT __stdcall XOnlineStartup(dword *heap_size)
@@ -297,7 +298,8 @@ HRESULT c_client::logon_change_get_results(s_logon_task *task, long *results)
 	return task->result;
 }
 
-// The four places of the users who are logged on; 0 if there is no logon that stands.
+// The four places of the users who are logged on; 0 as long as no logon has come to its end. They stay when the connection is lost, until the
+// task of the logon is closed.
 // @retail 0x3a0f6c
 s_user *c_client::logon_get_users()
 {
@@ -310,13 +312,13 @@ s_user *c_client::logon_get_users()
 // @retail 0x3a0f7a
 long c_client::logon_find_user(qword id)
 {
-	for (dword i = 0; i < 4; i++)
+	for (dword i = 0; i < k_most_users; i++)
 		if (online_users[i].id == id && !(online_users[i].flags & k_guest_number))
 			return i;
 	return -1;
 }
 
-// True if a logon stands and its users are known.
+// True if a logon has come to its end, so that its users are known; also if its connection is lost since.
 // @retail 0x3a0fa8
 long c_client::logon_is_complete()
 {
@@ -401,53 +403,37 @@ HRESULT c_client::logon_save(s_logon_record *record)
 	return result;
 }
 
+// closes a cache file, after the task that has opened it. A macro, since with a function the compiler makes other code
+#define CLOSE_CACHE_FILE(task, file, state) \
+	if (task != 0) \
+	{ \
+		task_close(task); \
+		task = 0; \
+	} \
+	if (file != 0) \
+	{ \
+		cache_close(file); \
+		file = 0; \
+	} \
+	state = k_cache_none;
+
 // Closes the file that says which user was logged on when. It is not used any more then.
 // @retail 0x3a10f7
 void c_client::account_file_close()
 {
-	if (account_file_task != 0)
-	{
-		task_close(account_file_task);
-		account_file_task = 0;
-	}
-	if (account_file != 0)
-	{
-		cache_close(account_file);
-		account_file = 0;
-	}
-	account_file_state = k_cache_none;
+	CLOSE_CACHE_FILE(account_file_task, account_file, account_file_state);
 }
 
 // Closes the file with the tickets for users and console. It is not used any more then.
 // @retail 0x3a1134
 void c_client::ticket_file_close()
 {
-	if (ticket_file_task != 0)
-	{
-		task_close(ticket_file_task);
-		ticket_file_task = 0;
-	}
-	if (ticket_file != 0)
-	{
-		cache_close(ticket_file);
-		ticket_file = 0;
-	}
-	ticket_file_state = k_cache_none;
+	CLOSE_CACHE_FILE(ticket_file_task, ticket_file, ticket_file_state);
 }
 
 // Closes the file with the tickets of the services. It is not used any more then.
 // @retail 0x3a1171
 void c_client::services_file_close()
 {
-	if (services_file_task != 0)
-	{
-		task_close(services_file_task);
-		services_file_task = 0;
-	}
-	if (services_file != 0)
-	{
-		cache_close(services_file);
-		services_file = 0;
-	}
-	services_file_state = k_cache_none;
+	CLOSE_CACHE_FILE(services_file_task, services_file, services_file_state);
 }

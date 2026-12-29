@@ -6,9 +6,10 @@
 // cache.xcd in its folder keeps the front of the cabinet and how far the installation has come; another attempt then asks only for the rest.
 // The package is the task that the download runs before the request, for each full buffer, and at the end:
 //   before   0 waits for the servers, 1 is there a cache file? If so 2, 15, 5, 7: goes on where it ended. If not 6: is the package installed
-//            already? If not, 1 once more, then 3 deletes the old folder, 4 makes the cache file, 7
-//   blocks   8 front of the cabinet into the cache file, 15 its list of files, 9 signature (plain ones); then for each file 10, 11, 14, 12
-//            and for each folder of the cabinet 13
+//            already? If so 7, and then the end. If not, 1 once more, then 3 deletes the old folder (not that of a plain one), 4 makes the
+//            cache file, 7
+//   blocks   8 front of the cabinet into the cache file, 15 its list of files, 9 signature (plain ones); then for each file 10 and 11, 14 if
+//            its folder is missing, and 12 and 10 for each block; 13 when another folder of the cabinet begins
 //   end      16, 18, 17
 // A step returns 0 if it wants to be called again, k_online_done if the download has to go on (with more bytes, or with the request), or an
 // error, which ends the installation. State 7 can also return k_request_not_needed: then the download sends no request, and only the end
@@ -26,6 +27,7 @@ extern "C"
 #define k_http_partial 206
 #define k_http_range_not_satisfiable 416
 #define k_cabinet_flags 7                  // the bits of s_cabinet.flags that are looked at; the lower two are for one of several cabinets
+#define k_server_no_package 1              // s_request.server_result: the server does not know the package
 #define k_block_head_size 8                // s_package.checksum, packed_size, unpacked_size
 #define k_key_length_most 0x4000           // of a public key, as XcPKGetKeyLen gives it
 
@@ -78,7 +80,7 @@ HRESULT c_client::package_check_head(const s_cabinet *head)
 HRESULT c_client::package_check_signature(const s_package *package, const byte *head, const byte *signature)
 {
 	byte context[0x74];
-	byte digest[20];
+	byte digest[k_sha1_size];
 	const void *key = package->public_key;
 	dword size = k_signed_head_size;
 	XcSHAInit_2d6f90(context);
@@ -109,7 +111,7 @@ HRESULT c_client::package_take_servers(s_install *task)
 			if (SUCCEEDED(result))
 				result = k_e_service_error;
 		}
-		else if (request->server_result == 1)
+		else if (request->server_result == k_server_no_package)
 			result = k_e_not_found;
 		else
 			result = package_read_server_list(task, data, size);
@@ -353,23 +355,25 @@ HRESULT c_client::package_wait_signature(s_install *task)
 	return result;
 }
 
-// State 10: takes the next entry of the list of files if there is none, then unpacks the next block of the cabinet, unless there are bytes
-// of the last one left for a new file; state 12 writes them. A new file is first opened by state 11. At the end of a folder its hash is
-// checked, and state 13 notes that the next one begins. The first folder has the file with the content signatures: behind it they are
-// installed, so that the system can check the other files. k_online_done if a block is not complete in the buffer, and at the end of the
-// package. As in the original a block that is not packed goes to the front of `output`, not behind the bytes that are left of the block
-// before, as an unpacked one does; those are overwritten, and their number is added all the same.
+// State 10: makes the next bytes of a file ready in `output`, and state 12 writes them. If the last file is complete it first takes the next
+// entry of the list of files; a new file is opened by state 11, which comes back to here. Then it unpacks the next block of the cabinet,
+// unless bytes of the last one are left that belong to the new file.
+// At the end of a folder of the cabinet its hash is checked, and state 13 notes that the next one begins. The first folder has the file with
+// the content signatures: behind it they are installed, so that the system can check the other files.
+// k_online_done if a block is not complete in the buffer, and at the end of the package.
+// State 12 may leave less than a sector for the block that follows. What LZX unpacks goes behind these bytes. As in the original a block that is
+// not packed goes to the front of `output` and overwrites them, and their number is added all the same.
 // @retail 0x3b17f6
 HRESULT c_client::package_unpack(s_install *task)
 {
 	HRESULT result = 0;
 	s_package *package = &task->package;
 	dword size;
-	dword folder;
+	dword folder;                    // also takes the number of the entry, which nobody needs, and at the end the size of the window
 	const byte *data;
 	char path[0x104];
 
-	// the next file
+	// the next file; without one the package is complete
 	if (package->entry == 0)
 	{
 		result = cabinet_files_next(&package->files, &folder, &package->entry, &package->entry_name, &package->entry_name_length);
@@ -411,7 +415,8 @@ HRESULT c_client::package_unpack(s_install *task)
 			package->state = k_package_state_open_file;
 		}
 
-		// it is the first one of another folder of the cabinet
+		// It is the first one of another folder of the cabinet: the end of the old one, with the signatures if that was the first, then
+		// the beginning of the new one
 		folder = package->entry->folder;
 		if (folder != package->folder)
 		{
@@ -556,8 +561,8 @@ HRESULT c_client::package_wait_servers(s_install *task)
 	return result;
 }
 
-// State 7: waits for the other task, if there is one, then goes on with the next state. Returns k_online_done, so that the request is sent, or
-// k_request_not_needed if nothing is left to do.
+// State 7: waits for wait_task, if there is one, then goes on with next_state. Returns k_online_done, so that the request is sent, or
+// k_request_not_needed if the package is installed already: then only the last states follow. 0 while it waits, or the error of the task.
 // @retail 0x3b1c78
 HRESULT c_client::package_wait(s_install *task)
 {

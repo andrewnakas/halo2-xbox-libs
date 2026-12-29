@@ -34,15 +34,9 @@
 		return 0; \
 	return 1;
 
-// the body of a reader of a list that has a tag of its own; `call` reads the value of the new `*entry` out of `body`
-#define READ_LIST(own_tag, entry_type, call) \
-	s_decoder *outer, *body; \
-	byte *outer_end, *body_end; \
+// reads the entries of a list up to its end into `*value`; `call` reads the value of the new `*entry` out of `body`. `next` is not looked at
+#define READ_ENTRIES(entry_type, call) \
 	dword next; \
-	if (!asn1_open_structure(from, tag ? tag : own_tag, &outer, &outer_end)) \
-		return 0; \
-	if (!asn1_open_structure(outer, k_tag_sequence, &body, &body_end)) \
-		return 0; \
 	entry_type **entry = value; \
 	while (asn1_has_more(body, body_end)) \
 	{ \
@@ -55,7 +49,17 @@
 			return 0; \
 		entry = &(*entry)->next; \
 	} \
-	*entry = 0; \
+	*entry = 0;
+
+// the body of a reader of a list that has a tag of its own around the one of the list; `call` as above
+#define READ_LIST(own_tag, entry_type, call) \
+	s_decoder *outer, *body; \
+	byte *outer_end, *body_end; \
+	if (!asn1_open_structure(from, tag ? tag : own_tag, &outer, &outer_end)) \
+		return 0; \
+	if (!asn1_open_structure(outer, k_tag_sequence, &body, &body_end)) \
+		return 0; \
+	READ_ENTRIES(entry_type, call) \
 	if (!asn1_close_structure(outer, body, body_end)) \
 		return 0; \
 	if (!asn1_close_structure(from, outer, outer_end)) \
@@ -116,22 +120,9 @@ static long __stdcall kerberos_read_typed_bytes_list(s_decoder *from, dword tag,
 {
 	s_decoder *body;
 	byte *body_end;
-	dword next;
 	if (!asn1_open_structure(from, tag ? tag : k_tag_sequence, &body, &body_end))
 		return 0;
-	s_typed_bytes_list **entry = value;
-	while (asn1_has_more(body, body_end))
-	{
-		if (!asn1_peek_tag(body, &next))
-			return 0;
-		*entry = (s_typed_bytes_list *)asn1_allocate(body, sizeof(s_typed_bytes_list));
-		if (*entry == 0)
-			return 0;
-		if (!kerberos_read_typed_bytes(body, 0, &(*entry)->value))
-			return 0;
-		entry = &(*entry)->next;
-	}
-	*entry = 0;
+	READ_ENTRIES(s_typed_bytes_list, kerberos_read_typed_bytes(body, 0, &(*entry)->value));
 	if (!asn1_close_structure(from, body, body_end))
 		return 0;
 	return 1;
@@ -143,22 +134,9 @@ static long __stdcall kerberos_read_typed_time_list(s_decoder *from, dword tag, 
 {
 	s_decoder *body;
 	byte *body_end;
-	dword next;
 	if (!asn1_open_structure(from, tag ? tag : k_tag_sequence, &body, &body_end))
 		return 0;
-	s_typed_time_list **entry = value;
-	while (asn1_has_more(body, body_end))
-	{
-		if (!asn1_peek_tag(body, &next))
-			return 0;
-		*entry = (s_typed_time_list *)asn1_allocate(body, sizeof(s_typed_time_list));
-		if (*entry == 0)
-			return 0;
-		if (!kerberos_read_typed_time(body, 0, &(*entry)->value))
-			return 0;
-		entry = &(*entry)->next;
-	}
-	*entry = 0;
+	READ_ENTRIES(s_typed_time_list, kerberos_read_typed_time(body, 0, &(*entry)->value));
 	if (!asn1_close_structure(from, body, body_end))
 		return 0;
 	return 1;

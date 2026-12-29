@@ -93,8 +93,8 @@ long __stdcall online_teams_request_method(long type)
 	return k_method_other;
 }
 
-// Run of all requests but the one that makes a team: at the end the result is the one in the answer, k_online_done if that is 0. The error of
-// the request if it failed.
+// Run of all requests but the one that makes a team. 0 while it waits; at the end the result in the answer, k_online_done if that is 0, or
+// the error of the request if it failed.
 // @retail 0x3ae672
 HRESULT c_client::teams_request_step(s_service_task *task)
 {
@@ -138,7 +138,7 @@ void c_client::teams_create_close(s_team_create *task)
 
 // Run: waits for the check of the four texts, then for the request that makes the team. 0 while it waits, k_online_done when the team is
 // made. The first refused text gives the error for that text; else the error of the check, of the request or in the answer. If the texts
-// could not be checked (k_texts_not_checked) the team is made all the same.
+// could not be checked (k_texts_not_checked) the request goes out all the same.
 // @retail 0x3ae6fa
 HRESULT c_client::teams_create_step(s_team_create *task)
 {
@@ -326,6 +326,30 @@ done:
 	return result;
 }
 
+// Sets up the new `task` of a request for teams_request_step, and makes its `body` of `size` bytes with the address of the console in it. Goes
+// to `done` with E_OUTOFMEMORY if one of the two is 0, and with E_FAIL without a connection to the service.
+#define PREPARE_REQUEST(task, body, task_tag, size) \
+	if (task == 0) \
+		goto no_memory; \
+	service_task_init(task, &g_online_teams_service, event); \
+	task->run = &c_client::teams_request_step; \
+	task->close = &c_client::teams_request_free_body; \
+	task->tag = task_tag; \
+	task->body_size = size; \
+	body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body); \
+	task->body = body; \
+	if (body == 0) \
+	{ \
+no_memory: \
+		result = E_OUTOFMEMORY; \
+		goto done; \
+	} \
+	if (network_poll_logon(body->online_id, 0) != k_gateway_on) \
+	{ \
+		result = E_FAIL; \
+		goto done; \
+	}
+
 // Starts to delete a team. What is known about the teams of the user is old then. E_FAIL without a connection to the service, E_OUTOFMEMORY, or
 // the error of logon_check_user.
 // @retail 0x3aefe2
@@ -339,26 +363,7 @@ HRESULT c_client::teams_delete_start(long user, s_user_id team, void *event, s_s
 		s_user *users = logon_get_users();
 		s_team_body *body;
 		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), k_tag_delete);
-		if (task == 0)
-			goto no_memory;
-		service_task_init(task, &g_online_teams_service, event);
-		task->run = &c_client::teams_request_step;
-		task->close = &c_client::teams_request_free_body;
-		task->tag = k_tag_delete;
-		task->body_size = BODY_UP_TO(member);
-		body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
-		task->body = body;
-		if (body == 0)
-		{
-no_memory:
-			result = E_OUTOFMEMORY;
-			goto done;
-		}
-		if (network_poll_logon(body->online_id, 0) != k_gateway_on)
-		{
-			result = E_FAIL;
-			goto done;
-		}
+		PREPARE_REQUEST(task, body, k_tag_delete, BODY_UP_TO(member));
 		body->type = k_team_delete;
 		body->size = SIZE_UP_TO(member);
 		body->user = user;
@@ -389,26 +394,7 @@ HRESULT c_client::teams_set_member_start(long user, s_user_id team, s_user_id me
 		s_user *users = logon_get_users();
 		s_team_body *body;
 		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), k_tag_set_member);
-		if (task == 0)
-			goto no_memory;
-		service_task_init(task, &g_online_teams_service, event);
-		task->run = &c_client::teams_request_step;
-		task->close = &c_client::teams_request_free_body;
-		task->tag = k_tag_set_member;
-		task->body_size = properties->length + BODY_UP_TO(member_data);
-		body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
-		task->body = body;
-		if (body == 0)
-		{
-no_memory:
-			result = E_OUTOFMEMORY;
-			goto done;
-		}
-		if (network_poll_logon(body->online_id, 0) != k_gateway_on)
-		{
-			result = E_FAIL;
-			goto done;
-		}
+		PREPARE_REQUEST(task, body, k_tag_set_member, properties->length + BODY_UP_TO(member_data));
 		body->type = k_team_set_member;
 		body->size = SIZE_UP_TO(member_data);
 		body->user = user;
@@ -447,26 +433,7 @@ HRESULT c_client::teams_remove_member_start(long user, s_user_id team, s_user_id
 		s_user *users = logon_get_users();
 		s_team_body *body;
 		s_short_task *task = (s_short_task *)memory_allocate_cleared(sizeof(s_short_task), k_tag_remove_member);
-		if (task == 0)
-			goto no_memory;
-		service_task_init(task, &g_online_teams_service, event);
-		task->run = &c_client::teams_request_step;
-		task->close = &c_client::teams_request_free_body;
-		task->tag = k_tag_remove_member;
-		task->body_size = BODY_UP_TO(privileges);
-		body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
-		task->body = body;
-		if (body == 0)
-		{
-no_memory:
-			result = E_OUTOFMEMORY;
-			goto done;
-		}
-		if (network_poll_logon(body->online_id, 0) != k_gateway_on)
-		{
-			result = E_FAIL;
-			goto done;
-		}
+		PREPARE_REQUEST(task, body, k_tag_remove_member, BODY_UP_TO(privileges));
 		body->type = k_team_remove_member;
 		body->size = SIZE_UP_TO(privileges);
 		body->user = user;
@@ -477,7 +444,7 @@ no_memory:
 		service_task_set_method(task, online_teams_request_method(body->type));
 		task->reply = (s_team_reply *)task->reply_data;
 		task->reply_size = sizeof(task->reply_data);
-		for (dword i = 0; i < 4; i++)
+		for (dword i = 0; i < k_most_users; i++)
 		{
 			if (online_users[i].id == member.id && !((online_users[i].flags ^ member.flags) & k_guest_number))
 			{
@@ -532,8 +499,8 @@ no_memory:
 		body->id = users[user].id;
 		body->title_id = team_title.get(title_id);
 		body->field_2c = 1;
-		qword *of_whom = &body->owner;
-		*of_whom = owner.id;
+		qword *owner_id = &body->owner;     // a pointer only for the compiler
+		*owner_id = owner.id;
 		service_task_set_method(task, online_teams_request_method(body->type));
 		task->reply = &task->reply_data;
 		task->reply_size = sizeof(task->reply_data);
@@ -558,26 +525,7 @@ HRESULT c_client::teams_list_members_start(long user, s_user_id team, dword flag
 		s_user *users = logon_get_users();
 		s_team_body *body;
 		s_member_list *task = (s_member_list *)memory_allocate_cleared(sizeof(s_member_list), k_tag_list_members);
-		if (task == 0)
-			goto no_memory;
-		service_task_init(task, &g_online_teams_service, event);
-		task->run = &c_client::teams_request_step;
-		task->close = &c_client::teams_request_free_body;
-		task->tag = k_tag_list_members;
-		task->body_size = BODY_UP_TO(list_flags) + sizeof(dword);
-		body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
-		task->body = body;
-		if (body == 0)
-		{
-no_memory:
-			result = E_OUTOFMEMORY;
-			goto done;
-		}
-		if (network_poll_logon(body->online_id, 0) != k_gateway_on)
-		{
-			result = E_FAIL;
-			goto done;
-		}
+		PREPARE_REQUEST(task, body, k_tag_list_members, BODY_UP_TO(list_flags) + sizeof(dword));
 		body->team = team.id;
 		body->type = k_team_members;
 		body->size = SIZE_UP_TO(list_flags) + sizeof(dword);

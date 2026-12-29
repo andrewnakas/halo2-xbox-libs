@@ -10,7 +10,8 @@
 
 #define k_limited_folders 20               // the most folders of k_facility_limited
 #define k_http_head_room 500               // bytes, for the head of a request or an answer
-#define k_check_timeout 10000              // ms, for the check of a signature
+#define k_check_method 1                   // of k_service_signatures: checks a signature
+#define k_check_timeout 10000              // ms, for this check
 #define k_check_reply_size 0x817d          // bytes; larger than s_package.check_reply (0x8090): a long answer would run over what follows
 
 // tags of the memory blocks
@@ -78,16 +79,8 @@ void c_client::storage_download_close(s_install *task)
 // @retail 0x3c6b10
 void c_client::storage_file_request_close(s_file_request *task)
 {
-	if (task->name_task != 0)
-	{
-		task_close(task->name_task);
-		task->name_task = 0;
-	}
-	if (task->teams_task != 0)
-	{
-		task_close(task->teams_task);
-		task->teams_task = 0;
-	}
+	close_task(this, (void **)&task->name_task);
+	close_task(this, &task->teams_task);
 }
 
 // Callback when the head of the answer is read: the file must be one block of memory, else the request ends with k_storage_wrong_packing.
@@ -231,6 +224,7 @@ bad_name:
 		const char *url = "/stfd/readfile.ashx";
 		file_request->url = url;
 		file_request->size = length;
+		// as in the original only what is left, though storage_file_request_run takes the size of the name off once more
 		file_request->space = space;
 		task->file_request = file_request;
 
@@ -392,7 +386,7 @@ HRESULT c_client::package_check_plain_head(s_install *task, const byte *data)
 		XcSHAFinal_2d6f84(&sha, check->digest);
 		memcpy(check->signature, data + k_signature_offset, sizeof(check->signature));
 	}
-	result = web_request_init(k_service_signatures, 1, "/xsig/VerifySignature.ashx", task->package.check_reply, k_check_reply_size, 0, 0, (const byte *)&task->package.check, sizeof(task->package.check), k_check_timeout, task->event, &task->request, 0, 0);
+	result = web_request_init(k_service_signatures, k_check_method, "/xsig/VerifySignature.ashx", task->package.check_reply, k_check_reply_size, 0, 0, (const byte *)&task->package.check, sizeof(task->package.check), k_check_timeout, task->event, &task->request, 0, 0);
 	if (FAILED(result))
 		goto done;
 	result = package_check_head(&(task->package.head = *(const s_cabinet *)data));

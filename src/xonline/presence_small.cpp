@@ -3,7 +3,6 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-
 // s_service_task.state of the three requests of the list
 #define k_peer_task_start              0          // the request goes out at the next step
 #define k_peer_task_idle               3

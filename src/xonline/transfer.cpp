@@ -38,31 +38,32 @@ long __stdcall WSAGetOverlappedResult(long socket, s_overlapped *, dword *done, 
 long __stdcall WSARecv(long socket, s_buffer *, dword count, dword *done, dword *flags, s_overlapped *, void *);
 long __stdcall WSASend(long socket, s_buffer *, dword count, dword *done, dword flags, s_overlapped *, void *);
 
-// This function and the next four only hand over; without them the compiler makes other code. See ioctlsocket.
+// This function and the next four only hand over to a function of the sockets; without them the compiler makes other code. Gives a command to
+// a socket (ioctlsocket): SOCKET_ERROR if it fails.
 __forceinline long control_socket(long socket, long command, dword *argument)
 {
 	return ioctlsocket(socket, command, argument);
 }
 
-// See connect.
+// Connects a socket (connect): SOCKET_ERROR if it fails or, on a socket that does not wait, has only begun.
 __forceinline long connect_to(long socket, const s_socket_address *address, long size)
 {
 	return connect(socket, address, size);
 }
 
-// See WSAGetOverlappedResult.
+// Looks whether a transfer is done (WSAGetOverlappedResult): 0 if not, or after an error; WSAGetLastError says which.
 __forceinline long get_result(long socket, s_overlapped *overlapped, dword *done, long wait, dword *flags)
 {
 	return WSAGetOverlappedResult(socket, overlapped, done, wait, flags);
 }
 
-// See WSASend.
+// Starts to send the buffers (WSASend): SOCKET_ERROR if it fails or goes on beside the program.
 __forceinline long send_buffers(long socket, s_buffer *buffers, dword count, dword *done, dword flags, s_overlapped *overlapped, void *routine)
 {
 	return WSASend(socket, buffers, count, done, flags, overlapped, routine);
 }
 
-// See WSARecv.
+// Starts to receive (WSARecv), with the same results; the sockets of the console use only the first buffer.
 __forceinline long receive_buffers(long socket, s_buffer *buffers, dword count, dword *done, dword *flags, s_overlapped *overlapped, void *routine)
 {
 	return WSARecv(socket, buffers, count, done, flags, overlapped, routine);

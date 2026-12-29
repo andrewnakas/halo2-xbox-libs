@@ -8,11 +8,22 @@
 #include "layout_checks.h"
 
 #define k_arbitration_timed_out    0x8015b101   // no answer to the datagrams
-#define k_register_teams 0x10                   // the teams of the users are sent too; what the other flags mean is not known
-#define k_body_teams 8                          // the same, in the message
+// What the title may want of a registration, and the bits that it sets in the message. Only the meaning of the teams is known: those of the
+// users are sent, too
+#define k_register_flag_1  1
+#define k_register_flag_2  2
+#define k_register_flag_4  4
+#define k_register_flag_8  8
+#define k_register_teams   0x10
+#define k_register_flag_20 0x20
+#define k_body_flag_1      1                    // from flag 1, and also from flag 2
+#define k_body_flag_2      2                    // from flag 4
+#define k_body_flag_4      4                    // from flag 8
+#define k_body_teams       8
+#define k_body_flag_10     0x10                 // from flag 0x20
+#define k_body_flag_20     0x20                 // from flag 2
 #define k_body_version 1
 #define k_most_machines 0xff                    // in the answer to a registration
-#define k_most_users 4                          // of one machine
 
 // s_arbitration_task.state
 #define k_arbitration_waits 0
@@ -24,12 +35,12 @@
 #define k_method_report   2
 
 #define k_arbitration_ports 120                 // the servers have so many ports, one behind the other
-#define k_datagram_tries    3
+#define k_datagram_repetitions 3                // so often one without an answer goes out again
 #define k_datagram_timeout  1000                // ms before a datagram is repeated
-#define k_all_users         15                  // a bit for each
+#define k_users_mask        15                  // a bit for the place of each user
 #define k_http_head_room    0x100               // bytes for the head in front of a message
 #define k_answer_size       0x3ac8              // bytes, for the answer to a registration or a report
-#define k_most_text         0x100               // characters of the text of a group; only 255 can be sent, 256 go out as none
+#define k_most_text         0x100               // characters of the text of a group, see arbitration_group_size
 #define k_tag_arbitration   0x9b
 
 // what a report has, in the flags of the message; the highest two come from the title
@@ -128,8 +139,8 @@ static __forceinline qword large(dword low, dword high)
 }
 
 // The size of a group in the message, in bytes; 0 if its text is longer than 256 characters. As in the original arbitration_put_group does
-// not know this: it writes such a group all the same, with the low byte of the length, and the end of the message then reaches into the room
-// for the answer.
+// not agree with this: it writes each group, and of the length of the text only the low byte counts for it. So of a text of 256 characters it
+// writes none, though they are counted here, and with a longer one the end of the message reaches into the room for the answer.
 // @retail 0x3ad6ed
 int c_client::arbitration_group_size(const s_group *group)
 {
@@ -325,7 +336,7 @@ HRESULT c_client::arbitration_report_step(s_arbitration_task *task)
 				*task->body_flags = task->datagram_flags;
 				byte *body = task->data;
 				byte *reply = body + task->datagram_size;
-				result = datagram_start(k_method_report, body, task->datagram_size, reply, k_answer_size, k_datagram_tries, k_datagram_timeout, task->event, &task->datagram, &address, 0);
+				result = datagram_start(k_method_report, body, task->datagram_size, reply, k_answer_size, k_datagram_repetitions, k_datagram_timeout, task->event, &task->datagram, &address, 0);
 				if (SUCCEEDED(result))
 				{
 					task->datagram_open = 1;
@@ -470,18 +481,18 @@ HRESULT c_client::arbitration_register_start(const s_round_id *id, word seconds,
 		{
 			body->version = k_body_version;
 			body->flags = 0;
-			if (flags & 1)
-				body->flags |= 1;
-			if (flags & 2)
-				body->flags |= 0x21;
-			if (flags & 4)
-				body->flags |= 2;
-			if (flags & 8)
-				body->flags |= 4;
+			if (flags & k_register_flag_1)
+				body->flags |= k_body_flag_1;
+			if (flags & k_register_flag_2)
+				body->flags |= k_body_flag_1 | k_body_flag_20;
+			if (flags & k_register_flag_4)
+				body->flags |= k_body_flag_2;
+			if (flags & k_register_flag_8)
+				body->flags |= k_body_flag_4;
 			if (with_teams)
 				body->flags |= k_body_teams;
-			if (flags & 0x20)
-				body->flags |= 0x10;
+			if (flags & k_register_flag_20)
+				body->flags |= k_body_flag_10;
 			body->title_id = title_id;
 			body->session = id->session;
 			body->round = id->round;
@@ -490,7 +501,7 @@ HRESULT c_client::arbitration_register_start(const s_round_id *id, word seconds,
 			if (with_teams)
 			{
 				teams_size = k_teams_of_all_size;      // the room; then what is used of it, 0 if the teams are asked for first
-				result = teams_pack_or_ask(k_all_users, event, &task->request, body->teams, &teams_size, (s_teams_task **)&task->teams_task);
+				result = teams_pack_or_ask(k_users_mask, event, &task->request, body->teams, &teams_size, (s_teams_task **)&task->teams_task);
 				if (FAILED(result))
 					goto done;
 				size = teams_size + MESSAGE_UP_TO(teams);
@@ -540,7 +551,7 @@ HRESULT c_client::arbitration_extend_start(const s_round_id *id, word seconds, v
 				body->round = id->round;
 				body->seconds = seconds;
 				size += MESSAGE_UP_TO(teams);
-				result = datagram_start(k_method_extend, start, size, reply, k_answer_room, k_datagram_tries, k_datagram_timeout, task->event, &task->datagram, &address, 0);
+				result = datagram_start(k_method_extend, start, size, reply, k_answer_room, k_datagram_repetitions, k_datagram_timeout, task->event, &task->datagram, &address, 0);
 				if (SUCCEEDED(result))
 				{
 					task->datagram_open = 1;
@@ -573,7 +584,7 @@ HRESULT c_client::arbitration_extend_start(const s_round_id *id, word seconds, v
 // of the title. By web request, or if that cannot start by datagram with as much as fits. The message is built once for both: in front of it
 // stands the head for the datagram, and the flags are changed for it. So the parts are added in the order in which they stand, and after
 // the first one that does not fit none of the others counts for the datagram; the changes and the data of the title count as one part if
-// there are both. The error of a step if it cannot start.
+// there are both. The only caller here, arbitration_report_without_data, has no data of the title. The error of a step if it cannot start.
 // @retail 0x3adf1f
 HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_count, const void *changes, const s_groups *groups, dword data_size, const void *data, dword flags, void *event, s_arbitration_task **out)
 {
@@ -600,7 +611,7 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 		datagram_flags |= k_report_flag_4000;
 	}
 
-	// how large the message gets, and how much of it a datagram can have
+	// how large the message gets, and how much of it a datagram can have, with the flags for both
 	dword size = MESSAGE_UP_TO(data);
 	dword datagram_size = MESSAGE_UP_TO(data);
 	dword part;
@@ -663,7 +674,7 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 		}
 	}
 
-	// the task with the head for the datagram, and the message
+	// the task, the head of HTTP for the datagram, and the message, whose parts stand in the order in which they were counted
 	s_request_options address;
 	result = arbitration_get_server(&address, id->session);
 	if (FAILED(result))
@@ -722,7 +733,7 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 	{
 		memset(&task->request, 0, sizeof(task->request));
 		*task->body_flags = task->datagram_flags;
-		result = datagram_start(k_method_report, start, task->datagram_size, reply, k_answer_size, k_datagram_tries, k_datagram_timeout, task->event, &task->datagram, &address, 0);
+		result = datagram_start(k_method_report, start, task->datagram_size, reply, k_answer_size, k_datagram_repetitions, k_datagram_timeout, task->event, &task->datagram, &address, 0);
 		if (FAILED(result))
 			goto done;
 		task->datagram_open = 1;

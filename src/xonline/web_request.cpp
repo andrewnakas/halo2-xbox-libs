@@ -1,6 +1,7 @@
-// Online library: the usual web request: a POST, the answer goes into a buffer. Two ways in:
-//   web_request_send   makes the request, starts it and hands it to the caller
-//   web_request_init   the same for a request that is part of another task
+// Online library: the usual web request: a POST, the answer goes into a buffer. Three ways in:
+//   web_request_send    makes a request with a body in memory, starts it and hands it to the caller
+//   web_request_init    the same for a request that is part of another task
+//   web_request_start   starts a request that the caller has filled in, as for a body from a file (storage_upload.cpp)
 // From then on web_request_run does one step for each state k_request_state_.. (the table g_online_request_steps); the functions of the
 // steps say their number. 0 means that it wants to be called again. When it is over, or when a part of the answer is ready
 // (k_request_part_ready), the caller reads the answer with web_request_get_results. Clean-up is web_request_free; a request that is part of
@@ -24,10 +25,6 @@
 #define k_request_state_wait_after 8
 #define k_request_state_end 9
 #define k_request_state_done 10
-
-// s_request.wait.state
-#define k_part_comes 0                         // the next part of the body is on its way
-#define k_part_ready 1
 
 #define k_request_tag 0x2022                   // tag of the memory block
 #define WHOLE_DWORDS(size) (((size) + 3) & ~3)   // rounded up: a file is read to such an address
@@ -167,9 +164,9 @@ HRESULT c_client::web_request_run(s_request *request)
 }
 
 // Starts a request that is filled in already: writes the head and a first part of the body into the buffer, and begins with the first
-// step that is needed. `body` may be 0; it comes in front of the request->size bytes that the callbacks bring. An address without a
-// service means that the task before writes the request (E_INVALIDARG if there is none). After an error the request is shut down but
-// not freed; for k_e_buffer_too_small request->data.size says how much is needed.
+// step that is needed. `body` may be 0; it comes in front of the request->size bytes that the callbacks bring. If address.service is 0 the
+// task before writes the request (E_INVALIDARG if there is none). After an error the request is shut down but not freed; for
+// k_e_buffer_too_small request->data.size says how much is needed: for the head alone if even that does not fit, else for both.
 // @retail 0x3b99e0
 HRESULT c_client::web_request_start(const char *path, const char *headers, dword headers_size, const void *body, dword size, s_request *request)
 {
@@ -235,8 +232,7 @@ failed:
 	return result;
 }
 
-// Callback: 1 until the whole body is sent. A first part that web_request_start has put behind the head does not count here, nor in
-// web_request_get_progress.
+// Callback: 1 until the whole body is sent. A first part that web_request_start has put behind the head does not count here.
 // @retail 0x3b9b4f
 HRESULT c_client::web_request_has_more(s_request *request)
 {
@@ -309,7 +305,8 @@ HRESULT c_client::web_request_file_read(s_request *request)
 	return 0;
 }
 
-// Run of the task for a block that comes from a file: 0 until it is read, then k_online_done or the error; E_FAIL if no block was asked for.
+// Run of the task for a block that comes from a file: 0 until it is read, then k_online_done or the error. E_FAIL if it is called once more
+// before the next block was asked for.
 // @retail 0x3b9c7e
 HRESULT c_client::web_request_file_run(s_task *wait)
 {
@@ -331,7 +328,8 @@ HRESULT c_client::web_request_file_run(s_task *wait)
 	return result;
 }
 
-// How much of the body is sent, in bytes and percent; each of the three may be left out. k_online_not_started without the client, else 0.
+// How much of the body is sent, in bytes and percent; each of the three may be left out. The head does not count, nor a first part that
+// web_request_start has put behind it. k_online_not_started without the client, else 0.
 // @retail 0x3b9cc5
 HRESULT c_client::web_request_get_progress(s_request *request, dword *percent, qword *sent, qword *size)
 {
@@ -404,6 +402,15 @@ HRESULT c_client::web_request_send_block(s_request *request)
 	return 0;
 }
 
+// Begins to receive into the whole buffer.
+__forceinline HRESULT receive_first(c_client *client, s_request *request)
+{
+	request->data.data = request->buffer;
+	request->data.size = request->buffer_size;
+	client->socket_transfer_init(request->connection.socket, &request->data, 1, 0, request->event, &request->connection);
+	return client->socket_transfer_start(&request->connection, k_socket_receive);
+}
+
 // Step 4: when something is sent: sends the rest of the block, asks for the next one, or begins to receive the answer.
 // @retail 0x3b9e65
 HRESULT c_client::web_request_block_sent(s_request *request)
@@ -433,10 +440,7 @@ HRESULT c_client::web_request_block_sent(s_request *request)
 	{
 		if ((request->flags & k_request_shut_down_sending) || !request->address.address_first)
 			shutdown(request->connection.socket, k_shut_down_sending);
-		request->data.data = request->buffer;
-		request->data.size = request->buffer_size;
-		socket_transfer_init(request->connection.socket, &request->data, 1, 0, request->event, &request->connection);
-		result = socket_transfer_start(&request->connection, k_socket_receive);
+		result = receive_first(this, request);
 		if (FAILED(result))
 			goto failed;
 		request->flags |= k_request_event_comes;
@@ -488,45 +492,50 @@ __forceinline HRESULT receive_more(c_client *client, s_request *request)
 	return client->socket_transfer_start(&request->connection, k_socket_receive);
 }
 
+// Takes what was received: first the lines of the head, then the bytes of the content. Leaves the step with 0 as long as nothing has come, and
+// goes to `failed` with an error: that of the connection, of the head or of the callback `received`, or k_e_connection_reset for a connection
+// that ends early, unless the size is not known: then what has come is all.
+#define TAKE_RECEIVED(request, result) \
+	dword size, head_ended; \
+	HRESULT result = task_continue(&request->connection); \
+	if (result == 0) \
+		return 0; \
+	if (FAILED(result)) \
+		goto failed; \
+	result = socket_transfer_get_result(&request->connection, &size, 0, 0); \
+	if (FAILED(result)) \
+		goto failed; \
+	if (size != 0) \
+	{ \
+		result = web_request_read_head(request, size, (long *)&head_ended); \
+		if (FAILED(result)) \
+			goto failed; \
+		if (head_ended != 0) \
+		{ \
+			result = (this->*request->stream.received)(request); \
+			if (FAILED(result)) \
+				goto failed; \
+			request->done += request->used; \
+		} \
+		else if (!(request->head & k_head_open)) \
+		{ \
+			request->done += size; \
+			request->used += size; \
+		} \
+	} \
+	else if (request->flags & k_request_size_unknown) \
+		request->total = request->done; \
+	else \
+		result = k_e_connection_reset; \
+	if (FAILED(result)) \
+		goto failed;
+
 // Step 5: receives until the answer is complete or the buffer is full. A full buffer is no error: if the size is known the caller sees that
 // `done` is less than `total`. A connection that ends early is one (k_e_connection_reset), unless the size is not known.
 // @retail 0x3ba024
 HRESULT c_client::web_request_received(s_request *request)
 {
-	dword size;
-	dword body;
-	HRESULT result = task_continue(&request->connection);
-	if (result == 0)
-		return 0;
-	if (FAILED(result))
-		goto failed;
-	result = socket_transfer_get_result(&request->connection, &size, 0, 0);
-	if (FAILED(result))
-		goto failed;
-	if (size != 0)
-	{
-		result = web_request_read_head(request, size, (long *)&body);
-		if (FAILED(result))
-			goto failed;
-		if (body != 0)
-		{
-			result = (this->*request->stream.received)(request);
-			if (FAILED(result))
-				goto failed;
-			request->done += request->used;
-		}
-		else if (!(request->head & k_head_open))
-		{
-			request->done += size;
-			request->used += size;
-		}
-	}
-	else if (request->flags & k_request_size_unknown)
-		request->total = request->done;
-	else
-		result = k_e_connection_reset;
-	if (FAILED(result))
-		goto failed;
+	TAKE_RECEIVED(request, result)
 	if (!(request->head & k_head_open) && (request->done >= request->total || (dword)request->done >= request->buffer_size))
 	{
 		shutdown(request->connection.socket, k_shut_down_both);
@@ -564,40 +573,7 @@ failed:
 // @retail 0x3ba1c7
 HRESULT c_client::web_request_part_received(s_request *request)
 {
-	dword size;
-	dword body;
-	HRESULT result = task_continue(&request->connection);
-	if (result == 0)
-		return 0;
-	if (FAILED(result))
-		goto failed;
-	result = socket_transfer_get_result(&request->connection, &size, 0, 0);
-	if (FAILED(result))
-		goto failed;
-	if (size != 0)
-	{
-		result = web_request_read_head(request, size, (long *)&body);
-		if (FAILED(result))
-			goto failed;
-		if (body != 0)
-		{
-			result = (this->*request->stream.received)(request);
-			if (FAILED(result))
-				goto failed;
-			request->done += request->used;
-		}
-		else if (!(request->head & k_head_open))
-		{
-			request->done += size;
-			request->used += size;
-		}
-	}
-	else if (request->flags & k_request_size_unknown)
-		request->total = request->done;
-	else
-		result = k_e_connection_reset;
-	if (FAILED(result))
-		goto failed;
+	TAKE_RECEIVED(request, result)
 	if (!(request->head & k_head_open) && (request->done >= request->total || (dword)request->done >= request->buffer_size))
 	{
 		if (request->done >= request->total)
@@ -627,10 +603,7 @@ HRESULT c_client::web_request_part_taken(s_request *request)
 		request->used = 0;
 		if (request->done < request->total)
 		{
-			request->data.data = request->buffer;
-			request->data.size = request->buffer_size;
-			socket_transfer_init(request->connection.socket, &request->data, 1, 0, request->event, &request->connection);
-			result = socket_transfer_start(&request->connection, k_socket_receive);
+			result = receive_first(this, request);
 			if (FAILED(result))
 			{
 				request->result = result;

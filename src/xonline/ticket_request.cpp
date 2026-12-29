@@ -46,8 +46,8 @@ HRESULT c_client::server_lookup_get_result(s_lookup *lookup, s_addresses **addre
 	return lookup->result;
 }
 
-// Hands over the ticket if the request is done, else 0; the ticket that it was built on is freed. May be called only once after the request is
-// done. Returns the result of the request.
+// Hands over the ticket if the request has ended well, and frees the ticket that it was built on; else the ticket is 0 and both stay with the
+// task. After the end of the request it may be called only once. Returns the result of the request.
 // @retail 0x3a0dcd
 HRESULT c_client::ticket_request_get_result(s_ticket_task *task, s_ticket **ticket)
 {
@@ -225,9 +225,22 @@ HRESULT c_client::ticket_request_send(s_ticket_task *task)
 	return result;
 }
 
+// Starts to receive the next answer; notes the error if that fails, which ends the task.
+__forceinline HRESULT start_receiving(c_client *client, s_ticket_task *task)
+{
+	HRESULT result = client->socket_transfer_start(&task->receive, k_socket_receive);
+	if (FAILED(result))
+	{
+		client->current->ticket_state = k_request_not_sent;
+		client->current->error = result;
+		task->result = k_logon_ticket_failed;
+	}
+	return result;
+}
+
 // Waits for the address of the server, then for the answer. The request is repeated after two seconds without an answer, six tries in all, each
-// at the next address (`attempt`); and to the same address up to twice more if our clock was wrong or the server wants proof of the key
-// (`repetitions`). An answer that is damaged or not for us is ignored. Returns 0 while it runs, then k_online_done or the error:
+// at the next address (`attempt`); and at most twice in all it is sent once more to the same address, if our clock was wrong or the server wants
+// proof of the key (`repetitions`). An answer that is damaged or not for us is ignored. Returns 0 while it runs, then k_online_done or the error:
 // k_online_no_such_user if the server does not know a user or the key is wrong, k_logon_ticket_timeout without any answer, else
 // k_logon_ticket_failed, k_online_no_memory or an error of the look-up.
 // @retail 0x3a174c
@@ -251,14 +264,9 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 				task->result = result;
 				break;
 			}
-			result = socket_transfer_start(&task->receive, k_socket_receive);
+			result = start_receiving(this, task);
 			if (FAILED(result))
-			{
-				current->ticket_state = k_request_not_sent;
-				current->error = result;
-				task->result = k_logon_ticket_failed;
 				break;
-			}
 			task->state = k_ticket_answer;
 		}
 		else if (FAILED(result))
@@ -274,7 +282,7 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 			dword size = 0;
 			socket_transfer_get_result(&task->receive, &size, 0, 0);
 			result = ticket_decode_reply(task->reply, size, task->ticket);
-			dword code = result & 0xffff;
+			dword code = SERVER_ERROR(result);
 			if (code == KRB_AP_ERR_SKEW || code == KDC_ERR_PREAUTH_REQUIRED)
 			{
 				// once more: the answer has set the clock, or has brought data for the next request
@@ -287,14 +295,9 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 						task->result = result;
 						break;
 					}
-					result = socket_transfer_start(&task->receive, k_socket_receive);
+					result = start_receiving(this, task);
 					if (FAILED(result))
-					{
-						current->ticket_state = k_request_not_sent;
-						current->error = result;
-						task->result = k_logon_ticket_failed;
 						break;
-					}
 				}
 				else
 				{
@@ -307,14 +310,9 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 			else if (result == k_not_accepted)
 			{
 				// not for us, or damaged: wait for another one
-				result = socket_transfer_start(&task->receive, k_socket_receive);
+				result = start_receiving(this, task);
 				if (FAILED(result))
-				{
-					current->ticket_state = k_request_not_sent;
-					current->error = result;
-					task->result = k_logon_ticket_failed;
 					break;
-				}
 			}
 			else if (result == k_not_built)
 			{
@@ -328,7 +326,7 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 				current->error = result;
 				if (task->for_console == 0 && (code == KDC_ERR_C_PRINCIPAL_UNKNOWN || code == KDC_ERR_PREAUTH_FAILED))
 				{
-					current->refused_user |= 1;
+					current->refused_user = 1;
 					task->result = k_online_no_such_user;
 					break;
 				}

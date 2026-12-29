@@ -1,6 +1,7 @@
-// Online library: starting another executable: the update of a title, or the dashboard. title_update_start is what the title calls;
-// online_launch_title_update chooses between the two places of the update, and online_launch_image leaves a page with paths and data in
-// memory for the executable that comes next and restarts the console. None of them returns if all goes well.
+// Online library: starting another executable. online_launch_image is the place to begin: it leaves a page with paths and data in memory for the
+// executable that comes next and restarts the console. XLaunchNewImageA (src/xapilib/launch.cpp) calls it for all titles that use this library,
+// also for the dashboard. The other two start the update of a title: title_update_start is what the title calls, and
+// online_launch_title_update chooses between the two places of the update. None of them returns if all goes well.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -48,14 +49,23 @@ __forceinline void tell_monitor_reboot()
 		monitor->notify(k_monitor_reboot, 0);
 }
 
+// opens a file only to see in `status` whether it is there. A macro, since with a function the compiler makes other code
+#define OPEN_TO_SEE(path_of_device) \
+	RtlInitAnsiString(&name, path_of_device); \
+	attributes.RootDirectory = 0; \
+	attributes.ObjectName = &name; \
+	attributes.Attributes = OBJ_CASE_INSENSITIVE; \
+	status = NtOpenFile(&file, GENERIC_READ | SYNCHRONIZE, &attributes, &io, FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_ALERT)
+
 extern const char g_online_partition2_path[];  // "\\Device\\Harddisk0\\Partition2\\"
 extern const char g_online_update_path_format[];  // "\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
 
-// Restarts the console with another executable: from the disc (d:\), the update folder of the title (t:\$u\) or, if allowed, drive Y. Without a
-// path it starts the dashboard; the reason in data->type decides whether that is the ordinary one or the online dashboard, which is looked
-// for on the hard disk and then on the disc, and gets the logon with it if that is the reason. `data` are left in memory for the executable,
-// and `type` (LDT_..) says what they are; for the dashboard it does not count. Returns only after an error, a number of Win32:
-// k_error_bad_parameter for any other path, or for one on t: or y: that is too long. One on d: is cut off instead.
+// Restarts the console with another executable: from where drive D points to (d:\, mostly the disc), the update folder of the title (t:\$u\) or,
+// if allowed, drive Y. Without a path it starts the dashboard; the reason in data->type decides whether that is the ordinary one or the online
+// dashboard. That one is looked for on the hard disk (not for an executable of the domain GSRV) and then on the disc, and gets the logon with it
+// if that is the reason; if it is not there, the ordinary one starts. `data` are left in memory for the executable, and `type` (LDT_..) says
+// what they are; for the dashboard it does not count. Returns only after an error, a number of Win32: k_error_bad_parameter for any other path,
+// or for one on t: or y: that is too long. One on d: is cut off instead.
 // @retail 0x3b0272
 dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword flags, dword type)
 {
@@ -96,11 +106,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 				{
 					if (flags & k_launch_update_dashboard)
 						XapipUpdateDashIfNecessary(data);
-					RtlInitAnsiString(&name, "\\Device\\Harddisk0\\partition2\\XODash\\xonlinedash.xbe");
-					attributes.RootDirectory = 0;
-					attributes.ObjectName = &name;
-					attributes.Attributes = OBJ_CASE_INSENSITIVE;
-					status = NtOpenFile(&file, GENERIC_READ | SYNCHRONIZE, &attributes, &io, FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_ALERT);
+					OPEN_TO_SEE("\\Device\\Harddisk0\\partition2\\XODash\\xonlinedash.xbe");
 					if (NT_SUCCESS(status))
 					{
 						path = "xonlinedash.xbe";
@@ -110,11 +116,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 				}
 				if (EXECUTABLE->certificate->domain == k_domain_gsrv || !NT_SUCCESS(status))
 				{
-					RtlInitAnsiString(&name, "\\Device\\Cdrom0\\XODash\\xonlinedash.xbe");
-					attributes.RootDirectory = 0;
-					attributes.ObjectName = &name;
-					attributes.Attributes = OBJ_CASE_INSENSITIVE;
-					status = NtOpenFile(&file, GENERIC_READ | SYNCHRONIZE, &attributes, &io, FILE_SHARE_READ, FILE_SYNCHRONOUS_IO_ALERT);
+					OPEN_TO_SEE("\\Device\\Cdrom0\\XODash\\xonlinedash.xbe");
 					if (NT_SUCCESS(status))
 					{
 						path = "xonlinedash.xbe";

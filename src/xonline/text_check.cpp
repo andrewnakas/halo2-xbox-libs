@@ -26,8 +26,7 @@ struct s_name_task
 };
 CHECK_SIZE(s_name_task, 0x16c);
 
-// What goes to the server. Its answer has no record: the count in 2 bytes, then a result of 4 bytes for each name, below 0 = refused.
-struct s_name_request
+struct s_name_request             // what goes to the server
 {
 	dword title_id;
 	word language;                // 0x4
@@ -35,6 +34,15 @@ struct s_name_request
 	byte names[1];                // 0x8: each one: its length with the zero (2 bytes), then the text in UTF-8 with a zero
 };
 CHECK_SIZE(s_name_request, 0xc);
+#pragma pack(pop)
+
+#pragma pack(push, 2)
+struct s_name_answer              // what comes back
+{
+	word count;
+	HRESULT results[1];           // 0x2: for each name; an error: it is refused
+};
+CHECK_SIZE(s_name_answer, 6);
 #pragma pack(pop)
 
 extern const char *g_online_text_check_path;
@@ -49,14 +57,14 @@ HRESULT c_client::text_check_get_results(s_name_task *task, long, HRESULT *resul
 	if (task->state != k_check_over)
 		return k_online_busy;
 
-	byte *data;
+	s_name_answer *answer;
 	dword size;
 	qword received, total;
 	dword status;
-	HRESULT result = web_request_get_results(&task->request, &data, &size, &received, &total, &status, 0);
+	HRESULT result = web_request_get_results(&task->request, (byte **)&answer, &size, &received, &total, &status, 0);
 	if (SUCCEEDED(result))
 	{
-		memcpy(results, data + 2, *(word *)data * 4);      // behind the count
+		memcpy(results, answer->results, answer->count * sizeof(HRESULT));
 		if (result == k_online_done)
 			result = 0;
 	}
@@ -89,27 +97,27 @@ HRESULT c_client::text_check_continue(s_name_task *task)
 			return 0;
 		if (SUCCEEDED(result))
 		{
-			byte *data;
+			s_name_answer *answer;
 			dword size;
 			qword received, total;
 			dword status;
-			result = web_request_get_results(&task->request, &data, &size, &received, &total, &status, 0);
+			result = web_request_get_results(&task->request, (byte **)&answer, &size, &received, &total, &status, 0);
 			if (SUCCEEDED(result))
 			{
-				if (data != 0 && status == k_http_ok)
+				if (answer != 0 && status == k_http_ok)
 				{
-					if (size < 2)
+					if (size < sizeof(answer->count))
 						result = k_online_bad_reply;
 					else
 					{
-						word count = *(word *)data;
-						if (count != task->count || size < count * sizeof(long) + 2)
+						word count = answer->count;
+						if (count != task->count || size < count * sizeof(HRESULT) + sizeof(answer->count))
 							result = k_online_bad_reply;
 						else
 						{
 							result = k_online_done;
 							for (word i = 0; i < count; i++)
-								if (((long *)(data + 2))[i] < 0)
+								if (FAILED(answer->results[i]))
 								{
 									result = k_check_refused;
 									break;
@@ -171,8 +179,8 @@ HRESULT c_client::text_check_start(word count, const wchar **names, word languag
 	for (i = 0; i < count; i++)
 		size += WideCharToMultiByte(CP_UTF8, 0, names[i], -1, 0, 0, 0, 0);
 	*out = 0;
-	size += count * 2 + k_request_head;
-	dword reply_size = count * 4 + k_answer_room + 2;
+	size += count * sizeof(word) + k_request_head;                            // each text has its length in front
+	dword reply_size = count * sizeof(HRESULT) + k_answer_room + sizeof(word);   // the results have their number in front
 	HRESULT result = text_check_allocate(count, size, reply_size, &c_client::text_check_continue, event, &task, (void **)&request, (void **)&reply);
 	if (SUCCEEDED(result))
 	{
@@ -183,13 +191,13 @@ HRESULT c_client::text_check_start(word count, const wchar **names, word languag
 		dword left = size - k_request_head;
 		for (i = 0; i < count; i++)
 		{
-			left -= 2;
-			int length = WideCharToMultiByte(CP_UTF8, 0, names[i], -1, (char *)name + 2, left, 0, 0);
+			left -= sizeof(word);
+			int length = WideCharToMultiByte(CP_UTF8, 0, names[i], -1, (char *)name + sizeof(word), left, 0, 0);
 			left -= length;
 			*(word *)name = (word)length;
-			name += length + 2;
+			name += length + sizeof(word);
 		}
-		result = web_request_init(k_service_texts, 0, g_online_text_check_path, reply, reply_size, 0, 0, (const byte *)request, size, k_request_timeout, event, &task->request, 0, 0);
+		result = web_request_init(k_service_texts, k_texts_method, g_online_text_check_path, reply, reply_size, 0, 0, (const byte *)request, size, k_request_timeout, event, &task->request, 0, 0);
 		if (SUCCEEDED(result))
 		{
 			task->request_open = 1;

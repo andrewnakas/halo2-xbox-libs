@@ -16,7 +16,7 @@ extern "C"
 #define k_signing_key_size 0x14
 
 #pragma pack(push, 4)
-struct s_signature { byte certificate[0x50]; byte digest[0x14]; };   // the first part is that of the key, see s_signing_key
+struct s_signature { byte certificate[0x50]; byte digest[k_sha1_size]; };   // the first part is that of the key, see s_signing_key
 CHECK_SIZE(s_signature, 0x64);
 
 struct s_signature_context        // 0x7c bytes: a signature that is being made
@@ -63,7 +63,7 @@ HRESULT c_client::content_hash_start(const byte *key, dword key_size, dword size
 		XcSHAInit_2d6f90(hash->context);
 	else
 	{
-		byte secret[20];
+		byte secret[k_sha1_size];
 		dword nonce[2];
 		XShaHmacInitialize(key, key_size, hash->context);
 		sha_hmac_update(hash->context, digest->hash, sizeof(digest->hash));
@@ -100,7 +100,7 @@ HRESULT c_client::content_hash_add(s_hash *hash, byte *data, dword size)
 // @retail 0x3c97bf
 HRESULT c_client::content_hash_check(s_hash *hash)
 {
-	byte digest[20];
+	byte digest[k_sha1_size];
 	if (hash->size != k_hash_size_unknown && hash->done != hash->size)
 		return k_e_bad_length;
 	if (hash->flags & k_hash_plain)
@@ -139,8 +139,8 @@ HRESULT c_client::package_get_signature_results(s_request *request, HRESULT **re
 	return 0;
 }
 
-// Starts a signature with the key that the server gave at the logon. Returns its memory, or -1 and as the last error ERROR_NOT_READY
-// (no logon) or ERROR_NOT_ENOUGH_MEMORY.
+// Starts a signature with the key that the server gave at the logon. Returns its memory, or k_invalid_handle and as the last error
+// ERROR_NOT_READY (there is no such key: no client, no logon, or one that did not bring it) or ERROR_NOT_ENOUGH_MEMORY.
 // @retail 0x3c9a23
 void *__stdcall online_signature_begin(dword flags)
 {
@@ -181,7 +181,7 @@ dword __stdcall online_signature_add(s_signature_context *hash, const void *data
 dword __stdcall online_signature_end(s_signature_context *hash, s_signature *signature)
 {
 	const s_signing_key *key;
-	byte digest[20];
+	byte digest[k_sha1_size];
 	if (g_online_client == 0)
 		return ERROR_NOT_READY;
 	key = g_online_client->get_signing_key();

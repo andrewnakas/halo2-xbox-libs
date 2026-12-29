@@ -130,8 +130,9 @@ void c_client::service_task_init(s_service_task *task, s_service_name *service, 
 }
 
 // Sends a request as a datagram, after a delay if the limits of the method demand it. Without an answer it is repeated `tries` times,
-// after `timeout` ms each. The caller may lend a socket for several requests; if *shared_socket is INVALID_SOCKET, the new one is put
-// there. Returns 0, k_online_too_often, or an error of the system or the sockets; after an error nothing stays open but a shared socket.
+// after `timeout` ms each. `body` and `reply` are not copied: they have to stay until the request is closed. The caller may lend a socket for
+// several requests; if *shared_socket is INVALID_SOCKET, the new one is put there. Returns 0, k_online_too_often, or an error of the system or
+// the sockets; after an error nothing stays open but what belongs to the caller: the shared socket, and `event` if it is not 0.
 // @retail 0x3c6669
 HRESULT c_client::datagram_start(dword method, const void *body, dword size, void *reply, dword reply_size, long tries, dword timeout, void *event, s_datagram *task, const s_request_options *address, long *shared_socket)
 {
@@ -256,6 +257,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 	dword size = 0;
 	switch (task->state)
 	{
+	// the first time, when the limits of the method allow it
 	case k_datagram_delay:
 		if ((long)(GetTickCount() - task->time) <= 0)
 			return 0;
@@ -274,6 +276,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 				break;
 			task->state = k_datagram_wait;
 		}
+		// goes on, also as long as it is being sent: an answer to an earlier try can come
 	case k_datagram_wait:
 		result = task_continue(&task->receive);
 		if (result != 0)
@@ -317,6 +320,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 			}
 			break;
 		}
+		// no answer yet: once more after a time
 		if (GetTickCount() - task->time > task->timeout)
 		{
 			if (task->tries == 0)

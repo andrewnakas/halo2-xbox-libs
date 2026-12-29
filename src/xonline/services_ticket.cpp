@@ -24,7 +24,8 @@ HRESULT c_client::services_ticket_get_result(s_services_task *task, s_services_t
 }
 
 // Sends the request for the services as a datagram and sets the time until when to wait for the answer. Each try goes to the next address
-// of the server. Fails with k_online_no_memory if the message cannot be built, with k_logon_services_failed if it cannot be sent.
+// of the server, a repetition after an error in the answer to the same one. Fails with k_online_no_memory if the message cannot be built, with
+// k_logon_services_failed if it cannot be sent.
 // @retail 0x3a2b04
 HRESULT c_client::services_ticket_send(s_services_task *task)
 {
@@ -63,12 +64,47 @@ HRESULT c_client::services_ticket_send(s_services_task *task)
 	return result;
 }
 
+// Decides about a saved ticket whose key fits. With `file_only` it is taken, unless more than half of its life is over; else it is only kept to
+// stand in for a new one, if it is that old. `was_read`: it was read from the disk, not found in memory; then the file is saved later, as it
+// has a new latest entry. Returns 1 if the task goes on at once.
+__forceinline long judge_saved_ticket(c_client *client, s_services_task *task, int64 now, long was_read)
+{
+	s_services_ticket *ticket = task->ticket;
+	if (TICKET_IS_OLD(ticket, now))
+	{
+		if (task->file_only)
+			task->state = k_ticket_not_saved;
+		else
+		{
+			s_services_ticket *new_ticket = task->new_ticket;
+			task->new_ticket = 0;
+			task->old_ticket = ticket;
+			task->ticket = new_ticket;
+			client->current->services_cache = k_saved_not_wanted;
+			task->state = k_ticket_ask;
+		}
+		return 1;
+	}
+	if (task->file_only)
+	{
+		client->current->services_cache = k_saved_used;
+		task->from_file = 1;
+		task->result = k_online_done;
+		if (was_read)
+			client->services_file_dirty = 1;
+		return 0;
+	}
+	client->current->services_cache = k_saved_not_wanted;
+	task->state = k_ticket_ask;
+	return 1;
+}
+
 // Lets the task do its next step: the search in the file, the request, or saving what it has brought. With `file_only` only a saved ticket will
 // do, and only as long as not more than half of its life is over; else the result is k_logon_not_saved. Without it the file is searched as
 // well, but a ticket from it only stands in if the task fails and the logon need not have new tickets (old_ticket), and only one past half of
-// its life is kept for that, as in the original. The request is repeated after two seconds without an answer, six tries in all, and up to
-// twice more if our clock was wrong. Without a ticket for users and console none can be made: k_logon_not_saved, too. A new ticket goes into
-// the file if none of its services was refused.
+// its life is kept for that, as in the original. The request is repeated after two seconds without an answer, six tries in all, and at most
+// twice in all because our clock was wrong. Without a ticket for users and console none can be made: k_logon_not_saved, too. A new ticket goes
+// into the file if none of its services was refused.
 // Returns 0 while it runs, then k_online_done or the error: k_logon_ticket_refused if the server does not take the ticket for users and
 // console any more, what the ticket says about all services together, k_logon_services_timeout, k_logon_services_failed, k_online_no_memory
 // or an error of the look-up.
@@ -121,39 +157,9 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 					task->state = FAILED(cache_read(services_file, services_file_task, &task->query)) ? k_ticket_not_saved : k_ticket_read_file;
 					again = 1;
 				}
-				else if (ticket_key_decipher(task->ticket->key, task->ticket->digest))     // the same in k_ticket_read_file
+				else if (ticket_key_decipher(task->ticket->key, task->ticket->digest))
 				{
-					s_services_ticket *ticket = task->ticket;
-					if (TICKET_IS_OLD(ticket, now))
-					{
-						if (task->file_only)
-						{
-							task->state = k_ticket_not_saved;
-							again = 1;
-						}
-						else
-						{
-							s_services_ticket *new_ticket = task->new_ticket;
-							task->new_ticket = 0;
-							task->old_ticket = ticket;
-							task->ticket = new_ticket;
-							current->services_cache = k_saved_not_wanted;
-							task->state = k_ticket_ask;
-							again = 1;
-						}
-					}
-					else if (task->file_only)
-					{
-						current->services_cache = k_saved_used;
-						task->from_file = 1;
-						task->result = k_online_done;
-					}
-					else
-					{
-						current->services_cache = k_saved_not_wanted;
-						task->state = k_ticket_ask;
-						again = 1;
-					}
+					again = judge_saved_ticket(this, task, now, 0);
 				}
 				else
 				{
@@ -176,38 +182,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 			{
 				if (ticket_key_decipher(task->ticket->key, task->ticket->digest))
 				{
-					s_services_ticket *ticket = task->ticket;
-					if (TICKET_IS_OLD(ticket, now))
-					{
-						if (task->file_only)
-						{
-							task->state = k_ticket_not_saved;
-							again = 1;
-						}
-						else
-						{
-							s_services_ticket *new_ticket = task->new_ticket;
-							task->new_ticket = 0;
-							task->old_ticket = ticket;
-							task->ticket = new_ticket;
-							current->services_cache = k_saved_not_wanted;
-							task->state = k_ticket_ask;
-							again = 1;
-						}
-					}
-					else if (task->file_only)
-					{
-						current->services_cache = k_saved_used;
-						task->from_file = 1;
-						task->result = k_online_done;
-						services_file_dirty = 1;
-					}
-					else
-					{
-						current->services_cache = k_saved_not_wanted;
-						task->state = k_ticket_ask;
-						again = 1;
-					}
+					again = judge_saved_ticket(this, task, now, 1);
 				}
 				else
 				{
@@ -272,7 +247,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 				dword size = 0;
 				socket_transfer_get_result(&task->receive, &size, 0, 0);
 				result = services_ticket_decode_reply(task->console_ticket, task->reply, size, task->ticket);
-				if ((result & 0xffff) == KRB_AP_ERR_SKEW)
+				if (SERVER_ERROR(result) == KRB_AP_ERR_SKEW)
 				{
 					// the answer has set the clock
 					if (task->repetitions < k_ticket_repetitions)
@@ -308,7 +283,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 				{
 					current->services_state = k_request_refused;
 					current->error = result;
-					if ((result & 0xffff) == KDC_ERR_TGT_REVOKED || (result & 0xffff) == KRB_AP_ERR_TKT_EXPIRED || (result & 0xffff) == KRB_AP_ERR_BAD_INTEGRITY)
+					if (SERVER_ERROR(result) == KDC_ERR_TGT_REVOKED || SERVER_ERROR(result) == KRB_AP_ERR_TKT_EXPIRED || SERVER_ERROR(result) == KRB_AP_ERR_BAD_INTEGRITY)
 						task->result = k_logon_ticket_refused;
 					else
 						task->result = k_logon_services_failed;
@@ -432,8 +407,8 @@ void c_client::services_ticket_free(s_services_task *task)
 
 // Starts to get the ticket for a list of services, with `file_only` only from the file; else `console_ticket` is needed, which stays with
 // the caller. Fails with k_online_no_memory only (then the tickets made so far stay in the heap, as in the original); what goes wrong in
-// the first step comes from services_ticket_continue. A list of more than 12 may have at most four that are not below 0x100 or find no
-// place among the first 12; that is not checked.
+// the first step comes from services_ticket_continue. Of more than 12 services the first 12 numbers below 0x100 go into short_ids and all
+// others into long_ids, which has four places; that these are enough is not checked.
 // @retail 0x3a346d
 HRESULT c_client::services_ticket_start(s_ticket *console_ticket, const dword *services, dword count, dword file_only, void *event, s_services_task **out)
 {

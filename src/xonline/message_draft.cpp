@@ -231,7 +231,7 @@ HRESULT c_client::messages_download_file(s_message_task *task, word key, void *b
 	dword reply_size;
 	dword status;
 	qword total, received;
-	wchar name[0x100];
+	wchar name[k_wide_file_name];
 	if (this == 0)
 		return k_online_not_started;
 	reply = 0;
@@ -266,7 +266,7 @@ HRESULT c_client::messages_download_file(s_message_task *task, word key, void *b
 					result = k_online_wrong_size;
 					goto done;
 				}
-				if (MultiByteToWideChar(0, 0, file->name, -1, name, 0x100) <= 1)
+				if (MultiByteToWideChar(0, 0, file->name, -1, name, k_wide_file_name) <= 1)
 				{
 					result = k_online_unexpected;
 					goto done;
@@ -287,9 +287,9 @@ HRESULT c_client::messages_download_get_result(s_file_task *task, void **data, d
 	return storage_download_get_result(task, data, size, total, 0, 0);
 }
 
-// Begins a message of a type (k_message_..) with room for `limit` attributes and at first `capacity` bytes of data. Messages for a team
-// or about a competition must say so in their flags, and k_message_type_7 is not for users, else E_INVALIDARG. k_online_no_memory without
-// memory. `*out` is only set if all is well.
+// Begins a message of a type (k_message_..) with room for `limit` attributes and at first `capacity` bytes for their data, or 128 if `capacity`
+// is 0. The types for teams and for competitions need their flag k_message_about_.., and users cannot send k_message_type_7, else
+// E_INVALIDARG. k_online_no_memory without memory. `*out` is only set if all is well.
 // @retail 0x3a88e3
 HRESULT c_client::messages_draft_new(byte type, word limit, word capacity, qword context, dword flags, word minutes, s_draft **out)
 {
@@ -392,11 +392,11 @@ HRESULT c_client::messages_draft_free(s_draft *draft)
 
 // Adds an attribute to a message. A text must end with 0, and `value_size` is its size in bytes with that. Files are only noted here and
 // stored when the message is sent, so the bytes of a file must stay where they are; with the flag k_file_is_path `value` is a path,
-// which is copied. The memory for the data grows as needed; k_messages_too_large if all attributes would have more than 4 KB then.
+// which is copied. The memory for the data grows as needed; k_messages_too_large if the list and the data would have more than 4 KB then.
 // k_online_wrong_size for more than 16 files, k_online_no_memory without memory.
-// As in the original some things are not checked: whether there are more attributes than announced, whether the size of a value fits into a
-// word, and whether a path fits into its field (it is cut there and has no zero). A file counts in `upload_count` even if there was no
-// room for its description.
+// As in the original the 4 KB are only looked at when the memory grows, and some things are not checked at all: whether there are more
+// attributes than announced, whether the size of a value fits into a word, and whether a path fits into its field (it is cut there and has
+// no zero). A file counts in `upload_count` even if there was no room for its description.
 // @retail 0x3a8a17
 HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size, const void *value, dword flags)
 {
@@ -483,7 +483,7 @@ check:
 		if (left < size)
 		{
 			word capacity = draft->capacity - left + size;
-			if (capacity + draft->attributes.count * sizeof(s_message_attribute) + 2 * sizeof(s_message_attribute) > k_most_details)   // this attribute, and the two counts in front
+			if (capacity + ATTRIBUTE_LIST_SIZE(draft->attributes.count + 1) > k_most_details)   // with this attribute
 			{
 				result = k_messages_too_large;
 				goto done;
@@ -684,7 +684,7 @@ word c_client::messages_draft_size(s_draft *draft)
 	word size;
 	if (draft->attributes.count > 0)
 	{
-		size = draft->attributes.count * sizeof(s_message_attribute) + k_attributes_head;
+		size = ATTRIBUTE_LIST_SIZE(draft->attributes.count);
 		size += draft->attributes.used;
 	}
 	else
@@ -700,7 +700,7 @@ void c_client::messages_draft_write(s_message_task *task, dword size, byte *out)
 	s_draft *draft = task->draft;
 	if (draft->attributes.count > 0)
 	{
-		word header = draft->attributes.count * sizeof(s_message_attribute) + k_attributes_head;
+		word header = ATTRIBUTE_LIST_SIZE(draft->attributes.count);
 		memcpy(out, &draft->attributes, header);
 		memcpy(out + header, draft->data, draft->attributes.used);
 	}

@@ -25,7 +25,6 @@
 #define k_seen_details 2
 #define k_seen_removed 3
 
-#define k_most_notices 8
 
 // Flags in the news of the server, besides k_wanted_... The notice for the title has the flags of a message instead (k_message_..), see
 // c_notices::add; the names of these two come from the flags that they become there.
@@ -45,9 +44,9 @@ __forceinline void advance(dword *index)
 		*index = 0;
 }
 
-// Looks how much a counter has grown since the last look, and gives the numbers of the last three messages that came with it, with their
-// details if wanted. `numbers` and `details` are places in the counters. True if it has grown; what was seen is updated then. If not, or if
-// `out` is 0, false.
+// Looks how much a counter has grown since the last look: `out->count`, which can be more than three. Gives the numbers of the last three
+// messages that came with it, the oldest first, with their details if wanted. `numbers` and `details` are places in the counters. True if it has
+// grown, and then it counts as seen. If not, or if `out` is 0, false, and nothing is noted.
 // @retail 0x3bb89b
 long c_player_events::get_news(long with_details, dword numbers, dword details, dword *seen, dword *seen_details, s_message_news *out)
 {
@@ -180,18 +179,15 @@ void c_events::events_add_notice(long player, const s_message *message)
 // @retail 0x3bbacf
 void c_events::events_change_players(const s_user *before, const s_user *after)
 {
-	c_player_events old[4];
+	c_player_events old[k_most_users];
 	memcpy(old, players, sizeof(players));
-	for (dword i = 0; i < 4; i++)
+	for (dword i = 0; i < k_most_users; i++)
 	{
 		dword j;
-		for (j = 0; j < 4; j++)
-			if (*(qword *)&before[j].id != 0 && *(qword *)&before[j].id == *(qword *)&after[i].id)
+		for (j = 0; j < k_most_users; j++)
+			if (before[j].id != 0 && before[j].id == after[i].id)
 				goto found;
-		players[i].seen[0] = k_nothing_seen;
-		players[i].seen[1] = k_nothing_seen;
-		players[i].seen[2] = k_nothing_seen;
-		players[i].seen[3] = k_nothing_seen;
+		FORGET_SEEN(players[i]);
 		continue;
 found:
 		players[i] = old[j];
@@ -257,7 +253,7 @@ long c_player_events::get_notice(s_notice *out, dword *flags)
 // @retail 0x3bbcd3
 void c_events::events_init(c_client *client)
 {
-	for (dword i = 0; i < 4; i++)
+	for (dword i = 0; i < k_most_users; i++)
 		players[i].init(i, client);
 }
 

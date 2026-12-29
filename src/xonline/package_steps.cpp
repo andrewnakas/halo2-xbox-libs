@@ -149,8 +149,8 @@ HRESULT c_client::package_receive_head(s_install *task)
 }
 
 // State 11: opens the target of the next entry, makes its folder if there is none (state 14 comes back to here), and sets the length of the
-// file, at most 2 MB more at a time. An entry that goes on with a file (k_file_continued) needs it open; E_FAIL if it is not. Else the
-// errors of the system.
+// file; one that has to grow by more than 2 MB only grows by so much, from the end of its last sector on. An entry that goes on with a file
+// (k_file_continued) needs it open; E_FAIL if it is not. Else the errors of the system.
 // @retail 0x3b22c5
 HRESULT c_client::package_open_file(s_install *task)
 {
@@ -199,9 +199,9 @@ HRESULT c_client::package_open_file(s_install *task)
 	return 0;
 }
 
-// State 12: writes the unpacked bytes, whole sectors as long as the file goes on; what is left stays in front of the next block. A complete
-// file is cut to its length. If the next file begins in the same block, state 10 comes back with the rest of it. Returns 0 or an error of
-// the disk.
+// State 12: writes the unpacked bytes, whole sectors as long as the file goes on; what is left moves to the front of `output`, for the next
+// block to follow it (but see package_unpack). A complete file is cut to its length. If the next file begins in the same block, state 10
+// comes back with the rest of it. Returns 0 or an error of the disk.
 // @retail 0x3b2460
 HRESULT c_client::package_write_file(s_install *task)
 {
@@ -597,7 +597,8 @@ HRESULT c_client::package_run(s_package *package)
 }
 
 // Prepares a package and the download that brings it; the caller starts it with web_download_start. The download runs the package before it
-// starts, after each received part and at the end. `place` and the three ids name its folder, `flags` are k_package_.., `timeout` is in ms.
+// starts, after each received part and at the end. `place`, the title and the id of the package, in two halves, name its folder (see
+// online_content_get_folder); with k_place_given the caller sets package.folder_path afterwards. `flags` are k_package_.., `timeout` is in ms.
 // wait_task and end_task are addresses of tasks, or 0: the package waits for the first before the request, for the second before the end.
 // Returns 0 or the error of web_request_make_event.
 // @retail 0x3b2e89
@@ -633,7 +634,7 @@ HRESULT c_client::package_init(s_install *task, dword method, dword title_id, dw
 	package->state = k_package_state_wait_servers;
 	package->next_state = k_package_state_done;
 	package->total = 0;
-	package->needed_blocks = 0;
+	package->needed_clusters = 0;
 	package->mirror_count = 0;
 	package->next_mirror = 0;
 	package->flags = flags;

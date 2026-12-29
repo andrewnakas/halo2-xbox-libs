@@ -98,10 +98,10 @@ HRESULT c_peer_list::prepare_news_request()
 	return result;
 }
 
-// Takes the news about one player into all places in the list that the player has: there can be several, with different order numbers. In
-// another game than before the player gets another group, and a known invitation no longer counts. Only the first of the places counts in the
-// groups. As in the original the mark of the invitation goes before leave_group looks at it, so the old group keeps it in `inviting`; and who
-// begins a game is not counted out of no_group.
+// Takes the news about one player into all places in the list that the player has: there can be several, with different order numbers. The first
+// one takes the news and counts in the groups, the others get a copy of it. In another game than before the player gets another group, and a
+// known invitation no longer counts. As in the original the mark of the invitation goes before leave_group looks at it, so the old group keeps
+// it in `inviting`; and who begins a game is not counted out of no_group.
 // E_INVALIDARG if the news have no id; news about somebody who is not watched are ignored.
 // @retail 0x3a64d4
 HRESULT c_peer_list::update_peer(s_peer_entry *entry, const void *data)
@@ -120,7 +120,7 @@ HRESULT c_peer_list::update_peer(s_peer_entry *entry, const void *data)
 				if (first == 0)
 				{
 					first = slots[i].peer;
-					byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+					byte none[k_session_size] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 					if (memcmp(&first->data.session, &entry->session, sizeof(entry->session)) != 0)
 						first->data.state.received_invite = 0;
 					first->data.state.value = first->data.state.value & k_friend_own_bits | entry->state;
@@ -166,19 +166,28 @@ long c_client::messages_is_only_one(long user, s_message *message)
 	return 1;
 }
 
-// Listener for details: those of an invitation have come. The peer is marked if the invitation is for the game that the player is in now.
-// @retail 0x3a66cc
-void c_client::presence_invite_details(c_peer_list *list, long, s_message *message, s_message_task *task)
+// the first slot of the player who has sent a message; slot_count if the player is not watched
+__forceinline dword find_sender(const c_peer_list *list, const s_message *message)
 {
 	dword i;
 	for (i = 0; i < list->slot_count; i++)
 		if (list->slots[i].peer->data.id == message->sender)
 			break;
+	return i;
+}
+
+// Listener for details: those of an invitation have come. Would mark the peer if the invitation is for the game that the player is in now. As
+// in the original that never happens: the task has not finished yet when this is called, and messages_get_attribute gives k_online_busy, see
+// messages_details_arrived.
+// @retail 0x3a66cc
+void c_client::presence_invite_details(c_peer_list *list, long, s_message *message, s_message_task *task)
+{
+	dword i = find_sender(list, message);
 	if (i != list->slot_count)
 	{
 		s_peer *peer = list->slots[i].peer;
 		s_peer_group *group = list->slots[i].group;
-		byte session[8];
+		byte session[k_session_size];
 		memset(session, 0, sizeof(session));
 		if (message->type == k_message_game_invite && SUCCEEDED(messages_get_attribute(task, k_attribute_session, sizeof(session), session, 0, 0)))
 		{
@@ -219,7 +228,8 @@ void c_peer_pool::reset()
 		add_free(&peers[i]);
 }
 
-// Makes the names that were added the watched ones: who is no longer wanted goes, new ones get a place, and the server is told.
+// Makes the names that were added the watched ones, and tells the server. A place in the list stays if both its player and its order number are
+// still wanted; the others are given up, and the new names get places.
 // Waits for a later step if the server is still being told (submit_waiting; the result is 0). E_FAIL if there is no free peer or no
 // secure connection to the servers; the list has changed already then.
 // With no names the server only stops watching, and the peers stay in the list. If that had to wait, submit_waiting is not cleared,
@@ -292,10 +302,10 @@ done:
 	return result;
 }
 
-// Copies up to `count` peers with this order number: those from the first one on that stand together; the rest of `out` is zero. How many there
-// are is not told, and it is no error if there are none. The slots are sorted before if a message has changed a mark (c_peer_list::changed). As
-// in the original neither presence_submit nor the news ask for that, so that peers behind a gap can be missing. Who hides looks offline
-// except with an invitation to us or a yes to one of ours, and who is offline shows no game.
+// Copies up to `count` peers with this order number, from the first one in the list up to the next peer with another number; the rest of `out` is
+// zero. How many there are is not told, and it is no error if there are none. The slots are sorted before if a message has changed a mark
+// (c_peer_list::changed). As in the original neither presence_submit nor the news ask for that, so that peers of this number behind others can be
+// missing. Who hides looks offline except with an invitation to us or a yes to one of ours, and who is offline shows no game.
 // @retail 0x3a6ba5
 HRESULT c_client::presence_get_latest(c_peer_list *list, dword order, dword count, s_peer_data *out)
 {
@@ -340,9 +350,9 @@ HRESULT c_client::presence_get_latest(c_peer_list *list, dword order, dword coun
 	return 0;
 }
 
-// Reads the news about the watched players: first the new counters of the user, then one entry for each player. k_online_wrong_size if
-// the sizes do not fit; the entries in front of that place are taken over all the same. k_online_unexpected if the server reports an
-// error, or the error of the request.
+// Reads the news about the watched players: first the new counters of the user, then one entry for each player. One with more than 32 bytes of
+// data is passed over, and an error of update_peer is not reported. k_online_wrong_size if the sizes do not fit; the entries in front of that
+// place are taken over all the same. k_online_unexpected if the server reports an error, or the error of the request.
 // @retail 0x3a6cb6
 HRESULT c_peer_list::read_news()
 {
@@ -390,6 +400,18 @@ done:
 	return result;
 }
 
+// sets the mark for a type of messages when one has come, and clears it when the last one of this type from the peer is gone
+#define CHANGE_MARK(mark) \
+	if (removed) \
+	{ \
+		if (client->messages_is_only_one(user, message)) \
+			peer->data.state.mark = 0; \
+		else \
+			changed = 0; \
+	} \
+	else \
+		peer->data.state.mark = 1
+
 // A message from a peer has come or gone: sets or clears the peer's mark for this type of message. A mark for messages of which there can be
 // several goes with the last one; that of an invitation goes with any that is removed, whatever game it was for. 1 for a new invitation,
 // because its details are needed (presence_invite_details), else 0. As in the original a message that changes nothing also clears `changed`
@@ -404,37 +426,13 @@ HRESULT c_peer_list::apply_message(long slot, long removed, s_message *message)
 	switch (message->type)
 	{
 	case k_message_competition_request:
-		if (removed)
-		{
-			if (client->messages_is_only_one(user, message))
-				peer->data.state.competition_request = 0;
-			else
-				changed = 0;
-		}
-		else
-			peer->data.state.competition_request = 1;
+		CHANGE_MARK(competition_request);
 		break;
 	case k_message_competition_reminder:
-		if (removed)
-		{
-			if (client->messages_is_only_one(user, message))
-				peer->data.state.competition_reminder = 0;
-			else
-				changed = 0;
-		}
-		else
-			peer->data.state.competition_reminder = 1;
+		CHANGE_MARK(competition_reminder);
 		break;
 	case k_message_team_recruit:
-		if (removed)
-		{
-			if (client->messages_is_only_one(user, message))
-				peer->data.state.team_recruit = 0;
-			else
-				changed = 0;
-		}
-		else
-			peer->data.state.team_recruit = 1;
+		CHANGE_MARK(team_recruit);
 		break;
 	case k_message_game_invite:
 		if (removed)
@@ -458,15 +456,7 @@ HRESULT c_peer_list::apply_message(long slot, long removed, s_message *message)
 			peer->data.state.received_request = 1;
 		break;
 	case k_message_from_title:
-		if (removed)
-		{
-			if (client->messages_is_only_one(user, message))
-				peer->data.state.title_message = 0;
-			else
-				changed = 0;
-		}
-		else
-			peer->data.state.title_message = 1;
+		CHANGE_MARK(title_message);
 		break;
 	default:
 		changed = 0;
@@ -480,10 +470,7 @@ HRESULT c_peer_list::apply_message(long slot, long removed, s_message *message)
 HRESULT c_client::presence_message_changed(c_peer_list *list, long, long removed, s_message *message)
 {
 	HRESULT result = 0;
-	dword i;
-	for (i = 0; i < list->slot_count; i++)
-		if (list->slots[i].peer->data.id == message->sender)
-			break;
+	dword i = find_sender(list, message);
 	if (i != list->slot_count)
 		result = list->apply_message(i, removed, message);
 	return result;
@@ -548,7 +535,8 @@ void c_client::presence_close(c_peer_list *list)
 }
 
 // Continues the requests of the list, and asks for the news when the counters of the user show that there are some. k_online_news if
-// there is something new for the title, else 0, or the first error of a request; the list goes on after an error.
+// there is something new for the title, else 0, or the first error of a request (one of the look-up of title names does not count); the list
+// goes on after an error.
 // @retail 0x3a7074
 HRESULT c_client::presence_step(c_peer_list *list)
 {
@@ -597,6 +585,29 @@ failed:
 	return result;
 }
 
+// makes one of the three requests of the list, with memory for its body; sizes in bytes. It does nothing until its state says so. Leaves the
+// function if there is no memory; what was made is freed with the list. A macro, since with a function the compiler makes other code
+#define MAKE_REQUEST(member, task_size, task_tag, server, method, step, size_of_body) \
+	task = list->member = (s_peer_task *)memory_allocate_cleared(task_size, task_tag); \
+	if (task == 0) \
+	{ \
+		result = E_OUTOFMEMORY; \
+		goto done; \
+	} \
+	service_task_init(task, &g_online_message_services[server], event); \
+	service_task_set_method(task, method); \
+	task->run = &c_client::step; \
+	task->close = &c_client::presence_free_body; \
+	task->tag = task_tag; \
+	task->state = k_peer_task_idle; \
+	task->body_size = size_of_body; \
+	task->body = (s_news_request *)memory_allocate_cleared(task->body_size, k_peer_body_tag); \
+	if (task->body == 0) \
+	{ \
+		result = E_OUTOFMEMORY; \
+		goto done; \
+	}
+
 // Makes the list of watched players with its three requests, and lets it listen to the messages. An error if the user is not logged
 // on (logon_check_user) or if there is no memory; what was made is freed then, and `out` is not set.
 // @retail 0x3a71e3
@@ -623,67 +634,13 @@ HRESULT c_client::presence_start(long user, void *event, c_peer_list **out)
 
 	// the request that tells the server whom to watch
 	s_peer_task *task;
-	task = list->watch_task = (s_peer_task *)memory_allocate_cleared(sizeof(s_peer_task), k_watch_task_tag);
-	if (task == 0)
-	{
-		result = E_OUTOFMEMORY;
-		goto done;
-	}
-	service_task_init(task, &g_online_message_services[k_presence_server], event);
-	service_task_set_method(task, online_presence_method(k_presence_watch_peers));
-	task->run = &c_client::teams_request_step;
-	task->close = &c_client::presence_free_body;
-	task->tag = k_watch_task_tag;
-	task->state = k_peer_task_idle;
-	task->body_size = k_watch_request_head + k_most_peers * sizeof(qword);
-	task->body = (s_news_request *)memory_allocate_cleared(task->body_size, k_peer_body_tag);
-	if (task->body == 0)
-	{
-		result = E_OUTOFMEMORY;
-		goto done;
-	}
+	MAKE_REQUEST(watch_task, sizeof(s_peer_task), k_watch_task_tag, k_presence_server, online_presence_method(k_presence_watch_peers), teams_request_step, k_watch_request_head + k_most_peers * sizeof(qword));
 
 	// the one that tells it to watch nobody any more
-	task = list->stop_task = (s_peer_task *)memory_allocate_cleared(sizeof(s_peer_task), k_stop_task_tag);
-	if (task == 0)
-	{
-		result = E_OUTOFMEMORY;
-		goto done;
-	}
-	service_task_init(task, &g_online_message_services[k_presence_server], event);
-	service_task_set_method(task, online_presence_method(k_presence_stop_watching));
-	task->run = &c_client::teams_request_step;
-	task->close = &c_client::presence_free_body;
-	task->tag = k_stop_task_tag;
-	task->state = k_peer_task_idle;
-	task->body_size = k_stop_request_size;
-	task->body = (s_news_request *)memory_allocate_cleared(task->body_size, k_peer_body_tag);
-	if (task->body == 0)
-	{
-		result = E_OUTOFMEMORY;
-		goto done;
-	}
+	MAKE_REQUEST(stop_task, sizeof(s_peer_task), k_stop_task_tag, k_presence_server, online_presence_method(k_presence_stop_watching), teams_request_step, k_stop_request_size);
 
 	// the one that asks for news
-	task = list->news_task = (s_peer_task *)memory_allocate_cleared(k_news_task_size, k_news_task_tag);
-	if (task == 0)
-	{
-		result = E_OUTOFMEMORY;
-		goto done;
-	}
-	service_task_init(task, &g_online_message_services[k_notification_server], event);
-	service_task_set_method(task, online_notification_method(k_presence_fetch_news));
-	task->run = &c_client::notification_continue;
-	task->close = &c_client::presence_free_body;
-	task->tag = k_news_task_tag;
-	task->state = k_peer_task_idle;
-	task->body_size = sizeof(s_news_request);
-	task->body = (s_news_request *)memory_allocate_cleared(task->body_size, k_peer_body_tag);
-	if (task->body == 0)
-	{
-		result = E_OUTOFMEMORY;
-		goto done;
-	}
+	MAKE_REQUEST(news_task, k_news_task_size, k_news_task_tag, k_notification_server, online_notification_method(k_presence_fetch_news), notification_continue, sizeof(s_news_request));
 	result = title_names_start(event, &list->titles_task);
 	if (FAILED(result))
 		goto done;

@@ -111,6 +111,7 @@ static long __stdcall kerberos_write_typed_bytes(s_encoder *to, dword tag, s_typ
 // @retail 0x3bd79a
 static long __stdcall kerberos_write_names(s_encoder *to, dword tag, s_string_list **value)
 {
+	// WRITE_LIST, written out: the length must be known before the call to get the original's code
 	dword mark, list;
 	if (!asn1_begin_structure(to, tag ? tag : CONTEXT(1), &mark))
 		return 0;

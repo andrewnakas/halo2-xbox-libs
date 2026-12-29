@@ -174,8 +174,8 @@ void c_client::presence_free_body(s_service_task *task)
 }
 
 // Takes a peer for one of the wanted users; `name` is the place in `wanted`. At first it is in the group of those without a game. E_FAIL if
-// no peer is free. As in the original a peer that was used before is not cleared: until news come, it shows state, game and data of the
-// player that it stood for.
+// no peer is free. As in the original a peer that was used before is not cleared: until news come, it shows the state and the game of the
+// player that it stood for, and that player's data even until news bring others.
 // @retail 0x3a5ef0
 HRESULT c_peer_list::fill_slot(long slot, long name)
 {
@@ -210,7 +210,7 @@ void c_peer_list::free_slot(long slot)
 HRESULT c_peer_list::join_group(long slot)
 {
 	s_peer *peer = slots[slot].peer;
-	byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	byte none[k_session_size] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	if (compare_sessions(&peer->data.session, none) == 0)
 	{
 		no_group.count++;

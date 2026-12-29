@@ -36,11 +36,6 @@ extern "C"
 #define k_content_done 5
 #define k_content_no_account 6
 
-// s_content_task.file_state
-#define k_records_opening 1
-#define k_records_open 2
-#define k_records_writing 5
-#define k_records_written 6
 
 #pragma pack(push, 4)
 struct s_content_record           // 0x1c bytes: an earlier answer
@@ -54,16 +49,12 @@ struct s_content_record           // 0x1c bytes: an earlier answer
 CHECK_SIZE(s_content_record, 0x1c);
 #pragma pack(pop)
 
-// Puts the value there if the place is 0, in one step that no other thread can interrupt. Returns what was there before.
-inline void *claim(void *volatile *place, void *value)
+// Makes `record` the key of the earlier answer to this question: its title and country.
+__forceinline void set_record_key(s_content_record *record, const s_content_task *task)
 {
-	__asm
-	{
-		mov eax, 0
-		mov ecx, place
-		mov edx, value
-		cmpxchg [ecx], edx
-	}
+	memset(record, 0, sizeof(*record));
+	record->title_id = task->query.title_id;
+	record->country = task->query.country;
 }
 
 // Run: looks up the earlier answer in the file, waits for the logon, asks the server whether there is new content. When there is, the
@@ -78,15 +69,15 @@ HRESULT c_client::content_run(s_content_task *task)
 		result = k_content_nothing_new;
 		goto done;
 	}
-	if (task->file_state == k_records_opening || task->file_state == k_records_writing)
+	if (task->file_state == k_cache_opening || task->file_state == k_cache_saving)
 	{
 		result = task_continue(task->file_task);
 		if (result == k_online_done)
 		{
-			if (task->file_state == k_records_opening)
-				task->file_state = k_records_open;
-			else if (task->file_state == k_records_writing)
-				task->file_state = k_records_written;
+			if (task->file_state == k_cache_opening)
+				task->file_state = k_cache_open;
+			else if (task->file_state == k_cache_saving)
+				task->file_state = k_cache_saved;
 		}
 		if (FAILED(result))
 			goto done;
@@ -112,11 +103,9 @@ HRESULT c_client::content_run(s_content_task *task)
 			switch (task->state)
 			{
 			case k_content_read_record:
-				if (task->file_state != k_records_open)
+				if (task->file_state != k_cache_open)
 					break;
-				memset(&record, 0, sizeof(record));
-				record.title_id = task->query.title_id;
-				record.country = task->query.country;
+				set_record_key(&record, task);
 				memset(&query, 0, sizeof(query));
 				query.key = &record;
 				result = cache_find(task->file, &query);
@@ -155,19 +144,17 @@ HRESULT c_client::content_run(s_content_task *task)
 					goto done;
 				memset(&query, 0, sizeof(query));
 				task->kept_result = k_content_is_new;
-				memset(&record, 0, sizeof(record));
-				record.title_id = task->query.title_id;
-				record.country = task->query.country;
+				set_record_key(&record, task);
 				query.key = &record;
 				cache_remove(task->file, &query);
 				result = cache_save(task->file, task->file_task);
 				if (FAILED(result))
 					goto done;
-				task->file_state = k_records_writing;
+				task->file_state = k_cache_saving;
 				task->state = k_content_wait_file;
 				break;
 			case k_content_wait_file:
-				if (task->file_state == k_records_written)
+				if (task->file_state == k_cache_saved)
 					task->result = task->kept_result;
 				break;
 			}
@@ -216,7 +203,7 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 	s_content_task *task = (s_content_task *)memory_allocate_cleared(sizeof(s_content_task), k_content_task_tag);
 	if (task == 0)
 		return k_online_no_memory;
-	if (claim((void *volatile *)&content_task, task) != 0)
+	if (set_if_empty((void *volatile *)&content_task, task) != 0)
 	{
 		memory_free(task, k_content_task_tag);
 		return k_online_busy;
@@ -244,7 +231,7 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 	if (!logon_is_complete())
 	{
 		s_user accounts[k_most_accounts];
-		s_user users[4];
+		s_user users[k_most_users];
 		dword service = k_service_content;
 		dword count;
 		if (FAILED(accounts_list(accounts, &count)) || count == 0)
@@ -260,7 +247,7 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 	result = cache_open(k_cache_kind_content, 0, event, 0, &task->file, &task->file_task);
 	if (SUCCEEDED(result))
 	{
-		task->file_state = k_records_opening;
+		task->file_state = k_cache_opening;
 		*out = task;
 		result = 0;
 	}

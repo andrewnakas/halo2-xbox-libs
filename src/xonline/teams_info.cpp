@@ -10,7 +10,7 @@
 // how the teams stand in a request: this, then an entry for each user
 struct s_info_header { word type; word size; word count; };   // type: always 1; size: bytes from `count` on; count: users
 CHECK_SIZE(s_info_header, 0x6);
-struct s_info_entry { qword id; word count; word size; };     // of the user; `count` numbers of teams and `size` bytes of data follow
+struct s_info_entry { qword id; word count; word size; };     // of the user; `count` ids of teams and `size` bytes of data follow
 CHECK_SIZE(s_info_entry, 0xc);
 #pragma pack(pop)
 
@@ -24,7 +24,7 @@ struct s_teams_answer             // the teams of a user, as the server gives th
 	HRESULT result;               // 0x20
 	byte unknown_24[8];
 	word count;                   // 0x2c
-	word data_size;               // 0x2e; then the numbers of the teams and the data
+	word data_size;               // 0x2e; then the ids of the teams and the data
 };
 CHECK_SIZE(s_teams_answer, 0x30);
 #pragma pack(pop)
@@ -40,6 +40,12 @@ __forceinline void close_request(c_client *client, s_teams_task *task)
 	client->web_request_shut_down(&task->request);
 	memset(&task->request, 0, sizeof(task->request));
 	task->request_open = 0;
+}
+
+// True if place `i` is in the mask and a user is on there who is the owner of the account: a guest has no teams.
+__forceinline long can_have_teams(c_client *client, dword mask, dword i)
+{
+	return client->online_users[i].id != 0 && !(client->online_users[i].flags & k_guest_number) && (mask & (1 << i));
 }
 
 // Marks what is known about the teams of a user as old, so that it is asked for again.
@@ -72,9 +78,9 @@ HRESULT c_client::teams_pack_info(dword mask, byte *buffer, dword *size)
 		header->size = sizeof(header->count);
 		cursor += sizeof(s_info_header);
 	}
-	for (dword i = 0; i < 4; i++)
+	for (dword i = 0; i < k_most_users; i++)
 	{
-		if (online_users[i].id != 0 && !(online_users[i].flags & k_guest_number) && (mask & (1 << i)))
+		if (can_have_teams(this, mask, i))
 		{
 			s_team_info *info = players[i].team;
 			if (info == 0)
@@ -140,9 +146,9 @@ void c_client::teams_ask_close(s_teams_task *task)
 }
 
 // Run: asks for the teams of one user after the other. Then it adds them to the request that waits for them, if there is one, and writes the
-// head of that request again for the new length. 0 while a request runs, k_online_done at the end. k_online_bad_reply if an answer cannot be
-// used, k_online_unexpected if the head of the waiting request has no path, else the error of the server, of the request or of
-// teams_pack_info.
+// head of that request again for the new length; as in the original nobody hears of it if the head does not fit into the buffer any more.
+// 0 while a request runs, k_online_done at the end. k_online_bad_reply if an answer cannot be used, k_online_unexpected if the head of the
+// waiting request has no path, else the error of the server, of the request or of teams_pack_info.
 // @retail 0x3af833
 HRESULT c_client::teams_ask_step(s_teams_task *task)
 {
@@ -188,9 +194,9 @@ HRESULT c_client::teams_ask_step(s_teams_task *task)
 	}
 
 	// the request for the next user whose teams are not known
-	for (dword i = 0; i < 4; i++)
+	for (dword i = 0; i < k_most_users; i++)
 	{
-		if (online_users[i].id != 0 && !(online_users[i].flags & k_guest_number) && (task->mask & (1 << i)) && !players[i].team->valid)
+		if (can_have_teams(this, task->mask, i) && !players[i].team->valid)
 		{
 			task->body.type = k_teams_for_request;
 			task->body.size = sizeof(task->body.id) + sizeof(task->body.title_id);
@@ -257,9 +263,9 @@ done:
 }
 
 // Makes the task that asks for the teams of the users in the mask; it does nothing before its first step. `target` is the request that
-// waits for the teams, or 0. The parameters without a name are the place for the teams and its size; they are not used, because the task
-// puts the teams behind the body of `target`. The caller must have called teams_pack_info before, which makes the memory for what is
-// known. E_OUTOFMEMORY.
+// waits for the teams: they go behind its body, which must have the room. With 0 the teams are only noted, and teams_pack_info finds them
+// afterwards. The parameters without a name are the place for the teams and its size, which are not used. The caller must have called
+// teams_pack_info before, which makes the memory for what is known. E_OUTOFMEMORY; `*out` is not touched then.
 // @retail 0x3afcc9
 HRESULT c_client::teams_ask_start(dword mask, void *event, s_request *target, byte *, dword, s_teams_task **out)
 {
@@ -283,8 +289,8 @@ HRESULT c_client::teams_ask_start(dword mask, void *event, s_request *target, by
 }
 
 // Packs the teams of the users for a request, or makes the task that asks for them first. In that case *size becomes 0 and *task is set:
-// `target` has to wait for it. Otherwise, and if there is no memory for the task, *task is not touched. The errors are those of
-// teams_pack_info and teams_ask_start.
+// `target` has to wait for it. If there is no memory for the task *size is 0, too, but *task is not touched, as it is not when nothing has
+// to be asked for. The errors are those of teams_pack_info and teams_ask_start.
 // @retail 0x3afd37
 HRESULT c_client::teams_pack_or_ask(dword mask, void *event, s_request *target, byte *out, dword *size, s_teams_task **task)
 {

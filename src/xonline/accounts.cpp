@@ -11,11 +11,14 @@
 #define k_unit_account_at    0x50           // where the account stands in the first block of a memory unit
 #define k_on_memory_unit     0x80000000     // s_user.options: the account is on a memory unit; the three bits below say on which one
 #define k_memory_unit_bits   0xf0           // these four bits in options[3] of an s_account
+#define k_port_count         4              // for controllers; each has two slots for memory units,
+#define k_slots_per_port     2
+#define k_second_slot_bit    16             // and the units in the second ones begin at this bit in the result of input_get_devices
 
 extern const byte g_memory_unit_type[];
 extern const byte g_online_cipher_key_tail[16], g_online_cipher_key_head[16], g_online_memory_unit_cipher_key[16], g_online_memory_unit_digest_key[16];
 
-dword __stdcall input_get_devices(const void *type, long, long);      // a bit for each port; the units in the second slots begin at bit 16
+dword __stdcall input_get_devices(const void *type, long, long);      // which are there: a bit for each port
 HRESULT __stdcall memory_unit_read_header(dword port, dword slot, void *data, dword first, dword size);
 
 // enciphers (`encrypt` 1) or deciphers (0) the 16 bytes of a key with triple DES. The 24 bytes for the cipher are made of `master`;
@@ -62,9 +65,7 @@ void c_client::accounts_wait_for_file()
 	if (account_file_state == k_cache_opening)
 	{
 		HRESULT result;
-		do
-			result = task_continue(account_file_task);
-		while (result == 0);
+		RUN_TO_END(account_file_task);
 		if (FAILED(result))
 			account_file_close();
 		else
@@ -196,9 +197,9 @@ HRESULT c_client::accounts_list(s_user *users, dword *count)
 	if (domain_letters[0] != k_domain_gsrv)
 	{
 		dword present = input_get_devices(g_memory_unit_type, 0, 0);
-		for (i = 0; i < 4; i++)
-			for (j = 0; j < 2; j++)
-				if (present & (1 << (i + j * 16)))
+		for (i = 0; i < k_port_count; i++)
+			for (j = 0; j < k_slots_per_port; j++)
+				if (present & (1 << (i + j * k_second_slot_bit)))
 					// memory_unit_read_header returns an error of Win32, a positive number, so a failure passes this test as in the
 					// original; accounts_unseal, which accounts_add calls first, is what keeps such data out
 					if (SUCCEEDED(memory_unit_read_header(i, j, data, k_unit_account_at, sizeof(s_account))))
@@ -216,7 +217,7 @@ long c_client::machine_account_save()
 	byte account[k_settings_sector_size];    // its first part is the data of the machine
 	if (get_settings(settings, SETTINGS_FIRST(this) + k_settings_machine, account, sizeof(account)) == 0)
 		memset(account, 0, sizeof(account));
-	memcpy(account, &machine, sizeof(machine) + 4);     // and the country
+	memcpy(account, &machine, k_machine_and_country);
 	accounts_seal((s_account *)account, &g_online_user_cipher_start);
 	return set_settings(settings, SETTINGS_FIRST(this) + k_settings_machine, account, sizeof(account)) != 0;
 }

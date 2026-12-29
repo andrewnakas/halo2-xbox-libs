@@ -1,6 +1,6 @@
 // Online library: cache files: the tasks that open, read, store, save and close, and the methods for the rest of the library:
 //   cache_open             gives a cache and its task; from then on cache_task_run until the head is read
-//   cache_find, _next      look in the table in memory, at once; if query->pending is set then, cache_read brings the data
+//   cache_find, _next      look in the table in memory, at once; if query->found and query->pending are set then, cache_read brings the data
 //   cache_store            writes a record
 //   cache_save             writes head and table, for records that were stored without that or removed
 //   cache_close, cache_save_and_close
@@ -29,6 +29,20 @@ extern "C"
 
 // Tags of memory
 #define k_tag_task 0x8011
+
+// Goes on with the transfer of a task that writes. When it has ended the task is done, with an error if other than `size` bytes were moved.
+#define CONTINUE_WRITING(size) \
+	result = client->task_continue(transfer); \
+	if (result != 0) \
+	{ \
+		state = k_state_done; \
+		if (SUCCEEDED(result)) \
+		{ \
+			HRESULT error = check_size(size); \
+			if (FAILED(error)) \
+				result = error; \
+		} \
+	}
 
 // Sets what the task has to do; it is not begun yet.
 // @retail 0x3bedb1
@@ -79,10 +93,10 @@ HRESULT c_client::cache_delete(dword kind)
 		(*cache)->close();
 		*cache = 0;
 	}
-	char path[100];
+	char path[k_cache_path_size];
 	ANSI_STRING name;
 	OBJECT_ATTRIBUTES attributes;
-	online_print(path, sizeof(path), "\\Device\\Harddisk0\\partition1\\CACHE%.4s\\LocalCache%02d.bin", suffix(), kind);
+	online_print(path, sizeof(path), k_cache_path_format, suffix(), kind);
 	RtlInitAnsiString(&name, path);
 	InitializeObjectAttributes(&attributes, &name, OBJ_CASE_INSENSITIVE, 0, 0);
 	NTSTATUS status = NtDeleteFile(&attributes);
@@ -138,17 +152,7 @@ HRESULT c_cache_task::run_save()
 {
 	if (state != k_state_done)
 	{
-		result = client->task_continue(transfer);
-		if (result != 0)
-		{
-			state = k_state_done;
-			if (SUCCEEDED(result))
-			{
-				HRESULT error = check_size(cache->block_count * k_block);
-				if (FAILED(error))
-					result = error;
-			}
-		}
+		CONTINUE_WRITING(cache->block_count * k_block);
 		if (state == k_state_done)
 			release_cache();
 	}
@@ -180,17 +184,7 @@ HRESULT c_cache_task::run_save_and_close()
 {
 	if (state != k_state_done)
 	{
-		result = client->task_continue(transfer);
-		if (result != 0)
-		{
-			state = k_state_done;
-			if (SUCCEEDED(result))
-			{
-				HRESULT error = check_size(cache->block_count * k_block);
-				if (FAILED(error))
-					result = error;
-			}
-		}
+		CONTINUE_WRITING(cache->block_count * k_block);
 		if (state == k_state_done)
 		{
 			release_cache();
@@ -207,17 +201,7 @@ HRESULT c_cache_task::run_write_latest()
 {
 	if (state != k_state_done)
 	{
-		result = client->task_continue(transfer);
-		if (result != 0)
-		{
-			state = k_state_done;
-			if (SUCCEEDED(result))
-			{
-				HRESULT error = check_size(cache->count_blocks(cache->table) * k_block);
-				if (FAILED(error))
-					result = error;
-			}
-		}
+		CONTINUE_WRITING(cache->count_blocks(cache->table) * k_block);
 		if (state == k_state_done)
 			transfer = 0;
 	}
@@ -230,17 +214,7 @@ HRESULT c_cache_task::run_write_key()
 {
 	if (state != k_state_done)
 	{
-		result = client->task_continue(transfer);
-		if (result != 0)
-		{
-			state = k_state_done;
-			if (SUCCEEDED(result))
-			{
-				HRESULT error = check_size(k_block);
-				if (FAILED(error))
-					result = error;
-			}
-		}
+		CONTINUE_WRITING(k_block);
 		if (state == k_state_done)
 			transfer = 0;
 	}
@@ -387,8 +361,8 @@ HRESULT c_cache_task::start_read()
 	return result;
 }
 
-// Waits for the data, in two parts if they are longer than the buffer, and checks them. A damaged record is removed (in memory) and is an
-// error, a good one becomes the latest.
+// Waits for the data, in two parts if they are longer than the buffer, and checks them. A good record becomes the latest. A damaged one is
+// removed (in memory) and is an error, and so is one whose second part cannot be asked for; an error of the disk leaves the record there.
 // @retail 0x3c060e
 HRESULT c_cache_task::run_read()
 {
@@ -448,7 +422,7 @@ bad:
 	return result;
 }
 
-// Makes the file empty and starts to write head and table.
+// Makes head and table empty and starts to write them. The data behind the table stay in the file, but nothing leads to them any more.
 // @retail 0x3c06f6
 HRESULT c_cache_task::start_format()
 {
@@ -501,7 +475,8 @@ HRESULT c_cache_task::start_write_key()
 	return result;
 }
 
-// Starts to read the data of the record that cache_find has found, into query->data.
+// Starts to read the data of the record that the last cache_find or cache_find_next in this file has found, into query->data. The query with
+// its key has to stay until the task is done.
 // @retail 0x3c0936
 HRESULT c_client::cache_read(c_cache *cache, c_cache_task *task, s_query *query)
 {

@@ -90,7 +90,7 @@ HRESULT c_client::web_request_print_date(char *out, dword *size, const s_time *t
 }
 
 // Reads such a time: 1 if it has this form and is a possible date, else 0, and *out is not set. The day of the week has to be one, but not
-// the right one for the date.
+// the right one for the date. What stands behind the day of the month, and whether the numbers have only digits, is not looked at.
 // @retail 0x3c11d3
 int c_client::web_request_read_date(const char *text, s_time *out)
 {
@@ -132,7 +132,8 @@ int c_client::web_request_read_date(const char *text, s_time *out)
 
 // Writes the head of a GET. With a time it asks only for the bytes from an offset on, if the file has not changed since then; else the
 // server sends all of it. *size is the room, then the length of the head. If there is too little, the result is k_e_buffer_too_small and
-// *size what is needed. That is reckoned before anything is written, with a fixed number for each line.
+// *size what is needed. That is reckoned before anything is written, with a fixed number for each line; if a line does not fit after all,
+// *size is k_head_reserve bytes more.
 // @retail 0x3c133c
 HRESULT c_client::web_request_print_get(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, const s_time *time, qword offset, dword flags)
 {
@@ -474,19 +475,21 @@ long c_client::web_request_read_line(char *line, s_web_request *request)
 
 // Takes the lines of the head out of the buffer and moves the content to its front. Has to be called for each part of an answer that comes
 // in; `size` is how many bytes have come. An unfinished line at the end stays for the next call. With k_request_fills_reply the first
-// reply_size bytes of the content go to request->reply, and request->total does not count them. *body is 1 only once, in the call that
+// reply_size bytes of the content go to request->reply, and request->total does not count them. *head_ended is 1 only once, in the call that
 // finishes the head and the reply: then request->used is what the buffer has of the content, perhaps nothing yet. Returns 0, or an error if
 // the whole content is smaller than the reply: that of the server, or k_e_invalid_data.
 // @retail 0x3c1b68
-HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long *body)
+HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long *head_ended)
 {
 	HRESULT result = 0;
-	*body = 0;
+	*head_ended = 0;
 	if (request->head & k_head_open)
 	{
 		byte *text = request->buffer;
 		byte *line = text;
 		dword left = request->used + size;
+
+		// the head was read before, but a part of the reply is still missing
 		if (request->head & k_head_reply)
 		{
 			size = left;
@@ -501,10 +504,12 @@ HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long
 			if (request->reply_size == request->reply_used)
 			{
 				request->head &= ~k_head_reply;
-				*body = 1;
+				*head_ended = 1;
 			}
 			goto done;
 		}
+
+		// line by line; behind the empty one the reply and the content begin
 		while (left > 1 && (request->head & k_head_open))
 		{
 			if (*text == '\r' && text[1] == '\n')
@@ -533,7 +538,7 @@ HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long
 						else
 						{
 							size = request->reply_size;
-							*body = 1;
+							*head_ended = 1;
 						}
 						memcpy(request->reply, text, size);
 						request->total -= size;
@@ -542,7 +547,7 @@ HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long
 						text += size;
 					}
 					else
-						*body = 1;
+						*head_ended = 1;
 					memmove(request->buffer, text, left);
 					request->used = left;
 					break;
@@ -555,6 +560,8 @@ HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long
 				left--;
 			}
 		}
+
+		// the unfinished line goes to the front
 		if (request->head & k_head_open)
 		{
 			byte *rest_end = text + left;

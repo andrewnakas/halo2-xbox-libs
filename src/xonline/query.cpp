@@ -170,12 +170,12 @@ HRESULT c_client::query_start(dword field_4, dword field_8, dword field_c, dword
 	return result;
 }
 
-// Unpacks the rows of the answer into the buffer of the title, row behind row and in each the columns in their order: a number takes 8 bytes, a
-// text its column with zeros behind it (none if it fills the column), bytes their column with a word for the length in front. *total is what
-// the server has found, *rows what is in the answer. *size is the size of the buffer in bytes and becomes the size for as many rows as were
-// asked for; k_e_buffer_too_small if that is more. If the search failed, its error, *rows is 0 and *total is not set. Neither the lengths in
-// the answer are checked nor whether it has more rows than were asked for. Bytes that are cut to their column keep their full length in the
-// word, as far as it fits into 16 bits.
+// Copies the rows of the answer into the buffer of the title. *size is the size of the buffer in bytes and becomes the size for as many rows as
+// were asked for; k_e_buffer_too_small if that is more. *total is what the server has found, *rows what is in the answer. If the search failed,
+// its error, *rows is 0 and *total is not set.
+// Row stands behind row, and in each the columns in their order: a number takes 8 bytes, a text its column with zeros behind it (none if it fills
+// the column), bytes their column with a word for the length in front. Bytes that are cut to their column keep their full length in the word, as
+// far as it fits into 16 bits. Neither the lengths in the answer are checked nor whether it has more rows than were asked for.
 // @retail 0x3b00d5
 HRESULT c_client::query_get_results(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
 {
@@ -239,7 +239,7 @@ HRESULT __stdcall XOnlineQuerySearch(dword field_4, dword field_8, dword field_c
 	return g_online_client->query_start(field_4, field_8, field_c, rows, column_count, columns, count, attributes, event, out);
 }
 
-// Public entry: the rows that were found.
+// Public entry: copies the rows that were found into the buffer of the title, see query_get_results.
 // @retail 0x3b0263
 HRESULT __stdcall XOnlineQuerySearchGetResults(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
 {

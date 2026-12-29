@@ -55,7 +55,8 @@ __forceinline void free_open_request(c_client *client, s_open_request *old)
 	}
 }
 
-// The next notice for a user. `flags` gets how it stands with the queue (k_notices_.. in player_events.cpp). 1 if there was one, else 0.
+// Takes the next notice for a user out of the queue: 1 if there was one, else 0. `flags` gets how it stands with the queue (k_notices_.. in
+// player_events.cpp): that more are in it, that some were lost, or that the title has to wait for the list of messages.
 // @retail 0x3b4763
 long c_client::notification_get(long player, s_notice *out, dword *flags)
 {
@@ -341,7 +342,7 @@ HRESULT c_client::friends_check_requests(s_friends_task *task)
 	return result;
 }
 
-// Cancels the requests of a task, closes its files and frees its memory; the task itself stays.
+// Cancels the requests of a task, closes its files and frees its memory; the task itself stays, and so does a list that a player has.
 // @retail 0x3b529e
 void c_client::friends_task_clean_up(s_friends_task *task)
 {

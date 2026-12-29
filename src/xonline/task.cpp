@@ -1,5 +1,6 @@
 // Online library: the head of a task and the calls through its two pointers. Every task of the library begins with an s_task; whoever
-// makes one calls task_init and enters `run` and `cleanup`. The title drives it by XOnlineTaskContinue, other tasks by task_continue.
+// makes one calls task_init and enters `run` and `cleanup` (a few parts of larger tasks, which nobody closes, have no `cleanup`). The title
+// drives it by XOnlineTaskContinue, other tasks by task_continue.
 // A file of its own: the callers do not see these functions.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
@@ -27,8 +28,8 @@ HRESULT c_client::task_continue(void *task)
 	return (this->*((s_task *)task)->run)((s_task *)task);
 }
 
-// Ends a task, whether it is finished or not: calls its `cleanup`, which also frees it, unless the task is a part of another record. The
-// result is 0, or k_online_not_started.
+// Ends a task, whether it is finished or not: calls its `cleanup`, which also frees it, unless the task is a part of another record. Returns 0,
+// or k_online_not_started without a client.
 // @retail 0x3b0670
 HRESULT c_client::task_close(void *task)
 {

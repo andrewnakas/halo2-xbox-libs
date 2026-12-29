@@ -65,7 +65,7 @@ HRESULT c_client::storage_upload_memory_start(long facility, dword user, const w
 	byte *volatile body;                 // volatile only for the compiler
 	byte *next = task->buffer;
 	body = next;
-	byte *file = next + sizeof(task->buffer);
+	byte *name_body = next + sizeof(task->buffer);
 	task->upload.pooled = pooled;
 	result = service_get_info(k_service_storage, (s_service_info *)&task->upload.address);
 	if (FAILED(result))
@@ -77,7 +77,7 @@ HRESULT c_client::storage_upload_memory_start(long facility, dword user, const w
 		result = k_storage_bad_text;
 		goto failed;
 	}
-	byte hash[0x14];
+	byte hash[k_sha1_size];
 	memset(hash, 0, sizeof(hash));
 	void *signature = XCalculateSignatureBegin(k_signature_of_block);
 	if (signature != k_invalid_handle)
@@ -85,14 +85,14 @@ HRESULT c_client::storage_upload_memory_start(long facility, dword user, const w
 		XCalculateSignatureUpdate(signature, data, size);
 		XCalculateSignatureEnd(signature, hash);
 		length = k_storage_name_most;
-		result = storage_write_name(facility, k_action_write, user, text, 0, k_packing_block, size, size, (const s_time *)&time, hash, file, &length);
+		result = storage_write_name(facility, k_action_write, user, text, 0, k_packing_block, size, size, (const s_time *)&time, hash, name_body, &length);
 		if (FAILED(result))
 			goto failed;
 		dword space = k_storage_name_most;
 		if (team)
 			space += k_teams_of_one_size;
 		s_file_request *file_request = &task->file_request;
-		result = storage_block_start(facility, user, (s_file_task *)task, name, (char *)file, length, space, 0, "/stfd/writefile.ashx", body, sizeof(task->buffer), data, size, flags, k_long_timeout, event, file_request, &c_client::storage_file_request_run, &c_client::storage_block_close, 0);
+		result = storage_block_start(facility, user, (s_file_task *)task, name, (char *)name_body, length, space, 0, "/stfd/writefile.ashx", body, sizeof(task->buffer), data, size, flags, k_long_timeout, event, file_request, &c_client::storage_file_request_run, &c_client::storage_block_close, 0);
 		if (FAILED(result))
 			goto failed;
 		*out = task;
@@ -111,7 +111,8 @@ done:
 
 // How far a transfer is: percent, bytes that are done, bytes in all; each only if it is asked for. The method in `run` tells the kind of
 // the task: a package that comes, a folder that is sent, or one block, sent or read. A folder counts twice: written to the cabinet, then
-// sent. 0 percent as long as the size is not known. E_INVALIDARG for any other task, else what the request says about itself.
+// sent. 0 percent if the bytes in all are 0; while the server has not said the size of its answer, the size of the buffer counts for it.
+// E_INVALIDARG for any other task, else what the request says about itself.
 // @retail 0x3acec8
 HRESULT c_client::storage_get_progress(void *task, dword *percent, qword *out_done, qword *out_total)
 {

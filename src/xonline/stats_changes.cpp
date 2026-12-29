@@ -16,7 +16,7 @@
 #define k_change_user_test   0x8007
 #define k_change_team_test   0x8008
 
-#define IS_GROUP(x) is_group(*(qword *)&(x))
+#define TOP_BYTE_IS_FE(x) top_byte_is_fe(*(qword *)&(x))
 
 // bytes that a value takes in the stream, with its tag
 #define k_size_byte 2
@@ -120,8 +120,9 @@ CHECK_SIZE(s_stats_changes, 0x7);
 
 void __stdcall online_stats_put_value(byte **cursor, byte type, const void *data, dword size);
 
-// the top byte 0xfe: not a user; what these numbers stand for is not visible here, and the caller drops the answer
-__forceinline bool is_group(qword id)
+// True if the top byte of an id is 0xfe. What such ids stand for is not visible here: stats_add_change_size notes that there is one, but the
+// report of the arbitration, for which the sizes are, does not use the answer.
+__forceinline bool top_byte_is_fe(qword id)
 {
 	return (id & 0xff00000000000000) == 0xfe00000000000000;
 }
@@ -208,10 +209,10 @@ dword c_client::stats_columns_size(dword count, const s_stats_column *columns, c
 	return size;
 }
 
-// Adds the size of one change in the stream to *size, in bytes. Also sets *group if one of its ids has the top byte 0xfe; of a team only the
+// Adds the size of one change in the stream to *size, in bytes. Also sets *has_fe if one of its ids has the top byte 0xfe; of a team only the
 // first member is looked at, of a pair only the first of the two. The only error is k_online_not_started.
 // @retail 0x3bab61
-HRESULT c_client::stats_add_change_size(const char *caller, dword count, s_stats_change *changes, dword index, dword *size, dword *group)
+HRESULT c_client::stats_add_change_size(const char *caller, dword count, s_stats_change *changes, dword index, dword *size, dword *has_fe)
 {
 	if (this == 0)
 		return k_online_not_started;
@@ -220,34 +221,34 @@ HRESULT c_client::stats_add_change_size(const char *caller, dword count, s_stats
 	{
 	case k_change_user:
 	case k_change_user_2:
-		if (IS_GROUP(changes[index].user.user))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].user.user))
+			*has_fe = 1;
 		*size += stats_columns_size(changes[index].user.count, changes[index].user.columns, &changes[index]) + k_size_user + k_size_dword + k_size_word;
 		break;
 	case k_change_team:
 	case k_change_team_2:
-		if (IS_GROUP(changes[index].team.users[0]))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].team.users[0]))
+			*has_fe = 1;
 		*size += stats_columns_size(changes[index].team.count, changes[index].team.columns, &changes[index]) + k_size_team + k_size_dword + k_size_word;
 		break;
 	case k_change_user_pair:
-		if (IS_GROUP(changes[index].pair.first))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].pair.first))
+			*has_fe = 1;
 		*size += 2 * k_size_user + k_size_dword + k_size_word + 3 * k_size_double;
 		break;
 	case k_change_team_pair:
-		if (IS_GROUP(changes[index].teams.first[0]))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].teams.first[0]))
+			*has_fe = 1;
 		*size += 2 * k_size_team + k_size_dword + k_size_word + 3 * k_size_double;
 		break;
 	case k_change_user_test:
-		if (IS_GROUP(changes[index].user_test.user))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].user_test.user))
+			*has_fe = 1;
 		*size += online_stats_column_size(&changes[index].user_test.column) + k_size_user + k_size_dword + k_size_byte;
 		break;
 	case k_change_team_test:
-		if (IS_GROUP(changes[index].team_test.users[0]))
-			*group = 1;
+		if (TOP_BYTE_IS_FE(changes[index].team_test.users[0]))
+			*has_fe = 1;
 		*size += online_stats_column_size(&changes[index].team_test.column) + k_size_team + k_size_dword + k_size_byte;
 		break;
 	default:
@@ -282,8 +283,8 @@ HRESULT c_client::stats_add_change_size(const char *caller, dword count, s_stats
 				{
 					*size += 8;
 					qword id = changes[index].list.values[i].value64;
-					if (IS_GROUP(id))
-						*group = 1;
+					if (TOP_BYTE_IS_FE(id))
+						*has_fe = 1;
 				}
 				break;
 			}
@@ -293,16 +294,16 @@ HRESULT c_client::stats_add_change_size(const char *caller, dword count, s_stats
 	return 0;
 }
 
-// The size of the stream for a list of changes, in bytes: the head, then each change. *group becomes 1 if one of the ids that
+// The size of the stream for a list of changes, in bytes: the head, then each change. *has_fe becomes 1 if one of the ids that
 // stats_add_change_size looks at has the top byte 0xfe, else 0.
 // @retail 0x3bad83
-HRESULT c_client::stats_changes_size(const char *caller, dword count, s_stats_change *changes, dword *size, dword *group)
+HRESULT c_client::stats_changes_size(const char *caller, dword count, s_stats_change *changes, dword *size, dword *has_fe)
 {
-	*group = 0;
+	*has_fe = 0;
 	*size = sizeof(s_stats_changes) - 1;
 	for (dword i = 0; i < count; i++)
 	{
-		HRESULT result = stats_add_change_size(caller, count, changes, i, size, group);
+		HRESULT result = stats_add_change_size(caller, count, changes, i, size, has_fe);
 		if (FAILED(result))
 			return result;
 	}
@@ -370,7 +371,6 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 			break;
 		case k_change_team_pair:
 			{
-				long k;
 				head->count = 13;                                     // the same with eight users
 				put_team(this, &cursor, change->teams.first, ids);
 				put_team(this, &cursor, change->teams.second, ids);

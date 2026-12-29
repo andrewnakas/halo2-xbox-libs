@@ -139,8 +139,8 @@ done:
 	return 0;
 }
 
-// The path of a file in such a folder. *size becomes the length of the whole path without its zero, also if there is too little room (it can be
-// one more then, as above). An unknown place gives k_e_buffer_too_small.
+// The path of a file in such a folder. *size is the room in bytes and becomes the length of the whole path without its zero, also if there is
+// too little room (it can be one more then, as above). An unknown place gives k_e_buffer_too_small, and then *size says nothing.
 // @retail 0x3c7ef2
 HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *folder, const char *name, dword place, dword *size, char *out)
 {
@@ -281,9 +281,9 @@ bad:
 }
 
 // Reads the list of servers for a package: its keys, sizes, the first server that can be used, and the others for later (s_package.mirrors).
-// Checks the room on the disk. A link that is not an address with a path is left out, and so are all after the first 16; as in the original
-// the number of servers in the answer itself is lowered for that. k_e_invalid_data if the list is damaged or no server is left, else the
-// result of online_content_check_space.
+// Checks the room on the disk. Only the first 16 links count, and as in the original the number in the answer itself is lowered to that. A
+// link that is not an address with a path is left out. k_e_invalid_data if the list is damaged or no server is left, else the result of
+// online_content_check_space.
 // @retail 0x3c8296
 HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dword size)
 {
@@ -297,7 +297,7 @@ HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dw
 	memcpy(package->public_key, list->public_key, sizeof(package->public_key));
 	package->folder_id = list->folder_id;
 	package->total = list->size;
-	package->needed_blocks = task->needed = list->needed;
+	package->needed_clusters = task->needed = list->needed;
 	result = online_content_check_space(package->title_id, package->id, list->needed, &task->missing);
 	if (FAILED(result))
 		goto done;

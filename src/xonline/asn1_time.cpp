@@ -1,6 +1,7 @@
-// Online library: times as text, as they stand in ASN.1 messages (GeneralizedTime): asn1_time_to_text for asn1_write_time,
-// asn1_text_to_time for asn1_read_time, and small helpers. A text is YYYYMMDDhhmmss with a fraction and with Z for UTC or the offset from it.
-// The seconds, or minutes and seconds, may be missing; a fraction belongs to the last part that is there, so without seconds to the minute.
+// Online library: times as text, as they stand in ASN.1 messages (GeneralizedTime). asn1_write_time calls asn1_time_to_text, asn1_read_time
+// calls asn1_text_to_time; the others are small helpers. A text is YYYYMMDDhhmmss. A fraction can follow, and then Z for UTC or the offset
+// from it. In a text that is read the seconds, or minutes and seconds, may be missing as well; a fraction belongs to the last part that is
+// there, so without seconds to the minute.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 

@@ -62,8 +62,9 @@ bool c_client::lzx_init(byte *window, dword size, s_unpacker *unpacker)
 	return true;
 }
 
-// Unpacks one block of a cabinet to `out`; *written is the size of what came out, 0 if the data are bad, and may be left out. False if they
-// are bad.
+// Unpacks one block of a cabinet to `out`; *written is the size of what came out, 0 if the data are bad, and may be left out. False if
+// lzx_unpack_blocks finds them bad; it does not see every mistake. The bytes behind the data must be readable, at least four: they are read
+// ahead, but not used.
 // @retail 0x3c997f
 bool c_client::lzx_unpack(s_unpacker *unpacker, dword unpacked_size, const byte *data, dword packed_size, byte *out, dword *written)
 {

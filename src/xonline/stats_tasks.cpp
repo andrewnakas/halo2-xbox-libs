@@ -62,14 +62,16 @@ HRESULT __stdcall XOnlineStatWriteGetResult(s_stats_task *task, void **files, vo
 	return g_online_client->stats_write_get_result(task, files, references, count);
 }
 
-// The server took the statistics and wants a file: keeps the name it gave, and prepares the task that reports to the server when the file is
-// there. The answer is the record of the name, a word with the number of references, and these; its size, the last parameter, is not looked
-// at. k_stats_file_wanted; k_storage_bad_name if there are too many references, k_storage_bad_text if the name is too long.
+// The server took the statistics and wants a file: keeps the name it gave, for the task that will send the file, and prepares the task that
+// tells the statistics server afterwards that the file is there. The answer is the record of the name (s_storage_name and what follows it), a
+// word with the number of references, and these; its size, the last parameter, is not looked at. The report to the server has only the text
+// of the name, and the references. k_stats_file_wanted; k_storage_bad_name if there are too many references, k_storage_bad_text if the name
+// is too long.
 // @retail 0x3ad01c
 HRESULT c_client::stats_prepare_file(s_stats_task *task, const byte *answer, long)
 {
 	dword size = k_storage_name_most;
-	online_storage_check_name(answer, &size);      // only for the size; the result is an error, as it was not known before, and is not looked at
+	online_storage_check_name(answer, &size);      // only for the size of the record, which it writes there; the result says nothing here
 	s_commit_task *commit = &task->commit;
 	memcpy(task->file_name.body, answer, size);
 	task->file_name.size = size;
@@ -329,7 +331,7 @@ HRESULT c_client::stats_write_start(dword count, s_stats_row *rows, void *event,
 	*out = task;
 	task = 0;
 done:
-	if (task != 0)
+	if (task != 0)                      // never: only stats_create_task can fail, and it gives no task then
 		task_close(task);
 	return result;
 }
@@ -386,7 +388,7 @@ HRESULT c_client::stats_read_start(dword count, s_stats_row *rows, void *event, 
 	*out = task;
 	task = 0;
 done:
-	if (task != 0)
+	if (task != 0)                      // never: only stats_create_task can fail, and it gives no task then
 		task_close(task);
 	return result;
 }

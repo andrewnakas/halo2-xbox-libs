@@ -124,8 +124,8 @@ long __stdcall asn1_read_tag(s_decoder *decoder, dword tag, long *constructed)
 					asn1_decoder_set_error(decoder, ASN1_ERR_BADTAG);
 					return 0;
 				}
-				number = (number << 7) | (next & 0x7f);
-			} while (next & 0x80);
+				number = (number << 7) | (next & k_tag_byte_part);
+			} while (next & k_tag_byte_more);
 		}
 		if (constructed != 0)
 		{
@@ -216,7 +216,7 @@ long __stdcall asn1_open_structure(s_decoder *decoder, dword tag, s_decoder **in
 
 // Looks at the next tag without reading it, so that a missing member can be noticed; returns 1. `*tag` gets it without the bit for constructed
 // values. At the end of the data the tag and the result are 0, which is no error. They are 0 as well if a tag of several bytes is cut off,
-// also without an error, or too large (ASN1_ERR_BADTAG); the decoder then stands inside the tag.
+// also without an error, or too large (ASN1_ERR_BADTAG); the decoder then stands behind the last byte that was looked at.
 // @retail 0x3caca7
 long __stdcall asn1_peek_tag(s_decoder *decoder, dword *tag)
 {
@@ -244,8 +244,8 @@ long __stdcall asn1_peek_tag(s_decoder *decoder, dword *tag)
 					asn1_decoder_set_error(decoder, ASN1_ERR_BADTAG);
 					return 0;
 				}
-				number = (number << 7) | (value & 0x7f);
-			} while (value & 0x80);
+				number = (number << 7) | (value & k_tag_byte_part);
+			} while (value & k_tag_byte_more);
 		}
 		*tag = (kind << 24) | number;
 		decoder->at = start;
@@ -350,7 +350,7 @@ long __stdcall asn1_has_more(s_decoder *decoder, byte *end)
 
 // Reads a bit string, in one piece or in parts. The length is in bits; the first byte of the contents says how many bits of the last byte do
 // not count. Gives a copy, or with `in_place` a pointer into the message: then the first part that is not empty is taken, and it is an error
-// if anything follows it.
+// if anything follows it. A part that cannot be read is passed over: then the result can be 1 with an error in the decoder.
 // @retail 0x3cb298
 long __stdcall asn1_read_bit_string(s_decoder *decoder, dword tag, s_bits *value, long in_place)
 {
@@ -585,7 +585,7 @@ long __stdcall asn1_read_bytes_at_depth(s_decoder *decoder, dword tag, s_bytes *
 }
 
 // Reads a byte string in one piece or in parts, which may have no parts of their own. With `in_place` nothing is copied, but then only the
-// last part may have contents. Returns 1, or 0 after any error.
+// last part may have contents. Another part that cannot be read is passed over: then the result can be 1 with an error in the decoder.
 // @retail 0x3cbb06
 long __stdcall asn1_read_byte_string(s_decoder *decoder, dword tag, s_bytes *value, long in_place)
 {

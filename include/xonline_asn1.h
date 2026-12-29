@@ -116,7 +116,7 @@ struct s_decoder                  // 0x54 bytes
 	dword fixed_size;             // 0x44
 	byte *fixed_next;             // 0x48
 	dword fixed_left;             // 0x4c
-	dword total;                  // 0x50: memory that the message has taken
+	dword total;                  // 0x50: bytes that were asked for with this message, in whole dwords; nothing here reads it
 };
 CHECK_SIZE(s_decoder, 0x54);
 
@@ -455,8 +455,8 @@ extern "C"
 	void *__cdecl _alloca(unsigned int);
 }
 
-// Results of the functions kerberos_...: 0 = good. Some errors are above 0: test for "not 0", not for "below 0". Only the functions that read
-// or write single structures (kerberos_read_.., kerberos_write_..) return 1 for good and 0 for an error, and kerberos_hmac_md5 always 1
+// Results of the functions kerberos_... that return a long: 0 = good. Some errors are above 0: test for "not 0", not for "below 0". Only the
+// functions that read or write single structures (kerberos_read_.., kerberos_write_..) return 1 for good and 0 for an error
 #define KRB_ERR_GENERIC 60                 // no memory, or a message that cannot be coded or decoded
 #define k_server_error 0xafff0000            // with the error code of an answer in the lower half
 #define k_out_of_space ((long)0xafff003c)    // KRB_ERR_GENERIC in the form of an error from a server
@@ -542,11 +542,23 @@ extern "C"
 		*(to) = memory_; \
 		memcpy(memory_, copy, size); \
 	}
+// ends an item of a request, whose data were made in a section: closes the section but keeps the data, and puts the item in front of the list
+#define FINISH_ITEM(arena, entry, item_type, list) \
+	dword size = (entry)->value.data.length; \
+	byte *copy; \
+	KEEP(arena, copy, (entry)->value.data.data, size); \
+	close_section(arena); \
+	RESTORE(arena, &(entry)->value.data.data, copy, size); \
+	(entry)->value.type = item_type; \
+	(entry)->next = *(list); \
+	*(list) = entry;
 
 // more of tags, and of lengths
 #define k_tag_number           0x1fffffff       // the bits for the number of a tag
 #define k_tag_constructed      0x20000000       // the contents are values with tags of their own
-#define k_tag_byte_long        0x1f             // the number follows in more bytes, 7 bits each, all but the last with 0x80
+#define k_tag_byte_long        0x1f             // the number follows in more bytes:
+#define k_tag_byte_part        0x7f             // each has 7 bits of it, the highest ones first,
+#define k_tag_byte_more        0x80             // and all but the last have this bit
 #define k_tag_byte_number      0x1f             // in the first byte of a tag: the number, unless it is k_tag_byte_long
 #define k_tag_byte_constructed 0x20             // the same as k_tag_constructed
 #define k_tag_byte_class       0xc0
@@ -617,7 +629,7 @@ __forceinline void close_section(s_ticket_memory *arena)
 	memset(start, 0, size);
 }
 
-// the same for the way out after a failure; written in another way only to get the original's code
+// the same as close_section, for the way out after a failure; written in another way only to get the original's code
 __forceinline void drop_section(s_ticket_memory *arena)
 {
 	byte **next = &arena->next;
@@ -645,7 +657,7 @@ long __stdcall kerberos_begin_coding(s_ticket_memory *arena, s_encoder **encoder
 long __stdcall kerberos_decode(s_ticket_memory *arena, const void *data, dword size, dword type, void **value);
 long __stdcall kerberos_make_name(s_ticket_memory *arena, s_principal *name, long kind, const char *first, const char *second);
 long __stdcall kerberos_name_from_text(s_ticket_memory *arena, const char *from, s_principal *name);
-long __stdcall kerberos_encrypt_bytes(s_ticket_memory *arena, const void *key, dword key_size, dword usage, const void *data, dword size, byte *out, dword *out_size);
+long __stdcall kerberos_encrypt_bytes(s_ticket_memory *unused_arena, const void *key, dword key_size, dword usage, const void *data, dword size, byte *out, dword *out_size);
 long __stdcall kerberos_sum_request_body(s_ticket_memory *arena, const void *value, s_typed_bytes *out);
 long __stdcall kerberos_add_wish(s_ticket_memory *arena, long yes, s_typed_bytes_list **list);
 long __stdcall kerberos_add_previous_ticket(s_ticket_memory *arena, const s_ticket *previous, s_typed_bytes_list **list);

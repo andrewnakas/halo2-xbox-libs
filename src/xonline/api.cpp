@@ -35,7 +35,7 @@ HRESULT __stdcall XOnlineLogon(s_user *in_users, dword *in_services, long in_cou
 	return g_online_client->logon_start(in_users, in_services, in_count, event, out);
 }
 
-// The result of the logon: 0 while it runs, k_online_logged_on as long as it stands.
+// The result of the logon: 0 while it runs, k_online_logged_on as long as it stands, else the error.
 // @retail 0x3a0650
 HRESULT __stdcall XOnlineLogonTaskGetResults(s_logon_task *task)
 {
@@ -57,7 +57,7 @@ HRESULT __stdcall XOnlineChangeLogonUsersTaskGetResults(s_logon_task *task, long
 	return g_online_client->logon_change_get_results(task, results);
 }
 
-// The four places of the users who are logged on, 0 if there is no logon.
+// The four places of the users who are logged on, 0 as long as no logon has come to its end.
 // @retail 0x3a0671
 s_user *__stdcall XOnlineGetLogonUsers()
 {
@@ -223,7 +223,7 @@ HRESULT __stdcall XOnlineFriendsGetTitleName(dword title_id, dword language, dwo
 	return g_online_client->friends_get_title_name(title_id, language, size, out);
 }
 
-// Tells the server that a friend is removed. Returns 1 if `who` is not in the list.
+// Tells the server that a friend is removed. Returns 1 if the list of the player is kept (XOnlineFriendsEnumerate) and `who` is not in it.
 // @retail 0x3a07da
 HRESULT __stdcall XOnlineFriendsRemove(long player, const s_user_id *who)
 {
@@ -244,7 +244,7 @@ HRESULT __stdcall XOnlineFriendsAnswerRequest(long player, const s_user_id *who,
 	return g_online_client->friends_answer_request(player, who, answer);
 }
 
-// Answers the invitation of a friend to a game; the third answer removes the friend, see friends_answer_invitation.
+// Answers the invitation of a friend to a game: k_invite_no, k_invite_yes, or k_invite_remove, which removes the friend.
 // @retail 0x3a0811
 HRESULT __stdcall XOnlineFriendsAnswerGameInvite(long player, s_friend_entry *who, long answer)
 {
@@ -258,15 +258,16 @@ HRESULT __stdcall XOnlineFriendsJoinGame(long player, s_friend_entry *who)
 	return g_online_client->friends_join_game(player, who);
 }
 
-// The invitation that a user has accepted in another title, if it is for this one and less than 15 minutes old. 1 if there is none. Waits
-// for the disk.
+// Takes the invitation that a user has accepted in another title out of its file, and gives it if it is for this title and less than 15 minutes
+// old. Returns 0, 1 if there is none, or an error. Waits for the disk.
 // @retail 0x3a0827
 HRESULT __stdcall XOnlineFriendsGetAcceptedGameInvite(s_accepted *out)
 {
 	return g_online_client->friends_get_accepted_invitation(out);
 }
 
-// Makes the task that reads the blocked users of a player. `blocked` has room for 250 records of 16 bytes.
+// Makes the task that reads the blocked users of a player. `blocked` has room for 250 records of 16 bytes; it and `count` are filled in while the
+// task runs.
 // @retail 0x3a0832
 HRESULT __stdcall XOnlineMutelistGet(long player, long unused, void *event, s_friends_task **out, void *blocked, dword *count)
 {
@@ -301,7 +302,7 @@ HRESULT __stdcall XOnlineFeedbackSend(long player, s_user_id about, dword kind, 
 	return g_online_client->feedback_send(player, about, kind, text, event, out);
 }
 
-// Starts to write statistics.
+// Starts to write statistics: a row for each player and board, whose columns are numbers or the name of the player.
 // @retail 0x3a08c0
 HRESULT __stdcall XOnlineStatWrite(dword count, s_stats_row *rows, void *event, s_stats_task **out)
 {
@@ -315,7 +316,8 @@ HRESULT __stdcall XOnlineStatRead(dword count, s_stats_row *rows, void *event, s
 	return g_online_client->stats_read_start(count, rows, event, out);
 }
 
-// Copies the statistics that were read into the title's rows, and their texts into its buffer of `texts_size` bytes.
+// Copies the statistics that were read into the title's rows, which must name the same players and boards as the question, and their texts into
+// its buffer of `texts_size` bytes.
 // @retail 0x3a08d6
 HRESULT __stdcall XOnlineStatReadGetResult(s_stats_task *task, dword count, s_stats_row *rows, dword texts_size, byte *texts)
 {

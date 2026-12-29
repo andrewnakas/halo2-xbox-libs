@@ -30,7 +30,7 @@ extern "C"
 #define k_net_port_1900 0x6c07
 #define k_ip_service "urn:schemas-upnp-org:service:WANIPConnection:1"
 #define k_ppp_service "urn:schemas-upnp-org:service:WANPPPConnection:1"
-#define k_no_address 0xffffffff            // inet_addr: the text is a name, not an address
+#define k_no_address 0xffffffff            // inet_addr: the text is no address, but a name perhaps
 
 #define k_most_attributes 5                // of an XML element
 #define k_most_depth 15                    // of elements inside each other
@@ -163,10 +163,11 @@ HRESULT c_client::gateway_get_port(s_gateway *task, word *port)
 	return task->result;
 }
 
-// Called by gateway_read_xml at the end of each service in the description: if this one is a connection to the internet over IP or PPP, keeps
-// the address for requests, and sets search->found to 1 and *inside to 0, which ends the reading.
+// Keeps the address for requests of a service in the description, if it is a connection to the internet over IP or PPP; it must have a type, an
+// id and that address. gateway_read_xml calls this at the end of each service. For the right one search->found becomes 1 and *inside 0, which
+// ends the reading.
 // @retail 0x3c50a3
-void c_client::gateway_take_service(s_search *search, s_answer *answer, s_element *elements, long *inside)
+void c_client::gateway_take_service(s_search *search, s_answer *answer, s_element *unused_elements, long *inside)
 {
 	char *type = 0;
 	char *id = 0;
@@ -279,6 +280,25 @@ void c_client::gateway_split_attributes(char *text, char **names, char **values,
 	}
 }
 
+// Compares `name` with the prefixes that one element declares ("xmlns:" and the prefix). Behind the one that fits, `rest` is what remains of
+// the name, and the search ends at `done`.
+#define LOOK_FOR_PREFIX(element) \
+	for (i = 0; i < (element).attribute_count; i++) \
+	{ \
+		dword length = strlen((element).names[i]); \
+		if (length >= 7 && _strnicmp((element).names[i], "xmlns:", 6) == 0) \
+		{ \
+			length -= 6; \
+			if ((value_length = strlen((element).values[i])) != 0 && _strnicmp(name, (element).names[i] + 6, length) == 0) \
+			{ \
+				rest = name + length; \
+				if (*rest == ':') \
+					rest++; \
+				goto done; \
+			} \
+		} \
+	}
+
 // The part of an XML name behind its namespace prefix, if the element or one around it declares that prefix; else the whole
 // name. `elements` are the `count` elements around it, the outermost first; `element` may be 0. As in the original the colon is not needed:
 // a name that only begins with the letters of a prefix loses them, too.
@@ -290,40 +310,12 @@ char *c_client::gateway_skip_prefix(char *name, s_element *elements, s_element *
 	dword value_length;
 	if (element != 0)
 	{
-		for (i = 0; i < element->attribute_count; i++)
-		{
-			dword length = strlen(element->names[i]);
-			if (length >= 7 && _strnicmp(element->names[i], "xmlns:", 6) == 0)
-			{
-				length -= 6;
-				if ((value_length = strlen(element->values[i])) != 0 && _strnicmp(name, element->names[i] + 6, length) == 0)
-				{
-					rest = name + length;
-					if (*rest == ':')
-						rest++;
-					goto done;
-				}
-			}
-		}
+		LOOK_FOR_PREFIX(*element)
 	}
 	for (dword n = count; n > 0; )
 	{
 		n--;
-		for (i = 0; i < elements[n].attribute_count; i++)
-		{
-			dword length = strlen(elements[n].names[i]);
-			if (length >= 7 && _strnicmp(elements[n].names[i], "xmlns:", 6) == 0)
-			{
-				length -= 6;
-				if ((value_length = strlen(elements[n].values[i])) != 0 && _strnicmp(name, elements[n].names[i] + 6, length) == 0)
-				{
-					rest = name + length;
-					if (*rest == ':')
-						rest++;
-					goto done;
-				}
-			}
-		}
+		LOOK_FOR_PREFIX(elements[n])
 	}
 	rest = name;
 done:
@@ -420,6 +412,15 @@ done:
 // The text of a search for one service: a request of HTTP that goes to all devices at once.
 #define SEARCH_FOR(service) "M-SEARCH * HTTP/1.1\r\nHost:239.255.255.250:1900\r\nST:" service "\r\nMan:\"ssdp:discover\"\r\nMX:2\r\n\r\n"
 
+// Sends one of the texts to all devices. The result of the socket.
+__forceinline long send_text(s_gateway *task, const char *text, s_buffer *buffer, dword *sent, s_socket_address *address)
+{
+	task->body_size = strlen(text);
+	buffer->size = task->body_size;
+	buffer->data = (byte *)text;
+	return send_to(task->socket, buffer, 1, sent, 0, address, sizeof(*address), &task->overlapped, 0);
+}
+
 // Sends the two multicast searches, for an IP and for a PPP connection, and sets the time for the next search: one second later for each
 // try. Returns 0, or k_gateway_no_network if they cannot be sent.
 // @retail 0x3c558b
@@ -435,19 +436,13 @@ HRESULT c_client::gateway_send_search(s_gateway *task)
 	address.port = k_net_port_1900;
 	task->overlapped.event = task->event;
 	text = SEARCH_FOR(k_ip_service);
-	task->body_size = strlen(text);
-	buffer.size = task->body_size;
-	buffer.data = (byte *)text;
-	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == SOCKET_ERROR)
+	if (send_text(task, text, &buffer, &sent, &address) == SOCKET_ERROR)
 	{
 		result = k_gateway_no_network;
 		goto done;
 	}
 	text = SEARCH_FOR(k_ppp_service);
-	task->body_size = strlen(text);
-	buffer.size = task->body_size;
-	buffer.data = (byte *)text;
-	if (send_to(task->socket, &buffer, 1, &sent, 0, &address, sizeof(address), &task->overlapped, 0) == SOCKET_ERROR)
+	if (send_text(task, text, &buffer, &sent, &address) == SOCKET_ERROR)
 	{
 		result = k_gateway_no_network;
 		goto done;
@@ -461,8 +456,8 @@ done:
 	return result;
 }
 
-// Checks an answer to the search and keeps port and path of the description. It must point to the gateway itself, or to a host with a
-// name. Returns 0 or k_gateway_bad_answer.
+// Checks an answer to the search and keeps port and path of the description. It must point to the gateway itself, or to a host that is given
+// by a name; the name is not looked up, and the description is asked for at the gateway all the same. Returns 0 or k_gateway_bad_answer.
 // @retail 0x3c568b
 HRESULT c_client::gateway_read_search_answer(s_gateway *task)
 {
@@ -547,8 +542,8 @@ void c_client::gateway_close(s_gateway *task)
 	web_request_shut_down(&task->request);
 }
 
-// Called by gateway_read_xml at the end of the reply to the request for a port: answer->result becomes 0 if the status was 200, else
-// k_gateway_port_taken (UPnP error 718, with a text) or k_gateway_bad_answer. This ends the reading.
+// Judges the reply to the request for a port: answer->result becomes 0 if the status was 200, else k_gateway_port_taken (UPnP error 718, with a
+// text) or k_gateway_bad_answer. gateway_read_xml calls this at the end of the reply, and the reading ends with it.
 // @retail 0x3c58e5
 void c_client::gateway_take_reply(s_search *search, s_answer *answer, s_element *elements, long *inside)
 {
@@ -578,9 +573,10 @@ void c_client::gateway_take_reply(s_search *search, s_answer *answer, s_element 
 	*inside = 0;
 }
 
-// Reads an XML text in place. When an element with the wanted path ends, its direct children stand in search->elements and go to
-// gateway_take_service or gateway_take_reply, which say whether to go on. If the elements do not fit together or are too deep,
-// answer->result is k_gateway_bad_answer; if the path is not there, search->found stays 0.
+// Reads an XML text in place. When an element with the wanted path ends, its direct children stand in search->elements, as many as there is
+// room for, and go to gateway_take_service or gateway_take_reply, which say whether to go on. If the end of an element does not match its
+// beginning, or if they are too deep, answer->result is k_gateway_bad_answer. If the path is not there search->found stays 0; elements
+// that are still open at the end of the text are no error.
 // @retail 0x3c59c7
 void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 {
@@ -633,6 +629,8 @@ void c_client::gateway_read_xml(char *text, s_search *search, s_answer *answer)
 				}
 				elements[depth].text = start + strlen(start) + 1;
 				gateway_split_attributes(start, elements[depth].names, elements[depth].values, k_most_attributes, &elements[depth].attribute_count);
+
+				// one level deeper; is that the wanted path?
 				if (_stricmp(elements[depth].name, "?xml") != 0)
 				{
 					depth++;
@@ -723,8 +721,9 @@ void c_client::gateway_choose_port(s_gateway *task)
 	task->outer_port = (word)port;
 }
 
-// Finds in the description of the gateway where requests go, and keeps port and path. An address that is no link at all counts as a path at
-// the server of the description. Returns 0, or k_gateway_bad_answer if there is none, or if it is at another server than the gateway.
+// Finds in the description of the gateway where requests go, and keeps port and path. What gateway_split_url cannot take apart counts as a path
+// at the port of the description. Returns 0, or k_gateway_bad_answer if there is no address, if it is one at another server than the gateway
+// or without a good port, or if the path is empty or too long.
 // @retail 0x3c5d34
 HRESULT c_client::gateway_read_description(s_gateway *task)
 {

@@ -6,7 +6,7 @@
 // entry that is kept apart as the latest, a table of keys with their ages, and the data behind it. An entry is
 //   in the table        a mark (1 byte), the age (4), the key
 //   the latest          a mark, the number of the entry in the table (4), the key, the data, the mark again
-//   in the data         a mark, the data, the mark again; a record begins on a block of its own
+//   in the data         a mark, the data, zeros, the mark again; a record has blocks of its own, and the last mark is the last byte of them
 // A mark is a number that changes with each writing. Both marks of the data must be the one in the table; the latest entry has a mark of its
 // own, twice. If they differ the writing was interrupted, and the record counts as damaged. '*' marks an entry that is not used.
 //
@@ -27,6 +27,9 @@
 #define ERROR_ALREADY_EXISTS 0xb7
 
 // The file
+#define k_cache_folder_format "\\Device\\Harddisk0\\partition1\\CACHE%.4s\\"      // with c_client::suffix
+#define k_cache_path_format k_cache_folder_format "LocalCache%02d.bin"       // and the number of the kind
+#define k_cache_path_size 100
 #define k_block 512
 #define k_content 500                // of a block, the signature follows
 #define k_buffer_blocks 4            // as many go through the buffer of the cache at once
@@ -100,7 +103,8 @@ struct c_range                    // 0x18 bytes: a piece of the content of a fil
 };
 CHECK_SIZE(c_range, 0x18);
 
-struct c_cache_task               // 0x38 bytes: an operation on a cache file. start_... begins it, run_... is its run
+struct c_cache_task               // 0x38 bytes: an operation on a cache file. A method start_... begins it; `run` is always
+                                  // c_client::cache_task_run, which calls the method run_... for the kind of the operation
 {
 	HRESULT (c_client::*run)(c_cache_task *);
 	void (c_client::*cleanup)(c_cache_task *);
@@ -218,19 +222,17 @@ CHECK_SIZE(c_cache, 0x8c8);
 
 extern const s_cache_kind g_online_cache_kinds[k_cache_kind_count];
 
-void __stdcall XcHMAC_2d6f96(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, void *digest);
-
 // 1 if the signature of a block is right: the first 12 bytes of an HMAC with the key of this console, so that no other can write the file
 __forceinline long is_signed(const byte *data, dword index)
 {
-	byte digest[20];
+	byte digest[k_sha1_size];
 	XcHMAC_2d6f96(XboxHDKey, sizeof(XboxHDKey), data + index * k_block, k_content, 0, 0, digest);
 	return memcmp(digest, data + index * k_block + k_content, k_block - k_content) == 0;
 }
 
 __forceinline HRESULT c_client::write(s_transfer *transfer)
 {
-	return file_transfer_start(transfer, 0);
+	return file_transfer_start(transfer, k_file_write);
 }
 
 // signs the first blocks in memory and starts to write them
@@ -248,5 +250,5 @@ __forceinline HRESULT c_cache::write_blocks(dword count, s_transfer *transfer)
 __forceinline HRESULT c_cache::read_head(s_transfer *transfer)
 {
 	client->file_transfer_init(file, blocks, block_count * k_block, at_position(0), event, transfer);
-	return client->file_transfer_start(transfer, 1);
+	return client->file_transfer_start(transfer, k_file_read);
 }

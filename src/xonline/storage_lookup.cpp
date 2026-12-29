@@ -11,6 +11,7 @@ extern "C"
 	wchar __cdecl towlower(wchar);
 }
 
+#define k_lookup_method 0                  // of k_service_file_names
 #define k_lookup_found 0x1500f1            // the end of a look-up that found a server
 #define k_tag_lookup 0x50
 
@@ -97,10 +98,17 @@ void __stdcall online_storage_lookup_get_host(const wchar *name, wchar *out)
 	wcsncpy(out, start, end - start);
 }
 
+// The look-up ends well: the server is known, also when its answer could not be stored.
+#define SERVER_IS_FOUND \
+	result = k_lookup_found; \
+	task->result = result; \
+	task->state = k_lookup_done
+
 // Run: looks for the name in the file with earlier answers and takes the longest one that fits and is still valid; else asks the server
 // and stores the answer. At the end k_lookup_found, also when only the storing has failed. An error if the file cannot be opened or
-// searched, or if the server does not answer; it is returned again with each further call. Two errors are not final: after E_OUTOFMEMORY for
-// the request the next call searches once more, and after a request that could not be started it waits for the answer all the same.
+// searched, or if the server does not answer; it is returned again with each further call. Three errors are not final: after E_OUTOFMEMORY for
+// the request the next call searches once more; after a request that could not be started it waits for the answer all the same; and an error
+// in the search for old records is returned once, and the next call goes on.
 // @retail 0x3c85d2
 HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 {
@@ -199,7 +207,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 		break;
 	case k_lookup_ask:
 		text_to_utf8(&task->length, (byte *)task->text, task->name);
-		result = web_request_init(k_service_file_names, 0, "/stfd/resolvename.ashx", (byte *)&task->answer, sizeof(task->answer), g_online_storage_lookup_headers, g_online_storage_lookup_headers_size, (const byte *)&task->length, task->length + sizeof(task->length), k_long_timeout, task->event, task->request, 0, 0);
+		result = web_request_init(k_service_file_names, k_lookup_method, "/stfd/resolvename.ashx", (byte *)&task->answer, sizeof(task->answer), g_online_storage_lookup_headers, g_online_storage_lookup_headers_size, (const byte *)&task->length, task->length + sizeof(task->length), k_long_timeout, task->event, task->request, 0, 0);
 		if (FAILED(result))
 		{
 			task->result = result;
@@ -230,9 +238,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			}
 			else
 			{
-				result = k_lookup_found;
-				task->result = result;
-				task->state = k_lookup_done;
+				SERVER_IS_FOUND;
 			}
 		}
 		break;
@@ -249,9 +255,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			result = cache_store(task->cache, task->cache_task, task->record.name, 0, 1);
 			if (FAILED(result))
 			{
-				result = k_lookup_found;
-				task->result = result;
-				task->state = k_lookup_done;
+				SERVER_IS_FOUND;
 				break;
 			}
 			task->state = k_lookup_wait_store;
@@ -263,9 +267,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			break;
 		if (FAILED(result))
 		{
-			result = k_lookup_found;
-			task->result = result;
-			task->state = k_lookup_done;
+			SERVER_IS_FOUND;
 			break;
 		}
 		task->state = k_lookup_save_cache;
@@ -275,9 +277,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 	case k_lookup_save_cache:
 		if (FAILED(cache_save_and_close(task->cache, task->cache_task)))
 		{
-			result = k_lookup_found;
-			task->result = result;
-			task->state = k_lookup_done;
+			SERVER_IS_FOUND;
 			break;
 		}
 		task->state = k_lookup_wait_save;
@@ -287,16 +287,12 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 			break;
 		if (SUCCEEDED(result))
 		{
-			task->state = k_lookup_done;
-			result = k_lookup_found;
-			task->result = result;
+			SERVER_IS_FOUND;
 			task->cache = 0;
 		}
 		else
 		{
-			task->state = k_lookup_done;
-			result = k_lookup_found;
-			task->result = result;
+			SERVER_IS_FOUND;
 		}
 		break;
 	case k_lookup_failed:
@@ -327,7 +323,8 @@ HRESULT c_client::storage_open_server(dword address, dword *out)
 	return result;
 }
 
-// Starts to look for the server of a stored file, with or without the cache file; if that cannot be opened the server is asked at once.
+// Starts to look for the server of a stored file, with or without the cache file; if the opening of that cannot begin the server is asked at
+// once, but an error that comes while it is opened ends the look-up (storage_lookup_run).
 // `pooled`: the memory is from the heap of the library itself. E_OUTOFMEMORY if there is none; if only the request fails, a task that is
 // not pooled is not freed, as in the original.
 // @retail 0x3c8ab3

@@ -71,7 +71,8 @@ void c_client::file_close(void **file)
 	}
 }
 
-// The list may begin in the middle of a sector: reads from the start of that one, and `start` and `end` say where the list begins in it.
+// Prepares the first read: only whole sectors can be read, so it goes from the start of the sector in which the list begins, and `start` and
+// `end` both say where in it that is.
 __forceinline void begin_at_sector(s_file_list *list)
 {
 	dword first = list->offset.low & ~k_sector_mask;
@@ -79,6 +80,39 @@ __forceinline void begin_at_sector(s_file_list *list)
 	list->end = list->start;
 	list->offset.low = first;
 }
+
+// Takes the block that is being read: adds the bytes of the list in it to the hash and to what stands in the buffer. `size` becomes their
+// number, `left` how many bytes of the list were still to come before. Leaves the function with ERROR_IO_PENDING while the disk is at work,
+// and with an error.
+#define TAKE_BLOCK(list, size, left) \
+	byte *data = 0; \
+	s_transfer *transfer = &list->transfer; \
+	result = task_continue(transfer); \
+	if (result == 0) \
+		return ERROR_IO_PENDING; \
+	list->flags &= ~k_list_reading; \
+	if (FAILED(result)) \
+		return result; \
+	result = file_transfer_get_result(transfer, &size, (void **)&data); \
+	if (FAILED(result)) \
+		return result; \
+	if (size == 0) \
+		return k_e_invalid_data; \
+	list->offset.value += size; \
+	if (list->flags & k_list_first_block) \
+	{ \
+		size -= list->end; \
+		list->flags &= ~k_list_first_block; \
+	} \
+	result = content_hash_get_rest(&list->hash, &left); \
+	if (FAILED(result)) \
+		return result; \
+	if (size > left) \
+		size = left; \
+	result = content_hash_add(&list->hash, list->buffer + list->end, size); \
+	if (FAILED(result)) \
+		return result; \
+	list->end += (word)size
 
 // The next entry with its number, its name and the length of the name with its zero. They stay in the buffer until the next call. Returns 0,
 // ERROR_IO_PENDING while the next block is read (call it again), ERROR_NO_MORE_ITEMS at the end (these two are no failures), or an error:
@@ -89,39 +123,15 @@ HRESULT c_client::cabinet_files_next(s_file_list *list, dword *index, s_cabinet_
 	HRESULT result;
 	if (list->index >= list->count)
 		return ERROR_NO_MORE_ITEMS;
+
+	// the block that was asked for
 	if (list->flags & k_list_reading)
 	{
-		dword size;
-		byte *data = 0;
-		s_transfer *transfer = &list->transfer;
-		result = task_continue(transfer);
-		if (result == 0)
-			return ERROR_IO_PENDING;
-		list->flags &= ~k_list_reading;
-		if (FAILED(result))
-			return result;
-		result = file_transfer_get_result(transfer, &size, (void **)&data);
-		if (FAILED(result))
-			return result;
-		if (size == 0)
-			return k_e_invalid_data;
-		list->offset.value += size;
-		if (list->flags & k_list_first_block)
-		{
-			size -= list->end;
-			list->flags &= ~k_list_first_block;
-		}
-		dword left;
-		result = content_hash_get_rest(&list->hash, &left);
-		if (FAILED(result))
-			return result;
-		if (size > left)
-			size = left;
-		result = content_hash_add(&list->hash, list->buffer + list->end, size);
-		if (FAILED(result))
-			return result;
-		list->end += (word)size;
+		dword size, left;
+		TAKE_BLOCK(list, size, left);
 	}
+
+	// the next entry, if it stands in the buffer up to the zero of its name
 	if (list->start < list->end)
 	{
 		byte *at = list->buffer + list->start;
@@ -147,7 +157,8 @@ HRESULT c_client::cabinet_files_next(s_file_list *list, dword *index, s_cabinet_
 			}
 		}
 	}
-	// Only a part of the next entry is there, or nothing: moves it to the front and reads on behind it.
+
+	// only a part of it is there, or nothing: moves that to the front and reads on behind it, at a place that is a multiple of 4
 	dword kept = list->end - list->start;
 	list->padding = -(byte)kept & 3;
 	if (kept != 0)
@@ -180,33 +191,7 @@ HRESULT c_client::cabinet_files_check(s_file_list *list)
 	if (list->flags & k_list_reading)
 	{
 		dword size, left;
-		byte *data = 0;
-		result = task_continue(&list->transfer);
-		if (result == 0)
-			return ERROR_IO_PENDING;
-		list->flags &= ~k_list_reading;
-		if (FAILED(result))
-			return result;
-		result = file_transfer_get_result(&list->transfer, &size, (void **)&data);
-		if (FAILED(result))
-			return result;
-		if (size == 0)
-			return k_e_invalid_data;
-		list->offset.value += size;
-		if (list->flags & k_list_first_block)
-		{
-			size -= list->end;
-			list->flags &= ~k_list_first_block;
-		}
-		result = content_hash_get_rest(&list->hash, &left);
-		if (FAILED(result))
-			return result;
-		if (size > left)
-			size = left;
-		result = content_hash_add(&list->hash, list->buffer + list->end, size);
-		if (FAILED(result))
-			return result;
-		list->end += (word)size;
+		TAKE_BLOCK(list, size, left);
 		left -= size;
 		if (left == 0)
 			return content_hash_check(&list->hash);

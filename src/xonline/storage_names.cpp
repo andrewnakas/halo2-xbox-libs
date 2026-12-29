@@ -42,9 +42,9 @@ CHECK_SIZE(s_read_head, 0x19);
 
 extern const char *const g_online_storage_folders[6];      // folders by k_facility_..
 
-// Checks that the lengths in the record of a name fit together: up to the wish it must be exactly *size bytes long, without the head.
-// k_storage_bad_name if not; then *size becomes the length by what the record says, as far as it was read. For an action other than reading
-// and writing ERROR_NOT_SUPPORTED, which counts as a success; *size stays.
+// Checks that the lengths in the record of a name fit together: *size must be exactly that of s_storage_name, the text and the wish with its
+// extra bytes; the head for the action must not be there. k_storage_bad_name if not; then *size becomes the length by what the record says,
+// as far as it was read. For an action other than reading and writing ERROR_NOT_SUPPORTED, which counts as a success; *size stays.
 // @retail 0x3c7292
 HRESULT __stdcall online_storage_check_name(const byte *name, dword *size)
 {
@@ -139,11 +139,12 @@ HRESULT c_client::storage_check_facility(dword facility)
 }
 
 // Makes the record that tells the server which file is meant, who asks from which console, and what is to be done; behind it stands the
-// head for this action. For k_action_write `first` is the size on the disk, `second` the size of the data, `time` the time that the caller
-// gave and `hash` the signature, or 0; for k_action_read `time` is that of the copy that is here already, or 0. *size is the room in bytes
-// and becomes the size that is needed; k_e_buffer_too_small if that is more. k_online_no_user or k_online_no_such_user without a user.
+// head for this action. For k_action_write `disk_size` is what the file takes on the disk, `data_size` what will be sent, both in bytes, `time`
+// the time that the caller gave and `hash` the signature, or 0. For k_action_read the sizes are 0, and `time` is that of the copy that is
+// here already, or 0. *size is the room in bytes and becomes the size that is needed; k_e_buffer_too_small if that is more. k_online_no_user
+// or k_online_no_such_user without a user.
 // @retail 0x3c7394
-HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword first, dword second, const s_time *time, const byte *hash, byte *out, dword *size)
+HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword disk_size, dword data_size, const s_time *time, const byte *hash, byte *out, dword *size)
 {
 	HRESULT result = 0;
 	s_user *users;
@@ -152,6 +153,8 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 	dword length = strlen(name);
 	if (facility == k_facility_team)
 		team = 1;
+
+	// each of the four parts is only written if it fits, but always counted: who asks and what for
 	if (*size >= sizeof(s_storage_name))
 	{
 		s_storage_name *head = (s_storage_name *)out;
@@ -163,16 +166,20 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 		users = logon_get_users();
 		if (users == 0)
 			return k_online_no_user;
-		if (user >= 4)
+		if (user >= k_most_users)
 			return k_online_no_such_user;
 		head->user_id = users[user].id;
 		user_flags = users[user].flag_bytes[1];
 		head->length = (word)length;
 	}
+
+	// the text of the name
 	dword total = length + sizeof(s_storage_name);
 	byte *const &text = out + sizeof(s_storage_name);     // a reference only for the compiler
 	if (total <= *size)
 		memcpy(text, name, length);
+
+	// the wish
 	if (action == k_action_write)
 	{
 		s_write_wish *write = (s_write_wish *)(out + total);
@@ -195,6 +202,8 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 			read->extra = 0;
 		}
 	}
+
+	// the head for the action
 	switch (action)
 	{
 	case k_action_write:
@@ -207,8 +216,8 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 				head->title_version = title_version;
 				head->field_9 = field_9;
 				head->packing = packing;
-				head->disk_size = first;
-				head->size = second;
+				head->disk_size = disk_size;
+				head->size = data_size;
 				head->user_flags = users[user].flag_bytes[1];
 				head->field_8a = 0;
 				if (hash != 0)
@@ -229,8 +238,8 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 				head->title_id = storage_title_id;
 				head->title_version = title_version;
 				head->user_flags = user_flags;
-				head->field_9 = first;
-				head->field_d = second;
+				head->field_9 = disk_size;     // these two are always 0 here
+				head->field_d = data_size;
 				if (time != 0)
 					head->time = *time;
 				else
@@ -266,7 +275,7 @@ HRESULT c_client::storage_get_folder(dword facility, const char *name, char *out
 	HRESULT result = storage_check_facility(facility);
 	if (FAILED(result))
 		return result;
-	if (facility > 0 && facility <= k_facility_user)
+	if (facility > 0 && facility <= k_facility_user)       // the same question once more, as in the original
 	{
 		const char *folder = g_online_storage_folders[facility];
 		dword length = strlen(folder);
@@ -523,6 +532,7 @@ done:
 // `data`; of a block to read the first `reply_size` bytes of the answer go to `name_body`, which is free again by then. `run` waits for the
 // server's address and the teams before anything is sent, `close` is called at the end, `received` (or 0) when the head of the answer
 // is there. `flags` is not used here. If the start fails the two tasks are ended; the caller frees the memory.
+// As in the original the teams that are known at once may take all of `space`, though they are written behind the name.
 // @retail 0x3c7b28
 HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *task, const wchar *name, char *name_body, dword name_size, dword space, dword reply_size, const char *url, byte *buffer, dword buffer_size, const void *data, dword size, dword flags, dword timeout, void *event, s_file_request *file_request, HRESULT (c_client::*run)(s_file_request *), void (c_client::*close)(s_file_task *), request_step received)
 {
@@ -538,7 +548,7 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 	request->buffer_size = buffer_size;
 	request->timeout = timeout;
 	request->wait.run = &c_client::web_request_block_ready;
-	request->wait.state = 0;
+	request->wait.state = k_part_comes;
 	request->result = 0;
 	request->sent = 0;
 	request->done = 0;
@@ -564,7 +574,7 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 	task_init(&request->wait);
 	request->wait.event = event;
 	request->wait.run = &c_client::web_request_block_ready;
-	request->wait.state = 0;
+	request->wait.state = k_part_comes;
 	s_upload_calls *stream = &request->stream;
 	stream->more = &c_client::web_request_has_more;
 	stream->received = received != 0 ? received : &c_client::web_request_no_callback;

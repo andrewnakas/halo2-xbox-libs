@@ -26,7 +26,7 @@ void c_client::messages_get_list(long user, s_message **messages, dword *count)
 	*count = list->count;
 }
 
-// Adds a listener for a user, or for all users if `user` is -1, and shows it all messages in the list, also those of other titles that
+// Adds a listener for a user, or for all users (k_all_users), and shows it all messages in the list, also those of other titles that
 // messages_is_for_us would leave out. The ones whose details it wants are marked, and messages_step asks for them. If there are 8
 // listeners already nothing happens, and the caller does not learn it.
 // @retail 0x3a8ec9
@@ -41,11 +41,11 @@ void c_client::messages_add_listener(message_listener on_message, details_listen
 			message_listeners[i].user = user;
 			message_listeners[i].object = object;
 			dword j;
-			if (user == -1)
+			if (user == k_all_users)
 				j = 0;
 			else
 				j = user;
-			for (; j < 4; j++)
+			for (; j < k_most_users; j++)
 			{
 				s_message_list *list = players[j].messages;
 				if (list != 0)
@@ -53,14 +53,14 @@ void c_client::messages_add_listener(message_listener on_message, details_listen
 					s_message *message = list->messages;
 					for (word k = 0; k < list->count; message++, k++)
 					{
-						if ((this->*on_message)(object, j, 0, message) && !(message->flags & k_message_details_wanted))
+						if ((this->*on_message)(object, j, k_message_has_come, message) && !(message->flags & k_message_details_wanted))
 						{
 							message->flags |= k_message_details_wanted;
 							list->details_count++;
 						}
 					}
 				}
-				if (user != -1)
+				if (user != k_all_users)
 					break;
 			}
 			break;
@@ -77,7 +77,7 @@ void c_client::messages_remove_listener(message_listener on_message, details_lis
 		if (message_listeners[i].on_message == on_message && message_listeners[i].on_details == on_details && message_listeners[i].user == user && message_listeners[i].object == object)
 		{
 			message_listeners[i].on_message = 0;
-			message_listeners[i].user = -1;
+			message_listeners[i].user = k_all_users;
 			message_listeners[i].on_details = 0;
 			message_listeners[i].object = 0;
 			break;
@@ -149,8 +149,10 @@ long c_client::messages_is_valid(s_message *message)
 	return 1;
 }
 
-// True if the attributes of a message from the server can be right: places, sizes, types, and whether exactly those with a fixed
-// meaning are there that its flags and type ask for. `size` is how many bytes have come. Adds up the sizes of the files in `*total`.
+// True if the attributes of a message from the server can be right. `size` is how many bytes have come. The list and its data have to fill
+// the size that the message names, and each value has to lie inside the data. The attributes with a fixed meaning have to go with the message:
+// with the flag k_message_has_file all three ids of a file, with k_message_has_text the text and its language, without the flag none of them;
+// an invitation needs a session, and k_message_type_7 needs its own id 0x81. `*total` becomes the sum of the sizes of the files.
 // @retail 0x3a98e8
 long c_client::messages_are_details_valid(dword size, s_attributes *attributes, s_message *message, qword *total)
 {
@@ -170,14 +172,15 @@ long c_client::messages_are_details_valid(dword size, s_attributes *attributes, 
 	dword left = size - k_attributes_head;   // of the list and the data, below of the data alone
 	if (left < attributes->count * sizeof(s_message_attribute))
 		return 0;
-	if (attributes->used != message->size - k_attributes_head - attributes->count * sizeof(s_message_attribute))
+	if (attributes->used != message->size - ATTRIBUTE_LIST_SIZE(attributes->count))
 		return 0;
 	*total = 0;
 	left -= attributes->count * sizeof(s_message_attribute);
 	byte *data = (byte *)&attributes->items[attributes->count];
 	for (word i = 0; i < attributes->count; i++)
 	{
-		// each value has to fit; `length` stays 0 where nothing is left to check
+		// Each value has to lie inside the data. `length` becomes the number of its bytes that is compared below, and 0 where the
+		// value stands in the list itself or is checked here
 		s_message_attribute *attribute = &attributes->items[i].attribute;
 		word key = attributes->items[i].key;
 		if (!online_message_key_is_valid(message->type, key))
@@ -307,7 +310,7 @@ long c_client::messages_are_details_valid(dword size, s_attributes *attributes, 
 		}
 	}
 
-	// those that the flags and the type ask for have to be there, and no others of them
+	// the attributes that the flags ask for have to be there, and without the flag none of them; then those that the type asks for
 	if (message->flags & k_message_has_file)
 	{
 		if (!has_file || !has_file_word || !has_file_number)
@@ -343,14 +346,16 @@ void c_client::messages_tell_removed(long user, s_message *message)
 	for (dword i = 0; i < k_most_listeners; i++)
 	{
 		message_listener on_message = message_listeners[i].on_message;
-		if (on_message != 0 && (message_listeners[i].user == -1 || message_listeners[i].user == user))
-			(this->*on_message)(message_listeners[i].object, user, 1, message);
+		if (on_message != 0 && (message_listeners[i].user == k_all_users || message_listeners[i].user == user))
+			(this->*on_message)(message_listeners[i].object, user, k_message_is_gone, message);
 	}
 }
 
 // Takes over the flags of a message whose details have come; nothing happens if it is no longer in the list. If the library has asked by
-// itself the listeners are told, and the title gets a notice. As in the original the test for a listener that still waits is never true: by
-// then the new flags have replaced the old ones, and messages_is_valid has cleared k_message_details_wanted in them.
+// itself the listeners are told, and the title gets a notice.
+// As in the original two things do not work. The listeners are told before the task has the state k_task_finished, so
+// messages_get_attribute only gives them k_online_busy. And the test for a listener that still waits is never true: by then the new flags have
+// replaced the old ones, and messages_is_valid has cleared k_message_details_wanted in them.
 // @retail 0x3a9c9f
 void c_client::messages_details_arrived(long user, s_message *message, s_message_task *task)
 {
@@ -377,7 +382,7 @@ void c_client::messages_details_arrived(long user, s_message *message, s_message
 		if (tell)
 		{
 			for (dword j = 0; j < k_most_listeners; j++)
-				if ((message_listeners[j].user == -1 || message_listeners[j].user == user) && message_listeners[j].on_details != 0)
+				if ((message_listeners[j].user == k_all_users || message_listeners[j].user == user) && message_listeners[j].on_details != 0)
 					(this->*message_listeners[j].on_details)(message_listeners[j].object, user, entry, task);
 			events.events_add_notice(user, entry);
 		}
@@ -450,9 +455,9 @@ void c_client::messages_free_list(long user, s_message_list *list)
 	memory_free(list, k_message_list_tag);
 }
 
-// Waits for a message with its attributes, checks them and passes them on. The attributes stay in the task, where
-// messages_get_attribute reads them. 0 while it waits, then k_online_done or an error at each call: k_online_bad_reply if the answer is
-// missing or wrong, or what the server says.
+// Waits for a message with its attributes, checks them and tells messages_details_arrived. The attributes stay in the task, where
+// messages_get_attribute reads them once this has returned its result. 0 while it waits, then k_online_done or an error at each call:
+// k_online_bad_reply if the answer is missing or wrong, the error of the request, or what the server says.
 // @retail 0x3a9f0c
 HRESULT c_client::messages_details_step(s_message_task *task)
 {
@@ -524,8 +529,8 @@ done:
 // Puts a new message in front of the list, which holds 125: if it is full the last one goes. Of a message that is in the list already only
 // the flags are taken, and one whose life has ended is ignored. Messages in the list that are over leave it on the way.
 // The listeners are told what goes and what comes, as far as the title may see it (messages_is_for_us). True if one of them wants the
-// details of the new message; if not, the title gets its notice now. As in the original details_count is not lowered for a message that
-// leaves the list while its details are still wanted.
+// details of the new message; if the title may see it and none does, the title gets its notice now. As in the original details_count is not
+// lowered for a message that leaves the list while its details are still wanted.
 // @retail 0x3aa003
 long c_client::messages_add(long user, s_message *message)
 {
@@ -573,10 +578,10 @@ long c_client::messages_add(long user, s_message *message)
 		for (dword i = 0; i < k_most_listeners; i++)
 		{
 			message_listener on_message = message_listeners[i].on_message;
-			if (on_message != 0 && (message_listeners[i].user == -1 || message_listeners[i].user == user))
+			if (on_message != 0 && (message_listeners[i].user == k_all_users || message_listeners[i].user == user))
 			{
 				void *object = message_listeners[i].object;
-				if ((this->*on_message)(object, user, 0, first))
+				if ((this->*on_message)(object, user, k_message_has_come, first))
 					details_wanted = 1;
 			}
 		}
