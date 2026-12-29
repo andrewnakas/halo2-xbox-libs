@@ -3,7 +3,7 @@
 //   presence_start     makes the list with its three requests: watch these, watch nobody, news
 //   XOnlinePresenceAdd, then presence_submit   the title names the players and makes them the watched ones
 //   presence_step      the run of the list; news go through read_news and update_peer
-//   presence_get_latest   gives the title the peers, sorted
+//   presence_get_latest   gives the title the peers with an order number
 //   presence_message_changed, presence_invite_details   listen to the messages, for the marks "has invited us" and so on
 //   presence_close     frees all
 // The pool, the groups and the sort order are in presence_peers.cpp. The file is apart from it only for the compiler: it must not see
@@ -98,10 +98,10 @@ HRESULT c_peer_list::prepare_news_request()
 	return result;
 }
 
-// Takes the news about one player into all of his places in the list (he can have several, with different order numbers). If he is
-// in another game now, his group changes and a known invitation no longer counts. Only the first of his places counts in the groups.
-// As in the original the mark of the invitation goes before leave_group looks at it, so the group that he leaves keeps it in `inviting`;
-// and who begins a game is not counted out of no_group.
+// Takes the news about one player into all places in the list that the player has: there can be several, with different order numbers. In
+// another game than before the player gets another group, and a known invitation no longer counts. Only the first of the places counts in the
+// groups. As in the original the mark of the invitation goes before leave_group looks at it, so the old group keeps it in `inviting`; and who
+// begins a game is not counted out of no_group.
 // E_INVALIDARG if the news have no id; news about somebody who is not watched are ignored.
 // @retail 0x3a64d4
 HRESULT c_peer_list::update_peer(s_peer_entry *entry, const void *data)
@@ -121,7 +121,7 @@ HRESULT c_peer_list::update_peer(s_peer_entry *entry, const void *data)
 				{
 					first = slots[i].peer;
 					byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
-					if (memcmp(&first->data.session, &entry->session, 8) != 0)
+					if (memcmp(&first->data.session, &entry->session, sizeof(entry->session)) != 0)
 						first->data.state.received_invite = 0;
 					first->data.state.value = first->data.state.value & k_friend_own_bits | entry->state;
 					first->data.session = entry->session;
@@ -166,7 +166,7 @@ long c_client::messages_is_only_one(long user, s_message *message)
 	return 1;
 }
 
-// Listener for details: those of an invitation have come. The peer is marked if the invitation is for the game that he is in now.
+// Listener for details: those of an invitation have come. The peer is marked if the invitation is for the game that the player is in now.
 // @retail 0x3a66cc
 void c_client::presence_invite_details(c_peer_list *list, long, s_message *message, s_message_task *task)
 {
@@ -179,8 +179,8 @@ void c_client::presence_invite_details(c_peer_list *list, long, s_message *messa
 		s_peer *peer = list->slots[i].peer;
 		s_peer_group *group = list->slots[i].group;
 		byte session[8];
-		memset(session, 0, 8);
-		if (message->type == k_message_game_invite && SUCCEEDED(messages_get_attribute(task, k_attribute_session, 8, session, 0, 0)))
+		memset(session, 0, sizeof(session));
+		if (message->type == k_message_game_invite && SUCCEEDED(messages_get_attribute(task, k_attribute_session, sizeof(session), session, 0, 0)))
 		{
 			if (message->type == k_message_game_invite && compare_sessions(session, &group->session) == 0)
 			{
@@ -292,9 +292,10 @@ done:
 	return result;
 }
 
-// Copies up to `count` peers with this order number, sorted; the rest of `out` is zero. How many there are is not told, and it is no
-// error if there are none. Who hides himself looks offline unless he has invited us or accepted our invitation, and who is offline
-// shows no game.
+// Copies up to `count` peers with this order number: those from the first one on that stand together; the rest of `out` is zero. How many there
+// are is not told, and it is no error if there are none. The slots are sorted before if a message has changed a mark (c_peer_list::changed). As
+// in the original neither presence_submit nor the news ask for that, so that peers behind a gap can be missing. Who hides looks offline
+// except with an invitation to us or a yes to one of ours, and who is offline shows no game.
 // @retail 0x3a6ba5
 HRESULT c_client::presence_get_latest(c_peer_list *list, dword order, dword count, s_peer_data *out)
 {
@@ -389,9 +390,10 @@ done:
 	return result;
 }
 
-// A message from a peer has come or gone: sets or clears his mark for this type of message. A mark for messages of which there can be
+// A message from a peer has come or gone: sets or clears the peer's mark for this type of message. A mark for messages of which there can be
 // several goes with the last one; that of an invitation goes with any that is removed, whatever game it was for. 1 for a new invitation,
-// because its details are needed (presence_invite_details), else 0.
+// because its details are needed (presence_invite_details), else 0. As in the original a message that changes nothing also clears `changed`
+// if an earlier one has set it.
 // @retail 0x3a6dcf
 HRESULT c_peer_list::apply_message(long slot, long removed, s_message *message)
 {
@@ -473,7 +475,7 @@ HRESULT c_peer_list::apply_message(long slot, long removed, s_message *message)
 	return result;
 }
 
-// Listener of the messages: hands a message to the peer who sent it, if he is watched. 1 if its details are wanted, else 0.
+// Listener of the messages: hands a message to the peer who sent it, if that player is watched. 1 if its details are wanted, else 0.
 // @retail 0x3a6f06
 HRESULT c_client::presence_message_changed(c_peer_list *list, long, long removed, s_message *message)
 {
@@ -494,14 +496,14 @@ HRESULT __stdcall XOnlinePresenceSubmit(c_peer_list *list)
 	return g_online_client->presence_submit(list);
 }
 
-// Public entry: copies up to `count` watched users with this order number, sorted; the rest of `peers` is zero.
+// Public entry: copies up to `count` watched users with this order number; the rest of `peers` is zero. See presence_get_latest.
 // @retail 0x3a6fa6
 HRESULT __stdcall XOnlinePresenceGetLatest(c_peer_list *list, dword order, dword count, s_peer_data *peers)
 {
 	return g_online_client->presence_get_latest(list, order, count, peers);
 }
 
-// Frees the list of watched players. The server is told, and gets up to 5 s for it.
+// Frees the list of watched players with its tasks. If the server watches somebody for us it is told first, and gets up to 5 s for it.
 // @retail 0x3a6fb1
 void c_client::presence_close(c_peer_list *list)
 {
@@ -619,6 +621,7 @@ HRESULT c_client::presence_start(long user, void *event, c_peer_list **out)
 	list->user = user;
 	list->pool.reset();
 
+	// the request that tells the server whom to watch
 	s_peer_task *task;
 	task = list->watch_task = (s_peer_task *)memory_allocate_cleared(sizeof(s_peer_task), k_watch_task_tag);
 	if (task == 0)
@@ -640,6 +643,7 @@ HRESULT c_client::presence_start(long user, void *event, c_peer_list **out)
 		goto done;
 	}
 
+	// the one that tells it to watch nobody any more
 	task = list->stop_task = (s_peer_task *)memory_allocate_cleared(sizeof(s_peer_task), k_stop_task_tag);
 	if (task == 0)
 	{
@@ -660,6 +664,7 @@ HRESULT c_client::presence_start(long user, void *event, c_peer_list **out)
 		goto done;
 	}
 
+	// the one that asks for news
 	task = list->news_task = (s_peer_task *)memory_allocate_cleared(k_news_task_size, k_news_task_tag);
 	if (task == 0)
 	{

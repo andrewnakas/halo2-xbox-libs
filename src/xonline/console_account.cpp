@@ -1,10 +1,10 @@
-// Online library: the account of the console, which it needs like a user. It is asked for once with serial number and key, then kept on the
-// disk. The logon calls console_account_start and then console_account_continue until that is done; the account then stands in
-// c_client.machine. The request is like the one for a ticket (ticket_request.cpp), and the account comes with the answer.
+// Online library: the account of the console, which it needs like a user. It is asked for with serial number and key, then kept on the disk
+// for later logons; the logon only asks for a new one if the saved one is refused. It calls console_account_start and then
+// console_account_continue until that is done; the account then stands in c_client.machine. The request is like the one for a ticket
+// (ticket_request.cpp), and the account comes with the answer.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define k_server_for_accounts 0              // place in c_client.servers
 #define k_factory_online_key  0x102          // XC_FACTORY_ONLINE_KEY: the console's own key, enciphered
 #define k_development_kernel  2              // XBOX_HW_FLAG_DEVKIT_KERNEL
 #define k_digest_size         20
@@ -43,10 +43,10 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 		else
 		{
 			// the key is enciphered with RC4, under a key that is made of the one of the hard disk
-			byte cipher[0x104];
+			byte cipher[k_rc4_state_size];
 			XcHMAC_2d6f96(g_online_console_key_secret, k_key_size, XboxHDKey, k_key_size, 0, 0, digest);
-			function_36d1ee(cipher, k_digest_size, digest);
-			function_36d1e8(cipher, k_key_size, identity.key);
+			XcRC4Key_36d1ee(cipher, k_digest_size, digest);
+			XcRC4Crypt_36d1e8(cipher, k_key_size, identity.key);
 		}
 	}
 	if (no_identity)
@@ -75,7 +75,7 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 	memset(&user, 0, sizeof(user));
 	memcpy(user.name, identity.serial, k_serial_size);
 	memcpy(user.key, identity.key, k_key_size);
-	memcpy(user.realm, "MACS.XBOX.COM", 14);
+	memcpy(user.realm, "MACS.XBOX.COM", sizeof("MACS.XBOX.COM"));
 	if (task->ticket == 0)
 	{
 		task->ticket = (s_ticket *)heap_allocate_cleared(sizeof(s_ticket), k_ticket_tag);
@@ -116,10 +116,11 @@ done:
 }
 
 // Waits for the address of the server, then for the account, keeps it on the hard disk, and pauses for two seconds. The request is
-// repeated after four seconds without an answer, six tries in all, and up to twice if our clock was wrong or the server wants proof of
-// the key. Returns 0 while it runs, then k_online_done or the error: k_logon_console_refused if the servers do not take this console,
-// k_online_not_written if the disk fails (the client has the new account in `machine` all the same), k_logon_account_timeout without any answer, else k_logon_account_failed, k_online_no_memory or an
-// error of the look-up.
+// repeated after four seconds without an answer, six tries in all, each at the next address of the server; and to the same address up to
+// twice more if our clock was wrong or the server wants proof of the key.
+// Returns 0 while it runs, then k_online_done or the error: k_logon_console_refused if the servers do not take this console or it has no
+// identity, k_online_not_written if the disk fails (the client has the new account in `machine` all the same), k_logon_account_timeout
+// without any answer, else k_logon_account_failed, k_online_no_memory or an error of the look-up.
 // @retail 0x3a1e60
 HRESULT c_client::console_account_continue(s_machine_task *task)
 {
@@ -141,7 +142,7 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 				task->result = result;
 				goto done;
 			}
-			result = socket_transfer_start(&task->receive, 0);
+			result = socket_transfer_start(&task->receive, k_socket_receive);
 			if (FAILED(result))
 			{
 				current->machine_state = k_request_not_sent;
@@ -166,17 +167,17 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 			result = ticket_decode_reply(task->reply, size, task->ticket);
 			if ((result & 0xffff) == KRB_AP_ERR_SKEW || (result & 0xffff) == KDC_ERR_PREAUTH_REQUIRED)
 			{
-				// the answer has set the clock, or has brought data for the next request
-				if (task->refused < k_ticket_repetitions)
+				// once more: the answer has set the clock, or has brought data for the next request
+				if (task->repetitions < k_ticket_repetitions)
 				{
-					task->refused++;
+					task->repetitions++;
 					result = console_account_send(task);
 					if (FAILED(result))
 					{
 						task->result = result;
 						goto done;
 					}
-					result = socket_transfer_start(&task->receive, 0);
+					result = socket_transfer_start(&task->receive, k_socket_receive);
 					if (FAILED(result))
 					{
 						current->machine_state = k_request_not_sent;
@@ -196,7 +197,7 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 			else if (result == k_not_accepted)
 			{
 				// not for us, or damaged: wait for another one
-				result = socket_transfer_start(&task->receive, 0);
+				result = socket_transfer_start(&task->receive, k_socket_receive);
 				if (FAILED(result))
 				{
 					current->machine_state = k_request_not_sent;
@@ -225,7 +226,7 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 			}
 			else if (task->ticket->account == 0)
 			{
-				// a ticket, but no account with it
+				// a ticket without an account is of no use here
 				current->machine_state = k_request_refused;
 				result = k_logon_account_failed;
 				current->error = result;

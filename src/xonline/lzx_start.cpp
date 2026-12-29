@@ -4,7 +4,8 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-// Sets the code lengths of all symbols, and those of the block before, to 0.
+// Sets the code lengths of the main code and of the code of the lengths, and those of the block before, to 0. The small code for the low bits
+// is read anew with each block that has one.
 // @retail 0x3c984b
 void __stdcall lzx_clear_lengths(s_unpacker *unpacker)
 {

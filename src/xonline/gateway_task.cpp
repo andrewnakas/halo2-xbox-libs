@@ -1,4 +1,4 @@
-// Online library: the home gateway, that is the router in the house of the player: the task that searches for it and has it forward a port
+// Online library: the home gateway, that is the router of the player's own network: the task that searches for it and has it forward a port
 // to this console, with the public protocol UPnP. Begin with gateway_start; from then on gateway_run does the work, and
 // gateway_get_port has the result. The logon starts the task and waits for its end, but goes on whatever the result is.
 // The texts are written and read in gateway_text.cpp. This file must not see the functions of that one: the compiler would make other code.
@@ -35,13 +35,13 @@ __forceinline HRESULT ask_for_port(c_client *client, s_gateway *task)
 	options.address.port = task->control_port;
 	memset(&task->request, 0, sizeof(task->request));
 	int length = online_print(text, sizeof(text), "HOST: %u.%u.%u.%u:%u\r\n%s", task->address_bytes[0], task->address_bytes[1], task->address_bytes[2], task->address_bytes[3], task->control_port, task->is_ppp != 0 ? g_online_gateway_ppp_headers : g_online_gateway_ip_headers);
-	return client->web_request_init(k_no_service, -1, task->control_path, (byte *)task->buffer, sizeof(task->buffer), text, length, (const byte *)task->body, task->body_size, k_gateway_timeout, task->event, &task->request, &options, 0);
+	return client->web_request_init(k_no_service, k_no_method, task->control_path, (byte *)task->buffer, sizeof(task->buffer), text, length, (const byte *)task->body, task->body_size, k_gateway_timeout, task->event, &task->request, &options, 0);
 }
 
 // Run: searches (six times, once a second), reads the description of the gateway, asks for the port. A port that is taken is replaced by
-// another one, five times. Returns 0 while it goes on, then k_online_done, k_gateway_not_found if nobody answered, k_gateway_no_network if a
-// socket failed or the description could not be asked for, or k_gateway_bad_answer for everything else. The result also goes into the state of
-// the router in the logon task.
+// another one, five times. Returns 0 while it goes on, then k_online_done, k_gateway_not_found if no answer could be used,
+// k_gateway_no_network if a socket failed or the description did not come, or k_gateway_bad_answer for everything else. Whether there is a
+// port also goes into the state of the router in the logon task.
 // @retail 0x3c5ef6
 HRESULT c_client::gateway_run(s_gateway *task)
 {
@@ -69,7 +69,7 @@ HRESULT c_client::gateway_run(s_gateway *task)
 			task->result = result;
 			break;
 		}
-		if (FAILED(socket_transfer_start(&task->receive, 0)))
+		if (FAILED(socket_transfer_start(&task->receive, k_socket_receive)))
 		{
 			task->result = k_gateway_no_network;
 			goto done;
@@ -92,7 +92,7 @@ HRESULT c_client::gateway_run(s_gateway *task)
 			if (result == k_gateway_bad_answer)
 			{
 				// from another device, perhaps: waits for the next answer
-				if (SUCCEEDED(socket_transfer_start(&task->receive, 0)))
+				if (SUCCEEDED(socket_transfer_start(&task->receive, k_socket_receive)))
 					break;
 				task->result = k_gateway_no_network;
 				goto done;
@@ -116,7 +116,7 @@ HRESULT c_client::gateway_run(s_gateway *task)
 				request->server_result = 0;
 				request->address.address = task->address;
 				request->address.port = task->description_port;
-				request->method = -1;
+				request->method = k_no_method;
 				request->delay = 0;
 				request->flags = k_request_socket_option | k_get_without_host | k_get_without_type | k_request_size_unknown | k_request_shut_down_sending;
 				request->timeout = k_gateway_timeout;

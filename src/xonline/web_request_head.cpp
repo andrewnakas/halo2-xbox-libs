@@ -19,7 +19,7 @@ extern "C"
 
 #define k_build 5849                 // of the library; the servers get it as the last part of the version
 #define k_get_http_1_0 0x4000000     // s_request.flags: HTTP 1.0, else 1.1
-#define k_limit_flags 0x1f           // the bits of s_method.flags that have a meaning (k_limit_.. in web_request_frame.cpp)
+#define k_limit_flags 0x1f           // the low bits of s_method.flags; three of them are k_limit_.. in web_request_frame.cpp
 #define k_max_delay 3600000          // ms: an hour
 #define k_date_length 29             // of a text like "Sun, 06 Nov 1994 08:49:37 GMT"
 #define k_date_room 40
@@ -89,7 +89,8 @@ HRESULT c_client::web_request_print_date(char *out, dword *size, const s_time *t
 	return 0;
 }
 
-// Reads such a time: 1 if it is right, else 0, and *out is not set.
+// Reads such a time: 1 if it has this form and is a possible date, else 0, and *out is not set. The day of the week has to be one, but not
+// the right one for the date.
 // @retail 0x3c11d3
 int c_client::web_request_read_date(const char *text, s_time *out)
 {
@@ -131,7 +132,7 @@ int c_client::web_request_read_date(const char *text, s_time *out)
 
 // Writes the head of a GET. With a time it asks only for the bytes from an offset on, if the file has not changed since then; else the
 // server sends all of it. *size is the room, then the length of the head. If there is too little, the result is k_e_buffer_too_small and
-// *size what is needed. The numbers in the sum are the most that the fixed texts below can take.
+// *size what is needed. That is reckoned before anything is written, with a fixed number for each line.
 // @retail 0x3c133c
 HRESULT c_client::web_request_print_get(dword service, const char *path, dword address, char *out, dword *size, const char *headers, dword headers_size, const s_time *time, qword offset, dword flags)
 {
@@ -145,16 +146,16 @@ HRESULT c_client::web_request_print_get(dword service, const char *path, dword a
 		date_size = sizeof(date);
 		web_request_print_date(date, &date_size, time);
 	}
-	dword needed = strlen(path) + 52;
+	dword needed = strlen(path) + 52;      // the first line and User-Agent
 	if (!(flags & k_get_without_type))
-		needed += 29;
+		needed += 29;                      // Content-type
 	if (!(flags & k_get_without_host))
-		needed += 23;
+		needed += 23;                      // Host
 	if (headers != 0)
 		needed += headers_size;
 	if (time != 0)
-		needed += online_print(range, sizeof(range), "%I64u", offset) + date_size + 32;
-	needed += 3;
+		needed += online_print(range, sizeof(range), "%I64u", offset) + date_size + 32;     // If-Range and Range
+	needed += 3;                           // the empty line and the zero
 	dword left = *size;
 	if (left < needed)
 	{
@@ -244,12 +245,12 @@ HRESULT c_client::web_request_print_post(dword service, const char *path, dword 
 {
 	char *text = out;
 	int length;
-	dword needed = strlen(path) + 53;
+	dword needed = strlen(path) + 53;      // the first line and User-Agent
 	if (!(flags & k_post_without_type))
-		needed += 29;
+		needed += 29;                      // Content-type
 	if (headers != 0)
 		needed += headers_size;
-	needed += 39;
+	needed += 39;                          // Content-Length, the empty line and the zero
 	dword left = *size;
 	if (left < needed)
 	{
@@ -323,7 +324,8 @@ HRESULT c_client::web_url_find_path(const char *url, dword length, const char **
 }
 
 // Reads an address of four numbers with or without a port; without one it is 3074. The address is in network order, the port is not. The
-// text has no zero at its end. k_e_bad_address if anything else stands in it; the port may then be wrong.
+// text has no zero at its end. k_e_bad_address if anything else stands in it. As in the original two texts that are not complete pass, too:
+// a number that is missing in front of a point counts as 0, and a colon without a port gives 3074.
 // @retail 0x3c17e0
 HRESULT c_client::web_url_read_address(const char *url, dword length, dword *address, word *port)
 {
@@ -446,7 +448,7 @@ long c_client::web_request_read_line(char *line, s_web_request *request)
 		qword value;
 		hex_to_number(line, strlen(line), &value);
 		dword flags = (dword)value;
-		// as in the original: the flags are taken only if one of the bits without a meaning is set
+		// as in the original: the flags are taken only if there is a bit above the low five, which means nothing here
 		if ((flags & ~k_limit_flags) != 0 && request->address.service < k_service_count && request->address.service != 0)
 		{
 			s_method_table *service = g_online_service_methods[request->address.service];
@@ -470,11 +472,11 @@ long c_client::web_request_read_line(char *line, s_web_request *request)
 	return 0;
 }
 
-// Has to be called for each part of an answer that comes in; `size` is how many bytes have come. Takes the lines of the head out of the
-// buffer and moves the content to its front; the unfinished line at the end stays for the next call. With k_request_fills_reply the first
-// reply_size bytes of the content go to request->reply. *body is 1 only once, in the call that finishes all this: then request->used is
-// what the buffer has of the content. Returns 0, or an error if the whole content is smaller than the reply: that of the server, or
-// k_e_invalid_data.
+// Takes the lines of the head out of the buffer and moves the content to its front. Has to be called for each part of an answer that comes
+// in; `size` is how many bytes have come. An unfinished line at the end stays for the next call. With k_request_fills_reply the first
+// reply_size bytes of the content go to request->reply, and request->total does not count them. *body is 1 only once, in the call that
+// finishes the head and the reply: then request->used is what the buffer has of the content, perhaps nothing yet. Returns 0, or an error if
+// the whole content is smaller than the reply: that of the server, or k_e_invalid_data.
 // @retail 0x3c1b68
 HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long *body)
 {

@@ -4,18 +4,28 @@
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-#define k_length_open  0x80                     // stands for the length with the CER rules: two zeros end the structure
-
-#define k_part_size  1000                       // a longer string is written in parts
+#define k_part_size  1000                       // bytes: a longer string is written in parts
 
 extern const dword g_asn1_tag_limits[5], g_asn1_length_limits[4], g_asn1_unsigned_limits[4];   // first values that need one byte more: tags, lengths, numbers
+
+// Writes a string in one piece: tag, length and contents. 0 if there is no room, else 1
+__forceinline long write_piece(s_encoder *encoder, dword tag, dword length, const void *data)
+{
+	if (asn1_write_tag(encoder, tag) && asn1_write_length(encoder, length))
+	{
+		memcpy(encoder->at, data, length);
+		encoder->at += length;
+		return 1;
+	}
+	return 0;
+}
 
 // Writes a tag, those with large numbers in several bytes.
 // @retail 0x3cb7fb
 long __stdcall asn1_write_tag(s_encoder *encoder, dword tag)
 {
 	dword kind = (tag >> 24) & (k_tag_byte_class | k_tag_byte_constructed);
-	dword number = tag & 0x1fffffff;
+	dword number = tag & k_tag_number;
 	dword bytes = asn1_count_bytes(number, g_asn1_tag_limits, 5);
 	if (asn1_encoder_reserve(encoder, bytes))
 	{
@@ -172,13 +182,7 @@ long __stdcall asn1_end_structure(s_encoder *encoder, dword mark)
 // @retail 0x3cbdae
 long __stdcall asn1_write_bytes(s_encoder *encoder, dword tag, dword length, const void *data)
 {
-	if (asn1_write_tag(encoder, tag) && asn1_write_length(encoder, length))
-	{
-		memcpy(encoder->at, data, length);
-		encoder->at += length;
-		return 1;
-	}
-	return 0;
+	return write_piece(encoder, tag, length, data);
 }
 
 // Writes a string of bytes or characters; one of more than 1000 bytes in parts, whatever the rules are.
@@ -186,14 +190,7 @@ long __stdcall asn1_write_bytes(s_encoder *encoder, dword tag, dword length, con
 long __stdcall asn1_write_long_bytes(s_encoder *encoder, dword tag, dword length, const byte *data)
 {
 	if (length <= k_part_size)
-	{
-		if (asn1_write_tag(encoder, tag) && asn1_write_length(encoder, length))
-		{
-			memcpy(encoder->at, data, length);
-			encoder->at += length;
-			return 1;
-		}
-	}
+		return write_piece(encoder, tag, length, data);
 	else
 	{
 		dword mark;
@@ -202,6 +199,7 @@ long __stdcall asn1_write_long_bytes(s_encoder *encoder, dword tag, dword length
 			while (length != 0)
 			{
 				dword part = length > k_part_size ? k_part_size : length;
+				// as write_piece, but written out: with the helper the compiler makes other code
 				if (!asn1_write_tag(encoder, k_tag_octet_string))
 					return 0;
 				if (!asn1_write_length(encoder, part))

@@ -5,17 +5,13 @@
 //                                                              task has it at a time; after open and close it runs friends_file_task
 //                                                              until that is done, and at the end it calls release
 //   blocked_file_open, _close, _release                        the same for the file with the lists of blocked users
+// If a file cannot be written cache_save_and_close closes it. As in the original the functions here do not know that and close it again.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "friends_small.cpp"
 #include "layout_checks.h"
 
 #define k_fifteen_minutes 9000000000           // in units of 100 ns
-
-// numbers of the files, places in c_client::caches
-#define k_friends_file 3
-#define k_blocked_file 4
-#define k_invitation_file 8
 
 #pragma pack(push, 4)
 struct s_accepted_record          // 0x120 bytes: an accepted invitation, kept for the title that is started because of it
@@ -43,9 +39,9 @@ struct s_accepted                 // 0x9c bytes: the same for the title
 CHECK_SIZE(s_accepted, 0x9c);
 #pragma pack(pop)
 
-// The invitation that a user has accepted in another title, if it is for this title and less than 15 minutes old. It is removed
-// from the file, also if it is too old. Returns 1 if there is none, and an error if the file cannot be read or written; `out` is all
-// zero then, or complete if only the writing failed. Waits for the disk.
+// Gets the invitation that a user has accepted in another title, if it is for this title and less than 15 minutes old, and removes it from the
+// file, also if it is too old. Returns 0, or 1 if there is none, or an error if the file cannot be read or written; `out` is all zero then,
+// or complete if only the writing failed. Waits for the disk.
 // @retail 0x3b49ce
 HRESULT c_client::friends_get_accepted_invitation(s_accepted *out)
 {
@@ -66,7 +62,7 @@ HRESULT c_client::friends_get_accepted_invitation(s_accepted *out)
 		result = E_FAIL;
 		goto done;
 	}
-	result = cache_open(k_invitation_file, 0, event, 0, &file, &task);
+	result = cache_open(k_cache_kind_invitation, 0, event, 0, &file, &task);
 	if (FAILED(result))
 		goto done;
 	do
@@ -149,7 +145,7 @@ HRESULT c_client::friends_save_invitation(long player, const s_friend *sender)
 		result = E_FAIL;
 		goto done;
 	}
-	result = cache_open(k_invitation_file, 0, event, 0, &file, &task);
+	result = cache_open(k_cache_kind_invitation, 0, event, 0, &file, &task);
 	if (FAILED(result))
 		goto done;
 	do
@@ -182,8 +178,8 @@ done:
 	return result;
 }
 
-// Opens the file of the friends for a task. 0 if it is being opened now or the task has it already, 1 if another task has it open,
-// else an error.
+// Opens the file of the friends for a task. 0 if it is being opened now or the task has it already, k_file_in_use if another task has it
+// open, else an error.
 // @retail 0x3b4fbf
 HRESULT c_client::friends_file_open(s_friends_task *task)
 {
@@ -191,13 +187,13 @@ HRESULT c_client::friends_file_open(s_friends_task *task)
 		return 0;
 	if (friends_file == 0)
 	{
-		HRESULT result = cache_open(k_friends_file, 0, task->event, 1, &friends_file, &friends_file_task);
+		HRESULT result = cache_open(k_cache_kind_friends, 0, task->event, 1, &friends_file, &friends_file_task);
 		if (FAILED(result))
 			return result;
 		task->friends_open = 1;
 		return 0;
 	}
-	return 1;
+	return k_file_in_use;
 }
 
 // Begins to write and close the file, if this task has opened it; else nothing happens and the result is 0.
@@ -244,11 +240,11 @@ void c_client::friends_file_release(s_friends_task *task)
 			friends_file_task = 0;
 		}
 		if (FAILED(result))
-			cache_delete(k_friends_file);
+			cache_delete(k_cache_kind_friends);
 	}
 }
 
-// Opens the file of the blocked users for a task. 0 if it is being opened now or the task has it already, 1 if another task has it
+// Opens the file of the blocked users for a task. 0 if it is being opened now or the task has it already, k_file_in_use if another task has it
 // open, else an error.
 // @retail 0x3b50bb
 HRESULT c_client::blocked_file_open(s_friends_task *task)
@@ -257,13 +253,13 @@ HRESULT c_client::blocked_file_open(s_friends_task *task)
 		return 0;
 	if (blocked_file == 0)
 	{
-		HRESULT result = cache_open(k_blocked_file, 0, task->event, 1, &blocked_file, &blocked_file_task);
+		HRESULT result = cache_open(k_cache_kind_blocked, 0, task->event, 1, &blocked_file, &blocked_file_task);
 		if (FAILED(result))
 			return result;
 		task->blocked_open = 1;
 		return 0;
 	}
-	return 1;
+	return k_file_in_use;
 }
 
 // Begins to write and close the file, if this task has opened it; else nothing happens and the result is 0.
@@ -310,6 +306,6 @@ void c_client::blocked_file_release(s_friends_task *task)
 			blocked_file_task = 0;
 		}
 		if (FAILED(result))
-			cache_delete(k_blocked_file);
+			cache_delete(k_cache_kind_blocked);
 	}
 }

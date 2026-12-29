@@ -9,8 +9,6 @@
 #include "message_small.cpp"
 #include "layout_checks.h"
 
-
-
 #pragma pack(push, 1)
 struct s_send_reply
 {
@@ -87,8 +85,8 @@ s_request_info *c_client::message_task_get_info(s_message_task *task)
 	return (s_request_info *)task->post.data;
 }
 
-// The user of a task. Also called for a message to send: there the same place holds the flags, and the linker has joined the
-// two functions.
+// The place of the user who has begun a task. It is also called with a message to send, and gives the flags of that: s_draft.flags stands at
+// the same place, and the linker has joined the two functions, which had the same code.
 // @retail 0x3a9208
 long c_client::message_task_get_user(s_message_task *task)
 {
@@ -168,8 +166,9 @@ HRESULT c_client::messages_delete_step(s_message_task *task)
 
 // Stores the files of a message one after the other, the last one first, then sends the request and checks the reply. Also the run of
 // the requests that carry a message to another service, but their reply is left to the caller (message_request_step).
-// 0 while it works, then the same result at each call: k_online_done, 1 if some of the receivers did not get it, k_online_bad_reply if the
-// answer is missing or wrong, or the error of an upload, of the request or of the server.
+// 0 while it works, then the same result at each call: k_online_done, k_messages_not_to_all, k_online_bad_reply if the
+// answer is missing or wrong (a result of 0 for a receiver is wrong, too), or the error of an upload, of the request or of the server.
+// At the end the task lets go of the message.
 // @retail 0x3a94b5
 HRESULT c_client::messages_send_step(s_message_task *task)
 {
@@ -209,7 +208,7 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 							goto bad;
 					}
 					if (failed > 0)
-						result = 1;
+						result = k_messages_not_to_all;
 					else
 						result = k_online_done;
 					goto finished;
@@ -253,7 +252,7 @@ bad:
 					goto finished;
 				task->draft->uploaded += uploaded;
 				task->draft->upload_count--;
-				if (task->draft->upload_count > 0)
+				if (task->draft->upload_count > 0)   // the next file
 				{
 					qword time;
 					wchar name[0x100];
@@ -270,6 +269,7 @@ bad:
 					goto running;
 				}
 				{
+					// all files are stored: the request itself, for the message service or, from s_post, for another one
 					long service, method;
 					const char *url;
 					byte *body = task->data;
@@ -281,7 +281,7 @@ bad:
 						service = k_service_messages;
 						method = k_message_method_send;
 						url = k_message_path;
-						body_size = send->attributes_size + send->user_count * 8 + k_send_request_head;
+						body_size = send->attributes_size + send->user_count * sizeof(qword) + k_send_request_head;
 						reply = body + body_size;
 						reply_size = send->user_count * k_send_reply_entry + k_send_reply_head + k_answer_room;
 					}
@@ -331,7 +331,7 @@ HRESULT c_client::messages_check_nothing(const char *name, long user, s_draft *d
 	return 0;
 }
 
-// The user has another place at the console now. The old place is not used.
+// Notes the new place at the console of the user whose task this is. `old_user` is not used.
 // @retail 0x3a9d57
 void c_client::message_task_set_user(s_message_task *task, long old_user, long user)
 {

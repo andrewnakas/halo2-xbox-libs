@@ -1,6 +1,6 @@
 // Online library: the list of watched players: pool, groups by game, sort order, request; and small helpers of other requests. A
-// peer (s_peer) comes from the pool of the list, stands in a slot, and belongs to the group of those who are in the same game.
-// Everything here is called by presence_list.cpp, where to begin reading; logon_check_user and message_get_method by others too.
+// peer (s_peer) comes from the pool of the list, stands in a slot, and belongs to the group of those who are in the same game. Begin reading
+// with presence_list.cpp, which calls the functions here; logon_check_user and message_get_method serve other files, too.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "presence_small.cpp"
@@ -50,7 +50,7 @@ void c_peer_pool::add_used(s_peer *peer)
 	}
 }
 
-// Takes a peer out of the list of those in use; he must be in it.
+// Takes a peer out of the list of those in use; it must be in it.
 // @retail 0x3a5d2d
 void c_peer_pool::remove_used(s_peer *peer)
 {
@@ -65,7 +65,7 @@ void c_peer_pool::remove_used(s_peer *peer)
 	}
 }
 
-// Puts a peer in front of the free list. If that is empty his `next` is not cleared, as in the original: after all 1000 were in use
+// Puts a peer in front of the free list. If that is empty the peer's `next` is not cleared, as in the original: after all 1000 were in use
 // it can still point at one that is.
 // @retail 0x3a5d58
 void c_peer_pool::add_free(s_peer *peer)
@@ -173,9 +173,9 @@ void c_client::presence_free_body(s_service_task *task)
 	}
 }
 
-// Takes a peer for one of the wanted users; `name` is the place in `wanted`. He is in the group of those without a game at first. E_FAIL if
-// no peer is free. As in the original a peer that was used before is not cleared: until news come, he shows state, game and data of the
-// player who had him.
+// Takes a peer for one of the wanted users; `name` is the place in `wanted`. At first it is in the group of those without a game. E_FAIL if
+// no peer is free. As in the original a peer that was used before is not cleared: until news come, it shows state, game and data of the
+// player that it stood for.
 // @retail 0x3a5ef0
 HRESULT c_peer_list::fill_slot(long slot, long name)
 {
@@ -195,7 +195,7 @@ HRESULT c_peer_list::fill_slot(long slot, long name)
 	return result;
 }
 
-// Gives the peer of a slot back to the pool. The caller has taken him out of his group before.
+// Gives the peer of a slot back to the pool. The caller has taken it out of its group before.
 // @retail 0x3a5f7c
 void c_peer_list::free_slot(long slot)
 {
@@ -204,8 +204,8 @@ void c_peer_list::free_slot(long slot)
 	slots[slot].peer = 0;
 }
 
-// Puts a peer into the group of his game, with a new group if there is none. If the group exists it only counts him: the slot does
-// not learn which group it is, as in the original. Always 0.
+// Counts a peer, and an invitation from that player, in the group of the game, with a new group if there is none; who is in no game goes into
+// no_group. If the group of the game exists already the slot does not learn which group it is, as in the original. Always 0.
 // @retail 0x3a5fa9
 HRESULT c_peer_list::join_group(long slot)
 {
@@ -264,8 +264,8 @@ int __stdcall online_compare_peer_groups(const s_peer_group *a, const s_peer_gro
 	return compare_sessions(&a->session, &b->session);
 }
 
-// Order within a game, with the same sign: who invites us, has accepted, was invited, asks to be a friend, was asked; then who is
-// online. The same as in c_client::friends_compare.
+// Order within a game, with the same sign: who invites us, has accepted, was invited and has not refused, asks to be a friend, was asked; then
+// who is online and not hidden. 0 if that is all the same. c_client::friends_compare goes by the same marks, but also by title and name.
 // @retail 0x3a6180
 int __stdcall online_compare_peers(const s_peer *a, const s_peer *b)
 {
@@ -281,7 +281,7 @@ int __stdcall online_compare_peers(const s_peer *a, const s_peer *b)
 		order = ((b->data.state.value & k_friend_sent_invite) && !(b->data.state.value & k_friend_refused)) - ((a->data.state.value & k_friend_sent_invite) && !(a->data.state.value & k_friend_refused));
 		if (order != 0)
 			return order;
-		// the topmost bit, moved out of the sign: he has asked us to be a friend
+		// k_friend_asks_us, one place lower: at the top it would be the sign
 		order = ((b->data.state.value >> 1) & k_friend_asked_by_us) - ((a->data.state.value >> 1) & k_friend_asked_by_us);
 		if (order != 0)
 			return order;
@@ -328,10 +328,10 @@ HRESULT c_peer_list::prepare_request()
 {
 	HRESULT result = 0;
 	s_user *users = client->logon_get_users();
-	watch_task->body_size = slot_count * 8 + k_watch_request_head;
+	watch_task->body_size = slot_count * sizeof(qword) + k_watch_request_head;
 	s_peer_body *body = (s_peer_body *)watch_task->body;
 	body->type = k_presence_watch_peers;
-	body->size = slot_count * 8 + k_watch_request_head - k_message_head;
+	body->size = slot_count * sizeof(qword) + k_watch_request_head - k_message_head;
 	body->user = user;
 	body->id = users[user].id;
 	body->count = (word)slot_count;

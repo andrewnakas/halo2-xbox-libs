@@ -1,7 +1,8 @@
 // Online library: requests to a service with a fixed page (service_task_...), and requests in one datagram that is repeated until the
 // answer comes (datagram_...).
 //   service_task_init   fills in the task; the caller adds body and reply, and service_task_run then sends the request itself
-//   datagram_start      sends at once; datagram_run waits and repeats, datagram_get_result has the answer, datagram_close ends it
+//   datagram_start      sends at once, unless the method was called too often just before; datagram_run waits and repeats,
+//                       datagram_get_result has the answer, datagram_close ends it
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -41,8 +42,8 @@ void c_client::service_task_set_method(s_service_task *task, dword method)
 	task->request.method = method;
 }
 
-// Run: sends the request, waits for its answer, and ends. Returns 0 until then, k_online_done at the end, or an error; the state goes on also
-// after an error. A task may have a function of its own for each state (task->steps).
+// Sends the request, waits for its answer, and ends: the run of a task for one page. Returns 0 until then, k_online_done at the end, or an
+// error; the state goes on also after an error. A task may have a function of its own for each state (task->steps).
 // @retail 0x3c64e3
 HRESULT c_client::service_task_run(s_service_task *task)
 {
@@ -99,7 +100,8 @@ void c_client::service_task_close(s_service_task *task)
 	}
 }
 
-// The answer without its head, and its size in bytes; both may be left out. Returns the result of the request.
+// Gives the answer without its head (with `raw` the whole datagram) and its size in bytes; both may be left out. Returns the result of the
+// request. Only once datagram_run is done: before that the places of size and result hold the time-out and the repetitions that are left.
 // @retail 0x3c65f4
 HRESULT c_client::datagram_get_result(s_datagram *task, const void **data, dword *size)
 {
@@ -145,6 +147,7 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 	task->tries = tries;
 	task->timeout = timeout;
 	web_request_get_address(&address->address, &target);
+	// the event and the socket, which the caller may have
 	if (event == 0)
 	{
 		own_event = CreateEventA(0, 0, 0, 0);
@@ -176,11 +179,13 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 		result = socket_error();
 		goto failed;
 	}
+	// ready for the answer before anything is sent
 	socket_transfer_init(socket, &task->reply, 1, 0, event, &task->receive);
 	socket_transfer_init(socket, &task->body, 1, 0, event, &task->send);
-	result = socket_transfer_start(&task->receive, 0);
+	result = socket_transfer_start(&task->receive, k_socket_receive);
 	if (FAILED(result))
 		goto failed;
+	// now, or when the limits of the method allow it
 	task->service = address->address.service;
 	task->method = method;
 	result = web_request_begin_call(task->service, method, 0, size, &delay, &task->number);
@@ -194,7 +199,7 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 	else
 	{
 		task->time = GetTickCount();
-		result = socket_transfer_start(&task->send, 1);
+		result = socket_transfer_start(&task->send, k_socket_send);
 		if (FAILED(result))
 			goto failed;
 		task->state = k_datagram_sending;
@@ -240,9 +245,10 @@ void c_client::datagram_close(s_datagram *task, long close)
 	}
 }
 
-// Run: waits for the answer and checks its head; without an answer the request is sent again after a time. Returns 0 until then,
-// k_online_done when the answer is there, k_e_connection_timed_out if none came, k_online_bad_reply if its head is not complete, the error that
-// its head names, or an error of the sockets; E_FAIL if the request was not started. The result stays for later calls.
+// Sends the request if it had to wait, then waits for the answer and checks its head (not with `raw`); without an answer the request is sent
+// again after a time. Returns 0 until then, k_online_done when the answer is there, k_e_connection_timed_out if none came, k_online_bad_reply
+// if its head is not complete, the error that its head names, or an error of the sockets; E_FAIL if the request was not started. The result
+// stays for later calls.
 // @retail 0x3c690d
 HRESULT c_client::datagram_run(s_datagram *task)
 {
@@ -254,7 +260,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 		if ((long)(GetTickCount() - task->time) <= 0)
 			return 0;
 		task->time = GetTickCount();
-		result = socket_transfer_start(&task->send, 1);
+		result = socket_transfer_start(&task->send, k_socket_send);
 		if (FAILED(result))
 			break;
 		network_set_timer(&task->timer, task->send.overlapped.event, task->timeout);
@@ -320,7 +326,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 			}
 			task->tries--;
 			task->time = GetTickCount();
-			result = socket_transfer_start(&task->send, 1);
+			result = socket_transfer_start(&task->send, k_socket_send);
 			if (FAILED(result))
 				break;
 			network_set_timer(&task->timer, task->send.overlapped.event, task->timeout);

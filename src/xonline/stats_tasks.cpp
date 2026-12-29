@@ -10,8 +10,10 @@
 
 #define k_stats_commit_method 7              // of the service: a file is in place
 #define k_most_references 20                 // users or teams that refer to a file
-#define k_most_name 0x100                    // characters of the name of a file, without a zero
+#define k_most_name 0x100                    // bytes of the name of a file, without a zero
 #define k_write_reply_size 0x388             // bytes, for the answer after writing
+#define k_name_characters 32                 // the most that there is room for in a column with the name of a player
+#define k_most_text_bytes 0x300              // the same for a column with another text, in bytes of UTF-8
 
 // kinds of the statistics task, see g_online_stats_page_indices
 #define k_stats_write 0
@@ -67,7 +69,7 @@ HRESULT __stdcall XOnlineStatWriteGetResult(s_stats_task *task, void **files, vo
 HRESULT c_client::stats_prepare_file(s_stats_task *task, const byte *answer, long)
 {
 	dword size = k_storage_name_most;
-	online_storage_check_name(answer, &size);      // only for the size: its result is an error, as more follows, and is not looked at
+	online_storage_check_name(answer, &size);      // only for the size; the result is an error, as it was not known before, and is not looked at
 	s_commit_task *commit = &task->commit;
 	memcpy(task->file_name.body, answer, size);
 	task->file_name.size = size;
@@ -102,8 +104,9 @@ HRESULT c_client::stats_prepare_file(s_stats_task *task, const byte *answer, lon
 
 // Run of a statistics task: sends the request the first time, then waits for the answer. If the server wants a file, the task that reports the
 // file is prepared. At the end the result of the server, mostly k_online_done or k_stats_file_wanted. k_online_bad_reply without an answer or if
-// the status is not 200, else the error of the request. As in the original, if the request cannot be started only this call returns the error;
-// each further one returns k_online_done.
+// the status is not 200, else the error of the request or of stats_prepare_file. As in the original, if the request cannot be started only
+// this call returns the error; each further one returns k_online_done. task->result, which stats_write_get_result gives to the title, is that
+// of the request alone: it does not have the errors that are found in the answer here.
 // @retail 0x3bb26c
 HRESULT c_client::stats_step(s_stats_task *task)
 {
@@ -343,7 +346,7 @@ HRESULT c_client::stats_read_start(dword count, s_stats_row *rows, void *event, 
 	dword i, j;
 	for (i = 0; i < count; i++)
 		columns += rows[i].count;
-	dword size = (columns + count * 10) * 2;      // 20 bytes for each row, 2 for each column
+	dword size = count * sizeof(s_stats_packed_request) + columns * sizeof(word);
 	dword reply_size = k_answer_room;
 	for (i = 0; i < count; i++)
 	{
@@ -352,11 +355,11 @@ HRESULT c_client::stats_read_start(dword count, s_stats_row *rows, void *event, 
 		{
 			word id = rows[i].columns[j].id;
 			if (id == k_column_id_name)
-				reply_size += 0x44;       // head, length, 32 wide characters
+				reply_size += sizeof(s_stats_packed_column) + sizeof(byte) + k_name_characters * sizeof(wchar);
 			else if (id == k_column_id_text)
-				reply_size += 0x305;      // head, length as a word, text
+				reply_size += sizeof(s_stats_packed_column) + sizeof(word) + k_most_text_bytes;
 			else
-				reply_size += 11;         // head, 8 bytes at most
+				reply_size += sizeof(s_stats_packed_column) + sizeof(qword);
 		}
 	}
 	result = stats_create_task(k_stats_read, size, reply_size, event, &task);

@@ -10,9 +10,9 @@
 
 #define k_block_change_tag 0x8035              // tag of the memory blocks
 
-// Tells the server that a user is blocked, and notes the change for the task that has the file; that one is noted even if the
-// message cannot be sent. k_friends_not_started without that task, k_friends_own_name if the player wants to block himself, else an
-// error of memory or of the sending. If there is no memory for the note the message is not freed, as in the original.
+// Blocks a user: notes the change for the task that has the file, and tells the server. The change stays noted even if the message cannot be
+// sent. k_friends_not_started without that task, k_friends_own_name if `who` is the player, else an error of memory or of the sending. If
+// there is no memory for the note the message is not freed, as in the original.
 // @retail 0x3b5bd8
 HRESULT c_client::blocked_block_user(long player, s_user_id who)
 {
@@ -50,8 +50,7 @@ HRESULT c_client::blocked_block_user(long player, s_user_id who)
 	return friends_send_message(body, k_request_one_target, k_answer_room, blocked_task, k_presence_server, 0);
 }
 
-// Tells the server that a user is no longer blocked, and notes the change for the task that has the file. The same results as those
-// of blocked_block_user.
+// Unblocks a user: notes the change for the task that has the file, and tells the server. The same results as those of blocked_block_user.
 // @retail 0x3b5cf4
 HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
 {
@@ -89,10 +88,10 @@ HRESULT c_client::blocked_unblock_user(long player, s_user_id who)
 	return friends_send_message(body, k_request_one_target, k_answer_room, blocked_task, k_presence_server, 0);
 }
 
-// Run of the task that reads the blocked users of a player from the file and copies them for the title. Changes that are noted
-// are brought into the file before, but only the notes of the first player are looked at, as in the original. 0 while it works,
-// k_online_done at the end, also if the file has no list of the player: nothing is copied then. At the end and after an error the task is
-// cleaned up, but not freed.
+// Reads the blocked users of a player from the file and copies them for the title: the run of the task that blocked_get_start has made. If
+// changes are noted it first lets the other task bring them into the file; as in the original it only looks whether the first player has any.
+// 0 while it works, k_online_done at the end, also if the file has no list of the player: nothing is copied then. At the end and after an
+// error the task is cleaned up, but not freed.
 // @retail 0x3b5e30
 HRESULT c_client::blocked_get_run(s_friends_task *task)
 {
@@ -112,7 +111,7 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 			result = blocked_file_open(task);
 			if (result != 0)
 			{
-				if (result == 1 && blocked_task != 0)
+				if (result == k_file_in_use && blocked_task != 0)
 					result = task_continue(blocked_task);
 				SetEvent(task->event);
 				goto finish;
@@ -130,12 +129,12 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 		task->query.data_size = sizeof(s_block_list);
 		result = cache_find(blocked_file, &task->query);
 		if (FAILED(result))
-			goto failed;
+			goto clean_up;
 		if (task->query.found != 0 && task->query.pending != 0)
 		{
 			result = cache_read(blocked_file, blocked_file_task, &task->query);
 			if (FAILED(result))
-				goto failed;
+				goto clean_up;
 		}
 		task->state = k_friends_state_found;
 	case k_friends_state_found:
@@ -150,7 +149,7 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 		}
 		result = blocked_file_close(task);
 		if (FAILED(result))
-			goto failed;
+			goto clean_up;
 		task->state = k_friends_state_close;
 	case k_friends_state_close:
 		result = task_continue(blocked_file_task);
@@ -167,15 +166,15 @@ finish:
 	if (SUCCEEDED(result) && !done)
 		result = 0;
 	else
-failed:
+clean_up:
 		friends_task_clean_up(task);
 	return result;
 }
 
-// Run of the task that brings noted changes of the blocked users into the file, one player after the other. The states follow in the
-// order idle, open, find, found, saved, then find again for the next player, or close and idle. k_online_idle if there is nothing to do
-// and no message to the server is under way, else 0. Errors of the server are not reported. An error of the file is returned and
-// ends the work of the task for good.
+// Brings the noted changes of the blocked users into the file, one player after the other: the run of the task that blocked_start has made. The
+// states follow in the order idle, open, find, found, saved, then find again for the next player, or close and idle. k_online_idle if there
+// is nothing to do and no message to the server is under way, else 0. Errors of the server are not reported. An error of the file is returned
+// and ends the work of the task for good; from then on the result is k_online_idle.
 // @retail 0x3b5fd4
 HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 {
@@ -198,7 +197,7 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 			}
 		result = blocked_file_close(task);
 		if (FAILED(result))
-			goto failed;
+			goto clean_up;
 		task->state = k_friends_state_close;
 	case k_friends_state_close:
 		result = task_continue(blocked_file_task);
@@ -236,12 +235,12 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 		((s_block_list *)task->list)->user_id = players[task->player].user_id;
 		result = cache_find(blocked_file, &task->query);
 		if (FAILED(result))
-			goto failed;
+			goto clean_up;
 		if (task->query.found != 0 && task->query.pending != 0)
 		{
 			result = cache_read(blocked_file, blocked_file_task, &task->query);
 			if (FAILED(result))
-				goto failed;
+				goto clean_up;
 		}
 		else
 			SetEvent(task->event);
@@ -268,7 +267,7 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 		}
 		result = cache_store(blocked_file, blocked_file_task, task->list, task->list, 1);
 		if (FAILED(result))
-			goto failed;
+			goto clean_up;
 		task->state = k_friends_state_saved;
 		break;
 	}
@@ -282,7 +281,7 @@ done:
 			result = k_online_idle;
 	}
 	else
-failed:
+clean_up:
 		friends_task_clean_up(task);
 	return result;
 }

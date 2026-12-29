@@ -26,6 +26,15 @@ __forceinline dword contents_size(dword kind)
 	return whole_blocks(g_online_cache_kinds[kind].data_size + 2);
 }
 
+// The size of an entry of the table: mark, age and key.
+__forceinline dword key_entry_size(dword kind)
+{
+	return g_online_cache_kinds[kind].key_size + k_key_at;
+}
+
+// The size of the entry that is kept as the latest: two marks, the number of the entry, key and data. A macro, because with an inline
+// function the compiler makes other code.
+#define LATEST_SIZE(kind) (g_online_cache_kinds[kind].key_size + g_online_cache_kinds[kind].data_size + k_latest_extra)
 
 // Sets the function that compares keys; E_FAIL if a task uses the file.
 // @retail 0x3bec86
@@ -46,7 +55,7 @@ c_cache_task *c_client::cache_get_open_task(c_cache *cache)
 	return cache->open_task;
 }
 
-// The result of the transfer; E_FAIL if it did not move just as many bytes as it should.
+// The result of the transfer; E_FAIL if it is good but has not moved `size` bytes.
 // @retail 0x3bede1
 HRESULT c_cache_task::check_size(dword size)
 {
@@ -75,7 +84,7 @@ void c_cache_task::wait_for_end()
 		s_transfer *wait = transfer;
 		if (wait != 0)
 		{
-			if (state < k_state_reading || state > k_state_reading_rest)
+			if (state < k_state_reading || state > k_state_reading_rest)     // while a record is stored `transfer` is the task for a part
 				wait = cache->task.transfer;
 			if (wait != 0)
 			{
@@ -114,7 +123,7 @@ long c_cache::find_latest_place(dword index)
 {
 	if (index < head->latest)
 	{
-		range.set((g_online_cache_kinds[kind].key_size + g_online_cache_kinds[kind].data_size + k_latest_extra) * index + sizeof(s_cache_head), g_online_cache_kinds[kind].key_size + g_online_cache_kinds[kind].data_size + k_latest_extra, index);
+		range.set(LATEST_SIZE(kind) * index + sizeof(s_cache_head), LATEST_SIZE(kind), index);
 		return 1;
 	}
 	return 0;
@@ -126,7 +135,7 @@ long c_cache::find_key_place(dword index)
 {
 	if (index < head->entries)
 	{
-		dword size = g_online_cache_kinds[kind].key_size + k_key_at;
+		dword size = key_entry_size(kind);
 		dword start = table;
 		dword left = size * index;
 		dword room = k_content - start % k_content;
@@ -175,8 +184,8 @@ void c_cache::sign_blocks(byte *data, dword first, dword last)
 // @retail 0x3bf12b
 void c_cache::lay_out()
 {
-	dword size = g_online_cache_kinds[kind].key_size + k_key_at;
-	table = (g_online_cache_kinds[kind].data_size + g_online_cache_kinds[kind].key_size + k_latest_extra) * g_online_cache_kinds[kind].latest + sizeof(s_cache_head);
+	dword size = key_entry_size(kind);
+	table = LATEST_SIZE(kind) * g_online_cache_kinds[kind].latest + sizeof(s_cache_head);
 	dword room = k_content - table % k_content;
 	if (room < size)
 	{
@@ -449,7 +458,7 @@ long c_cache::find_latest(long copy_key, s_query *query)
 	find_latest_place(0);
 	if ((blocks + range.first_block * k_block)[range.first_offset] != k_empty)
 	{
-		copy_out(blocks, &range, g_online_cache_kinds[kind].key_size + k_key_at, found);
+		copy_out(blocks, &range, key_entry_size(kind), found);
 		found += k_key_at;
 		query->found = is_key(key, found);
 		if (query->found != 0)
@@ -459,9 +468,9 @@ long c_cache::find_latest(long copy_key, s_query *query)
 				memcpy(query->key, found, g_online_cache_kinds[kind].key_size);
 			copy_out(blocks, &range, 1, &first);
 			range.skip_front(1);
-			copy_out(blocks, &range, 4, &entry);
+			copy_out(blocks, &range, sizeof(entry), &entry);
 			query->pending = 1;
-			range.skip_front(g_online_cache_kinds[kind].key_size + 4);
+			range.skip_front(g_online_cache_kinds[kind].key_size + sizeof(entry));
 			if (g_online_cache_kinds[kind].data_size > 0)
 			{
 				if (query->data != 0)
@@ -486,9 +495,9 @@ long c_cache::find_latest(long copy_key, s_query *query)
 	return query->found;
 }
 
-// Looks for a key in the table, from the start or behind the last find. Its data have to be read then (query->pending). If there is none
-// it chooses the place for a new entry: an empty one, else the oldest. `entry` and `range` are what was found or chosen. Returns
-// query->found.
+// Looks for a key in the table, from its start (`from_start` 1) or behind the last find. With `copy_key` the whole key goes to query->key.
+// query->pending says whether the kind has data, which must be read then. If the key is not there the place for a new entry is chosen among
+// those looked at: the first empty one, else the oldest. `entry` and `range` are what was found or chosen. Returns query->found.
 // @retail 0x3bfe71
 long c_cache::find_key(long copy_key, s_query *query, long from_start)
 {
@@ -515,7 +524,7 @@ long c_cache::find_key(long copy_key, s_query *query, long from_start)
 		else
 		{
 			byte *here = buffer;
-			copy_out(blocks, &range, g_online_cache_kinds[kind].key_size + k_key_at, here);
+			copy_out(blocks, &range, key_entry_size(kind), here);
 			byte *here_key = here + k_key_at;
 			query->found = is_key(key, here_key);
 			if (query->found != 0)
@@ -533,8 +542,8 @@ long c_cache::find_key(long copy_key, s_query *query, long from_start)
 					best = range;
 					oldest = age;
 				}
-				else if (age >= head->next_age)      // cannot be: such an entry goes first
-				{
+				else if (age >= head->next_age)      // the entry came to the disk, but the head with the next age did not: such an entry
+				{                                    // goes before the oldest
 					best = range;
 					oldest = 0;
 				}
@@ -554,11 +563,12 @@ long c_cache::find_key(long copy_key, s_query *query, long from_start)
 HRESULT c_cache::read_part(c_range *part, s_transfer *transfer)
 {
 	client->file_transfer_init(file, buffer, (part->last_block - part->first_block + 1) * k_block, at_position(part->first_block * k_block), event, transfer);
-	return client->file_transfer_start(transfer, 1);
+	return client->file_transfer_start(transfer, k_file_read);
 }
 
-// Puts the next data into the blocks of the buffer, with the marks around the record and zeros behind its end. `last` says that the
-// record may end here: it does if fewer than `blocks` blocks lie between its first and last one. Returns the source behind the copied bytes.
+// Puts the next piece of the data into the blocks at `out`, which are `place`. In front of the first piece (first_write) goes the mark, behind
+// the last one the mark and zeros. A piece is the last one if `last` is set and what is left of the range fits into `blocks` blocks. Returns
+// the source behind the copied bytes.
 // @retail 0x3c007a
 const byte *c_cache::pack_data(const byte *data, c_range *place, dword blocks, long last, byte *out)
 {
@@ -605,17 +615,17 @@ HRESULT c_cache::write_key(const void *key, s_transfer *transfer)
 	enter_key(key);
 	sign_blocks(blocks, range.first_block, range.last_block);
 	client->file_transfer_init(file, blocks + range.first_block * k_block, k_block, at_position(range.first_block * k_block), event, transfer);
-	return client->file_transfer_start(transfer, 0);
+	return client->file_transfer_start(transfer, k_file_write);
 }
 
 // Starts to read the data of the entry that was found: into the memory of the caller if they are longer than the buffer (see read_size).
-// E_FAIL if the entry has another key by now.
+// Takes the mark that they must have from the table. E_FAIL if the entry has another key by now.
 // @retail 0x3c01f3
 HRESULT c_cache::read_data(s_query *query, s_transfer *transfer)
 {
 	byte *data = buffer;
 	find_key_place(entry);
-	copy_out(blocks, &range, g_online_cache_kinds[kind].key_size + k_key_at, data);
+	copy_out(blocks, &range, key_entry_size(kind), data);
 	if (!is_key(query->key, data + k_key_at))
 		return E_FAIL;
 	mark = data[0];
@@ -630,7 +640,7 @@ HRESULT c_cache::read_data(s_query *query, s_transfer *transfer)
 	else
 		count++;
 	client->file_transfer_init(file, data, count * k_block, at_position(position), event, transfer);
-	return client->file_transfer_start(transfer, 1);
+	return client->file_transfer_start(transfer, k_file_read);
 }
 
 // Starts to read what did not fit into the memory of the caller into the buffer.
@@ -639,7 +649,7 @@ HRESULT c_cache::read_rest(s_query *query, s_transfer *transfer)
 {
 	client->file_transfer_init(file, buffer, (range.last_block - range.first_block - query->data_size / k_block + 1) * k_block,
 		at_position((range.first_block + query->data_size / k_block) * k_block), event, transfer);
-	return client->file_transfer_start(transfer, 1);
+	return client->file_transfer_start(transfer, k_file_read);
 }
 
 // Makes a record the latest one, in memory. Does nothing for kinds that keep none. `data` may be 0; the old data then stay there.
@@ -653,7 +663,7 @@ void c_cache::set_latest(const void *key, const void *data)
 	byte *to = blocks + place->first_block * k_block + place->first_offset;
 	put_first_mark(blocks, &range);
 	*(dword *)(to + 1) = entry;
-	range.skip_front(4);
+	range.skip_front(sizeof(entry));
 	range.size = g_online_cache_kinds[kind].key_size;
 	copy_in((const byte *)key, &range, blocks);
 	if (data != 0)
@@ -670,7 +680,7 @@ void c_cache::set_latest(const void *key, const void *data)
 	}
 }
 
-// Marks the present entry as empty, in memory.
+// Marks the present entry as empty, in memory, and the latest one too if the key was found there. No entry is the present one then.
 // @retail 0x3c03e8
 void c_cache::remove_entry()
 {
@@ -691,8 +701,8 @@ HRESULT c_cache::set_file_size()
 	return client->file_set_size(file, count_all_blocks() * k_block);
 }
 
-// Packs and signs one piece of the data and starts to write it; *data goes on behind it. If it begins in the last block of the table, the
-// copy of that block in memory is kept up to date.
+// Packs and signs one piece of the data and starts to write it; *data goes on behind it. If the piece began in the last block of the table the
+// copy of that block in memory would be kept up to date, but lay_out begins the data on a block of their own.
 // @retail 0x3c0864
 HRESULT c_cache::write_part(c_range *part, const byte **data, s_transfer *transfer)
 {

@@ -1,11 +1,11 @@
 // Online library: the ticket for the services of a logon. One ticket is good for several services, and has a result for each of them. The
 // logon calls services_ticket_start, then services_ticket_continue until it is done, and services_ticket_get_result; it starts again for
-// the services whose result is k_service_pending. The states are those of console_ticket.cpp, but here one request is enough. It shows the
-// ticket for users and console, and what stands in the messages is in kerberos_requests.cpp.
+// the services whose result is k_service_pending. The states are those of console_ticket.cpp, but here one request is enough, and the
+// look-up of the server goes on while the file is searched. The request shows the ticket for users and console; what stands in the messages
+// is in kerberos_requests.cpp.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define k_server_for_services       2        // place in c_client.servers
 #define k_services_ticket_data_size 0x528    // bytes of an s_services_ticket from address to the end: the data of its record
 
 // Hands over the ticket of the services if the task is done, else 0, and says whether it is a saved one. Returns the result of the task.
@@ -63,11 +63,12 @@ HRESULT c_client::services_ticket_send(s_services_task *task)
 	return result;
 }
 
-// The next step. With `file_only` only a saved ticket will do, and only as long as less than half of its life is over; else the result is
-// k_logon_not_saved. Without it the file is searched as well, but a ticket from it only stands in if the servers fail (old_ticket), and
-// only one past half of its life is kept for that, as in the original. The request is repeated after two seconds without an answer, six
-// tries in all, and up to twice if our clock was wrong. Without a ticket for users and console none can be made: k_logon_not_saved, too. A new
-// ticket goes into the file if none of its services was refused.
+// Lets the task do its next step: the search in the file, the request, or saving what it has brought. With `file_only` only a saved ticket will
+// do, and only as long as not more than half of its life is over; else the result is k_logon_not_saved. Without it the file is searched as
+// well, but a ticket from it only stands in if the task fails and the logon need not have new tickets (old_ticket), and only one past half of
+// its life is kept for that, as in the original. The request is repeated after two seconds without an answer, six tries in all, and up to
+// twice more if our clock was wrong. Without a ticket for users and console none can be made: k_logon_not_saved, too. A new ticket goes into
+// the file if none of its services was refused.
 // Returns 0 while it runs, then k_online_done or the error: k_logon_ticket_refused if the server does not take the ticket for users and
 // console any more, what the ticket says about all services together, k_logon_services_timeout, k_logon_services_failed, k_online_no_memory
 // or an error of the look-up.
@@ -120,7 +121,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 					task->state = FAILED(cache_read(services_file, services_file_task, &task->query)) ? k_ticket_not_saved : k_ticket_read_file;
 					again = 1;
 				}
-				else if (ticket_key_decipher(task->ticket->key, task->ticket->digest))
+				else if (ticket_key_decipher(task->ticket->key, task->ticket->digest))     // the same in k_ticket_read_file
 				{
 					s_services_ticket *ticket = task->ticket;
 					if (TICKET_IS_OLD(ticket, now))
@@ -253,7 +254,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 					task->result = result;
 					goto done;
 				}
-				result = socket_transfer_start(&task->receive, 0);
+				result = socket_transfer_start(&task->receive, k_socket_receive);
 				if (FAILED(result))
 				{
 					current->services_state = k_request_not_sent;
@@ -274,9 +275,9 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 				if ((result & 0xffff) == KRB_AP_ERR_SKEW)
 				{
 					// the answer has set the clock
-					if (task->refused < k_ticket_repetitions)
+					if (task->repetitions < k_ticket_repetitions)
 					{
-						task->refused++;
+						task->repetitions++;
 						task->state = k_ticket_ask;
 						again = 1;
 						break;
@@ -289,7 +290,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 				else if (result == k_not_accepted)
 				{
 					// not for us, or damaged: wait for another one
-					result = socket_transfer_start(&task->receive, 0);
+					result = socket_transfer_start(&task->receive, k_socket_receive);
 					if (FAILED(result))
 					{
 						current->services_state = k_request_not_sent;

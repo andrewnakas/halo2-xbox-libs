@@ -17,7 +17,7 @@
 
 // Notes a call of a method and says in *delay how many ms it has to wait. If the last call was too short a time ago, this one waits, is
 // refused (k_online_too_often), or takes the place of the last one, as the flags of the method say. *number is the number of the call for
-// web_request_end_call. A service or method without a limit is not noted: delay and number are 0. `size` is not used.
+// web_request_end_call. A service or method that has no entry in the table is not noted: delay and number are 0. `size` is not used.
 // @retail 0x3c164b
 HRESULT c_client::web_request_begin_call(dword service, dword method, s_web_request *request, qword size, dword *delay, dword *number)
 {
@@ -112,9 +112,10 @@ HRESULT c_client::web_request_make_event(s_web_request *request, void **event)
 // Does the step for the state of a request, looks at the time-out, and at the end sets the result. `steps` has one function for each
 // state below `count`; `count` itself is the state of a request that is over. Unless a transfer has just begun it sets the event, so
 // that the next step follows at once. Returns what the step returns, mostly 0. At the end it is the result of the request: its own error,
-// what the server said in X-Err, or k_online_done. A request that a later one has replaced returns k_online_replaced, one that has been in the
-// same state for longer than request->timeout ms k_e_timeout, and one with a state that does not exist E_NOTIMPL. The last three do not go
-// through the step that closes the connection: it stays open until the clean-up.
+// that of the server (its status, or the line X-Err), or k_online_done.
+// Three ends do not go through the step that closes the connection, which stays open until the clean-up: k_online_replaced if a later
+// request has taken the place of this one (it is returned with each call, but not kept in request->result), k_e_timeout after
+// request->timeout ms in the same state (0 = no limit), and E_NOTIMPL for a state that does not exist.
 // @retail 0x3c1dd5
 HRESULT c_client::web_request_run_steps(s_web_request *request, const request_step *steps, dword count)
 {
@@ -199,8 +200,19 @@ HRESULT c_client::web_request_connect(s_web_request *request)
 	return socket_connect_start(&address, connection);
 }
 
-// Closes socket, file and event of a request, takes it out of the table of limits and calls the callback for the end. May be called more
-// than once: what is closed is marked, but the callback runs each time.
+// Takes a request out of the table of limits, if it is still noted there.
+__forceinline void forget_if_counted(c_client *client, s_web_request *request)
+{
+	if (request->flags & k_request_counted)
+	{
+		client->web_request_forget_call(request);
+		request->flags &= ~k_request_counted;
+	}
+}
+
+// Closes the socket of a request, its file (not with k_request_keeps_file) and its event if web_request_make_event has made it, takes the
+// request out of the table of limits and calls the callback for the end. May be called more than once: what is closed is marked, but the
+// callback runs each time.
 // @retail 0x3c1f83
 void c_client::web_request_shut_down(s_web_request *request)
 {
@@ -218,21 +230,13 @@ void c_client::web_request_shut_down(s_web_request *request)
 	}
 	if (request->flags & k_request_is_download)
 	{
-		if (request->flags & k_request_counted)
-		{
-			web_request_forget_call(request);
-			request->flags &= ~k_request_counted;
-		}
+		forget_if_counted(this, request);
 		if (request->download.close != 0)
 			(this->*request->download.close)(request);
 	}
 	else
 	{
-		if (request->flags & k_request_counted)
-		{
-			web_request_forget_call(request);
-			request->flags &= ~k_request_counted;
-		}
+		forget_if_counted(this, request);
 		if (request->stream.close != 0)
 			(this->*request->stream.close)((s_request *)request);
 	}

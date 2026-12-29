@@ -48,9 +48,9 @@ __forceinline HRESULT c_client::make_folder(const char *path, dword size, void *
 }
 
 // Prepares to read the list of files, `size` bytes, out of the cache file, with the memory for unpacked bytes as the buffer.
-__forceinline HRESULT c_client::unpack_first(s_package *package, dword size)
+__forceinline HRESULT c_client::start_file_list(s_package *package, dword size)
 {
-	return cabinet_files_start(package->file.file, package->head.files_offset, package->head.file_count, package->flags & k_package_plain ? _list_plain : 0,
+	return cabinet_files_start(package->file.file, package->head.files_offset, package->head.file_count, package->flags & k_package_plain ? k_list_plain : 0,
 		package->key, sizeof(package->key), size, package->output, sizeof(package->output), &package->head.files_digest, package->event, &package->files);
 }
 
@@ -114,7 +114,7 @@ HRESULT c_client::package_receive_head(s_install *task)
 				if (FAILED(result))
 					return result;
 				size = package->size - package->head.files_offset;
-				result = unpack_first(package, size);
+				result = start_file_list(package, size);
 				if (FAILED(result))
 					return result;
 				package->file.file = k_invalid_handle;     // package->files has it now
@@ -140,7 +140,7 @@ HRESULT c_client::package_receive_head(s_install *task)
 			package->block = bytes;
 		}
 		file_transfer_init(file->file, task->buffer, bytes, at_position(package->position), package->event, file);
-		result = file_transfer_start(file, 0);
+		result = file_transfer_start(file, k_file_write);
 		if (FAILED(result))
 			return result;
 		package->flags |= k_package_writing;
@@ -263,7 +263,7 @@ HRESULT c_client::package_write_file(s_install *task)
 		package->allocated = wanted;
 	}
 	file_transfer_init(file->file, package->output, bytes, at_position(package->position), package->event, file);
-	result = file_transfer_start(file, 0);
+	result = file_transfer_start(file, k_file_write);
 	if (FAILED(result))
 		return result;
 	package->flags |= k_package_writing;
@@ -315,9 +315,10 @@ done:
 	return result;
 }
 
-// State 1: looks for the cache file of an earlier attempt and begins to read its front. Without one it sees first whether the package is
-// installed (state 6, which comes back to here), then writes the request for the whole package and begins to delete the old folder. For a
-// plain package the caller has written the request, and the old folder stays.
+// State 1: looks for the cache file of an earlier attempt and begins to read its front; with k_package_fresh it does not look. If there is no
+// such file, state 6 sees first whether the package is installed, and comes back to here if not. Then the whole package is needed: this
+// writes the request for it and begins to delete the old folder. For a plain package the caller has written the request, and the old folder
+// stays; this begins to make the folder, if there is none.
 // @retail 0x3b2731
 HRESULT c_client::package_look_for_cache(s_install *task)
 {
@@ -329,6 +330,8 @@ HRESULT c_client::package_look_for_cache(s_install *task)
 		package->place, &size, package->path);
 	if (FAILED(result))
 		goto done;
+
+	// the cache file of an earlier attempt
 	if (!(package->flags & k_package_fresh))
 	{
 		if (file->file != 0 && file->file != k_invalid_handle)     // state 1 again: package_start_over has given the cache file up
@@ -344,7 +347,7 @@ HRESULT c_client::package_look_for_cache(s_install *task)
 					if (present.low < k_front_most)
 						package->size = present.low;
 					file_transfer_init(file->file, package->output, WHOLE_SECTORS(package->size), at_position(0), package->event, file);
-					result = file_transfer_start(file, 1);
+					result = file_transfer_start(file, k_file_read);
 					if (FAILED(result))
 						goto done;
 					package->flags |= k_package_resumed;
@@ -365,6 +368,8 @@ HRESULT c_client::package_look_for_cache(s_install *task)
 	}
 	package->flags &= ~k_package_resumed;
 	result = 0;
+
+	// there is none that can be used: the whole package
 next:
 	if (!(package->flags & k_package_resumed))
 	{
@@ -408,8 +413,8 @@ done:
 	return result;
 }
 
-// State 2: checks head and folders in the cache file and writes the request for the rest, from the folder that was not finished. If
-// anything is wrong the package starts over; it never fails.
+// State 2: checks head and folders in the cache file and writes the request for the rest, from the folder that was not finished. If anything
+// is wrong the package starts over with state 1. Always 0.
 // @retail 0x3b2a0a
 HRESULT c_client::package_resume(s_install *task)
 {
@@ -444,7 +449,7 @@ HRESULT c_client::package_resume(s_install *task)
 		goto failed;
 	}
 	size = package->size - package->head.files_offset;
-	result = unpack_first(package, size);
+	result = start_file_list(package, size);
 	if (FAILED(result))
 		goto failed;
 	package->file.file = k_invalid_handle;                  // package->files has it now
@@ -463,7 +468,7 @@ done:
 }
 
 // State 5: a resumed package looks in the list of files for the first one of its folder. If that is a part of a file, opens the file, which
-// must be there. If anything is wrong the package starts over; it never fails.
+// must be there, and goes to the place of the part. If anything is wrong the package starts over with state 1. Always 0.
 // @retail 0x3b2b92
 HRESULT c_client::package_find_file(s_install *task)
 {
@@ -503,7 +508,7 @@ failed:
 }
 
 // State 13: writes the number of the folder that begins now into the cache file: reads its first sector, changes it and writes it back.
-// Returns 0 or an error of the disk.
+// Returns 0, an error of the disk, or k_e_invalid_data if less than a sector could be read.
 // @retail 0x3b2cbb
 HRESULT c_client::package_save_progress(s_install *task)
 {
@@ -527,7 +532,7 @@ HRESULT c_client::package_save_progress(s_install *task)
 			return k_e_invalid_data;
 		*(dword *)(data + k_progress_offset) = package->folder;
 		file_transfer_init(target->file, data, k_sector_size, at_position(0), package->event, target);
-		result = file_transfer_start(target, 0);
+		result = file_transfer_start(target, k_file_write);
 		if (FAILED(result))
 			return result;
 		package->flags |= k_package_writing;
@@ -554,7 +559,7 @@ HRESULT c_client::package_save_progress(s_install *task)
 	else
 	{
 		file_transfer_init(target->file, data, k_sector_size, at_position(0), package->event, target);
-		result = file_transfer_start(target, 1);
+		result = file_transfer_start(target, k_file_read);
 		if (FAILED(result))
 			return result;
 		package->flags |= k_package_reading;

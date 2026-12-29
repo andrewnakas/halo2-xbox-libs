@@ -12,7 +12,6 @@ extern const byte g_online_cipher_key_tail[16], g_online_cipher_key_head[16], g_
 
 #define k_ticket_data_size 0x4b8     // bytes of an s_ticket from client_name to the end: the data of its record; what is before is the key
 
-
 #pragma pack(push, 4)
 // the start value of the cipher, which it changes; in two halves because the compiler copies it so
 struct s_cipher_start { dword words[2]; };
@@ -27,9 +26,9 @@ __forceinline void cipher_block(byte *block, const byte *secret, const byte *sta
 	s_cipher_start feedback = *(const s_cipher_start *)start;
 	XcHMAC_2d6f96(g_online_cipher_key_head, k_key_size, secret, k_key_size, 0, 0, key);
 	XcHMAC_2d6f96(g_online_cipher_key_tail, k_key_size, secret, k_key_size, 0, 0, key + 4);
-	function_36d200(key, sizeof(key));
-	function_36d1fa(k_triple_des, table, key);
-	function_36d1f4(k_triple_des, k_key_size, block, block, table, encrypt, &feedback);
+	XcDESKeyParity_36d200(key, sizeof(key));
+	XcKeyTable_36d1fa(k_triple_des, table, key);
+	XcBlockCryptCBC_36d1f4(k_triple_des, k_key_size, block, block, table, encrypt, &feedback);
 }
 
 // Clean-up: gives up the request under way and frees the tickets that nobody has taken.
@@ -71,7 +70,8 @@ void c_client::ticket_key_cipher(byte *block, byte *digest)
 	cipher_block(block, XboxHDKey, g_online_disk_cipher_start, 1);
 }
 
-// The way back, in the opposite order. True if the digest fits; else the ticket is damaged, or was saved for other users.
+// Deciphers the key of a ticket in place: the way back from ticket_key_cipher, with the key of the hard disk first and then those of the users
+// from the last to the first. True if the digest fits; else the ticket is damaged, or was saved for other users.
 // The steps of cipher_block stand here twice, because that gives the original's code.
 // @retail 0x3a1308
 long c_client::ticket_key_decipher(byte *block, byte *digest)
@@ -85,9 +85,9 @@ long c_client::ticket_key_decipher(byte *block, byte *digest)
 		s_cipher_start feedback = *(const s_cipher_start *)g_online_disk_cipher_start;
 		XcHMAC_2d6f96(g_online_cipher_key_head, k_key_size, secret, k_key_size, 0, 0, key);
 		XcHMAC_2d6f96(g_online_cipher_key_tail, k_key_size, secret, k_key_size, 0, 0, key + 4);
-		function_36d200(key, sizeof(key));
-		function_36d1fa(k_triple_des, table, key);
-		function_36d1f4(k_triple_des, k_key_size, block, block, table, 0, &feedback);
+		XcDESKeyParity_36d200(key, sizeof(key));
+		XcKeyTable_36d1fa(k_triple_des, table, key);
+		XcBlockCryptCBC_36d1f4(k_triple_des, k_key_size, block, block, table, 0, &feedback);
 	}
 	for (long i = user_count - 1; i >= 0; i--)
 	{
@@ -95,18 +95,19 @@ long c_client::ticket_key_decipher(byte *block, byte *digest)
 		s_cipher_start feedback = *(const s_cipher_start *)&g_online_user_cipher_start;
 		XcHMAC_2d6f96(g_online_cipher_key_head, k_key_size, secret, k_key_size, 0, 0, key);
 		XcHMAC_2d6f96(g_online_cipher_key_tail, k_key_size, secret, k_key_size, 0, 0, key + 4);
-		function_36d200(key, sizeof(key));
-		function_36d1fa(k_triple_des, table, key);
-		function_36d1f4(k_triple_des, k_key_size, block, block, table, 0, &feedback);
+		XcDESKeyParity_36d200(key, sizeof(key));
+		XcKeyTable_36d1fa(k_triple_des, table, key);
+		XcBlockCryptCBC_36d1f4(k_triple_des, k_key_size, block, block, table, 0, &feedback);
 	}
 	XcHMAC_2d6f96(g_online_ticket_digest_key, k_key_size, block, k_key_size, 0, 0, own_digest);
 	return memcmp(own_digest, digest, sizeof(own_digest)) == 0;
 }
 
-// The next step. With `file_only` only a saved ticket will do, and only as long as less than half of its life is over; if there is none
-// the result is k_logon_not_saved. Without it the file is searched as well, but a ticket from it is only kept as `old_ticket` if it is past
-// half of its life; a newer one is thrown away, as in the original. Then the servers are asked for one user after the other and at last
-// for the console, and the new ticket is saved. If the servers fail, old_ticket stands in, unless the logon has to have new tickets.
+// Lets the task do its next step: the search in the file, the requests, or saving what they have brought. With `file_only` only a saved ticket
+// will do, and only as long as not more than half of its life is over; if there is none the result is k_logon_not_saved. Without it the file
+// is searched as well, but a ticket from it is only kept as `old_ticket` if it is past half of its life; a newer one is thrown away, as in the
+// original. Then the servers are asked for one user after the other and at last for the console, and the new ticket goes into the file if
+// that is open; an error there does not count. If the servers fail, old_ticket stands in, unless the logon has to have new tickets.
 // Returns 0 while it runs, then k_online_done or the error of the request that failed; k_logon_console_failed stands for
 // k_logon_ticket_failed if it was the one for the console.
 // @retail 0x3a23e4
@@ -160,7 +161,7 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 					task->state = FAILED(cache_read(ticket_file, ticket_file_task, &task->query)) ? k_ticket_not_saved : k_ticket_read_file;
 					again = 1;
 				}
-				else if (ticket_key_decipher(task->ticket->key, task->ticket->digest))
+				else if (ticket_key_decipher(task->ticket->key, task->ticket->digest))     // the same in k_ticket_read_file
 				{
 					s_ticket *ticket = task->ticket;
 					if (TICKET_IS_OLD(ticket, now))
@@ -261,6 +262,7 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 				current->ticket_cache = k_saved_missing;
 			else
 				current->ticket_cache = k_saved_not_wanted;
+			// goes on
 		case k_ticket_ask:
 			if (task->file_only)
 			{
@@ -360,6 +362,7 @@ done:
 		task->state = k_ticket_done;
 		if (FAILED(task->result) && !current->new_tickets && task->old_ticket != 0)
 		{
+			// the saved ticket stands in
 			current->ticket_cache = k_saved_used;
 			if (task->ticket != 0)
 			{

@@ -46,7 +46,8 @@ dword __stdcall online_stats_column_size(const s_stats_column *column)
 }
 
 // The result of writing statistics: that of the task. If it is k_stats_file_wanted, also the name of the file for the server (an s_file_name),
-// and the users or teams that refer to it (records of 12 bytes) with their number; else these are 0.
+// and the users or teams that refer to it (records of 12 bytes) with their number; else these are 0. Both stand in the task and are gone
+// with it. Each of the three may be left out.
 // @retail 0x3ba7b3
 HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void **references, dword *count)
 {
@@ -72,9 +73,9 @@ HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void *
 }
 
 // Copies the values from the answer of the server into the title's columns, the texts into its buffer (texts_size in bytes). Every row must
-// be for the player and board that were asked for; the columns may come in another order. k_online_unexpected if something else comes,
-// k_online_bad_reply if the answer is cut off or a name does not fit into the buffer, E_FAIL if another text does not fit, else the error of
-// the request. What was copied before an error stays.
+// be for the player and board that were asked for; the columns may come in another order. k_online_unexpected if something else comes or if
+// a text cannot be converted, k_online_bad_reply if the answer is cut off, has a type that does not exist, or if a name does not fit into
+// the buffer, E_FAIL if another text does not fit, else the error of the request. What was copied before an error stays.
 // @retail 0x3ba817
 HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats_row *rows, dword texts_size, byte *texts)
 {

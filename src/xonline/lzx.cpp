@@ -6,8 +6,9 @@
 // What is unpacked is bytes and matches: a match copies bytes that lie some distance back in the window. The blocks of LZX with their codes
 // have nothing to do with those of the cabinet: one may go over several of them.
 //
-// How a code is read: the table takes the next bits (10 for the main code, else 8) as a number and gives the symbol. If it is negative the
-// code is longer: minus the value is a node of a tree, and each further bit chooses one of its two sides.
+// How a code is read: the table takes the next bits as a number (10 bits for the main code, 8 for that of the lengths, 7 for that of the low
+// bits) and gives the symbol. If it is negative the code is longer: minus the value is a node of a tree, and each further bit chooses one of
+// its two sides. The small code for the low bits has no longer ones.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -46,6 +47,22 @@
 	bits <<= (n); \
 	count -= (n); \
 	FILL_BITS()
+
+// Goes on where the table of a code ends: as long as `symbol` is below 0 it is minus the number of a node, and the next bit chooses the side.
+#define FOLLOW_TREE(symbol, nodes, bits, table_bits) \
+	if (symbol < 0) \
+	{ \
+		dword mask = FIRST_TREE_BIT(table_bits); \
+		do \
+		{ \
+			symbol = -symbol; \
+			if (bits & mask) \
+				symbol = nodes[symbol][1]; \
+			else \
+				symbol = nodes[symbol][0]; \
+			mask >>= 1; \
+		} while (symbol < 0); \
+	}
 
 extern const dword g_lzx_first_distances[];   // of each slot; how many bits follow is in g_lzx_distance_bits
 extern const byte g_lzx_modulo_17[];          // x modulo 17, for x from -17 on
@@ -103,8 +120,9 @@ void __stdcall lzx_translate_calls(s_unpacker *unpacker, byte *data, long size)
 	memcpy((byte *)((dword)end - k_call_tail), saved, k_call_tail);
 }
 
-// Unpacks so many bytes, with the heads of the blocks that begin there, and hands them out. Returns how many, or -1 for bad data. As in the
-// original a damaged code is not seen here: nobody looks at the results of lzx_read_low_code and lzx_read_codes.
+// Unpacks the next `size` bytes of the output, with the heads of the LZX blocks that begin there, and hands them out; it goes on in the middle
+// of a block if the last call has ended there. Returns how many, or -1 for bad data. As in the original a damaged code is not seen here:
+// nobody looks at the results of lzx_read_low_code and lzx_read_codes.
 // @retail 0x3cc105
 long __stdcall lzx_unpack_blocks(s_unpacker *unpacker, long size)
 {
@@ -158,7 +176,7 @@ long __stdcall lzx_unpack_blocks(s_unpacker *unpacker, long size)
 		{
 			long error;
 			long part = unpacker->block_left < size ? unpacker->block_left : size;
-			if (part == 0)
+			if (part == 0)                          // never, as in the original: both are above 0 here
 				return -1;
 			dword position = unpacker->window_position;
 			if (unpacker->block_type == k_block_aligned)
@@ -203,7 +221,7 @@ void __stdcall lzx_start_bits(s_unpacker *unpacker)
 	}
 }
 
-// The same, before each block of the cabinet.
+// Fills the bit buffer before each block of the cabinet, with lzx_start_bits.
 // @retail 0x3cc36a
 void __stdcall lzx_start_frame(s_unpacker *unpacker)
 {
@@ -298,20 +316,9 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 	long end = position + size;
 	while (position < end)
 	{
+		// a byte, or the length and the slot of a match
 		long symbol = unpacker->main_table[TABLE_INDEX(bits, k_main_table_bits)];
-		if (symbol < 0)
-		{
-			dword mask = FIRST_TREE_BIT(k_main_table_bits);
-			do
-			{
-				symbol = -symbol;
-				if (bits & mask)
-					symbol = unpacker->main_nodes[symbol][1];
-				else
-					symbol = unpacker->main_nodes[symbol][0];
-				mask >>= 1;
-			} while (symbol < 0);
-		}
+		FOLLOW_TREE(symbol, unpacker->main_nodes, bits, k_main_table_bits);
 		if (in >= input_end)
 			return -1;
 		byte used = unpacker->main_lengths[symbol];
@@ -325,23 +332,13 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 			if (length == 7)
 			{
 				length = unpacker->length_table[TABLE_INDEX(bits, k_length_table_bits)];
-				if (length < 0)
-				{
-					dword mask = FIRST_TREE_BIT(k_length_table_bits);
-					do
-					{
-						length = -length;
-						if (bits & mask)
-							length = unpacker->length_nodes[length][1];
-						else
-							length = unpacker->length_nodes[length][0];
-						mask >>= 1;
-					} while (length < 0);
-				}
+				FOLLOW_TREE(length, unpacker->length_nodes, bits, k_length_table_bits);
 				byte used = unpacker->length_lengths[length];
 				DROP_BITS(used);
 				length += 7;
 			}
+
+			// the distance
 			dword slot = symbol >> 3;
 			dword offset;
 			if (slot > 2)
@@ -396,6 +393,7 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 			length += k_shortest_match;
 			if (unpacker->long_matches && length == k_long_match)
 			{
+				// Never here: lzx_init sets long_matches to false, and nothing else changes it.
 				// The rest of the length: 8 bits behind a 0, 10 behind 10 (from 0x100 on), 12 behind 110 (from 0x500 on), 15 behind 111.
 				dword value = bits >> 23;
 				DROP_BITS(9);
@@ -428,6 +426,8 @@ long __stdcall lzx_decode(s_unpacker *unpacker, long position, long size, long a
 				}
 				length = value + k_long_match;
 			}
+
+			// the copy
 			dword from = (position - offset) & window_mask;
 			if (from + length > window_size)      // the source goes over the end of the window
 			{
@@ -480,19 +480,7 @@ bool __stdcall lzx_read_lengths(s_unpacker *unpacker, long count, const byte *ol
 	for (i = 0; i < count; i++)
 	{
 		short symbol = table[TABLE_INDEX(unpacker->bits, k_length_table_bits)];
-		if (symbol < 0)
-		{
-			dword mask = FIRST_TREE_BIT(k_length_table_bits);
-			do
-			{
-				symbol = -symbol;
-				if (unpacker->bits & mask)
-					symbol = nodes[symbol][1];
-				else
-					symbol = nodes[symbol][0];
-				mask >>= 1;
-			} while (symbol < 0);
-		}
+		FOLLOW_TREE(symbol, nodes, unpacker->bits, k_length_table_bits);
 		lzx_drop_bits(unpacker, code_lengths[symbol]);
 		if (unpacker->failed)
 			return false;
@@ -520,19 +508,7 @@ bool __stdcall lzx_read_lengths(s_unpacker *unpacker, long count, const byte *ol
 			if (i + run >= count)
 				run = count - i;
 			symbol = table[TABLE_INDEX(unpacker->bits, k_length_table_bits)];
-			if (symbol < 0)
-			{
-				dword mask = FIRST_TREE_BIT(k_length_table_bits);
-				do
-				{
-					symbol = -symbol;
-					if (unpacker->bits & mask)
-						symbol = nodes[symbol][1];
-					else
-						symbol = nodes[symbol][0];
-					mask >>= 1;
-				} while (symbol < 0);
-			}
+			FOLLOW_TREE(symbol, nodes, unpacker->bits, k_length_table_bits);
 			lzx_drop_bits(unpacker, code_lengths[symbol]);
 			byte value = g_lzx_modulo_17[17 + old[i] - symbol];
 			while (run-- > 0)
@@ -576,7 +552,7 @@ bool __stdcall lzx_read_low_code(s_unpacker *unpacker)
 // Makes the table of a code from its lengths, 0 to 16 bits for each of the `count` symbols. The table takes `bits` bits; longer codes go on in
 // a tree, whose nodes are pairs of numbers from `count` on. False if the lengths fit no code; without any symbol the table is all 0.
 // @retail 0x3cccca
-bool __stdcall lzx_make_table(s_unpacker *unpacker, dword count, const byte *lengths, byte bits, short *table, short *nodes)
+bool __stdcall lzx_make_table(s_unpacker *, dword count, const byte *lengths, byte bits, short *table, short *nodes)
 {
 	dword counts[17];             // of the codes of each length; later how many places one of them takes
 	dword starts[18];             // the first code of each length, as if all had 16 bits; later, for codes that fit into the table, its place there
@@ -653,7 +629,8 @@ bool __stdcall lzx_make_table(s_unpacker *unpacker, dword count, const byte *len
 	return true;
 }
 
-// The same for the small code of the low three bits. It has at most 7 bits, so there is no tree.
+// Makes the table of the small code for the low three bits from the lengths of its 8 symbols. A code has at most 7 bits, so there is no
+// tree. False if the lengths fit no code; as in the original not if all are 0, and the table is all 0 then.
 // @retail 0x3ccec2
 bool __stdcall lzx_make_low_table(s_unpacker *, const byte *lengths, byte *table)
 {

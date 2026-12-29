@@ -14,7 +14,7 @@ extern "C"
 // s_team.flags, s_team_member.flags
 #define k_team_recruits 1                       // a recruiting message of this team or member is here
 #define k_team_invites 2                        // a game invitation of it is here
-#define k_team_member_4 4                       // of a member: s_member_entry.field_9 is 0. The game puts him together with those that have k_team_recruits
+#define k_team_member_4 4                       // of a member: s_member_entry.field_9 is 0. The game treats it like k_team_recruits
 
 #pragma pack(push, 1)
 struct s_team                     // 0x6a2 bytes, what the game reads
@@ -87,7 +87,7 @@ HRESULT c_client::teams_get_list(s_team_list *list, dword *count, s_user_id *tea
 	return result;
 }
 
-// The numbers of the members of a team. Notes for each one whether a recruiting message or a game invitation from him has arrived. `members`
+// The numbers of the members of a team. Notes for each member whether a recruiting message or a game invitation from there has arrived. `members`
 // must have room for all, 100 at most, which is not checked. The errors as for the teams.
 // @retail 0x3ae52a
 HRESULT c_client::teams_get_members(s_member_list *list, dword *count, s_user_id *members)
@@ -217,7 +217,7 @@ HRESULT c_client::teams_get_details(s_team_list *list, s_user_id id, s_team *tea
 	return result;
 }
 
-// One member of a list. E_FAIL if he is not in the index, or the error of the task.
+// One member of a list. E_FAIL if there is none with this number in the index, or the error of the task.
 // @retail 0x3af799
 HRESULT c_client::teams_get_member_details(s_member_list *list, s_user_id id, s_team_member *member)
 {

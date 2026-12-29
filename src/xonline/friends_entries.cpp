@@ -7,9 +7,13 @@
 
 #define k_state_data_size 0x20                 // bytes from the title of a friend, in s_friend.presence
 
-// Order of two friends: negative if `a` comes first, positive if `b` does. First who invites the user, then who has accepted, was
-// invited, asks to be a friend, was asked, is online, plays this title; then by name. Those without a version (being removed, or
-// known only from news about their state) come last.
+// true if news with this version may change an entry: the entry is not newer, or has no version
+#define IS_NOT_OLDER(news_version, entry) \
+	((news_version) >= (entry).version || (entry).version == k_friend_no_version || (entry).version == k_friend_no_version_2)
+
+// Order of two friends: negative if `a` comes first, positive if `b` does. In front stand those who invite the user, then who has accepted an
+// invitation, was invited and has not refused, asks to be a friend, was asked, is online and not hidden; of these who plays this title; then
+// it goes by name. Those without a version (being removed, or known only from news about their state) come last.
 // @retail 0x3b6262
 long c_client::friends_compare(const s_friend_entry *a, const s_friend_entry *b)
 {
@@ -89,7 +93,7 @@ HRESULT c_client::friends_sort(s_friends_list *list)
 	return 0;
 }
 
-// Moves one friend, who has changed, to his place in a sorted list. Always 0, also if there is no such place.
+// Moves an entry that has changed to its new place in a sorted list. Always 0, also if there is no entry `index`.
 // @retail 0x3b647e
 HRESULT c_client::friends_move_to_place(s_friends_list *list, dword index)
 {
@@ -120,9 +124,9 @@ HRESULT c_client::friends_move_to_place(s_friends_list *list, dword index)
 	return 0;
 }
 
-// News of what a friend does: his state, title, session and the data of his title, which come in two parts (32 bytes together, the
-// caller checks that). An invitation of the friend counts only while he is in the session it was for, and none counts any more
-// when he is in the user's session. Who is not in the list yet gets an entry without a version; if the list is full, in place of
+// Takes news of what a friend does: state, title, session and the data of the title, which come in two parts (32 bytes together, the
+// caller checks that). An invitation of the friend counts only while the friend is in the session it was for, and none counts any more
+// when that is the user's session. Who is not in the list yet gets an entry without a version; if the list is full, in place of
 // the last one if that has no version either, else the result is E_FAIL. E_INVALIDARG if the id is 0.
 // @retail 0x3b67c2
 HRESULT c_client::friends_set_state(s_friends_list *list, qword id, dword title, dword state, qword session, word size, const byte *data, word more_size, const byte *more)
@@ -196,7 +200,7 @@ HRESULT c_client::friends_set_entry(s_friends_list *list, qword id, const char *
 		else
 			list->count++;
 	}
-	if (version >= list->entries[i].version || list->entries[i].version == k_friend_no_version || list->entries[i].version == k_friend_no_version_2)
+	if (IS_NOT_OLDER(version, list->entries[i]))
 	{
 		list->entries[i].id = id;
 		list->entries[i].state = (list->entries[i].state & ~k_friend_request_bits) | request;
@@ -216,8 +220,9 @@ HRESULT c_client::friends_set_entry(s_friends_list *list, qword id, const char *
 	return 0;
 }
 
-// Takes a friend out of the list if the news is not older than his entry. Without a version (k_friend_no_version) he only loses his
-// invitations and moves to the end. Always 0, also if he is not in the list.
+// Takes a friend out of the list if the news is not older than the entry. With k_friend_no_version for a version the entry stays: it only loses
+// its invitations and moves to the end, until the server confirms the change (k_friend_no_version_2 does the same, but keeps the place).
+// Always 0, also if the friend is not in the list.
 // @retail 0x3b6ad2
 HRESULT c_client::friends_remove_entry(s_friends_list *list, qword id, dword version)
 {
@@ -226,7 +231,7 @@ HRESULT c_client::friends_remove_entry(s_friends_list *list, qword id, dword ver
 		{
 			if (version != k_friend_no_version && version != k_friend_no_version_2)
 			{
-				if (version >= list->entries[i].version || list->entries[i].version == k_friend_no_version || list->entries[i].version == k_friend_no_version_2)
+				if (IS_NOT_OLDER(version, list->entries[i]))
 				{
 					for (i++; i < list->count; i++)
 						list->entries[i - 1] = list->entries[i];
@@ -247,7 +252,7 @@ HRESULT c_client::friends_remove_entry(s_friends_list *list, qword id, dword ver
 	return 0;
 }
 
-// Clears and sets marks (k_friend_..) of one friend and moves him to his place. Nothing happens if he is not in the list.
+// Clears and sets marks (k_friend_..) of one friend and moves the entry to its new place. Nothing happens for who is not in the list.
 // @retail 0x3b6ba0
 void c_client::friends_change_marks(s_friends_list *list, qword id, dword clear, dword set)
 {
@@ -261,7 +266,8 @@ void c_client::friends_change_marks(s_friends_list *list, qword id, dword clear,
 		}
 }
 
-// A friend has invited the user: keeps the session and the time, and marks him. Nothing happens if he is not in the list.
+// Notes that a friend has invited the user: title, session, and a number that is only kept (s_friend.field_20). Nothing happens for who is not
+// in the list.
 // @retail 0x3b6bf2
 void c_client::friends_set_invitation(s_friends_list *list, qword id, dword title, qword session, qword field_20)
 {
@@ -278,7 +284,7 @@ void c_client::friends_set_invitation(s_friends_list *list, qword id, dword titl
 		}
 }
 
-// The invitation of a friend to this session is answered or over: his mark goes. Nothing happens if he is in another session by now.
+// Takes the invitation of a friend to this session away, because it is answered. Nothing happens if the friend is in another session by now.
 // @retail 0x3b6c6b
 void c_client::friends_clear_invitation(s_friends_list *list, qword id, qword session)
 {

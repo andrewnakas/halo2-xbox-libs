@@ -8,7 +8,6 @@
 #define k_feedback_answer_size 0x9c            // room for the answer
 #define k_feedback_tag 0x37                    // tags of the memory blocks
 #define k_feedback_task_tag 0x8036
-#define k_sent_users 20                        // are remembered for each user
 #define k_most_text 255                        // bytes of UTF-8
 
 #pragma pack(push, 1)
@@ -53,8 +52,8 @@ HRESULT c_client::feedback_forget_sent(long player)
 	return 0;
 }
 
-// Notes that a player sends feedback of this kind about a user; 0 if he did so before. The last 20 users are remembered, and
-// for each a byte of kinds, so that kinds above 7 always count as new.
+// Notes that a player sends feedback of this kind about a user, and returns 1; 0 if that is noted already. 20 users are remembered, of which
+// the one who came in first makes room for a new one, and for each a byte of kinds, so that kinds above 7 always count as new.
 // @retail 0x3b8cbb
 long c_client::feedback_note_sent(long player, s_user_id about, dword kind)
 {
@@ -170,8 +169,8 @@ done:
 }
 
 // Sends feedback about a user, with a text of up to 255 bytes of UTF-8 with its zero (a longer one is cut, without a zero), or without
-// one: then text->text is 0, `text` itself must not be. What was sent before is not sent again; the task is then finished at once. An
-// error if there is no memory or if the request cannot be started; the feedback counts as sent all the same.
+// one: then text->text is 0, `text` itself must not be. What feedback_note_sent knows already is not sent again; the task is then finished at
+// once. An error if there is no memory or if the request cannot be started; the feedback counts as sent all the same.
 // @retail 0x3b8efe
 HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const s_feedback_text *text, void *event, s_feedback_task **out)
 {

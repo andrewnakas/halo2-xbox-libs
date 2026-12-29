@@ -11,8 +11,8 @@
 //            and for each folder of the cabinet 13
 //   end      16, 18, 17
 // A step returns 0 if it wants to be called again, k_online_done if the download has to go on (with more bytes, or with the request), or an
-// error, which ends the installation. There are two kinds: encrypted packages with a list of servers, and plain ones (k_package_plain)
-// from the storage server.
+// error, which ends the installation. State 7 can also return k_request_not_needed: then the download sends no request, and only the end
+// follows. There are two kinds of packages: encrypted ones with a list of servers, and plain ones (k_package_plain) from the storage server.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -25,11 +25,7 @@ extern "C"
 
 #define k_http_partial 206
 #define k_http_range_not_satisfiable 416
-#define k_cabinet_signature 'FCSM'         // "MSCF" in memory
-#define k_cabinet_version 0x103
-#define k_cabinet_flags 7                  // the bits of s_cabinet.flags that are looked at
-#define k_cabinet_has_extra 4              // with reserved parts, and not one of several cabinets
-#define k_head_extra 0x158                 // the reserved part of the head: up to the list of folders
+#define k_cabinet_flags 7                  // the bits of s_cabinet.flags that are looked at; the lower two are for one of several cabinets
 #define k_block_head_size 8                // s_package.checksum, packed_size, unpacked_size
 #define k_key_length_most 0x4000           // of a public key, as XcPKGetKeyLen gives it
 
@@ -43,8 +39,8 @@ extern "C"
 #define k_signatures_unsigned 1            // it comes from the server and is not signed so yet
 #define k_signatures_complete 2            // all files of the folder are there
 
-bool __stdcall function_36d20c(const byte *signature, const void *key, const byte *digest);   // XcVerifyPKCS1Signature
-dword __stdcall function_36d212(const void *key);                                  // XcPKGetKeyLen
+bool __stdcall XcVerifyPKCS1Signature_36d20c(const byte *signature, const void *key, const byte *digest);
+dword __stdcall XcPKGetKeyLen_36d212(const void *key);
 
 // Takes one from the value, in one step that no other thread can interrupt. Returns the new value.
 inline long decrement(long *value)
@@ -61,7 +57,7 @@ inline long decrement(long *value)
 // True if the signature of this digest was made with the private half of `key`, and the key is not too long.
 __forceinline bool is_signed(const byte *signature, const void *key, const byte *digest)
 {
-	return (function_36d212(key) & 0x7fffffff) <= k_key_length_most && function_36d20c(signature, key, digest);
+	return (XcPKGetKeyLen_36d212(key) & 0x7fffffff) <= k_key_length_most && XcVerifyPKCS1Signature_36d20c(signature, key, digest);
 }
 
 // Checks the fixed fields in the head of the cabinet: signature, version, a set of one, sizes of the reserved parts. Returns 0 or
@@ -94,8 +90,8 @@ HRESULT c_client::package_check_signature(const s_package *package, const byte *
 	return 0;
 }
 
-// The answer to the question for servers has arrived: takes the keys and the servers from it. An error of the request or of the server,
-// k_e_not_found if the server does not know the package, or the result of package_read_server_list.
+// Takes the keys and the servers from the answer to the question for servers. An error of the request or of the server, k_e_not_found if the
+// server does not know the package, or the result of package_read_server_list.
 // @retail 0x3b1229
 HRESULT c_client::package_take_servers(s_install *task)
 {
@@ -357,11 +353,12 @@ HRESULT c_client::package_wait_signature(s_install *task)
 	return result;
 }
 
-// State 10: takes the next entry of the list of files if there is none, then unpacks the next block of the cabinet; state 12 writes it. At
-// the end of a folder its hash is checked. The first folder has the file with the content signatures: behind it they are installed, so
-// that the system can check the other files. k_online_done if a block is not complete in the buffer, and at the end of the package.
-// As in the original a block that is not packed goes to the front of `output`, not behind the bytes that are left of the block before, as
-// an unpacked one does; those are overwritten, and their number is added all the same.
+// State 10: takes the next entry of the list of files if there is none, then unpacks the next block of the cabinet, unless there are bytes
+// of the last one left for a new file; state 12 writes them. A new file is first opened by state 11. At the end of a folder its hash is
+// checked, and state 13 notes that the next one begins. The first folder has the file with the content signatures: behind it they are
+// installed, so that the system can check the other files. k_online_done if a block is not complete in the buffer, and at the end of the
+// package. As in the original a block that is not packed goes to the front of `output`, not behind the bytes that are left of the block
+// before, as an unpacked one does; those are overwritten, and their number is added all the same.
 // @retail 0x3b17f6
 HRESULT c_client::package_unpack(s_install *task)
 {
@@ -371,6 +368,8 @@ HRESULT c_client::package_unpack(s_install *task)
 	dword folder;
 	const byte *data;
 	char path[0x104];
+
+	// the next file
 	if (package->entry == 0)
 	{
 		result = cabinet_files_next(&package->files, &folder, &package->entry, &package->entry_name, &package->entry_name_length);
@@ -411,6 +410,8 @@ HRESULT c_client::package_unpack(s_install *task)
 			package->size = entry_size;
 			package->state = k_package_state_open_file;
 		}
+
+		// it is the first one of another folder of the cabinet
 		folder = package->entry->folder;
 		if (folder != package->folder)
 		{
@@ -455,6 +456,8 @@ not_installed:
 		if (package->state != k_package_state_unpack)
 			goto done;
 	}
+
+	// the head of the next block, if the last one is used up
 	data = task->buffer;
 	size = task->used;
 	if (package->unpacked_size == 0)
@@ -472,6 +475,8 @@ not_installed:
 		data += k_block_head_size;
 		package->output_size = 0;
 	}
+
+	// its bytes, if they are all here
 	if (package->output_size == 0)
 	{
 		if (size >= package->packed_size)
@@ -498,7 +503,7 @@ not_installed:
 				}
 				break;
 			}
-			// package->block bytes of the block before are still in front of it: less than a sector
+			// package->block bytes of the block before, less than a sector, are counted with it: they still stand in front of what LZX gives
 			package->output_size += package->block;
 			package->block = 0;
 			package->unpacked_size = (word)package->output_size;
@@ -519,7 +524,7 @@ done:
 	return result;
 }
 
-// State 14: the folder of the next file is made; opens the file again.
+// State 14: waits until the folder for the next file is made; then state 11 tries once more to open the file.
 // @retail 0x3b1bf7
 HRESULT c_client::package_file_folder_made(s_install *task)
 {
@@ -610,7 +615,7 @@ HRESULT c_client::package_check_file_list(s_install *task)
 	if (result != 0)
 		goto done;
 	size = package->size - package->head.files_offset;
-	result = cabinet_files_start(package->files.file, package->head.files_offset, package->head.file_count, package->flags & k_package_plain ? _list_plain : 0,
+	result = cabinet_files_start(package->files.file, package->head.files_offset, package->head.file_count, package->flags & k_package_plain ? k_list_plain : 0,
 		package->key, sizeof(package->key), size, 0, 0, &package->head.files_digest, package->event, &package->files);
 	if (SUCCEEDED(result))
 	{
@@ -687,7 +692,7 @@ HRESULT c_client::package_delete_cache(s_install *task)
 	return result;
 }
 
-// Checks and takes the head: a plain package is checked by a server, an encrypted one here.
+// Checks and takes the head. The signature of a plain package is checked by a server (state 9 waits for that), that of an encrypted one here.
 // @retail 0x3b1f63
 HRESULT c_client::package_take_head(s_install *task, const byte *data)
 {

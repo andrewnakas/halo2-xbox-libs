@@ -1,5 +1,5 @@
-// Online library: asks the server whether texts, such as the name of a team, are allowed. The title calls text_check_start, then
-// XOnlineTaskContinue until the task is over, and text_check_get_results.
+// Online library: asks the server whether texts are allowed. teams_requests.cpp does that with the texts of a new team: text_check_start,
+// then task_continue until the task is over, then text_check_get_results.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "layout_checks.h"
@@ -8,7 +8,6 @@
 #define k_check_runs      0
 #define k_check_over      1
 
-#define k_check_refused   1       // result of the task: the server has answered and refuses at least one of the texts
 #define k_task_head_size  0x168   // bytes of an s_name_task in front of data
 #define k_request_head    8       // bytes of an s_name_request in front of the names
 
@@ -27,7 +26,8 @@ struct s_name_task
 };
 CHECK_SIZE(s_name_task, 0x16c);
 
-struct s_name_request             // the answer: the count in 2 bytes, then a result of 4 bytes for each name, below 0 = refused
+// What goes to the server. Its answer has no record: the count in 2 bytes, then a result of 4 bytes for each name, below 0 = refused.
+struct s_name_request
 {
 	dword title_id;
 	word language;                // 0x4
@@ -40,7 +40,7 @@ CHECK_SIZE(s_name_request, 0xc);
 extern const char *g_online_text_check_path;
 
 // Gives a result for each text, below 0 = refused; `results` has room for as many as were asked for. Returns k_online_busy while the task
-// runs, its error if it has failed, 0 if all texts are allowed, k_check_refused if not.
+// runs, its error if it has failed, 0 if all texts are allowed, k_check_refused if not. The number of texts that the caller gives is not used.
 // @retail 0x3a596e
 HRESULT c_client::text_check_get_results(s_name_task *task, long, HRESULT *results)
 {
@@ -51,9 +51,9 @@ HRESULT c_client::text_check_get_results(s_name_task *task, long, HRESULT *resul
 
 	byte *data;
 	dword size;
-	qword start, end;
+	qword received, total;
 	dword status;
-	HRESULT result = web_request_get_results(&task->request, &data, &size, &start, &end, &status, 0);
+	HRESULT result = web_request_get_results(&task->request, &data, &size, &received, &total, &status, 0);
 	if (SUCCEEDED(result))
 	{
 		memcpy(results, data + 2, *(word *)data * 4);      // behind the count
@@ -91,9 +91,9 @@ HRESULT c_client::text_check_continue(s_name_task *task)
 		{
 			byte *data;
 			dword size;
-			qword start, end;
+			qword received, total;
 			dword status;
-			result = web_request_get_results(&task->request, &data, &size, &start, &end, &status, 0);
+			result = web_request_get_results(&task->request, &data, &size, &received, &total, &status, 0);
 			if (SUCCEEDED(result))
 			{
 				if (data != 0 && status == k_http_ok)

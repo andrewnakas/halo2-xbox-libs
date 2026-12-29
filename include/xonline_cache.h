@@ -7,14 +7,14 @@
 //   in the table        a mark (1 byte), the age (4), the key
 //   the latest          a mark, the number of the entry in the table (4), the key, the data, the mark again
 //   in the data         a mark, the data, the mark again; a record begins on a block of its own
-// The mark changes with each writing. If the marks of one record are not the same, the writing was interrupted, and the record counts as
-// damaged. '*' marks an entry that is not used.
+// A mark is a number that changes with each writing. Both marks of the data must be the one in the table; the latest entry has a mark of its
+// own, twice. If they differ the writing was interrupted, and the record counts as damaged. '*' marks an entry that is not used.
 //
 // The file is made of blocks of 512 bytes: 500 of content and 12 of a signature. "Content" in the comments counts without the
 // signatures.
 //
 // Head, latest entry and table are always in memory (c_cache::blocks), the data are not. Only one task at a time may use a file: while
-// c_cache::busy is set, the methods return E_FAIL.
+// c_cache::busy is set the methods return E_FAIL. Only cache_save_and_close waits instead, and cache_delete closes the file all the same.
 #pragma once
 #include "xonline_lib.h"
 #include "layout_checks.h"
@@ -112,7 +112,7 @@ struct c_cache_task               // 0x38 bytes: an operation on a cache file. s
 	s_query *query;               // 0x1c: of k_task_read
 	void *key;                    // 0x20
 	void *data;                   // 0x24: while they are written: what comes next
-	long save;                    // 0x28: 0 = the record stays in memory until the next k_task_save
+	long save;                    // 0x28: 0 = only the data are written now; its entry in the table and the latest wait for the next k_task_save
 	HRESULT result;               // 0x2c
 	c_client *client;             // 0x30
 	long pooled;                  // 0x34: from the heap of the client
@@ -216,7 +216,7 @@ struct c_cache                    // 0x8c8 bytes
 };
 CHECK_SIZE(c_cache, 0x8c8);
 
-extern const s_cache_kind g_online_cache_kinds[13];
+extern const s_cache_kind g_online_cache_kinds[k_cache_kind_count];
 
 void __stdcall XcHMAC_2d6f96(const void *key, dword key_size, const void *a, dword a_size, const void *b, dword b_size, void *digest);
 
@@ -236,7 +236,7 @@ __forceinline HRESULT c_client::write(s_transfer *transfer)
 // signs the first blocks in memory and starts to write them
 __forceinline HRESULT c_cache::write_blocks(dword count, s_transfer *transfer)
 {
-	s_large position;
+	s_large position;             // the two halves apart only for the compiler: at_position(0) takes other registers
 	position.low = 0;
 	position.high = 0;
 	sign_blocks(blocks, 0, count - 1);

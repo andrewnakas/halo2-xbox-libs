@@ -1,6 +1,8 @@
 // Online library: what all transfers with the storage server have in common. A file there has a name such as
 // "//title.4d530064/t:4d530064/map.bin" (storage_make_path). For the server the name is packed into a record that also says who asks and
-// what for (storage_write_name; s_storage_name in the header begins it).
+// what for (storage_write_name). It has four parts: s_storage_name, the text of the name, the "wish" (s_write_wish or s_read_wish: how the
+// file is to be stored or read), and a head for the action (s_upload_head or s_read_head: the title and the file).
+// Two functions are about the disk of the console: storage_get_folder and online_storage_remove_oldest.
 // Begin with storage_block_start, which reads or writes one block of memory. Before its request can be sent two answers may be needed:
 // which server has the file (storage_lookup.cpp), and the teams of the user if the file belongs to a team (teams_info.cpp).
 // storage_file_request_run waits for both and completes the request; the downloads of packages use it too. Folders are sent by
@@ -23,10 +25,10 @@ extern "C"
 #define k_largest_upload 100000000         // bytes; goes into each name that is made for writing
 
 #pragma pack(push, 1)
-struct s_read_wish { dword zero[2]; word extra; }; // 0xa bytes: the wish for k_action_read; extra: bytes that follow, here 0
+struct s_read_wish { dword zero[2]; word extra; }; // 0xa bytes: the wish for k_action_read; extra: bytes that belong to it, here 0
 CHECK_SIZE(s_read_wish, 0xa);
 
-struct s_read_head                // 0x19 bytes: what stands behind the wish of a file that is read
+struct s_read_head                // 0x19 bytes: the head for k_action_read
 {
 	dword title_id;               // 0x0
 	dword title_version;          // 0x4
@@ -40,7 +42,7 @@ CHECK_SIZE(s_read_head, 0x19);
 
 extern const char *const g_online_storage_folders[6];      // folders by k_facility_..
 
-// Checks that the lengths in the record of a name fit together: it must be exactly *size bytes long, without a head behind it.
+// Checks that the lengths in the record of a name fit together: up to the wish it must be exactly *size bytes long, without the head.
 // k_storage_bad_name if not; then *size becomes the length by what the record says, as far as it was read. For an action other than reading
 // and writing ERROR_NOT_SUPPORTED, which counts as a success; *size stays.
 // @retail 0x3c7292
@@ -87,7 +89,7 @@ bad:
 	return result;
 }
 
-// The same for a record in an s_file_name.
+// Checks the record in an s_file_name with online_storage_check_name, which can change the size that stands there, too.
 // @retail 0x3c72f2
 HRESULT __stdcall online_storage_check_file_name(s_file_name *name)
 {
@@ -127,7 +129,7 @@ HRESULT __stdcall online_storage_get_name_size(s_file_name *name, dword *size)
 	return 0;
 }
 
-// k_storage_bad_facility if it is none of the five.
+// 0 if this is one of the five kinds of storage (k_facility_..), else k_storage_bad_facility.
 // @retail 0x3c737a
 HRESULT c_client::storage_check_facility(dword facility)
 {
@@ -360,10 +362,10 @@ HRESULT c_client::storage_get_server(void *task, s_service_address *out)
 	return result;
 }
 
-// Runs before the request: waits for the address of the server and for the teams of the user; k_online_done when both are there. The request
-// was written without the teams (storage_block_start), so they are put behind the name, and head and body are written once more for
-// the new length. Any failure ends the request; k_e_buffer_too_small if head, name and teams are more than its buffer, which is noticed
-// only after they have been written there, as in the original.
+// Runs before the request: waits for the address of the server and, if they were not known at the start, for the teams of the user;
+// k_online_done when both are there. In the second case the request was written without the teams (storage_block_start): they are put behind
+// the name, and head and body are written once more for the new length. Any failure ends the request; k_e_buffer_too_small if head, name
+// and teams are more than its buffer, which is noticed only after they have been written there, as in the original.
 // @retail 0x3c77a3
 HRESULT c_client::storage_file_request_run(s_file_request *task)
 {
@@ -530,7 +532,7 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 	dword length;
 	s_request *request = &task->request;
 	task_init(request);
-	request->method = -1;
+	request->method = k_no_method;
 	request->event = event;
 	request->buffer = buffer;
 	request->buffer_size = buffer_size;

@@ -46,8 +46,8 @@ HRESULT c_client::message_task_new(void *internal, dword info_size, dword body_s
 	return 0;
 }
 
-// True if the message is from this title or is wanted all the same: only then the title and the listeners learn of it. `*listed`
-// says whether it is from one of the other titles that the title has named.
+// True if the title may see a message: it is from this title, from one of the other titles that this one has named (`*listed` is 1 only
+// then), or messages_is_wanted says so for its type.
 // @retail 0x3a9e39
 long c_client::messages_is_for_us(s_message *message, long *listed)
 {

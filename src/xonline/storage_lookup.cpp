@@ -26,8 +26,6 @@ extern "C"
 #define k_lookup_failed 8
 #define k_lookup_done 9                    // the server is known: record.server
 
-#define k_cache_server_names 10            // kind of cache file
-
 extern const char *g_online_storage_lookup_headers;    // more lines for the head of the request: none
 extern dword g_online_storage_lookup_headers_size;
 
@@ -59,7 +57,7 @@ void c_client::storage_lookup_close(s_lookup_task *task)
 		memory_free(task, k_tag_lookup);
 }
 
-// The server that was found. Else the error, E_FAIL as long as the look-up runs, and nothing is copied.
+// The server that was found, with k_lookup_found. Else nothing is copied, and the result is the error, or E_FAIL if there has been none yet.
 // @retail 0x3c850a
 HRESULT c_client::storage_lookup_get_result(s_lookup_task *task, s_server_address *out)
 {
@@ -101,8 +99,8 @@ void __stdcall online_storage_lookup_get_host(const wchar *name, wchar *out)
 
 // Run: looks for the name in the file with earlier answers and takes the longest one that fits and is still valid; else asks the server
 // and stores the answer. At the end k_lookup_found, also when only the storing has failed. An error if the file cannot be opened or
-// searched, or if the server does not answer; it is returned again with each further call. After E_OUTOFMEMORY for the request the next call
-// searches once more.
+// searched, or if the server does not answer; it is returned again with each further call. Two errors are not final: after E_OUTOFMEMORY for
+// the request the next call searches once more, and after a request that could not be started it waits for the answer all the same.
 // @retail 0x3c85d2
 HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 {
@@ -181,7 +179,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 				result = 0;
 				SetEvent(task->event);
 			}
-			if (expired)                            // removes the records whose time is over
+			if (expired)                            // to remove the records whose time is over it searches once more
 			{
 				memset(&best, 0, sizeof(best));
 				cache_set_compare(task->cache, online_storage_lookup_fits);
@@ -240,7 +238,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 		break;
 	case k_lookup_store:
 		{
-			// the name in the answer may be shorter than what was asked for; it is stored for all names that begin with it
+			// the name in the answer may be shorter than what was asked for; it then stands for all names that go on with a point behind it
 			if (MultiByteToWideChar(CP_UTF8, 0, task->answer.name, task->answer.name_length, task->record.name, sizeof(task->record.name) / 2 - 1) == 0 && task->answer.name_length != 0)
 			{
 				task->result = k_lookup_found;
@@ -355,7 +353,7 @@ HRESULT c_client::storage_lookup_start(const wchar *name, long no_cache, long po
 	{
 		task->state = k_lookup_open_cache;
 		task->request_pooled = 1;
-		result = cache_open(k_cache_server_names, 0, event, pooled, &task->cache, &task->cache_task);
+		result = cache_open(k_cache_kind_server_names, 0, event, pooled, &task->cache, &task->cache_task);
 		if (SUCCEEDED(result))
 			goto started;
 		task->cache = 0;

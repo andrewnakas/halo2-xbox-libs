@@ -17,7 +17,8 @@ void c_client::task_no_op(long)
 {
 }
 
-// Lets a task do its next step. Returns what its `run` returns: 0 while it runs, an error or a success above 0 at the end.
+// Lets a task do its next step. Returns what its `run` returns: 0 while it runs, an error, or a success above 0. That mostly means the end,
+// but not for all tasks (see the results in xonline_lib.h). k_online_not_started without a client.
 // @retail 0x3b065b
 HRESULT c_client::task_continue(void *task)
 {
@@ -26,7 +27,8 @@ HRESULT c_client::task_continue(void *task)
 	return (this->*((s_task *)task)->run)((s_task *)task);
 }
 
-// Ends a task, whether it is finished or not, and frees it. The result is 0, or k_online_not_started.
+// Ends a task, whether it is finished or not: calls its `cleanup`, which also frees it, unless the task is a part of another record. The
+// result is 0, or k_online_not_started.
 // @retail 0x3b0670
 HRESULT c_client::task_close(void *task)
 {

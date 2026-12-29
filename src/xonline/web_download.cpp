@@ -1,14 +1,25 @@
-// Online library: downloads: web requests (GET, or POST with one block) whose answer goes to another task block by block.
+// Online library: downloads: web requests (GET, or POST with one block) whose answer goes to another task block by block, or stays in the
+// buffer if it has to fit there (web_download_check_answer).
 // Begin with web_download_start. From then on web_download_run does one step for each state k_download_.. (the table
 // g_online_download_steps); the functions of the steps say their number. web_request_free is the clean-up. The caller fills in
 // s_download_calls: whom to ask and to tell, and up to three tasks that run before the request, for each full buffer, and at the end.
 //
-// Each step returns 0 also when it has failed: the error goes into request->result and the state to k_download_end. Then
-// web_request_run_steps returns it as soon as the state is k_download_done.
+// Each step returns 0 also when it has failed: the error goes into request->result and the state to k_download_end, after step 4 at once to
+// k_download_done. Then web_request_run_steps returns it as soon as the state is k_download_done. Only step 1, which is the same function
+// for both kinds of requests (web_request_wait_delay), returns its error itself.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
 extern const request_step g_online_download_steps[k_download_done];
+
+// Begins to receive behind what is in the buffer already.
+__forceinline HRESULT receive_more(c_client *client, s_web_request *request)
+{
+	request->data.data = request->buffer + request->used;
+	request->data.size = request->buffer_size - request->used;
+	client->socket_transfer_init(request->connection.socket, &request->data, 1, 0, request->event, &request->connection);
+	return client->socket_transfer_start(&request->connection, k_socket_receive);
+}
 
 // Step 0: runs the task that has to end before the request, then connects, at once or after the delay. If the task says
 // k_request_not_needed, there is no request, and the task for the end comes next.
@@ -76,7 +87,8 @@ HRESULT c_client::web_download_close(s_web_request *request)
 	return 0;
 }
 
-// Run of a download: does the step for its state. Returns 0 until all is done, then the result of the request.
+// Run of a download: does the step for its state. Returns 0 until all is done, then the result of the request; before that also the errors
+// that web_request_run_steps and step 1 return at once.
 // @retail 0x3b9174
 HRESULT c_client::web_download_run(s_web_request *request)
 {
@@ -224,7 +236,7 @@ HRESULT c_client::web_download_connected(s_web_request *request)
 		goto failed;
 	}
 	socket_transfer_init(request->connection.socket, &request->data, 1, 0, request->event, &request->connection);
-	result = socket_transfer_start(&request->connection, 1);
+	result = socket_transfer_start(&request->connection, k_socket_send);
 	if (FAILED(result))
 		goto failed;
 	request->flags |= k_request_event_comes;
@@ -249,7 +261,7 @@ HRESULT c_client::web_download_sent(s_web_request *request)
 		shutdown(request->connection.socket, k_shut_down_sending);
 	request->data.size = request->buffer_size;
 	socket_transfer_init(request->connection.socket, &request->data, 1, 0, request->event, &request->connection);
-	result = socket_transfer_start(&request->connection, 0);
+	result = socket_transfer_start(&request->connection, k_socket_receive);
 	if (FAILED(result))
 		goto failed;
 	request->flags |= k_request_event_comes;
@@ -345,10 +357,7 @@ HRESULT c_client::web_download_received(s_web_request *request)
 		request->state = k_download_block;
 		return 0;
 	}
-	request->data.data = request->buffer + request->used;
-	request->data.size = request->buffer_size - request->used;
-	socket_transfer_init(request->connection.socket, &request->data, 1, 0, request->event, &request->connection);
-	result = socket_transfer_start(&request->connection, 0);
+	result = receive_more(this, request);
 	if (FAILED(result))
 		goto failed;
 	request->flags |= k_request_event_comes;
@@ -389,10 +398,7 @@ HRESULT c_client::web_download_block_done(s_web_request *request)
 			request->state = k_download_end;
 		return 0;
 	}
-	request->data.data = request->buffer + request->used;
-	request->data.size = request->buffer_size - request->used;
-	socket_transfer_init(request->connection.socket, &request->data, 1, 0, request->event, &request->connection);
-	result = socket_transfer_start(&request->connection, 0);
+	result = receive_more(this, request);
 	if (FAILED(result))
 		goto failed;
 	request->flags |= k_request_event_comes;

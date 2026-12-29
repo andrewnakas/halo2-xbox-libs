@@ -20,9 +20,10 @@ extern "C"
 #define k_factory_serial_number          0x100       // XC_FACTORY_SERIAL_NUMBER
 #define k_machine_and_country            (sizeof(s_machine) + 4)     // bytes: machine, and country behind it
 #define k_sockets_version                0x200       // for WSAStartup
+#define k_sockets_description_size       0x190       // bytes of what it tells about the sockets, the WSADATA of Win32
 
 extern long g_online_client_lock;      // 0 = free
-extern const char *const g_online_ticket_server_names[3];
+extern const char *const g_online_ticket_server_names[k_ticket_server_count];
 
 void __stdcall Sleep(dword milliseconds);    // sleeps; 0 lets others run
 long __stdcall WSAStartup(dword version, void *);
@@ -68,7 +69,7 @@ HRESULT c_client::client_start(dword *heap_size)
 	team_title.value = 0;
 	message_title_id = title_id;
 	title_count = 0;
-	for (dword i = 0; i < 3; i++)
+	for (dword i = 0; i < k_ticket_server_count; i++)
 		online_print(servers[i].name, sizeof(servers[i].name), g_online_ticket_server_names[i], domain[0] == 0 ? "" : ".", domain);
 
 	settings = open_settings_disk();
@@ -90,9 +91,9 @@ HRESULT c_client::client_start(dword *heap_size)
 	return 0;
 }
 
-// Ends the tasks of all cache files and closes the files; waits for the disk. A file that still counts as busy is saved first. Is called
-// before the end of the library and before another program is started. Errors are not reported, and the pointers to the closed tasks stay.
-// True if no task was at work on the files with friends, blocked users, names of titles or new content.
+// Ends the tasks of all cache files and closes the files, before the library ends or another program starts. Waits for the disk; a file that
+// still counts as busy is saved first. Errors are not reported, and the pointers to the closed tasks stay. True if there was no task, at
+// work or not, for the files with friends, blocked users, names of titles or new content; nobody looks at that.
 // @retail 0x3a0a96
 long c_client::client_flush_files()
 {
@@ -186,18 +187,18 @@ void c_client::client_stop()
 	network_set_client(0);
 }
 
-// Starts the network and makes the client. Each further call only counts, and needs a XOnlineCleanup of its own; it also makes all
-// news about messages count as new again (events_init). `heap_size` as in client_start, whose error comes back if it fails; or
-// E_OUTOFMEMORY, or the error of the sockets. After an error nothing is left behind.
+// Starts the sockets and makes the client. Each further call starts the sockets once more and counts one more user of the same client; each
+// call needs an XOnlineCleanup of its own. Every call makes all news about messages count as new again (events_init). `heap_size` as in
+// client_start, whose error comes back if it fails; or E_OUTOFMEMORY, or the error of the sockets. A call that fails leaves nothing behind.
 // @retail 0x3a0c39
 HRESULT __stdcall XOnlineStartup(dword *heap_size)
 {
-	byte network[0x190];
+	byte description[k_sockets_description_size];      // nobody looks at it
 
 	while (try_lock(&g_online_client_lock) != 0)
 		Sleep(0);
 	HRESULT result = 0;
-	if (WSAStartup(k_sockets_version, network) != 0)
+	if (WSAStartup(k_sockets_version, description) != 0)
 	{
 		result = HRESULT_FROM_WIN32(GetLastError());
 		if (SUCCEEDED(result))
@@ -305,7 +306,7 @@ s_user *c_client::logon_get_users()
 	return online_users;
 }
 
-// The place of the user with this account, not that of a guest of his; -1 = none. A logon must stand: that is not checked.
+// The place of the user with this account; a guest with the same account does not count. -1 = none. A logon must stand: that is not checked.
 // @retail 0x3a0f7a
 long c_client::logon_find_user(qword id)
 {

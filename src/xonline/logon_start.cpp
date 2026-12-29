@@ -13,7 +13,7 @@ extern "C"
 #define k_cable_connected       1                   // bit of XNetGetEthernetLinkStatus
 #define k_gateway_block_size    0x38f8              // bytes; an s_gateway has 4 less
 #define k_flags_of_guests       0x30000             // s_user.flags: no_teams, and bit 17, whose use is not visible here
-#define k_first_good_time       0x1c19a15f088ea60   // 10 January 2002: a clock before that is not set
+#define k_first_good_time       0x1c19a15f088ea60   // 10 January 2002: a clock that shows an earlier time was not set
 
 // stores value if *slot is empty; returns what was there
 inline void *set_if_empty(void **slot, void *value)
@@ -44,14 +44,40 @@ __forceinline long bind_socket(long socket, const s_socket_address *address)
 	return bind(socket, address, sizeof(*address));
 }
 
+// Lists the accounts of a logon in user_list, each one once and by number, for the tickets.
+__forceinline void list_accounts(c_client *client, s_logon_task *task)
+{
+	long i, j;
+	client->user_count = 0;
+	for (i = 0; i < 4; i++)
+	{
+		if (task->users[i].id != 0)
+		{
+			for (j = 0; j < client->user_count; j++)
+				if (client->user_list[j]->id == task->users[i].id)
+					break;
+			if (j == client->user_count)
+				client->user_list[client->user_count++] = &task->users[i];
+		}
+	}
+	for (i = 0; i < client->user_count - 1; i++)
+		for (j = i + 1; j < client->user_count; j++)
+			if (client->user_list[i]->id > client->user_list[j]->id)
+			{
+				s_user *user = client->user_list[i];
+				client->user_list[i] = client->user_list[j];
+				client->user_list[j] = user;
+			}
+}
+
 // Starts a logon of `in_users` (four places; no pointer = the console alone) to `in_count` services. Services are added that others cannot
 // do without: with users the presence and the messages, with matches the probe, with teams the texts, with messages the texts and the
 // storage, with storage the names of files. Presence and names of files are added without a look whether the title has named them: then
 // they stand there twice. At most 16 may come together; that is not checked.
-// Fails with k_online_no_cable, k_online_busy if there is a logon already, k_online_bad_guest if a guest is there without his user, or
-// k_online_no_memory; the task is freed then. As in the original its socket and logon_event stay open, if it had come so far. If there is
-// no socket, the original notes k_online_unexpected only in the task: the function returns the result that it had from opening the files,
-// and the task stays unless that is an error.
+// Fails with k_online_no_cable, k_online_busy if there is a logon already, k_online_bad_guest if a guest is there without the user of the same
+// account, or k_online_no_memory; the task is freed then. As in the original its socket and logon_event stay open, if it had come so far. If
+// the socket cannot be made or bound, the original notes k_online_unexpected only in the task: the function returns the result that it had
+// from opening the files, and the task stays unless that is an error. If both files were open already nothing has set that result.
 // @retail 0x3a4fd5
 HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_count, void *event, s_logon_task **out)
 {
@@ -174,7 +200,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 		if (task->users[i].id != 0 && (task->users[i].flags & k_guest_number))
 		{
 			task->users[i].flags |= k_flags_of_guests;
-			// a guest has the account of a user who is there himself
+			// a guest has the account of a user who is there, too
 			for (j = 0; j < 4; j++)
 				if (task->users[j].id == task->users[i].id && !(task->users[j].flags & k_guest_number))
 					break;
@@ -186,27 +212,7 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 		}
 	}
 
-	// the accounts, each one once and by number, for the tickets
-	user_count = 0;
-	for (i = 0; i < 4; i++)
-	{
-		if (task->users[i].id != 0)
-		{
-			for (j = 0; j < user_count; j++)
-				if (user_list[j]->id == task->users[i].id)
-					break;
-			if (j == user_count)
-				user_list[user_count++] = &task->users[i];
-		}
-	}
-	for (i = 0; i < user_count - 1; i++)
-		for (j = i + 1; j < user_count; j++)
-			if (user_list[i]->id > user_list[j]->id)
-			{
-				s_user *user = user_list[i];
-				user_list[i] = user_list[j];
-				user_list[j] = user;
-			}
+	list_accounts(this, task);
 
 	task_init(task);
 	task->run = &c_client::logon_continue;
@@ -312,10 +318,10 @@ done:
 	return result;
 }
 
-// Starts a change of the users to the four `in_users`; the services stay. Until it is done only those who stay at their place count as
-// logged on. There has to be a logon: that is not checked. Fails with k_online_busy if there is a change already, k_online_bad_guest,
-// k_online_unexpected without a socket, or k_online_no_memory. The task is freed then, but as in the original its socket stays open and
-// user_list still points into it. An event of 0 stands for that of the logon.
+// Starts a change of the users to the four `in_users`; the services stay. Until it is done only those who stay at their place, and are no
+// guests, count as logged on. There has to be a logon: that is not checked. Fails with k_online_busy if there is a change already,
+// k_online_bad_guest, k_online_unexpected if the socket cannot be made or bound, or k_online_no_memory. The task is freed then, but as in the
+// original its socket stays open and user_list still points into it. An event of 0 stands for that of the logon.
 // @retail 0x3a55d3
 HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task **out)
 {
@@ -351,7 +357,7 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 		if (task->users[i].id != 0 && (task->users[i].flags & k_guest_number))
 		{
 			task->users[i].flags |= k_flags_of_guests;
-			// a guest has the account of a user who is there himself
+			// a guest has the account of a user who is there, too
 			for (j = 0; j < 4; j++)
 				if (task->users[j].id == task->users[i].id && !(task->users[j].flags & k_guest_number))
 					break;
@@ -363,27 +369,7 @@ HRESULT c_client::logon_change_start(s_user *in_users, void *event, s_logon_task
 		}
 	}
 
-	// the accounts, each one once and by number, for the tickets
-	user_count = 0;
-	for (i = 0; i < 4; i++)
-	{
-		if (task->users[i].id != 0)
-		{
-			for (j = 0; j < user_count; j++)
-				if (user_list[j]->id == task->users[i].id)
-					break;
-			if (j == user_count)
-				user_list[user_count++] = &task->users[i];
-		}
-	}
-	for (i = 0; i < user_count - 1; i++)
-		for (j = i + 1; j < user_count; j++)
-			if (user_list[i]->id > user_list[j]->id)
-			{
-				s_user *user = user_list[i];
-				user_list[i] = user_list[j];
-				user_list[j] = user;
-			}
+	list_accounts(this, task);
 
 	task_init(task);
 	task->run = &c_client::logon_continue;

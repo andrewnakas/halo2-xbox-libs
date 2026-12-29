@@ -4,7 +4,7 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define k_most_blocked 250                     // users in a list of blocked users
+#define k_file_in_use 1                        // result of friends_file_open and blocked_file_open: another task has the file
 
 // Which method of the presence service (k_presence_method_..) a message to the presence server counts as. Each method has its own
 // shortest time between two calls.
@@ -78,7 +78,7 @@ s_player *c_client::friends_find_player_by_sequence(dword sequence)
 	return 0;
 }
 
-// The friend with this id, 0 if he is not in the list.
+// The friend with this id, 0 if there is none in the list.
 // @retail 0x3b5465
 s_friend_entry *c_client::friends_find(s_friends_list *list, qword id)
 {
@@ -89,7 +89,8 @@ s_friend_entry *c_client::friends_find(s_friends_list *list, qword id)
 }
 
 // Takes the list of blocked users from the answer of the server: `count` ids from `*data` on, which is moved behind them.
-// k_online_wrong_size if there are more than 250 or if they go beyond `end`; the list is incomplete then.
+// k_online_wrong_size if there are more than 250, and nothing is changed then, or if they go beyond `end`: then the list has the new count and
+// version, but only the ids up to there.
 // @retail 0x3b552e
 HRESULT c_client::blocked_take_list(s_block_list *list, word count, dword version, byte **data, byte *end)
 {

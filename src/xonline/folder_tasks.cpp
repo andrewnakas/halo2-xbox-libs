@@ -154,9 +154,18 @@ long c_client::folder_is_in_list(const s_name_list *list, const char *name)
 	return 0;
 }
 
+// The folder that was looked through is empty: takes the backslash off the path, and the next step removes the folder.
+__forceinline void leave_empty_folder(s_folder_task *task)
+{
+	task->length--;
+	task->path[task->length] = 0;
+	task->flags |= k_delete_empty;
+}
+
 // Deletes one file of a tree, or a folder that has become empty. First the files of a folder go, and the first folder in it is kept in
 // task->name; then the task goes down into that one. When a folder is gone it tries to remove the one above, and looks through that once
-// more if it is not empty. Returns 0 while it goes on, then k_online_done, or an error; a folder that is not there is none.
+// more if it is not empty. While a folder is looked through its path ends with a backslash; to be removed it has none. Returns 0 while it
+// goes on, then k_online_done, or an error; that a folder is not there is no error.
 // The two lists of names that are kept are always empty in this library. As in the original a kept name would hold the task up for ever: the
 // folder around it never becomes empty and is looked through again and again.
 // @retail 0x3c8d6f
@@ -165,6 +174,8 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 	s_find_data found;
 	HRESULT result = 0;
 	dword error;
+
+	// an empty folder goes; then the path is that of the one above
 	if (task->flags & k_delete_empty)
 	{
 		if (!RemoveDirectoryA(task->path))
@@ -195,9 +206,10 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 	}
 	else
 	{
+		// the next name in the folder
 		if (task->find == k_invalid_handle)
 		{
-			if (task->length + 4 >= task->capacity)
+			if (task->length + sizeof(k_all_files) >= task->capacity)
 			{
 				result = k_e_buffer_too_small;
 				goto done;
@@ -210,9 +222,7 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 				error = GetLastError();
 				if (error == ERROR_PATH_NOT_FOUND || error == ERROR_FILE_NOT_FOUND)
 				{
-					task->length--;
-					task->path[task->length] = 0;
-					task->flags |= k_delete_empty;
+					leave_empty_folder(task);
 				}
 				else
 				{
@@ -230,9 +240,7 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 				task->find = k_invalid_handle;
 				if (task->name[0] == 0)          // no folder in it: it is empty now
 				{
-					task->length--;
-					task->path[task->length] = 0;
-					task->flags |= k_delete_empty;
+					leave_empty_folder(task);
 					goto done;
 				}
 				else if (strlen(task->name) + task->length >= task->capacity)
@@ -240,7 +248,7 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 					result = k_e_buffer_too_small;
 					goto done;
 				}
-				else
+				else                             // down into the folder that was kept
 				{
 					strcpy(task->path + task->length, task->name);
 					task->length += task->name_length;
@@ -257,6 +265,8 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 			}
 			goto out;
 		}
+
+		// the first folder is kept, a file is deleted
 		if (found.attributes & k_file_is_folder)
 		{
 			if (task->name[0] == 0)
@@ -417,8 +427,10 @@ void c_client::folder_task_close(s_folder_task *task)
 }
 
 // Fills in a task that makes a folder, deletes one with everything in it, or finds files (`kind` is k_folder_..). `size` is the length of the
-// path, `capacity` the room for it, which k_folder_make does not need. `name` is used by k_folder_delete only: k_name_room bytes. The two tasks are
-// for k_folder_find: for each file, and for the end; the last may be 0. Returns 0, or E_FAIL if the path has no backslash but should have one.
+// path, `capacity` the room for it, which k_folder_make does not need. `name` is used by k_folder_delete only: k_name_room bytes; to a path
+// without a backslash at its end this kind adds one, and there must be room for it. The two tasks are for k_folder_find: for each file, and
+// for the end; the last may be 0. Returns 0, or E_FAIL if the last part of the path is to be left out (k_make_without_last) but it has no
+// backslash.
 // @retail 0x3c91f1
 HRESULT c_client::folder_task_init(long kind, char *path, dword size, dword capacity, char *name, long flags, void *found_task, void *last_task, void *event, s_folder_task *task)
 {
@@ -466,6 +478,22 @@ HRESULT c_client::folder_task_init(long kind, char *path, dword size, dword capa
 	return 0;
 }
 
+// Lets the caller's task for a folder or a file go on; after its end the walk looks for the next one. 0, or the error of that task.
+__forceinline HRESULT continue_child(c_client *client, s_walk_task *task, void *child)
+{
+	HRESULT result = client->task_continue(child);
+	if (result != 0)
+	{
+		if (FAILED(result))
+		{
+			task->result = result;
+			return result;
+		}
+		task->state = k_walk_next;
+	}
+	return 0;
+}
+
 // Step 0: the next file or folder; it stands in task->found. The path, and a second one if given, go down into each folder and up again at
 // its end. Returns 0 or an error, which is then in task->result, too.
 // @retail 0x3c92c3
@@ -477,7 +505,7 @@ HRESULT c_client::folder_walk_next(s_walk_task *task)
 	dword error;
 	if (*find == k_invalid_handle)
 	{
-		if (task->length + 4 >= task->capacity)
+		if (task->length + sizeof(k_all_files) >= task->capacity)
 		{
 			result = k_e_buffer_too_small;
 			goto failed;
@@ -578,34 +606,14 @@ failed:
 // @retail 0x3c94e8
 HRESULT c_client::folder_walk_run_folder_task(s_walk_task *task)
 {
-	HRESULT result = task_continue(task->folder_task);
-	if (result != 0)
-	{
-		if (FAILED(result))
-		{
-			task->result = result;
-			return result;
-		}
-		task->state = k_walk_next;
-	}
-	return 0;
+	return continue_child(this, task, task->folder_task);
 }
 
 // Step 2: runs the caller's task for a file.
 // @retail 0x3c950d
 HRESULT c_client::folder_walk_run_file_task(s_walk_task *task)
 {
-	HRESULT result = task_continue(task->file_task);
-	if (result != 0)
-	{
-		if (FAILED(result))
-		{
-			task->result = result;
-			return result;
-		}
-		task->state = k_walk_next;
-	}
-	return 0;
+	return continue_child(this, task, task->file_task);
 }
 
 // Closes the searches in the folders above the present one. As in the original that in the present folder is left out: it stays open when a
@@ -623,7 +631,7 @@ void c_client::folder_walk_stop_search(s_walk_task *task)
 	}
 }
 
-// Step 3: the tree is through.
+// Step 3: ends the walk when the whole tree was gone through. Always 0; folder_walk_run then returns k_online_done.
 // @retail 0x3c956b
 HRESULT c_client::folder_walk_end(s_walk_task *task)
 {
@@ -656,7 +664,7 @@ HRESULT c_client::folder_walk_run(s_walk_task *task)
 	return result;
 }
 
-// Clean-up: ends the searches and frees the task.
+// Clean-up: ends the searches, except that in the present folder (see folder_walk_stop_search), and frees the task.
 // @retail 0x3c95da
 void c_client::folder_walk_close(s_walk_task *task)
 {

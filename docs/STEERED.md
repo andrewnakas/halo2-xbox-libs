@@ -2,12 +2,12 @@
 
 A list for readers and reviewers of the places in `src/` and `include/` where the source is written the way it is because the compiler
 then gives retail's bytes, and not because the program needs it or because we have reason to think that the original said so. The bytes of
-all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling),
+all these functions match; what is in doubt is the source. State: commit 90d244c (2026-12-26). Added later: 3fc720 and 3fcf80 (3fbc10 matches without a steered spelling), 3cb028,
 and the entries on dsound at 3825a3, 382303, 37db87, 37dbc4, 37dfe1, 332368 (in C), 37cc6a, 381aa9, 37ba6f, 3838a4, 379d4b, 37c0e9, 382a9f and 38467b, and on wmadec at 38a2d3.
 Dropped later: 3bbddf, whose real callers stand in its file now. The entries of xnet with a number of rows were tried
 without the spelling on 2026-12-27: so many rows of the function are then wrong.
 
-**108 entries** in groups A to F, which name 128 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
+**109 entries** in groups A to F, which name 129 different functions (a few entries are about whole files or libraries); 18 more entries on matches that are fragile for other reasons (G).
 
 How the list was made: a search of comments, casts, pragmas, flags and `docs/IDIOMS.md`, scripts that look for if/else arms that are equal,
 tests repeated inside themselves and equal statements behind a test, and a look at the code of the entries in A to E (for F and G
@@ -30,7 +30,7 @@ A read or write is forced to happen, or to happen at its place, for data that ne
 - 3834f3 `dsound/reverb.cpp`: `*(volatile long *)&high_volume != 0` on a parameter. Why: retail reads the parameter from the stack twice.
 - 3acd01 `xonline/storage_memory.cpp`: `byte *volatile body` with a helper `next`. Why: retail stores the pointer to its slot and adds to the register; ours computed the sum again at the use.
 - 3c133c `xonline/web_request_head.cpp`: `char *text = *(char *volatile *)&out` on a parameter. Why: otherwise the cursor is replaced by the parameter it was set from, and is loaded at another place. IDIOMS: "only" this gave it.
-- 3c7b28 `xonline/storage_names.cpp`: `*(volatile dword *)&file_size + space` on a parameter. Why: turns the order in which the two terms are loaded. IDIOMS: "only" this gave it.
+- 3c7b28 `xonline/storage_names.cpp`: `*(volatile dword *)&name_size + space` on a parameter. Why: turns the order in which the two terms are loaded. IDIOMS: "only" this gave it.
 - 3d480f `xnet/channel_messages.cpp`: `((s_service_session *volatile &)session)->private_number`, one of two reads of a local in one call. Why: retail loads the pointer twice (5 rows). IDIOMS: "the natural spelling is not known".
 - 3d6726 `xnet/chip.cpp`: `*(volatile dword *)&physical_offset`, the second of two uses of a member in a row (the register it is written to is real hardware, the member is not). Why: only the order of two loads (2 rows).
 - 3d915c `xnet/probes.cpp`: `*(volatile word *)&target->console.online_port != 0`. Why: the code of this comparison (9 rows).
@@ -45,14 +45,14 @@ A read or write is forced to happen, or to happen at its place, for data that ne
 
 A computed value is bound to a constant reference. It means the same as a variable, but the compiler does not fold it back into its use.
 
-- 3aaa12 `xonline/message_server.cpp`: `void *const &answer = body->reply`. Why: the address is computed before the pushes, in a register of its own.
-- 3aae77 `xonline/message_server.cpp`: the same line. Why: the same.
-- 3ab2b5 `xonline/message_server.cpp`: three of them, `void *const &answer`, `const dword &total`, `const long *const &number`. Why: the first as above; `total` would be merged with a later constant; `number` makes the load come before the index of the store.
+- 3aaa12 `xonline/message_server.cpp`: `void *const &answer = body->reply` in the inline function `go_on_with_details`. Why: the address is computed before the pushes, in a register of its own.
+- 3aae77 `xonline/message_server.cpp`: the same inline function. Why: the same.
+- 3ab2b5 `xonline/message_server.cpp`: three of them, `void *const &answer`, `const dword &total`, `const dword *const &number`. Why: the first as above; `total` would be merged with a later constant; `number` makes the load come before the index of the store.
 - 3c7394 `xonline/storage_names.cpp`: `byte *const &text = out + sizeof(s_storage_name)`. Why: the address is computed before the test and not inside the branch (33 rows).
 - 3fa5e0 `d3d8/push_buffer.cpp`: `const dword &size = segments * sizeof(s_fence)`. Why: the product is made in place; otherwise it is copied and the later scratch registers rotate.
 - 401690 `d3d8/film.cpp`: `const dword &size = SECTORS(bytes)`. Why: the same cause.
 
-## C. Tests, branches and stores without effect (19)
+## C. Tests, branches and stores without effect (20)
 
 ### Invented, or without any sense as they stand
 
@@ -77,6 +77,7 @@ A computed value is bound to a constant reference. It means the same as a variab
 - 32116c, 3211fe `libcmt/float_control.cpp`: `case k_x87_nearest: result |= _RC_NEAR; break;`, both of them 0. Plausible (the original may name the constant too). Why: an empty case would vanish, retail tests for it.
 - 388777 `wmadec/asf_stream.c`: `if (stream->superframe_left == 0)` twice inside itself. Plausible if the inner part was a macro or an inline function. Why: reason not recorded.
 - 332368 `dsound/audio_decoder.c`: `if (codec->last_line < end) end = codec->last_line;` a few lines after `end` was cut to `last_line` already. Why: retail tests it twice.
+- 3cb028 `xonline/asn1_coder.cpp`: two empty branches, one for each set of rules that is allowed, in front of `else return ASN1_ERR_RULE;`. Plausible (a word per set of rules may have stood there). Why: with one condition the return stands at another place (5 rows, tried on 2026-12-28).
 - 37cc6a `dsound/settings.cpp`: `listener.dirty` and `reverb.dirty` get the same value twice. Why: retail stores them twice.
 
 ## D. Barrier and `volatile` that removes itself (2)

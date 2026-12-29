@@ -650,8 +650,8 @@ address,name,what it holds
 4653a0,g_twice_conjugate,2 and -2
 4653b0,g_first_set_bits,the lowest bit that is set; for 4 bits
 4653c0,g_online_ticket_server_names,formats of the names: accounts of consoles; tickets of users and console; tickets of services
-4653cc,g_online_ticket_tries,
-4653d0,g_online_account_tries,
+4653cc,g_online_ticket_tries,how often a request for a ticket is sent if no answer comes
+4653d0,g_online_account_tries,how often the request for the account of the console is sent if no answer comes
 4653d4,g_online_ticket_timeouts,milliseconds; for each try
 4653ec,g_online_account_timeouts,milliseconds; for each try
 465404,g_online_text_check_path,

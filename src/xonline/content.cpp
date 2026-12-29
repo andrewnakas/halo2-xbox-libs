@@ -14,7 +14,6 @@ extern "C"
 // Results of the task; both are successes
 #define k_content_is_new 0x153101
 #define k_content_nothing_new 0x153102
-#define k_content_file 5                       // number of the file with the earlier answers
 #define k_content_query_size 0x15              // s_content_query without the padding
 #define k_content_task_tag 0x8044
 #define k_content_timeout 10000                // ms
@@ -206,7 +205,7 @@ void c_client::content_end(s_content_task *task)
 
 // Starts the question whether there is new content for this title; only one can run at a time (else k_online_busy). It logs on by itself if
 // nobody is logged on, and ends at the first run if the console has no account. `flags` go to the server. The other errors are
-// k_online_not_started, k_online_no_memory, and those of the logon and of the file; *out is then 0.
+// k_online_not_started, k_online_no_memory, and those of the logon and of the file; *out is 0 then, only k_online_not_started leaves it alone.
 // @retail 0x3b0fbe
 HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 {
@@ -244,7 +243,7 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 	task->query.flags = flags;
 	if (!logon_is_complete())
 	{
-		s_user accounts[16];
+		s_user accounts[k_most_accounts];
 		s_user users[4];
 		dword service = k_service_content;
 		dword count;
@@ -258,7 +257,7 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 				goto failed;
 		}
 	}
-	result = cache_open(k_content_file, 0, event, 0, &task->file, &task->file_task);
+	result = cache_open(k_cache_kind_content, 0, event, 0, &task->file, &task->file_task);
 	if (SUCCEEDED(result))
 	{
 		task->file_state = k_records_opening;

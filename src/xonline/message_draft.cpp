@@ -1,8 +1,8 @@
 // Online library: times and attributes of messages: reading those of a message that has arrived, writing a message that is to be sent.
-// A file of its own: the callers do not see these functions. For a message to send the title calls messages_draft_new, then
-// messages_draft_set for each attribute; message_server.cpp sends it. For one that has arrived it calls messages_get_attribute with the
-// task of messages_details, and messages_download_file for a file. The attributes stand in both cases as a list of
-// s_message_attribute with the data of the larger ones behind it.
+// For a message to send the title calls messages_draft_new, then messages_draft_set for each attribute; message_server.cpp sends it. For
+// one that has arrived it calls messages_get_attribute with the task of messages_details, and messages_download_file for a file. The
+// attributes stand in both cases as a list of s_message_attribute with the data of the larger ones behind it.
+// This has to be a file of its own: the compiler must not see these bodies where they are called.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "layout_checks.h"
@@ -17,7 +17,6 @@
 #define k_tag_draft                    0x93       // tag of memory
 #define k_draft_head                   0x10e9     // bytes of an s_draft in front of its attributes
 #define k_default_capacity             0x80       // bytes for the data of the attributes at first
-#define k_size_field                   2          // in front of the bytes of a text or a blob
 
 static int64 g_online_message_extra_time = 180000000000;   // five hours in units of 100 ns
 
@@ -51,7 +50,7 @@ void __stdcall online_message_summarize(const s_message *message, s_message_summ
 	summary->title_id = message->title_id;
 	summary->minutes = message->minutes;
 	summary->size = message->size;
-	strncpy(summary->name, message->name, 15);
+	strncpy(summary->name, message->name, sizeof(summary->name) - 1);
 }
 
 // Until when the files of a message have to be kept, as a time of the kernel: its life from now on (30 days if `minutes` is 0) and
@@ -66,7 +65,7 @@ void __stdcall online_message_file_end(word minutes, int64 *expiry)
 	*expiry += g_online_message_extra_time;
 }
 
-// True if the life of a message has ended; `now` is a time of the kernel. A message with 0 minutes is over at once.
+// True if the life of a message has ended; `now` is a time of the kernel. A message with 0 minutes is over right after it was sent.
 // @retail 0x3a851f
 long __stdcall online_message_is_over(const s_message *message, const int64 *now)
 {
@@ -98,8 +97,9 @@ long __stdcall online_message_key_is_valid(byte kind, word key)
 // for a text in characters. The flags are those of a file, else 0.
 // k_online_busy if the details have not come yet, k_messages_no_attribute if the message has no such id, k_online_wrong_type if the type is
 // another one, k_online_wrong_size if the room is too small. A file only gives its size and flags, with the result k_messages_is_file.
-// k_online_wrong_size never comes for a text, because its characters are compared with the bytes of the room: of one that does not fit the
-// front is written, without a zero, and the result is 0 with `*value_size` 0, as in the original.
+// As in the original it is not reported if a text does not fit: its front is written, without a zero, and the result is 0 with
+// `*value_size` 0. If there is not even room for one character, `*value_size` becomes the length of the text, and the result is
+// k_online_wrong_size if that is more than `size`.
 // @retail 0x3a85d4
 HRESULT c_client::messages_get_attribute(s_message_task *task, word key, dword size, void *value, dword *value_size, dword *value_flags)
 {
@@ -378,7 +378,7 @@ exit:
 	return result;
 }
 
-// Frees a message to send. Always 0.
+// Frees a message to send. 0, or k_online_not_started.
 // @retail 0x3a89dd
 HRESULT c_client::messages_draft_free(s_draft *draft)
 {
@@ -390,12 +390,13 @@ HRESULT c_client::messages_draft_free(s_draft *draft)
 	return 0;
 }
 
-// Adds an attribute to a message; the memory for the data grows, up to 4 KB for all attributes (k_messages_too_large). A text must end
-// with 0, and `value_size` is its size in bytes with that. Files are only noted here and stored when the message is sent, so the
-// bytes of a file must stay where they are; with the flag k_file_is_path `value` is a path, which is copied. k_online_wrong_size for more
-// than 16 files, k_online_no_memory without memory. As in the original a file counts in `upload_count` even if there was no room for its
-// description. The caller must not go beyond the number of attributes that he has announced: that is not checked, and neither is a value
-// of 64 KB or more refused, whose size does not fit into the word. A path that fills its whole field is cut there and has no zero.
+// Adds an attribute to a message. A text must end with 0, and `value_size` is its size in bytes with that. Files are only noted here and
+// stored when the message is sent, so the bytes of a file must stay where they are; with the flag k_file_is_path `value` is a path,
+// which is copied. The memory for the data grows as needed; k_messages_too_large if all attributes would have more than 4 KB then.
+// k_online_wrong_size for more than 16 files, k_online_no_memory without memory.
+// As in the original some things are not checked: whether there are more attributes than announced, whether the size of a value fits into a
+// word, and whether a path fits into its field (it is cut there and has no zero). A file counts in `upload_count` even if there was no
+// room for its description.
 // @retail 0x3a8a17
 HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size, const void *value, dword flags)
 {
@@ -407,6 +408,8 @@ HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size,
 	s_attached_file file;
 	s_message_attribute *item = &draft->attributes.items[draft->attributes.count].attribute;
 	*(word *)item = key;
+
+	// a small value goes into the entry; of the others this gives the size and the source
 	switch ((byte)(key >> 8))
 	{
 	case k_attribute_nothing:
@@ -475,6 +478,7 @@ HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size,
 check:
 	if (size > 0)
 	{
+		// more memory if it does not fit
 		word left = draft->capacity - draft->attributes.used;
 		if (left < size)
 		{
@@ -495,6 +499,8 @@ check:
 			draft->data = data;
 			draft->capacity = capacity;
 		}
+
+		// the value itself goes behind those that are there
 		word offset = draft->attributes.used;
 		item->offset = offset;
 		switch (item->type)
@@ -503,6 +509,7 @@ check:
 		{
 			byte *to = draft->data + offset;
 			*(word *)to = size - k_size_field;
+			// as in the original `size` is given as the room, though the word in front is part of it
 			WideCharToMultiByte(CP_UTF8, 0, (const wchar *)source, value_size >> 1, (char *)to + k_size_field, size, 0, 0);
 			break;
 		}
@@ -529,8 +536,8 @@ done:
 }
 
 // Reads back an attribute of a message to send, with the same errors for a missing id, another type and too little room as
-// messages_get_attribute. For a file it gives the bytes or, if it was named by a path, the path. As in the original this works only until
-// the file is stored: then it is not among the uploads any more, and place and size have no value.
+// messages_get_attribute. For a file it gives the bytes, or the path if the size is 0, as it is for a file that was named by a path. As in
+// the original this works only until the file is stored: then it is not among the uploads any more, and `source` and `length` are not set.
 // @retail 0x3a8cfa
 HRESULT c_client::messages_draft_get(s_draft *draft, word key, dword size, void *value, dword *value_size, dword *value_flags)
 {
