@@ -1,14 +1,18 @@
-// Constructors and one destructor of game objects that get the object in a register: the linker gave them that convention because nothing
-// else calls them. They are the game's and match there. The eight bodies here only stand in for them: they are made up, and use the object
-// in the same way, so that the call comes out the same. The checker shows them as "near", which means nothing. They must stay in one
-// file with their callers. (Only for the compiler; see docs/STEERED.md.)
+// Constructs six objects of the game whose constructors get the object in a register, and destroys one of them. Begin at the line "the
+// functions of the library"; the eight functions in front of it are there only for the compiler.
+//
+// The linker of the original saw the whole game at once. A function that only one other calls could take its arguments in any register, and
+// so it was with these constructors. To make the same calls, the compiler has to see functions here that use their object in the same
+// way. The real ones are the game's and stand in halo2-decompiled; the eight bodies here are made up and only stand in for them. So the
+// checker finds that their code differs from the original and calls them "near": that is as it should be. Only the seven functions behind
+// them have to match. The stand-ins must stay in one file with their callers. (Only for the compiler; see docs/STEERED.md.)
 // @flags /O2 /arch:SSE /d2inlT-60
 // @ltcg
 // @nopin
 #include "initializers_lib.h"
 #include "layout_checks.h"
 
-struct s_object { long words[5]; };     // any of them; the words mean nothing
+struct s_object { long words[5]; };     // any object; the words mean nothing
 CHECK_SIZE(s_object, 0x14);
 extern s_object g_shader_cache, g_session_lifecycle_state, g_cache_file_table,
 	g_network_runtime_objects, g_window_manager, g_online_result_upload_connection;
@@ -16,20 +20,20 @@ extern s_object g_shader_cache, g_session_lifecycle_state, g_cache_file_table,
 struct s_upload_storage
 {
 	void *buffer;                   // 0x0
-	long capacity;                  // 0x4: bytes
-	long bytes_written;             // 0x8
-	long upload_pending;            // 0xc
-	long attempt_count;             // 0x10
-	dword expires;                  // 0x14: milliseconds, as GetTickCount counts them
+	long capacity;                  // 0x4: bytes in the buffer
+	long bytes_written;             // 0x8: of them, those that are used
+	long upload_pending;            // 0xc: not 0 while a file waits to be sent. The game uses only the first byte
+	long attempt_count;             // 0x10: attempts to send it that have failed
+	dword expires;                  // 0x14: when the game gives up, in milliseconds, as GetTickCount counts them
 };
 CHECK_SIZE(s_upload_storage, 0x18);
 extern s_upload_storage g_upload_storage;
-extern long g_54760c;                // stands between the two, and nothing else uses it
+extern long g_54760c;                   // stands between the connection and g_upload_storage; nothing else uses it
 
-// nowhere defined: calls that keep the stand-ins from being changed
-void outside_1(long value);
+// Not defined anywhere. Calls of it keep the compiler from changing the stand-ins.
+void outside(long value);
 
-#pragma inline_depth(0)
+#pragma inline_depth(0)                 // or the stand-ins would go into their callers
 
 // Stands in for the constructor of the shader cache.
 // @retail 0x01c4a0
@@ -62,9 +66,9 @@ void cache_file_table_constructor(s_object *object)
 // @retail 0x0815e0
 void network_objects_constructor(s_object *object)
 {
-	outside_1(1);
+	outside(1);
 	object->words[0] = 0;
-	outside_1(2);
+	outside(2);
 	object->words[1] = 0;
 }
 
@@ -72,9 +76,9 @@ void network_objects_constructor(s_object *object)
 // @retail 0x0816f0
 void network_objects_destructor(s_object *object)
 {
-	outside_1(3);
+	outside(3);
 	object->words[0] = 0;
-	outside_1(4);
+	outside(4);
 	object->words[2] = 0;
 }
 
@@ -82,9 +86,9 @@ void network_objects_destructor(s_object *object)
 // @retail 0x147645
 void window_manager_constructor(s_object *object)
 {
-	outside_1(5);
+	outside(5);
 	object->words[0] = 0;
-	outside_1(6);
+	outside(6);
 	object->words[3] = 0;
 }
 
@@ -92,9 +96,9 @@ void window_manager_constructor(s_object *object)
 // @retail 0x0b62b0
 void http_upload_initialize(s_object *object)
 {
-	outside_1(7);
+	outside(7);
 	object->words[0] = 0;
-	outside_1(8);
+	outside(8);
 	object->words[1] = 0;
 }
 
@@ -104,41 +108,41 @@ void http_connection_constructor(s_object *object)
 {
 	http_upload_initialize(object + 2);
 	object->words[0] = 0;
-	outside_1(9);
+	outside(9);
 	object->words[1] = 0;
 }
 
-// ---- the functions of the initializers
+// ---- the functions of the library
 
-// The renderer's cache of vertex programs and streams.
+// Constructs the renderer's cache of vertex programs and vertex streams.
 // @retail 0x3762f0
 void construct_shader_cache()
 {
 	shader_cache_constructor(&g_shader_cache);
 }
 
-// The party and match sessions with all their states.
+// Constructs the sessions of the party and of the match, with all the states that they pass through.
 // @retail 0x376a20
 void construct_session_lifecycle_state()
 {
 	session_states_constructor(&g_session_lifecycle_state);
 }
 
-// The table of the open map cache files.
+// Constructs the table of the map files that are open.
 // @retail 0x377f00
 void construct_cache_file_table()
 {
 	cache_file_table_constructor(&g_cache_file_table);
 }
 
-// Runs the destructors of the parts of the network objects.
+// Destroys the parts of the network objects.
 // @retail 0x379720
 void destroy_network_runtime_objects()
 {
 	network_objects_destructor(&g_network_runtime_objects);
 }
 
-// The network link, the message services, the sessions and the simulated world.
+// Constructs the objects of the network: the link, the message services, the sessions and the simulated world.
 // @retail 0x376a50
 void construct_network_runtime_objects()
 {
@@ -146,14 +150,14 @@ void construct_network_runtime_objects()
 	atexit(destroy_network_runtime_objects);
 }
 
-// The windows of the menus.
+// Constructs the window manager, which owns the windows of the menus.
 // @retail 0x3772f0
 void construct_window_manager()
 {
 	window_manager_constructor(&g_window_manager);
 }
 
-// The connection that sends the results of a game, and the file that it sends: there is none yet.
+// Constructs the connection that sends the results of a game, and sets the record of the file to be sent to 0: there is none yet.
 // @retail 0x376bf0
 void construct_online_result_upload_connection()
 {

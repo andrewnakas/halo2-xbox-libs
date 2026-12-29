@@ -1,6 +1,7 @@
-// Objects of the game itself: arrays of players, hash tables, and some whose destructors do nothing.
-// More of them: simulation_entities.cpp, online_requests.cpp (compiled for size), register_objects.cpp (constructors that get the object
-// in a register).
+// Constructs objects of the game itself when the title starts, and destroys them when it ends: arrays of players, hash tables, and some
+// of which nothing is left but an empty destructor. Begin with the hash tables: they show how such a pair of functions belongs together.
+// More objects of the game: simulation_entities.cpp, online_requests.cpp (compiled for size), register_objects.cpp (constructors that
+// get the object in a register).
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"
@@ -12,46 +13,48 @@ extern s_player_slots g_player_slots;
 void __stdcall player_slots_construct(s_player_slots *slots);
 // @symbol ?player_slots_construct@@YGXPAUs_player_slots@@@Z 0x18f548
 
-// The four player slots, one for each controller.
+// Constructs the four player slots, one for each controller: who has signed in there, with profile and settings.
 // @retail 0x3778a1
 void construct_player_slots()
 {
 	player_slots_construct(&g_player_slots);
 }
 
-struct s_postgame_player { byte unknown_0[0x114]; };
+struct s_postgame_player { byte unknown_0[0x114]; };   // a row: name, place, score, kills and medals of a player
 CHECK_SIZE(s_postgame_player, 0x114);
-struct s_postgame_team { byte unknown_0[0x84]; };
+struct s_postgame_team { byte unknown_0[0x84]; };      // a row: name, score, place and color of a team
 CHECK_SIZE(s_postgame_team, 0x84);
 extern s_postgame_player g_postgame_players[16];
 extern s_postgame_team g_postgame_teams[16];
 
-// Calls `constructor` for each of the elements, with the element in ecx. The type of the constructor does not matter here.
+// Calls `constructor` for each of the `count` elements of `size` bytes, with the element in ecx, as methods get their object. It is
+// declared here without the element, because this file only hands its address on.
 void __stdcall vector_constructor_iterator(void *array, long size, long count, void (*constructor)());
 // @symbol ?vector_constructor_iterator@@YGXPAXJJP6AXXZ@Z 0x20670
-void postgame_player_constructor();     // each empties the texts of one row
+// These two make the texts of one row empty.
+void postgame_player_constructor();
 void postgame_team_constructor();
 // @symbol ?postgame_player_constructor@@YAXXZ 0x232d54
 // @symbol ?postgame_team_constructor@@YAXXZ 0x232d67
 
-#define k_count(array) (sizeof(array) / sizeof(array[0]))
-
-// The rows of the players on the screen after a game.
+// Constructs the rows of the 16 players on the screen after a game.
 // @retail 0x3781d1
 void construct_postgame_players()
 {
-	vector_constructor_iterator(g_postgame_players, sizeof(g_postgame_players[0]), k_count(g_postgame_players), postgame_player_constructor);
+	vector_constructor_iterator(g_postgame_players, sizeof(g_postgame_players[0]), COUNT(g_postgame_players), postgame_player_constructor);
 }
 
-// The rows of the teams on the same screen.
+// Constructs the rows of the 16 teams on the same screen.
 // @retail 0x3781e8
 void construct_postgame_teams()
 {
-	vector_constructor_iterator(g_postgame_teams, sizeof(g_postgame_teams[0]), k_count(g_postgame_teams), postgame_team_constructor);
+	vector_constructor_iterator(g_postgame_teams, sizeof(g_postgame_teams[0]), COUNT(g_postgame_teams), postgame_team_constructor);
 }
 
-// ---- hash tables: the global is a pointer, empty at the start; at the exit the memory goes back to where it came from
+// ---- hash tables. The global is a pointer that is 0 until the game makes the table, so there is nothing to construct. When the title
+// ends, the memory goes back to the allocator that it came from
 
+// gives out memory and takes it back
 struct c_data_allocator
 {
 	virtual void *allocate(long size) = 0;
@@ -60,13 +63,13 @@ struct c_data_allocator
 CHECK_SIZE(c_data_allocator, 0x4);
 struct s_hash_table
 {
-	byte unknown_0[0x34];           // name, sizes, functions
-	c_data_allocator *allocator;    // 0x34
+	byte unknown_0[0x34];           // its name, its sizes, and the functions that hash and compare keys
+	c_data_allocator *allocator;    // 0x34: where its memory came from
 };
 CHECK_SIZE(s_hash_table, 0x38);
 extern s_hash_table *g_transparent_plane_table, *g_font_glyph_lookup_table, *g_firing_position_owners;
 
-// Frees the table, if there is one.
+// Frees the table of the planes, if there is one.
 // @retail 0x3796d0
 void destroy_transparent_plane_table()
 {
@@ -74,14 +77,14 @@ void destroy_transparent_plane_table()
 		g_transparent_plane_table->allocator->deallocate(g_transparent_plane_table);
 }
 
-// The table of the planes that sort transparent geometry. Only its end is registered.
+// Registers the function that frees the table of the planes by which transparent parts of a level are sorted.
 // @retail 0x376300
 void construct_transparent_plane_table()
 {
 	atexit(destroy_transparent_plane_table);
 }
 
-// Frees the table, if there is one.
+// Frees the table of the characters, if there is one.
 // @retail 0x379880
 void destroy_font_glyph_lookup_table()
 {
@@ -89,14 +92,14 @@ void destroy_font_glyph_lookup_table()
 		g_font_glyph_lookup_table->allocator->deallocate(g_font_glyph_lookup_table);
 }
 
-// The table of the characters that are loaded, by font and code. Only its end is registered.
+// Registers the function that frees the table of the characters that are loaded, by font and character code.
 // @retail 0x377260
 void construct_font_glyph_lookup_table()
 {
 	atexit(destroy_font_glyph_lookup_table);
 }
 
-// Frees the table, if there is one.
+// Frees the table of the owners, if there is one.
 // @retail 0x3798c0
 void destroy_firing_position_owners()
 {
@@ -104,15 +107,15 @@ void destroy_firing_position_owners()
 		g_firing_position_owners->allocator->deallocate(g_firing_position_owners);
 }
 
-// The table of the actors that have claimed a firing position. Only its end is registered.
+// Registers the function that frees the table of the actors that have claimed a firing position, by position.
 // @retail 0x377ec0
 void construct_firing_position_owners()
 {
 	atexit(destroy_firing_position_owners);
 }
 
-// ---- unknown objects: these pairs of functions are all that is left of them. The destructors come to nothing, and the constructors left
-// no code either, so nothing tells which globals they were
+// ---- unknown objects. The constructors of these five left no code and their destructors are empty, so in each pair
+// construct_.. only registers destroy_.., which does nothing. Neither refers to its object, so nothing tells which globals they were
 
 // Does nothing.
 // @retail 0x3796c0

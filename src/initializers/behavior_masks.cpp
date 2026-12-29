@@ -1,17 +1,28 @@
-// The behaviors of the actors: 78 records get the mask of the states in which an actor may take them.
-// The low ten bits of a mask stand for the levels of alertness 0 to 9, the next three for on foot, driver and passenger; an actor needs
-// one bit of each kind. The masks are globals of their own (g_actor_behavior_..._mask), finished at compile time, and are copied here.
-// A trigger chooses a behavior, a group chooses among its children, a joint behavior is for several actors at once.
+// Sets in which states an actor, a character that the game controls, may take each of its 78 behaviors. Each function copies a mask of
+// states from a global, g_actor_behavior_..._mask, into the record of the behavior. The compiler has filled in the masks.
+// Begin with s_slot_handler and the first function: the others do the same for other behaviors.
+//
+// Bits 0 to 9 of a mask stand for the levels of alertness 0 to 9, bit 10 for an actor on foot, bit 11 for a driver, bit 12 for a
+// passenger. An actor may take the behavior if the bit of its level and the bit of its way of moving are both set. Three masks serve two
+// behaviors each: peek and cover, the two groups after a fight, and the triggers for a player's vehicle and for the vehicle that was left.
+//
+// Words used here:
+//   trigger          a test that suggests a behavior, or asks at once for a single act such as a grenade throw
+//   group            a behavior that chooses among others, its children
+//   joint behavior   one that several actors take part in
+//   clump            a group of nearby actors of one team, who share what they see
+//   target           the enemy that an actor has chosen
+//   to rally         of actors that wait after a retreat: to go back into the fight
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"
 
-// what all kinds of behaviors begin with
+// what the record of every behavior begins with
 struct s_slot_handler
 {
 	short index;                    // 0x0: the type of the behavior
-	short kind;                     // 0x2: trigger, group, action, ...
-	long mask;                      // 0x4
+	short kind;                     // 0x2: 0 a trigger, 1 a group, 2 any other
+	long mask;                      // 0x4: the states in which an actor may take it
 };
 CHECK_SIZE(s_slot_handler, 0x8);
 
@@ -36,7 +47,7 @@ extern s_slot_handler g_actor_behavior_default, g_actor_behavior_rally_group, g_
 	g_actor_behavior_vehicle_exit, g_actor_behavior_vehicle_escape, g_actor_behavior_vehicle_combat, g_actor_behavior_wait,
 	g_actor_behavior_vehicle_flip, g_actor_behavior_shoot_obstacle, g_actor_behavior_shoot_blocker,
 	g_actor_behavior_blocker_leap, g_actor_behavior_cover_regroup, g_actor_behavior_support_ally,
-	g_actor_behavior_vehicle_board, g_actor_behavior_keep_distance, g_actor_behavior_smash_obstacle,
+	g_actor_behavior_vehicle_board, g_actor_behavior_close_approach, g_actor_behavior_smash_obstacle,
 	g_actor_behavior_aggression, g_actor_behavior_swarm_scatter, g_actor_behavior_swarm_attack,
 	g_actor_behavior_swarm_hold_distance, g_actor_behavior_swarm_claim_body, g_actor_behavior_provoke_ally;
 
@@ -65,550 +76,554 @@ extern long g_actor_behavior_default_mask, g_actor_behavior_rally_mask, g_actor_
 	g_actor_behavior_vehicle_combat_mask, g_actor_behavior_wait_mask, g_actor_behavior_vehicle_flip_mask,
 	g_actor_behavior_shoot_obstacle_mask, g_actor_behavior_shoot_blocker_mask, g_actor_behavior_blocker_leap_mask,
 	g_actor_behavior_cover_regroup_mask, g_actor_behavior_support_ally_mask, g_actor_behavior_vehicle_board_mask,
-	g_actor_behavior_prop_spacing_mask, g_actor_behavior_smash_obstacle_mask, g_actor_behavior_aggression_mask,
+	g_actor_behavior_close_approach_mask, g_actor_behavior_smash_obstacle_mask, g_actor_behavior_aggression_mask,
 	g_actor_behavior_swarm_scatter_mask, g_actor_behavior_swarm_attack_mask, g_actor_behavior_swarm_hold_distance_mask,
 	g_actor_behavior_swarm_claim_body_mask, g_actor_behavior_provoke_ally_mask;
 
-// The states for the default fallback behavior group for actors.
+// Sets the states for the group that an actor falls back to when no other behavior fits.
 // @retail 0x377990
 void set_actor_behavior_default_mask()
 {
 	g_actor_behavior_default.mask = g_actor_behavior_default_mask;
 }
 
-// The states for the rally behavior group that transitions back into combat.
+// Sets the states for the group in which an actor that has waited after a retreat goes back into the fight.
 // @retail 0x3779a0
 void set_actor_behavior_rally_group_mask()
 {
 	g_actor_behavior_rally_group.mask = g_actor_behavior_rally_mask;
 }
 
-// The states for the trigger behavior that makes an actor dive away from danger.
+// Sets the states for the trigger that makes an actor dive out of the path of a hazard.
 // @retail 0x3779b0
 void set_actor_behavior_dive_trigger_mask()
 {
 	g_actor_behavior_dive_trigger.mask = g_actor_behavior_dive_trigger_mask;
 }
 
-// The states for the behavior that moves an actor out of an approaching threat path.
+// Sets the states for the behavior that takes an actor on foot away from a nearby hazard.
 // @retail 0x3779c0
 void set_actor_behavior_avoid_threat_mask()
 {
 	g_actor_behavior_avoid_threat.mask = g_actor_behavior_avoid_threat_mask;
 }
 
-// The states for the behavior that makes a vehicle driver evade an approaching threat.
+// Sets the states for the behavior with which the driver of a vehicle evades a hazard.
 // @retail 0x3779d0
 void set_actor_behavior_driver_evasion_mask()
 {
 	g_actor_behavior_driver_evasion.mask = g_actor_behavior_driver_evasion_mask;
 }
 
-// The states for the behavior that pursues a target and executes a melee strike.
+// Sets the states for the behavior that runs up to a target and strikes it.
 // @retail 0x3779e0
 void set_actor_behavior_melee_mask()
 {
 	g_actor_behavior_melee.mask = g_actor_behavior_melee_mask;
 }
 
-// The states for the behavior that launches an actor into a leaping melee attack.
+// Sets the states for the behavior that leaps at a target to strike it.
 // @retail 0x3779f0
 void set_actor_behavior_leap_melee_mask()
 {
 	g_actor_behavior_leap_melee.mask = g_actor_behavior_leap_melee_mask;
 }
 
-// The states for the behavior that boosts a vehicle along a heading to ram a target.
+// Sets the states for the behavior that rams a target: the vehicle boosts along a fixed heading.
 // @retail 0x377a00
 void set_actor_behavior_vehicle_ram_mask()
 {
 	g_actor_behavior_vehicle_ram.mask = g_actor_behavior_vehicle_ram_mask;
 }
 
-// The states for the behavior that drives a vehicle toward a target to charge or ram it.
+// Sets the states for the behavior that drives a vehicle at a target. It can pass on to the one that rams.
 // @retail 0x377a10
 void set_actor_behavior_vehicle_charging_mask()
 {
 	g_actor_behavior_vehicle_charging.mask = g_actor_behavior_vehicle_charge_mask;
 }
 
-// The states for the behavior that exposes an actor from cover to aim and fire.
+// Sets the states for the behavior that leans out of cover to aim and fire. The mask is that of the cover itself.
 // @retail 0x377a20
 void set_actor_behavior_peek_mask()
 {
 	g_actor_behavior_peek.mask = g_actor_behavior_cover_mask;
 }
 
-// The states for the behavior that moves an actor into cover and waits until safe.
+// Sets the states for the behavior that takes an actor into cover, where it waits.
 // @retail 0x377a30
 void set_actor_behavior_cover_mask()
 {
 	g_actor_behavior_cover.mask = g_actor_behavior_cover_mask;
 }
 
-// The states for the behavior that repositions a vehicle to its preferred combat range.
+// Sets the states for the behavior that drives a vehicle to another firing position, preferably one farther from the target than the range
+// that the vehicle prefers.
 // @retail 0x377a40
 void set_actor_behavior_vehicle_reposition_mask()
 {
 	g_actor_behavior_vehicle_reposition.mask = g_actor_behavior_vehicle_reposition_mask;
 }
 
-// The states for the trigger that rallies an actor when a visible target comes within range.
+// Sets the states for the trigger that starts a rally when a target that the actor sees comes close enough.
 // @retail 0x377a50
 void set_actor_behavior_rally_range_mask()
 {
 	g_actor_behavior_rally_range.mask = g_actor_behavior_rally_range_trigger_mask;
 }
 
-// The states for the trigger that rallies an actor when enemy attention falls below the threshold.
+// Sets the states for the trigger that starts a rally when a target pays the actor too little attention.
 // @retail 0x377a60
 void set_actor_behavior_rally_attention_mask()
 {
 	g_actor_behavior_rally_attention.mask = g_actor_behavior_rally_attention_trigger_mask;
 }
 
-// The states for the joint behavior that invites clump members to rally together.
+// Sets the states for the joint behavior in which actors of a clump rally together.
 // @retail 0x377a70
 void set_actor_behavior_joint_rally_mask()
 {
 	g_actor_behavior_joint_rally.mask = g_actor_behavior_joint_rally_mask;
 }
 
-// The states for the behavior group that watches the threat path while waiting during retreat.
+// Sets the states for the group in which an actor waits after a retreat and watches where the threat may come from.
 // @retail 0x377a80
 void set_actor_behavior_retreat_wait_mask()
 {
 	g_actor_behavior_retreat_wait.mask = g_actor_behavior_retreat_wait_mask;
 }
 
-// The states for the trigger that toggles an actor crouch state from threat thresholds.
+// Sets the states for the trigger that lets an actor crouch or stand up, by the level of the threat.
 // @retail 0x377a90
 void set_actor_behavior_crouch_trigger_mask()
 {
 	g_actor_behavior_crouch_trigger.mask = g_actor_behavior_crouch_trigger_mask;
 }
 
-// The states for the trigger that plans a leading grenade throw at a vehicle target.
+// Sets the states for the trigger that plans a grenade throw ahead of a target in a vehicle.
 // @retail 0x377aa0
 void set_actor_behavior_vehicle_grenade_mask()
 {
 	g_actor_behavior_vehicle_grenade.mask = g_actor_behavior_vehicle_grenade_trigger_mask;
 }
 
-// The states for the trigger that plans a grenade throw at a target on foot.
+// Sets the states for the trigger that plans a grenade throw at a target that is not in a vehicle.
 // @retail 0x377ab0
 void set_actor_behavior_infantry_grenade_mask()
 {
 	g_actor_behavior_infantry_grenade.mask = g_actor_behavior_infantry_grenade_trigger_mask;
 }
 
-// The states for the trigger that plays a sideways evade animation against a target.
+// Sets the states for the trigger that asks for a dodge to the side.
 // @retail 0x377ac0
 void set_actor_behavior_evade_trigger_mask()
 {
 	g_actor_behavior_evade_trigger.mask = g_actor_behavior_evade_trigger_mask;
 }
 
-// The states for the main combat behavior group that dispatches combat actions.
+// Sets the states for the group in which an actor fights an enemy.
 // @retail 0x377ad0
 void set_actor_behavior_combat_mask()
 {
 	g_actor_behavior_combat.mask = g_actor_behavior_combat_mask;
 }
 
-// The states for the behavior that chooses firing positions and shoots at a visible target.
+// Sets the states for the behavior that takes firing positions and shoots at a target.
 // @retail 0x377ae0
 void set_actor_behavior_ranged_attack_mask()
 {
 	g_actor_behavior_ranged_attack.mask = g_actor_behavior_ranged_attack_mask;
 }
 
-// The states for the behavior that moves an actor to a safe position away from a threat.
+// Sets the states for the behavior that takes an actor to a safe position, away from a threat.
 // @retail 0x377af0
 void set_actor_behavior_retreat_mask()
 {
 	g_actor_behavior_retreat.mask = g_actor_behavior_retreat_mask;
 }
 
-// The states for the behavior that keeps an actor moving near a friendly squad leader.
+// Sets the states for the behavior that keeps the actors of a squad near the one that leads it.
 // @retail 0x377b00
 void set_actor_behavior_follow_leader_mask()
 {
 	g_actor_behavior_follow_leader.mask = g_actor_behavior_follow_mask;
 }
 
-// The states for the joint behavior that arranges a group of actors into a formation.
+// Sets the states for the joint behavior in which actors gather in formation around a leader and advance with it.
 // @retail 0x377b10
 void set_actor_behavior_formation_mask()
 {
 	g_actor_behavior_formation.mask = g_actor_behavior_formation_mask;
 }
 
-// The states for the standby behavior group for patrolling, holding post or idling.
+// Sets the states for the group in which an actor that is not alert patrols, stays in the area of its squad, holds a position or rests.
 // @retail 0x377b20
 void set_actor_behavior_standby_mask()
 {
 	g_actor_behavior_standby.mask = g_actor_behavior_standby_mask;
 }
 
-// The states for the behavior that moves toward and inspects a lost target trail.
+// Sets the states for the behavior that goes to where a lost target was last known to be.
 // @retail 0x377b30
 void set_actor_behavior_track_target_mask()
 {
 	g_actor_behavior_track_target.mask = g_actor_behavior_tracking_mask;
 }
 
-// The states for the postcombat behavior that visits and reacts to a fallen enemy.
+// Sets the states for the behavior after a fight that goes to the body of an enemy and fires at it.
 // @retail 0x377b40
 void set_actor_behavior_enemy_body_mask()
 {
 	g_actor_behavior_enemy_body.mask = g_actor_behavior_enemy_body_mask;
 }
 
-// The states for the postcombat behavior that walks to and faces a fallen ally.
+// Sets the states for the behavior after a fight that goes to the body of an ally and looks at it.
 // @retail 0x377b50
 void set_actor_behavior_ally_body_mask()
 {
 	g_actor_behavior_ally_body.mask = g_actor_behavior_ally_body_mask;
 }
 
-// The states for the initial postcombat behavior group for inspecting enemy bodies.
+// Sets the states for the first group after a fight: an actor visits the body of an enemy or holds its position.
 // @retail 0x377b60
 void set_actor_behavior_postcombat_mask()
 {
 	g_actor_behavior_postcombat.mask = g_actor_behavior_postcombat_mask;
 }
 
-// The states for the second postcombat behavior group for visiting allies and regrouping.
+// Sets the states for the second group after a fight: an actor visits the body of an ally or gathers with others. The mask is that of the
+// first group.
 // @retail 0x377b70
 void set_actor_behavior_postcombat_allies_mask()
 {
 	g_actor_behavior_postcombat_allies.mask = g_actor_behavior_postcombat_mask;
 }
 
-// The states for the trigger that starts inspecting a tracked target during search.
+// Sets the states for the trigger that sends an actor to inspect the place of a target that it tracks (g_actor_behavior_inspect).
 // @retail 0x377b80
 void set_actor_behavior_inspect_trigger_mask()
 {
 	g_actor_behavior_inspect_trigger.mask = g_actor_behavior_inspect_trigger_mask;
 }
 
-// The states for the trigger that throws a probing grenade at a target last sighting.
+// Sets the states for the trigger that plans a grenade throw at the place where a target was last seen.
 // @retail 0x377b90
 void set_actor_behavior_grenade_probe_mask()
 {
 	g_actor_behavior_grenade_probe.mask = g_actor_behavior_grenade_probe_trigger_mask;
 }
 
-// The states for the joint behavior group that coordinates clump members searching for a target.
+// Sets the states for the joint group in which actors of a clump search for a target.
 // @retail 0x377ba0
 void set_actor_behavior_joint_search_mask()
 {
 	g_actor_behavior_joint_search.mask = g_actor_behavior_joint_search_mask;
 }
 
-// The states for the trigger that initiates retreat when the actor weapon overheats.
+// Sets the states for the trigger that starts a retreat while the actor's weapon is overheated.
 // @retail 0x377bb0
 void set_actor_behavior_retreat_overheat_mask()
 {
 	g_actor_behavior_retreat_overheat.mask = g_actor_behavior_retreat_overheat_trigger_mask;
 }
 
-// The states for the trigger that initiates retreat when a stronger target watches the actor.
+// Sets the states for the trigger that starts a retreat when a stronger target pays attention to the actor.
 // @retail 0x377bc0
 void set_actor_behavior_retreat_outmatched_mask()
 {
 	g_actor_behavior_retreat_outmatched.mask = g_actor_behavior_retreat_outmatched_trigger_mask;
 }
 
-// The states for the trigger that initiates retreat when threat pressure passes the threshold.
+// Sets the states for the trigger that starts a retreat when the threat, smoothed over time, is too great for the actor.
 // @retail 0x377bd0
 void set_actor_behavior_retreat_pressure_mask()
 {
 	g_actor_behavior_retreat_pressure.mask = g_actor_behavior_retreat_pressure_trigger_mask;
 }
 
-// The states for the trigger that initiates retreat when shield vitality drops too low.
+// Sets the states for the trigger that starts a retreat when the actor's shield is low.
 // @retail 0x377be0
 void set_actor_behavior_retreat_shield_mask()
 {
 	g_actor_behavior_retreat_shield.mask = g_actor_behavior_retreat_shield_trigger_mask;
 }
 
-// The states for the trigger that initiates retreat when a visible target comes too close.
+// Sets the states for the trigger that starts a retreat when a target comes too close.
 // @retail 0x377bf0
 void set_actor_behavior_retreat_proximity_mask()
 {
 	g_actor_behavior_retreat_proximity.mask = g_actor_behavior_retreat_proximity_trigger_mask;
 }
 
-// The states for the trigger that requests a rally when an actor cannot start retreating.
+// Sets the states for the trigger that asks for a rally when an actor wants to retreat but cannot.
 // @retail 0x377c00
 void set_actor_behavior_retreat_rally_mask()
 {
 	g_actor_behavior_retreat_rally.mask = g_actor_behavior_retreat_rally_trigger_mask;
 }
 
-// The states for the retreat behavior group coordinating escape, waiting and rallying.
+// Sets the states for the group in which an actor retreats: it gets away, waits and rallies.
 // @retail 0x377c10
 void set_actor_behavior_retreat_group_mask()
 {
 	g_actor_behavior_retreat_group.mask = g_actor_behavior_retreat_group_mask;
 }
 
-// The states for the behavior group that coordinates searching for a lost target.
+// Sets the states for the group in which an actor searches for a lost target.
 // @retail 0x377c20
 void set_actor_behavior_target_search_mask()
 {
 	g_actor_behavior_target_search.mask = g_actor_behavior_search_mask;
 }
 
-// The states for the behavior that moves an actor to a firing position after a search ends.
+// Sets the states for the behavior that takes an actor back to a firing position after a search.
 // @retail 0x377c30
 void set_actor_behavior_after_search_mask()
 {
 	g_actor_behavior_after_search.mask = g_actor_behavior_after_search_mask;
 }
 
-// The states for the joint behavior for clump allies to share target sighting reports.
+// Sets the states for the joint behavior in which actors that search for one target exchange where they last saw it.
 // @retail 0x377c40
 void set_actor_behavior_share_sightings_mask()
 {
 	g_actor_behavior_share_sightings.mask = g_actor_behavior_share_sightings_mask;
 }
 
-// The states for the behavior that selects a new area to search for a lost target.
+// Sets the states for the behavior that chooses a new place to search for a lost target.
 // @retail 0x377c50
 void set_actor_behavior_search_area_mask()
 {
 	g_actor_behavior_search_area.mask = g_actor_behavior_search_area_mask;
 }
 
-// The states for the cover trigger that starts melee against a close target on foot.
+// Sets the states for the trigger that lets an actor in cover start a melee attack on a target close by.
 // @retail 0x377c60
 void set_actor_behavior_cover_melee_mask()
 {
 	g_actor_behavior_cover_melee.mask = g_actor_behavior_cover_melee_trigger_mask;
 }
 
-// The states for the cover trigger that fires when recent vehicle damage exceeds the limit.
+// Sets the states for the trigger that sends a driver into cover after much damage to the vehicle.
 // @retail 0x377c70
 void set_actor_behavior_cover_vehicle_mask()
 {
 	g_actor_behavior_cover_vehicle.mask = g_actor_behavior_cover_vehicle_trigger_mask;
 }
 
-// The states for the cover trigger that rolls for cover from threat, health and shields.
+// Sets the states for the trigger that by chance sends an actor into cover when the threat is great and its health and shield are low.
 // @retail 0x377c80
 void set_actor_behavior_cover_pressure_mask()
 {
 	g_actor_behavior_cover_pressure.mask = g_actor_behavior_cover_pressure_trigger_mask;
 }
 
-// The states for the cover trigger that fires when a serious threat appears behind the actor.
+// Sets the states for the trigger that sends a driver into cover when a serious threat is behind it.
 // @retail 0x377c90
 void set_actor_behavior_cover_rear_mask()
 {
 	g_actor_behavior_cover_rear.mask = g_actor_behavior_cover_rear_trigger_mask;
 }
 
-// The states for the parent behavior group that manages cover actions and regrouping.
+// Sets the states for the group in which an actor uses cover. When it finds nothing more to do there, it leaves, with others if it can.
 // @retail 0x377ca0
 void set_actor_behavior_cover_group_mask()
 {
 	g_actor_behavior_cover_group.mask = g_actor_behavior_cover_group_mask;
 }
 
-// The states for the behavior that plays a timed flinch reaction after a strong impulse.
+// Sets the states for the behavior that puts an actor into a reaction pose for a moment after a strong blast.
 // @retail 0x377cb0
 void set_actor_behavior_impulse_reaction_mask()
 {
 	g_actor_behavior_impulse_reaction.mask = g_actor_behavior_impulse_mask;
 }
 
-// The states for the behavior that fires suppressively at the last known position of a target.
+// Sets the states for the behavior that keeps firing at the place where a target was last seen.
 // @retail 0x377cc0
 void set_actor_behavior_suppressive_fire_mask()
 {
 	g_actor_behavior_suppressive_fire.mask = g_actor_behavior_suppress_mask;
 }
 
-// The states for the joint behavior for crouching and sneaking toward a slow unaware target.
+// Sets the states for the joint behavior in which actors sneak up on a target that does not notice them.
 // @retail 0x377cd0
 void set_actor_behavior_stalk_mask()
 {
 	g_actor_behavior_stalk.mask = g_actor_behavior_stalk_mask;
 }
 
-// The states for the behavior that moves to overlook and inspect a lost target location.
+// Sets the states for the behavior that takes an actor to a lookout over the place where a lost target may be.
 // @retail 0x377ce0
 void set_actor_behavior_inspect_mask()
 {
 	g_actor_behavior_inspect.mask = g_actor_behavior_inspect_mask;
 }
 
-// The states for the trigger that toggles crouching inside a vehicle from recent damage.
+// Sets the states for the trigger that makes a driver crouch after damage to the vehicle.
 // @retail 0x377cf0
 void set_actor_behavior_vehicle_crouch_mask()
 {
 	g_actor_behavior_vehicle_crouch.mask = g_actor_behavior_vehicle_crouch_trigger_mask;
 }
 
-// The states for the trigger that sends an actor into a nearby friendly player vehicle.
+// Sets the states for the trigger that sends an actor into a player's vehicle nearby that has a free seat.
 // @retail 0x377d00
 void set_actor_behavior_player_vehicle_mask()
 {
 	g_actor_behavior_player_vehicle.mask = g_actor_behavior_vehicle_entry_trigger_mask;
 }
 
-// The states for the trigger that returns an actor to a previously assigned vehicle.
+// Sets the states for the trigger that sends an actor back into the vehicle that it left when it overturned. The mask is that of the
+// trigger above.
 // @retail 0x377d10
 void set_actor_behavior_vehicle_reentry_mask()
 {
 	g_actor_behavior_vehicle_reentry.mask = g_actor_behavior_vehicle_entry_trigger_mask;
 }
 
-// The states for the trigger that chooses a nearby empty vehicle to enter or flip upright.
+// Sets the states for the trigger that sends an actor to a free vehicle nearby: to get in, or to flip it upright if it is overturned.
 // @retail 0x377d20
 void set_actor_behavior_vehicle_seek_mask()
 {
 	g_actor_behavior_vehicle_seek.mask = g_actor_behavior_vehicle_seek_trigger_mask;
 }
 
-// The states for the joint behavior for actors choosing seats and entering a vehicle.
+// Sets the states for the joint behavior in which actors choose seats of a vehicle and get in.
 // @retail 0x377d30
 void set_actor_behavior_vehicle_enter_mask()
 {
 	g_actor_behavior_vehicle_enter.mask = g_actor_behavior_vehicle_enter_mask;
 }
 
-// The states for the trigger that makes a passenger exit a driverless vehicle after waiting.
+// Sets the states for the trigger that lets a passenger get out when the vehicle has had no driver for a while.
 // @retail 0x377d40
 void set_actor_behavior_vehicle_exit_mask()
 {
 	g_actor_behavior_vehicle_exit.mask = g_actor_behavior_vehicle_exit_trigger_mask;
 }
 
-// The states for the trigger that makes an actor bail out of a threatened or failing vehicle.
+// Sets the states for the trigger that lets a driver or passenger get out of a vehicle in danger.
 // @retail 0x377d50
 void set_actor_behavior_vehicle_escape_mask()
 {
 	g_actor_behavior_vehicle_escape.mask = g_actor_behavior_vehicle_escape_trigger_mask;
 }
 
-// The states for the behavior that chooses combat positions and fires while driving a vehicle.
+// Sets the states for the behavior with which a driver takes firing positions and shoots at a target.
 // @retail 0x377d60
 void set_actor_behavior_vehicle_combat_mask()
 {
 	g_actor_behavior_vehicle_combat.mask = g_actor_behavior_vehicle_combat_mask;
 }
 
-// The states for the behavior group that holds position for a random duration from tag bounds.
+// Sets the states for the group that makes an actor hold its position for a random time.
 // @retail 0x377d70
 void set_actor_behavior_wait_mask()
 {
 	g_actor_behavior_wait.mask = g_actor_behavior_wait_mask;
 }
 
-// The states for the joint behavior that positions actors beside an overturned vehicle to flip it.
+// Sets the states for the joint behavior in which actors flip an overturned vehicle upright.
 // @retail 0x377d80
 void set_actor_behavior_vehicle_flip_mask()
 {
 	g_actor_behavior_vehicle_flip.mask = g_actor_behavior_vehicle_flip_mask;
 }
 
-// The states for the behavior that shoots a destructible obstacle blocking the actor path.
+// Sets the states for the behavior that shoots an object in the actor's way.
 // @retail 0x377d90
 void set_actor_behavior_shoot_obstacle_mask()
 {
 	g_actor_behavior_shoot_obstacle.mask = g_actor_behavior_shoot_obstacle_mask;
 }
 
-// The states for the behavior that shoots a destructible object hiding the actor target.
+// Sets the states for the behavior that shoots an object that hides the target.
 // @retail 0x377da0
 void set_actor_behavior_shoot_blocker_mask()
 {
 	g_actor_behavior_shoot_blocker.mask = g_actor_behavior_shoot_blocker_mask;
 }
 
-// The states for the behavior that leaps onto an object blocking access to the actor target.
+// Sets the states for the behavior that leaps onto an object that hides the target.
 // @retail 0x377db0
 void set_actor_behavior_blocker_leap_mask()
 {
 	g_actor_behavior_blocker_leap.mask = g_actor_behavior_blocker_leap_mask;
 }
 
-// The states for the joint behavior for nearby allies to coordinate leaving cover together.
+// Sets the states for the joint behavior in which actors wait for one another and leave cover together.
 // @retail 0x377dc0
 void set_actor_behavior_cover_regroup_mask()
 {
 	g_actor_behavior_cover_regroup.mask = g_actor_behavior_cover_regroup_mask;
 }
 
-// The states for the behavior that provides covering fire for an ally against a shared target.
+// Sets the states for the behavior that gives an ally covering fire against the target of both.
 // @retail 0x377dd0
 void set_actor_behavior_support_ally_mask()
 {
 	g_actor_behavior_support_ally.mask = g_actor_behavior_support_ally_mask;
 }
 
-// The states for the behavior that boards an enemy vehicle to strike or eject the rider.
+// Sets the states for the behavior that boards the vehicle of a target and throws its rider out.
 // @retail 0x377de0
 void set_actor_behavior_vehicle_board_mask()
 {
 	g_actor_behavior_vehicle_board.mask = g_actor_behavior_vehicle_board_mask;
 }
 
-// The states for the behavior that keeps an actor at a safe standoff distance from enemy targets.
+// Sets the states for the behavior that brings an actor close to its target and lets it crouch there. In halo2-decompiled it has the name
+// keep_distance, which says the opposite.
 // @retail 0x377df0
-void set_actor_behavior_keep_distance_mask()
+void set_actor_behavior_close_approach_mask()
 {
-	g_actor_behavior_keep_distance.mask = g_actor_behavior_prop_spacing_mask;
+	g_actor_behavior_close_approach.mask = g_actor_behavior_close_approach_mask;
 }
 
-// The states for the trigger that requests a melee smash against a blocking obstacle in reach.
+// Sets the states for the trigger that asks for a blow against an obstacle in the actor's way.
 // @retail 0x378560
 void set_actor_behavior_smash_obstacle_mask()
 {
 	g_actor_behavior_smash_obstacle.mask = g_actor_behavior_smash_obstacle_mask;
 }
 
-// The states for the trigger that enables aggressive melee pursuit without threat evasion.
+// Sets the states for the trigger that makes an actor pursue its target for melee without avoiding hazards.
 // @retail 0x378570
 void set_actor_behavior_aggression_mask()
 {
 	g_actor_behavior_aggression.mask = g_actor_behavior_aggression_mask;
 }
 
-// The states for the swarm behavior that scatters creatures away after heavy losses.
+// Sets the states for the behavior that scatters the creatures of a swarm after many losses.
 // @retail 0x378580
 void set_actor_behavior_swarm_scatter_mask()
 {
 	g_actor_behavior_swarm_scatter.mask = g_actor_behavior_swarm_scatter_mask;
 }
 
-// The states for the swarm behavior that drives creatures to rush and leap at the target.
+// Sets the states for the behavior in which the creatures of a swarm run at a target and leap at it.
 // @retail 0x378590
 void set_actor_behavior_swarm_attack_mask()
 {
 	g_actor_behavior_swarm_attack.mask = g_actor_behavior_swarm_attack_mask;
 }
 
-// The states for the swarm behavior that keeps creatures back while an ally fights close by.
+// Sets the states for the behavior that keeps the creatures of a swarm at a distance while an ally fights the target from close by.
 // @retail 0x3785a0
 void set_actor_behavior_swarm_hold_distance_mask()
 {
 	g_actor_behavior_swarm_hold_distance.mask = g_actor_behavior_swarm_hold_distance_mask;
 }
 
-// The states for the swarm trigger that sends the nearest free creature to claim a dead biped.
+// Sets the states for the trigger that sends a free creature of a swarm to a dead body, to revive it.
 // @retail 0x3785b0
 void set_actor_behavior_swarm_claim_body_mask()
 {
 	g_actor_behavior_swarm_claim_body.mask = g_actor_behavior_swarm_claim_body_mask;
 }
 
-// The states for the joint behavior where two clump actors approach, face and gesture.
+// Sets the states for the joint behavior in which an actor walks up to another one of its clump and the two face each other.
 // @retail 0x3785c0
 void set_actor_behavior_provoke_ally_mask()
 {
