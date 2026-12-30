@@ -88,7 +88,7 @@ void c_cable_driver::stop()
 void c_cable_driver::start_timer()
 {
 	LARGE_INTEGER due;
-	due.QuadPart = kernel_time() - under_way[0].done;    // below 0: from now on
+	due.QuadPart = MIN(kernel_time() - under_way[0].done, -1);           // below 0: from now on. On a real clock that moment can be over already
 	KeSetTimerEx(&timer, due, 0, &send_call);
 }
 

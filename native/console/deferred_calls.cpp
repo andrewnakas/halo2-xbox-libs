@@ -85,8 +85,9 @@ extern "C" BOOLEAN NTAPI KeRemoveQueueDpc(PRKDPC call)
 static LIST_ENTRY g_timers;       // the ones that run, in no order
 int64 g_date;
 
-extern "C" VOID NTAPI KeInitializeTimerEx(PKTIMER timer, TIMER_TYPE)
+extern "C" VOID NTAPI KeInitializeTimerEx(PKTIMER timer, TIMER_TYPE type)
 {
+	timer->Header.Type = (UCHAR)(TimerNotificationObject + type);    // for a kernel in which threads can wait for timers
 	timer->Header.Inserted = 0;
 	timer->Header.SignalState = 0;
 }
@@ -114,6 +115,7 @@ extern "C" BOOLEAN NTAPI KeSetTimerEx(PKTIMER timer, LARGE_INTEGER due, LONG per
 	timer->Period = period;
 	timer->Dpc = call;
 	timer->Header.Inserted = 1;
+	timer->Header.SignalState = 0;
 	InsertTailList(&g_timers, &timer->TimerListEntry);
 	return ran;
 }
@@ -130,7 +132,7 @@ static KTIMER *first_timer()
 	for (LIST_ENTRY *entry = g_timers.Flink; entry != &g_timers; entry = entry->Flink)
 	{
 		KTIMER *timer = CONTAINING_RECORD(entry, KTIMER, TimerListEntry);
-		if (first == 0 || timer->DueTime.QuadPart < first->DueTime.QuadPart)
+		if (first == 0 || (int64)timer->DueTime.QuadPart < (int64)first->DueTime.QuadPart)          // below 0 for a date before the start
 			first = timer;
 	}
 	return first;
@@ -142,6 +144,7 @@ void run_timers()
 	while ((timer = first_timer()) != 0 && (int64)timer->DueTime.QuadPart <= kernel_time())
 	{
 		KeCancelTimer(timer);
+		timer->Header.SignalState = 1;
 		if (timer->Period != 0)
 		{
 			timer->DueTime.QuadPart += (int64)timer->Period * k_100ns_per_millisecond;

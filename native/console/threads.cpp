@@ -15,16 +15,19 @@ struct s_thread
 	int64 due;                    // when it stops waiting, k_no_time = never
 	NTSTATUS result;              // of the wait: the number of the object, or STATUS_TIMEOUT
 	dword last_error;
-	byte room[k_thread_stack] __attribute__((aligned(16)));
 };
 static s_thread g_threads[k_thread_count];
+CONSOLE_MEMORY(g_stacks, _far_stacks, k_thread_count * k_thread_stack);
 static s_thread *g_thread;        // the one that runs, 0 for the kernel itself
 static void *g_kernel_stack;
 static dword g_other_last_error;  // that of a program without a thread
 
-// Stores the registers that a function has to keep and the stack pointer, and goes on where another stack was stored.
-#ifdef __i386__
+// Stores the registers that a function has to keep and the stack pointer, and goes on where another stack was stored. For each processor two numbers
+// describe the stack of a new thread: how many words it has at its end, and which of them switch_stack takes for the place where the thread goes on. In front
+// of that are the registers. With so many words the function finds the stack as after a call.
 extern "C" void switch_stack(void **from, void *to) __asm__("switch_stack");
+#if defined(__i386__)
+enum { k_first_words = 10, k_start_word = 4 };
 __asm__(
 	".text\n"
 	".globl switch_stack\n"
@@ -42,8 +45,72 @@ __asm__(
 	"	pop %ebx\n"
 	"	pop %ebp\n"
 	"	ret\n");
-#else
-static void switch_stack(void **, void *) { stop_with("threads need an x86", 0); }         // the libraries that have some need it, too
+#elif defined(__x86_64__)
+enum { k_first_words = 8, k_start_word = 6 };
+__asm__(
+	".text\n"
+	".globl switch_stack\n"
+	"switch_stack:\n"
+	"	push %rbp\n"
+	"	push %rbx\n"
+	"	push %r12\n"
+	"	push %r13\n"
+	"	push %r14\n"
+	"	push %r15\n"
+	"	mov %rsp, (%rdi)\n"
+	"	mov %rsi, %rsp\n"
+	"	pop %r15\n"
+	"	pop %r14\n"
+	"	pop %r13\n"
+	"	pop %r12\n"
+	"	pop %rbx\n"
+	"	pop %rbp\n"
+	"	ret\n");
+#elif defined(__aarch64__)
+enum { k_first_words = 20, k_start_word = 11 };
+__asm__(
+	".text\n"
+	".globl switch_stack\n"
+	"switch_stack:\n"
+	"	sub sp, sp, #160\n"
+	"	stp x19, x20, [sp]\n"
+	"	stp x21, x22, [sp, #16]\n"
+	"	stp x23, x24, [sp, #32]\n"
+	"	stp x25, x26, [sp, #48]\n"
+	"	stp x27, x28, [sp, #64]\n"
+	"	stp x29, x30, [sp, #80]\n"         // x30 has the place where the function goes on
+	"	stp d8, d9, [sp, #96]\n"
+	"	stp d10, d11, [sp, #112]\n"
+	"	stp d12, d13, [sp, #128]\n"
+	"	stp d14, d15, [sp, #144]\n"
+	"	mov x2, sp\n"
+	"	str x2, [x0]\n"
+	"	mov sp, x1\n"
+	"	ldp x19, x20, [sp]\n"
+	"	ldp x21, x22, [sp, #16]\n"
+	"	ldp x23, x24, [sp, #32]\n"
+	"	ldp x25, x26, [sp, #48]\n"
+	"	ldp x27, x28, [sp, #64]\n"
+	"	ldp x29, x30, [sp, #80]\n"
+	"	ldp d8, d9, [sp, #96]\n"
+	"	ldp d10, d11, [sp, #112]\n"
+	"	ldp d12, d13, [sp, #128]\n"
+	"	ldp d14, d15, [sp, #144]\n"
+	"	add sp, sp, #160\n"
+	"	ret\n");
+#elif defined(__arm__)
+enum { k_first_words = 25, k_start_word = 24 };
+__asm__(
+	".text\n"
+	".arm\n"
+	".globl switch_stack\n"
+	"switch_stack:\n"
+	"	push {r4-r11, lr}\n"               // lr has the place where the function goes on
+	"	vpush {d8-d15}\n"
+	"	str sp, [r0]\n"
+	"	mov sp, r1\n"
+	"	vpop {d8-d15}\n"
+	"	pop {r4-r11, pc}\n");
 #endif
 
 // Where a new thread begins: runs its function, and gives its place back.
@@ -54,6 +121,15 @@ static void run_new_thread()
 	switch_stack(&g_thread->stack, g_kernel_stack);
 }
 
+// Prepares a stack, whose end is a multiple of 16, for switch_stack: that then begins with `start`. Returns the stack pointer.
+static void *new_stack(byte *end, void (*start)())
+{
+	void **top = (void **)end - k_first_words;
+	memset(top, 0, k_first_words * sizeof(top[0]));
+	top[k_start_word] = (void *)start;
+	return top;
+}
+
 void kernel_start_thread(void (*function)(void *), void *parameter)
 {
 	for (s_thread *thread = g_threads; thread < g_threads + k_thread_count; thread++)
@@ -62,11 +138,7 @@ void kernel_start_thread(void (*function)(void *), void *parameter)
 			thread->function = function;
 			thread->parameter = parameter;
 			thread->waits = 0;
-			void **top = (void **)(thread->room + k_thread_stack - 40);    // so that the function finds the stack as after a call
-			top[0] = top[1] = top[2] = top[3] = 0;    // the registers
-			top[4] = (void *)run_new_thread;
-			top[5] = 0;
-			thread->stack = top;
+			thread->stack = new_stack(g_stacks + (thread - g_threads + 1) * k_thread_stack, run_new_thread);
 			return;
 		}
 	stop_with("too many threads", k_thread_count);

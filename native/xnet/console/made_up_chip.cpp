@@ -24,7 +24,7 @@ static dword &chip_register(dword offset) { return g_chip_registers[offset / siz
 
 static s_chip_block *block_of(dword list, dword place)
 {
-	return (s_chip_block *)chip_register(list) + place;    // physical addresses are the usual ones here
+	return FROM_SHORT_ADDRESS(s_chip_block, chip_register(list)) + place;
 }
 
 const dword k_chip_registers = 0xfef00000;        // their address
@@ -71,7 +71,7 @@ void network_chip_work()
 			dword part = (block->control & k_block_size) + 1;
 			if (size + part > sizeof(frame))
 				stop_with("a packet this long goes to the chip", size + part);
-			memcpy(frame + size, (void *)block->address, part);
+			memcpy(frame + size, FROM_SHORT_ADDRESS(byte, block->address), part);
 			size += part;
 			place = place == last_place ? 0 : place + 1;
 		}
@@ -111,7 +111,7 @@ void network_chip_receives(const void *data, dword size)
 		chip_register(k_chip_interrupts) |= k_interrupt_no_buffers;    // the packet is lost
 	else
 	{
-		memcpy((void *)block->address, data, size);
+		memcpy(FROM_SHORT_ADDRESS(byte, block->address), data, size);
 		block->control = size | k_block_last;
 		g_receive_place = g_receive_place == chip_register(k_chip_block_counts) >> 16 ? 0 : g_receive_place + 1;
 		chip_register(k_chip_interrupts) |= k_interrupt_received;

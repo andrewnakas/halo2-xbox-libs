@@ -116,13 +116,14 @@ class Consoles:
         self.library, self.runs, self.parts = library, runs, list(runs)
 
     def run(self, pool, parts, programs, has_original=True):
-        """Runs these runs with each build, with the original, and with one console of each kind. programs: the name of a build -> (its program, the
-        command in front of it or an empty list). Yields for each run its name, how many packets and notes it has, and a dictionary: the kind -> (whether it
-        is good, what is to say)."""
+        """Runs these runs with each build, with the original, and with one console of each kind: `mixed` has the original and the first build, and each build
+        with 64 bits has such a pair, too. programs: the name of a build -> (its program, the command in front of it or an empty list). Yields for each run
+        its name, how many packets and notes it has, and a dictionary: the kind -> (whether it is good, what is to say)."""
         kinds = {name: ([*runner, program],) for name, (program, runner) in programs.items()}
         if has_original:
             around = importlib.import_module('original_console').console_around_the_original(self.library)
-            kinds.update(mixed=(*next(iter(kinds.values())), around), original=(None, around))
+            built = {f'mixed-{name}' if number else 'mixed': name for number, name in enumerate(kinds) if number == 0 or '64' in name}
+            kinds.update({pair: (*kinds[name], around) for pair, name in built.items()}, original=(None, around))
         waiting = {name: {kind: pool.submit(one_run, self.library, name, *consoles) for kind, consoles in kinds.items()} for name in parts}
         for name, by_kind in waiting.items():
             found = {kind: result.result() for kind, result in by_kind.items()}
@@ -134,6 +135,10 @@ class Consoles:
                     said.append(f'differs from {right} at {difference}')
                 results[kind] = not said, '; '.join(said)
             yield name, len(found[right][1]), results
+
+    def without_addresses(self, log):
+        """A log without what may be another number with 64 bits: addresses behind records of a library, which are longer then. Here there are none."""
+        return log
 
     def show(self, name, program):
         """Prints one run in words. Returns whether it is good."""

@@ -2,7 +2,7 @@
 
 The game has no Windows below it. What it calls for files, threads, memory and headsets are libraries of its own executable, and below these is only a small
 kernel. Many functions have the names of Windows and do nearly the same; this page says what is different. It has the libraries that run on a PC of today
-without any value of the executable. What it says comes from the sources and from runs of both builds, by clang and by gcc, beside the original.
+without any value of the executable. What it says comes from the sources and from runs of the libraries beside the original.
 
 - [What runs, and what does not](#what-runs-and-what-does-not)
 - [Two ways to port](#two-ways-to-port), and what comes [before the game runs](#before-the-game-runs)
@@ -22,20 +22,21 @@ python native/run_tests.py --show headset_pulled_out
 
 ## What runs, and what does not
 
-Each run is a small game that calls the library, on a made-up console. After each step these are compared between the original and both builds: the calls
+Each run is a small game that calls the library, on a made-up console. After each step these are compared between the original and each build: the calls
 of the kernel with their parameters, the results, the memory of the library, of the game and of the kernel, and the time. Everything is equal.
+[NATIVE.md](NATIVE.md) says on which processors each library runs.
 
 | Library | What of it | Runs | Steps | Functions reached |
 | --- | --- | --- | --- | --- |
-| [xapilib](../native/xapilib/tests/test_xapilib.py) | files, threads, memory, time, settings, signatures, sections | 33 | 19,956 | 144 of 151 |
-| [voice](../native/voice/tests/test_voice.py), in src/xvoice | the voice engine, without its codecs | 7 | 105,387 | 268 of 277 |
+| [xapilib](../native/xapilib/tests/test_xapilib.py) | files, threads, memory, time, settings, signatures, sections | 33 | 19,955 | 144 of 151 |
+| [voice](../native/voice/tests/test_voice.py), in src/xvoice | the voice engine, without its codecs | 7 | 105,394 | 268 of 277 |
 | [other](../native/other/tests/test_other.py) | the heap for the network code | 10 | 59,218 | 99 of 106 |
 | [xonlines](../native/xonlines/tests/test_xonlines.py) | signature files, the state of the network cable | 5 | 5,953 | 19 of 19 |
 | [initializers](../native/initializers/tests/test_initializers.py) | constants that are calculated before the game starts | 1 | 634 | 307 of 307 |
 | [xonline](../native/xonline/tests/test_xonline.py) | the unpacking of downloads | 48 files | | 21 of 21 |
 | [libcmt](../native/libcmt/tests/test_libcmt.py) | strings, sorting, `MulDiv` | 1,310 cases | | 21 of 26 |
 
-`python native/run_tests.py --faults` puts small faults into copies of the libraries, two to six into each of these, and each is found.
+`python native/run_tests.py --faults` puts small faults into copies of the libraries, three to six into each of these, and each is found.
 
 **No value of the executable is here.** The variables that a library needs stand in its `variables.cpp`: most begin empty, some are numbers of public
 standards, such as those of UTF-8, and five are a choice of ours, such as how much a heap reserves; the test gives the original the same five. All others
@@ -58,6 +59,7 @@ The made-up console, and where to look for what:
 | Folder or file | What it is |
 | --- | --- |
 | [system_kernel.py](../native/system/tests/system_kernel.py), [base_kernel.py](../native/system/tests/base_kernel.py) | The made-up kernel: threads, waiting, timers and memory; settings, keys, sections. Each function says what it does |
+| [whole_addresses.py](../native/system/tests/whole_addresses.py) | With 64 bits: turns the memory and the messages of the library into the form that they have on the console |
 | [status.py](../native/system/tests/status.py), [kernel_records.py](../native/system/tests/kernel_records.py) | The kernel's status numbers with the errors of Win32 for them, and where the members of its records lie |
 | [file_system.py](../native/system/tests/file_system.py) | Its files and folders, all in memory |
 | [kernel.cpp](../native/system/console/kernel.cpp) | The list of all functions of the kernel that these libraries call |
@@ -66,11 +68,10 @@ The made-up console, and where to look for what:
 ## Two ways to port
 
 **The calls are written anew** for the system of today. Then the middle column of the tables is what counts: it says what the game may rely on beyond the
-function of the same name in Windows. This is the way for most ports, and the only one with 64 bits.
+function of the same name in Windows. This is the way for most ports.
 
 **The library stays**, built as [NATIVE.md](NATIVE.md) says, and the port gives what is below it: the functions in the right column. They are functions of
-the kernel, and most have public descriptions, because the kernel of Windows NT has them too. The made-up kernel shows how little each has to do. These
-libraries only run on an x86 with 32 bits.
+the kernel, and most have public descriptions, because the kernel of Windows NT has them too. The made-up kernel shows how little each has to do.
 
 Besides the kernel the base library asks for a few functions more: `XMemAlloc` and `XMemFree`, see [memory](#memory); `video_cable_kind`, a number for the
 cable to the television; `read_time_stamp`, a fast counter of the processor; and two that may do nothing, `debugger_prints` and `do_nothing_22d82c`, an empty

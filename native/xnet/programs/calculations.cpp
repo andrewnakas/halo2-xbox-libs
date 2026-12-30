@@ -336,6 +336,14 @@ static void ciphers()
 	}
 }
 
+// All of a channel but the pointers in it, which are not equally long on all processors.
+static void add(const s_channel *channel)
+{
+	add(channel, OFFSET_OF(s_channel, waiting));
+	add(&channel->nonce, OFFSET_OF(s_channel, key) - OFFSET_OF(s_channel, nonce));
+	add(&channel->console, OFFSET_OF(s_channel, direct_key) - OFFSET_OF(s_channel, console));
+}
+
 // The keys: those made from the secret of a key, and those of a channel, for the side that asks and for the one that answers.
 static void keys()
 {
@@ -369,9 +377,9 @@ static void keys()
 		{
 			channel.flags = i % 2 ? k_channel_online : k_channel_local;
 			g_network_stack->channel_derive_keys(&channel, &own, secret, sizeof(secret), private_number, public_number, other_number, initiator);
-			add(&channel, sizeof(channel));
+			add(&channel);
 			g_network_stack->channel_derive_direct_keys(&channel, secret, sizeof(secret), seed, sizeof(seed), initiator);
-			add(&channel, sizeof(channel));
+			add(&channel);
 		}
 		if (i % 15 == 14)
 			tell("keys", i / 15);

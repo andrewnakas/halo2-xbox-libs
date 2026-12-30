@@ -27,7 +27,7 @@ int64 kernel_next_time()
 }
 
 // What is due at this moment. The chips come first, then their interrupts, then the timers.
-static void work_of_the_moment()
+static void do_due_work()
 {
 	devices_work();
 	run_interrupts();
@@ -39,9 +39,9 @@ void kernel_run(int64 until)
 {
 	for (;;)
 	{
-		work_of_the_moment();
+		do_due_work();
 		while (run_threads())
-			work_of_the_moment();
+			do_due_work();
 		int64 next = kernel_next_time();
 		if (next > until)
 			break;
@@ -59,7 +59,7 @@ static void pass_time_alone(dword units)
 	int64 until = g_time + units;
 	for (;;)
 	{
-		work_of_the_moment();
+		do_due_work();
 		int64 next = MIN(timers_next_time(), devices_next_time());
 		if (next > until || g_time >= until)
 			break;
@@ -67,7 +67,7 @@ static void pass_time_alone(dword units)
 	}
 	if (until > g_time)
 		set_time(until);
-	work_of_the_moment();
+	do_due_work();
 }
 
 // A thread sleeps so long, and the others go on. Without threads, or where nobody may sleep, only the chips and the timers do.

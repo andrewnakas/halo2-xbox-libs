@@ -3,26 +3,25 @@
 // Nobody may touch these pages. When the library does it all the same, the system calls page_is_touched: that asks the console for the value of the
 // register, puts it there and opens the page, and the processor does this one instruction. Then instruction_is_done closes the page again and tells what
 // was written.
-#if !defined(k_around_the_original) && defined(__i386__)
+#if !defined(k_around_the_original) && (defined(__i386__) || defined(__x86_64__))
 #include <stdio.h>
-#include <unistd.h>
 #include "registers.h"
 
 enum { k_most_places = 4 };
 
-struct s_place { dword address, size; };
+struct s_place { size_t address; dword size; };
 static s_place g_registers[k_most_places], g_watched[k_most_places];
 
 // what page_is_touched leaves for instruction_is_done
 static struct
 {
-	dword pages[2];               // that are open for the instruction, 0 = none
+	size_t pages[2];              // that are open for the instruction, 0 = none
 	dword written;                // the register that it writes, 0 = none
 	dword size;                   // of that, in bytes
 } g_open;
 
 // Whether an address lies in one of these places.
-static bool is_in(const s_place (&places)[k_most_places], dword address)
+static bool is_in(const s_place (&places)[k_most_places], size_t address)
 {
 	for (const s_place &place : places)
 		if (address - place.address < place.size)
@@ -36,8 +35,9 @@ static dword access_size(const byte *code, bool is_write, bool *reads_first)
 {
 	dword size = 4;
 	*reads_first = false;
-	// the bytes in front of an instruction: 0x66 makes a word of a dword, the others say nothing about the size
-	while (*code == 0x66 || *code == 0xf2 || *code == 0xf3 || *code == 0x2e || *code == 0x3e || *code == 0xf0)
+	// the bytes in front of an instruction: 0x66 makes a word of a dword, the others say nothing about the size. Those from 0x40 on are only there with 64
+	// bits; with 32 they are instructions that touch no memory
+	while (*code == 0x66 || (*code & 0xf0) == 0x40 || *code == 0xf2 || *code == 0xf3 || *code == 0x2e || *code == 0x3e || *code == 0xf0)
 	{
 		if (*code == 0x66)
 			size = 2;
@@ -61,21 +61,23 @@ static dword access_size(const byte *code, bool is_write, bool *reads_first)
 // The number at the place of a register, and setting it: a byte, a word or a dword.
 static dword get_number(dword address, dword size)
 {
-	return size == 1 ? *(volatile byte *)address : size == 2 ? *(volatile word *)address : *(volatile dword *)address;
+	const void *place = (const void *)(size_t)address;
+	return size == 1 ? *(volatile byte *)place : size == 2 ? *(volatile word *)place : *(volatile dword *)place;
 }
 
 static void put_number(dword address, dword size, dword value)
 {
+	void *place = (void *)(size_t)address;
 	if (size == 1)
-		*(volatile byte *)address = (byte)value;
+		*(volatile byte *)place = (byte)value;
 	else if (size == 2)
-		*(volatile word *)address = (word)value;
+		*(volatile word *)place = (word)value;
 	else
-		*(volatile dword *)address = value;
+		*(volatile dword *)place = value;
 }
 
 // Whether a page is closed because a part of it is watched.
-bool page_is_watched(dword address)
+bool page_is_watched(size_t address)
 {
 	for (const s_place &watched : g_watched)
 		if (watched.size != 0 && address / k_page >= watched.address / k_page && address / k_page <= (watched.address + watched.size - 1) / k_page)
@@ -84,18 +86,19 @@ bool page_is_watched(dword address)
 }
 
 // Opens a page until the instruction is done.
-static void open_page(dword address)
+static void open_page(size_t address)
 {
-	dword page = address & ~(k_page - 1);
+	size_t page = address & ~(size_t)(k_page - 1);
 	open_pages(page, k_page, true);
 	g_open.pages[g_open.pages[0] != 0] = page;       // one instruction can touch two: movs
 }
 
 // Asks the console for the value of the register, or tells it that watched memory is read, and opens the page. An address that is neither ends the program.
-void page_is_touched(dword address, bool is_write, const byte *instruction)
+void page_is_touched(size_t place, bool is_write, const byte *instruction)
 {
-	if (is_in(g_registers, address))
+	if (is_in(g_registers, place))
 	{
+		dword address = (dword)place;                // all registers lie below 4 gigabytes
 		bool reads_first;
 		dword size = access_size(instruction, is_write, &reads_first);
 		dword value = !is_write || reads_first ? register_read(address, size) : 0;
@@ -108,17 +111,16 @@ void page_is_touched(dword address, bool is_write, const byte *instruction)
 			g_open.size = size;
 		}
 	}
-	else if (page_is_watched(address))
+	else if (page_is_watched(place))
 	{
-		if (!is_write && is_in(g_watched, address))
-			memory_looked_at(address);
-		open_page(address);
+		if (!is_write && is_in(g_watched, place))
+			memory_looked_at(place);
+		open_page(place);
 	}
 	else
 	{
-		fprintf(stderr, "the library %s the address %08x, where nothing is, at %08x\n", is_write ? "writes to" : "reads", (unsigned int)address,
-			(unsigned int)(dword)instruction);
-		_exit(3);
+		fprintf(stderr, "the library %s the address %p, where nothing is, at %p\n", is_write ? "writes to" : "reads", (void *)place, instruction);
+		_Exit(3);
 	}
 }
 
@@ -127,7 +129,7 @@ void instruction_is_done()
 {
 	dword written = g_open.written, size = g_open.size, value = written != 0 ? get_number(written, size) : 0;
 
-	for (dword &page : g_open.pages)
+	for (size_t &page : g_open.pages)
 	{
 		if (page != 0)
 			open_pages(page, k_page, false);
@@ -139,13 +141,13 @@ void instruction_is_done()
 }
 
 // The place that begins at this address; 0 finds one that is free.
-static s_place *find_place(s_place (&places)[k_most_places], dword address)
+static s_place *find_place(s_place (&places)[k_most_places], size_t address)
 {
 	for (s_place &place : places)
 		if (place.address == address)
 			return &place;
 	fprintf(stderr, "too much is watched\n");
-	_exit(2);
+	_Exit(2);
 }
 
 bool map_registers(dword address, dword size)
@@ -157,13 +159,13 @@ bool map_registers(dword address, dword size)
 	return reserve_registers(address, size);
 }
 
-void watch_memory(dword address, dword size, bool on)
+void watch_memory(size_t address, dword size, bool on)
 {
 	s_place *watched = find_place(g_watched, on ? 0 : address);
 	begin_to_notice();
 	watched->address = on ? address : 0;
 	watched->size = on ? size : 0;
-	dword first = address & ~(k_page - 1), end = (address + size + k_page - 1) & ~(k_page - 1);
-	open_pages(first, end - first, !on);
+	size_t first = address & ~(size_t)(k_page - 1), end = (address + size + k_page - 1) & ~(size_t)(k_page - 1);
+	open_pages(first, (dword)(end - first), !on);
 }
 #endif

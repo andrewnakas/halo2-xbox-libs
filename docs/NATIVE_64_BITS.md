@@ -1,0 +1,192 @@
+# Bringing a library to 64 bits
+
+This page is for somebody who wants to run one more library of the console on a processor with addresses of 64 bits. On the console an address has 32, and the
+sources count on that in many places. Most of these do no harm. The others are of a few kinds, and each kind has one rule. The sources of the network, the
+online, the sound, the graphics and the USB library, of the voice engine, the base library, the C library, the heap for the network code and the signature
+files follow these rules, and the examples below come from all of them. But only what [NATIVE.md](NATIVE.md) has in its table runs without a value of the
+executable; so for the others no run here shows that nothing was forgotten.
+
+- [One idea](#one-idea): some addresses keep 32 bits, and all others are whole
+- [The kinds](#the-kinds), and the rule for each
+- [Step by step](#step-by-step), with what to type
+- [What only a run shows](#what-only-a-run-shows)
+
+## One idea
+
+An address is an address, and gets the length of the processor, also in a record that a program and the library share. Only what a chip, a cable or a file
+reads keeps 32 bits: a chip wants such a number for a place in memory, and a table of effects comes from a file. So does the handle of a socket, because a
+program keeps it as a number of 32 bits. There the source has a *short address*: a number that stands for the address.
+[short_addresses.h](../include/short_addresses.h) has a word for each way to use one:
+
+| Word | What it is | For the old compiler |
+| --- | --- | --- |
+| `SHORT_POINTER(dword) state;` | a pointer in a record that a chip or a file has. The code uses it as any other pointer | `dword *state;` |
+| `SHORT_ADDRESS(socket)` | the number for an address | `(dword)(socket)` |
+| `FROM_SHORT_ADDRESS(s_socket, handle)` | the address for a number | `(s_socket *)(handle)` |
+| `ADDRESS_BITS(data, k_page_mask)` | the lowest bits of an address, such as its place in a page. They are the same however long it is | `((dword)(data) & (k_page_mask))` |
+| `LOWER_HALF(push)` | the lower 32 bits of an address, where any number of it will do, such as for its order among others. No address is made of them again | `(dword)(push)` |
+
+So the old compiler makes the same bytes as before. For 64 bits [another header](../native/include/short_addresses.h) stands in place of this one: there the
+number is the distance from the start of the memory, and two functions know where that is. The made-up console has them in
+[short_addresses.cpp](../native/console/short_addresses.cpp); a port writes its own.
+
+**What this asks of a port.** All that gets a short address, which is the memory that the library takes from the kernel and what the chips read, may be at most
+4 gigabytes together, and the two functions have to know where it lies: best in one stretch. A program has its data and its stack wherever it likes, and hands
+them to `send`, to `recv` or in an `s_buffer` as they are. In exchange it has to be built with the headers of this library: a record with an address in it is
+longer than on the console, and a program that was made for the form of the console cannot read it.
+
+**How the tests see to it.** With 64 bits the made-up console puts its memory, the stacks of its threads and the program with its data thousands of
+gigabytes apart ([far_memory_on_linux.cpp](../native/console/far_memory_on_linux.cpp)). So an address that is cut leads nowhere, and one that gets a number
+though it lies outside of the stretch stops the console at once.
+
+**The console that compares each step** ([native/system](../native/system/console/console.h)) does the same, and has one task more. Its kernel, its chips and
+its runs are in Python, and they see the memory of the library: there each record with an address is longer than in the original. So none of them sees it as
+it is. One class, `WholeAddresses` in [whole_addresses.py](../native/system/tests/whole_addresses.py), stands between them and the program and gives them
+everything in the form of the console: addresses of 32 bits, and records with the members at their old places. Where a member really lies in a build, the
+compiler says ([layouts.py](../native/layouts.py)). So the runs are the same for all builds, and so is what is compared: every byte that changes, call by call.
+
+For the voice engine not every byte is. Its records are longer, so each block of its memory lies elsewhere. With 64 bits its test compares what comes out of the
+library, in the same order and at the same time: each call of the kernel, of the headsets, of the sound library, of the codecs and of the game, each result,
+and the memory of the game. What the engine keeps for itself is left out, and of an address in its memory only counts that it is one (`as_seen_from_outside`
+in [voice_console.py](../native/voice/tests/voice_console.py)).
+
+## The kinds
+
+**An address in a number.** The compiler finds nearly all of these.
+
+| Kind | An example | The rule |
+| --- | --- | --- |
+| A number stands for an address, because a program or a chip keeps the number | the handle of a socket in [socket_calls.cpp](../src/xnet/socket_calls.cpp); the blocks of the network chip in [chip.cpp](../src/xnet/chip.cpp); the description of a signature file, whose head has the address of a copy until the file is written, in [signature_file.cpp](../src/xonlines/signature_file.cpp) | `SHORT_ADDRESS` and `FROM_SHORT_ADDRESS`, if possible in one function for each thing |
+| A function is a number for a while | the callback in [interrupts.cpp](../src/d3d8/interrupts.cpp), which comes back from a register of the chip | `SHORT_ADDRESS` and `FROM_SHORT_ADDRESS`, as for memory |
+| Only the lowest bits of an address count | where a sample lies in its page, in [page_pool.cpp](../src/dsound/page_pool.cpp) | `ADDRESS_BITS` |
+| Two addresses are taken apart as numbers, for the room that is left | `asn1_encoder_reserve` in [asn1_coder.cpp](../src/xonline/asn1_coder.cpp) | the difference of the two pointers: `(dword)(encoder->at - old)`. It mostly gives the same code |
+| Any number of an address will do, and no other place reads it | the order of places in the push buffer, `unwrap` in [push_buffer.cpp](../src/d3d8/push_buffer.cpp) | `LOWER_HALF` |
+| Memory lies at a fixed address, because it is there before anybody could ask for some | the first page, in [usb_nodes.cpp](../src/xpp/usb_nodes.cpp) | `FROM_SHORT_ADDRESS` of the fixed number. The port sees to it that there is memory |
+| A number takes the way of an address, or an address that of a number, and is none in truth | the choice between 0 and new memory on the stack, `KEEP` in [xonline_asn1.h](../include/xonline_asn1.h); the number of a packet, which a sound stream hands back as its `context`, in [remote_talker.cpp](../src/xvoice/remote_talker.cpp) | `size_t` for the number, or the parameter becomes the pointer that it is |
+| A function answers with a dword, and that is an address for some questions | `d3d_answer_question` in [textures_and_viewport.cpp](../src/d3d8/textures_and_viewport.cpp) | the whole address is written, through a pointer to one. Who asks gives room for it |
+| A type of the kernel or of the C library that is as long as an address | `SIZE_T` and `ULONG_PTR`, with which the heap counts; `size_t internal_high` in [overlapped.h](../include/overlapped.h), which the kernel writes; the handle of a file in [crt_files.h](../include/crt_files.h) | the source uses these types, or `intptr_t`, and not `dword`. The two of the kernel have 32 bits in the header of the console and are whole in [that for native/](../native/instead/include/xboxkrnl/xboxdef.h) |
+
+**A record that gets longer,** because there is an address in it.
+
+| Kind | An example | The rule |
+| --- | --- | --- |
+| A record that a chip or a file has, too, has a pointer in it | `s_effect_entry` in [dsound_hardware.h](../include/dsound_hardware.h), and `_DSEFFECTMAP` in [xhv_lib.h](../include/xhv_lib.h), which is the same | `SHORT_POINTER` |
+| A chip reads only the front of a record, and the library the rest, with pointers in it | `s_endpoint`, `s_transfer_descriptor` and `s_isochronous_descriptor` in [xpp_lib.h](../include/xpp_lib.h) | the front keeps its form, the record gets longer. If the chip finds such a record only at some multiple, the record says so: `__declspec(align(32))` |
+| The forms of a union, of which one reads what another has written | `s_request` in [xpp_lib.h](../include/xpp_lib.h) | each form has its pointers in the same places. So there is no `#pragma pack` around them, which would put some of them elsewhere with 64 bits |
+| A record that a program and the library share has a pointer in it | `s_buffer` in [network_records.h](../include/network_records.h) | none. It gets longer, and stands in the library's own `longer_records.h` |
+| A record that only the library reads has a pointer in it | `s_socket`, `c_stack`, `s_device` | the same |
+| A record is declared twice, once in the header of each library that has it | `s_overlapped`: two forms of it had the same size with 32 bits, but not with 64 | one declaration in a header that both read. Where its members mean something else for each, they stand in a `union` |
+| The size of such a record, or the place of a member, is written as a number | `k_packet_header_size` was `0x14` | `sizeof`, or `OFFSET_OF(s_packet, link)`; `offsetof` where the member may be an array |
+| A number of entries is the size of a table divided by 4 | the blocks of results in `s_device::close` of [device.cpp](../src/d3d8/device.cpp) | divided by `sizeof` of one entry |
+| A record of the kernel stands in the library's own as so many bytes | `s_miniport::interrupt` in [d3d8_lib.h](../include/d3d8_lib.h), 0x70 bytes | the bytes are counted in addresses: `28 * sizeof(void *)` |
+| A heap counts memory in units that are as long as the record in front of a block | `k_unit` in [xapi_heap.h](../include/xapi_heap.h): 16 bytes on the console, 32 here | `sizeof` of the record |
+| Memory for many records together is measured by experience | the memory for the parts of a ticket, 2000 bytes, in [kerberos_requests.cpp](../src/xonline/kerberos_requests.cpp) | it is counted in addresses: `500 * sizeof(void *)` |
+| Variables that a thread has for itself lie at a distance that the library calculates | [startup.cpp](../src/xapilib/startup.cpp), [thread_data.cpp](../src/libcmt/thread_data.cpp) | `sizeof(void *)` where the console has 4 bytes for an address |
+| The header of a program lies in memory and in a file | `s_file_header` in [title_update.cpp](../src/xapilib/title_update.cpp) | two records: in the file an address is a number of the console, in memory it is a pointer |
+| One function serves two records, because the linker of the original has joined two with the same code | the flags of a message were read with the function for the user of a task | two functions. The second one has its address in a line `@symbol` ([message_draft.cpp](../src/xonline/message_draft.cpp)) |
+
+**What a source says of a function, or of a place,** and what is only right with 32 bits.
+
+| Kind | An example | The rule |
+| --- | --- | --- |
+| The source declares a function of the C library with 32 bits for a size | `operator new(unsigned int)`, `qsort` | `size_t` |
+| One source declares a function with a number of 32 bits, and in its own source it takes a size or an address | `crt_wcslen` in [text.cpp](../src/xapilib/text.cpp) | the types that the function has. The upper half would be whatever the register holds, and no compiler tells of it |
+| The values behind a text such as `"%d"` are found by the address of the text's parameter | `d3d_debug_print` in [patches.cpp](../src/d3d8/patches.cpp) | `va_list` and `va_start`: they give the same code |
+| A table is read at the place -1, and the place is a `dword` | the version for a home router in [web_request_head.cpp](../src/xonline/web_request_head.cpp) | `(long)` in the brackets. With 32 bits such a place starts over at 0, with 64 it lies far behind the table |
+| A difference is added to an address, and it can be below zero, but is a `dword` | the end of an erase block in [memory_unit_command.cpp](../src/xpp/memory_unit_command.cpp) | the difference is taken the other way round, so that it is above zero, and is taken off |
+
+**What looks like one and needs no rule.**
+
+| Kind | An example | The rule |
+| --- | --- | --- |
+| A pointer to a method | `s_timer::callback` | none in the source. `build.py` makes an [s_method_pointer](../native/xnet/include/method_pointers.h) of it, which is as long as an address |
+| The distance of two addresses, or the place of a member, goes into a `dword` | `AROUND` in [xnet.h](../include/xnet.h) | none: both lie in one record or packet, so the number is small |
+| `long` and `unsigned long` | everywhere | none: [port.h](../native/port.h) makes 32 bits of them |
+| Records of the cable, the disk, or a chip | `s_ip_header`, `s_settings`, `s_chip_block` | none: they have no pointers. `CHECK_SIZE` watches over them |
+| The way in which the console passes arguments | `__stdcall` | none: port.h leaves the word out, and all functions are built together |
+
+There is no second copy of a function for 64 bits, and no `#if` in one.
+
+## Step by step
+
+**1. The list.** This reads the sources of a library for 64 bits, without changing anything, and names each place:
+
+```
+python native/addresses.py libcmt
+```
+
+Of the strings and the sorting of `libcmt` it only names a record that they do not use, and in a library that is done it finds nothing. A line is a file, the line in it, the kind, and what stands there. `an address goes into 32 bits` and `32 bits
+become an address` belong to the first group above, `this record is longer` to the second: look for who reads it, whether it is declared a second time, and for
+numbers that are its size in the console. The comments behind the members have these offsets. `a function is declared with other lengths` names two sources that
+do not agree. `the compiler does not take it` comes with the reason; mostly a function of the C library, often `new`, is declared with 32 bits for a size. One
+such line in a header stands for many below it.
+
+The word behind the command is a row in [build.py](../native/build.py). Sources that no row has yet get one first. For the list it only needs the names of the
+files and `only_32_bits=True`; what else a row says is explained there, at `class Library`.
+
+**2. The source.** Change one kind after the other, and let the old compiler say after each step that nothing was lost:
+
+```
+./xl lib src/libcmt
+```
+
+Change a record of a header with care: how many declarations stand in front of a class can change the code of a function ([STEERED.md](STEERED.md), G).
+Macros do not count.
+
+**3. The build.** In the row of the library in [build.py](../native/build.py) put `whole_addresses=True` in place of `only_32_bits=True` (a library whose own
+test needs 32 bits, as in step 4, keeps both), and give it a list of its own, `native/<library>/include/longer_records.h`. The
+[online library](../native/xonline/include/longer_records.h) has it, and takes in that of the
+[network](../native/xnet/include/longer_network_records.h), which it uses. From then on the compiler refuses, for 64 bits, to cut an address or to make one
+of a short number without the words above, to hand a `SHORT_POINTER` to a function such as `printf`, and to build a record that has another size than on the
+console and is not in the list. So none of these faults can come back.
+
+```
+python native/build.py xnet --for x86-64
+python native/build.py xnet --for arm64
+```
+
+**4. The runs.** The same ones as with 32 bits, beside the original. For the network `mixed-x86-64-clang` is one console with the
+original and one with 64 bits on the same cable.
+
+```
+python native/run_tests.py xnet xonline --on x86-64-clang --on arm64-clang
+python native/run_tests.py xnet.secure xnet.stream --on x86-64-clang --option=-fsanitize=address
+```
+
+The second line watches each access to memory. It found the last record with a pointer in it that nobody had thought of.
+[NATIVE.md](NATIVE.md#builds-that-only-run-if-asked) has more builds of this kind, such as that of gcc with 64 bits.
+
+A library that runs on [native/system](../native/system/console/console.h), as the voice engine does, also needs these:
+
+- The declarations in `native/<library>/console` name all parameters. With 32 bits a call does without: there all arguments are dwords on the stack.
+- The test says for which records the library asks for memory: only it can know that. If the library says with each request whom it is for, as the voice
+  engine does with its tags, the made-up kernel says with `memory.is_filled` what will be in the block
+  ([voice_console.py](../native/voice/tests/voice_console.py)). Else `records_for` in the `Console` of the test tells it
+  ([runs.py](../native/system/tests/runs.py)).
+- Variables of the game that hold addresses are defined in the console of the library, so that the compiler can say what they are
+  ([others.cpp](../native/initializers/console/others.cpp)).
+
+The base library, the heap `other` and `xonlines` cut their memory into pieces themselves, and with 64 bits these lie at other places than on the
+console. So here they do not run beside the original.
+
+**5. Faults of this kind.** `FAULTS` in the test of a library takes a processor as its last word, and all that have `x86-64` there are of this kind: those of
+the [network](../native/xnet/tests/test_xnet.py), of the [unpacker of downloads](../native/xonline/tests/test_xonline.py), of the
+[voice engine](../native/voice/tests/test_voice.py), and of the
+[constants](../native/initializers/tests/test_initializers.py). Each has to be found by a run. Plant one
+at each kind of place that your library has: what is not found shows what the runs leave out.
+
+```
+python native/run_tests.py --faults xnet xonline voice initializers
+```
+
+## What only a run shows
+
+- **A number for a size** that no record leads to. The compiler cannot know that `0x14` is the front of a packet, nor that a 4 is the length of an address.
+- **A test that counts bytes of a record.** The program for the network added up a whole `s_channel`, with the pointers in it. It leaves these out now.
+- **A distance in place of an address.** A test that only looks at how far two addresses lie apart finds no fault in either.
+- **An address that is right by chance.** While the data of the program lay beside the memory of the library, a short address served for both. And half an
+  address is a whole one if the other half was there before: a run has to clear the room for an answer. A console must not help either. Ours stops when it is
+  asked for a page outside of its memory, and takes no number for an address, even if it is the right number.
+- **The registers of a chip.** The library reaches them at a fixed address. On an x86 the console lets the processor do the instruction and stops it
+  afterward ([registers.cpp](../native/console/registers.cpp)); on an ARM it does the instruction itself, and for watched memory puts a breakpoint behind it
+  ([registers_on_arm.cpp](../native/console/registers_on_arm.cpp)). Most ports have no such chip and need neither.

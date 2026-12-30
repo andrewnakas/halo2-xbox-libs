@@ -91,12 +91,14 @@ static inline void *calloc_32(unsigned int count, unsigned int size) { return ca
 #define __finally
 
 // The sources take `long` for 32 bits, as the old compiler does. Where it has 64, on Linux with addresses of 64 bits, it becomes `int`; none of them
-// has a `long long` or a `long double`. __int64 is a word of clang itself (-fms-extensions).
+// has a `long long` or a `long double`. __int64 is a word of clang itself (-fms-extensions), for gcc it is a type that is made here. To such a one nobody can
+// say `unsigned`, so build.py makes unsigned_int64 of `unsigned __int64`.
+typedef unsigned long long unsigned_int64;
+#ifndef __clang__
+typedef long long __int64;
+#endif
 #if __SIZEOF_LONG__ == 8 && !defined(k_long_as_it_is)
 #define long int
-#endif
-#ifndef __clang__
-#define __int64 long long
 #endif
 
 // The old compiler makes one instruction of each of these four.

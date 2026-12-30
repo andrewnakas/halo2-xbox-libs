@@ -11,13 +11,14 @@ import struct
 import subprocess
 import tempfile
 
-from console_memory import CALLBACKS, KERNEL, PHYSICAL, Memory, Sameness
+from console_memory import CALLBACKS, KERNEL, PHYSICAL, PROCESSOR, Memory, Sameness
+from whole_addresses import LONGER, WholeAddresses
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 # messages, e_message in native/system/console/console.h
 CALL, ANSWER, COPY, WATCH, DONE, ASK, READ, WRITE, LOOK, DATA = range(10)
-MESSAGE = struct.Struct('<II14I64s')
+MESSAGE, LONG_MESSAGE = struct.Struct('<II14I64s'), struct.Struct('<II14Q64s')      # with 32 and with 64 bits
 TIME_LIMIT = 100                                       # seconds that a program may take from one message to the next
 
 
@@ -40,17 +41,47 @@ def map_of(program, kernel, more=()):
 
 
 @functools.lru_cache
+def symbols_of(program, made):
+    """What nm says of a program: (address, size, kind, name) of each function and variable. made: when the program was made, so that nothing old is taken for
+    one that was made anew."""
+    lines = subprocess.run(['nm', '-S', '-C', program], capture_output=True, text=True, check=True).stdout.split('\n')
+    found = [re.match(r'([0-9a-f]+) (?:([0-9a-f]+) )?(\w) (.*)', line) for line in lines]
+    return [(int(one[1], 16), int(one[2] or '0', 16), one[3], re.sub(r'\(.*\)::|\(.*', '', one[4])) for one in found if one]
+
+
+def has_long_addresses(program):
+    """Whether a program for Linux has addresses of 64 bits: its fifth byte says so."""
+    with open(program, 'rb') as f:
+        return f.read(5) == b'\x7fELF\2'
+
+
+def map_of_whole(program, reference, kernel, more=()):
+    """The same for a program with 64 bits, whose variables lie where the linker has put them: name for the linker -> (address in the original, size there,
+    address in this program); address of a function on both sides -> its address here, and its name; the pages with these variables; and where g_callbacks of
+    memory.cpp lies. reference: a program for Linux with 32 bits."""
+    from beside import AT
+    here = {name: (address, size, kind) for address, size, kind, name in symbols_of(program, os.path.getmtime(program))}
+    linked_as = {address: name for address, _, kind, name in symbols_of(reference, os.path.getmtime(reference)) if kind not in 'tTwW'}
+    variables = {linked_as[address]: (address, size, here[linked_as[address]][0]) for address, size in map_of(reference, kernel, more)[0].values()
+                 if linked_as[address] in here}
+    functions = {there: (address, name) for name, (address, _, kind) in here.items() if kind in 'tTwW' for there in [AT.get(name)] if there}
+    tables = tables_of_methods()
+    for name, (address, _, _) in here.items():
+        if name.startswith('vtable for ') and name[11:] in tables:
+            functions[tables[name[11:]]] = address + 16, name            # as in read_map, but the two in front are longer
+    variables['g_kernel_data'] = *PROCESSOR, here['g_kernel_data'][0]      # of the kernel, see kernel.cpp
+    pages = pages_of({name: (at, here[name][1] or size) for name, (_, size, at) in variables.items()})
+    return variables, functions, pages, here['g_callbacks'][0]
+
+
+@functools.lru_cache
 def read_map(program, kernel, more, made):
-    """The same. made: when the program was made, so that nothing old is taken for one that was made anew."""
+    """The same as map_of. made: see symbols_of."""
     from beside import AT, VARIABLES              # native/tests/beside.py: the functions and variables of the original by name
     known, tables, variables, functions, foreign = {**VARIABLES, **dict(more)}, tables_of_methods(), {}, {}, []
     names = {address: name for name, address in more}
     after = dict(zip(sorted(known.values()), sorted(known.values())[1:]))
-    for line in subprocess.run(['nm', '-S', '-C', program], capture_output=True, text=True, check=True).stdout.split('\n'):
-        found = re.match(r'([0-9a-f]+) (?:([0-9a-f]+) )?(\w) (.*)', line)
-        if not found:
-            continue
-        address, size, kind, name = int(found[1], 16), int(found[2] or '0', 16), found[3], re.sub(r'\(.*\)::|\(.*', '', found[4])
+    for address, size, kind, name in symbols_of(program, made):
         if kind in 'tTwW':
             there = AT.get(name) or (KERNEL + 16 * kernel.index(name) if name in kernel else None)
             if there:
@@ -85,6 +116,7 @@ def pages_of(variables):
 
 class Side:
     """What both have in common."""
+    is_whole = False                                   # it is a program with addresses of 64 bits
 
     def callback(self, number):
         """The address of a function of the game."""
@@ -94,37 +126,56 @@ class Side:
         """The bytes up to the next 0."""
         found = b''
         while b'\0' not in found:
-            found += self.read(address + len(found), min(64, 0x1000 - (address + len(found)) % 0x1000))
+            found += self.read(address + len(found), min(64, self.memory.room_from(address + len(found))))
         return found[:found.index(b'\0')]
 
 class NativeSide(Side):
-    """program: of a build. hardware: the chips, see Hardware in runs.py. kernel: the names of its functions. values_of_the_game: the variables that the
-    program only uses, because the game has them, begin with what they hold in the executable. Without this they begin empty, so that a run which needs
-    such a value differs from the original."""
+    """command: the program of a build, and in front of it what runs it. reference: a program for Linux, which says where the variables are: one for Windows
+    does not know how long each is. hardware: the chips, see Hardware in runs.py. kernel: the names of its functions. records_for: see Console there.
+    values_of_the_game: the variables that the program only uses, because the game has them, begin with what they hold in the executable. Without this they
+    begin empty, so that a run which needs such a value differs from the original.
 
-    def __init__(self, program, hardware, kernel, values_of_the_game):
+    With 64 bits the program knows other addresses than the test, and `memory` turns one kind into the other: see whole_addresses.py. This class has only
+    those of the test, but for the values in a message."""
+
+    def __init__(self, command, reference, hardware, kernel, values_of_the_game=False, records_for=None):
         self.hardware = hardware
-        self.variables, functions, foreign = map_of(program, kernel)
-        self.sameness = Sameness(functions)
-        pages = [*pages_of(self.variables), *hardware.memory_at]
-        handle, path = tempfile.mkstemp(dir='/dev/shm' if os.path.isdir('/dev/shm') else None)      # memory, not a disk
-        os.unlink(path)
-        self.memory = Memory(pages, handle, hardware.mirrors_at)
-        kinds = ('memory', pages), ('mirror', [(address, PHYSICAL[1]) for address in hardware.mirrors_at]), ('registers', hardware.registers_at)
+        self.variables, _, foreign = map_of(reference, kernel)
+        self.is_whole = has_long_addresses(command[-1])
+        self.message = LONG_MESSAGE if self.is_whole else MESSAGE
+        if self.is_whole:
+            variables, self.functions, pages, callbacks = map_of_whole(command[-1], reference, kernel)
+        else:
+            self.functions, pages = {}, pages_of(self.variables)
+        self.sameness = Sameness({} if self.is_whole else map_of(command[-1], kernel)[1])
+        self.called, self.asked = {}, {}               # thread -> the functions of the library that it runs, and those of the kernel that it waits for
+        kinds = [('variables', pages), ('records', [LONGER] if self.is_whole else []), ('memory', hardware.memory_at), ('registers', hardware.registers_at),
+                 ('mirror', [(address, PHYSICAL[1]) for address in hardware.mirrors_at])]
         more = [f'{kind}:{address:x}-{address + size:x}' for kind, places in kinds for address, size in places]      # see map_memory in console.h
-        self.process = subprocess.Popen([program, str(handle), *more], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
-                                        pass_fds=(handle,))
-        os.close(handle)
-        self.thread = 0
-        self.send(COPY, 0, 0, 0)                       # the answer comes when the program has put its variables into the memory
-        self.take(MESSAGE.size)
+        with tempfile.NamedTemporaryFile(dir='/dev/shm' if os.path.isdir('/dev/shm') else None) as shared:         # memory, not a disk
+            if self.is_whole:
+                self.memory = WholeAddresses(command[-1], variables, {there: at for there, (at, _) in self.functions.items()}, pages, hardware,
+                                             shared.fileno(), records_for)
+            else:
+                self.memory = Memory([*pages, *hardware.memory_at], shared.fileno(), hardware.mirrors_at)
+            path = 'Z:' * ('wine' in command) + shared.name                    # on that drive Wine has the files of Linux
+            self.process = subprocess.Popen([*command, path, *more], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0)
+            # The answer to this comes when the program has opened the file, whose name may go then, and has put its variables into it
+            self.thread = 0
+            self.send(COPY, 0, 0, 0)
+            start = self.message.unpack(self.take(self.message.size))[4]
+        if self.is_whole:
+            self.send(COPY, 0, start + callbacks, 8 * 64)
+            self.take(self.message.size)
+            self.memory.begin(start, struct.unpack('<64Q', self.take(8 * 64)))
         for name in foreign if values_of_the_game else ():
             self.memory.write(self.variables[name][0], initial_bytes(*self.variables[name]))
 
     def send(self, kind, thread, *values, name=''):
         """Sends a message, see console.h. The thread is the running one from then on."""
         self.thread = thread
-        self.process.stdin.write(MESSAGE.pack(kind, thread, *(value & 0xffffffff for value in values), *[0] * (14 - len(values)), name.encode()))
+        most = 0xffffffffffffffff if self.is_whole else 0xffffffff
+        self.process.stdin.write(self.message.pack(kind, thread, *(value & most for value in values), *[0] * (14 - len(values)), name.encode()))
 
     def take(self, size):
         """The next bytes that the program sends."""
@@ -142,44 +193,48 @@ class NativeSide(Side):
 
     def begin(self, thread, target, arguments):
         """Has a thread call a function, given by its name or by an address that the library has told. If it waits for an answer, it still does so afterward."""
+        name = target if isinstance(target, str) else self.functions.get(target, (0, ''))[1]
+        self.called.setdefault(thread, []).append(name)
+        values = self.memory.arguments(name, arguments)
         if isinstance(target, str):
-            self.send(CALL, thread, *arguments, name=target)
+            self.send(CALL, thread, *values, name=target)
         else:
-            self.send(CALL, thread, *arguments, *[0] * (13 - len(arguments)), target)
+            self.send(CALL, thread, *values, *[0] * (13 - len(values)), self.memory.address(target))
 
     def answer(self, thread, value):
         """Gives a thread the answer to what it has asked last, and lets it go on."""
-        self.send(ANSWER, thread, value or 0)
+        self.send(ANSWER, thread, self.memory.answer(thread, self.asked[thread].pop(), value or 0))
 
     def event(self):
         """Runs up to the next event. Returns ('done', thread, result) or ('ask', thread, name, arguments); how many arguments count only the kernel knows."""
         while True:
-            kind, thread, *values, name = MESSAGE.unpack(self.take(MESSAGE.size))
+            kind, thread, *values, name = self.message.unpack(self.take(self.message.size))
             if kind == READ:
                 self.send(ANSWER, thread, self.hardware.read(values[0], values[1]))
             elif kind == WRITE:
                 self.hardware.write(values[0], values[1], values[2])
                 self.send(ANSWER, thread, 0)
             elif kind == LOOK:
-                self.hardware.looked_at(values[0])
+                self.hardware.looked_at(self.memory.number(values[0]))
                 self.send(ANSWER, thread, 0)
             elif kind == DONE:
-                return 'done', thread, values[0]
+                return 'done', thread, self.memory.result(self.called[thread].pop(), values[0])
             else:
-                return 'ask', thread, name.rstrip(b'\0').decode(), values
+                name = name.rstrip(b'\0').decode()
+                self.asked.setdefault(thread, []).append(name)
+                return 'ask', thread, name, self.memory.told(thread, name, values)
 
     def read(self, address, size):
         """Reads memory, also the constants of the program."""
-        place = self.memory.place(address, size)
-        if place is not None:
-            return self.memory.bytes[place:place + size]
-        self.send(COPY, self.thread, address, size)
-        self.take(MESSAGE.size)
+        if self.memory.has(address, size):
+            return self.memory.read(address, size)
+        self.send(COPY, self.thread, self.memory.address(address), size)
+        self.take(self.message.size)
         return self.take(size)
 
     def watch(self, address, size, on):
         """Tells the chips of each look at a piece of memory from now on, or no longer."""
-        self.send(WATCH, self.thread, address, size, on)
+        self.send(WATCH, self.thread, self.memory.address(address), size, on)
 
     def close(self):
         self.process.stdin.close()

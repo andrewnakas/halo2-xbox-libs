@@ -5,7 +5,7 @@
 // Lets a stream wait for connections: up to `most` of them stay until the program accepts them. The socket must have a port. Returns 0.
 long stream_listen(dword handle, byte most)
 {
-	s_socket *socket = (s_socket *)handle;
+	s_socket *socket = FROM_SHORT_ADDRESS(s_socket, handle);
 	s_irql irql;
 	irql.raise();
 	socket->child_limit = most;
@@ -18,7 +18,7 @@ long stream_listen(dword handle, byte most)
 // `address` gets the other side. Returns the socket of the connection, or INVALID_SOCKET after an error, which WSAGetLastError tells.
 dword stream_accept(dword handle, s_socket_address *address)
 {
-	s_socket *socket = (s_socket *)handle;
+	s_socket *socket = FROM_SHORT_ADDRESS(s_socket, handle);
 	long status = g_network_stack->socket_wait(socket, k_event_child, socket->receive_timeout);
 	if (FAILED(status))
 	{
@@ -34,5 +34,5 @@ dword stream_accept(dword handle, s_socket_address *address)
 	address->port = child->remote_port;
 	address->address = child->remote_address.value;
 	irql.lower();
-	return (dword)child;
+	return SHORT_ADDRESS(child);
 }

@@ -221,7 +221,7 @@ def datagrams(t):
     """The two consoles find each other by ARP, and datagrams go both ways."""
     t.two()
     t.run(60)
-    t.expect('b', "'to myself' from port 5000", "'one' from port 5000", "'two' from port 5000", 'the largest one: 1364', '1364 bytes come back, equal: 1',
+    t.expect('b', "'to myself' from port 5000", 'so many come as they were sent: 32', "'one' from port 5000", "'two' from port 5000", 'the largest one: 1364', '1364 bytes come back, equal: 1',
              'one byte more: -1, error 10040', 'an empty one: 0', 'it comes back: 0', 'nothing received, error 10060')
 
 
@@ -647,7 +647,8 @@ for each in ('address', 'datagrams', 'router', 'long_stream', 'secure', 'secure_
 
 
 TESTS = Consoles('xnet', RUNS)
-# source file, a text in it, what stands there instead, and what that does
+# source file, a text in it, what stands there instead, and what that does. The last five only are faults where an address has 64 bits: they are built
+# for that processor. Some of them go through `size_t`, or the compiler would refuse them
 FAULTS = [
     ('channel_packets.cpp', 'channel->received_bits |= 1 << distance;', 'channel->received_bits |= 1;',
      'a packet of a channel that comes twice counts twice'),
@@ -660,4 +661,15 @@ FAULTS = [
      'only every third full packet of a stream is confirmed at once'),
     ('probe_results.cpp', 'target->received == set->wanted_count / 2', 'target->received == set->wanted_count / 3',
      'the first result of a measurement comes after a third of the answers, not half'),
+    ('socket_calls.cpp', 'return SHORT_ADDRESS(socket);', 'return (dword)(size_t)socket;', 'the handle of a socket is the lower half of its address', 'x86-64'),
+    ('chip.cpp', 'return FROM_SHORT_ADDRESS(byte, block->address - physical_offset);', 'return (byte *)(size_t)(block->address - physical_offset);',
+     'what the chip has for the address of a packet is taken for the address itself', 'x86-64'),
+    ('tcp_data.cpp', 'segment->start = k_received_header_size;', 'segment->start = 0x14;',
+     'the data of a stream is looked for behind a record as short as with 32 bits', 'x86-64'),
+    ('socket_calls.cpp', 'buffer.data = (byte *)data;\n\ts_send_request request;', 'buffer.data = (byte *)(size_t)(dword)(size_t)data;\n\ts_send_request request;',
+     'of the address of what a program sends only the lower half is kept', 'x86-64'),
+    ('socket_calls.cpp', 'request.data = (byte *)data;', 'request.data = FROM_SHORT_ADDRESS(byte, SHORT_ADDRESS(data));',
+     'the place where a program wants to receive, here on its stack, gets a number of 32 bits', 'x86-64'),
+    ('udp.cpp', 'heap_allocate(total + k_received_header_size, k_received_tag)', 'heap_allocate(total + 0x14, k_received_tag)',
+     'the memory for a kept datagram is as small as with 32 bits', 'x86-64'),
 ]

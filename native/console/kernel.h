@@ -8,8 +8,11 @@
 //   deferred_calls.cpp   the interrupt level, deferred calls, timers
 //   interrupts.cpp       what a chip calls when it wants to be heard
 //   memory.cpp           memory in blocks, and memory in whole pages, which a chip can read
+//   short_addresses.cpp  numbers of 32 bits for addresses of 64, which the chips want, and a program for its sockets
+//   far_memory_on_linux.cpp  with 64 bits, memory that lies far from the program
 //   without_system.cpp   what compilers ask of the C library, for the console around the original
-//   registers.cpp        notices when a library touches the registers of a chip (registers.h), with registers_on_linux.cpp or registers_on_windows.cpp
+//   registers.cpp        notices when a library touches the registers of a chip (registers.h), with registers_on_linux.cpp or registers_on_windows.cpp; on an
+//                        ARM registers_on_arm.cpp does
 //
 // A deferred call is a function that an interrupt or a timer leaves for a moment at which nothing more urgent runs; the sources of the libraries say
 // deferred procedure. The other made-up kernel is native/system: there the test is the kernel, because each call of it is compared. Of this folder it takes
@@ -28,6 +31,8 @@ void devices_work();                                   // its chips do what is d
 int64 devices_next_time();                             // when one of them has something to do by itself, k_no_time = never
 dword devices_interrupt();                             // a bit for each interrupt line on which a chip wants to be heard
 dword physical_address(const void *address);           // the number by which the chips know a place in the memory
+struct s_stretch { const byte *start; size_t size; dword first_number; };
+s_stretch memory_with_numbers();                       // its memory and its chips: with 64 bits no other place has a number of 32 bits, see short_addresses.cpp
 
 // ---- kernel.cpp
 
@@ -52,6 +57,18 @@ bool in_thread();                                      // false for a program th
 HANDLE kernel_make_event(EVENT_TYPE type);             // for CreateEvent of a program. Close it with ObfDereferenceObject
 dword kernel_count_signals(HANDLE event);              // how often it was set
 extern dword g_locks_held;                             // critical sections in which somebody is
+
+// ---- far_memory_on_linux.cpp
+
+// Makes a block of memory for a console, which begins at a page. With 64 bits each block lies thousands of gigabytes away from the others and from the
+// program with its variables. So an address that a library cuts to 32 bits, or counts from its own memory, leads nowhere, and a run finds it.
+#if __SIZEOF_POINTER__ == 8
+enum { _far_memory = 2, _far_stacks };                 // not from 0 on: the places in front of these belong to the system and to the address sanitizer
+byte *far_memory(dword number, dword size);            // number: one of these two
+#define CONSOLE_MEMORY(name, number, size) static byte *const name = far_memory(number, size)
+#else
+#define CONSOLE_MEMORY(name, number, size) static byte name[size] __attribute__((aligned(PAGE_SIZE)))
+#endif
 
 // ---- deferred_calls.cpp
 

@@ -1,7 +1,7 @@
-// Takes the orders of the test and gives the answers. Begin with `main`, which calls a function for each of the five orders. What the console has to tell
+// Takes the orders of the test and gives the answers. Begin with take_orders, which calls a function for each of the five orders. What the console has to tell
 // collects in g_outbox, and the test takes it after each order.
 //
-// On this computer the console is a program of its own: `main` reads the orders from the standard input and writes g_outbox to the standard output.
+// On this computer the console is a program of its own: take_orders reads the orders from the standard input and writes g_outbox to the standard output.
 // An order is a letter and what belongs to it; the numbers have the byte order of the processor:
 //   S  s_console_setup            switches the console on
 //   R  int64 time                 moves the clock on to this time, in units of 100 ns since the start
@@ -125,7 +125,7 @@ static void take(void *to, dword size)
 		exit(0);
 }
 
-int main()
+static void take_orders()
 {
 	for (;;)
 	{
@@ -160,4 +160,6 @@ int main()
 		answer();
 	}
 }
+
+int main() { take_orders(); }
 #endif

@@ -66,9 +66,10 @@ class SoundLibrary:
 
     def sound_create_stream(self, description, out):
         """Makes a stream, which plays as soon as it has a packet."""
-        flags, count, wave_format, callback, context, mixbins = self.console.side_words(description, 6)
+        flags, count, wave_format, callback, context, mixbins = self.memory.record_words(description, 's_stream_description', 6)
         if not self.table:
             self.table = self.console.place([self.console.side.callback(FIRST_METHOD + i) for i in range(len(STREAM_METHODS))])
+            self.memory.holds_address(self.table)
         stream = Stream(self.new_block(0x10, struct.pack('<4I', self.table, 0, 0, 0)), callback, context, count)
         stream.bins = self.bins_at(mixbins)
         self.streams[stream.record] = stream
@@ -76,7 +77,7 @@ class SoundLibrary:
         return 0
 
     def bins_at(self, mixbins):
-        count, entries = self.console.side_words(mixbins, 2)
+        count, entries = self.memory.record_words(mixbins, '_DSMIXBINS', 2)
         return {mixbin: struct.unpack('<i', struct.pack('<I', volume))[0]
                 for mixbin, volume in (self.console.side_words(entries + 8 * i, 2) for i in range(count))}
 
@@ -107,7 +108,7 @@ class SoundLibrary:
         elif name == 'get_status':
             self.memory.write(arguments[0], struct.pack('<I', TAKES_PACKETS * (len(stream.packets) < stream.places) | PLAYING * bool(stream.packets)))
         elif name == 'add_packet':
-            data, size, completed, status, context, _ = self.console.side_words(arguments[0], 6)
+            data, size, completed, status, context, _ = self.memory.record_words(arguments[0], 's_media_packet', 6)
             stream.packets.append((data, size, completed, status, context))
         return 0
 

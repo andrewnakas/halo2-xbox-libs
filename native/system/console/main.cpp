@@ -2,19 +2,18 @@
 //
 // A thread stops only where it asks the test something, so all of them wait in obey but one. The answer names the thread that goes on. A thread that has
 // not run yet begins when the test has it call a function.
-#include <link.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <sys/personality.h>
-#include <ucontext.h>
+#pragma push_macro("long")                     // this header needs the `long` of the compiler, for which port.h has another meaning with 64 bits
+#undef long
 #include <unistd.h>
+#pragma pop_macro("long")
 #include "console.h"
 #include "registers.h"
 #include "rounding.h"
 
 enum { k_most_own = 256 };                     // bytes of the variables of which each thread has its own
 
-static struct { ucontext_t context; bool begun; byte own[k_most_own]; } g_threads[k_most_threads];
+static struct { bool begun; byte own[k_most_own]; } g_threads[k_most_threads];
 static dword g_thread;                         // the one that runs. The last one is this program itself; it keeps the first values of `own`
 static s_message g_message;                    // the last one from the test
 
@@ -43,6 +42,41 @@ static void give(const void *data, dword size)
 	}
 }
 
+// The same for a part of the program that the test asks for. Of a text it asks for as much as one can be long, so this may read beyond the end, byte by byte:
+// the address sanitizer shall not take that for a fault of the library.
+__attribute__((no_sanitize("address"))) static void give_part(const volatile byte *from, dword size)
+{
+	while (size != 0)
+	{
+		byte part[256];
+		dword count = size < sizeof(part) ? size : sizeof(part);
+		for (dword i = 0; i < count; i++)
+			part[i] = from[i];
+		give(part, count);
+		from += count;
+		size -= count;
+	}
+}
+
+// Sends a message to the test, or takes the next one. Meanwhile the test may read and change the variables of the library.
+static void send(const s_message *message)
+{
+	variables_to_file();
+	give(message, sizeof(*message));
+}
+
+static void take_message()
+{
+	take(&g_message, sizeof(g_message));
+	variables_from_file();
+}
+
+void stop_with(const char *text, size_t number)
+{
+	fprintf(stderr, "%s %08zx\n", text, number);
+	_exit(2);
+}
+
 static const c_known_functions *g_known_functions;
 
 c_known_functions::c_known_functions(const s_function *functions, dword count) : functions(functions), count(count), next(g_known_functions)
@@ -50,47 +84,36 @@ c_known_functions::c_known_functions(const s_function *functions, dword count) :
 	g_known_functions = this;
 }
 
-// Returns the address of a function, or null if no list has its name.
-static void *find_function(const char *name)
+// Returns what the lists have with this name, or null.
+static const s_function *find_function(const char *name)
 {
 	for (const c_known_functions *list = g_known_functions; list != 0; list = list->next)
 		for (dword i = 0; i < list->count; i++)
 			if (strcmp(list->functions[i].name, name) == 0)
-				return list->functions[i].function;
+				return &list->functions[i];
 	return 0;
 }
 
-// Calls a function of the library. All arguments are dwords on the stack, and the caller takes them off: so it does no harm that a function gets more
-// than it has parameters. Without a name the last value is the address, which the library itself has told before.
-static dword call(const char *name, const dword *v)
+// Calls a function of the library with the values of a message. Without a name the last value is the address, which the library itself has told before; no
+// such function has a float among its parameters.
+static size_t call(const char *name, const size_t *v)
 {
-	typedef dword (*function)(dword, dword, dword, dword, dword, dword, dword, dword, dword, dword, dword, dword, dword, dword);
-	function found = (function)(*name != 0 ? find_function(name) : (void *)v[k_most_values - 1]);
+	typedef size_t (*t_function)(size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t, size_t);
+	if (*name == 0)
+		return ((t_function)v[k_most_values - 1])(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12]);
+	const s_function *found = find_function(name);
 	if (found == 0)
 	{
 		fprintf(stderr, "no KNOWN_FUNCTIONS has %s\n", name);
 		_exit(2);
 	}
-	return found(v[0], v[1], v[2], v[3], v[4], v[5], v[6], v[7], v[8], v[9], v[10], v[11], v[12], v[13]);
+	return found->caller(found->function, v);
 }
 
 static void run_thread();
 
-// The variables of which each thread has its own. For Linux this program is one thread, so there is one place for them, and they are moved in and out.
-static byte *g_own;
-static dword g_own_size;
-
-static int find_own(dl_phdr_info *info, size_t, void *)
-{
-	for (int i = 0; i < info->dlpi_phnum; i++)
-		if (info->dlpi_phdr[i].p_type == PT_TLS)
-		{
-			dword align = info->dlpi_phdr[i].p_align;
-			g_own_size = info->dlpi_phdr[i].p_memsz;
-			g_own = (byte *)__builtin_thread_pointer() - ((g_own_size + align - 1) & ~(align - 1));
-		}
-	return 1;
-}
+// The variables of which each thread has its own. For the system this program is one thread, so there is one place for them, and they are moved in and out.
+static s_own_variables g_own;
 
 // Goes on with another thread, if the last message is for another one. Comes back when a message is for this one again.
 static void change_thread()
@@ -99,22 +122,18 @@ static void change_thread()
 	if (from == to)
 		return;
 	g_thread = to;
-	memcpy(g_threads[from].own, g_own, g_own_size);
-	memcpy(g_own, g_threads[to].begun ? g_threads[to].own : g_threads[k_most_threads - 1].own, g_own_size);
+	memcpy(g_threads[from].own, g_own.address, g_own.size);
+	memcpy(g_own.address, g_threads[to].begun ? g_threads[to].own : g_threads[k_most_threads - 1].own, g_own.size);
 	if (!g_threads[to].begun)
 	{
 		g_threads[to].begun = true;
-		getcontext(&g_threads[to].context);
-		g_threads[to].context.uc_stack.ss_sp = (void *)(k_stacks_address + to * k_stack_size);
-		g_threads[to].context.uc_stack.ss_size = k_stack_size - k_thread_storage;
-		g_threads[to].context.uc_link = 0;
-		makecontext(&g_threads[to].context, run_thread, 0);
+		make_context(to, memory_at(k_stacks_address + to * k_stack_size), k_stack_size - k_thread_storage, run_thread);
 	}
-	swapcontext(&g_threads[from].context, &g_threads[to].context);
+	change_context(from, to);
 }
 
 // Carries out the message that the test has sent to this thread, and those that follow, until an answer comes, which is returned.
-static dword carry_out()
+static size_t carry_out()
 {
 	for (;;)
 	{
@@ -126,27 +145,28 @@ static dword carry_out()
 			message.values[0] = call(message.name, message.values);
 			message.kind = _message_done;
 			message.thread = g_thread;
-			give(&message, sizeof(message));
+			send(&message);
 		}
 		else if (g_message.kind == _message_copy)
 		{
-			const void *from = (const void *)g_message.values[0];
+			const byte *from = (const byte *)g_message.values[0];
 			dword size = g_message.values[1];
 			g_message.kind = _message_data;
-			give(&g_message, sizeof(g_message));
-			give(from, size);
+			g_message.values[2] = program_start();
+			send(&g_message);
+			give_part(from, size);
 		}
 		else if (g_message.kind == _message_watch)
 			watch_memory(g_message.values[0], g_message.values[1], g_message.values[2] != 0);
-		take(&g_message, sizeof(g_message));
+		take_message();
 		change_thread();
 	}
 }
 
 // Waits for messages and does what they say until this thread gets an answer, which is returned.
-static dword obey()
+static size_t obey()
 {
-	take(&g_message, sizeof(g_message));
+	take_message();
 	change_thread();
 	return carry_out();
 }
@@ -156,18 +176,17 @@ static void run_thread()
 {
 	round_as_the_console();
 	carry_out();
-	fprintf(stderr, "thread %u got an answer without a question\n", (unsigned)g_thread);
-	_exit(2);
+	stop_with("an answer without a question came to thread", g_thread);
 }
 
-dword ask_test(s_message *message)
+size_t ask_test(s_message *message)
 {
 	message->thread = g_thread;
-	give(message, sizeof(*message));
+	send(message);
 	return obey();
 }
 
-// The first argument is the number of the open file that holds the console's memory; for the others see map_memory.
+// The first argument is the path of the file that holds the console's memory; for the others see map_memory.
 int main(int count, char **arguments)
 {
 	if (count < 2)
@@ -175,20 +194,14 @@ int main(int count, char **arguments)
 		fprintf(stderr, "native/run_tests.py starts this program\n");
 		return 2;
 	}
-	// Linux puts its own things at addresses that change from run to run, now and then where the console has its memory. So this program starts
-	// itself once more without that
-	int old = personality(0xffffffff);
-	if (!(old & ADDR_NO_RANDOMIZE) && personality(old | ADDR_NO_RANDOMIZE) != -1)
-		execv("/proc/self/exe", arguments);
-	map_memory(atoi(arguments[1]), count - 2, arguments + 2);
+	free_addresses(arguments);
+	open_shared_memory(arguments[1]);
+	map_memory(count - 2, arguments + 2);
 	g_thread = k_most_threads - 1;             // the program's own; the threads of the console count from 0
 	g_threads[g_thread].begun = true;
-	dl_iterate_phdr(find_own, 0);
-	if (g_own_size > k_most_own)
-	{
-		fprintf(stderr, "the variables of a thread need %u bytes\n", (unsigned)g_own_size);
-		return 2;
-	}
+	g_own = own_variables();
+	if (g_own.size > k_most_own)
+		stop_with("the variables of a thread need more than k_most_own bytes:", g_own.size);
 	obey();
 	return 0;
 }

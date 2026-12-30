@@ -50,11 +50,11 @@ void start_network(byte flags)
 {
 	const word k_version = 0x202;      // 2.2 of Windows Sockets
 	s_parameters parameters = k_start_parameters;
-	byte version[0x190];               // room for all that WSAStartup says about itself
+	s_version version;
 	parameters.flags = flags;
 	long result = XNetStartup(&parameters);
 	if (result == 0)
-		result = WSAStartup(k_version, (s_version *)version);
+		result = WSAStartup(k_version, &version);
 	if (result != 0)
 		note("the network does not start: %d", result);
 	g_client.network_set_client(&g_client);
@@ -200,6 +200,25 @@ static void lease_ends()
 	stop_network();
 }
 
+// Sends to this console itself one datagram of each length from 1 to 32 bytes, and reads them only when all have come: so the library keeps them side by side.
+static void send_all_small_lengths(dword handle, dword port)
+{
+	char sent[] = "a datagram of up to 32 characters";
+	enum { k_longest = 32 };
+	s_socket_address to = place(k_address_loopback, port), from;
+	char read[k_longest];
+	dword equal = 0;
+
+	for (long length = 1; length <= k_longest; length++)
+		sendto(handle, sent, length, 0, &to, sizeof(to));
+	for (long length = 1; length <= k_longest; length++)
+	{
+		long size = sizeof(from);
+		equal += recvfrom(handle, read, sizeof(read), 0, &from, &size) == length && memcmp(read, sent, length) == 0;
+	}
+	note("of %u datagrams with 1 to %u bytes so many come as they were sent: %u", k_longest, k_longest, equal);
+}
+
 // datagrams: the first console sends back what it gets. The second one first sends to itself, then to the first one, then to a machine that
 // is not there.
 static void datagrams()
@@ -223,6 +242,7 @@ static void datagrams()
 	{
 		send_text(handle, "to myself", k_address_loopback, 5000);
 		receive_text(handle, &from);
+		send_all_small_lengths(handle, 5000);
 		send_text(handle, "one", other_place(), 5000);
 		send_text(handle, "two", other_place(), 5000);
 		receive_text(handle, &from);
@@ -738,7 +758,11 @@ static void ppp_offers()
 	network_get_state(&state);
 	note("%u offers", state.offer_count);
 	for (dword i = 0; i < state.offer_count; i++)
-		note("%s: %u services, '%s'", state.offers[i].name, state.offers[i].service_count, state.offers[i].services[0]);
+	{
+		const s_ppp_offer *offer = &state.offers[i];
+		const char *service = offer->services[0];
+		note("%s: %u services, '%s'", offer->name, offer->service_count, service);
+	}
 	stop_network();
 }
 

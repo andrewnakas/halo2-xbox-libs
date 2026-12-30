@@ -1,6 +1,8 @@
 // What src/xonlines refers to and nobody here has, for whoever uses it outside of the console: its variables as they are before the first signature file is
-// begun, and a function of the C library.
+// begun, and a function of the C library. One more it only looks at: g_network_stack, which the network library sets. A program without that library has such a
+// variable itself, and it stays 0.
 #include <stdarg.h>
+#include <stdio.h>
 #include "xapi_lib.h"
 #include "network_functions.h"
 
@@ -8,10 +10,8 @@ struct s_table { void **entries; dword count, capacity; };      // the same as i
 
 // ---- what begins empty
 
-c_stack *g_network_stack;                      // the network library sets it, if your program has that
-
 s_content_header g_signature_file_head;
-s_content_options g_signature_file_options;
+s_content_options g_signature_file_options;            // has to stand here: signature_file_write_section clears it with the head
 s_table g_signature_file_files, g_signature_file_signatures, g_signature_file_unnumbered;
 dword g_signature_file_given_count, g_signature_file_given_end;
 char g_signature_file_folder[k_path_size];
@@ -39,9 +39,7 @@ extern const byte g_signature_file_upper_case[256] =
 
 // ---- the path of a file is put together by the C library of your compiler; that of the console needs tables of the executable for it
 
-#undef sprintf
-#undef vsprintf
-extern "C" int vsprintf(char *text, const char *format, va_list arguments);
+#undef vsprintf                                         // native/libcmt/include/crt_names.h gives the name to the function of the console
 extern "C" int crt_sprintf(char *text, const char *format, ...)
 {
 	va_list arguments;

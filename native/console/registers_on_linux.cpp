@@ -1,18 +1,21 @@
 // The part of registers.cpp that is a matter of Linux: signals tell of an access to a closed page, and of the end of a single instruction. Begin with
 // begin_to_notice.
-#ifdef __i386__
-#include <signal.h>
-#include <sys/mman.h>
-#include <ucontext.h>
+#if defined(__i386__) || defined(__x86_64__)
+#include "linux_functions.h"
 #include "registers.h"
 
+#ifdef __i386__
+#define INSTRUCTION REG_EIP                            // the number of the register that says where the processor is
+#else
+#define INSTRUCTION REG_RIP
+#endif
 enum { k_trace_flag = 0x100, k_was_write = 2 };        // in the flags of the processor: it stops after each instruction; in its error code
 
 // An instruction is about to touch a closed page. Has the page opened, and the processor stop after this instruction.
 static void touched(int, siginfo_t *info, void *context)
 {
 	greg_t *registers = ((ucontext_t *)context)->uc_mcontext.gregs;
-	page_is_touched((dword)info->si_addr, (registers[REG_ERR] & k_was_write) != 0, (const byte *)registers[REG_EIP]);
+	page_is_touched((size_t)info->si_addr, (registers[REG_ERR] & k_was_write) != 0, (const byte *)registers[INSTRUCTION]);
 	registers[REG_EFL] |= k_trace_flag;
 }
 
@@ -45,10 +48,15 @@ void begin_to_notice()
 	sigaction(SIGTRAP, &action, 0);
 }
 
+#ifdef k_sanitizer_options
+extern "C" const char *__asan_default_options() { return k_sanitizer_options; }      // the address sanitizer asks for it when the program starts
+#endif
+
 bool reserve_registers(dword address, dword size)
 {
-	return mmap((void *)address, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | MAP_FIXED_NOREPLACE, -1, 0) == (void *)address;
+	void *place = (void *)(size_t)address;
+	return mmap(place, size, PROT_NONE, MAP_PRIVATE | MAP_ANONYMOUS | k_place_of_a_chip, -1, 0) == place;
 }
 
-void open_pages(dword address, dword size, bool open) { mprotect((void *)address, size, open ? PROT_READ | PROT_WRITE : PROT_NONE); }
+void open_pages(size_t address, dword size, bool open) { mprotect((void *)address, size, open ? PROT_READ | PROT_WRITE : PROT_NONE); }
 #endif

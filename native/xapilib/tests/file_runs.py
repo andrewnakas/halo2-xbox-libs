@@ -30,7 +30,9 @@ def files(g):
     g.wait(5000)
     write(g, file, b'later')
     times = [g.place(bytes(8)) for _ in range(3)]
-    g.expect('it has no times', g.call('GetFileTime', file, *times) == 1 and g.memory.read(times[2], 8) > g.memory.read(times[0], 8))
+    known = g.call('GetFileTime', file, *times)
+    made, _, written = (struct.unpack('<Q', g.memory.read(time, 8))[0] for time in times)
+    g.expect('it has no times', known == 1 and written >= made > 0)
     g.expect('it is not on the disk', g.call('FlushFileBuffers', file) == 1)
     g.expect('two may write to it', open_file(g, 'T:\\notes.txt') == INVALID and last_error(g) == IN_USE)
     g.expect('it cannot be closed', g.call('CloseHandle', file) == 1)

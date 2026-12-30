@@ -5,14 +5,15 @@
 
 // The memory: a pool, and pages for the lists of the chip. Both begin at a page, because the driver of the chip takes two blocks for a packet that crosses
 // into another page: so the same packets do in every build.
-enum { k_pool_size = 0x100000, k_pages_size = 0x10000 };
-static byte g_pool[k_pool_size] __attribute__((aligned(PAGE_SIZE))), g_pages[k_pages_size] __attribute__((aligned(PAGE_SIZE)));
+enum { k_pages_size = 0x10000, k_pool_size = 0x100000 };
+CONSOLE_MEMORY(g_memory, _far_memory, k_pages_size + k_pool_size);
 
-dword physical_address(const void *address) { return (dword)address; }     // the chip has the same addresses as the library
+dword physical_address(const void *address) { return SHORT_ADDRESS(address); }     // the chip has the same numbers as the library
+s_stretch memory_with_numbers() { return { g_memory, k_pages_size + k_pool_size, PAGE_SIZE }; }
 
 void devices_start(const s_console_setup *setup)
 {
-	const s_console_memory memory = { g_pages, sizeof(g_pages), g_pool, sizeof(g_pool) };
+	const s_console_memory memory = { g_memory, k_pages_size, g_memory + k_pages_size, k_pool_size };
 	kernel_start(&memory, setup->date, setup->first_tick);
 	if (!setup->chip)
 		g_processor.network_driver = cable_driver();
@@ -28,7 +29,7 @@ dword devices_interrupt() { return network_chip_interrupt(); }
 
 dword register_read(dword address, dword) { return network_chip_read(address); }
 void register_written(dword address, dword, dword value) { network_chip_written(address, value); }
-void memory_looked_at(dword) {}                   // this chip does not care
+void memory_looked_at(size_t) {}                  // this chip does not care
 
 // ---- the cable
 

@@ -1,16 +1,40 @@
 // The functions of the voice engine that the test can name: those of its public interface.
+#include "xhv_lib.h"
 #include "console.h"
+using XHVNamespace::CXHVEngine;
 
-#define EACH_FUNCTION(X) \
-	X(XHVEngineCreate) X(XHVEngine_Release) X(XHVEngine_DoWork) X(XHVEngine_EnableProcessingMode) X(XHVEngine_SetCallbackInterface) \
-	X(XHVEngine_RegisterLocalTalker) X(XHVEngine_UnregisterLocalTalker) X(XHVEngine_SetProcessingMode) X(XHVEngine_SetVoiceMask) \
-	X(XHVEngine_GetLocalTalkerStatus) X(XHVEngine_RegisterRemoteTalker) X(XHVEngine_UnregisterRemoteTalker) X(XHVEngine_GetRemoteTalkers) \
-	X(XHVEngine_SubmitIncomingVoicePacket) X(XHVEngine_IsTalking) X(XHVEngine_SetMixBinMapping) X(XHVEngine_SetPlaybackPriority) \
-	X(XHVEngine_SetMaxPlaybackStreamsCount) X(XHVEngine_VoiceMailRecord) X(XHVEngine_VoiceMailPlay) X(XHVEngine_VoiceMailStop)
+extern "C"
+{
+	HRESULT __stdcall XHVEngineCreate(_XHV_RUNTIME_PARAMS *params, CXHVEngine **out);
+	ULONG __stdcall XHVEngine_Release(CXHVEngine *engine);
+	HRESULT __stdcall XHVEngine_DoWork(CXHVEngine *engine);
+	HRESULT __stdcall XHVEngine_EnableProcessingMode(CXHVEngine *engine, void *mode);
+	HRESULT __stdcall XHVEngine_SetCallbackInterface(CXHVEngine *engine, ITitleXHV *title);
+	HRESULT __stdcall XHVEngine_RegisterLocalTalker(CXHVEngine *engine, DWORD port);
+	HRESULT __stdcall XHVEngine_UnregisterLocalTalker(CXHVEngine *engine, DWORD port);
+	HRESULT __stdcall XHVEngine_SetProcessingMode(CXHVEngine *engine, DWORD port, void *mode);
+	HRESULT __stdcall XHVEngine_SetVoiceMask(CXHVEngine *engine, DWORD port, const _XHV_VOICE_MASK *mask);
+	HRESULT __stdcall XHVEngine_GetLocalTalkerStatus(CXHVEngine *engine, DWORD port, _XHV_LOCAL_TALKER_STATUS *status);
+	HRESULT __stdcall XHVEngine_RegisterRemoteTalker(CXHVEngine *engine, _XUID xuid);
+	HRESULT __stdcall XHVEngine_UnregisterRemoteTalker(CXHVEngine *engine, _XUID xuid);
+	HRESULT __stdcall XHVEngine_GetRemoteTalkers(CXHVEngine *engine, DWORD *count, _XUID *xuids);
+	HRESULT __stdcall XHVEngine_SubmitIncomingVoicePacket(CXHVEngine *engine, _XUID xuid, void *data, DWORD size);
+	BOOL __stdcall XHVEngine_IsTalking(CXHVEngine *engine, _XUID xuid);
+	HRESULT __stdcall XHVEngine_SetMixBinMapping(CXHVEngine *engine, _XUID xuid, DWORD port, const _DSMIXBINS *mixbins);
+	HRESULT __stdcall XHVEngine_SetPlaybackPriority(CXHVEngine *engine, _XUID xuid, DWORD port, DWORD priority);
+	HRESULT __stdcall XHVEngine_SetMaxPlaybackStreamsCount(CXHVEngine *engine, DWORD count);
+	HRESULT __stdcall XHVEngine_VoiceMailRecord(CXHVEngine *engine, DWORD port, DWORD duration, DWORD size, byte *buffer);
+	HRESULT __stdcall XHVEngine_VoiceMailPlay(CXHVEngine *engine, DWORD port, DWORD size, const byte *data, BOOL speakers);
+	HRESULT __stdcall XHVEngine_VoiceMailStop(CXHVEngine *engine, DWORD port);
+}
 
-#define DECLARE(name) void name();
-extern "C" { EACH_FUNCTION(DECLARE) }
-
-#define ENTRY(name) FUNCTION(name),
-static const s_function k_functions[] = { EACH_FUNCTION(ENTRY) };
+static const s_function k_functions[] = {
+	FUNCTION(XHVEngineCreate), FUNCTION(XHVEngine_Release), FUNCTION(XHVEngine_DoWork), FUNCTION(XHVEngine_EnableProcessingMode),
+	FUNCTION(XHVEngine_SetCallbackInterface), FUNCTION(XHVEngine_RegisterLocalTalker), FUNCTION(XHVEngine_UnregisterLocalTalker),
+	FUNCTION(XHVEngine_SetProcessingMode), FUNCTION(XHVEngine_SetVoiceMask), FUNCTION(XHVEngine_GetLocalTalkerStatus),
+	FUNCTION(XHVEngine_RegisterRemoteTalker), FUNCTION(XHVEngine_UnregisterRemoteTalker), FUNCTION(XHVEngine_GetRemoteTalkers),
+	FUNCTION(XHVEngine_SubmitIncomingVoicePacket), FUNCTION(XHVEngine_IsTalking), FUNCTION(XHVEngine_SetMixBinMapping),
+	FUNCTION(XHVEngine_SetPlaybackPriority), FUNCTION(XHVEngine_SetMaxPlaybackStreamsCount), FUNCTION(XHVEngine_VoiceMailRecord),
+	FUNCTION(XHVEngine_VoiceMailPlay), FUNCTION(XHVEngine_VoiceMailStop),
+};
 KNOWN_FUNCTIONS(k_functions)

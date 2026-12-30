@@ -2,6 +2,9 @@
 // get the prefix crt_, which the C versions in in_c/libcmt have as well. And they use words of the old compiler's own headers: the constants and
 // records below, which Microsoft's documentation of its C library has made public.
 #pragma once
+#ifdef _WIN32
+#include "names_on_windows.h"
+#endif
 
 // ---- names
 

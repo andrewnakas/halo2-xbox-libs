@@ -6,8 +6,8 @@ import sys
 
 import build
 from headsets import Headset
-from runs import Game, Runs, runs_into
-from voice_console import FIRST_OF_TITLE, TITLE_METHODS, VoiceConsole
+from runs import Game, runs_into
+from voice_console import FIRST_OF_TITLE, TITLE_METHODS, VoiceConsole, VoiceRuns
 
 sys.path.append(os.path.join(build.HERE, 'xnet', 'tests'))
 from consoles import Run  # noqa: E402
@@ -66,6 +66,7 @@ class Player:
         out = g.place([0])
         g.expect('there is no engine', g.call('XHVEngineCreate', g.place([4, 4, 8, 0, effects, 0, 0, 0, 0]), out) == 0)
         self.engine = g.memory.read32(out)
+        g.memory.holds_address(table)
         self.call('SetCallbackInterface', g.place([table]))
 
     def call(self, name, *arguments):
@@ -327,7 +328,7 @@ def mail(g):
     player.end()
 
 
-TESTS = Runs('voice', RUNS, VoiceConsole)
+TESTS = VoiceRuns('voice', RUNS, VoiceConsole)
 TESTS.beside = 'xnet',                                 # native/run_tests.py builds this library, too
 # faults for native/run_tests.py --faults: a file, what stands there, what is put in its place, what that does
 FAULTS = [

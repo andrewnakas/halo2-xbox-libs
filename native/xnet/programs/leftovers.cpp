@@ -134,7 +134,7 @@ static void too_early()
 
 void leftovers()
 {
-	static dword memory[500];
+	static struct { s_capture ring; dword data[496]; } memory;
 	too_early();
 	if (first())
 	{
@@ -146,7 +146,7 @@ void leftovers()
 	}
 	else
 		start_at(ADDRESS(192, 0, 2, 2), ADDRESS(192, 0, 2, 254), ADDRESS(192, 0, 2, 53), 0);
-	s_capture *ring = begin_capture(memory, sizeof(memory));
+	s_capture *ring = begin_capture(&memory, sizeof(memory));
 	g_network_stack->capture = ring;
 	note("network_most_channel_data: %u", g_client.network_most_channel_data());
 	if (!first())
@@ -155,8 +155,8 @@ void leftovers()
 	Sleep(1000);
 	g_network_stack->capture = 0;
 	dword sum = 0;
-	for (dword i = sizeof(*ring) / sizeof(dword); i < sizeof(memory) / sizeof(dword); i++)
-		sum = sum * 31 + memory[i];
-	note("the ring: from %u to %u, %u free, sum %x", ring->first - (byte *)ring, ring->end - (byte *)ring, ring->free, sum);
+	for (dword part : memory.data)
+		sum = sum * 31 + part;
+	note("the ring: from %u to %u, %u free, sum %x", (dword)(ring->first - (byte *)memory.data), (dword)(ring->end - (byte *)memory.data), ring->free, sum);
 	stop_network();
 }

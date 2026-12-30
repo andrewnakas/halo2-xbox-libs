@@ -1,15 +1,11 @@
-// The memory of the console at its own addresses, on Linux and x86, and the registers of the chips, about which the test is asked. Begin with map_memory.
+// The memory of the console in its place, and the registers of the chips, about which the test is asked. Begin with map_memory.
 // How each access to a register is noticed stands in native/console/registers.cpp.
-#include <errno.h>
 #include <stdio.h>
-#include <stdlib.h>
-#include <sys/mman.h>
-#include <unistd.h>
 #include "console.h"
 #include "registers.h"
 
 // Tells the test of an access. Returns the answer.
-static dword tell(e_message kind, dword address, dword size = 0, dword value = 0)
+static size_t tell(e_message kind, size_t address, dword size = 0, dword value = 0)
 {
 	s_message message = { kind, 0, { address, size, value } };
 	return ask_test(&message);
@@ -17,90 +13,121 @@ static dword tell(e_message kind, dword address, dword size = 0, dword value = 0
 
 dword register_read(dword address, dword size) { return tell(_message_read, address, size); }
 void register_written(dword address, dword size, dword value) { tell(_message_write, address, size, value); }
-void memory_looked_at(dword address) { tell(_message_look, address); }
+void memory_looked_at(size_t address) { tell(_message_look, address); }
 
-static void stop_because_of(dword address)
+// Ends the program unless the memory at an address could be put there.
+static void stop_unless(bool good, size_t address)
 {
-	fprintf(stderr, "the memory at %08x is not free\n", (unsigned)address);
-	_exit(2);
+	if (!good)
+		stop_with("this memory is not free:", address);
 }
 
-// Puts memory at an address: a part of the file, or with file = -1 memory of its own. Ends the program if something else is there.
-static void map(dword address, dword size, int protection, int file, dword offset)
-{
-	int flags = MAP_FIXED_NOREPLACE | (file < 0 ? MAP_PRIVATE | MAP_ANONYMOUS : MAP_SHARED);
-	if (mmap((void *)address, size, protection, flags, file, offset) != (void *)address)
-		stop_because_of(address);
-}
+// ---- functions of the game that the library calls
 
-// Shares pages of this program with the test: writes what they hold to the file, and puts the file in their place. Where nothing is yet, as in the memory of a
-// chip or in a page with variables of the game alone, the file gives zeros.
-static void share(dword address, dword end, int file, dword offset)
-{
-	bool good = true;
-	for (dword page = address; page < end; page += k_page)
-		good = good && (pwrite(file, (void *)page, k_page, offset + page - address) == k_page || errno == EFAULT);
-	if (!good || mmap((void *)address, end - address, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_SHARED, file, offset) != (void *)address)
-	{
-		fprintf(stderr, "the memory at %08x cannot be shared\n", (unsigned)address);
-		_exit(2);
-	}
-}
-
+#if __SIZEOF_POINTER__ == 4
 // A function of the game is asked for by the library. `number` says which; the arguments are those of the library.
 extern "C" __attribute__((used)) dword callback_called(dword number, dword a, dword b, dword c, dword d, dword e)
 {
 	return ask("callback", number, a, b, c, d, e);
 }
 
-// Each entry at k_callback_address brings its number in eax and comes here. On the stack are the way back and the arguments. The 4 bytes more are there
-// because Linux wants the stack at a multiple of 16 bytes at each call.
-__asm__(".text\ncallback_entry:\n sub $4, %esp\n push 24(%esp)\n push 24(%esp)\n push 24(%esp)\n push 24(%esp)\n push 24(%esp)\n"
-	" push %eax\n call callback_called\n add $28, %esp\n ret\n");
-extern "C" void callback_entry();
+// Each entry at k_callback_address brings its number in a register that no caller uses for something else, and comes here, where it becomes the first argument.
+extern "C" void callback_entry() LINKED_AS(callback_entry);
+#ifdef __arm__
+// The number is in r12, the first four arguments are in r0 to r3, and the fifth is on the stack.
+__asm__(".text\n.arm\n" SYMBOL(callback_entry) ":\n push {r3, lr}\n ldr lr, [sp, #8]\n push {r3, lr}\n mov r3, r2\n mov r2, r1\n mov r1, r0\n mov r0, r12\n"
+	" bl " SYMBOL(callback_called) "\n add sp, sp, #12\n pop {pc}\n");
+
+static void write_entry(dword *entry, dword number)
+{
+	entry[0] = 0xe3a0c000 | number;                              // mov r12, number
+	entry[1] = 0xe51ff004;                                       // goes to the address that stands behind this instruction
+	entry[2] = (dword)callback_entry;
+}
+#else
+// The number is in eax; on the stack are the way back and the arguments. The 4 bytes more are there because Linux wants the stack at a multiple of 16 bytes at
+// each call.
+__asm__(".text\n" SYMBOL(callback_entry) ":\n sub $4, %esp\n push 24(%esp)\n push 24(%esp)\n push 24(%esp)\n push 24(%esp)\n push 24(%esp)\n"
+	" push %eax\n call " SYMBOL(callback_called) "\n add $28, %esp\n ret\n");
+
+static void write_entry(dword *place, dword number)
+{
+	byte *entry = (byte *)place;
+	entry[0] = 0xb8;                                             // mov eax, number
+	*(dword *)(entry + 1) = number;
+	entry[5] = 0xe9;                                             // jmp callback_entry
+	*(dword *)(entry + 6) = (dword)callback_entry - (dword)(entry + 10);
+}
+#endif
 
 // Writes the entries of the game's functions, k_callback_count of them.
 static void make_callbacks()
 {
-	map(k_callback_address, k_page, PROT_READ | PROT_WRITE | PROT_EXEC, -1, 0);
+	stop_unless(make_code_page((void *)k_callback_address), k_callback_address);
 	for (dword i = 0; i < k_callback_count; i++)
-	{
-		byte *entry = (byte *)k_callback_address + i * 16;
-		entry[0] = 0xb8;                                          // mov eax, i
-		*(dword *)(entry + 1) = i;
-		entry[5] = 0xe9;                                          // jmp callback_entry
-		*(dword *)(entry + 6) = (dword)callback_entry - (dword)(entry + 10);
-	}
+		write_entry((dword *)k_callback_address + i * 4, i);
+	__builtin___clear_cache((char *)k_callback_address, (char *)k_callback_address + k_callback_count * 16);
 }
 
-void map_memory(int file, int count, char **more)
+size_t program_start() { return 0; }
+#else
+// One function of this program for each function of the game: only passes on its number and the arguments.
+template <int number> size_t callback_entry(size_t a, size_t b, size_t c, size_t d, size_t e) { return ask("callback", number, a, b, c, d, e); }
+
+typedef size_t (*t_callback)(size_t, size_t, size_t, size_t, size_t);
+extern "C" { __attribute__((used)) t_callback g_callbacks[k_callback_count]; }     // for the test, which looks here for their addresses
+
+template <int... numbers> static void list_callbacks(s_places<numbers...>)
+{
+	const t_callback entries[] = { callback_entry<numbers>... };
+	memcpy(g_callbacks, entries, sizeof(entries));
+}
+
+static void make_callbacks() { list_callbacks(s_places_up_to<k_callback_count>::made()); }
+
+void *callback_at(dword which) { return (void *)g_callbacks[which]; }
+
+bool find_callback(const volatile void *function, dword *which)
+{
+	for (*which = 0; *which < k_callback_count; ++*which)
+		if ((const volatile void *)g_callbacks[*which] == function)
+			return true;
+	return false;
+}
+
+extern "C" byte __executable_start;               // the linker says where the program begins
+size_t program_start() { return (size_t)&__executable_start; }
+#endif
+
+void map_memory(int count, char **more)
 {
 	static const struct { dword address, size; } k_regions[] = { { k_physical_address, k_physical_size }, { k_heap_address, k_heap_size },
 		{ k_stacks_address, k_most_threads * k_stack_size }, { k_processor_address, k_processor_size }, { k_executable_address, k_executable_size } };
 	dword offset = 0;
 	for (const auto &region : k_regions)
 	{
-		map(region.address, region.size, PROT_READ | PROT_WRITE, file, offset);
-		offset += region.size;
+		stop_unless(share_memory(memory_at(region.address), region.size, offset), region.address);
+		offset += IN_THE_FILE(region.size);
 	}
-	notice_on_stack((void *)(k_stacks_address + k_stack_of_chips * k_stack_size), k_stack_size);
+	notice_on_stack(memory_at(k_stacks_address + k_stack_of_chips * k_stack_size), k_stack_size);
 	for (int i = 0; i < count; i++)
 	{
 		char kind[16];
 		unsigned address, end;
 		if (sscanf(more[i], "%15[a-z]:%x-%x", kind, &address, &end) != 3)
-			_exit(2);
+			stop_with("this argument has another form, number", i);
+		dword size = end - address;
 		if (strcmp(kind, "mirror") == 0)
-			map(address, end - address, PROT_READ | PROT_WRITE, file, 0);
+			stop_unless(share_memory(memory_at(address), size, 0), address);
 		else if (strcmp(kind, "registers") == 0)
-		{
-			if (!map_registers(address, end - address))
-				stop_because_of(address);
-		}
+			stop_unless(map_registers(address, size), address);
 		else
 		{
-			share(address, end, file, offset);
-			offset += end - address;
+			if (strcmp(kind, "variables") == 0)
+				share_variables((byte *)program_start() + address, size, offset);
+			else
+				stop_unless(share_memory(strcmp(kind, "records") == 0 ? memory_at(address) : (byte *)(size_t)address, size, offset), address);
+			offset += IN_THE_FILE(size);
 		}
 	}
 	make_callbacks();

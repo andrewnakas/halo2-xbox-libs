@@ -12,8 +12,9 @@ import sys
 import traceback
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build  # noqa: E402
 from console_memory import GAME, HEAP, NEAR, PHYSICAL  # noqa: E402
-from native_side import NativeSide, map_of  # noqa: E402
+from native_side import NativeSide, has_long_addresses, map_of  # noqa: E402
 from beside import VARIABLES  # noqa: E402  (native/tests/beside.py)
 from entries import Places, first_difference, words_of  # noqa: E402  (native/tests/entries.py)
 from system_kernel import BYTE, IN_CX_AND_DX, MILLISECOND, PAGE, START, TEXT, SystemKernel, Trouble  # noqa: E402
@@ -72,14 +73,15 @@ class Console:
     values_of_the_game = False                         # the library calculates with values that the game has, see NativeSide
     quiet = ()                                         # functions of the kernel that only one side calls: they are not written down
 
-    def __init__(self, program, reference, **setup):
-        """program: of a build, or None for the original; then reference is the program of a build that says which variables are to be compared."""
-        self.log, self.setup, self.is_original = [], setup, not program
+    def __init__(self, command, reference, **setup):
+        """command: the program of a build, and in front of it what runs it, or None for the original. reference: the program of a build for Linux, which says
+        which variables are to be compared."""
+        self.log, self.setup, self.is_original = [], setup, not command
         self.functions, self.marks = self.kernel.names_and_counts(), self.kernel.marks()
         names = sorted(self.functions)
         self.hardware = self.hardware(self)
-        if program:
-            self.side = NativeSide(program, self.hardware, tuple(names), self.values_of_the_game)
+        if command:
+            self.side = NativeSide(command, reference, self.hardware, tuple(names), self.values_of_the_game, self.records_for)
         else:
             from emulated_side import EmulatedSide
             self.side = EmulatedSide(self.hardware, names, self, map_of(reference, tuple(names))[0])
@@ -94,6 +96,11 @@ class Console:
 
     def prepare(self):
         """What a library needs before it is called for the first time."""
+
+    def records_for(self, name, values):
+        """The records for which the library may ask memory with this call, if they are longer with addresses of 64 bits: their names, with [] behind one that
+        comes in rows, and .. behind one that has something else after it, with room between. The first value is the size in bytes. See WholeAddresses."""
+        return ()
 
     # ---- for emulated_side.py: where a function finds its arguments
 
@@ -239,6 +246,7 @@ class Console:
             data = struct.pack(f'<{len(data)}I', *map(dword, data))
         address = (self.placed + align - 1) // align * align
         self.placed = address + max(len(data), 1)
+        self.side.memory.claim(address, len(data))
         self.side.memory.write(address, data)
         return address
 
@@ -259,9 +267,8 @@ class Console:
         """Writes down which bytes have changed there."""
         memory = self.side.memory
         for first, end in self.compared():
-            shift = memory.place(first) - first
             for start in range(first, end, AT_ONCE):
-                now = memory.bytes[start + shift:min(start + AT_ONCE, end) + shift]
+                now = memory.view(start, min(start + AT_ONCE, end))
                 before, old = self.seen.get(start, (b'', b''))
                 if before == now:
                     continue
@@ -358,10 +365,10 @@ def runs_into(found, begin=None):
     return run
 
 
-def one_run(library, name, program, reference):
+def one_run(library, name, command, reference):
     """Plays a run, in one of several processes. Returns the same as Runs.play, but the list packed: equal lists give equal bytes, and most are never
     unpacked."""
-    failed, log = importlib.import_module('test_' + library).TESTS.play(name, program, reference)
+    failed, log = importlib.import_module('test_' + library).TESTS.play(name, command, reference)
     return failed, len(log), marshal.dumps(log, 2)
 
 
@@ -379,11 +386,10 @@ class Runs:
     def prepare(self):
         """Builds what the original needs around it, before several processes ask for it."""
 
-    def play(self, name, program, reference):
-        """Plays a run with the program of a build, or if that is None with the original, see Console. Returns what has failed, or an empty text, and the
-        list."""
+    def play(self, name, command, reference):
+        """Plays a run with a build, or if `command` is None with the original, see Console. Returns what has failed, or an empty text, and the list."""
         function = self.runs[name]
-        game = self.game(name, lambda **setup: self.console(program, reference, **setup), **function.setup)
+        game = self.game(name, lambda **setup: self.console(command, reference, **setup), **function.setup)
         try:
             function(game)
             game.end()
@@ -404,14 +410,15 @@ class Runs:
         return first_difference(ours, theirs, self.words_of), ''
 
     def run(self, pool, parts, programs, has_original=True):
-        """Runs these runs with each build and with the original. programs: the name of a build -> (its program, an empty list: nothing has to
-        run it). Yields for each run its name, how many entries it has, and a dictionary: the kind -> (whether it is good, what is to say)."""
-        kinds = {name: program for name, (program, _) in programs.items()}
-        reference = next(iter(kinds.values()))
+        """Runs these runs with each build and with the original. programs: the name of a build -> (its program, the command in front of it or an empty list).
+        Yields for each run its name, how many entries it has, and a dictionary: the kind -> (whether it is good, what is to say)."""
+        kinds = {name: [*runner, program] for name, (program, runner) in programs.items()}
+        reference = next((program for program, _ in programs.values() if not program.endswith('.exe') and not has_long_addresses(program)),
+                         None) or build.build(self.library)
         if has_original:
             self.prepare()
             kinds['original'] = None
-        waiting = {name: {kind: pool.submit(one_run, self.library, name, program, reference) for kind, program in kinds.items()} for name in parts}
+        waiting = {name: {kind: pool.submit(one_run, self.library, name, command, reference) for kind, command in kinds.items()} for name in parts}
         for name, by_kind in waiting.items():
             found = {kind: result.result() for kind, result in by_kind.items()}
             right, results = list(kinds)[-1], {}
@@ -424,7 +431,7 @@ class Runs:
 
     def show(self, name, program):
         """Prints one run in words. Returns whether it is good."""
-        failed, log = self.play(name, program, program)
+        failed, log = self.play(name, [program], program)
         print('\n'.join(line for entry in log for line in self.words_of(entry)))
         print(failed or 'good')
         return not failed

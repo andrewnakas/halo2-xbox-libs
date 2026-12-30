@@ -19,3 +19,6 @@
 	if (g_heap_use_prefetch) \
 		for (; size > 0; size -= k_cache_line, address = (byte *)address + k_cache_line) \
 			__builtin_prefetch(address);
+//== #define LINK_OFFSET
+// The offset comes from the compiler, and no address is put into 32 bits for it.
+#define LINK_OFFSET(link) ((long)__builtin_offsetof(c_page, link))

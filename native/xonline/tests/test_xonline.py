@@ -39,4 +39,6 @@ FAULTS = [
     ('lzx.cpp', 'if (address < unpacker->translated_size)', 'if (address <= unpacker->translated_size)',
      'a number behind the byte of a call counts as one though it is too large'),
     ('lzx_start.cpp', '} while (covered < size);', '} while (covered <= size);', 'the unpacker counts on more kinds of distances than the packer'),
+    ('lzx.cpp', 'memcpy((byte *)((size_t)end - k_call_tail)', 'memcpy((byte *)(size_t)(dword)((size_t)end - k_call_tail)',
+     'of the address of the last bytes of a block only the lower half is kept', 'x86-64'),
 ]

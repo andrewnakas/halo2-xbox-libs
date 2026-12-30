@@ -58,4 +58,6 @@ FAULTS = [
     ('behavior_masks.cpp', 'g_actor_behavior_rally_group.mask = g_actor_behavior_rally_mask;',
      'g_actor_behavior_rally_group.mask = g_actor_behavior_cover_mask;',
      'an actor has the states of another group'),
+    ('game_tables.cpp', '[_headset_chat] = g_chat_mode;', '[_headset_chat] = (void *)(size_t)(dword)(size_t)g_chat_mode;',
+     'the table keeps the lower half of an address', 'x86-64'),
 ]

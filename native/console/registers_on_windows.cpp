@@ -43,7 +43,7 @@ bool reserve_registers(dword address, dword size)
 	return VirtualAlloc((void *)address, size, MEM_RESERVE | MEM_COMMIT, PAGE_NOACCESS) == (void *)address;
 }
 
-void open_pages(dword address, dword size, bool open)
+void open_pages(size_t address, dword size, bool open)
 {
 	DWORD before;
 	VirtualProtect((void *)address, size, open ? PAGE_READWRITE : PAGE_NOACCESS, &before);

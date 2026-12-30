@@ -2,10 +2,11 @@
 // native/voice/tests/made_up_codecs.py.
 #include "console.h"
 
-// All arguments are dwords on the stack, so it does no harm to take more than there are. One function has 15; the last one does not fit into the message,
-// and the test does not need it.
+// Each argument is as long as an address, so it does no harm to take more than there are. With 32 bits a time is two of them, and one function has 15; the last
+// one does not fit into the message, and the test does not need it.
 #define ASK(name) \
-	extern "C" dword name(dword a, dword b, dword c, dword d, dword e, dword f, dword g, dword h, dword i, dword j, dword k, dword l, dword m, dword n) \
+	extern "C" size_t name(size_t a, size_t b, size_t c, size_t d, size_t e, size_t f, size_t g, size_t h, size_t i, size_t j, size_t k, size_t l, size_t m, \
+		size_t n) \
 	{ \
 		return ask(#name, a, b, c, d, e, f, g, h, i, j, k, l, m, n); \
 	}

@@ -64,6 +64,8 @@ class SystemKernel:
     different, the words in the parentheses of its @run; the classes that go on with this one say which there are."""
     Blocked = Blocked()
     also = ()                                          # methods with small letters that stand for functions, too
+    # the names of two records of a driver for disks: what it reads of a request, and what it keeps behind each of its device objects
+    stack_record, extension_record = '_IO_STACK_LOCATION', None
     caller_takes_off = ()                              # functions with the convention of C: who calls them takes the arguments off the stack again
 
     def __init__(self, console, tell, **setup):
@@ -122,6 +124,7 @@ class SystemKernel:
             if between:
                 return 0
             raise Trouble(f'the memory of the console is full, {size} bytes more were wanted')
+        self.memory.claim(place, size)
         self.memory.write(place, bytes([FREE]) * size if data is None else data)
         self.blocks[place] = size
         self.highest[where] = max(self.highest[where], place + size)

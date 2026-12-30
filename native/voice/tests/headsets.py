@@ -50,6 +50,7 @@ class Headsets:
             return NOT_CONNECTED
         if not self.methods_of_half:
             self.methods_of_half = self.console.place([self.console.side.callback(FIRST_OF_HALF + i) for i in range(len(METHODS))])
+            self.memory.holds_address(self.methods_of_half)
         half = self.new_block(0x10, struct.pack('<4I', self.methods_of_half, 0, 0, 0))
         self.halves[half] = Half(self.headsets[port], kind == MICROPHONE, callback, context)
         self.memory.write(out, struct.pack('<I', half))
@@ -62,7 +63,7 @@ class Headsets:
             del self.halves[this]
             self.free(this)
         elif name == 'add_packet':                     # what a headphone gets, and what a microphone fills
-            data, size, _, _, context, _ = self.console.side_words(arguments[self.halves[this].is_microphone], 6)
+            data, size, _, _, context, _ = self.memory.record_words(arguments[self.halves[this].is_microphone], 's_media_packet', 6)
             self.halves[this].packets.append((data, size, context))
         return 0
 

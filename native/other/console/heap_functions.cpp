@@ -24,6 +24,6 @@
 #define DECLARE(name, symbol) void method_##name() __asm__(symbol);
 extern "C" { EACH_METHOD(DECLARE) }
 
-#define ENTRY(name, symbol) { #name, (void *)method_##name },
+#define ENTRY(name, symbol) FUNCTION_CALLED(#name, method_##name),
 static const s_function k_functions[] = { EACH_METHOD(ENTRY) };
 KNOWN_FUNCTIONS(k_functions)

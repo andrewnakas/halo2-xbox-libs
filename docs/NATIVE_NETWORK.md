@@ -18,8 +18,7 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
 | --- | --- |
 | [console/](../native/xnet/console) | The driver, and what else the library asks of the console besides the kernel, which is in [native/console](../native/console). [console.h](../native/xnet/console/console.h) lists the files. |
 | [programs/](../native/xnet/programs) | The programs that use the network as a game does. Begin with [programs.cpp](../native/xnet/programs/programs.cpp). |
-| [include/](../native/xnet/include) | A pointer to a method with 4 bytes, and the parameters with which the programs start the network |
-| [variables.cpp](../native/xnet/variables.cpp) | The variables that `src/xnet` only declares |
+| [include/](../native/xnet/include) | A pointer to a method that is as long as an address, the parameters with which the programs start the network, and the list of records that are longer with 64 bits |
 | [rest.cpp](../native/xnet/rest.cpp) | Three functions that the original only finds by their addresses |
 | [tests/](../native/xnet/tests) | The cable, the servers, and the runs, in Python: [world.py](../native/xnet/tests/world.py), [machines.py](../native/xnet/tests/machines.py), [test_xnet.py](../native/xnet/tests/test_xnet.py) |
 
@@ -27,18 +26,26 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
 
 ### What no option helps with
 
-- **A pointer to a method has 8 bytes** in gcc and clang, and 4 in the original. `s_packet` has just enough room for a timer with one of 4 bytes,
-  and `k_packet_header_size` ends right behind another. [method_pointers.h](../native/xnet/include/method_pointers.h) has a type of 4 bytes that is
-  called in the same way, and `build.py` puts it in the place of each such pointer.
+- **A pointer to a method is two addresses long** in gcc and clang, and one in the original; its records have no more room.
+  [method_pointers.h](../native/xnet/include/method_pointers.h) has a type of one address that is called in the same way, and `build.py` puts it in the
+  place of each such pointer.
 - **The names of the sockets are taken.** The library defines `socket`, `send`, `recv`, `select`, `bind`, `connect` and `shutdown`, and so does
   your system. If one program is to have both, rename those of the library.
 - **Numbers written `5i64`** are `5LL` elsewhere. `build.py` changes them.
 - **An enum with the constant `0x80000000`** has a sign for the old compiler, and none for those of today. Nothing in the network library
   depends on that; `-Wsign-compare` shows a place where a new line would.
-- **Records in packets lie at odd addresses.** An x86 does not mind. For a processor that does, these places need `memcpy` or packed records;
+- **Records in packets lie at odd addresses.** An x86 does not mind. For an ARM clang takes care of it with
+  `-fmax-type-align=1`; with another compiler these places need `memcpy` or packed records, and
   `python native/run_tests.py xnet --option=-fsanitize=undefined` names them while the runs go.
 - **One line reads two bytes too many**: `(word)(dword &)port` in [channel_messages.cpp](../src/xnet/channel_messages.cpp) is so for the bytes
   of the original ([STEERED.md](STEERED.md)). Write `port`. With that change the address sanitizer of gcc finds nothing in any run.
+
+### With 64 bits
+
+A program can have its data and its stack anywhere: the records that it shares with the library, such as `s_buffer`, have whole addresses. Two places keep
+32 bits for one: the handle of a socket, and the blocks of the chip. A port for such a processor gives two functions, `short_address` and
+`from_short_address`, which turn an address into such a number and back. [short_addresses.cpp](../native/console/short_addresses.cpp) has them in ten lines.
+[NATIVE_64_BITS.md](NATIVE_64_BITS.md#one-idea) says what they count on: the memory that the library takes from the kernel lies in one stretch.
 
 ### Parameters
 
@@ -303,7 +310,9 @@ If the cable stays out (`cable_stays_out`), `send` fails after 16 seconds, when 
 
 ## What the comparison shows
 
-Each run happens four times: both consoles built with clang, both with gcc, both with the original, and one with the original against one with clang.
+Each run happens with the original on both consoles, with each build on both, and with the original on one and a build on the other: that of clang for x86
+with 32 bits, and those for x86 and ARM with 64. The builds are those of clang and gcc for x86 with 32 bits, and of clang for x86 with 64, for ARM with 32
+and with 64, and for Windows. All packets, results and times are equal, also those of the ten runs with the chip.
 In the emulator the network library is the one of the executable. Under it is the same kernel, built from the same files. So a difference is a fault of
 a C version, a fault of a source that its bytes have hidden, or a missing compiler option. What our kernel does wrong can be the same on both sides; so
 each run also looks at the results themselves, and `kernel_ciphers` at the ciphers.
@@ -313,6 +322,5 @@ The runs go through 433 of the 444 functions of `src/xnet` (`python native/run_t
 - the challenge of the logon server that brings code of its own along (`run_server_code`), and the console being switched off
   (`c_stack::system_shuts_down`);
 - memory that runs out, and damaged messages: the runs lose, delay, double and reorder packets, but change none;
-- a processor with 64 bits. The sources keep addresses in numbers of 32 bits, and a socket's handle is an address; that takes more than options;
-- a processor other than x86. Of the console here only `switch_stack` in `threads.cpp` and `registers.cpp` with its files for the systems need an x86;
+- a real ARM: these programs ran in the emulator qemu;
 - a real network, and a real console on the other side.
