@@ -194,7 +194,7 @@ The second line watches the memory here, too. Its last two options leave out the
 of the [network](../native/xnet/tests/test_xnet.py), of the [unpacker of downloads](../native/xonline/tests/test_xonline.py), of the [USB
 library](../native/xpp/tests/test_xpp.py), of the [voice engine](../native/voice/tests/test_voice.py), of the [base library and the
 heaps](../native/pc/tests/test_pc_runs.py), and of the [constants](../native/initializers/tests/test_initializers.py). Each has to be found by a run. Plant
-one at each kind of place that your library has: what is not found shows what the runs leave out. Three more have `x86-64-windows` there, such as an address
+one at each kind of place that your library has: what is not found shows what the runs leave out. Others have `x86-64-windows` there, such as an address
 that is kept in a `long`. On Linux the `long` of the system has room for it, on Windows not: so such a fault can only stand in a file for Windows.
 
 ```
@@ -210,10 +210,13 @@ python native/run_tests.py --faults xnet xonline xpp voice pc_runs initializers
 - **A distance in place of an address.** A test that only looks at how far two addresses lie apart finds no fault in either.
 - **An address that is right by chance.** While the data of the program lay beside the memory of the library, a short address served for both. And half an
   address is a whole one if the other half was there before: a run has to clear the room for an answer. A console must not help either. Ours stops when it is
-  asked for a page outside of its memory, and takes no number for an address, even if it is the right number.
+  asked for a page outside of its memory, and takes no number for an address, even if it is the right number. On Windows the stack of a program may lie below 4
+  gigabytes, where a cut address of it is a whole one: so all programs there see to it that none does
+  ([program_on_windows.c](../native/tests/program_on_windows.c)).
 - **A page with more than one thing in it.** On Windows the console that compares each step cannot share the variables of a library with the test. It copies
   them, page by page, and closes a page that is watched. With 64 bits the linker puts variables of the console into the same pages. So what the console notes
-  about closed pages has a page of its own, and all else that it sets has to be in the copy before the test sends the next message
+  about closed pages has a page of its own, and all else that it sets has to be in the copy before the test sends the next message. That message is stored
+  only when the pages have come back, and it lies in one of them on purpose: so the first run fails if somebody turns this round
   ([main.cpp](../native/system/console/main.cpp)).
 - **The registers of a chip.** The library reaches them at a fixed address. On an x86 the console lets the processor do the instruction and stops it
   afterward ([registers.cpp](../native/console/registers.cpp)); on an ARM it does the instruction itself, and for watched memory puts a breakpoint behind it

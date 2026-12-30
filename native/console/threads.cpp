@@ -117,7 +117,7 @@ __asm__(
 	"	pop {r4-r11, pc}\n");
 #endif
 
-// Above the place where the first function would go back to it needs four words on its own stack: on Windows with 64 bits a function may write there.
+// On Windows with 64 bits a function may write into the four words above the place where it goes back to: so a new stack has to have these, too.
 CHECK_LAYOUT(sizeof(void *) == 4 || k_first_words - k_start_word - 1 >= 1 + 4);
 
 // Where a new thread begins: runs its function, and gives its place back.

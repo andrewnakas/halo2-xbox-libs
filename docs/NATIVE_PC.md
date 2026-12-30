@@ -256,7 +256,7 @@ The processor is an x86 or an ARM, with 32 or 64 bits. Another one has to put th
 python native/run_tests.py pc                    # the example, and
 python native/run_tests.py pc_steps              # the kernel beside the made-up one: ten seconds each
 python native/run_tests.py pc_runs               # each processor beside the x86 with 32 bits: some seconds
-python native/run_tests.py --faults pc pc_steps pc_runs         # 44 planted faults, and what finds each: two minutes
+python native/run_tests.py --faults pc pc_steps pc_runs         # 45 planted faults, and what finds each: two minutes
 python native/run_tests.py pc pc_runs --on x86-64-windows       # both under Wine
 python native/run_tests.py pc pc_steps --on x86-32-windows
 ```

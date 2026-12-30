@@ -605,6 +605,10 @@ def build(library, processor='x86-32', compiler='clang', options=(), fault=None,
         make([shutil.which('llvm-ar') or 'ar', 'rcs', archive, *objects], archive, os.path.basename(archive))
     # the program
     at = scripts_for_the_linker(library, processor, archives, top, lambda: build(library, 'x86-32', compiler, options, pool=pool, own_files=own_files))
+    if system_of(processor) == 'windows' and has_64_bits(processor):
+        at.append('-Wl,--wrap=main')                                     # see native/tests/program_on_windows.c
+        # in a copy with a fault Windows puts what it can below 4 gigabytes: there an address that was cut works by chance, unless the program sees to it
+        at += ['-Wl,--disable-high-entropy-va'] if fault else []
     linked = [word for part, archive in archives.items()
               for word in (['-Wl,--whole-archive', archive, '-Wl,--no-whole-archive'] if LIBRARIES[part].whole else [archive])]
     linked = ['-Wl,--start-group', *linked, '-Wl,--end-group']          # the kernel of native/pc calls the libraries, and they call it

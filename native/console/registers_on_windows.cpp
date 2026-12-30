@@ -2,6 +2,7 @@
 // instruction. Begin with begin_to_notice.
 //
 // The handler runs on the stack of whoever has touched the page, and may touch registers again. k_thread_stack in threads.cpp has room for that.
+#include "program_on_windows.h"
 #include "registers.h"
 #include "windows_functions.h"
 
@@ -51,6 +52,7 @@ bool take_pages(size_t address, dword size)
 	void *block = (void *)(address & ~(size_t)(k_block - 1)), *place = (void *)address;
 	MEMORY_BASIC_INFORMATION found;
 
+	free_low_addresses();
 	VirtualAlloc(block, (address + size - (size_t)block + k_block - 1) & ~(size_t)(k_block - 1), MEM_RESERVE, PAGE_NOACCESS);
 	return VirtualQuery(place, &found, sizeof(found)) != 0 && found.State == MEM_RESERVE && found.AllocationBase == block
 		&& VirtualAlloc(place, size, MEM_COMMIT, PAGE_NOACCESS) == place;

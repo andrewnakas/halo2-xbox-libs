@@ -101,4 +101,7 @@ FAULTS = [
      'the list of the descriptors that are done has physical addresses, where the library looks for its own', 'x86-64'),
     ('ohci_start.cpp', 'memory += k_shared_bytes;', 'memory += k_shared_bytes + 16;',
      'the descriptors for sound lie where the chip does not find them', 'x86-64'),
+    # in the console that compares each step
+    ('system/console/main.cpp', '\tvariables_from_file();\n\tg_message = message;', '\tg_message = message;\n\tvariables_from_file();',
+     'a message is stored before the variables have come back, and lost with that', 'x86-64-windows'),
 ]

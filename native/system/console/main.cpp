@@ -70,7 +70,7 @@ static void take_message()
 	s_message message;
 	take(&message, sizeof(message));
 	variables_from_file();
-	g_message = message;                       // only now: with 64 bits it can lie in a page with variables of the library, and these come back as they were
+	g_message = message;                       // only now: its page is among those that have just come back, and holds what it held before
 }
 
 void stop_with(const char *text, size_t number)

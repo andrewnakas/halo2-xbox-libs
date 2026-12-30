@@ -159,7 +159,7 @@ class UsbRuns(Runs):
     sizes = SIZES
 
     def compare(self, ours, theirs):
-        if WITH_64_BITS in (ours[0], theirs[0]):
+        if WITH_64_BITS in ours[:1] + theirs[:1]:      # a list is empty if the program has ended before the run began
             ours, theirs = (list(as_seen_from_outside(log, self.sizes)) for log in (ours, theirs))
         return super().compare(ours, theirs)
 

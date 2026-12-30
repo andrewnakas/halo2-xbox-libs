@@ -71,4 +71,7 @@ FAULTS = [
     ('pc/system_on_windows.cpp', 'return VirtualAlloc(address, size, MEM_COMMIT',
      'return VirtualAlloc((void *)(size_t)(unsigned long)(size_t)address, size, MEM_COMMIT',
      'the address of memory that is to be used is kept in a `long`', 'x86-64-windows'),
+    ('xapilib/file_io.cpp', 'status = NtWriteFile(file, 0, 0, 0, &io, (void *)buffer, size, 0);',
+     'status = NtWriteFile(file, 0, 0, 0, (PIO_STATUS_BLOCK)(size_t)(dword)(size_t)&io, (void *)buffer, size, 0);',
+     'the address of a record on the stack is cut to 32 bits', 'x86-64-windows'),
 ]

@@ -39,7 +39,7 @@ Everything is equal. [NATIVE.md](NATIVE.md) says on which processors each librar
 | [xonline](../native/xonline/tests/test_xonline.py) | the unpacking of downloads | 48 files | | 21 of 21 |
 | [libcmt](../native/libcmt/tests/test_libcmt.py) | strings, sorting, `MulDiv` | 1,310 cases | | 21 of 26 |
 
-`python native/run_tests.py --faults` puts small faults into copies of the libraries, three to twelve into each of these, and each is found.
+`python native/run_tests.py --faults` puts small faults into copies of the libraries, three to thirteen into each of these, and each is found.
 
 **No value of the executable is here.** The variables that a library needs stand in its `variables.cpp`: most begin empty, some are numbers of public
 standards, such as those of UTF-8 and the classes of USB, some are lists of the functions in `src/`, and some are a choice of ours, such as how much a heap

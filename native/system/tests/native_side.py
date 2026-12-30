@@ -83,8 +83,10 @@ def map_of_whole(program, reference, kernel, more=()):
         if name.startswith('vtable for ') and name[11:] in tables:
             functions[tables[name[11:]]] = address + 16, name            # as in read_map, but the two in front are longer
     variables['g_kernel_data'] = *PROCESSOR, here['g_kernel_data'][0]      # of the kernel, see kernel.cpp
-    pages = pages_of({name: (at, max(here[name][1], types[kinds[name]][2] if name in kinds else size)) for name, (_, size, at) in variables.items()})
-    return variables, functions, pages, here['g_callbacks'][0]
+    places = [(at, max(here[name][1], types[kinds[name]][2] if name in kinds else size)) for name, (_, size, at) in variables.items()]
+    # g_message of main.cpp is no variable of the library, but could lie in a page with one. Its page is always among these: so a run fails if the program stores
+    # a message before the pages have come back
+    return variables, functions, pages_of([*places, here['g_message'][:2]]), here['g_callbacks'][0]
 
 
 @functools.lru_cache
@@ -116,8 +118,8 @@ def initial_bytes(address, size):
 
 
 def pages_of(variables):
-    """The pages in which variables lie, as (address, size) of pieces without a gap."""
-    pages = sorted({page for address, size in variables.values() for page in range(address >> 12, (address + max(size, 1) - 1 >> 12) + 1)})
+    """The pages in which these variables lie, given and returned as (address, size). Pages without a gap between them are one piece."""
+    pages = sorted({page for address, size in variables for page in range(address >> 12, (address + max(size, 1) - 1 >> 12) + 1)})
     pieces = []
     for page in pages:
         if pieces and sum(pieces[-1]) == page << 12:
@@ -159,7 +161,7 @@ class NativeSide(Side):
         if self.is_whole:
             variables, self.functions, pages, callbacks = map_of_whole(command[-1], reference, kernel)
         else:
-            self.functions, pages = {}, pages_of(self.variables)
+            self.functions, pages = {}, pages_of(self.variables.values())
         self.sameness = Sameness({} if self.is_whole else map_of(command[-1], kernel)[1])
         self.called, self.asked = {}, {}               # thread -> the functions of the library that it runs, and those of the kernel that it waits for
         kinds = [('variables', pages), ('records', [LONGER] if self.is_whole else []), ('memory', hardware.memory_at), ('registers', hardware.registers_at),

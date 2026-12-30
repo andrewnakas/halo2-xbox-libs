@@ -3,10 +3,11 @@
 // with 64 bits.
 #include <stdio.h>
 #include "console.h"
+#include "program_on_windows.h"
 #include "registers.h"
 #include "windows_functions.h"
 
-void free_addresses(char **) {}                // the addresses that the console needs are free from the start
+void free_addresses(char **) { free_low_addresses(); }
 
 extern "C" { extern IMAGE_DOS_HEADER __ImageBase; }        // from the linker
 size_t first_address() { return (size_t)&__ImageBase; }
