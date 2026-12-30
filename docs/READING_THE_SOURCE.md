@@ -1,10 +1,14 @@
 # Reading the source
 
-The source gives the same machine code as the executable that was sold, which is called *retail* or *the original* here. This page says where
-things are, what names and comments mean, and why some lines look odd. The *title* in many comments is the program that uses the library, here
-the game.
+This is the source of the libraries inside the Xbox game Halo 2, such as Direct3D, sound and the network; the [README](../README.md) says what
+it is for and how to build it. It gives the same machine code as the executable that was sold, which is called *retail* or *the original* here.
+This page says where things are, what names and comments mean, and why some lines look odd. The *title* in many comments is the program that
+uses the library, here the game.
 
 ## Where to start
+
+Who has a question begins with [README.md](README.md) in this folder: it names the function that decides, and leads to the pages of the
+libraries. Such a page, `src/<library>/README.md`, says in plain words how the library works and what each of its files is for.
 
 Each library has a folder in `src/` and, but for the two small ones `imports` and `zlib`, at least one header in `include/`. The way in is always
 the same: read the head of the header, which explains the words that all files of the library use; then the file named below, whose first lines
@@ -13,6 +17,9 @@ say what is in it and with which function to begin. `docs/files/<library>.txt` l
 codec.
 
 To see in one file how the source reads, take [src/xpp/usb_hub.cpp](../src/xpp/usb_hub.cpp), the driver of USB hubs.
+
+308 functions are assembly in `src/`. For reading and for ports 268 of them stand a second time in plain C in `in_c/`; the other 40 do what C cannot
+say, such as a jump to the kernel: [IN_C.md](IN_C.md).
 
 ### What a game sees of the console
 
@@ -78,6 +85,7 @@ To see in one file how the source reads, take [src/xpp/usb_hub.cpp](../src/xpp/u
 | `device_types.h` | the kinds of USB devices, as a title names them |
 | `guid.h` | the number by which Windows and its files name a kind of thing, for the sound library, the audio decoder and the online library |
 | `voice_modes.h` | the modes of the voice engine, for the voice library and the game |
+| `speech_codec_values.h` | what the speech codec says to the voice engine, which keeps voice mails with it |
 | `controller_ports.h` | the ports for controllers, and the sockets of a gamepad, by number |
 | `media_objects.h` | what sound streams, headsets and the audio decoder have in common, and what the voice library needs of the sound library |
 | `atomic_numbers.h` | counting in one instruction, for numbers that a thread and an interrupt change |
