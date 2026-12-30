@@ -438,7 +438,9 @@ def static(processor, options=()):
     an address that a source keeps in 32 bits does not work by chance. The checks of the compilers (sanitizers) need the libraries of the system. All functions
     of these are looked up at the start: later it could be in the middle of an access to a chip."""
     if any(option.startswith('-fsanitize') for option in options):
-        return ['-Wl,-z,now']
+        # With 32 bits many variables lie at the addresses of the original, so the program stays where it is built for. The last option: clang would offer all
+        # functions to the libraries of the system, and so keep those that nobody calls. They want others that are not there
+        return ['-pie' if has_64_bits(processor) else '-no-pie', '-Wl,-z,now', '-Wl,--no-export-dynamic']
     if system_of(processor) == 'windows':
         # With 32 bits: the console has memory above 2 gigabytes. With 64: a function such as Sleep has the same name for the linker whether a console has it or
         # Windows, and the console, which comes first, is meant. The few files that call that of Windows ask for it by a name of its own, __imp_Sleep
