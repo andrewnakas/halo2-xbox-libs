@@ -187,7 +187,8 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 	}
 
 	// the services of the caller, each one once
-	long count = 0;
+	long count;
+	count = 0;
 	for (i = 0; i < in_count; i++)
 	{
 		for (j = 0; j < count; j++)
@@ -279,7 +280,8 @@ HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_coun
 	if (time < k_first_good_time)
 		task->saved_services = 0;
 
-	void *used_event = event;
+	void *used_event;
+	used_event = event;
 	if (used_event == 0)
 	{
 		used_event = logon_event = CreateEventA(0, 0, 0, 0);

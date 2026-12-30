@@ -553,9 +553,10 @@ long __stdcall kerberos_add_previous_ticket(s_ticket_memory *arena, const s_tick
 	{
 		open_section(arena);
 		s_kerberos_ticket *decoded = 0;
+		s_kerberos_ticket_list *tickets;
 		if (kerberos_decode(arena, previous->ticket, previous->ticket_size, k_type_ticket, (void **)&decoded) != 0)
 			goto failed;
-		s_kerberos_ticket_list *tickets = (s_kerberos_ticket_list *)take(arena, sizeof(s_kerberos_ticket_list));
+		tickets = (s_kerberos_ticket_list *)take(arena, sizeof(s_kerberos_ticket_list));
 		if (tickets == 0)
 			goto failed;
 		tickets->value = *decoded;

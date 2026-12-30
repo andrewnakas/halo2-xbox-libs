@@ -499,19 +499,19 @@ HRESULT c_client::storage_make_path(long facility, qword user_id, qword team_id,
 	switch (facility)
 	{
 	case k_facility_team:
-		format = L"//tteam.%08x/u:%016I64x/%08x/%016I64x/";
+		format = (const wchar *)L"//tteam.%08x/u:%016I64x/%08x/%016I64x/";
 		length = wcslen(format) + 24;         // %08x becomes 4 characters longer, %016I64x 8
 		if (out != 0 && length < *size)
 			swprintf(out, format, storage_title_id, team_id, storage_title_id, user_id);
 		break;
 	case k_facility_title:
-		format = L"//title.%08x/t:%08x/";
+		format = (const wchar *)L"//title.%08x/t:%08x/";
 		length = wcslen(format) + 8;
 		if (out != 0 && length < *size)
 			swprintf(out, format, storage_title_id, storage_title_id);
 		break;
 	case k_facility_user:
-		format = L"//tuser.%08x/u:%016I64x/%08x/";
+		format = (const wchar *)L"//tuser.%08x/u:%016I64x/%08x/";
 		length = wcslen(format) + 16;
 		if (out != 0 && length < *size)
 			swprintf(out, format, storage_title_id, user_id, storage_title_id);

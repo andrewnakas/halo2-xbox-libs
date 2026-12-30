@@ -363,7 +363,8 @@ HRESULT c_client::storage_upload_block_read(s_files_task *task)
 	// the block after what is left in the output, with its head. The hash of the file has only the data, that of the folder the head as well
 	XcSHAUpdate_2d6f8a(&task->file_sha, data, size);
 	task->folder_size += size;
-	s_block *block = (s_block *)&task->output[task->output_used];
+	s_block *block;
+	block = (s_block *)&task->output[task->output_used];
 	block->checksum = 0;
 	block->size = (word)size;
 	block->packed_size = (word)size;
@@ -899,7 +900,8 @@ HRESULT c_client::storage_upload_folder_start(long facility, dword user, const w
 		result = k_storage_bad_text;
 		goto failed;
 	}
-	s_file_name *file = (s_file_name *)task->extra;
+	s_file_name *file;
+	file = (s_file_name *)task->extra;
 	file->size = k_storage_name_most;
 	result = storage_write_name(facility, k_action_write, user, text, 0, k_packing_cabinet, 0, 0, (const s_time *)&time, 0, file->body, &file->size);
 	if (FAILED(result))

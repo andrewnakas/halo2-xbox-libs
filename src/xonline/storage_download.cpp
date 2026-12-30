@@ -302,7 +302,8 @@ HRESULT c_client::storage_download_to_memory(long facility, dword user, const wc
 		result = storage_write_name(facility, k_action_read, user, text, 0, 0, 0, 0, 0, 0, (byte *)body, &length);
 		if (FAILED(result))
 			goto failed;
-		dword space = k_storage_name_most;
+		dword space;
+		space = k_storage_name_most;
 		if (team)
 			space += k_teams_of_one_size;
 		result = storage_block_start(facility, user, task, name,
@@ -365,8 +366,10 @@ HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dw
 		}
 	}
 	// the bytes
-	dword whole = (dword)task->request.total;
-	dword copied = (dword)task->request.done;
+	dword whole;
+	dword copied;
+	whole = (dword)task->request.total;
+	copied = (dword)task->request.done;
 	if (copied > task->file_request.out_size)
 		copied = task->file_request.out_size;
 	memcpy(task->file_request.out, task->request.buffer, copied);

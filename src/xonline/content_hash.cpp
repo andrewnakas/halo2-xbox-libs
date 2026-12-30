@@ -204,7 +204,7 @@ dword __stdcall online_signature_end(s_signature_context *hash, s_signature *sig
 HRESULT __stdcall online_signature_install()
 {
 	g_online_signature_begin_call = online_signature_begin;
-	*(void **)&g_online_signature_add_call = online_signature_add;
-	*(void **)&g_online_signature_end_call = online_signature_end;
+	*(void **)&g_online_signature_add_call = (void *)online_signature_add;
+	*(void **)&g_online_signature_end_call = (void *)online_signature_end;
 	return 0;
 }

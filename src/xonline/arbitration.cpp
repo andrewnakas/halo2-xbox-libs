@@ -222,11 +222,14 @@ HRESULT c_client::arbitration_register_step(s_arbitration_task *task)
 				if (data == 0 || status != k_http_ok || size < sizeof(word))
 					goto bad;
 				// goes through the consoles, each with its users after it, as far as the bytes reach
-				word count = *(word *)data;
+				word count;
+				count = *(word *)data;
 				if (count == 0 || count > k_most_machines)
 					goto bad;
-				byte *next = data + sizeof(word);
-				dword left = size - sizeof(word);
+				byte *next;
+				dword left;
+				next = data + sizeof(word);
+				left = size - sizeof(word);
 				for (word i = 0; i < count; i++)
 				{
 					if (left < sizeof(s_arbitration_machine))

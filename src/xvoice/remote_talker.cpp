@@ -207,7 +207,8 @@ HRESULT c_remote_talker::set_playback_priority(DWORD port, DWORD priority)
 				mixbin_volumes[i].volume = 0;
 		}
 	}
-	c_media_object *output = stream;
+	c_media_object *output;
+	output = stream;
 	result = IDirectSoundStream_SetMixBins(output, &mixbins);
 	priorities[port] = priority;
 	KfLowerIrql(irql);
@@ -248,7 +249,8 @@ HRESULT c_remote_talker::set_mixbin_mapping(DWORD port, const _DSMIXBINS *in)
 		}
 		mixbins.count = in->count + k_speakers;
 	}
-	c_media_object *output = stream;
+	c_media_object *output;
+	output = stream;
 	result = IDirectSoundStream_SetMixBins(output, &mixbins);
 	KfLowerIrql(irql);
 done:
@@ -428,7 +430,8 @@ HRESULT c_remote_talker::open_stream(_DSMIXBINS *in, DWORD max_mixbins, DWORD fr
 		mixbin_volumes[i].volume = in->entries[i].volume;
 	}
 	// room for the decoded frames, and for the packets that the stream plays
-	DWORD size = frame_count * k_stream_packet_size;
+	DWORD size;
+	size = frame_count * k_stream_packet_size;
 	samples = (byte *)voice_engine_allocate(size, k_tag_buffers);
 	if (samples == 0)
 	{

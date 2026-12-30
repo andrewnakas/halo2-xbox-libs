@@ -203,7 +203,8 @@ HRESULT c_client::message_request_step(s_message_task *task)
 			if (FAILED(result))
 				goto store_result;
 		}
-		dword user = message_task_get_user(task);
+		dword user;
+		user = message_task_get_user(task);
 		if (players[user].task != 0)
 		{
 			result = task_continue(players[user].task);

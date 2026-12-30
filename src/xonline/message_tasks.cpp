@@ -216,13 +216,16 @@ bad:
 		goto finished;
 	case k_task_uploading:   // the last of `uploads` is being stored; when it is there, comes the one in front of it or the request
 		{
-			s_message_file *file = &task->draft->uploads[task->draft->upload_count - 1];
+			s_message_file *file;
+			file = &task->draft->uploads[task->draft->upload_count - 1];
 			result = task_continue(file->task);
 			if (result != 0)
 			{
 				qword progress_total;        // what the upload counts as in task->total_size and draft->uploaded
-				s_message_attribute *attribute = &task->draft->attributes.items[file->attribute].attribute;
-				s_named_file *info = (s_named_file *)(task->draft->data + attribute->offset);
+				s_message_attribute *attribute;
+				s_named_file *info;
+				attribute = &task->draft->attributes.items[file->attribute].attribute;
+				info = (s_named_file *)(task->draft->data + attribute->offset);
 				if (info->size == 0)
 				{
 					// A folder: its size is known only now and goes into the request, which has a copy of the attributes. It is the total
@@ -264,7 +267,8 @@ bad:
 					// all files are stored: the request itself, for the message service or, from s_post, for another one
 					long service, method;
 					const char *url;
-					byte *body = task->data;
+					byte *body;
+					body = task->data;
 					dword body_size, reply_size;
 					byte *reply;
 					if (task->run == &c_client::messages_send_step)

@@ -30,12 +30,11 @@ bitwise-op-parentheses	*	*	55	flags are written `x & ~old | new` everywhere here
 logical-op-parentheses	*	*	9	`a && b || c && d`, one case on each side
 shift-op-parentheses	*	*	4	the sum is meant to come first
 comma	*	*	4	two steps of a loop in one line; in tcp_data.cpp the wording gives the bytes (docs/IDIOMS.md)
-microsoft-goto	*	*	52	a jump forward past variables with a first value, which are not used after the jump; another compiler may refuse it
 invalid-offsetof	*	*	2	a class with a base; the old compiler puts its members where the comments say
 overloaded-virtual	include/dsound_hardware.h	::open	2	a buffer and a stream open themselves, and call the function of the voice by its full name
 delete-non-abstract-non-virtual-dtor	src/wmadec/audio_file.cpp	delete this	1	nothing is derived from this class
 microsoft-enum-forward-reference	src/d3d8/inlined.cpp	*	1	a name that is only there because it is part of a function's name for the linker
-microsoft-cast	*	*	4	the address of a function in a record or variable for any address
+microsoft-cast	*	*	2	the address of a function in a record or variable for any address
 unused-function	src/bink/*	*	13	other sources include these files, each for some of the functions; orig/ is as its author wrote it
 unused-macros	src/xonline/*_small.cpp	*	22	other sources include these files, each for some of the constants
 unused-but-set-variable	src/xapilib/heap_blocks.cpp	REMOVE_FREE_BLOCK	7	the original compares a filled block and does nothing with the result

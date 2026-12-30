@@ -284,7 +284,8 @@ long c_stack::socket_wait(s_socket *socket, dword mask, long timeout)
 		goto done;
 	if (ready != 0)
 		return 0;
-	long status = wait_for_event(&socket->event, timeout) != 0 ? NET_ERROR(WSAETIMEDOUT) : 0;
+	long status;
+	status = wait_for_event(&socket->event, timeout) != 0 ? NET_ERROR(WSAETIMEDOUT) : 0;
 	socket->clear(k_events);
 	if (SUCCEEDED(status))
 		goto done;

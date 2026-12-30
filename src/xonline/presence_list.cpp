@@ -379,8 +379,10 @@ HRESULT c_peer_list::read_news()
 		}
 		// the counters, then the entries
 		client->network_store_notices(user, reply->counters, reply->counter_count);
-		byte *end = (byte *)reply + reply->size + k_message_head;
-		byte *next = (byte *)&reply->counters[reply->counter_count];
+		byte *end;
+		byte *next;
+		end = (byte *)reply + reply->size + k_message_head;
+		next = (byte *)&reply->counters[reply->counter_count];
 		if (next > end)
 			goto bad;
 		for (dword i = 0; i < reply->entry_count; i++)

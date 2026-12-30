@@ -130,7 +130,8 @@ HRESULT c_client::web_download_start(const char *path, const char *headers, dwor
 	SetEvent(request->event);
 	request->flags |= k_request_is_download;
 	// the first step: the task before, or the wait for the limits, or the connection
-	s_download_calls *calls = &request->download;
+	s_download_calls *calls;
+	calls = &request->download;
 	if (calls->before != 0)
 	{
 		if (calls->notify != 0)

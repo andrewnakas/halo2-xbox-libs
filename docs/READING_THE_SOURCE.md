@@ -140,3 +140,6 @@ Reordering two statements or combining two variables can change the machine code
 [STEERED.md](STEERED.md) lists the places that are worded only for the compiler (such as `0 == data`, where a constant stands first),
 [IDIOMS.md](IDIOMS.md) what the compiler makes of which spelling. Mistakes of the original stay in, with a remark;
 [AS_IN_THE_ORIGINAL.md](AS_IN_THE_ORIGINAL.md) has all these remarks together. They come from reading the code; hardly any was tried out.
+
+Here and there a variable is declared on one line and gets its first value on the next. A `goto` above jumps past it there, and compilers of today
+do not allow a jump past a declaration that gives a value.

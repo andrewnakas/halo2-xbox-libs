@@ -122,7 +122,8 @@ done:
 // Tells the owner of the body that the next block is wanted, and goes on with the task for it. Goes to `failed` with an error of the
 // callback `notify`.
 #define BEGIN_BLOCK(request, result) \
-	s_upload_calls *calls = &request->stream; \
+	s_upload_calls *calls; \
+	calls = &request->stream; \
 	if (calls->notify != 0) \
 	{ \
 		result = (this->*calls->notify)(k_notify_block, request, calls->block); \
@@ -206,7 +207,8 @@ HRESULT c_client::web_request_start(const char *path, const char *headers, dword
 	SetEvent(request->event);
 	request->flags &= ~k_request_is_download;
 	// the first step: the task before, or the wait for the limits, or the connection
-	s_upload_calls *calls = &request->stream;
+	s_upload_calls *calls;
+	calls = &request->stream;
 	if (calls->before != 0)
 	{
 		if (calls->notify != 0)

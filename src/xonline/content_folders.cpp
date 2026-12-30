@@ -264,10 +264,12 @@ HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dw
 		list->count = k_most_mirrors;
 	{
 		// the links: the first good one becomes the server, the others are kept for later
-		s_mirror *out = package->mirrors;
+		s_mirror *out;
+		out = package->mirrors;
 		package->mirror_count = 0;
 		package->next_mirror = 0;
-		dword offset = k_mirrors_offset;
+		dword offset;
+		offset = k_mirrors_offset;
 		for (dword i = 0; i < list->count; i++)
 		{
 			s_mirror *mirror = (s_mirror *)(data + offset);

@@ -620,7 +620,8 @@ HRESULT c_client::friends_change_players(const s_user *unused_old_users, s_user 
 				memory_free_untagged(old[i].blocked);
 				old[i].blocked = 0;
 			}
-			s_leave_body *body = &task->body[task->count];
+			s_leave_body *body;
+			body = &task->body[task->count];
 			body->message = k_presence_leave;
 			body->size = sizeof(s_leave_body) - k_message_head;
 			body->sequence = sequence++;

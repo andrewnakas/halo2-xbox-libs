@@ -88,7 +88,8 @@ HRESULT c_client::storage_upload_memory_start(long facility, dword user, const w
 	// the signature of the block, which goes with the name
 	byte hash[k_digest_size];
 	memset(hash, 0, sizeof(hash));
-	void *signature = XCalculateSignatureBegin(k_signature_storage_block);
+	void *signature;
+	signature = XCalculateSignatureBegin(k_signature_storage_block);
 	if (signature != INVALID_HANDLE_VALUE)
 	{
 		XCalculateSignatureUpdate(signature, data, size);

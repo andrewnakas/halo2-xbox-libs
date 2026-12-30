@@ -97,7 +97,8 @@ HRESULT c_signal_processor::allocate_scratch(dword size)
 		goto no_memory;
 	if (scratch.size < size)
 	{
-		s_shared_memory old = scratch;
+		s_shared_memory old;
+		old = scratch;
 		scratch.size = size;
 		scratch.address = sound_pool_allocate(k_data_tag, size, 1);
 		if (!scratch.address)
