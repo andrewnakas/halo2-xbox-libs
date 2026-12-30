@@ -37,11 +37,14 @@ NEEDED = list(BUILDS)[:2]
 WORKERS = min(12, os.cpu_count() or 1)
 
 
+EXECUTABLE = os.environ.get('RETAIL_XBE') or os.path.join(os.path.dirname(ROOT), 'default.xbe')     # as in tools/image.py
+
+
 def lacking(library):
     """What this computer lacks for the original, or an empty string."""
     if importlib.util.find_spec('unicorn') is None:
         return 'the Python package unicorn is not installed (pip install unicorn)'
-    if not os.path.exists(os.environ.get('RETAIL_XBE') or os.path.join(os.path.dirname(ROOT), 'default.xbe')):        # as in tools/image.py
+    if not os.path.exists(EXECUTABLE):
         return 'the executable of the game is not there; RETAIL_XBE says where it is, see README.md'
     for tool in ('lld-link', 'nm') if build.LIBRARIES[library].only_32_bits else ():
         if not shutil.which(tool):
@@ -51,13 +54,16 @@ def lacking(library):
 
 @functools.lru_cache(None)                            # once for all: it is asked from several threads later, and a module must not be loaded in two
 def tests_of(library):
-    """The test of a library, or None for one that needs the emulator if that is not installed."""
+    """The test of a library, or None for one that needs the emulator or the executable to begin with, if that is not there."""
     try:
         return importlib.import_module('test_' + library)
     except ModuleNotFoundError as error:
         if error.name != 'unicorn':
             raise
-        return None
+    except FileNotFoundError:                             # tools/image.py reads the executable at once
+        if os.path.exists(EXECUTABLE):
+            raise
+    return None
 
 
 def chosen_parts(words):
@@ -131,6 +137,9 @@ def main(words):
     builds = [words.pop(i + 1) for i in reversed(range(len(words) - 1)) if words[i] == '--on']
     flags = {word for word in words if word.startswith('--')}
     chosen = chosen_parts([word for word in words if word not in flags])
+    unread = [library for library in build.LIBRARIES if not tests_of(library)]
+    if not chosen and unread and not flags - {'--show', '--faults'}:
+        sys.exit(f'No run of that name is known here, but those of {", ".join(unread)} are left out: {lacking(unread[0])}')
     if not chosen or set(builds) - set(BUILDS) or flags - {'--on', '--show', '--faults'}:
         sys.exit(__doc__)
     if '--show' in flags:
