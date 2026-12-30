@@ -1,6 +1,6 @@
 // Heap library: the lock of a whole heap (c_thread_safe), which also says whether the other locks have to be claimed at all. To
-// have the whole heap for itself a thread calls claim_global, claims all other locks, and calls engage_global. On the way back
-// it calls release_global first and then gives the other locks back. c_heap::lock_all and unlock_all do that.
+// have the whole heap for itself a thread calls claim_global, claims all other locks but that of the page table that heaps share, and calls
+// engage_global. On the way back it calls release_global first and then gives the other locks back. c_heap::lock_all and unlock_all do that.
 // @flags /O2 /GX
 #include "other_lib.h"
 

@@ -25,7 +25,7 @@
 //   version          a number in the header of a page that changes when the page goes. Who remembers a page also remembers its
 //                    version and can see later whether it is still the same page.
 //   claim, release   to take a lock and give it back. A heap can be made without locks; c_thread_safe then claims
-//                    nothing.
+//                    nothing, and only a page table that grows still takes its own lock.
 //   to report        to call report_failure (heap_failures.cpp), which prints a message and raises an exception. The callers do
 //                    not expect it to return.
 //
@@ -49,7 +49,7 @@ extern "C"
 #define k_kernel_page_size 0x1000      // bytes of a page of the kernel's memory
 
 // @symbol ??3@YAXPAX@Z 0x321379
-void __cdecl operator delete(void *);
+void __cdecl operator delete(void *) throw();
 
 // ---- Numbers that several threads change: each function is one step for all of them. atomic_increment and atomic_decrement
 // return the new value, the others the old one; it is left in eax, so there is no `return`.
@@ -256,8 +256,9 @@ CHECK_SIZE(c_sharelock, 0x20);
 #define k_nobody (-1)                  // no thread
 
 // The lock of a whole heap. A thread claims it, then all other locks of the heap, and engages it: from then on the thread passes
-// the other locks without claiming them. claim_global returns whether the caller has to go on with that, and release_global whether it has
-// to give the other locks back: false if the heap has no locks, or if the thread has claimed this one more than once.
+// the other locks without claiming them. claim_global returns whether the caller has to go on with that: true for the first of several
+// claims. release_global takes one claim back and returns whether the caller has to give the other locks back: true for the last one. In a
+// heap without locks both return false.
 struct c_thread_safe                    // 0x24 bytes
 {
 	long claimed_by;                // 0x0: number of a thread, or k_nobody
@@ -299,39 +300,26 @@ CHECK_SIZE(c_area_source, 0x4);
 
 extern bool g_heap_use_prefetch;       // always true
 
-// Tells the processor to load `size` bytes of memory into its caches, because they are needed soon.
-inline void prefetch(void *address, long size)
-{
-	if (g_heap_use_prefetch)
-	{
-		for (; size > 0; size -= k_cache_line)
-		{
-			__asm
-			{
-				mov eax, address
-				prefetcht0 [eax]
-			}
-			address = (byte *)address + k_cache_line;
-		}
+// Loads each cache line of `size` bytes of memory with the instruction `load`.
+#define LOAD_CACHE_LINES(address, size, load) \
+	if (g_heap_use_prefetch) \
+	{ \
+		for (; size > 0; size -= k_cache_line) \
+		{ \
+			__asm \
+			{ \
+				__asm mov eax, address \
+				__asm load [eax] \
+			} \
+			address = (byte *)address + k_cache_line; \
+		} \
 	}
-}
+
+// Tells the processor to load `size` bytes of memory into its caches, because they are needed soon.
+inline void prefetch(void *address, long size) { LOAD_CACHE_LINES(address, size, prefetcht0) }
 
 // The same for memory that is needed only once, so that it does not push other things out of the caches.
-inline void prefetch_once(void *address, long size)
-{
-	if (g_heap_use_prefetch)
-	{
-		for (; size > 0; size -= k_cache_line)
-		{
-			__asm
-			{
-				mov eax, address
-				prefetchnta [eax]
-			}
-			address = (byte *)address + k_cache_line;
-		}
-	}
-}
+inline void prefetch_once(void *address, long size) { LOAD_CACHE_LINES(address, size, prefetchnta) }
 
 // ---- lists
 

@@ -222,8 +222,8 @@ c_heap::~c_heap()
 		source->delete_area(small_table, small_table_size + large_table_size, false);
 }
 
-// Reports each reason why a cache cannot serve its length. `next` is the cache with the next longer allocations, `stride` the
-// step of its table of sizes, top_size the page size of the top cache; all are in bytes.
+// Checks whether the lengths of a cache fit together, to those of its neighbor and to the top cache, and reports what does not. `next` is the
+// cache with the next longer allocations, `stride` the step of its table of sizes, top_size the page size of the top cache; all are in bytes.
 __forceinline void check_cache(c_cache *cache, c_cache *next, long stride, long top_size)
 {
 	long size = cache->allocation_size;
@@ -240,6 +240,16 @@ __forceinline void check_cache(c_cache *cache, c_cache *next, long stride, long 
 	if (page > top_size)
 		report_failure("Parent size exceeds 'TopCache' size", true);
 }
+
+// Fills a table of sizes: each entry stands for `stride` bytes more than the one before and gets the shortest cache that holds so many.
+#define FILL_SIZE_TABLE(table, entries, list, stride) \
+	cache_index = 0; \
+	for (i = 0; i < entries; i++) \
+	{ \
+		if ((i + 1) * stride > list[cache_index]->allocation_size) \
+			cache_index++; \
+		table[i] = list[cache_index]; \
+	}
 
 // Sets the heap up: checks the caches, fills the tables that say which cache serves which size, and tells each cache its
 // parent. small_caches and large_caches are two parts of one list of pointers, sorted by the length of their allocations. In
@@ -314,21 +324,10 @@ c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long free_bytes_k
 			small_table = (c_cache **)source->new_area(source->get_page_size() - 1, small_table_size + large_table_size, false);
 			if (small_table != 0)
 			{
-				long cache_index = 0;
-				for (i = 0; i < small_entries; i++)
-				{
-					if ((i + 1) * small_stride > small_caches[cache_index]->allocation_size)
-						cache_index++;
-					small_table[i] = small_caches[cache_index];
-				}
+				long cache_index;
+				FILL_SIZE_TABLE(small_table, small_entries, small_caches, small_stride)
 				large_table = (c_cache **)((byte *)small_table + small_table_size);
-				cache_index = 0;
-				for (i = 0; i < large_entries; i++)
-				{
-					if ((i + 1) * large_stride > large_caches[cache_index]->allocation_size)
-						cache_index++;
-					large_table[i] = large_caches[cache_index];
-				}
+				FILL_SIZE_TABLE(large_table, large_entries, large_caches, large_stride)
 				// The parent of a cache is the one whose allocations are as long as its pages. The top cache would be its own: it has none.
 				for (i = 0; i < cache_count - 1; i++)
 				{
@@ -447,7 +446,8 @@ bool c_heap::multiple_new(long *actual, void **addresses, long requested, long s
 
 #define ABSOLUTE(x) ((x) < 0 ? -(x) : (x))
 
-// Returns whether `resize` moves an allocation whose length would change by `change` bytes: see there.
+// Says whether `resize` has to move an allocation that would get `change` bytes longer, or shorter if that is below 0. minimum_change: see
+// there.
 __forceinline bool must_move(long change, long minimum_change)
 {
 	return (minimum_change > 0 && ABSOLUTE(change) >= minimum_change) || (minimum_change < 0 && (change > 0 || change <= minimum_change));

@@ -6,7 +6,7 @@
 
 long g_heap_spinlock_semaphore_makers;
 
-// Makes a free lock. The semaphore comes when a thread has to wait.
+// Makes a free lock. The semaphore comes when a thread has to wait; `maximum` is its limit. `spins` is only kept, nothing uses it.
 // @symbol ??0c_spinlock@@QAE@JJ@Z 0x32ae90
 c_spinlock::c_spinlock(long spins, long maximum)
 {

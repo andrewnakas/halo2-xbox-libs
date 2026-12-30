@@ -7,6 +7,7 @@
 long g_heap_sharelock_semaphore_makers;
 
 // Makes a lock that no thread has. Reports a failure if `spins` is not above 0, or if `shared` is not from 1 to k_maximum_threads.
+// `spins` is only kept, nothing uses it.
 // @symbol ??0c_sharelock@@QAE@JJ@Z 0x32fea0
 c_sharelock::c_sharelock(long spins, long shared)
 {

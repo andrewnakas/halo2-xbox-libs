@@ -6,7 +6,7 @@
 #include "other_lib.h"
 #include "layout_checks.h"
 
-extern "C" int __cdecl atexit(void (__cdecl *function)());     // the compiler calls it for g_heap_table_guard
+extern "C" int __cdecl atexit(void (__cdecl *function)());     // the compiler calls it for the two objects below
 // @symbol _atexit 0x320fb4
 
 #define k_alive 0xdeadbeef             // the state of a heap that works
@@ -29,8 +29,6 @@ CHECK_SIZE(s_cache_description, 0x10);
 // @symbol ??_Gc_find@@QAEPAXI@Z 0x32a7f0
 // @symbol ??_Gc_cache@@QAEPAXI@Z 0x32a810
 // @symbol ??_Gc_thread_safe@@QAEPAXI@Z 0x32a830
-// Does nothing; a class derived from this one can do something with the message. In the executable the same function stands for
-// many others that do nothing, and it is in the game's code.
 // @symbol ?report_exception@c_front_end@@UAEXPBD@Z 0x72c70
 
 // A heap as a program sees it.
@@ -71,6 +69,12 @@ struct c_front_end                      // 0x34 bytes, the table of virtual func
 	virtual void *new_permanent(long size);
 };
 CHECK_SIZE(c_front_end, 0x34);
+
+// Does nothing; a class derived from this one can do something with the message. In the executable one function stands for this one and
+// for many others that do nothing, and it is in the game's code.
+void c_front_end::report_exception(const char *)
+{
+}
 
 // Frees an allocation. `size`, its length, may be 0 if the caller does not know it; with it the page can be found faster. False
 // if the allocation could not be freed, or the heap is dead.
@@ -168,9 +172,10 @@ void *c_front_end::new_allocation(long size, long *actual_size, bool zero)
 }
 
 // Gives an allocation another length, 0 counts as 1, by moving it to a new one; if `address` is 0 it only makes a new one. Returns the
-// address, or 0 on failure; then the old allocation stays. minimum_change says when it moves. Above 0: if it grows or shrinks by at least
-// so many bytes. Below 0: always to grow, and to shrink by at least so many bytes. 0: never. If it does not move and is too short as it
-// is, the call fails. *actual_size, keep_old and `zero` are those of c_heap::resize, which says more.
+// address, or 0 on failure; then the old allocation stays. minimum_change says when it moves. Above 0: if it grows or shrinks by at least so
+// many bytes. Below 0: always to grow, and to shrink by at least so many bytes. 0: never. What counts is the length that a new allocation
+// would really have. If it does not move and is too short as it is, the call fails. *actual_size, keep_old and `zero` are those of
+// c_heap::resize, which says more.
 // @retail 0x32a370
 void *c_front_end::resize(void *address, long new_size, long minimum_change, long *actual_size, bool keep_old, bool zero)
 {
@@ -221,8 +226,9 @@ void c_front_end::unlock_all()
 	END_GUARDED
 }
 
-// Returns true if an allocation begins at the address and is not free. *size, if it is given, gets its length. The address 0
-// counts as allocated, too, but has no length: *size stays as it is.
+// Returns true if an allocation begins at the address and is not free. *size, if it is given, gets its length. The first byte of a gap
+// between two chunks counts as such a beginning, see c_bucket::chunk_index_by_shift. The address 0 counts as allocated, too, but has no
+// length: *size stays as it is.
 // @retail 0x32a630
 bool c_front_end::is_allocated(void *address, long *size)
 {
@@ -253,7 +259,12 @@ bool c_front_end::next_allocation(bool *allocated, void **address, long *size)
 
 static byte g_heap_shared_find[sizeof(c_find)];        // the shared page table: made by the first heap that wants it, destroyed with the last
 static long g_heap_shared_find_users;                  // heaps that use it now
-extern c_spinlock g_heap_table_lock;                   // guards both
+// Guards both, for making and destroying the table and for the count; what is in the table is protected by two locks of its own, and
+// g_heap_table_guard, further down, says whether they must be claimed. Threads that wait do so on a semaphore that counts up to
+// k_maximum_threads. The compiler makes the functions that construct the lock at the start and destroy it at exit.
+// @symbol _$E1 0x379610
+// @symbol _$E2 0x379c20
+c_spinlock g_heap_table_lock(k_usual_spins, k_maximum_threads);
 
 // Returns the number of entries in a list, without the last one, which begins with a 0. `size` is that of an entry, in bytes.
 inline long count_entries(const byte *list, long size)
@@ -263,6 +274,15 @@ inline long count_entries(const byte *list, long size)
 		;
 	return offset / size;
 }
+
+// Constructs a cache for each of `count` descriptions, in `caches` from number `first` on.
+#define CONSTRUCT_CACHES(first, count, descriptions) \
+	for (i = 0; i < count; i++) \
+	{ \
+		const s_cache_description *entry = &descriptions[i]; \
+		new (&caches[first]) c_cache(entry->allocation_size, entry->stack_size, entry->chunk_size, entry->page_size, \
+			reuse_deleted, thread_safe); \
+	}
 
 // Makes a heap. What cannot work and a lack of memory are reported, and nothing here catches that exception.
 //
@@ -319,18 +339,8 @@ c_front_end::c_front_end(const s_cache_description *small_sizes, const s_cache_d
 			// the caches, first the small ones, then the large ones, and the pointers to them
 			caches = (c_cache *)memory;
 			memory += cache_count * sizeof(c_cache);
-			for (i = 0; i < small_count; i++)
-			{
-				const s_cache_description *entry = &small_sizes[i];
-				new (&caches[i]) c_cache(entry->allocation_size, entry->stack_size, entry->chunk_size, entry->page_size,
-					reuse_deleted, thread_safe);
-			}
-			for (i = 0; i < large_count; i++)
-			{
-				const s_cache_description *entry = &large_sizes[i];
-				new (&caches[i + small_count]) c_cache(entry->allocation_size, entry->stack_size, entry->chunk_size, entry->page_size,
-					reuse_deleted, thread_safe);
-			}
+			CONSTRUCT_CACHES(i, small_count, small_sizes)
+			CONSTRUCT_CACHES(i + small_count, large_count, large_sizes)
 
 			cache_pointers = (c_cache **)memory;
 			memory += cache_count * sizeof(c_cache *);
@@ -347,6 +357,7 @@ c_front_end::c_front_end(const s_cache_description *small_sizes, const s_cache_d
 				g_heap_table_lock.claim();
 				if (g_heap_shared_find_users++ == 0)
 				{
+					// @symbol _$E5 0x379c30
 					static c_thread_safe g_heap_table_guard(true);          // nothing engages it, so the locks of the table are always claimed
 					shared_find = (c_find *)g_heap_shared_find;
 					new (shared_find) c_find(hash_size, recent_size, 0, true, true, source, &g_heap_table_guard);

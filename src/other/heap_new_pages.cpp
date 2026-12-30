@@ -243,10 +243,10 @@ __forceinline void unlink_page(c_new_pages::s_group *group, c_list *list, c_page
 	retire_page(group, list, page);
 }
 
-// Frees all allocations of the heap. Without keep_memory all pages are deleted. With it the pages of the top cache stay, and
-// those of the other caches in which something is allocated, now with nothing in them but pages of smaller caches. The empty ones
-// go back to their parents; a page of the top cache that becomes empty by this can go as well, see c_page::delete_allocation. The
-// pages of external allocations always go.
+// Frees all allocations of the heap, but not the memory from new_permanent. Without keep_memory all pages are deleted. With it the pages of
+// the top cache stay, and those of the other caches in which something is allocated, now with nothing in them but pages of smaller caches.
+// The empty ones go back to their parents; a page of the top cache that becomes empty by this can go as well, see c_page::delete_allocation.
+// The pages of external allocations always go.
 // @retail 0x32b850
 void c_new_pages::delete_all(bool keep_memory)
 {

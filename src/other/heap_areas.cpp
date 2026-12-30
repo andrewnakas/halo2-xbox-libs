@@ -43,12 +43,12 @@ long c_area_source::get_page_size()
 	return g_heap_area_page_size;
 }
 
-// Gets an area of at least `size` bytes whose address is a multiple of alignment_mask + 1, a power of two. If that is more than a
-// page, it reserves an area that is long enough to have an aligned part, gives it back, and gets the aligned part alone. If that
-// fails, for example because another thread has taken the place meanwhile, it begins again. Returns 0 if there is no memory, or
-// if the first area cannot be given back. As in the original it never returns if there are free addresses, but no memory for
-// them: each round then reserves an area, gives it back, and cannot get the aligned part; the game's heap does not come here,
-// because it has a source of its own.
+// Gets an area of at least `size` bytes whose address is a multiple of alignment_mask + 1, a power of two. If that is more than a page, it
+// reserves an area that is long enough to have an aligned part, gives it back, and gets the aligned part alone. If that fails, for example
+// because another thread has taken the place meanwhile, it begins again. Returns 0 if there is no memory, or in the second case if no
+// addresses are free or the first area cannot be given back. As in the original it never returns if there are free addresses, but no memory
+// for them: each round then reserves an area, gives it back, and cannot get the aligned part; the game's heap does not come here, because it
+// has a source of its own.
 // @retail 0x329d80
 void *c_area_source::new_area(long alignment_mask, long size, bool)
 {

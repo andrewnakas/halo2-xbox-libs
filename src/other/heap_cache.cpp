@@ -144,7 +144,8 @@ c_page *c_cache::find_page(void *address, c_find *find)
 
 // Makes up to `requested` allocations. *actual gets how many there are. False if there is not even one. They all come from the
 // ready stack if it has enough; if it has not, reuse_deleted lets the deleted ones move there first. Otherwise they all come
-// from the pages, and if the ready stack is at most half full it gets another batch.
+// from the pages, and if the ready stack is at most half full it gets another batch. A cache that has not made its stacks yet makes them
+// here and leaves them empty.
 // @retail 0x32e360
 bool c_cache::multiple_new(long *actual, void **addresses, long requested)
 {

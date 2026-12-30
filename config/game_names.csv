@@ -39,6 +39,9 @@ _GetFileAttributesExA@12,2d6ae9,2/2
 _DeleteFileA@4,2d6b6b,3/3
 ??_M@YGXPAXIHP6EX0@Z@Z,322d01,1/1
 ??_L@YGXPAXIHP6EX0@Z1@Z,322d61,1/1
+??0c_page_allocator@@QAE@XZ,329d20,1/1
+??1c_page_allocator@@UAE@XZ,329e10,1/1
+??0c_paged_heap_allocator@@QAE@PAX0JJJJ00JJJJJ@Z,32a850,1/1
 _XGetVideoStandard@0,330310,1/1
 _XGetVideoFlags@0,330339,1/1
 _XSaveFloatingPointStateForDpc@0,330382,1/1

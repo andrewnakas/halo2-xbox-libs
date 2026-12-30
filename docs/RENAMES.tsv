@@ -2215,7 +2215,7 @@ address	name	file	former file
 0x3795a0	construct_havok_deactivator_base_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x3795d0	construct_havok_shared_deactivator_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x379600	construct_heap_area_source	initializers/library_objects.cpp	initializers/3762e0.cpp
-0x379610	construct_heap_table_lock	initializers/library_objects.cpp	initializers/3762e0.cpp
+0x379610	_$E1	other/heap_front_end.cpp	initializers/3762e0.cpp
 0x379630	register_havok_solver_workspace	initializers/havok_objects.cpp	initializers/3762e0.cpp
 0x379650	register_havok_pointer_array	initializers/havok_objects.cpp	initializers/3762e0.cpp
 0x379670	register_havok_text_record	initializers/havok_objects.cpp	initializers/3762e0.cpp
@@ -2303,8 +2303,8 @@ address	name	file	former file
 0x379bf0	destroy_havok_shared_deactivator_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x379bfa	_$E2	libcmt/exception_objects.cpp	initializers/3762e0.cpp
 0x379c10	destroy_heap_area_source	initializers/library_objects.cpp	initializers/3762e0.cpp
-0x379c20	destroy_heap_table_lock	initializers/library_objects.cpp	initializers/3762e0.cpp
-0x379c30	destroy_heap_table_guard	initializers/library_objects.cpp	initializers/3762e0.cpp
+0x379c20	_$E2	other/heap_front_end.cpp	initializers/3762e0.cpp
+0x379c30	_$E5	other/heap_front_end.cpp	initializers/3762e0.cpp
 0x379c40	destroy_havok_default_filter_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x379c60	list_unlink	dsound/lists.cpp	dsound/379c60.cpp
 0x379c7f	c_object::operator new	dsound/memory.cpp	dsound/379c60.cpp

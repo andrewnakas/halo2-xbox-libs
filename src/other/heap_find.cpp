@@ -2,7 +2,7 @@
 // begins. An address inside a page has to be searched: first the page of the top cache, which begins at a multiple of its size,
 // then the smaller page that was made of its allocation, and so on. So that this is not done each time, a second table
 // remembers the recent addresses, cut down to the smallest page size, with their pages. It is used after recent_threshold
-// searches for an address (calls of find_recent), and then the beginnings of the allocations of each new page are entered as well. An
+// searches, whatever their addresses (calls of find_recent), and then the beginnings of the allocations of each new page are entered as well. An
 // entry has room for one address: a new one takes the place of an old one. Begin with find_allocation and delete_allocation.
 // @flags /O2 /GX
 #include "other_lib.h"
@@ -79,10 +79,10 @@ __forceinline bool c_find::find_recent(void *address, c_page **page)
 	return false;
 }
 
-// Takes a page out of the page table, and the beginnings of its allocations out of the recent addresses. As in the original an
-// address further inside an allocation longer than the smallest page stays in the table of recent addresses if somebody has
-// looked it up: who asks for it later gets the header of the page that has gone, which can stand for another page by then. If the
-// table of recent addresses is not in use at the moment (reset_recent), all of them stay.
+// Takes a page out of the page table, and the beginnings of its allocations out of the recent addresses. As in the original an address
+// further on in an allocation, in another of the smallest pages than its beginning, stays in the table of recent addresses if somebody has
+// looked it up: who asks for it later gets the header of the page that has gone, which can stand for another page by then. If the table of
+// recent addresses is not in use at the moment (reset_recent), all of them stay.
 // @retail 0x32cff0
 void c_find::delete_page(c_page *page)
 {
