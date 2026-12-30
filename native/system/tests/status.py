@@ -1,0 +1,38 @@
+"""The status numbers of the NT kernel that come up here, by their public names without the STATUS_ in front, and the error of Win32 that a program finds for
+each: RtlNtStatusToDosError turns the one into the other."""
+
+SUCCESS = 0
+ABANDONED = 0x80                                       # the owner of a mutex has ended without giving it back; the place of the object is added
+TIMEOUT = 0x102
+PENDING = 0x103                                        # it goes on, and its end is told later
+OBJECT_NAME_EXISTS = 0x40000000                        # a success: the object was there already
+NO_YIELD_PERFORMED = 0x40000024                        # a success: no other thread was ready
+BUFFER_OVERFLOW = 0x80000005
+NO_MORE_FILES = 0x80000006
+INVALID_HANDLE = 0xc0000008
+INVALID_PARAMETER = 0xc000000d
+NO_SUCH_FILE = 0xc000000f
+END_OF_FILE = 0xc0000011
+NO_MEMORY = 0xc0000017
+CONFLICTING_ADDRESSES = 0xc0000018
+ACCESS_DENIED = 0xc0000022
+BUFFER_TOO_SMALL = 0xc0000023
+OBJECT_NAME_NOT_FOUND = 0xc0000034
+OBJECT_NAME_COLLISION = 0xc0000035
+OBJECT_PATH_NOT_FOUND = 0xc000003a
+SHARING_VIOLATION = 0xc0000043
+MUTANT_NOT_OWNED = 0xc0000046
+SEMAPHORE_LIMIT_EXCEEDED = 0xc0000047
+DISK_FULL = 0xc000007f
+MEMORY_NOT_ALLOCATED = 0xc00000a0
+FILE_IS_A_DIRECTORY = 0xc00000ba
+DIRECTORY_NOT_EMPTY = 0xc0000101
+NOT_A_DIRECTORY = 0xc0000103
+CANNOT_DELETE = 0xc0000121
+
+ERRORS = {
+    SUCCESS: 0, PENDING: 997, BUFFER_OVERFLOW: 234, NO_MORE_FILES: 18, INVALID_HANDLE: 6, INVALID_PARAMETER: 87, NO_SUCH_FILE: 2, END_OF_FILE: 38,
+    NO_MEMORY: 8, CONFLICTING_ADDRESSES: 487, ACCESS_DENIED: 5, BUFFER_TOO_SMALL: 122, OBJECT_NAME_NOT_FOUND: 2, OBJECT_NAME_COLLISION: 183,
+    OBJECT_PATH_NOT_FOUND: 3, SHARING_VIOLATION: 32, MUTANT_NOT_OWNED: 288, SEMAPHORE_LIMIT_EXCEEDED: 298, DISK_FULL: 112, MEMORY_NOT_ALLOCATED: 487,
+    FILE_IS_A_DIRECTORY: 5, DIRECTORY_NOT_EMPTY: 145, NOT_A_DIRECTORY: 267, CANNOT_DELETE: 5}
+ANY_OTHER = 317                                        # ERROR_MR_MID_NOT_FOUND: for a status without an error of its own
