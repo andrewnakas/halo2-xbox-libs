@@ -265,7 +265,8 @@ _recvfrom@24,3cd22b,1/1
 _send@16,3cd23a,1/1
 _sendto@24,3cd254,1/1
 _XNetInAddrToXnAddr@12,3cd32d,1/1
-_XNetConnect@4,3cd344,4/5
+_XNetUnregisterInAddr@4,3cd344,4/5
+_XNetConnect@4,3cd34f,1/1
 _XNetGetConnectStatus@4,3cd35a,1/1
 _XNetQosServiceLookup@12,3cd365,1/1
 _XNetStartup@4,3cd576,1/1

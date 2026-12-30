@@ -219,11 +219,12 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `330df2` `XCreateSaveGame` ([saved_games.cpp](../src/xapilib/saved_games.cpp)): At `RemoveDirectoryA(path);`: as in the original this cannot work: the file is still in the folder, so the unfinished saved game stays.
 - `331d50` `UTF8ToUnicode` ([text.cpp](../src/xapilib/text.cpp)): As in the original one that lacks only its last byte is not left out: it is made with the byte that is after the text.
 
-## xnet (11)
+## xnet (12)
 
 - `3cd370` `start_stack` ([stack.cpp](../src/xnet/stack.cpp)): At `*stack_pointer = 0;`: as in the original its memory, 0xd50 bytes, is not freed: each start that fails here loses it.
-- `3d0d3c` `c_stack::security_start` ([channels.cpp](../src/xnet/channels.cpp)): As in the original, if there is no memory for the keys or the channels, the bare error code WSAENOBUFS comes back, a number above 0 that start() takes for a good status: the network then starts without them, and its first tick divides by scan_delay, which is still 0 (channels_scan).
-- `3d120e` `c_stack::route_redirect` ([routes.cpp](../src/xnet/routes.cpp)): As in the original the reference of route_find stays when route_redirect has added a new route, so that the memory of the route used so far is not freed when that one is removed.
+- `3d0d3c` `c_stack::security_start` ([channels.cpp](../src/xnet/channels.cpp)): As in the original, if there is no memory for the keys, the channels or the challenge, the bare error code WSAENOBUFS comes back, a number above 0 that start() takes for a good status: the network then starts without what is missing, and its first tick divides by scan_delay, which is still 0 (channels_scan).
+- `3d120e` `c_stack::route_redirect` ([routes.cpp](../src/xnet/routes.cpp)): As in the original it is not taken back otherwise, even if route_add makes no new route, so that the memory of the route used so far is not freed when that one is removed.
+- `3d137b` `c_stack::channel_find_console` ([channels.cpp](../src/xnet/channels.cpp)): As in the original a channel to a server whose key the program knows is not sorted out, see console_for_address.
 - `3d192c` `c_stack::check_users_changed` ([logon.cpp](../src/xnet/logon.cpp)): As in the original channel_close does not call this for a channel that was still being connected, so that the change does not end if that was the last one.
 - `3d2010` `c_stack::console_for_address` ([channels.cpp](../src/xnet/channels.cpp)): As in the original a channel to a server whose key the program knows (k_channel_direct) is not sorted out, though its record has no console and no key at these places: `console` gets other numbers, and for `id` the number of the service is taken for the address of a key.
 - `3d72ec` `c_stack::probe_rate` ([probe_results.cpp](../src/xnet/probe_results.cpp)): As in the original it is not checked whether any pair has such a time: if the other side reports a gap of 0 for all of them, the rate is made of a number that is left in `sort_room` and the one in front of it.

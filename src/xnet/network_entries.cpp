@@ -1,8 +1,8 @@
 // The public entries of the network, and those for the online library. Begin with the first group, the calls of the program; the
 // second one, `call_...`, only checks that there is a stack; the third one, from network_set_client on, belongs to the online
-// library. Nearly all of them only hand their parameters on: the work is done, and explained in full, in the files of each
-// subject, under the same name without `network_`. More is done here by probe_online_service and network_poll_logon. The sockets
-// have their entries in socket_calls.cpp.
+// library. Those that the game calls have their public names, XNet..., the others names of ours, network_... Nearly all of them
+// only hand their parameters on: the function that each one calls does the work, and is explained in full in the file of its
+// subject. More is done here by probe_online_service and network_poll_logon. The sockets have their entries in socket_calls.cpp.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
@@ -27,35 +27,35 @@ long __stdcall network_get_state(s_network_state *state)
 
 // Fills a buffer with random bytes, see random_bytes.
 // @retail 0x3cd0c0
-long __stdcall network_random_bytes(void *data, dword size)
+long __stdcall XNetRandom(void *data, dword size)
 {
 	return g_network_stack->call_random_bytes(data, size);
 }
 
 // Makes a new random key with its id, for consoles on the same network.
 // @retail 0x3cd0cb
-long __stdcall network_make_key(s_block8 *id, void *key)
+long __stdcall XNetCreateKey(s_block8 *id, void *key)
 {
 	return g_network_stack->call_make_key(id, key);
 }
 
 // Adds a key. Two consoles that have the same key can open a channel.
 // @retail 0x3cd0d6
-long __stdcall network_add_key(const s_block8 *id, const void *key)
+long __stdcall XNetRegisterKey(const s_block8 *id, const void *key)
 {
 	return g_network_stack->call_add_key(id, key);
 }
 
 // Removes a key and closes the channels to consoles that use it, see remove_key for those to servers.
 // @retail 0x3cd0e1
-long __stdcall network_remove_key(const s_block8 *id)
+long __stdcall XNetUnregisterKey(const s_block8 *id)
 {
 	return g_network_stack->call_remove_key(id);
 }
 
 // Gives the made-up address for another console, with a key that both have.
 // @retail 0x3cd0ec
-long __stdcall network_address_for_console(const s_console_address *console, const s_block8 *key_id, dword *out)
+long __stdcall XNetXnAddrToInAddr(const s_console_address *console, const s_block8 *key_id, dword *out)
 {
 	c_stack *stack = g_network_stack;
 	if (stack == 0)
@@ -65,7 +65,7 @@ long __stdcall network_address_for_console(const s_console_address *console, con
 
 // Gives the made-up address for a server whose key and port the program knows.
 // @retail 0x3cd103
-long __stdcall network_address_for_direct_server(const s_console_address *server, dword service_id, const s_block8 *key_id, dword *out)
+long __stdcall XNetTsAddrToInAddr(const s_console_address *server, dword service_id, const s_block8 *key_id, dword *out)
 {
 	c_stack *stack = g_network_stack;
 	if (stack == 0)
@@ -101,7 +101,7 @@ long __stdcall network_free_lookup(const s_lookup_result *result)
 // Lets this console answer the probes for a key, changes how it does so and with what data, or stops that: `flags` (k_listen_...)
 // say which.
 // @retail 0x3cd147
-long __stdcall network_listen(const s_block8 *key_id, const void *data, dword data_size, dword bits_per_second, dword flags)
+long __stdcall XNetQosListen(const s_block8 *key_id, const void *data, dword data_size, dword bits_per_second, dword flags)
 {
 	return g_network_stack->call_listen(key_id, data, data_size, bits_per_second, flags);
 }
@@ -111,7 +111,7 @@ long __stdcall network_listen(const s_block8 *key_id, const void *data, dword da
 // wanted; one that does not answer enough is finished with fewer. `bits_per_second` is the rate for sending, 0 for the usual one.
 // The results in `out` fill themselves.
 // @retail 0x3cd156
-long __stdcall network_start_probe(dword console_count, const s_console_address **consoles, const s_block8 **key_ids, const void **keys,
+long __stdcall XNetQosLookup(dword console_count, const s_console_address **consoles, const s_block8 **key_ids, const void **keys,
 	dword service_count, const s_ip_address *addresses, const dword *services, dword answers, dword bits_per_second, dword flags,
 	HANDLE event, s_probe_results **out)
 {
@@ -121,9 +121,9 @@ long __stdcall network_start_probe(dword console_count, const s_console_address 
 	return stack->start_probe(console_count, consoles, key_ids, keys, service_count, addresses, services, answers, bits_per_second, flags, event, out);
 }
 
-// Frees the results of network_start_probe, also while they are still being measured.
+// Frees the results of XNetQosLookup, also while they are still being measured.
 // @retail 0x3cd172
-long __stdcall network_free_probe(const s_probe_results *results)
+long __stdcall XNetQosRelease(const s_probe_results *results)
 {
 	return g_network_stack->call_free_probe(results);
 }
@@ -131,7 +131,7 @@ long __stdcall network_free_probe(const s_probe_results *results)
 // Gives the address of this console as others need it. Returns not an error but k_own_... bits: 0 while the address is still
 // looked for, k_own_no_address without a stack.
 // @retail 0x3cd17d
-dword __stdcall network_get_own_address(s_console_address *out)
+dword __stdcall XNetGetTitleXnAddr(s_console_address *out)
 {
 	return g_network_stack->call_get_own_address(out);
 }
@@ -148,7 +148,7 @@ long __stdcall network_address_for_server(dword address, dword service_id, dword
 
 // Gives the console, and the id of the key, behind a made-up address.
 // @retail 0x3cd32d
-long __stdcall network_console_for_address(dword address, s_console_address *console, s_block8 *key_id)
+long __stdcall XNetInAddrToXnAddr(dword address, s_console_address *console, s_block8 *key_id)
 {
 	c_stack *stack = g_network_stack;
 	if (stack == 0)
@@ -158,14 +158,14 @@ long __stdcall network_console_for_address(dword address, s_console_address *con
 
 // Closes the channel behind a made-up address.
 // @retail 0x3cd344
-long __stdcall network_close_channel(dword address)
+long __stdcall XNetUnregisterInAddr(dword address)
 {
 	return g_network_stack->call_close_channel(address);
 }
 
 // Starts to connect the channel behind a made-up address; without this the first packet does it.
 // @retail 0x3cd34f
-long __stdcall network_connect_channel(dword address)
+long __stdcall XNetConnect(dword address)
 {
 	return g_network_stack->call_connect_channel(address);
 }
@@ -173,14 +173,14 @@ long __stdcall network_connect_channel(dword address)
 // Returns not an error but the state of the channel behind a made-up address: k_connect_state_..., and k_connect_state_none
 // without a stack.
 // @retail 0x3cd35a
-long __stdcall network_get_channel_state(dword address)
+long __stdcall XNetGetConnectStatus(dword address)
 {
 	return g_network_stack->call_get_channel_state(address);
 }
 
 // Starts to measure the way to the online service, with some large packets. The first parameter is not used.
 // @retail 0x3cd365
-long __stdcall network_probe_online_service(long unused, HANDLE event, s_probe_results **out)
+long __stdcall XNetQosServiceLookup(long unused, HANDLE event, s_probe_results **out)
 {
 	return g_network_stack->probe_online_service(unused, event, out);
 }
@@ -340,8 +340,8 @@ void c_client::network_set_client(c_client *client)
 	g_network_stack->set_client(client);
 }
 
-// Takes over which users are signed in now, and renews or connects again the channels to all servers. True if that has begun; the
-// event of the logon is set when it is done. False if `ids` is 0 or the logon is not done.
+// Takes over which users are signed in now, and renews or connects again the channels to the servers that are in use. True if that has begun;
+// the event of the logon is set when it is done. False if `ids` is 0 or the logon is not done.
 // @retail 0x3cf91e
 long c_client::network_change_users(const qword *ids)
 {

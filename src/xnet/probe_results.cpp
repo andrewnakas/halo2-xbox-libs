@@ -34,8 +34,8 @@ __forceinline bool find_set(const c_stack *stack, const s_block8 *id, s_probe_se
 	return set != 0;
 }
 
-// Notes the answer to the second probe of a pair, unless it is there already. True if the first answer is there, too, so that the
-// pair counts. The time there and back is measured from the start of the pair, so the gap between the two probes is taken off it,
+// Notes the answer to the second probe of a pair, unless it is there already. True if it is a new one and the first answer is there, too, so
+// that the pair counts. The time there and back is measured from the start of the pair, so the gap between the two probes is taken off it,
 // as is the time that the other side has waited and, if the first answer is there, the gap between the two answers. If the answers
 // have changed places on the way, the pair never counts, because a first answer that comes later is ignored; but the time and the
 // gap of the second one stay, and are used for the result if any pair of this target is complete.
@@ -160,7 +160,8 @@ void c_stack::probe_receive_answer(s_packet *packet, s_ip_address address, word 
 }
 
 // Takes the answer of a server through its channel, as probe_receive_answer that of a console. With k_probe_large_packets it also
-// works out a first result when half of the answers are there. The channel has checked and decrypted the message already.
+// works out a first result when half as many pairs are complete as are wanted (rounded down). The channel has checked and decrypted the
+// message already.
 // @retail 0x3d8bc0
 void c_stack::probe_receive_channel_answer(s_packet *packet, s_channel *channel, void *data, dword size)
 {

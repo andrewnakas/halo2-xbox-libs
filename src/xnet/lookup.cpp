@@ -46,7 +46,8 @@ struct s_name_message             // the names and answers follow
 	word flags;                   // 0x2: in network order, as the others
 	word question_count;          // 0x4
 	word answer_count;            // 0x6
-	word other_counts[2];         // 0x8: of two more parts, which are not looked at
+	word authority_count;         // 0x8: of two more parts, which are not looked at
+	word additional_count;
 };
 CHECK_SIZE(s_name_message, 0xc);
 
@@ -299,7 +300,8 @@ failed:
 
 // Reads a name out of a message, from `from` on. Returns the place after it in the message, or 0 if the name is damaged. Where a
 // part of the name should begin, there may be a pointer instead: a byte with its two highest bits set and one more, which give an
-// earlier place in the message where the name goes on. The name then ends after the first such pointer, else after its 0.
+// earlier place in the message where the name goes on. The name then ends after the first such pointer, else after its 0. The size of
+// a part is tested against the room for the name, but not against the end of the message.
 // @retail 0x3d6b8c
 const byte *s_wire_name::decode(const void *message, const byte *end, const byte *from)
 {

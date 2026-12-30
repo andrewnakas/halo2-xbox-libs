@@ -89,8 +89,8 @@ void c_stack::log_on(dword address, const s_block8 *ids, HANDLE event_handle)
 	irql.lower();
 }
 
-// Ends the logon, and forgets the users and all online channels. If a read from the disc is still running, it waits for that at
-// most five seconds.
+// Ends the logon, and forgets the users and all online channels. If a read from the disc is still running, it waits for that, but no longer
+// than about k_log_off_seconds.
 // @retail 0x3d30ee
 void c_stack::log_off()
 {
@@ -255,9 +255,9 @@ NAKED void __fastcall run_server_code(void *code, const void *version)
 	}
 }
 
-// Takes over which users are signed in now: keeps what is known of those that stay, and renews the channels to all servers, or
-// asks again where a channel is not open yet. True if that has begun; when it is done, check_users_changed sets the event of the
-// logon. False if `ids` is 0 or the logon is not done.
+// Takes over which users are signed in now: keeps what is known of those that stay, and renews the channels to the servers. One that is
+// just being opened (k_channel_connecting) is asked for again; new and closed ones stay as they are. True if that has begun; when it is done,
+// check_users_changed sets the event of the logon. False if `ids` is 0 or the logon is not done.
 // @retail 0x3d3c01
 long c_stack::change_users(const qword *ids)
 {
@@ -338,7 +338,7 @@ void c_stack::check_users_changed()
 	for (dword count = parameters.max_channels; count > 0; count--)
 	{
 		if (channel->is_server
-			&& (channel->state == k_channel_renewing || (channel->state >= k_channel_connecting && channel->state <= k_channel_challenged)))
+			&& (channel->state == k_channel_renewing || is_connecting(channel)))
 			return;
 		channel++;
 	}
@@ -681,7 +681,7 @@ long c_stack::test_router(dword other_address, long close)
 				{
 					if (first->state >= k_channel_open)
 						goto found;
-					if (pending == 0 && first->state >= k_channel_connecting && first->state <= k_channel_challenged)
+					if (pending == 0 && is_connecting(first))
 						pending = first;
 					else if (fresh == 0 && first->state == k_channel_new)
 						fresh = first;
@@ -742,7 +742,7 @@ found:
 				}
 				result = router_state;
 			}
-			else if (channel->state >= k_channel_connecting && channel->state <= k_channel_challenged)
+			else if (is_connecting(channel))
 			{
 				result = k_router_unknown;
 				goto done;

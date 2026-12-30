@@ -73,6 +73,7 @@ struct s_dhcp_message             // 0xf0 bytes and the options
 };
 CHECK_SIZE(s_dhcp_message, 0xf1);
 struct s_dhcp_packet { s_udp_header udp; s_dhcp_message message; };
+#pragma pack(pop)
 CHECK_SIZE(s_dhcp_packet, 0xf9);
 
 // True in the states in which we have asked for a lease: for the old one, for a new one, or for more time. A macro, because an inline
@@ -257,7 +258,7 @@ void c_stack::dhcp_send()
 // if the lease was to be renewed (address_failed). The address then stays in use if only its own server was asked
 // (k_search_renew), and is given up if all were (k_search_rebind). An answer that is too short, or belongs to another question
 // or another machine, is ignored. One that is damaged in another way or does not fit the state only leaves its bit in link_state
-// (k_dhcp_...).
+// (k_dhcp_...); so does a renewed lease with another address or mask, besides k_dhcp_got_lease.
 // @retail 0x3db0f1
 void c_stack::dhcp_receive(s_packet *packet, s_udp_header *udp, dword size)
 {

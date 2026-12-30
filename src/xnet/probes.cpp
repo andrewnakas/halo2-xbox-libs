@@ -58,6 +58,101 @@ __forceinline void answer_for_ourselves(c_stack *stack, s_probe_set *set, s_prob
 	stack->probe_set_event(set);
 }
 
+// Notes the console number `index` in its target, and makes what is the same in every probe for it: the keys for the digest and the cipher,
+// and the encrypted part of the message.
+__forceinline void prepare_console(c_stack *stack, const s_probe_set *set, s_probe_target *target, const s_console_address **consoles,
+	const s_block8 **ids, const void **keys, dword index)
+{
+	target->key_id = *ids[index];
+	target->console = *consoles[index];
+	memcpy(target->secret_address, consoles[index], sizeof(target->secret_address));
+	stack->key_derive(&target->key_id, keys[index], target->key, sizeof(target->key), target->cipher_key, sizeof(target->cipher_key));
+	stack->cipher_run(1, target->cipher_key, sizeof(target->cipher_key), &set->id, target->secret_address, k_probe_secret_size);
+}
+
+// Decides how the probes get to a console, and gives its target the first state. A console on the local network or behind the same router is
+// measured at once; one on the internet is tried first (k_target_trying); one that cannot be reached is done. So is this console itself,
+// which gets its result without a packet. `index`: its place in the results.
+__forceinline void begin_console(c_stack *stack, s_probe_set *set, s_probe_target *target, dword index, long data_only)
+{
+	if (KEY_KIND(&target->key_id) != k_key_local && KEY_KIND(&target->key_id) != k_key_online)
+		stack->probe_set_state(set, target, k_target_done);
+	else if (memcmp(&stack->mac, &target->console.mac, sizeof(stack->mac)) == 0)
+	{
+		answer_for_ourselves(stack, set, target, index);
+		stack->probe_set_state(set, target, k_target_done);
+	}
+	else if (KEY_KIND(&target->key_id) == k_key_online)
+	{
+		if (stack->logon_state == k_logon_done && target->console.address != 0 && target->console.online_address != 0 && target->console.online_port != 0)
+		{
+			// where the probes go
+			dword *to = &target->address;
+			word *port = &target->port;
+			if (target->console.online_address == stack->server->outside.address)
+			{
+				// behind the same router
+				*to = target->console.address;
+				*port = k_channel_port;
+				stack->probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
+			}
+			else
+			{
+				*to = target->console.online_address;
+				*port = target->console.online_port;
+				stack->probe_set_state(set, target, k_target_trying);
+			}
+		}
+		else
+			stack->probe_set_state(set, target, k_target_done);
+	}
+	else
+		stack->probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
+}
+
+// Finds or makes the channel through which the server number `index` is measured, and gives its target the first state: it waits if the
+// channel has to be opened first, and is done if there can be none.
+__forceinline void begin_server(c_stack *stack, s_probe_set *set, s_probe_target *target, const s_ip_address *addresses, const dword *services,
+	dword index, long data_only)
+{
+	target->in_channel = 1;
+	s_ip_address to = addresses[index];
+	if (to.is_made_up())
+	{
+		s_channel *channel = stack->channel_find(to.value);
+		if (channel != 0 && channel->is_server)
+			to = channel->remote_address;
+	}
+	if (!to.is_host() || to.value == stack->address.value)
+	{
+		stack->probe_set_state(set, target, k_target_done);
+		return;
+	}
+	dword service = services[index];
+	s_service_session *session = stack->service_session(service);
+	if (session == 0)
+	{
+		stack->probe_set_state(set, target, k_target_done);
+		return;
+	}
+	s_channel *channel = stack->channel_find_server(to, service, session);
+	if (channel == 0)
+		channel = stack->channel_new_server(to.value, service);
+	if (channel == 0 || channel->state == k_channel_closed)
+	{
+		stack->probe_set_state(set, target, k_target_done);
+		return;
+	}
+	channel->probe_count++;
+	target->channel = channel;
+	if (channel->state == k_channel_new)
+		stack->channel_connect(channel);
+	if (is_connecting(channel))
+		stack->probe_set_state(set, target, k_target_connecting);
+	else
+		stack->probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
+}
+
 // Makes a set of probes for several consoles and servers and begins to send, if one of them can be reached already. Returns 0, or
 // WSAENOBUFS. `out` gets the place of the results, which fill themselves until the caller frees them with free_probe. `answers`:
 // how many pairs should come back from each target, at most k_most_answers, 0 for the data only; a target that does not answer
@@ -76,103 +171,24 @@ long c_stack::start_probe(dword console_count, const s_console_address **console
 	long data_only = set->probe_count == 0;
 	s_probe_target *target = set->targets;
 
-	// the keys of the consoles, and what is the same in every probe for them
+	// the keys of the consoles, before the set can be seen by the ticks and the interrupt
 	for (dword i = 0; i < console_count; i++, target++)
-	{
-		target->key_id = *ids[i];
-		target->console = *consoles[i];
-		memcpy(target->secret_address, consoles[i], sizeof(target->secret_address));
-		key_derive(&target->key_id, keys[i], target->key, sizeof(target->key), target->cipher_key, sizeof(target->cipher_key));
-		cipher_run(1, target->cipher_key, sizeof(target->cipher_key), &set->id, target->secret_address, k_probe_secret_size);
-	}
+		prepare_console(this, set, target, consoles, ids, keys, i);
 
 	s_irql irql;
 	irql.raise();
 	set->next = probe_sets;
 	probe_sets = set;
 
-	// how each console is reached
+	// the first state of each target: the consoles, then the servers
 	target = set->targets;
 	dword i;
 	for (i = 0; i < console_count; i++, target++)
-	{
-		if (KEY_KIND(&target->key_id) != k_key_local && KEY_KIND(&target->key_id) != k_key_online)
-			probe_set_state(set, target, k_target_done);
-		else if (memcmp(&mac, &target->console.mac, sizeof(mac)) == 0)
-		{
-			// this console itself: no packet is needed
-			answer_for_ourselves(this, set, target, i);
-			probe_set_state(set, target, k_target_done);
-		}
-		else if (KEY_KIND(&target->key_id) == k_key_online)
-		{
-			if (logon_state == k_logon_done && target->console.address != 0 && target->console.online_address != 0 && target->console.online_port != 0)
-			{
-				// where the probes go
-				dword *to = &target->address;
-				word *port = &target->port;
-				if (target->console.online_address == server->outside.address)
-				{
-					// behind the same router
-					*to = target->console.address;
-					*port = k_channel_port;
-					probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
-				}
-				else
-				{
-					*to = target->console.online_address;
-					*port = target->console.online_port;
-					probe_set_state(set, target, k_target_trying);
-				}
-			}
-			else
-				probe_set_state(set, target, k_target_done);
-		}
-		else
-			probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
-	}
+		begin_console(this, set, target, i, data_only);
 
-	// the servers: each through a channel, which may have to be opened first
 	dword target_count = set->target_count;
 	for (; i < target_count; i++, target++)
-	{
-		target->in_channel = 1;
-		s_ip_address to = addresses[i - console_count];
-		if (to.is_made_up())
-		{
-			s_channel *channel = channel_find(to.value);
-			if (channel != 0 && channel->is_server)
-				to = channel->remote_address;
-		}
-		if (!to.is_host() || to.value == address.value)
-		{
-			probe_set_state(set, target, k_target_done);
-			continue;
-		}
-		dword service = services[i - console_count];
-		s_service_session *session = service_session(service);
-		if (session == 0)
-		{
-			probe_set_state(set, target, k_target_done);
-			continue;
-		}
-		s_channel *channel = channel_find_server(to, service, session);
-		if (channel == 0)
-			channel = channel_new_server(to.value, service);
-		if (channel == 0 || channel->state == k_channel_closed)
-		{
-			probe_set_state(set, target, k_target_done);
-			continue;
-		}
-		channel->probe_count++;
-		target->channel = channel;
-		if (channel->state == k_channel_new)
-			channel_connect(channel);
-		if (channel->state >= k_channel_connecting && channel->state <= k_channel_challenged)
-			probe_set_state(set, target, k_target_connecting);
-		else
-			probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
-	}
+		begin_server(this, set, target, addresses, services, i - console_count, data_only);
 
 	*out = &set->results;
 	probe_send_next(set);
@@ -300,8 +316,8 @@ void c_stack::probe_set_free(s_probe_set *set)
 }
 
 // Makes a packet that can be sent again and again. `release` is called each time it has left the console: it has to mark it as
-// free (BUSY) and may send the next one. True if that worked, also for a size of 0, which makes none; false if there is no
-// memory.
+// free (BUSY) and may send the next one. True if the packet is in `out`, and also for a size of 0, which makes none and leaves `out` as it is;
+// false if there is no memory.
 // @retail 0x3d71ca
 long c_stack::probe_allocate_packet(dword size, packet_callback release, void *owner, s_packet **out)
 {
@@ -493,8 +509,8 @@ void c_stack::probe_set_state(s_probe_set *set, s_probe_target *target, byte sta
 	}
 }
 
-// Writes into the message of a probe which one it is: its set, its target, the number of the try, and whether a second one follows. Counts
-// the try.
+// Writes into the message of a probe which one it is: its set, its target, its number, and whether a second one follows. The number is
+// `sent`, which counts all probes to this target, a pair as one; `tries` begins again with each state.
 template <class message_type> __forceinline void name_probe(message_type *message, const s_probe_set *set, s_probe_target *target, long pair)
 {
 	message->set_id = set->id;

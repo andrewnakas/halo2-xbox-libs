@@ -128,7 +128,8 @@ __forceinline bool is_possible_lease(const c_stack *stack, const s_settings *set
 }
 
 // Takes over the lease of the last time if everything in it is possible and enough of its time is left. If not, link_state tells which
-// it was, and only the address is taken over, if it is a possible one. Without a saved lease nothing is noted.
+// it was, and only the address is taken over, if it is a possible one. Without a saved lease (lease_date is 0) the address is taken over in the
+// same way, and nothing is noted unless it is an impossible one.
 __forceinline void take_saved_lease(c_stack *stack, const s_settings *settings)
 {
 	int64 now;
@@ -294,7 +295,8 @@ void c_stack::address_stop()
 // Enters a state of the search, or the same one once more if `again` is set: does what the state needs and sets or stops its
 // timer. The search for a DHCP or PPP server and the choice of an address have a limited number of attempts; repeats do not count
 // as such. After the last attempt the search ends with an error, or, if it was for a DHCP server and the parameters allow it, we
-// choose an address ourselves. What follows when the repeats within one attempt bring no answer is decided in address_timed_out.
+// choose an address ourselves. What follows when the repeats within one attempt bring no answer is decided in address_timed_out: in the
+// search for a DHCP server a saved lease may then do.
 // A change of state adds one to `transaction`; a caller that has to keep the old number subtracts one first.
 // @retail 0x3da4de
 void c_stack::address_set_state(byte state, long again)
@@ -656,9 +658,10 @@ again:
 	}
 }
 
-// Puts to use what the search has found: the address, the mask, the routers and the name servers; without an address
+// Puts to use what the search has found: the address, the mask, the routers and the name servers; if it has ended without an address
 // (k_search_off) all of them stay 0. Then adds the routes and tells the address to everybody; with PPP neither is needed. This is
-// done once for each search: later calls, as after a renewal of the lease, change nothing.
+// done once for each search: later calls change nothing, neither after a renewal of the lease nor after a refusal of it, when the state is
+// k_search_off and the address stays in use.
 // @retail 0x3d97a0
 void c_stack::address_settled()
 {
@@ -772,8 +775,9 @@ long c_stack::get_state(s_network_state *state)
 	return 0;
 }
 
-// Stores the PPP session and the lease in the settings and returns 1. The lease is stored only if the clock is right and enough
-// time is left; otherwise only lease_date becomes 0, which means that there is no lease, and its other fields stay as they are.
+// Stores the PPP session and the lease in the settings and returns 1. The lease is stored only if the clock is not before g_oldest_time and
+// at least min_saved_hours are left, and for no longer than max_saved_days. Otherwise only lease_date becomes 0, which means that there is no
+// lease, and its other fields stay as they are.
 // With 0 for `settings` it stores nothing and returns 1 if there is something new to store, else 0.
 // @retail 0x3d9873
 long c_stack::store_connection(s_settings *settings)

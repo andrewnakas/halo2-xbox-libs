@@ -184,7 +184,7 @@ long c_stack::call_setsockopt(dword handle, long level, long option, const char 
 				irql.lower();
 				goto bad_option;
 			}
-			if (size == sizeof(dword) && (void *)value == client)
+			if (size == k_option_plain_size && (void *)value == client)
 				socket->set(k_socket_plain);
 			break;
 		case SO_RCVTIMEO:

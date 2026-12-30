@@ -1,9 +1,12 @@
 // Channels: the table of them, how they are made, found, connected, watched and closed. xnet.h says what a channel is. Begin with
 // address_for_console, which makes one, then channel_connect, channel_opened and channel_close; channels_scan watches them.
+// security_start and security_stop begin and end this level of the stack: the output, the search for an address, the routes, the keys and the
+// channels.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
-// Tells the other side that the channel ends, unless it knows already (k_channel_closing) or the channel was never open.
+// Tells the other side that the channel ends, unless that was tried already or the other side has told us (k_channel_closing), or the
+// channel was never open.
 __forceinline void tell_close(c_stack *stack, s_channel *channel, dword reason)
 {
 	if (channel->state >= k_channel_open && !channel->is_closing)
@@ -46,10 +49,10 @@ __forceinline void free_memory(void *memory)
 		ExFreePool(memory);
 }
 
-// Starts the output, prepares the search for an address and the list of routes; makes room for keys and channels, and the key
-// for packets to everybody. Returns 0 or a status. As in the original, if there is no memory for the keys or the channels, the
-// bare error code WSAENOBUFS comes back, a number above 0 that start() takes for a good status: the network then starts without
-// them, and its first tick divides by scan_delay, which is still 0 (channels_scan).
+// Starts the output, prepares the search for an address and the list of routes; makes room for keys, channels and a challenge, and
+// the key for packets to everybody. Returns 0 or a status. As in the original, if there is no memory for the keys, the channels or the
+// challenge, the bare error code WSAENOBUFS comes back, a number above 0 that start() takes for a good status: the network then starts
+// without what is missing, and its first tick divides by scan_delay, which is still 0 (channels_scan).
 // @retail 0x3d0d3c
 long c_stack::security_start(s_start *start)
 {
@@ -390,7 +393,7 @@ long c_stack::get_channel_state(dword address)
 			result = k_connect_state_new;
 			goto done;
 		}
-		if (channel->state >= k_channel_connecting && channel->state <= k_channel_challenged)
+		if (is_connecting(channel))
 		{
 			result = k_connect_state_connecting;
 			goto done;
@@ -586,7 +589,8 @@ s_channel *c_stack::channel_find(dword address)
 	return result;
 }
 
-// Finds the channel to a console with a certain key. Returns 0 if there is none.
+// Finds the channel to a console with a certain key, also one that is closed. Returns 0 if there is none. As in the original a channel to a
+// server whose key the program knows is not sorted out, see console_for_address.
 // @retail 0x3d137b
 s_channel *c_stack::channel_find_console(const s_console_address *console, const void *key_id)
 {
@@ -727,7 +731,7 @@ void c_stack::channel_close(s_channel *channel, dword reason)
 	channel->received_number = 0;
 	channel->received_bits = 0;
 	memset(&channel->nonce, 0, sizeof(channel->nonce));
-	memset(&channel->remote_nonce, 0, sizeof(channel->remote_nonce));
+	memset(&channel->answer_nonce, 0, sizeof(channel->answer_nonce));
 	timer_set(&channel->timer, k_never);
 	channel->waiting.release_all(this);
 	if (renewing)

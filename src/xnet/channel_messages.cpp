@@ -31,18 +31,17 @@ struct s_direct_request           // k_message_ask_direct, 0x20 bytes; the ticke
 };
 CHECK_SIZE(s_direct_request, 0x20);
 
-
 enum { k_cipher_des = 1, k_cipher_triple_des = 2 };    // flags of the next two: which cipher the server wants
 
-struct s_server_answer            // k_message_answer_server, 0x40 bytes; number, ticket answer and maybe a challenge follow
+struct s_server_answer            // k_message_answer_server, 0x40 bytes; the number, maybe a challenge, and last the ticket answer follow
 {
 	s_attribute header;
 	word unused_4;
 	word flags;                   // 0x6: k_cipher_...
 	dword index;                  // 0x8: address of our channel
 	dword remote_index;           // 0xc
-	s_block8 nonce;               // 0x10
-	s_block8 remote_nonce;        // 0x18
+	s_block8 nonce;               // 0x10: that of our request
+	s_block8 answer_nonce;        // 0x18: that of the server
 	byte online_id[k_online_id_size];    // 0x20: from here to the end of this record encrypted. This is how the server knows this console
 	dword address;                // 0x34: and how it sees us
 	word port;                    // 0x38
@@ -125,8 +124,8 @@ struct s_direct_answer            // k_message_answer_direct, 0x24 bytes; the ti
 	word flags;                   // 0x6: k_cipher_...
 	dword index;                  // 0x8: address of our channel
 	dword remote_index;           // 0xc
-	s_block8 nonce;               // 0x10
-	s_block8 remote_nonce;        // 0x18
+	s_block8 nonce;               // 0x10: that of our request
+	s_block8 answer_nonce;        // 0x18: that of the server
 	word lost_delay;              // 0x20: in seconds
 	word keep_alive_delay;        // 0x22
 };
@@ -265,7 +264,7 @@ void c_stack::channel_ask_console(s_channel *channel, long without_invitation)
 		message->index = channel->remote_index;
 		message->remote_index = channel->address;
 		message->nonce = channel->nonce;
-		message->remote_nonce = channel->remote_nonce;
+		message->answer_nonce = channel->answer_nonce;
 		message->consoles[0] = channel->console;
 		get_own_address(&message->consoles[1]);
 	}
@@ -415,7 +414,7 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 			channel->remote_index = message->index;
 			channel_reset_times(channel);
 			channel->nonce = message->nonce;
-			random_bytes(&channel->remote_nonce, sizeof(channel->remote_nonce));
+			random_bytes(&channel->answer_nonce, sizeof(channel->answer_nonce));
 			channel_derive_keys(channel, &own, hash_key, k_key_size, key->private_number, key->public_number,
 				public_number != 0 ? (const byte *)(public_number + 1) : 0, 0);
 			start_channel_timer(this, channel);
@@ -437,9 +436,9 @@ void c_stack::receive_console_message(s_packet *packet, s_ip_address address, wo
 			channel->remote_address = address;
 			channel->remote_port = port;
 		}
-		if (channel->state != k_channel_open || memcmp(&channel->remote_nonce, &message->remote_nonce, sizeof(channel->remote_nonce)) != 0)
+		if (channel->state != k_channel_open || memcmp(&channel->answer_nonce, &message->answer_nonce, sizeof(channel->answer_nonce)) != 0)
 		{
-			channel->remote_nonce = message->remote_nonce;
+			channel->answer_nonce = message->answer_nonce;
 			channel->remote_index = message->remote_index;
 			channel_derive_keys(channel, &own, hash_key, k_key_size, key->private_number, key->public_number,
 				public_number != 0 ? (const byte *)(public_number + 1) : 0, 1);
@@ -560,9 +559,10 @@ void c_stack::channel_ask_server(s_channel *channel)
 	send_with_ticket(this, packet, channel, attribute, digest, expected, padding);
 }
 
-// Checks the answer of a server of the online service, makes the keys and opens the channel; a bad answer is ignored. If it is
-// the server of the logon, the logon is done, too, unless the answer has a challenge: then poll_logon has to answer that, and the
-// channel opens with the first packet that the server sends through it. A challenge with an impossible size counts as none.
+// Checks the answer of a server of the online service, makes the keys and opens the channel; a bad answer does not open it. The last check
+// needs the keys: they are in the channel then, and stay there if it fails. If it is the server of the logon, the logon is done, too, unless
+// the answer has a challenge: then poll_logon has to answer that, and the channel opens with the first packet that the server sends through
+// it. A challenge with an impossible size counts as none.
 // @retail 0x3d480f
 void c_stack::receive_server_answer(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
@@ -596,11 +596,11 @@ void c_stack::receive_server_answer(s_packet *packet, s_ip_address address, word
 	// the message is good: makes the keys, with which the rest of it can be read
 	if (!set_cipher(channel, message->flags))
 		return;
-	channel->remote_nonce = message->remote_nonce;
+	channel->answer_nonce = message->answer_nonce;
 	// `volatile` for the compiler: the original loads `session` twice (docs/STEERED.md)
 	channel_derive_keys(channel, 0, session_key, k_key_size,
 		((s_service_session *volatile &)session)->private_number, session->public_number, public_number, 1);
-	cipher_run(0, channel->receive.cipher_key, k_triple_des_key_size, &channel->remote_nonce, message->online_id,
+	cipher_run(0, channel->receive.cipher_key, k_triple_des_key_size, &channel->answer_nonce, message->online_id,
 		sizeof(*message) - OFFSET_OF(s_server_answer, online_id));
 	if (message->zero != 0)
 		return;
@@ -620,7 +620,7 @@ void c_stack::receive_server_answer(s_packet *packet, s_ip_address address, word
 		if (sent_challenge != 0 && sent_challenge->size >= k_challenge_code && sent_challenge->size <= k_challenge_code_end
 			&& (sent_challenge->size - sizeof(*sent_challenge)) % sizeof(s_block8) == 0)
 		{
-			cipher_run(0, channel->receive.cipher_key, k_triple_des_key_size, &channel->remote_nonce,
+			cipher_run(0, channel->receive.cipher_key, k_triple_des_key_size, &channel->answer_nonce,
 				(void *)(sent_challenge + 1), sent_challenge->size - sizeof(*sent_challenge));
 			memcpy(challenge, sent_challenge, sent_challenge->size);
 			memset((byte *)challenge + k_challenge_code_end, 0, OFFSET_OF(s_challenge, status) - k_challenge_code_end);
@@ -693,7 +693,7 @@ void c_stack::receive_direct_answer(s_packet *packet, s_ip_address address, word
 	const byte *key = session->key;
 	if (!set_cipher(channel, message->flags))
 		return;
-	channel->remote_nonce = message->remote_nonce;
+	channel->answer_nonce = message->answer_nonce;
 	// the keys come from the one that the program knows and that of the ticket
 	channel_derive_direct_keys(channel, channel->direct_key->key, k_key_size, (byte *)key, k_key_size, 1);
 	channel->remote_index = message->remote_index;

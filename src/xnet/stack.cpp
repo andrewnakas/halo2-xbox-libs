@@ -113,8 +113,8 @@ done:
 }
 
 // Takes one user off the count: of the sockets, or else of the network. The last user of the sockets closes all of them; the last user of
-// all saves the connection, stops all parts and frees the stack. Returns 0, or an error if there is no such user, see
-// unlock_stack.
+// all saves the lease of the address (a PPP session is not kept), stops all parts and frees the stack. Returns 0, or an error if there is no
+// such user, see unlock_stack.
 // @retail 0x3cd5a8
 long __stdcall stop_stack(c_stack **stack_pointer, long sockets)
 {
@@ -148,14 +148,14 @@ long __stdcall stop_stack(c_stack **stack_pointer, long sockets)
 // Starts the network for a program, and the stack if it has no user yet; `parameters` may be 0 for the defaults. Returns 0 or an
 // error.
 // @retail 0x3cd576
-long __stdcall network_start(const s_parameters *parameters)
+long __stdcall XNetStartup(const s_parameters *parameters)
 {
 	return start_stack(&g_network_stack, 0, parameters, 0, 0, 0);
 }
 
-// Ends what network_start has begun; the last user stops the stack. Returns 0 or an error.
+// Ends what XNetStartup has begun; the last user stops the stack. Returns 0 or an error.
 // @retail 0x3cd67b
-long __stdcall network_stop()
+long __stdcall XNetCleanup()
 {
 	return stop_stack(&g_network_stack, 0);
 }

@@ -40,7 +40,7 @@ void c_stack::receive_packet(s_packet *packet, dword type)
 			{
 				if (length < size)
 					packet->size = (word)length;
-				pppoe_receive(packet, (word)type);
+				pppoe_receive(packet, type);
 			}
 		}
 	}
@@ -208,8 +208,8 @@ void c_stack::output_stop()
 	chip_stop();
 }
 
-// Keeps a copy of a packet in the ring, if there is one; the oldest ones make room. The second parameter is 1 for a packet that
-// goes out and 0 for one that comes in, but nothing looks at it.
+// Keeps a copy of a packet in the ring, if there is one; the oldest ones make room. If it is too large even for the empty ring, the ring stays
+// as it was. The second parameter is 1 for a packet that goes out and 0 for one that comes in, but nothing looks at it.
 // @retail 0x3dc757
 void c_stack::capture_packet(s_packet *packet, long)
 {

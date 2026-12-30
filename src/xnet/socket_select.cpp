@@ -22,7 +22,7 @@ __forceinline dword size_of_set(const s_fd_set *set)
 
 // Returns true if the socket is in the set.
 // @retail 0x3cd71d
-long __stdcall __WSAFDIsSet(dword handle, const s_fd_set *set)
+extern "C" long __stdcall __WSAFDIsSet(dword handle, const s_fd_set *set)
 {
 	dword count = set->count & 0xffff;    // as size_of_set
 	while (count != 0)
@@ -227,8 +227,8 @@ long c_stack::select_add_set(s_fd_set *set, s_select_entry *entries, long count,
 
 // Returns which of the events in `mask` hold now. If none does, `wait` (k_wait_... or k_report) says whether the socket's KEVENT is
 // to be set when one comes. That a stream is connected (k_event_connected) is reported only once: k_report and k_wait_alone note it
-// as reported (k_socket_connect_reported). A broken stream gives k_event_failed even if that is not in `mask`; only a caller who asks
-// for nothing else gets nothing once that flag is set, which a report of the failure itself does not do.
+// as reported (k_socket_connect_reported). A broken stream gives k_event_failed even if that is not in `mask`. There is one exception: if
+// `mask` is k_event_failed alone and k_socket_connect_reported is set, the result is 0. A report of the failure does not set that flag.
 // @retail 0x3cddd8
 dword c_stack::socket_get_events(s_socket *socket, dword mask, long wait)
 {

@@ -112,8 +112,8 @@ void c_stack::route_remove_all()
 
 // Adds a route for one address because the router `source` says that `gateway` is better for it. Only the router that we use for
 // the address can say so, and only for a router on our own network. The reference that route_find gives is taken back if it is
-// not that router. As in the original the reference of route_find stays when route_redirect has added a new route, so that the
-// memory of the route used so far is not freed when that one is removed.
+// not that router. As in the original it is not taken back otherwise, even if route_add makes no new route, so that the memory of the
+// route used so far is not freed when that one is removed.
 // @retail 0x3d120e
 void c_stack::route_redirect(s_ip_address destination, s_ip_address source, s_ip_address gateway)
 {

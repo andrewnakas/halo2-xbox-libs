@@ -169,7 +169,8 @@ long c_stack::chip_start(s_start *start)
 			own_mac.bytes[5] = random & 0x3e;
 		}
 		// the registers: addresses, the longest packet, where the blocks lie. The bare numbers are fixed values; nothing here shows what
-		// their bits mean
+		// their bits mean. k_chip_block_counts has two counts, each less one: receive_count in the upper half, that of the blocks to send in
+		// the lower one. max_send_count is one less already
 		chip_speed = k_chip_speed_100;
 		chip[k_chip_mac_low / 4] = *(dword *)&own_mac.bytes[0];
 		chip[k_chip_mac_high / 4] = *(word *)&own_mac.bytes[4];
@@ -603,7 +604,7 @@ void __stdcall system_shuts_down(HAL_SHUTDOWN_REGISTRATION *registration)
 	KfLowerIrql(irql);
 }
 
-// Tells the driver the hardware address and the IP address of this console. Returns the bits of network_get_own_address.
+// Tells the driver the hardware address and the IP address of this console. Returns the bits of XNetGetTitleXnAddr.
 // @retail 0x3d603f
 dword s_adapter::get_address(void *out_)
 {

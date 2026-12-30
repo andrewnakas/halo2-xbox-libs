@@ -6,6 +6,11 @@
 //                    know the other side only by a made-up address, 0.n.n.i: i is the place of the channel in the table, n.n a running
 //                    number.
 //   key              two consoles can open a channel if both have been given the same key. A key has an id of 8 bytes.
+//   digest           a short number that is worked out from data (SHA-1, MD5): other data has another one. If a key goes into it, too (HMAC), it
+//                    is a signature, since only somebody with the key can make it.
+//   nonce            a random number that a side makes for one new channel. The keys of the channel come from it, so that an old recorded
+//                    message is of no use for a new one.
+//   vector           the start value of the cipher: it is mixed with the first block, so that equal data does not look equal.
 //   ticket           what proves to a server who we are. The online library (src/xonline) gets and keeps the tickets.
 //   stream           a connection by TCP; its bytes are numbered. A confirmation (an ACK) gives the next number that the side which sends it
 //                    expects, so everything in front of that has arrived. The window tells how many more bytes that side can take.
@@ -80,7 +85,7 @@ enum
 	k_same_confirmations_limit = 4,   // this many in a row mean that a packet was lost
 };
 
-enum                              // result of network_get_own_address
+enum                              // result of XNetGetTitleXnAddr
 {
 	k_own_no_address = 1,         // there is no stack
 	k_own_other = 2,              // no address, or one that we have chosen
@@ -93,7 +98,7 @@ enum                              // result of network_get_own_address
 	k_own_failed = 0x8000,        // the search for an address ended with an error
 };
 
-enum                              // result of network_get_channel_state
+enum                              // result of XNetGetConnectStatus
 {
 	k_connect_state_new = 0,
 	k_connect_state_connecting = 1,
@@ -101,7 +106,7 @@ enum                              // result of network_get_channel_state
 	k_connect_state_none = 3,     // closed, or unknown
 };
 
-// a flag of network_start_probe, for servers: each packet of every second try, a pair or a single one, is 1 KB larger, and there is a first
+// a flag of XNetQosLookup, for servers: each packet of every second try, a pair or a single one, is 1 KB larger, and there is a first
 // result when half of the wanted ones have come back
 enum { k_probe_large_packets = 0x80000000 };
 
@@ -194,7 +199,7 @@ enum                              // s_socket::flags
 	k_socket_connected = 0x40,
 	k_socket_may_connect_again = 0x80,    // a connect has failed
 	k_socket_connect_reported = 0x100,    // k_event_connected was given to the program already
-	k_socket_window_closed = 0x200,       // the other side has no room: asks again from time to time
+	k_socket_window_closed = 0x200,       // the next packet does not fit into the windows, and nothing is under way: tries again from time to time
 	k_socket_recovering = 0x400,          // a lost packet was repeated early
 	k_event_readable = 0x800,             // these six: the events that somebody waits for
 	k_event_writable = 0x1000,
@@ -212,7 +217,7 @@ enum                              // s_socket::flags
 	k_socket_held = 0x400000,             // the program has its handle, or a function still uses it: its memory must stay
 	k_socket_gone = 0x800000,             // closed; only the memory is left
 	k_socket_ending = 0x1000000,          // closed by the program, but the connection still has to end properly
-	k_socket_plain = 0x2000000,           // see k_option_plain
+	k_socket_plain = 0x2000000,           // may talk without protection, see k_option_plain in network_values.h
 };
 
 enum                              // s_socket::state of a stream: the states of RFC 793
@@ -480,8 +485,8 @@ struct s_route;
 
 // A protected packet, after its Ethernet and IP headers:
 //   UDP header
-//   index            three bytes of the address of the channel at the receiver, 0 for a packet to everybody. The fourth byte, which is 0 in
-//                    every such address, holds a code for the type (k_code_...) and the size of the padding. All four bytes are 0 for a
+//   index            the address of the channel at the receiver, 0 for a packet to everybody. The first byte, which is 0 in every such
+//                    address, holds a code for the type (k_code_...) and the size of the padding instead. All four bytes are 0 for a
 //                    message outside of a channel
 //   secret part      encrypted, padded to a multiple of 8 bytes. The padding is zeros, and at its end as much of the fields as there is room
 //                    for: the ports, and for TCP the 12 bytes of its header from the sequence number up to the checksum, which does not go
@@ -520,7 +525,9 @@ struct s_packet                   // the header of every packet buffer
 	byte *ethernet_header();
 	byte *transport_header();
 	void set_ports(word source, word destination);
-	void set_ports(s_port source, s_port destination);    // the same one: its callers pass structures
+	// The same one, for a caller that passes structures; its code needs this second declaration. Who links these sources by the names alone gives
+	// it a body: a call of the one above with the two values.
+	void set_ports(s_port source, s_port destination);
 	byte *payload();
 	byte *clear_payload();
 	byte *tcp_fields();
@@ -681,7 +688,7 @@ struct s_socket                   // 0x60 bytes for datagrams, 0xe8 for a stream
 	byte state;                   // 0x7c: k_state_...
 	byte child_count;             // 0x7d
 	byte child_limit;             // 0x7e
-	byte same_confirmations;      // 0x7f: how often in a row the other side has confirmed the same
+	byte same_confirmations;      // 0x7f: how many confirmations in a row have freed no packet
 	union
 	{
 		dword linger;             // 0x80
@@ -1002,6 +1009,7 @@ struct s_security_key             // 0xf4 bytes: an entry of c_stack::security_k
 	s_listener *listener;         // 0xf0: answers the probes for this key, or 0
 };
 
+// what protects the packets of a channel in one direction: the key for the digest, that for the cipher, and what packet_vector starts from
 struct s_direction_keys { byte hash_key[k_key_size]; byte cipher_key[k_triple_des_key_size]; s_block8 vector; };
 
 enum                              // s_channel::state
@@ -1066,7 +1074,8 @@ enum
 	k_attribute_challenge = 0x5887,       // s_challenge
 	// in a channel
 	k_message_close = 0x5300,             // with a dword, the reason
-	k_message_alive = 0x5301,             // a keep-alive message: empty, only shows that we are still there. To servers k_message_presence
+	k_message_alive = 0x5301,             // empty, only shows that we are still there: from time to time to a console (to a server it is
+	                                      // k_message_presence then), and as the first message in a new channel
 	k_message_presence = 0x5302,          // see channel_send_presence
 	k_message_pass_on = 0x5304,           // to the server: a message for the console whose online id is in front; from the server the same
 	k_message_renew = 0x5305,             // s_renewal and a new ticket
@@ -1308,8 +1317,8 @@ struct s_channel                  // 0x130 bytes: an entry of c_stack::channels
 	dword lost_delay;             // 0x28
 	s_packet_list waiting;        // 0x2c: packets that wait for the connection
 	s_timer timer;                // 0x34
-	s_block8 nonce;               // 0x44
-	s_block8 remote_nonce;        // 0x4c
+	s_block8 nonce;               // 0x44: of the side that has asked for the channel
+	s_block8 answer_nonce;        // 0x4c: of the side that has answered; either may be this console
 	s_direction_keys receive;     // 0x54
 	word receive_key_size;        // 0x84
 	s_direction_keys send;        // 0x86
@@ -1343,8 +1352,8 @@ struct s_key_message              // 0x80 bytes, attributes follow: k_message_as
 	s_block8 key_id;              // 0x8
 	dword index;                  // 0x10: address of the channel on the side that asks
 	dword remote_index;           // 0x14: on the other side
-	s_block8 nonce;               // 0x18
-	s_block8 remote_nonce;        // 0x20
+	s_block8 nonce;               // 0x18: as in s_channel, and the next one, too, which only an answer has
+	s_block8 answer_nonce;        // 0x20
 	int64 time;                   // 0x28
 	s_block8 vector;              // 0x30: with which the cipher begins. Only `consoles` is encrypted; the attributes are readable
 	s_console_address consoles[2];    // 0x38: the side that asks first
@@ -1485,20 +1494,24 @@ enum
 
 struct s_chip_block { dword address; dword control; };    // physical address of the data; its size in the low half, and k_block_...
 
-// other code that drives the network
+// A driver of other code in the place of our own (s_processor::network_driver in console_records.h). If there is one, the stack does not touch the
+// chip but calls these functions, and the driver calls those of s_adapter: packet_received, packet_sent, has_room and get_address. chip.cpp has
+// the numbers that `magic` and `more_magic` must have. Nothing here calls function_00 and function_10.
 struct s_driver
 {
 	virtual void function_00();
-	virtual long start(dword receives, dword sends, s_mac *mac, dword *flags);
-	virtual void run(void *adapter);
+	// `receives` and `sends`: s_parameters::max_receives and max_sends. `mac` gets the hardware address of the console, `connected` whether there
+	// is a cable. Returns 0 or a status below 0
+	virtual long start(dword receives, dword sends, s_mac *mac, dword *connected);
+	virtual void run(void *adapter);    // the stack is ready: from now on packets may come in. `adapter` is the stack's s_adapter
 	virtual void stop();
 	virtual void function_10();
-	virtual void send(s_packet *packet, void *data, dword size);
-	virtual long send_ready();
-	virtual void set_mac(const s_mac *mac, const s_mac *old);
-	virtual void flush();
+	virtual void send(s_packet *packet, void *data, dword size);    // `data`: the packet from its Ethernet header on, `size` bytes
+	virtual long send_ready();    // is there room for one more packet? If not, has_room tells when there is
+	virtual void set_mac(const s_mac *mac, const s_mac *old);    // `mac` may be 0: then the console's own. Only from version 1 on
+	virtual void flush();         // is to send all that waits. Only from version 2 on
 	dword magic;                  // 0x4
-	dword more_magic;             // 0x8
+	dword more_magic;             // 0x8: only the last two functions need it
 	dword version;                // 0xc
 };
 
@@ -1575,7 +1588,7 @@ struct s_quality                  // 0x18 bytes: what the caller sees of one tar
 	dword down_rate;              // 0x14
 };
 
-struct s_probe_results            // what the caller of network_start_probe sees; it fills itself
+struct s_probe_results            // what the caller of XNetQosLookup sees; it fills itself
 {
 	dword count;
 	dword pending;                // 0x4: targets without a final result
@@ -1693,7 +1706,7 @@ struct s_owned_packet             // a packet that is used again and again
 #define BUSY(packet) (((s_owned_packet *)(packet))->busy)
 #define OWNER(packet) (((s_owned_packet *)(packet))->owner)
 
-enum                              // flags of network_listen
+enum                              // flags of XNetQosListen
 {
 	k_listen_enable = 1,
 	k_listen_disable = 2,         // the console is not measured: it answers with the data only
@@ -1886,7 +1899,7 @@ struct s_heap_block               // 32 bytes, the unit of the heap; a block is 
 	byte rest[16];                // 0x10: the rest of the unit
 };
 
-// what a driver of other code calls: the stack in the place of the chip's interrupt (chip.cpp)
+// what a driver of other code (s_driver) calls, in the place of the chip's interrupt; the functions are in chip.cpp
 struct s_adapter
 {
 	virtual void packet_sent(s_packet *packet);
@@ -2031,14 +2044,14 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	dword notices_number;         // 0xd08: of the packet that brought the last notices; the next keep-alive message confirms it
 	dword close_reason;           // 0xd0c: why the server of the logon has closed the channel
 	dword send_rate;              // 0xd10: bits per second through online channels, 0 = no limit
-	dword send_ahead;             // 0xd14: a packet that would be through at that rate only after this time is dropped, in milliseconds
+	dword send_ahead;             // 0xd14: milliseconds: a packet that would not be through at that rate before this time is dropped
 	dword send_done_milliseconds;    // 0xd18: when the last packet will be through at that rate, in milliseconds as KeTickCount
 	s_challenge *challenge;       // 0xd1c
 	dword router_state;           // 0xd20: k_router_...
 	dword router_time;            // 0xd24: when the second server was asked
 	dword router_tries;           // 0xd28
 	s_channel *router_channel;    // 0xd2c: to the second server
-	word network_user_count;      // 0xd30: calls of network_start without network_stop
+	word network_user_count;      // 0xd30: calls of XNetStartup without XNetCleanup
 	word socket_user_count;       // 0xd32: the same for WSAStartup and WSACleanup
 	word socket_count;            // 0xd34: sockets that have memory
 	word next_port;               // 0xd36
@@ -2163,7 +2176,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	void socket_drop_all(s_socket *socket);
 	void socket_drop_received(s_socket *socket);
 	void sockets_drop_address(dword address);
-	void sockets_drop_address(s_ip_address address);    // the same one
+	void sockets_drop_address(s_ip_address address);    // the same one, for a caller with a structure; see s_packet::set_ports
 
 	// ---- tcp_connection.cpp
 	void tcp_check_packet(s_packet *packet, s_ip_header *ip, s_tcp_header *tcp, dword size);
@@ -2396,7 +2409,6 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	void ppp_next_state(byte state);
 	void pppoe_send_discovery();
 	void pppoe_receive(s_packet *packet, dword type);
-	void pppoe_receive(s_packet *packet, word type);    // the same one
 	void pppoe_send_end(const s_mac *to, word type, word session);
 	void ppp_end_session(const s_mac *to, word type, word session);
 	void ppp_send_message(word protocol, byte code, byte id, const void *a, dword a_size, const void *b, dword b_size,
@@ -2713,13 +2725,19 @@ __forceinline s_stream_packet *packet_or_none(LIST_ENTRY *entry, const LIST_ENTR
 	return entry != list ? (s_stream_packet *)PACKET_OF_LINK(entry) : 0;
 }
 
-// Returns the oldest packet that is not confirmed, or 0 if there is none.
+// Returns true while a channel is being opened: from the first message to the challenge of the server of the logon.
+__forceinline bool is_connecting(const s_channel *channel)
+{
+	return channel->state >= k_channel_connecting && channel->state <= k_channel_challenged;
+}
+
+// Returns the first packet of the queue of a stream, or 0 if that is empty. It is the oldest one that is not confirmed, if it was sent already.
 __forceinline s_stream_packet *first_packet(s_socket *socket)
 {
 	return packet_or_none(socket->sending.Flink, &socket->sending);
 }
 
-// Sets the time at which a socket goes that both sides have closed: until then late packets may still come. An earlier time stays.
+// Sets the time at which a stream that both sides have closed is freed: until then late packets may still come. An earlier time stays.
 __forceinline void start_waiting(c_stack *stack, s_socket *socket)
 {
 	dword due = stack->time + SECONDS(stack->parameters.wait_seconds * 2);

@@ -174,7 +174,7 @@ s_socket *c_stack::socket_find(word port, dword remote_address, word remote_port
 	dword best_score = 3;         // the smaller the better: how many of address and port of the sender are left open
 	for (s_socket *socket = next_socket(0); socket != 0; socket = next_socket(socket))
 	{
-		if (!(socket->flags & k_socket_stream) != datagram || socket->port != port || (open_only && socket->is_ending))
+		if ((!(socket->flags & k_socket_stream)) != datagram || socket->port != port || (open_only && socket->is_ending))
 			continue;
 		dword score = 0;
 		if (socket->remote_address.value != remote_address)
@@ -296,8 +296,8 @@ long c_stack::socket_receive(s_socket *socket, s_receive_request *request)
 
 // Sends through either kind of socket. If too much is waiting to be sent already, an overlapped request is kept
 // (k_status_pending); any other caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one. Only one send can wait at
-// a socket, beside one receive: a second one gets WSAEWOULDBLOCK in any case. Returns 0 or a status; `request->size` tells how much
-// was taken, for a request that is kept s_overlapped::bytes does at the end.
+// a socket, beside one receive: a second one gets WSAEWOULDBLOCK in any case. Returns 0 or a status. If it is 0, `request->size` tells how
+// much was taken; for a request that is kept s_overlapped::bytes does at the end, if that is good.
 // @retail 0x3ced9f
 long c_stack::socket_send(s_socket *socket, s_send_request *request)
 {

@@ -56,7 +56,7 @@ long __stdcall getsockopt(dword handle, long level, long option, char *value, lo
 	return g_network_stack->call_getsockopt(handle, level, option, value, size);
 }
 
-// Gives a socket its port, or any free one for 0. The address has to be 0.
+// Gives a socket the port in `address`, or any free one if that is 0. The IP address there has to be 0.
 // @retail 0x3cd1d2
 long __stdcall bind(dword handle, const s_socket_address *address, long size)
 {
@@ -150,8 +150,8 @@ dword __stdcall WSAGetLastError()
 }
 
 // Reads an address in text form and gives it in network order. It has one to four numbers, decimal, octal (0..) or hexadecimal
-// (0x..), with dots or only spaces between them; the last number fills all bytes that are left. An empty text gives 0. Returns
-// INADDR_NONE if it is no address.
+// (0x..); the last number fills all bytes that are left, and each other one is a byte. Bits that have no room are lost. Between two numbers
+// can be a dot, spaces or nothing: "08" is a 0 and an 8. An empty text gives 0. Returns INADDR_NONE if it is no address.
 // @retail 0x3ce01e
 dword __stdcall inet_addr(const char *name)
 {
@@ -441,8 +441,8 @@ done:
 	return 0;
 }
 
-// Gives a socket its port, or any free one for 0. An address cannot be chosen: only 0 is good. Returns an error if the socket has
-// a port already.
+// Gives a socket the port in `address`, or any free one if that is 0. An IP address cannot be chosen: only 0 is good. Returns an error if
+// the socket has a port already.
 // @retail 0x3ce595
 long c_stack::call_bind(dword handle, const s_socket_address *address, long)
 {
@@ -698,8 +698,9 @@ done:
 	return 0;
 }
 
-// Gives the result of an overlapped request, and waits for it if `wait` is set. True, with the number of bytes and the flags, if
-// the request was good. False if there is no result yet (WSA_IO_INCOMPLETE) or the request has failed.
+// Gives the result of an overlapped request, and waits for its event if `wait` is set. A request that still runs after that is ended: it
+// was good if it has moved any bytes, else it has failed with WSAECANCELLED. True, with the number of bytes and the flags, if the request was
+// good. False if there is no result yet (WSA_IO_INCOMPLETE) or the request has failed.
 // @retail 0x3cea9b
 long c_stack::call_get_overlapped_result(dword handle, s_overlapped *overlapped, dword *bytes, long wait, dword *flags)
 {

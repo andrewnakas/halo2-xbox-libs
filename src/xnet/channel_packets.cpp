@@ -14,8 +14,8 @@ struct s_dword_message { s_attribute header; dword value; };    // k_message_clo
 CHECK_SIZE(s_dword_message, 0x8);
 enum { k_renew_ticket_size = 0x514 };    // room for the longest ticket that can go through a channel
 
-// How much of a packet, after its secret part, goes into the digest as it is: what is readable of the fields and the clear part,
-// then the number of the packet and the index (4 bytes each, see s_trailer), and zeros up to a multiple of 4.
+// How much of a packet, after its secret part, goes into the digest as it is: what is readable of the fields, the clear part and the size
+// byte if there is one, then the number of the packet and the index (4 bytes each, see s_trailer), and zeros up to a multiple of 4.
 __forceinline dword signed_size(dword readable_size) { return (readable_size + 2 * sizeof(dword) + 3) & ~3; }
 
 // Changes the type of a packet and leaves its other flags alone. Returns all flags as they are then.
@@ -373,7 +373,7 @@ void c_stack::receive_protected_packet(s_packet *packet, s_ip_header *ip, s_udp_
 	if (!hmac_is_right(hash_key, k_key_size, payload + secret_size, signed_size(fields_size - fields_inside + clear_size), payload, secret_size,
 		digest, k_packet_digest_size))
 	{
-		// it was signed with another key
+		// the digest does not fit. A packet to everybody can come from another version of this title, which has another key
 		if (broadcast)
 			note_other_version(this, (const dword *)(payload + secret_size + (fields_size - fields_inside)));
 		return;
@@ -641,7 +641,7 @@ void c_stack::receive_channel_message(s_packet *packet, s_channel *channel, dwor
 	{
 		if (size != sizeof(s_renewed) || channel->state != k_channel_renewing)
 			return;
-		// the answer to one of the last eight renewals
+		// the answer must name the time of one of the last eight tickets: the channel has the times of its opening and of its renewals
 		const s_block8 *id = channel->server.times;
 		for (dword i = 0; i < (channel->server.count < k_last_tickets ? channel->server.count : k_last_tickets); i++, id++)
 			if (((const s_renewed *)message)->time.low == id->low && ((const s_renewed *)message)->time.high == id->high)

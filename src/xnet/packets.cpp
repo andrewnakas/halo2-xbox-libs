@@ -187,7 +187,7 @@ byte *s_packet::tcp_fields()
 
 // Works out the sizes of the parts of a protected packet from its flags and its size; see s_packet for the parts. The size of the
 // clear part counts the size byte, if there is one. The last two pointers may be 0: `out_code` gets the code that goes into the
-// index, `out_units` the size byte, but only if the packet has one.
+// index; `out_units` gets the size byte, the size of the secret part in units of 8 bytes, and stays as it is if the packet has no such byte.
 // @retail 0x3cfd9b
 void s_packet::get_parts(dword *out_secret_size, dword *out_padding, dword *out_fields_inside, dword *out_fields_size, dword *out_clear_size,
 	byte *out_code, byte *out_units)

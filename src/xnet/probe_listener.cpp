@@ -93,6 +93,12 @@ void c_stack::listener_free(s_listener *listener)
 	}
 }
 
+// Returns true if an entry is for the same target of the same set as a probe.
+__forceinline bool is_for_target(const s_reply *reply, const s_probe_message *message)
+{
+	return reply->target == message->target && memcmp(&reply->set_id, &message->set_id, sizeof(reply->set_id)) == 0;
+}
+
 // Takes the probe of another console: checks it and queues an answer; the answer to a pair waits for the second probe. If there
 // is no room for one more console, or the probe is a bad or an old one, there is no answer.
 // @retail 0x3d7f2e
@@ -131,8 +137,8 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 	s_reply *match = 0;
 	dword count = listener->reply_count;
 	s_reply *reply = listener->replies;
-	dword recent = time - SECONDS(parameters.reply_seconds);
-	dword old;
+	dword oldest_first = time - SECONDS(parameters.reply_seconds);    // a first probe from before this time does not wait anymore
+	dword oldest_answer;                                              // and an answer from before this one is not sent anymore
 
 	if (message->flags & k_probe_second)
 	{
@@ -141,10 +147,10 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 		{
 			if (count <= 0)
 				return;
-			if (reply->probe >= message->probe && reply->target == message->target && memcmp(&reply->set_id, &message->set_id, sizeof(reply->set_id)) == 0)
+			if (reply->probe >= message->probe && is_for_target(reply, message))
 				break;
 		}
-		if (reply->probe != message->probe || reply->state != k_reply_first || reply->time < recent)
+		if (reply->probe != message->probe || reply->state != k_reply_first || reply->time < oldest_first)
 			return;
 		reply->second_time = now;
 		reply->state = k_reply_pair;
@@ -157,19 +163,19 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 	// in the queue, is free, or still waited for its second probe (`match`). Without one it is the oldest free entry, or one for
 	// this set and target whose times are in the queue and are then not sent (`fallback`). A free entry takes the place of such a
 	// one if it is older, but never the other way round
-	old = time - SECONDS(parameters.probe_seconds * parameters.probe_tries);
+	oldest_answer = time - SECONDS(parameters.probe_seconds * parameters.probe_tries);
 	for (; count > 0; count--, reply++)
 	{
-		if (reply->state == k_reply_first && reply->time < recent)
+		if (reply->state == k_reply_first && reply->time < oldest_first)
 			reply->state = k_reply_free;
-		if (reply->state > k_reply_first && reply->time < old)
+		if (reply->state > k_reply_first && reply->time < oldest_answer)
 		{
 			LINK_TAKE_OUT(&reply->link);
 			reply->state = k_reply_free;
 		}
 		if (reply->state == k_reply_free && (fallback == 0 || fallback->time > reply->time))
 			fallback = reply;
-		if (reply->target == message->target && memcmp(&reply->set_id, &message->set_id, sizeof(reply->set_id)) == 0)
+		if (is_for_target(reply, message))
 		{
 			if (reply->probe >= message->probe)
 				return;

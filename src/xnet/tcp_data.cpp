@@ -326,8 +326,8 @@ s_socket *c_stack::tcp_repeat(s_socket *socket)
 	return socket;
 }
 
-// Each confirmation that frees no packet shows that a later packet has arrived behind the lost one. When the lost one is repeated, so many
-// count as arrived, and the window grows by them (RFC 2581).
+// A confirmation that frees no packet mostly shows that a later packet has arrived behind a lost one. After k_same_confirmations_limit of them
+// in a row the lost one is repeated; this many of the later ones count as arrived then, and the window grows by them (RFC 2581).
 enum { k_segments_arrived = 3 };
 
 // Repeats the first packet of the queue at once and slows down, because several confirmations in a row have freed no packet: then
@@ -364,8 +364,8 @@ long c_stack::tcp_window_is_closed(s_socket *socket)
 }
 
 // Takes a confirmation of the other side: frees the packets that have arrived whole, adapts how much may be under way, and sends the
-// next ones. `confirmed` is the number of the next byte that the other side expects. If it lies inside of a packet, only
-// socket->confirmed moves on; that packet stays, and does not count as progress.
+// next ones. `confirmed` is the number of the next byte that the other side expects. If it lies inside of a packet, that packet stays. Only a
+// confirmation that frees a packet counts as progress.
 // @retail 0x3de6a1
 void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 {
@@ -653,8 +653,8 @@ dword c_stack::tcp_give_data(s_socket *socket, dword flags, const byte *data, dw
 }
 
 // Puts data that was missing into the first gap of the list. The data begins at the first missing byte (receive_next, `sequence`),
-// and the list must have data behind the gap. Returns how many more bytes can be read now: these, and those after them up to the
-// next gap.
+// and the list must have data behind the gap. Of the new data only that part is kept that lies in front of the next segment, as in
+// tcp_keep_early. Returns how many more bytes can be read now: these, and those after them up to the next gap.
 // @retail 0x3dd418
 dword c_stack::tcp_fill_gap(s_socket *socket, dword sequence, s_segment *segment)
 {

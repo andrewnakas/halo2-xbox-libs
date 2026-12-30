@@ -220,7 +220,8 @@ long __stdcall network_set_forwarded_port(word number)
 	return 1;
 }
 
-// Starts the search for an address again, with the settings on the disk, if none is running or done (k_search_off).
+// Starts the search for an address, with the settings on the disk, if none has begun yet or the last one has ended without an address
+// (k_search_off).
 // @retail 0x3cfd2e
 void c_client::network_configure_if_idle()
 {

@@ -16,7 +16,7 @@ __forceinline void make_channel_keys(s_channel *channel, const void *key, dword 
 {
 	for (long i = 0; i < 5; i++)
 	{
-		XcHMAC_2d6f96(key, key_size, seed, seed_size, &channel->nonce, sizeof(channel->nonce) + sizeof(channel->remote_nonce), out);
+		XcHMAC_2d6f96(key, key_size, seed, seed_size, &channel->nonce, sizeof(channel->nonce) + sizeof(channel->answer_nonce), out);
 		out += k_digest_size;
 		++*seed;
 		if (i == 3)
@@ -158,8 +158,8 @@ void c_stack::key_derive(const s_block8 *id, const void *secret, void *hash_key,
 	XcDESKeyParity_36d200(cipher_key, cipher_size);
 }
 
-// Returns true for a public number of the key exchange that would give the secret away: 0, 1, the prime minus one, and all above
-// it.
+// Returns true for a public number of the key exchange that we do not take: 0, 1, the prime minus one, and all above it. With the first
+// three the result of the exchange would be 0, 1 or the prime minus one, whatever our secret is.
 // @retail 0x3d00de
 long __stdcall is_weak_number(const byte *number)
 {

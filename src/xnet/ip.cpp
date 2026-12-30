@@ -64,8 +64,8 @@ void c_stack::ip_receive_packet(s_packet *packet)
 		return;
 	if (source == k_address_everybody)
 		return;
-	// is it for us? Two kinds of UDP packets always are, since we may not have an address yet: those to the DHCP client port, and those to
-	// k_address_no_ip, from consoles on this network
+	// is it for us? The address must be ours or that of everybody. Two kinds of UDP packets pass without that, since we may not have an address
+	// yet: those to the DHCP client port, and those to k_address_no_ip, from consoles on this network
 	if (!(packet->flags & k_packet_loopback))
 	{
 		if ((byte)destination == k_loopback_network || (byte)source == k_loopback_network)
@@ -121,9 +121,9 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 	{
 		if (reassembly_count >= parameters.max_reassemblies)
 			return;
-		long most = parameters.reassembly_units * k_reassembly_unit;
-		dword header = ((most / k_piece_unit + 7) / 8 + k_reassembly_header_size + 3) & ~3;    // with a bit for each unit, a multiple of 4
-		whole = packet_allocate(k_reassembly_tag, k_packet_from_heap | k_packet_ip, most, 0, header, &c_stack::reassembly_free);
+		long most_bytes = parameters.reassembly_units * k_reassembly_unit;
+		dword record_size = ((most_bytes / k_piece_unit + 7) / 8 + k_reassembly_header_size + 3) & ~3;    // with a bit for each unit, a multiple of 4
+		whole = packet_allocate(k_reassembly_tag, k_packet_from_heap | k_packet_ip, most_bytes, 0, record_size, &c_stack::reassembly_free);
 		if (whole == 0)
 			return;
 		PART->timer.initialize(&c_stack::reassembly_timed_out);
@@ -135,7 +135,7 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 		PART->received_units = 0;
 		PART->expected_units = 0;
 		PART->highest_end = 0;
-		memset(PART->bits, 0, header - k_reassembly_header_size);
+		memset(PART->bits, 0, record_size - k_reassembly_header_size);
 		timer_set(&PART->timer, time + SECONDS(parameters.reassembly_seconds));
 		reassemblies.add_last(whole);
 		reassembly_count++;
