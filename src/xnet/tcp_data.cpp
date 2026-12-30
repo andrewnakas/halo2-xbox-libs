@@ -448,7 +448,8 @@ void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 	else if (socket->confirmed != socket->send_next && !recovering)
 	{
 		// data is under way, but the confirmation frees no packet: perhaps a later packet has come before an earlier one. If this happens
-		// several times in a row, the earlier one counts as lost
+		// several times in a row, the earlier one counts as lost. As in the original a packet with data counts here, too, which only repeats the last
+		// confirmation: so in a stream with data both ways packets go out twice that were not lost
 		if (++socket->same_confirmations >= k_same_confirmations_limit)
 			tcp_repeat_early(socket);
 	}

@@ -1508,7 +1508,9 @@ struct s_driver
 	virtual void function_10();
 	virtual void send(s_packet *packet, void *data, dword size);    // `data`: the packet from its Ethernet header on, `size` bytes
 	virtual long send_ready();    // is there room for one more packet? If not, has_room tells when there is
-	virtual void set_mac(const s_mac *mac, const s_mac *old);    // `mac` may be 0: then the console's own. Only from version 1 on
+	// `mac` may be 0: then the console's own. `old` is the address that the stack writes into its packets, and the stack leaves it to the driver to put
+	// the new one there. Only from version 1 on
+	virtual void set_mac(const s_mac *mac, const s_mac *old);
 	virtual void flush();         // is to send all that waits. Only from version 2 on
 	dword magic;                  // 0x4
 	dword more_magic;             // 0x8: only the last two functions need it

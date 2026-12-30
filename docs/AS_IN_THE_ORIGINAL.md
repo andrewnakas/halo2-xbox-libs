@@ -220,7 +220,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `330df2` `XCreateSaveGame` ([saved_games.cpp](../src/xapilib/saved_games.cpp)): At `RemoveDirectoryA(path);`: as in the original this cannot work: the file is still in the folder, so the unfinished saved game stays.
 - `331d50` `UTF8ToUnicode` ([text.cpp](../src/xapilib/text.cpp)): As in the original one that lacks only its last byte is not left out: it is made with the byte that is after the text.
 
-## xnet (12)
+## xnet (13)
 
 - `3cd370` `start_stack` ([stack.cpp](../src/xnet/stack.cpp)): At `*stack_pointer = 0;`: as in the original its memory, 0xd50 bytes, is not freed: each start that fails here loses it.
 - `3d0d3c` `c_stack::security_start` ([channels.cpp](../src/xnet/channels.cpp)): As in the original, if there is no memory for the keys, the channels or the challenge, the bare error code WSAENOBUFS comes back, a number above 0 that start() takes for a good status: the network then starts without what is missing, and its first tick divides by scan_delay, which is still 0 (channels_scan).
@@ -233,6 +233,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `3d9596` `c_stack::same_name_first_half` ([address.cpp](../src/xnet/address.cpp)): As in the original this is all that is compared of the names of PPPoE servers and services, because the number of letters is halved once too often: "north-1" and "north-2" are the same for it.
 - `3db0f1` `c_stack::dhcp_receive` ([dhcp.cpp](../src/xnet/dhcp.cpp)): At `if (search_state == k_search_renew || search_state == k_search_rebind)`: always true here: as in the original the test has no effect.
 - `3dd4ca` `c_stack::tcp_keep_early` ([tcp_data.cpp](../src/xnet/tcp_data.cpp)): As in the original only that part of the new data is kept that lies in front of the next segment: what reaches beyond that one is thrown away, and the other side has to send it again.
+- `3de6a1` `c_stack::tcp_receive_ack` ([tcp_data.cpp](../src/xnet/tcp_data.cpp)): As in the original a packet with data counts here, too, which only repeats the last confirmation: so in a stream with data both ways packets go out twice that were not lost.
 - `3df8d3` `c_stack::udp_receive_packet` ([udp.cpp](../src/xnet/udp.cpp)): At `long found = 0;`: noted, but as in the original nothing depends on it: the test below ends a function that ends there anyway.
 
 ## xonline (131)
