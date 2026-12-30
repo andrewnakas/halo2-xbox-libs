@@ -68,6 +68,34 @@ dword __stdcall D3DDevice_IsBusy()
 	return channel_busy();
 }
 
+// Ends what D3DDevice_BeginPush has begun: `push` is the place behind the last dword that the title has written.
+void __stdcall D3DDevice_EndPush(dword *push)
+{
+	g_current_device->put = push;
+}
+
+// Makes the chip read the vertices from memory again instead of taking them from its cache. The title calls it when it writes to them.
+void __stdcall D3DDevice_FlushVertexCache()
+{
+	s_device *device = g_current_device;
+	push_dword *push = begin_push(device);
+	push[0] = METHOD(1, NV097_BREAK_VERTEX_BUFFER_CACHE);
+	push[1] = 0;
+	device->put = push + 2;
+}
+
+// Gives the title the viewport in use.
+void __stdcall D3DDevice_GetViewport(s_viewport *viewport)
+{
+	*viewport = *(const s_viewport *)&g_current_device->viewport_x;
+}
+
+// Sets the function of the title that is called at each retrace, in the interrupt; null = none.
+void __stdcall D3DDevice_SetVerticalBlankCallback(void (__cdecl *callback)(void *))
+{
+	g_current_device->miniport.retrace_callback = callback;
+}
+
 // Sets the buffer of indices for the next draws, or none with null, and a number that is added to each index. The device holds a reference to it.
 void __stdcall D3DDevice_SetIndices(s_resource *indices, dword base)
 {
@@ -182,16 +210,26 @@ HRESULT __stdcall D3DDevice_GetDepthStencilSurface(s_surface **result)
 		*result = 0;
 		return k_error_not_found;
 	}
-	d3d_add_reference(surface);
+	add_reference(surface);
 	*result = surface;
 	return 0;
+}
+
+// Returns the depth buffer with a new reference, or null if there is none.
+s_surface *__stdcall d3d_take_depth_buffer()
+{
+	s_surface *surface = g_current_device->depth_buffer;
+	if (surface == 0)
+		return 0;
+	add_reference(surface);
+	return surface;
 }
 
 // Returns a buffer with a new reference: the front buffer for k_front_buffer, for all other numbers the first back buffer.
 __forceinline s_surface *take_buffer(int index)
 {
 	s_surface *surface = index == k_front_buffer ? g_current_device->front_buffer : g_current_device->back_buffer;
-	d3d_add_reference(surface);
+	add_reference(surface);
 	return surface;
 }
 
@@ -234,7 +272,7 @@ s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword d
 		&format_bits, &size);
 	if (usage & k_usage_border_color)
 		format_bits &= ~k_header_no_border;
-	s_surface *texture = (s_surface *)allocate_memory(sizeof(s_surface), _memory_header);
+	s_surface *texture = (s_surface *)allocate_memory(offsetof(s_surface, parent), _memory_header);      // a texture has no parent
 	if (texture == 0)
 		return 0;
 	void *memory = allocate_memory(bytes, _memory_texture);
@@ -249,6 +287,16 @@ s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword d
 	texture->size = size;
 	texture->lock = 0;
 	return texture;
+}
+
+// Makes the header of a resource that was loaded from a file ready for use: `data` is counted from `base` in it, and becomes the address of the
+// memory, as the chip wants it. Recorded commands keep the processor's address.
+void __stdcall D3DResource_Register(s_resource *resource, void *base)
+{
+	dword data = resource->data + (dword)base;
+	if ((resource->common & k_resource_type) != k_type_push_buffer)
+		data &= k_physical_bits;
+	resource->data = data;
 }
 
 // Waits until the chip no longer uses the resource.
@@ -362,9 +410,6 @@ enum _D3DCUBEMAP_FACES;
 
 namespace D3D
 {
-	struct CDevice { void LazySetStateVB(dword base); };
-	CHECK_SIZE(CDevice, 0x1);
-
 	volatile dword *__stdcall MakeRequestedSpace(dword wanted, dword size)
 	{
 		return d3d_make_space(wanted, size);

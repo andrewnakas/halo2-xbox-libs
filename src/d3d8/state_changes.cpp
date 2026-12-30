@@ -228,6 +228,7 @@ void __stdcall d3d_send_texture_states(s_device *device, dword changed)
 // The two values of the last combiner, which makes A * B + (1 - A) * C + D. The first, NV097_SET_COMBINER_SPECULAR_FOG_CW0, has the inputs for the
 // color: with fog A = alpha of the fog, B = the pixel's color, C = the fog's color; without it only D = the pixel's color. The pixel's color is input
 // 12, or 14 for its sum with the specular color; in B it is 16 bits higher than in D. The second, .._CW1, takes the pixel's alpha
+#define k_steepest_fog 8192.0f          // for a fog that begins and ends at the same place
 #define k_last_combiner_fog 0x13000300
 #define k_last_combiner_alpha 0x1c80
 
@@ -255,7 +256,7 @@ void __stdcall d3d_send_fog(s_device *device)
 		}
 		else if (mode == k_fog_linear)
 		{
-			float slope = end != start ? 1.0f / (end - start) : 8192.0f;
+			float slope = end != start ? 1.0f / (end - start) : k_steepest_fog;
 			formula = NV097_SET_FOG_MODE_V_LINEAR;
 			bias = end * slope + 1.0f;
 			scale = -slope;
@@ -349,6 +350,7 @@ struct s_light                // the first part is the public D3DLIGHT8 ..
 };
 CHECK_SIZE(s_light, 0x8c);
 
+#define k_light_methods 128     // from the method for one light to that for the next one of the same kind
 #define k_light_spot 2          // the public D3DLIGHTTYPE numbers; 1 = a point
 #define k_light_directional 3
 
@@ -583,7 +585,7 @@ __forceinline void push_cone(push_dword *&push, s_device *device, const s_light 
 	d3d_transform_vector(direction, light->back_direction, 0.0f, device->matrices[k_matrix_view]);
 	float scale = d3d_inverse_square_root(direction[2] * direction[2] + direction[1] * direction[1] + direction[0] * direction[0])
 		* light->cone_scale;
-	push[0] = METHOD(7, NV097_SET_LIGHT_SPOT_FALLOFF) + i * 128;
+	push[0] = METHOD(7, NV097_SET_LIGHT_SPOT_FALLOFF) + i * k_light_methods;
 	push[1] = *(const dword *)&light->spot_falloff[0];
 	push[2] = *(const dword *)&light->spot_falloff[1];
 	push[3] = *(const dword *)&light->spot_falloff[2];
@@ -601,9 +603,9 @@ __forceinline void push_cone(push_dword *&push, s_device *device, const s_light 
 __forceinline void push_position(push_dword *&push, s_device *device, const s_light *light, dword i)
 {
 	float position[3];
-	push_float(push, METHOD(1, NV097_SET_LIGHT_LOCAL_RANGE) + i * 128, light->range);
+	push_float(push, METHOD(1, NV097_SET_LIGHT_LOCAL_RANGE) + i * k_light_methods, light->range);
 	d3d_transform_vector(position, light->position, 1.0f, device->matrices[k_matrix_view]);
-	push[2] = METHOD(6, NV097_SET_LIGHT_LOCAL_POSITION) + i * 128;
+	push[2] = METHOD(6, NV097_SET_LIGHT_LOCAL_POSITION) + i * k_light_methods;
 	{
 		const volatile float *v = position;
 		((volatile float *)push)[3] = v[0];
@@ -630,7 +632,7 @@ void __stdcall d3d_send_lights(s_device *device, dword changed)
 		dword sources = device->color_sources;
 		push_1(push, METHOD(1, NV097_SET_LIGHT_ENABLE_MASK), device->light_kinds);
 		push += 2;
-		for (dword i = 0; i < 8; i++)
+		for (dword i = 0; i < k_light_count; i++)
 		{
 			const s_light *light = device->lights[i];
 			float direction[3];
@@ -653,9 +655,9 @@ void __stdcall d3d_send_lights(s_device *device, dword changed)
 				half[1] = direction[1];
 				half[2] = direction[2] - 1.0f;      // halfway to the viewer, who looks along z
 				d3d_normalize(half);
-				push[0] = METHOD(1, NV097_SET_LIGHT_LOCAL_RANGE) + i * 128;
+				push[0] = METHOD(1, NV097_SET_LIGHT_LOCAL_RANGE) + i * k_light_methods;
 				((volatile float *)push)[1] = 1e30f;      // no range
-				push[2] = METHOD(6, NV097_SET_LIGHT_INFINITE_HALF_VECTOR) + i * 128;
+				push[2] = METHOD(6, NV097_SET_LIGHT_INFINITE_HALF_VECTOR) + i * k_light_methods;
 				push_3_floats(push + 3, half);
 				{
 					const volatile float *v = direction;
@@ -676,13 +678,13 @@ void __stdcall d3d_send_lights(s_device *device, dword changed)
 	device->put = push;
 }
 
-struct __declspec(align(16)) s_matrix { float m[16]; };
+struct __declspec(align(16)) s_matrix_values { float m[16]; };
 
 // Writes a command with a matrix of 16 values. Returns the place after it.
 __forceinline push_dword *push_matrix(push_dword *push, dword header, const float *matrix)
 {
 	d3d_push_matrix(push, header, (const dword (*)[4])matrix);
-	return push + 17;
+	return push + k_matrix_command;
 }
 
 // Writes a command with three rows of the inverse of a matrix, for the normals. Returns the place after it. If the chip normalizes the normals, the
@@ -696,15 +698,16 @@ __forceinline push_dword *push_inverse(push_dword *push, dword header, const flo
 }
 
 // Sends the matrix from model to eye and the one from model to screen. With vertex blending there are four from model to eye, and for the way to the
-// screen the one from eye to screen that all share. If lighting or a texture stage needs normals, each matrix from model to eye is followed by its
-// inverse. Does nothing if the title sends its matrices itself (k_changed_own_matrices) or if the fixed pipeline is not used. As in the original a
-// matrix that has no inverse is not noticed: the chip then gets for the normals what the memory of the inverse holds by chance.
+// screen the one from eye to screen that all share. If lighting or a texture stage needs normals, each matrix from model to eye is followed by three
+// rows of its inverse (push_inverse). Does nothing if the title sends its matrices itself (k_changed_own_matrices) or if the fixed pipeline is not
+// used. As in the original a matrix that has no inverse is not noticed: the chip then gets for the normals what the memory of the inverse holds, that
+// of the matrix before or anything at all.
 // @retail 0x400d90
 void __stdcall d3d_send_matrices(dword changed, s_device *device)
 {
 	// one struct for all, only for their places on the stack: the first matrix from model to eye, an inverse, the other ones from model to eye, and the
 	// one from model to screen
-	struct { s_matrix model_eye, inverse, blend_eye, model_screen; } m;
+	struct { s_matrix_values model_eye, inverse, blend_eye, model_screen; } m;
 	if ((changed & k_changed_own_matrices) || !uses_fixed_pipeline(device))
 		return;
 	// the first matrix, with its inverse
@@ -727,9 +730,9 @@ void __stdcall d3d_send_matrices(dword changed, s_device *device)
 		for (dword i = 1; i < 4; i++)
 		{
 			d3d_multiply_matrices(m.blend_eye.m, device->matrices[k_matrix_world + i], device->matrices[k_matrix_view]);
-			push = push_matrix(push, METHOD(16, NV097_SET_MODEL_VIEW_MATRIX) + i * 64, m.blend_eye.m);
+			push = push_matrix(push, METHOD(16, NV097_SET_MODEL_VIEW_MATRIX) + i * k_matrix_methods, m.blend_eye.m);
 			if (device->normal_stages != 0 || g_render_states[_rs_lighting] != 0)
-				push = push_inverse(push, METHOD(12, NV097_SET_INVERSE_MODEL_VIEW_MATRIX) + i * 64, m.blend_eye.m, m.inverse.m);
+				push = push_inverse(push, METHOD(12, NV097_SET_INVERSE_MODEL_VIEW_MATRIX) + i * k_matrix_methods, m.blend_eye.m, m.inverse.m);
 		}
 	}
 	device->put = push;
@@ -742,7 +745,7 @@ void __stdcall d3d_send_lights(s_device *device, dword changed);
 void __stdcall d3d_send_matrices(dword changed, s_device *device);
 
 // Sends all states that are marked as changed, but for the vertex streams. Their marks stay for d3d_send_changes_and_streams, and so do the two bits
-// that say that the title gives streams or matrices itself.
+// that say that the title gives streams or matrices itself. The combiners come before programs and textures, because they can mark these, too.
 // @retail 0x400fa0
 void __stdcall d3d_send_changes()
 {
@@ -815,7 +818,7 @@ void __stdcall d3d_send_changes_and_streams(s_device *device, dword base)
 			*push++ = (g_stream_sources[shader->slots[element].stream].stride << 8) + shader->slots[element].format;
 		}
 	}
-	// the address of each input that has a stream; with `base`, in the second loop, it moves on by that many vertices
+	// the address of each input that has a stream; if `base` is not 0 it moves on by that many vertices
 	if (base == 0)
 		push_stream_addresses(push, shader, elements, 0);
 	else

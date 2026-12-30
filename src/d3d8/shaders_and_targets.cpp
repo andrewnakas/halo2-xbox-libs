@@ -47,7 +47,8 @@ void __stdcall d3d_update_projection()
 extern const dword g_coordinate_counts[4];
 
 // Makes a shader record out of a vertex format code: offset and type of each element. The numbers of the streams and the offset of the position are
-// not written: they stay 0, as they are in g_format_shader, the only record that is made in this way.
+// not written: they stay 0, as they are in g_format_shader, the only record that is made in this way. There may be four sets of texture coordinates
+// at most, which is not checked.
 // @retail 0x3f6980
 void __stdcall d3d_shader_from_format(s_shader *shader, dword format)
 {
@@ -146,7 +147,7 @@ void __stdcall d3d_remember_shader(s_shader *shader, dword address)
 
 #define k_program_commands 17       // as many commands as d3d_push_program needs at most: the chip has room for 136 instructions of four dwords
 
-// Writes a vertex program, at most 32 dwords (eight instructions) in each command. Returns the next free place.
+// Writes a vertex program of `count` dwords, at most 32 (eight instructions) in each command. Returns the next free place.
 // @retail 0x3f6b70
 push_dword *__stdcall d3d_push_program(push_dword *push, const dword *program, dword count)
 {
@@ -264,12 +265,16 @@ void __stdcall D3DDevice_SetShaderConstantMode(dword mode)
 		memcpy((dword *)push + 3, g_fixed_pipeline_constants, sizeof(g_fixed_pipeline_constants));
 		push_dword *matrices = push + 15;
 		d3d_push_matrix(matrices, METHOD(16, NV097_SET_TEXGEN_PLANE_S), (const dword (*)[4])g_identity_matrix);
-		d3d_push_matrix(matrices + 17, METHOD(16, NV097_SET_TEXGEN_PLANE_S + 1 * 64), (const dword (*)[4])g_identity_matrix);
-		d3d_push_matrix(matrices + 34, METHOD(16, NV097_SET_TEXGEN_PLANE_S + 2 * 64), (const dword (*)[4])g_identity_matrix);
-		d3d_push_matrix(matrices + 51, METHOD(16, NV097_SET_TEXGEN_PLANE_S + 3 * 64), (const dword (*)[4])g_identity_matrix);
-		push_4_floats(matrices + 68, METHOD(4, NV097_SET_FOG_PLANE), 0.0f, 0.0f, 1.0f, 0.0f);
-		push_4_floats(matrices + 73, METHOD(4, NV097_SET_EYE_POSITION), 0.0f, 0.0f, 0.0f, 1.0f);
-		device->put = matrices + 78;
+		d3d_push_matrix(matrices + 1 * k_matrix_command, METHOD(16, NV097_SET_TEXGEN_PLANE_S + 1 * k_matrix_methods),
+			(const dword (*)[4])g_identity_matrix);
+		d3d_push_matrix(matrices + 2 * k_matrix_command, METHOD(16, NV097_SET_TEXGEN_PLANE_S + 2 * k_matrix_methods),
+			(const dword (*)[4])g_identity_matrix);
+		d3d_push_matrix(matrices + 3 * k_matrix_command, METHOD(16, NV097_SET_TEXGEN_PLANE_S + 3 * k_matrix_methods),
+			(const dword (*)[4])g_identity_matrix);
+		push_dword *planes = matrices + 4 * k_matrix_command;
+		push_4_floats(planes, METHOD(4, NV097_SET_FOG_PLANE), 0.0f, 0.0f, 1.0f, 0.0f);
+		push_4_floats(planes + 5, METHOD(4, NV097_SET_EYE_POSITION), 0.0f, 0.0f, 0.0f, 1.0f);
+		device->put = planes + 10;
 	}
 }
 
@@ -486,7 +491,6 @@ ASSEMBLY void __fastcall D3DDevice_SetVertexShaderConstant4_3f7280(dword index, 
 {
 	__asm
 	{
-again:
 		mov eax, [g_device]
 		add eax, 4ch
 		cmp eax, [g_device + 4]
@@ -621,15 +625,6 @@ ASSEMBLY void __stdcall d3d_end_mmx_and_stop()
 	__asm int 3
 }
 
-// Sets any number of constants, and keeps a copy unless the title has asked for a device without copies. `count` counts dwords.
-// @retail 0x3f7410
-void __stdcall d3d_set_vertex_constants(dword index, const float *values, dword count)
-{
-	if (!(g_device.flags & k_device_no_copies))
-		memcpy(g_shader_constants[index], values, count * 4);
-	D3DDevice_SetVertexShaderConstants_3f7330(index, values, count);
-}
-
 // Copies `count` dwords into the push buffer.
 __forceinline void copy_dwords(push_dword *to, const dword *from, dword count)
 {
@@ -684,9 +679,9 @@ void __stdcall d3d_set_direct_streams(dword handle, dword count, const s_stream 
 	{
 		put_slot(push + 1 + i, &formats[i], shader->slots[i], streams);
 	}
-	push[17] = METHOD(k_vertex_input_count, NV097_SET_VERTEX_DATA_ARRAY_FORMAT);
-	copy_dwords(push + 18, formats, k_vertex_input_count);
-	device->put = push + 34;
+	push[1 + k_vertex_input_count] = METHOD(k_vertex_input_count, NV097_SET_VERTEX_DATA_ARRAY_FORMAT);
+	copy_dwords(push + 2 + k_vertex_input_count, formats, k_vertex_input_count);
+	device->put = push + 2 * (1 + k_vertex_input_count);
 }
 
 // Returns the bits of a pixel in this format.
@@ -830,7 +825,7 @@ __forceinline void push_late_stall(push_dword *&push, s_device *device, const s_
 }
 
 // Sets target and depth buffer; null for the target keeps the old one, null for the depth buffer means none. The device holds a reference to each.
-// The viewport becomes the whole target; of the back buffer, the part that D3DDevice_SetBackBufferScale has chosen.
+// The viewport becomes the whole target; of the back buffer, the part that D3DDevice_SetBackBufferScale has chosen. The scissors go.
 // @retail 0x3f7870
 void __stdcall D3DDevice_SetRenderTarget(s_surface *target, s_surface *depth)
 {
@@ -892,7 +887,7 @@ void __stdcall D3DDevice_SetRenderTarget(s_surface *target, s_surface *depth)
 
 // Sets a target and a depth buffer of the same size, format and pitch as those before. So only their addresses are sent, and the switches of the
 // depth test and the stencil test, which are off without a depth buffer. If the target is the back buffer and the chip has not been told yet to wait
-// until that has left the display, that is sent too. The target must not be null here. `flags` is not looked at.
+// until that has left the display, that is sent too. Neither the new target nor the old one may be null here. `flags` is not looked at.
 // @retail 0x3f7b30
 void __stdcall D3DDevice_SetRenderTargetFast(s_surface *target, s_surface *depth, dword flags)
 {

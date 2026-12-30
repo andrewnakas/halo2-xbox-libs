@@ -16,7 +16,7 @@ ASSEMBLY int __stdcall d3d_float_to_int(float value)
 }
 
 // Returns e to the power of `value`: 2 to the power of value * log2(e), in two steps for the whole part and the fraction. The sign in `ch` is always
-// 0.
+// 0. As in the original an infinite `value` gives a NaN, not infinity or 0.
 // @asm 0x3fcf10
 // @retail 0x3fcf10
 ASSEMBLY float __stdcall d3d_exponential(float value)
@@ -369,7 +369,7 @@ extern const float g_specular_offsets[k_specular_entries], g_specular_slopes[k_s
 #define k_logarithm_of_64 4.158883095f          // to the base e
 
 // Finds the two numbers that stand for a specular power in the chip: from tables, between whose entries it interpolates, or for a power
-// below 1 by a formula.
+// below 1 by a formula. The tables end at a power of about 1,290, which is not checked.
 // @retail 0x3fd6b0
 void __stdcall d3d_specular_factors(float power, float *offset, float *slope)
 {

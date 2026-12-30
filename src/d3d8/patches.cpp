@@ -6,7 +6,7 @@
 
 extern "C" int __cdecl _vsnprintf(char *text, size_t size, const char *format, char *arguments);    // src/libcmt/print.cpp
 #define DbgPrint DbgPrint_36d1e2                // the jump to the kernel's function
-void __cdecl DbgPrint(const char *text);
+extern "C" void __cdecl DbgPrint(const char *text);
 
 #define k_patch_has_data 0x20000000
 #define k_patch_waiting 0x40000000              // has been ordered and not been done yet

@@ -271,8 +271,8 @@ void s_device::close()
 	memset(g_stream_sources, 0, sizeof(g_stream_sources));
 }
 
-// Gives back the render target, the depth buffer, the buffers of the device and their memory. The memory goes even if the title still has
-// references to the buffers. Blanks the screen first, unless a picture is kept for the next title.
+// Gives back the render target, the depth buffer, the buffers of the device and the memory that the library has taken for them. The memory goes
+// even if the title still has references to the buffers. Blanks the screen first, unless a picture is kept for the next title.
 // @retail 0x3fc720
 void __stdcall d3d_free_buffers(s_device *device)
 {
@@ -412,9 +412,9 @@ __forceinline dword back_buffer_format(dword multisample, dword format)
 // Makes the buffers that the parameters ask for, back buffers, front buffer and depth buffer, with their tiles; or uses those that the title
 // brings, of which it copies only the headers. The title must bring all of the back buffers and the front buffer then; the depth buffer may be
 // missing. Returns 0, or E_OUTOFMEMORY if memory is missing; what was made until then stays for d3d_free_buffers. As in the original that goes
-// wrong if there is memory for the back buffer but not for the rest: the buffers lack the title's reference then, so that d3d_free_buffers gives
-// up the last one and passes their headers, which are part of the device, to XMemFree. There may be two back buffers at most, which is not
-// checked.
+// wrong if there is memory for the back buffer but not for the rest: each buffer has only the one reference it was made with then, because a
+// second one, for the title, is added at the end. So d3d_free_buffers gives up the last one and passes their headers, which are part of the
+// device, to XMemFree. There may be two back buffers at most, which is not checked.
 // @retail 0x3fc930
 HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *device)
 {

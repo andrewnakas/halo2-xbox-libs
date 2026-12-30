@@ -207,7 +207,7 @@ __forceinline dword flip_command(dword address)
 		address |= 1;
 	if (interval & k_interval_two)
 		address |= 2;
-	if (interval & k_interval_four)
+	if (interval & k_interval_three)
 		address |= 3;
 	if (interval & k_interval_at_once)
 		address |= k_show_at_once;
@@ -250,7 +250,8 @@ void __stdcall d3d_swap_by_copy(s_device *device, dword flags)
 		}
 		push_dword *start = begin_push(device);
 		push_dword *push = start;
-		// with two buffers the front one is on the screen: draw into it only after a retrace, unless the interval is k_interval_at_once
+		// with two buffers the front one is on the screen: draw into it only when flip_command's order is done, which waits for a retrace if the
+		// interval says so
 		if (device->color_buffer_count < 3)
 		{
 			if (g_render_states[_rs_interval] != k_interval_at_once)
@@ -399,8 +400,8 @@ __forceinline void next_picture(s_device *device)
 }
 
 // Shows the finished picture, by exchanging the buffers or by drawing it into the front buffer: see the first lines of this file. The k_swap_ bits
-// divide this into steps; 0 does all. If the buffers are exchanged, only k_swap_finish does anything. Returns the number of swaps until now, this one
-// included; if a copy is done in several calls, the first counts.
+// divide this into steps; 0 does all. If the buffers are exchanged, only k_swap_finish does. Returns the number of swaps until now, this one
+// included; if a copy is done in several calls, the first counts. The tool that films the screen (film.cpp) gets its turn in each call.
 // @retail 0x3f9d00
 dword __stdcall D3DDevice_Swap(dword flags)
 {
@@ -595,8 +596,7 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 		switch (target->format_code())      // from 32 to 16 bits
 		{
 		case k_format_r5g6b5:
-		// As in the original linear R5G6B5 has no case: such a target gets the color as it is, in 32 bits. This format has one, but is never a target
-		case k_format_linear_a1r5g5b5:
+		case k_format_linear_r5g6b5:
 			color = (((color >> 3 & 0x1f0000 | color & 0xfc00) >> 2) | color & 0xf8) >> 3;
 			break;
 		case k_format_x1r5g5b5:
@@ -659,7 +659,8 @@ enum e_definition
 #define k_option_fits_programs 0x100     // the title wants the texture programs fitted to the textures
 
 // Sets the pixel shader, null = the texture stage states make the combiners' program. The definition goes to the chip at once, but for the texture
-// programs, which are sent before the next draw. The shader is not copied: it must stay in memory as long as it is set.
+// programs, which are sent before the next draw. The definition is also copied to the render states, unless the device is one without copies. The
+// record itself is not copied: it must stay in memory as long as it is set.
 // @retail 0x3fa3d0
 void __stdcall D3DDevice_SetPixelShader(s_pixel_shader *shader)
 {

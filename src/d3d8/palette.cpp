@@ -1,5 +1,7 @@
 // Access to palettes. Like those in inlined.cpp, the executable has these functions only in line in the game's functions.
-// @flags /O2 /Gz
+// /d2inlT64 is an undocumented option: up to which size the linker puts functions in place of their calls. That of the last source counts for the
+// whole link. Without it D3DDevice_End would go in line in d3d_draw_picture.
+// @flags /O2 /Gz /d2inlT64
 #include "d3d8_lib.h"
 
 // Does nothing: the title has written into the memory itself.

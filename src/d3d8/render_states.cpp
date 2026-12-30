@@ -121,29 +121,6 @@ void __stdcall D3DDevice_SetRenderState_NormalizeNormals(dword value)
 	g_render_states[_rs_normalize] = value;
 }
 
-// Sets the depth test: 0 = off, 1 = by z, 2 = by w. Without a depth buffer it stays off in the chip. A change from or to w
-// changes the projection too.
-// @retail 0x3f54f0
-void __stdcall D3DDevice_SetRenderState_ZEnable(dword value)
-{
-	s_device *device = g_current_device;
-	push_dword *push = begin_push(device);
-	push_1(push, METHOD(1, NV097_SET_DEPTH_TEST_ENABLE), value != 0 && device->depth_buffer != 0 ? 1 : 0);
-	push_1(push + 2, METHOD(1, NV097_SET_ZMIN_MAX_CONTROL), g_render_states[_rs_depth_clip]);
-	device->put = push + 4;
-	dword old = g_render_states[_rs_depth_test];
-	g_render_states[_rs_depth_test] = value;
-	if (old == k_depth_test_by_w || value == k_depth_test_by_w)
-	{
-		d3d_update_projection();
-		d3d_load_pass_through_program(device);
-		push = begin_push(device);
-		push = d3d_push_control(push, device);
-		push = d3d_push_viewport(device, push);
-		device->put = push;
-	}
-}
-
 // Returns by what the chip may skip whole blocks of pixels, for NV097_SET_OCCLUDE_ZSTENCIL_EN. Not by depth if a failed stencil test changes the
 // stencil value, because that must happen for the hidden pixels too.
 __forceinline dword occlude_bits()
@@ -405,14 +382,6 @@ void __stdcall D3DDevice_SetRenderState_FillMode(dword value)
 	g_render_states[_rs_fill_mode] = value;
 }
 
-// Sets how the backs of polygons are filled.
-// @retail 0x3f5bf0
-void __stdcall D3DDevice_SetRenderState_BackFillMode(dword value)
-{
-	g_render_states[_rs_back_fill_mode] = value;
-	D3DDevice_SetRenderState_FillMode(g_render_states[_rs_fill_mode]);
-}
-
 // Switches the lighting of the backs, with material and colors of their own.
 // @retail 0x3f5c10
 void __stdcall D3DDevice_SetRenderState_TwoSidedLighting(dword value)
@@ -437,15 +406,6 @@ void __stdcall D3DDevice_SetRenderState_VertexBlend(dword value)
 	push_1(push, METHOD(1, NV097_SET_SKIN_MODE), value);
 	device->put = push + 2;
 	g_render_states[_rs_vertex_blend] = value;
-}
-
-// Sets which program (k_program_) each texture stage of the pixel shader runs, 5 bits for each stage.
-// @retail 0x3f5cc0
-void __stdcall d3d_set_state_texture_programs(dword value)
-{
-	g_current_device->texture_programs = value;
-	g_changes |= k_changed_texture_programs;
-	g_render_states[_rs_texture_programs] = value;
 }
 
 // Sets a render state that is one command with one value. The caller keeps the copy in g_render_states.
@@ -566,8 +526,8 @@ void __stdcall D3DDevice_SetTextureStageState_ColorKeyColor(dword stage, dword v
 	g_stage_states[stage][_ts_color_key] = value;
 }
 
-// Sets any texture stage state by number: most are only kept and marked for the next draw, four kinds go to the chip at once. Number 31, which no
-// state has, does nothing.
+// Sets any texture stage state by number: most are only kept and marked for the next draw, four kinds have functions that send them at once, if the
+// chip has a place for them. Number 31, which no state has, does nothing.
 // @retail 0x3f5f30
 void __stdcall d3d_set_stage_state(dword stage, dword state, dword value)
 {

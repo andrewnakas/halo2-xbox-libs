@@ -18,7 +18,7 @@ __forceinline void push_first_rows_of_2(push_dword *push, const float (*m)[4])
 	push_row(push + 4, m[0][1], m[1][1], 0.0f, m[2][1]);
 }
 
-// The same for three coordinates that go in.
+// The same for three coordinates that go in: a column of the title's matrix as it is.
 __forceinline void push_first_rows_of_3(push_dword *push, const float (*m)[4])
 {
 	push_row(push, m[0][0], m[1][0], m[2][0], m[3][0]);

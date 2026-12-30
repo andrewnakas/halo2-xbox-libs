@@ -1,6 +1,6 @@
 // The driver: the first values of the chip's registers, its instance memory, and switching the graphics engine and the queue from one channel to
 // another. s_miniport::start_units and enable_units (miniport.cpp) call most of it; begin with claim_instance_memory and open_fifo_channel. The
-// library has only channel 0.
+// library opens only channel 0; when the queue belongs to nobody it stands at the other one, k_queue_no_channel.
 // @flags /O1 /Oi /Ob1 /Gz
 #include "d3d8_miniport.h"
 
@@ -170,7 +170,7 @@ void s_miniport::reset_fifo()
 void s_miniport::start_graphics()
 {
 	s_registers *registers = this->registers;
-	dword *settings = (dword *)((byte *)this + offsetof(s_miniport, debug_registers));
+	dword *settings = this->debug_registers;
 	WRITE(registers, NV_PMC_ENABLE, REGISTER(registers, NV_PMC_ENABLE) & ~NV_PMC_ENABLE_PGRAPH);      // off and on again is a reset
 	WRITE(registers, NV_PMC_ENABLE, REGISTER(registers, NV_PMC_ENABLE) | NV_PMC_ENABLE_PGRAPH);
 	// the debug registers
@@ -267,9 +267,9 @@ void s_miniport::switch_graphics_channel(dword channel)
 	{
 		// resets a part of the engine and clears 15 dwords in it; the reason is not known
 		WRITE(registers, NV_PGRAPH_DEBUG_0, 0x70000);
-		dword value = REGISTER(registers, NV_PGRAPH_DEBUG_0);
+		REGISTER(registers, NV_PGRAPH_DEBUG_0);
 		WRITE(registers, NV_PGRAPH_DEBUG_0, 0);
-		value = REGISTER(registers, NV_PGRAPH_DEBUG_0);
+		REGISTER(registers, NV_PGRAPH_DEBUG_0);
 		WRITE(registers, NV_PGRAPH_RDI_INDEX, 0x3d0000);
 		for (dword i = 0; i < 15; i++)
 			WRITE(registers, NV_PGRAPH_RDI_DATA, 0);
@@ -324,8 +324,8 @@ void s_miniport::start_fifo()
 	WRITE(registers, NV_PFIFO_CACHES, 0);
 }
 
-// Makes another channel the current one of the queue: writes the state of the old one to instance memory and loads that of the
-// new one.
+// Makes another channel the current one of the queue: writes the state of the old one to instance memory and loads that of the new one. Here it
+// is only called with k_queue_no_channel, for which the two conditions on `channel` do nothing.
 // @retail 0x4024d6
 void s_miniport::switch_fifo_channel(dword channel)
 {
@@ -397,7 +397,7 @@ void s_miniport::open_fifo_channel(dword requests, dword trigger, dword size, s_
 {
 	dword channel = channel_number;
 	s_registers *registers = this->registers;
-	dword unused_caches = REGISTER(registers, NV_PFIFO_CACHES);      // the function reads it and does not use what it says
+	REGISTER(registers, NV_PFIFO_CACHES);      // the function reads it and does not use what it says
 	WRITE(registers, NV_PFIFO_CACHES, 0);
 	// its state in the graphics engine
 	dword i;

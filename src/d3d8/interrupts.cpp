@@ -144,7 +144,7 @@ struct s_retrace { dword count, flips, kind; };      // for the title's callback
 CHECK_SIZE(s_retrace, 0xc);
 
 #define k_retrace_nothing 0
-#define k_retrace_shown 1       // a new picture is on the screen
+#define k_retrace_shown 1       // a new picture counts as shown, see show_due_pictures
 #define k_retrace_late 2        // one should be, but none was ready
 
 // Handles a vertical retrace: counts it, shows what is due and calls the title's callback. Always returns 0.
@@ -152,7 +152,7 @@ CHECK_SIZE(s_retrace, 0xc);
 dword s_miniport::handle_retrace()
 {
 	s_registers *registers = this->registers;
-	// how long a retrace takes, in processor clocks
+	// the time from one retrace to the next, in processor clocks
 	dword now = read_processor_clock();
 	if (retrace_clock != 0)
 		retrace_length = now - retrace_clock;
@@ -354,8 +354,8 @@ dword __stdcall d3d_handle_fifo(s_miniport *miniport)
 struct s_swap                 // for the title's callback
 {
 	dword count;              // pictures ordered until now
-	dword retrace;            // the one that is meant for this picture
-	dword late;               // 0 = the retrace that was meant is still to come, 1 = it is the current one, and so on; 0 without an interval
+	dword retrace;            // the one at which this picture is to be shown
+	dword late;               // 0 = the retrace that the interval asks for is still to come, 1 = it is the current one, and so on; 0 without an interval
 	dword time;               // processor clocks until then
 	dword frame_time;         // processor clocks of an interval
 };

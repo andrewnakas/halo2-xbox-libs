@@ -25,14 +25,17 @@ CHECK_SIZE(s_report, 0x10);
 #define k_question_render_state 0x89000000      // + _rs_ number
 #define k_question_stage_state 0x8a000000       // + stage * 256 + _ts_ number
 #define k_question_palette 0x8b000000           // + stage
-enum e_question
-{
-	_question_finish = 0x87000001,             // not a question: waits until the chip has done everything
-	_question_front_buffer = 0x88000001, _question_back_buffer, _question_third_buffer, _question_depth_buffer,
-	_question_texture,                         // for four stages
-	_question_tile = 0x88000009,               // for eight tiles
-	_question_gamma = 0x88000011, _question_put, _question_render_target, _question_field_1c1c
-};
+#define k_question_finish 0x87000001            // not a question: waits until the chip has done everything
+#define k_question_front_buffer 0x88000001
+#define k_question_back_buffer 0x88000002
+#define k_question_third_buffer 0x88000003
+#define k_question_depth_buffer 0x88000004
+#define k_question_texture 0x88000005           // + stage
+#define k_question_tile 0x88000009              // + number of the tile
+#define k_question_gamma 0x88000011
+#define k_question_put 0x88000012
+#define k_question_render_target 0x88000013
+#define k_question_field_1c1c 0x88000014
 
 dword __stdcall d3d_first_level_size(const s_surface *surface);                                 // shaders_and_targets.cpp
 push_dword *__stdcall d3d_push_program(push_dword *push, const dword *program, dword count);    // shaders_and_targets.cpp
@@ -47,8 +50,8 @@ void __stdcall d3d_set_stage_state(dword stage, dword state, dword value);      
 // Copies `count` rectangles from one surface to another of the same format; 0 counts as 1. Without rectangles the whole surface is copied, without
 // points each rectangle goes to the place that it came from. A swizzled or compressed surface is always copied whole, in lines that have nothing to
 // do with its pixels. As in the original the title's rectangles, though const, are overwritten if the surface is swizzled or compressed; and
-// without points a rectangle that did not begin at 0, 0 moves the place where the whole copy goes. A surface of more than k_largest_pitch bytes
-// goes in full lines of k_copy_pitch bytes; nothing is left over, because its size is a power of two.
+// without points a rectangle that did not begin at 0, 0 moves the place where the whole copy goes. Such a surface of more than k_largest_pitch
+// bytes goes in full lines of k_copy_pitch bytes; nothing is left over, because its size is a power of two.
 // @retail 0x3f7ca0
 void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectangles, dword count, s_surface *target, const s_point *points)
 {
@@ -267,8 +270,8 @@ void __stdcall D3DDevice_SetViewport(const s_viewport *viewport)
 	device->put = d3d_push_viewport(device, push);
 }
 
-// Sets the texture of a stage, null = none, which switches the stage off. The device holds a reference; the old texture is marked with the current
-// fence and loses its reference.
+// Sets the texture of a stage, null = none, which switches the stage off. The chip gets the address of its pixels (`data`) and its format at once.
+// The device holds a reference; the old texture is marked with the current fence and loses its reference.
 // @retail 0x3f8320
 void __stdcall D3DDevice_SetTexture(dword stage, s_surface *texture)
 {
@@ -566,24 +569,11 @@ void __stdcall D3DDevice_SetSoftDisplayFilter(dword enable)
 	set_soft_filter(enable);
 }
 
-// Sets the pattern of 32 x 32 bits for stippled polygons.
-// @retail 0x3f8cc0
-void __stdcall D3DDevice_SetStipple(const dword *pattern)
-{
-	s_device *device = g_current_device;
-	push_dword *push = begin_push(device);
-	if (!(device->flags & k_device_no_copies))
-		memcpy(device->stipple, pattern, sizeof(device->stipple));
-	push[0] = METHOD(32, NV097_SET_STIPPLE_PATTERN);
-	memcpy((dword *)push + 1, pattern, 32 * 4);
-	device->put = push + 33;
-}
-
 struct s_gamma { byte values[k_gamma_bytes]; };
 CHECK_SIZE(s_gamma, 0x300);
 
 // Tells a debugger about the device: a render state, a texture stage state, a palette or a pointer, by number. The answer is one dword, of a tile
-// an s_tile, of the gamma table k_gamma_bytes bytes, of a palette the number of colors and the colors; _question_finish has none. Returns
+// an s_tile, of the gamma table k_gamma_bytes bytes, of a palette the number of colors and the colors; k_question_finish has none. Returns
 // E_INVALIDARG for questions that it does not know; the number of a render state is not checked.
 // @retail 0x3f8d20
 HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
@@ -624,47 +614,47 @@ HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 	// all others
 	switch (question)
 	{
-	case _question_finish:
+	case k_question_finish:
 		d3d_kick_and_wait(device);
 		return 0;
-	case _question_front_buffer:
+	case k_question_front_buffer:
 		*answer = (dword)device->front_buffer;
 		return 0;
-	case _question_back_buffer:
+	case k_question_back_buffer:
 		*answer = (dword)device->back_buffer;
 		return 0;
-	case _question_third_buffer:
+	case k_question_third_buffer:
 		*answer = (dword)device->third_buffer;
 		return 0;
-	case _question_depth_buffer:
+	case k_question_depth_buffer:
 		*answer = (dword)device->depth_buffer;
 		return 0;
-	case _question_texture:
-	case _question_texture + 1:
-	case _question_texture + 2:
-	case _question_texture + 3:
-		*answer = (dword)device->textures[question - _question_texture];
+	case k_question_texture:
+	case k_question_texture + 1:
+	case k_question_texture + 2:
+	case k_question_texture + 3:
+		*answer = (dword)device->textures[question - k_question_texture];
 		return 0;
-	case _question_tile:
-	case _question_tile + 1:
-	case _question_tile + 2:
-	case _question_tile + 3:
-	case _question_tile + 4:
-	case _question_tile + 5:
-	case _question_tile + 6:
-	case _question_tile + 7:
-		*(s_tile *)answer = device->tiles[question - _question_tile];
+	case k_question_tile:
+	case k_question_tile + 1:
+	case k_question_tile + 2:
+	case k_question_tile + 3:
+	case k_question_tile + 4:
+	case k_question_tile + 5:
+	case k_question_tile + 6:
+	case k_question_tile + 7:
+		*(s_tile *)answer = device->tiles[question - k_question_tile];
 		return 0;
-	case _question_gamma:
+	case k_question_gamma:
 		*(s_gamma *)answer = *(const s_gamma *)device->miniport.gamma[device->miniport.gamma_index];
 		return 0;
-	case _question_put:
+	case k_question_put:
 		*answer = (dword)device->put;
 		return 0;
-	case _question_render_target:
+	case k_question_render_target:
 		*answer = (dword)device->render_target;
 		return 0;
-	case _question_field_1c1c:
+	case k_question_field_1c1c:
 		*answer = device->field_1c1c;
 		return 0;
 	}

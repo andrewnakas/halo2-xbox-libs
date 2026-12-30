@@ -251,7 +251,8 @@ void __stdcall d3d_level_size(const s_surface *surface, int level, dword *out_wi
 struct s_description { dword format, type, usage, bytes, multisample, width, height; };
 CHECK_SIZE(s_description, 0x1c);
 
-// Fills in the title's description of one level of a surface. The samples are those of the device if it is the back buffer, else one.
+// Fills in the title's description of one level of a surface. The samples are those of the device if its pixels are those of the back buffer,
+// else one.
 // @retail 0x3fdb20
 void __stdcall d3d_describe_level(const s_surface *surface, dword level, s_description *description)
 {
@@ -330,7 +331,7 @@ void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level,
 			halve(log_width, log_height, log_depth);
 		}
 		// the sizes are those of the level now; in the header they replace those of the texture
-		dword new_format = ((log_depth << 4 | log_height) << 4 | log_width) << 20 | surface->format & 0xfffff;
+		dword new_format = ((log_depth << 4 | log_height) << 4 | log_width) << 20 | surface->format & k_header_below_log_width;
 		log_width = larger(log_width, least_log);
 		log_height = larger(log_height, least_log);
 		SET_LINE_BYTES(pitch, (int)surface->format_code(), 1 << log_width, bits)
@@ -350,9 +351,9 @@ void __stdcall d3d_find_level(const s_surface *surface, dword face, dword level,
 	*out_bytes = bytes;
 }
 
-// Makes the two header words of a new texture, and returns its size in bytes. With `levels` 0 it gets all levels, a linear one a single level.
-// `pitch` counts only for linear ones; with 0 it is the bytes of a line, rounded up to a multiple of 64. Sizes of swizzled and compressed ones must
-// be powers of 2, which is not checked.
+// Makes the two header words of a new texture, and returns its size in bytes. With `levels` 0 it gets all levels. A linear one has memory for a
+// single level; a larger number only goes into its header. `pitch` counts only for linear ones; with 0 it is the bytes of a line, rounded up to a
+// multiple of 64. Sizes of swizzled and compressed ones must be powers of 2, which is not checked.
 // @retail 0x3fde00
 dword __stdcall d3d_make_format(dword width, dword height, dword depth, dword levels, dword format, dword pitch, dword cube, dword volume,
 	dword *out_format, dword *out_size)

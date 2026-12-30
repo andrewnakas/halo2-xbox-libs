@@ -12,7 +12,8 @@
 #undef max
 
 extern dword g_stop_after_kick;
-extern struct { dword put, get; } g_stopped_channel;      // takes the place of these two registers of the channel after g_stop_after_kick
+// Takes the place of these two registers of the channel after g_stop_after_kick
+extern struct s_stopped_channel { dword put, get; } g_stopped_channel;
 
 // Makes the word that a fence leaves in `mark`: the place in the push buffer in bits 7 to 31, five bits of the number in bits 2 to 6, two bits
 // of the round.
@@ -175,7 +176,7 @@ s_fence *__stdcall d3d_find_fence(dword time)
 	else
 	{
 		segment = device->segment;
-		if (now - device->segments[segment].time > age)      // later than the last segment: the oldest one of the list is the next after it
+		if (now - device->segments[segment].time > age)      // later than the last segment: take the oldest one that the list still has
 			index = RECENT_INDEX(now);
 		else
 		{
@@ -397,14 +398,7 @@ push_dword *__stdcall d3d_make_space(dword wanted, dword size)
 	return device->put;
 }
 
-// Makes room for half a segment at least. The functions in assembly call it.
-// @retail 0x3fac20
-push_dword *__stdcall D3DDevice_MakeSpace()
-{
-	return d3d_make_space(g_segment_size >> 1, g_segment_size);
-}
-
-// Returns how far the push buffer is written. While commands are recorded, that is the place where the recording began.
+// Returns how far the push buffer is written. While commands are recorded, that is the place at which it was left for the recording.
 __forceinline dword written_end(s_device *device)
 {
 	return (dword)(device->flags & k_device_recording ? device->outside_put : device->put);
@@ -507,7 +501,8 @@ void __stdcall d3d_flush_write_buffer()
 	while (value & k_write_buffer_flush);
 }
 
-// Sends all marked changes and returns room for `count` dwords, which the title fills itself.
+// Sends all marked changes and returns room for `count` dwords, which the title fills itself; then it calls D3DDevice_EndPush. While commands are
+// recorded the room may be smaller, see d3d_make_space.
 // @retail 0x3fae10
 push_dword *__stdcall D3DDevice_BeginPush(dword count)
 {
@@ -563,15 +558,6 @@ void __stdcall D3DDevice_DrawVertices(dword type, dword start, dword count)
 	device->put = push + 6;
 }
 
-// Notes that the primitive has ended, and sets the fence of a segment that began in the middle of it.
-__forceinline void end_drawing(s_device *device)
-{
-	dword flags = device->flags;
-	device->flags = flags & ~(k_device_fence_later | k_device_drawing);
-	if (flags & k_device_fence_later)
-		d3d_set_fence(k_fence_new_segment);
-}
-
 // Returns how many pairs of indices the first large command takes out of `count` indices: what the full ones would leave over, in whole blocks, if
 // that is k_fewest_for_blocks indices or more, else as many as a full one.
 __forceinline dword first_large_command(dword count)
@@ -596,7 +582,7 @@ __forceinline void copy_pairs(push_dword *push, const word *indices, dword pairs
 }
 
 // Copies the pairs of indices of a large command behind its header, 64 bytes at a time and past the processor's cache. The header at `push` and the
-// first 15 pairs make the first block; the number of pairs must fill the last one.
+// first 15 pairs make the first block; the number of pairs must fill the last one, and there must be two blocks at least.
 __forceinline void copy_blocks(push_dword *push, const word *indices, dword pairs)
 {
 	__asm
@@ -670,20 +656,20 @@ void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word
 	push_dword *start = reserve_push(2 + 7 + k_largest_command);      // the beginning, the small command, a large one
 	push_1(start, METHOD(1, NV097_SET_BEGIN_END), type);
 	push_dword *push = start + 2;
-	dword unaligned = (dword)-(int)push >> 2 & 7;      // dwords
+	dword unaligned = (dword)-(int)push >> 2 & 7;      // dwords up to a multiple of 32 bytes
 	if (count >= unaligned * 2 + k_fewest_for_blocks)
 	{
 		// the small command
 		if (unaligned != 0)
 		{
-			unaligned--;
+			unaligned--;      // the header takes one of them, a pair of indices each of the others
 			*push = REPEATED_METHOD(unaligned, NV097_ARRAY_ELEMENT16);
 			copy_pairs(push, indices, unaligned);
 			push += unaligned + 1;
 			indices += unaligned * 2;
 			count -= unaligned * 2;
 		}
-		// the large ones; the first takes what the full ones would leave over
+		// the large ones; how much the first takes, see first_large_command
 		dword pairs = first_large_command(count);       // of indices in the next command, a dword each
 		do
 		{
@@ -711,86 +697,6 @@ void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word
 		push += 2;
 	}
 	push_1(push, METHOD(1, NV097_SET_BEGIN_END), 0);
-	device->put = push + 2;
-	end_drawing(device);
-}
-
-// Sets two floats of a vertex element, given as their bits. Element 0, the position, finishes the vertex.
-// @retail 0x3fb280
-void __stdcall D3DDevice_SetVertexData2f(dword index, dword a, dword b)
-{
-	s_device *device = g_current_device;
-	push_dword *push = begin_push(device);
-	push[0] = METHOD(2, NV097_SET_VERTEX_DATA2F_M) + index * 8;
-	push[1] = a;
-	push[2] = b;
-	device->put = push + 3;
-}
-
-// Sets four floats of a vertex element, given as their bits. Index -1 is the position too, but goes by a method of its own; it finishes the vertex as
-// well.
-// @retail 0x3fb2d0
-void __stdcall D3DDevice_SetVertexData4f(int index, dword a, dword b, dword c, dword d)
-{
-	s_device *device = g_current_device;
-	push_dword *push = begin_push(device);
-	dword method = index == -1 ? NV097_SET_VERTEX4F : NV097_SET_VERTEX_DATA4F_M + index * 16;
-	push[0] = method + METHOD(4, 0);
-	push[1] = a;
-	push[2] = b;
-	push[3] = c;
-	push[4] = d;
-	device->put = push + 5;
-}
-
-// Sets two short integers of a vertex element.
-// @retail 0x3fb330
-void __stdcall D3DDevice_SetVertexData2s(dword index, short a, short b)
-{
-	s_device *device = g_current_device;
-	push_dword *push = begin_push(device);
-	push[0] = METHOD(1, NV097_SET_VERTEX_DATA2S) + index * 4;
-	push[1] = b << 16 | (word)a;
-	device->put = push + 2;
-}
-
-// Sets four bytes of a vertex element.
-// @retail 0x3fb380
-void __stdcall D3DDevice_SetVertexData4ub(dword index, byte a, byte b, byte c, byte d)
-{
-	s_device *device = g_current_device;
-	push_dword *push = begin_push(device);
-	push[0] = METHOD(1, NV097_SET_VERTEX_DATA4UB) + index * 4;
-	push[1] = ((d << 8 | c) << 8 | b) << 8 | a;
-	device->put = push + 2;
-}
-
-// Sets a vertex element from a color; the chip wants red and blue exchanged.
-// @retail 0x3fb3e0
-void __stdcall D3DDevice_SetVertexDataColor(dword index, dword color)
-{
-	s_device *device = g_current_device;
-	push_dword *push = begin_push(device);
-	push[0] = METHOD(1, NV097_SET_VERTEX_DATA4UB) + index * 4;
-	push[1] = EXCHANGE_RED_BLUE(color);
-	device->put = push + 2;
-}
-
-// Begins primitives whose vertices the title gives one by one.
-// @retail 0x3fb440
-void __stdcall D3DDevice_Begin(dword type)
-{
-	begin_drawing(type);
-}
-
-// Ends the primitives that D3DDevice_Begin has begun. If a new segment of the push buffer began in between, its fence is set now.
-// @retail 0x3fb480
-void __stdcall D3DDevice_End()
-{
-	s_device *device = g_current_device;
-	push_dword *push = begin_push(device);
-	push[0] = METHOD(1, NV097_SET_BEGIN_END);
-	push[1] = 0;
 	device->put = push + 2;
 	end_drawing(device);
 }
@@ -928,7 +834,7 @@ __forceinline bool late(const s_device *device, dword time)
 // Returns 1 while the device holds the resource or the chip may still use it, else 0. Does not wait. For a level of a texture the texture is asked,
 // too, and only its `lock` counts. If the chip is done with it, that `lock` becomes 0.
 // @retail 0x3fb710
-dword __fastcall D3DResource_IsBusy(s_resource *resource)
+dword __stdcall D3DResource_IsBusy(s_resource *resource)
 {
 	s_device *device = g_current_device;
 	s_resource *parent = parent_of(resource);

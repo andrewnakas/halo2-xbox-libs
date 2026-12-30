@@ -35,6 +35,24 @@
 //   pitch          the bytes from the start of one line of pixels to the start of the next, or of one line of blocks in a compressed format
 //   tile           a piece of memory that the chip reads and writes faster, because it knows the pitch
 //
+// Words of drawing in three dimensions, for a reader who has not done it before:
+//   primitive      what one command draws: triangles, lines or points (k_draw_)
+//   w              the fourth coordinate of a point. The chip divides the other three by it. After an ordinary projection it is the distance from the
+//                  viewer: that is why distant things are small. A projection that leaves w alone (k_device_affine) does not have this effect.
+//   viewport       the rectangle of the target into which the picture goes. The scissors are up to eight rectangles that limit drawing in its place.
+//   level          a texture has its picture in several sizes, each half as wide and high as the one before, and the chip takes the one that fits the
+//                  size on the screen. "mip" in a name means these levels.
+//   filter         how the chip makes one color from the pixels of a texture: the nearest one (point), a mean of those around (linear), or a mean of
+//                  more of them in the direction in which the surface leans away from the viewer (anisotropic)
+//   alpha          the fourth value of a color, after red, green and blue: mostly how much of what lies behind is covered
+//   ambient,       what a material does with light. Ambient is light from everywhere, diffuse the light of a lamp that goes back to all sides,
+//   diffuse,       specular the bright spot of a lamp on something smooth. Emissive is the material's own glow.
+//   specular
+//   stencil        eight bits for each pixel, stored beside its depth, that drawing can change and test: a mask that the title draws itself
+//   bump mapping   a texture whose values are not colors: they move the place at which the next stage reads its own texture
+//   samples        several values that the target has for one pixel of the picture. A filter makes one color out of them, and edges become smooth
+//                  (antialiasing, k_multisample_).
+//
 // A member named unknown_ with its offset is not used in this library; one named field_ is used, but what it is for is not known.
 //
 // Where names come from: functions named D3D.. and Direct3D_.. have their public names. The methods NV097_ and the like, and the registers in
@@ -76,7 +94,7 @@ typedef volatile dword push_dword;   // writes to the push buffer keep their ord
 #define k_uncached_address 0xf0000000           // the same without its cache, for writing
 #define k_highest_address 0x7ffffff             // the last byte of 128 MB, the most memory that there can be
 #define k_gamma_entries 256
-#define k_gamma_bytes 0x300                     // a gamma table: red, green, blue, k_gamma_entries values each
+#define k_gamma_bytes 0x300                     // how bright the display shows each value: k_gamma_entries for red, for green, for blue
 #define k_pitch_unit 64                         // the pitch of a linear surface is a multiple of this, and its header counts in it
 #define ROUND_TO_PITCH(bytes) ((bytes) + (k_pitch_unit - 1) & ~(k_pitch_unit - 1))
 #define k_most_colors_log 8                     // the largest palette has 1 << 8 colors
@@ -115,7 +133,8 @@ enum e_rtype { _rtype_surface = 1, _rtype_volume, _rtype_texture, _rtype_volume_
 struct s_resource            // every resource starts with these three
 {
 	dword common;            // k_resource_ bits
-	dword data;              // physical address of its memory; only of a recorded push buffer the address for the processor
+	dword data;              // physical address of its memory; only of a recorded push buffer the address for the processor. In a header that was
+	                         // loaded from a file it is a distance, until D3DResource_Register makes an address of it
 	dword lock;              // the number of the fence after its last use, 0 = no use is noted
 };
 CHECK_SIZE(s_resource, 0xc);
@@ -127,6 +146,7 @@ CHECK_SIZE(s_resource, 0xc);
 #define k_header_dimensions 0xf0                // 2 or 3
 #define k_header_format 0xff00                  // k_format_ number
 #define k_header_levels 0xf0000                 // then the logarithms of width, height and depth, four bits each
+#define k_header_below_log_width 0xfffff        // all in front of these three
 #define k_header_log_width 0xf00000
 #define k_header_log_height 0xf000000
 
@@ -144,7 +164,7 @@ struct s_surface : s_resource    // textures and surfaces
 {
 	dword format;            // k_header_ bits
 	dword size;              // 0 for swizzled and compressed ones, else for LINEAR_WIDTH and the two after it
-	s_resource *parent;      // the texture that a surface belongs to, or null
+	s_resource *parent;      // the texture that a surface belongs to, or null. The header of a texture ends in front of it
 
 	__forceinline dword width() const { return size == 0 ? 1 << LOG_WIDTH(format) : LINEAR_WIDTH(size); }
 	__forceinline dword height() const { return size == 0 ? 1 << LOG_HEIGHT(format) : LINEAR_HEIGHT(size); }
@@ -309,7 +329,7 @@ CHECK_SIZE(s_parameters, 0x44);
 #define k_interval_default 0
 #define k_interval_one 1
 #define k_interval_two 2
-#define k_interval_four 4                       // the chip gets 3 for it
+#define k_interval_three 4                      // these are bits; the chip gets the number itself, see flip_command
 #define k_interval_at_once 0x80000000           // do not wait for the retrace if the picture is late; without one of the others, never wait
 
 // bits of D3DDevice_Swap
@@ -320,6 +340,7 @@ CHECK_SIZE(s_parameters, 0x44);
 struct s_setting { int number; dword value; };      // a render state or a texture stage state
 CHECK_SIZE(s_setting, 0x8);
 
+#define k_light_count 8                         // of the lights that can be on at once
 #define k_matrix_count 10                       // of the matrices that the title sets, see k_matrix_view
 
 struct s_viewport { dword x, y, width, height; float near_z, far_z; };
@@ -566,7 +587,7 @@ struct s_device
 	s_resource *indices;
 	void *field_7a4;             // memory that s_device::close frees; nothing here takes any
 	dword unknown_7a8;           // nothing uses it
-	const struct s_light *lights[8];
+	const struct s_light *lights[k_light_count];
 	dword light_kinds;           // two bits for each light (NV097_SET_LIGHT_ENABLE_MASK), 0 = off
 	dword color_sources;         // see d3d_color_sources
 	struct s_report *reports[64];    // results of visibility tests, 256 in each block
@@ -988,6 +1009,7 @@ enum e_element { _element_position, _element_weights, _element_normal, _element_
 #define NV097_SET_STIPPLE_PATTERN 0x1480
 #define NV097_SET_VERTEX4F 0x1518
 #define NV097_SET_EDGE_FLAG 0x16bc
+#define NV097_BREAK_VERTEX_BUFFER_CACHE 0x1710
 #define NV097_SET_VERTEX_DATA_ARRAY_OFFSET 0x1720
 #define NV097_SET_VERTEX_DATA_ARRAY_FORMAT 0x1760
 #define NV097_SET_BACK_SCENE_AMBIENT_COLOR 0x17a0
@@ -1127,6 +1149,15 @@ enum e_object { _object_notifier = 2, _object_memory, _object_memory_write, _obj
 #define g_render_states data_407498           // by _rs_ number
 #define g_shader_constants data_407738        // a copy of the vertex shader constants
 
+namespace D3D
+{
+	struct CDevice
+	{
+		void LazySetStateVB(dword base);    // inlined.cpp
+	};
+	CHECK_SIZE(CDevice, 0x1);
+}
+
 extern "C" s_device g_device;
 extern "C" s_device *g_current_device;
 extern "C" dword g_segment_size;
@@ -1155,6 +1186,7 @@ extern "C"
 	void __stdcall D3DDevice_SetRenderState_FrontFace(dword value);
 	void __stdcall D3DDevice_SetRenderState_NormalizeNormals(dword value);
 	void __stdcall D3DDevice_SetRenderState_ZEnable(dword value);
+	void __stdcall d3d_set_state_texture_programs(dword value);
 	void __stdcall D3DDevice_SetRenderState_StencilEnable(dword value);
 	void __stdcall D3DDevice_SetRenderState_StencilFail(dword value);
 	void __stdcall D3DDevice_SetRenderState_TextureFactor(dword value);
@@ -1188,7 +1220,7 @@ extern "C"
 	void __fastcall D3DDevice_SetVertexShaderConstant1_3f71d0(dword index, const float *value);      // keeps a copy of the constant
 	void __fastcall D3DDevice_SetVertexShaderConstant1_3f7230(dword index, const float *value);      // keeps none
 	void __fastcall D3DDevice_SetVertexShaderConstant4_3f7280(dword index, const float *matrix);
-	void __fastcall D3DDevice_SetVertexShaderConstants_3f7330(dword index, const void *values, dword count);
+	void __fastcall D3DDevice_SetVertexShaderConstants_3f7330(dword index, const void *values, dword count);      // `count` dwords; keeps no copy
 	HRESULT __stdcall D3DDevice_Reset(const s_parameters *parameters);
 	void __stdcall D3DDevice_SetRenderTarget(s_surface *target, s_surface *depth);
 	void __stdcall D3DDevice_SetRenderTargetFast(s_surface *target, s_surface *depth, dword flags);
@@ -1209,15 +1241,15 @@ extern "C"
 	push_dword *__stdcall D3DDevice_BeginPush(dword count);
 	void __stdcall D3DDevice_DrawVertices(dword type, dword start, dword count);
 	void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word *indices);
-	void __stdcall D3DDevice_SetVertexData2f(dword index, dword a, dword b);
-	void __stdcall D3DDevice_SetVertexData4f(int index, dword a, dword b, dword c, dword d);
+	void __stdcall D3DDevice_SetVertexData2f(dword index, float a, float b);
+	void __stdcall D3DDevice_SetVertexData4f(int index, float a, float b, float c, float d);
 	void __stdcall D3DDevice_SetVertexData2s(dword index, short a, short b);
 	void __stdcall D3DDevice_SetVertexData4ub(dword index, byte a, byte b, byte c, byte d);
 	void __stdcall D3DDevice_SetVertexDataColor(dword index, dword color);
 	void __stdcall D3DDevice_Begin(dword type);
 	void __stdcall D3DDevice_End();
 	dword __stdcall D3DResource_Release(s_resource *resource);
-	dword __fastcall D3DResource_IsBusy(s_resource *resource);
+	dword __stdcall D3DResource_IsBusy(s_resource *resource);
 }
 
 int __stdcall d3d_float_to_int(float value);
@@ -1289,6 +1321,8 @@ void __stdcall d3d_select_shader(dword handle, dword address);
 void __stdcall d3d_set_matrix(dword index, const float *matrix);
 void __stdcall d3d_wait_for_resource(s_resource *resource);
 void __stdcall d3d_push_matrix(push_dword *push, dword header, const dword (*matrix)[4]);
+#define k_matrix_command 17                     // dwords that it writes: the header and the matrix
+#define k_matrix_methods 64                     // from the method for one matrix to that for the next one of the same kind
 void __stdcall d3d_destroy_resource(s_resource *resource);
 void __stdcall d3d_release_internal(s_resource *resource);
 dword __stdcall d3d_add_reference(s_resource *resource);
@@ -1575,4 +1609,13 @@ __forceinline void begin_drawing(dword type)
 	push_1(push, METHOD(1, NV097_SET_BEGIN_END), type);
 	device->put = push + 2;
 	device->flags |= k_device_drawing;
+}
+
+// Notes that the primitive has ended, and sets the fence of a segment that began in the middle of it.
+__forceinline void end_drawing(s_device *device)
+{
+	dword flags = device->flags;
+	device->flags = flags & ~(k_device_fence_later | k_device_drawing);
+	if (flags & k_device_fence_later)
+		d3d_set_fence(k_fence_new_segment);
 }

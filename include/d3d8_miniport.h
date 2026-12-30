@@ -23,7 +23,8 @@
 #define NV_PBUS_PCI_NV_0 0x1800               // manufacturer and device
 #define NV_PBUS_PCI_NV_1 0x1804               // command and status
 #define NV_PBUS_PCI_NV_2 0x1808               // revision
-#define k_pbus_pci_latency 0x180c               // in its second byte how long the chip may keep the bus
+#define k_pbus_pci_latency 0x180c               // in its second byte how long the chip may keep the bus ..
+#define k_longest_pci_latency 0xf800            // .. the highest value there: 248 clocks of the bus
 #define k_pbus_pci_rom 0x1830                   // address of the chip's ROM, 0 = none
 #define k_pbus_pci_own 0x184c                   // the chip's own; what it does is not known. s_miniport::start uses its PCI number, k_pci_own
 #define k_pci_own (k_pbus_pci_own - NV_PBUS_PCI_NV_0)
@@ -231,7 +232,8 @@
 #define k_channel_state_size 0x37f0             // the state of a channel in the graphics engine
 #define k_kelvin_object_size 0x330              // the 3-D object, all others have 16 bytes
 #define INSTANCE(bytes) ((bytes) >> 4)        // instance memory is counted in 16 bytes
-#define k_engine_graphics 1                     // `engine` of an object: the graphics engine, or 0 for memory objects
+#define k_engine_memory 0                       // `engine` of an object: it describes memory ..
+#define k_engine_graphics 1                     // .. or belongs to the graphics engine
 #define k_handle_entry_size 8                   // bytes of an entry in the table of handles
 #define k_handle_table_size (512 * k_handle_entry_size)
 #define k_fifo_context_size 64                  // bytes of an s_fifo_context
@@ -257,7 +259,7 @@ struct s_fifo_context
 };
 CHECK_SIZE(s_fifo_context, k_fifo_context_size);
 
-// the second dword of an entry in the table of handles: channel in the bits from 24 on, engine from 16 on, then the address of the object / 16
+// the second dword of an entry in the table of handles: channel in the bits from 24 to 30, engine from 16 on, then the address of the object / 16
 #define k_handle_valid 0x80000000
 
 #define k_chip_address 0xfd000000               // where the console has the chip's registers

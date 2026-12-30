@@ -99,7 +99,7 @@ int s_miniport::start_units()
 {
 	s_registers *registers = this->registers;
 	WRITE(registers, k_pbus_pci_rom, 0);
-	WRITE(registers, k_pbus_pci_latency, 0xf800);
+	WRITE(registers, k_pbus_pci_latency, k_longest_pci_latency);
 	switch_on_and_read_clocks();
 	allowed_interrupts = 1;      // those of the hardware
 	WRITE(registers, NV_PTIMER_NUMERATOR, 56966);      // with these two the timer counts nanoseconds
@@ -213,7 +213,7 @@ int s_miniport::create_memory_object(dword handle, dword kind, dword address, dw
 	WRITE(registers, NV_PRAMIN + instance * 16, type | NV_DMA_FLAGS_MAPPING_COHERENCY);
 	WRITE(registers, NV_PRAMIN + 4 + instance * 16, limit);
 	memset(object, 0, sizeof(*object));
-	object->engine = 0;
+	object->engine = k_engine_memory;
 	object->handle = handle;
 	object->kind = kind;
 	object->instance = instance;
@@ -477,13 +477,14 @@ void s_miniport::set_alarm(qword time, dword absolute)
 	}
 }
 
-// Three modes by their number, and the setting of the pixel clock for each: a value for a register that has no public name
-#define k_mode_number_0f 0xf
-#define k_pixel_clock_0f 0xdaebc
-#define k_mode_number_10 0x10
-#define k_pixel_clock_10 0xe2194
-#define k_mode_number_12 0x12
-#define k_pixel_clock_12 0x108e48
+// Three modes by their number, that is their hertz and lines, and the setting of the pixel clock for each: a value for a register that has no
+// public name
+#define k_mode_number_60_480 0xf
+#define k_pixel_clock_60_480 0xdaebc
+#define k_mode_number_50_480 0x10
+#define k_pixel_clock_50_480 0xe2194
+#define k_mode_number_50_576 0x12
+#define k_pixel_clock_50_576 0x108e48
 
 // Changes the pixel clock for three of the four modes that have k_mode_pixel_clock in the list, on consoles whose hardware flags do not have the bit
 // 0x200. On the others, and for all other modes, the kernel's own clock stays.
@@ -496,14 +497,14 @@ void s_miniport::set_pixel_clock()
 	dword clock;
 	switch (((byte *)&display_mode)[2])      // the number of the mode
 	{
-	case k_mode_number_0f:
-		clock = k_pixel_clock_0f;
+	case k_mode_number_60_480:
+		clock = k_pixel_clock_60_480;
 		break;
-	case k_mode_number_10:
-		clock = k_pixel_clock_10;
+	case k_mode_number_50_480:
+		clock = k_pixel_clock_50_480;
 		break;
-	case k_mode_number_12:
-		clock = k_pixel_clock_12;
+	case k_mode_number_50_576:
+		clock = k_pixel_clock_50_576;
 		break;
 	default:
 		return;

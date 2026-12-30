@@ -8,6 +8,7 @@
 // @ltcg
 // @nopin
 // @with inlined.cpp
+// @with small_functions.cpp
 // @with render_states.cpp
 // @with shaders_and_targets.cpp
 // @with textures_and_viewport.cpp

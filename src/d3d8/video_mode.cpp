@@ -11,8 +11,8 @@ CHECK_SIZE(s_video_mode, 0xc);
 // All modes: by region, and then by cable. AV_PACK_NONE stands for all cables that are not named before it.
 extern const s_video_mode g_video_modes[k_video_modes];
 
-// Tells the display where the picture is, but not while a new mode waits for its first picture. In modes with half pictures the second one begins one
-// line higher.
+// Tells the display where the picture is, but not while a new mode waits for its first picture. The second one of two half pictures begins one line
+// of the display higher, if they are pictures of their own in an ordinary mode, or halves of one picture in high definition.
 // @retail 0x3ff548
 void s_miniport::show_picture(dword address)
 {

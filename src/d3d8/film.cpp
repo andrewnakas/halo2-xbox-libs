@@ -69,7 +69,7 @@ extern IO_STATUS_BLOCK g_film_status;
 extern dword g_film_order_flags;         // `flags` of the last order
 extern dword g_film_saved_interval;      // the title's interval while the film has its own, or k_no_interval
 extern int64 g_film_last_time;           // when a frame was last due, on the clock of QueryPerformanceCounter, taken or not; 0 = none yet
-extern long g_film_frame_count;          // frames that were taken; while the film is played, those that are left
+extern long g_film_frame_count;          // frames that were taken; while the film is played it counts down, and goes on below 0
 extern int64 g_film_interval;            // from one frame to the next, on the same clock
 extern dword g_film_order_last;          // `last` of the last order
 extern LARGE_INTEGER g_film_position;    // where in the file the next frame is written or read
@@ -225,7 +225,7 @@ void __stdcall d3d_film_before_swap()
 			g_render_states[_rs_interval] = k_interval_two;
 			break;
 		case 3:
-			g_render_states[_rs_interval] = k_interval_four;
+			g_render_states[_rs_interval] = k_interval_three;
 			break;
 		case 4:
 			g_render_states[_rs_interval] = k_interval_at_once;
@@ -237,7 +237,7 @@ void __stdcall d3d_film_before_swap()
 			g_render_states[_rs_interval] = k_interval_at_once | k_interval_two;
 			break;
 		case 7:
-			g_render_states[_rs_interval] = k_interval_at_once | k_interval_four;
+			g_render_states[_rs_interval] = k_interval_at_once | k_interval_three;
 			break;
 		}
 	}
@@ -412,7 +412,7 @@ void __stdcall d3d_film_after_swap()
 	}
 	case k_tool_play:
 	{
-		// waits until the last frame is written, and opens the file again, this time to read it from the start
+		// waits until the last frame is written, but for a second at most, and opens the file again, this time to read it from the start
 		device->tool_state = device->tool_state & ~k_tool_films | k_tool_plays;
 		if (WaitForSingleObject(g_film_file, k_file_wait_milliseconds) == WAIT_TIMEOUT)
 		{
