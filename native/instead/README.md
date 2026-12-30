@@ -14,3 +14,7 @@ Lines that begin with `//==` say which piece the lines below them stand for:
 | `//== try_lock, all of it` | the whole body of the function, without its braces |
 | `//== #define k_executable_base` | the macro |
 | `//== in front` | nothing: they come before the first line of the source |
+| `//== in struct c_sizes` | nothing: they come before the first member of the struct |
+
+A macro without assembly can be replaced, too: `XHV_HEAP` of the voice engine is, because today's compilers take more memory in front of an array than
+the old one.

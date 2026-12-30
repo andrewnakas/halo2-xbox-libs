@@ -19,7 +19,8 @@ codec.
 To see in one file how the source reads, take [src/xpp/usb_hub.cpp](../src/xpp/usb_hub.cpp), the driver of USB hubs.
 
 308 functions are assembly in `src/`. For reading and for ports 268 of them stand a second time in plain C in `in_c/`; the other 40 do what C cannot
-say, such as a jump to the kernel: [IN_C.md](IN_C.md). Two libraries also run on a PC of today, from the sources as they are: [NATIVE.md](NATIVE.md).
+say, such as a jump to the kernel: [IN_C.md](IN_C.md). Nine libraries, some of them in part, also run on a PC of today,
+from the sources as they are: [NATIVE.md](NATIVE.md).
 
 ### What a game sees of the console
 

@@ -283,6 +283,7 @@ If the cable stays out (`cable_stays_out`), `send` fails after 16 seconds, when 
 | `tested_address` | Tests the address of the settings: is it free, is the router there? Only then it answers a ping. |
 | `ppp_plain_password`, `ppp_wrong_password`, `ppp_offers` | The password as it is, with losses; a password that is refused; only the list of servers |
 | `split` | Datagrams with a part that everybody can read |
+| `voices` | Short packets of two voices through a channel, one from each side every 20 ms. The voice engine uses it for its run `over_the_network` |
 | `waits`, `options` | All ways to wait for a datagram, or not to wait; all options of a socket |
 | `probes` | Measures the way to the other console: small packets in pairs, and the time between them when they arrive |
 | `stream_when_counters_wrap` | `KeTickCount` starts over at 0 in the middle of the stream, as it does after 49.7 days |

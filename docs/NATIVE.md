@@ -1,20 +1,26 @@
-# Two libraries on a PC of today
+# The libraries on a PC of today
 
-[zlib](../src/zlib/README.md) and [xnet](../src/xnet/README.md), the network, run on Linux, built by clang or gcc from the sources in `src/`. Tests run
-each beside the original on the same input and compare every byte that comes out. Who wants to use one of them elsewhere begins here: this page says
-what to type, what your program has to give, what was compared, and what does not work.
+These libraries of the console run on Linux, built by clang or gcc from the sources in `src/`. Tests run each beside the original on the same input and
+compare every byte that comes out. Who wants to use one of them elsewhere begins here: this page says what to type, what your program has to give, what was
+compared, and what does not work.
 
-| Library | What it does | Beside the original |
+| Library | What it does | What it takes to run it |
 | --- | --- | --- |
-| [zlib](#zlib) | packs and unpacks data | every byte equal |
-| [xnet](NATIVE_NETWORK.md) | the network, from the chip up to the sockets: two consoles talk on a made-up cable | every packet equal, and its time |
+| [zlib](#zlib) | packs and unpacks data | nothing |
+| [xnet](NATIVE_NETWORK.md) | the network, from the chip up to the sockets: two consoles talk on a made-up cable | a clock, random numbers, a few functions of the kernel, and the network chip or a cable of your own |
+| [xapilib](NATIVE_SYSTEM.md), a part | what the game calls instead of Windows: files, threads, memory, time, settings | the kernel |
+| [libcmt](NATIVE_SYSTEM.md#strings-and-sorting), a part | strings and sorting of the C library | nothing |
+| [xvoice](NATIVE_SYSTEM.md#voices), the engine: `voice` | carries voices between headsets and the network, records mail | headsets, codecs, a sound library, the kernel |
+| [other](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | a heap for the game's network code | xapilib, or another source of memory and semaphores |
+| [xonline](NATIVE_SYSTEM.md#downloads), a part | unpacks downloads | nothing |
+| [xonlines](NATIVE_SYSTEM.md#downloads) | files with signatures, the state of the network cable | xapilib, digests, the network chip |
+| [initializers](NATIVE_SYSTEM.md#what-runs-and-what-does-not), a part | constants and tables that are calculated before the game runs | the game's variables |
 
-The messages of the online library (xonline), the films (bink), the music decoder (wmadec), the voice codecs (xvoice) and the printing and mathematics
-of the C library (libcmt) can be built in the same way as soon as the values of their tables are in `src/`, which only declares them today.
+Everything is equal: each byte, and in the network each packet with its time. The other libraries and the missing parts need tables that `src/` only
+declares today; [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#what-runs-and-what-does-not) says which.
 
-Both libraries run on x86 with 32 bits, built by either compiler. xnet needs such a processor, because it keeps addresses in numbers of 32 bits. zlib
-also runs on x86 with 64 bits and on ARM with 32 and 64, built by clang. Nothing was tried on Windows, on a Mac, or on an ARM outside of the emulator
-qemu.
+All run on x86 with 32 bits, built by either compiler. zlib and libcmt also run on x86 with 64 bits and on ARM with 32 and 64, built by clang. The others need
+an x86 with 32 bits, because they keep addresses in numbers of 32 bits. Nothing was tried on Windows, on a Mac, or on an ARM outside of the emulator qemu.
 
 ## What to type
 
@@ -53,17 +59,19 @@ clang -m32 build/hello.cpp build/native/x86-32-clang/libzlib.a -o build/hello
 build/hello                                      # 0: 47 bytes became 23
 ```
 
-And this shows, packet by packet, how a console is lent an address:
+And these show, packet by packet, how a console is lent an address, and call by call, how a file is made and read:
 
 ```
 python native/run_tests.py --show lease
+python native/run_tests.py --show files
 ```
 
-The comparison needs the executable of the game, as `./xl` does, a package of Python, `pip install unicorn`, and for the network `lld-link` and `nm`:
+The comparison needs the executable of the game, as `./xl` does, a package of Python, `pip install unicorn`, and for all but zlib and libcmt `lld-link` and
+`nm`:
 
 ```
 export RETAIL_XBE=/path/to/default.xbe
-python native/run_tests.py                       # both, in less than a minute
+python native/run_tests.py                       # all, in less than a minute
 python native/run_tests.py zlib secure           # one library, and the runs of the network with this word in their names
 python native/run_tests.py zlib --on x86-32-gcc  # one build
 python native/run_tests.py --faults zlib         # puts three faults into copies of the library, and says which tests find them
@@ -83,8 +91,9 @@ The sources stay as they are. `native/build.py` copies a library to `build/nativ
 - [native/port.h](../native/port.h) is read in front of every source. It gives the words of the old compiler that others do not know. Two things in it
   are more than words: `memcpy` is `memmove`, as in the original, because some sources move a part of an array by a few places; and `__try` catches
   nothing.
-- What only one library needs is in its own folder, `native/<library>/`. There `program.cpp`, for the network the folder `console/`, is the best example
-  of how the library is called, and holds all that a port has to give.
+- What only one library needs is in its own folder, `native/<library>/`. There `program.cpp`, or the folder `console/`, is the best example of how the
+  library is called, and holds all that a port has to give; `variables.cpp` has the variables that `src/` only declares.
+- The libraries that need the kernel share the made-up console in [native/system](../native/system/console/console.h).
 
 If you build a library in your own way, take these options along. Without them the code is wrong, not only slower:
 
@@ -96,8 +105,10 @@ If you build a library in your own way, take these options along. Without them t
 | `-fwrapv` | numbers with a sign start over when they grow too large |
 | `-fno-delete-null-pointer-checks` | `if (this == 0)` is a real question: many functions of the network ask so whether it is started, and crash without this |
 | `-fno-lifetime-dse` (gcc) | the network's `operator new` gives memory full of zeros, and the constructor counts on them; for gcc a new object has no value before its constructor |
-| `-malign-double` (xnet) | the old compiler puts numbers of 64 bits at multiples of 8, these two on Linux with 32 bits at multiples of 4; `CHECK_SIZE` finds the records that change |
+| `-malign-double` (all but zlib and libcmt) | the old compiler puts numbers of 64 bits at multiples of 8, these two on Linux with 32 bits at multiples of 4; `CHECK_SIZE` finds the records that change |
 | `-fmax-type-align=1` (clang) | on ARM numbers may stand at any address |
+| `-ffp-contract=off` | no multiplication and addition in one step, which leaves out a rounding |
+| `-ffp-eval-method=double` (clang), `-mfpmath=387 -fno-tree-pre` (gcc) | for `src/`: expressions with floats keep 53 bits between their steps, as on the console. With gcc each thread also has to set the coprocessor to 53 bits: `round_as_the_console` in [rounding.h](../native/include/rounding.h) |
 
 `long` has 32 bits in the sources but those of zlib. Where it has 64, port.h makes it an `int`.
 
