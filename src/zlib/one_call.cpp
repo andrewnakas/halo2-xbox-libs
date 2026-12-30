@@ -5,7 +5,8 @@
 // number as a text). The list below says where each of their functions is in the executable and what it does.
 //
 // The words of that list: the packed data consists of blocks in the deflate format (RFC 1951), with a header of two bytes in front and a checksum
-// after them (RFC 1950). A match is a string of bytes that has been in the data before; only its length and its distance are written.
+// after them (RFC 1950). A match is a string of bytes that has been in the data before; only its length and its distance are written. It may
+// begin so near that it overlaps itself: a distance of 1 repeats one byte.
 // The window is the memory with the last 32 KB of the data, where matches are looked for. Matches and single bytes are written in Huffman
 // codes, where frequent values take few bits. A tree says which code each value has; to unpack it becomes a look-up table. A block with
 // its own codes has three trees: one for single bytes and the lengths of matches, one for the distances, and one that packs the code
@@ -109,12 +110,13 @@ static __forceinline void stream_prepare(z_stream &stream, Bytef *target, uLong 
 }
 
 // Packs a piece of memory. *target_length is the room at `target` in bytes, and becomes the length of the result. `level` goes from 0 (the
-// data stays as it is) to 9 (mostly the smallest result, the slowest way), or is Z_DEFAULT_COMPRESSION, which means 6. For its working memory
-// zlib calls allocate(opaque, count, size of one) and release(opaque, address); where one of the two is null it calls calloc or free.
-// If `allocate` is null, `release` gets a null instead of `opaque` too. Returns Z_OK, Z_BUF_ERROR if there was not enough room, Z_MEM_ERROR
-// if `allocate` has returned null, or Z_STREAM_ERROR for any other level. After a failure *target_length is unchanged, but `target` may hold
-// a part of the result. As in the original, if only a later call of `allocate` fails, the memory of the earlier ones is usually not released:
-// deflateEnd looks at a status that is not set yet, and does nothing unless it happens to have a value that it knows.
+// bytes stay as they are, in blocks) to 9 (mostly the smallest result, the slowest way), or is Z_DEFAULT_COMPRESSION, which means 6. For its
+// working memory zlib calls allocate(opaque, count, size of one) and release(opaque, address); where one of the two is null it calls calloc
+// or free. If `allocate` is null, `release` gets a null instead of `opaque` too. Returns Z_OK, Z_BUF_ERROR if there was not enough room,
+// Z_MEM_ERROR if `allocate` has returned null, or Z_STREAM_ERROR for any other level or a null `source`. After a failure *target_length is
+// unchanged, but `target` may hold a part of the result. As in the original, if only a later call of `allocate` fails, the memory of the
+// earlier ones is usually not released: deflateEnd looks at a status that is not set yet, and does nothing unless it happens to have a value
+// that it knows.
 // @retail 0x2cb510
 int compress2(Bytef *target, uLongf *target_length, const Bytef *source, uLong source_length, int level,
 	alloc_func allocate, free_func release, voidpf opaque)
@@ -139,10 +141,10 @@ int compress2(Bytef *target, uLongf *target_length, const Bytef *source, uLong s
 
 // Unpacks what compress2 has packed. *target_length is the room at `target` in bytes, and becomes the length of the result. source_length
 // may count bytes after the end of the packed data; they must be readable, but do not matter. `allocate`, `release` and `opaque` are
-// those of compress2. Returns Z_OK, Z_BUF_ERROR if the room or the packed data ended too early, Z_DATA_ERROR if the data is damaged, or
-// Z_MEM_ERROR if `allocate` has returned null. Data from elsewhere may need a dictionary that both sides know: then the result is
-// Z_NEED_DICT, which is above 0, so compare with Z_OK. After a failure *target_length is unchanged, but `target` may hold a part of the
-// result.
+// those of compress2. Returns Z_OK, Z_BUF_ERROR if the room or the packed data ended too early, Z_DATA_ERROR if the data is damaged,
+// Z_MEM_ERROR if `allocate` has returned null, or Z_STREAM_ERROR for a null `source`. Data from elsewhere may need a dictionary that both
+// sides know: then the result is Z_NEED_DICT, which is above 0, so compare with Z_OK. After a failure *target_length is unchanged, but
+// `target` may hold a part of the result.
 // @retail 0x2cb5b0
 int uncompress(Bytef *target, uLongf *target_length, const Bytef *source, uLong source_length,
 	alloc_func allocate, free_func release, voidpf opaque)

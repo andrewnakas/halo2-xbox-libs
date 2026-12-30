@@ -1,4 +1,8 @@
 # names that the game's sources use for library functions and data, with the retail address each stands for (tools/gamemap2.py)
+?zlib_deflate_stream_initialize@@YGJPAUs_deflate_stream@@JJJJJPBDJ@Z,2cb640,1/1
+?zlib_deflate_stream_compress@@YGJPAUs_deflate_stream@@J@Z,2cb960,1/1
+?zlib_output_checksum_update@@YGKKPBEK@Z,2ce7b0,1/1
+?zlib_block_decoder_run@@YGJPAUs_block_state@@PAUs_inflate_stream@@J@Z,2ce9e0,1/1
 _XLaunchNewImage@8,2d07f2,5/5
 _XGetLaunchInfo@8,2d0915,1/1
 _XMemAllocDefault@8,2d09c0,2/2
