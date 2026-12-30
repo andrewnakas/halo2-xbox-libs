@@ -1,0 +1,21 @@
+// The clock for programs whose runs have to be the same each time: it only goes on while all threads wait. native/build.py says with `asked` that the linker
+// puts these functions in the place of those of the PC's own system (native/pc/system.h).
+#include "../system.h"
+
+const int64 k_date = 127000000000000000LL;              // when each run begins, as START in native/system/tests/system_kernel.py: in 2003
+const int64 k_second = 10000000;                        // in units of 100 ns
+static int64 g_now;
+
+extern "C"
+{
+	int64 __wrap_system_time() { return g_now; }
+	int64 __wrap_system_date() { return k_date + g_now; }
+	void __real_system_sleep(int64 time);
+	void __wrap_system_sleep(int64 time)
+	{
+		g_now += time;
+		if (time >= k_second)                           // so that a file that is written after a long time has another time on the disk of the PC, too
+			__real_system_sleep(k_second / 50);
+	}
+	void __wrap_system_call_each_millisecond(void (*)()) {}
+}

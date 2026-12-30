@@ -6,10 +6,11 @@
   python native/build.py zlib --for arm64           for another processor: x86-32, x86-64, arm32 or arm64
   python native/build.py zlib --for x86-32-windows  for Windows with 32 bits, with clang and the headers and libraries of MinGW
   python native/build.py zlib --option=-O0          one more option for the compiler; several are possible
+  python native/build.py pc --own=my/hello.cpp      your program on the kernel of native/pc, in place of the example: docs/NATIVE_PC.md
 
 The libraries: zlib; xnet, the network; libcmt, strings and sorting of the C library; xapilib, what a game calls instead of Windows: files, waiting, memory
 and time; other, the heap for the network code of the game; xonline, the unpacking of downloads; xonlines, signature files; initializers, constants that are
-calculated before the game starts; and voice, the engine that carries voices. The
+calculated before the game starts; voice, the engine that carries voices; and pc, the kernel of the console on the system of a PC, see docs/NATIVE_PC.md. The
 result is in build/native/x86-32-clang, or as the processor and the compiler are called: libzlib.a for your own program, and zlib, the program that the tests
 run. It prints the names. A second run compiles only what has changed.
 
@@ -112,6 +113,8 @@ EIGHTS = ['-malign-double']
 FIXED_PLACES = {'clang': ['-fdata-sections'], 'gcc': ['-fdata-sections', '-malign-data=abi']}
 # of native/console: native/system takes these files, too
 FOR_BOTH = 'registers.cpp', 'registers_on_linux.cpp', 'registers_on_windows.cpp', 'registers_on_arm.cpp'
+# functions of native/pc/system.h for which a test has some of its own: native/pc/tests/clock_of_a_test.cpp
+CLOCK = ['system_time', 'system_date', 'system_sleep', 'system_call_each_millisecond']
 # With these options the compiler describes all types in a program for layouts.py, also a class of which only somebody else has the methods
 DESCRIPTION = {'clang': ['-g', '-fstandalone-debug'], 'gcc': ['-g', '-femit-class-debug-always']}
 # The word tells the console of a library that it is the build with 32 bits that never runs: only layouts.py reads it
@@ -151,6 +154,21 @@ LIBRARIES = {
                      folder='xvoice', options=EIGHTS, whole_addresses=True, fixed_places=True, on_system=True, whole=True,
                      not_on_windows='a method gets its object in a register there, and the console of the tests does not know that',
                      not_on_arm32='there two numbers stand in front of the elements of an array, not one, so each element lies elsewhere than on the console'),
+    # the console's kernel on the PC's own system, with the end of a cable: docs/NATIVE_PC.md. Its program is native/pc/example
+    'pc': Library(options=[*EIGHTS, '-D_FILE_OFFSET_BITS=64'], header='method_pointers.h', needs=['xapilib', 'xnet'], whole_addresses=True,
+                  method_pointers=True, console=['pc/example/*.cpp'], own_alone=True,
+                  shared=['console/deferred_calls.cpp', 'console/interrupts.cpp', 'console/memory.cpp', 'xnet/console/ciphers.cpp',
+                          'xnet/console/cable_driver.cpp', 'xnet/console/online_client.cpp']),
+    # that kernel under the runs of native/system: native/pc/tests/steps.cpp says which functions it answers itself
+    'pc_steps': Library(options=EIGHTS, header='base_names.h', needs=['pc', 'other', 'xonlines'], only_32_bits=True,
+                        console=['pc/tests/*.cpp', *(f'system/console/{name}.cpp' for name in ('main', 'memory', 'system_on_linux', 'system_on_windows')),
+                                 *(f'console/{name}' for name in FOR_BOTH), 'xapilib/console/base_functions.cpp', 'xonlines/console/online_functions.cpp'],
+                        asked=[*CLOCK, '_Z13own_variablesv', '_Z10kernel_logPKcz']),
+    # and with a program that says in words what comes of its steps, for each processor: native/pc/tests/runs/runs.h
+    'pc_runs': Library(options=EIGHTS, header='method_pointers.h', needs=['other', 'xonlines', 'pc'], whole_addresses=True,
+                       method_pointers=True, console=['pc/tests/runs/*.cpp', 'pc/tests/clock_of_a_test.cpp', 'pc/example/talk.cpp'],
+                       asked=[*CLOCK, 'system_cable_open', 'system_cable_send', 'system_cable_take', 'XcRC4Key_36d1ee'],
+                       not_on_windows='there pc_steps compares the same functions, and more of them'),
 }
 
 
@@ -496,7 +514,7 @@ def static(processor, options=()):
     return ['-static-pie' if processor.endswith('64') else '-static']
 
 
-# What the programs need besides the C library: `delete` on Linux; on Windows the clock (clock_gettime, nanosleep), sockets, pauses and noise
+# What the programs need besides the C library: `delete` on Linux; on Windows the clock (clock_gettime, nanosleep), and for native/pc sockets, pauses and noise
 LIBRARIES_OF = {'linux': ['-lstdc++'], 'windows': ['-lwinpthread', '-lws2_32', '-lwinmm', '-ladvapi32']}
 
 
@@ -643,7 +661,7 @@ def build(library, processor='x86-32', compiler='clang', options=(), fault=None,
         at = fixed_addresses(library, fixed, processor, os.path.join(top, f'places-{library}.ld'))
     linked = [word for part, archive in archives.items()
               for word in (['-Wl,--whole-archive', archive, '-Wl,--no-whole-archive'] if LIBRARIES[part].whole else [archive])]
-    linked = ['-Wl,--start-group', *linked, '-Wl,--end-group']          # some call each other
+    linked = ['-Wl,--start-group', *linked, '-Wl,--end-group']          # the kernel of native/pc calls the libraries, and they call it
     if is_described or not LIBRARIES[library].fixed_places:              # else the script above has the lists of the libraries, too
         lists = [os.path.join(HERE, part, 'lists.ld') for part in with_needs(library)]
         at += [f'-Wl,-T,{path}' for path in lists if os.path.exists(path)]

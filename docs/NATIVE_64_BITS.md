@@ -28,7 +28,8 @@ program keeps it as a number of 32 bits. There the source has a *short address*:
 
 So the old compiler makes the same bytes as before. For 64 bits [another header](../native/include/short_addresses.h) stands in place of this one: there the
 number is the distance from the start of the memory, and two functions know where that is. The made-up console has them in
-[short_addresses.cpp](../native/console/short_addresses.cpp); a port writes its own.
+[short_addresses.cpp](../native/console/short_addresses.cpp), the [kernel for a PC](NATIVE_PC.md) in
+[a file with the same name](../native/pc/short_addresses.cpp); a port writes its own.
 
 **What this asks of a port.** All that gets a short address, which is the memory that the library takes from the kernel and what the chips read, may be at most
 4 gigabytes together, and the two functions have to know where it lies: best in one stretch. A program has its data and its stack wherever it likes, and hands
@@ -167,16 +168,25 @@ A library that runs on [native/system](../native/system/console/console.h), as t
   ([others.cpp](../native/initializers/console/others.cpp)).
 
 The base library, the heap `other` and `xonlines` cut their memory into pieces themselves, and with 64 bits these lie at other places than on the
-console. So here they do not run beside the original.
+console. So here they do not run beside the original. They go on the kernel of the PC instead, below a program that says in words what comes of each step, and
+the words have to be those of the build with 32 bits ([NATIVE_PC.md](NATIVE_PC.md#how-it-is-proven)):
+
+```
+python native/run_tests.py pc_runs
+python native/run_tests.py pc_runs --on x86-64-clang --option=-fsanitize=address --option=-mllvm --option=-asan-globals=0
+```
+
+The second line watches the memory here, too. Its last two options leave out the variables of the program:
+`signature_file_write_section` clears the variable behind its own as well, as the original does.
 
 **5. Faults of this kind.** `FAULTS` in the test of a library takes a processor as its last word, and all that have `x86-64` there are of this kind: those of
 the [network](../native/xnet/tests/test_xnet.py), of the [unpacker of downloads](../native/xonline/tests/test_xonline.py), of the
-[voice engine](../native/voice/tests/test_voice.py), and of the
+[voice engine](../native/voice/tests/test_voice.py), of the [base library and the heaps](../native/pc/tests/test_pc_runs.py), and of the
 [constants](../native/initializers/tests/test_initializers.py). Each has to be found by a run. Plant one
 at each kind of place that your library has: what is not found shows what the runs leave out.
 
 ```
-python native/run_tests.py --faults xnet xonline voice initializers
+python native/run_tests.py --faults xnet xonline voice pc_runs initializers
 ```
 
 ## What only a run shows

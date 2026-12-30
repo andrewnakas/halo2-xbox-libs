@@ -71,7 +71,9 @@ The made-up console, and where to look for what:
 function of the same name in Windows. This is the way for most ports.
 
 **The library stays**, built as [NATIVE.md](NATIVE.md) says, and the port gives what is below it: the functions in the right column. They are functions of
-the kernel, and most have public descriptions, because the kernel of Windows NT has them too. The made-up kernel shows how little each has to do.
+the kernel, and most have public descriptions, because the kernel of Windows NT has them too. The made-up kernel shows how little each has to do, and
+[NATIVE_PC.md](NATIVE_PC.md) has one that does it with the files, threads and clock of a PC, also [with 64 bits and on an
+ARM](NATIVE_PC.md#with-64-bits-and-for-an-arm).
 
 Besides the kernel the base library asks for a few functions more: `XMemAlloc` and `XMemFree`, see [memory](#memory); `video_cable_kind`, a number for the
 cable to the television; `read_time_stamp`, a fast counter of the processor; and two that may do nothing, `debugger_prints` and `do_nothing_22d82c`, an empty
@@ -92,6 +94,8 @@ does three things in its place, as `begin` in [base_console.py](../native/xapili
 1. It connects the drive letters with folders: `D:` is the disc, `T:` a folder on the hard disk that belongs to this title, and `U:` one for its saved games.
 2. It makes the heap of the process with `HeapCreate` and writes it to `g_process_heap`.
 3. It makes the lock `g_thread_notify_lock` with `RtlInitializeCriticalSection`, before the first thread.
+
+The [kernel for a PC](NATIVE_PC.md) does the same for a program: [program_start.cpp](../native/pc/program_start.cpp).
 
 If the console is to switch itself off after six hours without use, it also calls `XapiInitAutoPowerDown`, and `XAutoPowerDownResetTimer` whenever somebody
 plays.

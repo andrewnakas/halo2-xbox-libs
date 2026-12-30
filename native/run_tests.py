@@ -50,7 +50,9 @@ EXECUTABLE = os.environ.get('RETAIL_XBE') or os.path.join(os.path.dirname(ROOT),
 
 
 def lacking(library):
-    """What this computer lacks for the original, or an empty string."""
+    """What this computer lacks for the original, or an empty string: also for the programs of native/pc that are compared with nothing of it."""
+    if library in ('pc', 'pc_runs'):
+        return ''
     for package in ('unicorn', 'capstone'):
         if importlib.util.find_spec(package) is None:
             return f'the Python package {package} is not installed (pip install unicorn capstone)'

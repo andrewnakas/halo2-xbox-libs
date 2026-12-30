@@ -24,7 +24,7 @@ LINK = r'\[[^\]]*\]\(([^)\s]+)\)'
 SOURCE = r'[\w./]*\w\.(?:cpp|c|h|asm|inc|py|md|tsv|csv)'
 k_most_lines = 60                       # above the table of a page
 # the pages on native/, which have no table of files
-NATIVE = ['docs/NATIVE.md', 'docs/NATIVE_NETWORK.md', 'docs/NATIVE_SYSTEM.md', 'native/instead/README.md']
+NATIVE = ['docs/NATIVE.md', 'docs/NATIVE_NETWORK.md', 'docs/NATIVE_SYSTEM.md', 'docs/NATIVE_PC.md', 'native/instead/README.md']
 
 
 def plain(name):

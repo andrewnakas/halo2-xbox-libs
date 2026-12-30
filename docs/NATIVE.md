@@ -9,6 +9,8 @@ each beside the original on the same input. Those that need more than memory and
   original alike. It sees every call of the kernel with its arguments, and every byte of memory that changes, so it finds more. But no program runs on it
   without the test. The base library, the heap, the voice engine, the signature files and the constructors use it.
 
+A third kernel is no test: with it a program of your own runs on the files, threads, memory and clock of your PC, see [NATIVE_PC.md](NATIVE_PC.md).
+
 Who wants to use one of the libraries elsewhere begins here: this page says what to type, what your program has to give, what was compared, and what does
 not work.
 
@@ -16,19 +18,20 @@ not work.
 | --- | --- | --- | --- | --- |
 | [zlib](#zlib) | packs and unpacks data | nothing | 48 of 51 | all |
 | [xnet](NATIVE_NETWORK.md) | the network, from the chip up to the sockets: two consoles talk on a made-up cable | a clock, random numbers, a few functions of the kernel, and the network chip or a cable of your own | 433 of 444 | all |
-| [xapilib](NATIVE_SYSTEM.md), a part | what the game calls instead of Windows: files, threads, memory, time, settings | the kernel | 144 of 213 | 32 |
+| [xapilib](NATIVE_SYSTEM.md), a part | what the game calls instead of Windows: files, threads, memory, time, settings | the kernel | 144 of 213 | 32; on a PC's kernel all |
 | [libcmt](NATIVE_SYSTEM.md#strings-and-sorting), a part | strings and sorting of the C library | nothing | 42 of 395 | all |
 | [xvoice](NATIVE_SYSTEM.md#voices), the engine: `voice` | carries voices between headsets and the network, records mail | headsets, codecs, a sound library, the kernel | 302 of 862 | 64 |
-| [other](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | a heap for the game's network code | xapilib, or another source of memory and semaphores | 134 of 213; 44 of the others clean up after an exception | 32 |
+| [other](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | a heap for the game's network code | xapilib, or another source of memory and semaphores | 134 of 213; 44 of the others clean up after an exception | 32; on a PC's kernel all |
 | [xonline](NATIVE_SYSTEM.md#downloads), a part | unpacks downloads | nothing | 25 of 945 | all |
-| [xonlines](NATIVE_SYSTEM.md#downloads) | files with signatures, the state of the network cable | xapilib, digests, the network chip | 19 of 19 | 32 |
+| [xonlines](NATIVE_SYSTEM.md#downloads) | files with signatures, the state of the network cable | xapilib, digests, the network chip | 19 of 19 | 32; on a PC's kernel all |
 | [initializers](NATIVE_SYSTEM.md#what-runs-and-what-does-not), a part | constants and tables that are calculated before the game runs | the game's variables | 307 of 497: all that calculate | 64 |
 
 - **Functions that run**: how many functions of the library the original has gone through while all tests went on, of all that it has. `python
   native/run_tests.py --reach` counts them, and names the others. The native library runs the same rows of calls.
 - **On**: every library runs on x86 with 32 bits, built by clang and by gcc. *all* runs besides on x86 with 64 bits and on ARM with 32 and with 64, built by
-  clang; *64* on the same but for the ARM with 32, where the constants run [if asked](#builds-that-only-run-if-asked). *32* are those whose test beside
-  the original needs 32 bits. [With 64 bits](#with-64-bits) says more. zlib, the network and the part of xonline also run on Windows with 32 bits, built by clang.
+  clang; *64* on the same but for the ARM with 32, where the constants run [if asked](#builds-that-only-run-if-asked). *32; on a PC's kernel all* are those
+  whose test beside the original needs 32 bits; on the [kernel for a PC](NATIVE_PC.md#with-64-bits-and-for-an-arm) they run everywhere. [With 64
+  bits](#with-64-bits) says more. zlib, the network and the part of xonline also run on Windows with 32 bits, built by clang.
 
 Everything is equal: each byte, and in the network each packet with its time. The other libraries and the missing parts need tables that `src/` only
 declares today; [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#what-runs-and-what-does-not) says which.
@@ -108,7 +111,7 @@ These find faults of other kinds than the usual builds, and take longer:
 | `initializers --on arm32-clang` | an ARM with 32 bits. The addresses of the console go beyond 3 gigabytes, so it takes the emulator or a Linux with 64 bits | the constants |
 | `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits. One number is another with `-O0` and gcc for 32 bits: the voice engine makes a headphone louder or softer by 1 of 8,388,607 steps, because gcc rounds a `float` there that the original does not |
 | `--on x86-64-clang --option=-fsanitize=undefined --option=-fno-sanitize=alignment,function,nonnull-attribute` | clang looks at each calculation. The last option leaves out what the sources do on purpose and the [options](#how-it-is-built) allow | all libraries that run with 64 bits. It names only methods that are called without an object: they ask for that themselves, or need none |
-| `--on x86-64-clang --option=-fsanitize=address` | clang looks at each access to memory | the same: nothing found |
+| `--on x86-64-clang --option=-fsanitize=address` | clang looks at each access to memory | the same: nothing found. `pc_runs` needs `--option=-mllvm --option=-asan-globals=0` besides |
 
 The last two say at the end what they have found. The address sanitizer gives a place as a number, for which `addr2line -e` with the name of the program tells
 the line. It sees variables and the stack, and not whether a library stays inside of a block that the console has given it: for that the consoles have
@@ -184,8 +187,8 @@ a port to Windows meets them, too:
 | Numbers of 64 bits lie at multiples of 8, as with the old compiler | nothing: `-malign-double` changes nothing here |
 
 **Not built** as libraries of their own: libcmt, the base library, and what is built on that: they have functions of the C library, and Windows has these
-itself, with the same names and other contents in the headers. In a program they need
-[other names](../native/libcmt/include/names_on_windows.h) there. Nor the voice engine and the constants; for each of these
+itself, with the same names and other contents in the headers. In the program of [NATIVE_PC.md](NATIVE_PC.md) they run there, under
+[other names](../native/libcmt/include/names_on_windows.h). Nor the voice engine and the constants; for each of these
 `python native/build.py voice --for x86-32-windows` says the reason. The compiler of Microsoft was not tried. A program for Windows with 64 bits needs the
 headers, the libraries and the linker of MinGW for 64 bits (`gcc-mingw-w64-x86-64`), which were not there; nobody has tried that either.
 

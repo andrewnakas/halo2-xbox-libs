@@ -87,7 +87,7 @@ int64 g_date;
 
 extern "C" VOID NTAPI KeInitializeTimerEx(PKTIMER timer, TIMER_TYPE type)
 {
-	timer->Header.Type = (UCHAR)(TimerNotificationObject + type);    // for a kernel in which threads can wait for timers
+	timer->Header.Type = (UCHAR)(TimerNotificationObject + type);    // for a kernel in which threads can wait for timers: native/pc
 	timer->Header.Inserted = 0;
 	timer->Header.SignalState = 0;
 }
