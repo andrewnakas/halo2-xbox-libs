@@ -3,8 +3,6 @@
 // @flags /O1
 #include "crt_files.h"
 
-enum { _flush_written = 0, _flush_all = 1 };              // for flush_streams
-
 // ---- the position
 
 // Sets the position of a stream that the caller has locked. Returns 0, or -1 on failure. If the stream is only for reading and has
@@ -52,7 +50,8 @@ extern "C" int __cdecl fseek(FILE *stream, long offset, int origin)
 
 // Returns the position of a stream that the caller has locked, in bytes from the start, or -1 on failure. It is not that of the file:
 // what waits in the buffer to be written comes on top, and what was read into the buffer, but not taken out yet, comes off. In a text
-// file each line feed of the buffer stands for two bytes of the file.
+// file each line feed of the buffer stands for two bytes of the file; if the file has one without CR the position comes out too high or too
+// low.
 // @retail 0x322601
 extern "C" long __cdecl _ftell_lk(FILE *stream)
 {
@@ -174,9 +173,9 @@ extern "C" int __cdecl _fflush_lk(FILE *stream)
 	return 0;
 }
 
-// Flushes every open stream (_flush_all) and returns for how many that went well. Or flushes only the streams with the flag _IOWRT
-// (_flush_written): those that are only for writing, and of those for both the ones that were written last. Returns 0 then, or EOF if
-// one failed.
+// Flushes the open streams. With _flush_all that is every one, and the result is for how many it went well. With _flush_written it is only
+// those with the flag _IOWRT, that is those for writing only, and of those for both the ones that were written last; the result is 0 then, or
+// EOF if one failed.
 // @retail 0x322992
 extern "C" int __cdecl flush_streams(int which)
 {

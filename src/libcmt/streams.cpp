@@ -102,7 +102,7 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 			else
 				open_flags |= _O_TEXT;
 			break;
-		case 'c':                  // a flush goes on to the disk (_stream_commit)
+		case 'c':                  // fflush goes on to the disk (_stream_commit)
 			if (commit_given)
 				go_on = 0;
 			else

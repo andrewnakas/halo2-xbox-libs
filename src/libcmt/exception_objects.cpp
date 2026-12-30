@@ -18,6 +18,7 @@
 // @symbol ??0bad_alloc@std@@QAE@ABV01@@Z 0x320306
 // @symbol ?no_memory@?1??_Nomemory@std@@YAXXZ@4Vbad_alloc@2@B 0x480c80
 // @symbol ?$S1@?1??_Nomemory@std@@YAXXZ@4IA 0x480c8c
+// @symbol _$E2 0x379bfa
 namespace std
 {
 	class bad_alloc : public exception
@@ -54,7 +55,7 @@ typedef void (s_element::*element_function)();      // a constructor or destruct
 __forceinline int array_unwind_filter(_EXCEPTION_POINTERS *pointers)
 {
 	EHExceptionRecord *record = pointers->record;
-	switch (record->code)
+	switch ((int)record->code)
 	{
 	case k_cxx_exception:
 		terminate();
@@ -123,7 +124,7 @@ void __stdcall construct_array(void *element, unsigned int size, int count, elem
 // ---- the class that every exception of the library comes from
 
 // Keeps a copy of the text. If there is no memory for the copy, what() returns "Unknown exception".
-exception::exception(const char *const &what)
+exception::exception(const char *const &what) throw()
 {
 	text = (char *)malloc(strlen(what) + 1);
 	if (text != 0)
@@ -133,7 +134,7 @@ exception::exception(const char *const &what)
 
 // Takes a copy of the text if the other object owns its text, else the same text. An object that had no memory for its text
 // counts as the owner too: see the first lines of this file.
-exception::exception(const exception &other)
+exception::exception(const exception &other) throw()
 {
 	owns_text = other.owns_text;
 	if (owns_text)
@@ -147,14 +148,14 @@ exception::exception(const exception &other)
 }
 
 // Frees the text if the object owns it.
-exception::~exception()
+exception::~exception() throw()
 {
 	if (owns_text)
 		free((void *)text);
 }
 
 // Returns the text of the exception, or "Unknown exception" if it has none.
-const char *exception::what() const
+const char *exception::what() const throw()
 {
 	if (text != 0)
 		return text;
@@ -177,6 +178,8 @@ type_info::~type_info()
 }
 
 // ---- throwing
+
+struct _s__ThrowInfo;             // what the compiler writes for each `throw`; its members are in s_throw_info, see frame_handler.cpp
 
 // Throws a C++ exception: hands the object and its description to the system, which asks the handler frames. `throw;` passes null for
 // both. Does not return.

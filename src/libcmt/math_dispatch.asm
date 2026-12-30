@@ -19,12 +19,9 @@
 
 	include math_frame.inc
 
-_TEXT	segment para public 'CODE'
-; Jumps to the code of a function for the class of its argument, which is in st. edx is the address of the description. Sets the control
-; word for the calculation, and cl to the sign of the argument.
-; @asm 0x327d64
-	public __trandisp1
-__trandisp1	proc near
+; Sets the control word for the calculation, asks the unit for the class of st, and prepares the frame.
+begin_dispatch macro
+	local usual_control, control_known
 	cmp byte ptr [edx + DESCRIPTION_NUMBER], OPERATION_SQRT
 	jne usual_control
 	mov bx, saved_control   ; sqrt keeps the rounding of the caller, with a precision of 53 bits
@@ -43,14 +40,29 @@ control_known:
 	wait
 	fnstsw status
 	mov outcome, 0
-	wait
-	mov cl, conditions   ; what fxam says: C0, C2 and C3 are the class, C1 the sign. This makes a number 0..15 of them
-	shl cl, 1
-	sar cl, 1
-	rol cl, 1
-	mov al, cl
+	endm
+
+; Makes an offset into the jump table (g_class_offsets) of what fxam says about a number, in al. `flags`, the register that has the conditions,
+; keeps the sign in bit 2: C0, C2 and C3 are the class, C1 the sign; they become a number 0..15.
+class_offset macro flags
+	shl flags, 1
+	sar flags, 1
+	rol flags, 1
+	mov al, flags
 	and al, 0fh
-	xlatb   ; the offset of the class in the jump table
+	xlatb
+	endm
+
+_TEXT	segment para public 'CODE'
+; Jumps to the code of a function for the class of its argument, which is in st. edx is the address of the description. Sets the control
+; word for the calculation, and cl to the sign of the argument.
+; @asm 0x327d64
+	public __trandisp1
+__trandisp1	proc near
+	begin_dispatch
+	wait
+	mov cl, conditions
+	class_offset cl
 	movsx eax, al
 	and ecx, NEGATIVE * 101h
 	mov ebx, edx
@@ -65,24 +77,7 @@ __trandisp1	endp
 ; @asm 0x327dcb
 	public __trandisp2
 __trandisp2	proc near
-	cmp byte ptr [edx + DESCRIPTION_NUMBER], OPERATION_SQRT
-	jne usual_control_2
-	mov bx, saved_control
-	or bh, 2
-	and bh, 0feh
-	mov bl, MASKS_LOW_BYTE
-	jmp control_known_2
-usual_control_2:
-	mov bx, CONTROL_64_BITS
-control_known_2:
-	mov control, bx
-	fldcw control
-	mov ebx, offset _g_class_offsets
-	fxam
-	mov function, edx
-	wait
-	fnstsw status
-	mov outcome, 0
+	begin_dispatch
 	fxch
 	mov cl, conditions
 	fxam
@@ -90,19 +85,9 @@ control_known_2:
 	fnstsw status
 	fxch
 	mov ch, conditions
-	shl ch, 1
-	sar ch, 1
-	rol ch, 1
-	mov al, ch
-	and al, 0fh
-	xlatb
+	class_offset ch
 	mov ah, al
-	shl cl, 1
-	sar cl, 1
-	rol cl, 1
-	mov al, cl
-	and al, 0fh
-	xlatb
+	class_offset cl
 	shl ah, 1
 	shl ah, 1   ; four times the class of the first argument
 	or al, ah

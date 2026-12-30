@@ -58,9 +58,9 @@ void __cdecl _inconsistency()
 	terminate();
 }
 
-// Ends the program after a C++ exception that no handler has taken. For any other exception it calls the filter that was set before this
-// one and returns its answer, or EXCEPTION_CONTINUE_SEARCH if there is none or its address cannot be read. The system calls this
-// function for every unhandled exception that a debugger does not take.
+// Ends the program after a C++ exception that no handler has taken, if it is of the form that this library knows (IS_CXX). For any other
+// exception it calls the filter that was set before this one and returns its answer, or EXCEPTION_CONTINUE_SEARCH if there is none or its
+// address cannot be read. The system calls this function for every unhandled exception that a debugger does not take.
 // @retail 0x328110
 long __stdcall __CxxUnhandledExceptionFilter(_EXCEPTION_POINTERS *pointers)
 {

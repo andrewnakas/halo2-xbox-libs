@@ -32,7 +32,7 @@ void *__cdecl operator new(size_t size)
 }
 
 // Frees the memory of an object; null is allowed.
-void __cdecl operator delete(void *memory)
+void __cdecl operator delete(void *memory) throw()
 {
 	free(memory);
 }
@@ -84,6 +84,18 @@ extern "C" int __cdecl _callnewh(size_t size)
 	return 1;
 }
 
+// Asks the heap for small blocks to do the work, under its lock. There is no such heap here: `handled` always becomes 0.
+#define TRY_SMALL_BLOCKS(handled) \
+	_lock(k_lock_small_blocks); \
+	__try \
+	{ \
+		handled = 0; \
+	} \
+	__finally \
+	{ \
+		_unlock(k_lock_small_blocks); \
+	}
+
 // Changes the size of a block and keeps as much of its contents as fits. Returns its new address, or null on failure; the old block
 // stays valid then. For a null block it does what malloc does, whatever the size. For any other block size 0 means to free it, and null
 // comes back.
@@ -106,15 +118,7 @@ extern "C" void *__cdecl realloc(void *block, size_t size)
 			result = 0;
 			if (size <= k_max_block_size)
 			{
-				_lock(k_lock_small_blocks);
-				__try
-				{
-					handled = 0;
-				}
-				__finally
-				{
-					_unlock(k_lock_small_blocks);
-				}
+				TRY_SMALL_BLOCKS(handled)
 				if (handled == 0)
 				{
 					if (size == 0)            // never: that was `free` above
@@ -155,15 +159,7 @@ extern "C" size_t __cdecl _msize(void *block)
 	int handled;                  // the heap for small blocks has done it; always 0
 	if (g_heap_kind == _heap_small_blocks)
 	{
-		_lock(k_lock_small_blocks);
-		__try
-		{
-			handled = 0;
-		}
-		__finally
-		{
-			_unlock(k_lock_small_blocks);
-		}
+		TRY_SMALL_BLOCKS(handled)
 		if (handled == 0)
 			size = RtlSizeHeap(GetProcessHeap(), 0, block);
 	}
@@ -181,15 +177,7 @@ extern "C" void __cdecl free(void *block)
 		return;
 	if (g_heap_kind == _heap_small_blocks)
 	{
-		_lock(k_lock_small_blocks);
-		__try
-		{
-			handled = 0;
-		}
-		__finally
-		{
-			_unlock(k_lock_small_blocks);
-		}
+		TRY_SMALL_BLOCKS(handled)
 		if (handled == 0)
 			HeapFree(GetProcessHeap(), 0, block);
 	}

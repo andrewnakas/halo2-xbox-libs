@@ -63,10 +63,10 @@ __forceinline void read_sign(int &c, char &negative, char &done, int width_given
 		c = NEXT();
 }
 
-// Reads a whole number, whose first digit is in `c`, into `value`: with hexadecimal digits for the types x and p, octal ones for o, else
-// decimal ones. It ends in front of the first character that is no such digit, or when the width is used up. Adds 1 to `started` for
-// each digit.
-template <class number> __forceinline void read_digits(number &value, int &c, int type, char &done, int &started, int width_given,
+// Reads a whole number into `value`: with hexadecimal digits for the types x and p, octal ones for o, else decimal ones. Its first character
+// is in `c` already. It ends in front of the first character that is no such digit, which is put back, or when the width is used up. Adds
+// 1 to `digits_seen` for each digit.
+template <class number> __forceinline void read_digits(number &value, int &c, int type, char &done, int &digits_seen, int width_given,
 	int &width, int &position, FILE *stream)
 {
 	while (!done)
@@ -97,7 +97,7 @@ template <class number> __forceinline void read_digits(number &value, int &c, in
 			done++;
 		if (!done)
 		{
-			started++;
+			digits_seen++;
 			value += c - '0';
 			if (width_given && !--width)
 				done = 1;
@@ -111,20 +111,20 @@ template <class number> __forceinline void read_digits(number &value, int &c, in
 
 // Copies the digits of a floating point number to the end of `text`, up to `width` of them. `c` is the first character that may be one, and
 // then the one after them.
-__forceinline void copy_digits(int &c, char *&text, int &started, int &width, int &position, FILE *stream)
+__forceinline void copy_digits(int &c, char *&text, int &digits_seen, int &width, int &position, FILE *stream)
 {
 	while (IS_CLASS(c, _DIGIT) && width--)
 	{
-		started++;
+		digits_seen++;
 		*text++ = (char)c;
 		c = NEXT();
 	}
 }
 
-// Collects the text of a floating point number at `text`, which moves along. `width` counts the characters with the sign, and at most
-// k_float_length of those after it; as in the original this is not fully tested here. `c` is the first character, and then the one after
-// the number. `started` counts the digits.
-__forceinline void collect_float(int &c, char *&text, int &started, int width_given, int &width, int &position, FILE *stream)
+// Collects the text of a floating point number at `text`, which moves along. `width` counts the characters with the sign. As in the original
+// at most k_float_length are taken after the sign: with a minus sign in front there is no room left for the 0 at the end. `c` is the first
+// character, and then the one after the number. `digits_seen` counts the digits.
+__forceinline void collect_float(int &c, char *&text, int &digits_seen, int width_given, int &width, int &position, FILE *stream)
 {
 	// sign, digits, point, digits
 	if (c == '-')
@@ -140,15 +140,15 @@ after_sign_f:
 	}
 	if (!width_given || width > k_float_length)
 		width = k_float_length;
-	copy_digits(c, text, started, width, position, stream);
+	copy_digits(c, text, digits_seen, width, position, stream);
 	if (g_decimal_point == (char)c && width--)
 	{
 		c = NEXT();
 		*text++ = g_decimal_point;
-		copy_digits(c, text, started, width, position, stream);
+		copy_digits(c, text, digits_seen, width, position, stream);
 	}
 	// the exponent, only after a digit
-	if (started && (c == 'e' || c == 'E') && width--)
+	if (digits_seen && (c == 'e' || c == 'E') && width--)
 	{
 		*text++ = 'e';
 		c = NEXT();
@@ -165,7 +165,7 @@ after_sign_e:
 			else
 				c = NEXT();
 		}
-		copy_digits(c, text, started, width, position, stream);
+		copy_digits(c, text, digits_seen, width, position, stream);
 	}
 }
 
@@ -230,14 +230,148 @@ unknown:
 	}
 }
 
+// Reads what is in front of the digits for the types x and i: 0x, or a 0, after which %i takes octal digits. `c` is the first character, and
+// then the one with which the digits begin; `type` becomes x or o if the text says so.
+__forceinline void read_prefix(int &c, int &type, char &done, int &digits_seen, int width_given, int &width, int &position, FILE *stream)
+{
+	if (c == '0')
+	{
+		c = NEXT();
+		if ((char)c == 'x' || (char)c == 'X')
+		{
+			c = NEXT();
+			if (width_given)
+			{
+				width -= 2;
+				if (width < 1)
+					done++;
+			}
+			type = 'x';
+		}
+		else
+		{
+			digits_seen = 1;
+			if (type != 'x')
+			{
+				if (width_given && !--width)
+					done++;        // as in the original the character after the 0 is lost here: %1i takes two characters
+				type = 'o';
+			}
+			else
+			{
+				PUT_BACK(c);
+				c = '0';
+			}
+		}
+	}
+}
+
+// Stores a whole number at `target` in the size that the conversion asks for (`size` as in _input).
+__forceinline void store_value(void *target, char size, int is_64, unsigned long number, unsigned __int64 number_64)
+{
+	if (is_64)
+		*(unsigned __int64 *)target = number_64;
+	else if (size)
+		*(unsigned long *)target = number;
+	else
+		*(unsigned short *)target = (unsigned short)number;
+}
+
+// Makes the set of the characters that are listed between [ and ]. `listed` is the first of them, after a ^ if there is one, and then the ].
+// `previous` is scratch, and 0 at the beginning.
+__forceinline void fill_set(char *set, const unsigned char *&listed, int type, unsigned char &previous)
+{
+	unsigned char member, last;
+	memset(set, 0, k_set_size);
+	if (type == '{')               // always so, here and in _input
+	{
+		if (*listed == ']')    // as the first one it belongs to the set
+		{
+			previous = ']';
+			listed++;
+			set[']' >> 3] = 1 << (']' & 7);
+		}
+	}
+	while (*listed != ']')         // as in the original this runs past the end of a format string that has no ']'
+	{
+		member = *listed++;
+		if (member != '-' || !previous || *listed == ']')
+		{
+			previous = member;
+			ADD_TO_SET(set, member);
+		}
+		else                   // a range like a-z
+		{
+			member = *listed++;
+			if (previous < member)
+				last = member;
+			else
+			{
+				last = previous;
+				previous = member;
+			}
+			for (member = previous; member <= last; member++)
+				ADD_TO_SET(set, member);
+			previous = 0;
+		}
+	}
+}
+
+// Reads the text for %c, %s and %[, up to the width, and stores it at `target`, which moves along; for %* `start` does so in its place, and
+// nothing is stored. Stops at the first character that does not belong to the text, and puts it back. `inverted` and `to_wide` are as in
+// _input.
+__forceinline void copy_text(void *&target, void *&start, int &c, int type, char *set, char inverted, char suppressed, char to_wide,
+	int width_given, int &width, int &position, FILE *stream)
+{
+	char bytes[2];
+	wchar_t character;
+	PUT_BACK(c);
+	while (!width_given || width--)
+	{
+		c = NEXT();
+		if (c != EOF && (type == 'c' || (type == 's' && !(c >= '\t' && c <= '\r') && c != ' ')
+			|| (type == '{' && ((set[c >> 3] ^ inverted) & (1 << (c & 7))))))
+		{
+			if (!suppressed)
+			{
+				if (to_wide)
+				{
+					bytes[0] = (char)c;
+					if (IS_LEAD_BYTE(c))
+						bytes[1] = (char)NEXT();
+					mbtowc(&character, bytes, g_longest_character);
+					*(wchar_t *)target = character;
+					target = (wchar_t *)target + 1;
+				}
+				else
+				{
+					*(char *)target = (char)c;
+					target = (char *)target + 1;
+				}
+			}
+			else
+				start = (char *)start + 1;
+		}
+		else
+		{
+			PUT_BACK(c);
+			break;
+		}
+	}
+}
+
 // Interprets a format string and reads values from a stream that the caller has locked. Returns how many values were stored, without
 // those of %n. Returns EOF if the input ended before any conversion found something, be it only to drop it (%*d); %n always finds
 // something. As in the original the length of the text of a floating point number is not fully tested here (%e, %f and %g). Spaces
 // in the format do not notice the end of the input: if there is nothing else, 0 comes back.
 //
-// One round of the loop handles white space, a conversion, or a plain character, which must be in the input too. A conversion takes the
-// first character that it can use into `c` and then goes to one of three pieces of code: read_text for %c, %s and %[, read_number for
-// whole numbers, and the last one for floating point numbers. It ends the whole function if it finds nothing.
+// One round of the loop handles white space, a conversion, or a plain character, which must be in the input too. The steps of a conversion:
+//   read_modifiers   takes what is between % and the letter: width, size and *
+//   the first character that the conversion can use goes into `c`, and its place in `arguments` into `target`
+//   the text         copy_text for %c, %s and %[, after fill_set for the last; read_sign, read_prefix and read_digits for whole numbers;
+//                    collect_float for the others
+//   the value        store_value for whole numbers and %n; text is stored while it is read
+// If a conversion finds nothing, or a plain character does not fit, that ends the whole function.
 // @retail 0x3252d4
 extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list arguments)
 {
@@ -254,7 +388,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 	unsigned long number;
 	unsigned __int64 number_64;
 	unsigned char previous;
-	int started;                   // not 0: a digit was found; a 0 at the start of a %x number counts twice, unless it is that of 0x
+	int digits_seen;                   // not 0: a digit was found; a 0 at the start of a %x number counts twice, unless it is that of 0x
 	int width_given, width, is_64;
 	char inverted;                 // -1: [^...], all characters but these
 	char negative;
@@ -265,10 +399,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 	char size;                     // 0: short; 1: int, float; 2: long, double; -1: int. So, as in the original, %hhd stores 4 bytes and not the one of a char
 	va_list this_argument;
 	const unsigned char *listed;   // the next character between [ and ]
-	unsigned char member, last;
 	char *text;
-	char bytes[2];
-	wchar_t character;
 
 	while (*format)
 	{
@@ -284,7 +415,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 		{
 			number = 0;
 			previous = 0;
-			width = width_given = started = 0;
+			width = width_given = digits_seen = 0;
 			wide = to_wide = done = suppressed = negative = inverted = 0;
 			size = 1;
 			is_64 = 0;
@@ -351,77 +482,15 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 							set_allocated = 1;
 						}
 					}
-					memset(set, 0, k_set_size);
-					if (type == '{')           // always so here, and once more below
-					{
-						if (*listed == ']')        // as the first one it belongs to the set
-						{
-							previous = ']';
-							listed++;
-							set[']' >> 3] = 1 << (']' & 7);
-						}
-					}
-					while (*listed != ']')    // as in the original this runs past the end of a format string that has no ']'
-					{
-						member = *listed++;
-						if (member != '-' || !previous || *listed == ']')
-							set[(previous = member) >> 3] |= 1 << (member & 7);
-						else                       // a range like a-z
-						{
-							member = *listed++;
-							if (previous < member)
-								last = member;
-							else
-							{
-								last = previous;
-								previous = member;
-							}
-							for (member = previous; member <= last; member++)
-								set[member >> 3] |= 1 << (member & 7);
-							previous = 0;
-						}
-					}
+					fill_set(set, listed, type, previous);
 					if (!*listed)              // never: the loop ends only at a ']'
 						goto finish;
 					if (type == '{')
 						format = listed;
 read_text:
-					// the text itself, up to the width. `target` moves along, or for %* `start`: so the two differ as soon as something
-					// was found
+					// `target` and `start` differ as soon as something was found
 					start = target;
-					PUT_BACK(c);
-					while (!width_given || width--)
-					{
-						c = NEXT();
-						if (c != EOF && (type == 'c' || (type == 's' && !(c >= '\t' && c <= '\r') && c != ' ')
-							|| (type == '{' && ((set[c >> 3] ^ inverted) & (1 << (c & 7))))))
-						{
-							if (!suppressed)
-							{
-								if (to_wide)
-								{
-									bytes[0] = (char)c;
-									if (IS_LEAD_BYTE(c))
-										bytes[1] = (char)NEXT();
-									mbtowc(&character, bytes, g_longest_character);
-									*(wchar_t *)target = character;
-									target = (wchar_t *)target + 1;
-								}
-								else
-								{
-									*(char *)target = (char)c;
-									target = (char *)target + 1;
-								}
-							}
-							else
-								start = (char *)start + 1;
-						}
-						else
-						{
-							PUT_BACK(c);
-							break;
-						}
-					}
+					copy_text(target, start, c, type, set, inverted, suppressed, to_wide, width_given, width, position, stream);
 					if (start == target)
 						goto finish;
 					if (!suppressed)
@@ -442,37 +511,7 @@ read_text:
 					// falls through to the next case
 				case 'x':
 					read_sign(c, negative, done, width_given, width, position, stream);
-					// 0x, or a 0 that says for %i that octal digits follow
-					if (c == '0')
-					{
-						c = NEXT();
-						if ((char)c == 'x' || (char)c == 'X')
-						{
-							c = NEXT();
-							if (width_given)
-							{
-								width -= 2;
-								if (width < 1)
-									done++;
-							}
-							type = 'x';
-						}
-						else
-						{
-							started = 1;
-							if (type != 'x')
-							{
-								if (width_given && !--width)
-									done++;        // as in the original the character after the 0 is lost here: %1i takes two characters
-								type = 'o';
-							}
-							else
-							{
-								PUT_BACK(c);
-								c = '0';
-							}
-						}
-					}
+					read_prefix(c, type, done, digits_seen, width_given, width, position, stream);
 					goto read_number;
 
 				case 'p':                      // hexadecimal, without 0x
@@ -485,30 +524,25 @@ read_text:
 read_number:
 					if (is_64)
 					{
-						read_digits(number_64, c, type, done, started, width_given, width, position, stream);
+						read_digits(number_64, c, type, done, digits_seen, width_given, width, position, stream);
 						if (negative)
 							number_64 = (unsigned __int64)-(__int64)number_64;
 					}
 					else
 					{
-						read_digits(number, c, type, done, started, width_given, width, position, stream);
+						read_digits(number, c, type, done, digits_seen, width_given, width, position, stream);
 						if (negative)
 							number = (unsigned long)-(long)number;
 					}
 					if (type == 'F')       // never true, because type is a small letter: as in the original the test has no effect
-						started = 0;
-					if (!started)
+						digits_seen = 0;
+					if (!digits_seen)
 						goto finish;
 					if (!suppressed)
 					{
 						assigned++;
 store_number:
-						if (is_64)
-							*(unsigned __int64 *)target = number_64;
-						else if (size)
-							*(unsigned long *)target = number;
-						else
-							*(unsigned short *)target = (unsigned short)number;
+						store_value(target, size, is_64, number, number_64);
 					}
 					break;
 
@@ -522,9 +556,9 @@ store_number:
 				case 'f':
 				case 'g':                      // collects the text of a number, which g_float_functions.parse reads then
 					text = number_text;
-					collect_float(c, text, started, width_given, width, position, stream);
+					collect_float(c, text, digits_seen, width_given, width, position, stream);
 					PUT_BACK(c);
-					if (!started)
+					if (!digits_seen)
 						goto finish;
 					if (!suppressed)
 					{

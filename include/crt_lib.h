@@ -50,7 +50,7 @@ CHECK_SIZE(FrameInfo, 0x8);
 enum
 {
 	k_characters = 256,
-	k_shared_case_infos = 5         // the most that the threads get of them
+	k_shared_case_infos = 5         // the first ones of s_code_page::case_info, which are copied for the threads
 };
 
 struct s_multibyte_data           // 0x220 bytes: a copy of the current code page for the threads, see code_pages.cpp
@@ -197,6 +197,7 @@ extern "C"
 // a set of characters: 32 bytes with a bit for each of the 256 characters
 enum { k_set_size = 32 };
 #define IN_SET(set, c) ((set)[(c) >> 3] & (1 << ((c) & 7)))
+#define ADD_TO_SET(set, c) ((set)[(c) >> 3] |= 1 << ((c) & 7))
 
 // Gives the small letter of A..Z, and any other character as it is. It evaluates its argument several times.
 #define ASCII_LOWER(c) ((c) >= 'A' && (c) <= 'Z' ? (c) + ('a' - 'A') : (c))

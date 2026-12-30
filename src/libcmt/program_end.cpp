@@ -184,8 +184,8 @@ extern "C" void __cdecl _amsg_exit(int message)
 }
 
 // Prints the text of a fatal message for the debugger, or nothing if the number is not in the table. As in the original a number that
-// is not in the table is also compared with what is in memory after it; if the two were equal, the next word there would be taken for
-// the address of a text.
+// is not in the table is also compared with the word in memory after it; if the two were equal, the next word there would be taken for the
+// address of a text.
 // @retail 0x328235
 extern "C" void __cdecl _NMSG_WRITE(unsigned int number)
 {

@@ -75,13 +75,9 @@ extern "C" void __cdecl __mtold12(const char *digits, unsigned int count, u_long
 	number->parts[0] = 0;
 	number->parts[1] = 0;
 	number->parts[2] = 0;
-	for (; count > 0; count--, digits++)               // ten times the number, (4 * x + x) * 2, plus the digit
+	for (; count > 0; count--, digits++)               // ten times the number, plus the digit
 	{
-		other = *number;
-		__shl_12(number);
-		__shl_12(number);
-		__add_12(number, &other);
-		__shl_12(number);
+		times_ten(number, &other);
 		other.parts[0] = *digits;
 		other.parts[1] = 0;
 		other.parts[2] = 0;
@@ -248,8 +244,8 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 // power 0 nothing at all happens.
 //
 // The power is taken as a number in base 8, from the lowest digit on. For each digit a table has the seven numbers that the values 1..7
-// stand for: 10 to the powers 1..7, then 8, 16, .. 56, then 64, .. 448, and so on. There is one table for powers above 0 and one for
-// those below.
+// stand for: 10 to the powers 1..7, then 8, 16, .. 56, then 64, .. 448, then 512, .. 3584, and at last only 4096. So the power must be below
+// 8192, which is not checked. There is one table for powers above 0 and one for those below.
 // @retail 0x3299ba
 extern "C" void __cdecl __multtenpow12(u_long_double *number, int power, unsigned int keep_extra)
 {

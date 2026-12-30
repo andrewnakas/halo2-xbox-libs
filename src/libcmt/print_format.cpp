@@ -61,6 +61,7 @@ static void print_text(const char *text, int length, FILE *stream, int *written)
 // character (g_format_table). At the letter of the type (_at_type) everything is known: the inner `switch` makes a text of the argument,
 // `text` with `length`, and what comes in front of it, `prefix`; all whole numbers meet at the label `integer`. Behind it the text is
 // printed, with the prefix and what fills up the width.
+// As in the original %B, a letter of g_format_table without a case in that switch, prints the text of the conversion before once more.
 // @retail 0x323158
 extern "C" int __cdecl _output(FILE *stream, const char *format, va_list arguments)
 {
@@ -199,7 +200,7 @@ plain:
 			case 'c':
 				if (flags & (_format_long | _format_wide))
 				{
-					short wide = va_arg(arguments, short);
+					short wide = (short)va_arg(arguments, int);
 					length = wctomb(buffer, wide);
 					if (length < 0)
 						no_output = 1;

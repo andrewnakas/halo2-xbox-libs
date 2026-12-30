@@ -91,8 +91,8 @@ _exp	endp
 _TEXT2	ends
 
 _TEXT3	segment para public 'CODE'   ; at an address of its own, as in the original
-; Returns the remainder of x / y with the sign of x, both on the stack. As in the original fmod takes an infinite y as a domain error; the
-; C standard asks for x then.
+; Returns the remainder of x / y with the sign of x, both on the stack; for an x of 0 always plus 0. As in the original fmod takes an
+; infinite y as a domain error; the C standard asks for x then.
 ; @asm 0x373b60
 	public _fmod
 _fmod	proc near

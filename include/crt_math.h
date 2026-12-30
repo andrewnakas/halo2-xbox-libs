@@ -124,18 +124,45 @@ enum                              // kinds of error beside those of math.h (_DOM
 
 enum                              // numbers of the mathematical functions, see g_function_names
 {
+	_operation_sqrt = 5,
 	_operation_floor = 11,
 	_operation_ceil = 12,
 	_operation_acos = 13,
+	_operation_asin = 14,
+	_operation_atan = 15,
 	_operation_atan2 = 16,
+	_operation_cabs = 17,
+	_operation_cos = 18,
+	_operation_cosh = 19,
+	_operation_exp = 20,
+	_operation_fabs = 21,
 	_operation_fmod = 22,
+	_operation_frexp = 23,
+	_operation_hypot = 24,
+	_operation_ldexp = 25,
+	_operation_log = 26,
+	_operation_log10 = 27,
+	_operation_modf = 28,
 	_operation_pow = 29,
+	_operation_sin = 30,
+	_operation_sinh = 31,
+	_operation_tan = 32,
+	_operation_tanh = 33,
+	_operation_y0 = 34,
+	_operation_y1 = 35,
+	_operation_yn = 36,
+	_operation_logb = 37,
+	_operation_nextafter = 38,
 	k_operation_names = 29          // length of the table of names
 };
 
+// A result that is too small for a double comes with its exponent raised by this, as IEEE 754 says, and one that is too large with an exponent
+// lowered by it.
+enum { k_exception_scale = 1536 };
+
 enum                              // special numbers, from _sptype
 {
-	_special_infinite = 1,
+	_special_plus_infinite = 1,
 	_special_minus_infinite = 2,
 	_special_quiet_nan = 3,
 	_special_signaling_nan = 4
@@ -185,7 +212,7 @@ enum                              // exponents of a double as _decomp gives them
 
 #define IS_SPECIAL(x) ((TOP_WORD(x) & k_double_exponent) == k_double_exponent)       // infinite or a NaN
 #define IS_DENORMAL(x) ((TOP_WORD(x) & k_double_exponent) == 0 && ((HIGH_LONG(x) & k_double_high_fraction) || LOW_LONG(x)))
-#define IS_INFINITE(x) (HIGH_LONG(x) == 0x7ff00000 && LOW_LONG(x) == 0)
+#define IS_PLUS_INFINITE(x) (HIGH_LONG(x) == 0x7ff00000 && LOW_LONG(x) == 0)
 #define IS_MINUS_INFINITE(x) (HIGH_LONG(x) == 0xfff00000 && LOW_LONG(x) == 0)
 
 extern "C"

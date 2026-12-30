@@ -251,8 +251,8 @@ address	name	file	former file
 0x320c24	__unwind_handler	libcmt/try_frames.cpp	libcmt/3202bb_asm.cpp
 0x320c46	__local_unwind2	libcmt/try_frames.cpp	libcmt/3202bb_asm.cpp
 0x320cae	__abnormal_termination	libcmt/try_frames.cpp	libcmt/3202bb_asm.cpp
-0x320cd1	notify_unwind	libcmt/try_frames.cpp	libcmt/3202bb_asm.cpp
-0x320cda	__NLG_Notify	libcmt/try_frames.cpp	libcmt/3202bb_asm.cpp
+0x320cd1	notify_unwind	libcmt/unwind_notice.asm	libcmt/3202bb_asm.cpp
+0x320cda	__NLG_Notify	libcmt/unwind_notice.asm	libcmt/3202bb_asm.cpp
 0x320d00	__aulldiv	libcmt/long_integers.cpp	libcmt/3202bb_asm.cpp
 0x320d70	__alldiv	libcmt/long_integers.cpp	libcmt/3202bb_asm.cpp
 0x320e1a	wcscmp	libcmt/wide_strings.cpp	libcmt/3202bb.cpp
@@ -348,8 +348,8 @@ address	name	file	former file
 0x322af8	_fpmath	libcmt/float_control.cpp	libcmt/3217c0.cpp
 0x322b0c	__ftol2	libcmt/math_x87.cpp	libcmt/3217c0_asm.cpp
 0x322b81	vsprintf	libcmt/print.cpp	libcmt/322b81.cpp
-0x322bd8	_CIacos	libcmt/math_x87.cpp	libcmt/322bd8_asm.cpp
-0x322bec	_acos	libcmt/math_x87.cpp	libcmt/322bd8_asm.cpp
+0x322bd8	_CIacos	libcmt/math_acos.asm	libcmt/322bd8_asm.cpp
+0x322bec	_acos	libcmt/math_acos.asm	libcmt/322bd8_asm.cpp
 0x322ca3	unwind_array	libcmt/exception_objects.cpp	libcmt/322b81.cpp
 0x322d01	destroy_array	libcmt/exception_objects.cpp	libcmt/322b81.cpp
 0x322d49	function_322d49	libcmt/exception_objects.cpp	libcmt/322b81.cpp
@@ -2301,7 +2301,7 @@ address	name	file	former file
 0x379bd0	destroy_havok_rigid_body_deactivator_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x379be0	destroy_havok_deactivator_base_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x379bf0	destroy_havok_shared_deactivator_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
-0x379bfa	destroy_no_memory_exception	initializers/library_objects.cpp	initializers/3762e0.cpp
+0x379bfa	_$E2	libcmt/exception_objects.cpp	initializers/3762e0.cpp
 0x379c10	destroy_heap_area_source	initializers/library_objects.cpp	initializers/3762e0.cpp
 0x379c20	destroy_heap_table_lock	initializers/library_objects.cpp	initializers/3762e0.cpp
 0x379c30	destroy_heap_table_guard	initializers/library_objects.cpp	initializers/3762e0.cpp

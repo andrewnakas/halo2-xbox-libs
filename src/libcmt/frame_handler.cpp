@@ -332,7 +332,7 @@ static void build_catch_object(EHExceptionRecord *record, EHRegistrationNode *no
 // @retail 0x3270a5
 static void catch_exception(EHExceptionRecord *record, EHRegistrationNode *node, void *context, void *dispatcher,
 	const _s_FuncInfo *info, const s_catch *catch_block, const s_catchable_type *type, const _s_TryBlockMapEntry *entry,
-	int depth, EHRegistrationNode *marker, unsigned char)                // the last one says "thrown again"; it is not used
+	int depth, EHRegistrationNode *marker, unsigned char)                // the last one is not used
 {
 	void *next;
 	if (type != 0)

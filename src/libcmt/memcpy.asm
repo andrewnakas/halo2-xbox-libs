@@ -13,6 +13,14 @@ to	equ [ebp + 8]
 from	equ [ebp + 12]
 count	equ [ebp + 16]
 
+return_destination macro
+	mov eax, to
+	pop esi
+	pop edi
+	leave
+	ret
+	endm
+
 _TEXT	segment para public 'CODE'
 	public _memcpy, _memmove
 
@@ -138,31 +146,19 @@ up_word_0:
 up_tails	dd up_tail_0, up_tail_1, up_tail_2, up_tail_3
 
 up_tail_0:
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 up_tail_1:
 	mov al, [esi]
 	mov [edi], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 up_tail_2:
 	mov al, [esi]
 	mov [edi], al
 	mov al, [esi + 1]
 	mov [edi + 1], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 up_tail_3:
 	mov al, [esi]
@@ -171,11 +167,7 @@ up_tail_3:
 	mov [edi + 1], al
 	mov al, [esi + 2]
 	mov [edi + 2], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 
 downwards:                            ; esi and edi point to the last word
@@ -294,31 +286,19 @@ down_word_0:
 down_tails	dd down_tail_0, down_tail_1, down_tail_2, down_tail_3
 
 down_tail_0:
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 down_tail_1:
 	mov al, [esi + 3]
 	mov [edi + 3], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 down_tail_2:
 	mov al, [esi + 3]
 	mov [edi + 3], al
 	mov al, [esi + 2]
 	mov [edi + 2], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 down_tail_3:
 	mov al, [esi + 3]
@@ -327,11 +307,7 @@ down_tail_3:
 	mov [edi + 2], al
 	mov al, [esi + 1]
 	mov [edi + 1], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 _memcpy	endp
 _TEXT	ends
 	end

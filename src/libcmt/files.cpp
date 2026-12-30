@@ -28,11 +28,15 @@ enum                              // for CreateFileA; the rest is in win32_value
 	FILE_ATTRIBUTE_TEMPORARY = 0x100
 };
 
-enum { k_text_chunk = 1024 };       // this many bytes of a text are written at once, or one more
+enum
+{
+	k_text_chunk = 1024,            // this many bytes of a text are written at once, or one more: a CR LF is not divided
+	k_text_slack = 4                // room for that one
+};
 
 // The whole body of a function that does its work under the lock of the file: locks the file, makes the call and unlocks it. Returns the
-// result of the call, or -1 (errno EBADF) if the file is not open, or was closed while this thread waited for the lock. A macro, because
-// a function with __try cannot be inline.
+// result of the call, or -1 (errno EBADF) if the file is not open, or was closed while this thread waited for the lock. As in the original
+// it goes on without a lock if none can be made. A macro, because a function with __try cannot be inline.
 #define DO_LOCKED(file, call) \
 	int result; \
 	if (IS_OPEN(file)) \
@@ -62,8 +66,9 @@ enum { k_text_chunk = 1024 };       // this many bytes of a text are written at 
 // ---- opening and closing
 
 // Cuts k_text_end off if it is the last character of a text file, so that something can be appended, and goes to the start of the file.
-// Returns false on failure. _read_lk returns 0 for k_text_end, as at the end of a file, but the character is in `last` then. An empty
-// file has no last character: that gives ERROR_NEGATIVE_SEEK, which is no failure here.
+// Returns false on failure; but if the last character cannot be read it stays, and that is no failure. _read_lk returns 0 for k_text_end, as
+// at the end of a file, but the character is in `last` then. An empty file has no last character: that gives ERROR_NEGATIVE_SEEK, which is no
+// failure here.
 __forceinline bool cut_text_end(int file)
 {
 	long position;
@@ -200,7 +205,7 @@ static int __cdecl open_file(int *locked, int *result, const char *name, int fla
 		return -1;
 	}
 	_set_osfhnd(file, handle);
-	handle_flags |= _file_open;
+	handle_flags |= _file_open;             // the flags for the console and for files without a position are never set here, though tested below
 	FILE_HANDLE(file)->flags = handle_flags;
 	if (!(handle_flags & (_file_console | _file_no_position)) && (handle_flags & _file_text) && (flags & _O_RDWR)
 		&& !cut_text_end(file))
@@ -286,6 +291,93 @@ extern "C" int __cdecl _close(int file)
 
 // ---- reading and writing
 
+// Notes why ReadFile has failed. Returns what the read has to return then: -1, or 0 if the other end of a pipe is closed, which is the end of
+// the file.
+__forceinline int read_failed()
+{
+	unsigned long error = GetLastError();
+	if (error == ERROR_ACCESS_DENIED)
+	{
+		*_errno() = EBADF;
+		*__doserrno() = error;
+		return -1;
+	}
+	if (error == ERROR_BROKEN_PIPE)
+		return 0;
+	_dosmaperr(error);
+	return -1;
+}
+
+// Decides about a CR that is the last character of what was read: it stays only if no LF follows. So this reads one character more, `next`.
+// What is too much is kept in `peeked`, or the position of the file goes back by one. `to` is where the CR, or an LF in place of both, goes.
+__forceinline void decide_last_cr(int file, void *buffer, char *&to, unsigned long &done, char &next)
+{
+	if ((!ReadFile(FILE_HANDLE(file)->os_handle, &next, 1, &done, 0) && GetLastError() != 0) || done == 0)
+		*to++ = '\r';
+	else if (FILE_HANDLE(file)->flags & (_file_console | _file_no_position))
+	{
+		if (next == '\n')
+			*to++ = '\n';
+		else
+		{
+			*to++ = '\r';
+			FILE_HANDLE(file)->peeked = next;
+		}
+	}
+	else if (to == (char *)buffer && next == '\n')
+		*to++ = '\n';      // the buffer has nothing else, and 0 bytes would mean the end of the file
+	else
+	{
+		// one back: the next read begins with that character. If it is LF, this CR is left out
+		_lseek_lk(file, -1, SEEK_CUR);
+		if (next != '\n')
+			*to++ = '\r';
+	}
+}
+
+// Turns CR LF into LF in the `size` bytes of a text that _read_lk has read into the buffer, and ends the text at k_text_end. Returns how many
+// bytes are left. `done` is how many of them came from the file with this read; `next` is for decide_last_cr.
+__forceinline int turn_line_ends(int file, void *buffer, int size, unsigned long &done, char &next)
+{
+	char *to, *from, *end;
+	if (done != 0 && *(char *)buffer == '\n')
+		FILE_HANDLE(file)->flags |= _file_begins_with_newline;
+	else
+		FILE_HANDLE(file)->flags &= ~_file_begins_with_newline;
+	from = to = (char *)buffer;
+	end = from + size;
+	while (from < end)
+	{
+		if (*from == k_text_end)
+		{
+			if (!(FILE_HANDLE(file)->flags & _file_console))
+				FILE_HANDLE(file)->flags |= _file_at_end;
+			break;
+		}
+		else if (*from != '\r')
+			*to++ = *from++;
+		else if (from < end - 1)
+		{
+			if (from[1] == '\n')
+			{
+				from += 2;
+				*to++ = '\n';
+			}
+			else
+			{
+				from++;
+				*to++ = '\r';
+			}
+		}
+		else
+		{
+			from++;
+			decide_last_cr(file, buffer, to, done, next);
+		}
+	}
+	return to - (char *)buffer;
+}
+
 // Reads up to `count` bytes from a file that the caller has locked. Returns the number of bytes in the buffer, 0 at the end of the file,
 // or -1 on failure. In a text file CR LF becomes LF, and k_text_end counts as the end of the file: every later read returns 0 too, until
 // the position is set. On the console it ends only this read.
@@ -294,9 +386,8 @@ extern "C" int __cdecl _read_lk(int file, void *buffer, unsigned int count)
 {
 	int size = 0;
 	unsigned long done;
-	char next;
+	char next;                    // for decide_last_cr, and out here only for the compiler (docs/STEERED.md)
 	char *to = (char *)buffer;
-	char *from, *end;
 	if (count == 0 || (FILE_HANDLE(file)->flags & _file_at_end))
 		return 0;
 	// a character that the last read has taken too early comes first
@@ -308,79 +399,10 @@ extern "C" int __cdecl _read_lk(int file, void *buffer, unsigned int count)
 		FILE_HANDLE(file)->peeked = k_nothing_peeked;
 	}
 	if (!ReadFile(FILE_HANDLE(file)->os_handle, to, count, &done, 0))
-	{
-		unsigned long error = GetLastError();
-		if (error == ERROR_ACCESS_DENIED)
-		{
-			*_errno() = EBADF;
-			*__doserrno() = error;
-			return -1;
-		}
-		if (error == ERROR_BROKEN_PIPE)
-			return 0;
-		_dosmaperr(error);
-		return -1;
-	}
+		return read_failed();
 	size += done;
-	if (FILE_HANDLE(file)->flags & _file_text)      // turn CR LF into LF, in the same buffer
-	{
-		if (done != 0 && *(char *)buffer == '\n')
-			FILE_HANDLE(file)->flags |= _file_begins_with_newline;
-		else
-			FILE_HANDLE(file)->flags &= ~_file_begins_with_newline;
-		from = to = (char *)buffer;
-		end = from + size;
-		while (from < end)
-		{
-			if (*from == k_text_end)
-			{
-				if (!(FILE_HANDLE(file)->flags & _file_console))
-					FILE_HANDLE(file)->flags |= _file_at_end;
-				break;
-			}
-			else if (*from != '\r')
-				*to++ = *from++;
-			else if (from < end - 1)
-			{
-				if (from[1] == '\n')
-				{
-					from += 2;
-					*to++ = '\n';
-				}
-				else
-				{
-					from++;
-					*to++ = '\r';
-				}
-			}
-			else
-			{
-				from++;            // the last character is CR: read one more, to see whether LF follows in the file
-				if ((!ReadFile(FILE_HANDLE(file)->os_handle, &next, 1, &done, 0) && GetLastError() != 0) || done == 0)
-					*to++ = '\r';
-				else if (FILE_HANDLE(file)->flags & (_file_console | _file_no_position))
-				{
-					if (next == '\n')
-						*to++ = '\n';
-					else
-					{
-						*to++ = '\r';
-						FILE_HANDLE(file)->peeked = next;
-					}
-				}
-				else if (to == (char *)buffer && next == '\n')
-					*to++ = '\n';      // the buffer has nothing else, and 0 bytes would mean the end of the file
-				else
-				{
-					// one back: the next read begins with that character. If it is LF, this CR is left out
-					_lseek_lk(file, -1, SEEK_CUR);
-					if (next != '\n')
-						*to++ = '\r';
-				}
-			}
-		}
-		size = to - (char *)buffer;
-	}
+	if (FILE_HANDLE(file)->flags & _file_text)
+		size = turn_line_ends(file, buffer, size, done, next);
 	return size;
 }
 
@@ -407,7 +429,7 @@ extern "C" int __cdecl _write_lk(int file, const void *buffer, unsigned int coun
 	char *to;
 	int size;
 	char c;
-	char text[k_text_chunk + 4];
+	char text[k_text_chunk + k_text_slack];
 	if (count == 0)
 		return 0;
 	if (FILE_HANDLE(file)->flags & _file_append)

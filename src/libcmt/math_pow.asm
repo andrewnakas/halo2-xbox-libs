@@ -1,5 +1,5 @@
-; pow, written by hand for the floating point unit: x to the power of y is 2 to the power of y * log2(x). Begin with __pow_default. The ways
-; out are in math_exits.asm.
+; pow, written by hand for the floating point unit: x to the power of y is 2 to the power of y * log2(x) if x is above 0; an x below 0 and 0
+; itself have cases of their own. Begin with __pow_default. The ways out are in math_exits.asm.
 
 	.686
 	.model flat

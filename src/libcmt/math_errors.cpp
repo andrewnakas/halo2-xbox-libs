@@ -1,5 +1,6 @@
 // Errors of the mathematical functions; crt_math.h tells how they are reported. Begin at the end, with _except1, for functions in C++, and
-// _87except, for those in assembly. Both try _handle_exc first, which deals with masked exceptions, and if one is left _raise_exc.
+// _87except, for those in assembly. Both try _handle_exc first, which deals with masked exceptions, and if one is left _raise_exc. Only for a
+// quiet NaN _87except calls neither.
 // @flags /O1
 #include "crt_lib.h"
 #include "crt_math.h"
@@ -12,7 +13,8 @@ CHECK_SIZE(s_function_name, 0x8);
 
 extern "C"
 {
-	extern const s_function_name g_function_names[k_operation_names];      // by the numbers of the functions (_operation_.. in crt_math.h)
+	// the names of the mathematical functions by their numbers (_operation_.. in crt_math.h)
+	extern const s_function_name g_function_names[k_operation_names];
 
 	void __cdecl _raise_exc(_FPIEEE_RECORD *, unsigned int *control, unsigned int flags, unsigned int operation,
 		const double *argument, double *result);
@@ -31,8 +33,6 @@ enum                              // exceptions of the system, with their public
 	STATUS_FLOAT_UNDERFLOW = 0xc0000093
 };
 
-enum { k_exception_scale = 1536 };  // a result that is too small for a double comes with its exponent raised by this, as IEEE 754 says
-
 // Returns the name of a mathematical function, or null if the table has none.
 __forceinline char *function_name(int operation)
 {
@@ -42,17 +42,11 @@ __forceinline char *function_name(int operation)
 	return 0;
 }
 
-// Raises an exception of the system for a floating point error (k_fault_.. in `flags`) of the mathematical function `operation`. At least
-// one flag must be set, else the code of the exception is not known; of several the last one below counts. The handler gets the record,
-// and can change three things in it, which come back in *result and *control: the result, the modes of rounding and precision, and
-// Enable. By that it can only take masks off, not set them. The two modes do not come through well, see the second `switch` at the end.
-// @retail 0x324411
-extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control, unsigned int flags,
-	unsigned int operation, const double *argument, double *result)
+// Marks the exceptions that `flags` (k_fault_..) name in the record, and no others. Returns the code of the exception for the system: that of
+// the last one below.
+__forceinline unsigned long note_cause(_FPIEEE_RECORD *&record, unsigned int flags)
 {
 	unsigned long code;
-	unsigned int status;
-	// which exception it is
 	*(int *)&record->Cause = 0;
 	*(int *)&record->Enable = 0;
 	*(int *)&record->Status = 0;
@@ -81,7 +75,14 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 		record->Cause.InvalidOperation = 1;
 		code = STATUS_FLOAT_INVALID_OPERATION;
 	}
-	// what the unit says: exceptions that are not masked, exceptions so far, modes
+	return code;
+}
+
+// Notes in the record what the unit says: which exceptions are not masked, which have happened so far, and the modes of rounding and
+// precision.
+__forceinline void note_unit_state(_FPIEEE_RECORD *&record, unsigned int *control)
+{
+	unsigned int status;
 	record->Enable.InvalidOperation = (*control & _x87_invalid) ? 0 : 1;
 	record->Enable.ZeroDivide = (*control & _x87_zero_divide) ? 0 : 1;
 	record->Enable.Overflow = (*control & _x87_overflow) ? 0 : 1;
@@ -113,18 +114,12 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 	case k_x87_53_bits: record->Precision = _FpPrecision53; break;
 	case k_x87_24_bits: record->Precision = _FpPrecision24; break;
 	}
-	// the function, its first argument and its result; the caller has filled in the second argument
-	record->Operation = operation;
-	record->Operand1.OperandValid = 1;
-	record->Operand1.Format = _FpFormatFp64;
-	record->Operand1.Value.Fp64Value = *argument;
-	record->Result.OperandValid = 1;
-	record->Result.Format = _FpFormatFp64;
-	record->Result.Value.Fp64Value = *result;
-	_clrfp();
-	RaiseException(code, 0, 1, (const unsigned long *)&record);
+}
 
-	// what the handler has changed
+// Takes over into *control what the handler has changed in the record: masks that it has taken off, and the modes of rounding and
+// precision.
+__forceinline void take_changes(_FPIEEE_RECORD *record, unsigned int *control)
+{
 	if (record->Enable.InvalidOperation)
 		*control &= ~_x87_invalid;
 	if (record->Enable.ZeroDivide)
@@ -150,6 +145,29 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 	case _FpPrecision53: *control = (*control & ~k_x87_rounding) | k_x87_53_bits; break;
 	case _FpPrecisionFull: *control = (*control & ~k_x87_rounding) | k_x87_64_bits; break;
 	}
+}
+
+// Raises an exception of the system for a floating point error (k_fault_.. in `flags`) of the mathematical function `operation`. At least
+// one flag must be set, else the code of the exception is not known; of several the last one below counts. The handler gets the record,
+// and can change three things in it, which come back in *result and *control: the result, the modes of rounding and precision, and
+// Enable. By that it can only take masks off, not set them. The two modes do not come through well, see the second `switch` of take_changes.
+// @retail 0x324411
+extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control, unsigned int flags,
+	unsigned int operation, const double *argument, double *result)
+{
+	unsigned long code = note_cause(record, flags);
+	note_unit_state(record, control);
+	// the function, its first argument and its result; the caller has filled in the second argument
+	record->Operation = operation;
+	record->Operand1.OperandValid = 1;
+	record->Operand1.Format = _FpFormatFp64;
+	record->Operand1.Value.Fp64Value = *argument;
+	record->Result.OperandValid = 1;
+	record->Result.Format = _FpFormatFp64;
+	record->Result.Value.Fp64Value = *result;
+	_clrfp();
+	RaiseException(code, 0, 1, (const unsigned long *)&record);
+	take_changes(record, control);
 	*result = record->Result.Value.Fp64Value;
 }
 
@@ -331,7 +349,7 @@ extern "C" double __cdecl _except1(unsigned int flags, int operation, double x, 
 // Ends a function in assembly, with one argument or two, that has met an error, as _except1 does for one in C++. `error` has the kind of
 // the error, the name, the arguments and the result, and gets the new result. *control_word is what the program had, and is only read: the
 // unit gets it back, with the changes that the handler of an exception has made, if there was one. _error_kind_not_a_number is no
-// exception; it counts as a domain error only for matherr and errno.
+// exception; it becomes _DOMAIN in `error`, for matherr and errno.
 // @retail 0x3293f0
 extern "C" void __cdecl _87except(int operation, struct _exception *error, unsigned short *control_word)
 {

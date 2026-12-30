@@ -7,7 +7,7 @@
 
 int __cdecl catch_guard_handler(EHExceptionRecord *, s_catch_guard *, void *, void *);
 int __cdecl translator_guard_handler(EHExceptionRecord *, s_translator_guard *, void *, void *);
-extern "C" void __stdcall notify_unwind(long code);     // try_frames.cpp
+extern "C" void __stdcall notify_unwind(long code);     // unwind_notice.asm
 
 #define k_only_tell_address ((EHExceptionRecord *)0x123)  // in place of a record, for _CallSETranslator
 
@@ -34,17 +34,28 @@ void __stdcall _JumpToContinuation(void *target, EHRegistrationNode *node)
 }
 
 // Calls a member function: puts the object into ecx, and the return address where the function's address was. Arguments that are
-// after these two stay where they are, so it serves as _CallMemberFunction1 and _CallMemberFunction2 too.
+// after these two stay where they are.
+#define CALL_MEMBER_FUNCTION \
+	__asm pop eax                        /* the return address */ \
+	__asm pop ecx                        /* object */ \
+	__asm xchg [esp], eax                /* function */ \
+	__asm jmp eax
+
+// The three functions for no argument, one and two. Their code is the same, and the linker of the original has made one function of them.
 // @asm 0x32203a
 __declspec(naked) void __stdcall _CallMemberFunction0(void *object, void *function)
 {
-	__asm
-	{
-		pop eax                        // the return address
-		pop ecx                        // object
-		xchg [esp], eax                // function
-		jmp eax
-	}
+	CALL_MEMBER_FUNCTION
+}
+
+__declspec(naked) void __stdcall _CallMemberFunction1(void *object, void *function, void *)
+{
+	CALL_MEMBER_FUNCTION
+}
+
+__declspec(naked) void __stdcall _CallMemberFunction2(void *object, void *function, void *, int)
+{
+	CALL_MEMBER_FUNCTION
 }
 
 // Unwinds every frame inside of `node`. RtlUnwind takes their handler frames off, the newest one too, which belongs to the handler
@@ -61,7 +72,7 @@ void __stdcall _UnwindNestedFrames(EHRegistrationNode *node, EHExceptionRecord *
 		mov resume, offset unwound
 	}
 	RtlUnwind(node, resume, record, 0);
-unwound:
+	__asm unwound:
 	record->flags &= ~EXCEPTION_UNWINDING;              // set by RtlUnwind; the exception itself is not over
 	__asm
 	{
@@ -164,7 +175,7 @@ int __cdecl _CallSETranslator(EHExceptionRecord *record, EHRegistrationNode *nod
 	pointers.context = context;
 	_getptd()->translator(record->code, &pointers);
 	result = 0;
-go_on:
+	__asm go_on:
 	if (guard.unwound)            // the frame after the guard is the newest again, and after it comes what the unwind has left
 	{
 		__asm
@@ -189,7 +200,7 @@ go_on:
 
 // The exception handler of the guard of a translator: looks for a catch block in the function in which the first exception was met. If
 // there is none it unwinds and goes on in _CallSETranslator, which returns 1. During an unwind it only notes that there was one, and
-// returns _continue_search. It does that, too, if the cookie of the guard is wrong, after it has noted EXCEPTION_STACK_INVALID.
+// returns _continue_search. If the cookie of the guard is wrong it only notes EXCEPTION_STACK_INVALID and returns the same.
 // @retail 0x3221cb
 int __cdecl translator_guard_handler(EHExceptionRecord *record, s_translator_guard *guard, void *context, void *)
 {

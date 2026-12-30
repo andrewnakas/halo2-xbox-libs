@@ -1,11 +1,12 @@
 // The classes of characters: letter, digit, white space, ... (_ALPHA, _DIGIT, _SPACE, ... of ctype.h). Begin with _isctype, and iswctype
 // for wide characters. Each function returns a number other than 0 for yes, and 0 for no. White space is what is between words: a
-// space, a tab, a line feed, a vertical tab, a form feed or a carriage return.
+// space, a tab, a line feed, a vertical tab, a form feed or a carriage return, and among wide characters the space without a line break, 0xa0,
+// too.
 // @flags /O1
 #include "crt_lib.h"
 #undef isspace                    // a macro of ctype.h would take the place of the function below
 
-extern "C" extern const unsigned short *g_wide_character_classes;
+extern "C" const unsigned short *g_wide_character_classes;
 
 // Tells whether a character is white space. A character of two bytes, whose number is above 255, never is.
 // @retail 0x324efc

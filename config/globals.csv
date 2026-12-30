@@ -946,7 +946,6 @@ address,name,what it holds
 480be8,g_havok_rigid_body_deactivator_type,Describes the parent class of the motion deactivator and the shared deactivator
 480c10,g_havok_deactivator_base_type,Describes the class at the root of the deactivators
 480c38,g_havok_shared_deactivator_type,Describes the class of the deactivator that never lets a body sleep
-480c80,g_no_memory_exception,the std::bad_alloc that operator new throws
 480c90,g_purecall_handler,a function of the program that is called when a virtual function without a body is called; nobody sets one here
 480cd4,g_skip_math_errors,not 0: mathematical functions leave without a look at the exceptions
 480cdc,g_new_handler,a function of the program that is called when there is no memory; it returns 0 to give up. Nobody sets one here

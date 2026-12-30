@@ -24,7 +24,7 @@ extern "C" wchar_t *__cdecl wcscat(wchar_t *to, const wchar_t *from)
 	wchar_t *end = to;
 	while (*end)
 		end++;
-	while (*end++ = *from++)
+	while ((*end++ = *from++) != 0)
 		;
 	return to;
 }
@@ -34,7 +34,7 @@ extern "C" wchar_t *__cdecl wcscat(wchar_t *to, const wchar_t *from)
 extern "C" wchar_t *__cdecl wcscpy(wchar_t *to, const wchar_t *from)
 {
 	wchar_t *end = to;
-	while (*end++ = *from++)
+	while ((*end++ = *from++) != 0)
 		;
 	return to;
 }
@@ -142,7 +142,8 @@ extern "C" wchar_t *__cdecl wcsstr(const wchar_t *text, const wchar_t *part)
 	return 0;
 }
 
-// Compares at most `count` characters of two strings without regard to case. Returns what _wcsicmp returns, and 0 for a `count` of 0.
+// Compares at most `count` characters of two strings without regard to case. Returns what _wcsicmp returns for these characters: 0 if they
+// are the same, also for a `count` of 0.
 // @retail 0x321d77
 extern "C" int __cdecl _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t count)
 {

@@ -69,6 +69,16 @@ finish:
 ___ascii_strnicmp	endp
 _TEXT	ends
 
+; Makes the letter in al a small one, without a jump. Changes cl.
+make_small macro
+	sub al, 'A'   ; to lower case without a jump
+	cmp al, 'Z' - 'A' + 1
+	sbb cl, cl
+	and cl, 20h   ; what a capital letter lacks to the small one; 0 for any other character
+	add al, cl
+	add al, 'A'
+	endm
+
 _TEXT2	segment para public 'CODE'   ; at an address of its own, as in the original
 
 ; Compares two strings. Returns what __ascii_strnicmp returns.
@@ -94,19 +104,9 @@ next:
 	add edi, 1
 	cmp ah, al
 	je next
-	sub al, 'A'   ; to lower case without a jump
-	cmp al, 'Z' - 'A' + 1
-	sbb cl, cl
-	and cl, 20h   ; what a capital letter lacks to the small one; 0 for any other character
-	add al, cl
-	add al, 'A'
+	make_small
 	xchg ah, al
-	sub al, 'A'
-	cmp al, 'Z' - 'A' + 1
-	sbb cl, cl
-	and cl, 20h
-	add al, cl
-	add al, 'A'
+	make_small
 	cmp al, ah
 	je next
 	sbb al, al   ; -1 if a is smaller, else 0 ..

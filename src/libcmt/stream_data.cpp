@@ -8,11 +8,12 @@
 
 enum { k_inner_buffer_size = 2 };    // bytes of FILE::_charbuf that serve as the buffer if there is no memory for a larger one
 
-extern "C" extern char *g_console_buffers[2];            // of stdout and stderr, for _stbuf
+extern "C" char *g_console_buffers[2];            // of stdout and stderr, for _stbuf
 
 // ---- blocks and lines
 
-// Returns the size of a stream's buffer in bytes, or that of the buffer that it will get.
+// Returns the size of a stream's buffer in bytes, or if it has none yet that of the usual one. _fread_lk and _fwrite_lk decide by it whether
+// to go past the buffer.
 __forceinline unsigned int size_of_buffer(FILE *stream)
 {
 	return HAS_BUFFER(stream) ? stream->_bufsiz : k_buffer_size;
@@ -267,6 +268,17 @@ extern "C" int __cdecl _filbuf(FILE *stream)
 			_getbuf(stream); \
 	}
 
+// Writes what is in the buffer of a stream, `size` bytes; that is 0 if the buffer is new. The buffer is empty then, but for the first
+// `reserved` bytes, in which the caller puts its character.
+#define WRITE_BUFFER(stream, file, reserved) \
+	size = stream->_ptr - stream->_base; \
+	stream->_ptr = stream->_base + reserved; \
+	stream->_cnt = stream->_bufsiz - reserved; \
+	if (size > 0) \
+		written = _write(file, stream->_base, size); \
+	else if (FILE_FLAGS(file) & _file_append) \
+		_lseek(file, 0, SEEK_END);
+
 // Takes a character from putc when the buffer is full or there is none: writes the buffer, or makes one, and puts the character in as
 // the first. stdout and stderr get no buffer if they are the console: there the character is written at once. Returns the character as
 // a number from 0 to 255, or EOF on failure (sets _IOERR).
@@ -279,13 +291,7 @@ extern "C" int __cdecl _flsbuf(int c, FILE *stream)
 	// writes what is in the buffer, or without one the character itself
 	if (HAS_BIG_BUFFER(stream))
 	{
-		size = stream->_ptr - stream->_base;            // what has to be written; 0 if the buffer is new
-		stream->_ptr = stream->_base + 1;
-		stream->_cnt = stream->_bufsiz - 1;
-		if (size > 0)
-			written = _write(file, stream->_base, size);
-		else if (FILE_FLAGS(file) & _file_append)
-			_lseek(file, 0, SEEK_END);
+		WRITE_BUFFER(stream, file, 1)
 		*stream->_base = (char)c;
 	}
 	else
@@ -310,13 +316,7 @@ extern "C" int __cdecl _flswbuf(int c, FILE *stream)
 	BEGIN_WRITING(stream, file, WEOF);
 	if (HAS_BIG_BUFFER(stream))
 	{
-		size = stream->_ptr - stream->_base;
-		stream->_ptr = stream->_base + sizeof(wchar_t);
-		stream->_cnt = stream->_bufsiz - sizeof(wchar_t);
-		if (size > 0)
-			written = _write(file, stream->_base, size);
-		else if (FILE_FLAGS(file) & _file_append)
-			_lseek(file, 0, SEEK_END);
+		WRITE_BUFFER(stream, file, sizeof(wchar_t))
 		*(wchar_t *)stream->_base = (wchar_t)c;
 	}
 	else

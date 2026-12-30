@@ -23,11 +23,10 @@ struct s_code_page                // 0x3c bytes
 {
 	int number;                   // 0x0
 	unsigned short case_info[k_case_infos]; // 0x4: the capitals among the characters of two bytes: up to four times the first one, the last one,
-	                              //      and the distance to the small letters. Nothing in this library uses it
+	                              //      and the distance to the small letters. Nothing here uses it, but for copying
 	unsigned char ranges[k_kinds][2 * k_ranges_per_kind]; // 0x1c: for each kind pairs of first and last character; 0: the end
 };
 CHECK_SIZE(s_code_page, 0x3c);
-
 
 extern "C"
 {

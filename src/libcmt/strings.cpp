@@ -61,7 +61,7 @@ extern "C" char *__cdecl strtok(char *text, const char *delimiters)
 	for (i = 0; i < k_set_size; i++)
 		set[i] = 0;
 	do
-		set[*d >> 3] |= 1 << (*d & 7);
+		ADD_TO_SET(set, *d);
 	while (*d++);
 	if (text)
 		p = (unsigned char *)text;
@@ -174,9 +174,9 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, u
 		sub ecx, 1
 		je last_bytes
 	copy_words:
-		// Is one of the four bytes zero? With 7efefeffh added, the lowest byte passes a carry on if it is not zero, and so does each
-		// byte that gets one. The bits 8, 16, 24 and 31 show the carries; strchr.asm tells more. If one is missing there is a zero, or
-		// 80h in the highest byte: so each byte is tested then
+		// Is one of the four bytes zero? With 7efefeffh added, the lowest byte passes a carry on if it is not zero, and so does each byte
+		// that gets one and is not zero itself. The bits 8, 16, 24 and 31 show the carries; strchr.asm tells more. If one is missing there is
+		// a zero, or 80h in the highest byte: so each byte is tested then
 		mov edx, 7efefeffh
 		mov eax, [esi]
 		add edx, eax

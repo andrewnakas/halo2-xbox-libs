@@ -15,7 +15,6 @@ extern "C"
 
 enum
 {
-
 	k_double_digits = 17,           // this many tell every double from its neighbors
 	k_digits_are_decimals = 1,
 	k_digits_room = 24,             // characters that _fltout2 gets for the digits
@@ -23,7 +22,7 @@ enum
 	// for the estimate of a power of ten, in units of 1/65536
 	k_log_of_2 = 0x4d10,            // the decimal logarithm of 2: ten to this power is 2
 	k_log_of_2_rest = 0x4d,         // what k_log_of_2 lacks, in 1/256 of a unit
-	k_estimate_offset = 0x134312f4  // takes off k_long_double_bias, and makes the estimate right or one too low, never too high
+	k_estimate_offset = 0x134312f4  // takes off k_long_double_bias, and makes the estimate right or one too low; never too high for a double
 };
 
 // ---- small helpers of printf and scanf, reached through the pointers of install_float_conversions
@@ -363,7 +362,8 @@ __forceinline int write_zero(s_float_text *out)
 // such as "1#INF".
 //
 // The number is multiplied by the power of ten that brings it below 1. Then each multiplication by ten moves the next digit in front of
-// the point. One digit more than asked for is made, to round the last one.
+// the point. One digit more than asked for is made, to round the last one. If k_digits_are_decimals leaves no digit in front of the wanted
+// decimal places or among them, the result is 0, without rounding.
 // @retail 0x329a30
 extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned int flags, s_float_text *out)
 {
@@ -450,13 +450,9 @@ zero:
 				__shr_12(&number);
 		}
 		p = out->digits;
-		for (i = digits + 1; i > 0; i--)                        // ten times the number is (4 * x + x) * 2
+		for (i = digits + 1; i > 0; i--)
 		{
-			copy = number;
-			__shl_12(&number);
-			__shl_12(&number);
-			__add_12(&number, &copy);
-			__shl_12(&number);
+			times_ten(&number, &copy);
 			*p++ = number.bytes[11] + '0';
 			number.bytes[11] = 0;
 		}

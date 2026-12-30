@@ -3,6 +3,13 @@
 // @flags /O1 /Ob1
 #include "crt_math.h"
 
+// Stands in for the matherr that a program may have: returns 0, which means that it has done nothing about the error. Nothing calls it as
+// long as g_no_matherr is not 0.
+extern "C" int __cdecl _matherr(struct _exception *)
+{
+	return 0;
+}
+
 extern "C"
 {
 	// the control words for ceil and floor: no exceptions, 64 bits; ceil rounds up, floor down
@@ -21,7 +28,7 @@ __forceinline double round_to_whole(const double &x, unsigned int rounding_contr
 	{
 		switch (_sptype(x))
 		{
-		case _special_infinite:
+		case _special_plus_infinite:
 		case _special_minus_infinite:
 			_ctrlfp(control, k_x87_whole_word);
 			return x;
@@ -79,7 +86,7 @@ extern "C" double __cdecl _frnd(double x)
 }
 
 // Returns x with another exponent. Its fraction counts as 0.5 or more but less than 1, and the result is that times 2 to the power of
-// `exponent`, with the sign of x.
+// `exponent`, with the sign of x. It must be a normal number, so `exponent` must be from -1021 to 1024, which is not checked.
 // @retail 0x324a99
 extern "C" double __cdecl _set_exp(double x, int exponent)
 {
@@ -92,8 +99,8 @@ extern "C" double __cdecl _set_exp(double x, int exponent)
 // @retail 0x324ac3
 extern "C" int __cdecl _sptype(double x)
 {
-	if (IS_INFINITE(x))
-		return _special_infinite;
+	if (IS_PLUS_INFINITE(x))
+		return _special_plus_infinite;
 	if (IS_MINUS_INFINITE(x))
 		return _special_minus_infinite;
 	if ((TOP_WORD(x) & (k_double_exponent | k_double_quiet)) == (k_double_exponent | k_double_quiet))
@@ -152,7 +159,7 @@ extern "C" int __cdecl _fpclass(double x)
 	{
 		switch (_sptype(x))
 		{
-		case _special_infinite:
+		case _special_plus_infinite:
 			return _FPCLASS_PINF;
 		case _special_minus_infinite:
 			return _FPCLASS_NINF;
@@ -198,7 +205,7 @@ extern "C" int __cdecl _powhlp(double x, double y, double *result)
 {
 	int error = 0;
 	double magnitude = x < 0.0 ? -x : x;
-	if (IS_INFINITE(y))
+	if (IS_PLUS_INFINITE(y))
 	{
 		if (magnitude > 1.0)
 			*result = g_infinity;
@@ -222,7 +229,7 @@ extern "C" int __cdecl _powhlp(double x, double y, double *result)
 			error = 1;
 		}
 	}
-	else if (IS_INFINITE(x))
+	else if (IS_PLUS_INFINITE(x))
 	{
 		if (y > 0.0)
 			*result = g_infinity;

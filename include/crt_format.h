@@ -25,7 +25,8 @@ enum                              // flags of a conversion
 };
 
 // which part of the format string a character belongs to
-enum format_state { _in_text, _after_percent, _in_flags, _in_width, _after_dot, _in_precision, _in_size, _at_type, k_format_states };
+enum format_state { _in_text, _after_percent, _in_flags, _in_width, _after_dot, _in_precision, _in_size, _at_type };
+enum { k_format_states = 8 };
 
 enum
 {

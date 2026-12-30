@@ -1,4 +1,4 @@
-; asin, written by hand for the floating point unit. Begin with _asin. Its sister acos is in math_x87.cpp; the ways out are in
+; asin, written by hand for the floating point unit. Begin with _asin. Its sister acos is in math_acos.asm; the ways out are in
 ; math_exits.asm.
 
 	.686

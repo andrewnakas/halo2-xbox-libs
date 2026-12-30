@@ -2,8 +2,9 @@
 //
 // Words:
 //   the fraction       the digits of a floating point number in binary, 1.xxx..., without the exponent of 2 that belongs to it
-//   the long form      how a number is kept between text and double (s_long_double): 12 bytes, 80 bits of them the fraction. The number of
-//                      80 bits that the floating point unit works with (s_long_double_10) has 64; with the 16 more less is lost by rounding
+//   the long form      how a number is kept between text and double (s_long_double): 12 bytes, 80 bits of them the fraction. The
+//                      floating point unit works with numbers of 10 bytes (s_long_double_10), whose fraction has 64 bits; with the 16
+//                      more less is lost by rounding
 //   a denormal number  one so small that its exponent cannot be stored: the fraction begins with zeros, so that it has fewer digits
 //
 // Where the fraction is separate, in an array of three longs (text_to_float.cpp), the highest long is the first, and bits are counted
@@ -99,4 +100,14 @@ extern "C"
 
 	int __cdecl text_to_double(s_double_bits *, const char *);
 	int __cdecl text_to_float(unsigned long *, const char *);
+}
+
+// Multiplies a number in the long form by ten: (4 * x + x) * 2. `copy` is scratch.
+__forceinline void times_ten(u_long_double *number, u_long_double *copy)
+{
+	*copy = *number;
+	__shl_12(number);
+	__shl_12(number);
+	__add_12(number, copy);
+	__shl_12(number);
 }

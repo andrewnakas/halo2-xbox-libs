@@ -2,9 +2,9 @@
 ; math_x87.cpp. Begin with __ctrandisp1, which math_entries.asm jumps to: it opens the frame, calls the dispatcher (math_dispatch.asm),
 ; which jumps to the code for the class of the argument, and calls _math_finish, where errors are reported.
 ;
-; A label that nothing here jumps to or calls is an entry of a jump table; those tables lie among the data. The arguments are where
-; math_dispatch.asm says: in st and st(1), with their signs in cl and ch. Nothing in this program leads to the code for log and for a pow
-; of this kind: the program's pow has its own file, math_pow.asm.
+; A label that nothing here jumps to or calls is an entry of a jump table, or nothing uses it; those tables are in math_entries.asm. The
+; arguments are where math_dispatch.asm says: in st and st(1), with their signs in cl and ch. Nothing in this program leads to the code for
+; log and for a pow of this kind: the program's pow has its own file, math_pow.asm.
 
 	.686
 	.model flat
@@ -58,6 +58,16 @@ error_x_address	textequ <[ebp - 86h]>
 error_y	textequ <qword ptr [ebp - 7eh]>
 error_y_address	textequ <[ebp - 7eh]>
 error_result	textequ <qword ptr [ebp - 76h]>
+
+; For a power of zero: changes the sign of st if the exponent is an odd whole number (eax, see INTEGER_ODD) and the zero is negative (ch),
+; else goes to `done`.
+negative_if_odd macro done
+	cmp eax, INTEGER_ODD
+	jne done
+	or ch, ch
+	je done
+	fchs
+	endm
 
 _TEXT	segment para public 'CODE'
 ; Returns the hyperbolic sine of st, (e^x - e^-x) / 2. tanh and cosh are after it, and what sinh and cosh do for infinite numbers.
@@ -438,11 +448,11 @@ __fload	proc near
 	and ax, EXPONENT_WORD
 	cmp ax, EXPONENT_WORD
 	jne finite
-	or bx, 7fffh
+	or bx, 7fffh   ; the exponent of a number of 80 bits that is infinite or a NaN
 	mov [ebp - 2], bx
 	mov eax, [ebp + 0ch]
 	mov ebx, [ebp + 8]
-	shld eax, ebx, 0bh
+	shld eax, ebx, 0bh   ; the fraction begins so many bits lower in a double
 	mov [ebp - 6], eax
 	mov [ebp - 0ah], ebx
 	fld tbyte ptr [ebp - 0ah]
@@ -575,21 +585,13 @@ log_common:
 	or cl, cl
 	jne zero_to_negative
 	fldz
-	cmp eax, INTEGER_ODD
-	jne zero_done
-	or ch, ch
-	je zero_done
-	fchs
+	negative_if_odd zero_done
 zero_done:
 	ret
 zero_to_negative:
 	mov outcome, ERROR_DIVISION
 	fld _g_dispatch_infinity_80
-	cmp eax, INTEGER_ODD
-	jne zero_done
-	or ch, ch
-	je zero_done
-	fchs
+	negative_if_odd zero_done
 	jmp zero_done
 zero_of_two:
 	fstp st(0)
@@ -601,8 +603,9 @@ invalid_one:
 	jmp _math_invalid
 _log_of_infinity	endp
 
-; Returns 2 to the power of a number that is too large for the unit: infinity, negative if ch is not 0, or 0 if the power is below 0; 0 is
-; noted as an error. __ffexpm1 jumps here, and this returns to the caller of the function that has called __ffexpm1.
+; Returns 2 to the power of a number that is too far from 0 for the unit: infinity for one above 0, negative if ch is not 0, and 0 for one
+; below 0; 0 is noted as an error. __ffexpm1 jumps here; the pop takes its return address off, so this returns to the caller of the function
+; that has called __ffexpm1.
 ; @asm 0x37374c
 	public _exponent_too_large
 _exponent_too_large	proc near

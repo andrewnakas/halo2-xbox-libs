@@ -80,13 +80,14 @@ extern "C"
 	extern int g_stream_changes;
 
 	FILE *__cdecl _getstream();
-	FILE *__cdecl _openfile(const char *, const char *, int, FILE *);
+	FILE *__cdecl _openfile(const char *name, const char *mode, int sharing, FILE *stream);
 	int __cdecl _fclose_lk(FILE *);
 	int __cdecl _fcloseall();
 	void __cdecl lock_stream(FILE *);
 	void __cdecl unlock_stream(FILE *);
 	void __cdecl lock_stream_number(int, void *);
 	void __cdecl unlock_stream_number(int, void *);
+	enum { _flush_written = 0, _flush_all = 1 };            // for flush_streams
 	int __cdecl flush_streams(int which);
 	int __cdecl _flushall();
 
@@ -99,8 +100,8 @@ extern "C"
 	int __cdecl _flswbuf(int, FILE *);
 	int __cdecl _ungetc_lk(int, FILE *);
 	wchar_t __cdecl _putwc_lk(wchar_t, FILE *);
-	size_t __cdecl _fread_lk(void *, size_t, size_t, FILE *);
-	size_t __cdecl _fwrite_lk(const void *, size_t, size_t, FILE *);
+	size_t __cdecl _fread_lk(void *buffer, size_t size, size_t count, FILE *stream);
+	size_t __cdecl _fwrite_lk(const void *buffer, size_t size, size_t count, FILE *stream);
 	int __cdecl _fseek_lk(FILE *, long, int);
 	long __cdecl _ftell_lk(FILE *);
 

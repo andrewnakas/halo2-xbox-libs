@@ -1,4 +1,4 @@
-; Numbers that the hand-written mathematical functions share (src/libcmt/math_*.asm). crt_math.h has them for C++, and explains the words:
+; Numbers that the hand-written mathematical functions share (src/libcmt/math_*.asm). crt_math.h has most of them for C++, and explains the words:
 ; the unit, the control word and the status word, NaN, domain error.
 
 ; the control word of the unit
@@ -21,6 +21,7 @@ ERROR_INEXACT	equ 8   ; the result had to be rounded
 
 ; numbers of the functions
 OPERATION_SQRT	equ 5
+OPERATION_ACOS	equ 0dh
 OPERATION_ASIN	equ 0eh
 OPERATION_POW	equ 1dh
 

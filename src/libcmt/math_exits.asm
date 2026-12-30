@@ -32,10 +32,23 @@ error_result	textequ <qword ptr [ebp - 8]>
 saved_control	textequ <word ptr [ebp + 8]>   ; control word of the caller
 
 	include math_errors.inc
+SIZE_80_BITS	equ 0ah   ; bytes
+EXPONENT_80_BITS	equ 7fffh   ; of a number of 80 bits that is infinite or a NaN
+FRACTION_SHIFT	equ 0bh   ; the fraction of a double begins so many bits lower
+
+; Gets the exponent that the result in st has as a double, in eax: EXPONENT_BITS if it is too large, 0 if it is too small or 0.
+exponent_as_double macro
+	sub esp, 8
+	fst qword ptr [esp]
+	mov eax, [esp + 4]
+	add esp, 8
+	and eax, EXPONENT_BITS
+	endm
 
 _TEXT	segment para public 'CODE'
 ; Reports an error of a function with two arguments to __87except, and leaves the result of that in st. The second entry,
-; _math_report_error, is for a function with one argument. Restores the control word of the caller.
+; _math_report_error, is for a function with one argument. Restores the control word of the caller, if that is not CONTROL_USUAL: then it
+; stays as __87except has left it.
 ; @asm 0x327f30
 	public __startTwoArgErrorHandling
 __startTwoArgErrorHandling	proc near
@@ -138,17 +151,17 @@ __fload_withFB	proc near
 	ret
 not_finite:
 	mov eax, [edx + 4]
-	sub esp, 0ah
-	or eax, 7fff0000h
+	sub esp, SIZE_80_BITS
+	or eax, EXPONENT_80_BITS * 10000h
 	mov [esp + 6], eax
 	mov eax, [edx + 4]
 	mov ecx, [edx]
-	shld eax, ecx, 0bh
-	shl ecx, 0bh
+	shld eax, ecx, FRACTION_SHIFT
+	shl ecx, FRACTION_SHIFT
 	mov [esp + 4], eax
 	mov [esp], ecx
 	fld tbyte ptr [esp]
-	add esp, 0ah
+	add esp, SIZE_80_BITS
 	test eax, 0   ; sets the flags to equal
 	mov eax, [edx + 4]
 	ret
@@ -207,24 +220,17 @@ control_is_usual_2:
 __math_exit	endp
 
 ; Leaves a function after a test of the result: reports one that is too large for a double, and an inexact one if the caller has not masked
-; that. The second entry, _math_exit_test_range, also reports one that is too small; pow leaves by it. In a report of the first or
-; the third kind the exponent of the result is 1536 less or more, as IEEE 754 says, so that it fits.
+; that. The second entry, _math_exit_test_range, also reports one that is too small; pow leaves by it. In a report of a result that is
+; too large its exponent is 1536 less, and of one that is too small 1536 more, as IEEE 754 says, so that it fits into a double. If it still
+; does not, it becomes infinite or 0.
 ; @asm 0x328059
 	public __check_overflow_exit
 __check_overflow_exit	proc near
-	sub esp, 8
-	fst qword ptr [esp]
-	mov eax, [esp + 4]
-	add esp, 8
-	and eax, EXPONENT_BITS
+	exponent_as_double
 	jmp test_high_half
 	public _math_exit_test_range
 _math_exit_test_range::
-	sub esp, 8
-	fst qword ptr [esp]
-	mov eax, [esp + 4]
-	add esp, 8
-	and eax, EXPONENT_BITS
+	exponent_as_double
 	je underflow
 test_high_half:
 	cmp eax, EXPONENT_BITS

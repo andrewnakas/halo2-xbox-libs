@@ -32,6 +32,7 @@
 
 // @symbol _RtlUnwind@16 0x36d1dc
 // @symbol _notify_unwind@4 0x320cd1
+// @symbol __NLG_Notify 0x320cda
 
 struct _s_TryBlockMapEntry        // 0x14 bytes: a try block. In the table the inner ones are in front of the outer ones
 {
@@ -141,7 +142,7 @@ enum                              // what a debugger is told that a jump out of 
 enum { k_frame_offset = 12 };       // from an EHRegistrationNode to ebp of its function
 
 // Tells whether an exception comes from C++, in the form that this library knows. Records of a newer form have a higher number in
-// `magic`, and count as foreign here; __InternalCxxFrameHandler hands them on.
+// `magic`, and count as foreign here; __InternalCxxFrameHandler hands them on if they name a handler of their own.
 #define IS_CXX(record) ((record)->code == k_cxx_exception && (record)->count == k_cxx_arguments && (record)->magic == k_cxx_magic)
 
 extern "C"

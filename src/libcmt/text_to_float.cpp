@@ -20,7 +20,7 @@ enum number_state                 // what the text has shown so far
 	_after_e_zero,                 // zeros at the start of the exponent
 	_in_exponent,
 	_at_end,
-	_after_digits_sign             // a sign right after the digits: with `short_exponent` it starts an exponent, as in 15-3
+	_after_digits_sign             // a sign right after the digits: with `short_exponent`, which no caller here sets, it starts an exponent, as in 15-3
 };
 
 enum
@@ -28,8 +28,8 @@ enum
 	k_max_read_digits = 25,             // one more than are used
 	k_max_exponent = 5200,              // of ten: a number beyond it, with the digits after the point taken off, counts as infinite or 0.
 	                                    // A larger exponent in the text is read as 5201
-	k_number_underflow = 1,             // the results of __strgtold12. 0: none of these. A number that is within k_max_exponent, but not
-	                                    // within the long form, becomes infinite or 0 with this result, too
+	k_number_underflow = 1,             // the results of __strgtold12; 0: none of these. A number whose exponent is within k_max_exponent, but
+	                                    // which does not fit into the long form, becomes infinite or 0, and the result is still 0
 	k_number_overflow = 2,
 	k_no_number = 4,
 	k_sign_of_result = 0x80000000       // in a float, and in the high half of a double
@@ -65,7 +65,8 @@ __forceinline int after_digits(char c, const char *&p)
 // ---- reading
 
 // Reads a decimal number, spaces in front of it, into the long form, and sets *end to the first character after it. Returns 0, or what
-// is wrong: k_no_number (the number is 0 then), k_number_overflow (infinite) or k_number_underflow (0). If there is no number, *end is the
+// is wrong: k_no_number (the number is 0 then), or k_number_overflow (infinite) or k_number_underflow (0) for an exponent of ten beyond
+// k_max_exponent; _ld12cvt finds the numbers that are only too large or too small for a double or a float. If there is no number, *end is the
 // character that does not fit, or the start of the text after a sign or a point without a digit.
 //
 // The callers here pass 0 for the last four parameters. If the text has no exponent, `scale` is added to it; if it has no point, the last
@@ -359,7 +360,9 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 	{
 		if (digit_count > k_max_read_digits - 1)          // the last digit goes, and the one in front of it is rounded
 		{
-			if (digits[k_max_read_digits - 2] >= 5)       // as in the original the last digit that stays decides, not the one that is dropped: of more than 24 digits, the 24th can come out one too high
+			// as in the original the last digit that stays decides, not the one that is dropped: of more than 24 digits, the 24th can
+			// come out one too high
+			if (digits[k_max_read_digits - 2] >= 5)
 				digits[k_max_read_digits - 2]++;
 			digit_count = k_max_read_digits - 1;
 			digit--;
@@ -373,8 +376,8 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 				shift++;
 			}
 			__mtold12(digits, digit_count, (u_long_double *)&parsed);
-			// then the power of ten that it is multiplied by: the exponent, the digits after the point, those left out, and the caller's two
-			// numbers
+			// then the power of ten that it is multiplied by: the exponent, the digits after the point, those left out, and what the
+			// caller gives: `scale` if the text has no exponent, `decimals` if it has no point
 			if (exponent_sign < 0)
 				exponent = -exponent;
 			exponent += shift;

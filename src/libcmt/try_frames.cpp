@@ -3,7 +3,6 @@
 // @flags /O1
 #include "crt_eh.h"
 
-// @symbol __NLG_Notify 0x320cda
 // @symbol _handler_signature 0x320630
 // @symbol _abnormal_termination 0x320cae
 
@@ -25,7 +24,7 @@ extern "C"
 {
 	void __cdecl _global_unwind2(void *frame);
 	void __cdecl _local_unwind2(void *frame, int level);
-	void __cdecl _NLG_Notify();
+	void __cdecl _NLG_Notify();                             // unwind_notice.asm
 	int __cdecl _except_handler3();
 	int __cdecl _unwind_handler();
 	extern long g_unwind_notice[];     // for a debugger: signature, address, code (_notice_..), frame
@@ -331,33 +330,6 @@ extern "C" __declspec(naked) int __cdecl abnormal_termination()
 		mov eax, 1
 	finish:
 		ret
-	}
-}
-
-// Notes for a debugger where a jump out of a block goes. The address is in eax, the frame in ebp and the code (_notice_..) in ecx. The
-// code lies on the stack too and is taken off. There is a second entry, _NLG_Notify, for calls without a code in ecx. As in the
-// original _NLG_Notify does not note the code, which is on the stack, but the first argument of the function that the frame belongs
-// to, [ebp + 8]: a debugger would be told a wrong code.
-// @asm 0x320cd1
-extern "C" __declspec(naked) void __stdcall notify_unwind(long)
-{
-	__asm
-	{
-		push ebx
-		push ecx
-		mov ebx, offset g_unwind_notice
-		jmp store
-		push ebx                       // _NLG_Notify begins here
-		push ecx
-		mov ebx, offset g_unwind_notice
-		mov ecx, [ebp + 8]
-	store:
-		mov [ebx + 8], ecx
-		mov [ebx + 4], eax
-		mov [ebx + 12], ebp
-		pop ecx
-		pop ebx
-		ret 4
 	}
 }
 
