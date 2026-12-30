@@ -1,0 +1,16 @@
+# C in place of inline assembly
+
+The folders `instead` have C for each piece of assembly that stands inside of a C function of `src/`, or in a macro: this one what several libraries
+need, `native/<library>/instead` what only one does. Functions that are assembly as a whole mostly have a C version in [in_c](../../in_c).
+`native/build.py` copies a source, puts the pieces in their places and compiles the copy; `src/` itself stays as it is.
+
+A file has the name of its source: `native/xnet/instead/chip.cpp` for `src/xnet/chip.cpp`, and `include/xl.h` in either folder for `include/xl.h`.
+Lines that begin with `//==` say which piece the lines below them stand for:
+
+| Line | What the lines below replace |
+| --- | --- |
+| `//== try_lock` | the first piece of assembly in the function `try_lock` |
+| `//== try_lock, piece 2` | the second one there; `__asm` lines without other code between them are one piece |
+| `//== try_lock, all of it` | the whole body of the function, without its braces |
+| `//== #define k_executable_base` | the macro |
+| `//== in front` | nothing: they come before the first line of the source |

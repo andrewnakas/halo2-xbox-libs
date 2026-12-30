@@ -1,0 +1,93 @@
+// Read in front of every source of src/ when a compiler of today builds it (native/build.py): the words of Visual C++ that gcc and clang do not
+// know outside of Windows, and the types whose size the sources rely on.
+#pragma once
+
+// The headers of the system come first, because further down `long` gets another meaning. They declare some names that the sources have, too, in
+// another form or for another function. These get other names here.
+#define __NO_CTYPE 1              // isspace and the others shall be plain functions
+#define _GLIBCXX_INCLUDE_NEXT_C_HEADERS    // in C++, too, the plain headers of C: those of C++ do not go with -malign-double (build.py)
+#define select select_of_the_system
+#define strchr strchr_of_the_system
+#define towlower towlower_of_the_system
+#include <ctype.h>
+#include <errno.h>
+#include <float.h>
+#include <limits.h>
+#include <malloc.h>
+#include <math.h>
+#include <stdarg.h>
+#include <stddef.h>
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <wctype.h>
+#undef select
+#undef strchr
+#undef towlower
+
+// The calling conventions: functions that are built together and call each other all have the usual one.
+#define __cdecl
+#define __stdcall
+#define __fastcall
+#define __single_inheritance
+#define __forceinline inline __attribute__((always_inline))
+#define __declspec(what)
+
+#define _alloca __builtin_alloca
+
+// Some sources declare the functions for memory themselves, with 32 bits for a size, as the old compiler has it; so they get functions of that form
+// here. The memcpy of the original is its memmove, too, and some sources rely on that: they move a part of an array by a few places.
+#if !defined(k_long_as_it_is)
+#ifdef __cplusplus
+extern "C" {
+#endif
+static inline void *memmove_32(void *to, const void *from, unsigned int size) { return memmove(to, from, size); }
+static inline void *memset_32(void *to, int value, unsigned int size) { return memset(to, value, size); }
+static inline int memcmp_32(const void *a, const void *b, unsigned int size) { return memcmp(a, b, size); }
+static inline unsigned int strlen_32(const char *text) { return (unsigned int)strlen(text); }
+static inline void *malloc_32(unsigned int size) { return malloc(size); }
+static inline void *calloc_32(unsigned int count, unsigned int size) { return calloc(count, size); }
+#ifdef __cplusplus
+}
+#endif
+#define memcpy memmove_32
+#define memmove memmove_32
+#define memset memset_32
+#define memcmp memcmp_32
+#define strlen strlen_32
+#define malloc malloc_32
+#define calloc calloc_32
+#endif
+
+// The block behind __try catches what the processor reports, such as an access to an address that is not there. That is a matter of the system:
+// here nothing is caught, and the block behind __except never runs. The one behind __finally always does.
+#undef __try
+#undef __except
+#undef __finally
+#define __try if (1)
+#define __except(filter) else
+#define __finally
+
+// The sources take `long` for 32 bits, as the old compiler does. Where it has 64, on Linux with addresses of 64 bits, it becomes `int`; none of them
+// has a `long long` or a `long double`. __int64 is a word of clang itself (-fms-extensions).
+#if __SIZEOF_LONG__ == 8 && !defined(k_long_as_it_is)
+#define long int
+#endif
+#ifndef __clang__
+#define __int64 long long
+#endif
+
+// The old compiler makes one instruction of each of these four.
+#define _lrotl rotate_left        // clang knows these two names itself, with a `long` of another size
+#define _rotr rotate_right
+#ifdef __cplusplus
+extern "C" {
+#endif
+static inline unsigned long rotate_left(unsigned long number, int bits) { return number << (bits & 31) | number >> (-bits & 31); }
+static inline unsigned int rotate_right(unsigned int number, int bits) { return number >> (bits & 31) | number << (-bits & 31); }
+static inline unsigned long _byteswap_ulong(unsigned long number) { return __builtin_bswap32(number); }
+static inline unsigned short _byteswap_ushort(unsigned short number) { return __builtin_bswap16(number); }
+#ifdef __cplusplus
+}
+#endif
