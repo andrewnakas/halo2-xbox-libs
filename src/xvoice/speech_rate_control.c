@@ -740,7 +740,8 @@ HRESULT rate_control_plan_superframe(s_wmav_encoder *encoder, int superframe)
 		low = (int)(most_saved_bits * 0.5f + one_packet);
 		// Without the bits that go out with the packets of the lookahead
 		if (input_count > (dword)encoder->packet_samples)
-			bits -= (int)((dword)(encoder->superframes[encoder->planned_superframes].input_position - encoder->packet_samples) * control->bits_per_sample);
+			bits -= (int)(int64)((dword)(encoder->superframes[encoder->planned_superframes].input_position - encoder->packet_samples)
+				* control->bits_per_sample);
 		if (bits < low)
 			rate_control_adjust_levels(encoder, control->levels, superframe, encoder->planned_superframes, bits, low, high);
 		else if (bits > high)

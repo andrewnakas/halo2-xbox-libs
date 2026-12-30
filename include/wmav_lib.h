@@ -578,11 +578,18 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	                                    //         such modes, and their order is 10
 	float eighth_quantized_filter[15];  // 0x13fc
 	word unknown_1438;                  // nothing uses it
-	word part_pitches_from_1[1];        // 0x143a  part_pitches counted from 1; nothing uses [0]
 	union
 	{
-		word part_pitch;                // 0x143c  of the first part
-		word part_pitches[k_most_frame_parts]; // pitch of each part
+		word part_pitches_from_1[1 + k_most_frame_parts]; // 0x143a  pitch of each part, counted from 1; nothing uses [0]
+		struct
+		{
+			word unknown_143a;
+			union
+			{
+				word part_pitch;        // 0x143c  of the first part
+				word part_pitches[k_most_frame_parts]; // the same, counted from 0
+			};
+		};
 	};
 	word half_pitches[2];               // 0x144c  pitch lag of each half
 	short post_filter_class;            // 0x1450  s_wmav_speech_mode::type of the mode, a k_class_..., for the post filter

@@ -699,9 +699,9 @@ chosen:
 }
 
 // Two steps of encoder_analyze_parts for part i. Linear prediction with a window that begins at `start`: the filter, how much it leaves of
-// the energy, and the line spectral frequencies. The function ends if that fails.
+// the energy, and the line spectral frequencies. `start` can be below 0, in front of the new input. The function ends if the prediction fails.
 #define PREDICT_PART(start) \
-	autocorrelate_windowed(encoder->filtered + (start), correlation, encoder->filter_order + 1, \
+	autocorrelate_windowed(encoder->filtered + (int)(start), correlation, encoder->filter_order + 1, \
 		encoder->window_size, encoder->lag_window, encoder->window); \
 	levinson_durbin(correlation, encoder->part_analyses[i].filter, encoder->part_analyses[i].reflections, encoder->last_filter, encoder->filter_order); \
 	FIND_RESIDUAL_SHARE(encoder->part_analyses[i].residual_share, encoder->part_analyses[i].reflections, k) \
