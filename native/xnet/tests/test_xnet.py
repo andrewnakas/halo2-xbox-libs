@@ -221,8 +221,9 @@ def datagrams(t):
     """The two consoles find each other by ARP, and datagrams go both ways."""
     t.two()
     t.run(60)
-    t.expect('b', "'to myself' from port 5000", 'so many come as they were sent: 32', "'one' from port 5000", "'two' from port 5000", 'the largest one: 1364', '1364 bytes come back, equal: 1',
-             'one byte more: -1, error 10040', 'an empty one: 0', 'it comes back: 0', 'nothing received, error 10060')
+    t.expect('b', "'to myself' from port 5000", 'so many come as they were sent: 32', "'one' from port 5000", "'two' from port 5000",
+             'the largest one: 1364', '1364 bytes come back, equal: 1', 'one byte more: -1, error 10040', 'an empty one: 0', 'it comes back: 0',
+             'nothing received, error 10060')
 
 
 @run
@@ -647,8 +648,8 @@ for each in ('address', 'datagrams', 'router', 'long_stream', 'secure', 'secure_
 
 
 TESTS = Consoles('xnet', RUNS)
-# source file, a text in it, what stands there instead, and what that does. The last five only are faults where an address has 64 bits: they are built
-# for that processor. Some of them go through `size_t`, or the compiler would refuse them
+# source file, a text in it, what stands there instead, and what that does. Those with a processor behind them only are faults where an address has
+# 64 bits: they are built for it. Some of them go through `size_t`, or the compiler would refuse them
 FAULTS = [
     ('channel_packets.cpp', 'channel->received_bits |= 1 << distance;', 'channel->received_bits |= 1;',
      'a packet of a channel that comes twice counts twice'),

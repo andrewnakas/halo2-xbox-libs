@@ -29,7 +29,6 @@ void *resize(void *heap, void *piece, long size, long change, long *actual, bool
 bool new_pieces(void *heap, long *got, void **pieces, long count, long size, long *actual, bool zero)
 	__asm__("_ZN11c_front_end12multiple_newEP" L "PPv" L L "S0_b");
 bool delete_pieces(void *heap, long count, void **pieces, long size) __asm__("_ZN11c_front_end15multiple_deleteE" L "PPv" L);
-bool length_of(void *heap, void *piece, long *size) __asm__("_ZN11c_front_end19get_allocation_sizeEPvP" L);
 bool contains(void *heap, void *piece) __asm__("_ZN11c_front_end8containsEPv");
 bool next_piece(void *heap, bool *allocated, void **piece, long *size) __asm__("_ZN11c_front_end15next_allocationEPbPPvP" L);
 bool trim(void *heap, long kept) __asm__("_ZN11c_front_end4trimE" L);

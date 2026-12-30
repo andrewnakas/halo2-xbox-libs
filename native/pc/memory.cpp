@@ -2,7 +2,7 @@
 // and the search for pages in one piece are in native/console/memory.cpp.
 //
 // All ranges lie in one region of addresses, and each new one at the lowest place that is free, as on the console. The console has 64 MB of memory, and here
-// a program gets no more either: so what it does without memory can be seen on a PC, too. g_most_pages changes that.
+// a program gets no more either: so what it does without memory can be seen on a PC, too. g_most_pages changes that for the ranges, up to k_region_size.
 #include "parts.h"
 #include "win32_values.h"
 
@@ -29,6 +29,8 @@ dword pages_left()
 	const dword taken = g_used_pages + kernel_count_pages() + bytes / PAGE_SIZE;
 	return taken < g_most_pages ? g_most_pages - taken : 0;
 }
+
+bool pages_are_left(dword count) { return count <= pages_left(); }
 
 s_stretch memory_of_ranges()
 {
@@ -58,16 +60,19 @@ static s_range *range_of(const void *address)
 static dword page_of(const s_range *range, const void *address) { return (dword)((const byte *)address - range->begin) / PAGE_SIZE; }
 static dword rounded_up(dword size, dword multiple) { return (size + multiple - 1) / multiple * multiple; }
 
-// Makes a range at the lowest free place. Returns 0 if there is none.
-static s_range *reserve(dword size, dword protection)
+// Makes a range of whole pages at the lowest free place. Returns 0 if there is none.
+static s_range *reserve(SIZE_T wanted, dword protection)
 {
+	if (wanted > k_region_size)
+		return 0;
+	const dword size = rounded_up((dword)wanted, PAGE_SIZE);
 	if (g_region == 0)
 		g_region = (byte *)system_memory_reserve(k_region_size);
 	dword place = 0;                                    // in the region
 	LIST_ENTRY *next = g_ranges.Flink;
 	for (; next != &g_ranges && (dword)(range_at(next)->begin - g_region) - place < size; next = next->Flink)
 		place = rounded_up((dword)(range_at(next)->begin - g_region) + range_at(next)->size, k_range_unit);
-	if (g_region == 0 || size == 0 || size > k_region_size - place)
+	if (g_region == 0 || size > k_region_size - place)
 		return 0;
 	s_range *range = (s_range *)calloc(1, sizeof(s_range) + size / PAGE_SIZE);
 	range->begin = g_region + place;
@@ -84,7 +89,7 @@ static bool use_pages(s_range *range, dword first, dword end)
 	dword wanted = 0;
 	for (dword page = first; page < end; page++)
 		wanted += !range->used[page];
-	if (wanted > pages_left())
+	if (!pages_are_left(wanted))
 		return false;
 	for (dword page = first; page < end; page++)
 	{
@@ -127,7 +132,7 @@ extern "C"
 		if (*size == 0 || !(kind & (MEM_COMMIT | MEM_RESERVE)))
 			return STATUS_INVALID_PARAMETER;
 		const bool is_new = kind & MEM_RESERVE || *address == 0;
-		s_range *range = is_new ? reserve(rounded_up(*size, PAGE_SIZE), protection) : range_of(*address);
+		s_range *range = is_new ? reserve(*size, protection) : range_of(*address);
 		if (range == 0)
 			return is_new ? STATUS_NO_MEMORY : STATUS_CONFLICTING_ADDRESSES;
 		const dword begin = is_new ? 0 : (dword)((byte *)*address - range->begin);        // in the range
@@ -191,9 +196,11 @@ extern "C"
 
 	// ---- memory for the chips, and for the system
 
+	// Both give pages side by side, or 0 if there are not so many, as MmAllocateContiguousMemoryEx does (native/console/memory.cpp).
 	PVOID NTAPI MmAllocateContiguousMemory(SIZE_T size) { return MmAllocateContiguousMemoryEx(size, 0, 0xffffffff, 0, PAGE_READWRITE); }
 	PVOID NTAPI MmAllocateSystemMemory(SIZE_T size, ULONG) { return MmAllocateContiguousMemory(size); }
 
+	// Returns how many pages are free again.
 	ULONG NTAPI MmFreeSystemMemory(PVOID memory, SIZE_T size)
 	{
 		MmFreeContiguousMemory(memory);
@@ -207,6 +214,7 @@ extern "C"
 	// Only one page has to outlive a restart, and launch_data_keep sees to that.
 	VOID NTAPI MmPersistContiguousMemory(PVOID, SIZE_T, BOOLEAN) {}
 
+	// Tells how much memory there is, and how much of it is in use.
 	NTSTATUS NTAPI MmQueryStatistics(PMM_STATISTICS statistics)
 	{
 		dword reserved = 0;
@@ -220,7 +228,7 @@ extern "C"
 		return STATUS_SUCCESS;
 	}
 
-	// How many bytes from the address on are filled with this number.
+	// Returns how many bytes from the address on are filled with this number, which has 32 bits.
 	SIZE_T NTAPI RtlCompareMemoryUlong(PVOID memory, SIZE_T size, ULONG pattern)
 	{
 		dword i = 0;

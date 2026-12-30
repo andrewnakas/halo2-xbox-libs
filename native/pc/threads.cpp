@@ -15,6 +15,7 @@ enum
 {
 	k_least_stack = 0x100000,     // bytes. The functions of the PC need more than the 64 KB that a program of the console has
 	k_first_number = 0x10,        // of threads, for GetCurrentThreadId
+	k_least_important = -129,     // below any priority, which is a number of 8 bits
 };
 const NTSTATUS k_goes_on_waiting = -1;                  // no status of the kernel
 
@@ -28,6 +29,7 @@ struct s_thread
 	PKSYSTEM_ROUTINE routine;     // it begins with routine(start, context), or if that is 0 with start(context)
 	PKSTART_ROUTINE start;
 	PVOID context;
+	bool lets_others_go;          // all others that can go on have the turn before it, this once
 	// while it waits
 	bool waits, waits_for_all;
 	DISPATCHER_HEADER *objects[k_most_waited_for];
@@ -100,6 +102,8 @@ static void end_wait(s_thread *thread)
 			take(thread->objects[i], thread);
 }
 
+static long importance_of(const s_thread *thread) { return thread->lets_others_go ? k_least_important : thread->record.Tcb.BasePriority; }
+
 // The most important thread that can go on, or 0 if none can. `except` does not count.
 static s_thread *next_thread(const s_thread *except = 0)
 {
@@ -107,9 +111,8 @@ static s_thread *next_thread(const s_thread *except = 0)
 	for (LIST_ENTRY *entry = g_turns.Flink; entry != &g_turns; entry = entry->Flink)
 	{
 		s_thread *thread = thread_at(entry);
-		const KTHREAD *record = &thread->record.Tcb;
-		if (thread != except && record->SuspendCount == 0 && (!thread->waits || outcome(thread) != k_goes_on_waiting)
-			&& (best == 0 || record->BasePriority > best->record.Tcb.BasePriority))
+		if (thread != except && thread->record.Tcb.SuspendCount == 0 && (!thread->waits || outcome(thread) != k_goes_on_waiting)
+			&& (best == 0 || importance_of(thread) > importance_of(best)))
 			best = thread;
 	}
 	return best;
@@ -176,7 +179,7 @@ static void give_turn()
 void more_important_first()
 {
 	const s_thread *next = g_interrupt_level == PASSIVE_LEVEL && !g_does_due_work ? next_thread(g_thread) : 0;
-	if (next == 0 || next->record.Tcb.BasePriority <= g_thread->record.Tcb.BasePriority)
+	if (next == 0 || importance_of(next) <= importance_of(g_thread))
 		return;
 	// the running thread has not waited: so it goes on before all others that are as important
 	RemoveEntryList(&g_thread->turns)
@@ -190,11 +193,10 @@ extern "C" NTSTATUS NTAPI NtYieldExecution()
 	do_due_work();
 	if (next_thread(g_thread) == 0)
 		return STATUS_NO_YIELD_PERFORMED;
-	const SCHAR priority = g_thread->record.Tcb.BasePriority;
-	g_thread->record.Tcb.BasePriority = -128;           // less important than all others, this once
+	g_thread->lets_others_go = true;
 	go_to_the_end(g_thread);
 	give_turn();
-	g_thread->record.Tcb.BasePriority = priority;
+	g_thread->lets_others_go = false;
 	return STATUS_SUCCESS;
 }
 
@@ -247,6 +249,7 @@ extern "C" LONG NTAPI KeSetEvent(PRKEVENT event, KPRIORITY, BOOLEAN)
 
 // ---- critical sections: locks that a thread may take several times. Who has to wait for one waits for the event in it
 
+// Makes a lock that nobody has.
 extern "C" VOID NTAPI RtlInitializeCriticalSection(PRTL_CRITICAL_SECTION section)
 {
 	memset(section, 0, sizeof(*section));
@@ -256,6 +259,7 @@ extern "C" VOID NTAPI RtlInitializeCriticalSection(PRTL_CRITICAL_SECTION section
 	section->LockCount = -1;
 }
 
+// Takes the lock. Waits as long as another thread has it.
 extern "C" VOID NTAPI RtlEnterCriticalSection(PRTL_CRITICAL_SECTION section)
 {
 	section->LockCount++;                               // threads that have it or want it, less one, and how often the owner has it more than once
@@ -268,6 +272,7 @@ extern "C" VOID NTAPI RtlEnterCriticalSection(PRTL_CRITICAL_SECTION section)
 	section->RecursionCount++;
 }
 
+// Gives the lock back, once. After the last time one of those that wait for it goes on.
 extern "C" VOID NTAPI RtlLeaveCriticalSection(PRTL_CRITICAL_SECTION section)
 {
 	section->LockCount--;
@@ -333,7 +338,7 @@ void threads_start()
 extern "C" NTSTATUS NTAPI PsCreateSystemThreadEx(PHANDLE handle, SIZE_T, SIZE_T stack_size, SIZE_T storage_size, PHANDLE number, PKSTART_ROUTINE start,
 	PVOID context, BOOLEAN suspended, BOOLEAN, PKSYSTEM_ROUTINE routine)
 {
-	if (pages_left() < stack_size / PAGE_SIZE + 1)
+	if (pages_left() < stack_size / PAGE_SIZE + 1)      // the stack is the PC's, but without room for it there is no thread on the console
 		return STATUS_NO_MEMORY;
 	s_thread *thread = make_record(storage_size);
 	thread->routine = routine;

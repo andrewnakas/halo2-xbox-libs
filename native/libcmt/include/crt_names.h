@@ -23,8 +23,6 @@
 #define fread crt_fread
 #define fwrite crt_fwrite
 #define fgets crt_fgets
-#define fputs crt_fputs
-#define ungetc crt_ungetc
 #define tolower crt_tolower
 #define toupper crt_toupper
 #define towlower crt_towlower

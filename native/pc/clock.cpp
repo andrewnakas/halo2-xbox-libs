@@ -40,10 +40,10 @@ void do_due_work()
 
 void do_due_work_now_and_then()
 {
-	static dword g_last;
-	if (KeTickCount == g_last)
+	static dword last_tick;
+	if (KeTickCount == last_tick)
 		return;
-	g_last = KeTickCount;
+	last_tick = KeTickCount;
 	do_due_work();
 }
 

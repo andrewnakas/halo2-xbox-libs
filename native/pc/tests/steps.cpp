@@ -52,10 +52,10 @@ extern "C"
 extern "C" BOOL __stdcall XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size);       // src/xapilib/disk.cpp
 static const s_function k_functions[] = { FUNCTION(rest_for), FUNCTION(write_memory), FUNCTION(set_memory_left), FUNCTION(KeQuerySystemTime),
 	FUNCTION(NtSetSystemTime), FUNCTION(ExSaveNonVolatileSetting), FUNCTION(IoCreateSymbolicLink), FUNCTION(IoDeleteSymbolicLink),
-	FUNCTION(NtOpenSymbolicLinkObject), FUNCTION(NtQuerySymbolicLinkObject), FUNCTION(NtClose), FUNCTION(XeLoadSection),
-	FUNCTION(NtSetInformationFile), FUNCTION(RtlInitializeCriticalSection), FUNCTION(RtlEnterCriticalSection), FUNCTION(RtlLeaveCriticalSection),
-	FUNCTION(HalRegisterShutdownNotification), FUNCTION(HalReturnToFirmware), FUNCTION(XapiFormatFATVolumeEx), FUNCTION(KeInitializeTimerEx),
-	FUNCTION(KeSetTimerEx), FUNCTION(KeWaitForSingleObject), FUNCTION(KeCancelTimer) };
+	FUNCTION(NtOpenSymbolicLinkObject), FUNCTION(NtQuerySymbolicLinkObject), FUNCTION(NtOpenFile), FUNCTION(NtDeviceIoControlFile),
+	FUNCTION(NtClose), FUNCTION(XeLoadSection), FUNCTION(NtSetInformationFile), FUNCTION(RtlInitializeCriticalSection),
+	FUNCTION(RtlEnterCriticalSection), FUNCTION(RtlLeaveCriticalSection), FUNCTION(HalRegisterShutdownNotification), FUNCTION(HalReturnToFirmware),
+	FUNCTION(XapiFormatFATVolumeEx), FUNCTION(KeInitializeTimerEx), FUNCTION(KeSetTimerEx), FUNCTION(KeWaitForSingleObject), FUNCTION(KeCancelTimer) };
 KNOWN_FUNCTIONS(k_functions)
 
 // ---- the devices: only memory for the chips, at the address that it has on the console
@@ -63,7 +63,8 @@ KNOWN_FUNCTIONS(k_functions)
 void devices_start()
 {
 	const dword k_pool = 0x1000000;
-	const s_console_memory memory = { (byte *)k_physical_address, k_physical_size - k_pool, (byte *)k_physical_address + k_physical_size - k_pool, k_pool };
+	byte *const all = (byte *)k_physical_address;
+	const s_console_memory memory = { all, k_physical_size - k_pool, all + k_physical_size - k_pool, k_pool, pages_are_left };
 	memory_start(&memory);
 }
 

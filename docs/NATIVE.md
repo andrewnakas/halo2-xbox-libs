@@ -12,7 +12,7 @@ each beside the original on the same input. Those that need more than memory and
 A third kernel is no test: with it a program of your own runs on the files, threads, memory and clock of your PC, see [NATIVE_PC.md](NATIVE_PC.md).
 
 Who wants to use one of the libraries elsewhere begins here: this page says what to type, what your program has to give, what was compared, and what does
-not work.
+not work. Who looks for a certain file finds the way to it [further down](#what-is-where-in-native).
 
 | Library | What it does | What it takes to run it | Functions that run | On |
 | --- | --- | --- | --- | --- |
@@ -117,6 +117,22 @@ The last two say at the end what they have found. The address sanitizer gives a 
 the line. It sees variables and the stack, and not whether a library stays inside of a block that the console has given it: for that the consoles have
 [guards](../native/console/memory.cpp) of their own.
 
+## What is where in native/
+
+| You look for | Go to |
+| --- | --- |
+| how a library is built | its row in `LIBRARIES` of [build.py](../native/build.py); `class Library` in front of them says what each word of a row means |
+| how a library is compared | `test_<library>.py` in `native/<library>/tests`. [run_tests.py](../native/run_tests.py) runs it, and what several tests need is in [native/tests](../native/tests/beside.py) |
+| a program that calls a library as a game does | `native/<library>/program.c`, or the folder `programs` there |
+| what a port has to write | `native/<library>/console` for one library. The functions of the kernel stand in a list in [kernel.cpp](../native/system/console/kernel.cpp) of `native/system` |
+| the console on which whole programs run | [native/console](../native/console/kernel.h) |
+| the console that compares each step | [native/system](../native/system/console/console.h), and the side of the test in [runs.py](../native/system/tests/runs.py) there |
+| the kernel on the PC's own files, threads and clock | [native/pc](../native/pc/parts.h) |
+| what stands for assembly, and for a header of the console | [native/instead](../native/instead/README.md), [native/include](../native/include), and the folders with these names in `native/<library>` |
+| how a library comes to 64 bits | [NATIVE_64_BITS.md](NATIVE_64_BITS.md): [addresses.py](../native/addresses.py) lists the places in its sources, and [layouts.py](../native/layouts.py) asks the compiler where the members of a record lie |
+
+Where a row leads to a header, its first lines say what each of the files beside it is for.
+
 ## How it is built
 
 The sources stay as they are. `native/build.py` copies a library to `build/native/sources`, puts C in place of the assembly, and compiles the copy.
@@ -139,8 +155,8 @@ The sources stay as they are. `native/build.py` copies a library to `build/nativ
 
 A file whose name ends in `_on_linux` or `_on_windows` is only built for that system.
 
-What the tests have in common is in [native/tests](../native/tests). In both consoles the threads take turns, and the clock only goes on when it is told to, so
-that each run is the same again.
+What the tests have in common is in [native/tests](../native/tests). In both made-up consoles the threads take turns, and the clock only goes on when it is
+told to, so that each run is the same again.
 
 If you build a library in your own way, take these options along. Without them the code is wrong, not only slower:
 

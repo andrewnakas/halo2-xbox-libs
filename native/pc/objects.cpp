@@ -107,6 +107,7 @@ extern "C"
 		return STATUS_SUCCESS;
 	}
 
+	// Gives such a hold back.
 	VOID FASTCALL ObfDereferenceObject(PVOID object) { object_release(object); }
 
 	// Gives a handle back. What it stood for ends if nobody else holds it.
@@ -177,6 +178,17 @@ void mutexes_abandon(s_thread *owner)
 		mutex->abandoned = true;
 		mutex->header.SignalState = 1;
 	}
+}
+
+// Whether this is a mutex whose owner has ended without giving it back. That is told only once.
+static bool is_told_as_abandoned(void *object)
+{
+	s_mutex *mutex = (s_mutex *)object;
+
+	if (head_of(object)->kind != _kind_mutex || !mutex->abandoned)
+		return false;
+	mutex->abandoned = false;
+	return true;
 }
 
 extern "C"
@@ -256,8 +268,8 @@ extern "C"
 
 	// ---- waiting for what a handle stands for
 
-	// Waits for one of several objects, or for all. Returns which one it was, counted from 0; that and STATUS_ABANDONED_WAIT_0 if it was a mutex whose owner has
-	// ended; or STATUS_TIMEOUT when the time is over.
+	// Waits for one of several objects, or for all. Returns which one it was, counted from 0, and 0 for all; that and STATUS_ABANDONED_WAIT_0 if it was a mutex
+	// whose owner has ended, or if one of all was; or STATUS_TIMEOUT when the time is over.
 	NTSTATUS NTAPI NtWaitForMultipleObjectsEx(ULONG count, const HANDLE handles[], WAIT_TYPE type, KPROCESSOR_MODE, BOOLEAN, PLARGE_INTEGER limit)
 	{
 		void *objects[k_most_waited_for];
@@ -274,16 +286,16 @@ extern "C"
 		for (dword i = 0; i < count; i++)
 			object_hold(objects[i]);                    // somebody may close the handle meanwhile
 		NTSTATUS status = wait_for(count, objects, type == WaitAll, limit);
-		if ((dword)status < count && head_of(objects[status])->kind == _kind_mutex && ((s_mutex *)objects[status])->abandoned)
-		{
-			((s_mutex *)objects[status])->abandoned = false;
-			status += STATUS_ABANDONED_WAIT_0;
-		}
+		const dword first = status, end = type == WaitAll ? count : first + 1;
+		bool is_abandoned = false;
+		for (dword i = first; first < count && i < end; i++)
+			is_abandoned |= is_told_as_abandoned(objects[i]);
 		for (dword i = 0; i < count; i++)
 			object_release(objects[i]);
-		return status;
+		return is_abandoned ? status + (NTSTATUS)STATUS_ABANDONED_WAIT_0 : status;
 	}
 
+	// Both wait for one object, as the function above does.
 	NTSTATUS NTAPI NtWaitForSingleObjectEx(HANDLE handle, KPROCESSOR_MODE mode, BOOLEAN alertable, PLARGE_INTEGER limit)
 	{
 		return NtWaitForMultipleObjectsEx(1, &handle, WaitAny, mode, alertable, limit);

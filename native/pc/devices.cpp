@@ -15,7 +15,8 @@ static byte g_memory[k_memory_size] __attribute__((aligned(PAGE_SIZE)));
 
 void devices_start()
 {
-	const s_console_memory memory = { g_memory, k_memory_size - k_pool_size, g_memory + k_memory_size - k_pool_size, k_pool_size };
+	const s_console_memory memory = { g_memory, k_memory_size - k_pool_size, g_memory + k_memory_size - k_pool_size, k_pool_size,
+		pages_are_left };
 	const word k_first_port = 47000;                    // of the PC. Console 1 has the next one, console 2 the one after that
 
 	memory_start(&memory);
@@ -45,11 +46,13 @@ dword physical_address(const void *address)
 bool cable_is_in() { return g_console_number != 0; }
 void frame_goes_out(const void *data, dword size) { system_cable_send(data, size); }
 
+// Tells whether the cable is connected, how fast it is, and that both ends can send at the same time. 0 = it is not connected.
 extern "C" DWORD NTAPI PhyGetLinkState(BOOLEAN)
 {
 	return cable_is_in() ? XNET_ETHERNET_LINK_ACTIVE | XNET_ETHERNET_LINK_100MBPS | XNET_ETHERNET_LINK_FULL_DUPLEX : 0;
 }
 
+// Has the chip find out how fast the cable is. Here that is known.
 extern "C" NTSTATUS NTAPI PhyInitialize(BOOLEAN, PVOID) { return STATUS_SUCCESS; }
 
 // ---- what the kernel asks of the devices

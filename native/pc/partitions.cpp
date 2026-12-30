@@ -22,6 +22,12 @@ static bool read_head(const s_place *place, s_volume_head *head)
 	return moved == sizeof(*head) && memcmp(head->magic, "FATX", sizeof(head->magic)) == 0;
 }
 
+// The number of a partition on the disk, of which 0 is the whole disk, or -1 for the disc.
+static long number_of(const s_place *place)
+{
+	return place->is_disc ? -1 : place->console_path[strlen(place->console_path) - 1] - '0';
+}
+
 extern "C"
 {
 	// Tells how many clusters a partition has and how many are free: the room of the PC's disk, in clusters of the console.
@@ -54,15 +60,15 @@ extern "C"
 
 		if (place == 0 || !place->is_partition)
 			return STATUS_INVALID_HANDLE;
-		const int64 bytes = strstr(place->path, "partition0") != 0 ? (int64)8 << 30 : 750 << 20;
+		const int64 bytes = number_of(place) == 0 ? (int64)8 << 30 : 750 << 20;
+		const DISK_GEOMETRY geometry = { { { (dword)(bytes / k_sector / k_sectors / k_heads), 0 } }, k_fixed_disk, k_heads, k_sectors, k_sector };
+		PARTITION_INFORMATION partition = {};
+		partition.PartitionLength.QuadPart = bytes;
 		memset(answer, 0, size);
 		if (code == IOCTL_DISK_GET_DRIVE_GEOMETRY)
-		{
-			DISK_GEOMETRY geometry = { { { (dword)(bytes / k_sector / k_sectors / k_heads), 0 } }, k_fixed_disk, k_heads, k_sectors, k_sector };
 			memcpy(answer, &geometry, MIN(size, sizeof(geometry)));
-		}
 		else if (code == IOCTL_DISK_GET_PARTITION_INFO)
-			((PPARTITION_INFORMATION)answer)->PartitionLength.QuadPart = bytes;
+			memcpy(answer, &partition, MIN(size, sizeof(partition)));
 		else
 			return STATUS_INVALID_DEVICE_REQUEST;
 		return finish_call(io, STATUS_SUCCESS, size);
@@ -101,8 +107,7 @@ extern "C" NTSTATUS NTAPI NtFsControlFile(HANDLE handle, HANDLE, PIO_APC_ROUTINE
 
 	if (place == 0 || !place->is_partition || !partition_folder(place->console_path, folder))
 		return STATUS_INVALID_HANDLE;
-	const char number = folder[strlen(folder) - 1];
-	if (number >= '3' && number <= '5' && read_head(place, &head))
+	if (number_of(place) >= 3 && number_of(place) <= 5 && read_head(place, &head))
 		system_folder_list(folder, delete_all, folder);
 	return finish_call(io, STATUS_SUCCESS, 0);
 }

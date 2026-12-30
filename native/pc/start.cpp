@@ -41,6 +41,7 @@ s_left what_is_left()
 
 static LIST_ENTRY g_shutdown = { &g_shutdown, &g_shutdown };         // who wants to be told before the console restarts
 
+// Somebody wants to be told, or, without `add`, no longer.
 extern "C" VOID NTAPI HalRegisterShutdownNotification(PHAL_SHUTDOWN_REGISTRATION registration, BOOLEAN add)
 {
 	LIST_ENTRY *entry = &registration->ListEntry;
@@ -77,4 +78,5 @@ extern "C" VOID NTAPI HalReturnToFirmware(FIRMWARE_REENTRY)
 	program_ends(k_exit_restarts);
 }
 
+// A library cannot go on: ends the program.
 extern "C" VOID NTAPI KeBugCheck(ULONG code) { stop_with("the program cannot go on (KeBugCheck)", code); }

@@ -33,6 +33,7 @@ extern "C"
 
 	// ---- for a debugger
 
+	// Both write a line of the log. OutputDebugStringA of the base library calls the first one: native/xapilib/instead/errors.cpp.
 	void debugger_prints(const ANSI_STRING *text) { kernel_log("for the debugger: %.*s", (int)text->Length, text->Buffer); }
 
 	ULONG CDECL DbgPrint(const char *format, ...)

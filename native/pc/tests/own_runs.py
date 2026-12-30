@@ -3,15 +3,15 @@ beside nothing: what has to come out stands in each run."""
 import os
 import struct
 
-from base_console import (ACCESS_DENIED, BaseConsole, CREATE_ALWAYS, CREATE_NEW, FOREVER, INVALID, NORMAL, OPEN_EXISTING, OVERLAPPED, READ, WRITE, begin,
-                          last_error, open_file, read, wide, write)  # native/xapilib/tests
+from base_console import (ACCESS_DENIED, BaseConsole, CREATE_ALWAYS, CREATE_NEW, FOREVER, HIDDEN, INVALID, NORMAL, OPEN_EXISTING, OVERLAPPED, READ,
+                          READ_ONLY, WRITE, begin, last_error, open_file, read, wide, write)  # native/xapilib/tests
 from file_runs import search
 from memory_runs import COMMIT, DECOMMIT, PAGE, READ_AND_WRITE, RELEASE, RESERVE
 from kernel_records import STATE
 from kernel_on_a_pc import ALL_MEMORY, NAME, PAGE_FOR_THE_NEXT, Ended
 from runs import Runs, runs_into
 from system_kernel import MILLISECOND  # native/system/tests
-from thread_runs import NOT_A_HANDLE, NOT_OWNER, SUSPENDED, TIMEOUT, new_thread
+from thread_runs import ABANDONED, NOT_A_HANDLE, NOT_OWNER, SUSPENDED, TIMEOUT, new_thread
 
 RUNS = {}
 run = runs_into(RUNS, begin=begin)
@@ -19,6 +19,9 @@ INVALID_NAME = 123                                     # an error of Win32
 NO_SUCH_REQUEST = 0xc0000010                           # STATUS_INVALID_DEVICE_REQUEST
 OF_THE_OWNER = 'the owner has this'
 BASIC_INFORMATION = 4                                  # number of FILE_BASIC_INFORMATION
+DELETE_ON_CLOSE = 0x4000000                            # FILE_FLAG_DELETE_ON_CLOSE
+PARTITION_INFORMATION = 0x74004                        # IOCTL_DISK_GET_PARTITION_INFO
+TIMER_FOR_ALL, TIMER_FOR_ONE = 0, 1                    # NotificationTimer, SynchronizationTimer
 CLOSE_THE_FIRST, SAME_ACCESS = 1, 2                    # DUPLICATE_CLOSE_SOURCE, DUPLICATE_SAME_ACCESS
 
 
@@ -91,6 +94,57 @@ def shared_file(g):
 
 
 @run
+def read_only_from_the_start(g):
+    """Who makes a file that can only be read can write into it, until the file is closed."""
+    file = open_file(g, 'T:\\rules.txt', WRITE, CREATE_NEW, flags=READ_ONLY)
+    g.expect('it cannot be made', file != INVALID)
+    g.expect('it cannot be written', write(g, file, b'one rule') == 8 and g.call('CloseHandle', file) == 1)
+    g.expect('it can be written later', open_file(g, 'T:\\rules.txt', WRITE, OPEN_EXISTING) == INVALID and last_error(g) == ACCESS_DENIED)
+    g.expect('it has another content', g.kernel.file('\\??\\T:\\rules.txt') == b'one rule')
+
+
+@run
+def not_opened(g):
+    """A file that was to be deleted when it is closed stays if it could not be opened: here because it can only be read, and then because no handle is left."""
+    for name, attributes in (('rules.txt', READ_ONLY), ('notes.txt', 0)):
+        g.kernel.file('\\??\\T:\\' + name, b'one rule', attributes)
+    g.expect('one that can only be read is opened', open_file(g, 'T:\\rules.txt', READ, OPEN_EXISTING, flags=DELETE_ON_CLOSE) == INVALID)
+    g.expect('another error', last_error(g) == ACCESS_DENIED)
+    events = []
+    while event := g.call('CreateEventA', 0, 0, 0, 0):
+        events.append(event)
+    g.expect('there is one more handle', open_file(g, 'T:\\notes.txt', READ, OPEN_EXISTING, flags=DELETE_ON_CLOSE) == INVALID)
+    g.call('CloseHandle', events[0])
+    g.expect('something is gone', g.kernel.file('\\??\\T:') == ['notes.txt', 'rules.txt'])
+    file = open_file(g, 'T:\\notes.txt', READ, OPEN_EXISTING, flags=DELETE_ON_CLOSE)
+    g.expect('it stays', g.call('CloseHandle', file) == 1 and g.kernel.file('\\??\\T:') == ['rules.txt'])
+
+
+@run
+def rights_of_others(g):
+    """A file that nobody else on the PC may read stays so when the program changes its attributes."""
+    g.kernel.file('\\??\\T:\\diary.txt', b'nobody knows')
+    path = g.kernel.path_on_pc('\\??\\T:\\diary.txt')
+    os.chmod(path, 0o600)
+    for attributes in (HIDDEN, READ_ONLY, NORMAL):
+        g.expect('they cannot be set', g.call('SetFileAttributesA', 'T:\\diary.txt', attributes) == 1)
+        g.expect(f'with {attributes:x} others can read it', os.stat(path).st_mode & 0o77 == 0)
+
+
+@run
+def size_of_a_partition(g):
+    """The whole disk has 8 GB, and a partition 750 MB, whatever the folder is called that has them: here `partition0` is in its name."""
+    attributes, name, handle, io, answer = g.place(bytes(12)), g.place(bytes(64)), g.place([0]), g.place([0, 0]), g.place(bytes(32))
+    for number, size in ((0, 8 << 30), (3, 750 << 20)):
+        g.kernel.links.string(name, f'\\Device\\Harddisk0\\partition{number}')
+        g.memory.write(attributes, struct.pack('<III', 0, name, 0))
+        g.expect('it cannot be opened', g.call('NtOpenFile', handle, READ, attributes, io, 3, 0) == 0)
+        g.expect('it has no size', g.call('NtDeviceIoControlFile', g.memory.read32(handle), 0, 0, 0, io, PARTITION_INFORMATION, 0, 0, answer, 32) == 0)
+        g.expect(f'partition {number} has another size', struct.unpack('<Q', g.memory.read(answer + 8, 8))[0] == size)
+        g.call('NtClose', g.memory.read32(handle))
+
+
+@run
 def time_of_a_file(g):
     """A program says when a file was written, and the PC keeps that."""
     file, date = open_file(g, 'U:\\hero.sav'), 128000000000000000            # in 2006
@@ -136,6 +190,16 @@ def second_handle(g):
     second = g.memory.read32(place)
     g.expect('the first one still stands for something', g.call('CloseHandle', first) == 0 and last_error(g) == NOT_A_HANDLE)
     g.expect('the second one stands for something else', g.call('WaitForSingleObject', second, 0) == 0 and g.call('CloseHandle', second) == 1)
+
+
+@run
+def closed_handle(g):
+    """The number of a closed handle does not stand for the next object at once: so who still uses it gets an error, and not something of another one."""
+    first = g.call('CreateEventA', 0, 1, 0, 0)
+    g.call('CloseHandle', first)
+    second = g.call('CreateEventA', 0, 1, 0, 0)
+    g.expect('it stands for something', g.call('SetEvent', first) == 0 and last_error(g) == NOT_A_HANDLE)
+    g.expect('the new event was set', g.call('WaitForSingleObject', second, 0) == TIMEOUT)
 
 
 @run
@@ -215,6 +279,43 @@ def all_at_once(g):
 
 
 @run
+def raised_meanwhile(g):
+    """A thread lets others go first, and one of these makes it more important. It stays so when it goes on."""
+    order, handles = [], []
+
+    def work(me):
+        if me == 0:
+            yield 'SwitchToThread',
+        elif me == 1:
+            yield 'SetThreadPriority', handles[0], 2
+        yield 'WaitForSingleObject', event, FOREVER
+        order.append(me)
+        return 0
+    start, event = g.function(1, work), g.call('CreateEventA', 0, 1, 0, 0)
+    handles += [new_thread(g, start, i, SUSPENDED)[0] for i in range(3)]
+    for number, importance_of_it in ((2, 1), (1, -1), (0, 0)):
+        g.call('SetThreadPriority', handles[number], importance_of_it)
+        g.call('ResumeThread', handles[number])
+    g.wait(10)
+    g.call('SetEvent', event)
+    g.wait(10)
+    g.expect(f'the order is {order}', order == [0, 2, 1])
+
+
+@run
+def abandoned_with_others(g):
+    """Who waits for several objects at once is told that the owner of a mutex among them has ended, and nobody is told a second time."""
+    def work(_):
+        yield 'WaitForSingleObject', mutex, FOREVER
+        return 0
+    event, mutex = g.call('CreateEventA', 0, 1, 1, 0), g.call('CreateMutexA', 0, 0, 0)
+    thread, _ = new_thread(g, g.function(1, work))
+    g.expect('the owner does not end', g.call('WaitForSingleObject', thread, 100) == 0)
+    g.expect('it is not told', g.call('WaitForMultipleObjects', 2, g.place([event, mutex]), 1, 0) == ABANDONED)
+    g.expect('it is told again', g.call('WaitForSingleObject', mutex, 0) == 0)
+
+
+@run
 def timer_for_yesterday(g):
     """A timer for a date that is over runs out at once, also if another one is due later."""
     late, early = g.place(bytes(0x28)), g.place(bytes(0x28))                # KTIMER
@@ -238,6 +339,32 @@ def only_locks(g):
     g.call('RtlEnterCriticalSection', lock)
     g.call('RtlLeaveCriticalSection', lock)
     g.expect('it has not run out', g.memory.read32(timer + STATE) == 1)
+
+
+@run
+def timer_for_one(g):
+    """A timer of the kind that lets one thread go on is not signaled anymore when one has waited for it. The other kind stays so."""
+    at_once, no_time = struct.unpack('<2I', struct.pack('<q', -MILLISECOND)), g.place(struct.pack('<q', 0))
+    limit = g.place(struct.pack('<q', -10 * MILLISECOND))
+    for kind, again in ((TIMER_FOR_ALL, 0), (TIMER_FOR_ONE, TIMEOUT)):
+        timer = g.place(bytes(0x28))                                        # KTIMER
+        g.call('KeInitializeTimerEx', timer, kind)
+        g.call('KeSetTimerEx', timer, *at_once, 0, 0)
+        g.expect('it does not run out', g.call('KeWaitForSingleObject', timer, 0, 0, 0, limit) == 0)
+        g.expect(f'the second one waits for kind {kind}', g.call('KeWaitForSingleObject', timer, 0, 0, 0, no_time) == again)
+
+
+@run
+def fast_counter(g):
+    """The fast counter goes as far in a second as the library says that it does."""
+    def counted(name):
+        g.call(name, place)
+        return struct.unpack('<Q', g.memory.read(place, 8))[0]
+    place = g.place(bytes(8))
+    before = counted('QueryPerformanceCounter')
+    g.wait(3000)
+    in_a_second = (counted('QueryPerformanceCounter') - before) / 3
+    g.expect(f'it counts {in_a_second:.0f} times in a second', abs(in_a_second - counted('QueryPerformanceFrequency')) < 1)
 
 
 @run
@@ -274,6 +401,17 @@ def more_than_there_is(g):
     g.call('VirtualFree', base, 0, RELEASE)
     g.expect('there is so much', g.call('VirtualAlloc', 0, (ALL_MEMORY + 1) * PAGE, RESERVE | COMMIT, READ_AND_WRITE) == 0)
     g.expect('something of it is left', g.call('VirtualAlloc', 0, PAGE, RESERVE | COMMIT, READ_AND_WRITE) == base)
+
+
+@run
+def memory_of_both_kinds(g):
+    """The memory for the chips and that for the program are together no more than the console has."""
+    most = ALL_MEMORY * PAGE
+    base = g.call('VirtualAlloc', 0, most // 4 * 3, RESERVE | COMMIT, READ_AND_WRITE)
+    g.expect('there is not so much', base != 0)
+    g.expect('there is more', g.call('XPhysicalAlloc', most // 2, INVALID, 0, READ_AND_WRITE) == 0)
+    g.call('VirtualFree', base, 0, RELEASE)
+    g.expect('it was not given back', g.call('XPhysicalAlloc', most // 2, INVALID, 0, READ_AND_WRITE) != 0)
 
 
 @run

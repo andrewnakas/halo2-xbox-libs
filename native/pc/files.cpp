@@ -68,6 +68,8 @@ static NTSTATUS why_not_open(const s_place *place, const s_entry *entry, dword a
 		return STATUS_NOT_A_DIRECTORY;
 	if (access & k_write && entry->attributes & FILE_ATTRIBUTE_READONLY)
 		return STATUS_ACCESS_DENIED;
+	if (options & FILE_DELETE_ON_CLOSE && entry->attributes & FILE_ATTRIBUTE_READONLY)
+		return STATUS_CANNOT_DELETE;
 	for (LIST_ENTRY *at = g_files.Flink; at != &g_files; at = at->Flink)
 	{
 		const s_file *other = CONTAINING_RECORD(at, s_file, all);
@@ -78,18 +80,13 @@ static NTSTATUS why_not_open(const s_place *place, const s_entry *entry, dword a
 }
 
 // Makes a file or a folder that is not there. Returns the status.
-static NTSTATUS make_entry(const s_place *place, dword attributes, dword disposition, dword options)
+static NTSTATUS make_entry(const s_place *place, dword disposition, dword options)
 {
-	const dword k_attributes = 0x7fff & ~FILE_ATTRIBUTE_NORMAL;      // the higher bits are options of the call
-
 	if (disposition == FILE_OPEN || disposition == FILE_OVERWRITE)
 		return STATUS_OBJECT_NAME_NOT_FOUND;
 	if (place->is_disc)
 		return STATUS_ACCESS_DENIED;
-	const e_answer answer = options & FILE_DIRECTORY_FILE ? system_folder_make(place->path) : system_file_make(place->path);
-	if (answer == _answer_good && attributes & k_attributes)
-		system_set_attributes(place->path, attributes & k_attributes | (options & FILE_DIRECTORY_FILE ? FILE_ATTRIBUTE_DIRECTORY : 0));
-	return status_of(answer);
+	return status_of(options & FILE_DIRECTORY_FILE ? system_folder_make(place->path) : system_file_make(place->path));
 }
 
 // Forgets what a search in the folder has found.
@@ -121,53 +118,63 @@ static void close_file(void *closed)
 		system_delete(file->place.path, file->is_folder);
 }
 
+// Makes the object for a file or a folder that is there, opens the file on the PC, and empties it if `empties` says so. Returns the status; `opened` gets the
+// object if that is a success.
+static NTSTATUS open_entry(const s_place *place, bool is_folder, bool to_write, bool empties, s_file **opened)
+{
+	s_file *file = (s_file *)object_make(_kind_file, NotificationEvent, 1, sizeof(s_file), close_file);
+	NTSTATUS status = STATUS_SUCCESS;
+
+	InsertTailList(&g_files, &file->all)
+	file->place = *place;
+	file->is_folder = is_folder;
+	if (!is_folder)
+		status = status_of(system_file_open(place->path, to_write || empties, &file->file));
+	if (NT_SUCCESS(status) && !is_folder && empties)
+		status = status_of(system_file_set_size(file->file, 0));
+	if (NT_SUCCESS(status))
+		*opened = file;
+	else
+		object_release(file);
+	return status;
+}
+
 // Opens a file or a folder, makes it, or empties it, as `disposition` says. `io` gets what was done.
 extern "C" NTSTATUS NTAPI NtCreateFile(PHANDLE handle, ACCESS_MASK access, POBJECT_ATTRIBUTES name, PIO_STATUS_BLOCK io, PLARGE_INTEGER, ULONG attributes,
 	ULONG share, ULONG disposition, ULONG options)
 {
+	const dword k_attributes = 0x7fff & ~FILE_ATTRIBUTE_NORMAL;      // the higher bits are options of the call
+	const bool empties = disposition == FILE_SUPERSEDE || disposition == FILE_OVERWRITE || disposition == FILE_OVERWRITE_IF;
 	s_place place;
 	s_entry entry;
-	dword done = FILE_OPENED;
-	bool empties = disposition == FILE_SUPERSEDE || disposition == FILE_OVERWRITE || disposition == FILE_OVERWRITE_IF;
+	s_file *file;
 
-	// is it there?
+	// makes it if it is not there, and else sees whether it can be opened
 	NTSTATUS status = find_place(name, &place);
 	if (!NT_SUCCESS(status))
 		return status;
 	const bool is_there = system_look(place.path, &entry);
-	// makes it if it is not, and else sees whether it can be opened
-	if (is_there && !place.is_partition)
+	if (!is_there)
+		status = make_entry(&place, place.is_partition ? FILE_OPEN_IF : disposition, options);
+	else if (!place.is_partition)
 		status = why_not_open(&place, &entry, access, share, disposition, options);
-	else if (!is_there)
-	{
-		status = make_entry(&place, attributes, place.is_partition ? FILE_OPEN_IF : disposition, options);
-		done = FILE_CREATED;
-		empties = false;
-	}
 	if (!NT_SUCCESS(status))
 		return status;
 	// opens it
-	s_file *file = (s_file *)object_make(_kind_file, NotificationEvent, 1, sizeof(s_file), close_file);
-	InsertTailList(&g_files, &file->all)
-	file->place = place;
-	file->is_folder = is_there ? (entry.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 : (options & FILE_DIRECTORY_FILE) != 0;
+	const bool is_folder = is_there ? (entry.attributes & FILE_ATTRIBUTE_DIRECTORY) != 0 : (options & FILE_DIRECTORY_FILE) != 0;
+	status = open_entry(&place, is_folder, access & k_write || place.is_partition, is_there && empties, &file);
+	if (!NT_SUCCESS(status))
+		return status;
 	file->access = access;
 	file->share = place.is_partition ? FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE : share;
-	file->deletes = (options & FILE_DELETE_ON_CLOSE) != 0;
-	if (!file->is_folder)
-		status = status_of(system_file_open(place.path, access & k_write || empties || place.is_partition, &file->file));
-	if (NT_SUCCESS(status) && empties && !file->is_folder)
-	{
-		status = status_of(system_file_set_size(file->file, 0));
-		done = FILE_OVERWRITTEN;
-	}
-	if (!NT_SUCCESS(status))
-	{
-		object_release(file);
-		return status;
-	}
+	if (!is_there && attributes & k_attributes)         // not before: who makes a file that can only be read may write into it
+		system_set_attributes(place.path, attributes & k_attributes | (is_folder ? FILE_ATTRIBUTE_DIRECTORY : 0));
+	// gives a handle for it
 	status = give_handle(file, handle);
-	return NT_SUCCESS(status) ? finish_call(io, status, done) : status;
+	if (!NT_SUCCESS(status))
+		return status;
+	file->deletes = (options & FILE_DELETE_ON_CLOSE) != 0;           // not before: what could not be opened stays
+	return finish_call(io, status, !is_there ? FILE_CREATED : empties && !is_folder ? FILE_OVERWRITTEN : FILE_OPENED);
 }
 
 // Opens a file or a folder that is there.

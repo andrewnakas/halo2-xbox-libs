@@ -2,9 +2,7 @@
 // addresses. The others hold only numbers. At one of those that grows layout_checks.h stops the compiler.
 #pragma once
 
-template <class t_record> struct s_longer { enum { yes = 0 }; };
-#define LONGER(record) struct record; template <> struct s_longer<record> { enum { yes = 1 }; }
-#define IS_LONGER(type) s_longer<type>::yes
+#include "list_of_longer_records.h"
 
 LONGER(c_front_end);
 LONGER(c_heap);

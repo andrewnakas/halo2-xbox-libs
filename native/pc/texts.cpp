@@ -14,16 +14,10 @@ extern "C"
 		string->MaximumLength = (USHORT)(text != 0 ? length + 1 : 0);
 	}
 
+	// Whether two counted strings are equal; with `any_case` a small letter is the same as its capital one.
 	BOOLEAN NTAPI RtlEqualString(PANSI_STRING a, PANSI_STRING b, BOOLEAN any_case)
 	{
 		return a->Length == b->Length && (any_case ? strncasecmp(a->Buffer, b->Buffer, a->Length) : memcmp(a->Buffer, b->Buffer, a->Length)) == 0;
-	}
-
-	// a * b / c, rounded, or -1 if c is 0: for the network library, which asks the base library for it.
-	int __stdcall MulDiv(int a, int b, int c)
-	{
-		const int64 product = (int64)a * b, half = c / 2;
-		return c == 0 ? -1 : (int)((product + ((product < 0) == (c < 0) ? half : -half)) / c);
 	}
 
 	// Makes 16-bit characters of bytes, with a 0 at the end. The room has to be there: the libraries never ask for new memory.
@@ -69,10 +63,11 @@ static dword days_of_month(dword year, dword month)
 
 extern "C"
 {
+	// Splits a time into year, month, day and what comes after them.
 	VOID NTAPI RtlTimeToTimeFields(PLARGE_INTEGER time, PTIME_FIELDS fields)
 	{
 		dword days = (dword)(time->QuadPart / k_day), milliseconds = (dword)(time->QuadPart % k_day / k_100ns_per_millisecond);
-		dword year = 1601 + days / 366, month = 1;       // not too late: a year has at most 366 days
+		dword year = 1601 + days / 366, month = 1;      // this year or one before the right one, because a year has at most 366 days
 
 		fields->Weekday = (SHORT)((days + 1) % 7);
 		while (days_before_year(year + 1) <= days)
@@ -127,4 +122,9 @@ extern "C"
 				return row.error;
 		return k_any_other;
 	}
+
+	// ---- a function of the C library, for the network library: here its name begins with crt_, as all of them (native/libcmt/include/crt_names.h)
+
+	int crt_MulDiv(int a, int b, int c);
+	int __stdcall MulDiv(int a, int b, int c) { return crt_MulDiv(a, b, c); }
 }

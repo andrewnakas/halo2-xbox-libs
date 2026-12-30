@@ -252,13 +252,15 @@ bool system_look(const char *path, s_entry *entry)
 void system_set_attributes(const char *path, dword attributes)
 {
 	char beside[16];
+	struct stat found;
+
+	if (stat(path, &found) != 0)
+		return;
 	snprintf(beside, sizeof(beside), "0x%x", (unsigned int)(attributes & ~(k_folder | k_ordinary)));
-	chmod(path, 0644);                                  // else nothing could be put beside it
+	chmod(path, found.st_mode | S_IWUSR);               // else nothing could be put beside it
 	setxattr(path, k_attributes_beside, beside, strlen(beside), 0);
-	if (attributes & k_folder)
-		chmod(path, 0755);
-	else if (attributes & k_read_only)
-		chmod(path, 0444);
+	if (attributes & k_read_only && !(attributes & k_folder))
+		chmod(path, found.st_mode & ~(S_IWUSR | S_IWGRP | S_IWOTH));
 }
 
 void system_set_times(const char *path, const s_entry *entry)

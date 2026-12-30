@@ -92,7 +92,8 @@ extern "C"
 		return ExQueryNonVolatileSetting(index, kind, value, size, length);
 	}
 
-	// Changes a setting until the program ends. With a size of 0 it cannot be read anymore.
+	// Changes a setting until the program ends. With a size of 0 it cannot be read anymore. The owner's settings in one piece (XC_MAX_OS) are made anew of the
+	// single ones each time, so of these only kind and size change; no library writes them.
 	NTSTATUS NTAPI ExSaveNonVolatileSetting(ULONG index, ULONG kind, const PVOID value, ULONG size)
 	{
 		s_setting *setting = find_setting(index);

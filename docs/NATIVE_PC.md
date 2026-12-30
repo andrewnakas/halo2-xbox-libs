@@ -155,8 +155,8 @@ things are different in the program:
 
   A name such as `..` or one with a `/` is an error (123), so no path leads out of that folder. The exception is a link that you put there yourself. The
   program follows it, and what it deletes behind it is gone; only when a partition is emptied does the link go alone.
-- **Memory.** There are 64 MB, as on the console; `g_most_pages` in [memory.cpp](../native/pc/memory.cpp) gives more. What a chip reads has to come
-  from `XPhysicalAlloc`, or the program stops and says so.
+- **Memory.** There are 64 MB for all that the program takes, as on the console. `g_most_pages` in [memory.cpp](../native/pc/memory.cpp) gives more to the
+  heaps, up to 256 MB. What a chip reads has to come from `XPhysicalAlloc`, or the program stops and says so. Of this kind there are 48 MB at most.
 - **The end.** `program_ends(code)` ends the program. If `title_main` returns, or the program calls `HalReturnToFirmware`, the console would restart, and the
   exit code is 3: whoever started the program may start the next one on the same folder, and it finds in `LaunchDataPage` the page that this one left there.
   1 is the end of a program that broke a
@@ -198,7 +198,7 @@ The processor is an x86 or an ARM, with 32 or 64 bits. Another one has to put th
 python native/run_tests.py pc                    # the example, and
 python native/run_tests.py pc_steps              # the kernel beside the made-up one: ten seconds each
 python native/run_tests.py pc_runs               # each processor beside the x86 with 32 bits: some seconds
-python native/run_tests.py --faults pc pc_steps pc_runs         # 35 planted faults, and what finds each: two minutes
+python native/run_tests.py --faults pc pc_steps pc_runs         # 43 planted faults, and what finds each: two minutes
 python native/run_tests.py pc pc_steps --on x86-32-windows      # both under Wine
 ```
 
@@ -226,9 +226,10 @@ Three are played, and what they demand themselves is met, but their steps come i
 two threads goes first here, while the made-up kernel has all take turns; in `other.many_pages` and `other.two_heaps` the heap goes through its pages by
 their addresses, and those are others. On Windows the ten runs of `other` are left out, because the test cannot call the methods of that heap there.
 
-23 more runs are only for this kernel ([own_runs.py](../native/pc/tests/own_runs.py)). Each says in a sentence what it demands. They are about names that
-would lead out of a drive, the disc, links of the owner, files that two have open, what may be emptied, second handles, which thread goes first, waiting for
-several events, timers and the date, more memory than there is, blocks that become shorter, the end, the page for the next program, and the log.
+33 more runs are only for this kernel ([own_runs.py](../native/pc/tests/own_runs.py)). Each says in a sentence what it demands. They are about names that
+would lead out of a drive, the disc, links of the owner, the rights of a file on the PC, files that two have open, when a file is deleted, what may be
+emptied, how large a partition is, second handles and closed ones, which thread goes first, waiting for several objects, timers, the fast counter and the
+date, more memory than there is, blocks that become shorter, the end, the page for the next program, and the log.
 
 **Each processor** ([test_pc_runs.py](../native/pc/tests/test_pc_runs.py)): the runs above share the memory of the game with the test, at addresses of 32
 bits, so they stay with the x86 that has these. A [program](../native/pc/tests/runs/runs.h) with 10 runs goes further: files, folders, signatures, the

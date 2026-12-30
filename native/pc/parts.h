@@ -81,7 +81,8 @@ struct s_mutex                    // KMUTANT, as far as it is needed here
 void *object_make(e_kind kind, byte type, long state, dword size, void (*end)(void *object) = 0);
 void object_hold(void *object);                         // one holder more
 void object_release(void *object);                      // one less; without any the object ends
-NTSTATUS give_handle(void *object, HANDLE *handle);     // makes a handle, which takes over what the caller holds. Fails if there are none left
+NTSTATUS give_handle(void *object, HANDLE *handle);     // makes a handle, to which the caller hands over its hold. Without a free one it fails and releases the
+                                                        // object
 void *object_behind(HANDLE handle, e_kind kind);        // returns 0 if the handle stands for nothing, or for something of another kind
 void mutexes_abandon(s_thread *owner);                  // the owner ends
 void objects_count(dword *handles, dword *objects);
@@ -110,11 +111,12 @@ NTSTATUS finish_call(IO_STATUS_BLOCK *io, NTSTATUS status, dword information);  
 const dword k_console_pages = 64 * 0x100000 / PAGE_SIZE;
 extern dword g_most_pages;                              // so many the program may use, k_console_pages at the start. A port may give more
 dword pages_left();
+bool pages_are_left(dword count);                       // whether there are so many
 dword ranges_count();
 s_stretch memory_of_ranges();                           // all addresses that ranges can have: with 64 bits each has a short address, see short_addresses.cpp
 extern dword g_game_blocks;                             // game_memory.cpp: blocks of XMemAlloc that are in use
 
-// ---- settings.cpp, start.cpp
+// ---- settings.cpp
 
 void settings_start();
 void launch_data_start();                               // the page that the program before has left for this one

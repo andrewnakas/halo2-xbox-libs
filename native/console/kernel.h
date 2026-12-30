@@ -36,8 +36,9 @@ s_stretch memory_with_numbers();                       // its memory and its chi
 
 // ---- kernel.cpp
 
-// The memory of a console: pages for MmAllocateContiguousMemoryEx, which a chip can read, and a pool for blocks of any size. Both begin at a page.
-struct s_console_memory { byte *pages; dword pages_size; byte *pool; dword pool_size; };
+// The memory of a console: pages for MmAllocateContiguousMemoryEx, which a chip can read, and a pool for blocks of any size. Both begin at a page. `has_room` says
+// whether so many pages may be given out, for a console that also gives memory of another kind (native/pc); 0 = as long as there are some.
+struct s_console_memory { byte *pages; dword pages_size; byte *pool; dword pool_size; bool (*has_room)(dword count); };
 
 void kernel_start(const s_console_memory *memory, int64 date, dword first_tick);          // date: KeQuerySystemTime at the start; first_tick: KeTickCount
 void kernel_run(int64 until);                          // moves the clock on and does all that is due up to then

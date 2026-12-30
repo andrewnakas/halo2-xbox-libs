@@ -30,7 +30,7 @@ extern "C" PVOID NTAPI MmAllocateContiguousMemoryEx(SIZE_T size, ULONG_PTR lowes
 {
 	dword count = (size + PAGE_SIZE - 1) / PAGE_SIZE, pages = g_memory.pages_size / PAGE_SIZE, i;
 
-	if (!memory_is_left())
+	if (size > g_memory.pages_size || !memory_is_left() || g_memory.has_room != 0 && !g_memory.has_room(count))
 		return 0;
 	for (dword first = 0; first + count <= pages; first++)
 	{

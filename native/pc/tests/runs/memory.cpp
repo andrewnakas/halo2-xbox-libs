@@ -33,6 +33,7 @@ void pages()
 	say("and comes back: %d\n", VirtualAlloc(base + PAGE_SIZE, PAGE_SIZE, MEM_COMMIT, PAGE_READWRITE) == base + PAGE_SIZE);
 	say("the first is empty: %d, the second is as before: %d\n", is_filled(base + PAGE_SIZE, PAGE_SIZE, 0), is_filled(base + 2 * PAGE_SIZE, PAGE_SIZE, 0xaa));
 	step("too long", VirtualAlloc(base + 4 * PAGE_SIZE, 2 * PAGE_SIZE, MEM_COMMIT, PAGE_READWRITE) != 0);
+	step("more than there are addresses", VirtualAlloc(0, ((SIZE_T)1 << (8 * sizeof(SIZE_T) - 1)) + PAGE_SIZE, MEM_RESERVE, PAGE_READWRITE) != 0);
 	step("more than there is", VirtualAlloc(0, 65 * 0x100000, MEM_COMMIT, PAGE_READWRITE) != 0);
 	step("all of it goes", VirtualFree(base, 0, MEM_RELEASE));
 	step("once more", VirtualFree(base, 0, MEM_RELEASE));

@@ -97,8 +97,9 @@ static int find_own(dl_phdr_info *info, size_t, void *)
 		{
 			dword align = info->dlpi_phdr[i].p_align;
 			g_own.size = info->dlpi_phdr[i].p_memsz;
-#ifdef __aarch64__
-			g_own.address = (byte *)__builtin_thread_pointer() + (align > 16 ? align : 16);
+#if defined(__aarch64__) || defined(__arm__)
+			const dword k_two_addresses = 2 * sizeof(void *);
+			g_own.address = (byte *)__builtin_thread_pointer() + MAX(align, k_two_addresses);
 #else
 			g_own.address = (byte *)__builtin_thread_pointer() - ((g_own.size + align - 1) & ~(align - 1));
 #endif

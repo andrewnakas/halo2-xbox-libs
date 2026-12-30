@@ -7,7 +7,7 @@ from machines import NameServer, Udp, address, udp_packet
 from world import Machine
 
 SEARCH, SESSION = 0x8863, 0x8864            # kinds of packets
-WHO_IS_THERE, OFFER, OPEN, OPENED, CLOSED = 0x09, 0x07, 0x19, 0x65, 0xa7          # codes of the search, RFC 2516, and its tags:
+WHO_IS_THERE, OFFER, OPEN, OPENED = 0x09, 0x07, 0x19, 0x65          # codes of the search, RFC 2516, and its tags:
 SERVICE, SERVER_NAME, OF_THE_CONSOLE, COOKIE = 0x0101, 0x0102, 0x0103, 0x0104
 LINK, ADDRESSES, PLAIN, DIGEST, IP = 0xc021, 0x8021, 0xc023, 0xc223, 0x0021       # the protocols of a session
 REQUEST, ACK, NAK, REJECT, ECHO, ECHO_ANSWER = 1, 2, 3, 4, 9, 10                  # codes of LINK and ADDRESSES; PLAIN has the first three, too
@@ -120,7 +120,3 @@ class PppServer(Machine):
         if protocol == LINK and len(agreed) == 2 and len(had) < 2 and not self.plain:
             answers.append(self.control(DIGEST, CHALLENGE, bytes([len(self.challenge)]) + self.challenge + b'made-up'))
         return answers
-
-    def end_session(self):
-        """The packet with which the server ends the session."""
-        return self.console + self.mac + struct.pack('>HBBHH', SEARCH, 0x11, CLOSED, self.session, 0)
