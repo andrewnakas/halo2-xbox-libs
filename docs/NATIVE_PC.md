@@ -11,6 +11,7 @@ programs on the same PC. There is no sound, no picture, no gamepad and no window
 
 - [What to type](#what-to-type), and what the example does
 - [A program of your own](#a-program-of-your-own)
+- [In a program that you have already](#in-a-program-that-you-have-already)
 - [With 64 bits, and for an ARM](#with-64-bits-and-for-an-arm)
 - [What is different from other programs](#what-is-different-from-other-programs)
 - [What is not there, and where it goes in](#what-is-not-there-and-where-it-goes-in)
@@ -87,9 +88,9 @@ build/native/x86-32-clang-own/pc build/drives    # 17 bytes
 cat "build/drives/partition1/data of titles/12340001/hello.txt"
 ```
 
-More files of yours go in with more `--own=`. If you would rather build yourself, take the archives that `native/build.py pc` has made. The first two
-options after `-m32` belong to the form of the records that you share with the libraries; what the others are for says
-[NATIVE.md](NATIVE.md#how-it-is-built):
+More files of yours go in with more `--own=`, or with a folder behind it, which stands for its `.c` and `.cpp` files. If you would rather build yourself,
+take the archives that `native/build.py pc` has made. The first two options after `-m32` belong to the form of the records that you share with the libraries;
+what the others are for says [NATIVE.md](NATIVE.md#how-it-is-built):
 
 ```
 clang -m32 -malign-double -fshort-wchar -fms-extensions -include native/port.h -I build/native/sources/pc/include \
@@ -121,6 +122,53 @@ Which functions there are, and what each may be relied on for, says [NATIVE_SYST
 Two things in the library give way if you have your own: the variable `g_own_title`; and `main`, for a program that begins in its own way. It calls
 `kernel_start_here` and then `program_starts`, as [main.cpp](../native/pc/main.cpp) does.
 
+## In a program that you have already
+
+It keeps its own `main`, its window and its threads. The console gets one thread more, which your program starts and never waits for:
+
+```cpp
+// my/old.cpp
+#include <chrono>
+#include <thread>
+
+void kernel_start_here(const char *folder, unsigned long console_number);         // on Linux with 64 bits `unsigned int`
+void program_starts();
+
+static void run_console()
+{
+	kernel_start_here("build/drives", 0);       // the folder of the drives, and which end of the cable this is, 0 = none
+	program_starts();                           // runs title_main, and does not come back
+}
+
+int main()
+{
+	std::thread(run_console).detach();
+	for (;;)                                    // here stands what your program does
+		std::this_thread::sleep_for(std::chrono::seconds(1));
+}
+```
+
+`title_main` is the one of the chapter before, and the libraries are those that `native/build.py pc` has made:
+
+```
+clang++ -m32 -c my/old.cpp -o build/old.o        # as you build your program anyway, without anything from here
+clang -m32 -malign-double -fshort-wchar -fms-extensions -include native/port.h -I build/native/sources/pc/include \
+      my/hello.cpp build/old.o -Wl,--start-group build/native/x86-32-clang/lib{pc,xapilib,libcmt,xnet}.a -Wl,--end-group \
+      -lm -lstdc++ -o build/old
+build/old                                        # 17 bytes
+```
+
+`title_main` runs beside your program. Only its thread, and those that it makes itself, may call the libraries. What both sides have to tell each other goes
+through memory of your own, with a lock of your system. `program_ends` ends all of it.
+
+**Two functions with one name.** The libraries have a `CreateFileA`, a `Sleep` and a `socket`, and so has Windows. Both are in your program, and the headers
+decide which one a file gets: with those of Windows that of Windows, with those from here that of the console. So no file may read both. Compile the files
+that you have already as before, like the one above. A file that you give to `build.py` with `--own=` reads `pc.h`, and then
+[windows_functions.h](../native/include/windows_functions.h) in place of the headers of Windows.
+
+On Linux it is only the sockets, and there those of the library count in the whole program. A file that wants those of the system has to
+ask it through `syscall`, as [system_on_linux.cpp](../native/pc/system_on_linux.cpp) does.
+
 ## With 64 bits, and for an ARM
 
 ```
@@ -144,7 +192,8 @@ things are different in the program:
   socket is still a number with 32 bits.
 - **Records with an address in them are longer** than on the console. So include the headers from here, and write `sizeof`, not a number.
 - **`long` has 32 bits**, as on the console. Windows has it so; on Linux [port.h](../native/port.h) makes an `int` of it. A header of Linux that is read later
-  may need the long one: the first lines of [system_on_linux.cpp](../native/pc/system_on_linux.cpp) show how it gets it.
+  may need the long one: the first lines of [system_on_linux.cpp](../native/pc/system_on_linux.cpp) show how it gets it, and
+  [linux_functions.h](../native/include/linux_functions.h) has some of these headers ready.
 
 [NATIVE_64_BITS.md](NATIVE_64_BITS.md) says how the libraries came to 64 bits.
 
@@ -169,8 +218,7 @@ things are different in the program:
   heaps, up to 256 MB. What a chip reads has to come from `XPhysicalAlloc`, or the program stops and says so. Of this kind there are 48 MB at most.
 - **The end.** `program_ends(code)` ends the program. If `title_main` returns, or the program calls `HalReturnToFirmware`, the console would restart, and the
   exit code is 3: whoever started the program may start the next one on the same folder, and it finds in `LaunchDataPage` the page that this one left there.
-  1 is the end of a program that broke a
-  rule of the kernel, with the reason in the last line of the log.
+  1 is the end of a program that broke a rule of the kernel, with the reason in the last line of the log.
 - **The log** goes to the standard error output. A call that makes no sense on a PC, such as switching the console off, writes one line that begins with
   `not on a PC`, and returns what [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md) names for it.
 - **Exceptions.** `__try` catches nothing.
@@ -218,7 +266,8 @@ A processor for which your PC has no compiler or no emulator is NOT RUN, with th
 
 **The example** ([test_pc.py](../native/pc/tests/test_pc.py)) runs alone, as two consoles, and as two of which one is the build for an x86 with 32 bits. All
 builds take part. The test looks at the times that it has waited, at the file, and at the sockets, whose ends are both at 127.0.0.1. At its end the program
-has nothing more than at its start. And the program of this page is taken from here, built, and does what the page says.
+has nothing more than at its start. And the program of this page is taken from here, built, and does what the page says; so is the one that you have already,
+with the commands of its chapter.
 
 **The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)): the made-up console has 48 runs of the base library, the heap `other` and
 `xonlines`, which were compared with the original call by call. 45 of them are played on both kernels. After each call of the game the result has to be

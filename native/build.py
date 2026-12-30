@@ -9,7 +9,8 @@
   python native/build.py zlib --option=-O0          one more option for the compiler; several are possible
   python native/build.py xnet --own=my/main.cpp     a file of yours in place of the one with the same name in the made-up console or among the programs,
                                                     or besides, if there is none; several are possible. The result has a folder of its own
-  python native/build.py pc --own=my/hello.cpp      your program on the kernel of native/pc, in place of the whole example: docs/NATIVE_PC.md
+  python native/build.py pc --own=my/hello.cpp      your program on the kernel of native/pc, in place of the whole example: docs/NATIVE_PC.md. A folder stands
+                                                    for its .c and .cpp files, without those for another system
 
 The libraries: zlib; xnet, the network; libcmt, strings and sorting of the C library; xapilib, what a game calls instead of Windows: files, waiting, memory
 and time; other, the heap for the network code of the game; xonline, the unpacking of downloads; xonlines, signature files; initializers, constants that are
@@ -113,7 +114,7 @@ class Library:
     on_system: bool = False                  # it runs on the console of native/system, and not on that of native/console
     fixed_places: bool = False               # its variables lie where they are in the original, see `places`. With 64 bits they are too long for that, and the
                                              # test asks the compiler how long they are: native/layouts.py
-    own_alone: bool = False                  # the files of --own stand in place of its whole program, and not only of those with the same names
+    own_is_all: bool = False                 # the files of --own stand in place of its whole program, and not only of those with the same names
     asked: list = ()                         # functions of other libraries which the program can answer itself: a call of one of them comes to __wrap_NAME
                                              # there, and __real_NAME is the function
 
@@ -175,7 +176,7 @@ LIBRARIES = {
                             'speech_decoder_delete']),
     # the console's kernel on the PC's own system, with the end of a cable: docs/NATIVE_PC.md. Its program is native/pc/example
     'pc': Library(options=[*EIGHTS, '-D_FILE_OFFSET_BITS=64'], header='method_pointers.h', needs=['xapilib', 'xnet'], whole_addresses=True,
-                  method_pointers=True, console=['pc/example/*.cpp'], own_alone=True,
+                  method_pointers=True, console=['pc/example/*.cpp'], own_is_all=True,
                   shared=['console/deferred_calls.cpp', 'console/interrupts.cpp', 'console/memory.cpp', 'xnet/console/ciphers.cpp',
                           'xnet/console/cable_driver.cpp', 'xnet/console/online_client.cpp']),
     # that kernel under the runs of native/system: native/pc/tests/steps.cpp says which functions it answers itself
@@ -227,6 +228,11 @@ def with_fault(text, name, fault):
     return text.replace(fault[1], fault[2])
 
 
+def files_at(*pattern, **options):
+    """The files that a pattern names, but not the scratch copies that a tool or its user has put beside a source: docs/GUIDE.md, tools/layout.py."""
+    return sorted(path for path in glob.glob(os.path.join(*pattern), **options) if not os.path.basename(path).startswith(('w_', 'zz_')))
+
+
 def in_todays_words(text):
     """A source with numbers of 64 bits as compilers of today take them. The old one writes them as 5i64, which becomes 5LL. A `long long` becomes __int64,
     because port.h gives `long` another meaning where it has 64 bits, and `unsigned __int64` a word that gcc knows as well."""
@@ -247,7 +253,7 @@ def prepare(library, copies, fault=None):
             headers[os.path.relpath(path, folder)] = path
     files, source = dict(headers), f'src/{LIBRARIES[library].folder or library}/'
     for top in ('include', *sorted({'src/' + p.split(os.sep)[1] for p in wanted if p.startswith('src')})):
-        for path in glob.glob(os.path.join(ROOT, top, '**', '*.*'), recursive=True):
+        for path in files_at(ROOT, top, '**', '*.*', recursive=True):
             if path.endswith(('.c', '.cpp', '.h', '.def')):
                 files.setdefault(os.path.relpath(path, ROOT), path)
     included = [name for path in paths(library) for name in re.findall(r'^#include "(\w+\.cpp)"', open(path, encoding='utf-8', errors='replace').read(), re.M)]
@@ -292,12 +298,19 @@ def for_system(files, system):
     return [path for path in files if (re.search(r'_on_(linux|windows)\.', os.path.basename(path)) or [None, system])[1] == system]
 
 
+def sources_of(own, system):
+    """What --own=NAME stands for: the file, or of a folder the sources that are not made for another system."""
+    if not os.path.isdir(own):
+        return [own]
+    return for_system(sorted(path for path in glob.glob(os.path.join(own, '*')) if os.path.splitext(path)[1] in LANGUAGE), system)
+
+
 def paths(library, system='linux'):
     """The files of a library that are compiled, in src/, in_c/ and native/."""
     found = []
     for folder, patterns in (('src', LIBRARIES[library].sources), ('in_c', LIBRARIES[library].in_c)):
         for pattern in patterns:
-            files = sorted(glob.glob(os.path.join(ROOT, folder, LIBRARIES[library].folder or library, pattern)))
+            files = files_at(ROOT, folder, LIBRARIES[library].folder or library, pattern)
             if not files:
                 sys.exit(f'{folder}/{library}/{pattern} is not there')
             found += [f for f in map(os.path.normpath, files) if f not in found]
@@ -552,8 +565,7 @@ def compile_all(library, processor, compiler, options, fault, pool, own_files, t
             PREPARED[folder] = wanted
         parts[part] = [start(path, part) for path in paths(part, system)]
     left = {os.path.basename(path): os.path.abspath(path) for path in own_files}
-    alone = own_files and LIBRARIES[library].own_alone
-    files = [*program_of(library), *([] if alone else console_of(library, system))]
+    files = [*program_of(library), *([] if own_files and LIBRARIES[library].own_is_all else console_of(library, system))]
     program = [start(left.pop(os.path.basename(path), path), library, True) for path in files]
     program += [start(path, library, True) for path in [*left.values(), *for_system([os.path.join(HERE, 'tests', 'program_on_windows.c')], system)]]
     return {part: objects for part, objects in reversed(parts.items()) if objects}, program
@@ -648,9 +660,11 @@ def main(arguments):
             wanted.append(word)
     if not wanted or set(wanted) - set(LIBRARIES) or processor not in PROCESSORS or compiler not in ('clang', 'gcc'):
         sys.exit(__doc__)
-    for path in own_files:
-        if not os.path.isfile(path):
-            sys.exit(f'{path} is not there')
+    sources = {own: sources_of(own, system_of(processor)) for own in own_files}
+    for own, files in sources.items():
+        if not os.path.exists(own) or not files:
+            sys.exit(f'{own} ' + ('has no .c or .cpp file for this system' if os.path.exists(own) else 'is not there'))
+    own_files = [path for files in sources.values() for path in files]
     for library in wanted:
         reason = missing(processor, compiler, library)
         if reason:
@@ -659,7 +673,7 @@ def main(arguments):
             program = build(library, processor, compiler, options, own_files=own_files)
         except RuntimeError as error:
             sys.exit(str(error))
-        own = with_needs(library) if LIBRARIES[library].own_alone else [library]       # who writes a program for it links these, too
+        own = with_needs(library) if LIBRARIES[library].own_is_all else [library]       # who writes a program for it links these, too
         for name in [f'lib{part}.a' for part in own if paths(part)] + [library + suffix(processor)]:
             print(os.path.relpath(os.path.join(os.path.dirname(program), name), ROOT))
 

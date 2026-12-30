@@ -91,16 +91,16 @@ def chosen_parts(words):
 
 
 def what_cannot_be_read():
-    """Which tests this computer cannot read, and why, to be put behind a sentence; or an empty string."""
+    """A sentence on the libraries whose runs are not known on this computer, and why; or an empty string."""
     unread = [library for library in build.LIBRARIES if not tests_of(library)]
-    return f', but the tests of {", ".join(unread)} cannot be read: {lacking(unread[0])}' if unread else ''
+    return f' Those of {", ".join(unread)} need more: {lacking(unread[0])}' if unread else ''
 
 
 def what_stops(flags, chosen, words):
     """Why the runs that were asked for cannot begin, or an empty string. What only the original lacks stops nothing here: run_library tells of it."""
     for word in words:
         if not chosen_parts([word]):
-            return f'No library and no run has "{word}" in its name' + what_cannot_be_read()
+            return f'No library and no run that can be played here has "{word}" in its name.' + what_cannot_be_read()
     if flags & {'--show', '--faults'} and build.missing('x86-32', 'clang'):
         return build.missing('x86-32', 'clang')
     for library in chosen:
@@ -177,7 +177,7 @@ def what_checks_found(folder):
 
 
 def search_faults(pool, chosen):
-    """Builds each library with each of its faults and runs its tests. Returns the exit code: 0 if each fault is found."""
+    """Builds each library with each of its faults and runs its tests. Returns the exit code: 0 if each fault is found that this computer can build."""
     def finders(library, parts, program, processor):
         """The parts that find the fault in this program. processor: for which it is built if that matters; then it has the name of that build, because the
         results of some builds may differ in more than those of others."""
@@ -187,10 +187,15 @@ def search_faults(pool, chosen):
         if tests.TESTS.unit != 'cases':               # the right one is as good as the original here, and faster
             programs['right'] = build.build(library, *processor), runner
         return [part for part, _, results in tests.TESTS.run(pool, parts, programs, tests.TESTS.unit == 'cases') if not results[name][0]]
-    missed, waiting = 0, []
+    missed, waiting, not_run = 0, [], 0
     with concurrent.futures.ThreadPoolExecutor(FAULTS_AT_ONCE) as threads:
         for library, parts in chosen.items():
             for number, (file, right, wrong, meaning, *processor) in enumerate(tests_of(library).FAULTS):
+                why = processor and build.missing(processor[0], 'clang')
+                if why:
+                    print(f'{library}, {file}: {meaning}\n    NOT RUN, {why}', flush=True)
+                    not_run += 1
+                    continue
                 program = build.build(library, *processor, fault=(file, right, wrong))
                 own = f'.{number}'.join(os.path.splitext(program))             # the next build goes into the same folder
                 for suffix in ('', '.layouts'):        # the second is there for a library of native/system with 64 bits
@@ -201,7 +206,7 @@ def search_faults(pool, chosen):
             found = result.result()
             print(f'{what}\n    ' + (f'found by {", ".join(found)}' if found else 'NOT FOUND'), flush=True)
             missed += not found
-    print(f'\n{len(waiting) - missed} of {len(waiting)} faults were found')
+    print(f'\n{len(waiting) - missed} of {len(waiting)} faults were found' + f', and {not_run} more were NOT RUN' * bool(not_run))
     return 1 if missed else 0
 
 
@@ -256,7 +261,7 @@ def main(words):
                 if {part, f'{library}.{part}'} & set(words) and hasattr(tests_of(library).TESTS, 'show')]
         if len(runs) != 1:
             sys.exit('--show takes the name of one run, of a library that has such runs'
-                     + (', but here are ' + ' and '.join('.'.join(run) for run in runs) if runs else what_cannot_be_read()))
+                     + (', but here are ' + ' and '.join('.'.join(run) for run in runs) if runs else '.' + what_cannot_be_read()))
         return 0 if tests_of(runs[0][0]).TESTS.show(runs[0][1], build.build(runs[0][0], options=options)) else 1
     if '--reach' in flags:
         import original

@@ -20,6 +20,7 @@ DATA = 'partition1/data of titles', 'partition1/saved games'      # the folders 
 LOCAL = '0100007F'                                     # 127.0.0.1 in /proc/net/udp
 PORTS = 47001, 47002                                   # of the two ends of the cable: k_first_port in devices.cpp
 PORT_OF_THE_LOCK = 47000                               # who has this one may use the other two
+OF_THE_PAGE = os.path.join(build.OUT, 'of_the_page')   # the programs that stand in docs/NATIVE_PC.md
 
 
 class Wrong(Exception):
@@ -138,20 +139,47 @@ def program_of_the_page(command, folder):
         expect(f'it says {said + log}', (code, said, file.read()) == (0, '17 bytes\n', 'Hello from a PC.\n'))
 
 
+def in_another_program(command, folder):
+    """The same program in one that is there already, as the page says. That one goes on with its own memory and its own thread meanwhile."""
+    code, said, log = played(command)                  # it has the name of the folder in it
+    with open(os.path.join(OF_THE_PAGE, 'drives', DATA[0], '12340001', 'hello.txt'), encoding='ascii') as file:
+        expect(f'it says {said + log}', (code, said, file.read()) == (0, '17 bytes\n', 'Hello from a PC.\n'))
+
+
 PARTS = {'alone': alone, 'two_consoles': two_consoles, 'two_builds': two_builds, 'end_of_the_cable_is_taken': end_of_the_cable_is_taken,
-         'usage': usage, 'no_folder': no_folder, 'program_of_the_page': program_of_the_page}
+         'usage': usage, 'no_folder': no_folder, 'program_of_the_page': program_of_the_page,
+         'in_another_program': in_another_program}
+
+
+def write_programs_of_the_page():
+    """Writes the two programs that stand in docs/NATIVE_PC.md into a folder of their own. Returns the page, with the names of that folder."""
+    with open(os.path.join(build.ROOT, 'docs', 'NATIVE_PC.md'), encoding='utf-8') as file:
+        page = re.sub(r'\b(my|build)/(?!native/)', OF_THE_PAGE + '/', file.read())
+    for path, text in re.findall(r'```cpp\n(?=// (\S+)\n)(.*?)```', page, re.S):
+        build.write_if_new(path, text)
+    return page
 
 
 def build_program_of_the_page(processor, compiler):
-    with open(os.path.join(build.ROOT, 'docs', 'NATIVE_PC.md'), encoding='utf-8') as page:
-        text = re.search(r'```cpp\n(.*?)```', page.read(), re.S)[1]
-    path = os.path.join(build.OUT, 'of_the_page', 'hello.cpp')
-    build.write_if_new(path, text)
-    return build.build('pc', processor, compiler, ['-DOF_THE_PAGE'], own_files=[path])       # nobody reads that word: it gives the result a folder of its own
+    write_programs_of_the_page()
+    return build.build('pc', processor, compiler, ['-DOF_THE_PAGE'],         # nobody reads that word: it gives the result a folder of its own
+                       own_files=[os.path.join(OF_THE_PAGE, 'hello.cpp')])
 
 
-# parts for which another program is built: that is a matter of the source, so one build is enough
-BUILT_FOR = {'program_of_the_page': build_program_of_the_page}
+def build_in_another_program(processor, compiler):
+    """Runs the commands of the page that put its program into one that is there already."""
+    build.build('pc', processor, compiler)             # the libraries
+    program = os.path.join(OF_THE_PAGE, 'old')
+    commands = re.search(r'^clang\+\+.*?(?=^' + re.escape(program) + ' )', write_programs_of_the_page(), re.S | re.M)[0]
+    shutil.rmtree(os.path.join(OF_THE_PAGE, 'drives'), ignore_errors=True)
+    done = subprocess.run(['bash', '-e', '-c', commands], cwd=build.ROOT, capture_output=True, text=True)
+    if done.returncode:
+        raise RuntimeError(f'the commands of docs/NATIVE_PC.md for a program that is there already do not work: {done.stderr[:3000]}')
+    return program
+
+
+# parts for which another program is built: that is a matter of the source, so one build is enough. The commands of the page are for one build
+BUILT_FOR = {'program_of_the_page': build_program_of_the_page, 'in_another_program': build_in_another_program}
 
 
 def play(name, command):
@@ -181,12 +209,12 @@ class Example:
             for name in parts:
                 commands = {kind: [*runner, program] for kind, (program, runner) in programs.items()}
                 if name in BUILT_FOR:
-                    kind = next(iter(programs))
-                    commands = {kind: [*programs[kind][1], BUILT_FOR[name](*processor_and_compiler(kind))]} if kind != 'faulty' else {}
+                    kind = next(iter(programs)) if name == 'program_of_the_page' else 'x86-32-clang'
+                    commands = {kind: [*programs[kind][1], BUILT_FOR[name](*processor_and_compiler(kind))]} if kind in programs and 'right' not in programs else {}
                 waiting[name] = {kind: threads.submit(play, name, command) for kind, command in commands.items()}
             for name, results in waiting.items():
                 wrong = {kind: result.result() for kind, result in results.items()}
-                yield name, 1, {kind: (not wrong.get(kind), wrong.get(kind, '')) for kind in wrong or programs}
+                yield name, 1, {kind: (not text, text) for kind, text in wrong.items()} or dict.fromkeys(programs, (True, 'not played with this build'))
 
 
 TESTS = Example()

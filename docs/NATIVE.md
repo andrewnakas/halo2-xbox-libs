@@ -89,20 +89,25 @@ clang -m32 build/hello.cpp build/native/x86-32-clang/libzlib.a -o build/hello
 build/hello                                      # 0: 47 bytes became 23
 ```
 
-And these show, packet by packet, how a console is lent an address, call by call, how a file is made and read, and how a gamepad is found. The first runs
-without the executable, as all runs of the network do:
+And this shows, packet by packet, how a console is lent an address. [NATIVE_NETWORK.md](NATIVE_NETWORK.md) names more such runs:
 
 ```
 python native/run_tests.py --show lease
+```
+
+Those of the other libraries, and the comparison, need the executable of the game, as `./xl` does, two packages of Python, `pip install -r
+requirements.txt`, and for all libraries that run on a made-up console `lld-link` and `nm`. Then these show, call by call, how a file is made and read, and
+how a gamepad is found:
+
+```
+export RETAIL_XBE=/path/to/default.xbe
 python native/run_tests.py --show files
 python native/run_tests.py --show one_pad
 ```
 
-The comparison needs the executable of the game, as `./xl` does, two packages of Python, `pip install -r requirements.txt`, and for all libraries that run
-on a made-up console `lld-link` and `nm`:
+And this is the comparison:
 
 ```
-export RETAIL_XBE=/path/to/default.xbe
 python native/run_tests.py                       # all, in about two minutes, with building; for Windows, too, if Wine is there
 python native/run_tests.py zlib secure           # one library, and the runs of the network with this word in their names. Several such
                                                  # calls can run side by side
