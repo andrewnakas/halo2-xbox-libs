@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Puts C in place of the assembly in a source: native/build.py does so in its copies of src/. Begin with `replaced`. The C comes from
 files in the folders `instead`, which `pieces` reads."""
 import os
@@ -28,6 +27,37 @@ def pieces(path):
 
 def without_comment(line):
     return line.split('//')[0]
+
+
+def is_assembly(line):
+    return re.match(r'\s*__asm\b', without_comment(line))
+
+
+def end_of_assembly(lines, at):
+    """The line behind a piece of assembly that begins at `at`. What follows it without other code in between belongs to it."""
+    while at < len(lines) and is_assembly(lines[at]):
+        if re.match(r'\s*__asm\s*(\{.*)?$', without_comment(lines[at]).rstrip()):              # a block in braces
+            while '}' not in without_comment(re.sub(r';.*', '', lines[at])):
+                at += 1
+        at += 1
+    return at
+
+
+def end_of_function(lines, at):
+    """The line with the brace that ends the function whose body begins at `at`."""
+    while not lines[at].startswith('}'):
+        at += 1
+    return at
+
+
+def head_of_function(lines, at):
+    """Of the function whose body begins at `at`: the line in which its head begins, and its name, which stands in front of the first parenthesis there.
+    The name is None if this is no function."""
+    head = at - 1
+    while head > 0 and lines[head] and not lines[head].startswith(('//', '}', '#')) and not lines[head - 1].endswith((';', '}')):
+        head -= 1
+    called = re.search(r'([\w:~]+)\s*\(', re.sub(r'__declspec\([^()]*\)', '', ' '.join(without_comment(line) for line in lines[head:at])))
+    return head, called[1] if called else None
 
 
 def replaced(text, instead, name, elsewhere=()):
@@ -79,38 +109,22 @@ def replaced(text, instead, name, elsewhere=()):
             out.insert(-1, '}')
             continue
         if line.startswith('{'):
-            # the function whose name stands in front of the first parenthesis above
-            head = at - 1
-            while head > 0 and lines[head] and not lines[head].startswith(('//', '}', '#')) and not lines[head - 1].endswith((';', '}')):
-                head -= 1
-            called = re.search(r'([\w:~]+)\s*\(', re.sub(r'__declspec\([^()]*\)', '', ' '.join(without_comment(l) for l in lines[head:at])))
-            function, number = called[1] if called else None, 0
+            (head, function), number = head_of_function(lines, at), 0
             in_c = function in elsewhere or f'crt_{function}' in elsewhere           # those of the C library have this prefix there
-            if in_c and (function, 0) not in instead and any(l.startswith(('// @asm', '//@asm')) for l in lines[max(0, head - 3):at]):
-                while not lines[at].startswith('}'):
-                    at += 1
-                at += 1
+            if in_c and (function, 0) not in instead and any(above.startswith(('// @asm', '//@asm')) for above in lines[max(0, head - 3):at]):
+                at = end_of_function(lines, at) + 1
                 out.extend([';', f'#line {at + 1} "{name}"'])
                 function = None
                 continue
             if function and (function, 0) in instead:
-                end = at
-                while not lines[end].startswith('}'):
-                    end += 1
                 out.append('{')
-                at = put((function, 0), end)
+                at = put((function, 0), end_of_function(lines, at))
                 continue
         elif line.startswith('}'):
             function = None
-        if re.match(r'\s*__asm\b', without_comment(line)):
-            end = at
-            while end < len(lines) and re.match(r'\s*__asm\b', without_comment(lines[end])):
-                if re.match(r'\s*__asm\s*(\{.*)?$', without_comment(lines[end]).rstrip()):
-                    while '}' not in without_comment(re.sub(r';.*', '', lines[end])):
-                        end += 1
-                end += 1
+        if is_assembly(line):
             number += 1
-            at = put((function, number), end)
+            at = put((function, number), end_of_assembly(lines, at))
             continue
         if '__asm' in without_comment(line):
             sys.exit(f'{name}:{at + 1}: assembly in a form that build.py does not know: {line.strip()}')

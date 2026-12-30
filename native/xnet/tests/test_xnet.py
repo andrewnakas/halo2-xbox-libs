@@ -1,5 +1,5 @@
 """The network library: what is on the cable around the consoles, what happens to the packets, and what the consoles have to notice. The programs that
-they run are in native/xnet/programs/programs.cpp, under the same names."""
+they run are in native/xnet/programs, under the same names."""
 import hashlib
 import struct
 

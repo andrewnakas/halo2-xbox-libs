@@ -17,7 +17,7 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
 | Folder or file | What it is |
 | --- | --- |
 | [console/](../native/xnet/console) | The driver, and what else the library asks of the console besides the kernel, which is in [native/console](../native/console). [console.h](../native/xnet/console/console.h) lists the files. |
-| [programs/](../native/xnet/programs) | The programs that use the network as a game does. Begin with [programs.cpp](../native/xnet/programs/programs.cpp). |
+| [programs/](../native/xnet/programs) | The programs that use the network as a game does. [programs.h](../native/xnet/programs/programs.h) says what is where. |
 | [include/](../native/xnet/include) | A pointer to a method that is as long as an address, the parameters with which the programs start the network, and the list of records that are longer with 64 bits |
 | [rest.cpp](../native/xnet/rest.cpp) | Three functions that the original only finds by their addresses |
 | [tests/](../native/xnet/tests) | The cable, the servers, and the runs, in Python: [world.py](../native/xnet/tests/world.py), [machines.py](../native/xnet/tests/machines.py), [test_xnet.py](../native/xnet/tests/test_xnet.py) |
