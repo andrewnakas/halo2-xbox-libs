@@ -42,6 +42,16 @@ HRESULT __stdcall c_buffer::open(const s_buffer_description *description)
 	return result;
 }
 
+// Counts one more reference and returns how many there are, or E_FAIL after the shutdown. The linker of the original has made one function of
+// this and c_device::add_reference, because their code is the same.
+dword __stdcall c_buffer::add_reference()
+{
+	c_library_lock lock;
+	if (g_sound_shut_down)
+		return E_FAIL;
+	return c_voice::add_reference();
+}
+
 // Gives back one reference and returns those that are left; the last one frees the buffer. Returns E_FAIL after the shutdown.
 // @retail 0x37a795
 dword __stdcall c_buffer::release()
@@ -52,8 +62,8 @@ dword __stdcall c_buffer::release()
 	return c_voice::release();
 }
 
-// Stops the buffer and gives it other samples. If `data` is not null the samples are the title's, which must keep the memory as
-// long as the buffer uses it. Else the buffer allocates `size` bytes itself; with a size of 0 it has no samples. Does nothing if
+// Stops the buffer and gives it other samples, `size` bytes; with a size of 0 it has none. If `data` is not null the samples are the
+// title's, which must keep the memory as long as the buffer uses it; else the buffer allocates the memory itself. Does nothing if
 // both are as before. Fails if there is no memory, or if too few processor voices or pages are free.
 // @retail 0x37c937
 HRESULT __stdcall c_buffer::set_data(void *data, dword size)
@@ -97,7 +107,7 @@ HRESULT __stdcall c_buffer::stop()
 }
 
 // Stops at a time, in the way that the k_stop_ bits say; at once if the time is 0 or has passed. The time is a system time in units
-// of 100 ns; a negative one counts from now.
+// of 100 ns; a negative one counts from now. Can fail only if it is to stop at once and to leave its loop first; then it plays on.
 // @retail 0x37a87f
 HRESULT __stdcall c_buffer::stop_at(qword time, dword flags)
 {
@@ -247,8 +257,8 @@ HRESULT __stdcall c_buffer::set_mixbins(const s_mixbins *mixbins)
 	return c_voice::set_mixbins(mixbins);
 }
 
-// Reads the volumes and the pitch that the processor uses at the moment for the first of the buffer's processor voices. Fails if the buffer has no
-// processor voices.
+// Reads the volumes and the pitch that the processor uses at the moment for the first of the buffer's processor voices. The volume of an
+// eighth mix bin comes back wrong, see c_hardware_voice::get_levels. Fails if the buffer has no processor voices.
 // @retail 0x37b2d0
 HRESULT __stdcall c_buffer::get_levels(s_voice_levels *levels)
 {

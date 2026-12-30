@@ -13,7 +13,7 @@ CHECK_SIZE(u_switch, 0x4);
 
 // Returns how many samples of each channel fit into the ring with plain samples: two channels, two bytes a sample. In
 // processor.cpp the same number comes from g_ring_sizes.
-inline dword ring_samples() { return k_sample_ring_size / 4; }
+static inline dword ring_samples() { return k_sample_ring_size / 4; }
 
 // Returns the size of both output rings together, in bytes.
 __forceinline dword rings_size()
@@ -436,7 +436,8 @@ void c_hardware::set_front_end(dword mode)
 	APU(FRONT_END) = value;
 }
 
-// Stops or starts the processing of voices and effects. `mode` is an e_run.
+// Stops or starts the processing of voices and effects. `mode` is an e_run; the last two only set or clear three bits beside that
+// (k_run_low_bits).
 // @retail 0x384526
 void c_hardware::set_run_mode(dword mode)
 {
@@ -473,7 +474,7 @@ void c_hardware::set_run_mode(dword mode)
 void c_hardware::init_ring_registers()
 {
 	// The executable calculates this number at the first call and keeps it, so it is a static. Its address is also that of the statics
-	// in restart_signal_processors and sound_effect_set_parameters, but each of the three has a mark of its own that it was set: in a
+	// in restart_signal_processors and XAudioSetEffectData, but each of the three has a mark of its own that it was set: in a
 	// later call here the number is what the last of them has stored, which can also be the size of the reverb's parameters.
 	static dword size = ring_samples();
 	APU_AT(0x2008) = size;

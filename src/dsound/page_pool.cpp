@@ -131,7 +131,7 @@ void __stdcall pages_unlock(dword base, dword count)
 
 // Lets the voices read `size` bytes of memory and returns the range that shows them. The memory is locked in place until the last
 // `unmap` of the range. If there is a range already that begins at the same page and has as many pages, it only gets one more
-// reference. Returns null if no single free range is large enough, even if enough pages are free in all.
+// reference. Else a single free range must be large enough: if there is none the function returns null, even if enough pages are free in all.
 // @retail 0x3806be
 s_pages *c_page_pool::map(void *data, dword size)
 {

@@ -66,9 +66,10 @@ CHECK_SIZE(s_vector, 0xc);
 #define DS3DMODE_NORMAL               0
 #define DS3DMODE_HEADRELATIVE         1               // the position is relative to the listener
 #define DS3DMODE_DISABLE              2
-// The change is only marked. It reaches the processor with commit_deferred_settings, or with the next change without this flag: one of
-// the listener's values brings the marked changes of all, one of a voice those of that voice, for which it takes the listener's marked
-// values into account too. A voice that does not play takes its own changes when it starts.
+// The change is only marked and reaches the processor later, with all others that are marked: with commit_deferred_settings, or with the
+// next change that is not deferred. If that changes a value of the listener, all voices that play are brought up to date; if it changes one
+// of a voice, only that voice is. A voice that does not play takes its own changes when it starts, but may miss those of the listener
+// (c_device::commit_deferred_settings).
 #define k_ds3d_deferred                 1
 
 struct s_listener_values          // 0x3c bytes; distances in units of the title's space, speeds in such units a second
@@ -216,7 +217,7 @@ typedef void (__stdcall *speed_function)(dword mode, const s_vector *listener_ve
 typedef void (__stdcall *distance_volume_function)(float rolloff, float min_distance, float max_distance, const float *points, dword count,
 	float distance, dword mute, long *volume);
 typedef void (__stdcall *cone_volume_function)(dword inside, dword outside, long outside_volume, float angle, long *volume);
-typedef void (__stdcall *pan_function)(float distance_factor, float distance, float azimuth, float elevation, dword surround,
+typedef void (__stdcall *front_and_rear_function)(float distance_factor, float distance, float azimuth, float elevation, dword surround,
 	long *front, long *rear);
 typedef void (__stdcall *center_function)(float azimuth, float elevation, long *beside_center, long *center);
 typedef void (__stdcall *doppler_function)(float distance_factor, float doppler_factor, float speed, long *pitch);
@@ -228,7 +229,7 @@ extern cone_angle_function g_cone_angle_function;
 extern speed_function g_speed_function;
 extern distance_volume_function g_distance_volume_function;
 extern cone_volume_function g_cone_volume_function;
-extern pan_function g_pan_function;
+extern front_and_rear_function g_front_and_rear_function;
 extern center_function g_center_function;
 extern doppler_function g_doppler_function;
 extern head_filter_function g_head_filter_function;
@@ -370,8 +371,9 @@ CHECK_SIZE(s_voice_levels, 0x5c);
 // ---- settings
 
 extern dword g_speaker_configuration;         // which speakers the console plays for, as k_speakers_ bits
-extern dword g_forced_speaker_configuration;  // the same, forced by the title; 0xffffffff = take that of the console
+extern dword g_forced_speaker_configuration;  // the same, forced by the title, or k_speakers_from_console
 
+#define k_speakers_from_console 0xffffffff      // the title forces nothing
 #define k_speakers_kind         0xffff          // one of the next three
 #define k_speakers_stereo       0
 #define k_speakers_mono         1
@@ -412,7 +414,7 @@ CHECK_SIZE(c_device_settings, 0xb4);
 #define k_voice_plays_return_only 0x100000      // the same, but other voices cannot play into it
 #define k_voice_takes_first_64  0x200000        // takes a processor voice that can be placed in space
 #define k_voice_wants_result    0x400000        // has an s_voice_3d_result though it is not placed in space
-#define k_voice_has_result      0x1000000       // set by the library when there is one
+#define k_voice_has_result      0x1000000       // there is an s_voice_3d_result; the library sets this, even if it finds no memory for one
 #define k_voice_packet_per_part 0x20000000      // a stream: each part of the list has only one packet
                                               // 0x40000000: k_voice_packets_at_once, see media_objects.h
 #define k_voice_borrows_data    0x80000000      // the samples are memory of the title or of the effects, so the buffer does not free them
@@ -450,7 +452,7 @@ public:
 	void set_mixbins(const s_mixbins *mixbins);
 	void set_output(c_buffer *output);
 	HRESULT open_voice(dword flags, const s_wave_format *format, const s_mixbins *mixbins);
-	long set_format(const s_wave_format *format, long take_speakers);
+	long set_format(const s_wave_format *format, long take_speakers);        // true: the mix bins are set, too
 };
 CHECK_SIZE(c_voice_settings, 0xbc);
 
@@ -458,7 +460,7 @@ struct s_buffer_description       // 0x18 bytes, what the title gives
 {
 	dword size;                   // of this structure
 	dword flags;                  // k_voice_ bits
-	dword bytes;                  // of the samples, 0 = sound_buffer_set_data comes later
+	dword bytes;                  // of the samples, 0 = IDirectSoundBuffer_SetBufferData comes later
 	const s_wave_format *format;  // not used if the buffer reads a mix bin
 	const s_mixbins *mixbins;     // 0 = the usual ones
 	dword input_mixbin;           // which one it reads, with k_voice_plays_returns

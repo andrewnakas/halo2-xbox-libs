@@ -140,10 +140,10 @@ _IDirectSound_CommitDeferredSettings@4,37d141,1/1
 _IDirectSound_CreateSoundBuffer@16,37d4be,6/6
 _IDirectSound_CreateSoundStream@16,37d4e2,1/1
 _IDirectSound_SetDistanceFactor@12,37d506,1/1
-_IDirectSound_SetRolloffFactor@12,37d52a,1/1
+_IDirectSound_SetDopplerFactor@12,37d52a,1/1
 _IDirectSound_SetOrientation@32,37d54e,1/1
 _IDirectSound_SetPosition@20,37d598,1/1
-_IDirectSound_SetDopplerFactor@12,37d5cd,1/1
+_IDirectSound_SetRolloffFactor@12,37d5cd,1/1
 _DirectSoundCreate@12,37d797,1/1
 _DirectSoundCreateBuffer@8,37d7de,1/1
 _g_dwDirectSoundDeltaPanicCount,386ad8,2/2

@@ -20,10 +20,11 @@ __forceinline bool take_ended_voice(c_processor *processor, c_hardware_voice **v
 	return true;
 }
 
-extern dword g_encoder_restarts, g_signal_processor_restarts;      // how often they were started again after an error; nothing reads them
+extern dword g_encoder_restarts;      // how often the encoder was started again after an error; nothing reads it
+extern "C" dword g_sound_processor_restart_count;      // how often both signal processors were; the game looks at it, because they lose their effects then
 
 // Returns how many samples of each channel fit into the ring with plain samples: two channels, two bytes a sample.
-inline dword ring_samples() { return g_ring_sizes[_ring_samples] / 4; }
+static inline dword ring_samples() { return g_ring_sizes[_ring_samples] / 4; }
 
 extern KINTERRUPT g_processor_interrupt;
 
@@ -65,7 +66,7 @@ c_processor::~c_processor()
 	if (timer_dpc.Type == k_dpc_object)
 	{
 		KeRemoveQueueDpc(&timer_dpc);
-		timer_dpc.Type = ~dpc.Type;
+		timer_dpc.Type = ~dpc.Type;    // as in the original not ~timer_dpc.Type: it is k_dpc_object again if the lines above have changed dpc
 	}
 	if (shutdown.NotificationRoutine)
 	{
@@ -182,12 +183,14 @@ void c_processor::return_voices(c_hardware_voice *voice)
 	busy--;
 }
 
+#define k_mark_wait_microseconds 100
+
 // Waits until the processor has carried out all that is in its queue: sends a number, the mark, and waits until it arrives in
-// memory. Goes on after 100 microseconds even if it does not arrive.
+// memory. Goes on after k_mark_wait_microseconds even if it does not arrive.
 // @retail 0x37e835
 void c_processor::wait_for_marks()
 {
-	dword tries = 100;
+	dword tries = k_mark_wait_microseconds;
 	volatile dword *mark = (volatile dword *)g_shared_memory[_shared_mark].address;
 	*mark = ~++g_last_mark;
 	hold_marks(1);
@@ -210,7 +213,7 @@ void c_processor::poll_voices()
 		{
 			active_voice(entry)->poll();
 			busy++;
-			s_list *next = entry->next;
+			s_list *next = entry->next;   // the entry itself if the voice has left the list meanwhile: then from the start again
 			entry = next != entry ? next : active[i].next;
 			busy--;
 		}
@@ -246,7 +249,7 @@ void c_processor::restart_encoder()
 // @retail 0x37e9ab
 void c_processor::restart_signal_processors()
 {
-	g_signal_processor_restarts++;
+	g_sound_processor_restart_count++;
 	output.channels[_output_digital]->reset();
 	output.channels[_output_analog]->reset();
 	set_run_mode(_run_stop);
@@ -332,9 +335,9 @@ void c_processor::leave_group(c_hardware_voice *voice)
 // Starts all voices that wait for each other, at the same sample. Those that have another reason for a pause go on waiting for
 // that. Fails if there is no memory for the list of their numbers; then all go on waiting. The list has places for the voices
 // that join_group has counted. As in the original a voice that join_group has refused waits all the same
-// (c_hardware_voice::set_pause). If no other voice was counted, nothing starts and it goes on waiting. Otherwise, if it plays,
-// its numbers go past the end of the list here, and because there are more than k_group_limit then, the function waits forever
-// for more room than the queue has.
+// (c_hardware_voice::set_pause). If no other voice was counted, nothing starts and it goes on waiting. Otherwise its numbers go into the
+// list, too, and can go past the end of it; and if there are more than k_group_limit of them in all, the function waits forever for more
+// room than the queue has.
 // @retail 0x37ed47
 HRESULT c_processor::start_group()
 {
@@ -396,8 +399,8 @@ HRESULT c_processor::load_effects_image(void *image, dword size, void **descript
 	return result;
 }
 
-// Hands the listener's reverb to the reverb effect, if it has changed and there is such an effect. That also brings all other
-// changes to the processor that were made with k_effect_deferred. If the effect's state cannot be read nothing happens.
+// Hands the listener's reverb to the reverb effect, if it has changed and there is such an effect. That also has the processor take over
+// all other changes that were made with k_effect_deferred, see c_effects::commit. If the effect's state cannot be read nothing happens.
 // @retail 0x37ee86
 void c_processor::update_reverb()
 {

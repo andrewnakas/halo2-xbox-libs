@@ -41,7 +41,7 @@ void c_hardware_buffer::unmap_data()
 	}
 }
 
-// Sets where the voice ends and starts it: with k_play_looping it goes back to the start of the loop after the loop's last sample,
+// Starts the buffer and sets where it ends: with k_play_looping it goes back to the start of the loop after the loop's last sample,
 // else it ends after the last sample of all. Where it begins stays as it is; only k_play_from_start sets that to 0. A buffer that
 // plays already goes on with the new end.
 // @retail 0x3825a3
@@ -88,9 +88,10 @@ void c_hardware_buffer::play_range(dword play_flags)
 	stop_timer(_buffer_free);
 }
 
-// Plays from a position on, given in bytes. The processor takes a position only for a voice that it has begun to play. So the samples 0
-// to 32 are first played in a loop, silently, until the state of the last processor voice no longer has k_voice_state_new. Then the
-// function sets the range, the volumes and the position.
+// Plays from a position on, given in bytes; one within a block of the format counts as the start of the block. The processor takes
+// a position only for a voice that it has begun to play. So the samples 0 to 32 are first played in a loop, silently, until the
+// state of the last processor voice no longer has k_voice_state_new. Then the function sets the range, the volumes and the
+// position.
 // @retail 0x3826e4
 void c_hardware_buffer::play_from(dword position, dword play_flags)
 {

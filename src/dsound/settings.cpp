@@ -1,5 +1,6 @@
 // What the title has asked for: the settings of the device, of voices, buffers and streams. Begin with
-// c_voice_settings::open_voice. The hardware side reads them; nothing here writes to the processor.
+// c_voice_settings::open_voice. The hardware side reads them; nothing here writes to the processor. At the end is what makes the
+// library's format of samples from the public one: begin with format_from_wave.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 #include "layout_checks.h"
@@ -9,16 +10,15 @@ extern "C" dword __stdcall XGetAudioFlags();    // src/libcmt/audio_flags.cpp
 
 // The mix bins that a voice goes to if the title does not choose any, all at full volume.
 extern s_mixbins g_space_voice_mixbins;   // for voices in space and all others with k_voice_first_64
-extern s_mixbins g_no_mixbins;            // none, for a voice that plays into another buffer
-extern s_mixbins *g_usual_mixbins[4];     // for the others, by the number of channels / 2
-
+extern s_mixbins g_no_mixbins;                                           // none, for a voice that plays into another buffer
+extern s_mixbins *g_usual_mixbins[4];                                   // by the number of channels / 2
 dword __stdcall format_from_wave(s_voice_format *out, const s_wave_format *format);
-
 // The values that the reverb and a voice in space have until the title sets others; those of the listener are in g_default_listener.
 extern const s_reverb_values g_default_reverb;      // the room that the public specification of this reverb (I3DL2) calls generic
 extern const s_sized_voice_3d_values g_default_voice_3d;
-extern const s_voice_reverb_values g_default_voice_reverb;
-extern const s_wave_format g_mixing_format;   // of buffers that play a mix bin instead of samples: one channel, samples of 24 bits in four bytes
+extern const s_voice_reverb_values g_default_voice_reverb;      // the last one is occlusion_lf_ratio
+// Of buffers that play a mix bin instead of samples: one channel, samples of 24 bits in four bytes.
+extern const s_wave_format g_mixing_format;
 
 // Where the center speaker is in the mix bins of a voice in space, if the title wants one: after the four other speakers.
 #define k_center_place 4
@@ -366,30 +366,30 @@ HRESULT c_stream_settings::open(const s_stream_description *description)
 	return result;
 }
 
-// Takes over a format of plain samples.
+// Copies a format with this tag and so many bits a sample.
+#define COPY_FORMAT(new_tag, new_bits) \
+	out->tag = new_tag; \
+	out->channels = (byte)format->channels; \
+	out->bits = new_bits; \
+	out->rate = format->rate; \
+	out->block_size = (byte)format->block_size;
+
+// Takes over a format of plain samples (PCM).
 // @retail 0x37d9ee
 void __stdcall format_from_pcm(s_voice_format *out, const s_wave_format *format)
 {
-	out->tag = WAVE_FORMAT_PCM;
-	out->channels = (byte)format->channels;
-	out->bits = (byte)format->bits;
-	out->rate = format->rate;
-	out->block_size = (byte)format->block_size;
+	COPY_FORMAT(WAVE_FORMAT_PCM, (byte)format->bits)
 }
 
-// Takes over a compressed format: four bits a sample, in blocks of 64 samples.
+// Takes over a compressed format (ADPCM): four bits a sample, in blocks of 64 samples.
 // @retail 0x37da17
 void __stdcall format_from_adpcm(s_voice_format *out, const s_wave_format *format)
 {
-	out->tag = WAVE_FORMAT_PACKED;
-	out->channels = (byte)format->channels;
-	out->bits = 4;
-	out->rate = format->rate;
-	out->block_size = (byte)format->block_size;
+	COPY_FORMAT(WAVE_FORMAT_PACKED, 4)
 }
 
-// Takes over a format that names its kind by a GUID. Returns the mask of its speakers. Of a kind that is neither plain samples nor
-// compressed nothing is copied.
+// Takes over a format that names its kind by a GUID. Returns the mask of its speakers. If the kind is neither PCM nor ADPCM nothing is
+// copied, but the mask comes back all the same.
 // @retail 0x37da3e
 dword __stdcall format_from_extensible(s_voice_format *out, const s_wave_format *format)
 {

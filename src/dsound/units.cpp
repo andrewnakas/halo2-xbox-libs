@@ -5,7 +5,8 @@
 
 extern "C" double log10(double);
 
-// Turns a factor from 0 to 1 into a volume in hundredths of a decibel, which is 0 at full strength, -10000 (silence) at 0.
+// Turns a factor of the amplitude, 0 to 1, into a volume in hundredths of a decibel, which is 0 at full strength, -10000 (silence) at 0. For a
+// share of the power see share_to_volume in flat_3d.cpp.
 // @retail 0x379d54
 long __stdcall factor_to_volume(float factor)
 {
@@ -13,7 +14,7 @@ long __stdcall factor_to_volume(float factor)
 		return k_volume_silent;
 	if (factor >= 1.0f)
 		return 0;
-	return float_to_long((float)log10(factor) * 2000.0f);   // 20 decibels for each power of ten
+	return float_to_long((float)log10(factor) * k_volume_per_power_of_ten);
 }
 
 // Returns the pitch that a sample rate needs. The processor plays 48,000 samples a second, so that rate is pitch 0.

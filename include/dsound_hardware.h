@@ -168,7 +168,7 @@ public:
 	void start(dword bytes);
 	HRESULT open(dword flags, void (__stdcall *callback)(dword), dword callback_value);
 	void close();
-	void block_done();
+	void next_block();
 };
 CHECK_SIZE(c_output_channel, 0x30);
 
@@ -221,7 +221,6 @@ public:
 	void open(class c_effects *effects);
 };
 CHECK_SIZE(c_encoder, 0xc);
-
 
 enum e_front_end { _front_end_stop, _front_end_go, _front_end_switch_on, _front_end_switch_off };       // set_front_end
 enum e_run { _run_stop, _run_normal, _run_second_bit_only, _run_both_bits, _run_set_low_bits, _run_clear_low_bits };      // set_run_mode
@@ -385,7 +384,7 @@ CHECK_SIZE(s_voice_registers, 0x80);
 #define k_mode_stream           0x800000        // in mode_bits
 
 enum { k_samples_8 = 0, k_samples_16 = 5, k_samples_packed = 10, k_samples_24 = 14, k_samples_32 = 15 };   // c_hardware_voice::sample_size
-enum e_piece { _piece_8, _piece_16, _piece_packed, _piece_32 };           // the same for the pieces of a stream
+enum e_piece { _piece_8, _piece_16, _piece_packed, _piece_32 };           // the samples of a stream's piece: numbers of its own, and none for 24 bits
 
 // the registers of the 256 voices, by number
 #define PROCESSOR_VOICES ((s_voice_registers *)g_shared_memory[_shared_voices].address)
@@ -444,7 +443,7 @@ public:
 	KTIMER timer;                 // 0x4e8
 	KDPC timer_dpc;               // 0x510
 	HAL_SHUTDOWN_REGISTRATION shutdown;   // 0x52c
-	dword group_count;            // 0x53c: processor voices that will start together
+	dword group_count;            // 0x53c: processor voices that will start together, as counted by join_group
 
 	c_processor(c_device_settings *settings);
 	virtual ~c_processor();
@@ -644,7 +643,7 @@ public:
 CHECK_SIZE(c_reverb_converter, 0x4);
 
 // What the processor writes about a voice into memory. The first two notifications belong to no voice (c_hardware::set_idle uses
-// one of them), then come four for each voice.
+// one of them), then come four for each voice. If the library takes a voice out itself, it writes _notification_end in the processor's place.
 enum e_notification { _notification_part_0, _notification_part_1, _notification_end = 3 };       // a part of a stream was played; the voice has ended
 enum { _notification_written = 1, _notification_pending = 0x80 };                // s_notification::state
 
@@ -701,11 +700,11 @@ CHECK_SIZE(s_voice_timer, 0x20);
 void __fastcall set_flags(volatile word *flags, word set);
 void __fastcall keep_flags(volatile word *flags, word kept);
 
-
 // c_hardware_voice::flags
 #define k_state_has_voices          0x0001      // processor voices are taken
 #define k_state_started             0x0002
 #define k_state_plays               (k_state_has_voices | k_state_started)
+#define k_state_still_stopping      (k_state_has_voices | k_state_stopping)     // see k_state_stopping below
 #define k_state_paused              0x0004      // reasons for a pause: the title wants it,
 #define k_state_paused_for_group    0x0040      // the voice waits for others with which it is to start,
 #define k_state_starved             0x0400      // the stream has nothing left to play and waits for packets
@@ -751,8 +750,8 @@ public:
 	union
 	{
 		dword mode_bits;
-		struct { dword envelope_release : 12; dword : 2; dword lfo_restarts : 1; dword lfo_2_restarts : 1; dword filter_mode
-			: 2; dword filter_quality : 3; dword : 11; };
+		struct { dword envelope_release : 12; dword : 2; dword lfo_restarts : 1; dword lfo_2_restarts : 1;
+			dword filter_mode : 2; dword filter_quality : 3; dword : 11; };
 	};
 	union
 	{
@@ -866,7 +865,7 @@ public:
 };
 CHECK_SIZE(c_hardware_voice, 0x80);
 
-// The hardware side of a buffer.
+// The hardware side of a buffer: plays a range of samples in memory, once or again and again. Its poll returns whether the buffer has ended.
 // @symbol ??_7c_hardware_buffer@@6B@ 0x41727c
 // @symbol ??_Gc_hardware_buffer@@UAEPAXI@Z 0x38314c
 // @symbol ??1c_hardware_buffer@@UAE@XZ 0x38308f
@@ -937,7 +936,7 @@ CHECK_SIZE(s_stream_part, 0x10);
 enum { _part_played = 1, _part_filled = 2 };                              // c_hardware_stream::turn_parts
 
 // The hardware side of a stream. The title's packets are cut into pieces, each without a gap between its physical pages. The
-// processor plays two lists of pieces, the parts, in turn: while one plays the other is filled.
+// processor plays two lists of pieces, the parts, in turn: while one plays the other is filled. Its poll always returns 1.
 // @symbol ??_7c_hardware_stream@@6B@ 0x417210
 // @symbol ??_Gc_hardware_stream@@UAEPAXI@Z 0x38014d
 // @symbol ??1c_hardware_stream@@UAE@XZ 0x37fe5a

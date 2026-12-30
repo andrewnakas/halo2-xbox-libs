@@ -24,7 +24,7 @@ address,name,what it holds
 386a90,g_ring_sizes,the sizes of the two output rings in bytes: plain samples and the encoded stream
 386ab4,g_channel_registers,where the registers of the two channels begin
 386ac0,g_channel_interrupts,their bits in the codec's interrupt status
-386ad8,g_signal_processor_restarts,how often both signal processors had to be restarted
+386ad8,g_sound_processor_restart_count,how often both signal processors had to be restarted
 386ae0,g_pool_bytes,bytes taken from the kernel's pool
 386ae4,g_contiguous_bytes,bytes of memory without gaps between its physical pages
 386ae8,g_heap_bytes,bytes of the memory in whose rest the shared heap works
@@ -56,7 +56,7 @@ address,name,what it holds
 3871d4,g_speed_function,
 3871d8,g_distance_volume_function,
 3871dc,g_cone_volume_function,
-3871e0,g_pan_function,
+3871e0,g_front_and_rear_function,
 3871e4,g_center_function,
 3871e8,g_doppler_function,
 3871ec,g_head_filter_function,

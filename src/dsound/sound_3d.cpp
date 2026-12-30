@@ -34,7 +34,7 @@ void __stdcall sound_3d_cone_volume(dword inside, dword outside, long outside_vo
 // @retail 0x379e21
 void __stdcall sound_3d_pan(float distance_factor, float distance, float azimuth, float elevation, dword surround, long *front, long *rear)
 {
-	g_pan_function(distance_factor, distance, azimuth, elevation, surround, front, rear);
+	g_front_and_rear_function(distance_factor, distance, azimuth, elevation, surround, front, rear);
 }
 
 // Calls the chosen function that shares the front between the center speaker and the two beside it.

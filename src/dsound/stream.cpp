@@ -115,7 +115,8 @@ HRESULT __stdcall c_stream::end_after_packets()
 }
 
 // Stops the stream at once and gives its packets back, those that were not played yet with the status E_ABORT. For a caller at a
-// raised interrupt level sound_run_events gives them back.
+// raised interrupt level DirectSoundDoWork gives them back; with k_voice_takes_late that happens only when the stream has played again,
+// see c_hardware_stream::flush.
 // @retail 0x37ac89
 HRESULT __stdcall c_stream::flush()
 {
@@ -127,9 +128,9 @@ HRESULT __stdcall c_stream::flush()
 }
 
 // Stops the stream and gives its packets back; `flags` holds k_flush_ bits, which say how. Without any it happens at once, whatever
-// the time, as in `flush`. With any it begins at `time`, or at once if that is 0 or has passed, and sound_run_events gives the packets
-// back; a stream that does not play at that time keeps them. The time is a system time in units of 100 ns; a negative one counts
-// from now.
+// the time, as in `flush`. With any it begins at `time`, or at once if that is 0 or has passed, and the packets come back later, see
+// c_hardware_stream::stop; a stream that does not play at that time keeps them. The time is a system time in units of 100 ns; a negative
+// one counts from now.
 // @retail 0x37aded
 HRESULT __stdcall c_stream::flush_at(qword time, dword flags)
 {
@@ -249,8 +250,8 @@ HRESULT __stdcall c_stream::set_output(s_buffer *output)
 	return c_voice::set_output(output);
 }
 
-// Reads the volumes and the pitch that the processor uses at the moment for the first of the stream's processor voices. Fails if the stream has no
-// processor voices.
+// Reads the volumes and the pitch that the processor uses at the moment for the first of the stream's processor voices. The volume of an
+// eighth mix bin comes back wrong, see c_hardware_voice::get_levels. Fails if the stream has no processor voices.
 // @retail 0x37b55c
 HRESULT __stdcall c_stream::get_levels(s_voice_levels *levels)
 {

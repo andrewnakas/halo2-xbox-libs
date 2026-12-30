@@ -140,7 +140,8 @@ HRESULT __stdcall c_voice::set_filter(const s_filter *filter)
 	return voice->set_filter(filter);
 }
 
-// Reads the volumes and the pitch that the processor uses at the moment for the first of the voice's processor voices. Fails if it has none.
+// Reads the volumes and the pitch that the processor uses at the moment for the first of the voice's processor voices. The volume of an
+// eighth mix bin comes back wrong, see c_hardware_voice::get_levels. Fails if the voice has no processor voices.
 // @retail 0x37a67a
 HRESULT __stdcall c_voice::get_levels(s_voice_levels *levels)
 {
@@ -215,7 +216,8 @@ HRESULT __stdcall c_voice::set_rolloff_factor(float factor, dword deferred)
 	return 0;
 }
 
-// Sets how the voice takes part in the listener's reverb.
+// Sets how the voice takes part in the listener's reverb. The nine assignments copy the whole record; they are written out only for the
+// compiler.
 // @retail 0x37c0e9
 HRESULT __stdcall c_voice::set_reverb(const s_voice_reverb_values *reverb, dword deferred)
 {

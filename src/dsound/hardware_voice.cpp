@@ -415,7 +415,7 @@ void c_hardware_voice::unlink(long report)
 void c_hardware_voice::stop_voice(dword wait)
 {
 	c_irql_level level;
-	set_pause(flags & ~k_state_paused_for_group);
+	set_pause(flags & ~k_state_paused_for_group);   // it no longer waits for a group
 	if ((flags & k_state_plays) == k_state_plays)
 	{
 		// tells the processor to stop its voices
@@ -480,7 +480,7 @@ void c_hardware_voice::check_stop()
 {
 	LARGE_INTEGER now;
 	KeQuerySystemTime(&now);
-	if ((flags & (k_state_stopping | k_state_has_voices)) == (k_state_stopping | k_state_has_voices))
+	if ((flags & k_state_still_stopping) == k_state_still_stopping)
 	{
 		if (now.QuadPart >= stop_time.QuadPart + k_stop_timeout)
 			end_now();
@@ -497,7 +497,7 @@ void c_hardware_voice::end_now()
 	c_irql_lock lock;
 	g_forced_ends++;
 	long was_running = processor->set_idle(1);
-	if ((flags & (k_state_stopping | k_state_has_voices)) == (k_state_stopping | k_state_has_voices))
+	if ((flags & k_state_still_stopping) == k_state_still_stopping)
 		unlink(0);
 	if (was_running)
 		processor->set_idle(0);
@@ -525,8 +525,8 @@ void c_hardware_voice::release_note()
 
 // Sets the reasons for a pause; `reasons` holds bits of k_state_any_pause, all others are ignored. Without any reason the voice
 // goes on. Fails if the voice is to wait for a group and that becomes too large. As in the original the voice then waits all the
-// same, though it is not counted: c_processor::start_group starts it without a place in its list, and if it stops waiting before
-// that, leave_group takes it off the count.
+// same, though it is not counted; c_processor::start_group says what becomes of it there. If it stops waiting before that, leave_group
+// takes it off the count.
 // @retail 0x3811fa
 HRESULT c_hardware_voice::set_pause(dword reasons)
 {

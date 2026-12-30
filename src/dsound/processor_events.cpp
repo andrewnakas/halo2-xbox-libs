@@ -222,7 +222,7 @@ void c_processor::remove_timer(s_voice_timer *old)
 		KeSetTimer(&timer, *(LARGE_INTEGER *)&next->time, &timer_dpc);
 }
 
-// Handles the events that wait. An event that repeats stays in the list and is handled again at the next call. Then checks
+// Handles the events that wait. An event that repeats is handled again at the next call, unless its handler stops it. Then checks
 // whether the encoder's memory was overwritten, and if so starts both signal processors again.
 // @retail 0x37ebeb
 void c_processor::run_events()

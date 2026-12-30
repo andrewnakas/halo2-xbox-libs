@@ -1,5 +1,6 @@
-// What the title calls: for the library itself, then for the device (sound_device_), the buffers (sound_buffer_) and the streams
-// (sound_stream_). Begin with sound_create_device, sound_create_buffer and sound_create_stream, which are in device.cpp because
+// What the title calls: for the library itself, then for the device (IDirectSound_), the buffers (IDirectSoundBuffer_) and the streams
+// (IDirectSoundStream_). These are the public names, under which the game calls them; the few that it does not call have names of ours, such
+// as sound_buffer_stop. Begin with DirectSoundCreate, DirectSoundCreateBuffer and sound_create_stream, which are in device.cpp because
 // they make the device. Most functions here only find the object behind the title's pointer and call its method. What that does
 // in detail, and when it fails, is there, in device.cpp, buffer.cpp and stream.cpp.
 // @flags /O1 /Oi /Ob1
@@ -20,7 +21,7 @@ extern "C"
 
 // Chooses the 3-D functions that know no height and need no center speaker.
 // @retail 0x379f5b
-void __stdcall sound_use_flat_3d()
+void __stdcall DirectSoundUseLightHRTF4Channel()
 {
 	c_library_lock lock;
 	flat_3d_install();
@@ -28,7 +29,7 @@ void __stdcall sound_use_flat_3d()
 
 // Handles what the library may not do in an interrupt. The title has to call it regularly. Does nothing without a device.
 // @retail 0x37b844
-void __stdcall sound_run_events()
+void __stdcall DirectSoundDoWork()
 {
 	c_library_lock lock;
 	if (g_sound_device)
@@ -39,7 +40,7 @@ void __stdcall sound_run_events()
 // was read is freed again. The table of effects that `description` gets, if it is not null, is memory of the library, which
 // c_device::load_effects_image explains. Fails if there is no device, if the image cannot be read, or if it cannot be loaded.
 // @retail 0x37b86d
-HRESULT __stdcall sound_load_effects_image(const char *name, const s_effect_map *map, dword flags, void **description)
+HRESULT __stdcall XAudioDownloadEffectsImage(const char *name, const s_effect_map *map, dword flags, void **description)
 {
 	void *handle = 0;
 	void *image = 0;
@@ -113,28 +114,28 @@ HRESULT __stdcall sound_load_effects_image(const char *name, const s_effect_map 
 
 // Gives back one reference to the device. Returns those that are left, or E_FAIL after the shutdown.
 // @retail 0x379f2a
-dword __stdcall sound_device_release(s_device *device)
+dword __stdcall IDirectSound_Release(s_device *device)
 {
 	return static_cast<c_device *>(device)->release();
 }
 
 // Gets how many processor voices and pages are free, and how much memory the library has taken.
 // @retail 0x37b5ae
-HRESULT __stdcall sound_device_get_caps(s_device *device, s_device_caps *caps)
+HRESULT __stdcall IDirectSound_GetCaps(s_device *device, s_device_caps *caps)
 {
 	return static_cast<c_device *>(device)->get_caps(caps);
 }
 
 // Gets which speakers the console plays for, as k_speakers_ bits.
 // @retail 0x37b5ca
-HRESULT __stdcall sound_device_get_speaker_configuration(s_device *device, dword *configuration)
+HRESULT __stdcall IDirectSound_GetSpeakerConfig(s_device *device, dword *configuration)
 {
 	return static_cast<c_device *>(device)->get_speaker_configuration(configuration);
 }
 
 // Reads `size` bytes of the state of an effect.
 // @retail 0x37b5e6
-HRESULT __stdcall sound_device_get_effect_data(s_device *device, dword effect, dword offset, void *data, dword size)
+HRESULT __stdcall IDirectSound_GetEffectData(s_device *device, dword effect, dword offset, void *data, dword size)
 {
 	return static_cast<c_device *>(device)->get_effect_data(effect, offset, data, size);
 }
@@ -142,35 +143,35 @@ HRESULT __stdcall sound_device_get_effect_data(s_device *device, dword effect, d
 // Changes `size` bytes of the state of an effect. With k_effect_deferred the change waits for a commit of the effects; see
 // c_device::set_effect_data.
 // @retail 0x37b60d
-HRESULT __stdcall sound_device_set_effect_data(s_device *device, dword effect, dword offset, const void *data, dword size, dword flags)
+HRESULT __stdcall IDirectSound_SetEffectData(s_device *device, dword effect, dword offset, const void *data, dword size, dword flags)
 {
 	return static_cast<c_device *>(device)->set_effect_data(effect, offset, data, size, flags);
 }
 
 // Sets the headroom of a mix bin, from 0 to 7.
 // @retail 0x37b637
-HRESULT __stdcall sound_device_set_mixbin_headroom(s_device *device, dword mixbin, dword headroom)
+HRESULT __stdcall IDirectSound_SetMixBinHeadroom(s_device *device, dword mixbin, dword headroom)
 {
 	return static_cast<c_device *>(device)->set_mixbin_headroom(mixbin, headroom);
 }
 
 // Starts all voices that wait for each other (_pause_for_group) and for nothing else.
 // @retail 0x37b657
-HRESULT __stdcall sound_device_start_group(s_device *device)
+HRESULT __stdcall IDirectSound_SynchPlayback(s_device *device)
 {
 	return static_cast<c_device *>(device)->start_group();
 }
 
 // Makes a buffer, a voice that plays samples from one piece of memory. The last parameter is not used.
 // @retail 0x37d4be
-HRESULT __stdcall sound_device_create_buffer(s_device *device, const s_buffer_description *description, s_buffer **out, void *unused)
+HRESULT __stdcall IDirectSound_CreateSoundBuffer(s_device *device, const s_buffer_description *description, s_buffer **out, void *unused)
 {
 	return static_cast<c_device *>(device)->create_buffer(description, out, unused);
 }
 
 // Makes a stream, a voice that plays packets one after the other. The last parameter is not used.
 // @retail 0x37d4e2
-HRESULT __stdcall sound_device_create_stream(s_device *device, const s_stream_description *description, c_media_object **out, void *unused)
+HRESULT __stdcall IDirectSound_CreateSoundStream(s_device *device, const s_stream_description *description, c_media_object **out, void *unused)
 {
 	return static_cast<c_device *>(device)->create_stream(description, out, unused);
 }
@@ -178,7 +179,7 @@ HRESULT __stdcall sound_device_create_stream(s_device *device, const s_stream_de
 // Brings the 3-D and reverb values to the processor that were set with k_ds3d_deferred: those of the listener, and those of the voices
 // that play. c_device::commit_deferred_settings says what the others miss.
 // @retail 0x37d141
-HRESULT __stdcall sound_device_commit_deferred_settings(s_device *device)
+HRESULT __stdcall IDirectSound_CommitDeferredSettings(s_device *device)
 {
 	return static_cast<c_device *>(device)->commit_deferred_settings();
 }
@@ -186,28 +187,28 @@ HRESULT __stdcall sound_device_commit_deferred_settings(s_device *device)
 // Sets how many meters a unit of the title's space has. This function and the next four set values of the listener; `deferred`
 // may be k_ds3d_deferred, which c_device::set_distance_factor explains.
 // @retail 0x37d506
-HRESULT __stdcall sound_device_set_distance_factor(s_device *device, float factor, dword deferred)
+HRESULT __stdcall IDirectSound_SetDistanceFactor(s_device *device, float factor, dword deferred)
 {
 	return static_cast<c_device *>(device)->set_distance_factor(factor, deferred);
 }
 
 // Sets how strong the Doppler effect is.
 // @retail 0x37d52a
-HRESULT __stdcall sound_device_set_doppler_factor(s_device *device, float factor, dword deferred)
+HRESULT __stdcall IDirectSound_SetDopplerFactor(s_device *device, float factor, dword deferred)
 {
 	return static_cast<c_device *>(device)->set_doppler_factor(factor, deferred);
 }
 
 // Sets how fast voices get quieter with the distance.
 // @retail 0x37d5cd
-HRESULT __stdcall sound_device_set_rolloff_factor(s_device *device, float factor, dword deferred)
+HRESULT __stdcall IDirectSound_SetRolloffFactor(s_device *device, float factor, dword deferred)
 {
 	return static_cast<c_device *>(device)->set_rolloff_factor(factor, deferred);
 }
 
 // Sets the direction in which the listener looks, and the one to the top of the head.
 // @retail 0x37d54e
-HRESULT __stdcall sound_device_set_orientation(s_device *device, float front_x, float front_y, float front_z, float top_x, float top_y,
+HRESULT __stdcall IDirectSound_SetOrientation(s_device *device, float front_x, float front_y, float front_z, float top_x, float top_y,
 	float top_z, dword deferred)
 {
 	return static_cast<c_device *>(device)->set_orientation(front_x, front_y, front_z, top_x, top_y, top_z, deferred);
@@ -215,29 +216,29 @@ HRESULT __stdcall sound_device_set_orientation(s_device *device, float front_x, 
 
 // Sets where the listener is.
 // @retail 0x37d598
-HRESULT __stdcall sound_device_set_position(s_device *device, float x, float y, float z, dword deferred)
+HRESULT __stdcall IDirectSound_SetPosition(s_device *device, float x, float y, float z, dword deferred)
 {
 	return static_cast<c_device *>(device)->set_position(x, y, z, deferred);
 }
 
 // Gives back one reference to a buffer. Returns those that are left, or E_FAIL after the shutdown.
 // @retail 0x379f45
-dword __stdcall sound_buffer_release(s_buffer *buffer)
+dword __stdcall IDirectSoundBuffer_Release(s_buffer *buffer)
 {
 	return static_cast<c_buffer *>(buffer)->release();
 }
 
-// Does nothing and returns 0. The title calls it when it has written the pieces that sound_buffer_lock gave it; the processor
+// Does nothing and returns 0. The title calls it when it has written the pieces that IDirectSoundBuffer_Lock gave it; the processor
 // reads the memory itself.
 // @retail 0x379f40
-HRESULT __stdcall sound_buffer_unlock(void *, void *, void *, void *, void *)
+HRESULT __stdcall sound_buffer_unlock(s_buffer *, void * /* first piece */, dword /* bytes */, void * /* second piece */, dword /* bytes */)
 {
 	return 0;
 }
 
 // Plays a buffer; `flags` holds k_play_ bits. The two parameters before it are not used.
 // @retail 0x37b6df
-HRESULT __stdcall sound_buffer_play(s_buffer *buffer, dword unused, dword unused_2, dword flags)
+HRESULT __stdcall IDirectSoundBuffer_Play(s_buffer *buffer, dword unused, dword unused_2, dword flags)
 {
 	return static_cast<c_buffer *>(buffer)->play(unused, unused_2, flags);
 }
@@ -252,21 +253,21 @@ HRESULT __stdcall sound_buffer_stop(s_buffer *buffer)
 // Stops a buffer at a time, in the way that the k_stop_ bits say; at once if the time is 0 or has passed. The time is a system time
 // in units of 100 ns; a negative one counts from now.
 // @retail 0x37b71b
-HRESULT __stdcall sound_buffer_stop_at(s_buffer *buffer, qword time, dword flags)
+HRESULT __stdcall IDirectSoundBuffer_StopEx(s_buffer *buffer, qword time, dword flags)
 {
 	return static_cast<c_buffer *>(buffer)->stop_at(time, flags);
 }
 
 // Pauses a buffer or lets it go on; `mode` is an e_pause. For a buffer that does not play the result is `mode`.
 // @retail 0x37b73f
-HRESULT __stdcall sound_buffer_pause(s_buffer *buffer, dword mode)
+HRESULT __stdcall IDirectSoundBuffer_Pause(s_buffer *buffer, dword mode)
 {
 	return static_cast<c_buffer *>(buffer)->pause(mode);
 }
 
 // Gets what a buffer does at the moment, as k_buffer_ bits.
 // @retail 0x37b75b
-HRESULT __stdcall sound_buffer_get_status(s_buffer *buffer, dword *status)
+HRESULT __stdcall IDirectSoundBuffer_GetStatus(s_buffer *buffer, dword *status)
 {
 	return static_cast<c_buffer *>(buffer)->get_status(status);
 }
@@ -280,7 +281,7 @@ HRESULT __stdcall sound_buffer_get_play_position(s_buffer *buffer, dword *play, 
 
 // Lets a buffer go on at another place, given in bytes.
 // @retail 0x37b797
-HRESULT __stdcall sound_buffer_set_play_position(s_buffer *buffer, dword position)
+HRESULT __stdcall IDirectSoundBuffer_SetCurrentPosition(s_buffer *buffer, dword position)
 {
 	return static_cast<c_buffer *>(buffer)->set_play_position(position);
 }
@@ -289,7 +290,8 @@ HRESULT __stdcall sound_buffer_set_play_position(s_buffer *buffer, dword positio
 // and one at its beginning; the second is only given if neither `second` nor `second_size` is null. DSBLOCK_ bits in `flags`
 // replace `offset` or `size`, see c_buffer::lock.
 // @retail 0x37b7b3
-HRESULT __stdcall sound_buffer_lock(s_buffer *buffer, dword offset, dword size, void **first, dword *first_size, void **second, dword *second_size, dword flags)
+HRESULT __stdcall IDirectSoundBuffer_Lock(s_buffer *buffer, dword offset, dword size, void **first, dword *first_size, void **second,
+	dword *second_size, dword flags)
 {
 	return static_cast<c_buffer *>(buffer)->lock(offset, size, first, first_size, second, second_size, flags);
 }
@@ -297,14 +299,14 @@ HRESULT __stdcall sound_buffer_lock(s_buffer *buffer, dword offset, dword size, 
 // Stops a buffer and gives it other samples: the title's, or for a null pointer `size` bytes of its own. Does nothing if both are
 // as before.
 // @retail 0x37cc4a
-HRESULT __stdcall sound_buffer_set_data(s_buffer *buffer, void *data, dword size)
+HRESULT __stdcall IDirectSoundBuffer_SetBufferData(s_buffer *buffer, void *data, dword size)
 {
 	return static_cast<c_buffer *>(buffer)->set_data(data, size);
 }
 
 // Sets the volume of a buffer in hundredths of a decibel, 0 or below.
 // @retail 0x37b66f
-HRESULT __stdcall sound_buffer_set_volume(s_buffer *buffer, long volume)
+HRESULT __stdcall IDirectSoundBuffer_SetVolume(s_buffer *buffer, long volume)
 {
 	return static_cast<c_buffer *>(buffer)->set_volume(volume);
 }
@@ -318,35 +320,35 @@ HRESULT __stdcall sound_buffer_set_rate(s_buffer *buffer, dword rate)
 
 // Sets the filter of a buffer; null = send the old one again.
 // @retail 0x37b68b
-HRESULT __stdcall sound_buffer_set_filter(s_buffer *buffer, const s_filter *filter)
+HRESULT __stdcall IDirectSoundBuffer_SetFilter(s_buffer *buffer, const s_filter *filter)
 {
 	return static_cast<c_buffer *>(buffer)->set_filter(filter);
 }
 
 // Sets by how much a buffer always stays below its volume, in hundredths of a decibel.
 // @retail 0x37b6a7
-HRESULT __stdcall sound_buffer_set_headroom(s_buffer *buffer, dword headroom)
+HRESULT __stdcall IDirectSoundBuffer_SetHeadroom(s_buffer *buffer, dword headroom)
 {
 	return static_cast<c_buffer *>(buffer)->set_headroom(headroom);
 }
 
 // Sets the mix bins that the channels of a buffer go to, with their volumes; null = the usual ones for this kind of buffer.
 // @retail 0x37c5e4
-HRESULT __stdcall sound_buffer_set_mixbins(s_buffer *buffer, const s_mixbins *mixbins)
+HRESULT __stdcall IDirectSoundBuffer_SetMixBins(s_buffer *buffer, const s_mixbins *mixbins)
 {
 	return static_cast<c_buffer *>(buffer)->set_mixbins(mixbins);
 }
 
 // Sets the volumes of a buffer in single mix bins, in hundredths of a decibel.
 // @retail 0x37b6c3
-HRESULT __stdcall sound_buffer_set_mixbin_volumes(s_buffer *buffer, const s_mixbins *volumes)
+HRESULT __stdcall IDirectSoundBuffer_SetMixBinVolumes(s_buffer *buffer, const s_mixbins *volumes)
 {
 	return static_cast<c_buffer *>(buffer)->set_mixbin_volumes(volumes);
 }
 
 // Reads the volumes and the pitch that the processor uses at the moment for the first of a buffer's processor voices.
 // @retail 0x37b7e3
-HRESULT __stdcall sound_buffer_get_levels(s_buffer *buffer, s_voice_levels *levels)
+HRESULT __stdcall IDirectSoundBuffer_GetVoiceProperties(s_buffer *buffer, s_voice_levels *levels)
 {
 	return static_cast<c_buffer *>(buffer)->get_levels(levels);
 }
@@ -354,119 +356,119 @@ HRESULT __stdcall sound_buffer_get_levels(s_buffer *buffer, s_voice_levels *leve
 // Sets where a buffer is, in units of the title's space. This function and the next six need a buffer with k_voice_3d; `deferred`
 // may be k_ds3d_deferred, which c_buffer::set_3d_position explains.
 // @retail 0x37c668
-HRESULT __stdcall sound_buffer_set_3d_position(s_buffer *buffer, float x, float y, float z, dword deferred)
+HRESULT __stdcall IDirectSoundBuffer_SetPosition(s_buffer *buffer, float x, float y, float z, dword deferred)
 {
 	return static_cast<c_buffer *>(buffer)->set_3d_position(x, y, z, deferred);
 }
 
 // Sets the volume outside of a buffer's cone, in hundredths of a decibel.
 // @retail 0x37c600
-HRESULT __stdcall sound_buffer_set_cone_outside_volume(s_buffer *buffer, long volume, dword deferred)
+HRESULT __stdcall IDirectSoundBuffer_SetConeOutsideVolume(s_buffer *buffer, long volume, dword deferred)
 {
 	return static_cast<c_buffer *>(buffer)->set_cone_outside_volume(volume, deferred);
 }
 
 // Sets the maximum distance of a buffer. From there on it gets no quieter, or with k_voice_mute_far it is silent.
 // @retail 0x37c620
-HRESULT __stdcall sound_buffer_set_max_distance(s_buffer *buffer, float distance, dword deferred)
+HRESULT __stdcall IDirectSoundBuffer_SetMaxDistance(s_buffer *buffer, float distance, dword deferred)
 {
 	return static_cast<c_buffer *>(buffer)->set_max_distance(distance, deferred);
 }
 
 // Sets the minimum distance of a buffer. Up to there it is at its full volume.
 // @retail 0x37c644
-HRESULT __stdcall sound_buffer_set_min_distance(s_buffer *buffer, float distance, dword deferred)
+HRESULT __stdcall IDirectSoundBuffer_SetMinDistance(s_buffer *buffer, float distance, dword deferred)
 {
 	return static_cast<c_buffer *>(buffer)->set_min_distance(distance, deferred);
 }
 
 // Sets how strong the Doppler effect of a buffer is.
 // @retail 0x37c69d
-HRESULT __stdcall sound_buffer_set_doppler_factor(s_buffer *buffer, float factor, dword deferred)
+HRESULT __stdcall IDirectSoundBuffer_SetDopplerFactor(s_buffer *buffer, float factor, dword deferred)
 {
 	return static_cast<c_buffer *>(buffer)->set_doppler_factor(factor, deferred);
 }
 
 // Sets how fast a buffer gets quieter with the distance.
 // @retail 0x37c6c1
-HRESULT __stdcall sound_buffer_set_rolloff_factor(s_buffer *buffer, float factor, dword deferred)
+HRESULT __stdcall IDirectSoundBuffer_SetRolloffFactor(s_buffer *buffer, float factor, dword deferred)
 {
 	return static_cast<c_buffer *>(buffer)->set_rolloff_factor(factor, deferred);
 }
 
 // Sets how a buffer takes part in the listener's reverb.
 // @retail 0x37c6e5
-HRESULT __stdcall sound_buffer_set_reverb(s_buffer *buffer, const s_voice_reverb_values *reverb, dword deferred)
+HRESULT __stdcall IDirectSoundBuffer_SetI3DL2Source(s_buffer *buffer, const s_voice_reverb_values *reverb, dword deferred)
 {
 	return static_cast<c_buffer *>(buffer)->set_reverb(reverb, deferred);
 }
 
 // Sets the volume of a stream in hundredths of a decibel, 0 or below.
 // @retail 0x37b7ff
-HRESULT __stdcall sound_stream_set_volume(c_media_object *stream, long volume)
+HRESULT __stdcall IDirectSoundStream_SetVolume(c_media_object *stream, long volume)
 {
 	return static_cast<c_stream *>(stream)->set_volume(volume);
 }
 
 // Sets the pitch of a stream: 0 = 48,000 samples a second, and 4096 more or less for each octave above or below.
 // @retail 0x37b804
-HRESULT __stdcall sound_stream_set_pitch(c_media_object *stream, long pitch)
+HRESULT __stdcall IDirectSoundStream_SetPitch(c_media_object *stream, long pitch)
 {
 	return static_cast<c_stream *>(stream)->set_pitch(pitch);
 }
 
 // Sets one of the two oscillators of a stream.
 // @retail 0x37b809
-HRESULT __stdcall sound_stream_set_oscillator(c_media_object *stream, const s_oscillator *oscillator)
+HRESULT __stdcall IDirectSoundStream_SetLFO(c_media_object *stream, const s_oscillator *oscillator)
 {
 	return static_cast<c_stream *>(stream)->set_oscillator(oscillator);
 }
 
 // Sets one of the two envelopes of a stream.
 // @retail 0x37b80e
-HRESULT __stdcall sound_stream_set_envelope(c_media_object *stream, const s_envelope *envelope)
+HRESULT __stdcall IDirectSoundStream_SetEG(c_media_object *stream, const s_envelope *envelope)
 {
 	return static_cast<c_stream *>(stream)->set_envelope(envelope);
 }
 
 // Sets the filter of a stream; null = send the old one again.
 // @retail 0x37b813
-HRESULT __stdcall sound_stream_set_filter(c_media_object *stream, const s_filter *filter)
+HRESULT __stdcall IDirectSoundStream_SetFilter(c_media_object *stream, const s_filter *filter)
 {
 	return static_cast<c_stream *>(stream)->set_filter(filter);
 }
 
 // Sets by how much a stream always stays below its volume, in hundredths of a decibel.
 // @retail 0x37b818
-HRESULT __stdcall sound_stream_set_headroom(c_media_object *stream, dword headroom)
+HRESULT __stdcall IDirectSoundStream_SetHeadroom(c_media_object *stream, dword headroom)
 {
 	return static_cast<c_stream *>(stream)->set_headroom(headroom);
 }
 
 // Sets the mix bins that the channels of a stream go to, with their volumes; null = the usual ones for this kind of stream.
 // @retail 0x37c70a
-HRESULT __stdcall sound_stream_set_mixbins(c_media_object *stream, const s_mixbins *mixbins)
+HRESULT __stdcall IDirectSoundStream_SetMixBins(c_media_object *stream, const s_mixbins *mixbins)
 {
 	return static_cast<c_stream *>(stream)->set_mixbins(mixbins);
 }
 
 // Sets the volumes of a stream in single mix bins, in hundredths of a decibel.
 // @retail 0x37b81d
-HRESULT __stdcall sound_stream_set_mixbin_volumes(c_media_object *stream, const s_mixbins *volumes)
+HRESULT __stdcall IDirectSoundStream_SetMixBinVolumes(c_media_object *stream, const s_mixbins *volumes)
 {
 	return static_cast<c_stream *>(stream)->set_mixbin_volumes(volumes);
 }
 
 // Lets a stream play into a buffer, null = no longer into any.
 // @retail 0x37c705
-HRESULT __stdcall sound_stream_set_output(c_media_object *stream, s_buffer *output)
+HRESULT __stdcall IDirectSoundStream_SetOutputBuffer(c_media_object *stream, s_buffer *output)
 {
 	return static_cast<c_stream *>(stream)->set_output(output);
 }
 
 // Pauses a stream or lets it go on; `mode` is an e_pause.
 // @retail 0x37b822
-HRESULT __stdcall sound_stream_pause(c_media_object *stream, dword mode)
+HRESULT __stdcall IDirectSoundStream_Pause(c_media_object *stream, dword mode)
 {
 	return static_cast<c_stream *>(stream)->pause(mode);
 }
@@ -475,14 +477,14 @@ HRESULT __stdcall sound_stream_pause(c_media_object *stream, dword mode)
 // time. The time is a system time in units of 100 ns; a negative one counts from now. c_stream::flush_at says when the packets come
 // back later, or not at all.
 // @retail 0x37b827
-HRESULT __stdcall sound_stream_flush_at(c_media_object *stream, qword time, dword flags)
+HRESULT __stdcall IDirectSoundStream_FlushEx(c_media_object *stream, qword time, dword flags)
 {
 	return static_cast<c_stream *>(stream)->flush_at(time, flags);
 }
 
 // Reads the volumes and the pitch that the processor uses at the moment for the first of a stream's processor voices.
 // @retail 0x37b83f
-HRESULT __stdcall sound_stream_get_levels(c_media_object *stream, s_voice_levels *levels)
+HRESULT __stdcall IDirectSoundStream_GetVoiceProperties(c_media_object *stream, s_voice_levels *levels)
 {
 	return static_cast<c_stream *>(stream)->get_levels(levels);
 }

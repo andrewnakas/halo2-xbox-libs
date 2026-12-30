@@ -48,47 +48,47 @@ CHECK_SIZE(c_voice, 0x1c);
 
 // ---- numbers of the public functions. A time is the kernel's system time in units of 100 ns; a negative one counts from now
 
-// sound_buffer_lock; public ones of DirectSound
+// IDirectSoundBuffer_Lock; public ones of DirectSound
 #define DSBLOCK_FROMWRITECURSOR 1             // from the place on that may be written now, not from `offset`
 #define DSBLOCK_ENTIREBUFFER  2               // the whole buffer, not `size`
 
-// sound_load_effects_image
+// XAudioDownloadEffectsImage
 #define k_image_in_section      1               // the name is that of a section of the executable, not of a file
 
-// sound_buffer_play. A buffer that reads a mix bin does not look at these (c_hardware_buffer::play)
+// IDirectSoundBuffer_Play. A buffer that reads a mix bin does not look at these (c_hardware_buffer::play)
 #define k_play_looping          1               // repeats the loop
 #define k_play_from_start       2               // from the beginning, not from where the buffer has stopped
-#define k_play_with_group       4               // waits for sound_device_start_group
+#define k_play_with_group       4               // waits for IDirectSound_SynchPlayback, unless the buffer was started already
 
-// sound_buffer_stop_at
+// IDirectSoundBuffer_StopEx
 #define k_stop_by_release       1               // begins the release of the envelopes; the buffer stops when that has ended
 #define k_stop_leave_loop       2               // with k_stop_by_release: plays on past the end of the loop in the meantime
 
-// sound_buffer_pause and sound_stream_pause. _pause_before_start is for streams only: the stream takes packets, but does not start
+// IDirectSoundBuffer_Pause and IDirectSoundStream_Pause. _pause_before_start is for streams only: the stream takes packets, but does not start
 // until _pause_over. If it plays already, _pause_before_start does the same as _pause_over.
 enum e_pause { _pause_over, _pause_now, _pause_for_group, _pause_before_start };
 
-// sound_buffer_get_status; the first and the last are public ones of DirectSound
+// IDirectSoundBuffer_GetStatus; the first and the last are public ones of DirectSound
 #define k_buffer_playing        1
 #define k_buffer_paused         2
 #define k_buffer_looping        4
 
-// The status of a stream (k_stream_) and the flags of sound_stream_flush_at (k_flush_) are in media_objects.h.
+// The status of a stream (k_stream_) and the flags of IDirectSoundStream_FlushEx (k_flush_) are in media_objects.h.
 
 // What the title has a pointer to: s_device and s_buffer hold no data, they are bases of the objects below (c_device, c_buffer)
 struct s_device {};
 CHECK_SIZE(s_device, 0x1);
 extern "C"
 {
-	HRESULT __stdcall sound_buffer_play(struct s_buffer *buffer, dword unused, dword unused_2, dword flags);
-	HRESULT __stdcall sound_buffer_get_status(struct s_buffer *buffer, dword *status);
-	HRESULT __stdcall sound_buffer_set_data(struct s_buffer *buffer, void *data, dword size);
+	HRESULT __stdcall IDirectSoundBuffer_Play(struct s_buffer *buffer, dword unused, dword unused_2, dword flags);
+	HRESULT __stdcall IDirectSoundBuffer_GetStatus(struct s_buffer *buffer, dword *status);
+	HRESULT __stdcall IDirectSoundBuffer_SetBufferData(struct s_buffer *buffer, void *data, dword size);
 }
 struct s_buffer
 {
-	HRESULT play(dword unused, dword unused_2, dword flags) { return sound_buffer_play(this, unused, unused_2, flags); }
-	HRESULT get_status(dword *status) { return sound_buffer_get_status(this, status); }
-	HRESULT set_data(void *data, dword size) { return sound_buffer_set_data(this, data, size); }
+	HRESULT play(dword unused, dword unused_2, dword flags) { return IDirectSoundBuffer_Play(this, unused, unused_2, flags); }
+	HRESULT get_status(dword *status) { return IDirectSoundBuffer_GetStatus(this, status); }
+	HRESULT set_data(void *data, dword size) { return IDirectSoundBuffer_SetBufferData(this, data, size); }
 };
 CHECK_SIZE(s_buffer, 0x1);
 
@@ -186,7 +186,7 @@ HRESULT __stdcall sound_share_device(c_device **out);
 // Returns the voice in space to which an entry of c_device::voices belongs.
 inline c_voice *space_voice(s_list *entry) { return CONTAINING_RECORD(entry, c_voice, entry); }
 
-struct s_device_caps              // sound_device_get_caps
+struct s_device_caps              // IDirectSound_GetCaps
 {
 	dword free_voices;            // free processor voices that cannot be placed in space
 	dword free_3d_voices;         // and free ones that can

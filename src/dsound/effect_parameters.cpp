@@ -1,4 +1,4 @@
-// The parameters of effects, from natural units such as hertz and decibels. Begin with sound_effect_set_parameters, which the
+// The parameters of effects, from natural units such as hertz and decibels. Begin with XAudioSetEffectData, which the
 // title calls; reverb_convert does the same for the listener's reverb. The reverb's own calculation is in reverb.cpp.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
@@ -38,7 +38,7 @@ struct s_effect_description
 CHECK_SIZE(s_effect_description, 0x34);
 
 // The same as the effect takes it: after the type 0x14 bytes for a filter, 0x2c for two filters, 0x108 for the reverb, though more may be
-// written there (see sound_effect_set_parameters).
+// written there (see XAudioSetEffectData).
 struct s_effect_result { dword type; byte data[1]; };
 CHECK_SIZE(s_effect_result, 0x8);
 
@@ -87,16 +87,18 @@ static void __stdcall compute_peaking_filter(float frequency, float q, float gai
 	out[4] = to_fraction_24(-((1.0 - low) * scale));
 }
 
-// Turns the title's values for a filter, two filters or the reverb into those of the effect and hands them to it; the title calls
-// this directly. `out` may be null; else it gets the values, also if the effect could not take them. Fails if there is no device, no
-// such effect, or no such type. The reverb is an exception: if the effect's state cannot be read, also because there is no such
-// effect, it returns 0 and leaves `out` as it was. As in the original the static that says how many bytes of the reverb's parameters
-// go to the effect and to `out`, `reverb_parameter_bytes`, has the same address as two others, for the samples in an output ring:
-// when restart_signal_processors, which runs after an error, does so for the first time after this function, the 0x108 there become
-// 0x800, and from then on the effect and `out` get 1,784 bytes too many, of what lies in memory behind the parameters.
-// @symbol ?reverb_parameter_bytes@?1??sound_effect_set_parameters@@YGJKPBUs_effect_description@@PAUs_effect_result@@@Z@4KA 0x385768
+// Turns the title's values for a filter, two filters or the reverb into those of the effect and hands them to it. The title calls
+// this directly; it must have loaded an image with at least one effect before. `out` may be null; else it gets the values, also if the
+// effect could not take them. Fails if there is no device, no such effect, or no such type. Only for the reverb it returns 0, and leaves
+// `out` as it was, if the effect's state cannot be read, also because there is no such effect.
+//
+// As in the original the number of bytes that go to the effect and to `out` for the reverb can become wrong. It is a static variable,
+// `reverb_parameter_bytes`, and lies at the same address as two others, which hold the number of samples in an output ring; each of the three
+// is set when its own function runs for the first time. If restart_signal_processors, which runs after an error, does so for the first time
+// after this function, the 0x108 here become 0x800: from then on both get 1,784 bytes too many, of what lies in memory behind the parameters.
+// @symbol ?reverb_parameter_bytes@?1??XAudioSetEffectData@@YGJKPBUs_effect_description@@PAUs_effect_result@@@Z@4KA 0x385768
 // @retail 0x37ba6f
-HRESULT __stdcall sound_effect_set_parameters(dword effect, const s_effect_description *description, s_effect_result *out)
+extern "C" HRESULT __stdcall XAudioSetEffectData(dword effect, const s_effect_description *description, s_effect_result *out)
 {
 	HRESULT result = 0;
 	static dword reverb_parameter_bytes = reverb_parameters_size();     // shares its address with others, see c_hardware::init_ring_registers

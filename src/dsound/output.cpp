@@ -1,6 +1,6 @@
 // The output: an AC'97 codec, whose bus master plays the output rings. Begin with c_output::open and c_output_channel::open. The
-// interrupt itself goes on to the next block (k_output_at_once). The code can do three things that the library does not use: go on
-// in a deferred procedure, play a queue of blocks, and call a function after each one.
+// interrupt itself goes on to the next block (k_output_at_once). The code can do four things that the library does not use: go on
+// in a deferred procedure, play a queue of blocks, call a function after each one, and begin in the middle of a block (seek).
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
@@ -10,6 +10,7 @@ extern const dword g_channel_interrupts[2];   // the bits of the two channels in
 
 #define k_codec_poll_limit        1000   // how often the library waits for the codec at most,
 #define k_codec_poll_microseconds 20     // and how long each time: 20 milliseconds in all
+#define k_queue_stop_count        2      // blocks: with no more of them a queue stops
 #define k_queue_buffer_size       0x2000 // of c_output_channel::buffer, in bytes
 
 #define FREE_CONTIGUOUS(p) if (p) { sound_contiguous_free(p); (p) = 0; }
@@ -19,7 +20,7 @@ BOOLEAN __stdcall output_interrupt(PKINTERRUPT, void *output);
 void __stdcall output_dpc(PKDPC, void *output, void *, void *);
 void __stdcall output_shut_down(HAL_SHUTDOWN_REGISTRATION *registration);
 
-// Registers the object as the only one of its kind, g_output.
+// Notes the address of the object, which is the only one of its kind, in g_output. Nothing here reads that.
 // @retail 0x384c17
 c_output::c_output()
 {
@@ -110,21 +111,25 @@ HRESULT c_output::power_up()
 	return result;
 }
 
+// Waits while a condition of the codec holds, `tries` times k_codec_poll_microseconds; `result` becomes 0 if it still holds then.
+#define WAIT_WHILE(condition) \
+	while (condition) \
+	{ \
+		if (!tries--) \
+		{ \
+			result = 0; \
+			break; \
+		} \
+		KeStallExecutionProcessor(k_codec_poll_microseconds); \
+	}
+
 // Waits until the codec can take a command. False if it still cannot after 20 milliseconds.
 // @retail 0x384c1f
 long __stdcall codec_wait()
 {
 	long tries = k_codec_poll_limit;
 	long result = 1;
-	while (CODEC(k_codec_access) & k_codec_access_busy)
-	{
-		if (!tries--)
-		{
-			result = 0;
-			break;
-		}
-		KeStallExecutionProcessor(k_codec_poll_microseconds);
-	}
+	WAIT_WHILE(CODEC(k_codec_access) & k_codec_access_busy)
 	return result;
 }
 
@@ -145,15 +150,7 @@ long __stdcall codec_reset()
 		control &= ~(k_global_control_link_off | k_global_control_warm_reset);
 		CODEC(k_codec_global_control) = control;
 	}
-	while (!(CODEC(k_codec_global_status) & k_global_status_ready))
-	{
-		if (!tries--)
-		{
-			result = 0;
-			break;
-		}
-		KeStallExecutionProcessor(k_codec_poll_microseconds);
-	}
+	WAIT_WHILE(!(CODEC(k_codec_global_status) & k_global_status_ready))
 	return result;
 }
 
@@ -213,7 +210,7 @@ dword c_output::handle_interrupt()
 				{
 					result |= 1 << i;
 					if (flags & k_output_at_once)
-						channels[i]->block_done();
+						channels[i]->next_block();
 					else
 						interrupts[i].seen++;
 				}
@@ -247,7 +244,7 @@ void c_output::finish_interrupts()
 				if (channels[i])
 				{
 					do
-						channels[i]->block_done();
+						channels[i]->next_block();
 					while (--interrupts[i].pending);
 				}
 				else
@@ -458,16 +455,16 @@ void c_output_channel::set_digital_format(dword value)
 }
 
 // Goes on to the next block when one has been played, and calls the callback if there is one. In a ring all blocks stay. In a
-// queue the played one goes; with two or fewer the channel stops and forgets all of them.
+// queue the played one goes; with k_queue_stop_count or fewer, the played one among them, the channel stops and forgets all of them.
 // @retail 0x385114
-void c_output_channel::block_done()
+void c_output_channel::next_block()
 {
 	if (count)
 	{
 		position += blocks[first].count;
 		if (flags & k_channel_queue)
 		{
-			if (count > 2)
+			if (count > k_queue_stop_count)
 				set_blocks(first + 1, count - 1, 0, 0);
 			else
 				clear(0);

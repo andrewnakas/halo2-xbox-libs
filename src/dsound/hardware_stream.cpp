@@ -352,7 +352,8 @@ void __stdcall sound_packet_finish(const s_media_packet *packet, dword done, pac
 }
 
 // Looks at what was played and goes on with the next packets. When the processor has ended the stream it gives all packets back;
-// when the last packets were played it stops, or pauses until new ones come. Always returns 1.
+// when all packets were played it stops if they were to be the last or the release has ended, else it pauses until new ones come. Always
+// returns 1.
 // @retail 0x37fdd2
 dword c_hardware_stream::poll()
 {
@@ -386,7 +387,7 @@ void c_hardware_stream::end()
 		start_timer(_stream_free, 0, 0);
 }
 
-// Lets the stream stop after the last packet that it has. If it has none it stops at once. A new packet takes this back, unless the
+// Lets the stream stop after the last packet that it has. If it has none it is stopped now, see stop. A new packet takes this back, unless the
 // release of the envelopes for which the stream waited has ended (add_packet).
 // @retail 0x37fb0e
 HRESULT c_hardware_stream::end_after_packets()
@@ -400,11 +401,11 @@ HRESULT c_hardware_stream::end_after_packets()
 }
 
 // Stops the stream and gives its packets back. Those that wait or are in a part get the status E_ABORT; those that were played
-// before keep theirs. At a raised interrupt level events do the last steps later: giving back the packets, and the processor
-// voices with k_voice_takes_late. As in the original the event that gives back such voices of a stream comes first then and cancels the
-// one for its packets (free_resources), so that the title gets the packets only after the stream has played again. With
-// `keep_release_flags` the title can still see that the release has ended, until the processor voices are given back; else that is
-// cleared, and it is all that happens to a stream without processor voices.
+// before keep theirs. At a raised interrupt level two steps are left to events: giving back the packets and, with
+// k_voice_takes_late, the processor voices. As in the original the event for the voices then comes first and cancels the one for the
+// packets (free_resources), so that the title gets them only after the stream has played again. With `keep_release_flags` the title
+// can still see that the release has ended, until the processor voices are given back; else that is cleared. Nothing else happens to a
+// stream without processor voices.
 // @retail 0x37fbfe
 void c_hardware_stream::flush(dword keep_release_flags)
 {
@@ -452,8 +453,9 @@ void c_hardware_stream::flush_if_stopped()
 }
 
 // Stops the stream, at once or by the release of its envelopes; `flush_flags` holds k_flush_ bits. The packets come back later: by
-// an event, or with k_flush_after_release when the release has ended. A stream that does not play keeps its packets. Always
-// returns 0.
+// an event, or with k_flush_after_release when the processor reports that the voice has ended (poll). If a part of the stream reports the end of
+// the release before that, the stream only stops, and packets that still wait stay with it. A stream that does not play keeps its packets.
+// Always returns 0.
 // @retail 0x37f51f
 HRESULT c_hardware_stream::stop(dword flush_flags)
 {
@@ -487,8 +489,8 @@ HRESULT c_hardware_stream::stop_at(qword time, dword flush_flags)
 	return result;
 }
 
-// Pauses the stream (_pause_now, or _pause_for_group until sound_device_start_group) or lets it go on (_pause_over). With
-// _pause_before_start a stream that does not play yet only collects its packets; for one that plays it is the same as _pause_over.
+// Pauses the stream (_pause_now, or _pause_for_group until IDirectSound_SynchPlayback) or lets it go on (_pause_over). With
+// _pause_before_start a stream that does not play yet only collects its packets; for one that plays it ends the first two pauses.
 // Fails for any other `mode`, or if the group with which the stream is to start becomes too large; in that case it waits all the
 // same (set_pause).
 // @retail 0x380074
@@ -542,7 +544,7 @@ HRESULT c_hardware_stream::get_status(dword *status)
 		else
 			*status |= k_stream_playing;
 	}
-	else if ((now & (k_state_stopping | k_state_has_voices)) == (k_state_stopping | k_state_has_voices))   // still stopping
+	else if ((now & k_state_still_stopping) == k_state_still_stopping)
 		*status |= k_stream_playing;
 	return 0;
 }

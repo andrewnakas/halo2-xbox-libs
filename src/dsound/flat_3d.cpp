@@ -32,7 +32,7 @@ extern dword g_3d_functions_installed;   // which functions these are: 2 for tho
 long __stdcall rolloff_to_volume(float factor)
 {
 	if (factor >= 0.0f)
-		return float_to_long((float)log10(factor + 1.0f) * -2000.0f);
+		return float_to_long((float)log10(factor + 1.0f) * -k_volume_per_power_of_ten);
 	return 0;
 }
 
@@ -228,10 +228,10 @@ void __stdcall flat_3d_cone_volume(dword inside, dword outside, long outside_vol
 }
 
 // Shares a voice between the front and the rear speakers. Within half a meter around the listener both come closer to one half.
-// As in the original that begins with a jump: at that distance the rear share of a voice straight behind the listener drops from
-// 1 to 5/8, and its front share rises from 0 to 3/8. Without `surround` all goes to the front.
+// As in the original that begins with a jump: as soon as a voice straight behind the listener is nearer than that, its rear share drops
+// from 1 to 5/8, and its front share rises from 0 to 3/8. Without `surround` all goes to the front.
 // @retail 0x37dfe1
-void __stdcall flat_3d_pan(float distance_factor, float distance, float azimuth, float elevation, dword surround, long *front, long *rear)
+void __stdcall flat_3d_front_and_rear(float distance_factor, float distance, float azimuth, float elevation, dword surround, long *front, long *rear)
 {
 	if (surround)
 	{
@@ -316,7 +316,7 @@ void flat_3d_install()
 	g_speed_function = flat_3d_speed;
 	g_distance_volume_function = flat_3d_distance_volume;
 	g_cone_volume_function = flat_3d_cone_volume;
-	g_pan_function = flat_3d_pan;
+	g_front_and_rear_function = flat_3d_front_and_rear;
 	g_center_function = flat_3d_center;
 	g_doppler_function = flat_3d_doppler;
 	g_head_filter_function = flat_3d_head_filters;

@@ -72,7 +72,8 @@
 #define APU_ASK_NOTIFICATION        0x20104   // the processor writes notification 0 when it comes to this
 #define APU_VOICES_ON               0x2010c   // 0 = the lists of voices are passed over
 #define APU_VOICE_PLACE             0x20120   // after which voice the next voice comes: its number, or PLACE_AT_HEAD
-#define PLACE_AT_HEAD(list)         (((list) + 1) << 16 & 0x30000 | k_voice_number_none)     // of a list of voices, see e_list
+// The head of a list of voices: the list stands in bits 16 and 17 as its number in e_list plus 1, because 0 there means a place after a voice.
+#define PLACE_AT_HEAD(list)         (((list) + 1) << 16 & 0x30000 | k_voice_number_none)
 #define APU_VOICE_START             0x20124   // this one and the next three take the number of a voice in the low half
 #define APU_VOICE_STOP              0x20128
 #define APU_VOICE_RELEASE           0x2012c
@@ -120,7 +121,7 @@
 #define APU_PAGE_ADDRESS            0x20808
 #define APU_SCRATCH_START           0x21000
 #define APU_SCRATCH_SIZE            0x21004
-#define APU_SCRATCH_PAGE            0x21800   // the same for the scratch memory of the effects
+#define APU_SCRATCH_PAGE            0x21800   // as APU_PAGE, for the scratch memory of the effects
 #define APU_SCRATCH_PAGE_ADDRESS    0x21808
 
 #define k_voice_number_none           0xffff    // no voice, no head filter

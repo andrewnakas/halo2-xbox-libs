@@ -1,5 +1,5 @@
-// The memory of the two signal processors, which they see through page tables: begin with c_signal_processor::map_memory. What
-// runs on them is in effects.cpp and encoder.cpp.
+// The memory of the two signal processors, which they see through page tables: begin with c_signal_processor::map_memory. effects.cpp
+// and encoder.cpp load the programs that run on them.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 

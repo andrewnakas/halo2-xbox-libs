@@ -91,8 +91,8 @@ void c_hardware_buffer::use_returns()
 // Plays the buffer; `play_flags` holds k_play_ bits. A buffer that was stopped goes on where it was, unless k_play_from_start is set
 // or it has a reason for a pause, as with k_play_with_group: then it begins at the start. For a buffer that reads a mix bin the bits
 // do not count: one that plays what the effects return always loops, and one with k_voice_mixes has no range at all. Fails if too few
-// processor voices or pages are free, or if the group with which the buffer is to start is too large; it then does not start, but
-// counts as waiting for the group all the same (set_pause).
+// processor voices or pages are free, or if the group with which the buffer is to start is too large. In the second case it does not start,
+// but counts as waiting for the group all the same (set_pause).
 // @retail 0x382d22
 HRESULT c_hardware_buffer::play(dword play_flags)
 {
@@ -159,8 +159,9 @@ HRESULT c_hardware_buffer::stop_at(qword time, dword stop_flags)
 	return result;
 }
 
-// Goes on at another place, `to` bytes from the beginning. If the buffer loops and `to` is the end of the loop or lies after it, the
-// buffer first leaves the loop; if that fails, so does the function. A buffer that does not play keeps the place for its next start.
+// Goes on at another place, `to` bytes from the beginning; the processor takes the start of the block of the format in which that lies.
+// If the buffer loops and `to` is the end of the loop or lies after it, the buffer first leaves the loop; if that fails, so does the
+// function. A buffer that does not play keeps the place for its next start.
 // @retail 0x382e62
 HRESULT c_hardware_buffer::set_position(dword to)
 {
@@ -267,7 +268,7 @@ HRESULT c_hardware_buffer::get_status(dword *status)
 			*status |= k_buffer_looping;
 	}
 	else                          // one that is still stopping counts as playing: the comparison gives 1, k_buffer_playing
-		*status = (state & (k_state_stopping | k_state_has_voices)) == (k_state_stopping | k_state_has_voices);
+		*status = (state & k_state_still_stopping) == k_state_still_stopping;
 	return 0;
 }
 
@@ -287,7 +288,8 @@ dword c_hardware_buffer::poll()
 }
 
 // Signals the events of all positions that were passed since the last look, and those that wait for the stop if the buffer has
-// stopped. If the buffer is now at an earlier position than at the last look, it counts as having begun the loop again.
+// stopped. If the buffer is now at an earlier position than at the last look, it counts as having begun the loop again, unless the last
+// position lies behind the end of the loop, as after a change of the loop.
 // @retail 0x382c35
 void c_hardware_buffer::check_positions()
 {

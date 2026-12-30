@@ -138,7 +138,7 @@ CHECK_SIZE(c_library_lock, 0x4);
 
 #define k_dpc_object 0x13                       // KDPC::Type once the object has been initialized; the library spoils it at the end
 
-inline dword current_dpc() { __asm mov eax, fs:[0x58] }                // not 0 in a deferred procedure
+inline dword in_deferred_call() { __asm mov eax, fs:[0x58] }           // not 0 while a deferred procedure runs
 
 // The two classes below have their bodies here because the compiler looks into them: their callers rely on which
 // registers they leave alone and on whether they use `this`.
@@ -196,12 +196,12 @@ public:
 
 	__declspec(noinline) void save()
 	{
-		if (current_dpc() && g_fpu_saves++ == 0)
+		if (in_deferred_call() && g_fpu_saves++ == 0)
 			KeSaveFloatingPointState(&g_fpu_state);
 	}
 	__declspec(noinline) void restore()
 	{
-		if (current_dpc() && --g_fpu_saves == 0)
+		if (in_deferred_call() && --g_fpu_saves == 0)
 			KeRestoreFloatingPointState(&g_fpu_state);
 	}
 };
@@ -212,6 +212,7 @@ CHECK_SIZE(c_fpu_state, 0x1);
 #define k_pitch_octave          4096            // pitches: 0 = the processor's own rate, and this much more for each octave
 #define k_lowest_pitch          (-32767)
 #define k_highest_pitch         8191
+#define k_volume_per_power_of_ten 2000.0f       // volumes are hundredths of a decibel: 20 decibels for each power of ten of the amplitude
 #define k_processor_rate        48000           // samples of each channel a second
 
 // fractions of 24 bits, the numbers of the signal processors: from -1 to just below 1

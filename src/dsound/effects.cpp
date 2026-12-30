@@ -74,16 +74,16 @@ HRESULT c_effects::start_image(byte *)
 	if (FAILED(result))
 		return result;
 	byte *code = memory->program.code;
-	byte *table = (byte *)layout + size;      // the start vectors of the effects; they are encrypted, too
+	byte *start_vectors = (byte *)layout + size;      // one for each effect; they are encrypted, too
 	byte key[k_cipher_key_size];
 	make_image_key(key);
-	result = decrypt_image_part(key, table, layout->count * k_cipher_vector_size, table, 0);
+	result = decrypt_image_part(key, start_vectors, layout->count * k_cipher_vector_size, start_vectors, 0);
 	result = HRESULT_FROM_WIN32(result);
 	if (FAILED(result))
 		return result;
 	for (dword i = 0; i < layout->count; i++)
 	{
-		result = decrypt_image_part(table + i * k_cipher_vector_size, code, layout->entries[i].code_size, code, 0);
+		result = decrypt_image_part(start_vectors + i * k_cipher_vector_size, code, layout->entries[i].code_size, code, 0);
 		result = HRESULT_FROM_WIN32(result);
 		if (FAILED(result))
 			return result;
@@ -100,8 +100,8 @@ HRESULT c_effects::start_image(byte *)
 	return 0;
 }
 
-// Gives the entry of an effect. Fails if there is no such effect. The title must have loaded an image with at least one effect
-// before, and without a failure: this function does not check that, and with a count of 0 it takes any index for good.
+// Finds the entry of an effect by its number. Fails if there is no such effect. An image with at least one effect must have been loaded
+// before: without an image there is no table to look into, and in an empty table every number counts as valid.
 // @retail 0x37e39e
 HRESULT c_effects::find_effect(dword index, s_effect_entry **out)
 {
@@ -207,7 +207,8 @@ HRESULT c_effects::set_data(dword effect, dword offset, const void *data, dword 
 		if (flags & k_effect_deferred)
 		{
 			// One range for all that has changed, with the gaps between. What overlaps is counted twice, so the range may end after the
-			// last changed byte.
+			// last changed byte. As in the original a first change at k_effect_unchanged (0x8000) or above does not count: its start stays
+			// k_effect_unchanged, and commit takes that for no change until a lower one comes
 			if (changed != k_effect_unchanged)
 			{
 				if (changed + changed_size < start)

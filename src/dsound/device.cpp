@@ -4,7 +4,7 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-extern "C" dword __stdcall sound_buffer_release(s_buffer *buffer);    // public_entries.cpp
+extern "C" dword __stdcall IDirectSoundBuffer_Release(s_buffer *buffer);    // public_entries.cpp
 extern "C" HRESULT __stdcall sound_buffer_stop(s_buffer *buffer);     // public_entries.cpp
 
 extern const s_wave_format g_silence_format;   // of the device's own buffers: one channel, samples of 16 bits
@@ -128,7 +128,7 @@ dword __stdcall c_device::release()
 			while (SUCCEEDED(silence[i]->get_status(&status)) && (status & k_buffer_playing));
 			if (silence[i])
 			{
-				sound_buffer_release(silence[i]);
+				IDirectSoundBuffer_Release(silence[i]);
 				silence[i] = 0;
 			}
 		}
@@ -178,7 +178,7 @@ HRESULT __stdcall c_device::load_effects_image(void *image, dword size, const s_
 
 // Changes `size` bytes of an effect's state, from `offset` on. With k_effect_deferred the processor does not get them until
 // commit_effect_data, or until something else brings all such changes to it: commit_deferred_settings if the listener's reverb has
-// changed and one of the effects is that reverb, or sound_effect_set_parameters for a reverb. Fails if there is no such effect; the
+// changed and one of the effects is that reverb, or XAudioSetEffectData for a reverb. Fails if there is no such effect; the
 // title must have loaded an image with at least one effect before (c_effects::find_effect).
 // @retail 0x37a2ed
 HRESULT __stdcall c_device::set_effect_data(dword effect, dword offset, const void *data, dword size, dword flags)
@@ -190,7 +190,7 @@ HRESULT __stdcall c_device::set_effect_data(dword effect, dword offset, const vo
 }
 
 // Reads `size` bytes of an effect's state, from `offset` on, out of the processor's own memory: a change that still waits for its commit
-// is not in them. Fails if there is no such effect; as for set_effect_data, an image must have been loaded before.
+// is not in them. Fails if there is no such effect; as for set_effect_data, an image with at least one effect must have been loaded before.
 // @retail 0x37a34f
 HRESULT __stdcall c_device::get_effect_data(dword effect, dword offset, void *data, dword size)
 {
@@ -384,7 +384,7 @@ HRESULT __stdcall c_device::set_position(float x, float y, float z, dword deferr
 
 // Returns the device in `out`; the first call makes it. Fails as sound_share_device does. The other two parameters are not used.
 // @retail 0x37d797
-extern "C" HRESULT __stdcall sound_create_device(void *unused, s_device **out, void *unused_2)
+extern "C" HRESULT __stdcall DirectSoundCreate(void *unused, s_device **out, void *unused_2)
 {
 	c_library_lock lock;
 	c_device *device;
@@ -397,7 +397,7 @@ extern "C" HRESULT __stdcall sound_create_device(void *unused, s_device **out, v
 // Makes a buffer, and the device if there is none yet. The buffer holds a reference to the device. If one of them cannot be made
 // the function fails, and `out` stays as it was.
 // @retail 0x37d7de
-extern "C" HRESULT __stdcall sound_create_buffer(const s_buffer_description *description, s_buffer **out)
+extern "C" HRESULT __stdcall DirectSoundCreateBuffer(const s_buffer_description *description, s_buffer **out)
 {
 	c_device *device = 0;
 	c_library_lock lock;

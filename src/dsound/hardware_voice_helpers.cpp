@@ -8,7 +8,7 @@
 // @retail 0x37f407
 long c_notifier::is_done(dword index)
 {
-	switch (entries[index].state)
+	switch (entries[index].state)          // in this form for the compiler only
 	{
 	case _notification_written:
 		return 1;

@@ -3,14 +3,20 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
+// Links the two neighbors of an entry with each other, so that the entry is out of the list.
+__forceinline void link_neighbors(s_list *entry)
+{
+	entry->next->prev = entry->prev;
+	entry->prev->next = entry->next;
+}
+
 // Takes an entry out of its list and links it to itself, so that taking it out again does no harm. Returns the entry.
 // @retail 0x379c60
 s_list *__stdcall list_unlink(s_list *entry)
 {
 	if (entry->next != entry)
 	{
-		entry->next->prev = entry->prev;
-		entry->prev->next = entry->next;
+		link_neighbors(entry);
 		entry->next = entry->prev = entry;
 	}
 	return entry;
@@ -20,8 +26,7 @@ s_list *__stdcall list_unlink(s_list *entry)
 // @retail 0x37e612
 void __stdcall list_move_to_tail(s_list *list, s_list *entry)
 {
-	entry->next->prev = entry->prev;
-	entry->prev->next = entry->next;
+	link_neighbors(entry);
 	list_insert_tail(list, entry);
 }
 
