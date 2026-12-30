@@ -6,9 +6,10 @@
   python native/build.py zlib --for arm64           for another processor: x86-32, x86-64, arm32 or arm64
   python native/build.py zlib --option=-O0          one more option for the compiler; several are possible
 
-The libraries: zlib; xnet, the network; libcmt, strings and sorting of the C library; and xapilib, what a game calls instead of Windows: files, waiting,
-memory and time. The result is in build/native/x86-32-clang, or as the processor and the compiler are called: libzlib.a for your own program, and zlib, the
-program that the tests run. It prints both names. A second run compiles only what has changed.
+The libraries: zlib; xnet, the network; libcmt, strings and sorting of the C library; xapilib, what a game calls instead of Windows: files, waiting, memory
+and time; other, the heap for the network code of the game; and xonlines, signature files. The result is in build/native/x86-32-clang, or as the processor and
+the compiler are called: libzlib.a for your own program, and zlib, the program that the tests run. It prints both names. A second run compiles only what has
+changed.
 
 The sources of src/ are built as they are, but for their assembly: .asm files and functions that are assembly have C versions in in_c/, and for each
 other piece of assembly the folders `instead` have C, which is put in its place in a copy of the source (prepare). native/port.h is read in front of
@@ -95,6 +96,10 @@ LIBRARIES = {
                                                    'memory', 'physical_memory', 'power_down', 'sections', 'settings', 'signatures', 'text',
                                                    'threads', 'time')],
                        options=EIGHTS, header='base_names.h', needs='libcmt', only_32_bits=True, fixed_places=True, on_system=True),
+    # the heap that the game makes for its network code
+    'other': Library(['heap*.cpp'], options=EIGHTS, header='base_names.h', needs='xapilib', only_32_bits=True, fixed_places=True, on_system=True),
+    # signature files for content, and the state of the network cable
+    'xonlines': Library(['*.cpp'], options=EIGHTS, header='base_names.h', needs='xapilib', only_32_bits=True, fixed_places=True, on_system=True),
 }
 
 

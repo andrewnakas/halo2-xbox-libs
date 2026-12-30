@@ -1,0 +1,29 @@
+// The methods of the heap that the test can call. A method of today's compilers for x86 with 32 bits is a function whose first argument is the object, so
+// its symbol is all that is wanted here.
+#include "console.h"
+
+#define EACH_METHOD(X) \
+	X(source_make, "_ZN13c_area_sourceC1Ev") \
+	X(heap_make, "_ZN11c_front_endC1EPK19s_cache_descriptionS2_llllPKlP13c_area_sourcebbllb") \
+	X(heap_end, "_ZN11c_front_endD1Ev") \
+	X(new_allocation, "_ZN11c_front_end14new_allocationElPlb") \
+	X(delete_allocation, "_ZN11c_front_end17delete_allocationEPvl") \
+	X(resize, "_ZN11c_front_end6resizeEPvllPlbb") \
+	X(multiple_new, "_ZN11c_front_end12multiple_newEPlPPvllS0_b") \
+	X(multiple_delete, "_ZN11c_front_end15multiple_deleteElPPvl") \
+	X(new_permanent, "_ZN11c_front_end13new_permanentEl") \
+	X(get_allocation_size, "_ZN11c_front_end19get_allocation_sizeEPvPl") \
+	X(is_allocated, "_ZN11c_front_end12is_allocatedEPvPl") \
+	X(contains, "_ZN11c_front_end8containsEPv") \
+	X(next_allocation, "_ZN11c_front_end15next_allocationEPbPPvPl") \
+	X(delete_all, "_ZN11c_front_end10delete_allEb") \
+	X(trim, "_ZN11c_front_end4trimEl") \
+	X(lock_all, "_ZN11c_front_end8lock_allEv") \
+	X(unlock_all, "_ZN11c_front_end10unlock_allEv")
+
+#define DECLARE(name, symbol) void method_##name() __asm__(symbol);
+extern "C" { EACH_METHOD(DECLARE) }
+
+#define ENTRY(name, symbol) { #name, (void *)method_##name },
+static const s_function k_functions[] = { EACH_METHOD(ENTRY) };
+KNOWN_FUNCTIONS(k_functions)
