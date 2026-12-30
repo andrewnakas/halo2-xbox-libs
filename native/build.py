@@ -7,9 +7,9 @@
   python native/build.py zlib --option=-O0          one more option for the compiler; several are possible
 
 The libraries: zlib; xnet, the network; libcmt, strings and sorting of the C library; xapilib, what a game calls instead of Windows: files, waiting, memory
-and time; other, the heap for the network code of the game; xonlines, signature files; and voice, the engine that carries voices. The result is in
-build/native/x86-32-clang, or as the processor and the compiler are called: libzlib.a for your own program, and zlib, the program that the tests run. It
-prints both names. A second run compiles only what has changed.
+and time; other, the heap for the network code of the game; xonlines, signature files; initializers, constants that are calculated before the game starts; and
+voice, the engine that carries voices. The result is in build/native/x86-32-clang, or as the processor and the compiler are called: libzlib.a for your own
+program, and zlib, the program that the tests run. It prints both names. A second run compiles only what has changed.
 
 The sources of src/ are built as they are, but for their assembly: .asm files and functions that are assembly have C versions in in_c/, and for each
 other piece of assembly the folders `instead` have C, which is put in its place in a copy of the source (prepare). native/port.h is read in front of
@@ -100,6 +100,9 @@ LIBRARIES = {
     'other': Library(['heap*.cpp'], options=EIGHTS, header='base_names.h', needs='xapilib', only_32_bits=True, fixed_places=True, on_system=True),
     # signature files for content, and the state of the network cable
     'xonlines': Library(['*.cpp'], options=EIGHTS, header='base_names.h', needs='xapilib', only_32_bits=True, fixed_places=True, on_system=True),
+    # what runs before the game, but only what calculates: constants, angles, masks and tables
+    'initializers': Library(['header_constants.cpp', 'field_of_view.cpp', 'game_constants.cpp', 'behavior_masks.cpp', 'game_tables.cpp'], options=EIGHTS,
+                            only_32_bits=True, fixed_places=True, on_system=True, whole=True),
     # the voice engine around the codecs, which carries voices between headsets and the network
     'voice': Library([name + '.cpp' for name in ('voice_engine', 'voice_modes', 'voice_codecs', 'voice_memory', 'chat_mode', 'mail_mode', 'local_talker',
                                                  'remote_talker', 'microphone_input', 'packet_queue', 'queue_start', 'codec_stack')],
