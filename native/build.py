@@ -6,8 +6,8 @@
   python native/build.py zlib --for arm64           for another processor: x86-32, x86-64, arm32 or arm64
   python native/build.py zlib --option=-O0          one more option for the compiler; several are possible
 
-The only library so far is zlib. The result is in build/native/x86-32-clang, or as the processor and the compiler are called: libzlib.a for your own
-program, and zlib, the program that the tests run. It prints both names. A second run compiles only what has changed.
+The libraries: zlib, and xnet, the network. The result is in build/native/x86-32-clang, or as the processor and the compiler are called: libzlib.a for
+your own program, and zlib, the program that the tests run. It prints both names. A second run compiles only what has changed.
 
 The sources of src/ are built as they are, but for their assembly: .asm files and functions that are assembly have C versions in in_c/, and for each
 other piece of assembly the folders `instead` have C, which is put in its place in a copy of the source (prepare). native/port.h is read in front of
@@ -17,7 +17,9 @@ every file. What only one library needs is in the folder with its name:
   instead/                          C in place of its assembly
   include/                          headers that it needs besides
   tests/                            what native/run_tests.py runs
-  other .c and .cpp files           belong to the library: what no source gives that is built here"""
+  other .c and .cpp files           belong to the library: what no source gives that is built here
+
+docs/NATIVE.md says what a port has to give and what was compared."""
 import concurrent.futures
 import functools
 import glob
@@ -66,6 +68,8 @@ LIBRARIES = {
     # zlib is made for a `long` of any size, and its types have to be the same for whoever calls it
     'zlib': Library(['one_call.cpp', *(f'orig/{name}.c' for name in ('deflate', 'inflate', 'trees', 'zutil', 'adler32', 'infblock', 'inftrees', 'infcodes',
                                                                      'infutil', 'inffast'))], options=['-Dk_long_as_it_is']),
+    # the old compiler puts numbers of 64 bits at multiples of 8, these two on Linux with 32 bits at multiples of 4. Records of the network count on it
+    'xnet': Library(['*.cpp'], ['*.c'], ['-malign-double'], header='method_pointers.h', only_32_bits=True, method_pointers=True),
 }
 
 

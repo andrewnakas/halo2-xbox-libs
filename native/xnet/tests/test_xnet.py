@@ -1,0 +1,615 @@
+"""The network library: what is on the cable around the consoles, what happens to the packets, and what the consoles have to notice. The programs that
+they run are in native/xnet/console/programs.cpp, under the same names."""
+import hashlib
+import struct
+
+from ciphers import cipher
+from consoles import Consoles, Failed, mac
+from machines import EVERYBODY, IP, DhcpServer, NameServer, Neighbor, Router, address as to_bytes, checksum, ip_packet
+from online_service import ALIVE, CLOSE, PASS_ON, PRESENCE, PROBE, HomeRouter, Internet, Server
+from ppp_server import PppServer
+from world import SECOND
+
+RUNS = {}
+
+
+def run(function):
+    RUNS[function.__name__] = function
+    return function
+
+
+# ---- the address
+
+@run
+def address(t):
+    """Nobody answers: the console chooses an address of its own."""
+    t.console('a')
+    t.run(60)
+    t.expect('a', 'address 169.254.243.82, mask 255.255.0.0, router 0.0.0.0', 'stopped; blocks of memory still in use: 0')
+
+
+SAME_LEASE = 'address 192.0.2.1, mask 255.255.255.0, router 192.0.2.254, name server 192.0.2.53'
+
+
+def dhcp_kinds(t, name):
+    """The kinds of the DHCP messages that a machine has sent."""
+    return [data[42 + 240 + 2] for _, data in t.packets(name, lambda frame: frame[23] == 17 and frame[34:36] in (b'\0\x43', b'\0\x44'))]
+
+
+@run
+def lease(t):
+    """A DHCP server lends an address for 20 minutes, and the console renews it after ten. The first offer is lost."""
+    t.world.add_machine(DhcpServer(mac(67), ['192.0.2.1']))
+    t.world.fate('dhcp server', 'L.........')
+    t.console('a')
+    t.run(900)
+    # 20 minutes are too few to be kept on the disk, so after the new start it asks from the beginning
+    t.expect('a', SAME_LEASE, 'still in use: 0', SAME_LEASE, SAME_LEASE, 'still in use: 0')
+    if dhcp_kinds(t, 'a') != [1, 1, 3, 1, 3, 3]:
+        raise Failed(f'the console has sent {dhcp_kinds(t, "a")}')
+
+
+@run
+def lease_kept(t):
+    """A longer lease is kept on the disk: after a new start the console only asks whether it still holds."""
+    t.world.add_machine(DhcpServer(mac(67), ['192.0.2.1'], seconds=20000))
+    t.console('a', program='lease')
+    t.run(900)
+    t.expect('a', SAME_LEASE, 'still in use: 0', SAME_LEASE)
+    if dhcp_kinds(t, 'a') != [1, 3, 3]:
+        raise Failed(f'the console has sent {dhcp_kinds(t, "a")}')
+
+
+@run
+def lease_taken(t):
+    """The first address that the server offers is in use already: the console gives it back and gets another one."""
+    t.world.add_machine(DhcpServer(mac(67), ['192.0.2.9', '192.0.2.1']))
+    t.world.add_machine(Neighbor('neighbor', mac(9), '192.0.2.9'))
+    t.console('a', program='address')
+    t.run(60)
+    t.expect('a', 'address 192.0.2.1,')
+
+
+@run
+def lease_refused(t):
+    """A lease was kept, but the server does not know it anymore and refuses: the console asks for a new one."""
+    server = DhcpServer(mac(67), ['192.0.2.1'], seconds=20000)
+    t.world.add_machine(server)
+    t.console('a', program='lease')
+    t.world.run(5)
+    server.lent, server.offers, server.refuses_old = {}, [bytes([192, 0, 2, 8])], True
+    t.run(900)
+    t.expect('a', 'address 192.0.2.1,', 'address 192.0.2.8,', 'address 192.0.2.8,')
+    if dhcp_kinds(t, 'dhcp server') != [2, 5, 6, 2, 5]:
+        raise Failed(f'the server has sent {dhcp_kinds(t, "dhcp server")}')
+
+
+@run
+def both_choose(t):
+    """Without a server two consoles would choose the same address, because their hardware addresses give the same. One of them gives way."""
+    t.console('a', program='address', mac=bytes([0, 0x50, 0xf2, 0, 0, 1]))
+    t.console('b', program='address', mac=bytes([0, 0x50, 0xf2, 1, 0, 0]))
+    t.run(60)
+    chosen = {note.split(',')[0] for note in t.world.notes() if note.startswith('address ')}
+    if len(chosen) != 2 or not all(c.startswith('address 169.254.') for c in chosen):
+        raise Failed(f'the two have {sorted(chosen)}')
+
+
+@run
+def informed(t):
+    """The address is fixed, and the hardware address is another one; a DHCP server only tells the name servers."""
+    t.world.add_machine(DhcpServer(mac(67), []))
+    t.console('a')
+    t.run(60)
+    t.expect('a', 'address 192.0.2.1, mask 255.255.255.0, router 192.0.2.254, name server 192.0.2.53')
+    if {data[6:12].hex() for _, data in t.packets('a')} != {'0250f2070707'}:
+        raise Failed('the packets do not have the hardware address of the settings')
+
+
+def echo_request(size):
+    message = struct.pack('>BBHHH', 8, 0, 0, 7, 1) + bytes(range(size))
+    return message[:2] + struct.pack('>H', checksum(message)) + message[4:]
+
+
+@run
+def tested_address(t):
+    """The test of a fixed address, as in the settings of the console: is it free, is the router there. Only then the console answers a ping."""
+    neighbor, router = Neighbor('neighbor', mac(9), '192.0.2.9'), Neighbor('router', mac(0xfe), '192.0.2.254')
+    t.world.add_machine(neighbor)
+    t.world.add_machine(router)
+    t.console('a')
+    t.world.run(15)
+    for size in (32, 100):                  # the longer one gets no answer
+        frame = neighbor.frame(mac(1), IP, ip_packet(neighbor.address, to_bytes('192.0.2.1'), 1, echo_request(size)))
+        t.world.send('neighbor', 0, frame, t.world.time)
+    t.run(60)
+    answers = t.packets('a', lambda frame: frame[12:14] == b'\x08\x00' and frame[23] == 1)
+    if len(answers) != 1 or answers[0][1][34] != 0 or answers[0][1][38:74] != echo_request(32)[4:]:
+        raise Failed(f'{len(answers)} answers to two pings, one of them too long')
+
+
+@run
+def redirect(t):
+    """The router says that another one is better for an address: the next packets go there."""
+    better = Neighbor('better router', mac(0xfd), '192.0.2.253')
+
+    class OldRouter(Neighbor):
+        def receive_ip(self, frame, time):
+            if frame[:6] != self.mac:
+                return []
+            inner = frame[14:14 + 28]
+            message = struct.pack('>BBH4s', 5, 1, 0, better.address) + inner
+            message = message[:2] + struct.pack('>H', checksum(message)) + message[4:]
+            return [(self, self.frame(frame[6:12], IP, ip_packet(self.address, frame[26:30], 1, message)))]
+    t.world.add_machine(OldRouter('router', mac(0xfe), '192.0.2.254'))
+    t.world.add_machine(better)
+    t.console('a')
+    t.run(60)
+    went = [data[:6] for _, data in t.packets('a', lambda frame: frame[12:14] == b'\x08\x00' and frame[:6] != EVERYBODY)]
+    if went != [mac(0xfe), mac(0xfd), mac(0xfd)]:
+        raise Failed('the packets went to ' + ', '.join(m.hex(':') for m in went))
+
+
+# ---- PPP over Ethernet
+
+NAMES = {'console.example': ['192.0.2.1', '192.0.2.2'], 'alias.example': 'console.example'}
+
+
+@run
+def ppp(t):
+    """A connection by PPP over Ethernet: the server, a session, options, a digest of the password, the address; then a name, and signs of life."""
+    t.world.add_machine(PppServer(mac(80), {'player': 'made up'}, NAMES))
+    t.console('a')
+    t.run(400)
+    t.expect('a', 'address 203.0.113.7, mask 0.0.0.0, router 0.0.0.0, name server 203.0.113.53', 'console.example: status 0, 2 addresses, 192.0.2.1',
+             'after 5 minutes: 203.0.113.7', 'still in use: 0')
+
+
+@run
+def ppp_plain_password(t):
+    """The same with a server that wants the password as it is. One message in ten is lost on both sides."""
+    t.world.fate('a', '...L......')
+    t.world.fate('ppp server', '.....L....')
+    t.world.add_machine(PppServer(mac(80), {'player': 'made up'}, NAMES, plain=True))
+    t.console('a', program='ppp')
+    t.run(500)
+    t.expect('a', 'address 203.0.113.7,', 'after 5 minutes: 203.0.113.7')
+
+
+@run
+def ppp_wrong_password(t):
+    """The server refuses the password."""
+    t.world.add_machine(PppServer(mac(80), {'player': 'another one'}, NAMES))
+    t.console('a', program='ppp')
+    t.run(500)
+    t.expect('a', 'address 0.0.0.0,', 'console.example: status 11001', 'after 5 minutes: 0.0.0.0')
+
+
+@run
+def ppp_server_gone(t):
+    """The server falls silent: the console asks for a sign of life, and gives the connection up after 100 seconds."""
+    t.world.add_machine(PppServer(mac(80), {'player': 'made up'}, NAMES, silent_after=100 * SECOND))
+    t.console('a', program='ppp')
+    t.run(500)
+    t.expect('a', 'address 203.0.113.7,', 'after 3 minutes: 203.0.113.7', 'after 4 minutes: 0.0.0.0')
+
+
+@run
+def ppp_offers(t):
+    """Only a list of the servers."""
+    t.world.add_machine(PppServer(mac(80), {}, NAMES))
+    t.console('a')
+    t.run(100)
+    t.expect('a', '1 offers', "made-up: 1 services, ''")
+
+
+# ---- datagrams
+
+@run
+def datagrams(t):
+    """The two consoles find each other by ARP, and datagrams go both ways."""
+    t.two()
+    t.run(60)
+    t.expect('b', "'to myself' from port 5000", "'one' from port 5000", "'two' from port 5000", 'the largest one: 1364', '1364 bytes come back, equal: 1',
+             'one byte more: -1, error 10040', 'an empty one: 0', 'it comes back: 0', 'nothing received, error 10060')
+
+
+@run
+def datagrams_out_of_order(t):
+    """'one' comes late and 'two' twice. The library does nothing about it: the program gets what comes, as it comes."""
+    t.world.fate('b', '..SD................')
+    t.two(program='datagrams')
+    t.run(60)
+    t.expect('a', *['3 bytes from 192.0.2.2'] * 3)
+    t.expect('b', "'two' from port 5000", "'two' from port 5000")
+
+
+@run
+def router(t):
+    """The second console is in another network. The router passes the packets on, and cuts the large ones into pieces, which come in the wrong order."""
+    near = Router('router', mac(0xfe), '192.0.2.254', 0)
+    far = Router('far router', mac(0xfd), '198.51.100.254', 1)
+    near.other_side, far.other_side = far, near
+    t.world.add_machine(near)
+    t.world.add_machine(far)
+    t.console('a', 0)
+    t.console('b', 1, cable=1)
+    t.run(60)
+    t.expect('a', '1300 bytes from 198.51.100.2')
+    t.expect('b', '1300 bytes come back from 192.0.2.1, equal: 1')
+
+
+@run
+def broadcast(t):
+    """A datagram to everybody, protected and not."""
+    t.two()
+    t.run(60)
+    t.expect('a', 'sendto gives -1, error 10013')
+    t.expect('b', "'to everybody' from port 1001", "'to everybody, plain' from port 5001")
+
+
+# ---- streams
+
+GOOD = '10000 bytes sent and 10000 received, 0 of them wrong'
+
+
+@run
+def stream(t):
+    """Ten thousand bytes each way; the console that has connected closes first."""
+    t.two()
+    t.run(200)
+    t.expect('a', 'a connection from 192.0.2.2', GOOD, 'the other side has closed: 0', 'closes, too: 0', 'still in use: 0')
+    t.expect('b', 'connected', GOOD, 'closes: 0', 'the other side has closed, too: 0', 'still in use: 0')
+
+
+@run
+def stream_ended_by_first(t):
+    """The same, but the console that has taken the connection closes first."""
+    t.two()
+    t.run(200)
+    t.expect('a', GOOD, 'closes: 0', 'the other side has closed, too: 0')
+    t.expect('b', GOOD, 'the other side has closed: 0', 'closes, too: 0')
+
+
+@run
+def stream_with_losses(t):
+    """The same stream on a bad cable: packets are lost, come twice, or late."""
+    t.world.fate('a', '......L....D......S..L')
+    t.world.fate('b', '....D.....L..S.........L...L')
+    t.two(program='stream')
+    t.run(300)
+    t.expect('a', GOOD, 'the other side has closed: 0', 'still in use: 0')
+    t.expect('b', GOOD, 'the other side has closed, too: 0', 'still in use: 0')
+
+
+@run
+def long_stream(t):
+    """150,000 bytes each way. Single losses are repeated early, and after an outage of 14 packets the streams begin slowly again."""
+    t.world.fate('a', '.' * 30 + 'L' + '.' * 41 + 'S' + '.' * 12 + 'LL' + '.' * 60 + 'L' * 14 + '.' * 400)
+    t.world.fate('b', '.' * 25 + 'L' + '.' * 33 + 'D' + '.' * 17 + 'L.L' + '.' * 80 + 'L' * 14 + '.' * 400)
+    t.two()
+    t.run(600)
+    for name in 'ab':
+        t.expect(name, '150000 bytes sent and 150000 received, 0 of them wrong', 'still in use: 0')
+
+
+@run
+def stream_when_counters_wrap(t):
+    """The clock of milliseconds starts over at 0 after 49.7 days; here it does so in the middle of the stream."""
+    t.world.fate('b', '......L....')
+    t.two(program='stream', first_tick=0xffffffff - 1500)
+    t.run(300)
+    t.expect('a', GOOD)
+    t.expect('b', GOOD)
+
+
+@run
+def refused(t):
+    """Nobody waits for the connection."""
+    t.two()
+    t.run(60)
+    t.expect('b', 'connect: -1, error 10061')
+
+
+# ---- channels
+
+OPENED = ("'hello' from port 1000", 'the same key: 1, state 2', "'here I am' from port 1000", 'state at the end: 3', 'XNetUnregisterKey: 0',
+          'still in use: 0')
+ANSWERED = ('an announcement: 60', 'state before: 0', 'state now: 1', "'welcome' from port 1000", 'from the same: 1, state 2', "'a longer text",
+            'XNetUnregisterInAddr: 0', 'state: 3', 'still in use: 0')
+
+
+def is_open_message(kind):
+    """A test for packets: a message of this kind outside of a channel (k_message_... in xnet.h)."""
+    return lambda frame: frame[12:14] == b'\x08\x00' and frame[23] == 17 and frame[42:48] == bytes(4) + struct.pack('<H', kind)
+
+
+ASK, ANSWER = 0x5800, 0x5801
+
+
+@run
+def secure(t):
+    """The secure session: a key, the channel, datagrams through it, signs of life, and the end."""
+    t.two()
+    t.run(100)
+    t.expect('a', *OPENED)
+    t.expect('b', *ANSWERED)
+    if len(t.packets('b', is_open_message(ASK))) != 1 or len(t.packets('a', is_open_message(ANSWER))) != 1:
+        raise Failed('a channel needs one question and one answer')
+
+
+def secure_with(t, row_of_a='.', row_of_b='.'):
+    """The secure session, with rows that begin after the announcement."""
+    t.two(program='secure')
+    t.world.run(0.4)
+    t.world.fate('a', '.' + row_of_a)
+    t.world.fate('b', row_of_b)
+    t.run(100)
+    t.expect('a', *OPENED)
+    t.expect('b', *ANSWERED)
+    return len(t.packets('b', is_open_message(ASK))), len(t.packets('a', is_open_message(ANSWER)))
+
+
+@run
+def secure_question_lost(t):
+    """The first message is lost: the console repeats it after a second."""
+    if secure_with(t, row_of_b='L..........') != (2, 1):
+        raise Failed('the question should go out twice')
+
+
+@run
+def secure_answer_lost(t):
+    """The answer is lost: the question comes again, and the same answer goes out once more."""
+    asked, answered = secure_with(t, row_of_a='L..........')
+    if asked < 2 or answered < 2:
+        raise Failed(f'{asked} questions, {answered} answers')
+
+
+@run
+def secure_answer_twice(t):
+    """The answer comes twice: the second one changes nothing."""
+    secure_with(t, row_of_a='D..........')
+
+
+@run
+def secure_at_once(t):
+    """Both consoles ask at the same moment: only one of the two questions counts, and there is one channel."""
+    t.two()
+    t.run(60)
+    t.expect('a', "'from the second' from port 1000", 'from the same: 1, state 2', "'once more'")
+    t.expect('b', "'from the first' from port 1000", 'from the same: 1, state 2', "'once more'")
+
+
+@run
+def secure_stream(t):
+    """A stream through a channel."""
+    t.two()
+    t.run(200)
+    t.expect('a', GOOD, 'the other side has closed: 0', 'still in use: 0')
+    t.expect('b', GOOD, 'still in use: 0')
+
+
+@run
+def secure_stream_with_losses(t):
+    """A repeated packet of a protected stream gets a new number and is encrypted anew."""
+    t.world.fate('a', '......L....D......S..L')
+    t.world.fate('b', '....D.....L..S.........L...L')
+    t.two(program='secure_stream')
+    t.run(300)
+    t.expect('a', GOOD, 'still in use: 0')
+    t.expect('b', GOOD, 'still in use: 0')
+
+
+@run
+def split(t):
+    """Datagrams with a part that everybody can read."""
+    t.two()
+    t.run(60)
+    t.expect('a', '32 bytes, 11 of them secret, equal: 1', '32 bytes, 0 of them secret, equal: 1', '32 bytes, 30 of them secret, equal: 1',
+             '32 bytes, 8 of them secret, equal: 1')
+
+
+# ---- names, waiting, probes, the cable
+
+@run
+def names(t):
+    """Names of a made-up name server. One question is lost, and the second name server is not there."""
+    t.world.add_machine(NameServer(mac(53), NAMES, silent=['silence.example']))
+    t.console('a')
+    t.world.fate('a', '...L..............')
+    t.run(120)
+    t.expect('a', 'console.example: status 0, 2 addresses, 192.0.2.1', 'Alias.Example: status 0, 2 addresses, 192.0.2.1',
+             'nobody.example: status 11001, 0 addresses', 'silence.example: status 10060, 0 addresses', 'no..name: 10014')
+
+
+@run
+def waits(t):
+    """All ways to wait for a datagram, or not."""
+    t.two()
+    t.run(60)
+    t.expect('a', 'without waiting: -1, error 10035', 'a request: -1, error 997', 'is it done?: 0, error 996', 'a second one: -1, error 10035',
+             'waits for it: 1',
+             "'for the request'", 'select, half a second: 0', 'select, five seconds: 1', '10 bytes can be read', "'for select' from port 5000",
+             'a request: -1, error 997',
+             'canceled: 0', 'its result: 0')
+
+
+@run
+def options(t):
+    """The options of sockets, and the calls that no other run uses."""
+    t.console('a')
+    t.run(60)
+    t.expect('a', "13 bytes sent, received 'in two pieces'", 'a part of a datagram: -1, error 10040', 'sendto after that: -1, error 10058', 'still in use: 0')
+
+
+@run
+def probes(t):
+    """One console measures the way to the other."""
+    t.two()
+    t.run(60)
+    t.expect('a', 'XNetQosListen: 0', 'XNetQosListen: 0')
+    t.expect('b', 'XNetQosLookup: 0', '15 bytes of data')
+
+
+@run
+def cable(t):
+    """The cable of one console is pulled out for three seconds: the stream goes on afterward."""
+    t.two()
+    t.world.run(10)
+    t.world.cable('b', False)
+    t.world.run(3)
+    t.world.cable('b', True)
+    t.run(120)
+    t.expect('a', *(f'the first is {i}' for i in range(40)), 'recv: 0')
+
+
+@run
+def cable_stays_out(t):
+    """The cable is not put in again: sending fails after 16 seconds. The other side only receives, and waits as long as its program lets it."""
+    t.two(program='cable')
+    t.world.run(10)
+    t.world.cable('b', False)
+    t.run(400)
+    t.expect('b', 'send: -1, error 10060')
+    t.expect('a', 'recv: -1, error 10060')
+
+
+@run
+def no_cable(t):
+    """Without a cable at the start the search for an address ends at once, with an error."""
+    t.console('a', program='address', cable_in=False)
+    t.run(60)
+    t.expect('a', 'address 0.0.0.0', 'still in use: 0')
+
+
+@run
+def calculations(t):
+    """The functions that only compute, each with many made-up inputs: names, layouts, options, digests, ciphers, keys, memory, routes."""
+    t.console('a')
+    t.run(60)
+    t.expect('a', 'inet_addr("192.0.2.1"): 10200c0', 'MD5 of abc begins with 90015098', 'still in use: 0')
+
+
+@run
+def kernel_ciphers(t):
+    """The ciphers and digests that our kernel gives to the library: published examples, and larger inputs that Python computes as well."""
+    t.console('a')
+    t.run(60)
+    data, key, base, exponent, modulus = (bytes(first + 7 * i & 0xff for i in range(size))
+                                          for first, size in ((1, 200), (3, 24), (5, 96), (9, 96), (0x8b, 96)))
+    key = bytes(b & 0xfe | (bin(b >> 1).count('1') + 1) % 2 for b in key)
+    modulus = modulus[:95] + bytes([modulus[95] | 0x80])
+    base, exponent, modulus = (int.from_bytes(number, 'little') for number in (base, exponent, modulus))
+    # the examples are those of FIPS 180 (SHA-1) and RFC 2202 (HMAC), and two that stand in many textbooks (RC4 and DES)
+    t.expect('a', 'SHA-1 of abc: a9993e364706816aba3e25717850c26c9cd0d89d',
+             'SHA-1 of 200 bytes: ' + hashlib.sha1(data).hexdigest(),
+             'HMAC: effcdf6ae5eb2fa2d27416d5f184df9c259a7c79',
+             'RC4: bbf316e8d940af0ad3',
+             'DES: 85e813540f0ab405', 'and back: the same',
+             'key with odd parity: ' + key.hex(),
+             'triple DES of 200 bytes: ' + cipher(True, key, bytes(8), data).hex(), 'and back: the same',
+             'power: ' + pow(base, exponent, modulus).to_bytes(96, 'little').hex())
+
+
+@run
+def leftovers(t):
+    """What no other run uses: a port that the router passes on, sends that wait, select with three sockets, the ring of the last packets."""
+    t.world.add_machine(DhcpServer(mac(67), ['192.0.2.1'], seconds=20000))
+    t.two()
+    t.run(60)
+    t.expect('a', 'XNetRandom: 10093, XNetConnect: 10093, XNetGetConnectStatus: 3', 'socket: -1', 'its error: 10093',
+             'should the router pass on a port? 1, port 3074', 'after network_set_forwarded_port: 0', 'address 192.0.2.1', 'after a new start: 1, port 3080',
+             'select: 1, 1 in the first set, 0 in the last', 'which one: 0 1 0', '1000 bytes', '1000 bytes', 'still in use: 0')
+    t.expect('b', 'WSASendTo: 0', 'WSASendTo: -1, error 997', 'WSASendTo: -1, error 10035', 'sent: 1, 1000 bytes', 'sent: 1, 1000 bytes', 'still in use: 0')
+
+
+# ---- the online service
+
+HOME_ROUTERS = '192.0.2.254', '198.51.100.254'          # their addresses at home
+
+
+def behind_routers(t, with_challenge=False, direct_key=None, **router):
+    """Two servers on the internet, and one or two consoles, each behind a home router. Returns the servers."""
+    internet = Internet()
+    first = internet.add(Server([PRESENCE], with_challenge), '203.0.113.11')
+    second = internet.add(Server([PROBE], direct_key=direct_key), '203.0.113.12')
+    for number in range(1 if direct_key else 2):
+        t.world.add_machine(internet.add(HomeRouter(f'router {number + 1}', mac(0xf1 + number), HOME_ROUTERS[number], number, **router),
+                 f'203.0.113.{number + 1}'))
+        t.console('ab'[number], number, cable=number)
+    return first, second
+
+
+@run
+def online(t):
+    """The logon with a challenge, the test of the router, news about users, a channel between two consoles behind routers, new users."""
+    first, second = behind_routers(t, with_challenge=True)
+    t.run(200)
+    t.world.run(1)                          # the last packets still have to arrive
+    for name, port in ('a', 1), ('b', 2):
+        t.expect(name, 'logon: state 6', f'the service sees 203.0.113.{port}, port 40001', 'network_test_router: 1', 'a notice comes: 0',
+                 'the notice: 101 1234, first 1234',
+                 'XNetXnAddrToInAddr: 0', 'network_change_users: 1', 'after that: 6', 'after network_log_off: 0, 3', 'still in use: 0')
+    t.expect('a', "'hello' from port 1000", 'from the same: 1', 'its machine has the id 2020202', "'a datagram of about")
+    t.expect('b', 'XNetConnect: 0', "'welcome' from port 1000")
+    said = [kind for _, kind, _ in first.log]
+    if PASS_ON not in said or said.count(CLOSE) != 2:
+        raise Failed('the service has passed on no invitation, or the consoles have not said that they go')
+
+
+@run
+def online_with_losses(t):
+    """The same, but the question for the router is lost, the one for the channel comes twice, and the answer to that is lost."""
+    t.world.fate('a', '.L' + '.' * 50)
+    t.world.fate('router 1', '......D' + '.' * 50)
+    t.world.fate('router 2', '......L' + '.' * 50)
+    t.name = 'online'
+    behind_routers(t)
+    t.run(200)
+    t.expect('a', 'logon: state 6', "'hello' from port 1000", 'after that: 6', 'still in use: 0')
+    t.expect('b', 'logon: state 6', "'welcome' from port 1000", 'after that: 6', 'still in use: 0')
+
+
+@run
+def online_probes(t):
+    """The way to a console behind two routers is measured, and that to the service."""
+    behind_routers(t)
+    t.run(200)
+    t.expect('b', 'XNetQosLookup: 0', '4 received, 15 bytes of data', 'XNetQosServiceLookup: 0', '24 received', 'still in use: 0')
+
+
+@run
+def direct_server(t):
+    """A channel to a server whose key the program knows."""
+    _, server = behind_routers(t, direct_key=b'made up'.ljust(16, b'\0'))
+    t.run(100)
+    t.expect('a', 'XNetTsAddrToInAddr: 0', 'XNetGetConnectStatus: 2', 'XNetGetConnectStatus: 2', 'still in use: 0')
+    if [kind for _, kind, _ in server.log][:1] != [ALIVE] or server.log[-1][1] != CLOSE:
+        raise Failed('the server has not got what it should')
+
+
+# ---- with the library's own driver: the same runs, but the console has a network chip (native/xnet/console/made_up_chip.cpp) and no driver of ours
+
+def with_chip(name):
+    """Makes a run in which all consoles have the chip."""
+    def run_with_chip(t):
+        t.common['chip'] = True
+        t.name = name
+        RUNS[name](t)
+    run_with_chip.__doc__ = f'{RUNS[name].__doc__.strip()} With the network chip.'
+    RUNS['chip_' + name] = run_with_chip
+
+
+for each in ('address', 'datagrams', 'router', 'long_stream', 'secure', 'secure_stream_with_losses', 'both_choose', 'informed', 'cable', 'no_cable'):
+    with_chip(each)
+
+
+TESTS = Consoles('xnet', RUNS)
+# source file, a text in it, what stands there instead, and what that does
+FAULTS = [
+    ('channel_packets.cpp', 'channel->received_bits |= 1 << distance;', 'channel->received_bits |= 1;',
+                 'a packet of a channel that comes twice counts twice'),
+    ('lookup.cpp', 'after = in + 1;', 'after = in;', 'what follows a shortened name in the answer of a name server is read one byte too early'),
+    ('tcp_data.cpp', 'socket->congestion_window = socket->send_segment_size;', 'socket->congestion_window = socket->send_segment_size * 2;',
+     'after a loss a stream sends two packets at once, not one'),
+]
