@@ -72,7 +72,7 @@ static dword asf_next_payload(s_stream *stream)
 			}
 			// where the data begins: after the header, whose size is the total without the data
 			stream->data_offset = stream->payload.payload_total_size - stream->payload.payload_size + stream->payload.payload_offset;
-			if (stream->payload.replicated_size != 1)
+			if (stream->payload.replicated_size != k_compressed_payload)
 			{
 				stream->state = _stream_payload;
 				stream->payload.is_compressed = 0;
@@ -224,7 +224,7 @@ dword __stdcall asf_seek(s_stream *stream, dword time)
 			stream->payload_index = 0;
 			if (asf_read_payload_header(stream) != 0)
 				result = stream->duration;
-			else if (stream->payload.replicated_size == 1)
+			else if (stream->payload.replicated_size == k_compressed_payload)
 				result = stream->duration;
 			else
 				result = stream->payload.object_time - stream->preroll;
@@ -351,9 +351,10 @@ end_of_stream:
 }
 
 // Hands out samples of the block and returns their number for each channel, or 0 if there are none or if the stream, its decoder or `left`
-// is null. `count` is the number that is wanted for each channel, up to 65,535; its upper 16 bits do not count. The channels alternate in
-// `left`. But if a stereo stream gets a `right` that is neither null nor left + 1, it hands out at most half of `count` and takes the
-// channels apart into the two buffers; `left` must have room for both anyway, because the samples come there first.
+// is null. `count` is the number that is wanted for each channel, up to 65,535: of a larger one only the lower 16 bits limit the samples,
+// but the size of the buffer is calculated from all of it. The channels alternate in `left`. But if a stereo stream gets a `right` that is
+// neither null nor left + 1, it hands out at most half of `count` and takes the channels apart into the two buffers; `left` must have room
+// for both anyway, because the samples come there first.
 // @retail 0x3886b0
 dword __stdcall asf_take_samples(s_stream *stream, short *left, short *right, dword count)
 {
@@ -429,8 +430,8 @@ dword __stdcall asf_take_samples(s_stream *stream, short *left, short *right, dw
 
 // The data_callback of the decoder: copies the next piece of the current superframe to `copy`, at most 128 bytes, points `out` to it
 // and sets `size` to its bytes. Returns k_data_new_superframe for the first piece of a superframe and 0 for the others, or E_INVALIDARG
-// if one of the first three parameters is null. `size` is 0 if there is nothing: the data is not there yet, the stream has ended, or it
-// has an error. The result can be either of the first two then and means nothing.
+// if one of the first three parameters is null. `size` is 0 if there is nothing: the data is not there yet, the stream has ended or has an
+// error, or an ordinary payload follows on a compressed one (see below). The result can be either of the first two then and means nothing.
 //
 // The two arms of the outer switch do the same for the two kinds of payloads. superframe_left counts what is left of the superframe;
 // after it there may be more superframes in the payload (payload_left) or in the sub-payload (sub_payload_left). When these are used up

@@ -194,8 +194,8 @@ void __stdcall block_finish(s_codec *codec, word *count)
 		if (is_partial)
 		{
 			// The oscillator of the window is turned by as much; the whole window is a quarter of a circle. There are only two
-			// cases: more than half of the window counts as all of it, more than a third as half of it. For less the sine and the
-			// cosine of the turn are not set.
+			// cases: more than half of the window counts as all of it, more than a third as half of it. For a third or less the
+			// sine and the cosine of the turn are not set.
 			n = MIN(codec->previous_size, codec->size);
 			sine = channel->fade.sine;
 			cosine = channel->fade.cosine;

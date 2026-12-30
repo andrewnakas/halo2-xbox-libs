@@ -1,5 +1,5 @@
-// Allocates and frees the memory of the decoder, and hands out its parts to the channels. Begin with codec_create. codec_allocate is
-// in codec_setup.c, because codec_set_up must see it.
+// Makes and frees the state of the decoder, and gives each channel its part of the memory. Begin with codec_create. codec_allocate, which
+// takes most of the memory, is in codec_setup.c, because codec_set_up must see it.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
@@ -59,7 +59,7 @@ void *__stdcall decoder_allocate_aligned(dword size, dword alignment)
 		return 0;
 	GET_LOG(n, alignment);
 	aligned = (byte *)((dword)(memory + alignment) & (0xffffffff << n));
-	aligned[-1] = (byte)((byte)aligned - (byte)memory);
+	aligned[-1] = (byte)(aligned - memory);
 	return aligned;
 }
 
@@ -142,14 +142,14 @@ s_codec *codec_create(void)
 	codec->rising.old_sine = 0.0f;
 	codec->field_3c8 = 1;
 	codec->rising.old_cosine = 0.0f;
-	codec->windows[0] = 0;
-	codec->windows[1] = 0;
+	codec->windows[_window_2048] = 0;
+	codec->windows[_window_1024] = 0;
 	codec->rising.step = 0.0f;
-	codec->windows[2] = 0;
-	codec->windows[3] = 0;
-	codec->windows[4] = 0;
+	codec->windows[_window_512] = 0;
+	codec->windows[_window_256] = 0;
+	codec->windows[_window_128] = 0;
 	codec->falling.sine = 0.0f;
-	codec->windows[5] = 0;
+	codec->windows[_window_64] = 0;
 	codec->rising_window = 0;
 	codec->falling_window = 0;
 	codec->falling.cosine = 0.0f;

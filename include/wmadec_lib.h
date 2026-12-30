@@ -1,5 +1,5 @@
 // The decoder for Windows Media Audio (WMA), versions 1 and 2 of the codec. The streams have the form of an ASF file, a public
-// format. The game makes a decoder with WmaCreateInMemoryDecoder (audio_file.cpp). From there the work goes down through three
+// format. The game makes a decoder with WmaCreateInMemoryDecoderEx (audio_file.cpp). From there the work goes down through three
 // layers, each with a record of its own:
 //   c_audio_file  fills the caller's buffers with samples (audio_file.cpp)
 //   s_stream      finds the audio in the file: its header, packets and payloads (asf_*.c)
@@ -92,8 +92,9 @@ static __forceinline long round_float(float x)
 // Sets `log` to the number of the highest bit in `value`: the logarithm to the base 2, without the fraction. For 0 it is 0.
 #define GET_LOG(log, value) for (log = 0; (dword)(value) >> log > 1; log++)
 
-// ---- the parser of the file. Its functions return 0 or one of these. But asf_seek and asf_time_to_ms return a time in ms, asf_take_samples
-// a number of samples, asf_read and asf_copy_from_header a number of bytes, and asf_feed_decoder what a data_callback returns
+// ---- the parser of the file. Its functions return 0 or one of these. But asf_seek and asf_time_to_ms return a time in ms (an error of
+// asf_seek looks like one), asf_take_samples a number of samples, asf_read and asf_copy_from_header a number of bytes, and asf_feed_decoder
+// what a data_callback returns
 
 #define k_asf_failed          1     // also: no memory for the parser, or a form that is not supported
 #define k_asf_bad_argument    2     // a null pointer; the comments on the functions do not name this result
@@ -204,6 +205,7 @@ typedef struct s_packet_header   // 0x48 bytes
 CHECK_SIZE(s_packet_header, 0x48);
 
 #define k_asf_unknown_time 0xffffffff           // s_payload_header::object_time: the payload does not say it
+#define k_compressed_payload 1                  // s_payload_header::replicated_size of a payload that holds sub-payloads
 
 // The header of the payload that is being read (asf_read_payload_header). Here, too, the offsets count from the beginning of s_stream.
 // An object is what ASF calls the piece of a stream that is played at one time.
@@ -217,14 +219,14 @@ typedef struct s_payload_header  // 0x24 bytes
 	dword object_offset;         // 0x12c: where the data belongs in its object, bytes
 	dword object_size;           // 0x130: bytes; nothing reads it
 	dword object_time;           // 0x134: when the object is played, ms; it counts the preroll
-	byte replicated_size;        // 0x138: bytes about the object that each of its payloads repeats; 1 = the payload is compressed
+	byte replicated_size;        // 0x138: bytes about the object that each of its payloads repeats, or k_compressed_payload
 	byte pad_139;
 	word payload_size;           // 0x13a: bytes of the data
 	word sub_payload_used;       // 0x13c: bytes of the sub-payloads so far, with the bytes for their sizes; for a single one that has
 	                             //        the size sub_payload_total, without that byte
 	word sub_payload_total;      // 0x13e: bytes of all of them
 	byte sub_payload_state;      // 0x140: e_sub
-	byte is_compressed;          // 0x141: the payload holds sub-payloads
+	byte is_compressed;          // 0x141: the payload holds sub-payloads; with 0 or 2 to 7 bytes in replicated_size it keeps the old value
 	byte sub_payload_size;       // 0x142: bytes of the current one
 	byte pad_143;
 	word sub_payload_left;       // 0x144: bytes of it after the current superframe
@@ -343,6 +345,8 @@ dword __stdcall asf_read_payload_header(s_stream *stream);
 #define k_option_exponents          1           // the weights come from exponents, else from a filter
 #define k_option_superframe_headers 2           // superframes have a header
 #define k_option_block_sizes        4           // the blocks have several sizes; only with headers
+#define k_option_doublings_shift    3           // where this number begins:
+#define k_option_doublings          3           // 0 to 3: how often the number of blocks in a frame, 2 or 8, is doubled
 #define k_option_weights_by_block   0x20        // a filter gives the weights for the lines of the block, else for those of a whole frame
 
 // Brings the decoder its data: copies the next piece of a superframe to `copy`, which has room for 256 bytes, points `data` to it and
@@ -722,7 +726,7 @@ long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superfram
 	dword *out);
 long __stdcall decoder_frame_samples(long sample_rate, dword bit_rate, long channels, long version);
 
-// ---- codec_memory.c, and codec_setup.c
+// ---- codec_create.c, and codec_setup.c
 dword decoder_return_zero(void);
 void __stdcall decoder_notice(dword event, dword unused, dword unused_2);
 void *__stdcall decoder_allocate_memory(dword size);
@@ -732,6 +736,7 @@ void __stdcall decoder_free_aligned(void *memory);
 s_codec *codec_create(void);
 void __stdcall codec_free(s_codec *codec);
 void __stdcall codec_set_up_channels(s_codec *codec);
+dword __stdcall float_truncate(float value);
 void __stdcall codec_set_band_edges(s_codec *codec);
 long __stdcall codec_set_up_noise(s_codec *codec);
 long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, dword sample_rate, word channels,
@@ -758,7 +763,6 @@ long __stdcall block_read_filters(s_decoder *decoder, dword *bits_counted);
 long __stdcall block_read_noise_bands(s_decoder *decoder, dword *bits_counted);
 void __stdcall block_noise_levels(s_decoder *decoder);
 long __stdcall block_read_header(s_decoder *decoder, dword *bits_counted);
-dword __stdcall float_truncate(float value);
 
 // ---- values.c
 long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *bits_counted);

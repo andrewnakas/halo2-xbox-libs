@@ -2824,7 +2824,7 @@ address	name	file	former file
 0x387cea	asf_read	wmadec/audio_file.cpp	wmadec/3873a0.cpp
 0x387d0f	function_387d0f	wmadec/audio_file.cpp	wmadec/3873a0.cpp
 0x387db0	audio_file_create	wmadec/audio_file.cpp	wmadec/3873a0.cpp
-0x387e31	WmaCreateInMemoryDecoder	wmadec/audio_file.cpp	wmadec/3873a0.cpp
+0x387e31	WmaCreateInMemoryDecoderEx	wmadec/audio_file.cpp	wmadec/3873a0.cpp
 0x387e3a	asf_next_payload	wmadec/asf_stream.c	wmadec/387e3a.c
 0x387ff7	asf_close	wmadec/asf_stream.c	wmadec/387e3a.c
 0x3880de	asf_create	wmadec/asf_stream.c	wmadec/387e3a.c
@@ -2856,7 +2856,7 @@ address	name	file	former file
 0x38a1cc	decoder_take_samples	wmadec/decoder.c	wmadec/389dcb.c
 0x38a1f6	decoder_free	wmadec/decoder.c	wmadec/389dcb.c
 0x38a21a	decoder_allocate	wmadec/decoder.c	wmadec/389dcb.c
-0x38a2d3	codec_set_up_channels	wmadec/codec_memory.c	wmadec/389dcb.c
+0x38a2d3	codec_set_up_channels	wmadec/codec_create.c	wmadec/389dcb.c
 0x38a4af	superframe_reset	wmadec/decoder.c	wmadec/389dcb.c
 0x38a4e3	superframe_begin	wmadec/decoder.c	wmadec/389dcb.c
 0x38a6bd	superframe_decode_block	wmadec/decoder.c	wmadec/389dcb.c
@@ -2867,13 +2867,13 @@ address	name	file	former file
 0x38ae2a	decoder_read_own_data	wmadec/decoder.c	wmadec/389dcb.c
 0x38ae77	decoder_set_up	wmadec/decoder.c	wmadec/389dcb.c
 0x38b086	decoder_frame_samples	wmadec/decoder.c	wmadec/389dcb.c
-0x38b167	decoder_free_aligned	wmadec/codec_memory.c	wmadec/38b167.c
-0x38b17f	decoder_return_zero	wmadec/codec_memory.c	wmadec/38b167.c
-0x38b182	decoder_notice	wmadec/codec_memory.c	wmadec/38b167.c
-0x38b185	decoder_allocate_memory	wmadec/codec_memory.c	wmadec/38b167.c
-0x38b192	decoder_free_memory	wmadec/codec_memory.c	wmadec/38b167.c
-0x38b19f	codec_create	wmadec/codec_memory.c	wmadec/38b167.c
-0x38b43f	codec_free	wmadec/codec_memory.c	wmadec/38b167.c
+0x38b167	decoder_free_aligned	wmadec/codec_create.c	wmadec/38b167.c
+0x38b17f	decoder_return_zero	wmadec/codec_create.c	wmadec/38b167.c
+0x38b182	decoder_notice	wmadec/codec_create.c	wmadec/38b167.c
+0x38b185	decoder_allocate_memory	wmadec/codec_create.c	wmadec/38b167.c
+0x38b192	decoder_free_memory	wmadec/codec_create.c	wmadec/38b167.c
+0x38b19f	codec_create	wmadec/codec_create.c	wmadec/38b167.c
+0x38b43f	codec_free	wmadec/codec_create.c	wmadec/38b167.c
 0x38b555	codec_set_band_edges	wmadec/codec_setup.c	wmadec/38b167.c
 0x38baf0	channel_write_samples	wmadec/output.c	wmadec/38b167.c
 0x38bdfe	block_set_size	wmadec/block_header.c	wmadec/38b167.c
@@ -2885,7 +2885,7 @@ address	name	file	former file
 0x38c4c0	drop_samples	wmadec/output.c	wmadec/38b167.c
 0x38c519	channel_look_for_values	wmadec/output.c	wmadec/38c519.c
 0x38c557	channel_look_for_lines	wmadec/output.c	wmadec/38c519.c
-0x38c594	decoder_allocate_aligned	wmadec/codec_memory.c	wmadec/38c519.c
+0x38c594	decoder_allocate_aligned	wmadec/codec_create.c	wmadec/38c519.c
 0x38c5d1	codec_allocate	wmadec/codec_setup.c	wmadec/38c519.c
 0x38c773	block_finish	wmadec/output.c	wmadec/38c519.c
 0x38ca0c	write_samples	wmadec/output.c	wmadec/38c519.c

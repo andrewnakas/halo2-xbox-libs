@@ -367,7 +367,8 @@ long __stdcall codec_set_up_noise(s_codec *codec)
 		codec->all_band_levels = (float *)decoder_allocate_memory(codec->channel_count * codec->band_count * sizeof(float));
 		if (codec->all_band_levels == 0)
 			return E_OUTOFMEMORY;
-		// the first band that can be a noise band is the one in which noise_frequency lies
+		// The first band that can be a noise band is the one in which noise_frequency lies. `i` is that band in version 1, which has one size
+		// of blocks, and the size of the block in version 2.
 		scale = 1.0f / codec->sample_rate;
 		edges = codec->all_band_edges;
 		i = 0;
@@ -508,7 +509,7 @@ long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, d
 		codec->has_block_sizes = codec->has_superframe_headers && (options & k_option_block_sizes);
 		if (codec->has_block_sizes)
 		{
-			codec->max_blocks = (options >> 3) & 3;              // 0 to 3: how often the number below is doubled
+			codec->max_blocks = (options >> k_option_doublings_shift) & k_option_doublings;
 			if ((long)byte_rate / channels >= 4000)              // bytes per second for each channel
 				codec->max_blocks = 8 << codec->max_blocks;
 			else

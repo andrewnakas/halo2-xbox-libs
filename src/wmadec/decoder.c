@@ -69,10 +69,10 @@ long __stdcall decoder_begin_superframe(s_decoder_handle *handle)
 	return superframe_begin(handle->decoder);
 }
 
-// Decodes the next block of the superframe (superframe_decode_block); the number of samples is not told. Returns k_superframe_done if
-// it was the last one or if the superframe has no frame, another number that is not negative if there are more, k_decoder_no_data if the
-// data has run out, where the call can be repeated, k_decoder_bad_data or another negative number for an error, and E_INVALIDARG without
-// a decoder.
+// Decodes the next block of the superframe (superframe_decode_block); the number of samples is not told. All samples of the block before
+// must have been taken. Returns k_superframe_done if it was the last one or if the superframe has no frame, another number that is not
+// negative if there are more, k_decoder_no_data if the data has run out, where the call can be repeated, k_decoder_bad_data or another
+// negative number for an error, and E_INVALIDARG without a decoder.
 // @retail 0x38a1a7
 long __stdcall decoder_decode_block(s_decoder_handle *handle)
 {
@@ -261,8 +261,9 @@ long __stdcall superframe_begin(s_decoder *decoder)
 
 // Decodes the next block and makes its samples ready; `count` gets their number for each channel. Returns k_superframe_done after the last
 // block of the superframe, and also, with a count of 0, if it has no frame. Any other number that is not negative is success too (see
-// bits_fetch). Returns k_decoder_no_data if the data has run out, where the next call goes on at the same place, k_decoder_bad_data for an
-// error in the stream or if the samples of the block before have not all been taken, or another error of the functions that it calls.
+// bits_fetch). Returns k_decoder_no_data if the data has run out, where the next call goes on at the same place (block_read_header and
+// channel_read_pair say when that fails), k_decoder_bad_data for an error in the stream or if the samples of the block before have not all
+// been taken, or another error of the functions that it calls.
 // @retail 0x38a6bd
 long __stdcall superframe_decode_block(s_decoder *decoder, word *count)
 {
@@ -620,10 +621,10 @@ long __stdcall decoder_frame_samples(long sample_rate, dword bit_rate, long chan
 
 // Prepares a decoder for a stream: the codec with its memory, the reader of bits, the code tree of the first channel, and the choice of
 // functions that decode. Leaves a decoder that is prepared already and has not finished a block as it is, and returns 0. superframe_samples
-// is not used; `out`, which may be null, gets 0 only when all of this is done. Returns 0, k_decoder_unsupported for a format that is not
-// known, or E_OUTOFMEMORY. As in the original nothing checks whether decoder_frame_samples returns 0, as it does without a bit rate and for
-// more than 48,000 samples a second: codec_set_up then divides by zero, so that such a stream, or a file without any audio stream, stops
-// the program instead of being refused.
+// is not used; `out`, which may be null, gets 0 only when all of this is done. Returns 0, k_decoder_unsupported for more than two channels
+// or if `must_be_zero` is not 0, or E_OUTOFMEMORY. As in the original nothing checks whether decoder_frame_samples returns 0, as it does
+// without a bit rate, for more than 48,000 samples a second, and for a version above 2: codec_set_up then divides by zero, so that such a
+// stream, or a file without any audio stream, stops the program instead of being refused.
 // @retail 0x38ae77
 long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superframe_samples, dword sample_rate, word channels,
 	dword byte_rate, dword superframe_size, word options, dword must_be_zero, data_callback read, void *context, dword *out)

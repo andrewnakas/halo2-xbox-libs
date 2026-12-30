@@ -367,8 +367,8 @@ done:
 	}
 }
 
-// The next angle of the first turn in inverse_transform: the next sine and cosine come from the two before them (see s_oscillator).
-#define ADVANCE_ANGLE \
+// The next angle in inverse_transform: the next sine and cosine come from the two before them (see s_oscillator).
+#define ADVANCE_ANGLE(old_cosine, old_sine) \
 	next_cosine = old_cosine - (float)(twice * sine); \
 	next_sine = old_sine + (float)(twice * cosine); \
 	old_cosine = cosine; \
@@ -440,7 +440,7 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 		first[0] = (float)(a * cosine) - (float)(b * sine);
 		first[1] = (float)(a * sine) + (float)(b * cosine);
 		first += 2;
-		ADVANCE_ANGLE
+		ADVANCE_ANGLE(old_cosine, old_sine)
 	}
 	for (i = 0; i < half / 2; i++)
 	{
@@ -449,7 +449,7 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 		first[0] = (float)(a * cosine) - (float)(b * sine);
 		first[1] = (float)(b * cosine) + a * sine;
 		first += 2;
-		ADVANCE_ANGLE
+		ADVANCE_ANGLE(old_cosine, old_sine)
 	}
 	codec->fourier_transform(values, bits - 1);
 	// The second turn, which also puts the results in order, from both ends to the middle. The number at the front has the parts a and c, the
@@ -466,12 +466,7 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 		b = last[1];
 		first[0] = (float)(a * cosine) - (float)(c * sine);
 		last[1] = (float)((float)(-sine) * a) - (float)(c * cosine);
-		next_cosine = old_cosine_2 - (float)(twice * sine);
-		next_sine = old_sine_2 + (float)(twice * cosine);
-		old_cosine_2 = cosine;
-		old_sine_2 = sine;
-		cosine = next_cosine;
-		sine = next_sine;
+		ADVANCE_ANGLE(old_cosine_2, old_sine_2)
 		first[1] = (float)(d * cosine) + (float)(b * sine);
 		last[0] = (float)((float)(-sine) * d) + (float)(b * cosine);
 		first += 2;

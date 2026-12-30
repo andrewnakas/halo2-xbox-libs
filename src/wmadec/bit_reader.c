@@ -63,7 +63,7 @@ void __stdcall bits_initialize(s_bit_reader *bits, dword has_headers)
 	bits->is_first = 1;
 }
 
-// Forgets all data that is not read yet. The next superframe may have any number.
+// Forgets the data that is not read yet; the header of the superframe stays. The next superframe may have any number.
 // @retail 0x38ce55
 void __stdcall bits_forget(s_bit_reader *bits)
 {
@@ -242,8 +242,8 @@ long __stdcall bits_skip(s_bit_reader *bits, dword count)
 
 // Finishes a value for bits_read, its only caller, when fewer than four bytes are left in `data`. `high` is what has been read of the value
 // so far, and `count` bits are missing; bits_read has made sure that they are there. Moves all bytes to `bits` and fetches more data.
-// `value` gets the value even if that fails, but after k_decoder_superframe_lost its last bits are wrong, because they come from the new
-// superframe. The result is that of bits_fetch.
+// `value` gets the value even if that fails, but as in the original its last bits are wrong after k_decoder_superframe_lost, because they
+// come from the new superframe. The result is that of bits_fetch.
 // @retail 0x38d23f
 long __stdcall bits_read_last(s_bit_reader *bits, dword high, dword count, dword *value)
 {
@@ -262,6 +262,7 @@ long __stdcall bits_read_last(s_bit_reader *bits, dword high, dword count, dword
 	result = bits_fetch(bits, &left);                    // adds the first new bytes to `bits` too
 	if (result >= 0 && left != 0)
 	{
+		// never runs: at most 24 bits are missing, and bits_fetch puts at least 25 into `bits` if it leaves some in `data`
 		while (bits->bits_left < count)
 		{
 			bits->bits <<= 8;
@@ -333,8 +334,8 @@ long __stdcall bits_read(s_bit_reader *bits, dword count, dword *value)
 // there are none at all it looks up old ones (bits_peek_some).
 //
 // An entry of the tree either tells how far it is to the next branch, or, with its highest bit set, holds a value (10 bits) and the length
-// of its code (5 bits). A value of 0x3fc or more says how many places after the entry the real one is. The first eight steps take two
-// bits each, the other six take one. After a code with a run and a level the first bit of `rest` is the sign (channel_read_pair).
+// of its code (5 bits). A value of 0x3fc or more says how many places after the entry the real one is. The first eight steps, in two loops,
+// take two bits each, the other six take one. After a code with a run and a level the first bit of `rest` is the sign (channel_read_pair).
 // @retail 0x392447
 long __stdcall tree_read_code(const word *tree, s_bit_reader *bits, dword *length, dword *value, dword *rest)
 {

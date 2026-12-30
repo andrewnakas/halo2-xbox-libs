@@ -1,7 +1,7 @@
 // Faster versions of write_samples and channel_write_samples (output.c). Where blocks overlap they do 16 samples at a time and take the
-// window from a table. Begin with write_samples_16, for one channel, and stereo_write_samples_16, for two, with SSE. If a number of
-// samples is wanted there that is no multiple of 16 they hand over to write_samples for the rest of the stream. The comments on the
-// three functions say what goes wrong then; the game only asks for multiples of 16.
+// window from a table. Begin with write_samples_16, for one channel, and stereo_write_samples_16, for two, with SSE. The number of samples
+// that is wanted there should be a multiple of 16, as it always is in the game. With another one they hand over to write_samples for the
+// rest of the stream, but not without damage: the comments on the three functions say what goes wrong.
 // @flags /O1 /Oi /Ob1
 #include "wmadec_lib.h"
 
@@ -119,7 +119,7 @@ long __stdcall channel_write_samples_16(s_codec *codec, s_channel *channel, shor
 			}
 		}
 	}
-	// changes nothing: a word of signs is always used up here, unlike in channel_write_samples
+	// changes nothing: the loops above use up whole words, so this one is as it was fetched, unlike in channel_write_samples
 	if (left != 0)
 		bits[-1] = (word)signs;
 	// the last channel moves the window on

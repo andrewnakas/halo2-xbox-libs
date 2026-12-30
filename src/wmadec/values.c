@@ -21,7 +21,7 @@ long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *
 	long result = 0;
 	dword rest = 0, code = 0;
 	dword value;                                  // the length of the code, later the level, the run and the sign in full
-	word n;
+	word pair_bits, run_and_sign_bits;
 
 	switch (decoder->pair_state)
 	{
@@ -37,17 +37,17 @@ long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *
 	case k_pair_in_full:
 			decoder->pair_state = k_pair_in_full;
 			// from the top: the level (level_bits), the run (frame_bits), and a bit for the sign, 1 = positive
-			n = (word)codec->frame_bits + (word)codec->level_bits + 1;
-			result = bits_need(&decoder->bits, n);
+			pair_bits = (word)codec->frame_bits + (word)codec->level_bits + 1;
+			result = bits_need(&decoder->bits, pair_bits);
 			if (result < 0)
 				break;
-			result = bits_read(&decoder->bits, n, &value);
+			result = bits_read(&decoder->bits, pair_bits, &value);
 			if (result < 0)
 				break;
-			n = (word)decoder->codec->frame_bits + 1;
-			codec->level = (short)(value >> n);
+			run_and_sign_bits = (word)decoder->codec->frame_bits + 1;
+			codec->level = (short)(value >> run_and_sign_bits);
 			codec->is_negative = (value & 1) - 1;
-			codec->run = ((short)(0xffffffff >> (32 - n)) >> 1) & ((short)value >> 1) & 0x7fffffff;
+			codec->run = ((short)(0xffffffff >> (32 - run_and_sign_bits)) >> 1) & ((short)value >> 1) & 0x7fffffff;
 			decoder->pair_state = k_pair_code;
 		}
 		else if (code == k_code_end)
@@ -72,8 +72,9 @@ long __stdcall channel_read_pair(s_decoder *decoder, s_channel *channel, dword *
 }
 
 // Reads the values of a channel from s_codec::value_position to before `end`. The zeros between them are not written, so the memory must
-// have been cleared. Returns k_decoder_no_data if the data has run out, where the next call goes on at the same place, k_decoder_bad_data
-// if the zeros reach the end, or another error of channel_read_pair.
+// have been cleared. Returns k_decoder_no_data if the data has run out, where the next call goes on at the same place (channel_read_pair
+// says when that fails), k_decoder_bad_data if the zeros reach the end, or another error of channel_read_pair; any number that is not
+// negative is success.
 // @retail 0x38f5c2
 long __stdcall channel_read_values_to(s_decoder *decoder, s_channel *channel, long unused, long end, dword *bits_counted)
 {
@@ -112,7 +113,7 @@ long __stdcall channel_read_values(s_decoder *decoder, s_channel *channel, dword
 	return result;
 }
 
-// Reads the values of all channels. If the data runs out the next call goes on at the same place. The results are those of
+// Reads the values of all channels that are coded. If the data runs out the next call goes on at the same place. The results are those of
 // channel_read_values_to.
 // @retail 0x390138
 long __stdcall block_read_values(s_decoder *decoder, s_channel *channels, dword *bits_counted)
@@ -184,8 +185,8 @@ long __stdcall channel_read_spectrum(s_codec *codec, s_decoder *decoder, s_chann
 	old_band_count = codec->band_counts[size_index];
 	old_band = 0;
 	codec->level = 0;
-	// As in the original this counts from line 0, though the values begin at first_line: in version 1, where that is line 3, values in
-	// the last three lines are not read, and if there are any the next channel is read from a wrong bit on.
+	// As in the original this counts from line 0, though the values begin at first_line: in version 1, where that is line 3 of a whole frame,
+	// values in as many lines at the end are not read, and if there are any the next channel is read from a wrong bit on.
 	codec->last_index = channel->value_count - 1;
 	*band_end = -1;
 	// the first band and the first value

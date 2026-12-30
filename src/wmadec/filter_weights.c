@@ -82,7 +82,7 @@ long __stdcall filter_to_weights(s_codec *codec, float *coefficients, s_channel 
 	float most, value;
 
 	count = codec->has_weights_by_block ? codec->block_samples : codec->frame_samples;
-	GET_LOG(shift, (0x800 / count));              // is not used
+	GET_LOG(shift, (0x800 / count));              // nothing uses the result, but the original calculates it
 	half = count >> 1;
 	quarter = half >> 1;
 	eighth = quarter >> 1;

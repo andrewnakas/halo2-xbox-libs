@@ -2,8 +2,9 @@
 // filter_to_weights (filter_weights.c) goes on from there and comes back here for filter_weights_at_four, which calculates four weights at
 // a time with the tables of make_root_tables. A block without a filter of its own takes the old weights: channel_stretch_weights.
 //
-// The filter is one of linear prediction. Its gain at a frequency is 1 / |A|, where A = 1 - c1 * z - c2 * z ^ 2 ... - c10 * z ^ 10, and
-// z is the complex number of size 1 whose angle stands for the frequency. The stream does not have the ten coefficients c but a line
+// The filter is one of linear prediction: each value that comes out is the one that goes in plus the ten that came out before it, each of
+// these times a coefficient of its own, c1 to c10. Its gain at a frequency is 1 / |A|, where A = 1 - c1 * z - c2 * z ^ 2 ... - c10 * z ^ 10,
+// and z is the complex number of size 1 whose angle stands for the frequency. The stream does not have the ten coefficients but a line
 // spectrum: ten frequencies between 0 and half the sample rate, each as the number of an entry in a table. They are the zeros of two
 // polynomials, the sum and the difference of A and its mirror image, so these can be made from them, and A is half the sum of the two. The
 // mirror image has the coefficients of A in reverse order: that of z ^ n in A is that of z ^ (11 - n) there, and the one of z ^ 0 is 0.
@@ -183,7 +184,7 @@ void __stdcall make_root_tables(s_codec *codec)
 void __stdcall filter_weights_at_four(long i, const float *filter, float *to, long n, float sine, float cosine)
 {
 	float difference, sum, real_0, imaginary_0, real_1, imaginary_1, real_2, imaginary_2, real_3, imaginary_3;
-	float double_sine, double_cosine, triple_cosine, plus, minus, real, imaginary, last;
+	float double_sine, double_cosine, triple_cosine, plus, minus, real, imaginary, last_real;
 
 	difference = cosine - sine;
 	sum = sine + cosine;
@@ -214,6 +215,6 @@ void __stdcall filter_weights_at_four(long i, const float *filter, float *to, lo
 	imaginary = (real_1 - imaginary_2 - real_3 + imaginary_0) * 0.5f;
 	to[n + i] = get_root(TIMES(imaginary, imaginary) + TIMES(real, real));
 	imaginary = (imaginary_3 - imaginary_2 + imaginary_1 - imaginary_0) * 0.5f;
-	last = TIMES(real_2 - real_1 - real_3 + real_0, 0.5f);
-	to[n * 2 - i] = get_root(TIMES(last, last) + TIMES(imaginary, imaginary));
+	last_real = TIMES(real_2 - real_1 - real_3 + real_0, 0.5f);
+	to[n * 2 - i] = get_root(TIMES(last_real, last_real) + TIMES(imaginary, imaginary));
 }

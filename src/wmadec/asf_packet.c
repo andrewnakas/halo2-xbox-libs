@@ -178,16 +178,16 @@ dword __stdcall asf_read_payload_header(s_stream *stream)
 	// with 0 or 2 to 7 bytes of replicated data the time stays unknown, and object_size and is_compressed keep their old values
 	payload->object_time = k_asf_unknown_time;
 	payload->replicated_size = value;
-	if (value == 1)                               // compressed: the payload holds sub-payloads, each of them an object
+	if (value == k_compressed_payload)            // it holds sub-payloads, each of them an object
 	{
 		payload->object_size = 0;
 		payload->object_time = payload->object_offset;       // the field has the time of the first one here
 		payload->object_offset = 0;
 		payload->is_compressed = 1;
-		// A byte with the time from one sub-payload to the next, and, if there can be several payloads, the length of this one.
-		// As in the original two bytes are taken for the length of a compressed payload even if it is stored in one: the second
-		// byte is then the size of the first sub-payload, the total comes out too large, and what follows the payload in the
-		// packet is taken for more sound.
+		// A byte with the time from one sub-payload to the next, and, if there can be several payloads, the length of this one,
+		// which counts here only if that byte is not 0. As in the original two bytes are taken for this length even if it is
+		// stored in one: the second byte is then the size of the first sub-payload, the total comes out too large, and what
+		// follows the payload in the packet is taken for more sound. payload_size, below, is right all the same.
 		READ_PACKET(stream->packet + header->parse_offset + offset + 1, 3);
 		if (data[0] > 0)
 		{

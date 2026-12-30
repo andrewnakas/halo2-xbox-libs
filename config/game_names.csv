@@ -148,6 +148,7 @@ _DirectSoundCreate@12,37d797,1/1
 _DirectSoundCreateBuffer@8,37d7de,1/1
 _g_dwDirectSoundDeltaPanicCount,386ad8,2/2
 _WmaCreateInMemoryDecoder@20,387e31,2/2
+_WmaCreateInMemoryDecoderEx@20,387e31,1/1
 _XOnlineTaskContinue@4,3a0620,1/1
 _XOnlineTaskClose@4,3a062b,1/1
 _XOnlineGetUsers@8,3a0636,1/1

@@ -374,9 +374,8 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 	}
 
 // Reads the object about protection: secret data, the kind of protection, the name of the key. The address where one gets a license is
-// passed over. Returns 0, or k_asf_read_failed if a part is not there. As in the original the lengths of the secret data, the kind of
-// protection and the name of the key are not tested here, and if the file ends inside the address for licenses the last loop does not
-// end, so that the program hangs.
+// passed over. Returns 0, or k_asf_read_failed if a part is not there. As in the original the lengths of the first three parts are tested
+// against the object only, and if the file ends inside the address for licenses the last loop does not end, so that the program hangs.
 // @retail 0x389181
 dword __stdcall asf_read_protection(s_stream *stream, dword size)
 {
@@ -458,9 +457,9 @@ dword __stdcall asf_read_text_sizes(s_stream *stream, dword size)
 	} while (total > 0);
 
 // Reads the list of names with values (extended content description); only the first such object counts. asf_close frees the list. Returns
-// 0, k_asf_no_memory, or k_asf_read_failed if a part is not there. As in the original the length of a name is not tested here. As in the
-// original asf_close does not know that an error has left the list half filled, and takes all of its entries for good ones, so that a
-// damaged file can crash the program when it is closed.
+// 0, k_asf_no_memory, or k_asf_read_failed if a part is not there. As in the original the length of a name is tested against the object
+// only. As in the original asf_close does not know that an error has left the list half filled, and takes all of its entries for good ones,
+// so that a damaged file can crash the program when it is closed.
 // @retail 0x389427
 dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 {

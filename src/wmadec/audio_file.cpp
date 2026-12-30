@@ -1,5 +1,5 @@
 // The audio file object: decodes a stream, which comes from a file or through a callback, into the caller's buffers. Begin with
-// WmaCreateInMemoryDecoder, at the end, and then c_audio_file::add_packet. The game only uses objects with a callback, and these
+// WmaCreateInMemoryDecoderEx, at the end, and then c_audio_file::add_packet. The game only uses objects with a callback, and these
 // decode at once. The code for files and for a queue of packets (is_asynchronous) is there too, but not the functions that would make
 // such objects, nor the thread that would work on the queue.
 // @flags /O1 /Oi /Ob1
@@ -212,7 +212,7 @@ struct c_audio_file               // 0xcc bytes
 };
 CHECK_SIZE(c_audio_file, 0xcc);
 
-extern "C" extern dword g_silence_after_seek;   // ms
+extern "C" dword g_silence_after_seek;   // ms
 
 // Returns the samples per second that an s_stream_info::rate_index stands for, or 0 if it is none of the seven.
 // @retail 0x3873a0
@@ -429,7 +429,7 @@ HRESULT __stdcall c_audio_file::get_position(long offset, dword origin, dword *p
 // gets if the packet there does not tell its time. An asynchronous object first has its thread pause, for which it waits up to 2 seconds,
 // and drops the queued packets. What is left of the last block is still handed out first. If there is a file, silence takes the place of
 // the first samples (fill_with_silence). Returns 0, or E_FAIL if there is no stream or if no thread answers. As in the original an error of
-// asf_seek is taken for a time: if `restart` could not open the stream, this returns 0 all the same, and `out` gets 2, which is
+// asf_seek is taken for a time: if `restart` has left a stream without a decoder, this returns 0 all the same, and `out` gets 2, which is
 // k_asf_bad_argument; the game never seeks.
 // @retail 0x387760
 HRESULT __stdcall c_audio_file::seek(dword time, dword *out)
@@ -752,7 +752,8 @@ HRESULT __stdcall audio_file_create(read_callback callback, void *context, dword
 // Makes an object that decodes a stream, which the callback hands over piece by piece; the only public entry that the game uses. Parameters
 // and results are those of audio_file_create.
 // @retail 0x387e31
-HRESULT __stdcall WmaCreateInMemoryDecoder(read_callback callback, void *context, dword yield_period, s_wave_format *format, c_audio_file **out)
+extern "C" HRESULT __stdcall WmaCreateInMemoryDecoderEx(read_callback callback, void *context, dword yield_period, s_wave_format *format,
+	c_audio_file **out)
 {
 	return audio_file_create(callback, context, yield_period, format, out);
 }

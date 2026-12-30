@@ -16,13 +16,14 @@ extern const float g_exponents_up[50];
 extern const float g_gain_fractions[128];
 extern const float g_gain_powers[19];         // 2 ^ (n + 4)
 
+#define k_ratio_bits  6                         // of the fraction, in s_block_ratio::ratio
 #define k_first_gain  18                        // dB: the gains from here to before k_gains_end are in g_gain_fractions
 #define k_gains_end   146
 #define k_most_noise_bands 10                   // that channel_noise_levels has room for
 
 // Returns the factor for a gain in decibels: 10 ^ (gain / 20) from 18 on. Below that it is a rough value, which only changes every eight
-// decibels, by a factor of 2. As in the original the factor is too small for negative gains, which only noise bands have: by 13 dB for a
-// gain of -1 and by 7 dB for -7, so that such bands are quieter than the stream says.
+// decibels, by a factor of 2. As in the original it is wrong for negative gains, which only noise bands have: 13 dB too small for a gain of
+// -1 and 7 dB for -7, so that such bands are quieter than the stream says; from about -40 on it can also be too large.
 // @retail 0x38c0d5
 float __stdcall decoder_gain_factor(long gain)
 {
@@ -53,12 +54,12 @@ __forceinline float exponent_weight(long x)
 }
 
 // Turns a line of the block that the exponents came with into the line of the current block for the same frequency, rounded to the nearest
-// one if the current block is smaller. `log` is s_block_ratio::log. The other way it is (line << log) >> 6.
+// one if the current block is smaller. `log` is s_block_ratio::log. The other way it is (line << log) >> k_ratio_bits.
 __forceinline long map_line(long line, long log)
 {
-	if (log > 6)
-		return (line + (1 << (log - 7))) >> (log - 6);
-	return line << (6 - log);
+	if (log > k_ratio_bits)
+		return (line + (1 << (log - (k_ratio_bits + 1)))) >> (log - k_ratio_bits);
+	return line << (k_ratio_bits - log);
 }
 
 // Calculates how loud the noise bands of a channel are against its last one, which gets 1. A band's own weight is the square root of the
@@ -80,7 +81,7 @@ void __stdcall channel_noise_levels(s_codec *codec, s_channel *channel, long *ed
 	byte count = 0;
 
 	// if the sizes are equal, and at some sample rates always, the exponent at the beginning of the band counts for all of it
-	if (ratio.log == 6 || (codec->version != 1 && codec->sample_rate >= 32000 && codec->sample_rate < 44100))
+	if (ratio.log == k_ratio_bits || (codec->version != 1 && codec->sample_rate >= 32000 && codec->sample_rate < 44100))
 		uses_one_exponent = 1;
 	else
 		uses_one_exponent = 0;
@@ -88,7 +89,7 @@ void __stdcall channel_noise_levels(s_codec *codec, s_channel *channel, long *ed
 	old_last_band = 0;
 	old_first_band = 0;
 	if (uses_one_exponent == 0)
-		old_last_line = ((codec->block_samples << ratio.log) >> 6) * codec->frame_last_line / codec->frame_samples;
+		old_last_line = ((codec->block_samples << ratio.log) >> k_ratio_bits) * codec->frame_last_line / codec->frame_samples;
 	first = codec->noise_line;
 	last = codec->last_line;
 	noise_flag = noise_flags + first_band;
@@ -100,7 +101,7 @@ void __stdcall channel_noise_levels(s_codec *codec, s_channel *channel, long *ed
 			break;
 		if (*noise_flag == 1)
 		{
-			old_begin = (begin << ratio.log) >> 6;
+			old_begin = (begin << ratio.log) >> k_ratio_bits;
 			while (old_edges[old_first_band + 1] <= old_begin)
 				old_first_band++;
 			if (uses_one_exponent)
@@ -109,7 +110,7 @@ void __stdcall channel_noise_levels(s_codec *codec, s_channel *channel, long *ed
 			{
 				end = last < edge[1] ? last : edge[1];
 				old_middle = old_edges[old_first_band + 1] < old_last_line ? old_edges[old_first_band + 1] : old_last_line;
-				old_end = (end << ratio.log) >> 6 < old_last_line ? (end << ratio.log) >> 6 : old_last_line;
+				old_end = (end << ratio.log) >> k_ratio_bits < old_last_line ? (end << ratio.log) >> k_ratio_bits : old_last_line;
 				while (old_edges[old_last_band + 1] <= old_end - 1)
 					old_last_band++;
 				// The older bands at the two ends of this one give the weights. Where the first one ends (`middle`) the weight of the
@@ -163,7 +164,7 @@ __forceinline long get_old_band_end(long band, long *edges, long bands, long log
 //
 // Moves old_band on to the band in which the current line lies.
 #define FIND_OLD_BAND \
-	position = (line << log) >> 6; \
+	position = (line << log) >> k_ratio_bits; \
 	while (position >= old_edges[old_band + 1]) \
 		old_band++;
 
@@ -175,7 +176,7 @@ __forceinline long get_old_band_end(long band, long *edges, long bands, long log
 
 // Moves old_band on if the line after the current one lies in the next band.
 #define LOOK_AHEAD \
-	if (((line + 1) << log) >> 6 >= old_edges[old_band + 1]) \
+	if (((line + 1) << log) >> k_ratio_bits >= old_edges[old_band + 1]) \
 		old_band++;
 
 // Turns the values of a channel into its spectrum: each one, with a little noise added, times the factor of its band. Noise bands get
@@ -198,21 +199,21 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 	float *to = channel->spectrum;
 	s_block_ratio ratio;
 	long *edges, *old_edges, *edge;
-	long old_band_end, band_end, count, position;
+	long old_band_end, band_end, old_blocks, count, position;
 	double gain;
 	float scale, weight;
 
-	ratio.ratio = (codec->exponents_size << 6) / codec->this_frame.sizes[codec->block_index];
+	ratio.ratio = (codec->exponents_size << k_ratio_bits) / codec->this_frame.sizes[codec->block_index];
 	GET_LOG(log, ratio.ratio);
 	ratio.log = log;
-	count = codec->frame_samples / codec->exponents_size;
-	GET_LOG(old_size_index, count);
+	old_blocks = codec->frame_samples / codec->exponents_size;      // how many blocks of the older size a frame has
+	GET_LOG(old_size_index, old_blocks);
 	old_edges = codec->all_band_edges + old_size_index * k_band_edges;
-	GET_LOG(old_size_index, count);               // the same number again
+	GET_LOG(old_size_index, old_blocks);          // the same number again
 	ratio.bands = codec->band_counts[old_size_index];
 	edges = codec->all_band_edges + codec->size_index * k_band_edges;
 	channel_noise_levels(codec, channel, edges, old_edges, ratio);
-	position = (0 << log) >> 6;                   // line 0 in the lines of the older block
+	position = (0 << log) >> k_ratio_bits;                   // line 0 in the lines of the older block
 	while (position >= old_edges[old_band + 1])
 		old_band++;
 	while (edges[band + 1] <= 0)
@@ -271,7 +272,7 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 	count = codec->block_samples;
 	if (line < count)
 	{
-		position = ((codec->last_line - 1) << log) >> 6;
+		position = ((codec->last_line - 1) << log) >> k_ratio_bits;
 		while (position < old_edges[old_band])
 			old_band--;
 		scale = channel_band_factor(codec, channel, old_band) * k_noise_share;
