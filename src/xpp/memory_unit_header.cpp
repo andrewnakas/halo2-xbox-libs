@@ -23,7 +23,7 @@ dword __stdcall memory_unit_read_header(dword port, dword socket_index, void *to
 	long status;
 	char buffer[0x40];
 	STRING name;
-	byte letter = (byte)((port + k_first_drive / 2) * 2 + socket_index);
+	byte letter = (byte)((port + k_first_drive / k_sockets_per_port) * k_sockets_per_port + socket_index);
 	RtlEnterCriticalSection(&g_mount_lock);
 	if (!IS_MOUNTED(letter))
 	{
@@ -41,8 +41,9 @@ dword __stdcall memory_unit_read_header(dword port, dword socket_index, void *to
 		status = IoSynchronousDeviceIoControlRequest(IOCTL_DISK_GET_DRIVE_GEOMETRY, device, 0, 0, &geometry, sizeof(geometry), 0, 0);
 		if (status >= 0)
 		{
-			// The size of the memory unit. As in the original this size is compared even if the request for it has failed and
-			// there is none: chance then decides whether the caller learns of that error or of STATUS_UNRECOGNIZED_VOLUME.
+			// The size of the memory unit. As in the original it is compared even if the request for it has failed. If the driver had
+			// begun with the request, the size is 0 by then, and the caller gets STATUS_UNRECOGNIZED_VOLUME instead of the error. If
+			// not, as when the memory unit was taken out, the size was never set, and chance decides between the two.
 			PARTITION_INFORMATION partition;
 			status = IoSynchronousDeviceIoControlRequest(IOCTL_DISK_GET_PARTITION_INFO, device, 0, 0, &partition, sizeof(partition), 0, 0);
 			if (partition.PartitionLength.QuadPart < k_header_bytes)

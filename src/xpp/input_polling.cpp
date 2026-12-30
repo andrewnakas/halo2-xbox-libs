@@ -1,7 +1,7 @@
 // Input devices: attaching, opening, polling, feedback, closing. There are three ways in:
 //   input_attach          a device was put in. It is asked for its descriptor, or tried as a standard keyboard or mouse
 //   input_open_at         the title opens it. From then on input_report_done takes each report and hands it to the function of the type,
-//                         input_new_gamepad_data or input_new_data. input_get_state gives the title the newest data
+//                         input_new_gamepad_data or input_new_data. XInputGetState gives the title the newest data
 //   input_send_feedback   the title sends a report to it. input_feedback_sent tells the title the result
 // input_close closes an open device for the title. input_detach closes its endpoints when it is taken out.
 // @flags /O1 /Oi /Ob1
@@ -51,7 +51,7 @@ void __stdcall input_halt_cleared(s_request *request, void *context);
 // the title gets the last data that came. For a type with k_input_type_no_state nothing is copied, and the result is
 // ERROR_INVALID_PARAMETER.
 // @retail 0x409b6c
-dword __stdcall input_get_state(s_input *input, s_state *state)
+extern "C" dword __stdcall XInputGetState(s_input *input, s_state *state)
 {
 	dword result;
 	dword error = 0;
@@ -73,9 +73,10 @@ dword __stdcall input_get_state(s_input *input, s_state *state)
 
 // Sends a report of the title to an input device. The title has put its data into feedback->data, for example the speeds of a
 // gamepad's motors. Returns ERROR_INVALID_PARAMETER for a type with k_input_type_no_output, else what input_send_feedback returns;
-// how long `feedback` has to stay in memory is said there, too.
+// how long `feedback` has to stay in memory is said there, too. As in the original the type of the remote control lacks that flag though it
+// has no output report: for it a null pointer is used.
 // @retail 0x409bdf
-dword __stdcall input_set_state(s_input *input, s_feedback *feedback)
+extern "C" dword __stdcall XInputSetState(s_input *input, s_feedback *feedback)
 {
 	if (input->type->flags & k_input_type_no_output)
 		return ERROR_INVALID_PARAMETER;
@@ -358,6 +359,10 @@ __forceinline void input_reject_attach(s_input_device *device)
 	node->attach_done(k_usb_not_supported);
 }
 
+// Finds the type with this number for a new device. True if the title has linked it in and there is none in this slot yet.
+#define FIND_FREE_TYPE(type, device, id) \
+	((type = input_find_type_by_id(id, &(device)->type_index)) != 0 && input_find_device(type, (device)->node->get_slot()) == 0)
+
 // Accepts a keyboard, with reports of fixed sizes. Refuses it if the title has no keyboards linked in, or if there is one in this
 // slot already. This is the callback of the order that sets the idle rate; whether that has worked makes no difference.
 // @retail 0x40a544
@@ -365,8 +370,8 @@ void __stdcall input_keyboard_ready(s_request *, void *context)
 {
 	s_input_device *device = (s_input_device *)context;
 	KeCancelTimer(&g_attach_timer);
-	s_input_type *type = input_find_type_by_id(k_input_id_keyboard, &device->type_index);
-	if (type != 0 && input_find_device(type, device->node->get_slot()) == 0)
+	s_input_type *type;
+	if (FIND_FREE_TYPE(type, device, k_input_id_keyboard))
 	{
 		device->subtype = 0;
 		device->type = type;
@@ -386,8 +391,8 @@ void __stdcall input_mouse_ready(s_request *, void *context)
 {
 	s_input_device *device = (s_input_device *)context;
 	KeCancelTimer(&g_attach_timer);
-	s_input_type *type = input_find_type_by_id(k_input_id_mouse, &device->type_index);
-	if (type != 0 && input_find_device(type, device->node->get_slot()) == 0)
+	s_input_type *type;
+	if (FIND_FREE_TYPE(type, device, k_input_id_mouse))
 	{
 		device->type = type;
 		device->subtype = 0;
@@ -461,8 +466,8 @@ void __stdcall input_set_mouse_idle(s_request *, void *context)
 	set_idle(device, input_mouse_ready);
 }
 
-// Takes back an input device that was taken out (driver detach). If it is open, the function `removed` of its type is called and its
-// endpoints are closed; then input_close_next_endpoint ends the removal. Otherwise the removal ends here.
+// Takes back an input device that was taken out (driver detach). If it is open, its type is told, if that has a function `removed`, and
+// the endpoints are closed; then input_close_next_endpoint ends the removal. Otherwise the removal ends here.
 // @retail 0x40a823
 void __stdcall input_detach(c_node *node)
 {
@@ -613,11 +618,11 @@ __forceinline s_input *input_take()
 	return input;
 }
 
-// Opens the device of a type in a slot, asks for its first report and, with k_polling_automatic, starts to poll it. If the first
-// report does not come, or the type has k_input_type_no_first_report, the first data is that of the type; this is no failure.
-// Returns 0 or a Win32 error: ERROR_DEVICE_NOT_CONNECTED, ERROR_SHARING_VIOLATION if the device is open already,
-// ERROR_OUTOFMEMORY if the title has as many open as it asked for or the function `open` of the type has failed, or the error of
-// an endpoint. After a failure `out` is 0 and everything is closed again.
+// Opens the device of a type in a slot, asks for its first report and, with k_polling_automatic, starts to poll it. If the request for
+// the first report fails, or the type has k_input_type_no_first_report, the first data is that of the type; this is no failure.
+// Returns 0 or a Win32 error: ERROR_DEVICE_NOT_CONNECTED if there is none or if it is taken out meanwhile, ERROR_SHARING_VIOLATION if it
+// is open already, ERROR_OUTOFMEMORY if the title has as many open as it asked for or the function `open` of the type has failed, or the
+// error of an endpoint. After a failure `out` is 0 and everything is closed again.
 // @retail 0x40abf2
 dword __fastcall input_open_at(s_input_type *type, dword slot, s_input **out, s_polling *polling)
 {

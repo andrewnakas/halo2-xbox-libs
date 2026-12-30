@@ -193,7 +193,6 @@ void __fastcall ohci_pause_endpoint(s_host *host, s_endpoint *endpoint)
 	}
 }
 
-
 // Cancels a transfer. If it still waits in a queue, this finishes it with k_usb_canceled and returns 0. If the controller has it
 // already, this returns k_usb_canceling; ohci_finish_canceled finishes the transfer after the frame, unless it ends by itself
 // before that. The result is k_usb_canceling, too, if the transfer is being canceled already or its endpoint is being closed,
@@ -289,8 +288,8 @@ long __fastcall ohci_flush_endpoint(s_host *host, s_request *request)
 
 // Hands a request to the function that carries it out and returns the status. Unless that is k_usb_pending or k_usb_canceling,
 // the request has ended: this puts the status into it and calls its callback. As in the original the functions that attach a
-// buffer to an isochronous endpoint, start it and stop it have done the same already, so that a callback would be called twice;
-// the headset, the only user of these requests, gives none with them.
+// buffer to an isochronous endpoint, start it and stop it have done the same already, so that a callback would be called twice. The
+// headset, which attaches and starts, gives none with these requests; nothing in this library stops an endpoint.
 // @retail 0x40dc12
 long __stdcall ohci_dispatch_request(s_host *host, s_request *request)
 {

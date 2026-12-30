@@ -15,7 +15,7 @@ CHECK_SIZE(s_hub_descriptor, 0x3);
 struct s_hub_configuration { byte length, type; word total_length; byte interface_count, value; byte rest[0x2a]; };    // as s_configuration
 CHECK_SIZE(s_hub_configuration, 0x30);
 
-extern union
+extern union u_hub_descriptors
 {
 	byte bytes[0x30];
 	s_hub_configuration configuration;
@@ -359,8 +359,8 @@ void __stdcall usb_hub_halt_cleared(s_request *request, void *context)
 	node->send_request(request);
 }
 
-// Sends a request for a status again after an error; the fourth error in a row resets the hub. For the request of
-// usb_hub_change_cleared that is wrong, see there.
+// Sends a request for a status again after an error; the fourth error in a row resets the hub. The request goes out with the length of a
+// status, four bytes, whatever it was; for usb_hub_change_cleared, whose request has no data, that is wrong.
 __forceinline void retry_status_request(c_node *node, s_hub *hub, s_request *request)
 {
 	hub->errors++;
@@ -411,7 +411,8 @@ void __stdcall usb_hub_change_cleared(s_request *request, void *context)
 
 // Takes back a hub that was taken out, and removes all devices behind it (driver detach). The endpoints of the hub are closed by
 // one of the next callbacks, which look at k_hub_removed for that. After k_hub_failed no request is under way and no callback
-// comes anymore, so the endpoints are closed here.
+// comes anymore, so the endpoints are closed here. As in the original usb_hub_device_connected does not look at k_hub_removed: if a new
+// device is just on its way to it, that device is still added afterward, and nothing removes it.
 // @retail 0x40e314
 void __stdcall usb_hub_detach(c_node *node)
 {

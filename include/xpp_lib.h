@@ -88,26 +88,26 @@ extern "C"
 // below 0 is a failure. k_usb_condition | n = the controller's own condition code n (OHCI), see k_condition_good.
 #define k_usb_status_class         0xc0000000
 #define IS_PENDING(status)       (((status) & k_usb_status_class) == k_usb_pending)
-#define k_usb_condition            0xc0000000
+#define k_usb_condition            ((long)0xc0000000)
 #define k_usb_reset_low_speed      0x01000000    // a success: the port is reset, and its device is a slow one
 #define k_usb_pending              0x40000000
 #define k_usb_canceling           0x40020000    // is being canceled; the callback is still to come
-#define k_usb_wrong_length         0x80000000
-#define k_usb_no_memory            0x80000100
-#define k_usb_unknown_function     0x80000200
-#define k_usb_no_such_port         0x80000300
-#define k_usb_not_supported        0x80000400
-#define k_usb_too_long             0x80000500
-#define k_usb_failed               0x80000600
-#define k_usb_device_gone          0x80000700
-#define k_usb_no_bandwidth         0x80000800
-#define k_usb_halted               0xc0000004    // condition 4: the device has halted the endpoint
-#define k_usb_canceled             0xc000000f    // condition 15, k_condition_canceled
-#define k_usb_bad_frame            0xc0000b00
-#define k_usb_ring_full            0xc0000d00
-#define k_usb_already_running      0xc0000e00
-#define k_usb_not_running          0xc0000f00
-#define k_usb_ring_not_full        0xc0001000
+#define k_usb_wrong_length         ((long)0x80000000)
+#define k_usb_no_memory            ((long)0x80000100)
+#define k_usb_unknown_function     ((long)0x80000200)
+#define k_usb_no_such_port         ((long)0x80000300)
+#define k_usb_not_supported        ((long)0x80000400)
+#define k_usb_too_long             ((long)0x80000500)
+#define k_usb_failed               ((long)0x80000600)
+#define k_usb_device_gone          ((long)0x80000700)
+#define k_usb_no_bandwidth         ((long)0x80000800)
+#define k_usb_halted               ((long)0xc0000004) // condition 4: the device has halted the endpoint
+#define k_usb_canceled             ((long)0xc000000f) // condition 15, k_condition_canceled
+#define k_usb_bad_frame            ((long)0xc0000b00)
+#define k_usb_ring_full            ((long)0xc0000d00)
+#define k_usb_already_running      ((long)0xc0000e00)
+#define k_usb_not_running          ((long)0xc0000f00)
+#define k_usb_ring_not_full        ((long)0xc0001000)
 
 // types of a node, ours
 #define k_node_root                0
@@ -764,7 +764,7 @@ struct s_endpoint                 // the first 16 bytes are for the controller (
 			dword unused : 5;
 		};
 	} control;                    // 0x0
-	dword tail;                   // 0x4: address of the descriptor at the end of its queue, which is not used
+	dword tail;                   // 0x4: address of the descriptor at which the controller stops: an unused one, or the last one of a full ring
 	dword head;                   // 0x8: address of the first one, with k_head_halted and k_head_data1
 	dword next_address;           // 0xc: of the next endpoint in the list
 	byte flags;                   // 0x10: k_endpoint_repeats .. k_endpoint_frame_more
@@ -773,7 +773,7 @@ struct s_endpoint                 // the first 16 bytes are for the controller (
 	byte interval;                // 0x13: in frames, as the driver wants it; ohci_link_periodic_endpoint takes a power of two up to that
 	dword address;                // 0x14: of this record, for the controller
 	s_endpoint *next;             // 0x18: in the list, or the next free one
-	dword frame;                  // 0x1c: once it is paused or stopped: from this frame on the controller surely leaves it alone
+	dword frame;                  // 0x1c: once it is paused or stopped: from this frame on, or one later (k_endpoint_frame_more), it is free
 	byte pauses;                  // 0x20: calls of ohci_pause_endpoint that are not taken back yet
 	byte pad_21;
 	word bandwidth;               // 0x22: bit times of its packet
@@ -1026,7 +1026,7 @@ union u_port_status               // of a port, or of a hub itself; the register
 };
 CHECK_SIZE(u_port_status, 0x4);
 
-// s_hub::flags, ours; bit 4 is `active`
+// s_hub::flags, ours; the value 0x10 is the field `active`
 #define k_hub_used                 1
 #define k_hub_removed              2       // was taken out
 #define k_hub_failed               8       // gave up after errors, no request is under way
@@ -1099,8 +1099,8 @@ struct s_input_device;
 #define k_input_type_bare_output       2       // its output reports are sent without the header
 #define k_input_type_one_socket        4       // as k_need_one_socket
 #define k_input_type_two_sockets       8       // as k_need_two_sockets
-#define k_input_type_no_state          0x10    // input_get_state does not work with it
-#define k_input_type_no_output         0x20    // input_set_state does not work with it
+#define k_input_type_no_state          0x10    // XInputGetState does not work with it
+#define k_input_type_no_output         0x20    // XInputSetState does not work with it
 #define k_input_type_no_first_report   0x40    // input_open_at does not ask for a first report over the control endpoint
 
 // s_input_device::flags, ours; the high four bits are `errors`
@@ -1174,9 +1174,9 @@ CHECK_SIZE(s_input_device, 0x16);
 
 struct s_input                    // an open input device, as the title has it
 {
-	s_input_device *device;       // 0x0: 0 once it is closed or taken out
+	s_input_device *device;       // 0x0: 0 once its endpoints are closed; before that a device that was taken out has k_input_device_removed
 	dword field_4;                // 0x4: set to 0 after each good report; nothing here reads it
-	dword packet_number;          // 0x8: counts the reports
+	dword packet_number;          // 0x8: counts the reports, but not the first one, which input_open_at asks for
 	void *in_endpoint;            // 0xc: 0 = not open
 	void *out_endpoint;           // 0x10
 	byte data[k_input_data_most];    // 0x14: the newest data

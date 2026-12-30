@@ -120,9 +120,10 @@ void __fastcall ohci_free_isochronous(s_host *, s_request *request)
 }
 
 // Puts a buffer into the ring. If the endpoint runs, the buffer gets the frames that follow those of the buffers before it, or the
-// next ones from now on if these have passed. It must have 1 to 8 packets, which is not checked. The request ends at once: it
-// returns 0, or k_usb_ring_full if there is no place. When the controller is done with the buffer, `done` of the
-// s_isochronous_buffer is called; the s_isochronous_buffer itself is not needed anymore when this returns.
+// next ones from now on if these have passed. It must have 1 to 8 packets and lie in at most two pages, which is not checked: the
+// controller knows only these two pages, and only they are unlocked afterward. The request ends at once: it returns 0, or
+// k_usb_ring_full if there is no place. When the controller is done with the buffer, `done` of the s_isochronous_buffer is called;
+// the s_isochronous_buffer itself is not needed anymore when this returns.
 // @retail 0x40faf2
 long __fastcall ohci_attach_isochronous_buffer(s_host *host, s_request *request)
 {
@@ -226,7 +227,8 @@ long __fastcall ohci_start_isochronous(s_host *host, s_request *request)
 		start = request->start.frame;
 	}
 	// Begins with the oldest buffer. Without any buffer the loop goes once round the ring anyway, and each descriptor that was never
-	// used counts as one frame, so the first buffer that is attached comes that many frames later. The headset starts like this.
+	// used counts as one frame, so the first buffer that is attached has to wait until that many frames have passed. The headset starts
+	// like this.
 	byte index;
 	index = (byte)(endpoint->ring_size - endpoint->attached + endpoint->current) % endpoint->ring_size;
 	do

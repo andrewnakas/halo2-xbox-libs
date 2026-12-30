@@ -1,6 +1,6 @@
 // Starts USB: adds up what all drivers need, allocates the memory for it and starts the host controller. Begin with usb_start,
 // from which all comes: the drivers report their needs with c_needs::add_need, c_needs::sum_needs adds them up, and
-// ohci_find_controllers calls usb_add_controller for each host controller.
+// ohci_find_controllers calls usb_add_controller for the host controller of the console.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
@@ -92,7 +92,7 @@ void __stdcall usb_add_controller(s_resources *resources, dword size)
 		controller->index = g_controller_count;
 		controller->root = g_usb_nodes.take_node();
 		controller->root->type = k_node_root;
-		controller->root->child = k_node_none;
+		controller->root->child = k_node_none;     // this and the next two: take_node has done that already
 		controller->root->parent = k_node_none;
 		controller->root->sibling = k_node_none;
 		controller->root->controller = controller;
@@ -123,9 +123,9 @@ long c_needs::no_preallocation()
 // Adds what a driver needs for one kind of device. A driver may call this several times. The list for the place of the devices
 // keeps the four largest counts for each type of endpoint and the largest number of interfaces; the pool keeps the largest count
 // of each kind of descriptor. Four are enough because each list stands for four places, one at each port of the console. If more
-// than four devices can sit in both sockets, the number above four goes into the lists of both. As in the original this goes
-// wrong for five to seven devices that can sit in both sockets: only the number above four is counted, twice, so that five get
-// the room of two, six that of four and seven that of six.
+// than four devices can sit in both sockets, four of them should count for one socket and the rest for the other. As in the
+// original this goes wrong for five to seven devices: `one_socket` and `two_sockets` both get only the number above four, so that
+// five devices get the room of two, six that of four and seven that of six.
 // @retail 0x408d90
 void c_needs::add_need(s_need *need)
 {

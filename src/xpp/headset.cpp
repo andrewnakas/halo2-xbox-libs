@@ -154,8 +154,8 @@ void __stdcall headset_start(c_needs *needs)
 	else
 	{
 		dword wide_microphones = needs->preallocated_count(&g_wide_microphone_type);
-		microphones = needs->preallocated_count(&g_microphone_type);
-		headphones = needs->preallocated_count(&g_headphone_type);
+		microphones = needs->preallocated_count(&XDEVICE_TYPE_VOICE_MICROPHONE_TABLE);
+		headphones = needs->preallocated_count(&XDEVICE_TYPE_VOICE_HEADPHONE_TABLE);
 		microphones += wide_microphones;
 		if (microphones > k_headsets)
 			microphones = k_headsets;
@@ -230,8 +230,8 @@ dword __stdcall c_communicator::add_reference()
 	return increment(&references);
 }
 
-// Tells the title whether the communicator gives or takes packets, and the size of the smallest one, 10 ms of voice. Always
-// returns 0. The communicator must be open.
+// Tells the title whether the communicator gives or takes packets, and the size of the smallest one: ten frames of 1 ms, without the
+// one sample more that some frames have at some rates. Always returns 0. The communicator must be open.
 // @retail 0x4105ab
 long __stdcall c_communicator::get_info(s_media_info *info)
 {
@@ -537,7 +537,8 @@ void __stdcall headset_voice_transfer_done(void *transfer_result, void *context)
 				if (status & k_packet_bytes)
 				{
 					// it came short: the last sample again and again
-					dword got = result->status[i]; got &= k_packet_bytes;
+					dword got = result->status[i];
+					got &= k_packet_bytes;
 					size -= got;
 					size = (dword)size >> 1;      // from here on in samples
 					data += got - k_sample_bytes;
@@ -660,7 +661,7 @@ long __stdcall headset_create(s_device_type *type, dword port, dword count, cons
 	byte allowed = k_rates_ordinary;
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	// which one it is, and whether another one may be open
-	if (type == &g_microphone_type || type == &g_wide_microphone_type)
+	if (type == &XDEVICE_TYPE_VOICE_MICROPHONE_TABLE || type == &g_wide_microphone_type)
 	{
 		if (g_microphones_left == 0)
 		{
@@ -683,7 +684,7 @@ long __stdcall headset_create(s_device_type *type, dword port, dword count, cons
 			return k_headset_not_connected;
 		}
 	}
-	else if (type == &g_headphone_type)
+	else if (type == &XDEVICE_TYPE_VOICE_HEADPHONE_TABLE)
 	{
 		if (g_headphones_left == 0)
 		{

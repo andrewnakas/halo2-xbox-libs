@@ -73,7 +73,7 @@ void __stdcall ohci_find_controllers()
 }
 
 // Resets the host controller, sets its registers, lists and interrupt, and looks at the ports for the first time. Always
-// returns 0: it does not notice a controller that does not answer.
+// returns 0: whether the reset has worked is not checked. If the firmware has the controller and does not give it up, this waits forever.
 // @retail 0x4091cc
 long __stdcall ohci_start(s_host *host, byte index, s_resources *resources)
 {

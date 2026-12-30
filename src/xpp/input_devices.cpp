@@ -1,7 +1,7 @@
 // Input devices: the start, the slots that have a device, and the functions for the title. The title begins with
-// input_init_devices, which starts USB and with it input_start. From time to time it asks input_get_device_changes what was put
-// in or taken out, and opens a device with input_open. Then it reads with input_get_state, sends with input_set_state (both in
-// input_polling.cpp) and ends with input_close_device.
+// XInitDevices, which starts USB and with it input_start. From time to time it asks XGetDeviceChanges what was put
+// in or taken out, and opens a device with XInputOpen. Then it reads with XInputGetState, sends with XInputSetState (both in
+// input_polling.cpp) and ends with XInputClose.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
@@ -18,13 +18,12 @@ struct s_capabilities
 {
 	byte subtype;                 // 0x0: from the descriptor of the device
 	word in_header;               // 0x1: the header of the input report, only while the device answers; the title gets 0
-	byte in[0x10];                // 0x3: data of the input report
+	byte in[0x10];                // 0x3: data of the input report; the 18 bytes of a gamepad's go on into the header of `out`
 	byte out[6];                  // 0x13: the output report, with its header
 };
 CHECK_SIZE(s_capabilities, 0x19);
 #pragma pack(pop)
 
-#define k_ports 4                         // of the console, each for a gamepad with two sockets
 #define k_types_most 20                   // how many types may be linked in; that is not checked
 #define k_input_get_capabilities 1        // a request with k_setup_vendor; the value says of which report, as with k_hid_get_report
 
@@ -75,19 +74,19 @@ void __stdcall input_start(c_needs *needs)
 	// Records for the devices that may be put in: one for each port of the console, and one or two more for the sockets of the gamepad there
 	// if the title wants types that sit in them.
 	if (two_sockets_count)
-		g_input_device_count = k_ports * 3;
+		g_input_device_count = k_port_count * (1 + k_sockets_per_port);
 	else if (one_socket_count)
-		g_input_device_count = k_ports * 2;
+		g_input_device_count = k_port_count * 2;
 	else
-		g_input_device_count = k_ports;
+		g_input_device_count = k_port_count;
 	// Records for open devices: as many as the title wants, but no more than there are places.
-	if (at_port_count > k_ports)
-		at_port_count = k_ports;
-	if (one_socket_count > k_ports)
-		one_socket_count = k_ports;
+	if (at_port_count > k_port_count)
+		at_port_count = k_port_count;
+	if (one_socket_count > k_port_count)
+		one_socket_count = k_port_count;
 	dword inputs = one_socket_count + two_sockets_count;
-	if (inputs > k_ports * 2)
-		inputs = k_ports * 2;
+	if (inputs > k_port_count * k_sockets_per_port)
+		inputs = k_port_count * k_sockets_per_port;
 	inputs += at_port_count;
 	// One block of memory for the table of the device types, the records for open devices and those for the devices that are put in.
 	dword size = inputs * sizeof(s_input) + g_input_device_count * sizeof(s_input_device) + type_count * sizeof(types[0]);
@@ -162,8 +161,8 @@ void __stdcall input_device_changed(s_device_type *type, dword slot, byte connec
 }
 
 // Returns the slots that have a device now, one bit for each. If they are not 0, `previous` gets those that had one at the last
-// input_get_device_changes, and `exchanged` those whose device was exchanged since then. This changes nothing: the next
-// input_get_device_changes still reports these changes.
+// XGetDeviceChanges, and `exchanged` those whose device was exchanged since then. This changes nothing: the next
+// XGetDeviceChanges still reports these changes.
 // @retail 0x409884
 dword __stdcall input_get_devices(s_device_type *type, dword *previous, dword *exchanged)
 {
@@ -179,7 +178,7 @@ dword __stdcall input_get_devices(s_device_type *type, dword *previous, dword *e
 
 // Starts USB for the title. The parameters are its list of device types, see usb_start.
 // @retail 0x4098c0
-void __stdcall input_init_devices(dword count, s_preallocation *types)
+extern "C" void __stdcall XInitDevices(dword count, s_preallocation *types)
 {
 	usb_start(count, types);
 }
@@ -188,7 +187,7 @@ void __stdcall input_init_devices(dword count, s_preallocation *types)
 // (`removals`), one bit for each slot. Returns 1 if there are any, else 0. A slot whose device was exchanged is in both. A device
 // that was put in and taken out again between two calls is not reported.
 // @retail 0x4098c5
-long __stdcall input_get_device_changes(s_device_type *type, dword *insertions, dword *removals)
+extern "C" long __stdcall XGetDeviceChanges(s_device_type *type, dword *insertions, dword *removals)
 {
 	if (type->changed == 0)
 	{
@@ -213,7 +212,7 @@ long __stdcall input_get_device_changes(s_device_type *type, dword *insertions, 
 // in socket 0 or 1 there. If `polling` is 0 the usual settings of the type are taken. After a failure it returns 0 and sets the
 // thread's last error to the reason.
 // @retail 0x409932
-s_input *__stdcall input_open(s_device_type *device_type, dword port, dword socket_index, s_polling *polling)
+extern "C" s_input *__stdcall XInputOpen(s_device_type *device_type, dword port, dword socket_index, s_polling *polling)
 {
 	s_input *input = 0;
 	s_input_type *type = input_find_type_by_device_type(device_type);
@@ -235,16 +234,17 @@ s_input *__stdcall input_open(s_device_type *device_type, dword port, dword sock
 
 // Closes an input device for the title.
 // @retail 0x409988
-void __stdcall input_close_device(s_input *input)
+extern "C" void __stdcall XInputClose(s_input *input)
 {
 	input_close(input);
 }
 
 // Asks a device which bits of its reports it uses, first those of the output report, then those of the input report. Returns 0
-// or a Win32 error: ERROR_ACCESS_DENIED if devices of this type cannot be asked, ERROR_DEVICE_NOT_CONNECTED if the device was
-// taken out, or that of a request that has failed. The device has 50 ms for each answer.
+// or a Win32 error: ERROR_ACCESS_DENIED for a type with k_input_type_no_capabilities, ERROR_DEVICE_NOT_CONNECTED if the device was
+// taken out, or that of a request that has failed. The device has 50 ms for each answer. As in the original the remote control must not
+// be asked: its type has no output report, and the size of that is read through a null pointer.
 // @retail 0x409994
-dword __stdcall input_get_capabilities(s_input *input, s_capabilities *capabilities)
+extern "C" dword __stdcall XInputGetCapabilities(s_input *input, s_capabilities *capabilities)
 {
 	s_request request;
 	KEVENT event;

@@ -15,6 +15,23 @@
 // Bandwidth used at a place and in the fuller one of its two branches, in bit times.
 #define LOAD(place) ((place).below + (place).own)
 
+// The rows of the tree below a place, each from `first` to `last`: FIRST_ROW_BELOW gives the nearest one, NEXT_ROW the one below that.
+#define FIRST_ROW_BELOW(place, first, last) \
+	if ((place) == 0) \
+	{ \
+		last = 1; \
+		first = 1; \
+	} \
+	else \
+	{ \
+		first = last = place; \
+		first <<= 1; \
+		last = last * 2 + 1; \
+	}
+#define NEXT_ROW(first, last) \
+	first <<= 1; \
+	last = last * 2 + 1;
+
 // Returns the nearest place above this one whose list has an endpoint, or place 0 if none has.
 __forceinline byte place_above(s_host *host, byte index)
 {
@@ -155,23 +172,12 @@ long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 	s_interval *interval = &host->intervals[index];
 	endpoint->interval_index = index;
 	interval->own += endpoint->bandwidth;
-	if (index == 0)
-	{
-		last = 1;
-		i = 1;
-	}
-	else
-	{
-		i = last = index;
-		i <<= 1;
-		last = last * 2 + 1;
-	}
+	FIRST_ROW_BELOW(index, i, last)
 	while (last <= k_interval_count)
 	{
 		for (byte j = i; j <= last; j++)
 			host->intervals[j].above += endpoint->bandwidth;
-		i <<= 1;
-		last = last * 2 + 1;
+		NEXT_ROW(i, last)
 	}
 	// also to `below` of the places above, as long as this branch is the fuller one of the two
 	i = index;
@@ -215,8 +221,8 @@ void __fastcall ohci_unlink_periodic_endpoint(s_host *host, s_endpoint *endpoint
 	byte first, last;
 	s_endpoint *before = 0;
 	word bandwidth = endpoint->bandwidth;
-	byte index = endpoint->interval_index;
-	byte place = endpoint->interval_index;
+	byte index = endpoint->interval_index;     // goes up the tree at the end
+	byte place = endpoint->interval_index;     // stays
 	s_interval *interval = &host->intervals[index];
 	s_endpoint *entry = interval->first;
 	do
@@ -255,24 +261,12 @@ void __fastcall ohci_unlink_periodic_endpoint(s_host *host, s_endpoint *endpoint
 	}
 	// The bandwidth: here, and in `above` of all places below, row by row.
 	interval->own -= bandwidth;
-	if (index == 0)
-	{
-		last = 1;
-		first = 1;
-	}
-	else
-	{
-		first = last = index;
-		first <<= 1;
-		last = last * 2 + 1;
-	}
+	FIRST_ROW_BELOW(index, first, last)
 	while (last <= k_interval_count)
 	{
 		for (byte i = first; i <= last; i++)
 			host->intervals[i].above -= endpoint->bandwidth;
-		last <<= 1;
-		first <<= 1;
-		last++;
+		NEXT_ROW(first, last)
 	}
 	// On the way up the other branch may be the fuller one now. If `below` of a place does not change, those further up do not either.
 	s_interval *tree = host->intervals;

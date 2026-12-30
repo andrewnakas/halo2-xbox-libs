@@ -36,8 +36,8 @@ void __fastcall ohci_report_port_changes(s_host *host, s_port_changes *changes)
 	}
 }
 
-// Resets a port of the root hub. `done` is called with the result when the reset has ended, or with k_usb_failed after 100 ms.
-// Only one such reset can be under way at a time.
+// Resets a port of the root hub; the first one is port 1. When the reset has ended `done` is called with k_usb_reset_low_speed for a slow
+// device, else with 0; if it has not ended after 100 ms, with k_usb_failed. Only one such reset can be under way at a time.
 // @retail 0x40ea9c
 void __stdcall ohci_reset_root_port(s_host *host, dword port, port_callback done, void *context)
 {

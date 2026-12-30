@@ -27,7 +27,6 @@ union u_driver_key
 };
 CHECK_SIZE(u_driver_key, 0x4);
 
-
 #define k_control_packet_most 0x40        // the largest one that a control endpoint may have (USB)
 #define k_device_descriptor_size 0x12     // of the whole one
 #define k_address_count 0x80
@@ -176,18 +175,24 @@ void c_node::hub_reset_done(long status, c_node *node)
 	usb_port_reset_done(status, node);
 }
 
+// Notes for the title that the device of a node was attached or taken out, if the title knows its type.
+__forceinline void note_device_change(c_node *node, byte type_index, long attached)
+{
+	if (type_index != k_type_index_none)
+	{
+		s_device_type *device_type = node->driver->types[type_index];
+		if (device_type != 0)
+			input_device_changed(device_type, node->slot, attached);
+	}
+}
+
 // Ends the removal of a device or an interface: the driver calls this when it has closed everything. Notes the change for the
 // title and frees the node and the address of the device. An interface has a node of its own below that of its device; the node
 // and the address of the device are freed with the last interface.
 // @retail 0x40c4e6
 void c_node::detach_done()
 {
-	if (type_index != k_type_index_none)
-	{
-		s_device_type *device_type = driver->types[type_index];
-		if (device_type != 0)
-			input_device_changed(device_type, slot, 0);
-	}
+	note_device_change(this, type_index, 0);
 	if (type == k_node_interface)
 	{
 		c_node *device = get_parent();
@@ -429,12 +434,8 @@ void c_node::attach_done(long status)
 			may_retry = 0;
 		driver = 0;
 	}
-	else if (type_index != k_type_index_none)
-	{
-		s_device_type *device_type = driver->types[type_index];
-		if (device_type != 0)
-			input_device_changed(device_type, slot, 1);
-	}
+	else
+		note_device_change(this, type_index, 1);
 	if (type != k_node_device && type != k_node_hub)
 	{
 		// An interface, or a device that stands for its only one: the enumeration has a control endpoint at the new address open.
@@ -543,8 +544,8 @@ void __stdcall usb_packet_size_read(s_request *request, void *context)
 
 // Finds the first interface of the device, whose configuration is selected now, and looks for its driver; attach_done goes on
 // with the others. If the device has only one interface, or no driver has asked for interfaces, the node of the device stands for
-// the first one. Otherwise each interface gets a node of its own below that of the device, up to most_interfaces of them. A
-// device without the descriptor of an interface is given up.
+// the first one. Otherwise each interface gets a node of its own below that of the device, up to most_interfaces of them. If the
+// configuration has no descriptor of an interface, the device is given up; attach_done looks for the later ones without such a test.
 // @retail 0x40cb4d
 void __stdcall usb_configuration_set(s_request *request, c_node *node)
 {

@@ -71,6 +71,12 @@ __forceinline void finish_partial_write(s_unit *unit, IRP *irp, s_io_stack *stac
 	IoStartNextPacket(unit->device);
 }
 
+// Fills in the answer to a request for the partition: all of the memory unit.
+#define ANSWER_PARTITION(unit, partition, irp) \
+	(partition)->PartitionLength = (unit)->partition_size; \
+	(partition)->RecognizedPartition = 1; \
+	(irp)->IoStatus.Information = sizeof(*(partition));
+
 // Sends the command of unit->transfer for transfer.length bytes from `offset` on.
 __forceinline void run_transfer(s_unit *unit, dword offset)
 {
@@ -163,9 +169,7 @@ void __stdcall memory_unit_capacity_read(s_unit *unit, long status)
 				{
 					PARTITION_INFORMATION *partition = (PARTITION_INFORMATION *)irp->UserBuffer;
 					memset(partition, 0, sizeof(*partition));
-					partition->PartitionLength = unit->partition_size;
-					partition->RecognizedPartition = 1;
-					unit->irp->IoStatus.Information = sizeof(*partition);
+					ANSWER_PARTITION(unit, partition, unit->irp)
 					unit->irp->IoStatus.Status = 0;
 				}
 				break;
@@ -189,7 +193,7 @@ void __stdcall memory_unit_capacity_read(s_unit *unit, long status)
 
 // Tells the memory unit to check a range of its blocks by itself; no data is moved. The disk request has a pointer to the range,
 // an s_verify. As in the original the time for the answer is reckoned in whole 64 KB: for a smaller range it is 0, so that the
-// timer has run out before the memory unit can answer.
+// timer has run out before the memory unit can answer. From 41 MB on the time begins at 0 again, because only 16 bits of it are kept.
 // @retail 0x40b969
 void __fastcall memory_unit_verify(s_unit *unit, IRP *irp)
 {
@@ -480,9 +484,7 @@ void __stdcall memory_unit_control(s_unit *unit, IRP *irp)
 				result = memory_unit_read_capacity(unit, irp);
 			else
 			{
-				partition->PartitionLength = unit->partition_size;
-				partition->RecognizedPartition = 1;
-				irp->IoStatus.Information = sizeof(*partition);
+				ANSWER_PARTITION(unit, partition, irp)
 				result = 0;
 			}
 		}

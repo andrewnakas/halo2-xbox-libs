@@ -176,7 +176,7 @@ address,name,what it holds
 4086d4,g_drivers_begin,the drivers of all classes; collected by the linker from the object files; an entry may be 0
 4086ec,g_drivers_end,the end of g_drivers_begin
 4086f0,g_more_hubs,set = room for 14 external hubs instead of 6; and a hub may sit behind a hub
-4087a8,g_memory_unit_type,the device type of the memory units
+4087a8,XDEVICE_TYPE_MEMORY_UNIT_TABLE,the device type of the memory units
 4087d0,g_memory_unit_need,what the memory units need of USB
 4087e0,g_memory_unit_driver,the kernel's driver object of the memory units
 408824,g_input_driver,the driver of the input devices of the class that the console has for its own
@@ -188,8 +188,8 @@ address,name,what it holds
 408888,g_microphones_left,how many microphones may still be opened
 40888c,g_free_voice_streams,the first free voice stream
 408890,g_voice_rates,the eight sample rates of the headsets
-4088b0,g_microphone_type,the device type of the ordinary microphones
-4088bc,g_headphone_type,the device type of the headphones
+4088b0,XDEVICE_TYPE_VOICE_MICROPHONE_TABLE,the device type of the ordinary microphones
+4088bc,XDEVICE_TYPE_VOICE_HEADPHONE_TABLE,the device type of the headphones
 4088c8,g_wide_microphone_type,the device type of the microphones with other rates
 408910,g_communicator_need,what a direction of a headset needs of USB
 40891c,g_communicators_started,set once headset_start has run

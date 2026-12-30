@@ -10,9 +10,9 @@
 // 16 is, though such a code has only four bits.
 #define CONTROLLER_ERRORS \
 	case k_usb_condition: case k_usb_condition | 1: case k_usb_condition | 2: case k_usb_condition | 3: case k_usb_halted: \
-	case k_usb_condition | 5: case k_usb_condition | 6: case k_usb_condition | 7: case k_usb_condition | 8: case k_usb_condition | 9: \
-	case k_usb_condition | 10: case k_usb_condition | 11: case k_usb_condition | 12: case k_usb_condition | 13: case k_usb_condition | 14: \
-	case k_usb_condition | 16
+	case k_usb_condition | 5: case k_usb_condition | 6: case k_usb_condition | 7: case k_usb_condition | k_condition_data_overrun: \
+	case k_usb_condition | k_condition_data_underrun: case k_usb_condition | 10: case k_usb_condition | 11: case k_usb_condition | 12: \
+	case k_usb_condition | 13: case k_usb_condition | k_condition_not_accessed: case k_usb_condition | 16
 
 // Returns 1 for a hub in port 1 of the hub above it. Below the root hub that is the one that is built into some consoles.
 __forceinline long is_built_in_hub(c_node *node) { return node->type == k_node_hub && (node->port & k_node_port) == 1; }
@@ -28,7 +28,6 @@ extern dword g_start_page_left;
 #define k_interrupt_overhead 13
 #define k_low_speed_factor 8
 
-#define k_console_port_count 4            // the first four ports of the root hub, or of the built-in hub, are those of the console
 #define k_gamepad_port_count 4            // only the first four ports of the hub in a gamepad are places for devices
 #define k_second_socket_port 3            // the port of the hub in a gamepad that is its second socket
 #define k_path_most 5                     // from the root hub down to a device
@@ -346,7 +345,7 @@ byte c_node::remove_child(c_node *node)
 void c_node::find_slot(c_node **path, dword depth)
 {
 	slot = (path[1]->port & k_node_port) - 1;
-	if ((long)slot >= k_console_port_count)
+	if ((long)slot >= k_port_count)            // the first ports of the root hub, or of the built-in hub, are those of the console
 	{
 		slot = k_slot_none;
 		return;
@@ -369,8 +368,8 @@ void c_node::find_slot(c_node **path, dword depth)
 	}
 }
 
-// Sends a request to the host controller and returns its status. When an endpoint is opened this adds the address and the speed
-// of the device, and a control transfer without an endpoint gets the control endpoint of the node. If the answer may come later
+// Sends a request to the host controller and returns its status. When an endpoint is opened this adds the address of the device, and its
+// speed but for an isochronous one; a control transfer without an endpoint gets the control endpoint of the node. If the answer may come later
 // and the request has no callback, this waits for it. A callback is called in any case, also after a failure, and perhaps before
 // this returns; for some requests even twice, see ohci_dispatch_request.
 // @retail 0x40b4df

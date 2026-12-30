@@ -16,8 +16,8 @@
 
 extern dword g_interrupt_count;           // nothing here reads it
 
-// Returns how many bytes of a descriptor's packet were moved. `buffer` is 0 when all were; otherwise it is the address of the next
-// byte. If the bytes that remain cross into another page, `buffer` and `end` have only their offsets in the page to compare.
+// Returns how many bytes of data were moved with a descriptor's packet, 0 for a setup packet. `buffer` is 0 when all were; otherwise it is
+// the address of the next byte. If the bytes that remain cross into another page, `buffer` and `end` have only their offsets in the page to compare.
 __forceinline long transferred(s_transfer_descriptor *descriptor)
 {
 	if (descriptor->buffer != 0)
@@ -34,7 +34,7 @@ __forceinline long transferred(s_transfer_descriptor *descriptor)
 	return descriptor->length;
 }
 
-// Takes back one ohci_pause_endpoint. After the last one the controller may use the endpoint again.
+// Undoes one call of ohci_pause_endpoint. When all are undone the controller may use the endpoint again.
 __forceinline void resume_endpoint(s_endpoint *endpoint)
 {
 	endpoint->pauses--;
@@ -85,9 +85,10 @@ extern "C" BOOLEAN __stdcall ohci_interrupt(KINTERRUPT *, void *context)
 }
 
 // Keeps the length of a frame in step with the clock of the sound chip, so that a second of the headset's sound is as long as one
-// of the sound chip's. It first measures how far apart the two clocks are, and later compares that with now. If they drift
-// further apart, or stay apart for a long time, the frames become one bit time longer or shorter; after a jump of more than
-// k_clock_change_most frames it measures anew. After a measurement or a change this does nothing for k_clock_frames_least frames.
+// of the sound chip's. It first measures how far apart the two clocks are, and later compares that with now: the difference is the
+// drift. If the drift grows, or stays for a long time, the frames become one bit time longer or shorter; after a jump of more than
+// k_clock_change_most frames it measures anew. After a measurement, and whenever the drift or the length of the frames has changed, this
+// does nothing for k_clock_frames_least frames.
 // @retail 0x40f136
 void __fastcall ohci_follow_sound_clock(s_host *host)
 {
@@ -431,7 +432,9 @@ byte __fastcall ohci_finish_closed(s_host *host, dword frame)
 		s_request *request = host->closed;
 		host->closed = request->close.link;
 		s_endpoint *endpoint = (s_endpoint *)request->endpoint;
-		// The controller may use the endpoint until its frame has ended, and perhaps for one frame more: the request stays.
+		// The controller may use the endpoint until its frame has ended, and perhaps for one frame more: the request stays. As in the
+		// original this does not note the later frame in endpoint->frame, unlike the two functions above: if there is another interrupt in
+		// this same frame, the endpoint is closed then, too early.
 		if (frame < endpoint->frame)
 		{
 			request->close.link = left;

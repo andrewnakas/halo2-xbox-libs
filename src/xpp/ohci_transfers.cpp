@@ -108,6 +108,22 @@ __forceinline void fill_status_packet(s_transfer_descriptor *descriptor, s_endpo
 	descriptor->length = 0;
 }
 
+// Hands the packets of a request to the controller. `unused` is one more descriptor, the new end of the endpoint's list: as soon as `tail`
+// has its address, the controller may use those before it. From now on `length` of the request counts the bytes that were moved.
+__forceinline void hand_over(s_host *host, s_endpoint *endpoint, s_request *request, s_transfer_descriptor *unused)
+{
+	unused->kind = k_kind_tail;
+	request->locked_bytes = (word)request->length;
+	request->length = 0;
+	endpoint->tail = unused->address;
+	if (endpoint->pauses == 0)
+		endpoint->control.skip = 0;
+	if (endpoint->type == k_endpoint_control)
+		host->registers->command_status = k_command_control_filled;
+	else if (endpoint->type == k_endpoint_bulk)
+		host->registers->command_status = k_command_bulk_filled;
+}
+
 // Cuts a request into packets, fills a descriptor for each and hands them to the controller. The descriptors were counted and
 // reserved before, so nothing can fail here; but only a control request may be without data: another one would need `last`, which
 // is null then. A packet may cross from one page to the next, which may lie anywhere in physical memory: it still gets one
@@ -120,8 +136,8 @@ void __fastcall ohci_start_request(s_host *host, s_endpoint *endpoint, s_request
 	dword page_left = 0;                  // bytes in the current page
 	byte toggle = 0;
 	byte index = (byte)host->index;       // marks the descriptors as taken for this host
-	dword rest_address = 0;               // the end of the page before, if a packet begins there and goes on in this one
-	dword rest = 0;                       // bytes there
+	dword begun_address = 0;              // where a packet begins that goes on from the page before into this one
+	dword begun = 0;                      // how many of its bytes lie there, 0 if there is no such packet
 	s_transfer_descriptor *last = 0;
 	s_transfer_descriptor *descriptor;
 	// The request leaves the queue. Its first descriptor is the unused one at the end of the endpoint's list; the first request of an
@@ -148,8 +164,8 @@ void __fastcall ohci_start_request(s_host *host, s_endpoint *endpoint, s_request
 		toggle = k_toggle_data0;
 		fill_setup_packet(first, setup, descriptor, endpoint, request);
 	}
-	// The data: one descriptor for each packet, page by page. What remains at the end of a page and does not fill a packet, `rest` bytes at
-	// `rest_address`, waits for the next page.
+	// The data: one descriptor for each packet, page by page. What remains at the end of a page and does not fill a packet, `begun` bytes
+	// at `begun_address`, waits for the next page.
 	byte *buffer;
 	if (left != 0)
 	{
@@ -161,19 +177,19 @@ void __fastcall ohci_start_request(s_host *host, s_endpoint *endpoint, s_request
 	while (left != 0)
 	{
 		dword address = ohci_next_page_piece(&buffer, &left, &page_left);     // moves through the page with page_left
-		while (page_left + rest >= packet_size || page_left != 0 && left == 0)
+		while (page_left + begun >= packet_size || page_left != 0 && left == 0)
 		{
-			if (rest != 0)
+			if (begun != 0)
 			{
 				// a packet that crosses from the last page into this one
-				dword take = packet_size - rest;
-				descriptor->buffer = rest_address;
+				dword take = packet_size - begun;
+				descriptor->buffer = begun_address;
 				if (page_left < take)
 					take = page_left;
-				descriptor->length = (byte)(rest + take);
+				descriptor->length = (byte)(begun + take);
 				address += take;
 				page_left -= take;
-				rest = 0;
+				begun = 0;
 			}
 			else
 			{
@@ -207,8 +223,8 @@ void __fastcall ohci_start_request(s_host *host, s_endpoint *endpoint, s_request
 			descriptor = ohci_take_descriptor(index);
 			last->next = descriptor->address;
 		}
-		rest_address = address;
-		rest = page_left;
+		begun_address = address;
+		begun = page_left;
 	}
 	if (last != 0 && request->short_ok)
 		last->control.rounding = 1;
@@ -226,18 +242,7 @@ void __fastcall ohci_start_request(s_host *host, s_endpoint *endpoint, s_request
 		last->control.delay = request->interrupt_delay;
 		last->flags = k_last_of_request;
 	}
-	// One more descriptor, unused, is the new end of the list. As soon as `tail` has its address, the controller may use those before it.
-	// From now on `length` of the request counts the bytes that were moved.
-	descriptor->kind = k_kind_tail;
-	request->locked_bytes = (word)request->length;
-	request->length = 0;
-	endpoint->tail = descriptor->address;
-	if (endpoint->pauses == 0)
-		endpoint->control.skip = 0;
-	if (endpoint->type == k_endpoint_control)
-		host->registers->command_status = k_command_control_filled;
-	else if (endpoint->type == k_endpoint_bulk)
-		host->registers->command_status = k_command_bulk_filled;
+	hand_over(host, endpoint, request, descriptor);
 }
 
 // Starts the requests that wait at an interrupt endpoint, in their order, as long as the next one fits into the
@@ -271,7 +276,8 @@ void __fastcall ohci_start_control_requests(s_host *host)
 }
 
 // Puts an interrupt request into the queue of its endpoint, starts what can be started and returns k_usb_pending. If the request
-// needs more descriptors than it could ever get, it is not queued, and the result is k_usb_too_long.
+// needs more descriptors than it could ever get, it is not queued, and the result is k_usb_too_long. Unlike APPEND_REQUEST this asks
+// the last entry whether the queue is empty; ohci_cancel_queued_requests says when that goes wrong.
 // @retail 0x410377
 long __fastcall ohci_queue_interrupt_request(s_host *host, s_endpoint *endpoint, s_request *request)
 {
@@ -310,9 +316,9 @@ long __fastcall ohci_queue_control_request(s_host *host, s_request *request)
 	return k_usb_pending;
 }
 
-// Queues a control, bulk or interrupt transfer and returns k_usb_pending; the callback tells when it has ended. Returns
-// k_usb_too_long for a request that needs more descriptors than its kind may have, and k_usb_failed for an endpoint of another
-// type; then nothing is queued.
+// Queues a control, bulk or interrupt transfer and returns k_usb_pending; the callback tells when it has ended. Only a control
+// transfer may be without data, which is not checked (ohci_start_request). Returns k_usb_too_long for a request that needs more
+// descriptors than its kind may have, and k_usb_failed for an endpoint of another type; then nothing is queued.
 // @retail 0x410422
 long __fastcall ohci_transfer(s_host *host, s_request *request)
 {

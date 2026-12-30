@@ -7,7 +7,7 @@
 #include "xl.h"
 #include "xpp_lib.h"
 
-extern s_need g_memory_unit_need;         // memory_unit_start sets how many there may be
+extern s_need g_memory_unit_need;              // memory_unit_start sets `count`
 extern DRIVER_OBJECT g_memory_unit_driver;    // what the kernel calls for the device objects of the memory units
 
 extern "C" void __stdcall memory_unit_timed_out(KDPC *, void *, void *, void *);    // memory_unit_command.cpp
@@ -31,7 +31,7 @@ void __stdcall memory_unit_start(c_needs *needs)
 	InitializeListHead(&g_unit_globals.waiting);
 	g_unit_globals.sockets = (s_unit_socket *)usb_allocate_at_start(k_memory_unit_socket_count * sizeof(s_unit_socket), k_pool_tag_memory_units);
 	memset(g_unit_globals.sockets, 0, k_memory_unit_socket_count * sizeof(s_unit_socket));
-	if (needs->no_preallocation() || (count = needs->preallocated_count(&g_memory_unit_type) + 1) > k_memory_unit_socket_count)
+	if (needs->no_preallocation() || (count = needs->preallocated_count(&XDEVICE_TYPE_MEMORY_UNIT_TABLE) + 1) > k_memory_unit_socket_count)
 		count = k_memory_unit_socket_count;
 	RtlInitAnsiString(&name, k_device_name "0");
 	for (dword i = 0; i < count; i++)
@@ -124,8 +124,7 @@ void __stdcall memory_unit_attach(c_node *node)
 	node->attach_done(k_usb_not_supported);
 }
 
-// Returns the device object of the memory unit that is mounted in a socket. It does not check that one is
-// mounted.
+// Returns the device object of the memory unit that is mounted in a socket. It does not check that one is mounted.
 // @retail 0x409ceb
 DEVICE_OBJECT *__stdcall memory_unit_device(dword port, dword socket_index)
 {
