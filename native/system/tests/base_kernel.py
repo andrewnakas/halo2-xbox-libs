@@ -17,7 +17,7 @@ COMMIT, RESERVE, DECOMMIT, RELEASE = 0x1000, 0x2000, 0x4000, 0x8000      # what 
 OWN_VARIABLES = 0x94                                   # bytes for the variables of which each thread has its own, as the start of a program calculates them
 UNIT = 0x10000                                         # bytes: a range that is reserved begins at a multiple of this
 EMPTY = 0xdd                                           # what stands in pages that nobody may use
-TITLE, OTHER_TITLES = 0x4d530064, (0x4d530065, 0x4d530066)      # the number of the made-up title, and of two whose saved games it may read
+TITLE, OTHER_TITLES = 0x12340064, (0x12340065, 0x12340066)      # the number of the made-up title, and of two whose saved games it may read
 FIRST_DAY = datetime.datetime(1601, 1, 1)              # from which the kernel counts the time
 # numbers of the settings: those with XC_ in front in include/xboxkrnl/xboxkrnl.h
 (TIMEZONE_BIAS, TZ_STD_NAME, TZ_STD_DATE, TZ_STD_BIAS, TZ_DLT_NAME, TZ_DLT_DATE, TZ_DLT_BIAS, LANGUAGE, VIDEO, AUDIO, P_CONTROL_GAMES) = range(11)

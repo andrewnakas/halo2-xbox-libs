@@ -9,7 +9,7 @@ from runs import Runs, runs_into
 
 RUNS = {}
 CONTENT, FOLDER, FILE = 'T:\\content', 'T:\\content\\five', 'T:\\content\\five\\signatures.dat'      # where the file is made, see begin
-OFFER = 0x4d53006400000005
+OFFER = 0x1234006400000005
 OF_PART, MADE_HERE, NUMBER_LATER = 1, 2, 0xffffffff    # flags of a signature; the file says later which number it gets
 HAS_OPTIONS = 0x80000000
 LOGON_SIGNATURE = bytes(range(1, 101))                 # what the online library makes with the key of the logon; here it is made up
@@ -41,7 +41,7 @@ def begin(g, flags=0, description=b''):
     g.call('CreateDirectoryA', CONTENT, 0)
     g.call('CreateDirectoryA', FOLDER, 0)
     g.expect('it cannot be begun', g.call('XcsCreateSignatureFile', FILE, FOLDER) == 1)
-    done = g.call('XcsSetSignatureFileInformationEx', 0x4d530064, OFFER & 0xffffffff, OFFER >> 32, 1, flags, description, len(description))
+    done = g.call('XcsSetSignatureFileInformationEx', 0x12340064, OFFER & 0xffffffff, OFFER >> 32, 1, flags, description, len(description))
     g.expect('the head', done == 1)
 
 
