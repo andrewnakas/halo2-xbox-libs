@@ -18,7 +18,7 @@ void *chat_codec_allocate(dword size, dword tag)
 	return result;
 }
 
-// Frees memory; null is allowed.
+// Frees memory of chat_codec_allocate; null is allowed. `tag` is the one from there; 0 says that it is not known.
 // @retail 0x33d380
 void chat_codec_free(void *pointer, dword tag)
 {

@@ -453,7 +453,8 @@ HRESULT c_packet_queue::flush()
 }
 
 // Empties the queue and starts over after the numbers have jumped. The time at which the next packet is due stays; the packet
-// `index` gets its place delay_packets after that one, and earlier ones that still come find theirs in front of it.
+// `index` gets its place delay_packets after that one, and earlier ones that still come find theirs in front of it. As in the original
+// that packet does not count in `received`: if the very next one begins a new spurt, adapt_delay divides 0 by 0.
 // @retail 0x336a85
 void c_packet_queue::restart(DWORD index)
 {

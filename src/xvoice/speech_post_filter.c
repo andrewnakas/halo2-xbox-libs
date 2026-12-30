@@ -21,6 +21,7 @@ void *memset(void *, int, unsigned int);
 #define k_transform_width 7                               // the transforms have 1 << 7 values
 #define k_transform_size 128
 #define k_spectrum_values (k_transform_size / 2 + 1)      // 65 complex ones, for half the spectrum
+#define k_most_filtered_samples 80                        // of a block; one that is only copied, in silence, may have more
 #define k_lag_range 3                                     // samples around the coded lag in which the best one is looked for
 #define k_harmonics_share 0.6f                            // weight of the signal a pitch lag ago
 
@@ -29,7 +30,8 @@ static const float g_ten = 10.0f;
 static const float g_log10_of_2 = 0.30103f;
 static const float g_decibels_of_amplitude = -20.0f;
 static const float g_decibels_of_power = -10.0f;
-// By the shape that the format asks for, the stronger the larger, and by the class of speech.
+// By the shape that the format asks for, the stronger the larger, and by the mode of the filter (k_post_filter_silence and so on), which makes no
+// difference here.
 extern const float g_post_filter_exponents[12][4];
 extern const float g_post_filter_divisors[12][4];      // the same for all shapes
 
@@ -60,8 +62,9 @@ static HRESULT turn_phase(float *phase, t_fft forward, t_fft inverse)
 	return k_wmav_ok;
 }
 
-// Gives the values the loudness of the input, by a gain that moves by a hundredth of the difference with each sample. `loudness` is that gain,
-// kept from block to block.
+// Gives the values the loudness of the input, by a gain that each sample brings nearer to the wanted one, by a hundredth of the difference.
+// Wanted is the sum of the magnitudes of the input divided by that of the values, or 0 if these are all 0. `loudness` is the gain, kept from
+// block to block. `count` must be above 0.
 __forceinline void keep_loudness(const float *input, float *values, float *loudness, int count)
 {
 	float in_sum, out_sum, ratio, gain;
@@ -238,7 +241,8 @@ static HRESULT response_finish(float *response, short count, int take_tilt_out, 
 // Makes the formant filter as a spectrum. The synthesis filter's gain at each frequency is taken in decibels and squeezed, so
 // that the peaks of the speech are raised only a little; the phases are those of minimum phase, and the response is cut to
 // `count` samples. `shape` and `mode` choose the row and the column of the tables for the squeezing. Returns k_wmav_fail if the
-// spectrum is flat; else the error of a transform.
+// spectrum is flat, unless its level lies outside of -15 to 15 dB; else the error of a forward transform, those of the inverse ones are not
+// looked at.
 // @retail 0x34c9dc
 static HRESULT formant_filter_response(const float *filter, float *response, short count, word shape, int take_tilt_out, t_fft forward, t_fft inverse,
 	word order, short mode)
@@ -380,14 +384,16 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 // k_post_filter_silence, keeps the loudness, and takes the lowest frequencies out if `high_pass` is above 8. If it is not
 // enabled it copies the block and looks at nothing else.
 //
-// `lag` is the pitch in samples, `state` the memory, `overlap_left` how many values of the overlap are still to be added.
+// `lag` is the pitch in samples, `state` the memory, `history` how many samples of the residual it keeps for the next block, at most 416, and
+// `overlap_left` how many values of the overlap are still to be added.
 //
 // Returns k_wmav_bad_argument if `input`, `out`, `filter` or `state` is null, or for a count, a mode or an order (2 to 16) out of range. With
 // SSE only the orders 10 and 16 work, and nothing here checks that. If a step fails, `out` stays as it was, though the histories may have
-// moved on, and the result is still k_wmav_ok. Only the inverse transforms in turn_phase and response_finish may fail without any effect.
+// moved on, and the result is still k_wmav_ok. Only the inverse transforms in turn_phase and response_finish are not asked for an error.
 // @retail 0x34ccbf
 HRESULT post_filter_block(const float *input, float *out, const float *filter, float *state, short lag, short count, short mode, word order,
-	short history, short min_lag, short max_lag, word shape, int take_tilt_out, byte high_pass, t_fft forward, t_fft inverse, short *overlap_left, int enabled)
+	short history, short min_lag, short max_lag, word shape, int take_tilt_out, byte high_pass, t_fft forward, t_fft inverse, short *overlap_left,
+	int enabled)
 {
 	float work[k_most_order + k_most_frame_samples];
 	float response[2 * k_spectrum_values];
@@ -409,11 +415,11 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 		float_copy(input, out, count);
 		return k_wmav_ok;
 	}
-	if (count < 16 || count > k_most_frame_samples || (count > 80 && mode != k_post_filter_silence) || mode < 0 || mode > k_post_filter_music
+	if (count < 16 || count > k_most_frame_samples || (count > k_most_filtered_samples && mode != k_post_filter_silence) || mode < 0 || mode > k_post_filter_music
 		|| order <= 1 || order > k_most_order)
 		return k_wmav_bad_argument;
 	// How much of the filter's response goes on after the block; block and response must fit into one transform
-	if (count <= 80)
+	if (count <= k_most_filtered_samples)
 		tail_count = MIN(count - 1, k_transform_size - 1 - count);
 	else
 		tail_count = 0;

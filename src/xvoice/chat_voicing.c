@@ -81,8 +81,8 @@ float voicing_of_pitch(float pitch, const s_complex *spectrum, int band)
 	return 1.0f - sum / count;
 }
 
-// Returns how far voicing_of_pitch should look, a place in the spectrum: to just below the fourth harmonic, at most `count`. So
-// it compares three harmonics as a rule.
+// Returns how far voicing_of_pitch should look, a place in the spectrum: 3.9 times the distance of the harmonics, rounded, at most `count`.
+// So it compares three harmonics as a rule, and four if the rounding reaches the fourth.
 // @retail 0x3561e0
 int voicing_get_band(int count, float pitch)
 {
@@ -93,7 +93,7 @@ int voicing_get_band(int count, float pitch)
 	return band;
 }
 
-// Turns the share of the spectrum that a pitch explains, `explained`, into a voicing: 0 if the whole is less than `low` dB above
+// Turns `explained`, the share of the peaks' heights that a pitch explains, into a voicing: 0 if the whole is less than `low` dB above
 // what is not explained, 1 if it is more than `high` dB above, and a straight line between them.
 // @retail 0x349d00
 static float voicing_from_explained(float low, float high, float explained)
@@ -260,9 +260,9 @@ static float voicing_between(float previous_voicing, float voicing, float *last_
 
 // Finds pitch and voicing of the first half of a frame. The middle of its window lies `offset` samples before the newest one.
 // `peak` is how much the second half resembles itself one period later; with `creak` 1 the pitch is searched at twice the
-// period and then halved again. `unused` is not used.
+// period and then halved again.
 // @retail 0x34ab70
-void encoder_find_first_half(s_encoder_state *encoder, s_frame_parameters *params, int offset, int unused, float peak, int creak)
+void encoder_find_first_half(s_encoder_state *encoder, s_frame_parameters *params, int offset, int unused_frame_flags, float peak, int creak)
 {
 	s_sample_ring *input;
 	float samples[k_longest_window];

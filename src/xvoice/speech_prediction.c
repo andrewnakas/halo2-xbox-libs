@@ -174,7 +174,8 @@ void autocorrelate_windowed(const float *samples, float *correlation, int lag_co
 
 // Computes the prediction filter and its reflection coefficients from the autocorrelation, by the Levinson-Durbin recursion.
 // Returns the energy that the prediction leaves, and keeps the filter in `previous`. If there is hardly any energy (at most
-// 1) or the filter would not be stable, `previous` is taken instead, the reflection coefficients are 0, and so is the result.
+// 1) or the filter would not be stable, `previous` is taken instead, the reflection coefficients are 0, and so is the result. So the caller
+// must have set `previous` before the first call.
 // @retail 0x3512db
 float levinson_durbin(const float *correlation, float *filter, float *reflection, float *previous, int order)
 {

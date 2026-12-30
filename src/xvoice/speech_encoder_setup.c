@@ -45,11 +45,14 @@ HRESULT __stdcall speech_encoder_create(s_wmav_encoder **out)
 	return k_wmav_ok;
 }
 
-// Gives a new encoder its format, buffers and start values. Returns k_wmav_fail for a null pointer or an encoder that was set up before;
-// k_wmav_bad_format for a format that speech_check_format does not accept; k_wmav_no_memory if a buffer cannot be allocated, but k_wmav_fail
-// for the first three; k_wmav_fail also if the steps of the post filter, the mode codes or the rate control make no sense. As in the original
-// `ready` is set before the format is tested and the buffers are allocated: after an error there a second try fails too, and
-// speech_encoder_delete, which is all that is left then, frees a wrong address (see there).
+// The length of unused_lookahead_values: `n` for each packet that the lookahead can have, `n` more for the packet itself, and four.
+#define LOOKAHEAD_VALUES(n) (rate->most_lookahead_packets * (n) + (n) + 4)
+
+// Gives a new encoder its format, buffers and start values. Returns k_wmav_fail for a null pointer or an encoder that was set up before,
+// which stays as it is; k_wmav_bad_format for a format that speech_check_format does not accept; k_wmav_no_memory if a buffer cannot be
+// allocated, but k_wmav_fail for the first three; k_wmav_fail also if the steps of the post filter, the mode codes or the rate control
+// make no sense. As in the original `ready` is set before the format is tested and the buffers are allocated: after an error in these steps
+// a second try fails too, and speech_encoder_delete, which is all that is left then, frees a wrong address (see there).
 // @retail 0x337f67
 HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 {
@@ -58,7 +61,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	int superframe_blocks = 1;
 	const s_wmav_rate *rate;
 	const s_wmav_mode_tree *tree;
-	int i, count, part;
+	int i, part, music_buffer_bytes, lookahead_values, planned;
 
 	if (encoder == 0 || format == 0 || encoder->ready)
 		return k_wmav_fail;
@@ -260,7 +263,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	encoder->packets = 0;
 	// 7. The search for the excitation. At 8000 Hz there is a state for the frame and one for each of up to three modes that are tried, else only one
 	search_memory_init(encoder->memory, encoder->order);
-	ALLOCATE(searches, format->samples_per_second == 8000 ? 4 * sizeof(s_wmav_search) : sizeof(s_wmav_search))
+	ALLOCATE(searches, format->samples_per_second == 8000 ? (1 + k_most_mode_choices) * sizeof(s_wmav_search) : sizeof(s_wmav_search))
 	encoder->enough_signal_to_noise = 0.0f;
 	if (encoder->samples_per_second == 8000)
 	{
@@ -308,9 +311,9 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		{
 			ALLOCATE(unused_music_values, encoder->unused_music_value_count * sizeof(int))
 		}
-		count = encoder->music_buffer_size;
+		music_buffer_bytes = encoder->music_buffer_size;
 		encoder->most_music_buffer_bytes = MAX((int)(encoder->frame_samples * encoder->superframe_frames * encoder->packet_superframes * encoder->bytes_per_second
-			/ encoder->samples_per_second * (encoder->lookahead_packets + encoder->buffer_packets + 1)) - count, 0);
+			/ encoder->samples_per_second * (encoder->lookahead_packets + encoder->buffer_packets + 1)) - music_buffer_bytes, 0);
 		encoder->music_buffer_bytes = 0;
 		music_delay = delay;
 		superframe_blocks = blocks;
@@ -332,33 +335,33 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 	switch (encoder->samples_per_second)
 	{
 	case 22050:
-		count = rate->most_lookahead_packets * 20 + 24;
+		lookahead_values = LOOKAHEAD_VALUES(20);
 		break;
 	case 16000:
-		count = rate->most_lookahead_packets * 10 + 14;
+		lookahead_values = LOOKAHEAD_VALUES(10);
 		break;
 	case 11025:
-		count = rate->most_lookahead_packets * 30 + 34;
+		lookahead_values = LOOKAHEAD_VALUES(30);
 		break;
 	case 8000:
-		count = rate->most_lookahead_packets * 15 + 19;
+		lookahead_values = LOOKAHEAD_VALUES(15);
 		break;
 	default:
 		return k_wmav_bad_format;
 	}
-	ALLOCATE(unused_lookahead_values, count * sizeof(int))
+	ALLOCATE(unused_lookahead_values, lookahead_values * sizeof(int))
 	encoder->input_position = 0;
 	encoder->output_position = 0;
 	// 10. The list of superframes for the packet and the lookahead, with one more in front and one after; the rate control; the analysis of
 	// pitch and class for the parts of the whole input
-	count = PACKET_AND_LOOKAHEAD_SUPERFRAMES;
+	planned = PACKET_AND_LOOKAHEAD_SUPERFRAMES;
 	if (encoder->mode == k_wmav_music_mode_2 || encoder->mode == k_wmav_music_mode_0 || encoder->mode == k_wmav_music_mode_4)
-		count = count * 3 / 2;
-	ALLOCATE(superframes, (count + 2) * sizeof(s_wmav_superframe))
+		planned = planned * 3 / 2;
+	ALLOCATE(superframes, (planned + 2) * sizeof(s_wmav_superframe))
 	encoder->superframes++;
 	encoder->superframes[-1].is_transition = 0;
 	encoder->superframes[-1].music_offset = k_no_music_offset;
-	encoder->planned_superframes = count;
+	encoder->planned_superframes = planned;
 	if (encoder->mode == k_wmav_music_mode_2)
 	{
 		encoder->silence_at_music_level = 1;
@@ -395,7 +398,7 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 // and in modes with music for two more. As in the original `superframes` and `time_stamps`, and with music part_energies and
 // part_types, are moved back to the start of their blocks before the test for null, so if they were never allocated a wrong
 // address near the end of the address space is freed. time_stamps is the last buffer that speech_encoder_set_up allocates, so
-// this happens after every error there, for example if memory runs out.
+// this happens to every encoder whose set-up has not come to its end, for example because memory ran out.
 // @retail 0x338e15
 void __stdcall speech_encoder_delete(s_wmav_encoder *encoder)
 {

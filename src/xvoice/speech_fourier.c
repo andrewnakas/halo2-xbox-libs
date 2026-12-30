@@ -88,8 +88,9 @@ void fourier_transform_complex(float *a, float *b, int log_count, int inverse)
 
 // Transforms 1 << log_count real samples into the lower half of their spectrum: pairs of a real and an imaginary part, from frequency 0 to
 // half the sample rate. That is two floats more than there are samples, so `data` must have room for them. Returns k_wmav_bad_argument for
-// more than 1024 samples or a single one. As in the original the number of samples is cut to 16 bits before it is compared with these
-// limits, so a log_count of 16 to 31 passes as 0 samples and leads to a division by 0; all callers have 7.
+// more than 1024 samples or a single one. As in the original two other counts pass, though they do not work: for 2 samples the frequency in
+// the middle comes out wrong, and a log_count of 16 to 31, which is cut to 16 bits, counts as 0 samples and leads to a division by 0. All
+// callers have 7.
 // @retail 0x33ddd6
 HRESULT fourier_transform_real(float *data, word log_count)
 {
@@ -119,9 +120,10 @@ HRESULT fourier_transform_real(float *data, word log_count)
 		data[i * 2] = re[i];
 		data[i * 2 + 1] = im[i];
 	}
-	// 2. Take the spectra of the even and the odd samples apart: they are the sums and the differences of the numbers at i and n - i, which
-	// count floats, two for each frequency. Then join them: the odd one, turned by an angle of g_fourier_turns, is added for frequency i / 2; for
-	// (n - i) / 2 it is subtracted, and the imaginary part of the result changes its sign. The ends and the middle need less
+	// 2. Take the spectra of the even and the odd samples apart: they are half the sums and half the differences of the numbers at i and n - i,
+	// which count floats, two for each frequency; for the odd ones real and imaginary part change places. Then join them: the odd one, turned by
+	// an angle of g_fourier_turns, is added for frequency i / 2; for (n - i) / 2 it is subtracted, and the imaginary part of the result changes
+	// its sign. The ends and the middle need less
 	out[0] = data[1] + data[0];
 	out[1] = 0.0f;
 	out[n] = data[0] - data[1];

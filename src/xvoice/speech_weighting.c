@@ -3,6 +3,8 @@
 // The filter is A(z / weight_in) / A(z / weight_out). A is the prediction filter with its leading 1, and A(z / w) means that
 // coefficient n is multiplied by w to the power of n (lpc_weight). In front of it is the synthesis filter, 1 / A: that of the decoder with the
 // quantized coefficients (`synthesis`). Only for the impulse response of noise and silence the search gives the same A for both.
+// The filters under these functions want a number of samples above 0 that is a multiple of 4; with SSE an order other than 10 and 16 does not
+// work.
 // @flags /O1 /Oi
 #include "wmav_functions.h"
 

@@ -3,7 +3,7 @@
 // @flags /O2
 #include "chat_codec.h"
 
-#define k_frame_continues 0x80         // the highest bit of a byte of a frame: another one follows
+#define k_frame_continues 0x80         // the highest bit of the byte before a place where a frame may end: it does not
 
 void *memcpy(void *, const void *, unsigned int);
 
@@ -45,8 +45,8 @@ word decoder_state_create(s_decoder_state **out, int codec_field_18, int want_pa
 	decoder->last_phases = chat_codec_allocate(k_chat_codec_levels * sizeof(float), k_chat_memory_last_frame);
 	if (decoder->last_phases == 0)
 		return 1;
-	decoder->last_first_pitch = 100.0f;
-	decoder->last_half.pitch = 100.0f;
+	decoder->last_first_pitch = k_initial_pitch;
+	decoder->last_half.pitch = k_initial_pitch;
 	if (processor_check())
 		return k_chat_codec_error_processor;
 	if (fft_create_tables())
@@ -156,9 +156,9 @@ void code_bits_copy(byte *data, word *position, byte *bit, int size, dword count
 	code_bits_read(&bits, out, (short)count);
 }
 
-// Finds the end of the next `count` frames in the caller's ring and puts it into `position` and `bit`; the ring's own
-// position stays. Returns 0, or an error: k_chat_codec_error_no_frame if the ring does not hold as many, k_chat_codec_error_lost
-// if no end was found, others for a wrong argument.
+// Finds the end of the next `count` frames in the caller's ring and puts it into `position`, always a whole byte: `bit` becomes 0, and
+// io->read_bit and io->write_bit are not looked at. The ring's own position stays. Returns 0, or an error: k_chat_codec_error_no_frame if
+// the ring does not hold as many, k_chat_codec_error_lost if no end was found, others for a wrong argument.
 // @retail 0x33d150
 dword chat_codec_seek(s_chat_codec *codec, s_chat_codec_io *io, word count, word *position, byte *bit)
 {

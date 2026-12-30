@@ -106,10 +106,14 @@ bad_count:
 _ippsMinIndx_32f@16	endp
 	fill 4
 
-; Returns the largest element; *index gets the place of the first one (of 0 and -0 see above).
+k_block_elements equ 800h	; so many are looked at at once, 8192 bytes
+
+; Returns the largest element; *index gets the place of the first one (of 0 and -0 see above). The caller gives at least 34 elements, at a
+; multiple of 4 bytes, and a place for the index.
 ; float find_largest_float(const float *vector, int count, int *index)
-; Single elements up to a multiple of 16 bytes; then blocks of 800h elements, whose largest is found with the SSE unit and looked up only if
-; it beats the one before; a last block of 8 to 800h elements, a multiple of 8; and the last 0 to 7 alone.
+; Single elements up to a multiple of 16 bytes; then blocks of k_block_elements, whose largest is found with the SSE unit and looked up only if
+; it beats the one before; a last block of 8 to k_block_elements elements, a multiple of 8; and the last 0 to 7 alone. find_dword, which looks
+; an element up, needs no length, because the element is in the block.
 ; edi: elements done; esi: index of the largest so far, but in the loop over the blocks their address, while the index waits in saved_best
 ; @asm 0x356ec4 intel
 	public _find_largest_float
@@ -164,7 +168,7 @@ at_16:
 	and edx, 7
 	sub ebp, edx
 	mov tail, edx
-	lea eax, [ebp - 800h]
+	lea eax, [ebp - k_block_elements]
 	test eax, eax
 	jle last_blocks
 	mov edx, vector
@@ -176,7 +180,7 @@ at_16:
 next_block:
 	mov saved_left, ebp
 	mov [esp], esi
-	mov dword ptr [esp + 4], 800h
+	mov dword ptr [esp + 4], k_block_elements
 	call _largest_float_of_blocks
 	fld qword ptr largest
 	fcomip st, st(1)
@@ -193,9 +197,9 @@ larger_in_block:
 	mov saved_best, eax
 	add saved_best, edi
 block_done:
-	add esi, 2000h
-	add edi, 800h
-	add ebp, 0fffff800h
+	add esi, 4*k_block_elements
+	add edi, k_block_elements
+	add ebp, -k_block_elements
 	test ebp, ebp
 	jg next_block
 	mov ebp, saved_left

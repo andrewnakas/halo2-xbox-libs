@@ -1,11 +1,13 @@
-// The adaptive code, or pitch part: the old excitation a pitch lag ago. Begin with lag_search for the encoder and
-// adaptive_code_decode for the decoder. Lags go in steps of a quarter, a half or a whole sample; for the fractions
-// g_excitation_filters_4 has the filters that give values between samples.
+// The adaptive code, or pitch part: the old excitation a pitch lag ago. With one lag for a part, begin with lag_search for the encoder and
+// adaptive_code_decode for the decoder: lags go in steps of a quarter, a half or a whole sample there. With a lag that changes from sample
+// to sample both take adaptive_code_along_lags, which rounds it to eighths. g_excitation_filters_4 and _8 have the filters that give
+// values between samples.
 // @flags /O1 /Oi
 #include "wmav_functions.h"
 
 #define k_filter_taps 16                                  // of the filters between samples,
-#define k_taps_before 7                                   // so many of them for the samples before the place
+#define k_taps_before 7                                   // so many of them for the samples before the place,
+#define k_taps_after 8                                    // and so many for those after it
 #define k_candidates 4
 // How far a lag is below a whole number: `phase` in the search, and but for the last one a row of g_excitation_filters_4
 #define k_half_less 0
@@ -88,6 +90,14 @@ extern const float g_excitation_filters_4[3][k_filter_taps];      // the same, a
 	__asm fstp cross \
 	__asm fstp energy
 
+// Copies the old excitation from `whole` samples ago to `output`; a lag shorter than the part repeats the new samples.
+#define REPEAT_WHOLE_LAG(old_samples) \
+	old_samples = MIN(whole, count); \
+	for (i = 0; i < old_samples; i++) \
+		output[i] = excitation[i - whole]; \
+	for (; i < count; i++) \
+		output[i] = output[i - whole];
+
 // Gives one sample of the old excitation as it was a pitch lag ago; `lag` may have a fraction, which is rounded to eighths.
 // `excitation` points at the sample that is to be made, and the filter takes the 8 samples on each side of the place.
 // @retail 0x343271
@@ -135,11 +145,7 @@ void adaptive_code_decode(float *excitation, word count, float *output, float la
 	else
 	{
 		row = -1;
-		old_samples = whole < count ? whole : count;
-		for (i = 0; i < old_samples; i++)
-			output[i] = excitation[i - whole];
-		for (; i < count; i++)
-			output[i] = output[i - whole];
+		REPEAT_WHOLE_LAG(old_samples)
 	}
 	if (row != -1)
 	{
@@ -236,17 +242,13 @@ void adaptive_code_store(const float *excitation, float *output, float *history,
 
 	if (phase == k_whole_lag)
 	{
-		ready = MIN(whole, count);
-		for (i = 0; i < ready; i++)
-			output[i] = excitation[i - whole];
-		for (; i < count; i++)
-			output[i] = output[i - whole];
+		REPEAT_WHOLE_LAG(ready)
 	}
 	else
 	{
 		filter = g_excitation_filters_4[phase];
 		// So many samples need no new ones and are ready
-		ready = MIN(whole - 8, count);
+		ready = MIN(whole - k_taps_after, count);
 		for (i = 0; i < ready; i++)
 			output[i] = history[i] = excitation[i - whole];
 		// The others need samples that this loop makes itself, so they come one by one, as in adaptive_code_decode
@@ -289,7 +291,8 @@ void adaptive_code_store(const float *excitation, float *output, float *history,
 }
 
 // Moves the old excitation by a fraction of a sample (`phase`, a row of g_excitation_filters_4), as much of it as a part of
-// `count` samples needs for lags from `shortest` to `longest`. A value has the same place in `output` as in `excitation`.
+// `count` samples needs for lags from `shortest` to `longest`: the places -longest to count - shortest - 1. A value has the same place in
+// `output` as in `excitation`, of which the filter also reads k_taps_before samples before these places and k_taps_after behind them.
 // @retail 0x35afbc
 void excitation_interpolate(const float *excitation, float *output, int count, int shortest, int longest, int phase)
 {
@@ -588,12 +591,15 @@ void lag_search_candidates(const float *target, const float *excitation, const f
 		best_lag = best - less;
 
 // Finds the pitch lag of a part that fits the target best, in steps of a quarter, a half or a whole sample; `limits` as in lag_from_code. It
-// gives the lag, its code (`index`) and the pitch part (`out`). `excitation` begins with k_most_history old samples; the `count` values after
-// them are written, though the parameter says const, if the lag has a fraction. `near_guess` must be set, as the encoder does: then it looks
-// at the `range` codes around the first guess `lag`, and returns k_wmav_fail if that lies outside of the limits. Without it, it would go
-// through all lags. As in the original the search through all lags cannot work: `score` has room for one of the four scores that
-// lag_search_candidates writes, and the others go over the variables next to it, among them `current`, the pointer to the old excitation; but
-// no caller asks for that search.
+// gives the lag, its code (`index`) and the pitch part (`out`). `filter` is the impulse response that the part goes through before it is
+// compared. It looks at the `range` codes around the first guess `lag`, and returns k_wmav_fail if that lies outside of the limits.
+//
+// `excitation` has k_most_history old samples and then the residual of the part, `count` samples, a multiple of 4 for SSE: a lag shorter
+// than the part reads from there. If the lag has a fraction these are overwritten, though the parameter says const.
+//
+// `near_guess` must be k_search_near_guess. Without it all lags would be searched. As in the original that cannot work: `score` has room for
+// one of the four scores that lag_search_candidates writes, and the others go over the variables next to it, among them `current`, the
+// pointer to the old excitation; but no caller asks for it.
 // @retail 0x35b4ec
 HRESULT lag_search(const float *target, const float *excitation, const float *filter, short near_guess, word count, const float *limits, float *lag,
 	short *index, float *out, word range)

@@ -53,7 +53,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	}
 
 extern const float g_lsf_means[4][16];
-extern const word g_epochs[];        // places of the first window
+extern const short g_epochs[];       // places of the first window
 // The codes of the modes, for bits_get_tree_code: two bits choose one of four entries, a mode or the way to the next four.
 extern const word g_mode_code_tree[];
 extern const s_wmav_decoder_mode g_decoder_modes[k_tree_modes];
@@ -62,7 +62,6 @@ extern const float g_unvoiced_gains[], g_silence_gains[];    // gains of the noi
 extern const float g_code_gain_factors[], g_pitch_gains[];    // gains of the pulses and of the old excitation
 extern const float g_mean_code_level;
 extern const float g_gain_prediction[k_decoder_predictions];      // weights of the last gain factors, see search_code_frame
-
 
 // Returns how many bits the excitation of a frame has in a mode of the stream: gains, code vectors and pitch, without the code of the mode
 // itself. Returns -1 if there is no such mode.
@@ -403,10 +402,9 @@ void decoder_post_filter_frame(s_wmav_decoder *decoder, const float *in, short f
 			return;
 		lsf_to_lpc(lsf, filter, decoder->order);
 		post_filter_block(in, out, filter, (float *)decoder->post_filter, decoder->part_pitches[0], decoder->post_filter_step_samples,
-				decoder->post_filter_mode, decoder->order,
-			(word)decoder->history_samples, (word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape,
-					decoder->post_filter_tilt, decoder->post_filter_high_pass,
-			decoder->forward_fft, decoder->inverse_fft, &decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
+			decoder->post_filter_mode, decoder->order, (word)decoder->history_samples, (word)decoder->min_lag, (word)decoder->max_lag,
+			decoder->post_filter_shape, decoder->post_filter_tilt, decoder->post_filter_high_pass, decoder->forward_fft, decoder->inverse_fft,
+			&decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
 		in += (short)decoder->post_filter_step_samples;
 		out += (short)decoder->post_filter_step_samples;
 	}
@@ -416,8 +414,8 @@ void decoder_post_filter_frame(s_wmav_decoder *decoder, const float *in, short f
 // for all of its frames), the mode and the pitch. Then it makes the parts one after the other: the new code vector and the
 // old excitation, each with its gain, give the excitation, and the synthesis filter turns that into speech. The post filter
 // runs after each part or, in steps of its own, after the whole frame.
-// Returns the error of the step that fails, k_wmav_fail for any error in the frequencies; errors of the separate post filter
-// are dropped.
+// Returns the error of the step that fails, k_wmav_fail for any error in the frequencies. Two errors are dropped: that of the separate post
+// filter, and a lag code that is too large, for which lag_from_code gives the longest lag.
 // @retail 0x34685d
 HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 {
@@ -477,18 +475,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 		if (result)
 			return result;
 	}
-	switch (decoder->code_book)
-	{
-	case k_code_silence:
-		decoder->post_filter_mode = k_post_filter_silence;
-		break;
-	case k_code_noise:
-		decoder->post_filter_mode = k_post_filter_noise;
-		break;
-	default:
-		decoder->post_filter_mode = k_post_filter_pitch;
-		break;
-	}
+	POST_FILTER_MODE(decoder->post_filter_mode, decoder->code_book)
 	// 2. The parts. The excitation is written right after the old one, in which the pitch part looks back
 	if (decoder->history_samples <= k_most_history)
 		float_copy(decoder->excitation_history, history, (word)decoder->history_samples);
@@ -509,10 +496,10 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 			}
 			else
 			{
-				READ(&lag_code, decoder->lowest_lag, decoder->highest_lag, 1)
+				READ(&lag_code, decoder->lowest_lag_difference, decoder->highest_lag_difference, 1)
 				lag_code += last_lag_code;
 			}
-			last_lag_code = MIN(MAX(lag_code, -decoder->lowest_lag), decoder->lag_codes - decoder->highest_lag - 1);
+			last_lag_code = MIN(MAX(lag_code, -decoder->lowest_lag_difference), decoder->lag_codes - decoder->highest_lag_difference - 1);
 			lag_from_code(lag_code, &decoder->first_lag, &lag);
 			decoder->part_pitches[part] = (word)lag;
 		}
@@ -531,7 +518,7 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 			float_mul(&g_noise[codes[0]], gain, new_part, count);
 			break;
 		case k_code_windows:
-			// 12 bits for the pulses, or 10 for the two of a first half without a window
+			// 12 bits for the pulses, or 10 for those of the first half if the epoch lies in the second one
 			if (decoder->epoch_in_second_half == 1 && part == 0)
 				result = GET_NUMBERS(&codes[0], 0, 0x3ff, 1);
 			else
@@ -547,20 +534,19 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 				result = GET_NUMBERS(&codes[1], 0, 2 * k_extra_places_alone - 1, 1);
 			if (result)
 				return result;
-			window_decode(part, (short)decoder->window_counts[part], decoder->window_width, new_part, codes, 1,
-				decoder->window_starts[part], count,
-				decoder->half_pitches[part], &next_extra, decoder->first_half_empty);
+			window_decode(part, (short)decoder->window_counts[part], decoder->window_width, new_part, codes, k_with_extra_pulse,
+				decoder->window_starts[part], count, decoder->half_pitches[part], &next_extra, decoder->first_half_empty);
 			break;
 		case k_code_pulses_80:
-			READ_PULSES(0x1f, 0x1ff)
+			READ_PULSES(k_one_of_16, k_two_of_16)
 			pulses_decode(decoder->pulses, count, new_part, codes);
 			break;
 		case k_code_pulses_40:
-			READ_PULSES(0xf, 0x7f)
+			READ_PULSES(k_one_of_8, k_two_of_8)
 			pulses_decode(decoder->pulses, count, new_part, codes);
 			break;
 		case k_code_pulses_20:
-			READ_PULSES(7, 0x1f)
+			READ_PULSES(k_one_of_4, k_two_of_4)
 			pulses_decode(decoder->pulses, count, new_part, codes);
 			break;
 		default:
@@ -625,11 +611,9 @@ HRESULT decoder_decode_frame(s_wmav_decoder *decoder)
 		if (decoder->post_filter_by_part)
 		{
 			result = post_filter_block(speech + part_start, out + part_start, filter, (float *)decoder->post_filter, decoder->part_pitches[part],
-					count, decoder->post_filter_mode,
-				decoder->order, (word)decoder->history_samples, (word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape,
-					decoder->post_filter_tilt,
-				decoder->post_filter_high_pass, decoder->forward_fft, decoder->inverse_fft, &decoder->post_filter_overlap_left,
-						decoder->post_filter_enabled, decoder->post_filter_unused);
+				count, decoder->post_filter_mode, decoder->order, (word)decoder->history_samples, (word)decoder->min_lag, (word)decoder->max_lag,
+				decoder->post_filter_shape, decoder->post_filter_tilt, decoder->post_filter_high_pass, decoder->forward_fft, decoder->inverse_fft,
+				&decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
 			if (result)
 				return result;
 		}

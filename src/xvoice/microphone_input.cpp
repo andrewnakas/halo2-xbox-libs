@@ -1,5 +1,6 @@
-// The way of a microphone's packets to the encoders: voice detection, and the ring of frames for a mail. add_packet brings them in;
-// each frame one of the functions process_.._frame or skip_frame goes on with them, then encode_packet or encode_mail.
+// The way of a microphone's packets to the encoders: voice detection, and the ring of frames for a mail. add_packet brings them in. For
+// each frame one of the functions process_.._frame takes a packet, or skip_frame only counts one. encode_packet encodes it for the chat; a
+// mail's frame waits in the ring until the title calls DoWork, and encode_mail encodes it then.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 
@@ -60,7 +61,8 @@ HRESULT c_microphone_input::encode_mail(byte *out, DWORD size, DWORD *written)
 	return mail_encoder->encode(mail_output.data, out, size, written);
 }
 
-// Writes what the encoder of the mail still holds, see c_mail_encoder::flush.
+// Writes what the encoder of the mail still holds, as far as `size` bytes allow, and closes the codec. `written` gets the bytes. Returns
+// E_FAIL if the codec fails; then it stays open, and *written is not set.
 // @retail 0x33478e
 HRESULT c_microphone_input::flush_mail(byte *out, DWORD size, DWORD *written)
 {

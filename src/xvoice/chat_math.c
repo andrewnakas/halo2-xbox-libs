@@ -2,6 +2,12 @@
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
+// a float as exp2_fast puts it together: 2 to the power of (exponent - bias), times 1 and the fraction
+#define k_float_bias 127
+#define k_float_fraction_bits 23
+#define k_float_exponent 0x7f800000
+#define k_float_fraction 0x7fffff
+
 // For spectrum_compress, one for each range of values. The scales take a range to 0.1 .. 1; the last one is not used. A polynomial has the
 // factor of the fifth power first; each is 10^(-1/8), about 3/4, of the one before.
 extern const float g_compress_scales[7];
@@ -25,7 +31,7 @@ void vector_scale(const float *in, int count, float factor, float *out)
 		*out++ = factor * *in++;
 }
 
-// Returns the eighth root of a value between 0 and 1, by a polynomial for each of six ranges. Below 0.000001 the value
+// Returns nearly the eighth root of a value between 0 and 1, by a polynomial for each of six ranges. Below 0.000001 the value
 // counts as that.
 // @retail 0x356810
 float spectrum_compress(float value)
@@ -82,7 +88,7 @@ float parabola_find_peak(float before, float middle, float after, float *height)
 	return at;
 }
 
-// Returns the binary logarithm, a straight line between powers of two.
+// Returns roughly the binary logarithm: it is right at the powers of two, and a straight line between them.
 // @retail 0x357a50
 float log2_fast(float value)
 {
@@ -96,9 +102,9 @@ float log2_fast(float value)
 	}
 }
 
-// Returns 2 to the power of `value`, the reverse of log2_fast. As in the original the result is 1.4 to 4 times too large for a
-// negative number that is not whole: -0.25 gives 1.5, and -0.75 gives 1. The number is cut off toward 0 for the exponent, and of
-// 1 plus the rest only the fraction bits are used, which is right only if the rest is not negative.
+// Returns about 2 to the power of `value`: for 0 and more the reverse of log2_fast, with the same straight lines. As in the original the
+// result is 1.4 to 4 times too large for a negative number that is not whole: -0.25 gives 1.5, and -0.75 gives 1. The number is cut off
+// toward 0 for the exponent, and of 1 plus the rest only the fraction bits are used, which is right only if the rest is not negative.
 // @retail 0x357a60
 float exp2_fast(float value)
 {
@@ -110,9 +116,9 @@ float exp2_fast(float value)
 		movss xmm0, value
 		cvttss2si eax, xmm0
 		mov bits, eax
-		add eax, 127
-		shl eax, 23
-		and eax, 0x7f800000
+		add eax, k_float_bias
+		shl eax, k_float_fraction_bits
+		and eax, k_float_exponent
 		fld value
 		fild bits
 		fsubp st(1), st
@@ -120,7 +126,7 @@ float exp2_fast(float value)
 		faddp st(1), st
 		fstp bits
 		mov ebx, bits
-		and ebx, 0x7fffff
+		and ebx, k_float_fraction
 		or eax, ebx
 		mov bits, eax
 		fld bits

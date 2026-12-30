@@ -1257,7 +1257,7 @@ to	textequ <[ebx + 12]>
 _fft_real_forward_4	endp
 	fill 6
 
-; Transforms back to four real numbers. Element 1 counts twice, for itself and for element 3.
+; Transforms back to four real numbers. Frequency 1, floats 2 and 3, counts twice: for itself and for frequency 3, which the spectrum leaves out.
 ; void fft_real_inverse_4(const float *from, float *to)
 ; @asm 0x354cc8 intel
 	public _fft_real_inverse_4
@@ -1450,8 +1450,8 @@ _fft_real_forward_8	endp
 	fill 2
 
 ; Transforms back to eight real numbers. The frequencies 0, 2 and 4 give four values that repeat in the second half; even_3 is the last of them,
-; for numbers 3 and 7. The frequencies 1 and 3 give values whose sign changes in the second half. Each of these stands for a pair of frequencies,
-; so they count twice; for the odd numbers they are turned by an eighth of a circle, too, and twice sqrt(0.5) is sqrt(2).
+; for numbers 3 and 7. The frequencies 1 and 3 give values whose sign changes in the second half. 1, 2 and 3 count twice, also for 7, 6 and 5,
+; which the spectrum leaves out. For the odd numbers 1 and 3 are turned by an eighth of a circle, too, and twice sqrt(0.5) is sqrt(2).
 ; void fft_real_inverse_8(const float *from, float *to)
 ; @asm 0x354f28 intel
 	public _fft_real_inverse_8

@@ -53,8 +53,8 @@ int __stdcall call_chat_codec_on_stack(void *stack, int (__cdecl *function)(void
 // see speech_decoder_decode.
 // @asm 0x33721a
 // @retail 0x33721a
-int __stdcall call_mail_decode_on_stack(void *stack, int (__stdcall *function)(void *, byte *, DWORD, DWORD *, DWORD, __int64, DWORD *),
-	void *codec, byte *data, DWORD bytes, DWORD *used, DWORD is_new_block, __int64 time, DWORD *samples)
+int __stdcall call_mail_decode_on_stack(void *stack, HRESULT (__stdcall *function)(void *, byte *, DWORD, DWORD *, int, __int64, DWORD *),
+	void *codec, byte *data, DWORD bytes, DWORD *used, int is_new_block, __int64 time, DWORD *samples)
 {
 	__asm
 	{

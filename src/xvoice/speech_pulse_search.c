@@ -57,7 +57,8 @@
 	positions = candidate.positions; \
 	signs = candidate.signs;
 
-// One more pulse at p: correlation and energy with it. The energy grows by its own and by twice its product with each pulse before.
+// One more pulse at p: correlation and energy with it. To the energy come its own and twice its product with each pulse before, which may be
+// negative.
 #define ADD_PULSE \
 	correlation = old_correlation + target[p]; \
 	energy = old_energy + matrix[p * k_most_part + p]; \
@@ -489,7 +490,7 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 {
 	float filtered[k_most_part];
 	float matrix[k_most_part * k_most_part];
-	int quarter, row, before, column;
+	int quarter, upper_row, lower_offset, upper_column;
 	int i;
 	float energy, value;
 
@@ -612,12 +613,13 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		energy += value * value;
 		matrix[(count - 1 - i) * k_most_part + (count - 1 - i)] = energy;
 	}
-	// The other diagonals, one after the other, each from its end to its start: a product is the one below it plus one term. Both halves of
-	// the matrix are written.
+	// The other diagonals, one after the other, each from its end to its start: a product is the one behind it on the diagonal plus one term.
+	// It is written to both halves of the matrix: ebx is its place in the lower one (lower_offset + i, then a row and a column back each time),
+	// edx in the upper one (upper_row + upper_column).
 	i = count - 1;
-	column = i + k_most_part + 1;
-	row = i * k_most_frame_samples / 2;      // a row has half a frame
-	before = row + k_most_part + 1;
+	upper_column = i + k_most_part + 1;
+	upper_row = i * k_most_frame_samples / 2;      // a row of the matrix has half a frame
+	lower_offset = upper_row + k_most_part + 1;
 	__asm
 	{
 		mov esi, impulse
@@ -628,11 +630,11 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 		mov ebx, i
 		dec ebx
 		mov i, ebx
-		add ebx, before
-		mov edx, row
+		add ebx, lower_offset
+		mov edx, upper_row
 		sub edx, k_most_part
-		mov row, edx
-		add edx, column
+		mov upper_row, edx
+		add edx, upper_column
 		movsx eax, count
 		sub eax, ecx
 	next_column:

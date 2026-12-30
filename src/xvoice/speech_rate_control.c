@@ -155,8 +155,8 @@ HRESULT rate_control_reset_levels(s_wmav_encoder *encoder)
 }
 
 // Estimates how many bits a superframe of speech takes with the given levels. With `by_frame` it uses the classes of the frames, which
-// encoder_classify_frames has found; without it the classes of the parts, each for its share of a frame. That division drops a rest, so the
-// result is one bit more, in both cases. On the way it adds the parts of each class to the counts of the rate control.
+// encoder_classify_frames has found; without it the classes of the parts, each for its share of a frame. One bit comes on top, for the one
+// that encoder_encode_speech writes at the end. On the way it adds the parts of each class to the counts of the rate control.
 // @retail 0x33f910
 int rate_control_superframe_bits(s_wmav_encoder *encoder, const int *levels, int superframe, int by_frame)
 {
@@ -208,6 +208,9 @@ int rate_control_superframe_bits(s_wmav_encoder *encoder, const int *levels, int
 	return bits + 1;
 }
 
+// Tells whether a class has a mode at a level; the lists end with k_no_mode.
+#define HAS_LEVEL(type, level) (level < k_set_modes && control->sets[type].modes[level] != k_no_mode)
+
 // Changes levels[] step by step until the bits are near `low`, and returns the bits that result. While they are below, it raises
 // the levels of voiced parts and transitions; while they are above, it lowers those of all classes that have the richest mode.
 // What a superframe of music may take (music_bits) goes the same way. A raise of speech that would go beyond `high` is not made.
@@ -218,9 +221,9 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 {
 	int mode_to_lower = 0;                   // first the richest mode, then that of the transitions
 	int result = bits;
-	int before_speech = bits;
-	int before_step = bits;
-	int current = bits;
+	int bits_before_speech = bits;
+	int bits_before_step = bits;
+	int current_bits = bits;
 	const s_wmav_bits *mode_bits = encoder->mode_bits;
 	s_wmav_rate_control *control = encoder->rate_control;
 	int first_state = _adjust_done;
@@ -273,7 +276,7 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 				case k_class_voiced:
 				case k_class_transition:
 					level = levels[i] + 1;
-					if (level < k_set_modes && control->sets[i].modes[level] != k_no_mode)
+					if (HAS_LEVEL(i, level))
 					{
 						mode_bits_changed[i] = (mode_bits[control->sets[i].modes[level]].bits - mode_bits[control->sets[i].modes[levels[i]]].bits) / encoder->frame_parts;
 						added += control->counts[i] * mode_bits_changed[i];
@@ -281,21 +284,21 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 					break;
 				}
 			}
-			current += added;
-			if (current - before_step == 0)
+			current_bits += added;
+			if (current_bits - bits_before_step == 0)
 			{
 				state = _adjust_no_change;
-				result = current;
+				result = current_bits;
 			}
 			// Too much: the levels stay
-			else if (current > high)
+			else if (current_bits > high)
 			{
 				state = _adjust_done;
-				result = before_step;
+				result = bits_before_step;
 			}
 			else
 				state = _adjust_raise;
-			before_step = current;
+			bits_before_step = current_bits;
 			break;
 		case _adjust_raise:
 			for (i = 0; i < k_classes; i++)
@@ -305,35 +308,35 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 				case k_class_voiced:
 				case k_class_transition:
 					level = levels[i] + 1;
-					if (level < k_set_modes && control->sets[i].modes[level] != k_no_mode)
+					if (HAS_LEVEL(i, level))
 						levels[i] = level;
 					break;
 				}
 			}
-			if (current > low)
+			if (current_bits > low)
 			{
 				state = _adjust_done;
-				result = current;
+				result = current_bits;
 			}
 			else
 				state = _adjust_raise_music;
 			break;
 		// Music gets as many bits more for each sample as speech got
 		case _adjust_raise_music:
-			added = (int)((float)(current - before_speech) / total * (dword)encoder->music_samples);
+			added = (int)((float)(current_bits - bits_before_speech) / total * (dword)encoder->music_samples);
 			control->music_bits += added;
-			current += control->music_count * added;
-			if (current <= low && current <= high)
+			current_bits += control->music_count * added;
+			if (current_bits <= low && current_bits <= high)
 				state = _adjust_measure_raise;
 			else
 			{
 				state = _adjust_done;
-				result = current;
+				result = current_bits;
 				if (result >= high)
 					result = high;
 			}
-			before_step = current;
-			before_speech = current;
+			bits_before_step = current_bits;
+			bits_before_speech = current_bits;
 			break;
 		// One level down for each class whose mode is `mode_to_lower`
 		case _adjust_lower:
@@ -348,7 +351,7 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 					{
 						mode_bits_changed[i] = (mode_bits[control->sets[i].modes[levels[i]]].bits - mode_bits[control->sets[i].modes[level]].bits) / encoder->frame_parts;
 						levels[i] = level;
-						current -= control->counts[i] * mode_bits_changed[i];
+						current_bits -= control->counts[i] * mode_bits_changed[i];
 					}
 				}
 			}
@@ -358,39 +361,39 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 			mode_to_lower = control->sets[k_class_silence].modes[levels[k_class_silence]];
 			for (i = 1; i < k_classes; i++)
 				mode_to_lower = control->sets[i].modes[levels[i]];
-			if (current < low)
+			if (current_bits < low)
 			{
 				state = _adjust_done;
-				result = current;
+				result = current_bits;
 			}
 			else if (mode_to_lower == control->sets[k_class_silence].modes[0])
 			{
 				state = _adjust_at_lowest;
-				result = current;
+				result = current_bits;
 			}
-			else if (current - before_step == 0)
+			else if (current_bits - bits_before_step == 0)
 			{
 				state = _adjust_no_change;
-				result = current;
+				result = current_bits;
 			}
 			else
 				state = _adjust_lower_music;
-			before_step = current;
+			bits_before_step = current_bits;
 			break;
 		// And as many bits fewer for music
 		case _adjust_lower_music:
-			added = (int)((float)(before_speech - current) / total * (dword)encoder->music_samples);
+			added = (int)((float)(bits_before_speech - current_bits) / total * (dword)encoder->music_samples);
 			control->music_bits -= added;
-			current -= control->music_count * added;
-			if (current < low)
+			current_bits -= control->music_count * added;
+			if (current_bits < low)
 			{
 				state = _adjust_done;
-				result = current;
+				result = current_bits;
 			}
 			else
 				state = _adjust_lower;
-			before_speech = current;
-			before_step = current;
+			bits_before_speech = current_bits;
+			bits_before_step = current_bits;
 			break;
 		default:
 			state = _adjust_at_lowest;
@@ -474,7 +477,7 @@ int rate_control_expected_bits(s_wmav_encoder *encoder, const int *levels, int f
 // Chooses for each frame of a superframe the modes to try, and works out the bits that it should take (frame_bits), the most it may take
 // (most_frame_bits, with `extra` bits more for each part), and what it and the frames before it may take together if the frames after it get
 // what they should (frame_bit_limits; encoder_encode_speech takes off the bits of each frame that is done). Returns k_wmav_unexpected for a
-// class or a bit rate that has no rules here.
+// bit rate that has no rules here; the classes of the frames must be valid.
 // @retail 0x33ffbb
 HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int extra)
 {
@@ -501,7 +504,8 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 		encoder->frame_bits[i] = mode_bits[modes[i]].bits;
 		encoder->most_frame_bits[i] = encoder->frame_parts * extra + mode_bits[most_modes[i]].bits;
 	}
-	// 2. Each bit rate has its own rules for frames with pitch: a richer mode than that of the level if most_frame_bits allows it
+	// 2. Each bit rate has its own rules for frames with pitch: mostly a richer mode than that of the level, or a second one, if
+	// most_frame_bits allows it
 	if (encoder->samples_per_second == 8000 && (encoder->bytes_per_second == 500 || encoder->bytes_per_second == 625))
 	{
 		for (i = 0; i < encoder->superframe_frames; i++)
@@ -700,6 +704,15 @@ int encoder_cut_superframes(s_wmav_encoder *encoder)
 	return encoder->ready_superframes = i;
 }
 
+// A step of rate_control_plan_superframe: lowers most_levels if the superframes up to `end` would take more than `high` bits with them.
+#define LIMIT_MOST_LEVELS(end, by_frame) \
+	bits = rate_control_expected_bits(encoder, control->most_levels, superframe, end, by_frame) + waiting_bits; \
+	if (bits > high) \
+	{ \
+		rate_control_adjust_levels(encoder, control->most_levels, superframe, end, bits, high, high); \
+		extra = 0; \
+	}
+
 // Chooses the levels and modes of a superframe of speech before it is coded; returns the result of rate_control_choose_modes.
 // The levels aim at a buffer that is filled between 50 and 80 percent, beyond the bits of one packet, and at no more than 99
 // percent when this packet is done. All of this rests on estimates, and at the lowest level nothing more can be saved. For a
@@ -715,16 +728,16 @@ HRESULT rate_control_plan_superframe(s_wmav_encoder *encoder, int superframe)
 		int part_samples = encoder->frame_samples / encoder->frame_parts;
 		s_wmav_rate_control *control = encoder->rate_control;
 		int waiting_bits, bits, low, high, extra, count, most_bits, limit;
-		float saved_bits, one_packet;
+		float most_saved_bits, one_packet;           // the two parts of the buffer: what can be saved up, and the packet that goes out
 
 		// 1. The levels at which the superframes of packet and lookahead fill the buffer well
 		rate_control_reset_levels(encoder);
 		waiting_bits = encoder->buffer_bits + encoder->left_bits;
 		bits = rate_control_expected_bits(encoder, control->levels, superframe, encoder->planned_superframes, 0) + waiting_bits;
-		saved_bits = (float)(control->buffer_bits - control->packet_bits);
+		most_saved_bits = (float)(control->buffer_bits - control->packet_bits);
 		one_packet = (float)control->packet_bits;
-		high = (int)(saved_bits * 0.8f + one_packet);
-		low = (int)(saved_bits * 0.5f + one_packet);
+		high = (int)(most_saved_bits * 0.8f + one_packet);
+		low = (int)(most_saved_bits * 0.5f + one_packet);
 		// Without the bits that go out with the packets of the lookahead
 		if (input_count > (dword)encoder->packet_samples)
 			bits -= (int)((dword)(encoder->superframes[encoder->planned_superframes].input_position - encoder->packet_samples) * control->bits_per_sample);
@@ -759,10 +772,10 @@ HRESULT rate_control_plan_superframe(s_wmav_encoder *encoder, int superframe)
 		// classes are known by frame, and up to 90 percent for the others. If they go beyond that, they are lowered, and is_tight tells
 		// encoder_list_modes to stay within the limits. For most_levels it is 99 percent in both cases
 		encoder->is_tight = 0;
-		saved_bits = (float)(control->buffer_bits - control->packet_bits);
+		most_saved_bits = (float)(control->buffer_bits - control->packet_bits);
 		one_packet = (float)control->packet_bits;
-		high = (int)(saved_bits * 0.99f + one_packet);
-		limit = (int)(saved_bits * 0.9f + one_packet);
+		high = (int)(most_saved_bits * 0.99f + one_packet);
+		limit = (int)(most_saved_bits * 0.9f + one_packet);
 		if (superframe == encoder->ready_superframes - 1)
 		{
 			bits = rate_control_expected_bits(encoder, control->levels, superframe, superframe + 1, 1) + waiting_bits;
@@ -775,12 +788,7 @@ HRESULT rate_control_plan_superframe(s_wmav_encoder *encoder, int superframe)
 			}
 			else
 			{
-				bits = rate_control_expected_bits(encoder, control->most_levels, superframe, superframe + 1, 1) + waiting_bits;
-				if (bits > high)
-				{
-					rate_control_adjust_levels(encoder, control->most_levels, superframe, superframe + 1, bits, high, high);
-					extra = 0;
-				}
+				LIMIT_MOST_LEVELS(superframe + 1, 1)
 			}
 		}
 		else
@@ -807,12 +815,7 @@ HRESULT rate_control_plan_superframe(s_wmav_encoder *encoder, int superframe)
 			}
 			else
 			{
-				bits = rate_control_expected_bits(encoder, control->most_levels, superframe, encoder->ready_superframes, 0) + waiting_bits;
-				if (bits > high)
-				{
-					rate_control_adjust_levels(encoder, control->most_levels, superframe, encoder->ready_superframes, bits, high, high);
-					extra = 0;
-				}
+				LIMIT_MOST_LEVELS(encoder->ready_superframes, 0)
 			}
 		}
 		return rate_control_choose_modes(encoder, superframe, extra);

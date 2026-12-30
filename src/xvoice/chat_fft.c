@@ -44,12 +44,14 @@ extern int g_fft_users;
 	else if (order == 6) \
 		TRANSFORM(function, spec_64, 64)
 
+#define k_work_values 1026             // more than needed: the longest transform here gives 514
+
 // Transforms 2^`order` real values in place, `order` 6 to 9; with another order nothing happens. The result is one complex value
 // more than half as many, so `data` must have room for two values more.
 // @retail 0x3481c0
 void fft_forward(float *data, int order)
 {
-	float out[1026];
+	float out[k_work_values];
 
 	TRANSFORM_ORDER(ippsFFTFwd_RToCCS_32f, order, g_fft_512, g_fft_256, g_fft_128, g_fft_64)
 }
@@ -60,7 +62,7 @@ void fft_forward(float *data, int order)
 // @retail 0x3482c0
 void fft_inverse(float *data, int order, int division)
 {
-	float out[1026];
+	float out[k_work_values];
 
 	if (division == k_fft_divide_inverse)
 	{

@@ -99,28 +99,16 @@ void decoder_prime_post_filter(s_wmav_decoder *decoder)
 		count = 0;
 		while (count + k_prime_block < decoder->history_samples)
 			count += k_prime_block;
-		switch (decoder->code_book)
-		{
-		case k_code_silence:
-			mode = k_post_filter_silence;
-			break;
-		case k_code_noise:
-			mode = k_post_filter_noise;
-			break;
-		default:
-			mode = k_post_filter_pitch;
-			break;
-		}
+		POST_FILTER_MODE(mode, decoder->code_book)
 		lag = decoder->part_pitches[0];
 		lsf_to_lpc(decoder->lsfs[0], filter, decoder->order);
 		music = music_end - count;
 		float_clear((float *)decoder->post_filter, k_post_filter_state);
 		for (i = 0; i < count; i += k_prime_block)
 			post_filter_block(music + i, filtered, filter, (float *)decoder->post_filter, lag, k_prime_block, mode, decoder->order,
-				(word)decoder->history_samples,
-				(word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt,
-					decoder->post_filter_high_pass, decoder->forward_fft,
-				decoder->inverse_fft, &decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
+				(word)decoder->history_samples, (word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt,
+				decoder->post_filter_high_pass, decoder->forward_fft, decoder->inverse_fft, &decoder->post_filter_overlap_left,
+				decoder->post_filter_enabled, decoder->post_filter_unused);
 		memset(high_pass_memory, 0, k_post_filter_high_pass_size * sizeof(float));
 	}
 }
@@ -184,14 +172,14 @@ HRESULT decoder_blend_speech_into_music(s_wmav_decoder *decoder, const short *in
 					share = (float)(share + k_share_step);
 				}
 			}
+			// residual_history + k_most_order is synthesis_history, written out only for the compiler
 			synthesis_filter(residual, residual, weighted, residual_history + k_most_order, k_blend_block, decoder->order, 1, 1);
 			memcpy(input, residual, k_blend_block * sizeof(float));
 		}
 		result = post_filter_block(input, residual, filter, (float *)decoder->post_filter, decoder->last_pitch, k_blend_block, mode,
-			decoder->order, (word)(decoder->max_lag + k_lag_margin),
-			(word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape, decoder->post_filter_tilt,
-				decoder->post_filter_high_pass, decoder->forward_fft,
-			decoder->inverse_fft, &decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
+			decoder->order, (word)(decoder->max_lag + k_lag_margin), (word)decoder->min_lag, (word)decoder->max_lag, decoder->post_filter_shape,
+			decoder->post_filter_tilt, decoder->post_filter_high_pass, decoder->forward_fft, decoder->inverse_fft,
+			&decoder->post_filter_overlap_left, decoder->post_filter_enabled, decoder->post_filter_unused);
 		if (result)
 			return result;
 		for (i = 0; i < k_blend_block; i++)

@@ -3,8 +3,8 @@
 ; magnitude 1, which turn each element by an angle of its own) and writes them as rows of a buffer, there as pairs of a real and an
 ; imaginary part. The caller in fft_tables.asm transforms these rows, which leaves them in groups of 4 (see below), and
 ; fft_rows_to_columns puts them back.
-; fft_.._join_halves is the last radix-2 step, which joins the transforms of two halves: the sums of the first half and the turned second
-; half go to the first half, the differences to the second.
+; fft_.._join_halves is the last radix-2 step. The first half of its vector is the transform of the elements with an even index, the second half
+; that of the elements with an odd one, which is turned first; then the sums go to the first half, the differences to the second.
 ; Hand-written assembly: seven general registers, the same loop written out for aligned and unaligned vectors and for both directions,
 ; MASM's own filler. The numbers are in groups of 4 real and 4 imaginary parts (32 bytes), those of fft_split_.. in two arrays. `count` is
 ; a multiple of 4, for the joining steps of 16, and is not checked; factors and buffer are at multiples of 16.

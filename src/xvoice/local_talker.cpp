@@ -153,14 +153,18 @@ HRESULT c_local_talker::note_insertion()
 	return 0;
 }
 
+// Describes the packet `index` of a buffer for the headset.
+#define DESCRIBE_HEADSET_PACKET(buffer) \
+	memset(packet, 0, sizeof(*packet)); \
+	packet->data = buffer + index * k_headset_packet_size; \
+	packet->size = k_headset_packet_size; \
+	packet->context = (void *)index;
+
 // Describes one of the two packets for the microphone. Returns 0.
 // @retail 0x334c43
 HRESULT c_local_talker::get_microphone_packet(s_media_packet *packet, DWORD index)
 {
-	memset(packet, 0, sizeof(*packet));
-	packet->data = microphone_buffer + index * k_headset_packet_size;
-	packet->size = k_headset_packet_size;
-	packet->context = (void *)index;
+	DESCRIBE_HEADSET_PACKET(microphone_buffer)
 	return 0;
 }
 
@@ -168,10 +172,7 @@ HRESULT c_local_talker::get_microphone_packet(s_media_packet *packet, DWORD inde
 // @retail 0x334c74
 HRESULT c_local_talker::get_headphone_packet(s_media_packet *packet, DWORD index)
 {
-	memset(packet, 0, sizeof(*packet));
-	packet->data = headphone_buffer + index * k_headset_packet_size;
-	packet->size = k_headset_packet_size;
-	packet->context = (void *)index;
+	DESCRIBE_HEADSET_PACKET(headphone_buffer)
 	return 0;
 }
 
@@ -353,12 +354,13 @@ void c_local_talker::send_packets(ITitleXHV *title)
 	forget_packets();
 }
 
-// Begins to record a mail into `buffer`, which has `size` bytes and stays the title's; it must have room for the header of 92
-// bytes, which is not checked. It ends after `duration` ms, rounded down to whole frames; each tick of the timer counts one, also
-// one that c_mail_mode::queue_frame has to drop, so a very short mail can end before any frame is encoded. Returns E_FAIL if the
-// talker is not in the mail mode. As in the original an encoder that cannot be opened is not noticed, because the error is taken
-// for the size of the header: the mail ends when its first frame should be encoded, and the title is told that it has 0x80004005
-// bytes, which is the error.
+// Begins to record a mail into `buffer`, which has `size` bytes and stays the title's. Returns E_FAIL if the talker is not in the mail
+// mode. The title must give at least the 92 bytes of the header, and keep room for one more block of the codec behind `size` bytes,
+// because the codec writes whole blocks; neither is checked.
+// The mail ends after `duration` ms, rounded down to whole frames; if that makes 0, after its first frame, see count_mail_frame. Each tick
+// of the timer counts a frame, also one that c_mail_mode::queue_frame has to drop, so a very short mail can end before any is encoded.
+// As in the original an encoder that cannot be opened is not noticed, because the error is taken for the size of the header: the mail ends
+// when its first frame should be encoded, and the title is told that it has 0x80004005 bytes, which is the error.
 // @retail 0x335017
 HRESULT c_local_talker::start_mail(DWORD duration, DWORD size, byte *buffer)
 {
@@ -517,8 +519,8 @@ HRESULT c_local_talker::start_microphone()
 	return 0;
 }
 
-// Hands the headphone two packets with silence; reading begins where the effect writes now. Returns 0 also without a
-// headphone. Returns E_FAIL if the headphone does not take them.
+// Hands the headphone two packets with silence. In a mode that uses the headphone, reading begins where the effect writes now. Returns 0
+// also without a headphone. Returns E_FAIL if the headphone does not take them.
 // @retail 0x335345
 HRESULT c_local_talker::start_headphone()
 {
@@ -591,12 +593,12 @@ HRESULT c_local_talker::handle_insertion()
 
 	if (microphone)
 		handle_removal();
-	result = headset_open(&g_microphone_type, port, k_headset_packet_count, &g_headset_format, microphone_callback, this, &microphone);
+	result = headset_open(&XDEVICE_TYPE_VOICE_MICROPHONE_TABLE, port, k_headset_packet_count, &g_headset_format, microphone_callback, this, &microphone);
 	if (FAILED(result))
 		goto done;
 	if (g_opens_headphones)
 	{
-		result = headset_open(&g_headphone_type, port, k_headset_packet_count, &g_headset_format, headphone_callback, this, &headphone);
+		result = headset_open(&XDEVICE_TYPE_VOICE_HEADPHONE_TABLE, port, k_headset_packet_count, &g_headset_format, headphone_callback, this, &headphone);
 		if (FAILED(result))
 			goto done;
 		if (headphone_buffer)
@@ -630,12 +632,12 @@ done:
 	switch_mode(previous_mode); \
 	title->device_changed(port, k_headset_inserted);
 
-// Opens or closes the headset after a change, goes back to the mode it was in, and tells the title. A headset that was exchanged
-// is first gone and then there. As in the original the error of handle_insertion is not looked at: the title gets the report of a
-// headset although it is closed again, and the talker is put back into its mode already; the next try, if it succeeds, then takes
-// the talker out of that mode again, because `mode` and `previous_mode` change places each time. That try comes by itself,
-// because the next look at the headsets finds the closed one again. The talker stays in the inactive mode then, until the title
-// sets another or the headset is exchanged.
+// Closes the headset that is gone, or opens a new one, and tells the title. Without a headset the talker is in the inactive mode; with a
+// new one it goes back to the mode that it was in before. A headset that was exchanged is first gone and then there.
+// As in the original the error of handle_insertion is not looked at: the title gets the report of a headset although it is closed again,
+// and the talker is put back into its mode already; the next try, if it succeeds, then takes the talker out of that mode again, because
+// `mode` and `previous_mode` change places each time. That try comes by itself, because the next look at the headsets finds the closed one
+// again. The talker stays in the inactive mode then, until the title sets another or the headset is exchanged.
 // @retail 0x3354fe
 void c_local_talker::apply_device_changes(ITitleXHV *title)
 {

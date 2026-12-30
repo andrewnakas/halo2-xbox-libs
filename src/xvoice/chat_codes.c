@@ -61,7 +61,7 @@ void frame_codes_pack(s_frame_codes *codes, byte *data, word *position, byte *bi
 }
 
 // Reads the 17 numbers of a frame from a ring of `size` bytes and moves the position on. `check` gets the last one, a bit that
-// nothing compares: ring_find_frame_end has looked at it before.
+// nothing compares. For a frame that begins at a whole byte, as all of the voice engine do, ring_find_frame_end has looked at it before.
 // @retail 0x33bfe0
 void frame_codes_unpack(s_frame_codes *codes, byte *data, word *position, byte *bit, word size, word *check)
 {

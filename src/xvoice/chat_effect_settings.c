@@ -51,7 +51,7 @@ word voice_effect_set(const s_voice_mask *mask, s_voice_effect *effect)
 	float value;
 
 	effect->pitch_factor = effect->envelope_scale = 1.0f;
-	effect->is_changed = 0;
+	effect->is_scaled = 0;
 	effect->is_robot = 0;
 	effect->is_whisper = 0;
 	effect->whisper_voicing = 0.0f;
@@ -59,7 +59,7 @@ word voice_effect_set(const s_voice_mask *mask, s_voice_effect *effect)
 	effect->robot_factor = 0.0f;
 	if (mask->pitch >= 0.0f)
 	{
-		effect->is_changed = 1;
+		effect->is_scaled = 1;
 		effect->pitch_factor = mask->pitch;
 		value = effect->pitch_factor * 3.0f + 0.5f;
 		if (value < 0.5f)
@@ -70,7 +70,7 @@ word voice_effect_set(const s_voice_mask *mask, s_voice_effect *effect)
 	}
 	if (mask->spectrum >= 0.0f)
 	{
-		effect->is_changed = 1;
+		effect->is_scaled = 1;
 		effect->envelope_scale = mask->spectrum;
 		value = effect->envelope_scale * 0.85f + 0.65f;
 		if (value < 0.65f)
@@ -111,7 +111,7 @@ word voice_effect_copy(s_voice_effect *to, const s_voice_effect *from)
 {
 	to->is_robot = from->is_robot;
 	to->is_whisper = from->is_whisper;
-	to->is_changed = from->is_changed;
+	to->is_scaled = from->is_scaled;
 	to->envelope_scale = from->envelope_scale;
 	to->pitch_factor = from->pitch_factor;
 	to->unset_0 = from->unset_0;
@@ -140,7 +140,7 @@ word voice_effect_copy(s_voice_effect *to, const s_voice_effect *from)
 	to->unset_1 = from->unset_1; \
 	to->unset_2 = from->unset_2; \
 	to->unset_3 = from->unset_3; \
-	to->is_changed = from->is_changed; \
+	to->is_scaled = from->is_scaled; \
 	to->is_robot = from->is_robot; \
 	to->is_whisper = from->is_whisper; \
 	to->whisper_voicing = from->whisper_voicing; \

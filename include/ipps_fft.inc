@@ -202,8 +202,9 @@ passes_after_16 macro
 	radix4_pass 2048, 64, 2016, read_factors_ahead
 	endm
 
-; Does the first step on 8 elements: radix 4 on the even ones (sums in xmm1, differences in xmm0) and the odd ones (xmm4, xmm3), then radix 2 with the
-; eighth turns at `factors`. first_re .. second_im: where the two groups go; the others are instructions of the loop that are inside
+; Does the first step on 8 elements: radix 4 on the even ones (sums in xmm1, differences in xmm0) and the odd ones (xmm4, xmm3), then radix 2
+; with the eighth turns at `factors`. first_re .. second_im: where the two groups go. The last three are instructions of the loop that stand
+; in between: before the factors are read, between multiplications and sums, and after the real parts are stored
 first_8	macro factors, first_re, second_re, first_im, second_im, before, between, after_re
 	half_step_cross xmm4, xmm3, xmm5
 	half_step_cross xmm1, xmm0, xmm2
@@ -232,4 +233,34 @@ first_8	macro factors, first_re, second_re, first_im, second_im, before, between
 	movaps [first_im], xmm4
 	subps xmm0, xmm3
 	movaps [second_im], xmm0
+	endm
+
+; Copies ebx floats from esi, at a multiple of 16, to edi, at any address; ebx is a multiple of 4 and not 0.
+copy_back macro
+	local aligned, unaligned, copied
+	test edi, 7
+	jne unaligned
+	align 16
+aligned:
+	movaps xmm0, [esi]
+	movlps qword ptr [edi], xmm0
+	movhps qword ptr [edi + 8], xmm0
+	add esi, 16
+	add edi, 16
+	sub ebx, 4
+	jg aligned
+	jmp copied
+	align 16
+unaligned:
+	movlps xmm0, qword ptr [esi + 4]
+	movlps qword ptr [edi + 4], xmm0
+	mov ecx, [esi]
+	mov [edi], ecx
+	mov ecx, [esi + 12]
+	mov [edi + 12], ecx
+	add esi, 16
+	add edi, 16
+	sub ebx, 4
+	jg unaligned
+copied:
 	endm

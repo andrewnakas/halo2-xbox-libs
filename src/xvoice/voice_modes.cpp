@@ -3,6 +3,24 @@
 // talkers in a mode, then the two functions process_frame. The first functions of c_mode are for modes that cannot do what is
 // asked; the modes that can have their own.
 // @flags /O1 /Oi
+// Of functions with the same code the linker of the original kept only one, so these methods have the address of another one. They stand
+// behind the methods of c_mode:
+// @symbol ?unregister_remote@c_mode@@UAEJU_XUID@@@Z 0x3330fd
+// @symbol ?do_work@c_mode@@UAEXXZ 0x3361a4
+// @symbol ?unknown_44@c_mode@@UAEKXZ 0x333108
+// @symbol ?set_mixbin_mapping@c_mode@@UAEJU_XUID@@KPBU_DSMIXBINS@@@Z 0x333110
+// @symbol ?set_voice_mask@c_mode@@UAEJPAVc_local_talker@@PBU_XHV_VOICE_MASK@@@Z 0x333128
+// @symbol ?set_playback_priority@c_mode@@UAEJU_XUID@@KK@Z 0x333110
+// @symbol ?set_max_streams@c_mode@@UAEJK@Z 0x333118
+// @symbol ?record_mail@c_mode@@UAEJPAVc_local_talker@@KKPAE@Z 0x333120
+// @symbol ?play_mail@c_mode@@UAEJPAVc_local_talker@@KPBEH@Z 0x333120
+// @symbol ?stop_mail@c_mode@@UAEJPAVc_local_talker@@H@Z 0x333128
+// @symbol ?get_id@c_loopback_mode@@UAEKXZ 0x334308
+// @symbol ?uses_headphone@c_loopback_mode@@UAEHXZ 0x334308
+// @symbol ?reset_talker@c_loopback_mode@@UAEXPAVc_local_talker@@@Z 0x3334a2
+// @symbol ?set_voice_mask@c_loopback_mode@@UAEJPAVc_local_talker@@PBU_XHV_VOICE_MASK@@@Z 0x333d7f
+// @symbol ?get_id@c_chat_mode@@UAEKXZ 0x19b51d
+// @symbol ?uses_headphone@c_chat_mode@@UAEHXZ 0x334308
 #include "xhv_lib.h"
 using namespace XHVNamespace;
 
@@ -70,6 +88,24 @@ BOOL c_mode::uses_headphone()
 {
 	return g_voice_engine->params.headphone;
 }
+
+// These fail with E_FAIL or do nothing, like the functions above whose code they share: a mode that can do what is asked has a function of its own.
+HRESULT c_mode::unregister_remote(_XUID) { return E_FAIL; }
+HRESULT c_mode::set_mixbin_mapping(_XUID, DWORD, const _DSMIXBINS *) { return E_FAIL; }
+HRESULT c_mode::set_playback_priority(_XUID, DWORD, DWORD) { return E_FAIL; }
+HRESULT c_mode::set_max_streams(DWORD) { return E_FAIL; }
+HRESULT c_mode::set_voice_mask(c_local_talker *, const _XHV_VOICE_MASK *) { return E_FAIL; }
+HRESULT c_mode::record_mail(c_local_talker *, DWORD, DWORD, byte *) { return E_FAIL; }
+HRESULT c_mode::play_mail(c_local_talker *, DWORD, const byte *, BOOL) { return E_FAIL; }
+HRESULT c_mode::stop_mail(c_local_talker *, BOOL) { return E_FAIL; }
+void c_mode::do_work() {}
+DWORD c_mode::unknown_44() { return 0; }
+
+// The numbers of two modes, and that the engine feeds the headphones in them.
+DWORD c_loopback_mode::get_id() { return k_mode_loopback; }
+DWORD c_chat_mode::get_id() { return k_mode_chat; }
+BOOL c_loopback_mode::uses_headphone() { return 1; }
+BOOL c_chat_mode::uses_headphone() { return 1; }
 
 // Returns the place of a local talker in the list of a mode, or talker_count if it is not there.
 static __forceinline DWORD find_talker(const c_mode *mode, const c_local_talker *talker)
@@ -204,48 +240,14 @@ HRESULT c_loopback_mode::check_enabled()
 // @retail 0x333330
 HRESULT c_loopback_mode::open_sound()
 {
-	HRESULT result = 0;
-	_DSMIXBINS mixbins = {0};
-	s_mixbin_volume entries[k_port_count];
-
-	sound_create_device(0, &device, 0);
-	if (device == 0)
-		result = E_OUTOFMEMORY;
-	else
-	{
-		if (!get_headphone_mixbins(entries))
-			return E_FAIL;
-		mixbins.count = 1;
-		remotes = new c_remote_talker[k_port_count];
-		if (remotes == 0)
-			result = E_OUTOFMEMORY;
-		else
-			for (DWORD i = 0; i < k_port_count && SUCCEEDED(result); i++)
-			{
-				mixbins.entries = &entries[i];
-				result = remotes[i].prepare_loopback(&mixbins);
-			}
-	}
-	return result;
+	OPEN_SOUND_OF_PORTS(prepare_loopback)
 }
 
 // Frees the list, the sound device and the remote talkers.
 // @retail 0x333456
 void c_loopback_mode::shut_down()
 {
-	c_mode::shut_down();
-	if (device)
-	{
-		sound_device_release(device);
-		device = 0;
-	}
-	if (remotes)
-	{
-		for (DWORD i = 0; i < k_port_count; i++)
-			remotes[i].shut_down_chat();
-		delete[] remotes;
-		remotes = 0;
-	}
+	SHUT_DOWN_SOUND_OF_PORTS(shut_down_chat)
 }
 
 // Resets the port's remote talker. As in the original that does not end a mail: only the first two of the three frames that were decoded
@@ -254,6 +256,17 @@ void c_loopback_mode::shut_down()
 void c_mail_mode::reset_talker(c_local_talker *talker)
 {
 	remotes[talker->port].reset();
+}
+
+// The loopback mode does here what the mail mode does, and with a voice mask what the chat mode does.
+void c_loopback_mode::reset_talker(c_local_talker *talker)
+{
+	remotes[talker->port].reset();
+}
+
+HRESULT c_loopback_mode::set_voice_mask(c_local_talker *talker, const _XHV_VOICE_MASK *mask)
+{
+	return talker->set_voice_mask(mask);
 }
 
 // Opens the mode with its sound. An error of a step is returned after everything was freed; if it comes from the sound,

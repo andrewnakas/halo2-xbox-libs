@@ -100,7 +100,6 @@ static void harmonics_split_phases(s_harmonic_phases *state, float *phases, int 
 		number = count;
 	else
 		number = k_split_harmonics;
-	used = 0;
 	f = spacing;
 	for (i = 0; i < number; i++)
 	{
@@ -141,10 +140,12 @@ static void harmonics_split_phases(s_harmonic_phases *state, float *phases, int 
 	*offset = common;
 }
 
-// Finds the phase of the fundamental at the end of this block, so that it goes on without a jump: it grows by the mean of old
-// and new frequency for `steps` samples. `spacing`, the distance of the harmonics in steps of a spectrum with 512 values, is that
-// frequency. `offset_out` gets what all harmonics have in common, the same as before. With `keep_phase` 0 both come from
-// `phases`, the phases of the first harmonics, which are changed by that, see harmonics_split_phases; `restart` counts only then.
+// Finds the phase of the fundamental at the end of this block (`phase_out`), and the part that all harmonics have in common
+// (`offset_out`). The decoder passes 1 for `keep_phase`: the voice goes on without a jump, because the phase grows by the mean of old and
+// new frequency for `steps` samples, and the common part stays. `spacing`, the distance of the harmonics in steps of a spectrum with 512
+// values, is the new frequency.
+// With `keep_phase` 0 both come from `phases`, the phases of the first harmonics, which keep only what is left, see
+// harmonics_split_phases; `restart` counts only then.
 // @retail 0x34b2c0
 void harmonics_make_phases(s_harmonic_phases *state, float *phases, float spacing, const float *levels, const float *offsets, int count,
 	float *phase_out, float *offset_out, int keep_phase, int steps, int restart)

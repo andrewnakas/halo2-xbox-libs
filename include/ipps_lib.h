@@ -10,8 +10,9 @@
 typedef struct s_fft_spec s_fft_spec;   // see fft_real.asm
 
 // All return 0, or a number below 0 for a wrong argument or without memory; a count below 1 is a wrong argument. A transform takes n = 2^order
-// real numbers, order 0 to 30. `out` of the forward one gets n / 2 + 1 complex numbers, so it needs room for n + 2 floats (for order 0 one
-// number, 2 floats); these are `in` of the inverse one. `in` and `out` may be the same. `work` is ippsFFTGetBufSize_R_32f bytes long, or 0:
+// real numbers, order 0 to 30. `out` of the forward one gets n / 2 + 1 complex numbers, real part first, so it needs room for n + 2 floats
+// (for order 0 one number, 2 floats); these are `in` of the inverse one, which does not look at the imaginary parts of the first and the
+// last. `in` and `out` may be the same. `work` is ippsFFTGetBufSize_R_32f bytes long, or 0:
 // then the transform allocates it itself.
 int __stdcall ippsFFTInitAlloc_R_32f(s_fft_spec **spec, int order, int flag, int hint);
 int __stdcall ippsFFTGetBufSize_R_32f(const s_fft_spec *spec, int *size);

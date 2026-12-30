@@ -46,11 +46,12 @@ void epoch_follow(short epoch, const word *pitches, short *out, int after_voiced
 	GO_BACK_AFTER_VOICED
 }
 
-// Does the same as epoch_follow for a new pulse. After a frame without pitch it goes back too, a pitch at a time, but only while `signal`, which
-// holds energies, has a clear pulse in the `window` samples around that place: one above 13 percent of the highest value of the frame and above
-// 1.5 times its average. `out` gets the place itself, not that of the pulse near it.
+// Goes from a new pulse back to the first one of the frame, which it gives in `out`. After a frame with pitch it does the same as
+// epoch_follow. After one without it goes back too, a pitch at a time, but only while the energies have a clear pulse in the `window` samples
+// around that place: one above 13 percent of the highest value of the frame and above 1.5 times its average. `out` gets the place itself, not
+// that of the pulse near it.
 // @retail 0x34ee7d
-void epoch_restart(const float *signal, short window, short epoch, const word *pitches, short *out, int after_voiced, short previous, word count)
+void epoch_restart(const float *energies, short window, short epoch, const word *pitches, short *out, int after_voiced, short previous, word count)
 {
 	short half = count >> 1;
 	short half_index = HALF_OF(epoch);
@@ -63,15 +64,15 @@ void epoch_restart(const float *signal, short window, short epoch, const word *p
 	GO_BACK_AFTER_VOICED
 	else if (pitches[0] * 0.3f + last <= 0.0f)
 	{
-		average = float_sum(signal, count) / count;
-		most = float_max_allow_empty(signal, count, &index);
+		average = float_sum(energies, count) / count;
+		most = float_max_allow_empty(energies, count, &index);
 		position = *out;
 		position -= pitches[HALF_OF(position)];
 		while (position >= window / 2)
 		{
 			if (!(position >= pitches[0] * 0.1f))
 				break;
-			value = float_max_allow_empty(&signal[position - window / 2], window, &index);
+			value = float_max_allow_empty(&energies[position - window / 2], window, &index);
 			if (!(value > MAX(most * 0.13f, average * 1.5f)))
 				break;
 			*out = position;
@@ -80,13 +81,13 @@ void epoch_restart(const float *signal, short window, short epoch, const word *p
 	}
 }
 
-// Finds a new pulse in a frame: its place (`position`) and how much it counts (`value`). `signal` holds energies, `first` is the first place
-// with one, which may be before the frame. Each place counts with the mean of its energy and that a pitch later, or with its own energy alone
+// Finds a new pulse in a frame: its place (`position`) and how much it counts (`value`). `first` is the first place of `energies` that has
+// one, which may be before the frame. Each place counts with the mean of its energy and that a pitch later, or with its own energy alone
 // if the later place is not below count + first. As in the original count + first is too low a limit if `first` is negative, as it is after a
 // frame with pitch: places late in the frame then count with their own energy alone, though the place a pitch later is still inside the
 // frame. The highest place wins, unless there is a peak that belongs to the same train and is high enough; then the first such peak is taken.
 // @retail 0x34f113
-void epoch_find_new(const float *signal, short first, const word *pitches, short *position, float *value, short last, short window, word count)
+void epoch_find_new(const float *energies, short first, const word *pitches, short *position, float *value, short last, short window, word count)
 {
 	float sums_buffer[2 * k_most_frame_samples];
 	short half = count >> 1;
@@ -104,9 +105,9 @@ void epoch_find_new(const float *signal, short first, const word *pitches, short
 	{
 		period = pitches[HALF_OF(i)];
 		if (period + i < count + first)
-			sums[i] = (signal[period + i] + signal[i]) * 0.5f;
+			sums[i] = (energies[period + i] + energies[i]) * 0.5f;
 		else
-			sums[i] = signal[i];
+			sums[i] = energies[i];
 	}
 	// 2. The highest one
 	most = 0.0f;
@@ -133,7 +134,7 @@ void epoch_find_new(const float *signal, short first, const word *pitches, short
 			distance = (short)(abs(best - i) % period);
 			if (distance < 5 || distance > period - 5)
 			{
-				if (i > period * 0.7f + last && sums[i] > most * 0.3f && signal[i] > sums[i] * 0.5f)
+				if (i > period * 0.7f + last && sums[i] > most * 0.3f && energies[i] > sums[i] * 0.5f)
 				{
 					*value = sums[i];
 					*position = i;
@@ -149,7 +150,7 @@ void epoch_find_new(const float *signal, short first, const word *pitches, short
 // expected place. A place counts as the highest of itself and the samples that follow it a pitch apart, below count + first as in epoch_find_new.
 // `value` is -1 if there is no place to look at.
 // @retail 0x34f34f
-void epoch_find_next(const float *signal, short first, const word *pitches, short *position, float *value, short last, short window, word count)
+void epoch_find_next(const float *energies, short first, const word *pitches, short *position, float *value, short last, short window, word count)
 {
 	short half = count >> 1;
 	short start, end, i, place, half_index;
@@ -165,12 +166,12 @@ void epoch_find_next(const float *signal, short first, const word *pitches, shor
 	{
 		place = i;
 		half_index = HALF_OF(place);
-		most = signal[place];
+		most = energies[place];
 		while (pitches[half_index] + place < count + first)
 		{
 			place += pitches[half_index];
 			half_index = HALF_OF(place);
-			most = MAX(most, signal[place]);
+			most = MAX(most, energies[place]);
 		}
 		if (most >= *value && i >= 0)
 		{
@@ -182,7 +183,7 @@ void epoch_find_next(const float *signal, short first, const word *pitches, shor
 
 // Finds the first pulse of a frame, near the one that the last frame lets one expect or a new one (epoch_is_new), and sets the width of the
 // windows. next_epoch becomes the last pulse of this frame, counted from the start of the next one. `signal` is the residual, with the last
-// frame in front. Only from an expected pulse search_write_windows goes back to earlier windows.
+// frame in front. search_write_windows goes back to earlier windows only from an expected pulse, and only after a frame with pitch.
 // @retail 0x34f491
 void epoch_find(const float *signal, s_wmav_search *search)
 {
@@ -237,8 +238,9 @@ void epoch_find(const float *signal, s_wmav_search *search)
 	search->next_epoch -= count;
 }
 
-// Finds the first pulse of a frame, for the modes that place windows by it. A frame without pitch only sets next_epoch to k_no_epoch; the next
-// one with pitch then prefers a new pulse, however weak it is, if that is more than 4 samples from the expected one.
+// Finds the first pulse of a frame, for the modes that place windows by it. A frame without pitch only sets next_epoch to k_no_epoch. In the
+// next one with pitch nothing lets one expect a pulse: epoch_find_next looks for it at the start of the frame, half a window from there on,
+// and a new pulse, however weak it is, is preferred if it is more than 4 samples from that one.
 // @retail 0x34f706
 void search_find_epoch(s_wmav_search *search)
 {

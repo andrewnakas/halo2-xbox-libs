@@ -7,10 +7,10 @@ using namespace XHVNamespace;
 
 #define k_mail_packet_buffer_size 187  // of c_remote_talker::packet in the mail mode, bytes; only the first 10 are ever used
 
-// Forgets who it was and what it was to play; the object can then be used for another talker. As in the original `mixbin_volumes`
-// keeps its mix bins and volumes: as soon as the title sets a priority or a mix bin of the next talker who gets this object, that
-// talker is heard at all ports where the last one was, although `priorities` says that nobody hears the new one there. The game
-// sets those of all ports one after the other, so there it does not last.
+// Forgets who it was and what it was to play; the object can then be used for another talker. Only the chat and loopback modes call this:
+// a mail would play on. As in the original `mixbin_volumes` keeps its mix bins and volumes: as soon as the title sets a priority or a mix
+// bin of the next talker who gets this object, that talker is heard at all ports where the last one was, although `priorities` says that
+// nobody hears the new one there. The game sets those of all ports one after the other, so there it does not last.
 // @retail 0x3356e8
 void c_remote_talker::reset()
 {
@@ -32,7 +32,7 @@ void c_remote_talker::close_stream()
 {
 	if (stream)
 	{
-		sound_stream_flush_at(stream, 0, k_flush_later);
+		IDirectSoundStream_FlushEx(stream, 0, k_flush_later);
 		DWORD status = 0;
 		wait_until_stopped(&status);
 		stream->release();
@@ -42,6 +42,15 @@ void c_remote_talker::close_stream()
 	stream_buffer = 0;
 	voice_engine_free(mixbin_volumes, k_tag_buffers);
 	mixbin_volumes = 0;
+}
+
+// Frees the packet that is decoded and the samples it becomes.
+__forceinline void c_remote_talker::free_packet_and_samples()
+{
+	voice_engine_free(packet, k_tag_buffers);
+	packet = 0;
+	voice_engine_free(samples, k_tag_buffers);
+	samples = 0;
 }
 
 // Frees what the chat mode or the loopback mode needed.
@@ -59,10 +68,7 @@ void c_remote_talker::shut_down_chat()
 		delete queue;
 		queue = 0;
 	}
-	voice_engine_free(packet, k_tag_buffers);
-	packet = 0;
-	voice_engine_free(samples, k_tag_buffers);
-	samples = 0;
+	free_packet_and_samples();
 }
 
 // Puts chat packets of 10 bytes into the queue; what is left of `size` is ignored. Returns what the queue says to the last
@@ -167,7 +173,8 @@ DWORD c_remote_talker::get_first_priority()
 // the talker silent there, and the first other number after that brings back the full volume. Returns the error of the sound
 // library, or E_FAIL for a wrong port. As in the original the interrupt level stays raised after a wrong port here or a wrong
 // number of mix bins in set_mixbin_mapping: from then on no other thread and no deferred call runs until something lowers it. The
-// game gives no wrong ports or numbers. Whether the port is one of the five is not tested fully here.
+// game gives no wrong ports or numbers. The test compares the port with the number of mix bins, which is above five if the speakers have
+// several, and not with the five places of `priorities`.
 // @retail 0x3359ea
 HRESULT c_remote_talker::set_playback_priority(DWORD port, DWORD priority)
 {
@@ -201,7 +208,7 @@ HRESULT c_remote_talker::set_playback_priority(DWORD port, DWORD priority)
 		}
 	}
 	c_media_object *output = stream;
-	result = sound_stream_set_mixbins(output, &mixbins);
+	result = IDirectSoundStream_SetMixBins(output, &mixbins);
 	priorities[port] = priority;
 	KfLowerIrql(irql);
 done:
@@ -242,7 +249,7 @@ HRESULT c_remote_talker::set_mixbin_mapping(DWORD port, const _DSMIXBINS *in)
 		mixbins.count = in->count + k_speakers;
 	}
 	c_media_object *output = stream;
-	result = sound_stream_set_mixbins(output, &mixbins);
+	result = IDirectSoundStream_SetMixBins(output, &mixbins);
 	KfLowerIrql(irql);
 done:
 	return result;
@@ -266,21 +273,21 @@ void c_remote_talker::mute_port(DWORD port)
 	}
 	bins.count = k_port_count;
 	bins.entries = silent;
-	sound_stream_set_mixbin_volumes(stream, &bins);
+	IDirectSoundStream_SetMixBinVolumes(stream, &bins);
 	KfLowerIrql(irql);
 }
 
-// Gives all headphones their volume from `mixbin_volumes` back. These are not only the one of `port`, but also those that
-// mute_port has made silent for others, see there.
+// Gives all headphones their volume from `mixbin_volumes` back. The port is not looked at: that is why the silence of mute_port ends for
+// others, too, see there.
 // @retail 0x335b9e
-void c_remote_talker::unmute_port(DWORD port)
+void c_remote_talker::unmute_port(DWORD)
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	_DSMIXBINS bins;
 
 	bins.count = k_port_count;
 	bins.entries = mixbin_volumes;
-	sound_stream_set_mixbin_volumes(stream, &bins);
+	IDirectSoundStream_SetMixBinVolumes(stream, &bins);
 	KfLowerIrql(irql);
 }
 
@@ -290,8 +297,8 @@ void c_remote_talker::start_stream()
 {
 	DWORD status = 0;
 	wait_until_stopped(&status);
-	sound_run_events();
-	sound_stream_set_headroom(stream, 0);
+	DirectSoundDoWork();
+	IDirectSoundStream_SetHeadroom(stream, 0);
 
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	memset(stream_buffer, 0, k_stream_packet_count * k_stream_packet_size);
@@ -334,7 +341,7 @@ HRESULT c_remote_talker::play_mail(DWORD size, const byte *data, BOOL speakers)
 		else
 			used = &mixbins;
 		c_media_object *output = stream;
-		result = sound_stream_set_mixbins(output, used);
+		result = IDirectSoundStream_SetMixBins(output, used);
 		mail_part = 0;
 		KfLowerIrql(irql);
 		if (SUCCEEDED(result))
@@ -452,7 +459,7 @@ HRESULT c_remote_talker::open_stream(_DSMIXBINS *in, DWORD max_mixbins, DWORD fr
 	description.callback = frame_count > k_decoded_frames ? mail_callback : chat_callback;
 	result = sound_create_stream(&description, &stream);
 	if (SUCCEEDED(result))
-		sound_stream_set_headroom(stream, 0);
+		IDirectSoundStream_SetHeadroom(stream, 0);
 done:
 	return result;
 }
@@ -521,10 +528,7 @@ void c_remote_talker::shut_down_mail()
 		delete mail_decoder;
 		mail_decoder = 0;
 	}
-	voice_engine_free(packet, k_tag_buffers);
-	packet = 0;
-	voice_engine_free(samples, k_tag_buffers);
-	samples = 0;
+	free_packet_and_samples();
 }
 
 // Makes what the loopback mode needs and starts the stream. The queue begins with a delay of 40 ms and may choose up to 80.

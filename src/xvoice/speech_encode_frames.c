@@ -13,27 +13,12 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	short history, short min_lag, short max_lag, word shape, int take_tilt_out, byte high_pass, void *forward, void *inverse, short *overlap_left,
 	int enabled, float unused);
 
-// `mode` becomes the mode of the post filter that belongs to a code book, k_post_filter_...
-#define POST_FILTER_MODE(mode, book) \
-	switch (book) \
-	{ \
-	case k_code_silence: \
-		mode = k_post_filter_silence; \
-		break; \
-	case k_code_noise: \
-		mode = k_post_filter_noise; \
-		break; \
-	default: \
-		mode = k_post_filter_pitch; \
-		break; \
-	}
-
 // Writes the first `count` of the indices, which must have `expected` bits together.
 #define PUT_LSF(count, expected) \
 	bits = 0; \
 	for (i = 0; i < count; i++) \
 	{ \
-		packet_put_numbers(encoder->coded, &encoder->lsf_indices[i], 0, (1 << encoder->lsf_widths[i]) - 1, 1); \
+		packet_put_numbers(&encoder->coded, &encoder->lsf_indices[i], 0, (1 << encoder->lsf_widths[i]) - 1, 1); \
 		bits += encoder->lsf_widths[i]; \
 	} \
 	if (bits != expected) \
@@ -65,10 +50,8 @@ HRESULT encoder_write_lsf(s_wmav_encoder *encoder)
 // Without `wants_output`, or for an order that is not 2 to 16, it does nothing. Errors of the post filter are not passed on.
 // @retail 0x341f63
 void encoder_synthesize_frame(int wants_output, s_wmav_memory *memory, void *forward_fft, void *inverse_fft, s_wmav_search *search,
-	word *post_filter_overlap_left,
-	int post_filter_by_part, short post_filter_steps, short post_filter_step_samples, float post_filter_step_share, word post_filter_shape,
-			int post_filter_enabled, int post_filter_tilt, byte post_filter_high_pass,
-	float unused)
+	short *post_filter_overlap_left, int post_filter_by_part, short post_filter_steps, short post_filter_step_samples,
+	float post_filter_step_share, word post_filter_shape, int post_filter_enabled, int post_filter_tilt, byte post_filter_high_pass, float unused)
 {
 	float filtered[k_most_order + k_most_frame_samples];   // speech in front of the post filter; the synthesis filter puts its history in front
 	float filter[k_most_order];
@@ -97,10 +80,9 @@ void encoder_synthesize_frame(int wants_output, s_wmav_memory *memory, void *for
 				synthesis_filter(place, source, search->quantized_filters[i], search->output_history, count, search->order, 1, 1);
 				if (place + count <= filtered + k_most_order + k_most_frame_samples)
 					post_filter_block(place, out, search->quantized_filters[i], memory->post_filter, search->part_pitches_from_1[i + 1], count,
-							search->post_filter_modes[i], search->order,
-						(word)search->history_samples, (word)search->min_lag, (word)search->max_lag, post_filter_shape, post_filter_tilt,
-							post_filter_high_pass, forward_fft,
-						inverse_fft, post_filter_overlap_left, post_filter_enabled, unused);
+						search->post_filter_modes[i], search->order, (word)search->history_samples, (word)search->min_lag,
+						(word)search->max_lag, post_filter_shape, post_filter_tilt, post_filter_high_pass, forward_fft, inverse_fft,
+						post_filter_overlap_left, post_filter_enabled, unused);
 				source += count;
 				out += count;
 				place += count;
@@ -140,10 +122,8 @@ void encoder_synthesize_frame(int wants_output, s_wmav_memory *memory, void *for
 			lsf_interpolate(lsf, search->last_quantized_lsf, search->quantized_lsf, (i + 1) * post_filter_step_share, search->order);
 			lsf_to_lpc(lsf, filter, search->order);
 			post_filter_block(source, place, filter, memory->post_filter, search->part_pitch, post_filter_step_samples, mode, search->order,
-					(word)search->history_samples,
-				(word)search->min_lag, (word)search->max_lag, post_filter_shape, post_filter_tilt, post_filter_high_pass, forward_fft, inverse_fft,
-						post_filter_overlap_left, post_filter_enabled,
-				unused);
+				(word)search->history_samples, (word)search->min_lag, (word)search->max_lag, post_filter_shape, post_filter_tilt,
+				post_filter_high_pass, forward_fft, inverse_fft, post_filter_overlap_left, post_filter_enabled, unused);
 			place += post_filter_step_samples;
 			source += post_filter_step_samples;
 		}
@@ -200,17 +180,16 @@ HRESULT encoder_prime_post_filter(s_wmav_encoder *encoder, const s_wmav_search *
 		lag = search->part_pitch;
 		for (i = 0; i < history; i += k_prime_block)
 			post_filter_block(in + i, filtered, encoder->quantized_filters[0], encoder->memory[0].post_filter, lag, k_prime_block, mode, order,
-				(word)encoder->history_samples,
-				(word)encoder->min_lag, (word)encoder->max_lag, encoder->post_filter_shape, encoder->post_filter_tilt, encoder->post_filter_high_pass,
-				encoder->forward_fft, encoder->inverse_fft, &encoder->post_filter_overlap_left, encoder->post_filter_enabled, encoder->post_filter_unused);
+				(word)encoder->history_samples, (word)encoder->min_lag, (word)encoder->max_lag, encoder->post_filter_shape, encoder->post_filter_tilt,
+				encoder->post_filter_high_pass, encoder->forward_fft, encoder->inverse_fft, &encoder->post_filter_overlap_left,
+				encoder->post_filter_enabled, encoder->post_filter_unused);
 		memset(high_pass_state, 0, k_post_filter_high_pass_size * sizeof(float));
 	}
 	return k_wmav_ok;
 }
 
 // Prepares the histories of the speech coder for speech after music, from the samples in front of it. Returns k_wmav_fail for an
-// order that is not 2 to 16; else the result of prediction_filter, which is 0 (there is no return statement, the value is just
-// left in its register).
+// order that is not 2 to 16; else the result of prediction_filter, which is 0.
 // @retail 0x3415c4
 HRESULT encoder_prime_speech(s_wmav_encoder *encoder)
 {
@@ -248,13 +227,13 @@ HRESULT encoder_prime_speech(s_wmav_encoder *encoder)
 	old_excitation = memory->excitation;
 	for (i = 1; i <= order; i++)
 		history[i - 1] = out[-i];
-	prediction_filter(old_excitation, out, encoder->quantized_filters[0], history, (word)encoder->history_samples, order);
+	return prediction_filter(old_excitation, out, encoder->quantized_filters[0], history, (word)encoder->history_samples, order);
 }
 
-// Codes a superframe of speech: tries the modes that encoder_list_modes gives for each frame, and writes the bits of the best
-// one. The bits are in encoder->coded, their count in coded_bits. Returns k_wmav_fail if the line spectral frequencies do
-// not have the expected bits; else the first error of the search. The two steps for speech after music never run in this
-// build, since speech_started is always 1.
+// Codes a superframe of speech: tries some modes for each frame, those of rate_control_choose_modes or encoder_list_modes, and writes the
+// bits of the one that encoder_pick_mode takes. The bits are in encoder->coded, their count in coded_bits. Returns k_wmav_fail if the line
+// spectral frequencies do not have the expected bits; else the first error of the search. The two steps for speech after music never run
+// in this build, since speech_started is always 1.
 // @retail 0x34193a
 HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe)
 {
@@ -265,7 +244,7 @@ HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe)
 	s_wmav_mode_choice *choice;
 	int more;
 	word frames;
-	short frame, choice_index;
+	short frame, choice_index, later;
 	word winner;
 	HRESULT result;
 
@@ -276,7 +255,7 @@ HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe)
 	else
 		searches[0] = searches[1] = searches[2] = frame_search;
 	encoder->coded_bits = 0;
-	packet_clear(encoder->coded);
+	packet_clear(&encoder->coded);
 	if (encoder_write_lsf(encoder))
 		return k_wmav_fail;
 	frames = encoder->superframe_frames;
@@ -306,12 +285,12 @@ HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe)
 			more = encoder_try_next_mode(encoder, choice_index, searches, choice);
 			choice_index++;
 		} while (more == 1);
-		// 2. The best one; the frames after it may take as many bits less as it costs
+		// 2. Take one; the frames after it may take as many bits less as it costs
 		winner = encoder_pick_mode(encoder, searches, choice);
 		search = searches[winner];
 		if (frame < frames - 1)
-			for (choice_index = frame + 1; choice_index < frames; choice_index++)
-				encoder->frame_bit_limits[choice_index] -= encoder->mode_bits[encoder->mode_choices[frame].modes[winner]].bits;
+			for (later = frame + 1; later < frames; later++)
+				encoder->frame_bit_limits[later] -= encoder->mode_bits[encoder->mode_choices[frame].modes[winner]].bits;
 		if (primed == 0)
 			encoder_prime_post_filter(encoder, search);
 		// Class and pitch for the next frame
@@ -323,22 +302,22 @@ HRESULT encoder_encode_speech(s_wmav_encoder *encoder, int superframe)
 			encoder->last_frame_pitch = search->part_pitches_from_1[search->parts];
 		else
 			encoder->last_frame_pitch = search->pitch;
-		encoder_synthesize_frame(encoder->wants_output, encoder->memory, encoder->forward_fft, encoder->inverse_fft, search, &encoder->post_filter_overlap_left,
-			encoder->post_filter_by_part, encoder->post_filter_steps, encoder->post_filter_step_samples, encoder->post_filter_step_share,
-					encoder->post_filter_shape, encoder->post_filter_enabled,
-			encoder->post_filter_tilt, encoder->post_filter_high_pass, encoder->post_filter_unused);
+		encoder_synthesize_frame(encoder->wants_output, encoder->memory, encoder->forward_fft, encoder->inverse_fft, search,
+			&encoder->post_filter_overlap_left, encoder->post_filter_by_part, encoder->post_filter_steps, encoder->post_filter_step_samples,
+			encoder->post_filter_step_share, encoder->post_filter_shape, encoder->post_filter_enabled, encoder->post_filter_tilt,
+			encoder->post_filter_high_pass, encoder->post_filter_unused);
 		noise_next_seed(&search->seed);
 		// 3. Its bits, and what the next frame needs of its state
-		packet_join(encoder->coded, search->packet, encoder->coded);
+		packet_join(&encoder->coded, &search->packet, &encoder->coded);
 		if (frame != frames - 1)
 			search_hand_on(search, frame_search);
 	}
 	if (encoder->speech_started == 0)
 		encoder_blend_music_into_speech(encoder, superframe);
 	// A bit with 0: no padding after the superframe
-	bits_put(encoder->coded, encoder->coded_written, 0, encoder->end_bit_width);
-	encoder->coded_written += encoder->end_bit_width;
-	encoder->coded_bits = encoder->coded_written - encoder->coded_read;
+	bits_put(encoder->coded.data, encoder->coded.bits, 0, encoder->end_bit_width);
+	encoder->coded.bits += encoder->end_bit_width;
+	encoder->coded_bits = encoder->coded.bits - encoder->coded.read;
 	search_save_memory(search, encoder->memory);
 	encoder->speech_started = 1;
 	return k_wmav_ok;

@@ -68,7 +68,7 @@ void window_cosine(float *samples, int count, float a, float b)
 		*samples *= a + b;
 }
 
-// Multiplies samples by a Hamming window whose sum is about 1.
+// Multiplies samples, at least four, by a Hamming window whose sum is about 1.
 // @retail 0x349b90
 void window_hamming(float *samples, int count)
 {

@@ -2,6 +2,16 @@
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
+// Goes on to the next byte of the ring, behind the last one to the first.
+#define NEXT_BYTE \
+	at++; \
+	(*position)++; \
+	if (*position >= size) \
+	{ \
+		*position = 0; \
+		at = buffer->data; \
+	}
+
 // Writes a value of `count` bits, at most 8, to a ring; the lowest bit first. The value must not have other bits: they are
 // not cut off. The first value in a byte sets the rest of that byte to 0.
 // @retail 0x347990
@@ -20,13 +30,7 @@ void code_bits_write(s_bit_ring *buffer, int value, int count)
 	*bit += count;
 	if (*bit > 8)
 	{
-		at++;
-		(*position)++;
-		if (*position >= size)
-		{
-			*position = 0;
-			at = buffer->data;
-		}
+		NEXT_BYTE
 		*at = (byte)((short)value >> (count - *bit + 8));
 		*bit -= 8;
 	}
@@ -57,13 +61,7 @@ void code_bits_read(s_bit_ring *buffer, byte *value, int count)
 		int left = 8 - *bit;
 
 		*value = *at >> *bit;
-		at++;
-		(*position)++;
-		if (*position >= size)
-		{
-			*position = 0;
-			at = buffer->data;
-		}
+		NEXT_BYTE
 		*value |= ((mask >> left) & *at) << left;
 		total -= 8;
 	}

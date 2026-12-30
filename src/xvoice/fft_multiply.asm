@@ -11,6 +11,17 @@
 	.model flat
 	option scoped
 
+; Loads four complex numbers from index ecx of a vector on: their real parts to re, their imaginary parts to im. t is lost.
+load_complex_4 macro vector, re, im, t
+	movlps re, qword ptr [vector + ecx*8]
+	movhps re, qword ptr [vector + ecx*8 + 8]
+	movaps im, re
+	movlps t, qword ptr [vector + ecx*8 + 16]
+	movhps t, qword ptr [vector + ecx*8 + 24]
+	shufps re, t, 88h
+	shufps im, t, 0ddh
+	endm
+
 ; Multiplies four complex numbers of a (edx) and b (ebx), from index ecx on, and writes them to the same places at eax. In memory each
 ; number has its real part first; for the multiplication the real parts are separate from the imaginary parts.
 ; ahead: how many bytes ahead a cache line is fetched, 0 for none; store_4: how the result is written.
@@ -19,21 +30,9 @@ multiply_4 macro ahead, store_4
 	prefetcht0 byte ptr [ebx + ecx*8 - ahead]
 	prefetcht0 byte ptr [edx + ecx*8 - ahead]
 	endif
-	movlps xmm0, qword ptr [ebx + ecx*8]
-	movhps xmm0, qword ptr [ebx + ecx*8 + 8]
-	movaps xmm1, xmm0
-	movlps xmm2, qword ptr [ebx + ecx*8 + 16]
-	movhps xmm2, qword ptr [ebx + ecx*8 + 24]
-	shufps xmm0, xmm2, 88h
-	shufps xmm1, xmm2, 0ddh
+	load_complex_4 ebx, xmm0, xmm1, xmm2
 	movaps xmm2, xmm0
-	movlps xmm3, qword ptr [edx + ecx*8]
-	movhps xmm3, qword ptr [edx + ecx*8 + 8]
-	movaps xmm4, xmm3
-	movlps xmm5, qword ptr [edx + ecx*8 + 16]
-	movhps xmm5, qword ptr [edx + ecx*8 + 24]
-	shufps xmm3, xmm5, 88h
-	shufps xmm4, xmm5, 0ddh
+	load_complex_4 edx, xmm3, xmm4, xmm5
 	mulps xmm0, xmm3
 	mulps xmm3, xmm1
 	mulps xmm1, xmm4

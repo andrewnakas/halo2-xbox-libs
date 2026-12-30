@@ -12,8 +12,10 @@ void *memcpy(void *, const void *, unsigned int);
 extern const float g_high_pass_zeros_22k[][5], g_high_pass_poles_22k[5], g_high_pass_zeros_16k[][5], g_high_pass_poles_16k[5],
 	g_high_pass_zeros_11k[][5], g_high_pass_poles_11k[5], g_high_pass_zeros_8k[][5], g_high_pass_poles_8k[5];
 
-// Runs a lattice filter over 16-bit samples and gives floats. `poles` has `order` coefficients, `zeros` one more; `state` (order + 1 values)
-// goes on from call to call. 1e-6 is added to each sample, so that the values never get so small that the processor becomes slow.
+// Runs 16-bit samples through a lattice filter, a chain of `order` stages, and gives floats. Each stage mixes what comes in with the value
+// that it has kept from the sample before, by its coefficient in `poles`; the output is the sum of what the stages keep now, each times its
+// coefficient in `zeros`, which has one more. `state` (order + 1 values) goes on from call to call. 1e-6 is added to each sample, so that
+// the values never get so small that the processor becomes slow.
 // @retail 0x341eae
 void lattice_filter(const short *in, float *out, float *state, const float *poles, const float *zeros, int count, int order)
 {
@@ -444,9 +446,8 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 		add edi, 4
 		dec ecx
 		jne save_one
+	done:
 	}
-done:
-	;
 }
 
 // The last pass of prediction_filter's code for SSE, the same for both orders: adds the products with filter[4] down to filter[0], four samples a

@@ -323,31 +323,7 @@ finish:
 	mov ebx, eax
 	mov esi, work
 	mov edi, vector
-	test edi, 7
-	jne loop_unaligned
-	align 16
-loop_aligned_8:
-	movaps xmm0, [esi]
-	movlps qword ptr [edi], xmm0
-	movhps qword ptr [edi + 8], xmm0
-	add esi, 16
-	add edi, 16
-	sub ebx, 4
-	jg loop_aligned_8
-	jmp copied
-	align 16
-loop_unaligned:
-	movlps xmm0, qword ptr [esi + 4]
-	movlps qword ptr [edi + 4], xmm0
-	mov ecx, [esi]
-	mov [edi], ecx
-	mov ecx, [esi + 12]
-	mov [edi + 12], ecx
-	add esi, 16
-	add edi, 16
-	sub ebx, 4
-	jg loop_unaligned
-copied:
+	copy_back
 	jmp done
 pairs:
 	mov ebx, count

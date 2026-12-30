@@ -11,7 +11,8 @@ extern "C" int __stdcall chat_codec_make_voice_effect(s_voice_effect_block *effe
 }
 
 // Opens a chat encoder. Returns 0 on success, k_chat_codec_error_pointer if `codec` is null, or
-// k_chat_codec_error_memory if allocation fails or the codec cannot run on this processor. See chat_encoder_create.
+// k_chat_codec_error_memory if there is no memory or the codec cannot run on this processor. Three of the allocations are not
+// checked, see encoder_state_create.
 // @retail 0x337570
 int __stdcall chat_encoder_open(s_chat_codec **codec, DWORD mode)
 {

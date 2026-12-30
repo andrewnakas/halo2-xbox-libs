@@ -12,6 +12,7 @@ int abs(int);
 #pragma intrinsic(fabs, sqrt, abs)
 
 #define SCALED(value, factor) ((short)((float)(((value) * (factor)))))
+#undef MAX                                                // the one of the header asks the other way round, and the bytes differ then
 #define MAX(a, b) ((a) < (b) ? (b) : (a))
 
 #define k_most_moved 167                                  // samples; search_warp_residual has pieces of 90 at most
@@ -82,8 +83,8 @@ void warp_update_shift(word type, float correlation, float *pitch, float *shift,
 }
 
 // Clears the flag has_pulse if no pulse stands out: compares the highest energy in the piece, without two places at each end, with a level times
-// the length of the piece. The level starts at 1.3 times energy[2] and follows the squares of the samples from the sixth on, but not of the
-// loud ones.
+// the length of the piece. The level starts at 1.3 times energy[2] and 0.005 more, and follows the squares of the samples from the sixth on,
+// but not of the loud ones.
 // @retail 0x34ba06
 void warp_check_pulse(short *has_pulse, const float *residual, short count, const float *energy, const s_shift_limits *limits)
 {
@@ -119,7 +120,6 @@ void warp_interpolate(float *out, const float *in, float lag)
 	double rounding_bias = (lag > 0.0f ? 1.0 : -1.0) * 4.0;   // half a sample, counted in eighths
 	short whole = (short)(rounding_bias + lag * 8.0f);
 	short eighths;
-	const float *filter;
 	short i;
 
 	whole = whole / 8;
@@ -149,8 +149,9 @@ void warp_make_target(float *out, const float *lags, const s_shift_limits *limit
 	float_max(&energy[search_start], (short)(search_end - search_start), &pulse); \
 	pulse += search_start + shift;
 
-// Finds the next pulse after `start`, the piece around it that is moved (`first` to `last`, the end excluded), and how many
-// samples its shift may change to either side (`left`, `right`; only set with a pulse).
+// Finds the next piece that is moved, from `start` to a little behind the next pulse (`first` to `last`, the end excluded). `has_pulse`
+// becomes 1 if a pulse lies in it that stands out; then `left` and `right` get how many samples its shift may change to either side. Without
+// a pulse has_pulse is 0, and `left` and `right` stay as they were.
 // @retail 0x34bbb4
 void warp_find_piece(short *first, short *last, short *left, short *right, short shift, float pitch, float correlation, const float *residual,
 	const float *energy, short *has_pulse, short start, short part, const s_shift_limits *limits)
@@ -222,10 +223,10 @@ void warp_find_piece(short *first, short *last, short *left, short *right, short
 }
 
 // Moves one piece of the residual to where it fits the target best and stretches it on the way: the change of the shift grows from 0 to
-// `offset` over the piece. It tries changes from `left` samples down to -`right`, one sample apart, and takes the largest product with the
-// target; a parabola through three neighboring products gives the fraction of a sample. That product, divided by the root of both energies
-// (the piece as it is without a change), must reach `threshold`. If it does not, or if there is no pulse, the piece keeps the shift of the one
-// before.
+// `offset` over the piece. It tries changes from `left` samples down to -`right`, one sample apart, and computes the product with the target
+// for each. A parabola through each three neighboring products has its top between them; the highest of these tops gives the change, with a
+// fraction of a sample, and the product. That product, divided by the root of both energies (the piece as it is without a change), must
+// reach `threshold`. If it does not, or if there is no pulse, the piece keeps the shift of the one before.
 // @retail 0x34be50
 void warp_piece(float *out, const float *residual, const float *target, float *shift, short *start, short has_pulse, short first, short last,
 	short left, short right, float threshold)

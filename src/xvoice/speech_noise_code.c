@@ -6,7 +6,8 @@
 
 #define k_noise_values 1000                               // in g_noise
 #define k_seed_step 1879                                  // from part to part
-#define k_place_factor 49995                              // scatters the numbers that come one after the other
+#define k_place_factor 49995                              // scatters the numbers that come one after the other,
+#define PLACE_DIVISOR(number) ((number) % 9 * 5 + 6)      // and so does this
 
 double sqrt(double);
 int abs(int);
@@ -16,13 +17,14 @@ extern const float g_noise[k_noise_values];
 // Returns where the noise of a silent part begins in g_noise, from the seed and the number of the part; for the decoder.
 // noise_code_for_silence should compute the same for the encoder. As in the original this function and noise_code_for_silence
 // part ways if `number` is above 42953, because `number * k_place_factor` is signed here and overflows, while it is unsigned
-// there: silent frames have one part, so `number` is the count of frames since the start, and after 14 minutes at 8000 Hz the
-// decoder puts other noise into silence than the encoder has reckoned with. No mail of the game lasts longer than 15 seconds.
+// there. Silent frames have one part, so `number` is the seed, which counts the frames and starts over after k_noise_seeds of them: at
+// 8000 Hz the decoder puts other noise into silence than the encoder has reckoned with from minute 14 to minute 22, and again each time
+// after that. No mail of the game lasts longer than 15 seconds.
 // @retail 0x351ecc
 short noise_position(word seed, word part, word count)
 {
 	word number = (seed + part * k_seed_step) % k_noise_seeds;
-	word divisor = number % 9 * 5 + 6;
+	word divisor = PLACE_DIVISOR(number);
 	word place = number * k_place_factor / divisor;
 
 	return place % (k_noise_values - count);
@@ -37,7 +39,7 @@ void noise_code_for_silence(word seed, short count, float *out, const float *tar
 	short at;
 	float magnitude, noise_level;
 
-	at = (short)((word)abs(number * k_place_factor / (number % 9 * 5 + 6)) % (k_noise_values - count));
+	at = (short)((word)abs(number * k_place_factor / PLACE_DIVISOR(number)) % (k_noise_values - count));
 	float_copy(&g_noise[at], out, count);
 	mean_magnitude(target, &magnitude, count);
 	noise_level = (float)sqrt(speech_dot_product(out, out, count) / count);
@@ -47,14 +49,14 @@ void noise_code_for_silence(word seed, short count, float *out, const float *tar
 // Finds the piece of the noise, one of 256, that fits the target best after the filter, and then its gain. A piece may also win with the
 // opposite sign, though the gain is never negative: it is at least 0.7 of what would give the piece the energy of the target. `out` gets the piece
 // as it is in the table and `index` the number for the packet. `filter` is the response of the filters to a single pulse
-// (weighting_impulse_response), and its first value must be 1. For SSE `count` must be a multiple of 4.
+// (weighting_impulse_response), and its first value must be 1. `count` must be above 0, and a multiple of 4 for SSE.
 // The filtered pieces are found from one another: a piece that begins one value earlier is the last one, moved by a sample,
 // plus the filter's response to the new value.
 // @retail 0x358d9f
 void noise_code_search(const float *target, const float *filter, short count, float *out, float *gain, short *index)
 {
 	float work[2][k_most_frame_samples + 1];
-	float energy, cross, cross_squared, best_energy, best_cross, best_cross_squared, value, target_energy, limit;
+	float energy, cross, cross_squared, best_energy, best_cross, best_cross_squared, inverse_energy, fitted_gain, target_energy, limit;
 	float *filtered_now, *filtered_last, *swap;
 	const float *noise;
 	int j, place, best_place;
@@ -155,10 +157,10 @@ void noise_code_search(const float *target, const float *filter, short count, fl
 		out[j] = g_noise[best_place + j];
 	*index = (short)best_place;
 	// The gain that fits best, but not below the limit
-	value = 1.0f / best_energy;
-	limit = (float)(sqrt(value * target_energy) * 0.699999988079071);
-	value *= best_cross;
-	if (value > limit)
-		limit = value;
+	inverse_energy = 1.0f / best_energy;
+	limit = (float)(sqrt(inverse_energy * target_energy) * 0.699999988079071);
+	fitted_gain = inverse_energy * best_cross;
+	if (fitted_gain > limit)
+		limit = fitted_gain;
 	*gain = limit;
 }

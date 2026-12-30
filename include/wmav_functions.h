@@ -82,6 +82,7 @@ void excitation_at_lag(float *out, const float *excitation, float lag);
 void adaptive_code_along_lags(float *excitation, short count, const float *lags);
 void adaptive_code_decode(float *excitation, word count, float *output, float lag);
 int lag_from_code(short code, const short *ranges, float *lag);
+#define k_search_near_guess 1          // lag_search: only the lags around the first guess
 HRESULT lag_search(const float *target, const float *excitation, const float *filter, short near_guess, word count, const float *limits, float *lag,
 	short *index, float *out, word range);
 
@@ -92,9 +93,11 @@ void noise_code_search(const float *target, const float *filter, short count, fl
 
 // pulses in windows around the epochs, for the encoder (speech_window_search.c)
 HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts, short *in_second_half);
+#define k_with_extra_pulse 1           // window_code_search and window_decode: a pulse outside of the windows, too
+#define k_pitch_part_is_out 1          // window_code_search: the pitch part is not in the target anymore
 void window_code_search(const float *plain, const float *unweighted, const float *target, const float *filter, short count, float *out,
 	const short *starts, short pitch, short window, const short *counts, short part, float *gain, const float *pitch_code, float energy,
-	float cross, int add_extra_pulse, short no_pitch, short *next, byte *packet, short epoch_in_second_half);
+	float cross, int add_extra_pulse, short no_pitch, short *next, s_wmav_packet *packet, short epoch_in_second_half);
 
 // the same pulses in the decoder (speech_window_decode.c)
 void window_decode(short part, short has_window, short width, float *out, const short *codes, int has_extra, short start, short size, short pitch,
@@ -106,7 +109,14 @@ HRESULT tracks_search(const float *target, const float *impulse, short count, fl
 	const short *place_counts, short track_count, const short *pulse_counts, const short *keep_counts, s_pulses *candidates);
 
 // and their code (speech_pulse_code.c)
-int pulse_code_search(const float *target, const float *impulse, word pulse_count, short count, float *out, float *gain, byte *packet, short effort);
+// the highest code of one and of two pulses on a track of 16, 8 or 4 places: the places and a sign for one, both places and a sign for two
+#define k_one_of_16 0x1f
+#define k_two_of_16 0x1ff
+#define k_one_of_8 0xf
+#define k_two_of_8 0x7f
+#define k_one_of_4 7
+#define k_two_of_4 0x1f
+int pulse_code_search(const float *target, const float *impulse, word pulse_count, short count, float *out, float *gain, s_wmav_packet *packet, short effort);
 void pulses_decode(word pulses, word count, float *out, const short *codes);
 
 // the gains (speech_gains.c)
@@ -137,7 +147,7 @@ HRESULT encoder_quantize_lsf(s_wmav_encoder *encoder);
 HRESULT encoder_reset_last_lsf(s_wmav_encoder *encoder);
 
 // writing them (speech_lsf_quantizer.c)
-HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *indices, short frames, float **lsfs, float **out,
+HRESULT lsf_quantize(short samples_per_second, short order, word *widths, short *indices, short frames, float **lsfs, float **out,
 	float **lpcs, float **filters, float *previous);
 
 // reading them (speech_lsf_reader.c)
@@ -162,7 +172,7 @@ HRESULT decoder_read_superframe_kind(s_wmav_decoder *decoder, int *stop);
 
 // a superframe of speech (speech_decode_superframe.c)
 HRESULT decoder_collect_superframe(s_wmav_decoder *decoder, const byte *data, dword *position, int packet_bits, dword *samples);
-HRESULT decoder_take_speech(s_wmav_decoder *decoder, dword samples, short *out, dword *written);
+HRESULT decoder_take_speech(s_wmav_decoder *decoder, dword samples, short *out, dword *bytes_written);
 
 // a frame of speech (speech_decode_frame.c)
 short decoder_mode_bits(s_wmav_decoder *decoder, short mode);
@@ -179,7 +189,7 @@ HRESULT decoder_note_history(s_wmav_decoder *decoder, const short *samples, word
 
 // bit streams (speech_bits.c)
 word bits_for_count(dword value);
-HRESULT bits_get_tree_code(const word *tree, short depth, word *out, const byte *data, int *position, int size);
+HRESULT bits_get_tree_code(const word *tree, short depth, short *out, const byte *data, int *position, int size);
 HRESULT bits_get_numbers(const byte *data, int *position, int size, short *out, short low, short high, short count);
 void packet_clear(s_wmav_packet *packet);
 void packet_put_numbers(s_wmav_packet *packet, const short *values, short low, short high, short count);
@@ -208,6 +218,21 @@ void samples_to_short(const float *from, short *to, int count);
 void noise_next_seed(word *seed);
 // What noise_next_seed does, for the decoder: sets the next seed of the noise.
 __inline void update_seed(word *seed) { *seed = (*seed + 1) % k_noise_seeds; }
+
+// `mode` becomes the mode of the post filter that belongs to a code book, k_post_filter_...
+#define POST_FILTER_MODE(mode, book) \
+	switch (book) \
+	{ \
+	case k_code_silence: \
+		mode = k_post_filter_silence; \
+		break; \
+	case k_code_noise: \
+		mode = k_post_filter_noise; \
+		break; \
+	default: \
+		mode = k_post_filter_pitch; \
+		break; \
+	}
 float dot_product(const float *a, const float *b, short count);          // calls float_dot_product; src/libcmt/row_product.cpp
 
 // Fourier transforms (speech_fourier.c)

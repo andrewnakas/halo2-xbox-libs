@@ -1,7 +1,8 @@
 // Codes the line spectral frequencies of a superframe: begin with lsf_quantize, at the end. Frequencies are fractions of the
 // sample rate, 0 to 0.5.
-// A vector of them is coded in stages: it is the sum of one entry from each stage's table, and each stage codes what the ones
-// before it miss. A path is the choice of an entry in each stage so far; the best eight paths go on from stage to stage.
+// Not they themselves are coded but what a guess misses: the mean for the last frame, a mixture of the frames around them for the two
+// before. Such a vector of differences is coded in stages: it is the sum of one entry from each stage's table, and each stage codes what the
+// ones before it miss. A path is the choice of an entry in each stage so far; the best eight paths go on from stage to stage.
 // Errors weigh more where they would be heard.
 // @flags /O1 /Oi
 // @symbol __CIpow 0x372d48
@@ -196,13 +197,50 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 	__asm fstp st(0) \
 	__asm fstp st(0)
 
+// The beginning of vector_quantize_stages for orders 6 and 10: puts gain, offset and 0 on the stack of floats, adds the first term of the
+// distance there, and computes the terms 2 to 5 with SSE into xmm2.
+#define FIRST_TERM_AND_FOUR \
+	__asm mov esi, gain \
+	__asm movss xmm0, [esi] \
+	__asm fld dword ptr [esi] \
+	__asm shufps xmm0, xmm0, 0 \
+	__asm mov esi, stage_offset \
+	__asm movss xmm1, [esi] \
+	__asm fld dword ptr [esi] \
+	__asm shufps xmm1, xmm1, 0 \
+	__asm fldz \
+	__asm mov esi, weights \
+	__asm mov ebx, target \
+	__asm mov edx, sum \
+	__asm fld dword ptr [edx] \
+	__asm fadd st, st(2) \
+	__asm movups xmm2, xmmword ptr [edx + 8] \
+	__asm addps xmm2, xmm1 \
+	__asm fld dword ptr [edi] \
+	__asm fmul st, st(4) \
+	__asm movups xmm3, xmmword ptr [edi + 8] \
+	__asm mulps xmm3, xmm0 \
+	__asm faddp st(1), st \
+	__asm addps xmm2, xmm3 \
+	__asm fsub dword ptr [ebx] \
+	__asm fmul st, st(0) \
+	__asm movups xmm3, xmmword ptr [ebx + 8] \
+	__asm subps xmm2, xmm3 \
+	__asm mulps xmm2, xmm2 \
+	__asm fmul dword ptr [esi] \
+	__asm movups xmm4, xmmword ptr [esi + 8] \
+	__asm mulps xmm2, xmm4 \
+	__asm faddp st(1), st \
+	__asm fld dword ptr [edx + 4] \
+	__asm fadd st, st(2)
+
 // Codes a vector in stages and keeps the best eight paths from stage to stage. In each stage every path so far is tried with every entry: a first
 // block of assembly computes the distance from the target, a second one puts it into the sorted list of the best eight; then the sums of these
 // paths are made for the next stage. `out` receives the vector of the best path and `indices` its entries, one for each stage. If `all` is 1,
 // which no caller asks for, they receive the vectors and the entries of all eight, one path after the other. Each stage has a gain
 // and an offset for its entries. `order` is the length of the vectors, at most 32, `stages` at most 4. Always returns k_wmav_ok.
 // @retail 0x34fdb6
-HRESULT vector_quantize_stages(const float *target, const float *weights, float *out, const float *codebook, int stages, const int *sizes, word *indices,
+HRESULT vector_quantize_stages(const float *target, const float *weights, float *out, const float *codebook, int stages, const int *sizes, short *indices,
 	int order, int all, const float *gains, const float *offsets)
 {
 	int sse = cpu_has_sse();
@@ -303,39 +341,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 				not_five:
 					cmp ecx, 6          // six: two and four
 					jne not_six
-					mov esi, gain
-					movss xmm0, [esi]
-					fld dword ptr [esi]
-					shufps xmm0, xmm0, 0
-					mov esi, stage_offset
-					movss xmm1, [esi]
-					fld dword ptr [esi]
-					shufps xmm1, xmm1, 0
-					fldz
-					mov esi, weights
-					mov ebx, target
-					mov edx, sum
-					fld dword ptr [edx]
-					fadd st, st(2)
-					movups xmm2, xmmword ptr [edx + 8]
-					addps xmm2, xmm1
-					fld dword ptr [edi]
-					fmul st, st(4)
-					movups xmm3, xmmword ptr [edi + 8]
-					mulps xmm3, xmm0
-					faddp st(1), st
-					addps xmm2, xmm3
-					fsub dword ptr [ebx]
-					fmul st, st(0)
-					movups xmm3, xmmword ptr [ebx + 8]
-					subps xmm2, xmm3
-					mulps xmm2, xmm2
-					fmul dword ptr [esi]
-					movups xmm4, xmmword ptr [esi + 8]
-					mulps xmm2, xmm4
-					faddp st(1), st
-					fld dword ptr [edx + 4]
-					fadd st, st(2)
+					FIRST_TERM_AND_FOUR
 					movaps xmm0, xmm2
 					fld dword ptr [edi + 4]
 					fmul st, st(4)
@@ -358,39 +364,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 				not_six:
 					cmp ecx, 0xa        // ten: two and twice four
 					jne not_ten
-					mov esi, gain
-					movss xmm0, [esi]
-					fld dword ptr [esi]
-					shufps xmm0, xmm0, 0
-					mov esi, stage_offset
-					movss xmm1, [esi]
-					fld dword ptr [esi]
-					shufps xmm1, xmm1, 0
-					fldz
-					mov esi, weights
-					mov ebx, target
-					mov edx, sum
-					fld dword ptr [edx]
-					fadd st, st(2)
-					movups xmm2, xmmword ptr [edx + 8]
-					addps xmm2, xmm1
-					fld dword ptr [edi]
-					fmul st, st(4)
-					movups xmm3, xmmword ptr [edi + 8]
-					mulps xmm3, xmm0
-					faddp st(1), st
-					addps xmm2, xmm3
-					fsub dword ptr [ebx]
-					fmul st, st(0)
-					movups xmm3, xmmword ptr [ebx + 8]
-					subps xmm2, xmm3
-					mulps xmm2, xmm2
-					fmul dword ptr [esi]
-					movups xmm4, xmmword ptr [esi + 8]
-					mulps xmm2, xmm4
-					faddp st(1), st
-					fld dword ptr [edx + 4]
-					fadd st, st(2)
+					FIRST_TERM_AND_FOUR
 					movups xmm3, xmmword ptr [edx + 0x18]
 					addps xmm3, xmm1
 					fld dword ptr [edi + 4]
@@ -698,11 +672,13 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 // Codes the line spectral frequencies of three frames, or of a single one. The last frame is coded by itself, the first two
 // as a mixture of it and of the last frame of the superframe before (`previous`, as the decoder has it) and what the mixture misses. `lpcs` are
 // the prediction filters, from which the weights come. `out` receives the frequencies as the decoder will have them and `filters` their
-// prediction filters; `indices` and `widths`, ten each, receive the numbers for the packet and their bits. After three frames
-// `previous` becomes the last one of them; a single frame leaves it as it is.
+// prediction filters. After three frames `previous` becomes the last one of them; a single frame leaves it as it is.
 // Returns k_wmav_fail for another count, order or sample rate, and for a rate that does not go with the order.
+//
+// `indices` and `widths` have k_most_numbers places each, for the numbers of the packet and their bits: those of the last frame, then the
+// number of the mixture and those of what it misses. That makes 4 or 8 numbers for order 10, 5 or 9 for order 16; the places behind are 0.
 // @retail 0x350490
-HRESULT lsf_quantize(short samples_per_second, short order, word *widths, word *indices, short frames, float **lsfs, float **out,
+HRESULT lsf_quantize(short samples_per_second, short order, word *widths, short *indices, short frames, float **lsfs, float **out,
 	float **lpcs, float **filters, float *previous)
 {
 	float differences[k_most_superframe_frames][k_most_order];

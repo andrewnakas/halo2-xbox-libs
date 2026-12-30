@@ -14,22 +14,22 @@ static void free_functions(s_chat_codec_functions **functions)
 		chat_codec_free(*functions, k_chat_memory_functions);
 }
 
-// Opens a decoder, see chat_decoder_create. If `mode` is not 0 it also gives out the parameters of each frame, see
-// chat_codec_decode.
+// Opens a decoder. With `want_parameters` it also gives out the parameters of each frame, see chat_codec_decode. Returns 0, or an error; what
+// `*codec` is after an error depends on the step that failed, see chat_decoder_create.
 // @retail 0x337590
-int __stdcall chat_decoder_open(s_chat_codec **codec, dword mode)
+int __stdcall chat_decoder_open(s_chat_codec **codec, dword want_parameters)
 {
-	return chat_decoder_create(codec, mode);
+	return chat_decoder_create(codec, want_parameters);
 }
 
-// Closes an encoder, see chat_encoder_delete.
+// Frees an encoder and sets the pointer to null. Returns 0, or an error, see chat_encoder_delete.
 // @retail 0x3375b0
 int __stdcall chat_encoder_close(s_chat_codec **codec)
 {
 	return chat_encoder_delete(codec);
 }
 
-// Closes a decoder, see chat_decoder_delete.
+// Frees a decoder; the pointer to it stays as it is. Returns 0, or an error, see chat_decoder_delete.
 // @retail 0x3375c0
 int __stdcall chat_decoder_close(s_chat_codec **codec)
 {
@@ -42,8 +42,8 @@ int chat_codec_get_info(s_chat_codec_info *info)
 {
 	info->field_0 = 4;
 	strcpy(info->version, "SC.01.08.00");
-	info->field_24 = 0x3000003;
-	info->field_28 = 0x3010003;
+	info->field_24 = k_chat_codec_field_4;
+	info->field_28 = k_chat_codec_field_8;
 	info->samples_per_second = k_chat_codec_rate;
 	info->bits_per_sample = 16;
 	info->samples_per_frame = k_chat_codec_frame;
@@ -87,7 +87,7 @@ int chat_codec_get_info(s_chat_codec_info *info)
 \
 		encoder_analyze_frame(io->samples, codec->state.encoder, &params, halve); \
 		frame_quantize(&codes, codec->state.encoder, &params); \
-		frame_codes_pack(&codes, io->bits, &io->write_byte, &io->write_bit, io->size, 0); \
+		frame_codes_pack(&codes, io->bits, &io->write_byte, &io->write_bit, io->size, k_frame_ends); \
 	} \
 	return 0;
 
@@ -109,10 +109,11 @@ int chat_codec_encode_16khz(s_chat_codec *codec, s_chat_codec_io *io, const s_vo
 }
 
 // Decodes 8 bytes to a frame of 160 samples. Their number goes to io->sample_count, but only to its lower half: the caller must
-// have cleared it before. If the decoder was opened for it, `parameters` gets the gain, 12 filter coefficients and 12 reflection
-// coefficients, 25 values in all, for which it must have room; else it is not used. As in the original the 12 filter coefficients
-// begin with the first one, which is always 1, so that the last one is missing; the voice engine never asks for any of these
-// values. Returns 0, or a k_chat_codec_error_... for a wrong argument or if there is no whole frame.
+// have cleared it before. Returns 0, or a k_chat_codec_error_... for a wrong argument or if there is no whole frame.
+//
+// If the decoder was opened with `want_parameters`, `parameters` must have room for 25 floats, which is not checked: the gain, 12 filter
+// coefficients and 12 reflection coefficients; else it is not used. As in the original the 12 filter coefficients begin with the first
+// one, which is always 1, so that the last one is missing. The voice engine never asks for any of these values.
 // @retail 0x337950
 int chat_codec_decode(s_chat_codec *codec, s_chat_codec_io *io, float *parameters)
 {
@@ -241,8 +242,8 @@ int chat_encoder_create(s_chat_codec **codec, dword mode)
 		return k_chat_codec_error_memory;
 	block->type = k_chat_codec_encoder;
 	block->magic = k_chat_codec_magic;
-	block->field_4 = 0x3000003;
-	block->field_8 = 0x3010003;
+	block->field_4 = k_chat_codec_field_4;
+	block->field_8 = k_chat_codec_field_8;
 	if (encoder_state_create(&block->state.encoder, block->field_18, mode) != 0)
 	{
 		chat_encoder_delete(codec);
@@ -256,14 +257,14 @@ int chat_encoder_create(s_chat_codec **codec, dword mode)
 	return 0;
 }
 
-// Makes a decoder. If `mode` is not 0 it gives out the parameters of each frame. Returns 0; k_chat_codec_error_pointer for a null
+// Makes a decoder. With `want_parameters` it gives out the parameters of each frame. Returns 0; k_chat_codec_error_pointer for a null
 // pointer; k_chat_codec_error_memory without memory, and also if processor_check refuses the processor. As in the original what
 // *codec is after such an error depends on the step: null if the first allocation failed; a decoder that was freed already if its
 // state is not complete or `concealment` could not be made, so that c_chat_decoder::open, which closes it once more, reads freed
 // memory; and one that must still be closed if one of the last two allocations failed. As in the original the program stops here
 // if there is no memory for the state itself, because chat_decoder_delete reads through null.
 // @retail 0x337dc0
-int chat_decoder_create(s_chat_codec **codec, dword mode)
+int chat_decoder_create(s_chat_codec **codec, dword want_parameters)
 {
 	s_chat_codec *block;
 	s_decoder_state *state;
@@ -276,7 +277,7 @@ int chat_decoder_create(s_chat_codec **codec, dword mode)
 		return k_chat_codec_error_memory;
 	block->type = k_chat_codec_decoder;
 	block->magic = k_chat_codec_magic;
-	if (decoder_state_create(&block->state.decoder, block->field_18, mode) != 0)
+	if (decoder_state_create(&block->state.decoder, block->field_18, want_parameters) != 0)
 	{
 		chat_decoder_delete(codec);
 		return k_chat_codec_error_memory;

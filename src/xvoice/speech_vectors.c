@@ -131,7 +131,7 @@ void convolve_start(float *to, const float *a, const float *b, short count)
 	}
 }
 
-// Does the same as convolve_start.
+// Gives the first `count` values of the convolution of `a` and `b`, see convolve_start.
 // @retail 0x3423b6
 void speech_convolve(float *out, const float *a, const float *b, short count)
 {
@@ -257,6 +257,13 @@ float speech_dot_product(const float *a, const float *b, word count)
 // Multiplies a vector by a number.
 // @retail 0x3425b8
 void float_mul(const float *a, float factor, float *out, word count)
+{
+	while (count--)
+		*out++ = factor * *a++;
+}
+
+// The same under a second name: the linker of the original has made one function of both.
+void speech_mul(const float *a, float factor, float *out, word count)
 {
 	while (count--)
 		*out++ = factor * *a++;

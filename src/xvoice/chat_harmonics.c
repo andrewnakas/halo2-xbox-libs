@@ -11,6 +11,7 @@ void *memcpy(void *, const void *, unsigned int);
 #define k_cycle_order 8                  // the period that they make has 2^8 = 256 samples
 #define k_cycle_size 256
 #define k_quarter_circle 1.57079637f     // radians
+#define k_unvoiced_level_offset 5.045318604f    // a binary logarithm, see unvoiced_get_level; where the number comes from is not known
 
 extern const float g_cycle_correction[];         // for cycle_from_harmonics, see there
 extern const float g_unvoiced_levels[6];         // binary logarithms: one above each of the borders below, and one for the rest
@@ -38,30 +39,31 @@ void decoder_synthesize_halves(s_decoder_state *decoder, s_frame_parameters *par
 		if (decoder->position <= length)
 		{
 			s_half_frame *half;
-			int *counts;
+			int *before_count;         // the count of the block's half stands behind this one: the four of last_block_counts and block_counts
+			                           // lie in a row, the first and second half of the last frame, then those of this one
 
 			// where the block ends in the frame says which pitch and voicing it gets
 			position = decoder->position / length;
 			if (position < 0.25f)
 			{
 				half = &decoder->last_half;
-				counts = &decoder->last_block_counts[0];
+				before_count = &decoder->last_block_counts[0];
 			}
 			else
 			{
 				if (position < 0.75f)
 				{
 					half = &params->first;
-					counts = &decoder->last_block_counts[1];
+					before_count = &decoder->last_block_counts[1];
 				}
 				else
 				{
 					half = &params->second;
-					counts = &decoder->block_counts[0];
+					before_count = &decoder->block_counts[0];
 				}
 				restart = decoder->restarts_phases;
 			}
-			counts[1]++;              // the four counts lie one after the other: this is the one after the place that was chosen above
+			before_count[1]++;
 			if (restart > 0)
 			{
 				begins = 1;
@@ -84,7 +86,7 @@ void decoder_synthesize_halves(s_decoder_state *decoder, s_frame_parameters *par
 }
 
 // Makes 80 samples by adding the harmonics of the pitch. The harmonics are 512 / pitch places apart in the spectrum.
-// `voicing` gives the voiced fraction of the 256 places below 4000 Hz. Above that range each harmonic becomes a group
+// `voicing` says which part of the 256 places up to 4000 Hz is voiced, from 0 Hz on. Above this part each harmonic becomes a group
 // of sines with random phases. Their spacing is the harmonic spacing divided by the number of sines in a group.
 // `output` gets the samples and `overlap` holds the samples that fade out in the next block. `position` is where the block
 // ends in the frame, from 0 to 1.
@@ -272,5 +274,5 @@ float unvoiced_get_level(float pitch, float spacing)
 		if (pitch > g_unvoiced_level_pitches[i])
 			break;
 	}
-	return log2_fast(spacing) * 0.5f + g_unvoiced_levels[i] - 5.045318604f;
+	return log2_fast(spacing) * 0.5f + g_unvoiced_levels[i] - k_unvoiced_level_offset;
 }

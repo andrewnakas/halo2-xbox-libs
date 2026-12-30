@@ -20,6 +20,7 @@
 // Begin with speech_encoder_create and speech_encoder_encode, or with speech_decoder_create and speech_decoder_decode.
 #pragma once
 #include "layout_checks.h"
+#include "speech_codec_values.h"          // k_wmav_fail and what else the voice engine has to know
 typedef unsigned char byte;
 typedef unsigned short word;
 typedef unsigned long dword;
@@ -31,18 +32,16 @@ typedef long HRESULT;
 
 // results
 #define k_wmav_ok 0
-#define k_wmav_nothing_left 4                             // no failure: the packet, or the whole stream, is used up
-#define k_wmav_fail ((HRESULT)0x80004005)
+
 #define k_wmav_bad_argument ((HRESULT)0x80070057)
 #define k_wmav_no_memory ((HRESULT)0x8007000e)
 #define k_wmav_bad_format ((HRESULT)0x80040000)
 #define k_wmav_lost ((HRESULT)0x80040002)                 // the bits make no sense: the decoder starts over
-#define k_wmav_need_data ((HRESULT)0x80040004)            // the packet is used up: give the next one, or go on without if it was the last
+
 #define k_wmav_unexpected ((HRESULT)0x80010004)           // a case that the encoder is not made for
 
 #define k_wmav_tag 10                                     // s_wmav_format::tag
-#define k_wmav_speech_only 1                              // s_wmav_format::mode; the other three are for speech and music
-#define k_wmav_music_mode_0 0
+#define k_wmav_music_mode_0 0                             // s_wmav_format::mode beside k_wmav_speech_only: these three are for speech and music
 #define k_wmav_music_mode_4 4
 #define k_wmav_music_mode_2 2                             // only here the encoder keeps the classes of old parts, and silence and unvoiced
                                                           // speech have the music_level of their s_wmav_mode_set
@@ -152,6 +151,7 @@ enum e_encoder_mode
 
 #define k_most_order 16                                   // of the linear prediction
 #define k_most_frame_samples 160
+#define k_residual_overrun 10             // samples after a frame up to which its shifted residual can reach
 #define k_most_superframe_frames 3                        // all formats have that many
 #define k_most_frame_parts 8
 #define k_most_mode_choices 3                             // modes that are tried for a frame
@@ -174,6 +174,11 @@ enum e_encoder_mode
 #define k_short_pitch 32                                  // samples; the windows are narrow up to this pitch of the shorter half
 #define k_narrow_window 16                                // samples; four pulses
 #define k_wide_window 24                                  // three pulses
+// the pulses of a window, one for each track, and the bits of the place that a pulse has in its track: 8 places in a wide one, 4 in a narrow one
+#define k_wide_pulses 3
+#define k_wide_place_bits 3
+#define k_narrow_pulses 4
+#define k_narrow_place_bits 2
 #define k_noise_seeds 0xffff                              // the seed of the noise goes through these
 #define k_noise_places 256                                // where a piece of g_noise for unvoiced speech may begin
 #define k_silence_gains 256                               // entries of the tables of gains
@@ -405,7 +410,7 @@ typedef struct s_wmav_decoder_functions // 0x20 bytes: entries of a music decode
 {
 	void *(*create)(void);              // 0x0
 	HRESULT (*init)(void *decoder, int, dword samples_per_second, word channels, dword bytes_per_second, word packet_size, int, int,
-		word music_options, int flag_20, int, int *music_frame_samples); // 0x4  what the three without a name are for is not known
+		word music_options, int flag_20, int, int *music_frame_samples); // 0x4  what the four without a name are for is not known
 	HRESULT (*decode)(void *decoder, word *samples, int restart, int *done, short *skipped, int *field_f60, int *field_f64,
 		byte **read, byte **data, int *left, int *size, dword *bits, int *field_18, dword *bit_count, int *field_1c, int is_last); // 0x8
 	HRESULT (*get_pcm)(void *decoder, int music_samples, int *produced, short *samples, int room, int *unused, int *field_f60,
@@ -508,7 +513,7 @@ typedef struct s_wmav_memory    // 0x17b8 bytes: what the excitation search keep
 	float gain_factors[k_gain_factors]; // 0xe1c  the last factors of the code vector's gain, newest first; they predict the next gain
 	float last_residual[k_most_frame_samples]; // 0xe3c  of the last frame
 	float input_history[k_most_order]; // 0x10bc  the last samples of the input, newest first: for the synthesis filter in search_warp_residual
-	float residual_overrun[10];     // 0x10fc  samples of the shifted residual after the frame
+	float residual_overrun[k_residual_overrun]; // 0x10fc  samples of the shifted residual after the frame
 	float shift;                    // 0x1124  samples by which the shifted residual is late
 	word shift_direction;           // 0x1128  -1 or 1: the way the pitch is changed, if the correlation is low, to make the shift smaller; 0: not
 	word shift_start;               // 0x112a  samples of the next frame that residual_overrun has already
@@ -520,6 +525,14 @@ typedef struct s_wmav_memory    // 0x17b8 bytes: what the excitation search keep
 	word post_filter_mode;          // 0x17b6  k_post_filter_...
 } s_wmav_memory;
 CHECK_SIZE(s_wmav_memory, 0x17b8);
+
+typedef struct s_wmav_packet    // 0x1390 bytes: bits that are put together, of a frame (s_wmav_search) or of a superframe (s_wmav_encoder)
+{
+	byte data[k_wmav_superframe_bytes];   // 0x0
+	int read;                           // 0x1388  how many bits were read
+	int bits;                           // 0x138c  how many bits were written
+} s_wmav_packet;
+CHECK_SIZE(s_wmav_packet, 0x1390);
 
 typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation is searched. Each mode tried has a copy (search_copy)
 {
@@ -537,7 +550,7 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	float correlation;                  // 0x2c  of the frame at its pitch
 	float pitch;                        // 0x30  lag in samples
 	word type;                          // 0x34  k_class_...
-	float residual_overrun[10];         // 0x38  samples of the shifted residual after the frame
+	float residual_overrun[k_residual_overrun]; // 0x38  samples of the shifted residual after the frame
 	float input_history[k_most_order];  // 0x60  as in s_wmav_memory, and so are the next ones
 	float shift;                        // 0xa0  samples by which the shifted residual is late
 	word shift_direction;               // 0xa4  -1 or 1: the way the pitch is changed, if the correlation is low, to make the shift smaller; 0: not
@@ -594,13 +607,11 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	int epoch_is_new;                   // 0x1990  1 = the epoch does not follow from the last frame
 	word window_width;                  // 0x1994  samples of a window
 	word epoch;                         // 0x1996  the epoch that was found; the middle of the first window is this or some pitches before it
-	byte packet[k_wmav_superframe_bytes]; // 0x1998  bits of the frame in this mode
-	int packet_read;                    // 0x2d20
-	int packet_written;                 // 0x2d24  both in bits; with `packet` they are an s_wmav_packet
+	s_wmav_packet packet;               // 0x1998  bits of the frame in this mode
 	word part_pulses[k_most_frame_parts]; // 0x2d28  pulses of each part
-	word search_width;                  // 0x2d38  how widely the search for pulses looks, 1 to 4
+	word search_width;                  // 0x2d38  how widely the search for pulses looks, 1 to 4; no use in a mode without it
 	word pad_2d3a;
-	float lags[170];                    // 0x2d3c  pitch lag at each sample, and a little after the frame
+	float lags[k_most_frame_samples + k_residual_overrun]; // 0x2d3c  pitch lag at each sample, and a little after the frame
 	float work[k_work_unused + k_most_frame_samples]; // 0x2fe4  areas of search_code_frame, k_work_...
 	short mode_code;                    // 0x3fa4  code of the mode
 	word mode_code_width;               // 0x3fa6  its length
@@ -676,14 +687,6 @@ typedef struct s_shift_limits   // 0x1c bytes: distances in samples, for the sam
 } s_shift_limits;
 CHECK_SIZE(s_shift_limits, 0x1c);
 
-typedef struct s_wmav_packet    // 0x1390 bytes: bits that are put together, of a frame (s_wmav_search) or of a superframe (s_wmav_encoder)
-{
-	byte data[k_wmav_superframe_bytes];   // 0x0
-	int read;                           // 0x1388  how many bits were read
-	int bits;                           // 0x138c  how many bits were written
-} s_wmav_packet;
-CHECK_SIZE(s_wmav_packet, 0x1390);
-
 typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 {
 	dword samples_per_second;               // 0x0
@@ -727,9 +730,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int superframe_samples[k_wmav_most_superframes]; // 0x1978  samples that count in each of them
 	int superframe_count;                   // 0x3278  superframes in the buffer, without the newest
 	int coded_bits;                         // 0x327c  bits of `coded`
-	byte coded[k_wmav_superframe_bytes];      // 0x3280  the superframe just coded; with the two below it an s_wmav_packet
-	int coded_read;                         // 0x4608  always 0
-	int coded_written;                      // 0x460c  both in bits
+	s_wmav_packet coded;                    // 0x3280  the superframe just coded; `read` stays 0
 	s_wmav_superframe *superframes;         // 0x4610  those of the input; [-1] has type and is_transition of the last one of the packet before
 	int planned_superframes;                // 0x4614  how many begin in the packet or in the lookahead
 	int ready_superframes;                  // 0x4618  how many begin in the packet: these are coded now
@@ -792,7 +793,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	float window[k_most_window];            // 0x47d8  a Hamming window
 	word prediction_kind;                   // 0x57d8  which table predicts the line spectral frequencies
 	word mean_kind;                         // 0x57da  which means they have
-	word lsf_indices[10];                   // 0x57dc  numbers for the line spectral frequencies of the superframe
+	short lsf_indices[10];                  // 0x57dc  numbers for the line spectral frequencies of the superframe
 	word lsf_widths[10];                    // 0x57f0  and their widths in bits
 	float **filters;                        // 0x5804  one per frame, as all five
 	float **quantized_filters;              // 0x5808
@@ -842,7 +843,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	word post_filter_steps;                 // 0x7176  steps of a frame
 	float post_filter_step_share;           // 0x7178  1 / post_filter_steps
 	float post_filter_unused;               // 0x717c  12700 / samples_per_second; given to the post filter, which does not use it
-	word post_filter_overlap_left;          // 0x7180  values of its overlap that are still to be added
+	short post_filter_overlap_left;         // 0x7180  values of its overlap that are still to be added
 	byte pad_7182[2];
 	s_wmav_encoder_functions music;         // 0x7184  no function here
 	void *music_encoder;                    // 0x719c
@@ -949,14 +950,14 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	word lag_difference_width;          // 0x1b4  and of the difference between two of them
 	word part_pitches[k_most_frame_parts]; // 0x1b6  pitch of each part
 	word half_pitches[2];               // 0x1c6  pitch of each half
-	short first_lag;                    // 0x1ca  the ranges of lag_from_code: here the codes begin,
-	short quarter_lags_end;             // 0x1cc  below it a code stands for a quarter of a sample
-	short half_lags_end;                // 0x1ce  below it for half a sample, from it on for a whole one
-	short last_lag;                     // 0x1d0  the longest lag
+	short first_lag;                    // 0x1ca  the ranges of lag_from_code, in samples: the shortest lag, code 0,
+	short quarter_lags_end;             // 0x1cc  up to it the lags go in quarters of a sample,
+	short half_lags_end;                // 0x1ce  up to it in halves, from it on in whole ones
+	short last_lag;                     // 0x1d0  up to the longest
 	short lag_codes;                    // 0x1d2  how many codes there are
 	word lag_difference_range;          // 0x1d4  how many differences,
-	short lowest_lag;                   // 0x1d6  from this one
-	short highest_lag;                  // 0x1d8  to this one
+	short lowest_lag_difference;        // 0x1d6  from this one
+	short highest_lag_difference;       // 0x1d8  to this one
 	byte pad_1da[2];
 	float *excitation_history;          // 0x1dc  the end of the old excitation
 	int history_samples;                // 0x1e0  how many samples that is
@@ -989,7 +990,7 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	word post_filter_steps;             // 0x290  steps of a frame
 	word post_filter_step_samples;      // 0x292
 	float post_filter_step_share;       // 0x294  1 / post_filter_steps
-	word post_filter_overlap_left;      // 0x298  samples of the post filter's tail that are still to be added to the next ones; see post_filter_block
+	short post_filter_overlap_left;     // 0x298  samples of the post filter's tail that are still to be added to the next ones; see post_filter_block
 	word post_filter_mode;              // 0x29a  k_post_filter_...
 	word last_post_filter_mode;         // 0x29c  that of the frame before
 	word pad_29e;
@@ -1029,7 +1030,7 @@ CHECK_SIZE(s_wmav_decoder, 0xfc8);
 void *speech_allocate(dword size);
 void speech_free(void *block);
 // bit streams
-void bits_put(byte *to, int position, dword value, int count);
+void bits_put(byte *to, int position, int value, int count);
 void bits_move(const byte *from, int from_position, byte *to, int to_position, int count);
 dword bits_get(const byte *from, int position, int count);
 // tables

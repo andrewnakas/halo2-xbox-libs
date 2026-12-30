@@ -23,7 +23,7 @@ short pitch_finder_create(s_pitch_finder **state)
 	*state = chat_codec_allocate(sizeof(s_pitch_finder), k_chat_memory_pitch);
 	if (*state == 0)
 		return 1;
-	(*state)->pitch = 100.0f;
+	(*state)->pitch = k_initial_pitch;
 	(*state)->score = 0.0f;
 	return 0;
 }
@@ -93,9 +93,9 @@ float pitch_find(const float *spectrum, s_pitch_finder *state)
 	band = voicing_get_band(count, pitches[candidates - 1]);
 	for (i = candidates - 1; i >= 0; i--)
 		voicing[i] = voicing_of_pitch(pitches[i], (const s_complex *)spectrum, band);
-	// They are from the longest to the shortest. If the shortest is the chosen one, it wins unless the longest explains 1 / 0.88
-	// times as much. Else the longest wins if it explains 1 / 0.75 times as much as the chosen one; if not, the shortest if it
-	// explains 1.1 times as much; if not, the chosen one.
+	// They are from the longest to the shortest. If the shortest is the chosen one, it wins if it explains at least 0.88 times as much as
+	// the longest; if not, the longest. Else the longest wins if the chosen one explains less than 0.75 times as much; if not, the shortest
+	// if it explains at least 1.1 times as much as the chosen one; if not, the chosen one.
 	last = candidates - 1;
 	best = 0;
 	if (chosen < last)

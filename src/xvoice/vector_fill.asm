@@ -21,6 +21,40 @@
 	.model flat
 	option scoped
 
+; Fills 64 bytes at a time with mm0 while that many are left; ecx is their number, less 64.
+fill_by_64 macro store
+	local loop_64
+loop_64:
+	store [eax], mm0
+	store [eax + 8], mm0
+	store [eax + 16], mm0
+	store [eax + 24], mm0
+	store [eax + 32], mm0
+	store [eax + 40], mm0
+	store [eax + 48], mm0
+	store [eax + 56], mm0
+	add eax, 64
+	sub ecx, 64
+	jge loop_64
+	endm
+
+; Brings the destination of a copy (edx) to a multiple of 16: copies the first 16 bytes and goes on, source (eax) and count (ecx) too, at the next
+; such place. The flags then say whether 64 bytes are left. If it is at one already, control goes to to_aligned.
+align_copy_destination macro
+	test edx, 0fh
+	je to_aligned
+	;; the first 16 bytes; then on from the next multiple of 16 of the destination
+	movups xmm0, [eax]
+	mov ebx, edx
+	and ebx, 0fh
+	movups [edx], xmm0
+	sub ebx, 16
+	sub eax, ebx
+	sub edx, ebx
+	add ecx, ebx
+	test ecx, 0ffffffc0h
+	endm
+
 ; Makes a function that fills with 8-byte values. store: the instruction that writes; fence: `sfence` for `movntq`.
 ; void *name(__int64 value, __int64 *dest, int count)
 set_64s	macro name, store, fence
@@ -40,18 +74,7 @@ whole:
 	cmp ecx, 64
 	jl tail
 	sub ecx, 64
-loop_64:
-	store [eax], mm0
-	store [eax + 8], mm0
-	store [eax + 16], mm0
-	store [eax + 24], mm0
-	store [eax + 32], mm0
-	store [eax + 40], mm0
-	store [eax + 48], mm0
-	store [eax + 56], mm0
-	add eax, 64
-	sub ecx, 64
-	jge loop_64
+	fill_by_64 store
 	add ecx, 64
 	je done
 	jmp tail
@@ -321,18 +344,7 @@ set_bytes macro load_byte
 	jl tail
 aligned:
 	sub ecx, 64
-loop_64:
-	movq [eax], mm0
-	movq [eax + 8], mm0
-	movq [eax + 16], mm0
-	movq [eax + 24], mm0
-	movq [eax + 32], mm0
-	movq [eax + 40], mm0
-	movq [eax + 48], mm0
-	movq [eax + 56], mm0
-	add eax, 64
-	sub ecx, 64
-	jge loop_64
+	fill_by_64 movq
 	add ecx, 64
 	je done
 	jmp tail
@@ -460,18 +472,7 @@ depth = 4
 	mov edx, dest
 	test ecx, 0ffffffc0h
 	je tail
-	test edx, 0fh
-	je to_aligned
-	; the first 16 bytes; then on from the next multiple of 16 of the destination
-	movups xmm0, [eax]
-	mov ebx, edx
-	and ebx, 0fh
-	movups [edx], xmm0
-	sub ebx, 16
-	sub eax, ebx
-	sub edx, ebx
-	add ecx, ebx
-	test ecx, 0ffffffc0h
+	align_copy_destination
 	je tail
 to_aligned:
 	test eax, 3
@@ -678,18 +679,7 @@ even_address:
 	jl tail
 aligned:
 	sub ecx, 64
-loop_64:
-	movq [eax], mm0
-	movq [eax + 8], mm0
-	movq [eax + 16], mm0
-	movq [eax + 24], mm0
-	movq [eax + 32], mm0
-	movq [eax + 40], mm0
-	movq [eax + 48], mm0
-	movq [eax + 56], mm0
-	add eax, 64
-	sub ecx, 64
-	jge loop_64
+	fill_by_64 movq
 	add ecx, 64
 	je done
 	jmp tail
@@ -812,18 +802,7 @@ whole:
 	jl tail
 aligned:
 	sub ecx, 64
-loop_64:
-	movq [eax], mm0
-	movq [eax + 8], mm0
-	movq [eax + 16], mm0
-	movq [eax + 24], mm0
-	movq [eax + 32], mm0
-	movq [eax + 40], mm0
-	movq [eax + 48], mm0
-	movq [eax + 56], mm0
-	add eax, 64
-	sub ecx, 64
-	jge loop_64
+	fill_by_64 movq
 	add ecx, 64
 	je done
 	jmp near ptr tail
@@ -925,18 +904,7 @@ depth = 4
 	mov edx, dest
 	test ecx, 0ffffffc0h
 	je tail
-	test edx, 0fh
-	je to_aligned
-	; the first 16 bytes; then on from the next multiple of 16 of the destination
-	movups xmm0, [eax]
-	mov ebx, edx
-	and ebx, 0fh
-	movups [edx], xmm0
-	sub ebx, 16
-	sub eax, ebx
-	sub edx, ebx
-	add ecx, ebx
-	test ecx, 0ffffffc0h
+	align_copy_destination
 	je near ptr tail
 to_aligned:
 	test eax, 7
@@ -1023,18 +991,7 @@ aligned:
 	cmp ecx, 64
 	jl tail
 	sub ecx, 64
-loop_64:
-	movntq [eax], mm0
-	movntq [eax + 8], mm0
-	movntq [eax + 16], mm0
-	movntq [eax + 24], mm0
-	movntq [eax + 32], mm0
-	movntq [eax + 40], mm0
-	movntq [eax + 48], mm0
-	movntq [eax + 56], mm0
-	add eax, 64
-	sub ecx, 64
-	jge loop_64
+	fill_by_64 movntq
 	add ecx, 64
 	je done
 	jmp tail
@@ -1153,18 +1110,7 @@ aligned:
 	cmp ecx, 64
 	jl tail
 	sub ecx, 64
-loop_64:
-	movntq [eax], mm0
-	movntq [eax + 8], mm0
-	movntq [eax + 16], mm0
-	movntq [eax + 24], mm0
-	movntq [eax + 32], mm0
-	movntq [eax + 40], mm0
-	movntq [eax + 48], mm0
-	movntq [eax + 56], mm0
-	add eax, 64
-	sub ecx, 64
-	jge loop_64
+	fill_by_64 movntq
 	add ecx, 64
 	je done
 	jmp tail
@@ -1285,18 +1231,7 @@ aligned:
 	cmp ecx, 64
 	jl tail
 	sub ecx, 64
-loop_64:
-	movntq [eax], mm0
-	movntq [eax + 8], mm0
-	movntq [eax + 16], mm0
-	movntq [eax + 24], mm0
-	movntq [eax + 32], mm0
-	movntq [eax + 40], mm0
-	movntq [eax + 48], mm0
-	movntq [eax + 56], mm0
-	add eax, 64
-	sub ecx, 64
-	jge loop_64
+	fill_by_64 movntq
 	add ecx, 64
 	je done
 	jmp tail
@@ -1427,18 +1362,7 @@ aligned:
 	cmp ecx, 64
 	jl tail
 	sub ecx, 64
-loop_64:
-	movntq [eax], mm0
-	movntq [eax + 8], mm0
-	movntq [eax + 16], mm0
-	movntq [eax + 24], mm0
-	movntq [eax + 32], mm0
-	movntq [eax + 40], mm0
-	movntq [eax + 48], mm0
-	movntq [eax + 56], mm0
-	add eax, 64
-	sub ecx, 64
-	jge loop_64
+	fill_by_64 movntq
 	add ecx, 64
 	je done
 	jmp near ptr tail
@@ -1505,13 +1429,15 @@ done:
 _stream_fill_dwords	endp
 	align 16
 
-; Fills `count` elements of 8 bytes with a value and returns `dest`, like fill_qwords, but writes around the cache.
+; Fills `count` elements of 8 bytes with a value and returns `dest`, like fill_qwords, but writes around the cache. Only the first and the last
+; element of a vector that is not at a multiple of 8 go through it.
 ; void *stream_fill_qwords(__int64 value, __int64 *dest, int count)
 ; @asm 0x35cbc0
 	set_64s _stream_fill_qwords, movntq, sfence
 	align 16
 
-; Fills `count` pairs of 8-byte values, value_re first, and returns `dest`, like fill_qword_pairs, but writes around the cache.
+; Fills `count` pairs of 8-byte values, value_re first, and returns `dest`, like fill_qword_pairs, but writes around the cache. Only the first
+; and the last pair of a vector that is not at a multiple of 8 go through it.
 ; void *stream_fill_qword_pairs(__int64 value_re, __int64 value_im, void *dest, int count)
 ; @asm 0x35ccd0
 	set_64sc _stream_fill_qword_pairs, movntq, sfence

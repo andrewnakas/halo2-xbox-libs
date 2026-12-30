@@ -3,6 +3,7 @@
 // c_mail_decoder. The codecs themselves are in chat_codec.c, speech_encoder.c and speech_decoder.c.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
+#include "speech_codec_values.h"
 extern "C" int __cdecl abs(int);
 
 // Above which magnitude, of 32768, a sample makes its frame count as loud. Oddly the limit is higher after a loud frame than after a quiet
@@ -20,11 +21,18 @@ extern "C" int __cdecl abs(int);
 #define k_mail_bytes_per_second 625
 #define k_mail_buffer_packets 5        // the encoder may save bits over this many packets
 
-// Constants of the mail codec, the same as in wmav_lib.h.
-#define k_wmav_nothing_left 4          // no failure: the block, or the whole mail, is used up
-#define k_wmav_fail ((int)0x80004005)
-#define k_wmav_need_data ((int)0x80040004) // the block is used up, and what it began goes on in the next one
-#define k_wmav_speech_only 1           // mode of the format: no music
+// Calls a function of the chat codec for `block`; in a deferred call on the codecs' own stack, and with the state of the coprocessor saved.
+// `take` stands in front of the call and says what becomes of the result.
+#define CALL_CHAT_CODEC(take, function, effect) \
+	if (in_deferred_call()) \
+	{ \
+		KFLOATING_SAVE save; \
+		KeSaveFloatingPointState(&save); \
+		take call_chat_codec_on_stack(g_codec_stack, function, codec, &block, effect); \
+		KeRestoreFloatingPointState(&save); \
+	} \
+	else \
+		take function(codec, &block, effect);
 
 // Closes the codec.
 // @retail 0x336d51
@@ -67,15 +75,7 @@ HRESULT c_chat_encoder::encode(byte *in, DWORD frame_number, byte *out)
 	block.samples = in;
 	block.bits = out + k_chat_header_size;
 	block.size = k_chat_code_size;
-	if (in_deferred_call())
-	{
-		KFLOATING_SAVE save;
-		KeSaveFloatingPointState(&save);
-		call_chat_codec_on_stack(g_codec_stack, chat_codec_encode_16khz, codec, &block, &input.voice_effect);
-		KeRestoreFloatingPointState(&save);
-	}
-	else
-		chat_codec_encode_16khz(codec, &block, &input.voice_effect);
+	CALL_CHAT_CODEC((void), chat_codec_encode_16khz, &input.voice_effect)
 	return 0;
 }
 
@@ -164,7 +164,7 @@ HRESULT c_mail_encoder::encode(byte *in, byte *out, DWORD, DWORD *written)
 	short *halved = samples;               // each the mean of two samples
 	for (DWORD i = 0; i < sizeof(samples) / sizeof(samples[0]); i++)
 		halved[i] = (((short *)in)[i * 2] + ((short *)in)[i * 2 + 1]) >> 1;
-	if (speech_encoder_encode(codec, halved, sizeof(samples), &used, 0, 0, out, format.packet_size, written, 0, 0, 0, 0, 0, 0) < 0)
+	if (speech_encoder_encode(codec, halved, sizeof(samples), &used, 0, out, format.packet_size, written, 0, 0, 0, 0, 0, 0) < 0)
 	{
 		*written = 0;
 		result = E_FAIL;
@@ -200,8 +200,7 @@ done:
 }
 
 // Writes the header of a mail, a RIFF file whose chunk of samples is still empty. Its size and that of the file stay 0 until write_sizes sets
-// them at the end.
-// Returns the size of the header, 92 bytes. The second parameter, the room in `out`, is not looked at.
+// them at the end. Returns the size of the header, 92 bytes. The second parameter, the room in `out`, is not looked at.
 // @retail 0x337004
 DWORD c_mail_encoder::write_header(byte *out, DWORD)
 {
@@ -219,7 +218,7 @@ DWORD c_mail_encoder::write_header(byte *out, DWORD)
 
 	s_mail_wave_header *header = (s_mail_wave_header *)out;
 	header->tag = WAVE_FORMAT_WMAVOICE9;
-	header->bits = 16;
+	header->bits = k_sample_bytes * 8;
 	header->bytes_per_second = format.bytes_per_second;
 	header->block_size = format.packet_size;
 	header->channels = format.channels;
@@ -227,7 +226,7 @@ DWORD c_mail_encoder::write_header(byte *out, DWORD)
 	header->reserved_18 = 0;
 	header->reserved_1c = 0;
 	header->extra_size = k_mail_format_extra;
-	header->valid_bits = 16;
+	header->valid_bits = k_sample_bytes * 8;
 	header->channel_mask = k_speaker_front_center;
 	header->music_options = format.music_options;
 	header->reserved_22 = 0;
@@ -312,15 +311,7 @@ HRESULT c_chat_decoder::decode(byte *in, byte *out)
 	block.bits = in + k_chat_header_size;
 	block.write_byte = k_chat_code_size;
 	block.size = k_chat_code_size + 1;
-	if (in_deferred_call())
-	{
-		KFLOATING_SAVE save;
-		KeSaveFloatingPointState(&save);
-		error = call_chat_codec_on_stack(g_codec_stack, chat_codec_decode, codec, &block, 0);
-		KeRestoreFloatingPointState(&save);
-	}
-	else
-		error = chat_codec_decode(codec, &block, 0);
+	CALL_CHAT_CODEC(error =, chat_codec_decode, 0)
 	if (error)
 		result = E_FAIL;
 	return result;
@@ -350,8 +341,9 @@ void c_mail_decoder::close()
 	}
 }
 
-// Fills `out` with the next `size` bytes of samples. Returns k_mail_over at the end of the mail and also after an error, and leaves
-// the rest of `out` as it was; else 0. Decoding and copying run on the codecs' own stack.
+// Fills `out` with the next samples, as many whole ones as `size` bytes hold. Returns k_mail_over at the end of the mail, also if the codec
+// says k_wmav_fail or does not give out its samples, and leaves the rest of `out` as it was; else 0. Decoding and copying run on the
+// codecs' own stack.
 // @retail 0x337276
 HRESULT c_mail_decoder::decode(byte *out, DWORD size)
 {
@@ -451,14 +443,14 @@ HRESULT c_mail_decoder::read_header(const byte *in, DWORD)
 	in += 4;
 	// the format
 	header = (s_mail_wave_header *)in;
-	if (header->tag != WAVE_FORMAT_WMAVOICE9 || header->bits != 16 || header->channels != 1)
+	if (header->tag != WAVE_FORMAT_WMAVOICE9 || header->bits != k_sample_bytes * 8 || header->channels != 1)
 		goto done;
 	format.tag = WAVE_FORMAT_WMAVOICE9;
 	format.bytes_per_second = header->bytes_per_second;
 	format.packet_size = header->block_size;
 	format.channels = header->channels;
 	format.samples_per_second = header->rate;
-	if (header->valid_bits != 16 || header->channel_mask != k_speaker_front_center || header->extra_size != k_mail_format_extra)
+	if (header->valid_bits != k_sample_bytes * 8 || header->channel_mask != k_speaker_front_center || header->extra_size != k_mail_format_extra)
 		goto done;
 	format.music_options = header->music_options;
 	format.flags = header->codec_flags;
@@ -515,7 +507,7 @@ HRESULT c_mail_decoder::open(const byte *in, DWORD size)
 		if (SUCCEEDED(result))
 		{
 			format.field_24 = 0;
-			format.sample_bytes = 2;
+			format.sample_bytes = k_sample_bytes;
 			if (speech_decoder_init(codec, &format) < 0)
 				result = E_FAIL;
 			else

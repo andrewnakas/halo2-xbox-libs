@@ -52,7 +52,8 @@ static __forceinline void accumulate(const float *from, float *to, short count)
 	}
 }
 
-// Correlates with a filter: out[i] = sum of in[i + k] * filter[k].
+// Correlates with a filter: out[i] = sum of in[i + k] * filter[k], up to the end of `in`. It is correlate_with_response of
+// speech_pulse_search.c once more, but the sum is made in `out`, not in a variable.
 static __forceinline void correlate_all(const float *in, const float *filter, float *out, short count)
 {
 	short left = count;
@@ -235,20 +236,20 @@ void window_code_3_pulses(float *out, short *coded, const short *signs, short co
 	short place_in_track, at, sign;
 
 	*coded = 0;
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < k_wide_pulses; i++)
 	{
-		place_in_track = code & 7;
-		sign = signs[(short)(place_in_track * 3 + i)];
-		at = positions[(short)(place_in_track * 3 + i)];
+		place_in_track = code & ((1 << k_wide_place_bits) - 1);
+		sign = signs[(short)(place_in_track * k_wide_pulses + i)];
+		at = positions[(short)(place_in_track * k_wide_pulses + i)];
 		if (at >= 0)
 		{
 			for (; at < count; at += pitch)
 				out[at] = sign;
 		}
-		code >>= 3;
-		*coded = (short)((*coded << 4) | place_in_track);
+		code >>= k_wide_place_bits;
+		*coded = (short)((*coded << (k_wide_place_bits + 1)) | place_in_track);
 		if (sign < 0)
-			*coded |= 8;
+			*coded |= 1 << k_wide_place_bits;
 	}
 }
 
@@ -261,10 +262,10 @@ void window_code_4_pulses(float *out, short *coded, const short *signs, short co
 	short place_in_track, at, sign;
 
 	*coded = 0;
-	for (i = 0; i < 4; i++)
+	for (i = 0; i < k_narrow_pulses; i++)
 	{
-		place_in_track = code & 3;
-		at = place_in_track * 4 + i;
+		place_in_track = code & ((1 << k_narrow_place_bits) - 1);
+		at = place_in_track * k_narrow_pulses + i;
 		sign = signs[at];
 		at = positions[at];
 		if (at >= 0)
@@ -272,10 +273,10 @@ void window_code_4_pulses(float *out, short *coded, const short *signs, short co
 			for (; at < count; at += pitch)
 				out[at] = sign;
 		}
-		code >>= 2;
-		*coded = (short)((*coded << 3) | place_in_track);
+		code >>= k_narrow_place_bits;
+		*coded = (short)((*coded << (k_narrow_place_bits + 1)) | place_in_track);
 		if (sign < 0)
-			*coded |= 4;
+			*coded |= 1 << k_narrow_place_bits;
 	}
 }
 
@@ -400,10 +401,12 @@ void epoch_quantize(short *epoch, short *index)
 
 // Finds the four best sets of pulses in a window, three in 24 places or four in 16. `codes` gets their vectors, 80 values
 // each, `gains` their gains, and `index` their numbers for the packet, one in each four. `start` is the first place of the
-// window, which may lie before the half frame. The signs are guessed first, so only the places are tried: 512 or 256 sets.
-// `wrap_around`, which no caller asks for, moves places that are later than the first pitch period into it.
+// window, which may lie before the half frame. A pulse before it begins a whole number of pitches later; one whose first place would be behind
+// the half frame is left out. The signs are guessed first, so only the places are tried: 512 or 256 sets.
+// `target_for_signs` and `unweighted` only serve that guess. `wrap_around`, which no caller asks for, moves places that are later than the
+// first pitch period into it.
 // @retail 0x359e04
-void window_search(const float *target, const float *unweighted, const float *filtered, const float *filter, short count, float *codes, short *index,
+void window_search(const float *target, const float *unweighted, const float *target_for_signs, const float *filter, short count, float *codes, short *index,
 	float *gains, short start, short window, const float *pitch_code, float energy, float cross, short pitch, short wrap_around, short no_pitch)
 {
 	float products[k_wide_window * k_wide_window];
@@ -440,7 +443,7 @@ void window_search(const float *target, const float *unweighted, const float *fi
 		positions[i] = place;
 	}
 	// 3. A sign for each place
-	correlate_all(filtered, filter, correlation, count);
+	correlate_all(target_for_signs, filter, correlation, count);
 	{
 		short all_signs[k_half_frame];
 
@@ -459,17 +462,17 @@ void window_search(const float *target, const float *unweighted, const float *fi
 
 		if (window == k_wide_window)
 		{
-			place_mask = 7;
-			pulses = 3;
-			place_bits = 3;
-			code_count = 512;
+			place_mask = (1 << k_wide_place_bits) - 1;
+			pulses = k_wide_pulses;
+			place_bits = k_wide_place_bits;
+			code_count = 1 << (k_wide_pulses * k_wide_place_bits);
 		}
 		else
 		{
-			place_mask = 3;
-			pulses = 4;
-			place_bits = 2;
-			code_count = 256;
+			place_mask = (1 << k_narrow_place_bits) - 1;
+			pulses = k_narrow_pulses;
+			place_bits = k_narrow_place_bits;
+			code_count = 1 << (k_narrow_pulses * k_narrow_place_bits);
 		}
 		// 4. The products of a train at each place with the target and the pitch part, times its sign. As in the original `sign`
 		// only moves on for places inside the half frame: if the window begins before it and the pitch is longer than its 80
@@ -693,7 +696,8 @@ void two_pulse_search(const float *filter, short count, float *codes, short *ind
 
 // Works out the windows of a frame from its epoch, in place of which it takes the nearest one of the table, and writes the number
 // of that to the packet: 6 bits, or 8 if it lies in the second half (`in_second_half` 1). For each half frame `counts` gets the
-// number of epochs in it, and `starts` the first place of its first window, from the start of the half, or k_none.
+// number of epochs in it, and `starts` the first place of its first window, from the start of the half, or k_none without an epoch.
+// That window may belong to an epoch before the half, which does not count, and then its first place may be negative.
 // search->epoch stays as it is. Returns k_wmav_fail for more than 11 windows. decoder_read_windows does the same on the other
 // side.
 // @retail 0x35a7d0
@@ -701,8 +705,8 @@ HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts
 {
 	short epochs[k_most_windows];
 	short window_starts[k_most_windows];
-	int first_repeats, second_repeats, found_first, found_second, after_voiced, half_index, high_bits, low_bits;
-	short epoch, index, earlier, window_end, place, i;
+	int first_repeats, second_repeats, found_first, found_second, after_voiced, half_index;
+	short epoch, index, earlier, window_end, place, i, high_bits, low_bits;
 	short width;
 	word half;
 
@@ -730,15 +734,15 @@ HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts
 	if (epoch < half)
 	{
 		*in_second_half = 0;
-		packet_put_numbers(search->packet, &index, 0, 0x3f, 1);
+		packet_put_numbers(&search->packet, &index, 0, 0x3f, 1);
 	}
 	else
 	{
 		*in_second_half = 1;
 		high_bits = (index - k_short_epoch_codes) / 4 + k_short_epoch_codes;
 		low_bits = (index - k_short_epoch_codes) % 4;
-		packet_put_numbers(search->packet, &high_bits, 0, 0x3f, 1);
-		packet_put_numbers(search->packet, &low_bits, 0, 3, 1);
+		packet_put_numbers(&search->packet, &high_bits, 0, 0x3f, 1);
+		packet_put_numbers(&search->packet, &low_bits, 0, 3, 1);
 	}
 	// 2. An epoch each pitch from there on; each step takes the pitch of the half in which it begins
 	for (i = 0; i < k_most_windows; i++)
@@ -809,7 +813,7 @@ HRESULT search_write_windows(s_wmav_search *search, short *starts, short *counts
 // @retail 0x35aad0
 void window_code_search(const float *plain, const float *unweighted, const float *target, const float *filter, short count, float *out,
 	const short *starts, short pitch, short window, const short *counts, short part, float *gain, const float *pitch_code, float energy,
-	float cross, int add_extra_pulse, short no_pitch, short *next, byte *packet, short epoch_in_second_half)
+	float cross, int add_extra_pulse, short no_pitch, short *next, s_wmav_packet *packet, short epoch_in_second_half)
 {
 	float codes[k_best_codes * k_half_frame];
 	float with_pitch[k_half_frame];

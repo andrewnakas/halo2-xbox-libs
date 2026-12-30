@@ -83,8 +83,8 @@ transform_row macro row, transform
 	call transform
 	endm
 
-; Allocates the table for 2^order elements: 2^order/4 + 1 entries, or 1 for an order below 2. eax gets its address, ebp 2^order/4. Goes to
-; no_memory if there is none, and to done for an order below 2.
+; Allocates the table for 2^order elements: 2^order/4 + 1 entries, or 1 for an order below 2. eax gets its address. Goes to no_memory if there
+; is none, and to done for an order below 2; else ebp is 2^order/4.
 allocate_order_table macro
 	mov esi, order
 	lea ecx, [esi - 2]
@@ -129,6 +129,30 @@ allocate_quarter macro
 	jg in_groups
 	endm
 
+; Four pairs of a cosine and a negated sine become four cosines and four negated sines, in the same place. pairs: the register that points at
+; them, and moves on; t is lost. esi counts them, and the flags compare it with count.
+regroup_four_pairs macro pairs, t, count
+	mov eax, [pairs + 4]
+	mov edx, [pairs + 12]
+	mov ecx, [pairs + 20]
+	mov t, [pairs + 8]
+	add esi, 4
+	mov [pairs + 4], t
+	mov t, [pairs + 16]
+	mov [pairs + 8], t
+	mov t, [pairs + 24]
+	mov [pairs + 12], t
+	mov t, count
+	mov [pairs + 16], eax
+	mov [pairs + 20], edx
+	mov [pairs + 24], ecx
+	add pairs, 32
+	cmp esi, t
+	endm
+
+k_alignment equ 32			; the memory that is given out lies at multiples of this
+k_pointer_size equ 4			; in front of it the address that malloc gave, for ippsFree
+
 ; Makes a function that allocates memory. bytes: the size of `count` elements, from eax, which holds count.
 ; kind *__stdcall name(int count)
 allocate_elements macro name, bytes
@@ -142,14 +166,14 @@ count	textequ <[ebx + 8]>
 	mov eax, count
 	test eax, eax
 	jle nothing
-	lea eax, [bytes + 36]
+	lea eax, [bytes + k_alignment + k_pointer_size]
 	mov [esp], eax
 	call _malloc
 	test eax, eax
 	je nothing
-	lea edx, [eax + 35]
-	and edx, 0ffffffe0h
-	mov [edx - 4], eax
+	lea edx, [eax + k_alignment + k_pointer_size - 1]
+	and edx, -k_alignment
+	mov [edx - k_pointer_size], eax
 	mov eax, edx
 	mov esp, ebx
 	pop ebx
@@ -164,9 +188,8 @@ name	endp
 
 ; Makes a function that transforms both halves of the vector, by itself down to 1024 elements, and then joins them by a radix-2 step.
 ; void name(spec *spec, float *vector, int count, const float *factors, float *buffer, int interleaved)
-; scaled: where the spec says
-; that the result of this direction is multiplied by a number (its offset 16). count: 2048 or a larger power of two. interleaved 1: the result is
-; in pairs, otherwise in groups of 4 real and 4 imaginary parts
+; scaled: the offset in the spec that says whether the result of this direction is multiplied by a number (at offset 16). count: 2048 or a
+; larger power of two. interleaved 1: the result is in pairs, otherwise in groups of 4 real and 4 imaginary parts
 blocks_l2	macro name, radix4, step_r2, scaled
 	public name
 name	proc near
@@ -495,7 +518,7 @@ name	endp
 	endm
 
 ; Makes a function for a transform of order 11 and more, in place. The elements are in bit-reversed order at the beginning, in natural order
-; at the end; the factor of the spec is applied.
+; at the end. The result is multiplied by the factor of the spec if its flag for the direction says so.
 ; void name(spec *spec, complex *vector, int order, float *buffer)
 start_large	macro name, l2, blocks_of
 	public name
@@ -916,24 +939,8 @@ regroup:
 	mov [esp + 4], edx
 	mov ebp, table
 	fill 12
-	; four pairs become 4 cosines and 4 negated sines
 loop_group:
-	mov eax, [ebp + 4]
-	mov edx, [ebp + 12]
-	mov ecx, [ebp + 20]
-	mov edi, [ebp + 8]
-	add esi, 4
-	mov [ebp + 4], edi
-	mov edi, [ebp + 16]
-	mov [ebp + 8], edi
-	mov edi, [ebp + 24]
-	mov [ebp + 12], edi
-	mov edi, [esp + 4]
-	mov [ebp + 16], eax
-	mov [ebp + 20], edx
-	mov [ebp + 24], ecx
-	add ebp, 32
-	cmp esi, edi
+	regroup_four_pairs ebp, edi, [esp + 4]
 	jl loop_group
 	mov table, ebp
 next_order:
@@ -1326,24 +1333,8 @@ regroup:
 	jle finish
 	mov whole, ebp
 	fill 6
-	; four pairs become 4 cosines and 4 negated sines
 loop_group:
-	mov eax, [edi + 4]
-	mov edx, [edi + 12]
-	mov ecx, [edi + 20]
-	mov ebp, [edi + 8]
-	add esi, 4
-	mov [edi + 4], ebp
-	mov ebp, [edi + 16]
-	mov [edi + 8], ebp
-	mov ebp, [edi + 24]
-	mov [edi + 12], ebp
-	mov ebp, whole
-	mov [edi + 16], eax
-	mov [edi + 20], edx
-	mov [edi + 24], ecx
-	add edi, 32
-	cmp esi, ebp
+	regroup_four_pairs edi, ebp, whole
 	jl loop_group
 finish:
 	mov eax, block_bytes
@@ -1457,6 +1448,7 @@ sine	textequ <[ebx + 12]>
 sine_order	textequ <[ebx + 16]>
 quarter	textequ <[esp + 4]>
 step	textequ <[esp + 68]>
+group_offset	textequ <[esp + 68]>	; the same place, once `step` is not needed anymore: the group whose order changes, in bytes
 result	textequ <[esp + 76]>
 current_order	textequ <[esp + 80]>
 	enter_frame 74h
@@ -1681,7 +1673,7 @@ regroup:
 	fill 11
 	; four times three pairs (96 bytes) change their order: by quarter first, then real and imaginary parts
 loop_group:
-	mov step, eax
+	mov group_offset, eax
 	mov edi, [esp + 16]
 	mov esi, [edi + eax]
 	mov [esp + 64], ecx
@@ -1773,7 +1765,7 @@ loop_group:
 	mov edx, [esp + 92]
 	mov [edi + 88], edx
 	mov [edi + 92], eax
-	mov eax, step
+	mov eax, group_offset
 	add eax, 96
 	add edi, 96
 	mov edx, quarter

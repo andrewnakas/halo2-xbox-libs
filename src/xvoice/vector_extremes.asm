@@ -14,7 +14,7 @@
 	.model flat
 	option scoped
 
-; Makes a function for float. take_1 (minss or maxss) compares one element, take_4 four at once.
+; Makes a function that stores the smallest or largest float in *result. take_1 (minss or maxss) compares one element, take_4 four at once.
 ; void name(const float *vector, int count, float *result)
 extreme_32f	macro name, take_1, take_4
 	public name
@@ -72,7 +72,7 @@ loop_16:
 	take_4 xmm1, xmm3
 	take_4 xmm0, xmm1
 last_15:
-	add eax, 12
+	add eax, 12			; 16 too many were taken off: now it is the number of elements left, less 4
 	jl last_3
 loop_4:
 	take_4 xmm0, [esi]
@@ -100,7 +100,7 @@ store:
 	pop edi
 	pop esi
 	ret
-	;; no float address at all: groups of 4 with unaligned loads
+	;; not at a multiple of 4, so no single elements would bring it to one of 16: groups of 4 with unaligned loads
 unaligned:
 	sub eax, 4
 	jl last_3
@@ -114,15 +114,24 @@ loop_4_unaligned:
 name	endp
 	endm
 
+; Of two doubles with equal high halves: the one at esi + at takes the place of the best low half (edi), unless `keeps_best` jumps. Goes on at next.
+compare_low_half macro half, at, keeps_best, next
+	mov half, [esi + at]
+	cmp edi, half
+	keeps_best next
+	mov edi, half
+	jmp next
+	endm
+
 ; Makes a function that stores the smallest or largest double in *result.
 ; void name(const double *vector, int count, double *result)
 ; It compares the two 32-bit halves as integers, high half first. It treats -0 as smaller than +0.
-; A negative sign wins for the minimum and a positive sign for the maximum. Until that sign appears, the smaller
-; magnitude wins. The minimum uses a signed comparison of the high halves (jl) so a negative candidate beats any positive one. The maximum uses an
-; unsigned comparison (jb) so a positive candidate beats any negative one.
-; Once the best value has the winning sign, if_winning_sign selects the loop that keeps the larger magnitude.
-; This loop uses unsigned comparisons for the minimum (ja) and signed comparisons for the maximum (jg).
-; if_worse and if_worse_2 skip a worse candidate in the first and second loops. Both loops compare equal high halves by treating the low halves as
+; A negative sign wins for the minimum and a positive sign for the maximum. Until that sign appears, the smaller magnitude wins. The minimum
+; uses a signed comparison of the high halves (jl) so a negative candidate beats any positive one. The maximum uses an unsigned comparison (jb)
+; so a positive candidate beats any negative one.
+; Once the best value has the winning sign, if_winning_sign selects the loop that keeps the larger magnitude. This loop uses unsigned
+; comparisons for the minimum (ja) and signed comparisons for the maximum (jg).
+; if_worse and if_worse_2 skip a worse candidate in the first and second loops. If the high halves are equal, both loops compare the low ones as
 ; unsigned integers.
 extreme_64f	macro name, if_winning_sign, if_worse, if_worse_2
 	public name
@@ -274,58 +283,26 @@ store:
 	ret
 	;; the high halves are equal, the low ones decide
 equal_1:
-	mov ebx, [esi]
-	cmp edi, ebx
-	jbe one_1
-	mov edi, ebx
-	jmp one_1
+	compare_low_half ebx, 0, jbe, one_1
 equal_2:
-	mov ecx, [esi + 8]
-	cmp edi, ecx
-	jbe one_2
-	mov edi, ecx
-	jmp one_2
+	compare_low_half ecx, 8, jbe, one_2
 equal_3:
-	mov ebx, [esi + 16]
-	cmp edi, ebx
-	jbe one_3
-	mov edi, ebx
-	jmp one_3
+	compare_low_half ebx, 16, jbe, one_3
 equal_4:
-	mov ecx, [esi + 24]
-	cmp edi, ecx
-	jbe one_4
-	mov edi, ecx
-	jmp one_4
+	compare_low_half ecx, 24, jbe, one_4
 equal_5:
 	cmp edi, ecx
 	jbe one_5
 	mov edi, ecx
 	jmp one_5
 winning_equal_1:
-	mov ebx, [esi]
-	cmp edi, ebx
-	jae winning_1
-	mov edi, ebx
-	jmp winning_1
+	compare_low_half ebx, 0, jae, winning_1
 winning_equal_2:
-	mov ecx, [esi + 8]
-	cmp edi, ecx
-	jae winning_2
-	mov edi, ecx
-	jmp winning_2
+	compare_low_half ecx, 8, jae, winning_2
 winning_equal_3:
-	mov ebx, [esi + 16]
-	cmp edi, ebx
-	jae winning_3
-	mov edi, ebx
-	jmp winning_3
+	compare_low_half ebx, 16, jae, winning_3
 winning_equal_4:
-	mov ecx, [esi + 24]
-	cmp edi, ecx
-	jae winning_4
-	mov edi, ecx
-	jmp winning_4
+	compare_low_half ecx, 24, jae, winning_4
 winning_equal_5:
 	cmp edi, ecx
 	jae winning_5
@@ -334,7 +311,7 @@ winning_equal_5:
 name	endp
 	endm
 
-; Makes a function for short. take (pminsw or pmaxsw) compares four elements at once.
+; Makes a function that stores the smallest or largest short in *result. take (pminsw or pmaxsw) compares four elements at once.
 ; void name(const short *vector, int count, short *result)
 extreme_16s	macro name, take
 	public name
@@ -348,6 +325,7 @@ depth = 8
 	mov esi, vector
 	mov eax, count
 	mov edi, result
+	;; four results in one register, all of them the first element at the beginning. Single elements up to a multiple of 8
 	pinsrw mm0, [esi], 0
 	pshufw mm0, mm0, 0
 	test esi, 2
@@ -367,6 +345,7 @@ loop_1:
 	jle reduce
 	jmp loop_1
 aligned:
+	;; 16 elements at a time, with four such registers, which become one after the loop
 	sub eax, 16
 	jl last_15
 	movq mm1, mm0
@@ -407,6 +386,7 @@ loop_last:
 	dec eax
 	jg loop_last
 reduce:
+	;; the four results become one: the upper two against the lower two, then these against each other
 	movq mm1, mm0
 	punpckhdq mm0, mm0
 	take mm1, mm0

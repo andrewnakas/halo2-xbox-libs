@@ -68,8 +68,8 @@ void peaks_pick(const float *values, int from, int to, int limit, int *peaks, in
 	*count = number;
 }
 
-// Makes the autocorrelation, `order` + 1 values, that belongs to a spectrum of `count` energies, from 31 of them at equal
-// distances.
+// Makes the autocorrelation of a signal from its spectrum of `count` energies: how much the signal resembles itself 0 to `order` samples
+// later. That is the inverse transform of the energies; 31 of them, at equal distances, are enough here.
 // @retail 0x3568b0
 static void spectrum_to_correlation(const float *energies, int count, float *correlation, int order)
 {
@@ -95,14 +95,14 @@ static void spectrum_to_correlation(const float *energies, int count, float *cor
 // The energy of the complex value at `at`.
 #define TAKE_ENERGY \
 	value = data[at]; \
-	envelope[i] = value * value; \
+	response[i] = value * value; \
 	value = data[at + 1]; \
-	envelope[i] += value * value;
+	response[i] += value * value;
 
-// Tells what a prediction filter leaves of the energy at each of `count` places of the spectrum: `envelope` gets the factors. They
+// Tells what a prediction filter leaves of the energy at each of `count` places of the spectrum: `response` gets the factors. They
 // are small where the filter has its resonances.
 // @retail 0x356aa0
-static void filter_get_response(const float *filter, int order, float *envelope, int count)
+static void filter_get_response(const float *filter, int order, float *response, int count)
 {
 	float data[k_short_circle + 2];
 	int step, i, at;
@@ -122,7 +122,7 @@ static void filter_get_response(const float *filter, int order, float *envelope,
 	}
 	at = ROUND_FIXED(i * step) * 2;
 	if (at >= k_short_circle)
-		envelope[i] = envelope[i - 1];
+		response[i] = response[i - 1];
 	else
 	{
 		TAKE_ENERGY
@@ -135,7 +135,7 @@ static void filter_get_response(const float *filter, int order, float *envelope,
 // @retail 0x356cd0
 void peaks_select(const float *energies, int count, int *peaks, int *peak_count, float largest)
 {
-	float envelope[k_low_levels];
+	float response[k_low_levels];
 	float reflections[k_most_order];
 	float correlation[k_most_order + 1];
 	float filter[k_most_order];                // one too few for order 7; but with `count` up to 97 the order is at most 6
@@ -150,14 +150,14 @@ void peaks_select(const float *energies, int count, int *peaks, int *peak_count,
 	correlation[0] *= 1.000000954f;            // as if a trace of noise were added: the filter stays stable
 	filter_from_correlation(correlation, order, filter, reflections, &error);
 	filter_widen(filter, filter, order, 0.98f);
-	filter_get_response(filter, order, envelope, count);
-	error *= 0.2f;                             // a peak must have a fifth of the envelope, which is the error divided by envelope[at]
+	filter_get_response(filter, order, response, count);
+	error *= 0.2f;                             // a peak must have a fifth of the envelope, which is the error divided by response[at]
 	minimum = largest * 0.00065536f;
 	n = 0;
 	for (i = 0; i < *peak_count; i++)
 	{
 		at = peaks[i];
-		if (at < count && envelope[at] * energies[at] >= error && energies[at] > minimum)
+		if (at < count && response[at] * energies[at] >= error && energies[at] > minimum)
 			peaks[n++] = at;
 	}
 	peaks[n] = k_no_peak;

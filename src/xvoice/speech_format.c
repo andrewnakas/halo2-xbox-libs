@@ -5,13 +5,12 @@
 #include "wmav_functions.h"
 
 #define k_sample_rates 4                                  // that the codec knows
+#define ROW_COUNT(table) (sizeof(table) / sizeof(table[0]))
 
 extern const s_wmav_rates g_speech_rates[k_sample_rates];
 extern const s_wmav_postfilter g_speech_post_filters_8k[4], g_speech_post_filters_11k[2], g_speech_post_filters_16k[4], g_speech_post_filters_22k[2];
 extern const s_wmav_mode_tree g_speech_mode_trees_8k[4], g_speech_mode_trees_11k[2], g_speech_mode_trees_16k[4], g_speech_mode_trees_22k[2];
 extern const s_wmav_speech_mode g_encoder_modes[];
-
-#define ROWS(table) (sizeof(table) / sizeof(table[0]))
 
 // The rest of a function that looks a row up: `result` becomes the first row for the sample rate and the bit rate. A row that is made for
 // speech only counts if `mode` says so, the others count in every mode.
@@ -20,19 +19,19 @@ extern const s_wmav_speech_mode g_encoder_modes[];
 	{ \
 	case 22050: \
 		list = tables##_22k; \
-		count = ROWS(tables##_22k); \
+		count = ROW_COUNT(tables##_22k); \
 		break; \
 	case 16000: \
 		list = tables##_16k; \
-		count = ROWS(tables##_16k); \
+		count = ROW_COUNT(tables##_16k); \
 		break; \
 	case 11025: \
 		list = tables##_11k; \
-		count = ROWS(tables##_11k); \
+		count = ROW_COUNT(tables##_11k); \
 		break; \
 	case 8000: \
 		list = tables##_8k; \
-		count = ROWS(tables##_8k); \
+		count = ROW_COUNT(tables##_8k); \
 		break; \
 	default: \
 		return 0; \
@@ -65,6 +64,10 @@ extern const s_wmav_speech_mode g_encoder_modes[];
 	tree = speech_find_mode_tree(samples_per_second, bytes_per_second, mode); \
 	if (tree == 0) \
 		return k_wmav_bad_format;
+
+// The samples of the longest lookahead that a rate allows.
+#define MOST_LOOKAHEAD_SAMPLES(rate, format) \
+	(rate->most_lookahead_packets * format->packet_superframes * format->superframe_frames * format->frame_samples)
 
 // Writes the lengths of the modes' codes, a number of three bits each; a code has twice that number of bits and two more.
 #define PACK_CODE_LENGTHS(to) \
@@ -251,7 +254,7 @@ HRESULT speech_fill_format(s_wmav_format *format, dword samples_per_second, int 
 	format->superframe_frames = rate->layout->superframe_frames;
 	format->packet_superframes = rate->layout->packet_superframes;
 	format->frame_parts = rate->layout->frame_parts;
-	format->lookahead_samples = rate->most_lookahead_packets * format->packet_superframes * format->superframe_frames * format->frame_samples;
+	format->lookahead_samples = MOST_LOOKAHEAD_SAMPLES(rate, format);
 	format->field_24 = 0;
 	format->sample_bytes = 2;
 	format->lookahead_packets = (word)buffer_packets;
@@ -306,7 +309,7 @@ HRESULT speech_check_format(s_wmav_format *format)
 			&& format->superframe_frames == rate->layout->superframe_frames
 			&& format->packet_superframes == rate->layout->packet_superframes
 			&& format->frame_parts == rate->layout->frame_parts
-			&& format->lookahead_samples == rate->most_lookahead_packets * format->packet_superframes * format->superframe_frames * format->frame_samples
+			&& format->lookahead_samples == MOST_LOOKAHEAD_SAMPLES(rate, format)
 			&& format->sample_bytes == 2
 			&& format->lookahead_packets == format->buffer_packets
 			&& format->buffer_packets <= rate->most_lookahead_packets
@@ -347,8 +350,8 @@ HRESULT speech_check_format(s_wmav_format *format)
 	return k_wmav_fail;
 }
 
-// Fills a format in for the encoder. Returns k_wmav_bad_argument for values that speech_check_config refuses; else the result of
-// speech_fill_format.
+// Fills a format in for the encoder, all but the tag: who hands the format to speech_decoder_init sets that to k_wmav_tag. Returns
+// k_wmav_bad_argument for values that speech_check_config refuses; else the result of speech_fill_format.
 // @retail 0x337ece
 HRESULT __stdcall speech_encoder_init_format(s_wmav_format *format, dword samples_per_second, word channels, dword bytes_per_second,
 	word buffer_packets, int mode)

@@ -192,8 +192,8 @@ float chebyshev_value(float x, const float *polynomial, int order)
 
 // Turns a prediction filter into its line spectral frequencies, as fractions of the sample rate. They are the angles at which
 // one of two polynomials is 0, taken in turn; the search goes over a table of cosines in small steps. If not all of them are
-// found, `lsf` gets the ones of the call before (`previous`); else `previous` becomes the new ones. Returns k_wmav_unexpected for
-// an order that is neither 10 nor 16, else 0.
+// found, `lsf` gets the ones of the call before (`previous`), which the caller must have set before the first call; else `previous` becomes
+// the new ones. Returns 0 in both cases, and k_wmav_unexpected for an order that is neither 10 nor 16.
 // @retail 0x34f7c2
 int lpc_to_lsf(const float *filter, float *lsf, float *previous, int order)
 {

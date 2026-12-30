@@ -1,7 +1,8 @@
 // The voice engine itself: the object with the talkers, the modes and the timer, and the entries for the title. Begin with
 // XHVEngineCreate and InitEngine at the end; DoWork, which the title calls, and DoDPCWork, which the timer calls, do the
-// work. The functions voice_engine_.. are the public entries: each calls the method of the same purpose and returns what that
-// returns. Only voice_engine_timer_expired is none: the kernel calls it when the timer has expired.
+// work. The functions XHVEngine_.. are the public entries: each calls the method of the same purpose and returns what that
+// returns; only XHVEngine_SetCallbackInterface does its work itself. voice_engine_timer_expired is no entry: the kernel calls it when the
+// timer has expired.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;
@@ -273,8 +274,8 @@ HRESULT CXHVEngine::CheckDeviceChanges()
 {
 	last_microphones = microphones;
 	last_headphones = headphones;
-	microphones = input_get_devices(&g_microphone_type, 0, 0);
-	headphones = input_get_devices(&g_headphone_type, 0, 0);
+	microphones = input_get_devices(&XDEVICE_TYPE_VOICE_MICROPHONE_TABLE, 0, 0);
+	headphones = input_get_devices(&XDEVICE_TYPE_VOICE_HEADPHONE_TABLE, 0, 0);
 	DWORD microphones_gone = last_microphones & ~microphones;
 	DWORD headphones_gone = last_headphones & ~headphones;
 	for (DWORD i = 0; i < k_port_count; i++)
@@ -336,9 +337,9 @@ HRESULT CXHVEngine::GetSRCInfo(DWORD port, DWORD *size, void **buffer, DWORD *po
 	return 0;
 }
 
-// Begins to record a voice mail into `buffer` of `size` bytes, which must have room for the header of 92 bytes. The mail lasts at
-// most `duration` ms; one of less than a frame, 20 ms, ends with the first that is encoded; see c_local_talker::start_mail. Returns E_FAIL if
-// nobody is registered at the port, if the mail mode is not enabled or if the talker is not in it.
+// Begins to record a voice mail of `duration` ms into `buffer` of `size` bytes; see c_local_talker::start_mail for how the duration is
+// rounded and what room the codec needs. Returns E_FAIL if nobody is registered at the port, if the mail mode is not enabled or if the
+// talker is not in it.
 // @retail 0x332ce1
 HRESULT CXHVEngine::VoiceMailRecord(DWORD port, DWORD duration, DWORD size, byte *buffer)
 {
@@ -374,7 +375,7 @@ HRESULT CXHVEngine::VoiceMailStop(DWORD port)
 
 // Calls EnableProcessingMode for the title.
 // @retail 0x332d8f
-HRESULT __stdcall voice_engine_enable_mode(CXHVEngine *engine, void *mode)
+extern "C" HRESULT __stdcall XHVEngine_EnableProcessingMode(CXHVEngine *engine, void *mode)
 {
 	return engine->EnableProcessingMode(mode);
 }
@@ -389,105 +390,105 @@ extern "C" HRESULT __stdcall XHVEngine_SetCallbackInterface(CXHVEngine *engine, 
 
 // Calls RegisterLocalTalker for the title.
 // @retail 0x332da3
-HRESULT __stdcall voice_engine_register_local_talker(CXHVEngine *engine, DWORD port)
+extern "C" HRESULT __stdcall XHVEngine_RegisterLocalTalker(CXHVEngine *engine, DWORD port)
 {
 	return engine->RegisterLocalTalker(port);
 }
 
 // Calls SetProcessingMode for the title.
 // @retail 0x332da8
-HRESULT __stdcall voice_engine_set_mode(CXHVEngine *engine, DWORD port, void *mode)
+extern "C" HRESULT __stdcall XHVEngine_SetProcessingMode(CXHVEngine *engine, DWORD port, void *mode)
 {
 	return engine->SetProcessingMode(port, mode);
 }
 
 // Calls SetVoiceMask for the title.
 // @retail 0x332dad
-HRESULT __stdcall voice_engine_set_voice_mask(CXHVEngine *engine, DWORD port, const _XHV_VOICE_MASK *mask)
+extern "C" HRESULT __stdcall XHVEngine_SetVoiceMask(CXHVEngine *engine, DWORD port, const _XHV_VOICE_MASK *mask)
 {
 	return engine->SetVoiceMask(port, mask);
 }
 
 // Calls GetLocalTalkerStatus for the title.
 // @retail 0x332db2
-HRESULT __stdcall voice_engine_get_local_talker_status(CXHVEngine *engine, DWORD port, _XHV_LOCAL_TALKER_STATUS *status)
+extern "C" HRESULT __stdcall XHVEngine_GetLocalTalkerStatus(CXHVEngine *engine, DWORD port, _XHV_LOCAL_TALKER_STATUS *status)
 {
 	return engine->GetLocalTalkerStatus(port, status);
 }
 
 // Calls RegisterRemoteTalker for the title.
 // @retail 0x332db7
-HRESULT __stdcall voice_engine_register_remote_talker(CXHVEngine *engine, _XUID xuid)
+extern "C" HRESULT __stdcall XHVEngine_RegisterRemoteTalker(CXHVEngine *engine, _XUID xuid)
 {
 	return engine->RegisterRemoteTalker(xuid);
 }
 
 // Calls UnregisterRemoteTalker for the title.
 // @retail 0x332dd3
-HRESULT __stdcall voice_engine_unregister_remote_talker(CXHVEngine *engine, _XUID xuid)
+extern "C" HRESULT __stdcall XHVEngine_UnregisterRemoteTalker(CXHVEngine *engine, _XUID xuid)
 {
 	return engine->UnregisterRemoteTalker(xuid);
 }
 
 // Calls GetRemoteTalkers for the title.
 // @retail 0x332def
-HRESULT __stdcall voice_engine_get_remote_talkers(CXHVEngine *engine, DWORD *count, _XUID *xuids)
+extern "C" HRESULT __stdcall XHVEngine_GetRemoteTalkers(CXHVEngine *engine, DWORD *count, _XUID *xuids)
 {
 	return engine->GetRemoteTalkers(count, xuids);
 }
 
 // Calls SubmitIncomingVoicePacket for the title.
 // @retail 0x332df4
-HRESULT __stdcall voice_engine_submit_packets(CXHVEngine *engine, _XUID xuid, void *data, DWORD size)
+extern "C" HRESULT __stdcall XHVEngine_SubmitIncomingVoicePacket(CXHVEngine *engine, _XUID xuid, void *data, DWORD size)
 {
 	return engine->SubmitIncomingVoicePacket(xuid, data, size);
 }
 
-// Calls IsTalking for the title.
+// Returns true while a remote talker speaks, see CXHVEngine::IsTalking.
 // @retail 0x332e18
-BOOL __stdcall voice_engine_is_talking(CXHVEngine *engine, _XUID xuid)
+extern "C" BOOL __stdcall XHVEngine_IsTalking(CXHVEngine *engine, _XUID xuid)
 {
 	return engine->IsTalking(xuid);
 }
 
 // Calls SetMixBinMapping for the title.
 // @retail 0x332e34
-HRESULT __stdcall voice_engine_set_mixbin_mapping(CXHVEngine *engine, _XUID xuid, DWORD port, const _DSMIXBINS *mixbins)
+extern "C" HRESULT __stdcall XHVEngine_SetMixBinMapping(CXHVEngine *engine, _XUID xuid, DWORD port, const _DSMIXBINS *mixbins)
 {
 	return engine->SetMixBinMapping(xuid, port, mixbins);
 }
 
 // Calls SetPlaybackPriority for the title.
 // @retail 0x332e58
-HRESULT __stdcall voice_engine_set_playback_priority(CXHVEngine *engine, _XUID xuid, DWORD port, DWORD priority)
+extern "C" HRESULT __stdcall XHVEngine_SetPlaybackPriority(CXHVEngine *engine, _XUID xuid, DWORD port, DWORD priority)
 {
 	return engine->SetPlaybackPriority(xuid, port, priority);
 }
 
 // Calls SetMaxPlaybackStreamsCount for the title.
 // @retail 0x332e7c
-HRESULT __stdcall voice_engine_set_max_streams(CXHVEngine *engine, DWORD count)
+extern "C" HRESULT __stdcall XHVEngine_SetMaxPlaybackStreamsCount(CXHVEngine *engine, DWORD count)
 {
 	return engine->SetMaxPlaybackStreamsCount(count);
 }
 
 // Calls VoiceMailRecord for the title.
 // @retail 0x332e81
-HRESULT __stdcall voice_engine_record_mail(CXHVEngine *engine, DWORD port, DWORD duration, DWORD size, byte *buffer)
+extern "C" HRESULT __stdcall XHVEngine_VoiceMailRecord(CXHVEngine *engine, DWORD port, DWORD duration, DWORD size, byte *buffer)
 {
 	return engine->VoiceMailRecord(port, duration, size, buffer);
 }
 
 // Calls VoiceMailPlay for the title.
 // @retail 0x332e8a
-HRESULT __stdcall voice_engine_play_mail(CXHVEngine *engine, DWORD port, DWORD size, const byte *data, BOOL speakers)
+extern "C" HRESULT __stdcall XHVEngine_VoiceMailPlay(CXHVEngine *engine, DWORD port, DWORD size, const byte *data, BOOL speakers)
 {
 	return engine->VoiceMailPlay(port, size, data, speakers);
 }
 
 // Calls VoiceMailStop for the title.
 // @retail 0x332e93
-HRESULT __stdcall voice_engine_stop_mail(CXHVEngine *engine, DWORD port)
+extern "C" HRESULT __stdcall XHVEngine_VoiceMailStop(CXHVEngine *engine, DWORD port)
 {
 	return engine->VoiceMailStop(port);
 }
@@ -532,14 +533,14 @@ HRESULT CXHVEngine::DoDPCWork()
 
 // Calls DoWork for the title.
 // @retail 0x332f22
-HRESULT __stdcall voice_engine_do_work(CXHVEngine *engine)
+extern "C" HRESULT __stdcall XHVEngine_DoWork(CXHVEngine *engine)
 {
 	return engine->DoWork();
 }
 
 // Calls UnregisterLocalTalker for the title.
 // @retail 0x332f27
-HRESULT __stdcall voice_engine_unregister_local_talker(CXHVEngine *engine, DWORD port)
+extern "C" HRESULT __stdcall XHVEngine_UnregisterLocalTalker(CXHVEngine *engine, DWORD port)
 {
 	return engine->UnregisterLocalTalker(port);
 }
@@ -627,7 +628,7 @@ ULONG CXHVEngine::Release()
 
 // Calls Release for the title.
 // @retail 0x3330f8
-ULONG __stdcall voice_engine_release(CXHVEngine *engine)
+extern "C" ULONG __stdcall XHVEngine_Release(CXHVEngine *engine)
 {
 	return engine->Release();
 }

@@ -250,7 +250,7 @@ depth = 0
 	psrlq mm7, 32
 	lea eax, _g_first_set_bits
 	pmovmskb edx, mm7
-	psrld mm0, 16
+	psrld mm0, 16			; as in the original: nothing reads mm0 after this
 	movzx edx, byte ptr [eax + edx]
 	add ecx, edx
 	mov eax, ecx

@@ -29,3 +29,8 @@ void __stdcall voice_engine_free(void *p, DWORD tag)
 void c_microphone_input::clean_up()
 {
 }
+
+// Does nothing either.
+c_local_talker::~c_local_talker()
+{
+}

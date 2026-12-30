@@ -1,6 +1,6 @@
 // The state of the search for a frame's excitation: how it begins for a frame (search_begin_frame) and for each mode that is
 // tried (search_begin_mode), and how the winner's state goes on to the next frame (search_hand_on) and to the next superframe
-// (search_save_memory, s_wmav_memory).
+// (search_save_memory, s_wmav_memory). The table of all modes, g_encoder_modes, is here too; search_load_mode copies a row of it.
 // @flags /O1 /Oi
 // @symbol _do_nothing 0x3361a4
 #include "wmav_functions.h"
@@ -163,7 +163,7 @@ void search_begin_frame(s_wmav_encoder *encoder, s_wmav_search *search, int supe
 	first_sample = (short)((superframe * frames + frame) * samples);
 	search->input = encoder->filtered + first_sample;
 	search->output = encoder->output + first_sample;
-	packet_clear(search->packet);
+	packet_clear(&search->packet);
 	search->mode_bits = encoder->mode_bits;
 	if (frame == 0)
 	{
@@ -179,14 +179,14 @@ void search_begin_frame(s_wmav_encoder *encoder, s_wmav_search *search, int supe
 }
 
 // Prepares searches[index] for the mode at that place of the list: a copy of the frame's search (`from`) with the values of the mode and an
-// empty packet. Returns k_wmav_fail if one of the two is null.
+// empty packet. Returns k_wmav_fail if `from` or searches[index] is null.
 // @retail 0x3418ec
 HRESULT search_begin_mode(const s_wmav_mode_choice *choice, const s_wmav_search *from, s_wmav_search **searches, short index)
 {
 	if (search_copy(from, searches[index]))
 		return k_wmav_fail;
-	searches[index]->packet_read = 0;
-	searches[index]->packet_written = 0;
+	searches[index]->packet.read = 0;
+	searches[index]->packet.bits = 0;
 	search_load_mode(searches[index], (short)choice->modes[index]);
 	return k_wmav_ok;
 }

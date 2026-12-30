@@ -7,7 +7,7 @@ void *memcpy(void *, const void *, unsigned int);
 #pragma intrinsic(memcpy)
 
 // Writes the lower `count` bits of a number at a bit position, the highest one first. The bits after them in the last byte
-// become 0.
+// become 0; with a `count` of 0 that is the rest of the byte at the position.
 // @retail 0x341c65
 void bits_put(byte *to, int position, int value, int count)
 {
@@ -171,7 +171,7 @@ dword bits_get(const byte *from, int position, int count)
 // `depth` limits the steps; if there is no leaf by then, the lower 12 bits of the last node are the value. Returns
 // k_wmav_need_data if the bits end first; `position` is past the last complete step.
 // @retail 0x3478aa
-HRESULT bits_get_tree_code(const word *tree, short depth, word *out, const byte *data, int *position, int size)
+HRESULT bits_get_tree_code(const word *tree, short depth, short *out, const byte *data, int *position, int size)
 {
 	short width = 2;
 	const word *node = tree;

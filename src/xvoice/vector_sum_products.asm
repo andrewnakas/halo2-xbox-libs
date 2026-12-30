@@ -2,9 +2,10 @@
 ; and for a real and a complex one: float (begin with sum_products_float); 16-bit elements with a sum of 64 bits (`short`); and 16-bit elements
 ; with a sum of 32 bits, which may overflow and is `scaled` at the end.
 ;
-; Vectors may be at any address that suits their elements. A count of 0 gives 0, except in sum_products_float, sum_products_short and
-; sum_products_short_scaled: where `a` is not at a multiple of 16 (float) or 8, these multiply one or two elements even then. Only
-; sum_products_float is called, and never with 0.
+; Only sum_products_float is called, by ippsDotProd_32f (vector_entries.asm).
+;
+; Vectors may be at any address that suits their elements. A count of 0 gives 0, except where `a` is not at a multiple of 16 (float) or 8:
+; then sum_products_float multiplies one element, sum_products_short and sum_products_short_scaled two.
 ;
 ; The shuffles of 16-bit elements: 0d8h brings two complex numbers into the order re, re, im, im, and 4eh exchanges these two halves; 44h repeats
 ; the first two of four elements, 0eeh the last two.
@@ -166,9 +167,32 @@ divided:
 	leave_with
 	endm
 
+; Adds the product of one element of each vector (esi, edi) to eax and goes on to the next; the flags say how many are left (ecx).
+add_short_product_and_advance macro
+	movsx edx, word ptr [esi]
+	movsx ebx, word ptr [edi]
+	imul edx, ebx
+	add eax, edx
+	add esi, 2
+	add edi, 2
+	dec ecx
+	endm
+
+; Stores the two sums of 64 bits for real and imaginary part, and ends the function.
+store_complex_sum_and_leave macro
+	mov ebp, [esp - 4]
+	mov edi, sum
+	store_sum mm4, mm5, edi, edi + 4
+	store_sum mm6, mm7, edi + 8, edi + 12
+	leave_3
+	endm
+
 _TEXT	segment para public 'CODE'
 
-; Calculates the sum of the products a[i] * b[i].
+; Calculates the sum of the products a[i] * b[i]. Single elements go first, until a is at a multiple of 16; then 16 at a time, in one loop if b
+; is at such a place too and in another if not; then the rest alone.
+; xmm7 and xmm6 gather four sums each. xmm2 and xmm3 wait with the last eight products of a turn: the next turn adds xmm2 to xmm7 and xmm3 to
+; xmm6, but after the last one it is the other way round. The order matters for the rounding.
 ; void sum_products_float(const float *a, const float *b, int count, float *sum)
 ; @asm 0x365ee0
 	public _sum_products_float
@@ -515,13 +539,7 @@ scale	textequ <[ebp + 24]>
 loop_align:
 	test esi, 7
 	je aligned
-	movsx edx, word ptr [esi]
-	movsx ebx, word ptr [edi]
-	imul edx, ebx
-	add eax, edx
-	add esi, 2
-	add edi, 2
-	dec ecx
+	add_short_product_and_advance
 	jg loop_align
 aligned:
 	sub ecx, 16
@@ -552,13 +570,7 @@ rest:
 	add ecx, 16
 	je store
 loop_rest:
-	movsx edx, word ptr [esi]
-	movsx ebx, word ptr [edi]
-	imul edx, ebx
-	add eax, edx
-	add esi, 2
-	add edi, 2
-	dec ecx
+	add_short_product_and_advance
 	jg loop_rest
 store:
 	movd mm6, eax
@@ -830,11 +842,7 @@ loop_rest:
 	dec ebp
 	jne loop_rest
 store:
-	mov ebp, [esp - 4]
-	mov edi, sum
-	store_sum mm4, mm5, edi, edi + 4
-	store_sum mm6, mm7, edi + 8, edi + 12
-	leave_3
+	store_complex_sum_and_leave
 _sum_products_real_complex_short	endp
 	align 16
 
@@ -894,11 +902,7 @@ rest:
 	add_product esi + 2, edi
 	keep_sum mm6, mm7
 store:
-	mov ebp, [esp - 4]
-	mov edi, sum
-	store_sum mm4, mm5, edi, edi + 4
-	store_sum mm6, mm7, edi + 8, edi + 12
-	leave_3
+	store_complex_sum_and_leave
 _sum_products_complex_short	endp
 
 _TEXT	ends

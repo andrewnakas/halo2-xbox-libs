@@ -30,7 +30,7 @@ void window_add_pulse(short part, short width, float *out, short index, short st
 	*next = place - samples;
 }
 
-// Makes the code vector of a half frame without a window: two pulses anywhere, as two_pulse_code numbers them in the encoder. Bit
+// Makes the code vector of a half frame without a window: two pulses an odd distance apart, as two_pulse_code numbers them in the encoder. Bit
 // 9 of the code turns both around, the lower ones count through the pairs: distance 1 first, every place, then distance 3, 5 and
 // so on, each pair with equal and then with opposite signs. As in the original the count through the pairs would go on at
 // distance 2 when the odd distances run out, but no code gets that far: in a half frame of 80 samples the 512 codes end at
@@ -40,7 +40,7 @@ void window_two_pulses(short code, short size, float *out)
 {
 	short first, second, distance, sign, number, n;
 
-	float_clear(out, size);
+	float_clear(out, size);                 // window_decode has done that already
 	sign = code & k_sign_of_2_pulses ? -1 : 1;
 	number = code & (k_pair_codes - 1);
 	first = 0;
@@ -103,11 +103,11 @@ void window_decode(short part, short has_window, short width, float *out, const 
 		code = codes[0];
 		if (width == k_wide_window)
 		{
-			PUT_PULSES(3, 3)
+			PUT_PULSES(k_wide_pulses, k_wide_place_bits)
 		}
 		else
 		{
-			PUT_PULSES(4, 2)
+			PUT_PULSES(k_narrow_pulses, k_narrow_place_bits)
 		}
 	}
 	else

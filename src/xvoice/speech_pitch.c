@@ -16,6 +16,7 @@ double fabs(double);
 double sqrt(double);
 
 #define k_low_pass_order 3
+#define k_longest_searched_lag 0.015                      // seconds; the codec itself has lags up to k_longest_lag_seconds
 #define k_smallest_energy 1e-5f                           // stands for 0 in front of a logarithm
 #define k_smallest_sum 1e-6f                              // and in front of a division
 #define k_most_correlation 0.9999f                        // of two pieces that are not the same samples
@@ -110,7 +111,8 @@ float zero_crossing_rate(const float *samples, int count)
 }
 
 // Runs the low-pass filter in front of the search for the pitch. `out` holds `size` filtered samples: the old ones move down
-// by `count`, and the new ones follow them. An unknown sample rate takes the filter of 8000 Hz.
+// by `count`, and the new ones follow them. At least k_low_pass_order old ones must stay, because the filter goes on from them. An unknown
+// sample rate takes the filter of 8000 Hz.
 // @retail 0x33e37f
 void pitch_low_pass(const float *samples, float *out, int size, int count, dword samples_per_second)
 {
@@ -160,7 +162,8 @@ void pitch_low_pass(const float *samples, float *out, int size, int count, dword
 // and the correlation 0.
 //
 // An empty place in the list gets lag 100 and correlation -100, which makes it very expensive for part_smooth_pitch. `work`
-// receives every n-th sample.
+// receives every n-th sample and three zeros. part->values needs room for three lags more than are looked for, because SSE takes four at a
+// time.
 // @retail 0x33e42e
 void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_part *part)
 {
@@ -168,7 +171,7 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 	float *peaks = part->peaks;
 	int step = part->step;
 	int lag_low, lag_high, count, i, j, k, compared, overlap, shortest, longest, lag, early_start, late_start, rising, skipped;
-	float longest_sum, product_sum, early_energy, late_energy, best, one, other, root;
+	float longest_sum, product_sum, early_energy, late_energy, best, one, entering, leaving, root;
 	const float *sample;
 	const float *value;
 	float *peak_out, *peak, *first_peak;
@@ -397,17 +400,17 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 		{
 			if (lag % 2 == 0)
 			{
-				one = samples[early_start];
-				other = samples[early_start + compared];
+				leaving = samples[early_start];
+				entering = samples[early_start + compared];
 				early_start++;
-				early_energy = early_energy - one * one + other * other;
+				early_energy = early_energy - leaving * leaving + entering * entering;
 			}
 			else
 			{
 				late_start--;
-				one = samples[late_start];
-				other = samples[late_start + compared];
-				late_energy = late_energy + one * one - other * other;
+				entering = samples[late_start];
+				leaving = samples[late_start + compared];
+				late_energy = late_energy + entering * entering - leaving * leaving;
 			}
 			__asm
 			{
@@ -476,9 +479,9 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 // before only the energy counts here: a jump from it speaks for a transition. The tests are in this order: silent by itself; in the lowest fifth
 // of the range between the levels; below its middle; and louder parts, with zero crossings below 0.2, below 0.5, below 0.7 and above. In each of
 // them a high peakiness, which comes from single peaks, speaks for a transition, a high correlation for voiced, a low one and many crossings for
-// unvoiced. The three limits are parameters because the sample rates have them as floats or as doubles, with the same values. Some
-// of the tests are never true, see part_classify; one more asks for a peakiness below 0.2, which is at least 1 (the tests like that one
-// have 2.2).
+// unvoiced. The three limits are parameters because the sample rates have them as floats or as doubles. Some of the tests are never true, see
+// part_classify; one more asks for a peakiness below 0.2, which is at least 1 (the tests like that one have 2.2). The two tests with
+// noise_crossings, which is always 0.1, are true whenever the one in front of them is.
 #define CLASSIFY_ALONE(quiet_peakiness, many_crossings, low_correlation) \
 	if (part->energy < k_silence_energy) \
 		type = k_class_silence; \
@@ -799,11 +802,11 @@ void pitch_analysis_free(s_wmav_pitch_analysis *analysis)
 }
 
 // Sets up a part: the range of its lags in samples, the step of the first search (every step-th sample), and the buffers,
-// which all parts share. The longest lag is 15 ms.
+// which all parts share.
 // @retail 0x33f405
 void part_analysis_init(s_wmav_part *part, s_wmav_pitch_analysis *analysis, dword samples_per_second, short min_lag, int step)
 {
-	part->max_lag = (int)(samples_per_second * 0.015 + 0.2);
+	part->max_lag = (int)(samples_per_second * k_longest_searched_lag + 0.2);
 	part->min_lag = min_lag;
 	part->step = step;
 	part->values = analysis->correlation;
@@ -825,7 +828,7 @@ HRESULT pitch_analysis_init(s_wmav_pitch_analysis *analysis, dword samples_per_s
 	analysis->frame_samples = samples;
 	analysis->parts = parts;
 	parts_per_sample = (float)analysis->parts / analysis->frame_samples;
-	analysis->mode = mode;
+	analysis->mode = mode;                      // nothing reads it
 	analysis->energies = 0;
 	analysis->decimated = 0;
 	analysis->filtered = 0;

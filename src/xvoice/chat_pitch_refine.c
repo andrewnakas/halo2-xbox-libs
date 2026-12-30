@@ -8,11 +8,10 @@ double sqrt(double);
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 
 // Returns a refined pitch from `count` samples. It tries whole periods within `share` of the given pitch, up to 4 samples
-// away. It chooses the largest sum of products of samples one period apart. If the winner has a neighbor on each side,
-// it fits a parabola through the three sums to find the pitch between samples.
-// Only then does it divide the peak by the square root of the product of the two energies. `peak` gets this measure of
-// similarity, about 1 for identical pieces and 0 for unrelated ones. With a `share` of 0 it only measures the given pitch,
-// rounded to whole samples.
+// away, and takes the one with the largest sum of products of samples one period apart. If that has a neighbor on each side,
+// a parabola through the three sums gives the pitch between samples.
+// `peak` gets the largest sum divided by the square root of the product of both energies: how similar the pieces are, about 1 if they
+// are identical and 0 if they have nothing in common. With a `share` of 0 it only measures the given pitch, rounded to whole samples.
 // @retail 0x34a160
 float pitch_refine_in_time(const float *samples, int count, float pitch, float *peak, float share)
 {
@@ -124,6 +123,16 @@ short pitch_refine_in_spectrum(float pitch, const float *heights, const float *f
 	return 0;
 }
 
+// Adds the distances between peaks that are `apart` places from each other in the list, see peaks_add_differences.
+#define ADD_DISTANCES(apart) \
+	last = MIN(count - apart, k_max_peaks - n); \
+	for (i = 0; i < last; i++) \
+	{ \
+		out_heights[n] = heights[i] * heights[i + apart]; \
+		out_frequencies[n] = frequencies[i + apart] - frequencies[i]; \
+		n++; \
+	}
+
 // Copies the peaks and adds the distances between neighbors and next neighbors as if they were peaks, so that a missing
 // fundamental does no harm. The height of such a distance is the product of both heights. If there are ten or more in all, only
 // those with a height above 0.05 stay, real peaks too. As in the original `limit` is not used, so that the value that
@@ -142,20 +151,8 @@ void peaks_add_differences(const float *heights, const float *frequencies, int c
 		out_frequencies[n] = frequencies[i];
 		n++;
 	}
-	last = MIN(count - 1, k_max_peaks - n);
-	for (i = 0; i < last; i++)
-	{
-		out_heights[n] = heights[i] * heights[i + 1];
-		out_frequencies[n] = frequencies[i + 1] - frequencies[i];
-		n++;
-	}
-	last = MIN(count - 2, k_max_peaks - n);
-	for (i = 0; i < last; i++)
-	{
-		out_heights[n] = heights[i] * heights[i + 2];
-		out_frequencies[n] = frequencies[i + 2] - frequencies[i];
-		n++;
-	}
+	ADD_DISTANCES(1)
+	ADD_DISTANCES(2)
 	*out_count = n;
 	if (n >= 10)
 	{

@@ -50,6 +50,14 @@ void *memcpy(void *, const void *, unsigned int);
 	encoder->input_position = encoder->superframes[superframes].input_position; \
 	encoder->output_position = encoder->superframes[superframes].output_position;
 
+// Sets the two Fourier transforms, which the post filter of the encoder's own decoder calls. With SSE very small numbers count as 0 from now
+// on, which is quicker.
+#define PREPARE_TRANSFORMS \
+	encoder->forward_fft = fourier_transform_real; \
+	encoder->inverse_fft = fourier_inverse_real; \
+	if (cpu_has_sse()) \
+		FLUSH_TO_ZERO();
+
 // Makes the free end of both inputs silent.
 #define FILL_WITH_SILENCE \
 	rest = encoder->input_size - encoder->history - encoder->input_count; \
@@ -72,7 +80,7 @@ HRESULT encoder_append_superframe(s_wmav_encoder *encoder, int speech, s_wmav_su
 	// 1. The first free place of the list
 	encoder->superframe_count = 0;
 	bits = encoder->coded_bits;
-	encoder->coded_written = (short)encoder->coded_bits;
+	encoder->coded.bits = (short)encoder->coded_bits;
 	for (i = 0; i < k_wmav_most_superframes; i++)
 	{
 		if (encoder->superframe_bits[i] == -1)
@@ -104,20 +112,20 @@ HRESULT encoder_append_superframe(s_wmav_encoder *encoder, int speech, s_wmav_su
 	encoder->buffer_bits++;
 	if (speech == 1)
 	{
-		int flag = 0;
+		int has_short_samples = 0;
 
 		if (info->short_samples >= 0)
-			flag = 1;
-		bits_put(encoder->buffer, encoder->buffer_bits, flag, 1);
+			has_short_samples = 1;
+		bits_put(encoder->buffer, encoder->buffer_bits, has_short_samples, 1);
 		encoder->buffer_bits++;
-		if (flag)
+		if (has_short_samples)
 		{
 			bits_put(encoder->buffer, encoder->buffer_bits, info->short_samples, k_short_samples_width);
 			encoder->buffer_bits += k_short_samples_width;
 			encoder->superframe_samples[encoder->superframe_count] = info->short_samples;
 		}
 	}
-	bits_move(encoder->coded, encoder->coded_read, encoder->buffer, encoder->buffer_bits, bits);
+	bits_move(encoder->coded.data, encoder->coded.read, encoder->buffer, encoder->buffer_bits, bits);
 	encoder->buffer_bits += bits;
 	if (encoder->buffer_bits >= encoder->buffer_size * 8)
 		return k_wmav_fail;
@@ -149,12 +157,13 @@ HRESULT encoder_append_superframe(s_wmav_encoder *encoder, int speech, s_wmav_su
 // superframe that does not fit goes to left_buffer for the next packet, or for several. `samples` receives how many samples the superframes
 // that begin in the packet have, and `time` the time of the first one; if none begins there `samples` is 0, and `time` is still the first one
 // in the list.
-// Returns k_wmav_fail if the head has no room for the count of left over bits, or if it has more than 32 bits.
+// Returns k_wmav_fail if the head has no room for the count of left over bits, if it has more than 32 bits, or if the count of new bits is
+// below 0.
 // @retail 0x3393a2
 HRESULT encoder_write_packet(s_wmav_encoder *encoder, byte *packet, dword size, dword *written, int *samples, int64 *time)
 {
 	int still_left = 0;
-	int still_left_position = 0;
+	int still_left_position = 0;               // in left_buffer
 	int new_bits = size * 8 - encoder->header_bits;
 	int head, i, begin_count, next_superframe, most_count, position, end;
 	dword bytes;
@@ -191,8 +200,8 @@ HRESULT encoder_write_packet(s_wmav_encoder *encoder, byte *packet, dword size, 
 	}
 	*samples = 0;
 	next_superframe = i;
-	// 3. The head: packet number, 1 for shared line spectral frequencies, count of superframes, count of left over bits. After it the bits,
-	// and zeros up to the end
+	// 3. The head: packet number, 1 for line spectral frequencies that are coded together for a superframe, count of superframes, count of
+	// left over bits. After it the bits, and zeros up to the end
 	position += encoder->joint_lsf_width + encoder->left_bits_width + encoder->superframe_count_width;
 	if ((dword)position > 32)
 		return k_wmav_fail;
@@ -435,10 +444,7 @@ HRESULT __stdcall speech_encoder_encode(void *handle, const void *samples_in, dw
 		return k_wmav_bad_argument;
 	if (!encoder->ready)
 		return k_wmav_fail;
-	encoder->forward_fft = fourier_transform_real;
-	encoder->inverse_fft = fourier_inverse_real;
-	if (cpu_has_sse())
-		FLUSH_TO_ZERO();
+	PREPARE_TRANSFORMS
 	if (encoder->order != 10 && encoder->order != 16)
 		return k_wmav_fail;
 	packet_samples = encoder->packet_samples;
@@ -511,7 +517,8 @@ HRESULT __stdcall speech_encoder_encode(void *handle, const void *samples_in, dw
 
 // Codes the next packet at the end of the input, with silence after the last sample. Call it until `written` is 0, then no bits are left; even
 // that last call may still give samples to `output`, but it leaves `samples` and `packet_time` as they were. The arguments and errors are
-// those of speech_encoder_encode, without input; here `output_size` is compared in full.
+// those of speech_encoder_encode, without input; here `output_size` is compared in full. As in the original *output_written stays as it
+// was if superframes were coded, but no sample can be given out yet, as in the first call for an empty stream.
 // @retail 0x339e42
 HRESULT __stdcall speech_encoder_flush(void *handle, byte *packet, dword packet_size, dword *written, int *samples, int64 *packet_time,
 	short *output, int output_size, dword *output_written, void *reserved)
@@ -526,10 +533,7 @@ HRESULT __stdcall speech_encoder_flush(void *handle, byte *packet, dword packet_
 		return k_wmav_bad_argument;
 	if (!encoder->ready)
 		return k_wmav_fail;
-	encoder->forward_fft = fourier_transform_real;
-	encoder->inverse_fft = fourier_inverse_real;
-	if (cpu_has_sse())
-		FLUSH_TO_ZERO();
+	PREPARE_TRANSFORMS
 	packet_samples = encoder->packet_samples;
 	encoder->wants_output = 1;
 	if (output == 0)
@@ -595,7 +599,7 @@ HRESULT __stdcall speech_encoder_flush(void *handle, byte *packet, dword packet_
 	encoder->input_position -= (short)MIN(encoder->input_position, (int)moved);
 	encoder->output_position -= (short)moved;
 	encoder->state = k_encoder_flushing;
-	// 4. Move everything on, as at the end of speech_encoder_encode
+	// 4. Move everything on: the input, its analysis and its times by a packet, the output and the counts by `moved`
 	if (encoder->planned_superframes != 0 || encoder->output_position != 0)
 	{
 		for (i = 0; i < (int)(encoder->history - packet_samples + encoder->input_count); i++)

@@ -15,8 +15,8 @@
 ; multiple of 16.
 ; Hand-written assembly: MASM's filler, the stores of the turn before placed in front of the loop head, x87 code that is ordered by hand.
 ;
-; esi runs up from element 1, edi (and ebp in the result) down from the end, 4 elements a turn; ecx is the middle. The fourth element of a
-; turn is stored by the next one only (`store_upper`), since the middle is not to be written by the last.
+; esi runs up from element 1, edi (and ebp in the result) down from the end, 4 pairs a turn; ecx is the middle. The fourth pair of a turn is
+; stored by the next one only (`store_upper`): in the last turn it is the middle, twice, and that has a rule of its own.
 ; factors (edx): in groups of 4, p of four elements, then q, from k = 1 on; for m = 4 pairs from k = 0 on.
 
 	comment ~ for the checker: this file has the addresses of the functions

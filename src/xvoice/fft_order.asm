@@ -2,7 +2,8 @@
 ; transform: element i changes places with the one whose index has the bits of i in reverse order. swap_order_ works in place (begin with
 ; exchange_pair), copy_order_ writes to another vector (copy_pair).
 ; The ending says what the elements are: 4, 8 or 16 bytes, complex numbers of two float or two double, float and double. Integer registers
-; or the coprocessor move them; at multiples of 8, swap_order_4 takes SSE for the pairs, and swap_order_8 and both .._complex take MMX.
+; or the coprocessor move them; if the vectors lie at multiples of 8, swap_order_4 takes SSE for the pairs, and swap_order_8 and both
+; .._complex take MMX, copy_order_complex only from 8 elements on.
 ;
 ; count is a power of two, the one the table was made for; nothing checks it. swap_order_ does nothing for fewer than 4 elements, copy_order_
 ; does not read the table for fewer than 8. 0 is no power of two: with it copy_order_ would copy two elements.

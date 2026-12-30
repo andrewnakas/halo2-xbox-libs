@@ -91,13 +91,24 @@ HRESULT __stdcall speech_decoder_create(s_wmav_decoder **out)
 	return k_wmav_no_memory;
 }
 
-// Two steps of speech_decoder_set_up and speech_decoder_reset. What the next frame goes on from:
+#define k_default_music_options 16                        // if the format does not say anything about them
+
+// Steps that speech_decoder_set_up and speech_decoder_reset have in common. What the next frame goes on from:
 #define RESET_SPEECH_HISTORY \
 	decoder->seed = 0; \
 	float_clear(decoder->excitation_history, (word)decoder->history_samples); \
 	decoder->last_type = k_class_unvoiced; \
 	decoder->last_pitch = k_first_pitch; \
 	float_clear(decoder->output_history, decoder->order);
+#define RESET_GAIN_FACTORS \
+	for (i = 0; i < k_gain_factors; i++) \
+		decoder->gain_factors[i] = 1.0f;
+// The samples of music that wait:
+#define CLEAR_MUSIC_SAMPLES \
+	decoder->field_f60 = 0; \
+	decoder->field_f64 = 0; \
+	decoder->sample_read = 0; \
+	decoder->sample_count = 0;
 // The time of the packet, and the samples since then:
 #define CLEAR_PACKET_TIME \
 	decoder->time = 0; \
@@ -124,7 +135,7 @@ HRESULT __stdcall speech_decoder_init(s_wmav_decoder *decoder, s_wmav_format *fo
 		format->frame_samples = k_most_frame_samples;                 // as in all formats
 		format->superframe_frames = k_most_superframe_frames;
 		if ((format->flags & k_wmav_flag_music_options) == 0)
-			format->music_options = 16;
+			format->music_options = k_default_music_options;
 		flag_20 = (format->flags >> k_wmav_20_bit) & 1;
 		decoder_clear_music_functions(decoder);
 		if (decoder->functions.create)
@@ -261,8 +272,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	for (count = 0; count < k_post_filter_state; count++)
 		decoder->post_filter[count] = 0;
 	FILL_EVEN_LSF(decoder->last_lsf)
-	for (i = 0; i < k_gain_factors; i++)
-		decoder->gain_factors[i] = 1.0f;
+	RESET_GAIN_FACTORS
 	lag_range_128th = (float)((decoder->max_lag - decoder->min_lag) * (1.0 / 128.0));
 	decoder->first_lag = (short)decoder->min_lag;
 	decoder->quarter_lags_end = (short)(lag_range_128th * k_quarter_lags_end);
@@ -270,8 +280,8 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->last_lag = (short)(decoder->max_lag - 1);
 	decoder->lag_difference_range = (word)((int)lag_range_128th * k_lag_difference_codes);
 	decoder->lag_codes = (short)(decoder->last_lag + (decoder->quarter_lags_end - (word)decoder->min_lag * 2) * 2 + decoder->half_lags_end + 1);
-	decoder->lowest_lag = -(decoder->lag_difference_range >> 1);
-	decoder->highest_lag = (decoder->lag_difference_range >> 1) - 1;
+	decoder->lowest_lag_difference = -(decoder->lag_difference_range >> 1);
+	decoder->highest_lag_difference = (decoder->lag_difference_range >> 1) - 1;
 	decoder->lag_width = (word)bits_for_count(decoder->lag_codes);
 	decoder->lag_difference_width = (word)bits_for_count(decoder->lag_difference_range);
 	decoder->pitch_width = (word)bits_for_count(decoder->max_lag - decoder->min_lag);
@@ -282,7 +292,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 		bits = decoder->joint_lsf_bits;
 	else
 		bits = decoder->single_lsf_bits * decoder->superframe_frames;
-	decoder->superframe_size = (dword)((decoder_mode_bits(decoder, _mode_8k_lags_8x7) + k_most_mode_code_bits) * decoder->superframe_frames + bits
+	decoder->superframe_size = (dword)((decoder_mode_bits(decoder, k_tree_modes - 1) + k_most_mode_code_bits) * decoder->superframe_frames + bits
 		+ k_superframe_extra_bits + 7) / 8;
 	ALLOCATE(superframe_data, decoder->superframe_size)
 	decoder->superframe_bits = 0;
@@ -323,10 +333,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->stream.bits = 0;
 	decoder->stream.field_18 = 0;
 	decoder->stream.is_last = 0;
-	decoder->field_f60 = 0;
-	decoder->field_f64 = 0;
-	decoder->sample_read = 0;
-	decoder->sample_count = 0;
+	CLEAR_MUSIC_SAMPLES
 	CLEAR_PACKET_TIME
 	return k_wmav_ok;
 }
@@ -386,8 +393,7 @@ void speech_decoder_reset_state(s_wmav_decoder *decoder)
 	RESET_SPEECH_HISTORY
 	memset(decoder->post_filter, 0, sizeof(decoder->post_filter));
 	decoder->post_filter_overlap_left = 0;
-	for (i = 0; i < k_gain_factors; i++)
-		decoder->gain_factors[i] = 1.0f;
+	RESET_GAIN_FACTORS
 	decoder->stream.bits = 0;
 	decoder->stream.bit_count = 0;
 	decoder->stream.field_18 = 0;
@@ -395,10 +401,7 @@ void speech_decoder_reset_state(s_wmav_decoder *decoder)
 	decoder->stream.left = 0;
 	decoder->stream.is_last = 0;
 	CLEAR_PACKET_TIME
-	decoder->field_f60 = 0;
-	decoder->field_f64 = 0;
-	decoder->sample_read = 0;
-	decoder->sample_count = 0;
+	CLEAR_MUSIC_SAMPLES
 	decoder->speech_count = 0;
 	decoder->speech_read = 0;
 	decoder->superframe_ready = 0;

@@ -22,7 +22,8 @@
 //              The title calls this a voice mask. Each of its four settings ranges from 0 to 1. A negative value stands for no such
 //              change.
 //
-// chat_codec_encode and chat_codec_decode (chat_codec.c) do a frame each; begin there.
+// chat_codec_encode and chat_codec_decode (chat_codec.c) do a frame each; begin there. The voice engine calls chat_codec_encode_16khz, which
+// takes a frame with twice as many samples and leaves out every second one.
 #pragma once
 #include "ipps_lib.h"
 #include "layout_checks.h"
@@ -34,16 +35,19 @@ typedef unsigned long dword;
 #define k_chat_codec_magic 0xface
 #define k_chat_codec_encoder 10
 #define k_chat_codec_decoder 11
+#define k_chat_codec_field_4 0x3000003   // two numbers of an encoder; what they say is not known, and nothing reads them
+#define k_chat_codec_field_8 0x3010003
 
 #define k_chat_codec_frame 160           // samples of a frame
 #define k_chat_codec_block 80            // samples of half a frame, and of a block of the decoder
 #define k_chat_codec_frame_bits 64
 #define k_chat_codec_frame_bytes 8
+#define k_frame_ends 0                   // the last bit of a frame, the highest one of its last byte: 0 says that it ends there
 #define k_chat_codec_rate 8000           // samples per second
 #define k_chat_codec_delay 145           // samples: the middle of the encoder's window lies this far before the newest one
 #define k_chat_codec_order 12            // coefficients of the prediction filter
-#define k_envelope_order 7               // the filter is made from an envelope, and in the decoder an envelope from the filter, by
-#define k_envelope_circle 128            // transforms of 2^7 = 128 values
+#define k_envelope_circle 128            // values of the transforms that make the filter from an envelope, and in the decoder an envelope from the filter
+#define k_envelope_order 7               // the binary logarithm of that number
 #define k_envelope_size 64               // the decoder's envelope has this many levels, and as many phases, up to 4000 Hz
 #define k_chat_codec_levels (k_envelope_size + 1) // with the last one once more, as harmonics_get_levels needs it
 #define k_pitch_window 291               // samples in which the pitch is searched
@@ -55,6 +59,7 @@ typedef unsigned long dword;
 #define k_max_low_peaks 48               // that it can find there
 #define k_peak_scale 2048.0f             // places of peaks are handed to pitch_search times this, as whole numbers
 #define k_pitch_count 89                 // pitches that are tried
+#define k_initial_pitch 100.0f           // samples: stands for the pitch of the last frame when there was none
 #define k_pitch_minimum 8.0f             // samples: 1000 Hz
 #define k_pitch_maximum 160.0f           // samples: 50 Hz
 #define k_longest_window 261             // samples: the most that window_length_for_pitch gives
@@ -112,7 +117,7 @@ typedef struct s_chat_codec_io         // 0x18 bytes: one call of the encoder or
 {
 	void *samples;                     // 0x0   read by the encoder, written by the decoder
 	dword sample_count;                // 0x4   the decoder writes the lower half only, so the caller clears it before
-	byte *bits;                        // 0x8   the encoded frames, a ring
+	byte *bits;                        // 0x8   the encoded frames, a ring; empty if the decoder reads where the data ends, so one byte stays free
 	word size;                         // 0xc   of `bits`, bytes
 	word read_byte;                    // 0xe   where the decoder reads
 	byte read_bit;                     // 0x10  0 to 7
@@ -144,7 +149,7 @@ typedef struct s_chat_codec_info       // 0x4c bytes: what the codec is, see cha
 {
 	word field_0;                      // 4; what this constant and those below without a name say is not known
 	char version[34];                  // 0x2
-	dword field_24, field_28;          // 0x3000003 and 0x3010003, as s_chat_codec::field_4 and field_8
+	dword field_24, field_28;          // k_chat_codec_field_4 and k_chat_codec_field_8
 	word samples_per_second;           // 0x2c
 	word bits_per_sample;              // 0x2e
 	word samples_per_frame;            // 0x30
@@ -170,7 +175,7 @@ typedef struct s_voice_effect          // 0x54 bytes: a voice effect as the enco
 	float envelope_scale;              // 0x38  0.65 to 1.5: the envelope is read at the frequency times this, so above 1 the resonances
 	                                   //       move down
 	float gain_change;                 // 0x3c  what that does to the gain, as a factor of its logarithm
-	word is_changed;                   // 0x40  the mask sets the pitch, the resonances, or both; the other factor is 1 then
+	word is_scaled;                    // 0x40  the mask sets pitch_factor, envelope_scale, or both; the other one is 1 then
 	word is_robot;                     // 0x42  a robot uses its own frequency instead of pitch_factor unless whispering
 	word is_whisper;                   // 0x44  multiplies voicing by whisper_voicing and leaves pitch alone, even for a robot
 	word pad_46;
@@ -191,7 +196,7 @@ typedef struct s_voice_effect_block    // 0x48 bytes: the same as the caller kee
 	float envelope_scale;              // 0x14
 	float gain_change;                 // 0x18
 	float unset_1, unset_2, unset_3, unset_4, unset_5, unset_6;    // 0x1c
-	word is_changed;                   // 0x34
+	word is_scaled;                    // 0x34
 	word is_robot;                     // 0x36
 	word is_whisper;                   // 0x38
 	word pad_3a;
@@ -365,7 +370,7 @@ CHECK_SIZE(s_decoder_state, 0x94);
 struct s_codec_setup                   // what the caller may attach to a codec
 {
 	byte unknown_00[0x44];             // nothing here reads it
-	int *steps;                        // 0x44  distances from frame to frame in bytes, 0 at the end
+	int *steps;                        // 0x44  where a frame may end: steps in bytes, tried one after the other, 0 at the end
 };
 
 struct s_chat_codec;
@@ -384,7 +389,7 @@ CHECK_SIZE(s_chat_codec_functions, 0x1c);
 typedef struct s_chat_codec            // 0x2c bytes
 {
 	dword magic;                       // 0x0   k_chat_codec_magic
-	dword field_4, field_8;            // 0x4   0x3000003 and 0x3010003 in an encoder, 0 in a decoder; nothing reads them
+	dword field_4, field_8;            // 0x4   k_chat_codec_field_4 and _8 in an encoder, 0 in a decoder; nothing reads them
 	byte type;                         // 0xc   k_chat_codec_encoder or k_chat_codec_decoder
 	union
 	{
@@ -457,10 +462,10 @@ int chat_codec_decode(s_chat_codec *codec, s_chat_codec_io *io, float *parameter
 int chat_encoder_delete(s_chat_codec **codec);
 int chat_decoder_delete(s_chat_codec **codec);
 int chat_encoder_create(s_chat_codec **codec, dword mode);
-int chat_decoder_create(s_chat_codec **codec, dword mode);
+int chat_decoder_create(s_chat_codec **codec, dword want_parameters);
 short chat_codec_list_functions(s_chat_codec_functions **functions);
 
-// changing a voice: chat_effect.c
+// changing a voice: chat_effect_settings.c
 word voice_effect_from_mask(s_voice_effect_block *effect, const s_voice_mask *mask);
 word voice_effect_set(const s_voice_mask *mask, s_voice_effect *effect);
 word voice_effect_copy(s_voice_effect *to, const s_voice_effect *from);
@@ -580,7 +585,7 @@ void pitch_search(float step, float low, float high, float *best, int count, con
 // voicing: chat_voicing.c
 float voicing_correct(float peak, float voicing, float previous_voicing, float pitch, float previous_pitch);
 void voicing_find(float *state, float *envelope, float *pitch, float *voicing, float *heights, float *frequencies, int count);
-void encoder_find_first_half(s_encoder_state *encoder, s_frame_parameters *params, int offset, int unused, float peak, int creak);
+void encoder_find_first_half(s_encoder_state *encoder, s_frame_parameters *params, int offset, int unused_frame_flags, float peak, int creak);
 
 // envelope and filter: chat_envelope.c, chat_filter.c; peaks: chat_peaks.c, and chat_math.c for parabola_find_peak
 void envelope_to_filter(float *envelope, int order, float *gain, float *coefficients, float *reflections);
@@ -631,7 +636,7 @@ extern const float g_gains[64];                       // for the gain of a frame
 extern const float g_voicings[8];
 extern const float g_pitches[k_pitch_count];            // samples, from short to long
 extern const short g_frame_code_bits[k_frame_code_count]; // how many bits each number of s_frame_codes has
-extern int g_frame_steps[];                           // distances from frame to frame in bytes, 0 at the end
+extern int g_frame_steps[];                           // the usual s_codec_setup::steps
 extern const float *const g_sine_table;               // 256 values for a circle
 extern const float *const g_cosine_table;
 extern const float g_cepstrum_scale[];                // 1 / (2 n ln 2)

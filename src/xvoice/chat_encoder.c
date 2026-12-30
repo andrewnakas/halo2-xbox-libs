@@ -40,9 +40,9 @@ short encoder_state_create(s_encoder_state **out, dword codec_field_18, dword mo
 	encoder->frame_flags = 1;
 	encoder->last_peak = 0.0f;
 	encoder->last_voicing = 0.0f;
-	encoder->last_pitch = 100.0f;
+	encoder->last_pitch = k_initial_pitch;
 	encoder->sent_voicing = 0.0f;
-	encoder->sent_pitch = 100.0f;
+	encoder->sent_pitch = k_initial_pitch;
 	if (processor_check())
 		return k_chat_codec_error_processor;
 	if (fft_create_tables())
@@ -73,7 +73,7 @@ short encoder_state_free(s_encoder_state **state)
 }
 
 // Tells whether a voice effect changes anything.
-#define CHANGES_VOICE(effect) ((effect)->is_changed || (effect)->is_robot || (effect)->is_whisper)
+#define CHANGES_VOICE(effect) ((effect)->is_scaled || (effect)->is_robot || (effect)->is_whisper)
 
 // Gets `count` samples around the middle of the encoder's window, `position` samples earlier, as they are analyzed: twice as loud, and
 // fading out at both ends.
@@ -122,12 +122,11 @@ static void encoder_get_spectrum(s_sample_ring *input, float *real, float pitch,
 //
 // If the effect changes anything, the envelope is read at envelope_scale times the frequency, and the gain is found before and
 // after that. As in the original spectrum_warp is at work twice with an effect, because envelope_to_filter changes its envelope,
-// but the decoder takes it back only once: so every voice mask, even one that only asks for another pitch or a whisper, moves the
-// resonances of the voice up as well, the lower ones by a quarter.
+// but the decoder takes it back only once. That moves the resonances of the voice up, the lower ones by a quarter, even if a mask only
+// asks for another pitch or a whisper; an envelope_scale above 1 moves them down again.
 // @retail 0x33c400
 static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *input, float *real, float *imaginary,
-	s_frame_parameters *params,
-	int width, int position, int *creak, float *peak)
+	s_frame_parameters *params, int width, int position, int *creak, float *peak)
 {
 	s_voice_effect *effect = encoder->effect;
 	float coefficients[k_max_peaks];
@@ -167,8 +166,8 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 			short from = (short)(i * scale);
 
 			// As in the original each value is read and stored before the test of its index, so that with a scale above 1 values behind
-			// the end of `envelope` can be read; that does no harm, because the next lines store the right one. The index is `from`,
-			// written out only for the compiler (docs/STEERED.md).
+			// the end of `envelope` are read; the next lines store the right ones over them. The index is `from`, written out only for
+			// the compiler (docs/STEERED.md).
 			*out = envelope[(short)(i * scale)];
 			if (from < k_spectrum_size)
 				*out = envelope[from];
@@ -195,7 +194,7 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 }
 
 // Changes voicing or pitch of a half frame as the effect wants. Whispering takes voicing away and leaves the pitch alone. A
-// robot always has the same frequency (and a share of the real one, but that is 0 in all effects that chat_effect.c makes),
+// robot always has the same frequency (and a share of the real one, but that is 0 in all effects that chat_effect_settings.c makes),
 // else the frequency is multiplied. A changed one lies between 50 and 1000 Hz. `pitch` is a period in samples, before and
 // after; in between it holds the frequency.
 // @retail 0x33c6e0
@@ -228,9 +227,9 @@ static void voice_effect_apply(s_voice_effect *effect, float *voicing, float *pi
 
 // Finds the parameters of the next frame. `input` has its 160 samples, or with `halve` 320, of which every second one is used;
 // the result belongs to samples that came in about 18 ms before. Returns 1 if the encoder is not ready, which does not happen,
-// else 0. As in the original an effect changes the gain twice: params->gain is that of the changed envelope already, and is
-// multiplied by gain_change, the new gain divided by the old one, once more; so a voice mask makes the voice louder or softer
-// than its envelope says.
+// else 0. As in the original an effect that changes anything changes the gain twice: params->gain is that of the changed envelope
+// already, and is multiplied by gain_change, the new gain divided by the old one. Both are logarithms, so the voice comes out louder or
+// softer than its envelope says.
 // @retail 0x33c750
 short encoder_analyze_frame(const void *input, s_encoder_state *encoder, s_frame_parameters *params, int halve)
 {

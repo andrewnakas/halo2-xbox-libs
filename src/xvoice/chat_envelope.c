@@ -54,12 +54,10 @@ void envelope_interpolate(float spacing, float *envelope, int count)
 // Finds the highest peak near each harmonic of the pitch, or takes the spectrum itself where there is none: `envelope` still has
 // its energies. Returns their number, at most k_max_peaks. `spacing` is the distance of the harmonics in places of the spectrum;
 // each is looked for around the place one distance after the last one found. As in the original the loops read a frequency before
-// they compare its index with `count`: with k_max_peaks peaks they read one value behind the array, which does no harm, because
-// the comparison ends the loop then.
+// they compare its index with `count`: with k_max_peaks peaks they read one value behind the array, but do not use it.
 // @retail 0x34a580
 static int envelope_find_harmonics(const float *envelope, const float *heights, const float *frequencies, int count, float spacing,
-	float *out_heights,
-	float *out_frequencies)
+	float *out_heights, float *out_frequencies)
 {
 	float half = spacing * 0.5f;
 	float bottom = half;
@@ -189,8 +187,7 @@ float frequency_warp(float frequency)
 }
 
 // Turns the spectrum parameters and the gain of a frame into levels, as binary logarithms, and phases, 64 of each, on the scale of
-// spectrum_warp.
-// `reflections` gets the 12 reflection coefficients, `filter` the 13 coefficients of the filter.
+// spectrum_warp. `reflections` gets the 12 reflection coefficients, `filter` the 13 coefficients of the filter.
 // @retail 0x34b620
 void spectrum_to_envelope(const float *parameters, float gain, float *levels, float *phases, float *reflections, float *filter)
 {

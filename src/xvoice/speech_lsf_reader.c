@@ -64,7 +64,8 @@ void vector_dequantize_stages(float *out, const byte *codebook, int stages, cons
 }
 
 // Both take a code book by the first part of its names, g_lsf_10 for g_lsf_10_stages, g_lsf_10_widths, g_lsf_10_sizes and so on. READ_STAGES
-// reads the index of each stage to indices[first] and the next ones; ADD_STAGES makes the vector that these indices stand for.
+// reads the index of each stage to indices[first] and the next ones; ADD_STAGES makes the vector that these indices stand for. An index is never
+// negative, so it does not matter that vector_dequantize_stages takes them as unsigned.
 #define READ_STAGES(book, first) \
 	{ \
 		short i; \
@@ -75,7 +76,7 @@ void vector_dequantize_stages(float *out, const byte *codebook, int stages, cons
 		} \
 	}
 #define ADD_STAGES(out, book, first, length) \
-	vector_dequantize_stages(out, book##_vectors, book##_stages, book##_sizes, &indices[first], length, book##_gains, book##_offsets);
+	vector_dequantize_stages(out, book##_vectors, book##_stages, book##_sizes, (const word *)&indices[first], length, book##_gains, book##_offsets);
 
 // Reads the line spectral frequencies of one frame, order 10, as their distance from the mean. As in all four readers it is not checked that
 // the bits are there: decoder_read_lsf has made sure of that. Returns k_wmav_fail if the tables do not have the stages for which this is
@@ -122,6 +123,27 @@ HRESULT lsf_read_16(const byte *data, int *position, float *lsf)
 	end += g_lsf_mixture_width; \
 	bits_get_numbers(data, position, end, &indices[0], 0, g_lsf_mixture_count - 1, 1);
 
+// The shares that the mixture `indices[0]` has for each frequency in the tables of a sample rate, one for each of the two frames.
+#define GET_SHARES(order, rate) \
+	first_share = (g_mixtures_##rate[indices[0] * (2 * order) + i] * g_mixture_scale_##rate) + g_mixture_offset_##rate; \
+	second_share = (g_mixtures_##rate[indices[0] * (2 * order) + order + i] * g_mixture_scale_##rate) + g_mixture_offset_##rate;
+
+// Fills `mixture` for lsf_read_pair_10 and lsf_read_pair_16; `rate_index` chooses one of the two sample rates.
+#define MAKE_MIXTURE(order, rate_0, rate_1) \
+	for (i = 0; i < order; i++) \
+	{ \
+		if (rate_index == 0) \
+		{ \
+			GET_SHARES(order, rate_0) \
+		} \
+		else \
+		{ \
+			GET_SHARES(order, rate_1) \
+		} \
+		mixture[i] = ((1.0f - first_share) * last_difference[i]) + (first_share * previous_difference[i]); \
+		mixture[i + order] = ((1.0f - second_share) * last_difference[i]) + (second_share * previous_difference[i]); \
+	}
+
 // Reads the line spectral frequencies of the first two frames of a superframe, order 10, as distances from the mean. `mixture` gets a mixture of
 // those of the superframe before (`previous_difference`) and of the last frame (`last_difference`), one frame after the other;
 // `correction` gets what must be subtracted from it, a pair for each frequency, one value for each frame.
@@ -139,21 +161,7 @@ HRESULT lsf_read_pair_10(const byte *data, int *position, const float *last_diff
 		return k_wmav_fail;
 	READ_MIXTURE_INDEX
 	READ_STAGES(g_pair_10, 1)
-	for (i = 0; i < 10; i++)
-	{
-		if (rate_index == 0)
-		{
-			first_share = (g_mixtures_8k[indices[0] * 20 + i] * g_mixture_scale_8k) + g_mixture_offset_8k;
-			second_share = (g_mixtures_8k[indices[0] * 20 + 10 + i] * g_mixture_scale_8k) + g_mixture_offset_8k;
-		}
-		else
-		{
-			first_share = (g_mixtures_11k[indices[0] * 20 + i] * g_mixture_scale_11k) + g_mixture_offset_11k;
-			second_share = (g_mixtures_11k[indices[0] * 20 + 10 + i] * g_mixture_scale_11k) + g_mixture_offset_11k;
-		}
-		mixture[i] = ((1.0f - first_share) * last_difference[i]) + (first_share * previous_difference[i]);
-		mixture[i + 10] = ((1.0f - second_share) * last_difference[i]) + (second_share * previous_difference[i]);
-	}
+	MAKE_MIXTURE(10, 8k, 11k)
 	ADD_STAGES(correction, g_pair_10, 1, 20)
 	return k_wmav_ok;
 }
@@ -181,21 +189,7 @@ HRESULT lsf_read_pair_16(const byte *data, int *position, const float *last_diff
 	READ_STAGES(g_pair_16_middle, first_index)
 	first_index += g_pair_16_middle_stages;
 	READ_STAGES(g_pair_16_high, first_index)
-	for (i = 0; i < 16; i++)
-	{
-		if (rate_index == 0)
-		{
-			first_share = (g_mixtures_16k[indices[0] * 32 + i] * g_mixture_scale_16k) + g_mixture_offset_16k;
-			second_share = (g_mixtures_16k[indices[0] * 32 + 16 + i] * g_mixture_scale_16k) + g_mixture_offset_16k;
-		}
-		else
-		{
-			first_share = (g_mixtures_22k[indices[0] * 32 + i] * g_mixture_scale_22k) + g_mixture_offset_22k;
-			second_share = (g_mixtures_22k[indices[0] * 32 + 16 + i] * g_mixture_scale_22k) + g_mixture_offset_22k;
-		}
-		mixture[i] = ((1.0f - first_share) * last_difference[i]) + (first_share * previous_difference[i]);
-		mixture[i + 16] = ((1.0f - second_share) * last_difference[i]) + (second_share * previous_difference[i]);
-	}
+	MAKE_MIXTURE(16, 16k, 22k)
 	first_index = 1;
 	ADD_STAGES(correction, g_pair_16_low, first_index, g_pair_16_low_length)
 	first_index += g_pair_16_low_stages;

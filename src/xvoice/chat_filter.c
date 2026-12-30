@@ -152,7 +152,7 @@ void reflections_from_angles(int count, const float *in, float *out)
 	}
 }
 
-// Makes the cepstrum of a prediction filter, `count` values, by recursion. The first one is the gain; the others say how the
+// Makes the cepstrum of a prediction filter, `count` values, 1 to 44, by recursion. The first one is the gain; the others say how the
 // levels of the spectrum, as logarithms, are put together from cosines. cepstrum_to_envelope makes the spectrum from it.
 // @retail 0x355e30
 void filter_to_cepstrum(float gain, const float *filter, int order, float *cepstrum, int count)

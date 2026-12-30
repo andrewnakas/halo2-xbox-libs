@@ -36,8 +36,9 @@ load_two macro x, at
 ; void name(const float *re, const float *im, float *dest_re, float *dest_im, int count, const float *factors, const int *order,
 ;           float *buffer)
 ; order and factors as in fft_radix4.asm. The first loop does two radix-4 steps at a time, on elements k and k + 1 of each quarter of the
-; source. It takes every other entry of the table: an entry is twice a reversed index, and without the ones between them that is each even k
-; once. The lowest bit of an index is the highest one of its reverse, so the results of k + 1 lie half the vector after those of k.
+; source. It takes only the entries of the table with an even index. The lowest bit of an index is the highest one of its reverse, so these
+; reversed indexes are all those of the first half of a quarter; and because an entry is twice a reversed index, they give each even k of the
+; quarter once. In the same way the results of k + 1 lie half the vector after those of k.
 ; For a power of 4, whose one bit is at an even place (`test eax, 0aaaaaaaah` gives 0), all other passes are radix 4, otherwise a pass of
 ; radix 2 comes first.
 split_fft_ordered macro name
@@ -84,7 +85,7 @@ loop_two:
 	movaps xmm6, xmm2
 	add_j xmm2, xmm5
 	sub_j xmm6, xmm5
-	;; from pairs to groups of 4
+	;; from pairs to groups of 4, and the two transforms apart: that of k goes to edx, that of k + 1 half the vector further on
 	movaps xmm1, xmm0
 	movlhps xmm0, xmm2
 	movhlps xmm2, xmm1
@@ -201,23 +202,18 @@ name	endp
 ; ---- in place ----
 
 ; Four elements from offset `at` of both arrays: x gets real and imaginary parts of the first and the third, y of the second and the fourth.
-load_four macro x, y, t, at
+; early: 1 to make the copy in y two instructions earlier.
+load_four macro x, y, t, at, early
 	movlps x, qword ptr [esi + at]
 	movhps x, qword ptr [edi + at]
+	if early
+	movaps y, x
+	endif
 	movlps t, qword ptr [esi + at + 8]
 	movhps t, qword ptr [edi + at + 8]
+	if early eq 0
 	movaps y, x
-	shufps x, t, 88h
-	shufps y, t, 0ddh
-	endm
-
-; The same instructions with the copy earlier.
-load_four_early_copy macro x, y, t, at
-	movlps x, qword ptr [esi + at]
-	movhps x, qword ptr [edi + at]
-	movaps y, x
-	movlps t, qword ptr [esi + at + 8]
-	movhps t, qword ptr [edi + at + 8]
+	endif
 	shufps x, t, 88h
 	shufps y, t, 0ddh
 	endm
@@ -268,36 +264,6 @@ group:
 	jg block
 	endm
 
-; Copies ebx floats from esi, at a multiple of 16, to edi, at any address; ebx is a multiple of 4 and not 0.
-copy_back macro
-	local aligned, unaligned, copied
-	test edi, 7
-	jne unaligned
-	align 16
-aligned:
-	movaps xmm0, [esi]
-	movlps qword ptr [edi], xmm0
-	movhps qword ptr [edi + 8], xmm0
-	add esi, 16
-	add edi, 16
-	sub ebx, 4
-	jg aligned
-	jmp copied
-	align 16
-unaligned:
-	movlps xmm0, qword ptr [esi + 4]
-	movlps qword ptr [edi + 4], xmm0
-	mov ecx, [esi]
-	mov [edi], ecx
-	mov ecx, [esi + 12]
-	mov [edi + 12], ecx
-	add esi, 16
-	add edi, 16
-	sub ebx, 4
-	jg unaligned
-copied:
-	endm
-
 ; Transforms a vector in bit-reversed order; the result is in the same arrays in natural order.
 ; void name(float *re, float *im, int count, const float *factors, float *buffer)
 ; If one of the arrays is at no multiple of 16, both halves of the buffer take their place, and at the end the result is copied back.
@@ -342,9 +308,9 @@ in_place:
 	mov ebp, work_im
 	align 16
 loop_8:
-	load_four xmm3, xmm4, xmm5, 16
+	load_four xmm3, xmm4, xmm5, 16, 0
 	half_step xmm3, xmm4, xmm5
-	load_four xmm0, xmm1, xmm2, 0
+	load_four xmm0, xmm1, xmm2, 0, 0
 	half_step xmm0, xmm1, xmm2
 	first_8 edx, ecx, ecx + 16, ebp, ebp + 16, <next_8>, , <add ecx, 32>
 	add ebp, 32
@@ -366,9 +332,9 @@ by_16:
 	mov ebp, work_im
 	align 16
 loop_16:
-	load_four_early_copy xmm0, xmm1, xmm2, 0
+	load_four xmm0, xmm1, xmm2, 0, 1
 	half_step xmm0, xmm1, xmm2
-	load_four_early_copy xmm3, xmm4, xmm5, 16
+	load_four xmm3, xmm4, xmm5, 16, 1
 	half_step xmm3, xmm4, xmm5
 	half_step_cross xmm1, xmm0, xmm2
 	half_step_cross xmm4, xmm3, xmm5
@@ -380,9 +346,9 @@ loop_16:
 	shufps xmm0, xmm2, 0ddh
 	movaps [ebp], xmm0
 	split_parts xmm4, xmm5, xmm3
-	load_four_early_copy xmm2, xmm1, xmm7, 32
+	load_four xmm2, xmm1, xmm7, 32, 1
 	half_step xmm2, xmm1, xmm0
-	load_four_early_copy xmm6, xmm5, xmm7, 48
+	load_four xmm6, xmm5, xmm7, 48, 1
 	half_step xmm6, xmm5, xmm7
 	half_step_cross xmm1, xmm2, xmm0
 	half_step_cross xmm5, xmm6, xmm7

@@ -5,24 +5,28 @@
 #include "xhv_lib.h"
 using namespace XHVNamespace;
 
-// Queues the current frame of a local talker for encoding. That counts as two units of time, half a millisecond each.
+// what the timer reckons for a frame, in units of half a millisecond (work_time)
+#define k_encode_time 2
+#define k_decode_time 1
+
+// Queues the current frame of a local talker for encoding.
 // @retail 0x3334ed
 void c_chat_mode::schedule_encoding(c_local_talker *talker)
 {
 	work[work_count].type = _work_encode;
 	work[work_count].talker = talker;
 	work_count++;
-	work_time += 2;
+	work_time += k_encode_time;
 }
 
-// Queues the packet of a remote talker for decoding, which counts as one unit of time.
+// Queues the packet of a remote talker for decoding.
 // @retail 0x333515
 void c_chat_mode::schedule_decoding(c_remote_talker *talker)
 {
 	work[work_count].type = _work_decode;
 	work[work_count].talker = talker;
 	work_count++;
-	work_time++;
+	work_time += k_decode_time;
 }
 
 // Makes what a local talker needs for the chat: the headphone's buffer, an encoder and the ring of packets for the title, see
@@ -143,8 +147,8 @@ c_remote_talker *c_chat_mode::take_free_remote()
 	return result;
 }
 
-// Adds a remote talker and starts its stream. Nobody hears it before set_playback_priority. Returns E_FAIL if it is there
-// already or if no place is free.
+// Adds a remote talker and starts its stream. Nobody hears it before the title sets a priority or mix bins for it. Returns E_FAIL if it is
+// there already or if no place is free.
 // @retail 0x33370e
 HRESULT c_chat_mode::register_remote(_XUID xuid)
 {
@@ -248,7 +252,7 @@ HRESULT c_chat_mode::open_sound()
 	_DSMIXBINS mixbins = {0};
 	s_mixbin_volume entries[k_port_count + 1];
 
-	sound_create_device(0, &device, 0);
+	DirectSoundCreate(0, &device, 0);
 	if (device == 0)
 		result = E_OUTOFMEMORY;
 	else
@@ -263,7 +267,7 @@ HRESULT c_chat_mode::open_sound()
 			s_effect_state *state = map->state;
 			entries[i].mixbin = MIXBIN_AT(state->mixbin_offset);
 			entries[i].volume = k_volume_silent;
-			sound_device_set_mixbin_headroom(device, entries[i].mixbin, 0);
+			IDirectSound_SetMixBinHeadroom(device, entries[i].mixbin, 0);
 			state->field_1c = 3;
 		}
 		entries[k_speakers].mixbin = _mixbin_front_center;
@@ -291,7 +295,7 @@ void c_chat_mode::shut_down()
 	}
 	if (device)
 	{
-		sound_device_release(device);
+		IDirectSound_Release(device);
 		device = 0;
 	}
 }
@@ -356,7 +360,7 @@ HRESULT c_chat_mode::set_headphone_gain(DWORD port, float gain)
 	LONG value = (LONG)(gain * k_effect_one);
 	s_device *device = this->device;
 	DWORD first = g_voice_engine->params.first_effect;
-	return sound_device_set_effect_data(device, first + port, k_effect_gain, &value, sizeof(value), 0);
+	return IDirectSound_SetEffectData(device, first + port, k_effect_gain, &value, sizeof(value), 0);
 }
 
 // Returns true if the last frame of a remote talker was decoded, false if it was silence or if the talker is not registered. The
@@ -394,15 +398,15 @@ HRESULT c_chat_mode::set_mixbin_volumes(_XUID xuid, const _DSMIXBINS *mixbins)
 	if (talker)
 	{
 		c_media_object *output = talker->stream;
-		result = sound_stream_set_mixbin_volumes(output, mixbins);
+		result = IDirectSoundStream_SetMixBinVolumes(output, mixbins);
 	}
 	return result;
 }
 
 // Does queued work, the last entry first: all of it, or with `all` = 0 as much as fits into a millisecond, that is two entries,
-// or one if one of the two is a frame to encode. The timer brings the rest a millisecond later. As in the original a single entry
-// that is left is not done without `all`: if one player speaks alone, the timer does nothing when it comes, and the frame waits
-// for process_frame, two milliseconds later, or for do_work.
+// or one if one of the two is a frame to encode. If something is left, the timer comes again a millisecond later. As in the original a
+// single entry is not done without `all`: if one player speaks alone, the timer comes each millisecond and does nothing, until
+// process_frame, two milliseconds after the first time, or do_work takes the frame.
 // @retail 0x333b72
 void c_chat_mode::run_work(BOOL all)
 {
@@ -475,14 +479,14 @@ __forceinline void c_chat_mode::unschedule(void *talker, DWORD time)
 // @retail 0x333c3c
 void c_chat_mode::unschedule_encoding(c_local_talker *talker)
 {
-	unschedule(talker, 2);
+	unschedule(talker, k_encode_time);
 }
 
 // Takes a remote talker out of the queue of work; nothing happens if it is not there.
 // @retail 0x333cb7
 void c_chat_mode::unschedule_decoding(c_remote_talker *talker)
 {
-	unschedule(talker, 1);
+	unschedule(talker, k_decode_time);
 }
 
 // Makes all remote talkers silent in the headphone of a local talker.
@@ -493,8 +497,8 @@ void c_chat_mode::mute_port(c_local_talker *talker)
 		remotes[i]->mute_port(talker->port);
 }
 
-// Has all remote talkers heard again in the headphone of a local talker, and by that in all others, see
-// c_remote_talker::unmute_port.
+// Ends the silence of mute_port: all remote talkers have the volumes again that the title has set, in the headphone of a local talker and
+// by that in all others, see c_remote_talker::unmute_port.
 // @retail 0x333d58
 void c_chat_mode::unmute_port(c_local_talker *talker)
 {
@@ -509,7 +513,7 @@ HRESULT c_chat_mode::set_voice_mask(c_local_talker *talker, const _XHV_VOICE_MAS
 	return talker->set_voice_mask(mask);
 }
 
-// Takes a local talker into the mode, who hears the others from now on.
+// Takes a local talker into the mode, who hears the others from now on, see unmute_port.
 // @retail 0x333d8f
 void c_chat_mode::add_talker(c_local_talker *talker)
 {
@@ -571,7 +575,7 @@ HRESULT c_chat_mode::unregister_remote(_XUID xuid)
 	{
 		talker = remotes[index];
 		unschedule_decoding(talker);
-		sound_stream_flush_at(talker->stream, 0, k_flush_later);
+		IDirectSoundStream_FlushEx(talker->stream, 0, k_flush_later);
 		talker->reset();
 		for (; index < remote_count - 1; index++)
 			remotes[index] = remotes[index + 1];
@@ -590,7 +594,7 @@ HRESULT c_chat_mode::unregister_remote(_XUID xuid)
 			entries[i].mixbin = MIXBIN_AT(g_voice_engine->GetEffectMap(i)->state->mixbin_offset);
 			entries[i].volume = k_volume_silent;
 		}
-		sound_stream_set_mixbins(talker->stream, &mixbins);
+		IDirectSoundStream_SetMixBins(talker->stream, &mixbins);
 		return 0;
 	}
 	return E_FAIL;

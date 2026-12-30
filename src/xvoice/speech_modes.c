@@ -5,7 +5,7 @@
 #include "wmav_functions.h"
 #include "layout_checks.h"
 
-typedef struct { word count; word modes[3]; } s_mode_row;
+typedef struct { word count; word modes[k_most_mode_choices]; } s_mode_row;
 CHECK_SIZE(s_mode_row, 0x8);
 
 void *memset(void *, int, unsigned int);
@@ -20,7 +20,7 @@ extern const word g_mode_codes[k_mode_tree_entries]; // three codes for each len
 extern const word g_encoder_mode_count;                   // rows of g_encoder_modes
 extern const s_wmav_speech_mode g_encoder_modes[];
 
-// The modes to try, by the richest one that the bits allow: at 625 and at 500 bytes a second
+// The modes to try, by the richest one that the bits allow: at 625 and at 500 bytes a second. For a voiced frame both lists are the same
 extern const s_mode_row g_voiced_mode_lists_625[_mode_11k_silence];
 extern const s_mode_row g_transition_mode_lists_625[_mode_11k_silence];
 extern const s_mode_row g_voiced_mode_lists_500[_mode_11k_silence];
@@ -223,23 +223,23 @@ int encoder_try_next_mode(s_wmav_encoder *encoder, word tried, s_wmav_search **s
 // @retail 0x34d66d
 void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 {
-	int best, i, choice, at_625, pitch_jumps, wanted_bits, first_part;     // best: first the class of the frame, then the richest mode it may use
+	int frame_class, best, i, choice, at_625, pitch_jumps, wanted_bits, first_part;     // best: the richest mode that the frame may use
 	s_wmav_bits *bits;
-	word picks[3];
+	word picks[k_most_mode_choices];
 	word count;
 	s_wmav_part *parts;
 	float level, enough, enough_high;          // enough: signal to noise in dB for a frame of middle loudness, enough_high: for a loud one
 	const s_mode_row *table;
 
 	bits = encoder->mode_bits;
-	for (i = 0; i < 3; i++)
+	for (i = 0; i < k_most_mode_choices; i++)
 		encoder->mode_choices[frame].tested[i] = 0;
 	if (encoder->samples_per_second != 8000)
 		return;
 	if (encoder->bytes_per_second != 500 && encoder->bytes_per_second != 625)
 		return;
-	best = encoder->frame_types[frame];
-	switch (best)
+	frame_class = encoder->frame_types[frame];
+	switch (frame_class)
 	{
 	case k_class_silence:
 	case k_class_unvoiced:
@@ -248,27 +248,28 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 	case k_class_transition:
 		first_part = (encoder->superframes[superframe].input_position / encoder->frame_samples + frame) * encoder->frame_parts;
 		parts = &encoder->part_analyses[first_part];
-		// How loud the frame is, from the level of noise (0) to that of speech (1)
+		// 1. How loud the frame is, from the level of noise (0) to that of speech (1)
 		level = (MAX(parts[0].energy,
 				parts[1].energy) - encoder->pitch_analysis.noise_level) / (encoder->pitch_analysis.speech_level - encoder->pitch_analysis.noise_level);
+		// 2. The table for the bit rate and the class, and the signal to noise ratios that are good enough
 		if (encoder->bytes_per_second == 625)
 		{
-			table = best == k_class_voiced ? g_voiced_mode_lists_625 : g_transition_mode_lists_625;
+			table = frame_class == k_class_voiced ? g_voiced_mode_lists_625 : g_transition_mode_lists_625;
 			enough = 10.0f;
 			enough_high = 12.0f;
 			at_625 = 1;
 		}
 		else
 		{
-			table = best == k_class_voiced ? g_voiced_mode_lists_500 : g_transition_mode_lists_500;
+			table = frame_class == k_class_voiced ? g_voiced_mode_lists_500 : g_transition_mode_lists_500;
 			enough = 8.0f;
 			at_625 = 0;
 			enough_high = 10.0f;
 		}
-		// A quiet frame: cheap modes
+		// 3. The list, by the loudness. A quiet frame: cheap modes
 		if (level < 0.5f)
 		{
-			if (best == k_class_voiced)
+			if (frame_class == k_class_voiced)
 			{
 				encoder->mode_choices[frame].count = 1;
 				encoder->mode_choices[frame].modes[0] = _mode_8k_line_windows;
@@ -332,12 +333,12 @@ void encoder_list_modes(s_wmav_encoder *encoder, int superframe, short frame)
 			TAKE_ROW(table[best])
 			encoder->enough_signal_to_noise = enough_high;
 		}
-		// The buffer is nearly full: only the modes of the list within the limit of the frame, or if there are none the richest one of the table
-		// that fits. Else the list stays, unless its richest mode is above the limit
+		// 4. The limit of the frame. If the buffer is nearly full, only the modes of the list within it stay, or if there are none the richest one
+		// of the table that fits. Else the list stays, unless `best`, whose row it is, is above the limit
 		if (encoder->is_tight == 1)
 		{
 			count = 0;
-			for (i = 0; i < 3; i++)
+			for (i = 0; i < k_most_mode_choices; i++)
 				picks[i] = k_unused_pick;
 			for (choice = 0; choice < encoder->mode_choices[frame].count; choice++)
 			{

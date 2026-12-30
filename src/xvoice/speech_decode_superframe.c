@@ -107,7 +107,7 @@ HRESULT decoder_measure_superframe(s_wmav_decoder *decoder, const byte *data, in
 			}
 			*end = padding_end;
 		}
-		if (size < *end)
+		if (size < *end)            // never: the tests before have looked at each step. As in the original
 			return k_wmav_need_data;
 		return k_wmav_ok;
 	}
@@ -187,7 +187,7 @@ HRESULT decoder_collect_superframe(s_wmav_decoder *decoder, const byte *data, dw
 	int count = packet_bits - *position;
 	int start = decoder->superframe_bits;
 	HRESULT result;
-	dword end, frames_end;
+	int end, frames_end;
 
 	if (count >= (int)(decoder->superframe_size * 8 - start))
 		count = decoder->superframe_size * 8 - start;
@@ -212,7 +212,7 @@ HRESULT decoder_collect_superframe(s_wmav_decoder *decoder, const byte *data, dw
 }
 
 // Decodes the superframe that is ready, unless earlier speech is still waiting, and copies samples to `out`; `size` and `written`
-// count bytes. If no superframe is ready it succeeds with 0 bytes. Returns k_wmav_fail for a null pointer or if the superframe
+// count bytes. With neither of them it succeeds with 0 bytes. Returns k_wmav_fail for a null pointer or if the superframe
 // makes no sense. As in the original superframe_ready stays set: a call after the last sample was taken, before the next
 // superframe is collected, tries to decode the old one again and returns k_wmav_fail, because none of its bits are left.
 // @retail 0x34764d
@@ -239,11 +239,11 @@ HRESULT decoder_synthesize(s_wmav_decoder *decoder, short *out, dword size, dwor
 	return k_wmav_ok;
 }
 
-// Copies at most `samples` samples of speech to `out`; `written` counts bytes. Returns the result of decoder_synthesize.
+// Copies at most `samples` samples of speech to `out`; `bytes_written` gets their size. Returns the result of decoder_synthesize.
 // @retail 0x3476cb
-HRESULT decoder_take_speech(s_wmav_decoder *decoder, dword samples, short *out, dword *written)
+HRESULT decoder_take_speech(s_wmav_decoder *decoder, dword samples, short *out, dword *bytes_written)
 {
-	return decoder_synthesize(decoder, out, decoder->sample_bytes * samples, written);
+	return decoder_synthesize(decoder, out, decoder->sample_bytes * samples, bytes_written);
 }
 
 // Copies decoded speech to the buffer as 16-bit samples, cut off at their limits, and moves `used` on by the bytes it wrote.

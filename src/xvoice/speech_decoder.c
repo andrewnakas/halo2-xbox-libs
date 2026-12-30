@@ -155,8 +155,8 @@ HRESULT __stdcall speech_decoder_begin_flush(s_wmav_decoder *decoder)
 // Collects a superframe of speech, first from the bits that were already taken from the packet, then from the packet itself; it
 // is decoded later, when the caller asks for samples. `samples` tells how many it will give, 0 as long as it is not complete;
 // after k_wmav_fail it may be any number. `stop` is 1 if the caller has to end its round of steps, which is so after every
-// superframe of speech; it stays 0 if the bits make no sense (k_wmav_fail), which ends the round anyway. Returns k_wmav_need_data
-// if the superframe goes on in the next packet; else the error of stream_skip_to.
+// superframe of speech. It stays 0 only if the bits make no sense, and then the k_wmav_fail that is returned ends the round. Returns
+// k_wmav_need_data if the superframe goes on in the next packet; else the error of stream_skip_to.
 // @retail 0x33b6a4
 HRESULT decoder_step_speech(s_wmav_decoder *decoder, int *stop, dword *samples)
 {

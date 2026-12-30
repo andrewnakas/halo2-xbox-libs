@@ -107,7 +107,6 @@ extern "C"
 #define _mixbin_front_center 2
 #define k_priority_mute (-1)
 
-
 #define k_speakers 4                   // in place of a port: the loudspeakers instead of a headphone
 #define k_max_speaker_bins 4
 #define k_usual_streams 16             // remote talkers heard at once until the title sets another number; fewer if max_remote_talkers is less
@@ -184,7 +183,7 @@ struct _XHV_RUNTIME_PARAMS      // 0x24 bytes
 	DWORD first_effect;          // 0x14  number of the headphones' effects in `effects`: this one for port 0, the next for port 1 and so on
 	DWORD max_out_of_range;      // see s_queue_settings
 	BOOL custom_detection;       // 0x1c  the title says whether somebody speaks, see ITitleXHV::microphone_data
-	BOOL headphone;              // 0x20  play through the headphones in the inactive mode too
+	BOOL headphone;              // 0x20  play through the headphones in the inactive mode too; this needs `effects`, see headphone_packet_done
 };
 CHECK_SIZE(_XHV_RUNTIME_PARAMS, 0x24);
 
@@ -228,15 +227,15 @@ CHECK_SIZE(s_stream_description, 0x18);
 extern "C"
 {
 	// sound library
-	HRESULT __stdcall sound_create_device(void *unused, s_device **out, void *unused_2);
-	ULONG __stdcall sound_device_release(s_device *);
-	HRESULT __stdcall sound_device_set_effect_data(s_device *, DWORD effect, DWORD offset, const void *data, DWORD size, DWORD flags);
-	HRESULT __stdcall sound_device_set_mixbin_headroom(s_device *, DWORD mixbin, DWORD headroom);
-	HRESULT __stdcall sound_stream_set_headroom(c_media_object *stream, DWORD headroom);
-	HRESULT __stdcall sound_stream_set_mixbin_volumes(c_media_object *stream, const _DSMIXBINS *);
-	HRESULT __stdcall sound_stream_flush_at(c_media_object *stream, unsigned __int64 time, DWORD flags);
-	void __stdcall sound_run_events();
-	HRESULT __stdcall sound_stream_set_mixbins(c_media_object *stream, const _DSMIXBINS *);
+	HRESULT __stdcall DirectSoundCreate(void *unused, s_device **out, void *unused_2);
+	ULONG __stdcall IDirectSound_Release(s_device *);
+	HRESULT __stdcall IDirectSound_SetEffectData(s_device *, DWORD effect, DWORD offset, const void *data, DWORD size, DWORD flags);
+	HRESULT __stdcall IDirectSound_SetMixBinHeadroom(s_device *, DWORD mixbin, DWORD headroom);
+	HRESULT __stdcall IDirectSoundStream_SetHeadroom(c_media_object *stream, DWORD headroom);
+	HRESULT __stdcall IDirectSoundStream_SetMixBinVolumes(c_media_object *stream, const _DSMIXBINS *);
+	HRESULT __stdcall IDirectSoundStream_FlushEx(c_media_object *stream, unsigned __int64 time, DWORD flags);
+	void __stdcall DirectSoundDoWork();
+	HRESULT __stdcall IDirectSoundStream_SetMixBins(c_media_object *stream, const _DSMIXBINS *);
 	HRESULT __stdcall sound_create_stream(const s_stream_description *, c_media_object **out);
 }
 // devices
@@ -325,25 +324,25 @@ extern "C"
 	word __cdecl voice_effect_from_mask(s_voice_effect_block *, const _XHV_VOICE_MASK *);
 	int __cdecl chat_encoder_create(s_chat_codec **, DWORD mode);
 	HRESULT __stdcall speech_encoder_create(s_wma_encoder **);
-	HRESULT __stdcall speech_encoder_delete(s_wma_encoder *);
-	HRESULT __stdcall speech_encoder_init_format(s_wma_format *, DWORD samples_per_second, DWORD channels, DWORD bytes_per_second,
-		DWORD buffer_packets, DWORD mode);
-	// The pointers behind `written` may be null, and the engine gives 0 for all of them.
-	HRESULT __stdcall speech_encoder_encode(s_wma_encoder *, short *in, DWORD input_size, DWORD *used, DWORD time_low, DWORD time_high,
-		byte *packet, DWORD packet_size, DWORD *written, DWORD samples, DWORD packet_time, DWORD output, DWORD output_size,
-		DWORD output_written, DWORD reserved);
-	HRESULT __stdcall speech_encoder_flush(s_wma_encoder *, byte *packet, DWORD packet_size, DWORD *written, DWORD samples,
-		DWORD packet_time, DWORD output, DWORD output_size, DWORD output_written, DWORD reserved);
+	void __stdcall speech_encoder_delete(s_wma_encoder *);
+	HRESULT __stdcall speech_encoder_init_format(s_wma_format *, DWORD samples_per_second, word channels, DWORD bytes_per_second,
+		word buffer_packets, int mode);
+	// The pointers behind `written` may be null, and the engine gives 0 for all arguments there.
+	HRESULT __stdcall speech_encoder_encode(s_wma_encoder *, const void *in, DWORD input_size, DWORD *used, __int64 time,
+		byte *packet, DWORD packet_size, DWORD *written, int *samples, __int64 *packet_time, short *output, DWORD output_size,
+		DWORD *output_written, void *reserved);
+	HRESULT __stdcall speech_encoder_flush(s_wma_encoder *, byte *packet, DWORD packet_size, DWORD *written, int *samples,
+		__int64 *packet_time, short *output, int output_size, DWORD *output_written, void *reserved);
 	HRESULT __stdcall speech_decoder_create(s_wma_decoder **);
-	HRESULT __stdcall speech_decoder_delete(s_wma_decoder *);
+	void __stdcall speech_decoder_delete(s_wma_decoder *);
 	HRESULT __stdcall speech_decoder_init(s_wma_decoder *, s_wma_format *);
 	HRESULT __stdcall speech_decoder_begin_flush(s_wma_decoder *);
-	int __stdcall speech_decoder_decode(void *codec, byte *data, DWORD bytes, DWORD *used, DWORD is_new_block, __int64 time, DWORD *samples);
+	HRESULT __stdcall speech_decoder_decode(void *codec, byte *data, DWORD bytes, DWORD *used, int is_new_block, __int64 time, DWORD *samples);
 	int __stdcall speech_decoder_get_samples(void *codec, DWORD *samples, byte *buffer, DWORD bytes, DWORD *written, __int64 *time);
 	int __stdcall chat_encoder_open(s_chat_codec **, DWORD mode);
-	int __stdcall chat_decoder_open(s_chat_codec **, DWORD mode);
-	void __stdcall chat_encoder_close(s_chat_codec **);
-	void __stdcall chat_decoder_close(s_chat_codec **);
+	int __stdcall chat_decoder_open(s_chat_codec **, DWORD want_parameters);
+	int __stdcall chat_encoder_close(s_chat_codec **);
+	int __stdcall chat_decoder_close(s_chat_codec **);
 	HRESULT __stdcall speech_encoder_set_up(s_wma_encoder *, s_wma_format *);
 }
 
@@ -372,8 +371,8 @@ void __stdcall voice_engine_free(void *, DWORD tag);
 HRESULT __stdcall codec_stack_create();
 int __stdcall call_chat_codec_on_stack(void *stack, int (__cdecl *function)(void *, s_chat_codec_io *, s_voice_effect_block *),
 	s_chat_codec *codec, s_chat_codec_io *block, s_voice_effect_block *effect);
-int __stdcall call_mail_decode_on_stack(void *stack, int (__stdcall *function)(void *, byte *, DWORD, DWORD *, DWORD, __int64, DWORD *),
-	void *codec, byte *data, DWORD bytes, DWORD *used, DWORD is_new_block, __int64 time, DWORD *samples);
+int __stdcall call_mail_decode_on_stack(void *stack, HRESULT (__stdcall *function)(void *, byte *, DWORD, DWORD *, int, __int64, DWORD *),
+	void *codec, byte *data, DWORD bytes, DWORD *used, int is_new_block, __int64 time, DWORD *samples);
 int __stdcall call_mail_take_samples_on_stack(void *stack, int (__stdcall *function)(void *, DWORD *, byte *, DWORD, DWORD *, __int64 *),
 	void *codec, DWORD *samples, byte *buffer, DWORD bytes, DWORD *written, __int64 *time);
 void __stdcall codec_stack_free();
@@ -757,8 +756,8 @@ class c_remote_talker             // 0x60 bytes
 public:
 	XHV_HEAP(k_tag_remote_talker)
 	c_remote_talker() :
-		index(k_not_used), decoder(0), queue(0), packet_size(0), stream(0), stream_buffer(0), packet(0), samples(0), mixbin_volumes(0),
-		packet_was_due(0), talking(0), mail_decoder(0), mail_part(0), state(_mail_idle)
+		decoder(0), queue(0), packet_size(0), stream(0), stream_buffer(0), packet(0), samples(0), mixbin_volumes(0), packet_was_due(0),
+		talking(0), index(k_not_used), mail_decoder(0), mail_part(0), state(_mail_idle)
 	{
 		memset(&xuid, 0, sizeof(xuid));
 		memset(&mixbins, 0, sizeof(mixbins));
@@ -770,7 +769,7 @@ public:
 	{
 		do
 		{
-			sound_run_events();
+			DirectSoundDoWork();
 			stream->get_status(status);
 		} while (*status & k_stream_playing);
 	}
@@ -790,7 +789,8 @@ public:
 	// In place of decode_packet: the next frame is silence.
 	__forceinline void prepare_silence() { memset(samples, 0, k_stream_packet_size); talking = 0; }
 	// Has the stream stop playing a mail; finish_mail must follow.
-	__forceinline void begin_mail_end() { state = _mail_ending; sound_stream_flush_at(stream, 0, k_flush_later); }
+	__forceinline void begin_mail_end() { state = _mail_ending; IDirectSoundStream_FlushEx(stream, 0, k_flush_later); }
+	void free_packet_and_samples();
 	void mail_packet_done(void *);
 	void chat_packet_done(void *);
 	DWORD get_first_priority();
@@ -945,7 +945,7 @@ public:
 	DWORD remote_count;          // 0x14  how many are registered
 	DWORD max_remotes;           // 0x18  size of remote_memory
 	DWORD max_streams;           // 0x1c
-	c_remote_talker **remotes;   // 0x20  those who are registered, the most important ones first
+	c_remote_talker **remotes;   // 0x20  those who are registered, the most important ones first, as far as sort_remote keeps that order
 	s_device *device;            // 0x24
 	KTIMER timer;                // 0x28
 	KDPC dpc;                    // 0x50
@@ -1063,7 +1063,7 @@ extern XHVNamespace::CXHVEngine *g_voice_engine;
 extern ULONGLONG g_first_queue_start;        // when the first packet of the first queue came
 extern ULONGLONG g_first_queue_period;        // its packet time
 extern s_wave_format g_headset_format;
-extern BOOL g_opens_headphones;             // some mode plays through the headphones
+extern BOOL g_opens_headphones;             // a mode that plays through them was begun, even in vain: they are opened with the microphones
 extern void *g_codec_stack;            // top of the stack the codecs run on, null: none
 #include "voice_modes.h"
 
@@ -1081,6 +1081,48 @@ static __forceinline BOOL get_headphone_mixbins(s_mixbin_volume *entries)
 	}
 	return 1;
 }
+
+// The bodies of open_sound and shut_down in the loopback and the mail mode, which have a remote talker for each port. `prepare` and
+// `shut_down_talker` are the functions of c_remote_talker for the mode.
+#define OPEN_SOUND_OF_PORTS(prepare) \
+	HRESULT result = 0; \
+	_DSMIXBINS mixbins = {0}; \
+	s_mixbin_volume entries[k_port_count]; \
+\
+	DirectSoundCreate(0, &device, 0); \
+	if (device == 0) \
+		result = E_OUTOFMEMORY; \
+	else \
+	{ \
+		if (!get_headphone_mixbins(entries)) \
+			return E_FAIL; \
+		mixbins.count = 1; \
+		remotes = new c_remote_talker[k_port_count]; \
+		if (remotes == 0) \
+			result = E_OUTOFMEMORY; \
+		else \
+			for (DWORD i = 0; i < k_port_count && SUCCEEDED(result); i++) \
+			{ \
+				mixbins.entries = &entries[i]; \
+				result = remotes[i].prepare(&mixbins); \
+			} \
+	} \
+	return result;
+
+#define SHUT_DOWN_SOUND_OF_PORTS(shut_down_talker) \
+	c_mode::shut_down(); \
+	if (device) \
+	{ \
+		IDirectSound_Release(device); \
+		device = 0; \
+	} \
+	if (remotes) \
+	{ \
+		for (DWORD i = 0; i < k_port_count; i++) \
+			remotes[i].shut_down_talker(); \
+		delete[] remotes; \
+		remotes = 0; \
+	}
 
 // Destructors, constructors and array helpers, and members of CXHVEngine that take or return a class of ours. Equal functions of
 // different classes share one address, because the linker folded them.

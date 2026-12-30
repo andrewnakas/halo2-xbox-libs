@@ -63,11 +63,11 @@ void gain_quantize_unvoiced(float *gain, short *index)
 	gain_quantize(g_unvoiced_gains, g_unvoiced_gain_limits, k_unvoiced_gains, gain, index);
 }
 
-// Codes the gains of the pitch part and of the code vector together: finds the one of 128 pairs that leaves the least of the
+// Codes the gains of the pitch part and of the code vector together: finds the one of k_gain_pairs pairs that leaves the least of the
 // target. `pitch` is the pitch part after the filter and `energy` its energy, `impulse` the response of the filter, `code`
 // the code vector in front of it, `scale` the predicted gain of the code vector.
-// It gives both gains, the index for the packet, how much of the target's energy they take away (`match`), and the factor
-// from which the next gains are predicted.
+// It gives both gains, the index for the packet, and the factor from which the next gains are predicted. `match` gets how much of the
+// target's energy they take away; nothing reads that.
 // @retail 0x358bf8
 void gain_quantize_pair(float energy, const float *pitch, const float *impulse, const float *target, const float *code, short count,
 	float *pitch_gain, float *code_gain, short *index, float *match, float scale, float *factor)

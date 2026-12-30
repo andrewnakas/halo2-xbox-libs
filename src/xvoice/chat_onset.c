@@ -15,7 +15,8 @@ void *memset(void *, int, unsigned int);
 // Finds where the voice changes most in the 160 samples around the middle of the window, which lies `offset` before the
 // newest one. Returns by how many samples the window of `count` should be moved away from there, so that it covers as little
 // as possible of the other side: -40 to 40, a positive number means to an earlier place. What counts is how much two
-// neighboring samples resemble each other, compared with the last four pairs. `samples` is work space for 161 values.
+// neighboring samples resemble each other, compared with the last four pairs. Returns 0 if no change is large enough
+// (k_least_change) and far enough behind that of the last frame (k_least_distance). `samples` is work space for 161 values.
 // @retail 0x3488c0
 int onset_find(s_onset_finder *state, s_sample_ring *buffer, int offset, int count, float *samples)
 {

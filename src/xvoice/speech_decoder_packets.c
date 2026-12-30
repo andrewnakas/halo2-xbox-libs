@@ -23,8 +23,8 @@ HRESULT decoder_restart_music(s_wmav_decoder *decoder)
 	return result;
 }
 
-// Reads the head of a packet: its number, whether the frames of a superframe share their line spectral frequencies, how many
-// superframes begin in the packet (a count with all bits set goes on in the next count), and how many bits at its start still
+// Reads the head of a packet: its number, whether the line spectral frequencies of a superframe are coded together for all of its frames,
+// how many superframes begin in the packet (a count with all bits set goes on in the next count), and how many bits at its start still
 // belong to a superframe before. Then compares the number with the one that must come next (in_sequence).
 // `bit` is the position in the packet and moves past the head. Returns k_wmav_need_data if the packet is too short; the
 // decoder is then as before.
@@ -104,7 +104,8 @@ void decoder_take_packet_time(s_wmav_decoder *decoder)
 
 // Reads the code lengths of the modes from the format, and gives each mode a place in mode_tree, where the decoder looks its
 // code up. The format has a number of three bits for each of the k_tree_modes modes: n stands for a code of 2 * (n + 1) bits.
-// Each of the k_mode_tree_depth lengths has three codes, the longest four. Returns k_wmav_bad_format if more modes have the same length.
+// There is room for three modes with each of the k_mode_tree_depth lengths, and for four with the longest; places without a mode keep -1.
+// Returns k_wmav_bad_format if more modes have the same length.
 // @retail 0x33a94d
 HRESULT decoder_read_mode_tree(s_wmav_decoder *decoder, s_wmav_format *format)
 {

@@ -4,7 +4,7 @@
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
-extern const float g_circle[];              // sine and cosine, 256 values for a circle; g_sine_table and g_cosine_table point into it
+extern const float g_circle[64 + 257];      // sine and cosine, 256 values for a circle; g_sine_table and g_cosine_table point into it
 #define COSINE g_circle[64 * 4]             // where the cosine begins; the assembler counts bytes
 extern const float g_float_128;             // constants for the assembly: 128, 64 and so on
 extern const float g_float_64;
@@ -12,8 +12,8 @@ extern const float g_float_tiny;            // 1e-16, in place of 0
 extern const float g_float_1;
 extern const float g_float_half;
 extern const float g_float_3_8;             // 0.375
-extern const short g_pitches_times_64[];    // the pitches of the table, times 64
-extern const int g_pitch_distances[];       // 2^28 divided by twice these
+extern const short g_pitches_times_64[k_pitch_count];         // the pitches of the table, times 64
+extern const int g_pitch_distances[k_pitch_count];            // 2^28 divided by twice these
 
 // Finds the best pitch near that of the last frame, three quarters to four thirds of it, and returns its place in the table.
 // `result` gets its score, raised if the last one was better.
@@ -44,6 +44,8 @@ static int pitch_find_near_last(const float *scores, float last_pitch, float las
 	return at;
 }
 
+#define k_most_maxima 5
+
 // Finds up to five pitches: the best of all, then again and again the best of those that are shorter by a sixth or more and lie
 // beyond the slope of the last one, as long as it has 78 percent of the score before. `found` gets their places in the table,
 // `chosen` which of them is preferred: the last one that has 84 percent of the score before it. Returns their number.
@@ -56,7 +58,7 @@ static int pitch_find_maxima(const float *scores, int *found, int *chosen)
 	float last = -1.0f;
 	float limit;
 
-	while (count < 5)
+	while (count < k_most_maxima)
 	{
 		float value;
 		int index;
@@ -212,29 +214,31 @@ static float pitch_try_neighbors(int index, const int *peaks, int peak_count, co
 }
 
 // Finds at most three pitches that are worth a closer look, from the longest to the shortest: the two ends of the list, and
-// the preferred one. `chosen` tells which of them that is. Returns their number. `last_pitch` and `last_score` are those of
-// the frame before. `levels` has `count` values of the spectrum, `peaks` the places of its peaks and k_no_peak after them.
+// the preferred one. `chosen` tells which of them that is. Returns their number. `pitch_scores` gets how well each explains the peaks, see
+// pitch_rate. `last_pitch` and `last_score` are those of the frame before: a pitch near that one has it easier to be chosen, and a lower
+// score of it rises half way to the last one. `levels` has `count` values of the spectrum as spectrum_compress makes them, `peaks` the
+// places of its peaks and k_no_peak after them.
 // @retail 0x356650
 int pitch_list_candidates(const float *levels, int count, const int *peaks, int peak_count, float *pitches, float *pitch_scores,
 	float last_pitch, float last_score, int *chosen)
 {
 	float scores[k_pitch_count];
-	int found[6];
+	int found[k_most_maxima + 1];         // and the one that pitch_add_near_last may add
 	float scale, score, raised;
-	float kept;                 // the one of the two scores that is not in `scores`: first the raised one, then the pitch's own
+	float other;                // the score of the pitch near the last one that is not in `scores`: first the raised one, then its own
 	int found_count, selected, at, i, n, index, last;
 
 	scale = 10.0f / (vector_dot_product(levels, levels, count) + 1e-06f);
 	pitch_rate_all(scores, peaks, peak_count, levels, count, scale);
-	// for the choice the pitch near the last one gets the raised score: the two change places, and after the choice its own comes back
-	at = pitch_find_near_last(scores, last_pitch, last_score, &kept);
-	raised = kept;
-	kept = scores[at];
+	// for the choice the pitch near the last one gets a raised score; its own comes back after that
+	at = pitch_find_near_last(scores, last_pitch, last_score, &other);
+	raised = other;
+	other = scores[at];
 	scores[at] = raised;
 	found_count = pitch_find_maxima(scores, found, &selected);
 	pitch_drop_short(scores, found, &found_count, &selected);
 	pitch_add_near_last(found, scores, at, &found_count, &selected);
-	scores[at] = kept;
+	scores[at] = other;
 	n = 0;
 	// the two ends of the list and the preferred one; their neighbors half way are tried, too
 	last = found_count - 1;
@@ -256,13 +260,61 @@ int pitch_list_candidates(const float *levels, int count, const int *peaks, int 
 	return n;
 }
 
+// The middle of the two functions below, with a jump to `done` if there is no harmonic. Before: edi points to the first peak from the first
+// window on, edx has its place times ebx (the pitch * 64), esi the distance of two harmonics, ecx the start of the first window; xmm6 has a
+// tiny number and xmm7 1. After: the two sums of the score in xmm4 and xmm5.
+#define ADD_UP_HARMONICS \
+	__asm add esi, 800h \
+	__asm mov position, esi \
+	__asm sar esi, 12 \
+	__asm cmp esi, count \
+	__asm mov index, esi \
+	__asm jge done \
+	__asm mov eax, levels \
+	/* for each harmonic: the best peak of its window, times the level at the harmonic. ecx: the end of the window */ \
+	__asm multiple: \
+	__asm add ecx, 8000h \
+	__asm movaps xmm1, xmm6 \
+	__asm cmp edx, ecx \
+	__asm jge weigh \
+	__asm mov esi, [edi] \
+	/* where the peak lies between two harmonics gives the place in the table of 256 cosines */ \
+	__asm peak: \
+	__asm and edx, 7fffh \
+	__asm sar edx, 7 \
+	__asm movss xmm0, COSINE[edx * 4] \
+	__asm addss xmm0, xmm7 \
+	__asm mulss xmm0, [eax + esi * 4] \
+	__asm mov esi, [edi + 4] \
+	__asm add edi, 4 \
+	__asm mov edx, esi \
+	__asm imul edx, ebx \
+	__asm maxss xmm1, xmm0 \
+	__asm cmp edx, ecx \
+	__asm jl peak \
+	/* the two sums of the score, and on to the next harmonic */ \
+	__asm weigh: \
+	__asm mov esi, index \
+	__asm movss xmm0, [eax + esi * 4] \
+	__asm mov esi, position \
+	__asm mulss xmm1, xmm0 \
+	__asm add esi, distance \
+	__asm mov position, esi \
+	__asm addss xmm4, xmm1 \
+	__asm sar esi, 12 \
+	__asm mulss xmm0, xmm0 \
+	__asm cmp esi, count \
+	__asm mov index, esi \
+	__asm addss xmm5, xmm0 \
+	__asm jl multiple
+
 // Gives a pitch a score: how well its harmonics, 512 / pitch places apart, meet the peaks of the spectrum. Each harmonic below
 // place `count` looks at the peaks up to half way to its neighbors: a peak counts with its level times 1 plus a cosine, which is
 // 2 at the harmonic and 0 half way to the next, and the best one is taken. With p for that and m for the level at the harmonic
 // itself, the score is the sum of p * m / 2 - m * m * 3 / 8 over all harmonics, times `scale`. Places are fixed-point numbers:
 // `position` and `distance` of the harmonics (esi) in 1/4096, those of the peaks (edx) times pitch * 64, so that 2^15 is the
-// distance of two harmonics. Each window takes peaks up to its upper edge. Put k_no_peak after the last peak so the search
-// stops there even if the window extends farther. The search ignores `peak_count`.
+// distance of two harmonics. A window takes the peaks from its lower edge on, but not one on its upper edge, which belongs to the next.
+// k_no_peak has to stand behind the last peak: there the search ends. `peak_count` is not used.
 // @asm 0x366890
 // @retail 0x366890
 float pitch_rate(float pitch, const int *peaks, int peak_count, const float *levels, int count, float scale)
@@ -306,49 +358,7 @@ float pitch_rate(float pitch, const int *peaks, int peak_count, const float *lev
 		cmp edx, ecx
 		jl skip
 	first:
-		add esi, 800h           // rounds to whole places
-		mov position, esi
-		sar esi, 12
-		cmp esi, count
-		mov index, esi
-		jge done
-		mov eax, levels
-		// for each harmonic: the best peak of its window, times the level at the harmonic
-	multiple:
-		add ecx, 8000h          // the end of its window
-		movaps xmm1, xmm6
-		cmp edx, ecx
-		jge weigh
-		mov esi, [edi]
-	peak:
-		// where the peak lies between two harmonics gives the place in the table of 256 cosines
-		and edx, 7fffh
-		sar edx, 7
-		movss xmm0, COSINE[edx * 4]
-		addss xmm0, xmm7
-		mulss xmm0, [eax + esi * 4]
-		mov esi, [edi + 4]
-		add edi, 4
-		mov edx, esi
-		imul edx, ebx
-		maxss xmm1, xmm0
-		cmp edx, ecx
-		jl peak
-		// the two sums of the score, and on to the next harmonic
-	weigh:
-		mov esi, index
-		movss xmm0, [eax + esi * 4]
-		mov esi, position
-		mulss xmm1, xmm0
-		add esi, distance
-		mov position, esi
-		addss xmm4, xmm1
-		sar esi, 12
-		mulss xmm0, xmm0
-		cmp esi, count
-		mov index, esi
-		addss xmm5, xmm0
-		jl multiple
+		ADD_UP_HARMONICS
 	done:
 		mulss xmm4, g_float_half
 		mulss xmm5, g_float_3_8
@@ -398,47 +408,7 @@ void pitch_rate_all(float *scores, const int *peaks, int peak_count, const float
 		jl skip
 		mov peaks, edi          // the next pitches are higher: these peaks lie below their windows, too
 	first:
-		add esi, 800h
-		mov position, esi
-		sar esi, 12
-		cmp esi, count
-		mov index, esi
-		jge done
-		mov eax, levels
-		// for each harmonic: the best peak of its window, times the level at the harmonic
-	multiple:
-		add ecx, 8000h
-		movaps xmm1, xmm6
-		cmp edx, ecx
-		jge weigh
-		mov esi, [edi]
-	peak:
-		and edx, 7fffh
-		sar edx, 7
-		movss xmm0, COSINE[edx * 4]
-		addss xmm0, xmm7
-		mulss xmm0, [eax + esi * 4]
-		mov esi, [edi + 4]
-		add edi, 4
-		mov edx, esi
-		imul edx, ebx
-		maxss xmm1, xmm0
-		cmp edx, ecx
-		jl peak
-	weigh:
-		mov esi, index
-		movss xmm0, [eax + esi * 4]
-		mov esi, position
-		mulss xmm1, xmm0
-		add esi, distance
-		mov position, esi
-		addss xmm4, xmm1
-		sar esi, 12
-		mulss xmm0, xmm0
-		cmp esi, count
-		mov index, esi
-		addss xmm5, xmm0
-		jl multiple
+		ADD_UP_HARMONICS
 	done:
 		mulss xmm4, xmm2
 		mov eax, entry

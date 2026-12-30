@@ -40,19 +40,29 @@
 	if (result != 0) \
 		break;
 
+// Writes the codes of the five tracks for 7 and for 10 pulses; `one` and `two` are the highest codes of a track with one pulse and with two.
+#define WRITE_SEVEN_OR_TEN(one, two) \
+	if (pulse_count == 7) \
+	{ \
+		packet_put_numbers(packet, codes, 0, two, 2); \
+		packet_put_numbers(packet, &codes[2], 0, one, 3); \
+	} \
+	else if (pulse_count == 10) \
+		packet_put_numbers(packet, codes, 0, two, 5);
+
 void pulse_from_code(short code, short track_size, short pulses, short *positions, short *signs);
 
 // Finds the 5, 7 or 10 pulses on five tracks that meet the target best, among the combinations that it tries, and writes their codes; with 7
 // the first two tracks have two pulses each. `out` gets the code vector and `gain` its gain, never negative. `effort`, 1 to 4, tells how many
-// combinations are kept from track to track. Returns 0, an error of the search, or k_wmav_unexpected for a part that does not have 80, 40 or
-// 20 samples; `out` and `gain` are set all the same then. As in the original a count of pulses other than 5, 7 or 10 is no error: nothing is
+// combinations are kept from track to track. Returns 0; an error of the search; or, though `out` and `gain` are found then, k_wmav_unexpected
+// for a part that does not have 80, 40 or 20 samples. As in the original a count of pulses other than 5, 7 or 10 is no error: nothing is
 // searched or written then, and `out` and `gain` stay as they were; no mode has such a count.
 // @retail 0x359873
-int pulse_code_search(const float *target, const float *impulse, word pulse_count, short count, float *out, float *gain, byte *packet, short effort)
+int pulse_code_search(const float *target, const float *impulse, word pulse_count, short count, float *out, float *gain, s_wmav_packet *packet, short effort)
 {
 	short tracks[k_tracks][k_most_places];
 	s_pulses found[k_most_pulses];                  // the first one gets the result
-	short *track_list[k_tracks];
+	const short *track_list[k_tracks];
 	short track_sizes[k_tracks];
 	short kept[k_tracks];
 	short codes[k_tracks];
@@ -139,38 +149,20 @@ int pulse_code_search(const float *target, const float *impulse, word pulse_coun
 	if (count == 80)
 	{
 		if (pulse_count == 5)
-			packet_put_numbers(packet, codes, 0, 0x1f, 5);
-		if (pulse_count == 7)
-		{
-			packet_put_numbers(packet, codes, 0, 0x1ff, 2);
-			packet_put_numbers(packet, &codes[2], 0, 0x1f, 3);
-		}
-		else if (pulse_count == 10)
-			packet_put_numbers(packet, codes, 0, 0x1ff, 5);
+			packet_put_numbers(packet, codes, 0, k_one_of_16, 5);
+		WRITE_SEVEN_OR_TEN(k_one_of_16, k_two_of_16)
 	}
 	else if (count == 40)
 	{
 		if (pulse_count == 5)
-			packet_put_numbers(packet, codes, 0, 0xf, 5);
-		else if (pulse_count == 7)
-		{
-			packet_put_numbers(packet, codes, 0, 0x7f, 2);
-			packet_put_numbers(packet, &codes[2], 0, 0xf, 3);
-		}
-		else if (pulse_count == 10)
-			packet_put_numbers(packet, codes, 0, 0x7f, 5);
+			packet_put_numbers(packet, codes, 0, k_one_of_8, 5);
+		else WRITE_SEVEN_OR_TEN(k_one_of_8, k_two_of_8)            // `else` only for the compiler
 	}
 	else if (count == 20)
 	{
 		if (pulse_count == 5)
-			packet_put_numbers(packet, codes, 0, 7, 5);
-		if (pulse_count == 7)
-		{
-			packet_put_numbers(packet, codes, 0, 0x1f, 2);
-			packet_put_numbers(packet, &codes[2], 0, 7, 3);
-		}
-		else if (pulse_count == 10)
-			packet_put_numbers(packet, codes, 0, 0x1f, 5);
+			packet_put_numbers(packet, codes, 0, k_one_of_4, 5);
+		WRITE_SEVEN_OR_TEN(k_one_of_4, k_two_of_4)
 	}
 	else
 		return k_wmav_unexpected;
