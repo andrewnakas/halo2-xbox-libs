@@ -123,7 +123,7 @@ typedef struct s_worker            // 0x24 bytes
 	void *mutex;                   // 0x14: the thread has it while it works
 	s_job *jobs;                   // 0x18
 	u32 round;                     // 0x1c: the number of the round: 1 before the first one, which has the number 2
-	s32 job_count;                 // 0x20
+	s32 job_count;                 // 0x20: nothing reads it, `jobs` itself is looked at
 } s_worker;
 CHECK_SIZE(s_worker, 0x24);
 
@@ -149,6 +149,7 @@ s32 __stdcall worker_remove_two_jobs(s_worker *worker_a, s_job *a, s_worker *wor
 typedef struct s_movie s_movie;
 typedef struct s_track s_track;
 
+#define k_most_bins 8              // of a track
 typedef struct s_track_output      // 0x100 bytes: the part of a track that belongs to sound_output.c; positions and sizes in bytes
 {
 	void *buffer;                  // 0x0: the DirectSound buffer
@@ -164,21 +165,21 @@ typedef struct s_track_output      // 0x100 bytes: the part of a track that belo
 	s32 paused;                    // 0x28
 	u32 position;                  // 0x2c: where the next data goes
 	u32 available;                 // 0x30: how much can be written there
-	u32 first_available;           // 0x34: how much must be written before it starts: the ring, or all sound of the movie if less
+	u32 first_available;           // 0x34: how much must be written before it starts: the ring, or all sound of the movie if less, or a chunk
 	u32 last_write;                // 0x38: where the hardware could be written when the positions were read last ...
 	u32 last_play;                 // 0x3c: ... and where it played
-	u32 most_available;            // 0x40: this much room or more means that playing has overtaken the writing
+	u32 most_available;            // 0x40: with this much room or more, playing counts as having overtaken the writing
 	u32 last_time;                 // 0x44: when the positions were read
 	u32 longest_time;              // 0x48: after this many milliseconds without reading them everything has been played
 	u32 locked_size;               // 0x4c: the part that can be accessed, in two pieces where the ring ends
 	void *locked;                  // 0x50
 	u32 locked_size_2;             // 0x54
 	void *locked_2;                // 0x58
-	u32 bin_count;                 // 0x5c: the mix bins of the track, 8 at most; 0 = the first six
+	u32 bin_count;                 // 0x5c: the mix bins of the track; 0 = the first six
 	u32 bin_volume_count;          // 0x60: 0 = full volume in each
-	u32 bins[8];                   // 0x64
-	u32 volume_bins[8];            // 0x84: the mix bins of bin_volumes
-	s32 bin_volumes[8];            // 0xa4: hundredths of a decibel
+	u32 bins[k_most_bins];         // 0x64
+	u32 volume_bins[k_most_bins];  // 0x84: the mix bins of bin_volumes
+	s32 bin_volumes[k_most_bins];  // 0xa4: hundredths of a decibel
 	u8 unknown_c4[0x100 - 0xc4];   // 0xc4: nothing uses it
 } s_track_output;
 CHECK_SIZE(s_track_output, 0x100);
@@ -186,7 +187,7 @@ CHECK_SIZE(s_track_output, 0x100);
 struct s_track                     // 0x17c bytes
 {
 	s32 (__stdcall *ready)(s_track *);                              // 0x0: does it take data?
-	s32 (__stdcall *lock)(s_track *, u8 **data, u32 *size);         // 0x4: sets where data can go, and how many bytes; 1 = `unlock` must follow, 0 = nowhere
+	s32 (__stdcall *lock)(s_track *, u8 **data, u32 *size);         // 0x4: sets where data can go, and how much; 1 = `unlock` must follow
 	s32 (__stdcall *unlock)(s_track *, u32 size);                   // 0x8: ends the writing; `size`: bytes that were written
 	void (__stdcall *set_volume)(s_track *, s32 volume);            // 0xc: 0 to 32767
 	void (__stdcall *set_pan)(s_track *, s32 pan);                  // 0x10: 0 to 65536
@@ -206,7 +207,7 @@ struct s_track                     // 0x17c bytes
 	s32 ending_frame;              // 0x48: after it the last 3/4 second begins: then less than a chunk is handed over, too
 	u32 silence_size;              // 0x4c: this many bytes should be decoded before the sound starts over; else silence is put in front
 	u32 unknown_50;                // 0x50: nothing uses it
-	u32 wanted_size;               // 0x54: more bytes than this must be there before some are handed over
+	u32 wanted_size;               // 0x54: more bytes than this must be there before some are handed over, until ending_frame
 	u32 size_mask;                 // 0x58: the size of a piece that is handed over is cut with this; 0xffffffff = any size
 	s32 ran_dry;                   // 0x5c: the sound buffer had nothing left to play
 	s32 no_feeder;                 // 0x60: the sound system does not want the feeder
@@ -364,7 +365,7 @@ struct s_movie                     // 0x394 bytes
 	u32 begin_time;                // 0x2f0: when the movie first began, or last began with its sound started over
 	s32 restart_sound;             // 0x2f4: the next decoding turns the sound off and on
 	u32 unchanged_blocks;          // 0x2f8: of 16x16 pixels
-	u32 many_unchanged;            // 0x2fc: from this many on only the changed ones are copied
+	u32 many_unchanged;            // 0x2fc: from this many on only the changed ones are copied, unless k_movie_copy_all is set
 	u32 playing_count;             // 0x300: playing tracks
 	u32 dry_count;                 // 0x304: how often the sound had run dry
 	s_track *tracks;               // 0x308: the playing tracks

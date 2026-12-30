@@ -8,16 +8,7 @@ BINK32A	segment para public 'CODE'
 
 row_32a	macro to, from, alpha, odd
 	local next
-	mov edi, to
-	mov edx, from
-	mov ebp, from_u
-	mov ebx, from_v
-	mov ecx, alpha
-	mov eax, count
-	shl eax, 4
-	add eax, edi
-	mov to, eax
-	movq mm7, top
+	begin_row_32 to, from, 4, 1, alpha
 next:
 	load_4 odd
 	pack_32

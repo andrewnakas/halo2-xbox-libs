@@ -1,8 +1,9 @@
 // The movie player's readers of a block of 8x8 values: transform coefficients (block_read_coefficients), or differences of pixels
-// (block_add_differences). They are packed in a way that suits blocks in which most values are 0 and most others small, not place
-// by place: in a first pass come the values whose highest bit is the highest one of the block, in the next pass those that begin
-// one bit lower, and so on. To find them, a list holds the places whose value has not begun yet, as groups of up to 20 neighbors.
-// In each pass one bit for each group says whether something in it begins now; only then the group is split up.
+// (block_read_differences, which block_add_differences calls). They are packed in a way that suits blocks in which most values
+// are 0 and most others small, not place by place: in a first pass come the values whose highest bit is the highest one of the
+// block, in the next pass those that begin one bit lower, and so on. To find them, a list holds the places whose value has not
+// begun yet, as groups of up to 20 neighbors. In each pass one bit for each group says whether something in it begins now; only
+// then the group is split up.
 //
 // Begin with PASS, one pass over the list, which both readers use. They differ in what they read for a value that begins:
 // COEFFICIENT reads all of it, DIFFERENCE only its sign, and its lower bits come one by one in the later passes.
@@ -173,16 +174,16 @@ void __stdcall block_read_coefficients(s16 *block, s_bits *stream)
 	places[found++] = place; \
 	BITS_GET_1(bit) \
 	block[place] = (s8)(bit ? -high : high); \
-	if (changes++ == most) \
+	if (changes++ == last_change) \
 		goto done;
 
 // Reads the differences of a block, which must be all 0 before. Each pass first gives one more bit to every difference that has
-// begun already, and then finds those that begin now. Each difference that begins counts as a change, and so does each further bit
-// that is 1; the reading ends with change number `most` + 1, or after the last pass. The differences stay in the order in which
-// they were packed. As in the original 8 passes, the most that the data can ask for, give wrong differences: `high` has a sign and
-// begins at -128 then, stays negative, and mixes the signs up.
+// begun already, and then finds those that begin now. Each difference that begins counts as a change, and so does each further
+// bit that is 1; the reading ends with number `last_change`, counted from 0, or after the last pass. The differences stay in the
+// order in which they were packed. As in the original 8 passes, the most that the data can ask for, give wrong differences:
+// `high` has a sign and begins at -128 then, stays negative, and mixes the signs up.
 // @retail 0x3ec770
-void __cdecl block_read_differences(s8 *block, s_bits *stream, s32 most)
+void __cdecl block_read_differences(s8 *block, s_bits *stream, s32 last_change)
 {
 	u8 list[k_list_room];
 	u8 places[64];                       // of the differences that have begun
@@ -215,7 +216,7 @@ void __cdecl block_read_differences(s8 *block, s_bits *stream, s32 most)
 			if (bit)
 			{
 				block[places[i]] += (s8)(block[places[i]] < 0 ? -value : value);
-				if (changes++ == most)
+				if (changes++ == last_change)
 					goto done;
 			}
 		}
@@ -242,15 +243,15 @@ done:
 	ADD_ROW(y, a, b, c, d)
 
 // Reads the differences of a block and writes their sums with the 8x8 pixels `from`, which are one after the other, to the
-// picture at `to`; `pitch` is the number of bytes there from row to row. `most`: see block_read_differences. The sums are not
+// picture at `to`; `pitch` is the number of bytes there from row to row. `last_change`: see block_read_differences. The sums are not
 // limited, see transform_block.
 // @retail 0x3ecc50
-void __stdcall block_add_differences(u8 *to, u32 pitch, s_bits *stream, s32 most, const u8 *from)
+void __stdcall block_add_differences(u8 *to, u32 pitch, s_bits *stream, s32 last_change, const u8 *from)
 {
 	__int64 block[8] = { 0 };
 	u8 *line = to;
 
-	block_read_differences((s8 *)block, stream, most);
+	block_read_differences((s8 *)block, stream, last_change);
 	ADD_ROW(0, 0, 4, 8, 12)
 	PACKED_ROWS(ADD_NEXT_ROW)
 }

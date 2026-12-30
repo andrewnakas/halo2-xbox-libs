@@ -11,7 +11,7 @@
 	extern _g_mmx_gray_to_16:qword, _g_mmx_scale_16:qword, _g_mmx_top_16:qword
 	extern _g_gray_16:dword
 
-three	equ _g_mmx_gray_to_16       ; four times the number that puts a level into red, green and blue; for each format another
+three	equ _g_mmx_gray_to_16       ; four times the number that puts a level into red, green and blue, wherever the format has them
 scale_16 equ _g_mmx_scale_16      ; the factor that makes a level of 4 or 5 bits from the brightness
 top_16	equ _g_mmx_top_16          ; like `top`
 gray_16	equ _g_gray_16            ; the pixel of each brightness
@@ -90,7 +90,7 @@ BINK16X2 segment para public 'CODE'
 
 wide_row macro to, from, odd
 	local next
-	begin_row_16 to, from, 4
+	begin_row_16 to, from, 4, 0
 next:
 	load_4 odd
 	pack_16

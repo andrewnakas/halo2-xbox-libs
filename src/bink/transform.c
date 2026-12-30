@@ -202,8 +202,8 @@ static void transform_block_doubled(u8 *out, u32 pitch, const s16 *in, const s32
 	}
 }
 
-// Transforms a block of coefficients back and writes it as 8x8 pixels. The larger the step size `step`, 0 to 15, the coarser the
-// block was packed.
+// Transforms a block of coefficients back and writes it as 8x8 pixels. `step` is the number of the step size, 0 to 15: the
+// larger, the coarser the block was packed.
 // @retail 0x3eba70
 void __stdcall block_transform(u8 *out, u32 pitch, const s16 *in, u32 step)
 {

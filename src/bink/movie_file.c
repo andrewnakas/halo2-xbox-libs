@@ -1,7 +1,8 @@
 // The movie player's own file system. The movie is read through a ring: the reader fills it ahead (movie_file_read_ahead), the
 // player empties it (movie_file_read_frame). Begin with movie_file_open, at the end: it fills in the functions of s_movie_io.
 // Whoever reads the file itself, or goes to another place in the movie, has the lock of `io`. The player takes the next bytes out
-// of the ring without it. Until movie_open starts the helpers there are no lock functions, and no other thread to keep away.
+// of the ring without it, and takes the lock only when these are not enough. Until movie_open starts the helpers there are no lock
+// functions, and no other thread to keep away.
 // @flags /O2
 #include "bink_lib.h"
 #include "win32_functions.h"

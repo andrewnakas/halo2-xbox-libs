@@ -312,7 +312,8 @@ void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type)
 
 // Decodes the block at `in`. `data` and `size` get the samples and their number of bytes, `in_end` the place after the block's
 // data; each of the three may be null. The samples are in the decoder's own memory until the next call. The first 1/16 of a
-// block is blended with the last 1/16 of the one before, which was held back for that; so each call gives 15/16 of a block.
+// block, but for the very first one, is blended with the last 1/16 of the one before, which was held back for that; so each call
+// gives 15/16 of a block.
 // @retail 0x3e5030
 void __stdcall track_decoder_decode(void *handle, u8 **data, u32 *size, u8 *in, u8 **in_end)
 {

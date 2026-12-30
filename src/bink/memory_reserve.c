@@ -1,7 +1,7 @@
 // Several blocks as one: movie_memory_reserve puts each wanted block into a list, and movie_memory_allocate_reserved then
 // allocates one more block, with room for all of them after it. Freeing that one block frees them all. There is one list for
-// all movies, so two threads must not open movies at the same time. These functions have a file of their own
-// because the compiler must not see the body of movie_memory_allocate (memory.c), or it would put that into them.
+// all movies, so two threads must not open movies at the same time. These functions have a file of their own because the compiler
+// must not see the body of movie_memory_allocate (memory.c), or it would put that into them.
 // @flags /O2
 #include "bink_lib.h"
 

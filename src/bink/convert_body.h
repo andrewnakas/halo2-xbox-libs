@@ -61,8 +61,8 @@ extern u32 g_alpha_4444[256];      // transparency in its place in a 16-bit pixe
 extern u32 *g_light_32[256];       // for each brightness its place in a table of 8-bit parts; the color difference is the index there
 extern u32 g_gray_16[256];         // the 16-bit pixel for each brightness without color
 extern u32 g_gray_32[256];         // and the 32-bit pixel
-// The eight tables of color differences: what a value of U or V adds to a part of a pixel. Those for MMX have the same number in both halves of
-// an entry; convert_mmx.inc has their places, too.
+// The eight tables of color differences: what a value of U or V adds to a part of a pixel. Those for MMX have the same number in
+// both halves of an entry; convert_mmx.inc has their places, too.
 enum e_difference_table
 {
 	_table_u_blue,
@@ -81,7 +81,7 @@ extern s32 g_difference_tables[k_difference_table_count][256];
 
 // The slow converters, in C: one or two rows of `count` pixels. `x` is the column of the first pixel in the picture; those with
 // colors go on to the next U and V after each pixel with an odd column. The converter of two rows returns the column after the
-// last pixel; its `count` must not be 0.
+// last pixel; its `count` must not be 0. Those for YUY2 take whole pairs of pixels: there `x` and `count` must be even.
 typedef void (*convert_row)(u32 x, u32 count);
 typedef u32 (*convert_rows)(u32 count, u32 x);
 

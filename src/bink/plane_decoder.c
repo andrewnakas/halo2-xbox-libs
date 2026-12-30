@@ -1,7 +1,8 @@
 // The decoder of a plane: puts the blocks of 8x8 pixels together from the lists (lists.c), the packed coefficients and
 // differences (block_reader.c, transform.c), and the last picture. Begin with plane_decode, at the end: its large switch has a
-// case for each type of a block, and in the case of an enlarged block a second switch for the type that is enlarged. What is
-// in front of it are the pieces of these cases. Included by picture_decoder.c.
+// case for each type of a block, and in the case of an enlarged block a second switch for the type that is enlarged, with a
+// function for each (put_doubled_runs and the others). What is in front of it are the pieces of these cases. Included by
+// picture_decoder.c.
 // @flags /O2
 #include "lists.c"
 
@@ -25,8 +26,9 @@ extern const u8 g_bit_counts[129];
 	(x) >= 2048 ? ((x) >= 8192 ? ((x) >= 16384 ? 15 : 14) : ((x) >= 4096 ? 13 : 12)) : \
 	(x) >= 512 ? ((x) >= 1024 ? 11 : 10) : ((x) >= 256 ? 9 : 8))
 
-// Prepares a list for a plane that is `width` pixels wide: with room for `values` values for each block, of `bits` bits each. If
-// one of these is a sign, `sign_bit` is that bit, else 0. `data` is the memory for the values.
+// Prepares a list for a plane that is `width` pixels wide, with up to `values` values for each block, which are packed with `bits` bits
+// each. If one of these is a sign, `sign_bit` is that bit, else 0. `data` is the memory for the values: two bytes for each first
+// coefficient, one for any other.
 static __forceinline void start_list(s_list *list, u32 width, u32 values, u32 bits, u32 sign_bit, void *data)
 {
 	list->count_bits = BITS_OF(width / 8 * values + k_list_extra - 1);
@@ -39,8 +41,8 @@ static __forceinline void start_list(s_list *list, u32 width, u32 values, u32 bi
 
 #define READ_TABLE(list) symbols_read(&stream, &(list).table, &(list).table_bits, (list).symbols)
 
-// The 16 ways on which runs fill the pixels of a block: the numbers of the pixels in the order of the way. Pixel n is in column n % 8 and in
-// row n / 8.
+// The 16 ways on which runs fill the pixels of a block: the numbers of the pixels in the order of the way. Pixel n is in column
+// n % 8 and in row n / 8.
 extern const u8 g_pixel_orders[16][64];
 
 // For blocks with two colors: for four bits of a pattern a mask with ffh for each pixel that has the second color, and one for
@@ -301,7 +303,7 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 
 // Fills the local array `pixels` along `order`, run by run. A bit says whether a run has one color, or a color of its own for each
 // pixel. If one pixel is left at the end, only its color follows.
-#define READ_RUNS \
+#define READ_RUNS(colors, runs) \
 	{ \
 		s32 i; \
  \
@@ -311,18 +313,18 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 			BITS_GET_1(value); \
 			if (value) \
 			{ \
-				u8 color = *colors.read++; \
-				for (count = *runs.read++ + 1; count != 0; count--) \
+				u8 color = *(colors).read++; \
+				for (count = *(runs).read++ + 1; count != 0; count--) \
 					pixels[order[i++]] = color; \
 			} \
 			else \
 			{ \
-				for (count = *runs.read++ + 1; count != 0; count--) \
-					pixels[order[i++]] = *colors.read++; \
+				for (count = *(runs).read++ + 1; count != 0; count--) \
+					pixels[order[i++]] = *(colors).read++; \
 			} \
 		} while (i < 63); \
 		if (i == 63) \
-			pixels[order[63]] = *colors.read++; \
+			pixels[order[63]] = *(colors).read++; \
 	}
 
 // Reads the coefficients of a block from the list with the first ones and from the stream, and then its step size into `value`.
@@ -334,6 +336,122 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 
 // Finds where a moved block is in the last picture: the two lists have the distance in pixels.
 #define MOVED(from) ((from) + *(s8 *)motion_y.read++ * pitch + *(s8 *)motion_x.read++)
+
+// Writes a row of eight pixels, two at each place of `in`, each pixel as four.
+#define PUT_DOUBLED_ROW(in) \
+	PUT_SQUARES(0, (in)[0]); \
+	PUT_SQUARES(1, (in)[1]); \
+	PUT_SQUARES(2, (in)[2]); \
+	PUT_SQUARES(3, (in)[3])
+
+// The enlarged blocks: each of these four functions decodes one of 8x8 pixels and writes it to `to` as 16x16.
+
+// Decodes a block of the type k_block_runs: fills `pixels`, which has room for 64, along the way that the stream names, then writes it.
+static __forceinline void put_doubled_runs(u8 *to, u32 pitch, s_list *colors, s_list *runs, s_bits *stream, u8 *pixels)
+{
+	u8 *line, *line_2;
+	const u16 *in;
+	const u8 *order;
+	u32 value;
+	s32 j, count;
+	BITS_LOCALS;
+
+	BITS_LOAD(stream);
+	BITS_GET(value, u32, 4, 15);
+	order = g_pixel_orders[value];
+	READ_RUNS(*colors, *runs);
+	line = to;
+	line_2 = to + pitch;
+	in = (const u16 *)pixels;
+	for (j = 0; j < 8; j++)
+	{
+		PUT_DOUBLED_ROW(in);
+		in += 4;
+		line = line_2 + pitch;
+		line_2 = line + pitch;
+	}
+	BITS_STORE(stream);
+}
+
+// Decodes a block of one color.
+static __forceinline void put_doubled_one_color(u8 *to, u32 pitch, s_list *colors)
+{
+	u8 *line, *line_2;
+	u32 value;
+	s32 j;
+
+	value = *colors->read++;
+	REPEAT_PIXEL(value);
+	line = to;
+	for (j = 0; j < 8; j++)
+	{
+		line_2 = line + pitch;
+		FILL_16(line, value);
+		line = line_2 + pitch;
+		FILL_16(line_2, value);
+	}
+}
+
+// Decodes a block of two colors: two bits of the pattern choose the colors of two squares.
+static __forceinline void put_doubled_two_colors(u8 *to, u32 pitch, s_list *colors, s_list *patterns)
+{
+	u8 *line, *line_2;
+	u32 first, second, bits, value;
+	s32 j;
+
+	first = *colors->read++;
+	second = *colors->read++;
+	first |= first << 8;
+	second |= second << 8;
+	first |= first << 16;
+	second |= second << 16;
+	line = to;
+	line_2 = line + pitch;
+	for (j = 0; j < 8; j++)
+	{
+		bits = *patterns->read++;
+		PUT_PATTERN_SQUARES(0, bits & 3);
+		PUT_PATTERN_SQUARES(1, (bits >> 2) & 3);
+		PUT_PATTERN_SQUARES(2, (bits >> 4) & 3);
+		PUT_PATTERN_SQUARES(3, bits >> 6);
+		line = line_2 + pitch;
+		line_2 = line + pitch;
+	}
+}
+
+// Decodes a block of the type k_block_raw, which has a color for each pixel.
+static __forceinline void put_doubled_raw(u8 *to, u32 pitch, s_list *colors)
+{
+	u8 *line = to;
+	u8 *line_2 = to + pitch;
+	u32 value, second_byte;
+	s32 j;
+
+	// if the colors are not at a multiple of 4 they are read one by one
+	if ((u32)colors->read & 3)
+	{
+		for (j = 0; j < 8; j++)
+		{
+			PUT_SQUARES_BY_BYTES(0, colors->read);
+			PUT_SQUARES_BY_BYTES(1, colors->read);
+			PUT_SQUARES_BY_BYTES(2, colors->read);
+			PUT_SQUARES_BY_BYTES(3, colors->read);
+			colors->read += 8;
+			line += pitch * 2;
+			line_2 += pitch * 2;
+		}
+	}
+	else
+	{
+		for (j = 0; j < 8; j++)
+		{
+			PUT_DOUBLED_ROW((u16 *)colors->read);
+			colors->read += 8;
+			line += pitch * 2;
+			line_2 += pitch * 2;
+		}
+	}
+}
 
 // Decodes one plane of `width` x `height` pixels, block by block, into the new picture at `to_start`; `from_start` is the same
 // plane of the last picture. Sets the mask for each block that changes. A place of the mask covers 16x16 pixels of the picture:
@@ -351,17 +469,17 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 	u8 pixels[64];
 	s_bits stream;
 	read_colors read_color_row;
-	u32 row_end, mask_pitch, y, left, unchanged, value;
+	u32 row_end, mask_pitch, y, pixels_left, unchanged, value;
 	u32 column;          // in units of 8 pixels of the picture: two for each place of the mask
 	s32 j, count;
-	const u8 *moved, *from;
+	const u8 *moved, *old_block;
 	u8 *to, *mask;
 
 	// where everything begins
 	row_end = pitch * 8 - width;          // from the end of a row of blocks to the start of the next one
 	to = to_start;
 	mask = mask_start;
-	from = from_start;
+	old_block = from_start;
 	column = 0;
 	mask_pitch = pitch / (16 / step);
 	BITS_START(stream, data);
@@ -398,12 +516,12 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 		list_read_first_values(&first_values, &stream);
 		list_read_first_values(&first_differences, &stream);
 		list_read_runs(&runs, &stream);
-		for (left = width; left != 0; left -= 8)
+		for (pixels_left = width; pixels_left != 0; pixels_left -= 8)
 		{
 			switch (*types.read++)
 			{
 			case k_block_same:
-				moved = from;
+				moved = old_block;
 				copy_block(to, moved, pitch);
 				if (mask[column >> 1] == 0)
 					unchanged++;
@@ -417,127 +535,34 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 					switch (*doubled_types.read++)
 					{
 					case k_block_runs:
-					{
-						u8 *line, *line_2;
-						const u16 *in;
-						const u8 *order;
-						BITS_LOCALS;
-
-						// fills `pixels` in the order that the stream names, then writes them, each as four
-						BITS_LOAD(&stream);
-						BITS_GET(value, u32, 4, 15);
-						order = g_pixel_orders[value];
-						READ_RUNS;
-						line = to;
-						line_2 = to + pitch;
-						in = (const u16 *)pixels;
-						for (j = 0; j < 8; j++)
-						{
-							PUT_SQUARES(0, in[0]);
-							PUT_SQUARES(1, in[1]);
-							PUT_SQUARES(2, in[2]);
-							PUT_SQUARES(3, in[3]);
-							in += 4;
-							line = line_2 + pitch;
-							line_2 = line + pitch;
-						}
-						BITS_STORE(&stream);
+						put_doubled_runs(to, pitch, &colors, &runs, &stream, pixels);
 						break;
-					}
 					case k_block_transformed:
 						// `value` is the step size
 						READ_COEFFICIENTS(first_values);
 						block_transform_doubled(to, pitch, block, value);
 						break;
 					case k_block_one_color:
-					{
-						u8 *line, *line_2;
-
-						value = *colors.read++;
-						REPEAT_PIXEL(value);
-						line = to;
-						for (j = 0; j < 8; j++)
-						{
-							line_2 = line + pitch;
-							FILL_16(line, value);
-							line = line_2 + pitch;
-							FILL_16(line_2, value);
-						}
+						put_doubled_one_color(to, pitch, &colors);
 						break;
-					}
 					case k_block_two_colors:
-					{
-						u32 first, second, bits;
-						u8 *line, *line_2;
-
-						// two bits of the pattern choose the colors of two squares
-						first = *colors.read++;
-						second = *colors.read++;
-						first |= first << 8;
-						second |= second << 8;
-						first |= first << 16;
-						second |= second << 16;
-						line = to;
-						line_2 = line + pitch;
-						for (j = 0; j < 8; j++)
-						{
-							bits = *patterns.read++;
-							PUT_PATTERN_SQUARES(0, bits & 3);
-							PUT_PATTERN_SQUARES(1, (bits >> 2) & 3);
-							PUT_PATTERN_SQUARES(2, (bits >> 4) & 3);
-							PUT_PATTERN_SQUARES(3, bits >> 6);
-							line = line_2 + pitch;
-							line_2 = line + pitch;
-						}
+						put_doubled_two_colors(to, pitch, &colors, &patterns);
 						break;
-					}
 					case k_block_raw:
-					{
-						u8 *line = to;
-						u8 *line_2 = to + pitch;
-						u32 second_byte;
-
-						// if the colors are not at a multiple of 4 they are read one by one
-						if ((u32)colors.read & 3)
-						{
-							for (j = 0; j < 8; j++)
-							{
-								PUT_SQUARES_BY_BYTES(0, colors.read);
-								PUT_SQUARES_BY_BYTES(1, colors.read);
-								PUT_SQUARES_BY_BYTES(2, colors.read);
-								PUT_SQUARES_BY_BYTES(3, colors.read);
-								colors.read += 8;
-								line += pitch * 2;
-								line_2 += pitch * 2;
-							}
-						}
-						else
-						{
-							for (j = 0; j < 8; j++)
-							{
-								PUT_SQUARES(0, ((u16 *)colors.read)[0]);
-								PUT_SQUARES(1, ((u16 *)colors.read)[1]);
-								PUT_SQUARES(2, ((u16 *)colors.read)[2]);
-								PUT_SQUARES(3, ((u16 *)colors.read)[3]);
-								colors.read += 8;
-								line += pitch * 2;
-								line_2 += pitch * 2;
-							}
-						}
+						put_doubled_raw(to, pitch, &colors);
 						break;
-					}
 					}
 				}
 				to += 8;
-				from += 8;
-				left -= 8;
+				old_block += 8;
+				pixels_left -= 8;
 				mask[column >> 1] = 1;
 				column += step;
 				mask[column >> 1] = 1;
 				break;
 			case k_block_moved:
 				mask[column >> 1] = 1;
-				moved = MOVED(from);
+				moved = MOVED(old_block);
 				copy_block(to, moved, pitch);
 				break;
 			case k_block_runs:
@@ -549,7 +574,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				BITS_GET(value, u32, 4, 15);
 				order = g_pixel_orders[value];
 				mask[column >> 1] = 1;
-				READ_RUNS;
+				READ_RUNS(colors, runs);
 				PUT_PIXELS(to, pitch);
 				BITS_STORE(&stream);
 				break;
@@ -557,7 +582,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 			case k_block_moved_changed:
 				// `value`: the differences end with change number `value` + 1 at the latest (block_read_differences)
 				mask[column >> 1] = 1;
-				moved = MOVED(from);
+				moved = MOVED(old_block);
 				GET_PIXELS(moved, pitch);
 				BITS_GET_FROM(stream, value, u32, 7, 127);
 				block_add_differences(to, pitch, &stream, value, pixels);
@@ -595,7 +620,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 			}
 			case k_block_moved_transformed:
 				mask[column >> 1] = 1;
-				moved = MOVED(from);
+				moved = MOVED(old_block);
 				GET_PIXELS(moved, pitch);
 				READ_COEFFICIENTS(first_differences);
 				block_transform_add(to, pitch, block, value, pixels);
@@ -626,7 +651,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 			}
 			column += step;
 			to += 8;
-			from += 8;
+			old_block += 8;
 		}
 		// a row of the mask is 16 pixels high: two rows of blocks of the brightness, one of the colors
 		if (step == 1)
@@ -638,7 +663,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 			mask += mask_pitch;
 		column = 0;
 		to += row_end;
-		from += row_end;
+		old_block += row_end;
 	}
 	*unchanged_out = unchanged;
 	return (const u8 *)stream.from;

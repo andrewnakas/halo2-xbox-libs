@@ -8,7 +8,7 @@ BINK4444 segment para public 'CODE'
 
 row_4444 macro to, from, alpha, odd
 	local next
-	begin_row_16a to, from, alpha
+	begin_row_16 to, from, 3, 1, alpha
 next:
 	load_4 odd
 	paddw mm1, mm4

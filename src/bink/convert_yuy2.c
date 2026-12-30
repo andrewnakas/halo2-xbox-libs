@@ -15,6 +15,7 @@
 // brightness, and two with the colors of another pair.
 #define BOTH_PIXELS(y) ((y) << 16 | (y))
 #define GRAY_WIDE_PAIR(y) (BOTH_PIXELS(y) | k_no_colors)
+#define GRAY_PAIR(y, next_y) ((next_y) << 16 | (y) | k_no_colors)
 #define WIDE_PAIR(y, u, v) (((v) << 8 | (y)) << 8 | (u)) << 8 | (y)
 #define PAIR(y, u, next_y, v) (((next_y) | (v) << 8) << 8 | (u)) << 8 | (y)
 #define PAIR_LIKE(pair, y, next_y) (next_y) << 16 | ((pair) & k_colors) | (y)
@@ -116,7 +117,7 @@ static u32 yuy2_gray_rows_wide(u32 count, u32 x)
 \
 	while ((left -= 2) >= 0) \
 	{ \
-		value = FROM[1] << 16 | FROM[0] | k_no_colors; \
+		value = GRAY_PAIR(FROM[0], FROM[1]); \
 		FROM += 2; \
 		PUT(TO, value) \
 		TO += 4; \
@@ -128,10 +129,10 @@ static u32 yuy2_gray_rows_wide(u32 count, u32 x)
 \
 	do \
 	{ \
-		value = FROM[1] << 16 | FROM[0] | k_no_colors; \
+		value = GRAY_PAIR(FROM[0], FROM[1]); \
 		FROM += 2; \
 		PUT(TO, value) \
-		value = FROM_2[1] << 16 | FROM_2[0] | k_no_colors; \
+		value = GRAY_PAIR(FROM_2[0], FROM_2[1]); \
 		FROM_2 += 2; \
 		PUT(TO_2, value) \
 		TO += 4; \
@@ -153,6 +154,14 @@ static u32 yuy2_gray_rows_high(u32 count, u32 x)
 	GRAY_PAIR_ROWS(PUT_HIGH)
 }
 
+// Makes four pixels with colors out of two and writes them, once more in the row below: `pair` from the first, `next` from the second.
+#define PUT_TWO_WIDE(pair, next) \
+	pair = WIDE_PAIR(FROM[0], *FROM_U, *FROM_V); \
+	FROM_V++; \
+	FROM_U++; \
+	next = PAIR_LIKE(pair, FROM[1], FROM[1]); \
+	PUT_PAIRS(TO, pair, next)
+
 // Converts one row with colors, doubled in width and height.
 // @retail 0x3f3610
 static void yuy2_color_row_both(u32 x, u32 count)
@@ -162,11 +171,7 @@ static void yuy2_color_row_both(u32 x, u32 count)
 
 	while ((left -= 2) >= 0)
 	{
-		pair = WIDE_PAIR(FROM[0], *FROM_U, *FROM_V);
-		FROM_V++;
-		FROM_U++;
-		next = PAIR_LIKE(pair, FROM[1], FROM[1]);
-		PUT_PAIRS(TO, pair, next)
+		PUT_TWO_WIDE(pair, next)
 		FROM += 2;
 		TO += 8;
 	}
@@ -181,11 +186,7 @@ static u32 yuy2_color_rows_both(u32 count, u32 x)
 
 	do
 	{
-		pair = WIDE_PAIR(FROM[0], *FROM_U, *FROM_V);
-		FROM_V++;
-		FROM_U++;
-		next = PAIR_LIKE(pair, FROM[1], FROM[1]);
-		PUT_PAIRS(TO, pair, next)
+		PUT_TWO_WIDE(pair, next)
 		pair_2 = PAIR_LIKE(pair, FROM_2[0], FROM_2[0]);
 		next_2 = PAIR_LIKE(next, FROM_2[1], FROM_2[1]);
 		PUT_PAIRS(TO_2, pair_2, next_2)

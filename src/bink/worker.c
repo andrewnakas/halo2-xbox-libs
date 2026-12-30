@@ -313,7 +313,8 @@ void __stdcall job_lock(s_worker *worker, s_job *job)
 		WaitForSingleObject(job->mutex, INFINITE);
 }
 
-// Locks two jobs, in the order in which they become free. Neither pointer may be null, but a job may have no mutex.
+// Locks two jobs, `a` and `b`, in the order in which they become free. Neither may be null, but a job may have no mutex. The other two
+// parameters are not used.
 // @retail 0x3e41e0
 void __stdcall job_lock_two(s_worker *worker_a, s_job *a, s_worker *worker_b, s_job *b)
 {

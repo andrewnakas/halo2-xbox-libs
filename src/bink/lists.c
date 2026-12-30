@@ -5,8 +5,9 @@
 //
 // In seven of the lists a value is a symbol of 4 bits, or two of them, or a symbol and a sign. The symbols are packed with one of
 // 16 ready code tables, in which frequent symbols take fewer bits. In front of the first row the plane says for each list which
-// table it uses, and what its symbols stand for (symbols_read). The two lists of first coefficients are packed as differences
-// instead (list_read_first_values).
+// table it uses, and what its symbols stand for (symbols_read). Only the colors have 17 of them: one for the lower half of a
+// color, and 16 for the upper half, of which the upper half of the color before chooses one. The two lists of first coefficients
+// are packed as differences instead (list_read_first_values).
 //
 // Included by plane_decoder.c, whose static function calls these with arguments in registers.
 // @flags /O2
@@ -15,8 +16,8 @@
 
 void *__cdecl memset(void *, int, unsigned int);
 
-// The code tables. The index is the next bits of the stream, the first one lowest, as many as the longest code has; an entry says how many of
-// them the code takes (high half), and which symbol it is (low half).
+// The code tables. The index is the next bits of the stream, the first one lowest, as many as the longest code has; an entry says
+// how many of them the code takes (high half), and which symbol it is (low half).
 extern const u8 g_codes_0[16];
 extern const u8 g_codes_1[32];
 extern const u8 g_codes_2[32];
@@ -100,6 +101,11 @@ static u32 symbols_merge(u8 *out, u32 bits, const u8 *a, const u8 *b, u32 count)
 	MERGE(out + 8, pairs + 8, pairs + 10, 2, 3, 7); \
 	MERGE(out + 12, pairs + 12, pairs + 14, 2, 3, 7);
 
+// Merges these four groups to two groups of eight symbols in `out`.
+#define MERGE_FOURS(out) \
+	MERGE(out, fours, fours + 4, 4, 7, 127); \
+	MERGE(out + 8, fours + 8, fours + 12, 4, 7, 127);
+
 // Puts two neighbors, i and i + 1, into `out`; one bit says whether they change places.
 #define READ_PAIR(out) \
 	BITS_GET_1(value); \
@@ -165,13 +171,11 @@ static void symbols_read(s_bits *stream, const u8 **table, u32 *table_bits, u8 *
 					MERGE_PAIRS(fours)
 					if (count == 2)
 					{
-						MERGE(symbols, fours, fours + 4, 4, 7, 127);
-						MERGE(symbols + 8, fours + 8, fours + 12, 4, 7, 127);
+						MERGE_FOURS(symbols)
 					}
 					else
 					{
-						MERGE(pairs, fours, fours + 4, 4, 7, 127);
-						MERGE(pairs + 8, fours + 8, fours + 12, 4, 7, 127);
+						MERGE_FOURS(pairs)
 						MERGE(symbols, pairs, pairs + 8, 8, 15, 0x7fff);
 						BITS_STORE(stream);
 						return;
@@ -423,7 +427,7 @@ static void list_read_signed_colors(s_list *list, s_bits *stream, s_color_tables
 	READ_COLORS(color = (u8)(((color & 0x80) ? -(color & 0x7f) : (color & 0x7f)) + 0x80));
 }
 
-// Reads colors.
+// Reads colors in files of the newer versions, where the two symbols are the color itself.
 // @retail 0x3e5dd0
 static void list_read_colors(s_list *list, s_bits *stream, s_color_tables *tables)
 {
@@ -546,14 +550,14 @@ static void list_read_motion(s_list *list, s_bits *stream)
 	BITS_STORE(stream);
 }
 
-// Fills `bytes` bytes with the same 16 bits, and as many bytes after them: see list_read_first_values.
-static __inline void fill_16(void *to, u16 value, u32 bytes)
+// Writes the same 16 bits `count` times. list_read_first_values, the only caller, gives twice the number that it wants, see there.
+static __inline void fill_16(void *to, u16 value, u32 count)
 {
 	__asm
 	{
 		mov edi, [to]
 		mov ax, [value]
-		mov ecx, [bytes]
+		mov ecx, [count]
 		shl eax, 16
 		cld
 		mov ax, [value]
@@ -632,7 +636,8 @@ static void list_read_first_values(s_list *list, s_bits *stream)
 #define k_list_extra 512             // a list has room for this many values more than are reckoned for a row of blocks
 #define k_most_runs 48               // the room for lengths of runs for each block of a row
 
-// Gives the size in bytes of a list whose values for a row of blocks take `bits` bits, with room for k_list_extra more; a multiple of 4.
+// Gives the size in bytes of a list whose values for a row of blocks take `bits` bits, with room for k_list_extra more; a
+// multiple of 4.
 #define LIST_SIZE(bits, value_size) ROUND_UP((bits) / 8 + k_list_extra * (value_size), 4)
 
 // Sets `sizes` to the number of bytes that each of the nine lists (e_list) needs for a plane that is `width` pixels wide.

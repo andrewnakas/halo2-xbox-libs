@@ -1,8 +1,8 @@
 // The converters of the movie player for surfaces with one bit of transparency and 5 for each of red, green and blue.
 //
-// Not all of them bring the transparency along. As in the original the fast converters without colors and those that double the
-// width do not bring the transparency along, because they are shared with rgb16: they write 0 for it, and leave the pointers to
-// it where they are, so that the slow pixels after them get the transparency of another place. The slow ones with colors take the
+// Not all of them bring the transparency along, as in the original: the fast converters without colors and those that double the
+// width are shared with rgb16. They write 0 for the transparency, which is fully transparent, and leave the pointers to it where
+// they are, so that the slow pixels after them get the transparency of another place. The slow ones with colors take the
 // brightness as 0, because nothing fills g_light_16.
 // @flags /O2
 #define PIXEL u16
@@ -135,9 +135,10 @@ static u32 rgba5551_color_rows(u32 count, u32 x)
 // @retail 0x3f2cd0
 void __stdcall rgba5551_mmx(u32 fours);
 
-// Does the same for rows that begin with an odd column. As in the original the second row does not take its own transparency: it
-// goes on reading where the first row has stopped, so that its transparency, and little by little that of the rows after it,
-// comes from the wrong places. ALPHA stays where it was, and ALPHA_2 gets the place after both rows.
+// Converts two rows with colors that begin with an odd column, 4 pixels at a time. As in the original the second row does not
+// take its own transparency: it goes on reading where the first row has stopped. ALPHA stays where it was, and ALPHA_2 gets the
+// place after both rows. The next two rows are found from there (NEXT_TWO_ROWS in convert.c), so that their transparency comes
+// from the wrong places, too.
 // @retail 0x3f2f30
 void __stdcall rgba5551_odd_mmx(u32 fours);
 

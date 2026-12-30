@@ -145,40 +145,34 @@ BINKYUY2X2 ends
 
 BINKYUY2M segment para public 'CODE'
 
+; Puts the brightness of four pixels at a time together with the colors of gray. The caller stores the two pointers.
+gray_row macro to, from, to_register, from_register
+	local next
+	mov to_register, to
+	mov from_register, from
+	mov eax, count
+	lea eax, [to_register + eax * 8]
+	align 16
+next:
+	movd mm1, dword ptr [from_register]
+	punpcklbw mm1, mm2
+	add to_register, 8
+	add from_register, 4
+	cmp to_register, eax
+	movq qword ptr [to_register - 8], mm1
+	jb next
+	endm
+
 ; Converts two rows without colors, 4 pixels at a time.
 ; @retail 0x3f4040
 	public _yuy2_gray_mmx@4
 _yuy2_gray_mmx@4 proc near
 	enter_row
 	movq mm2, gray
-	mov esi, to
-	mov ecx, from
-	mov eax, count
-	lea eax, [esi + eax * 8]
-	align 16
-gray_1:
-	movd mm1, dword ptr [ecx]
-	punpcklbw mm1, mm2
-	add esi, 8
-	add ecx, 4
-	cmp esi, eax
-	movq qword ptr [esi - 8], mm1
-	jb gray_1
+	gray_row to, from, esi, ecx
 	mov to, eax
 	mov from, ecx
-	mov edi, to_2
-	mov edx, from_2
-	mov eax, count
-	lea eax, [edi + eax * 8]
-	align 16
-gray_2:
-	movd mm1, dword ptr [edx]
-	punpcklbw mm1, mm2
-	add edi, 8
-	add edx, 4
-	cmp edi, eax
-	movq qword ptr [edi - 8], mm1
-	jb gray_2
+	gray_row to_2, from_2, edi, edx
 	mov to_2, edi
 	mov from_2, edx
 	leave_row

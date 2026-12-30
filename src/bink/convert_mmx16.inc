@@ -1,28 +1,17 @@
 ; The MMX converters for 16 bits for each pixel.
 
 ; Loads the pointers for a row; `shift`: 1 << shift bytes of the surface for each count.
-begin_row_16 macro to, from, shift
+; `has_alpha`, 0 or 1: also loads `alpha`, the pointer to the transparency.
+begin_row_16 macro to, from, shift, has_alpha, alpha
 	mov edi, to
 	mov ebp, from_u
 	mov ebx, from_v
 	mov edx, from
+	if has_alpha
+	mov ecx, alpha
+	endif
 	mov eax, count
 	shl eax, shift
-	add eax, edi
-	mov to, eax
-	movq mm7, top
-	align 16
-	endm
-
-; The same with transparency.
-begin_row_16a macro to, from, alpha
-	mov edi, to
-	mov ebp, from_u
-	mov ebx, from_v
-	mov edx, from
-	mov ecx, alpha
-	mov eax, count
-	shl eax, 3
 	add eax, edi
 	mov to, eax
 	movq mm7, top

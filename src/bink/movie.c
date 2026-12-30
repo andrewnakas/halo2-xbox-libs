@@ -37,7 +37,7 @@ CHECK_SIZE(s_file_header, 0x2c);
 
 #define k_not_set 0xffffffff
 #define k_normal_stretch 0x10000             // s_track::frame_stretch of a movie that plays as recorded
-#define k_silence_time 750                   // ms: so much sound or silence, less the latency of the output, is ready before the sound starts over
+#define k_silence_time 750                   // ms: so much sound or silence, less the output's latency, is ready before the sound starts over
 #define k_most_late_count 3                  // after this many late pictures the next late one is copied all the same
 #define k_sound_restart_time (5 * 60 * 1000) // ms after which a movie that starts over starts its sound over, too
 #define k_ring_unit 256                      // bytes; the ring of decoded sound is a multiple of this
@@ -146,7 +146,6 @@ __forceinline s32 __stdcall movie_set_sound_system(sound_system system, void *pa
 static u32 sound_add_silence(s_track *track)
 {
 	u32 size, time, part;
-	u8 *read;
 
 	if (track->filled < track->silence_size)
 	{
@@ -520,8 +519,8 @@ static __forceinline void reserve_pictures(s_movie *movie, s32 all_keys)
 		movie_memory_reserve(&movie->pictures[1], PICTURE_SIZE(movie));
 }
 
-// Finds the tracks that are to play, in the order of their ids in g_next_track_ids, and notes their numbers in the file. The next
-// movie plays the track with the id 0 again.
+// Finds the tracks that are to play, in the order of their ids in g_next_track_ids, and notes their numbers in the file; an id that
+// the file does not have is passed over. The choice for the next movie is the id 0 again.
 static __forceinline void choose_tracks(s_movie *movie)
 {
 	u32 wanted, track;
@@ -768,7 +767,7 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 		movie->pictures[1] = movie->pictures[0];
 		movie->alphas[1] = movie->alphas[0];
 	}
-	// the frames: all at once, or through a ring that holds the largest second
+	// the frames: all at once, or through a ring, which is as large as the largest second if the game does not choose a size
 	if ((flags & k_movie_ring_size) && g_next_ring_size != k_not_set)
 	{
 		movie->ring_size = g_next_ring_size;
@@ -852,7 +851,8 @@ failed:
 	return 0;
 }
 
-// Reads the next part of the file, unless another thread has locked the reader's job for this movie. Returns 0 if one has, else 1.
+// Reads the next part of the file, unless another thread has locked the reader's job for this movie. Returns 0 if one has, else
+// 1, also if there was nothing to read.
 static __forceinline s32 try_read_ahead(s_movie *movie)
 {
 	if (!job_try_lock(g_reader, &movie->io.job))
@@ -949,8 +949,8 @@ static __inline void end_showing(s_movie *movie, u32 now)
 		break; \
 	}
 
-// Copies a part of the current picture to a surface, to the place `x`, `y`. Returns 1 if the picture was left out because it is late, or
-// was late and copied only because of k_movie_no_skip; else 0.
+// Copies a part of the current picture to a surface, to the place `x`, `y`. Returns 1 if the picture was left out because it is
+// late, or was late and copied only because of k_movie_no_skip; else 0.
 //
 // The part (from_x, from_y, width, height) is given in pixels of the enlarged picture. `flags` holds the pixel format (k_surface_...,
 // another number copies nothing) and flags of movie_copy. `pitch` is the number of bytes from row to row, less than 0 for a surface
@@ -1080,11 +1080,14 @@ static void movie_end_frame(s_movie *movie, u32 time)
 	}
 }
 
-// Returns 1 as long as the next frame is not due, and uses the time to read ahead; else 0. Always returns 0 without a movie,
-// after an error, and before the first frame was decoded, unless the movie is paused then. Apart from that always 1 for a movie
-// that is paused, or that has tracks whose sound is turned off, and always 0 for any other without a frame rate. If the frame was
-// due more than two frames ago, the clock starts over if no track plays; if one does, the picture may stay behind the clock, a
-// little less with each frame.
+// Returns 1 as long as the next frame is not due, and uses the time to read ahead; else 0. The clock does not count in these
+// cases, of which the first one that fits decides:
+//   no movie, or an error                                  0
+//   no frame was decoded yet, and the movie is not paused  0
+//   the movie is paused, or its sound is turned off        1
+//   the movie has no frame rate                            0
+// If the frame was due more than two frames ago, the clock starts over if no track plays; if one does, the picture may stay behind the
+// clock, a little less with each frame.
 // @retail 0x3e2330
 s32 __stdcall movie_wait(s_movie *movie)
 {
@@ -1355,7 +1358,7 @@ s32 __stdcall movie_decode_frame(s_movie *movie)
 	if (movie->io.error)
 		movie->error = 1;
 	if (movie->error)
-		return 1;          // player_works stays 1, but after an error nothing asks for it
+		return 1;          // player_works stays 1, but after an error the reader does nothing and measures nothing
 	// The data of the frame: for each track of the file a size, and as many bytes of data; then the picture. The data of a track
 	// begins with the number of bytes that it gives when it is decoded.
 	for (file_track = 0; file_track < movie->track_count; file_track++)

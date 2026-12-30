@@ -153,7 +153,7 @@ void __stdcall wide_odd_16_mmx(u32 fours);
 // @retail 0x3f4780
 void __stdcall gray_16_mmx(u32 fours);
 
-// Does the same without MMX, 4 pixels at a time, from the table g_gray_16. Nothing calls it.
+// Converts two rows without colors, 4 pixels at a time, without MMX: from the table g_gray_16. Nothing calls it.
 // @retail 0x3f4890
 void __stdcall gray_16_table(u32 fours);
 

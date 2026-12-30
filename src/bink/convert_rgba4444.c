@@ -1,10 +1,10 @@
 // The converters of the movie player for surfaces with 4 bits for each of transparency, red, green and blue.
 //
-// Most of them lose the transparency. As in the original only the fast converters with colors in the width of the picture bring
-// the transparency along; what the others write is as good as always 0, fully transparent. The slow ones look it up in
-// g_alpha_4444, and those with colors the brightness in g_light_16: nothing fills these two tables, so both are 0. The other fast
-// ones are shared with rgb16 and write 0 for the transparency. The slow ones without colors use g_gray_16, which is filled only
-// once, for the first format: if that was another one with 16 bits, bits of its red are where this one has the transparency.
+// Most of them lose the transparency, as in the original: only the fast converters with colors that do not double the width bring
+// it along. The other fast ones are shared with rgb16 and write 0, which is fully transparent. The slow ones look it up in
+// g_alpha_4444, and those with colors the brightness in g_light_16: nothing fills these two tables, so both are 0. The slow ones
+// without colors use g_gray_16, which is filled only once, for the first format: if that was another one with 16 bits, bits of
+// its red are where this one has the transparency.
 // @flags /O2
 #define PIXEL u16
 #define GRAY(from, alpha) (u16)(g_gray_16[*from++] | g_alpha_4444[*alpha++])

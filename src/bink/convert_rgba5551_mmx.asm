@@ -58,26 +58,26 @@ end_rows_5551 macro
 	public _rgba5551_mmx@4
 _rgba5551_mmx@4 proc near
 	enter_row
-	begin_row_16a to, from, alpha
+	begin_row_16 to, from, 3, 1, alpha
 	row_5551 to, 0, 0
 	mov from, edx
 	mov alpha, ecx
-	begin_row_16a to_2, from_2, alpha_2
+	begin_row_16 to_2, from_2, 3, 1, alpha_2
 	row_5551 to_2, 0, 0
 	end_rows_5551
 _rgba5551_mmx@4 endp
 
 	align 16
-; Does the same for rows that begin with an odd column. The second row goes on with the transparency of the first one, see
-; convert_rgba5551.c: `alpha` stays where it was, and `alpha_2` gets the place after both rows.
+; Converts two rows with colors that begin with an odd column, 4 pixels at a time. The second row goes on with the transparency of
+; the first one, see convert_rgba5551.c: `alpha` stays where it was, and `alpha_2` gets the place after both rows.
 ; @retail 0x3f2f30
 	public _rgba5551_odd_mmx@4
 _rgba5551_odd_mmx@4 proc near
 	enter_row
-	begin_row_16a to, from, alpha
+	begin_row_16 to, from, 3, 1, alpha
 	row_5551 to, 1, 0
 	mov from, edx
-	begin_row_16 to_2, from_2, 3
+	begin_row_16 to_2, from_2, 3, 0
 	row_5551 to_2, 1, 1
 	end_rows_5551
 _rgba5551_odd_mmx@4 endp

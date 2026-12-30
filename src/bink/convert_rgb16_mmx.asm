@@ -8,7 +8,7 @@ BINK16	segment para public 'CODE'
 
 row_16	macro to, from, odd
 	local next
-	begin_row_16 to, from, 3
+	begin_row_16 to, from, 3, 0
 next:
 	load_4 odd
 	pack_16

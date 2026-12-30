@@ -276,6 +276,17 @@ _WSAGetLastError@0,3cd718,17/17
 ___WSAFDIsSet@8,3cd71d,2/2
 _htonl@4,3ce17b,1/1
 _htons@4,3ce184,1/1
+?bink_register_sound_opener@@YGXPAX0@Z,3e0450,1/1
+?bink_open_movie@@YGPAXPBDK@Z,3e0af0,1/1
+?bink_is_frame_pending@@YGHPAX@Z,3e2330,1/1
+?bink_track_set_mix_bins@@YGHPAXKPAKK@Z,3e2630,1/1
+?bink_track_set_bin_volumes@@YGHPAXKPAKPAJK@Z,3e2680,1/1
+?BinkSetMemory@@YGHP6GPAXK@ZP6GXPAX@Z@Z,3e2820,1/1
+?bink_copy_decoded_frame@@YGHPAX0JJJJK@Z,3e2830,1/1
+?bink_decode_current_frame@@YGHPAX@Z,3e2870,1/1
+?bink_advance_movie_frame@@YGXPAX@Z,3e2e50,1/1
+?bink_close_decoder@@YGXPAX@Z,3e2ff0,1/1
+?bink_on_direct_sound_open@@YGPAXPAX@Z,3e3c90,1/1
 _D3DDevice_SetRenderState_EdgeAntiAlias@4,3f52f0,7/7
 _D3DDevice_SetRenderState_ShadowFunc@4,3f5330,9/9
 _D3DDevice_SetRenderState_FogColor@4,3f5370,7/7

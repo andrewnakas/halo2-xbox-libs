@@ -318,8 +318,9 @@ static __inline u32 larger(u32 a, u32 b)
 }
 
 // Choose the fast converters for rows that begin with an even and with an odd column, and set how many pixels they take at a time.
-// Without colors one converter serves for both (TAKE_FAST), with colors there are two. `kind` is `fast`, or `single` if the height is
-// doubled: then choose_height sets g_fast_even and g_fast_odd to functions that call g_single_even and g_single_odd.
+// Without colors one converter serves for both (TAKE_FAST). With colors there are two (TAKE_FAST_PAIR); YUY2 names the same one twice.
+// `kind` is `fast`, or `single` if the height is doubled: then choose_height sets g_fast_even and g_fast_odd to functions that call
+// g_single_even and g_single_odd.
 #define TAKE_FAST(kind, name) \
 	g_##kind##_even = converter->name.convert; \
 	g_##kind##_odd = converter->name.convert; \
@@ -466,9 +467,9 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 // where `x` would be a multiple of four, so that the fast converter writes to better addresses. Both are counted in pixels of the
 // picture. If the width is doubled, each of these is two on the surface, and the place need not be a multiple of four there.
 #define k_start_chosen    1                  // the choice is made; then the bits from 2 on count the rows since that
-#define k_start_at_picture 2                 // once chosen: the choice is the place of the picture, else that of the surface.
-                                             // Before: the time of that place comes next, else that of the surface
-#define k_start_running   4                  // the time of two rows is being taken. Once chosen the bit belongs to the count of rows
+#define k_start_at_picture 2                 // once chosen: the choice is the place of the picture, else that of the surface. Before:
+                                             // that place is timed next, else that of the surface, which comes first
+#define k_start_running   4                  // the time of two rows is being taken; once chosen the bit belongs to the count
 #define k_start_most      31                 // the highest score
 #define START_SCORE(state) (((state) >> 3) & k_start_most)      // falls when the place of the picture was faster, else rises
 #define START_TIME(state) ((state) >> 8)              // ticks that the place of the surface took
@@ -508,6 +509,15 @@ static void compare_starts(void)
 			*g_start_trial = (g_start_ticks << 8) | WITHOUT_TIME(state) | k_start_at_picture;
 	}
 }
+
+// Sets where the first two rows are read and written. TO is set already; the others are counted from the place from_x, from_y of the
+// picture.
+#define FIND_FIRST_ROWS \
+	TO_2 = TO + pitch; \
+	FROM = (u8 *)planes + from_y * plane_width + from_x; \
+	FROM_2 = FROM + plane_width; \
+	ALPHA = (u8 *)alpha + from_y * plane_width + from_x; \
+	ALPHA_2 = ALPHA + plane_width;
 
 // Sets FROM_U and FROM_V to the place from_x, from_y of the two color planes, which are after the brightness, V first. If red
 // and blue change places, so do the tables of U and V; to exchange the planes, too, leaves each plane with its own factors.
@@ -553,6 +563,118 @@ static void compare_starts(void)
 	TO = TO_2 + surface_step; \
 	TO_2 = TO + pitch;
 
+// Moves the start of the surface back to a multiple of four bytes, and x forward by as many pixels: then x tells how a pixel lies in
+// memory. As in the original there is a branch for 3 bytes for a pixel, though all formats here have 2 or 4.
+static __forceinline void align_surface(u8 **to, u32 *x, u32 pixel_size)
+{
+	if (pixel_size == 2)
+	{
+		if (((u32)*to & 3) == 2)
+		{
+			(*x)++;
+			*to = (u8 *)((u32)*to & ~3);
+		}
+	}
+	else if (pixel_size == 3)
+	{
+		if ((((u32)*to + 1) & 3) == 0)
+		{
+			(*x)++;
+			*to -= 3;
+		}
+		else if ((((u32)*to - 2) & 3) == 0)
+		{
+			*x += 2;
+			*to -= 6;
+		}
+		else if ((((u32)*to - 1) & 3) == 0)
+		{
+			*x += 3;
+			*to -= 9;
+		}
+	}
+}
+
+// Converts a first row that has no partner, and moves all pointers to the next two rows. `step`, `color_step` and `rest` lead from
+// the end of a row to the start of the next one: in the picture, in its U and V, and in the surface.
+static __forceinline void copy_first_row(u32 from_x, u32 width, u32 plane_width, s32 pitch, s32 step, s32 color_step, s32 rest)
+{
+	g_slow_row(from_x, width);
+	FROM += step;
+	FROM_2 = FROM + plane_width;
+	ALPHA += step;
+	ALPHA_2 = ALPHA + plane_width;
+	FROM_U += color_step;
+	FROM_V += color_step;
+	TO += rest;
+	TO_2 = TO + pitch;
+}
+
+// Counts the next `height` rows if one of the two places for the slow pixels in front of a row is chosen. Begins a new trial, from the
+// middle of the scores, if there was none yet or enough rows were converted with the last choice.
+static __forceinline void count_start_rows(u32 height)
+{
+	u32 state = *g_start_trial;
+
+	if (state & k_start_chosen)
+	{
+		if (state > k_rows_until_measured * 4)
+			*g_start_trial = START_NEW_PAIR(16);
+		else
+			*g_start_trial = state + height * 4;
+	}
+	else if (state == 0)
+		*g_start_trial = START_NEW_PAIR(16);
+}
+
+// Returns how many slow pixels the next two rows begin with: `lead_surface` or `lead_picture`, the numbers for the two places. While
+// the trial runs, the time of these two rows begins here, and compare_starts ends it; it waits while the ways to double the height
+// are measured. Without a time stamp counter the number is always `lead_surface`.
+static __forceinline u32 choose_lead(u32 lead_surface, u32 lead_picture)
+{
+	u32 state = *g_start_trial;
+
+	if (g_height_measuring == 0 && lead_surface != lead_picture)
+	{
+		if (g_has_time_stamp != 1)
+			return lead_surface;
+		if (!(state & k_start_chosen))
+		{
+			*g_start_trial = state | k_start_running;
+			start_time(&g_start_ticks);
+		}
+	}
+	return state & k_start_at_picture ? lead_picture : lead_surface;
+}
+
+// Converts two rows of `width` pixels from the column from_x of the picture on: the slow pixels in front, the fast ones in groups of
+// four, and the slow ones after them.
+static __forceinline void convert_two_rows(u32 from_x, u32 width, u32 lead_surface, u32 lead_picture)
+{
+	u32 lead, tail;
+	u32 column = from_x;
+	u32 left = width;
+
+	lead = choose_lead(lead_surface, lead_picture);
+	if (lead != 0)
+	{
+		column = g_slow_rows(lead, from_x);
+		left -= lead;
+	}
+	tail = left;
+	left = (left >> 2) & (~g_fast_mask >> 2);          // from here on groups of four pixels
+	tail -= left << 2;
+	if (left != 0)
+	{
+		if (column & 1)
+			g_fast_odd(left);
+		else
+			g_fast_even(left);
+	}
+	if (tail != 0)
+		g_slow_rows(tail, column + left * 4);
+}
+
 // Copies a part of a picture to a surface, two rows at a time. The parameters are those of PICTURE_PARAMETERS in bink_lib.h, with
 // `flags` in front of `alpha`, and the converters of the pixel format.
 // @retail 0x3e9c70
@@ -560,7 +682,7 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	u32 plane_width, u32 plane_height, u32 flags, u8 *alpha, s_converter *converter)
 {
 	u8 *swapped;
-	u32 mode, state, lead_surface, lead_picture, tail, lead, column, left;
+	u32 mode, lead_surface, lead_picture;
 	s32 row_y, last_y, step, color_step, rest, surface_pitch;
 
 	mode = flags & k_movie_size;
@@ -569,45 +691,14 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	{
 		TAKE_EVERY_OTHER_ROW
 	}
-	// The start of the surface goes back to a multiple of four bytes, and x forward by as many pixels: then x tells how a pixel
-	// lies in memory. As in the original there is a branch for 3 bytes for a pixel, though all formats here have 2 or 4
 	g_place.surface = to;
-	if (converter->pixel_size == 2)
-	{
-		if (((u32)to & 3) == 2)
-		{
-			x++;
-			to = (u8 *)((u32)to & ~3);
-		}
-	}
-	else if (converter->pixel_size == 3)
-	{
-		if ((((u32)to + 1) & 3) == 0)
-		{
-			x++;
-			to -= 3;
-		}
-		else if ((((u32)to - 2) & 3) == 0)
-		{
-			x += 2;
-			to -= 6;
-		}
-		else if ((((u32)to - 1) & 3) == 0)
-		{
-			x += 3;
-			to -= 9;
-		}
-	}
+	align_surface(&to, &x, converter->pixel_size);
 	TO = to + x * converter->pixel_size + surface_pitch * y;
 	if (mode == k_size_high_gaps || mode == k_size_wide_gaps)
 		pitch *= 2;
 	convert_prepare(width, height, flags, converter, &pitch, &rest);
 	// where to read and write, and the steps from the end of a row to the start of the next one
-	TO_2 = TO + pitch;
-	FROM = planes + from_y * plane_width + from_x;
-	FROM_2 = FROM + plane_width;
-	ALPHA = alpha + from_y * plane_width + from_x;
-	ALPHA_2 = ALPHA + plane_width;
+	FIND_FIRST_ROWS
 	step = plane_width - width;
 	color_step = (plane_width >> 1) - (width >> 1);
 	if ((width & 1) && (from_x & 1))
@@ -622,15 +713,7 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	// a first row with an odd number goes alone, because rows are taken in pairs that share their colors
 	if ((row_y & 1) && row_y <= last_y)
 	{
-		g_slow_row(from_x, width);
-		FROM += step;
-		FROM_2 = FROM + plane_width;
-		ALPHA += step;
-		ALPHA_2 = ALPHA + plane_width;
-		FROM_U += color_step;
-		FROM_V += color_step;
-		TO += rest;
-		TO_2 = TO + pitch;
+		copy_first_row(from_x, width, plane_width, pitch, step, color_step, rest);
 		row_y++;
 	}
 	// the slow pixels in front of a row for either place, in pixels of the picture: see the two places above k_start_chosen
@@ -640,55 +723,10 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	lead_picture = from_x & 1;
 	if (lead_picture > width)
 		lead_picture = width;
-	state = *g_start_trial;
-	if (state & k_start_chosen)
-	{
-		if (state > k_rows_until_measured * 4)
-			*g_start_trial = START_NEW_PAIR(16);          // a new trial, from the middle of the scores
-		else
-			*g_start_trial = state + height * 4;
-	}
-	else if (state == 0)
-		*g_start_trial = START_NEW_PAIR(16);
+	count_start_rows(height);
 	for (; row_y < last_y; row_y += 2)
 	{
-		// which of the two places; only one trial runs at a time
-		column = from_x;
-		left = width;
-		state = *g_start_trial;
-		if (g_height_measuring == 0 && lead_surface != lead_picture)
-		{
-			if (g_has_time_stamp != 1)
-			{
-				lead = lead_surface;
-				goto chosen;
-			}
-			if (!(state & k_start_chosen))
-			{
-				*g_start_trial = state | k_start_running;
-				start_time(&g_start_ticks);
-			}
-		}
-		lead = state & k_start_at_picture ? lead_picture : lead_surface;
-chosen:
-		// the slow pixels in front, the fast ones, and the slow ones after them
-		if (lead != 0)
-		{
-			column = g_slow_rows(lead, from_x);
-			left -= lead;
-		}
-		tail = left;
-		left = (left >> 2) & (~g_fast_mask >> 2);          // from here on groups of four pixels
-		tail -= left << 2;
-		if (left != 0)
-		{
-			if (column & 1)
-				g_fast_odd(left);
-			else
-				g_fast_even(left);
-		}
-		if (tail != 0)
-			g_slow_rows(tail, column + left * 4);
+		convert_two_rows(from_x, width, lead_surface, lead_picture);
 		compare_starts();
 		NEXT_TWO_ROWS(step, color_step, rest)
 	}
@@ -775,11 +813,7 @@ void __cdecl convert_blocks(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_
 		width_factor = 1;
 	block_bytes = converter->pixel_size * width_factor * 16;          // of a row of a block on the surface
 	// where to read and write; the steps inside a block, and from the end of a row of blocks to the start of the next one
-	TO_2 = TO + pitch;
-	FROM = (u8 *)planes + from_y * plane_width + from_x;
-	FROM_2 = FROM + plane_width;
-	ALPHA = (u8 *)alpha + from_y * plane_width + from_x;
-	ALPHA_2 = ALPHA + plane_width;
+	FIND_FIRST_ROWS
 	color_step_16 = (plane_width >> 1) - 8;
 	color_step_32 = (plane_width >> 1) - 16;
 	edge_width = width & 15;

@@ -3,7 +3,6 @@
 // whether the processor has a time stamp counter, with which convert.c measures its converters. Included by convert.c, whose
 // functions must see these variables.
 // @flags /O2
-#define PIXEL u32
 #include "convert_body.h"
 
 static s32 g_has_time_stamp;               // the processor has a time stamp counter: 1 = yes, -1 = no, 0 = not tested yet
@@ -97,7 +96,8 @@ static void test_time_stamp(void)
 // Two things are odd. As in the original the slow converters for 32 bits make all but white about a sixth darker than the MMX
 // converters do: the edges of a picture whose place or size is no multiple of 4 pixels are darker than the rest. The table of
 // gray 16-bit pixels is, as in the original, only filled the first time, for the format of that time, even if that has 32 bits,
-// so that it is wrong for every other one; and its entries for white are 255, which is a blue in 16 bits.
+// so that it is wrong for each one that has its colors in other places; and its entries for white are 255, which is all of the blue and
+// some or all of the green in 16 bits, but no red.
 // @retail 0x3eab30
 void __stdcall convert_set_surface(u32 surface)
 {

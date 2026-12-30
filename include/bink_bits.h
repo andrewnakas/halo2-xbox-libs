@@ -1,6 +1,7 @@
-// The bit streams of the movie player, for pictures and sound: 32 bits at a time, lowest bit first. A function that reads many
-// bits copies the stream into three local variables (BITS_LOCALS, BITS_LOAD), on which most macros work, and copies them back at
-// the end (BITS_STORE). BITS_GET_FROM works on the stream itself. No macro notices the end of the data.
+// The bit streams of the movie player, for pictures and sound, and at the end the functions that read and transform a block of
+// 8x8 pixels. A stream is read 32 bits at a time, lowest bit first. A function that reads many bits copies the stream into three
+// local variables (BITS_LOCALS, BITS_LOAD), on which most macros work, and copies them back at the end (BITS_STORE).
+// BITS_GET_FROM works on the stream itself. No macro notices the end of the data.
 #pragma once
 #include "bink_lib.h"
 #include "layout_checks.h"
@@ -92,7 +93,7 @@ CHECK_SIZE(s_bits, 0x10);
 
 // src/bink/block_reader.c
 void __stdcall block_read_coefficients(s16 *block, s_bits *stream);
-void __stdcall block_add_differences(u8 *to, u32 pitch, s_bits *stream, s32 most, const u8 *from);
+void __stdcall block_add_differences(u8 *to, u32 pitch, s_bits *stream, s32 last_change, const u8 *from);
 
 // src/bink/transform.c
 void __stdcall block_transform(u8 *out, u32 pitch, const s16 *in, u32 step);
