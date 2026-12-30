@@ -91,6 +91,7 @@ _XHVEngine_UnregisterLocalTalker@8,332f27,1/1
 _XHVEngineCreate@8,333055,1/1
 _XHVEngine_Release@4,3330f8,1/1
 _XNetGetEthernetLinkStatus@0,36c47d,3/3
+?DbgPrint_36d1e2@@YAXPBD@Z,36d1e2,1/1
 _IDirectSound_Release@4,379f2a,1/1
 _IDirectSoundBuffer_Release@4,379f45,2/2
 _DirectSoundUseLightHRTF4Channel@0,379f5b,1/1

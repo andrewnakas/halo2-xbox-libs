@@ -26,7 +26,7 @@ struct s_user_settings                       // 0x100 bytes
 };
 CHECK_SIZE(s_user_settings, 0x100);
 
-#define TIME_ZONE_ID_UNKNOWN 0               // results of GetTimeZoneInformation: there is no summer time
+#define TIME_ZONE_ID_UNKNOWN 0               // results of GetTimeZoneInformation: no summer time, or no valid dates for it
 #define TIME_ZONE_ID_STANDARD 1
 #define TIME_ZONE_ID_DAYLIGHT 2
 #define TIME_ZONE_ID_INVALID 0xffffffff
@@ -160,37 +160,10 @@ __forceinline void set_first_day(TIME_FIELDS *fields, WORD year, WORD month, con
 	fields->Weekday = 0;
 }
 
-// Finds the time at which the clocks change. If `cutover` has a year, that is a fixed date, which must not be past. Else it is a
-// weekday of a month: `day` says which one, and 5 stands for the last. With `this_year` the result is the change of this year,
-// even if it is past, else the next one from now on. Returns FALSE if there is no such date.
-// @retail 0x3315cf
-BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_INTEGER *result, const LARGE_INTEGER *now, BOOLEAN this_year)
+// Chooses the year of a change of the clocks in `month`: this one, or without `this_year` the next one if the month has passed. In the month
+// itself that depends on the day: `same_month`, FALSE before, becomes TRUE.
+__forceinline void choose_year(WORD &year, BOOLEAN &same_month, const s_system_time &today, WORD month, BOOLEAN this_year)
 {
-	s_system_time today;
-	TIME_FIELDS wanted, actual;
-	LARGE_INTEGER time;
-	SHORT wanted_week, week, found_day;      // weeks are counted from 1; `found_day` is a day of the month
-	WORD weekday, month, year;
-	BOOLEAN same_month;
-	BOOLEAN ok;
-
-	FileTimeToSystemTime((const s_file_time *)now, &today);
-	if (cutover->year != 0)
-	{
-		if (!SystemTimeToFileTime(cutover, (s_file_time *)result))
-			return FALSE;
-		if (result->QuadPart < now->QuadPart)
-			return FALSE;
-		ok = TRUE;
-		goto done;
-	}
-	wanted_week = cutover->day;
-	if (wanted_week > k_last_week || wanted_week == 0)
-		return FALSE;
-	// the year: this one, or the next one if the month has passed. In the month itself it depends on the day, see below
-	weekday = cutover->day_of_week;
-	month = cutover->month;
-	same_month = FALSE;
 	if (!this_year)
 	{
 		if ((SHORT)month < today.month)
@@ -205,35 +178,77 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 	}
 	else
 		year = today.year;
+}
+
+// Finds the `wanted_week`-th `weekday` of a month, or the last one if there are not so many, and returns its day in the month. Before
+// the call `wanted` is the first day of the month and `time` the same as a time; both are changed on the way.
+__forceinline SHORT find_day(TIME_FIELDS &wanted, LARGE_INTEGER &time, WORD weekday, SHORT wanted_week)
+{
+	TIME_FIELDS actual;
+	SHORT found_day, week;
+	// from the first day of the month to its first such weekday
+	RtlTimeToTimeFields(&time, &actual);
+	if (actual.Weekday > (SHORT)weekday)
+	{
+		wanted.Day += weekday - actual.Weekday + 7;
+		found_day = wanted.Day;
+	}
+	else if (actual.Weekday < (SHORT)weekday)
+	{
+		wanted.Day += weekday - actual.Weekday;
+		found_day = wanted.Day;
+	}
+	else
+		found_day = wanted.Day;
+	// on by weeks, as long as there is such a day in the month
+	week = 1;
+	while (week < wanted_week)
+	{
+		wanted.Day += 7;
+		if (!RtlTimeFieldsToTime(&wanted, &time))
+			break;
+		RtlTimeToTimeFields(&time, &actual);
+		week++;
+		found_day = actual.Day;
+	}
+	return found_day;
+}
+
+// Finds the time at which the clocks change. If `cutover` has a year, that is a fixed date, which must not be past. Else it is a
+// weekday of a month: `day` says which one, and 5 stands for the last. With `this_year` the result is the change of this year,
+// even if it is past, else the next one from now on. Returns FALSE if there is no such date.
+// @retail 0x3315cf
+BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_INTEGER *result, const LARGE_INTEGER *now, BOOLEAN this_year)
+{
+	s_system_time today;
+	TIME_FIELDS wanted;
+	LARGE_INTEGER time;
+	SHORT wanted_week;                       // counted from 1
+	WORD weekday, month, year;
+	BOOLEAN same_month;
+	BOOLEAN ok;
+
+	FileTimeToSystemTime((const s_file_time *)now, &today);
+	if (cutover->year != 0)
+	{
+		if (!SystemTimeToFileTime(cutover, (s_file_time *)result))
+			return FALSE;
+		if (result->QuadPart < now->QuadPart)
+			return FALSE;
+		ok = TRUE;                           // this and the jump are there only for the compiler
+		goto done;
+	}
+	wanted_week = cutover->day;
+	if (wanted_week > k_last_week || wanted_week == 0)
+		return FALSE;
+	weekday = cutover->day_of_week;
+	month = cutover->month;
+	same_month = FALSE;
+	choose_year(year, same_month, today, month, this_year);
 	set_first_day(&wanted, year, month, cutover);
 	while (RtlTimeFieldsToTime(&wanted, &time))
 	{
-		// from the first day of the month to its first such weekday
-		RtlTimeToTimeFields(&time, &actual);
-		if (actual.Weekday > (SHORT)weekday)
-		{
-			wanted.Day += weekday - actual.Weekday + 7;
-			found_day = wanted.Day;
-		}
-		else if (actual.Weekday < (SHORT)weekday)
-		{
-			wanted.Day += weekday - actual.Weekday;
-			found_day = wanted.Day;
-		}
-		else
-			found_day = wanted.Day;
-		// on by weeks, as long as there is such a day in the month
-		week = 1;
-		while (week < wanted_week)
-		{
-			wanted.Day += 7;
-			if (!RtlTimeFieldsToTime(&wanted, &time))
-				break;
-			RtlTimeToTimeFields(&time, &actual);
-			week++;
-			found_day = actual.Day;
-		}
-		wanted.Day = found_day;
+		wanted.Day = find_day(wanted, time, weekday, wanted_week);
 		if (!RtlTimeFieldsToTime(&wanted, &time))
 			return FALSE;
 		// past already: once more with the next year

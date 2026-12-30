@@ -20,6 +20,7 @@ extern "C"
 
 #define k_hash_digits 12
 #define k_hash_prime 0xffffffffffc5            // the largest prime number below 2^48
+#define k_hash_radix 0x10000                   // the hash takes the name as one long number, whose digits are the characters
 
 #define k_kernel_path_size (k_path_size + 64)  // characters of a path with "\??\" in front, which needs only 4 of the 64
 #define k_save_text_size 152                   // characters of the file with the name of a saved game
@@ -54,15 +55,15 @@ extern "C" void WINAPI XapiSaveGameHashEncode(const WCHAR *name, char *text, DWO
 	int i;
 
 	for (i = 0; name[i] != 0; i++)
-		hash = (hash * 0x10000 + name[i]) % k_hash_prime;
+		hash = (hash * k_hash_radix + name[i]) % k_hash_prime;
 	for (i = k_hash_digits - 1; i >= 0; i--)
 		text[i] = HexDigitToChar((int)(hash >> ((k_hash_digits - 1 - i) * 4)) & 15);
 	text[k_hash_digits] = 0;
 }
 
-// Reads the mark 0xfeff at the beginning of a text; `rewind` goes to the beginning first. Meant to return FALSE if the mark is
-// missing. But as in the original any two bytes that can be read are accepted: the mark is only compared if the reading fails,
-// and then with what is in `signature` by chance.
+// Reads the mark 0xfeff at the beginning of a text; `rewind` goes to the beginning first. Returns TRUE if two bytes could be read, whatever
+// they are, and FALSE if not. As in the original the mark is only compared if the reading fails, and then with what is in `signature`
+// by chance: so even then the result can be TRUE.
 // @retail 0x330a4a
 extern "C" BOOL WINAPI XapiValidateAndSkipUnicodeSignature(HANDLE file, BOOL rewind)
 {
@@ -107,10 +108,10 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 		// reads on, unless the buffer still has text that was not looked at. `bytes` is how much it holds
 		if (!keep_buffer)
 		{
-			if (!ReadFile(file, fill, room * 2, &read, 0) || read == 0)
+			if (!ReadFile(file, fill, room * sizeof(WCHAR), &read, 0) || read == 0)
 				break;
 		}
-		bytes = read + (fill - buffer) * 2;
+		bytes = read + (fill - buffer) * sizeof(WCHAR);
 		keep_buffer = FALSE;
 		// Drops the line at the front, which is not needed anymore, and moves what is after it to the front. If its end is not in the
 		// buffer, drops everything and goes on with the next part of the file.
@@ -127,7 +128,7 @@ extern "C" BOOL WINAPI XapiFindValueInMetaFile(HANDLE file, const WCHAR *name, W
 				rest = bytes - offset;
 				memmove(buffer, (BYTE *)buffer + offset, rest);
 				fill = (WCHAR *)((BYTE *)buffer + rest);
-				room = k_meta_buffer - rest / 2;
+				room = k_meta_buffer - rest / sizeof(WCHAR);
 			}
 			skip_line = FALSE;
 			continue;
@@ -247,21 +248,70 @@ extern "C" void WINAPI XapiTouchDirectoryTimestamp(const char *path)
 		path[length] = 0; \
 	}
 
+// The steps of XCreateSaveGame. In all of them `path` is the folder of the saved game, `length` characters long.
+
+// Says whose folder it is that could not be made because of `error`: returns 0 if it is there already and belongs to the saved game `name`,
+// else the error code of XapiVerifyGameName, or ERROR_NO_MATCH if it is not there.
+__forceinline DWORD check_folder(char *path, DWORD length, const WCHAR *name, DWORD error)
+{
+	DWORD name_error = ERROR_NO_MATCH;
+	if (error == ERROR_ALREADY_EXISTS)
+		VERIFY_SAVED_GAME(name_error, path, length, 0, name)
+	return name_error;
+}
+
+// Makes the file for the name in a new folder and opens it. Returns the kernel's status.
+__forceinline NTSTATUS create_name_file(HANDLE *file, char *path, DWORD length)
+{
+	OBJECT_STRING string;
+	OBJECT_ATTRIBUTES attributes;
+	IO_STATUS_BLOCK io;
+	LARGE_INTEGER allocation;
+	NTSTATUS status;
+
+	strcpy(path + length, g_saved_game_metadata_name);
+	set_path(&attributes, &string, path, ObDosDevicesDirectory());
+	allocation.QuadPart = 1;
+	status = NtCreateFile(file, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, &allocation, FILE_ATTRIBUTE_SYSTEM, 0,
+		FILE_OPEN_IF, k_open_write_through);
+	path[length] = 0;
+	return status;
+}
+
+// Writes to `text` what that file will hold: a line with the name, and with k_save_no_copy one that forbids copies. Returns its size in bytes.
+__forceinline DWORD make_name_text(WCHAR *text, const WCHAR *name, DWORD flags)
+{
+	_snwprintf(text, k_save_text_size, flags & k_save_no_copy ? L"%lc%ls%lc%ls%ls%ls" : L"%lc%ls%lc%ls%ls",
+		k_unicode_mark, k_name_key, '=', name, k_line_end, L"NoCopy=1\r\n");
+	return wcslen(text) * sizeof(WCHAR);
+}
+
+// Copies the path to the caller's `result`, with a backslash at the end if there is room. Does nothing if `result` is 0.
+__forceinline void give_path(const char *path, DWORD length, char *result, UINT result_size)
+{
+	if (result != 0)
+	{
+		lstrcpynA(result, path, result_size);
+		if (length < result_size - 1)
+		{
+			result[length] = '\\';
+			result[length + 1] = 0;
+		}
+	}
+}
+
 // Makes or opens the folder of a saved game. A new folder gets a file with the game's name, and with the flag k_save_no_copy a line
 // that forbids copies. With `disposition` OPEN_EXISTING the folder must be there, with CREATE_NEW it must not (ERROR_ALREADY_EXISTS);
 // all other numbers accept both. A folder that is there and belongs to the name gets the present time as that of its last change,
 // except with OPEN_EXISTING; as in the original it does so even with CREATE_NEW, which then fails. `result` gets the path, with a
-// backslash if there is room, and may be 0. Returns 0 or an error code. If the folder belongs to another name, that is ERROR_NO_MATCH
+// backslash if there is room, and may be 0; but `result_size` must not be 0 then: as in the original there seems to be room in that case,
+// and the backslash is written after the end. Returns 0 or an error code. If the folder belongs to another name, that is ERROR_NO_MATCH
 // with OPEN_EXISTING, else ERROR_CANNOT_MAKE.
 // @retail 0x330df2
 extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWORD disposition, DWORD flags, char *result, UINT result_size)
 {
 	WCHAR text[k_save_text_size];
 	char path[k_path_size];
-	OBJECT_STRING string;
-	OBJECT_ATTRIBUTES attributes;
-	IO_STATUS_BLOCK io;
-	LARGE_INTEGER allocation;
 	HANDLE file;
 	DWORD length, left;
 	NTSTATUS status;
@@ -280,12 +330,10 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 	}
 	else if (!CreateDirectoryA(path, 0))
 	{
-		// `name_error` is 0 if the folder that is there belongs to this name
 		error = GetLastError();
-		name_error = ERROR_NO_MATCH;
+		name_error = check_folder(path, length, name, error);
 		if (error == ERROR_ALREADY_EXISTS)
 		{
-			VERIFY_SAVED_GAME(name_error, path, length, 0, name)
 			if (name_error == 0)
 				XapiTouchDirectoryTimestamp(path);
 			else
@@ -298,23 +346,15 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 	else
 	{
 		// the folder is new: writes the file with the name
-		strcpy(path + length, g_saved_game_metadata_name);
-		set_path(&attributes, &string, path, ObDosDevicesDirectory());
-		allocation.QuadPart = 1;
-		status = NtCreateFile(&file, GENERIC_READ | GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, &allocation, FILE_ATTRIBUTE_SYSTEM, 0,
-			FILE_OPEN_IF, k_open_write_through);
-		path[length] = 0;
+		status = create_name_file(&file, path, length);
 		if (!NT_SUCCESS(status))
 		{
 			error = RtlNtStatusToDosError(status);
 			RemoveDirectoryA(path);
 			return error;
 		}
-		// A line with the name, and with k_save_no_copy one that forbids copies. As in the original the next write after one that was
-		// short begins at the start of the text again, not after what is written.
-		_snwprintf(text, k_save_text_size, flags & k_save_no_copy ? L"%lc%ls%lc%ls%ls%ls" : L"%lc%ls%lc%ls%ls",
-			k_unicode_mark, k_name_key, '=', name, k_line_end, L"NoCopy=1\r\n");
-		left = wcslen(text) * sizeof(WCHAR);
+		// As in the original the next write after one that was short begins at the start of the text again, not after what is written.
+		left = make_name_text(text, name, flags);
 		while (left != 0)
 		{
 			DWORD written;
@@ -332,15 +372,7 @@ extern "C" DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWO
 	// the path for the caller
 	if (error == 0)
 	{
-		if (result != 0)
-		{
-			lstrcpynA(result, path, result_size);
-			if (length < result_size - 1)
-			{
-				result[length] = '\\';
-				result[length + 1] = 0;
-			}
-		}
+		give_path(path, length, result, result_size);
 		return 0;
 	}
 done:

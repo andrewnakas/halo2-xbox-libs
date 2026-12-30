@@ -233,6 +233,36 @@ BOOL WINAPI SetEndOfFile(HANDLE file)
 	return FALSE;
 }
 
+// Works out the new position of a file, `distance` bytes from where `method` says. On failure, also for a position below 0, returns
+// `failure` from the function. As an inline function this gives other code; the jump to `current` too is there only for the compiler.
+#define FIND_POSITION(distance, failure) \
+	switch (method) \
+	{ \
+	case FILE_BEGIN: \
+		position.CurrentByteOffset = distance; \
+		break; \
+	case FILE_CURRENT: \
+		goto current; \
+	default: \
+current: \
+		status = NtQueryInformationFile(file, &io, &position, sizeof(position), FilePositionInformation); \
+		if (!win32_result(status)) \
+			return failure; \
+		position.CurrentByteOffset.QuadPart += distance.QuadPart; \
+		break; \
+	case FILE_END: \
+		status = NtQueryInformationFile(file, &io, &information, sizeof(information), FileNetworkOpenInformation); \
+		if (!win32_result(status)) \
+			return failure; \
+		position.CurrentByteOffset.QuadPart = information.EndOfFile.QuadPart + distance.QuadPart; \
+		break; \
+	} \
+	if (position.CurrentByteOffset.QuadPart < 0) \
+	{ \
+		SetLastError(ERROR_NEGATIVE_SEEK); \
+		return failure; \
+	}
+
 // Moves the position of a file by `distance` bytes and returns the lower 32 bits of the new one. `method` says where the distance
 // starts: FILE_BEGIN, FILE_CURRENT or FILE_END; any other number counts as FILE_CURRENT. `distance_high` has the upper 32 bits of
 // the distance and gets those of the position. If it is 0, positions from 4 GB on are refused. Returns INVALID_SET_FILE_POINTER
@@ -255,33 +285,7 @@ DWORD WINAPI SetFilePointer(HANDLE file, LONG distance, LONG *distance_high, DWO
 	else
 		distance_64.QuadPart = distance;
 
-	// the new position
-	switch (method)
-	{
-	case FILE_BEGIN:
-		position.CurrentByteOffset = distance_64;
-		break;
-	case FILE_CURRENT:
-		goto current;                        // the jump is there only for the compiler
-	default:
-current:
-		status = NtQueryInformationFile(file, &io, &position, sizeof(position), FilePositionInformation);
-		if (!win32_result(status))
-			return INVALID_SET_FILE_POINTER;
-		position.CurrentByteOffset.QuadPart += distance_64.QuadPart;
-		break;
-	case FILE_END:
-		status = NtQueryInformationFile(file, &io, &information, sizeof(information), FileNetworkOpenInformation);
-		if (!win32_result(status))
-			return INVALID_SET_FILE_POINTER;
-		position.CurrentByteOffset.QuadPart = information.EndOfFile.QuadPart + distance_64.QuadPart;
-		break;
-	}
-	if (position.CurrentByteOffset.QuadPart < 0)
-	{
-		SetLastError(ERROR_NEGATIVE_SEEK);
-		return INVALID_SET_FILE_POINTER;
-	}
+	FIND_POSITION(distance_64, INVALID_SET_FILE_POINTER)
 	if (distance_high == 0 && (position.CurrentByteOffset.HighPart & 0x7fffffff))    // the position would need more than 32 bits
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
@@ -315,32 +319,7 @@ BOOL WINAPI SetFilePointerEx(HANDLE file, LARGE_INTEGER distance, LARGE_INTEGER 
 	FILE_NETWORK_OPEN_INFORMATION information;
 	NTSTATUS status;
 
-	switch (method)
-	{
-	case FILE_BEGIN:
-		position.CurrentByteOffset = distance;
-		break;
-	case FILE_CURRENT:
-		goto current;                        // the jump is there only for the compiler
-	default:
-current:
-		status = NtQueryInformationFile(file, &io, &position, sizeof(position), FilePositionInformation);
-		if (!win32_result(status))
-			return FALSE;
-		position.CurrentByteOffset.QuadPart += distance.QuadPart;
-		break;
-	case FILE_END:
-		status = NtQueryInformationFile(file, &io, &information, sizeof(information), FileNetworkOpenInformation);
-		if (!win32_result(status))
-			return FALSE;
-		position.CurrentByteOffset.QuadPart = information.EndOfFile.QuadPart + distance.QuadPart;
-		break;
-	}
-	if (position.CurrentByteOffset.QuadPart < 0)
-	{
-		SetLastError(ERROR_NEGATIVE_SEEK);
-		return FALSE;
-	}
+	FIND_POSITION(distance, FALSE)
 	status = NtSetInformationFile(file, &io, &position, sizeof(position), FilePositionInformation);
 	if (NT_SUCCESS(status))
 	{

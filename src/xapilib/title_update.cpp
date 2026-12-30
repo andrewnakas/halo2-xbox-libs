@@ -40,9 +40,7 @@ HRESULT WINAPI XapipUpdateMountDashPartition(void)
 {
 	HRESULT result = 0;
 	ANSI_STRING volume, device;
-	RtlInitAnsiString(&volume, g_dashboard_partition);
-	RtlInitAnsiString(&device, g_dashboard_partition);
-	device.Length--;                         // without the backslash
+	set_partition_names(&volume, &device, g_dashboard_partition);
 	NTSTATUS status = XapiFormatFATVolume(&volume);      // only checks the partition
 	if (NT_SUCCESS(status))
 	{

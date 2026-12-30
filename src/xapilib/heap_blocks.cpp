@@ -359,7 +359,7 @@ SIZE_T WINAPI RtlSizeHeap(HANDLE, ULONG, void *memory)
 
 // Allocates a block of at least `size` bytes. One of fewer than k_free_lists units comes from the list of its size, else from the
 // list of the next larger size that has a block. If there is none, and for a longer block, the large blocks are searched, and
-// then the kernel gives new memory. Only a block of at least k_free_lists units that is also longer than direct_threshold comes
+// then the heap gets more memory (RtlpExtendHeap). Only a block of at least k_free_lists units that is also longer than direct_threshold comes
 // straight from the kernel, or is refused if the heap may not grow. Returns 0 if there is no memory, or raises STATUS_NO_MEMORY
 // with HEAP_GENERATE_EXCEPTIONS.
 // @retail 0x2d4690
@@ -550,7 +550,7 @@ large:
 					}
 				}
 			}
-			// new memory of the kernel
+			// more memory for the heap
 			block = RtlpExtendHeap(heap, bytes);
 			if (block != 0)
 			{
@@ -670,7 +670,7 @@ BOOLEAN WINAPI RtlFreeHeap(HANDLE handle, ULONG flags, void *memory)
 // it is too short, a block of a segment first tries to grow into the free memory after it (RtlpGrowBlockInPlace). Where that fails,
 // and always for a direct block, the block moves, unless HEAP_REALLOC_IN_PLACE_ONLY forbids it.
 // On failure the old block stays in use, and the function returns 0, or raises STATUS_NO_MEMORY with HEAP_GENERATE_EXCEPTIONS. Any
-// other exception on the way, such as that of a damaged block, is caught and gives 0 too. Returns 0 also if `memory` is 0 or `size`
+// other exception while it works on the block, such as that of a damaged one, is caught and gives 0 too. Returns 0 also if `memory` is 0 or `size`
 // is 2 GB or more. A block that is not in use comes back unchanged, as if all were well.
 // @retail 0x2d4fff
 void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T size)
@@ -709,7 +709,7 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 			block = (s_heap_block *)memory - 1;
 			if (block->flags & k_block_busy)
 			{
-				// the old size: `old_bytes` is what the caller asked for, `old_units` the whole block
+				// the old size: `old_bytes` is what RtlSizeHeap says, `old_units` the whole block
 				if (block->flags & k_block_direct)
 				{
 					s_heap_direct *direct = CONTAINING_RECORD(block, s_heap_direct, block);

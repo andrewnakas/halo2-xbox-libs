@@ -27,7 +27,7 @@ CHECK_SIZE(s_memory_status, 0x20);
 // Allocates `size` bytes as the attributes say: from the process heap, or physical memory with k_attribute_physical. Alignment
 // and page protection count for physical memory only. Returns 0 on failure.
 // @retail 0x2d09c0
-void *WINAPI XMemAllocDefault(SIZE_T size, DWORD attributes)
+void *WINAPI XMemAllocDefault(DWORD size, DWORD attributes)
 {
 	void *memory;
 	if (attributes & k_attribute_physical)
@@ -168,35 +168,40 @@ extern "C" void WINAPI GlobalMemoryStatus(s_memory_status *status)
 	status->address_space_free = k_address_space - statistics.VirtualMemoryBytesReserved;
 }
 
+// Does `touch` with one byte of each page of a range, to which `first` points, and returns TRUE from the function if that is not possible,
+// if `memory` is 0, or if the range goes beyond the end of the address space.
+#define TOUCH_EACH_PAGE(memory, size, touch) \
+	if (size != 0) \
+	{ \
+		if (memory == 0) \
+			return TRUE; \
+		volatile BYTE *first = (BYTE *)memory; \
+		volatile BYTE *last = first + size - 1; \
+		if (last < first) \
+			return TRUE; \
+		__try \
+		{ \
+			touch; \
+			first = (BYTE *)((ULONG_PTR)first & k_page_mask); \
+			last = (BYTE *)((ULONG_PTR)last & k_page_mask); \
+			while (first != last) \
+			{ \
+				first += PAGE_SIZE; \
+				touch; \
+			} \
+		} \
+		__except (EXCEPTION_EXECUTE_HANDLER) \
+		{ \
+			return TRUE; \
+		} \
+	}
+
 // Tests whether `size` bytes can be read, by reading one byte of each page. Returns TRUE if they cannot, also if `memory` is 0 or
 // the range goes beyond the end of the address space. With `size` 0 returns FALSE.
 // @retail 0x3320e1
 extern "C" BOOL WINAPI IsBadReadPtr(const void *memory, UINT size)
 {
-	if (size != 0)
-	{
-		if (memory == 0)
-			return TRUE;
-		volatile BYTE *first = (BYTE *)memory;
-		volatile BYTE *last = first + size - 1;
-		if (last < first)
-			return TRUE;
-		__try
-		{
-			*first;
-			first = (BYTE *)((ULONG_PTR)first & k_page_mask);
-			last = (BYTE *)((ULONG_PTR)last & k_page_mask);
-			while (first != last)
-			{
-				first += PAGE_SIZE;
-				*first;
-			}
-		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
-		{
-			return TRUE;
-		}
-	}
+	TOUCH_EACH_PAGE(memory, size, *first)
 	return FALSE;
 }
 
@@ -205,30 +210,7 @@ extern "C" BOOL WINAPI IsBadReadPtr(const void *memory, UINT size)
 // @retail 0x332146
 extern "C" BOOL WINAPI IsBadWritePtr(void *memory, UINT size)
 {
-	if (size != 0)
-	{
-		if (memory == 0)
-			return TRUE;
-		volatile BYTE *first = (BYTE *)memory;
-		volatile BYTE *last = first + size - 1;
-		if (last < first)
-			return TRUE;
-		__try
-		{
-			*first = *first;
-			first = (BYTE *)((ULONG_PTR)first & k_page_mask);
-			last = (BYTE *)((ULONG_PTR)last & k_page_mask);
-			while (first != last)
-			{
-				first += PAGE_SIZE;
-				*first = *first;
-			}
-		}
-		__except (EXCEPTION_EXECUTE_HANDLER)
-		{
-			return TRUE;
-		}
-	}
+	TOUCH_EACH_PAGE(memory, size, *first = *first)
 	return FALSE;
 }
 

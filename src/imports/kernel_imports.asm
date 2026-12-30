@@ -74,9 +74,10 @@ _XcHMAC_2d6f96@28 proc near
 	jmp dword ptr [__imp__XcHMAC@28]
 _XcHMAC_2d6f96@28 endp
 
-; Reads one of the settings that the console keeps while it is switched off. `index` says which: an XC_ number of xboxkrnl.h. `value` has room
-; for `size` bytes, `type` gets the kind of the value, a REG_ number, and `result_size` its size in bytes; `result_size` may be 0. Returns an
-; NT status, which is negative if the setting could not be read.
+; Reads one of the settings that the console keeps while it is switched off. `index` says which: an XC_ number of xboxkrnl.h; XC_MAX_OS
+; stands for all settings of the owner at once, XC_MAX_ALL for all that there are. `value` has room for `size` bytes, `type` gets the kind of
+; the value, a REG_ number, and `result_size` its size in bytes; `result_size` may be 0. Returns an NT status, which is negative if the
+; setting could not be read.
 ; long __stdcall ExQueryNonVolatileSetting(unsigned long index, unsigned long *type, void *value, unsigned long size,
 ;     unsigned long *result_size)
 ; @asm 0x2d6f9c
@@ -174,7 +175,8 @@ _XcVerifyPKCS1Signature_36d20c@12 proc near
 	jmp dword ptr [__imp__XcVerifyPKCS1Signature@12]
 _XcVerifyPKCS1Signature_36d20c@12 endp
 
-; Returns the length of a public key. In which unit is not known: the one caller, src/xonline/package.cpp, only refuses keys above a limit.
+; Returns the length of a public key. In which unit is not known: the one caller, src/xonline/package.cpp, leaves the highest bit out and
+; refuses keys above a limit.
 ; unsigned long __stdcall XcPKGetKeyLen(const void *key)
 ; @asm 0x36d212
 	public _XcPKGetKeyLen_36d212@4

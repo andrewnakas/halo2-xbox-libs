@@ -84,7 +84,7 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 
 // attributes of XMemAllocDefault and of the title's allocator, besides those in title_memory.h
 #define k_alignment_page PAGE_SHIFT
-#define k_alignment_low_memory 1               // not an alignment: a page in the first 16 megabytes
+#define k_alignment_low_memory 1               // not an alignment: whole pages in the first 16 megabytes
 #define k_low_memory_last 0xffffff             // the last byte of these
 
 typedef DWORD (WINAPI *thread_start)(void *);
@@ -229,7 +229,7 @@ extern "C"
 	void WINAPI physical_memory_free(void *memory);
 
 	NTSTATUS WINAPI XapiValidateDiskPartitionEx(OBJECT_STRING *name, ULONG cluster_size);
-	NTSTATUS WINAPI XapiFormatFATVolume(OBJECT_STRING *name);
+	NTSTATUS WINAPI XapiFormatFATVolume(OBJECT_STRING *name);       // only checks a volume
 	NTSTATUS WINAPI XapiCopySectionToFile(HANDLE section, char *path, DWORD size, const char *name);
 	NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *directory, const char *name, BOOL create, const WCHAR *title,
 		BOOL touch);
@@ -293,9 +293,17 @@ __forceinline void set_path(OBJECT_ATTRIBUTES *attributes, OBJECT_STRING *name, 
 	InitializeObjectAttributes(attributes, name, OBJ_CASE_INSENSITIVE, root, 0);
 }
 
+// Makes the two names of a partition: `root` with the backslash at the end of `path`, `volume` without it.
+__forceinline void set_partition_names(OBJECT_STRING *root, OBJECT_STRING *volume, const char *path)
+{
+	RtlInitAnsiString(root, path);
+	RtlInitAnsiString(volume, path);
+	volume->Length--;
+}
+
 extern "C" OBJECT_STRING g_drive_d;            // "\\??\\D:", where the title was started from; for an update, where the title itself is
 
-// Copies the target of drive D: to `d_drive`, which has room for `size` bytes, or the name of the disc drive if the target cannot be read.
+// Copies the target of drive D: to `d_drive`, which has room for `size` bytes, one at least, or the name of the disc drive if the target cannot be read.
 __forceinline void copy_d_drive_target(char *d_drive, DWORD size)
 {
 	char target[k_launch_path_size];

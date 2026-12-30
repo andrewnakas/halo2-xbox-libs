@@ -713,8 +713,8 @@ address	name	file	former file
 0x330260	c_sharelock::wait_shared	other/heap_sharelock.cpp	other/32fea0.cpp
 0x330310	XGetVideoStandard	xapilib/settings.cpp	xapilib/330310.cpp
 0x330339	XGetVideoFlags	xapilib/settings.cpp	xapilib/330310.cpp
-0x330382	floating_point_save	xapilib/threads.cpp	xapilib/330310.cpp
-0x33038e	floating_point_restore	xapilib/threads.cpp	xapilib/330310.cpp
+0x330382	XSaveFloatingPointStateForDpc	xapilib/threads.cpp	xapilib/330310.cpp
+0x33038e	XRestoreFloatingPointStateForDpc	xapilib/threads.cpp	xapilib/330310.cpp
 0x33039a	XGetLanguage	xapilib/settings.cpp	xapilib/330310.cpp
 0x3303c7	XGetAutoLogonFlag	xapilib/settings.cpp	xapilib/330310.cpp
 0x3303f3	GetSystemTimeAsFileTime	xapilib/time.cpp	imports/2d6f84.asm

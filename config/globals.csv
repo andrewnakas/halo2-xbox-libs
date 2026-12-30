@@ -1310,7 +1310,7 @@ address,name,what it holds
 55e620,g_golden_ratio_2_again,the same number once more; nothing reads it
 55e628,g_icosahedron_corners,its twelve corners; nothing reads them
 55f000,g_host_memory,the memory that the USB host controller shares with us; and what is free of it
-55f0c0,g_saved_floating_point_state,what floating_point_save saved
+55f0c0,g_saved_floating_point_state,what XSaveFloatingPointStateForDpc saved
 55f0e0,g_power_down_dpc,runs XapiAutoPowerDownTimeout
 55f100,g_power_down_timer,time until the console switches itself off
 55f128,g_power_down_wanted,the owner has chosen that the console switches itself off

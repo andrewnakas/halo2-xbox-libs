@@ -42,9 +42,10 @@ extern "C"
 
 // Makes a heap, in memory of its own or in memory that the caller brings (`base`). Sizes are in bytes, and 0 means a default.
 // `lock` is the caller's critical section, or 0 for one of the heap's own; with HEAP_NO_SERIALIZE it must be 0. `parameters` may
-// be 0. If they have a `commit` function, the caller must bring the memory, and their `initial_commit` and `initial_reserve` count in
-// place of the arguments `commit` and `reserve`: neither may be 0, nor the first larger than the second. The heap cannot be
-// HEAP_GROWABLE then. Returns 0 on failure.
+// be 0, and are ignored if their `length` is wrong. If they have a `commit` function, the caller must bring the memory, and their
+// `initial_commit` and `initial_reserve` count in place of the arguments `commit` and `reserve`: neither may be 0, nor the first larger
+// than the second. The heap cannot be HEAP_GROWABLE then. Memory that the caller brings loses what is in its first page, unless it is only
+// reserved. Returns 0 on failure.
 // @retail 0x2d426c
 HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T commit, void *lock, s_heap_parameters *parameters)
 {

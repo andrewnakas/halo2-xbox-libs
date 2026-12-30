@@ -21,6 +21,19 @@ __forceinline BOOL is_empty(HANDLE file, NTSTATUS *status, IO_STATUS_BLOCK *io)
 	return NT_SUCCESS(*status) && information.EndOfFile.LowPart == 0 && information.EndOfFile.HighPart == 0;
 }
 
+// Opens the file `name` of the folder `path`, or makes it. `size` is the room in `path` in bytes: the name is put after the folder and cut
+// off again. As an inline function this gives XapiMapLetterToDirectory other code.
+#define OPEN_SYSTEM_FILE(status, file, path, size, name, attributes, path_string, io) \
+	{ \
+		DWORD length = strlen(path); \
+		char *end = path + length; \
+		lstrcpynA(end, name, size - length); \
+		set_path(&attributes, &path_string, path, 0); \
+		status = NtCreateFile(&file, GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, 0, FILE_ATTRIBUTE_SYSTEM, FILE_SHARE_READ, \
+			FILE_OPEN_IF, k_open_write_through); \
+		*end = 0; \
+	}
+
 // Writes a section of the executable into the file `name` of the folder `path`. `size` is the room in `path` in bytes: the name
 // is put after the folder and cut off again. A new or empty file is written; one that has a content already stays as it is, and
 // that is no failure. A section that cannot be loaded is no failure either, but leaves the file empty.
@@ -31,14 +44,9 @@ NTSTATUS WINAPI XapiCopySectionToFile(HANDLE section, char *path, DWORD size, co
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING path_string;
 	IO_STATUS_BLOCK io;
+	NTSTATUS status;
 
-	DWORD length = strlen(path);
-	char *end = path + length;
-	lstrcpynA(end, name, size - length);
-	set_path(&attributes, &path_string, path, 0);
-	NTSTATUS status = NtCreateFile(&file, GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, 0, FILE_ATTRIBUTE_SYSTEM, FILE_SHARE_READ,
-		FILE_OPEN_IF, k_open_write_through);
-	*end = 0;
+	OPEN_SYSTEM_FILE(status, file, path, size, name, attributes, path_string, io)
 	if (NT_SUCCESS(status))
 	{
 		if (is_empty(file, &status, &io))
@@ -111,13 +119,7 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 				{
 					HANDLE file;
 					OBJECT_STRING file_string;
-					DWORD length = strlen(path);
-					char *end = path + length;
-					lstrcpynA(end, "\\TitleMeta.xbx", sizeof(path) - length);
-					set_path(&attributes, &file_string, path, 0);
-					status = NtCreateFile(&file, GENERIC_WRITE | SYNCHRONIZE, &attributes, &io, 0, FILE_ATTRIBUTE_SYSTEM, FILE_SHARE_READ,
-						FILE_OPEN_IF, k_open_write_through);
-					*end = 0;
+					OPEN_SYSTEM_FILE(status, file, path, sizeof(path), "\\TitleMeta.xbx", attributes, file_string, io)
 					if (NT_SUCCESS(status))
 					{
 						if (is_empty(file, &status, &io))

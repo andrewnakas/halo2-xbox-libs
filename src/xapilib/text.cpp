@@ -79,7 +79,7 @@ int WINAPI lstrlenA(const char *text)
 
 // Returns the length of a text in words of UTF-16, or 0 for a null pointer or memory that is not accessible.
 // @retail 0x2d6f28
-extern "C" DWORD WINAPI lstrlenW(const WCHAR *text)
+extern "C" int WINAPI lstrlenW(const WCHAR *text)
 {
 	if (text != 0)
 	{
@@ -179,7 +179,7 @@ extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, i
 			SetLastError(ERROR_INSUFFICIENT_BUFFER);
 			return 0;
 		}
-		return count;
+		return count;                        // twice only for the compiler
 	}
 	return count;
 }
@@ -279,7 +279,7 @@ extern "C" int WINAPI MultiByteToWideChar(UINT code_page, DWORD flags, const cha
 // kernel's own. `size` is in words, or -1 for a text that ends with 0, which is converted too. `flags` is ignored. Returns the number
 // of bytes, or 0 on failure. With `result_size` 0 it only counts them. Except for UTF-8, a `size` other than -1 gives one byte more,
 // and only the lower 16 bits of the number count, as in MultiByteToWideChar; `default_letter`, a letter for what cannot be shown, is
-// refused; and `used_default`, which may be 0, gets FALSE. For UTF-8 nothing looks at these two.
+// refused; and `used_default`, which may be 0, gets FALSE if neither that nor the code page was refused. For UTF-8 nothing looks at these two.
 // @retail 0x332019
 extern "C" int WINAPI WideCharToMultiByte(UINT code_page, DWORD flags, const WCHAR *text, int size, char *result, int result_size,
 	const char *default_letter, BOOL *used_default)
@@ -324,7 +324,7 @@ extern "C" int WINAPI WideCharToMultiByte(UINT code_page, DWORD flags, const WCH
 	status = RtlUnicodeStringToAnsiString(&to, &from, FALSE);
 	if (NT_SUCCESS(status))
 		return count;
-	SetLastError(RtlNtStatusToDosError(status));
+	SetLastError(RtlNtStatusToDosError(status));     // as in MultiByteToWideChar
 	return 0;
 done:
 	return count;

@@ -25,7 +25,7 @@ extern "C"
 #define k_language_japanese 2
 
 #define k_content_name_length 16               // the folder's name is the content's number in hexadecimal digits
-#define k_metadata_name_length 16              // characters of g_found_content_metadata_name
+#define k_content_metadata_name_length 16              // characters of g_found_content_metadata_name
 #define k_content_directory_length 3           // of g_content_directory, "$C\\"
 
 #define k_line_buffer 141                      // characters; a line that does not fit with its end is skipped
@@ -55,12 +55,12 @@ struct s_find_other                          // nothing in this library makes on
 CHECK_SIZE(s_find_other, 0x10);
 
 // Finds the value of `name` in a text with lines "name=value" in the sections "[Default]" and "[<language>]". The language's value
-// wins; one from "[Default]" that was copied before counts only when the end of the text is reached. `left` is the length of the
-// text in bytes and is counted down, `count` the room in `value` in characters with the 0 at the end, and `language` 0 means the
-// owner's language. A failure to read counts as the end of the text. Returns FALSE if the name does not occur. As in the original it
-// also returns FALSE, though `value` is written, if only "[Default]" has the name and the language's section and then a third one
-// follow it. And a language of 10 to 19 is taken, as in the original, though g_language_codes ends with 9: the name of its section
-// is made of what is in memory after that table.
+// wins: one from "[Default]" counts only when the end of the text is reached, or at once if the language's section came before it.
+// `left` is the length of the text in bytes and is counted down, `count` the room in `value` in characters with the 0 at the end, and
+// `language` 0 means the owner's language. A failure to read counts as the end of the text. Returns FALSE if the name does not occur.
+// As in the original it also returns FALSE, though `value` is written, if only "[Default]" has the name and the language's section and
+// then a third one follow it. And a language of 10 to 19 is taken, as in the original, though g_language_codes ends with 9: the name
+// of its section is made of what is in memory after that table.
 // @retail 0x3303f9
 extern "C" BOOL WINAPI XapiGetLocalizedMetadataValue(HANDLE file, DWORD *left, DWORD language, const WCHAR *name, WCHAR *value, int count)
 {
@@ -205,7 +205,7 @@ extern "C" BOOL WINAPI XapiFillInContentData(s_find_content_data *data, DWORD ki
 		data->directory[name_length + directory_length] = '\\';
 		data->directory[name_length + directory_length + 1] = 0;
 	}
-	if (length < k_path_size - k_metadata_name_length)
+	if (length < k_path_size - k_content_metadata_name_length)
 	{
 		// the signed file in it
 		strcpy(data->directory + name_length + directory_length, g_found_content_metadata_name);

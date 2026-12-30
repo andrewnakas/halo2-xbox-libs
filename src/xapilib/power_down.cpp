@@ -18,7 +18,7 @@ extern "C"
 #define k_power_down_time 216000000000         // six hours, in units of 100 ns
 
 // Starts the six hours again after which the console switches itself off. The input library calls this for a report of a gamepad with
-// a button pressed (input_new_gamepad_data; a stick alone does not count), and for each report of any other device.
+// a button pressed (input_new_gamepad_data; the sticks do not count, moved or pressed), and for each report of any other device.
 // @retail 0x2d6004
 extern "C" void WINAPI XAutoPowerDownResetTimer(void)
 {

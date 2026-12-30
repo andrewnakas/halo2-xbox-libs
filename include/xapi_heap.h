@@ -1,8 +1,8 @@
 // The heap of the base library. heap_blocks.cpp allocates, frees and resizes blocks: begin there, with RtlAllocateHeap and
 // RtlFreeHeap. heap_segments.cpp gets memory from the kernel and gives it back, heap_create.cpp makes and destroys heaps.
 //
-// A heap has up to 64 segments. A segment is a piece of reserved address space of which only a part is committed, that is, has
-// memory after it. The ranges of a segment say which parts have none. The committed memory is divided into blocks without gaps.
+// A heap has up to 64 segments. A segment is a piece of reserved address space of which a part, or all, is committed, that is, has
+// memory behind it. The ranges of a segment say which parts have none. The committed memory is divided into blocks without gaps.
 // A block begins with its header, and its size counts in units of 16 bytes, the header included.
 //
 // Free blocks hang in lists. There is one for each size below 128 units, and a bit for each of these says whether it has blocks.
@@ -47,14 +47,14 @@ struct s_heap;
 
 struct s_heap_parameters                     // 0x30 bytes
 {
-	DWORD length;                            // of this record; the record counts only if it is right. All sizes are in bytes, and 0 means the default
+	DWORD length;                            // of this record, which counts only if this is right. Sizes are in bytes, and 0 means the default
 	SIZE_T segment_reserve;                  // 0x4: address space of a new segment
 	SIZE_T segment_commit;                   // 0x8: how much of it is committed at once
 	SIZE_T decommit_block_threshold;         // 0xc: only a free block of at least this size gives pages back to the kernel ..
 	SIZE_T decommit_total_threshold;         // 0x10: .. and only when at least this much is free in the whole heap
 	SIZE_T maximum_size;                     // 0x14: is only copied into the heap; nothing in this library uses it there
-	SIZE_T direct_threshold;                 // 0x18: longer blocks come straight from the kernel
-	SIZE_T initial_commit;                   // 0x1c: these two are needed with `commit` and count only then
+	SIZE_T direct_threshold;                 // 0x18: longer blocks come straight from the kernel, see the head of this file
+	SIZE_T initial_commit;                   // 0x1c: these two count only with `commit`, and must not be 0 then
 	SIZE_T initial_reserve;                  // 0x20
 	NTSTATUS (__stdcall *commit)(s_heap *heap, void **address, SIZE_T *size);   // 0x24: the caller's way to commit memory
 	DWORD reserved[2];                       // 0x28: nothing here looks at them

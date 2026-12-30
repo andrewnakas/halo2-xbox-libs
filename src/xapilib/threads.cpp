@@ -9,7 +9,7 @@ extern "C"
 
 	extern RTL_CRITICAL_SECTION g_thread_notify_lock;         // guards g_thread_notify_list
 	extern LIST_ENTRY g_thread_notify_list;                   // the routines that are called when a thread begins or ends
-	extern KFLOATING_SAVE g_saved_floating_point_state;       // what floating_point_save saved
+	extern KFLOATING_SAVE g_saved_floating_point_state;       // what XSaveFloatingPointStateForDpc saved
 }
 
 #define THREAD_PRIORITY_IDLE -15
@@ -50,7 +50,7 @@ BOOL WINAPI SetThreadPriority(HANDLE thread, int priority)
 	return FALSE;
 }
 
-// Takes back one suspension of a thread, which runs again when none is left. Returns how often the thread was suspended before,
+// Takes back one suspension of a thread, which runs again when none is left. Returns how many suspensions there were before this call,
 // or -1 on failure.
 // @retail 0x2d2008
 DWORD WINAPI ResumeThread(HANDLE thread)
@@ -138,16 +138,16 @@ DWORD WINAPI GetCurrentThreadId(void)
 }
 
 // Saves the floating point registers, for code that interrupts a thread and uses them itself. There is one record for the whole
-// library, so a second save before floating_point_restore overwrites the first.
+// library, so a second save before XRestoreFloatingPointStateForDpc overwrites the first.
 // @retail 0x330382
-extern "C" void WINAPI floating_point_save(void)
+extern "C" void WINAPI XSaveFloatingPointStateForDpc(void)
 {
 	KeSaveFloatingPointState(&g_saved_floating_point_state);
 }
 
-// Restores the floating point registers that floating_point_save has saved.
+// Restores the floating point registers that XSaveFloatingPointStateForDpc has saved.
 // @retail 0x33038e
-extern "C" void WINAPI floating_point_restore(void)
+extern "C" void WINAPI XRestoreFloatingPointStateForDpc(void)
 {
 	KeRestoreFloatingPointState(&g_saved_floating_point_state);
 }

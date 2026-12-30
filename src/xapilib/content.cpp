@@ -346,7 +346,8 @@ leave:
 	return result;
 }
 
-// Signs the signed file in the folder `directory` again, as XInstallContentSignaturesWithFileName does with a path.
+// Signs the signed file of the content in the folder `directory`; with `source_path` that file is copied there first. This is
+// XInstallContentSignaturesWithFileName, which explains the flags and the result, with a folder in place of the path.
 // @retail 0x2d2ef9
 extern "C" BOOL WINAPI XInstallContentSignaturesEx(DWORD title_id, const char *source_path, const char *directory, DWORD flags)
 {
@@ -355,7 +356,8 @@ extern "C" BOOL WINAPI XInstallContentSignaturesEx(DWORD title_id, const char *s
 	return XInstallContentSignaturesWithFileName(title_id, source_path, path, flags);
 }
 
-// Deletes a folder of content, its signed file first. Returns FALSE if the folder could not be deleted.
+// Deletes a folder of content with everything in it. The signed file goes first, but whether that has worked is not looked at. Returns
+// FALSE if the folder could not be deleted.
 // @retail 0x2d2f2a
 extern "C" BOOL WINAPI XRemoveContent(const char *directory)
 {
@@ -398,7 +400,8 @@ extern "C" s_loaded_content *WINAPI XLoadContentSignaturesWithFileName(DWORD tit
 		goto failed;
 	}
 	content->options = &content->options_data;
-	memset(content->options, 0, sizeof(DWORD));                // as in the original only the first four bytes of each: without options the rest of the digest is what the memory held
+	// as in the original only the first four bytes of each: without options the rest of the digest is what the memory held
+	memset(content->options, 0, sizeof(DWORD));
 	memset(content->digest, 0, sizeof(DWORD));
 	content->files = (s_content_files *)((BYTE *)content->options + sizeof(s_content_options));
 	if (!XapiVerifyAndLoadOptionalSectionData(file, &header, content))

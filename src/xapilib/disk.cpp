@@ -49,6 +49,23 @@ NTSTATUS WINAPI XapiFormatFATVolume(OBJECT_STRING *name)
 	return XapiValidateDiskPartitionEx(name, k_data_cluster_size);
 }
 
+// Asks the kernel for the sizes of the disk on which `path` is. On failure returns `failure` from the function. As an inline function
+// this gives other code.
+#define QUERY_DISK_SIZE(path, failure) \
+	set_path(&attributes, &name, path, ObDosDevicesDirectory()); \
+	status = NtOpenFile(&file, k_read_directory, &attributes, &io, k_share_read_write, k_open_for_sizes); \
+	if (!NT_SUCCESS(status)) \
+	{ \
+		XapiSetLastNTError(status); \
+		if (GetLastError() == ERROR_FILE_NOT_FOUND) \
+			SetLastError(ERROR_PATH_NOT_FOUND); \
+		return failure; \
+	} \
+	status = NtQueryVolumeInformationFile(file, &io, &information, sizeof(information), FileFsSizeInformation); \
+	NtClose(file); \
+	if (!win32_result(status)) \
+		return failure;
+
 // Writes the free and the whole space of a disk, in bytes. What the caller may use (`available`) and what is free are the same
 // here. A result that is not wanted may be 0. Returns FALSE on failure; the results are not written then.
 // @retail 0x2d5838
@@ -63,19 +80,7 @@ BOOL WINAPI GetDiskFreeSpaceExA(const char *path, ULARGE_INTEGER *available, ULA
 	unsigned __int64 cluster_size;
 	unsigned __int64 free_bytes, total_bytes;
 
-	set_path(&attributes, &name, path, ObDosDevicesDirectory());
-	status = NtOpenFile(&file, k_read_directory, &attributes, &io, k_share_read_write, k_open_for_sizes);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
-		if (GetLastError() == ERROR_FILE_NOT_FOUND)
-			SetLastError(ERROR_PATH_NOT_FOUND);
-		return FALSE;
-	}
-	status = NtQueryVolumeInformationFile(file, &io, &information, sizeof(information), FileFsSizeInformation);
-	NtClose(file);
-	if (!win32_result(status))
-		return FALSE;
+	QUERY_DISK_SIZE(path, FALSE)
 	cluster_size = information.BytesPerSector * information.SectorsPerAllocationUnit;
 	free_bytes = (unsigned __int64)cluster_size * information.AvailableAllocationUnits.QuadPart;
 	total_bytes = (unsigned __int64)cluster_size * information.TotalAllocationUnits.QuadPart;
@@ -99,19 +104,7 @@ extern "C" DWORD WINAPI XGetDiskClusterSizeA(const char *path)
 	HANDLE file;
 	NTSTATUS status;
 
-	set_path(&attributes, &name, path, ObDosDevicesDirectory());
-	status = NtOpenFile(&file, k_read_directory, &attributes, &io, k_share_read_write, k_open_for_sizes);
-	if (!NT_SUCCESS(status))
-	{
-		XapiSetLastNTError(status);
-		if (GetLastError() == ERROR_FILE_NOT_FOUND)
-			SetLastError(ERROR_PATH_NOT_FOUND);
-		return 0;
-	}
-	status = NtQueryVolumeInformationFile(file, &io, &information, sizeof(information), FileFsSizeInformation);
-	NtClose(file);
-	if (!win32_result(status))
-		return 0;
+	QUERY_DISK_SIZE(path, 0)
 	return information.BytesPerSector * information.SectorsPerAllocationUnit;
 }
 
@@ -122,51 +115,25 @@ CCHAR __fastcall lowest_bit_number(DWORD bits)
 	__asm bsf eax, ecx
 }
 
-// Formats a volume: writes a header, an allocation table and an empty root folder, then asks the kernel to forget what it knows of
-// the volume, also if a write has failed; whether it does is not looked at. The allocation table has an entry for each cluster,
-// which says where a file goes on.
-// `cluster_size` is in bytes and must be a multiple of the block that is written at once: 4,096 bytes, or more if a sector is
-// longer. A smaller number counts as one block. Returns FALSE on failure, with ERROR_DISK_FULL if the volume is too small.
-// @retail 0x2d6c04
-BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
+// Asks the driver of a volume a question, an IOCTL_ number. On failure this closes the volume, sets the last error and returns FALSE
+// from the function. As an inline function it gives other code.
+#define ASK_VOLUME(question, answer) \
+	status = NtDeviceIoControlFile(volume, 0, 0, 0, &io, question, 0, 0, &answer, sizeof(answer)); \
+	if (!NT_SUCCESS(status)) \
+	{ \
+		NtClose(volume); \
+		XapiSetLastNTError(status); \
+		return FALSE; \
+	}
+
+// Works out how long the header and the allocation table of a new volume are and whether the entries of the table have 16 bits. All sizes
+// are in bytes. `block_size` is what is written at once: a page, or whole pages if a sector is longer; a smaller `cluster_size` becomes one
+// block. The table gets entries for the whole partition, a few more than there are clusters behind it. Returns FALSE with ERROR_DISK_FULL,
+// and closes the volume, if the two and one cluster do not fit. With the parameters in another order the caller's registers differ.
+__forceinline BOOL find_sizes(HANDLE volume, const DISK_GEOMETRY &geometry, const PARTITION_INFORMATION &partition, ULONG &cluster_size,
+	DWORD &header_size, DWORD &table_size, DWORD &block_size, BOOLEAN &small_entries)
 {
-	PARTITION_INFORMATION partition;
-	DISK_GEOMETRY geometry;
-	OBJECT_ATTRIBUTES attributes;
-	IO_STATUS_BLOCK io;
-	LARGE_INTEGER offset, time;
-	HANDLE volume;
-	NTSTATUS status;
-	DWORD sector_shift, block_size, header_size, table_size, left;
-	__int64 bytes_left;
-	BOOLEAN small_entries;
-	DWORD *block;                            // what is written, `block_size` bytes at once
-
-	InitializeObjectAttributes(&attributes, name, OBJ_CASE_INSENSITIVE, 0, 0);
-	status = NtOpenFile(&volume, SYNCHRONIZE | FILE_READ_DATA | FILE_WRITE_DATA, &attributes, &io, 0,
-		FILE_SYNCHRONOUS_IO_ALERT | FILE_NO_INTERMEDIATE_BUFFERING);
-	if (!win32_result(status))
-		return FALSE;
-	// how long a sector and the partition are
-	status = NtDeviceIoControlFile(volume, 0, 0, 0, &io, IOCTL_DISK_GET_DRIVE_GEOMETRY, 0, 0, &geometry, sizeof(geometry));
-	if (!NT_SUCCESS(status))
-	{
-		NtClose(volume);
-		XapiSetLastNTError(status);
-		return FALSE;
-	}
-	sector_shift = (UCHAR)lowest_bit_number(geometry.BytesPerSector);
-	status = NtDeviceIoControlFile(volume, 0, 0, 0, &io, IOCTL_DISK_GET_PARTITION_INFO, 0, 0, &partition, sizeof(partition));
-	if (!NT_SUCCESS(status))
-	{
-		NtClose(volume);
-		XapiSetLastNTError(status);
-		return FALSE;
-	}
-
-	// The sizes of the three parts, all in bytes, and whether they fit. `block_size` is what is written at once: a page, or whole pages
-	// if a sector is longer. `bytes_left` is the whole partition at first, and what the parts before leave of it later. The allocation
-	// table gets entries for the whole partition, a few more than there are clusters behind it.
+	__int64 bytes_left;                      // the whole partition at first, then what the parts before leave of it
 	block_size = (geometry.BytesPerSector + (PAGE_SIZE - 1)) & ~(PAGE_SIZE - 1);
 	if (cluster_size < block_size)
 		cluster_size = block_size;
@@ -206,6 +173,55 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 		SetLastError(ERROR_DISK_FULL);
 		return FALSE;
 	}
+	return TRUE;
+}
+
+// Writes the only two entries of the allocation table that are not 0 to the front of a block: the kind of the disk, and the root folder,
+// which ends with its first cluster.
+__forceinline void begin_table(DWORD *block, BOOLEAN small_entries)
+{
+	if (small_entries)
+	{
+		((WORD *)block)[0] = (WORD)k_disk_kind_entry;
+		((WORD *)block)[1] = (WORD)k_last_cluster_entry;
+	}
+	else
+	{
+		block[0] = k_disk_kind_entry;
+		block[1] = k_last_cluster_entry;
+	}
+}
+
+// Formats a volume: writes a header, an allocation table and an empty root folder, then asks the kernel to forget what it knows of
+// the volume, also if a write has failed; whether it does is not looked at. The allocation table has an entry for each cluster,
+// which says where a file goes on.
+// `cluster_size` is in bytes and must be a multiple of the block that is written at once: 4,096 bytes, or more if a sector is
+// longer. A smaller number counts as one block. Returns FALSE on failure, with ERROR_DISK_FULL if the volume is too small.
+// @retail 0x2d6c04
+BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
+{
+	PARTITION_INFORMATION partition;
+	DISK_GEOMETRY geometry;
+	OBJECT_ATTRIBUTES attributes;
+	IO_STATUS_BLOCK io;
+	LARGE_INTEGER offset, time;
+	HANDLE volume;
+	NTSTATUS status;
+	DWORD sector_shift, block_size, header_size, table_size, left;
+	BOOLEAN small_entries;
+	DWORD *block;                            // what is written, `block_size` bytes at once
+
+	InitializeObjectAttributes(&attributes, name, OBJ_CASE_INSENSITIVE, 0, 0);
+	status = NtOpenFile(&volume, SYNCHRONIZE | FILE_READ_DATA | FILE_WRITE_DATA, &attributes, &io, 0,
+		FILE_SYNCHRONOUS_IO_ALERT | FILE_NO_INTERMEDIATE_BUFFERING);
+	if (!win32_result(status))
+		return FALSE;
+	// how long a sector and the partition are
+	ASK_VOLUME(IOCTL_DISK_GET_DRIVE_GEOMETRY, geometry)
+	sector_shift = (UCHAR)lowest_bit_number(geometry.BytesPerSector);
+	ASK_VOLUME(IOCTL_DISK_GET_PARTITION_INFO, partition)
+	if (!find_sizes(volume, geometry, partition, cluster_size, header_size, table_size, block_size, small_entries))
+		return FALSE;
 
 	// the header, which is one block: its fields, and 0xff up to the end
 	block = (DWORD *)XMemAlloc(block_size, k_memory_attributes);
@@ -219,7 +235,7 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 	memset(block, 0xff, block_size);
 	header->magic = k_volume_magic;
 	header->root_cluster = 1;
-	// as in the original the number of sectors in a cluster is cut to one byte: 256 of them, 128 KB, are noted as 0
+	// as in the original the number of sectors in a cluster is cut to one byte: 256 of them, 128 KB with sectors of 512 bytes, are noted as 0
 	header->sectors_per_cluster = (UCHAR)(cluster_size >> sector_shift);
 	header->field_10 = 0;
 	KeQuerySystemTime(&time);
@@ -239,26 +255,17 @@ BOOL WINAPI XapiFormatFATVolumeEx(OBJECT_STRING *name, ULONG cluster_size)
 		left -= block_size;
 	} while (left != 0);
 
-	// the allocation table: only the first two entries are not 0
+	// the allocation table
 	memset(block, 0, block_size);
 	offset.QuadPart = header_size;
 	left = table_size;
-	if (small_entries)
-	{
-		((WORD *)block)[0] = (WORD)k_disk_kind_entry;
-		((WORD *)block)[1] = (WORD)k_last_cluster_entry;       // the root folder ends with its first cluster
-	}
-	else
-	{
-		block[0] = k_disk_kind_entry;
-		block[1] = k_last_cluster_entry;
-	}
+	begin_table(block, small_entries);
 	do
 	{
 		status = NtWriteFile(volume, 0, 0, 0, &io, block, block_size, &offset);
 		if (!NT_SUCCESS(status))
 			goto done;
-		memset(block, 0, 2 * sizeof(DWORD));                   // the two entries
+		memset(block, 0, 2 * sizeof(DWORD));                   // the two entries, which only the first block has
 		offset.QuadPart += block_size;
 		left -= block_size;
 	} while (left != 0);

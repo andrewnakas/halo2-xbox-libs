@@ -134,7 +134,8 @@ HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data)
 	return directory;
 }
 
-// Finds the next file of a search. Returns FALSE if there is none.
+// Finds the next file of a search. Returns FALSE if there is none, with ERROR_NO_MORE_FILES as the last error, or if the search has failed,
+// with another error.
 // @retail 0x331ca8
 BOOL WINAPI FindNextFileA(HANDLE find, s_find_data *data)
 {

@@ -3,14 +3,16 @@
 // @flags /O1 /Oi
 #include "xapi_lib.h"
 
+#define k_no_entry 0xffffffff                  // in place of the number of an entry in the cache table
+
 // @symbol _memmove 0x320890
 extern "C"
 {
 	void *__cdecl memmove(void *, const void *, unsigned int);
 
-	extern DWORD g_utility_drive_entry;                       // the entry of the cache table that was chosen for drive Z:; -1 before that
+	extern DWORD g_utility_drive_entry;                       // the entry of the cache table that was chosen for drive Z:; k_no_entry before that
 	extern OBJECT_STRING g_whole_disk;                        // "\\Device\\Harddisk0\\partition0": the whole disk
-	extern DWORD g_secondary_drive_entry;                     // the entry of the cache table that was chosen for drive N:; -1 if there is none
+	extern DWORD g_secondary_drive_entry;                     // the same for drive N:
 	extern OBJECT_STRING g_drive_z;                           // "\\??\\Z:", the utility drive
 	extern OBJECT_STRING g_drive_n;                           // "\\??\\N:", the secondary utility drive
 }
@@ -19,7 +21,6 @@ extern "C"
 #define k_smallest_cluster 0x4000
 #define CLUSTER_SIZE (k_smallest_cluster << (EXECUTABLE->flags >> k_executable_cluster_shift))
 #define k_partition_path "\\Device\\Harddisk0\\Partition%d\\"
-#define k_no_entry 0xffffffff
 
 // Opens the whole disk, for the table of the cache partitions. The caller closes it. Returns the kernel's status.
 __forceinline NTSTATUS open_whole_disk(HANDLE *disk, IO_STATUS_BLOCK *io)
@@ -52,14 +53,6 @@ __forceinline BOOL is_taken(s_cache_partition *entries, DWORD count, DWORD parti
 		if (entries[i].valid && entries[i].partition == partition)
 			break;
 	return i != count;
-}
-
-// Makes the two names of a partition: `root` with the backslash at the end of `path`, `volume` without it.
-__forceinline void set_partition_names(OBJECT_STRING *root, OBJECT_STRING *volume, const char *path)
-{
-	RtlInitAnsiString(root, path);
-	RtlInitAnsiString(volume, path);
-	volume->Length--;
 }
 
 // Chooses the cache partition for drive Z: and notes the choice in the table on the disk. The title keeps the partition that a
@@ -147,8 +140,8 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 	return status;
 }
 
-// Connects drive Z: with a partition for temporary files. The partition is formatted if `format` is set, if the title did not
-// have it before, or if it cannot be used. With `format` the title's entry in the table is only temporary, as the content is not
+// Connects drive Z: with a partition for temporary files. The partition is formatted if `format` is set, if the table had no valid entry
+// of the title, or if the partition cannot be used. With `format` the title's entry in the table is only temporary, as the content is not
 // kept anyway. Returns FALSE on failure.
 // @retail 0x2d5b77
 extern "C" BOOL WINAPI XMountUtilityDrive(BOOL format)
@@ -256,7 +249,9 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 			if (NT_SUCCESS(status))
 			{
 				count = HalDiskCachePartitionCount;
-				last = count - 1;                // as in the original this is taken before the count is limited: with more than k_most_cache_partitions the entry for drive N: is outside of the table
+				// as in the original this is taken before the count is limited: with more than k_most_cache_partitions the entry for drive N: is
+				// outside of the table
+				last = count - 1;
 				if (count > k_most_cache_partitions)
 					count = k_most_cache_partitions;
 				if (is_cache_table(table))

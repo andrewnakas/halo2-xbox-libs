@@ -12,7 +12,6 @@
 
 #define k_settings_key_at 0x36                 // by the public layout of that chip the end of the serial number and the network address
 
-
 // Fills a block with a key and zeros after it, and combines it with one of the two numbers of HMAC. Of a key longer than the block, 64
 // bytes, only the first 64 count; the standard would take the digest of such a key. `key_size` comes by reference only for the compiler.
 __forceinline void fill_key_block(DWORD (&block)[k_hmac_block], const BYTE *key, DWORD &key_size, DWORD number)

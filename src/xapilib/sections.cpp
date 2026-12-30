@@ -40,7 +40,7 @@ void *WINAPI XLoadSectionByHandle(HANDLE section)
 BOOL WINAPI XFreeSectionByHandle(HANDLE section)
 {
 	NTSTATUS status = XeUnloadSection((XBE_SECTION_HEADER *)section);
-	if (!win32_result(status))
+	if (!win32_result(status))               // written out only for the compiler
 		return FALSE;
 	return TRUE;
 }

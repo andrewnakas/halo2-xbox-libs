@@ -8,11 +8,12 @@
 
 typedef void (__cdecl *initializer)(void);
 
+// @symbol _main 0x12190
 extern "C"
 {
 	void WINAPI _cinit(void);
 	void WINAPI _rtinit(void);
-	void __cdecl title_main_012190(int, char **, char **);   // the title's main function
+	int __cdecl main(int, char **, char **);                 // the title's; nobody looks at what it returns
 
 	extern OBJECT_STRING g_cdrom_device;                      // "\\Device\\CdRom0": the disc drive
 	extern OBJECT_STRING g_data_partition;                    // "\\Device\\Harddisk0\\partition1\\": the data of all titles
@@ -48,7 +49,7 @@ DWORD WINAPI mainXapiStartup(void *)
 	}
 	_rtinit();
 	_cinit();
-	title_main_012190(0, 0, 0);
+	main(0, 0, 0);
 	XapiBootToDash(LDT_LAUNCH_DASHBOARD_REASON_ERROR, k_dashboard_error_general, 0);
 	return 0;
 }
@@ -158,8 +159,9 @@ void WINAPI XapiRestrictCodeSelectorLimit(void)
 	}
 }
 
-// Changes the number in one instruction of the kernel from 0x20 to 0x28, in five known builds and only if the instruction is the
-// expected one. What this repairs does not show. Then lowers the limit of the kernel's code segment, unless a debug monitor runs.
+// Changes the number in one instruction of the kernel from 0x20 to 0x28, in five known builds and only if the first four bytes of the
+// instruction, with that number, are the expected ones. What this repairs does not show. Then lowers the limit of the kernel's code
+// segment, unless a debug monitor runs.
 // @retail 0x2d1e74
 void WINAPI XapiApplyKernelPatches(void)
 {
