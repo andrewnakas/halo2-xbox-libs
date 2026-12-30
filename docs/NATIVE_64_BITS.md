@@ -36,6 +36,9 @@ number is the distance from the start of the memory, and two functions know wher
 them to `send`, to `recv` or in an `s_buffer` as they are. In exchange it has to be built with the headers of this library: a record with an address in it is
 longer than on the console, and a program that was made for the form of the console cannot read it.
 
+The USB library asks for one thing more: the numbers from 0x80000000 up to 0x80001000 stand for a page of memory that nobody else uses. The library puts its
+first records there while it starts (`usb_allocate_at_start` in [usb_nodes.cpp](../src/xpp/usb_nodes.cpp)); on the console it is the first page of all.
+
 **How the tests see to it.** With 64 bits the made-up console puts its memory, the stacks of its threads and the program with its data thousands of gigabytes
 apart ([far_memory_on_linux.cpp](../native/console/far_memory_on_linux.cpp), and one for Windows). So an address that is cut leads nowhere, and one that gets
 a number though it lies outside of the stretch stops the console at once.
@@ -46,10 +49,11 @@ it is. One class, `WholeAddresses` in [whole_addresses.py](../native/system/test
 everything in the form of the console: addresses of 32 bits, and records with the members at their old places. Where a member really lies in a build, the
 compiler says ([layouts.py](../native/layouts.py)). So the runs are the same for all builds, and so is what is compared: every byte that changes, call by call.
 
-For the voice engine not every byte is. Its records are longer, so each block of its memory lies elsewhere. With 64 bits its test compares what comes out of the
-library, in the same order and at the same time: each call of the kernel, of the headsets, of the sound library, of the codecs and of the game, each result,
-and the memory of the game. What the engine keeps for itself is left out, and of an address in its memory only counts that it is one (`as_seen_from_outside`
-in [voice_console.py](../native/voice/tests/voice_console.py)).
+For the USB library, and for the voice engine, which uses it, not every byte is. The USB library gets a few pages and cuts them into descriptors, as many as
+there is room for: with longer records there are fewer, and each lies elsewhere. With 64 bits the tests of both compare what comes out of the library, in the
+same order and at the same time: each packet for a device, each call of the kernel, of the sound library, of the codecs and of the game, each result, the
+registers of the chip and the memory of the game. What the library keeps for itself is left out, and of an address in its memory only counts that it is one
+(`as_seen_from_outside` in [usb_console.py](../native/xpp/tests/usb_console.py)).
 
 ## The kinds
 
@@ -110,7 +114,7 @@ There is no second copy of a function for 64 bits, and no `#if` in one.
 
 **Linux or Windows** makes no difference for a source: what is right for one is right for the other. In C++ the two only give other names to a function with a
 `dword` among its parameters, because that is an `unsigned int` on Linux here and an `unsigned long` on Windows. Whoever needs such a name for the linker gives
-the function one with `LINKED_AS` of [port.h](../native/port.h).
+the function one with `LINKED_AS`, as [xpp_lib.h](../native/xpp/instead/include/xpp_lib.h) does.
 
 ## Step by step
 
@@ -120,11 +124,12 @@ the function one with `LINKED_AS` of [port.h](../native/port.h).
 python native/addresses.py libcmt
 ```
 
-Of the strings and the sorting of `libcmt` it only names a record that they do not use, and in a library that is done it finds nothing. A line is a file, the line in it, the kind, and what stands there. `an address goes into 32 bits` and `32 bits
-become an address` belong to the first group above, `this record is longer` to the second: look for who reads it, whether it is declared a second time, and for
-numbers that are its size in the console. The comments behind the members have these offsets. `a function is declared with other lengths` names two sources that
-do not agree. `the compiler does not take it` comes with the reason; mostly a function of the C library, often `new`, is declared with 32 bits for a size. One
-such line in a header stands for many below it.
+Of the strings and the sorting of `libcmt` it only names a record that they do not use, and in a library that is done it finds nothing. A line is a file,
+the line in it, the kind, and what stands there. `an address goes into 32 bits` and `32 bits become an address` belong to the first group above, `this
+record is longer` to the second: look for who reads it, whether it is declared a second time, and for numbers that are its size in the console. The comments
+behind the members have these offsets. `a function is declared with other lengths` names two sources that do not agree. `the compiler does not take it`
+comes with the reason; mostly a function of the C library, often `new`, is declared with 32 bits for a size. One such line in a header stands for many below
+it.
 
 The word behind the command is a row in [build.py](../native/build.py). Sources that no row has yet get one first. For the list it only needs the names of the
 files and `only_32_bits=True`; what else a row says is explained there, at `class Library`.
@@ -161,15 +166,15 @@ python native/run_tests.py xnet.secure xnet.stream --on x86-64-clang --option=-f
 The second line watches each access to memory. It found the last record with a pointer in it that nobody had thought of.
 [NATIVE.md](NATIVE.md#builds-that-only-run-if-asked) has more builds of this kind, such as that of gcc with 64 bits.
 
-A library that runs on [native/system](../native/system/console/console.h), as the voice engine does, also needs these:
+A library that runs on [native/system](../native/system/console/console.h), as the USB library does, also needs these:
 
 - The declarations in `native/<library>/console` name all parameters. With 32 bits a call does without: there all arguments are dwords on the stack.
-- The test says for which records the library asks for memory: only it can know that. If the library says with each request whom it is for, as the voice
-  engine does with its tags, the made-up kernel says with `memory.is_filled` what will be in the block
-  ([voice_console.py](../native/voice/tests/voice_console.py)). Else `records_for` in the `Console` of the test tells it
-  ([runs.py](../native/system/tests/runs.py)).
+- `records_for` in the `Console` of its test says for which records the library asks the kernel for memory: only it can know that
+  ([usb_console.py](../native/xpp/tests/usb_console.py)).
 - Variables of the game that hold addresses are defined in the console of the library, so that the compiler can say what they are
   ([others.cpp](../native/initializers/console/others.cpp)).
+- A library that cuts its memory into pieces itself tells the test about each: with 64 bits the linker puts a function of the console in front of the one that
+  cuts ([usb_functions.cpp](../native/xpp/console/usb_functions.cpp)), and `memory.holds_parts` hears what lies there.
 - If the library says with each request for memory whom it is for, as the voice engine does with its tags, the made-up kernel tells the test with
   `memory.holds_records` what will be in the block ([voice_console.py](../native/voice/tests/voice_console.py)).
 
@@ -185,21 +190,23 @@ python native/run_tests.py pc_runs --on x86-64-clang --option=-fsanitize=address
 The second line watches the memory here, too. Its last two options leave out the variables of the program:
 `signature_file_write_section` clears the variable behind its own as well, as the original does.
 
-**5. Faults of this kind.** `FAULTS` in the test of a library takes a processor as its last word, and all that have `x86-64` there are of this kind: those of
-the [network](../native/xnet/tests/test_xnet.py), of the [unpacker of downloads](../native/xonline/tests/test_xonline.py), of the
-[voice engine](../native/voice/tests/test_voice.py), of the [base library and the heaps](../native/pc/tests/test_pc_runs.py), and of the
-[constants](../native/initializers/tests/test_initializers.py). Each has to be found by a run. Plant one at each kind of place that your library has: what is
-not found shows what the runs leave out. Three more have `x86-64-windows` there, such as an address that is kept in a `long`. On Linux the `long` of the
-system has room for it, on Windows not: so such a fault can only stand in a file for Windows.
+**5. Faults of this kind.** `FAULTS` in the test of a library takes a processor as its last word, and all that have `x86-64` there are of this kind: those
+of the [network](../native/xnet/tests/test_xnet.py), of the [unpacker of downloads](../native/xonline/tests/test_xonline.py), of the [USB
+library](../native/xpp/tests/test_xpp.py), of the [voice engine](../native/voice/tests/test_voice.py), of the [base library and the
+heaps](../native/pc/tests/test_pc_runs.py), and of the [constants](../native/initializers/tests/test_initializers.py). Each has to be found by a run. Plant
+one at each kind of place that your library has: what is not found shows what the runs leave out. Three more have `x86-64-windows` there, such as an address
+that is kept in a `long`. On Linux the `long` of the system has room for it, on Windows not: so such a fault can only stand in a file for Windows.
 
 ```
-python native/run_tests.py --faults xnet xonline voice pc_runs initializers
+python native/run_tests.py --faults xnet xonline xpp voice pc_runs initializers
 ```
 
 ## What only a run shows
 
 - **A number for a size** that no record leads to. The compiler cannot know that `0x14` is the front of a packet, nor that a 4 is the length of an address.
 - **A test that counts bytes of a record.** The program for the network added up a whole `s_channel`, with the pointers in it. It leaves these out now.
+- **A right result by an unexpected way.** When a new USB device has told who it is, the library closes its endpoint, and reads for this a number that a request
+  before has left in the same bytes. With 64 bits that was half an address, until the forms of `s_request` had their pointers in the same places.
 - **A distance in place of an address.** A test that only looks at how far two addresses lie apart finds no fault in either.
 - **An address that is right by chance.** While the data of the program lay beside the memory of the library, a short address served for both. And half an
   address is a whole one if the other half was there before: a run has to clear the room for an answer. A console must not help either. Ours stops when it is

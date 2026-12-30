@@ -1,5 +1,4 @@
-// The variables that the engine in src/xvoice only declares, for whoever uses it outside of the console. What it knows of the headsets comes from the input
-// library: XDEVICE_TYPE_VOICE_MICROPHONE_TABLE and XDEVICE_TYPE_VOICE_HEADPHONE_TABLE are of that, and only their addresses count here.
+// The variables that the engine in src/xvoice only declares, for whoever uses it outside of the console.
 #include "xhv_lib.h"
 using namespace XHVNamespace;
 

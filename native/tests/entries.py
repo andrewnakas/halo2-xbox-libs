@@ -1,13 +1,14 @@
-"""The steps of a run, as a list of entries, and the words for them. The tests of the libraries that ask the kernel write such a list for each side,
-compare the two, and print one with `native/run_tests.py --show`. An entry is a tuple that begins with its kind:
+"""The steps of a run, as a list of entries, and the words for them. The tests of the libraries that ask the kernel or drive a chip write such a list for each
+side, compare the two, and print one with `native/run_tests.py --show`. An entry is a tuple that begins with its kind:
 
     ('call', name, arguments)          what the program calls
     ('result', value)                  what the function has returned
     ('kernel', name, arguments)        the library has called this function of the kernel, of another library or of the game
+    ('register', place, value, size)   it has written so many bytes into a register of a chip
     ('memory', address, bytes)         memory that has changed: the variables of the library, what it was given, what belongs to the program
     ('thread', number)                 another thread goes on
     ('time', milliseconds)             so much time has passed since the start
-    ('note', text)                     what the kernel has done
+    ('note', text)                     what the kernel, a chip or a device has done
 
 What the consoles on a cable send has a list of its own, because there the time counts: native/xnet/tests/world.py."""
 import bisect
@@ -56,6 +57,8 @@ def words_of(entry, places=None):
         return f'thread {rest[0]} goes on'
     if kind == 'kernel':
         return ('    asks for ' if rest[1] or rest[0].isidentifier() else '    calls ') + call_of(*rest)
+    if kind == 'register':
+        return f'    register {rest[0]:08x} = {rest[1]:#x}'
     if kind == 'result':
         return f'    returns {value_of(rest[0])}'
     if kind == 'memory':

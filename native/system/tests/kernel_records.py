@@ -10,7 +10,14 @@ THREAD_STACK, THREAD_VARIABLES, THREAD_PRIORITY = 0x1c, 0x28, 0x70      # KTHREA
 THREAD_RESULT, THREAD_NUMBER = 0x120, 0x12c            # ETHREAD: ExitStatus, UniqueThread
 
 DPC_KIND, DPC_WAITS, DPC_ROUTINE = 0x13, 2, 0xc        # KDPC: the number in Type; Inserted; DeferredRoutine, and behind it DeferredContext
+INTERRUPT_CONNECTED = 0x10                             # KINTERRUPT: Connected
 LOCK_COUNT, LOCK_OWNER = 0x10, 0x18                    # RTL_CRITICAL_SECTION: LockCount, and behind it RecursionCount; OwningThread
+
+# DEVICE_OBJECT: DriverObject, CurrentIrp, Flags, DeviceExtension, DeviceType, StackSize, DeviceQueue.Busy; and its length
+DEVICE_DRIVER, DEVICE_REQUEST, DEVICE_FLAGS, DEVICE_EXTENSION, DEVICE_TYPE, DEVICE_STACK, DEVICE_BUSY, DEVICE_SIZE = 8, 0x10, 0x14, 0x18, 0x1c, 0x1e, 0x2b, 0x48
+DRIVER_START, DRIVER_FUNCTIONS = 0, 0xc                # DRIVER_OBJECT: DriverStartIo; MajorFunction, one address for each kind of request
+# IRP: IoStatus, StackCount, UserEvent, UserBuffer, Tail.Overlay.CurrentStackLocation; its length, and that of an IO_STACK_LOCATION
+IRP_STATUS, IRP_STACK_COUNT, IRP_EVENT, IRP_BUFFER, IRP_STACK, IRP_SIZE, STACK_LOCATION_SIZE = 0x10, 0x18, 0x20, 0x30, 0x5c, 0x68, 0x24
 
 SECTION_ADDRESS, SECTION_NAME, SECTION_USERS, SECTION_SIZE = 4, 0x14, 0x18, 0x38      # XBE_SECTION_HEADER; users: how often it was loaded; and its length
 

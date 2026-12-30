@@ -47,7 +47,7 @@ A port to Windows meets these differences between the systems, too:
 | What differs | What was done |
 | --- | --- |
 | Another system says that somebody touches the registers of a chip, and gives memory at a certain address | a file for each system: `registers_on_windows.cpp` in [native/console](../native/console), `system_on_windows.cpp` in [native/system/console](../native/system/console) |
-| Windows gives out addresses only in blocks of 64 KB, and shows a file only from the beginning of one | `take_pages` in `registers_on_windows.cpp` takes single pages of a block. What the test shares with such a page goes to the file and back with each message |
+| Windows gives out addresses only in blocks of 64 KB, and shows a file only from the beginning of one. The chip for USB has two things in one block | `take_pages` in `registers_on_windows.cpp` takes single pages of a block. What the test shares with such a page goes to the file and back with each message |
 | The headers of Windows have the names of the console's kernel and of its Win32, some with other types | only files that are for Windows alone read them, through [windows_functions.h](../native/include/windows_functions.h) |
 | The standard input and output are texts: a byte is added at each end of a line | [program_on_windows.c](../native/tests/program_on_windows.c) turns that off for the programs of the tests |
 | Numbers of 64 bits lie at multiples of 8, as with the old compiler | nothing: `-malign-double` changes nothing here |

@@ -91,6 +91,9 @@ class Memory:
     def holds_address(self, address):
         """A block of the game is there for an address, which the library will write."""
 
+    def holds(self, address, record):
+        """A block has a record with this name at its front. In memory that a chip reads the game has to say so, and to leave room for a longer one."""
+
     def holds_parts(self, address, parts):
         """The library has cut a piece of memory for itself, in which these things lie one behind the other: (name of a record, how many), or (None, so many
         bytes) for others. Where each lies is counted in the program, so its number is another one than on the console, where the pieces are shorter."""
@@ -101,6 +104,10 @@ class Memory:
     def record_words(self, address, record, count):
         """The first numbers of 32 bits of a record, as the console has it, of which nobody has said before that it lies there."""
         return self.words(address, count)
+
+    def size_of(self, record, size):
+        """The size of a record on the console, for that in the program."""
+        return size
 
     def address(self, number):
         """The address in the program for one of the console."""

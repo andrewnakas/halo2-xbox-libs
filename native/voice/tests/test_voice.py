@@ -1,13 +1,15 @@
-"""The voice engine with made-up headsets: players hear themselves, two consoles talk with each other, and voice mails are recorded and played."""
+"""The voice engine with headsets on the made-up USB chip: players hear themselves, two consoles talk with each other, and voice mails are recorded and
+played."""
 import math
 import os
 import struct
 import sys
 
 import build
-from headsets import Headset
 from runs import Game, runs_into
-from voice_console import FIRST_OF_TITLE, TITLE_METHODS, VoiceConsole, VoiceRuns
+from usb_console import HEADPHONE, MEMORY_UNIT, MICROPHONE, PAD, port_of, start
+from usb_devices import Gamepad, Headset, gamepad_with_sockets
+from voice_console import CHAT_ENCODER, FIRST_OF_TITLE, SPURT_TIME, TITLE_METHODS, VoiceConsole, VoiceRuns
 
 sys.path.append(os.path.join(build.HERE, 'xnet', 'tests'))
 from consoles import Run  # noqa: E402
@@ -22,19 +24,23 @@ TALK = 0.4                                             # seconds of talk, then a
 PUT_IN, PULLED_OUT = ('headset', 0, 0), ('headset', 0, 1)      # what the title is told of the headset at port 0
 
 
-run = runs_into(RUNS)
+run = runs_into(RUNS)                                  # its setup: see UsbChip and SystemKernel
 
 
 def voice_of(pitch, starts=0):
     """What a player says: a tone with overtones like a vowel, on and off; `starts`: 1 to begin with the pause. A function of the sample's number.
-    All samples are even and none is near the largest one: so no four bytes of them look like the address of a function or of a stack, in whose place Sameness
-    in console_memory.py would put something else."""
+    Each sample is 2 more than a multiple of 4, and none is near the largest one: so no four bytes of them look like an address, see plain_bytes in runs.py."""
     def sample(number):
         second = number / 16000
         if int(second / TALK) % 2 != starts:
             return 0
-        return int(sum(6000 / n * math.sin(2 * math.pi * pitch * n * second) for n in (1, 2, 3, 5))) & ~1
+        return int(sum(6000 / n * math.sin(2 * math.pi * pitch * n * second) for n in (1, 2, 3, 5))) & ~3 | 2
     return sample
+
+
+def without_a_pause(number):
+    """A voice that goes on and on: a function of the sample's number, as voice_of gives one."""
+    return int(6000 * math.sin(2 * math.pi * 200 * number / 16000)) & ~3 | 2
 
 
 def loudness(data):
@@ -50,7 +56,9 @@ class Player:
         self.g, self.packets, self.told = g, [], []
         self.ears = [Headset(voice) for voice in voices]
         for port, ear in enumerate(self.ears):
-            g.kernel.plug(port, ear)
+            g.hardware.plug(port_of(port), gamepad_with_sockets(Gamepad(), ear))
+        start(g, **{PAD: 4, MEMORY_UNIT: 8, MICROPHONE: 4, HEADPHONE: 4})
+        g.wait(1200)
         # the effects of the headphones, as a title finds them in the image that it has loaded into the sound processor
         maps = []
         for port in range(4):
@@ -163,11 +171,12 @@ class Cable:
 
 class NetworkCable:
     """The same with the network library: two consoles more, at the made-up cable of native/xnet, open a secure channel, and each packet goes through it as a
-    datagram of its own. That library is always the build with clang: it belongs to the world here, and native/xnet/tests compares it with the original."""
+    datagram of its own. That library is the same for all builds of this one: it belongs to the world here, and native/xnet/tests compares it with the
+    original."""
 
     def __init__(self, fates=('.', '.')):
         """fates: what happens to the packets of each console, see world.py: S comes late, D comes twice, L is lost."""
-        program = os.path.join(build.OUT, 'x86-32-clang', 'xnet')
+        program = build.build_to_compare_with('xnet')
         self.net = Run('voices', lambda name: NativeConsole(program))
         self.net.two()
         self.net.world.run(2)                          # until the channel is open
@@ -277,14 +286,59 @@ def three_players(g):
 @run
 def headset_pulled_out(g):
     """A headset goes while its player talks, and comes back."""
+    pads = {}
+
     def at(frame, consoles):
         if frame == 20:
-            g.kernel.plug(0, None)
+            pads[0] = g.hardware.devices[port_of(0)]
+            g.hardware.plug(port_of(0), None)
         if frame == 40:
             g.expect(f'the title is told {consoles[0].told}', consoles[0].told == [PUT_IN, PULLED_OUT])
-            g.kernel.plug(0, consoles[0].ears[0])
+            pads[0].reset()
+            g.hardware.plug(port_of(0), pads[0])
     first, _ = talk(g, Cable(), 3.2, at=at)
     g.expect(f'the title is told {first.told}', first.told == [PUT_IN, PULLED_OUT, PUT_IN])
+
+
+def packet(spurt, number, level):
+    """A packet as another console sends it: the number of the spurt in 4 bits and that of the frame in 12, both of which start over from 0, and what the
+    made-up codec makes a voice of."""
+    return struct.pack('<H', spurt & 0xf | (number & 0xfff) << 4) + bytes([level]) * 8
+
+
+@run
+def numbers_start_over(g):
+    """Two players elsewhere, whose packets the run makes itself, have spoken for so long that the numbers of their packets and of their spurts start over from
+    0. Then the first of the two leaves, and the other one is still heard."""
+    player = Player(g, lambda number: 0)
+    player.enter(CHAT)
+    others = [player.know(200 + i) for i in range(2)]
+    for frame in range(100):
+        player.frame()
+        for i, xuid in enumerate(others):
+            data = packet(15 + (frame >= 30), 4090 + frame, 40)
+            g.expect(f'the packet {frame} of player {i} is not taken', player.call('SubmitIncomingVoicePacket', *xuid, data, len(data)) == 0)
+        if frame == 60:
+            g.expect('the first one cannot leave', player.call('UnregisterRemoteTalker', *others.pop(0)) == 0)
+    heard = player.heard()[-20:]                       # two seconds: in the third 100 milliseconds the first packets are due
+    both, one = heard[5:10], heard[-5:]
+    g.expect(f'the headphone plays {heard}', min(both) > 0 and min(one) > 0 and max(one) < min(both))
+    player.end()
+
+
+@run
+def long_speech(g):
+    """Who speaks without a pause begins a new spurt after 30 seconds. The run does not wait that long: it writes into the encoder that nearly all of this time
+    is over."""
+    player = Player(g, without_a_pause)
+    player.enter(CHAT)
+    for frame in range(60):
+        if frame == 10:
+            g.memory.write32(g.kernel.blocks_of_engine[CHAT_ENCODER][0] + SPURT_TIME, 29500)
+        player.frame()
+    spurts = [data[0] & 0xf for _, data in player.packets]
+    g.expect(f'the spurts of the packets are {spurts}', len(spurts) > 40 and spurts == sorted(spurts) and set(spurts) == {0, 1})
+    player.end()
 
 
 @run
@@ -341,4 +395,14 @@ FAULTS = [
     ('microphone_input.cpp', 'mail_output_index = (mail_output_index + 1) & (k_mail_ring_size - 1);',
      'mail_output_index = (mail_output_index + 2) & (k_mail_ring_size - 1);',
      'every second piece of a mail is missing'),
+    ('packet_queue.cpp', 'if (low > index || index >= expected)', 'if (index >= expected)',
+     'when the numbers of the packets start over, those that come early are thrown away'),
+    ('voice_codecs.cpp', ' || input.spurt_time > k_max_spurt_time)', ')', 'who speaks for longer than 30 seconds has one spurt all the time'),
+    ('chat_mode.cpp', '\t\t\tremotes[index] = remotes[index + 1];\n', '\t\t\t;\n',
+     'when the first of two players elsewhere leaves, the other one is gone, too'),
+    # with 64 bits
+    ('voice_engine.cpp', '*buffer = map->scratch;', '*buffer = (void *)(size_t)map->scratch.number;',
+     'the engine takes the number for the ring of a headphone for its address', 'x86-64'),
+    ('codec_stack.cpp', 'void *stack = exchange(&g_codec_stack, 0);', 'void *stack = (void *)(size_t)exchange((LONG *)&g_codec_stack, 0);',
+     'the kernel gets half of an address for the stack of the codecs that it is to take back', 'x86-64'),
 ]

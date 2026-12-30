@@ -1,5 +1,5 @@
 """A made-up sound library, as far as the voice engine needs it: streams that play packets, mix bins, and the effects of the sound processor that write what
-is in the mix bin of a headphone into a ring in memory. It plays at the same pace as the headsets; on the console each of the two has a clock of its own."""
+is in the mix bin of a headphone into a ring in memory. It plays a millisecond with each frame of the USB chip, whose clock is another one on the console."""
 import struct
 
 from system_kernel import DISPATCH_LEVEL
@@ -82,6 +82,7 @@ class SoundLibrary:
                 for mixbin, volume in (self.console.side_words(entries + 8 * i, 2) for i in range(count))}
 
     def IDirectSoundStream_SetHeadroom(self, stream, headroom):
+        """By how much a stream is made quieter, so that others have room beside it. It counts for nothing here."""
         return 0
 
     def IDirectSoundStream_SetMixBins(self, stream, mixbins):

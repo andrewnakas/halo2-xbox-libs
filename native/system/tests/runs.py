@@ -1,7 +1,8 @@
-"""Runs of the libraries that need a kernel and threads: a made-up game calls the library, and everything that comes of it is compared with the original.
+"""Runs of the libraries that need a kernel, chips and threads: a made-up game calls the library, and everything that comes of it is compared with the
+original.
 
-A run is a function that gets a Game. It calls functions of the library as a game does, lets the time pass, and says what the library has to answer; so it
-is a test even without the original. What happens is written down in a list of entries, see native/tests/entries.py.
+A run is a function that gets a Game. It calls functions of the library as a game does, lets the time pass, plugs devices in, and says what the library has
+to answer; so it is a test even without the original. What happens is written down in a list of entries, see native/tests/entries.py.
 
 At the end of a test stands TESTS = Runs(name of the library, its runs, its Console), which native/run_tests.py runs, and FAULTS for its --faults."""
 import importlib
@@ -20,7 +21,7 @@ from entries import Places, first_difference, words_of  # noqa: E402  (native/te
 from system_kernel import BYTE, IN_CX_AND_DX, MILLISECOND, PAGE, START, TEXT, SystemKernel, Trouble  # noqa: E402
 
 MOST_VALUES = 14                                       # k_most_values of console.h: a function with more arguments does without the last ones
-MOST_EVENTS = 50_000                                   # a run with more would never end: the longest one has 5,300
+MOST_EVENTS = 300_000                                  # a run with more would never end: the longest one has 48,000
 PIECE, AT_ONCE = 256, 0x4000                            # bytes: memory is compared piece by piece, and first so many bytes at once
 
 
@@ -31,6 +32,12 @@ class Failed(Exception):
 def dword(value):
     """A number as the 32 bits that the library gets, a float by its bits."""
     return struct.unpack('<I', struct.pack('<f', value))[0] if isinstance(value, float) else int(value) & 0xffffffff
+
+
+def plain_bytes(random, size):
+    """Random bytes from 2 to 7f. So no four of them look like the address of a function or of a stack, in whose place Sameness would put something else: the
+    code of a program lies at a5d00000 or at 10a5000 (CODE in native/build.py), and each stack has a byte above 7f in its address."""
+    return bytes(2 + byte % 0x7e for byte in random.randbytes(size))
 
 
 class Hardware:
@@ -55,9 +62,13 @@ class Hardware:
     def frame(self):
         """A millisecond passes."""
 
+    def interrupts(self):
+        """Whether a chip asks for an interrupt."""
+        return False
+
 
 class Console:
-    """The kernel, the hardware and the threads for one side, and the list of what happens. A library has a class of its own for what it calls besides."""
+    """The kernel, the chips and the threads for one side, and the list of what happens. A library has a class of its own for what it calls besides."""
     kernel, hardware = SystemKernel, Hardware
     others = {}                                        # functions of the executable that the test answers for: name -> address
     callbacks = {}                                     # number of a function of the game -> how many arguments it gets
@@ -145,7 +156,7 @@ class Console:
         return tuple(self.side.sameness.value(value & 0xffffffff) for value in values)
 
     def invoke(self, target, *arguments):
-        """The kernel has a function of the library called at once, on the thread that stopped last. Returns its result."""
+        """The kernel or a chip has a function of the library called at once, on the thread that stopped last. Returns its result."""
         self.side.begin(self.side.thread, target, arguments)
         while True:
             kind, who, *what = self.event()
@@ -329,6 +340,14 @@ class Game:
         self.console.pass_time(milliseconds)
         self.console.note_changes()
         self.log.append(('time', (self.kernel.now - START) // MILLISECOND))
+
+    def disk(self, name, *arguments):
+        """The kernel's file system does something with a disk: a function of the kernel that asks its driver. Returns the status."""
+        self.log.append(('call', f'the kernel: {name}', self.console.same(arguments)))
+        result = self.console.rest(getattr(self.kernel, name)(*arguments))
+        self.log.append(('result', result))
+        self.console.note_changes()
+        return result
 
     def function(self, number, function):
         """Gives the library a function of the game to call. Returns its address."""

@@ -7,7 +7,7 @@
                                                and others
   python native/run_tests.py --on x86-32-gcc   only one build, here or x86-32-clang, x86-64-clang, arm32-clang, arm64-clang, x86-32-windows or
                                                x86-64-windows; several are possible. Only in this way run x86-64-gcc and x86-64-windows-gcc, and with
-                                               arm32-clang initializers
+                                               arm32-clang initializers, xpp and voice
   python native/run_tests.py --option=-O3      with one more option for the compilers; several are possible. With -fsanitize=.. the last lines say what that
                                                check has found
   python native/run_tests.py --show lease      one run in words: of the network with what goes over the cable, of a library that asks the kernel with what

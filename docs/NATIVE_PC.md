@@ -118,7 +118,8 @@ Which functions there are, and what each may be relied on for, says [NATIVE_SYST
 | `XMemAlloc`, `XMemFree` | `title_memory.h` |
 | the network | `xnet.h`, `network_functions.h`, `start_parameters.h`. They do not go together with `xapi_lib.h`: a file for each |
 
-Two things in the library give way if you have your own: the variable `g_own_title`; and `main`, for a program that begins in its own way. It calls `kernel_start_here` and then `program_starts`, as [main.cpp](../native/pc/main.cpp) does.
+Two things in the library give way if you have your own: the variable `g_own_title`; and `main`, for a program that begins in its own way. It calls
+`kernel_start_here` and then `program_starts`, as [main.cpp](../native/pc/main.cpp) does.
 
 ## With 64 bits, and for an ARM
 
@@ -182,7 +183,7 @@ things are different in the program:
 | Missing | Where it goes in |
 | --- | --- |
 | **Sound, a picture** | The sources of both libraries are here, `src/dsound` and `src/d3d8`, but the values of their tables are only in the executable: [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#what-runs-and-what-does-not). They write to chips at fixed addresses. A chip of your own would stand in [devices.cpp](../native/pc/devices.cpp): `devices_work` lets it go on, `devices_interrupt` says when it wants something, and `devices_next_time` when it has to be looked after. |
-| **A gamepad** | The USB library (`src/xpp`) needs tables, too. The shortest way leaves it out: write the seven functions that a game calls, `XInitDevices`, `XGetDeviceChanges`, `XInputOpen`, `XInputClose`, `XInputGetState`, `XInputSetState` and `XInputGetCapabilities`, with what your system has for gamepads. |
+| **A gamepad** | The shortest way leaves out the USB library: write the seven functions that [a game calls](NATIVE_SYSTEM.md#gamepads) with what your system has for gamepads. Who keeps the library puts a USB chip into `devices.cpp`. |
 | **Saved games, the drive for temporary files, the start of another program** | These parts of `src/xapilib` need names of files and drives that only the executable has. The functions for files do the same work with names of your own. |
 | **Another PC on the cable** | `system_cable_open`, `system_cable_send` and `system_cable_take` in [system.h](../native/pc/system.h) carry whole Ethernet packets. They lead to 127.0.0.1 on purpose: the keys in `settings.cpp` stand in public, so what goes over this cable is no secret. |
 | **The other libraries** | `needs` of `pc` in the table of [build.py](../native/build.py) names the libraries that go in. Those that only calculate, such as `zlib`, can be linked besides, from the archive that `python native/build.py zlib` makes. Of the online library only the unpacker of downloads is here. |
@@ -216,8 +217,8 @@ The first and the third need what the example needs. The others play the runs of
 A processor for which your PC has no compiler or no emulator is NOT RUN, with the reason.
 
 **The example** ([test_pc.py](../native/pc/tests/test_pc.py)) runs alone, as two consoles, and as two of which one is the build for an x86 with 32 bits. All
-builds take part. The test looks at the times that it has waited, at the file, and at the sockets, whose ends are both at 127.0.0.1. At its end the program has nothing more than at its start. And the program of this page is taken from here, built, and does what
-the page says.
+builds take part. The test looks at the times that it has waited, at the file, and at the sockets, whose ends are both at 127.0.0.1. At its end the program
+has nothing more than at its start. And the program of this page is taken from here, built, and does what the page says.
 
 **The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)): the made-up console has 48 runs of the base library, the heap `other` and
 `xonlines`, which were compared with the original call by call. 45 of them are played on both kernels. After each call of the game the result has to be
@@ -242,8 +243,8 @@ emptied, how large a partition is, second handles and closed ones, which thread 
 date, a PC that has much else to do, more memory than there is, blocks that become shorter, the end, the page for the next program, and the log.
 
 **Each processor** ([test_pc_runs.py](../native/pc/tests/test_pc_runs.py)): the runs above share the memory of the game with the test, at addresses of 32
-bits, so they stay with the x86 that has these, on Linux and on Windows. A [program](../native/pc/tests/runs/runs.h) with 10 runs goes further: files, folders, signatures, the
-signature files of content, threads, locks, pages, 5,700 random steps with the two heaps, and the network. It says in words what comes of each step. These
-6,100 lines, and all files that are left, have to be those of the build for an x86 with 32 bits. Among them are each packet that the network library sends,
-with the same key for its random numbers. One file is left out: in it the network library keeps a seed for its random numbers, made of whatever its memory
-holds at the first start.
+bits, so they stay with the x86 that has these, on Linux and on Windows. A [program](../native/pc/tests/runs/runs.h) with 10 runs goes further: files,
+folders, signatures, the signature files of content, threads, locks, pages, 5,700 random steps with the two heaps, and the network. It says in words what
+comes of each step. These 6,100 lines, and all files that are left, have to be those of the build for an x86 with 32 bits. Among them are each packet that
+the network library sends, with the same key for its random numbers. One file is left out: in it the network library keeps a seed for its random numbers,
+made of whatever its memory holds at the first start.

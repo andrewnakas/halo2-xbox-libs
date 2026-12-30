@@ -160,12 +160,19 @@ LIBRARIES = {
     'initializers': Library(['header_constants.cpp', 'field_of_view.cpp', 'game_constants.cpp', 'behavior_masks.cpp', 'game_tables.cpp'], options=EIGHTS,
                             header='sections.h', whole_addresses=True, fixed_places=True, on_system=True, whole=True,
                             not_on={'x86-32-windows': 'it calls htons as a function of C, and that of Windows has another form'}),
+    # USB with gamepads, memory units and headsets. native/xpp/variables.cpp has its drivers, and native/xpp/lists.ld puts the list of them together
+    'xpp': Library(['*.cpp'], options=EIGHTS, header='sections.h', whole_addresses=True, fixed_places=True, on_system=True, whole=True,
+                   asked=['usb_allocate_at_start']),       # see usb_functions.cpp
     # the voice engine around the codecs, which carries voices between headsets and the network
     'voice': Library([name + '.cpp' for name in ('voice_engine', 'voice_modes', 'voice_codecs', 'voice_memory', 'chat_mode', 'mail_mode', 'local_talker',
                                                  'remote_talker', 'microphone_input', 'packet_queue', 'queue_start', 'codec_stack')],
-                     folder='xvoice', options=EIGHTS, whole_addresses=True, fixed_places=True, on_system=True, whole=True,
-                     not_on={'x86-32-windows': 'there a method gets its object in a register, and the console of the tests does not know that',
-                             'arm32': 'there a time takes two places of its own in a call, and the console of the tests does not know that'}),
+                     folder='xvoice', options=EIGHTS, header='sections.h', needs=['xpp'], whole_addresses=True, fixed_places=True, on_system=True, whole=True,
+                     not_on={'x86-32-windows': 'there a method gets its object in a register, and the made-up headset looks for it on the stack'},
+                     asked=['chat_encoder_open', 'chat_encoder_close', 'chat_decoder_open', 'chat_decoder_close', 'chat_codec_encode_16khz',
+                            'chat_codec_decode', 'chat_codec_make_voice_effect', 'speech_encoder_create', 'speech_encoder_init_format',
+                            'speech_encoder_set_up', 'speech_encoder_encode', 'speech_encoder_flush', 'speech_encoder_delete', 'speech_decoder_create',
+                            'speech_decoder_init', 'speech_decoder_begin_flush', 'speech_decoder_decode', 'speech_decoder_get_samples',
+                            'speech_decoder_delete']),
     # the console's kernel on the PC's own system, with the end of a cable: docs/NATIVE_PC.md. Its program is native/pc/example
     'pc': Library(options=[*EIGHTS, '-D_FILE_OFFSET_BITS=64'], header='method_pointers.h', needs=['xapilib', 'xnet'], whole_addresses=True,
                   method_pointers=True, console=['pc/example/*.cpp'], own_alone=True,

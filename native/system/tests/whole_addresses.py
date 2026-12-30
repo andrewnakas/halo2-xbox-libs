@@ -184,6 +184,9 @@ class WholeAddresses(Memory):
     def holds_address(self, address):
         self.becomes(address, AN_ADDRESS)
 
+    def holds(self, address, record):
+        self.becomes(address, self.by_name[record], is_front=True)
+
     def holds_parts(self, address, parts):
         at = self.address(address) - FAR_MEMORY        # not `address`, which can stand for the end of the piece before
         for record, count in parts:
@@ -202,6 +205,17 @@ class WholeAddresses(Memory):
         if not self.piece_with(address) and kind[1] != kind[2]:
             return struct.unpack_from(f'<{count}I', self.contents(Piece(address, kind[1], self.at(address, kind[2]), self.address(address), kind, 1)))
         return self.words(address, count)
+
+    def lengthen(self, record, size):
+        """Makes a kind of record longer: its last member stands for so many bytes more than it has in its declaration."""
+        at = next(i for i, kind in enumerate(self.types) if kind[0] == record)
+        name, _, _, fields = self.types[at]
+        first, there, length, _ = fields[-1]
+        self.types[at] = self.by_name[record] = name, first + length + size, there + length + size, [*fields[:-1], (first, there, length + size, None)]
+
+    def size_of(self, record, size):
+        _, here, there, _ = self.by_name[record]
+        return here if size == there else size
 
     def begins_with(self, name, first):
         """Whether a record is one of another kind with more members behind it. Such a one is given as `first` now and then."""

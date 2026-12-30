@@ -14,6 +14,7 @@ byte g_kernel_data[k_processor_size];
 #define VARIABLE(name, address) __asm__(".globl " #name "\n" #name " = g_kernel_data + " #address " - 0x3fde0000\n");
 #endif
 VARIABLE(XboxHardwareInfo, 0x3fde0400)
+VARIABLE(ExEventObjectType, 0x3fde0410)
 VARIABLE(PsThreadObjectType, 0x3fde0420)
 VARIABLE(KeTickCount, 0x3fde0430)
 VARIABLE(XboxHDKey, 0x3fde0460)
@@ -43,6 +44,13 @@ VARIABLE(g_executable, 0x10000)
 extern "C"
 {
 	// memory
+	ASK(ExAllocatePoolWithTag)
+	ASK(ExFreePool)
+	ASK(MmAllocateContiguousMemory)
+	ASK(MmGetPhysicalAddress)
+	ASK(MmLockUnlockBufferPages)
+	ASK(MmLockUnlockPhysicalPage)
+	ASK(MmQueryAddressProtect)
 	ASK(MmSetAddressProtect)
 	ASK(MmAllocateContiguousMemoryEx)
 	ASK(MmFreeContiguousMemory)
@@ -54,10 +62,15 @@ extern "C"
 	ASK(NtQueryVirtualMemory)
 	ASK(RtlCompareMemoryUlong)
 
-	// interrupt levels and deferred procedures
+	// interrupts, their levels, and deferred procedures
+	ASK(HalGetInterruptVector)
+	ASK(KeInitializeInterrupt)
+	ASK(KeConnectInterrupt)
 	ASK(KeRaiseIrqlToDpcLevel)
+	ASK(KfRaiseIrql)
 	ASK(KfLowerIrql)
 	ASK(KeInitializeDpc)
+	ASK(KeInsertQueueDpc)
 
 	// time, events and waiting
 	ASK(KeInitializeTimerEx)
@@ -65,7 +78,10 @@ extern "C"
 	size_t KeSetTimer(size_t timer, qword time, size_t call) { return ask("KeSetTimer", timer, time, call); }
 	ASK(KeCancelTimer)
 	ASK(KeQuerySystemTime)
+	ASK(KeStallExecutionProcessor)
 	ASK(KeDelayExecutionThread)
+	ASK(KeSetEvent)
+	ASK(KeWaitForSingleObject)
 	ASK(RtlEnterCriticalSection)
 	ASK(RtlLeaveCriticalSection)
 	ASK(RtlInitializeCriticalSection)
@@ -108,8 +124,18 @@ extern "C"
 	ASK(NtQueryVolumeInformationFile)
 
 	// disks
+	ASK(IoCreateDevice)
+	ASK(IoStartPacket)
+	ASK(IoStartNextPacket)
+	ASK(IofCompleteRequest)
+	ASK(IoMarkIrpMustComplete)
+	ASK(IoInvalidDeviceRequest)
+	ASK(IoSynchronousDeviceIoControlRequest)
+	ASK(IoSynchronousFsdRequest)
 
 	// the console itself
+	ASK(HalRegisterShutdownNotification)
+	ASK(HalIsResetOrShutdownPending)
 	ASK(HalInitiateShutdown)
 	ASK_AT(ExQueryNonVolatileSetting, 2d6f9c)
 	ASK(XeLoadSection)

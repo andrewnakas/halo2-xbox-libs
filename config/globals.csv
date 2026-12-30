@@ -176,7 +176,11 @@ address,name,what it holds
 4086d4,g_drivers_begin,the drivers of all classes; collected by the linker from the object files; an entry may be 0
 4086ec,g_drivers_end,the end of g_drivers_begin
 4086f0,g_more_hubs,set = room for 14 external hubs instead of 6; and a hub may sit behind a hub
+4086f8,XDEVICE_TYPE_GAMEPAD_TABLE,the device type of the gamepads
+40872c,g_gamepad_polling,how a gamepad is asked for reports
+408730,g_gamepad_input_type,what the library knows of gamepads
 4087a8,XDEVICE_TYPE_MEMORY_UNIT_TABLE,the device type of the memory units
+4087b8,g_memory_unit_usb_driver,the driver of the memory units for USB
 4087d0,g_memory_unit_need,what the memory units need of USB
 4087e0,g_memory_unit_driver,the kernel's driver object of the memory units
 408824,g_input_driver,the driver of the input devices of the class that the console has for its own
@@ -184,6 +188,7 @@ address,name,what it holds
 408854,g_input_need,what the input devices need of USB
 408860,g_input_started,set once input_start has run
 408864,g_start_page_left,bytes that are left of the first page of memory for usb_allocate_at_start
+40886c,g_hub_driver,the driver of the external hubs
 408884,g_headphones_left,how many headphones may still be opened
 408888,g_microphones_left,how many microphones may still be opened
 40888c,g_free_voice_streams,the first free voice stream
@@ -191,6 +196,8 @@ address,name,what it holds
 4088b0,XDEVICE_TYPE_VOICE_MICROPHONE_TABLE,the device type of the ordinary microphones
 4088bc,XDEVICE_TYPE_VOICE_HEADPHONE_TABLE,the device type of the headphones
 4088c8,g_wide_microphone_type,the device type of the microphones with other rates
+4088e0,g_headset_driver_2,a driver of headsets
+4088f8,g_headset_driver,a driver of headsets
 408910,g_communicator_need,what a direction of a headset needs of USB
 40891c,g_communicators_started,set once headset_start has run
 408920,g_mount_lock,held while a memory unit is mounted or unmounted

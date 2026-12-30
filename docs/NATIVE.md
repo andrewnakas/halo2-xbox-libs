@@ -11,9 +11,9 @@ you can do with them today:
   the game.
 - **See that it is right.** With the executable the tests run each library beside the original, and compare all that comes out.
 
-There is no picture, no sound device and no real headset: what a library needs of these is made up. No library has talked to a real console. The other
-libraries of the game, and the missing parts of some of these, need tables that `src/` only declares; [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#what-runs-and-what-does-not)
-says which.
+There is no picture, no sound device and no real gamepad or headset: what a library needs of these is made up. No library has talked to a real console. The
+other libraries of the game, and the missing parts of some of these, need tables that `src/` only declares;
+[NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#what-runs-and-what-does-not) says which.
 
 | Page | For whom |
 | --- | --- |
@@ -34,7 +34,8 @@ Who looks for a certain file finds the way to it [further down](#what-is-where-i
 | [xnet](NATIVE_NETWORK.md) | the network, from the chip up to the sockets: two consoles talk on a made-up cable | a clock, random numbers, a few functions of the kernel, and the network chip or a cable of your own | 433 of 444 | all |
 | [xapilib](NATIVE_SYSTEM.md), a part | what the game calls instead of Windows: files, threads, memory, time, settings | the kernel | 144 of 213 | 32; on a PC's kernel all |
 | [libcmt](NATIVE_SYSTEM.md#strings-and-sorting), a part | strings and sorting of the C library | nothing | 42 of 395 | all |
-| [xvoice](NATIVE_SYSTEM.md#voices), the engine: `voice` | carries voices between headsets and the network, records mail | headsets, codecs, a sound library, the kernel | 302 of 862 | 64 |
+| [xpp](NATIVE_SYSTEM.md#gamepads) | USB: gamepads, memory units, headsets | a USB chip, the kernel | 256 of 263 | 64 |
+| [xvoice](NATIVE_SYSTEM.md#voices), the engine: `voice` | carries voices between headsets and the network, records mail | xpp, codecs, a sound library, the kernel | 302 of 862 | 64 |
 | [other](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | a heap for the game's network code | xapilib, or another source of memory and semaphores | 134 of 213; 44 of the others clean up after an exception | 32; on a PC's kernel all |
 | [xonline](NATIVE_SYSTEM.md#downloads), a part | unpacks downloads | nothing | 25 of 945 | all |
 | [xonlines](NATIVE_SYSTEM.md#downloads) | files with signatures, the state of the network cable | xapilib, digests, the network chip | 19 of 19 | 32; on a PC's kernel all |
@@ -43,7 +44,7 @@ Who looks for a certain file finds the way to it [further down](#what-is-where-i
 - **Functions that run**: how many functions of the library the original has gone through while all tests went on, of all that it has. `python
   native/run_tests.py --reach` counts them, and names the others. The native library runs the same rows of calls.
 - **On**: every library runs on x86 with 32 bits, built by clang and by gcc. *all* runs besides on x86 with 64 bits and on ARM with 32 and with 64, built by
-  clang; *64* on the same but for the ARM with 32, where the constants run [if asked](#builds-that-only-run-if-asked). *32; on a PC's kernel all* are those
+  clang; *64* on the same but for the ARM with 32, where these run [if asked](#builds-that-only-run-if-asked). *32; on a PC's kernel all* are those
   whose test beside the original needs 32 bits; on the [kernel for a PC](NATIVE_PC.md#with-64-bits-and-for-an-arm) they run everywhere. [With 64
   bits](#with-64-bits) says more. All this is Linux; which of them run on Windows says [a page of its own](NATIVE_WINDOWS.md).
 
@@ -88,12 +89,13 @@ clang -m32 build/hello.cpp build/native/x86-32-clang/libzlib.a -o build/hello
 build/hello                                      # 0: 47 bytes became 23
 ```
 
-And these show, packet by packet, how a console is lent an address, and call by call, how a file is made and read. The first runs without the executable, as
-all runs of the network do:
+And these show, packet by packet, how a console is lent an address, call by call, how a file is made and read, and how a gamepad is found. The first runs
+without the executable, as all runs of the network do:
 
 ```
 python native/run_tests.py --show lease
 python native/run_tests.py --show files
+python native/run_tests.py --show one_pad
 ```
 
 The comparison needs the executable of the game, as `./xl` does, two packages of Python, `pip install -r requirements.txt`, and for all libraries that run
@@ -101,7 +103,7 @@ on a made-up console `lld-link` and `nm`:
 
 ```
 export RETAIL_XBE=/path/to/default.xbe
-python native/run_tests.py                       # all, in about a minute, the first time with building; for Windows, too, if Wine is there
+python native/run_tests.py                       # all, in about two minutes, with building; for Windows, too, if Wine is there
 python native/run_tests.py zlib secure           # one library, and the runs of the network with this word in their names. Several such
                                                  # calls can run side by side
 python native/run_tests.py zlib --on x86-32-gcc  # one build
@@ -123,10 +125,10 @@ These find faults of other kinds than the usual builds, and take longer:
 | --- | --- | --- |
 | `--on x86-64-gcc` | gcc with 64 bits. It gives other code than clang, and is as strict about types | all libraries that run with 64 bits |
 | `--on x86-64-windows-gcc` | the gcc of MinGW, for Windows with 64 bits | all that clang builds for it |
-| `initializers --on arm32-clang` | an ARM with 32 bits. The addresses of the console go beyond 3 gigabytes, so it takes the emulator or a Linux with 64 bits | the constants |
+| `initializers xpp voice --on arm32-clang` | an ARM with 32 bits. The addresses of the console go beyond 3 gigabytes, so it takes the emulator or a Linux with 64 bits | the constants, USB and the voice engine |
 | `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits. One number is another with `-O0` and gcc for 32 bits: the voice engine makes a headphone louder or softer by 1 of 8,388,607 steps, because gcc rounds a `float` there that the original does not |
-| `--on x86-64-clang --option=-fsanitize=undefined --option=-fno-sanitize=alignment,function,nonnull-attribute` | clang looks at each calculation. The last option leaves out what the sources do on purpose and the [options](#how-it-is-built) allow | all libraries that run with 64 bits. It names only methods that are called without an object: they ask for that themselves, or need none |
-| `--on x86-64-clang --option=-fsanitize=address` | clang looks at each access to memory | the same: nothing found. `pc_runs` needs `--option=-mllvm --option=-asan-globals=0` besides |
+| `--on x86-64-clang --option=-fsanitize=undefined --option=-fno-sanitize=alignment,function,nonnull-attribute` | clang looks at each calculation. The last option leaves out what the sources do on purpose and the [options](#how-it-is-built) allow | all libraries that run with 64 bits. It names only methods that are called without an object, which ask for that themselves or need none, and one sum in the USB library that leaves its block of memory on the way and ends in it, as in the original |
+| `--on x86-64-clang --option=-fsanitize=address` | clang looks at each access to memory | the same: nothing found. `pc_runs`, `xpp` and `voice` need `--option=-mllvm --option=-asan-globals=0` besides, because a list that the linker puts together is many variables for this check |
 
 The last two say at the end what they have found. The address sanitizer gives a place as a number, for which `addr2line -e` with the name of the program tells
 the line. It sees variables and the stack, and not whether a library stays inside of a block that the console has given it: for that the consoles have
@@ -156,7 +158,7 @@ A library that needs more than memory and data is tried out on a made-up console
   port can begin with it. The network library uses it. Compared is what comes out: each packet, and what the programs say about their results.
 - **[native/system](../native/system/console/console.h) is for comparing each step.** There the test, in Python, is the kernel, for the library and for the
   original alike. It sees every call of the kernel with its arguments, and every byte of memory that changes, so it finds more. But no program runs on it
-  without the test. The base library, the heap, the voice engine, the signature files and the constructors use it.
+  without the test. The base library, the heap, USB, the voice engine, the signature files and the constructors use it.
 
 In both the threads take turns, and the clock only goes on when it is told to, so that each run is the same again.
 
@@ -178,6 +180,7 @@ The sources stay as they are. `native/build.py` copies a library to `build/nativ
 | `include/`, `instead/` | headers in place of those of the console or of the old compiler; C in place of assembly |
 | `variables.cpp` | the variables that `src/` only declares |
 | other `.c` and `.cpp` files, such as `rest.cpp` | what no source gives: they are built into the library |
+| `lists.ld` | tells the linker how to put together the lists of a library that are spread over its files |
 | `console/` | what the library needs of the console besides the kernel: the chip, the disk, the settings, functions of other libraries. This is what a port replaces |
 | `program.cpp`, or the folder `programs/` | programs that call the library as a game does: the best example of how that is done |
 | `tests/` | what `run_tests.py` runs |
