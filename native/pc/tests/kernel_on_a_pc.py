@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import types
 
+import build
 from base_kernel import OTHER_TITLES, OWN_VARIABLES, SETTINGS, TITLE, made_up_key  # native/system/tests
 from beside import VARIABLES  # native/tests
 from console_memory import GAME, Memory
@@ -247,7 +248,7 @@ def console_on_a_pc(made_up):
         def __init__(self, command, reference, page=b'', **setup):
             """page: what the program before has left for this one. The rest is as in Console. The name of the folder has that of a partition in it, which must not
             matter."""
-            folder = tempfile.mkdtemp(prefix='of_partition0_and_others-', dir=os.path.dirname(reference))
+            folder = tempfile.mkdtemp(prefix='of_partition0_and_others-', dir=build.OUT)
             if page:
                 with open(os.path.join(folder, PAGE_FOR_THE_NEXT), 'wb') as file:
                     file.write(page)

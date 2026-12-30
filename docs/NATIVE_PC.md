@@ -158,6 +158,23 @@ clang -m32 -malign-double -fshort-wchar -fms-extensions -include native/port.h -
 build/old                                        # 17 bytes
 ```
 
+For another build these words of the two commands are others:
+
+| `native/build.py pc` with | in place of `clang++ -m32` | in place of `clang -m32 -malign-double` | in place of `x86-32-clang` |
+| --- | --- | --- | --- |
+| `--with gcc` | `g++ -m32` | `gcc -m32 -malign-double` | `x86-32-gcc` |
+| `--for x86-64` | `clang++` | `clang` | `x86-64-clang` |
+| `--for x86-64 --with gcc` | `g++` | `gcc` | `x86-64-gcc` |
+| `--for arm64` | `clang++ --target=aarch64-linux-gnu` | `clang --target=aarch64-linux-gnu -fuse-ld=lld -static` | `arm64-clang` |
+| `--for arm32` | `clang++ --target=arm-linux-gnueabihf` | `clang --target=arm-linux-gnueabihf -fuse-ld=lld -static` | `arm32-clang` |
+| `--for x86-64-windows` | `clang++ --target=x86_64-w64-mingw32` | `clang --target=x86_64-w64-mingw32 -static -w` | `x86-64-windows-clang` |
+| `--for x86-64-windows --with gcc` | `x86_64-w64-mingw32-g++` | `x86_64-w64-mingw32-gcc -static -w` | `x86-64-windows-gcc` |
+| `--for x86-32-windows` | `clang++ --target=i686-w64-mingw32` | `clang --target=i686-w64-mingw32 -static -w` | `x86-32-windows-clang` |
+
+On Linux with 64 bits, on an ARM as well, the program declares the number as `unsigned int`. For Windows the second command ends with
+`-lstdc++ -Wl,--allow-multiple-definition -lws2_32 -lwinmm -ladvapi32 -o build/old.exe` in place of `-lm -lstdc++ -o build/old`. For Windows with 32 bits
+`<thread>` is in one more package, `g++-mingw-w64-i686`.
+
 `title_main` runs beside your program. Only its thread, and those that it makes itself, may call the libraries. What both sides have to tell each other goes
 through memory of your own, with a lock of your system. `program_ends` ends all of it.
 
@@ -185,8 +202,8 @@ drives of another one, and two consoles of different kinds talk with each other:
 build/native/x86-64-clang/pc build/one 1 & build/native/x86-32-clang/pc build/two 2; wait
 ```
 
-Your own files go in with `--own=` as before. Who builds without `build.py` leaves `-m32 -malign-double` out and takes the archives of the other folder. Three
-things are different in the program:
+Your own files go in with `--own=` as before. Who builds without `build.py` finds the words for each processor in
+[the table above](#in-a-program-that-you-have-already). Three things are different in the program:
 
 - **An address does not fit into a `dword`.** Handles of files, events and threads are addresses for a program: keep them in a `void *`. The handle of a
   socket is still a number with 32 bits.
@@ -213,7 +230,8 @@ things are different in the program:
   | none | `partition3` to `partition5` | for temporary files. `IoCreateSymbolicLink` gives one a letter, and `XapiFormatFATVolumeEx` empties it |
 
   A name such as `..` or one with a `/` is an error (123), so no path leads out of that folder. The exception is a link that you put there yourself. The
-  program follows it, and what it deletes behind it is gone; only when a partition is emptied does the link go alone.
+  program follows it, and what it deletes behind it is gone; only when a partition is emptied does the link go alone. A path that has 260 characters or more
+  on the PC, with the one of your folder in front, gives the same error: keep that one short.
 - **Memory.** There are 64 MB for all that the program takes, as on the console. `g_most_pages` in [memory.cpp](../native/pc/memory.cpp) gives more to the
   heaps, up to 256 MB. What a chip reads has to come from `XPhysicalAlloc`, or the program stops and says so. Of this kind there are 48 MB at most.
 - **The end.** `program_ends(code)` ends the program. If `title_main` returns, or the program calls `HalReturnToFirmware`, the console would restart, and the
@@ -267,7 +285,8 @@ A processor for which your PC has no compiler or no emulator is NOT RUN, with th
 **The example** ([test_pc.py](../native/pc/tests/test_pc.py)) runs alone, as two consoles, and as two of which one is the build for an x86 with 32 bits. All
 builds take part. The test looks at the times that it has waited, at the file, and at the sockets, whose ends are both at 127.0.0.1. At its end the program
 has nothing more than at its start. And the program of this page is taken from here, built, and does what the page says; so is the one that you have already,
-with the commands of its chapter.
+with the commands of its chapter, for each row of its table but the last. There only a program in C was tried, by hand, which starts the thread with the
+functions of Windows.
 
 **The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)): the made-up console has 48 runs of the base library, the heap `other` and
 `xonlines`, which were compared with the original call by call. 45 of them are played on both kernels. After each call of the game the result has to be

@@ -142,7 +142,7 @@ def program_of_the_page(command, folder):
 def in_another_program(command, folder):
     """The same program in one that is there already, as the page says. That one goes on with its own memory and its own thread meanwhile."""
     code, said, log = played(command)                  # it has the name of the folder in it
-    with open(os.path.join(OF_THE_PAGE, 'drives', DATA[0], '12340001', 'hello.txt'), encoding='ascii') as file:
+    with open(os.path.join(os.path.dirname(command[-1]), 'drives', DATA[0], '12340001', 'hello.txt'), encoding='ascii') as file:
         expect(f'it says {said + log}', (code, said, file.read()) == (0, '17 bytes\n', 'Hello from a PC.\n'))
 
 
@@ -151,10 +151,13 @@ PARTS = {'alone': alone, 'two_consoles': two_consoles, 'two_builds': two_builds,
          'in_another_program': in_another_program}
 
 
-def write_programs_of_the_page():
-    """Writes the two programs that stand in docs/NATIVE_PC.md into a folder of their own. Returns the page, with the names of that folder."""
+def write_programs_of_the_page(folder=OF_THE_PAGE, changes=()):
+    """Writes the two programs that stand in docs/NATIVE_PC.md into a folder of their own. Returns the page, with the names of that folder. changes: pairs, what
+    stands there and what takes its place."""
     with open(os.path.join(build.ROOT, 'docs', 'NATIVE_PC.md'), encoding='utf-8') as file:
-        page = re.sub(r'\b(my|build)/(?!native/)', OF_THE_PAGE + '/', file.read())
+        page = re.sub(r'\b(my|build)/(?!native/)', folder + '/', file.read())
+    for old, new in changes:
+        page = page.replace(old, new)
     for path, text in re.findall(r'```cpp\n(?=// (\S+)\n)(.*?)```', page, re.S):
         build.write_if_new(path, text)
     return page
@@ -167,19 +170,39 @@ def build_program_of_the_page(processor, compiler):
 
 
 def build_in_another_program(processor, compiler):
-    """Runs the commands of the page that put its program into one that is there already."""
+    """Runs the commands of the page that put its program into one that is there already, with what the page says for this build: the words of its table, and
+    below that the type of a number on Linux with 64 bits, and the end of the second command for Windows."""
     build.build('pc', processor, compiler)             # the libraries
-    program = os.path.join(OF_THE_PAGE, 'old')
-    commands = re.search(r'^clang\+\+.*?(?=^' + re.escape(program) + ' )', write_programs_of_the_page(), re.S | re.M)[0]
-    shutil.rmtree(os.path.join(OF_THE_PAGE, 'drives'), ignore_errors=True)
+    kind, on_windows = f'{processor}-{compiler}', build.system_of(processor) == 'windows'
+    folder = f'{OF_THE_PAGE}_{kind}'
+    longer = build.has_64_bits(processor) and not on_windows
+    page = write_programs_of_the_page(folder, [('unsigned long console_number', 'unsigned int console_number')] if longer else [])
+    commands = re.search(r'^clang\+\+.*?(?=^' + re.escape(folder) + '/old )', page, re.S | re.M)[0]
+    if kind != 'x86-32-clang':
+        head, *rows = [re.findall('`([^`]*)`', line) for line in re.findall(r'^\| `(?:native/build.py pc|--).*', page, re.M)]
+        for old, new in zip(head[1:], next(row for row in rows if row[-1] == kind)[1:]):
+            commands = commands.replace(old, new)
+    if on_windows:
+        new, old = re.search(r'the second command ends with\s`([^`]*)` in place of `([^`]*)`', page).groups()
+        commands = commands.replace(old, new)
+    shutil.rmtree(os.path.join(folder, 'drives'), ignore_errors=True)
     done = subprocess.run(['bash', '-e', '-c', commands], cwd=build.ROOT, capture_output=True, text=True)
     if done.returncode:
-        raise RuntimeError(f'the commands of docs/NATIVE_PC.md for a program that is there already do not work: {done.stderr[:3000]}')
-    return program
+        raise RuntimeError(f'the commands of docs/NATIVE_PC.md for a program that is there already do not work for {kind}: {done.stderr[:3000]}')
+    return os.path.join(folder, 'old' + build.suffix(processor))
 
 
-# parts for which another program is built: that is a matter of the source, so one build is enough. The commands of the page are for one build
+# parts for which another program is built
 BUILT_FOR = {'program_of_the_page': build_program_of_the_page, 'in_another_program': build_in_another_program}
+
+
+def builds_for(name, kinds):
+    """The builds for which such a part is played. For the program of the page one is enough, because it is a matter of the source. For the one that is there
+    already the page has commands for each build; those for Windows with 32 bits need a package that nothing else here needs. In a search for faults there are
+    none: the fault is in the program of the other parts."""
+    if 'right' in kinds:                               # so run_tests.py names the program without the fault
+        return []
+    return [kind for kind in kinds if kind != 'x86-32-windows'] if name == 'in_another_program' else kinds[:1]
 
 
 def play(name, command):
@@ -209,8 +232,8 @@ class Example:
             for name in parts:
                 commands = {kind: [*runner, program] for kind, (program, runner) in programs.items()}
                 if name in BUILT_FOR:
-                    kind = next(iter(programs)) if name == 'program_of_the_page' else 'x86-32-clang'
-                    commands = {kind: [*programs[kind][1], BUILT_FOR[name](*processor_and_compiler(kind))]} if kind in programs and 'right' not in programs else {}
+                    commands = {kind: [*programs[kind][1], BUILT_FOR[name](*processor_and_compiler(kind))]
+                                for kind in builds_for(name, list(programs))}
                 waiting[name] = {kind: threads.submit(play, name, command) for kind, command in commands.items()}
             for name, results in waiting.items():
                 wrong = {kind: result.result() for kind, result in results.items()}
