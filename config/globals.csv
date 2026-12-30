@@ -888,6 +888,7 @@ address,name,what it holds
 47fc90,g_camera_axis_defaults_table,Stores default input indices; scale; bounds and enable flags for four camera control axes
 48004c,g_unused_table,
 4800ac,g_fmod_description,name; number and jump table of fmod
+480100,_tls_index,where compiled code finds the variables of a thread
 480108,g_mounted_units,one bit for each memory unit that is mounted
 48010c,g_online_signature_begin_call,set by online_signature_install; called by XCalculateSignatureBegin
 480110,g_online_signature_add_call,the same for XCalculateSignatureUpdate

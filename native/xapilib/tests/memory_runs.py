@@ -1,0 +1,149 @@
+"""Runs of the base library: memory in heaps, in pages and for the chips."""
+import random
+import struct
+
+from base_console import last_error, run
+
+ZEROS, IN_PLACE = 8, 0x10                              # flags of a heap
+WITH_VALUE, WITH_FLAG = 0x100, 0x200                   # the heap keeps a number of the caller with the block, or a bit
+NO_MEMORY, WRONG_ADDRESS = 8, 487                      # errors
+COMMIT, RESERVE, DECOMMIT, RELEASE, ANY = 0x1000, 0x2000, 0x4000, 0x8000, 0xffffffff
+READ_AND_WRITE = 4                                     # a protection
+PAGE = 0x1000
+
+
+class HeapUser:
+    """A game that asks a heap for memory, writes into it, changes sizes and gives memory back, in a random row."""
+
+    def __init__(self, g, heap, seed, sizes, flags):
+        self.g, self.heap, self.random, self.sizes, self.flags = g, heap, random.Random(seed), sizes, flags
+        self.blocks = {}                               # address -> what the game has written there
+
+    def size(self):
+        return self.random.randrange(self.random.choice(self.sizes) + 1)
+
+    def fill(self, address, kept, size):
+        """Looks whether the block still begins with what was in it, and fills it anew."""
+        self.g.expect('the content of a block is lost', self.g.memory.read(address, len(kept)) == kept)
+        others = [other for other in self.blocks if other < address + size and address < other + len(self.blocks[other])]
+        self.g.expect('two blocks lie over each other', not others)
+        self.blocks[address] = bytes([self.random.randrange(1, 256)]) * size
+        self.g.memory.write(address, self.blocks[address])
+
+    def ask(self):
+        size, flags = self.size(), self.random.choice(self.flags)
+        address = self.g.call('RtlAllocateHeap', self.heap, flags, size)
+        if address:
+            self.g.expect('a block does not begin at a multiple of 16', address % 16 == 0)
+            self.fill(address, bytes(size) if flags & ZEROS else b'', size)
+        return address
+
+    def change(self):
+        if self.blocks:
+            address, size, flags = self.random.choice(list(self.blocks)), self.size(), self.random.choice((*self.flags, IN_PLACE))
+            now = self.g.call('RtlReAllocateHeap', self.heap, flags, address, size)
+            if now:
+                self.fill(now, self.blocks.pop(address)[:size], size)
+
+    def give_back(self):
+        if self.blocks:
+            address = self.random.choice(list(self.blocks))
+            del self.blocks[address]
+            self.g.expect('a block cannot be given back', self.g.call('RtlFreeHeap', self.heap, 0, address) == 1)
+
+    def look(self):
+        if self.blocks:
+            address = self.random.choice(list(self.blocks))
+            self.g.expect('a block has another size', self.g.call('RtlSizeHeap', self.heap, 0, address) == len(self.blocks[address]))
+
+    def go_on(self, steps):
+        for _ in range(steps):
+            what = self.random.random()
+            (self.ask if what < 0.45 else self.change if what < 0.62 else self.look if what < 0.67 else self.give_back)()
+
+    def give_all_back(self):
+        while self.blocks:
+            self.give_back()
+
+
+def heap_rows(seed, sizes, options=0, first=0, most=0, flags=(0, ZEROS), steps=160):
+    def heap_run(g):
+        heap = g.call('HeapCreate', options, first, most)
+        g.expect('there is no heap', heap != 0)
+        user = HeapUser(g, heap, seed, sizes, flags)
+        user.go_on(steps)
+        user.give_all_back()
+        user.go_on(steps // 3)
+        g.expect('the heap stays', g.call('HeapDestroy', heap) == 1)
+    heap_run.__name__ = f'heap_{seed}'
+    heap_run.__doc__ = f'A heap in a random row, with blocks of up to {max(sizes)} bytes.'
+    run(heap_run)
+
+
+heap_rows(0, (40, 200))
+heap_rows(1, (16, 100, 1000, 5000))
+heap_rows(2, (100, 3000, 40000))
+heap_rows(3, (2000, 100000, 600000), steps=70)         # so large that they get memory of their own from the kernel
+heap_rows(4, (100, 3000), most=0x20000)                # soon there is no room
+heap_rows(5, (60, 600), options=1, first=0x8000)       # without a lock
+heap_rows(6, (60, 600, 3000), flags=(0, ZEROS, WITH_VALUE, WITH_FLAG, WITH_VALUE | WITH_FLAG))
+
+
+@run
+def memory(g):
+    """Memory of the heap that belongs to the program, and of the function that a game takes for all its memory if it has none of its own."""
+    heap = g.call('GetProcessHeap')
+    block = g.call('LocalAlloc', 0x40, 100)            # 40: zeros
+    g.expect('it is not empty', g.memory.read(block, 100) == bytes(100) and g.call('RtlSizeHeap', heap, 0, block) == 100)
+    g.expect('it stays', g.call('LocalFree', block) == 0 and g.call('LocalFree', g.call('LocalAlloc', 0, 0)) == 0)
+    g.expect('it was given back already', g.call('HeapFree', heap, 0, 0) == 1)
+    # attributes: 80000000 is memory for the chips, bits 24 to 27 its alignment as a power of 2
+    for attributes in (0, 0x40000000, 0x80000000, 0x8c000000, 0x81000000):
+        block = g.call('XMemAllocDefault', 5000, attributes)
+        g.expect(f'there is no memory with {attributes:x}', block != 0)
+        g.memory.write(block, b'\x11' * 5000)
+        g.call('XMemFreeDefault', block, attributes)
+    g.kernel.rooms = 0
+    g.expect('there is memory', g.call('LocalAlloc', 0, 0x90000) == 0 and g.call('HeapCreate', 0, 0, 0) == 0 and last_error(g) == NO_MEMORY)
+    g.expect('there is memory for the chips', g.call('XMemAllocDefault', 5000, 0x80000000) == 0)
+
+
+@run
+def virtual_memory(g):
+    """A range of addresses is reserved, and pages of it are used and given back."""
+    base = g.call('VirtualAlloc', 0, 0x50000, RESERVE, READ_AND_WRITE)
+    page = g.call('VirtualAlloc', base + 0x3010, 100, COMMIT, READ_AND_WRITE)
+    g.expect('it is another page', page == base + 0x3000 and g.memory.read(page, PAGE) == bytes(PAGE))
+    g.memory.write(page, b'used')
+    g.expect('more is not usable', g.call('VirtualAlloc', base + 0x2000, 0x3000, COMMIT, READ_AND_WRITE) == base + 0x2000 and g.memory.read(page, 4) == b'used')
+    g.expect('it is not usable', not g.call('IsBadReadPtr', page, 0x2000) and not g.call('IsBadWritePtr', page, 10) and not g.call('IsBadCodePtr', page))
+    g.expect('nothing is usable at 0', g.call('IsBadReadPtr', 0, 1) and g.call('IsBadWritePtr', 0, 1) and not g.call('IsBadReadPtr', 0, 0))
+    g.expect('a range over the end is usable', g.call('IsBadReadPtr', 0xfffffff0, 0x100) and g.call('IsBadWritePtr', 0xfffffff0, 0x100))
+    g.expect('pages stay', g.call('VirtualFree', base + 0x3000, PAGE, DECOMMIT) == 1)
+    g.expect('a part cannot be released', g.call('VirtualFree', base, PAGE, RELEASE) == 0)
+    g.expect('it stays', g.call('VirtualFree', base, 0, RELEASE) == 1)
+    g.expect('it is still there', g.call('VirtualFree', base, 0, RELEASE) == 0 and last_error(g) == WRONG_ADDRESS)
+    g.expect('nothing is something', g.call('VirtualAlloc', 0, 0, COMMIT, READ_AND_WRITE) == 0)
+    whole = g.call('VirtualAlloc', 0, 0x2000, COMMIT | RESERVE, READ_AND_WRITE)
+    g.expect('there is none', whole != 0 and g.call('VirtualFree', whole, 0, RELEASE) == 1)
+    status = g.place([0x20] + [0] * 7)
+    g.call('GlobalMemoryStatus', status)
+    size, _, total, free, *_ = struct.unpack('<8I', g.memory.read(status, 0x20))
+    g.expect('how much there is', size == 0x20 and 0 < free < total == 64 << 20)
+
+
+@run
+def physical_memory(g):
+    """Memory for the chips: anywhere, at an address, and between two addresses."""
+    anywhere = g.call('XPhysicalAlloc', 5000, ANY, 0x8000, READ_AND_WRITE)
+    g.expect('its alignment', anywhere != 0 and anywhere % 0x8000 == 0)
+    g.expect('it is somewhere else', g.call('XPhysicalAlloc', 0x3000, 0x200000, 0, READ_AND_WRITE) & 0xfffffff == 0x200000)
+    g.expect('it is given twice', g.call('XPhysicalAlloc', 0x1000, 0x201000, 0, READ_AND_WRITE) == 0 and last_error(g) == NO_MEMORY)
+    between = g.call('XPhysicalAllocEx', 0x10000, 0x200000, 0x2fffff, 0x10000, READ_AND_WRITE)
+    g.expect('it is not between', between & 0xfffffff == 0x210000)
+    g.expect('it does not fit', g.call('XPhysicalAllocEx', 0x10000, 0x200000, 0x20ffff, 0, READ_AND_WRITE) == 0)
+    g.call('XPhysicalProtect', between, 0x2000, 2)
+    g.call('XPhysicalProtect', between, 0, 2)
+    for block in (anywhere, between):
+        g.call('XMemFreeDefault', block, 0x80000000)
+

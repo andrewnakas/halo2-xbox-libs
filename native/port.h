@@ -66,7 +66,7 @@ static inline void *calloc_32(unsigned int count, unsigned int size) { return ca
 #undef __except
 #undef __finally
 #define __try if (1)
-#define __except(filter) else
+#define __except(...) else
 #define __finally
 
 // The sources take `long` for 32 bits, as the old compiler does. Where it has 64, on Linux with addresses of 64 bits, it becomes `int`; none of them

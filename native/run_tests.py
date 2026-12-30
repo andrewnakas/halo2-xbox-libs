@@ -6,16 +6,19 @@
                                                and others
   python native/run_tests.py --on x86-32-gcc   only one build; several are possible
   python native/run_tests.py --option=-O3      with one more option for the compilers; several are possible
-  python native/run_tests.py --show lease      one run of the network, and what goes over the cable, in words
+  python native/run_tests.py --show lease      one run in words: of the network, with what goes over the cable, or of a library that needs the kernel, with
+                                               each call of it, such as `files`
   python native/run_tests.py --faults zlib     puts faults into copies of the library, one after the other, and says which parts find each
 
 The original's code is read in place from your executable (RETAIL_XBE, see README.md) and runs in the emulator Unicorn; the native library runs as a
-program of its own, on another processor in the emulator qemu. For a library that only computes, native/tests/beside.py says how it is compared, for the
-network native/xnet/tests/consoles.py: there `mixed` stands for one console with the original and one with the first build.
+program of its own, on another processor in the emulator qemu. For the libraries that only compute, native/tests/beside.py says how they are compared,
+for the base library and those that need a kernel native/system/tests/runs.py, and for the network native/xnet/tests/consoles.py: there `mixed` stands
+for one console with the original and one with the first build.
 
 A build that this computer cannot make is NOT RUN, with the reason. Ends with 1 if a result differs, or if the original, or clang or gcc for x86 with
 32 bits, was not run."""
 import concurrent.futures
+import functools
 import importlib
 import importlib.util
 import os
@@ -28,7 +31,7 @@ ROOT = os.path.dirname(HERE)
 sys.path[:0] = [HERE, os.path.join(HERE, 'tests')]
 import build  # noqa: E402
 
-sys.path += [os.path.join(HERE, library, 'tests') for library in build.LIBRARIES]
+sys.path += [os.path.join(HERE, folder, 'tests') for folder in ('system', *build.LIBRARIES)]
 BUILDS = {'-'.join(b): b for b in (('x86-32', 'clang'), ('x86-32', 'gcc'), ('x86-64', 'clang'), ('arm32', 'clang'), ('arm64', 'clang'))}
 NEEDED = list(BUILDS)[:2]
 WORKERS = min(12, os.cpu_count() or 1)
@@ -46,6 +49,7 @@ def lacking(library):
     return ''
 
 
+@functools.lru_cache(None)                            # once for all: it is asked from several threads later, and a module must not be loaded in two
 def tests_of(library):
     """The test of a library, or None for one that needs the emulator if that is not installed."""
     try:
@@ -95,6 +99,8 @@ def run_library(pool, compilers, library, parts, builds, options):
             continue
         try:
             programs[name] = build.build(library, *BUILDS[name], options, pool=compilers), build.PROCESSORS[BUILDS[name][0]][2]
+            for other in getattr(tests.TESTS, 'beside', ()):
+                build.build(other, pool=compilers)
         except RuntimeError as error:
             failed.append(str(error))
     for part, size, results in tests.TESTS.run(pool, parts, programs, not reason) if programs else ():
@@ -130,7 +136,7 @@ def main(words):
     if '--show' in flags:
         runs = [(library, part) for library, parts in chosen.items() for part in parts if part in words and build.LIBRARIES[library].only_32_bits]
         if len(runs) != 1:
-            sys.exit('--show takes the name of one run of the network')
+            sys.exit('--show takes the name of one run, of a library that has such runs')
         return 0 if tests_of(runs[0][0]).TESTS.show(runs[0][1], build.build(runs[0][0], options=options)) else 1
     start = time.time()
     with concurrent.futures.ProcessPoolExecutor(WORKERS) as pool:

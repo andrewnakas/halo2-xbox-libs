@@ -32,11 +32,11 @@ CALLBACKS = original.RETURN + 0x100         # addresses of functions that only t
 TIME_LIMIT = 100                            # seconds for a run of a native program
 
 
-def addresses():
-    """The functions of the original by name, from docs/words."""
+def addresses(library=''):
+    """The functions of the original by name, from docs/words; or only those of one library. Methods stand there without their class."""
     found, folder = {}, os.path.join(ROOT, 'docs', 'words')
     for file in sorted(os.listdir(folder)):
-        if file.endswith('.txt') and file != 'public_names.txt':
+        if file.startswith(library) and file.endswith('.txt') and file != 'public_names.txt':
             for address, name in re.findall(r'^([0-9a-f]{6}) (\S+) \|', open(os.path.join(folder, file), encoding='utf-8').read(), re.M):
                 found.setdefault(name, int(address, 16))
     return found
