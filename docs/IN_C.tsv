@@ -1,0 +1,309 @@
+address	name	file	made by	bytes	in C	function there	what holds	on arm64 and x86-32
+2d6434	XapiChangeCodeSelectorLimit	src/xapilib/code_selector.asm	hand	37	-	-	changes the processor's table of memory segments	-
+2d6f84	XcSHAFinal_2d6f84	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+2d6f8a	XcSHAUpdate_2d6f8a	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+2d6f90	XcSHAInit_2d6f90	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+2d6f96	XcHMAC_2d6f96	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+2d6f9c	ExQueryNonVolatileSetting_2d6f9c	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+3203e0	strncpy	src/libcmt/strings.cpp	hand	292	libcmt/strings.c	crt_strncpy	equal	equal
+320560	_chkstk	src/libcmt/try_frames.cpp	hand	65	-	-	makes room on the stack	-
+3205e4	_SEH_prolog	src/libcmt/try_frames.cpp	hand	59	-	-	opens the stack frame of a function	-
+32061f	_SEH_epilog	src/libcmt/try_frames.cpp	hand	17	-	-	closes the stack frame of a function	-
+320630	handler_signature	src/libcmt/try_frames.cpp	hand	8	-	-	a mark in the code, which never runs	-
+320638	_except_handler3	src/libcmt/try_frames.cpp	hand	210	libcmt/try_frames.c	except_handler	equal	equal
+32070a	_seh_longjmp_unwind	src/libcmt/try_frames.cpp	hand	27	libcmt/try_frames.c	run_finally_blocks	equal	equal
+320890	memcpy	src/libcmt/memcpy.asm	hand	829	libcmt/memcpy.c	crt_memcpy	equal	equal
+320bd0	_allmul	src/libcmt/long_integers.cpp	hand	52	libcmt/long_integers.c	multiply_64	equal	equal
+320c04	_global_unwind2	src/libcmt/try_frames.cpp	hand	32	-	-	calls the kernel (RtlUnwind)	-
+320c24	_unwind_handler	src/libcmt/try_frames.cpp	hand	34	libcmt/try_frames.c	unwind_collision_handler	equal	equal
+320c46	_local_unwind2	src/libcmt/try_frames.cpp	hand	104	libcmt/try_frames.c	run_finally_blocks	equal	equal
+320cae	abnormal_termination	src/libcmt/try_frames.cpp	hand	35	libcmt/try_frames.c	is_abnormal_termination	equal	equal
+320cd1	notify_unwind	src/libcmt/unwind_notice.asm	hand	9	libcmt/try_frames.c	notify_unwind	equal	equal
+320d00	_aulldiv	src/libcmt/long_integers.cpp	hand	104	libcmt/long_integers.c	divide_64	equal	equal
+320d70	_alldiv	src/libcmt/long_integers.cpp	hand	170	libcmt/long_integers.c	divide_signed_64	equal	equal
+321340	strncmp	src/libcmt/strings.cpp	hand	57	libcmt/strings.c	crt_strncmp	equal	equal
+3217c0	strstr	src/libcmt/strstr.asm	hand	134	libcmt/strstr.c	crt_strstr	equal	equal
+3218f0	strspn	src/libcmt/strings.cpp	hand	70	libcmt/strings.c	crt_strspn	equal	equal
+321940	strpbrk	src/libcmt/strings.cpp	hand	64	libcmt/strings.c	crt_strpbrk	equal	equal
+3219e0	strchr_and_exit	src/libcmt/strchr.asm	hand	206	libcmt/strchr.c	crt_strchr	equal	equal
+321fa0	strrchr	src/libcmt/strings.cpp	hand	45	libcmt/strings.c	crt_strrchr	equal	equal
+32203a	_CallMemberFunction0	src/libcmt/frame_jumps.cpp	hand	7	-	-	in C a call of a function with its object	-
+322093	__CxxFrameHandler	src/libcmt/frame_jumps.cpp	hand	54	-	-	hands over to another function with four more arguments	-
+322b0c	_ftol2	src/libcmt/math_x87.cpp	hand	117	libcmt/math_x87.c	crt_ftol2	equal	equal
+322bd8	_CIacos	src/libcmt/math_acos.asm	hand	20	libcmt/math_x87.c	crt_acos	equal	equal
+322bec	acos	src/libcmt/math_acos.asm	hand	183	libcmt/math_x87.c	crt_acos	equal	equal
+3238e0	__ascii_strnicmp	src/libcmt/compare_ascii.asm	hand	97	libcmt/compare_ascii.c	crt_ascii_strnicmp	equal	equal
+323950	__ascii_stricmp	src/libcmt/compare_ascii.asm	hand	78	libcmt/compare_ascii.c	crt_ascii_stricmp	equal	equal
+3274c0	_CallSettingFrame	src/libcmt/frame_jumps.cpp	hand	76	libcmt/frame_jumps.c	call_frame_block	equal	equal
+327d64	_trandisp1	src/libcmt/math_dispatch.asm	hand	103	libcmt/math_dispatch.c	crt_sinh	compared as a part of it	compared as a part of it
+327dcb	_trandisp2	src/libcmt/math_dispatch.asm	hand	140	libcmt/math_dispatch.c	crt_fmod	compared as a part of it	compared as a part of it
+327e57	math_drop_under_invalid	src/libcmt/math_dispatch.asm	hand	10	-	-	leaves a result on the stack of the coprocessor and notes a domain error, in C math_domain_error	-
+327e61	_rtnospopde	src/libcmt/math_dispatch.asm	hand	7	-	-	leaves a result on the stack of the coprocessor and notes a domain error, in C math_domain_error	-
+327e68	math_zero_of_two	src/libcmt/math_dispatch.asm	hand	7	libcmt/math_dispatch.c	crt_fmod	compared as a part of it	compared as a part of it
+327e6f	math_one_of_two	src/libcmt/math_dispatch.asm	hand	7	-	-	the result 1, in crt_cosh, crt_exp and crt_tanh	-
+327e76	_tosnan1	src/libcmt/math_dispatch.asm	hand	43	libcmt/math_dispatch.c	crt_tanh	compared as a part of it	compared as a part of it
+327ea1	math_first_not_a_number	src/libcmt/math_dispatch.asm	hand	42	libcmt/math_dispatch.c	crt_fmod	compared as a part of it	compared as a part of it
+327ecb	_nan2	src/libcmt/math_dispatch.asm	hand	63	libcmt/math_dispatch.c	crt_fmod	compared as a part of it	compared as a part of it
+327f0a	math_invalid_of_two	src/libcmt/math_dispatch.asm	hand	29	libcmt/math_dispatch.c	crt_fmod	compared as a part of it	compared as a part of it
+327f27	_rtchsifneg	src/libcmt/math_dispatch.asm	hand	7	libcmt/math_dispatch.c	crt_sinh	compared as a part of it	compared as a part of it
+327f30	_startTwoArgErrorHandling	src/libcmt/math_exits.asm	hand	83	libcmt/math_exits.c	crt_pow	compared as a part of it	compared as a part of it
+327f84	_twoToTOS	src/libcmt/math_exits.asm	hand	21	libcmt/math_exits.c	crt_pow	compared as a part of it	compared as a part of it
+327f99	_load_CW	src/libcmt/math_exits.asm	hand	23	-	-	sets the control word of the coprocessor	-
+327fb0	_convertTOStoQNaN	src/libcmt/math_exits.asm	hand	25	libcmt/math_exits.c	crt_asin	compared as a part of it	compared as a part of it
+327fc9	_fload_withFB	src/libcmt/math_exits.asm	hand	67	-	-	loads an argument, in C a parameter	-
+32800c	_checkTOS_withFB	src/libcmt/math_exits.asm	hand	22	-	-	tests an argument, in C isnan and isinf	-
+328022	_fast_exit	src/libcmt/math_exits.asm	hand	13	-	-	restores the control word of the coprocessor	-
+32802f	_math_exit	src/libcmt/math_exits.asm	hand	42	-	-	restores the control word of the coprocessor	-
+328059	_check_overflow_exit	src/libcmt/math_exits.asm	hand	183	libcmt/math_exits.c	crt_pow	compared as a part of it	compared as a part of it
+3281a0	_aulldvrm	src/libcmt/long_integers.cpp	hand	149	libcmt/long_integers.c	divide_64	equal	equal
+336d39	call_chat_codec_on_stack	src/xvoice/codec_stack.cpp	hand	24	-	-	switches to another stack; in C a plain call	-
+33721a	call_mail_decode_on_stack	src/xvoice/codec_stack.cpp	hand	39	-	-	switches to another stack; in C a plain call	-
+337241	call_mail_take_samples_on_stack	src/xvoice/codec_stack.cpp	hand	33	-	-	switches to another stack; in C a plain call	-
+342966	synthesis_filter	src/xvoice/speech_filters.c	hand	1056	xvoice/speech_filters.c	synthesis_filter	differs by up to 4.6e-07 of the largest sample without SSE, equal with it	equal
+342d86	prediction_filter	src/xvoice/speech_filters.c	hand	1037	xvoice/speech_filters.c	prediction_filter	differs by up to 1.2e-07 of the largest possible sample without SSE, equal with it	equal
+3476eb	float_dot_product	src/xvoice/speech_vectors.c	hand	160	xvoice/speech_vectors.c	float_dot_product	equal	equal
+348810	processor_identify	src/xvoice/chat_processor.c	hand	124	-	-	asks the processor what it can do (cpuid)	-
+34c802	spectrum_multiply	src/xvoice/speech_post_filter.c	hand	78	xvoice/speech_post_filter.c	spectrum_multiply	equal	equal
+34f788	chebyshev_value	src/xvoice/speech_lsf.c	hand	58	xvoice/speech_lsf.c	chebyshev_value	equal	equal
+352998	ippsCopy_16sc	src/xvoice/vector_entries.asm	compiler	155	xvoice/fft_short_complex.c	ippsCopy_16sc	equal	equal
+352a38	copy_bytes_by_page	src/xvoice/vector_entries.asm	compiler	314	xvoice/fft_short_complex.c	copy_bytes	equal	equal
+352b78	fft_complex_1	src/xvoice/fft_short_complex.asm	compiler	26	xvoice/fft_short_complex.c	fft_1	equal	equal
+352b98	fft_complex_scaled_1	src/xvoice/fft_short_complex.asm	compiler	47	xvoice/fft_short_complex.c	fft_1	equal	equal
+352bc8	fft_complex_2	src/xvoice/fft_short_complex.asm	compiler	79	xvoice/fft_short_complex.c	fft_2	equal	equal
+352c18	fft_complex_scaled_2	src/xvoice/fft_short_complex.asm	compiler	100	xvoice/fft_short_complex.c	fft_2	equal	equal
+352c88	fft_complex_forward_4	src/xvoice/fft_short_complex.asm	compiler	190	xvoice/fft_short_complex.c	fft_4	equal	equal
+352d48	fft_complex_inverse_4	src/xvoice/fft_short_complex.asm	compiler	190	xvoice/fft_short_complex.c	fft_4	equal	equal
+352e08	fft_complex_forward_scaled_4	src/xvoice/fft_short_complex.asm	compiler	227	xvoice/fft_short_complex.c	fft_4	equal	equal
+352ef8	fft_complex_inverse_scaled_4	src/xvoice/fft_short_complex.asm	compiler	227	xvoice/fft_short_complex.c	fft_4	equal	equal
+352fe8	fft_complex_forward_8	src/xvoice/fft_short_complex.asm	compiler	724	xvoice/fft_short_complex.c	fft_8	equal	equal
+3532c8	fft_complex_inverse_8	src/xvoice/fft_short_complex.asm	compiler	724	xvoice/fft_short_complex.c	fft_8	equal	equal
+3535a8	fft_complex_forward_scaled_8	src/xvoice/fft_short_complex.asm	compiler	804	xvoice/fft_short_complex.c	fft_8	equal	equal
+3538d8	fft_complex_inverse_scaled_8	src/xvoice/fft_short_complex.asm	compiler	804	xvoice/fft_short_complex.c	fft_8	equal	equal
+353c08	fft_split_1	src/xvoice/fft_short.asm	compiler	30	xvoice/fft_short.c	fft_1	equal	equal
+353c28	fft_split_scaled_1	src/xvoice/fft_short.asm	compiler	51	xvoice/fft_short.c	fft_1	equal	equal
+353c68	fft_split_2	src/xvoice/fft_short.asm	compiler	82	xvoice/fft_short.c	fft_2	equal	equal
+353cc8	fft_split_scaled_2	src/xvoice/fft_short.asm	compiler	103	xvoice/fft_short.c	fft_2	equal	equal
+353d38	fft_split_forward_4	src/xvoice/fft_short.asm	compiler	194	xvoice/fft_short.c	fft_4	equal	equal
+353e08	fft_split_inverse_4	src/xvoice/fft_short.asm	compiler	194	xvoice/fft_short.c	fft_4	equal	equal
+353ed8	fft_split_forward_scaled_4	src/xvoice/fft_short.asm	compiler	231	xvoice/fft_short.c	fft_4	equal	equal
+353fc8	fft_split_inverse_scaled_4	src/xvoice/fft_short.asm	compiler	231	xvoice/fft_short.c	fft_4	equal	equal
+3540b8	fft_split_forward_8	src/xvoice/fft_short.asm	compiler	683	xvoice/fft_short.c	fft_8	equal	equal
+354368	fft_split_inverse_8	src/xvoice/fft_short.asm	compiler	683	xvoice/fft_short.c	fft_8	equal	equal
+354618	fft_split_forward_scaled_8	src/xvoice/fft_short.asm	compiler	752	xvoice/fft_short.c	fft_8	equal	equal
+354908	fft_split_inverse_scaled_8	src/xvoice/fft_short.asm	compiler	752	xvoice/fft_short.c	fft_8	equal	equal
+354bf8	fft_real_2	src/xvoice/fft_short.asm	compiler	46	xvoice/fft_short.c	fft_real_2	equal	equal
+354c28	fft_real_scaled_2	src/xvoice/fft_short.asm	compiler	59	xvoice/fft_short.c	fft_real_2	equal	equal
+354c68	fft_real_forward_4	src/xvoice/fft_short.asm	compiler	90	xvoice/fft_short.c	fft_real_forward_4	equal	equal
+354cc8	fft_real_inverse_4	src/xvoice/fft_short.asm	compiler	98	xvoice/fft_short.c	fft_real_inverse_4	equal	equal
+354d38	fft_real_forward_scaled_4	src/xvoice/fft_short.asm	compiler	111	xvoice/fft_short.c	fft_real_forward_4	equal	equal
+354da8	fft_real_inverse_scaled_4	src/xvoice/fft_short.asm	compiler	119	xvoice/fft_short.c	fft_real_inverse_4	equal	equal
+354e28	fft_real_forward_8	src/xvoice/fft_short.asm	compiler	254	xvoice/fft_short.c	fft_real_forward_8	equal	equal
+354f28	fft_real_inverse_8	src/xvoice/fft_short.asm	compiler	290	xvoice/fft_short.c	fft_real_inverse_8	equal	equal
+355058	fft_real_forward_scaled_8	src/xvoice/fft_short.asm	compiler	294	xvoice/fft_short.c	fft_real_forward_8	equal	equal
+355188	fft_real_inverse_scaled_8	src/xvoice/fft_short.asm	compiler	330	xvoice/fft_short.c	fft_real_inverse_8	equal	equal
+3552d8	fft_make_complex_tables	src/xvoice/fft_real.asm	compiler	263	xvoice/fft_real.c	fft_make_complex_tables	equal	equal
+3553e8	fft_delete_spec	src/xvoice/fft_real.asm	compiler	197	xvoice/fft_real.c	fft_delete_spec	equal	equal
+3554b8	ippsFFTInitAlloc_R_32f	src/xvoice/fft_real.asm	compiler	585	xvoice/fft_real.c	ippsFFTInitAlloc_R_32f	equal	equal
+355708	ippsFFTFwd_RToCCS_32f	src/xvoice/fft_real.asm	compiler	746	xvoice/fft_real.c	ippsFFTFwd_RToCCS_32f	equal	equal
+3559f8	ippsFFTInv_CCSToR_32f	src/xvoice/fft_real.asm	compiler	763	xvoice/fft_real.c	ippsFFTInv_CCSToR_32f	equal	equal
+355cf8	ippsFFTGetBufSize_R_32f	src/xvoice/fft_real.asm	compiler	60	xvoice/fft_real.c	ippsFFTGetBufSize_R_32f	equal	equal
+355d38	ippsFFTFree_R_32f	src/xvoice/fft_real.asm	compiler	59	xvoice/fft_real.c	ippsFFTFree_R_32f	equal	equal
+355d78	fft_real_scaled_1	src/xvoice/fft_real.asm	compiler	29	xvoice/fft_real.c	fft_real_1	equal	equal
+355d98	fft_real_1	src/xvoice/fft_real.asm	compiler	20	xvoice/fft_real.c	fft_real_1	equal	equal
+355db8	ippsDotProd_32f	src/xvoice/vector_entries.asm	compiler	100	xvoice/fft_real.c	ippsDotProd_32f	equal	equal
+356e24	ippsMinIndx_32f	src/xvoice/vector_find_largest.asm	compiler	156	xvoice/vector_find_largest.c	ippsMinIndx_32f	equal	equal
+356ec4	find_largest_float	src/xvoice/vector_find_largest.asm	compiler	397	xvoice/vector_find_largest.c	find_largest_float	equal	equal
+35bb50	copy_bytes	src/xvoice/vector_fill.asm	hand	525	xvoice/vector_fill.c	copy_bytes	equal	equal
+35bd62	clear_bytes	src/xvoice/vector_fill.asm	hand	299	xvoice/vector_fill.c	clear_bytes	equal	equal
+35be95	fill_bytes	src/xvoice/vector_fill.asm	hand	312	xvoice/vector_fill.c	fill_elements	equal	equal
+35bfd3	fill_words	src/xvoice/vector_fill.asm	hand	365	xvoice/vector_fill.c	fill_elements	equal	equal
+35c140	fill_dwords	src/xvoice/vector_fill.asm	hand	328	xvoice/vector_fill.c	fill_elements	equal	equal
+35c290	fill_qwords	src/xvoice/vector_fill.asm	hand	264	xvoice/vector_fill.c	fill_elements	equal	equal
+35c3a0	fill_qword_pairs	src/xvoice/vector_fill.asm	hand	241	xvoice/vector_fill.c	fill_elements	equal	equal
+35c4a0	prefetch_for_one_use	src/xvoice/vector_fill.asm	hand	68	-	-	only reads ahead into the cache	-
+35c4f0	prefetch_to_all_caches	src/xvoice/vector_fill.asm	hand	68	-	-	only reads ahead into the cache	-
+35c540	stream_copy_bytes	src/xvoice/vector_fill.asm	hand	317	xvoice/vector_fill.c	copy_bytes	equal	equal
+35c682	stream_clear_bytes	src/xvoice/vector_fill.asm	hand	302	xvoice/vector_fill.c	clear_bytes	equal	equal
+35c7b3	stream_fill_bytes	src/xvoice/vector_fill.asm	hand	309	xvoice/vector_fill.c	fill_elements	equal	equal
+35c8f1	stream_fill_words	src/xvoice/vector_fill.asm	hand	365	xvoice/vector_fill.c	fill_elements	equal	equal
+35ca60	stream_fill_dwords	src/xvoice/vector_fill.asm	hand	339	xvoice/vector_fill.c	fill_elements	equal	equal
+35cbc0	stream_fill_qwords	src/xvoice/vector_fill.asm	hand	267	xvoice/vector_fill.c	fill_elements	equal	equal
+35ccd0	stream_fill_qword_pairs	src/xvoice/vector_fill.asm	hand	244	xvoice/vector_fill.c	fill_elements	equal	equal
+35cdc4	fft_make_swap_table	src/xvoice/fft_tables.asm	compiler	254	xvoice/fft_tables.c	fft_make_swap_table	equal	equal
+35cec4	fft_make_order_table	src/xvoice/fft_tables.asm	compiler	161	xvoice/fft_tables.c	fft_make_order_table	equal	equal
+35cf74	fft_make_sine_table	src/xvoice/fft_tables.asm	compiler	190	xvoice/fft_tables.c	fft_make_sine_table	equal	equal
+35d034	fft_make_joining_factors	src/xvoice/fft_tables.asm	compiler	556	xvoice/fft_tables.c	fft_make_joining_factors	equal	as a part of others
+35d264	fft_forward_halves	src/xvoice/fft_tables.asm	compiler	306	xvoice/fft_tables.c	fft_halves	equal	equal
+35d3a4	fft_inverse_halves	src/xvoice/fft_tables.asm	compiler	306	xvoice/fft_tables.c	fft_halves	equal	equal
+35d4e4	fft_forward_by_halves	src/xvoice/fft_tables.asm	compiler	65	xvoice/fft_tables.c	fft_halves	equal	equal
+35d534	fft_inverse_by_halves	src/xvoice/fft_tables.asm	compiler	65	xvoice/fft_tables.c	fft_halves	equal	equal
+35d584	fft_make_matrix_factors	src/xvoice/fft_tables.asm	compiler	1257	xvoice/fft_tables.c	fft_make_matrix_factors	equal	as a part of others
+35da74	fft_make_long_tables	src/xvoice/fft_tables.asm	compiler	150	xvoice/fft_tables.c	fft_make_long_tables	equal	as a part of others
+35db14	fft_forward_matrix	src/xvoice/fft_tables.asm	compiler	737	xvoice/fft_tables.c	fft_matrix	equal	equal
+35de04	fft_forward_long	src/xvoice/fft_tables.asm	compiler	107	xvoice/fft_tables.c	fft_long	equal	equal
+35de74	fft_inverse_matrix	src/xvoice/fft_tables.asm	compiler	737	xvoice/fft_tables.c	fft_matrix	equal	equal
+35e164	fft_inverse_long	src/xvoice/fft_tables.asm	compiler	107	xvoice/fft_tables.c	fft_long	equal	equal
+35e1d4	fft_make_pass_factors	src/xvoice/fft_tables.asm	compiler	1244	xvoice/fft_tables.c	fft_make_pass_factors	equal	equal
+35e6b4	ippsMalloc_8u	src/xvoice/fft_tables.asm	compiler	56	xvoice/fft_tables.c	signal_allocate	equal	equal
+35e6f4	ippsMalloc_32u	src/xvoice/fft_tables.asm	compiler	60	xvoice/fft_tables.c	signal_allocate	equal	equal
+35e734	ippsFree	src/xvoice/fft_tables.asm	compiler	33	xvoice/fft_tables.c	signal_free	equal	equal
+35e764	fft_make_real_factors	src/xvoice/fft_tables.asm	compiler	558	xvoice/fft_tables.c	fft_make_real_factors	equal	equal
+35e994	fft_make_spectrum_factors	src/xvoice/fft_tables.asm	compiler	429	xvoice/fft_tables.c	fft_make_spectrum_factors	equal	equal
+35eb50	swap_order_4	src/xvoice/fft_order.asm	hand	226	xvoice/fft_order.c	swap_order	equal	equal
+35ec40	swap_order_8	src/xvoice/fft_order.asm	hand	390	xvoice/fft_order.c	swap_order	equal	equal
+35edd0	swap_order_16	src/xvoice/fft_order.asm	hand	390	xvoice/fft_order.c	swap_order	equal	equal
+35ef60	swap_order_complex	src/xvoice/fft_order.asm	hand	364	xvoice/fft_order.c	swap_order	equal	equal
+35f0d0	swap_order_double	src/xvoice/fft_order.asm	hand	147	xvoice/fft_order.c	swap_order	equal	equal
+35f170	swap_order_complex_double	src/xvoice/fft_order.asm	hand	204	xvoice/fft_order.c	swap_order	equal	equal
+35f240	copy_order_4	src/xvoice/fft_order.asm	hand	218	xvoice/fft_order.c	copy_order	equal	equal
+35f320	copy_order_8	src/xvoice/fft_order.asm	hand	344	xvoice/fft_order.c	copy_order	equal	equal
+35f480	copy_order_16	src/xvoice/fft_order.asm	hand	592	xvoice/fft_order.c	copy_order	equal	equal
+35f6d0	copy_order_float	src/xvoice/fft_order.asm	hand	191	xvoice/fft_order.c	copy_order	equal	equal
+35f790	copy_order_complex	src/xvoice/fft_order.asm	hand	509	xvoice/fft_order.c	copy_order	equal	equal
+35f990	copy_order_double	src/xvoice/fft_order.asm	hand	191	xvoice/fft_order.c	copy_order	equal	equal
+35fa50	copy_order_complex_double	src/xvoice/fft_order.asm	hand	333	xvoice/fft_order.c	copy_order	equal	equal
+35fba0	fft_radix4_forward_to	src/xvoice/fft_radix4.asm	hand	2915	xvoice/fft_radix4.c	fft_radix4_to	equal	equal
+360710	fft_radix4_forward	src/xvoice/fft_radix4.asm	hand	2979	xvoice/fft_radix4.c	fft_radix4	equal	equal
+3612c0	fft_radix4_inverse_to	src/xvoice/fft_radix4.asm	hand	2915	xvoice/fft_radix4.c	fft_radix4_to	equal	equal
+361e30	fft_radix4_inverse	src/xvoice/fft_radix4.asm	hand	2979	xvoice/fft_radix4.c	fft_radix4	equal	equal
+3629e0	fft_split_radix4_forward_to	src/xvoice/fft_radix4_split.asm	hand	2672	xvoice/fft_radix4_split.c	fft_split_radix4_to	equal	equal
+363450	fft_split_radix4_forward	src/xvoice/fft_radix4_split.asm	hand	3093	xvoice/fft_radix4_split.c	fft_split_radix4	equal	equal
+364070	fft_split_radix4_inverse_to	src/xvoice/fft_radix4_split.asm	hand	2672	xvoice/fft_radix4_split.c	fft_split_radix4_to	equal	equal
+364ae0	fft_split_radix4_inverse	src/xvoice/fft_radix4_split.asm	hand	3093	xvoice/fft_radix4_split.c	fft_split_radix4	equal	equal
+365700	scale_floats	src/xvoice/fft_multiply.asm	hand	143	xvoice/fft_multiply.c	scale_floats	equal	equal
+365790	multiply_complex	src/xvoice/fft_multiply.asm	hand	537	xvoice/fft_multiply.c	multiply_complex	equal	equal
+3659b0	fft_recombine_real	src/xvoice/fft_recombine.asm	hand	612	xvoice/fft_recombine.c	fft_recombine_real	differs by up to 9.3e-08 of the largest number, for 4 elements	equal
+365c20	fft_recombine_real_to	src/xvoice/fft_recombine.asm	hand	703	xvoice/fft_recombine.c	fft_recombine_real_to	differs by up to 1.1e-07 of the largest number, for 4 elements	equal
+365ee0	sum_products_float	src/xvoice/vector_sum_products.asm	hand	307	xvoice/vector_sum_products.c	sum_products_float	equal	equal
+366020	sum_products_complex	src/xvoice/vector_sum_products.asm	hand	241	xvoice/vector_sum_products.c	sum_products_complex	equal	equal
+366120	sum_products_real_complex	src/xvoice/vector_sum_products.asm	hand	264	xvoice/vector_sum_products.c	sum_products_real_complex	equal	equal
+366230	sum_products_short_scaled	src/xvoice/vector_sum_products.asm	hand	308	xvoice/vector_sum_products.c	sum_products_short_scaled	equal	equal
+366370	sum_products_complex_short_scaled	src/xvoice/vector_sum_products.asm	hand	270	xvoice/vector_sum_products.c	sum_products_complex_short_scaled	equal	equal
+366480	sum_products_real_complex_short_scaled	src/xvoice/vector_sum_products.asm	hand	259	xvoice/vector_sum_products.c	sum_products_real_complex_short_scaled	equal	equal
+366590	sum_products_short	src/xvoice/vector_sum_products.asm	hand	231	xvoice/vector_sum_products.c	sum_products_short	equal	equal
+366680	sum_products_real_complex_short	src/xvoice/vector_sum_products.asm	hand	250	xvoice/vector_sum_products.c	sum_products_real_complex_short	equal	equal
+366780	sum_products_complex_short	src/xvoice/vector_sum_products.asm	hand	267	xvoice/vector_sum_products.c	sum_products_complex_short	equal	equal
+366890	pitch_rate	src/xvoice/chat_pitch_list.c	hand	269	xvoice/chat_pitch_list.c	pitch_rate	equal	equal
+3669a0	pitch_rate_all	src/xvoice/chat_pitch_list.c	hand	276	xvoice/chat_pitch_list.c	pitch_rate_all	equal	equal
+366b4c	ippsMax_32f	src/xvoice/vector_largest.asm	compiler	76	xvoice/vector_largest.c	ippsMax_32f	equal	equal
+366ba2	smallest_short_of_blocks	src/xvoice/vector_search.asm	hand	109	xvoice/vector_search.c	vector_extreme_short	equal	equal
+366c12	largest_short_of_blocks	src/xvoice/vector_search.asm	hand	109	xvoice/vector_search.c	vector_extreme_short	equal	equal
+366c83	find_short	src/xvoice/vector_search.asm	hand	180	xvoice/vector_search.c	find_short	equal	equal
+366d42	smallest_float_of_blocks	src/xvoice/vector_search.asm	hand	90	xvoice/vector_extremes.c	extreme_float_of_blocks	equal	equal
+366da1	largest_float_of_blocks	src/xvoice/vector_search.asm	hand	90	xvoice/vector_extremes.c	extreme_float_of_blocks	equal	equal
+366e03	find_dword	src/xvoice/vector_search.asm	hand	177	xvoice/vector_search.c	find_dword	equal	equal
+366eb4	find_smallest_float_x87	src/xvoice/vector_search.asm	hand	73	xvoice/vector_search.c	find_extreme_float	equal	equal
+366efd	find_largest_float_x87	src/xvoice/vector_search.asm	hand	80	xvoice/vector_search.c	find_extreme_float	equal	equal
+366f4d	find_smallest_double_x87	src/xvoice/vector_search.asm	hand	80	xvoice/vector_search.c	find_extreme_double	equal	equal
+366f9d	find_largest_double_x87	src/xvoice/vector_search.asm	hand	80	xvoice/vector_search.c	find_extreme_double	equal	equal
+36a180	fft_columns_to_rows	src/xvoice/fft_columns.asm	hand	1394	xvoice/fft_columns.c	fft_columns_to_rows	equal	equal
+36a700	fft_split_columns_to_rows	src/xvoice/fft_columns.asm	hand	1514	xvoice/fft_columns.c	fft_columns_to_rows	equal	equal
+36acf0	fft_rows_to_columns	src/xvoice/fft_columns.asm	hand	427	xvoice/fft_columns.c	fft_rows_to_columns	equal	equal
+36aea0	fft_split_rows_to_columns	src/xvoice/fft_columns.asm	hand	240	xvoice/fft_columns.c	fft_rows_to_columns	equal	equal
+36af90	fft_forward_join_halves	src/xvoice/fft_columns.asm	hand	1087	xvoice/fft_columns.c	fft_join_halves	equal	equal
+36b3d0	fft_inverse_join_halves	src/xvoice/fft_columns.asm	hand	1087	xvoice/fft_columns.c	fft_join_halves	equal	equal
+36b810	fft_split_forward_join_halves	src/xvoice/fft_columns.asm	hand	581	xvoice/fft_columns.c	fft_join_halves	equal	equal
+36ba60	fft_split_inverse_join_halves	src/xvoice/fft_columns.asm	hand	581	xvoice/fft_columns.c	fft_join_halves	equal	equal
+36bcb0	vector_smallest_float	src/xvoice/vector_extremes.asm	hand	239	xvoice/vector_extremes.c	vector_extreme_float	equal	equal
+36bda0	vector_smallest_double	src/xvoice/vector_extremes.asm	hand	502	xvoice/vector_extremes.c	vector_extreme_double	equal	equal
+36bfa0	vector_smallest_short	src/xvoice/vector_extremes.asm	hand	204	xvoice/vector_extremes.c	vector_extreme_short	equal	equal
+36c070	vector_largest_float	src/xvoice/vector_extremes.asm	hand	239	xvoice/vector_extremes.c	vector_extreme_float	equal	equal
+36c160	vector_largest_double	src/xvoice/vector_extremes.asm	hand	502	xvoice/vector_extremes.c	vector_extreme_double	equal	equal
+36c360	vector_largest_short	src/xvoice/vector_extremes.asm	hand	204	xvoice/vector_extremes.c	vector_extreme_short	equal	equal
+36d1dc	RtlUnwind_36d1dc	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+36d1e2	DbgPrint_36d1e2	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+36d1e8	XcRC4Crypt_36d1e8	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+36d1ee	XcRC4Key_36d1ee	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+36d1f4	XcBlockCryptCBC_36d1f4	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+36d1fa	XcKeyTable_36d1fa	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+36d200	XcDESKeyParity_36d200	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+36d206	XcModExp_36d206	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+36d20c	XcVerifyPKCS1Signature_36d20c	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+36d212	XcPKGetKeyLen_36d212	src/imports/kernel_imports.asm	hand	6	-	-	a jump to a function of the kernel; in C a plain call	-
+372c50	_aullshr	src/libcmt/long_integers.cpp	hand	31	libcmt/long_integers.c	shift_right_64	equal	equal
+372c70	_aullrem	src/libcmt/long_integers.cpp	hand	117	libcmt/long_integers.c	divide_64	equal	equal
+372cf0	_allshr	src/libcmt/long_integers.cpp	hand	33	libcmt/long_integers.c	shift_right_signed_64	equal	equal
+372d14	sinh	src/libcmt/math_entries.asm	hand	10	libcmt/math_entries.c	crt_sinh	equal	arm64: differs by up to 2.1e-16 of the largest number, in 37 of 2524 calls
+372d1e	cosh	src/libcmt/math_entries.asm	hand	7	libcmt/math_entries.c	crt_cosh	equal	arm64: differs by up to 2.1e-16 of the largest number, in 20 of 2524 calls
+372d25	tanh	src/libcmt/math_entries.asm	hand	7	libcmt/math_entries.c	crt_tanh	equal	equal
+372d2c	_CIsinh	src/libcmt/math_entries.asm	hand	10	libcmt/math_entries.c	crt_sinh	equal	arm64: differs by up to 2.1e-16 of the largest number, in 37 of 2524 calls
+372d36	_CIcosh	src/libcmt/math_entries.asm	hand	7	libcmt/math_entries.c	crt_cosh	equal	arm64: differs by up to 2.1e-16 of the largest number, in 20 of 2524 calls
+372d3d	_CItanh	src/libcmt/math_entries.asm	hand	7	libcmt/math_entries.c	crt_tanh	equal	equal
+372d44	pow	src/libcmt/math_pow.asm	hand	2	libcmt/math_pow.c	crt_pow	differs by up to 1 in the last place of a double	arm64: differs by up to 2.2e-16 of the largest number, in 114 of 15594 calls
+372d48	_CIpow	src/libcmt/math_pow.asm	hand	27	libcmt/math_pow.c	crt_pow	differs by up to 1 in the last place of a double	arm64: differs by up to 2.2e-16 of the largest number, in 114 of 15594 calls
+372d63	_pow_default	src/libcmt/math_pow.asm	hand	462	libcmt/math_pow.c	crt_pow	compared as a part of it	compared as a part of it
+372f31	pow_integer_kind	src/libcmt/math_pow.asm	hand	40	libcmt/math_pow.c	integer_kind_of	equal	equal
+372ff8	exp	src/libcmt/math_entries.asm	hand	26	libcmt/math_entries.c	crt_exp	equal	arm64: differs by up to 2.2e-16 of the largest number, in 44 of 2524 calls
+373014	_CIasin	src/libcmt/math_asin.asm	hand	20	libcmt/math_asin.c	crt_asin	equal	arm64: differs by up to 1.5e-16 of the largest number, in 1 of 2524 calls
+373028	asin	src/libcmt/math_asin.asm	hand	183	libcmt/math_asin.c	crt_asin	equal	arm64: differs by up to 1.5e-16 of the largest number, in 1 of 2524 calls
+373150	_allrem	src/libcmt/long_integers.cpp	hand	178	libcmt/long_integers.c	remainder_signed_64	equal	equal
+3732b0	_allshl	src/libcmt/long_integers.cpp	hand	31	libcmt/long_integers.c	shift_left_64	equal	equal
+3732d0	_fFSINH	src/libcmt/math_finite.asm	hand	149	libcmt/math_finite.c	crt_sinh	compared as a part of it	compared as a part of it
+373365	cosh_too_large	src/libcmt/math_finite.asm	hand	5	libcmt/math_finite.c	crt_cosh	compared as a part of it	compared as a part of it
+37336a	tanh_is_one	src/libcmt/math_finite.asm	hand	14	libcmt/math_finite.c	crt_tanh	compared as a part of it	compared as a part of it
+373378	power_of_e	src/libcmt/math_finite.asm	hand	49	libcmt/math_finite.c	crt_sinh	compared as a part of it	compared as a part of it
+3733a9	add_inverse	src/libcmt/math_finite.asm	hand	18	libcmt/math_finite.c	crt_cosh	compared as a part of it	compared as a part of it
+3733bb	inverse	src/libcmt/math_finite.asm	hand	17	libcmt/math_finite.c	crt_sinh	compared as a part of it	compared as a part of it
+3733cc	_cintrindisp2	src/libcmt/math_finite.asm	hand	62	libcmt/math_finite.c	crt_fmod	compared as a part of it	compared as a part of it
+37340a	_cintrindisp1	src/libcmt/math_finite.asm	hand	61	libcmt/math_finite.c	crt_sinh	compared as a part of it	compared as a part of it
+373447	_ctrandisp2	src/libcmt/math_finite.asm	hand	72	libcmt/math_finite.c	crt_fmod	compared as a part of it	compared as a part of it
+37348f	math_finish	src/libcmt/math_finite.asm	hand	334	libcmt/math_exits.c	crt_sinh	compared as a part of it	compared as a part of it
+3735dd	_ctrandisp1	src/libcmt/math_finite.asm	hand	51	libcmt/math_finite.c	crt_sinh	compared as a part of it	compared as a part of it
+373610	_fload	src/libcmt/math_finite.asm	hand	60	libcmt/math_finite.c	crt_sinh	compared as a part of it	compared as a part of it
+37364c	pow_finite	src/libcmt/math_finite.asm	hand	104	libcmt/math_finite.c	crt_pow	differs by up to 1 in the last place of a double	arm64: differs by up to 2.2e-16 of the largest number, in 114 of 15594 calls
+3736b4	pow_of_zero	src/libcmt/math_finite.asm	hand	18	libcmt/math_finite.c	crt_pow	equal	arm64: differs by up to 2.2e-16 of the largest number, in 114 of 15594 calls
+3736c6	_fFLN	src/libcmt/math_finite.asm	hand	26	libcmt/math_finite.c	math_log	equal	equal
+3736e0	log_of_zero	src/libcmt/math_finite.asm	hand	16	libcmt/math_finite.c	math_log	equal	equal
+3736f0	log_of_infinity	src/libcmt/math_finite.asm	hand	92	libcmt/math_finite.c	math_log	equal	equal
+37374c	exponent_too_large	src/libcmt/math_finite.asm	hand	47	libcmt/math_finite.c	crt_sinh	compared as a part of it	compared as a part of it
+37377b	math_overflow_of_two	src/libcmt/math_finite.asm	hand	18	libcmt/math_finite.c	crt_sinh	compared as a part of it	compared as a part of it
+37378d	exp_of_infinity	src/libcmt/math_finite.asm	hand	13	libcmt/math_finite.c	crt_exp	compared as a part of it	compared as a part of it
+37379a	_ffexpm1	src/libcmt/math_finite.asm	hand	67	libcmt/math_finite.c	crt_sinh	compared as a part of it	compared as a part of it
+3737dd	math_integer_kind	src/libcmt/math_finite.asm	hand	52	libcmt/math_finite.c	integer_kind_of	equal	equal
+373811	pow_of_infinity	src/libcmt/math_finite.asm	hand	50	libcmt/math_finite.c	crt_pow	equal	arm64: differs by up to 2.2e-16 of the largest number, in 114 of 15594 calls
+373a40	MulDiv	src/libcmt/mul_div.cpp	hand	288	libcmt/mul_div.c	crt_MulDiv	equal	equal
+373b60	fmod	src/libcmt/math_entries.asm	hand	10	libcmt/math_entries.c	crt_fmod	equal	equal
+373b6a	_CIfmod	src/libcmt/math_entries.asm	hand	10	libcmt/math_entries.c	crt_fmod	equal	equal
+373b74	fmod_finite	src/libcmt/math_x87.cpp	hand	14	libcmt/math_x87.c	crt_fmod	compared as a part of it	compared as a part of it
+38ea85	stereo_write_samples_16	src/wmadec/output_fast.c	hand	2427	wmadec/output_fast.c	stereo_write_samples_16	equal	equal
+3911d1	fourier_transform_sse	src/wmadec/transform.c	hand	508	wmadec/transform.c	fourier_transform_sse	equal	equal
+3cf9ac	sum_dwords	src/xnet/settings_disk.cpp	hand	42	xnet/settings_disk.c	sum_dwords	equal	equal
+3d0c9f	run_server_code	src/xnet/logon.cpp	hand	27	-	-	calls code that the server has sent, and clears registers after it	-
+3dfe80	checksum_exits_3dfe80	src/xnet/checksum.asm	hand	16	xnet/checksum.c	checksum_add	equal	equal
+3dfe90	checksum_add_3dfe90	src/xnet/checksum.asm	hand	316	xnet/checksum.c	checksum_add	equal	equal
+3edc20	rgb32_mmx	src/bink/convert_rgb32_mmx.asm	hand	579	bink/convert_rgb32_mmx.c	rgb32_mmx	equal	equal
+3ede70	rgb32_odd_mmx	src/bink/convert_rgb32_mmx.asm	hand	725	bink/convert_rgb32_mmx.c	rgb32_odd_mmx	equal	equal
+3eeff0	rgba32_mmx	src/bink/convert_rgba32_mmx.asm	hand	663	bink/convert_rgba32_mmx.c	rgba32_mmx	equal	equal
+3ef290	rgba32_odd_mmx	src/bink/convert_rgba32_mmx.asm	hand	809	bink/convert_rgba32_mmx.c	rgba32_odd_mmx	equal	equal
+3f02e0	rgb16_mmx	src/bink/convert_rgb16_mmx.asm	hand	578	bink/convert_rgb16_mmx.c	rgb16_mmx	equal	equal
+3f0530	rgb16_odd_mmx	src/bink/convert_rgb16_mmx.asm	hand	731	bink/convert_rgb16_mmx.c	rgb16_odd_mmx	equal	equal
+3f17b0	rgba4444_mmx	src/bink/convert_rgba4444_mmx.asm	hand	598	bink/convert_rgba4444_mmx.c	rgba4444_mmx	equal	equal
+3f1a10	rgba4444_odd_mmx	src/bink/convert_rgba4444_mmx.asm	hand	735	bink/convert_rgba4444_mmx.c	rgba4444_odd_mmx	equal	equal
+3f2cd0	rgba5551_mmx	src/bink/convert_rgba5551_mmx.asm	hand	597	bink/convert_rgba5551_mmx.c	rgba5551_mmx	equal	equal
+3f2f30	rgba5551_odd_mmx	src/bink/convert_rgba5551_mmx.asm	hand	738	bink/convert_rgba5551_mmx.c	rgba5551_odd_mmx	equal	equal
+3f3df0	yuy2_mmx	src/bink/convert_yuy2_mmx.asm	hand	220	bink/convert_yuy2_mmx.c	yuy2_mmx	equal	equal
+3f3ee0	yuy2_wide_gray_mmx	src/bink/convert_yuy2_mmx.asm	hand	154	bink/convert_yuy2_mmx.c	yuy2_wide_gray_mmx	equal	equal
+3f3f80	yuy2_wide_mmx	src/bink/convert_yuy2_mmx.asm	hand	183	bink/convert_yuy2_mmx.c	yuy2_wide_mmx	equal	equal
+3f4040	yuy2_gray_mmx	src/bink/convert_yuy2_mmx.asm	hand	135	bink/convert_yuy2_mmx.c	yuy2_gray_mmx	equal	equal
+3f40e0	wide_gray_16_mmx	src/bink/convert_shared16_mmx.asm	hand	302	bink/convert_shared16_mmx.c	wide_gray_16_mmx	equal	equal
+3f4220	wide_16_mmx	src/bink/convert_shared16_mmx.asm	hand	607	bink/convert_shared16_mmx.c	wide_16_mmx	equal	equal
+3f4480	wide_odd_16_mmx	src/bink/convert_shared16_mmx.asm	hand	760	bink/convert_shared16_mmx.c	wide_odd_16_mmx	equal	equal
+3f4780	gray_16_mmx	src/bink/convert_shared16_mmx.asm	hand	260	bink/convert_shared16_mmx.c	gray_16_mmx	equal	equal
+3f4890	gray_16_table	src/bink/convert_shared16_mmx.asm	hand	231	bink/convert_shared16_mmx.c	gray_16_table	equal	equal
+3f4980	wide_gray_32_mmx	src/bink/convert_shared32_mmx.asm	hand	442	bink/convert_shared32_mmx.c	wide_gray_32_mmx	equal	equal
+3f4b40	wide_32_mmx	src/bink/convert_shared32_mmx.asm	hand	633	bink/convert_shared32_mmx.c	wide_32_mmx	equal	equal
+3f4dc0	wide_odd_32_mmx	src/bink/convert_shared32_mmx.asm	hand	779	bink/convert_shared32_mmx.c	wide_odd_32_mmx	equal	equal
+3f50e0	gray_32_mmx	src/bink/convert_shared32_mmx.asm	hand	332	bink/convert_shared32_mmx.c	gray_32_mmx	equal	equal
+3f5cf0	D3DDevice_SetRenderState_Simple	src/d3d8/render_states.cpp	hand	39	d3d8/render_states.c	set_render_state_simple	equal	equal
+3f71d0	D3DDevice_SetVertexShaderConstant1_3f71d0	src/d3d8/shaders_and_targets.cpp	hand	95	d3d8/shaders_and_targets.c	set_vertex_constants	equal	equal
+3f7230	D3DDevice_SetVertexShaderConstant1_3f7230	src/d3d8/shaders_and_targets.cpp	hand	73	d3d8/shaders_and_targets.c	set_vertex_constants	equal	equal
+3f7280	D3DDevice_SetVertexShaderConstant4_3f7280	src/d3d8/shaders_and_targets.cpp	hand	162	d3d8/shaders_and_targets.c	set_vertex_constants	equal	equal
+3f7330	D3DDevice_SetVertexShaderConstants_3f7330	src/d3d8/shaders_and_targets.cpp	hand	208	d3d8/shaders_and_targets.c	set_many_vertex_constants	equal	equal
+3f7400	d3d_end_mmx_and_stop	src/d3d8/shaders_and_targets.cpp	hand	3	-	-	stops in the debugger	-
+3fcf00	d3d_float_to_int	src/d3d8/math.cpp	hand	9	d3d8/math.c	d3d_float_to_int	equal	equal
+3fcf10	d3d_exponential	src/d3d8/math.cpp	hand	82	d3d8/math.c	d3d_exponential	equal	equal
+3fcf70	d3d_logarithm	src/d3d8/math.cpp	hand	11	d3d8/math.c	d3d_logarithm	equal	equal
+3fcf80	d3d_inverse_square_root	src/d3d8/math.cpp	hand	89	d3d8/math.c	d3d_inverse_square_root	equal	equal
+3fd020	d3d_transform_vector	src/d3d8/math.cpp	hand	87	d3d8/math.c	d3d_transform_vector	equal	equal
+3fd080	d3d_multiply_matrices	src/d3d8/math.cpp	hand	250	d3d8/math.c	d3d_multiply_matrices	equal	equal
+3feab0	s_miniport::read_processor_clock	src/d3d8/interrupts.cpp	hand	3	-	-	reads the clock counter of the processor	-
