@@ -31,7 +31,7 @@ static s32 g_light_times_4[256];           // the level of each brightness, time
 static u32 g_blue_16_twice[768 + 4];       // the same for two pixels; nothing reads these three
 static u32 g_green_16_twice[768 + 4];
 static u32 g_red_16_twice[768];
-static u32 g_parts_32[768];                // for -256 to 511: the number, limited to 0 to 255
+static u32 g_parts_32[768];                // for -256 to 511: the number, limited to 0 to 255; for -258 see BLUE_16 in convert_body.h
 static u32 g_gray_16_twice[256];           // two gray pixels of 16 bits; nothing reads it
 
 // The level of a brightness: the brightness of a movie lies between 16 (black) and 235 (white). The factor here is 0.98, so that

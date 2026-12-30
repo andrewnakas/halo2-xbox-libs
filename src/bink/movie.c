@@ -444,8 +444,8 @@ static __forceinline void set_size(s_movie *movie, const s_file_header *header, 
 	}
 }
 
-// Reserves the memory of a list, whose size is where its address goes.
-#define RESERVE_LIST(i) movie_memory_reserve(&movie->lists[i], (u32)movie->lists[i]);
+// Reserves the memory of a list. The nine sizes are in the memory where the nine addresses go, see reserve_tables.
+#define RESERVE_LIST(i) movie_memory_reserve(&movie->lists[i], ((u32 *)movie->lists)[i]);
 
 // Reserves the memory for the small tables of a movie, which are allocated together with it. A movie in the game's memory has the
 // tables of the file there already.
@@ -565,7 +565,7 @@ static __forceinline void open_tracks(s_movie *movie, const s_movie *local)
 				// at another frame rate than the file's the sound plays that much faster or slower
 				rate = TRACK_RATE(PLAYING_TYPE(i));
 				if (local->frame_rate != 0 && local->frame_rate_divisor != 0)
-					rate = (u32)((float)(s32)rate * (s32)local->file_rate_divisor * (s32)local->frame_rate
+					rate = (u32)ROUNDED((float)(s32)rate * (s32)local->file_rate_divisor * (s32)local->frame_rate
 						/ ((float)(s32)local->file_rate * (s32)local->frame_rate_divisor));
 				if (g_sound_open(&movie->tracks[i], rate, TRACK_BITS(PLAYING_TYPE(i)),
 					TRACK_CHANNELS(PLAYING_TYPE(i)), movie->flags, movie))
@@ -1001,7 +1001,7 @@ s32 __stdcall movie_copy_part(s_movie *movie, u8 *to, s32 pitch, u32 to_height, 
 	if (pitch < 0)
 	{
 		// the surface is upside down: the rows are written from its end
-		to -= (to_height - y - 1) * pitch;
+		to -= (s32)((to_height - y - 1) * pitch);
 		y = 0;
 	}
 	// is the picture too late to be copied? Only sound that plays makes it necessary to leave one out

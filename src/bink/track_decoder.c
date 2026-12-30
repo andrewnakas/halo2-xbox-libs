@@ -79,7 +79,7 @@ static void track_write_samples(s16 *out, float scale, const float *in, u32 coun
 
 	while (count)
 	{
-		value = (s32)(__int64)(scale * in[0]);
+		value = (s32)ROUNDED(scale * in[0]);
 		*out++ = TO_SAMPLE(value);
 		in++;
 		count--;
@@ -96,9 +96,9 @@ static void track_write_alternating(s16 *out, float scale, const float *in, u32 
 
 	for (i = count; i != 0; i--)
 	{
-		value = (s32)(__int64)(scale * in[0]);
+		value = (s32)ROUNDED(scale * in[0]);
 		*out++ = TO_SAMPLE(value);
-		value = (s32)(__int64)(scale * in[count]);
+		value = (s32)ROUNDED(scale * in[count]);
 		*out++ = TO_SAMPLE(value);
 		in++;
 	}
@@ -275,7 +275,7 @@ void *__stdcall track_decoder_open(u32 rate, u32 channels, s32 type)
 	movie_memory_reserve(&bands, (count + 1) * sizeof(u32));
 	// the tables as large as the FFT package wants them: size * 5 / 4 numbers for the cosine transform, size / 2 for the other;
 	// that the second is one byte short does no harm, because the sizes are rounded up
-	movie_memory_reserve(&work, ((u32)sqrt((float)line_pairs) + 2) * sizeof(s32));
+	movie_memory_reserve(&work, ((u32)ROUNDED(sqrt((float)line_pairs)) + 2) * sizeof(s32));
 	if (type & k_track_cosine)
 		movie_memory_reserve(&table, size * 5 * sizeof(float) / 4);
 	else

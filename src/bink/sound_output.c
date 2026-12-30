@@ -106,7 +106,7 @@ static __inline s32 to_decibel(s32 volume)
 		return k_least_decibel;
 	level = volume * (1.0f / k_most_volume);
 	level = (float)log10(level);
-	result = (s32)(__int64)(level * 3333.33333f);
+	result = (s32)ROUNDED(level * 3333.33333f);
 	if (result < k_least_decibel)
 		result = k_least_decibel;
 	return result;

@@ -335,7 +335,7 @@ static __forceinline void copy_block(u8 *to, const u8 *from, u32 pitch)
 	BITS_GET_FROM(stream, value, u32, 4, 15)
 
 // Finds where a moved block is in the last picture: the two lists have the distance in pixels.
-#define MOVED(from) ((from) + *(s8 *)motion_y.read++ * pitch + *(s8 *)motion_x.read++)
+#define MOVED(from) ((from) + (s32)(*(s8 *)motion_y.read++ * pitch) + *(s8 *)motion_x.read++)
 
 // Writes a row of eight pixels, two at each place of `in`, each pixel as four.
 #define PUT_DOUBLED_ROW(in) \

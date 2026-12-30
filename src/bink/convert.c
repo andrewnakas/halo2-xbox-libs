@@ -572,7 +572,7 @@ static __forceinline void align_surface(u8 **to, u32 *x, u32 pixel_size)
 		if (((u32)*to & 3) == 2)
 		{
 			(*x)++;
-			*to = (u8 *)((u32)*to & ~3);
+			*to = (u8 *)((size_t)*to & ~(size_t)3);
 		}
 	}
 	else if (pixel_size == 3)
@@ -693,7 +693,7 @@ static void convert_picture(u8 *to, u32 x, u32 y, s32 pitch, u8 *planes, u32 fro
 	}
 	g_place.surface = to;
 	align_surface(&to, &x, converter->pixel_size);
-	TO = to + x * converter->pixel_size + surface_pitch * y;
+	TO = to + x * converter->pixel_size + (s32)(surface_pitch * y);
 	if (mode == k_size_high_gaps || mode == k_size_wide_gaps)
 		pitch *= 2;
 	convert_prepare(width, height, flags, converter, &pitch, &rest);
@@ -799,7 +799,7 @@ void __cdecl convert_blocks(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_
 	else
 		mask_below = 0;
 	g_place.surface = to;
-	TO = to + x * converter->pixel_size + given_pitch * y;
+	TO = to + x * converter->pixel_size + (s32)(given_pitch * y);
 	if (EITHER_WAY(mode == k_size_half_rows || mode == k_size_as_it_is, mode == k_size_high_gaps || mode == k_size_wide_gaps))
 		pitch *= 2;
 	mask_step = mask_pitch - (width >> 4);

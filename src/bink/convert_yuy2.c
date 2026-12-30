@@ -365,7 +365,7 @@ void __stdcall movie_copy_picture_yuy2(PICTURE_PARAMETERS)
 	if (((u32)to & 3) == 2)
 	{
 		x++;
-		to = (u8 *)((u32)to & ~3);
+		to = (u8 *)((size_t)to & ~(size_t)3);
 	}
 	if (x & 1)
 	{

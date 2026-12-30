@@ -462,6 +462,10 @@ u32 __stdcall movie_get_time(void);
 // Rounds `value` up to a multiple of `unit`, which must be a power of two.
 #define ROUND_UP(value, unit) (((value) + ((unit) - 1)) & ~((unit) - 1))
 
+// Turns a floating point number into a whole one of 64 bits. The files that use this are compiled with /QIfist, and that option makes the
+// conversion round to the nearest number, a half to the even one. In standard C the same words cut off what is behind the point.
+#define ROUNDED(value) ((__int64)(value))
+
 // Returns a * b / c, with 64 bits for the product. The result must fit into 32 bits and `c` must not be 0, or the processor
 // raises an exception.
 static __inline u32 multiply_divide(u32 a, u32 b, u32 c)
