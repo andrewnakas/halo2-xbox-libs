@@ -104,6 +104,8 @@ with questions. Beside each stands the function that decides the matter, and the
 ## More than one library
 
 - [READING_THE_SOURCE.md](READING_THE_SOURCE.md) says where things are and what the names mean, [IN_C.md](IN_C.md) what `in_c/` is.
+- [NATIVE.md](NATIVE.md) builds zlib and the network library for a PC of today and compares them with the original;
+  [NATIVE_NETWORK.md](NATIVE_NETWORK.md) says what goes over the cable and what a port of the network needs.
 - [RENAMES.tsv](RENAMES.tsv) has the address, the name and the file of each function: with it one finds a function of which only the address
   is known.
 - [AS_IN_THE_ORIGINAL.md](AS_IN_THE_ORIGINAL.md) lists what a reader would not expect, probably mistakes of the original.

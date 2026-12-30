@@ -89,3 +89,4 @@ unpack, and gives zlib two functions that hand it out. If `allocate` is null, zl
   offers to everybody, and the packed data has the same form in all versions. But look at how much working memory that version takes.
 - zlib was linked together with the game, so many of its functions take arguments in registers. The source needs no change for that: the
   marks at the head of `one_call.cpp` do it.
+- A port gives nothing but memory. [docs/NATIVE.md](../../docs/NATIVE.md) builds this version for a PC of today and compares it with the original.

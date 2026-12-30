@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""check_pages: compares the pages of the libraries (src/*/README.md) and their index (docs/README.md) with the sources.
+"""check_pages: compares the pages of the libraries (src/*/README.md), their index (docs/README.md) and the pages on native/ with the sources.
   python docs/check_pages.py     prints what is wrong, and ends with 1 if anything is
 
 What has to hold:
@@ -23,6 +23,7 @@ NAME = r'(?:~?[A-Za-z_]\w*::)*~?[A-Za-z_]\w*'
 LINK = r'\[[^\]]*\]\(([^)\s]+)\)'
 SOURCE = r'[\w./]*\w\.(?:cpp|c|h|asm|inc|py|md|tsv|csv)'
 k_most_lines = 60                       # above the table of a page
+NATIVE = ['docs/NATIVE.md', 'docs/NATIVE_NETWORK.md', 'native/instead/README.md']     # these have no table of files
 
 
 def plain(name):
@@ -124,12 +125,12 @@ def tables(pages):
 def main():
     known = functions()
     words, game = set(), set()
-    for p in (p for d in ('src', 'include', 'in_c', 'config') for p in glob.glob(f'{ROOT}/{d}/**/*', recursive=True)):
-        if os.path.isfile(p) and p.endswith(('.c', '.cpp', '.h', '.asm', '.inc', '.csv')):
+    for p in (p for d in ('src', 'include', 'in_c', 'config', 'native') for p in glob.glob(f'{ROOT}/{d}/**/*', recursive=True)):
+        if os.path.isfile(p) and (p.endswith(('.c', '.cpp', '.h', '.asm', '.inc', '.csv')) or f'{ROOT}/native/' in p):
             source = rd(p)
             words.update(re.findall(r'\w+', source))
             game.update(re.findall(r'(\w+) at (?:0x)?([0-9a-f]{5,6})\b', source))
-    files = {os.path.basename(p) for d in ('src', 'include', 'in_c', 'config', 'docs', 'tools')
+    files = {os.path.basename(p) for d in ('src', 'include', 'in_c', 'config', 'docs', 'tools', 'native')
              for p in glob.glob(f'{ROOT}/{d}/**/*', recursive=True)}
     pages = sorted(glob.glob(ROOT + '/src/*/README.md'))
     wrong = tables(pages)
@@ -138,6 +139,8 @@ def main():
             wrong.append((page, 'does not exist'))
             continue
         wrong += [(page, w) for w in form(page) + check(page, known, words, game, files)]
+    for page in (os.path.join(ROOT, page) for page in NATIVE):
+        wrong += [(page, w) for w in check(page, known, words, game, files)]
     for place, what in wrong:
         print(f'{os.path.relpath(place, ROOT)}: {what}')
     print(f'{len(pages)} pages of libraries, {len(wrong)} faults')

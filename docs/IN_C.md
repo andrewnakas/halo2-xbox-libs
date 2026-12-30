@@ -2,7 +2,8 @@
 
 308 functions of these libraries are assembly in the original: 239 were written by hand, 69 came from Intel's compiler. The build needs them as they
 are, because no source for the period's compiler gives their bytes. [in_c/](../in_c) has 268 of them a second time, in standard C (C99), for two
-readers: who wants to know what they do without knowing the instructions, and who wants to run a library on another processor.
+readers: who wants to know what they do without knowing the instructions, and who wants to run a library on another processor. This page is about single
+functions; [NATIVE.md](NATIVE.md) builds whole libraries with them.
 
 - `in_c/<library>/<name>.c` is the C version of `src/<library>/<name>.asm`, or of the assembly inside of `src/<library>/<name>.c` or `.cpp`;
   `acos` is in `math_x87.c`, and `notify_unwind` in `try_frames.c`. `Stands for name (0x...)` above a function names the originals; one with

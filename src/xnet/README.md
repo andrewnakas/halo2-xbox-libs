@@ -111,4 +111,7 @@ bring nothing new. After `repeat_tries` the connection breaks with `WSAETIMEDOUT
   and channels close when their time is over.
 - Another network chip needs no change of the stack, but an object with the functions of `s_driver` ([xnet.h](../../include/xnet.h)). If the
   processor block has one at the start, the stack calls it in place of all that [chip.cpp](chip.cpp) does with the chip.
+  [cable_driver.cpp](../../native/xnet/console/cable_driver.cpp) is one.
+- [NATIVE_NETWORK.md](../../docs/NATIVE_NETWORK.md) shows what goes over the cable, packet by packet, and lists all that the library needs from
+  outside.
 - The checksum was written by hand in assembly. [in_c/xnet](../../in_c/xnet) has it in C.

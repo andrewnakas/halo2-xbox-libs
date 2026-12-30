@@ -24,7 +24,8 @@ program ends with 1 if it finds one place more or less than the list says. Then 
   convention, whether something comes back. `docs/wholelink.py` links the libraries, and lists the names that are asked for in one form and
   defined in another.
 - **That the code works elsewhere.** clang reads it as code for the same processor and the same old system. Addresses are kept in numbers of
-  32 bits, and there is inline assembly; [IN_C.md](IN_C.md) has that part in C.
+  32 bits, and there is inline assembly; [IN_C.md](IN_C.md) has that part in C. [NATIVE.md](NATIVE.md) builds two libraries whole and compares them
+  with the original while they run.
 
 It leaves out the folders `orig/` (zlib and an FFT, as their authors wrote them), the `.asm` files, and `in_c/`, whose tests have compilers of
 their own.
@@ -32,7 +33,7 @@ their own.
 ## For ports
 
 - Many functions of the network and the online library begin with `if (this == 0)`: the library is not started. A compiler of today takes the
-  test out, unless it is told not to; for clang and gcc that is `-fno-delete-null-pointer-checks`.
+  test out, unless it is told not to. [NATIVE.md](NATIVE.md#how-it-is-built) has the option for that and the others that the sources need.
 - `s_packet::set_ports` and `c_stack::sockets_drop_address` are declared twice, because the callers' bytes need it, but have one body. The second
   form needs a body that calls the first. `post_filter_block` gets one argument more than it has; leave that out.
 - Compile each library by itself. Two libraries may use one name for different records, such as `c_client` and `s_request`.
