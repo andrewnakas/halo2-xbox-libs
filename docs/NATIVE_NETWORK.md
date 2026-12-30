@@ -256,6 +256,9 @@ the digests, one for the cipher, and a start value for the encryption.
 - `secure_at_once`: both ask at the same moment. The question of the console with the higher hardware address counts; the other one is dropped.
 - `secure_stream`, `secure_stream_with_losses`: a stream inside of the channel. If a piece is repeated, it gets a new number in the channel and is
   encrypted anew, so nobody who listens sees that it is the same.
+- `match`: both ask for the state of the channel in each picture, 30 times a second, and send a datagram, as the game does; after three seconds they send
+  only once a second. At 4.0 the cable of b comes out. a goes on sending, and nothing tells it that nobody hears that: only when nothing has come for
+  `lost_time`, here a minute, does `XNetGetConnectStatus` say 3, no channel, and not 2.
 
 **Through two home routers** (`online`). A home router gives all of its machines one address on the internet, and lets a packet in only if one has
 gone out before to where it comes from. A made-up online service helps. Both consoles have a channel to it.
@@ -301,6 +304,7 @@ If the cable stays out (`cable_stays_out`), `send` fails after 16 seconds, when 
 | `voices` | Short packets of two voices through a channel, one from each side every 20 ms. The voice engine uses it for its run `over_the_network` |
 | `waits`, `options` | All ways to wait for a datagram, or not to wait; all options of a socket |
 | `probes` | Measures the way to the other console: small packets in pairs, and the time between them when they arrive |
+| `search` | Asks three targets at once, as a game does that looks for others: one that answers, an address where nobody is, and a console that does not know the key. First for their data only, then with eight pairs. The first one has answered in the next picture, with the pairs after 0.6 seconds; the others are given up when all tries were in vain, here after 5 seconds. With the data only there are no times: both are 65,535 |
 | `stream_when_counters_wrap` | `KeTickCount` starts over at 0 in the middle of the stream, as it does after 49.7 days |
 | `direct_server` | A channel to a server whose key the program has |
 | `leftovers` | Calls that no other run makes: a port that the home router passes on, two sockets with one port, `select` with three |

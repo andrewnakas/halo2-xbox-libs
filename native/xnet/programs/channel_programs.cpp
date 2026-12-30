@@ -204,6 +204,49 @@ void split()
 	stop_network();
 }
 
+// How often a game looks at the network: once for each picture that it draws.
+const dword k_pictures_per_second = 30, k_picture_time = 1000 / k_pictures_per_second;      // the time in milliseconds
+
+// match: two consoles in a match. In each picture both ask for the state of the channel, send a datagram of which half is secret, and take all that has come.
+// After three seconds they send only once a second. The test pulls the cable of the second console out: then nothing comes through anymore, and both go on
+// until the library gives the channel up.
+void match()
+{
+	const dword k_busy_pictures = 3 * k_pictures_per_second;       // with a datagram in each
+	struct { word secret; byte bytes[30]; } data = { sizeof(data.bytes) / 2 };
+	s_socket_address own = place(0, 1200), from;
+	dword address = 0, on = 1, received = 0, pictures = 0;
+	long state = -1, size;
+	start_here();
+	s_console_address other = know_each_other();
+	note("XNetXnAddrToInAddr: %d", XNetXnAddrToInAddr(&other, &k_known_key_id, &address));
+	dword handle = socket(AF_INET, SOCK_DGRAM, k_protocol_split);
+	bind(handle, &own, sizeof(own));
+	ioctlsocket(handle, FIONBIO, &on);
+	note("XNetConnect: %d", XNetConnect(address));
+	for (;; pictures++, Sleep(k_picture_time))
+	{
+		long now = XNetGetConnectStatus(address);
+		if (now != state)
+			note("state: %d in picture %u, %u datagrams have come", now, pictures, received);
+		state = now;
+		if (state == k_connect_state_none)
+			break;
+		if (pictures < k_busy_pictures || pictures % k_pictures_per_second == 0)
+		{
+			s_socket_address to = place(address, 1200);
+			data.bytes[0] = (byte)pictures;
+			sendto(handle, (char *)&data, sizeof(data), 0, &to, sizeof(to));
+		}
+		while (size = sizeof(from), recvfrom(handle, (char *)&data, sizeof(data), 0, &from, &size) == sizeof(data))
+			received++;
+		if (WSAGetLastError() != WSAEWOULDBLOCK)
+			note("recvfrom: error %u", WSAGetLastError());
+	}
+	closesocket(handle);
+	stop_network();
+}
+
 // probes: the second console measures the way to the first one, which also tells something about itself; then once more, with fewer bits a second.
 void probes()
 {
@@ -237,6 +280,76 @@ void probes()
 			XNetQosRelease(results);
 		}
 		NtClose(event);
+	}
+	stop_network();
+}
+
+// Looks in each picture how far the targets of a measurement are, three at most, and notes each change of their flags, until none is pending or `seconds` are
+// over.
+static void watch(const s_probe_results *results, dword seconds)
+{
+	byte seen[3];
+	memset(seen, 0xff, sizeof(seen));                // no target begins with these flags
+	for (dword picture = 0; picture < seconds * k_pictures_per_second; picture++, Sleep(k_picture_time))
+	{
+		for (dword i = 0; i < results->count; i++)
+		{
+			const s_quality *quality = &results->targets[i];
+			if (quality->flags == seen[i])
+				continue;
+			seen[i] = quality->flags;
+			note("picture %u, target %u: flags %x, %u sent, %u received, %u bytes of data", picture, i, quality->flags, quality->sent, quality->received,
+				quality->data_size);
+			note("%u and %u ms, %u bits per second there, %u back", quality->best_time, quality->middle_time, quality->up_rate, quality->down_rate);
+		}
+		if (results->pending == 0)
+			break;
+	}
+}
+
+// search: the first console lets itself be found, as a game does that waits for players: it listens, at first with nothing to tell, then with its data and
+// with the rate that it can spare. The second one asks three targets at once: that console, an address where nobody is, and that console once more, by a key
+// that it does not know. It asks for the data only, once before and once after there are any, then for eight pairs of probes. At last it asks the first
+// console alone, more slowly, and gives up before the end.
+void search()
+{
+	const s_block8 k_other_key_id = { 0x14131211, 0x18171615 };
+	start_here();
+	s_console_address other = know_each_other();
+	if (first())
+	{
+		byte data[100];
+		for (dword i = 0; i < sizeof(data); i++)
+			data[i] = (byte)(3 * i);
+		note("XNetQosListen: %d", XNetQosListen(&k_known_key_id, 0, 0, 0, k_listen_enable));
+		note("without data: %d", XNetQosListen(&k_known_key_id, 0, 0, 0, k_listen_enable | k_listen_set_data));
+		Sleep(3000);
+		note("with data: %d", XNetQosListen(&k_known_key_id, data, sizeof(data), 0, k_listen_enable | k_listen_set_data));
+		note("with a rate: %d", XNetQosListen(&k_known_key_id, 0, 0, 20000, k_listen_enable | k_listen_set_rate));
+		Sleep(20000);
+		note("XNetQosListen: %d", XNetQosListen(&k_known_key_id, 0, 0, 0, k_listen_stop));
+	}
+	else
+	{
+		static const struct { dword targets, answers, bits_per_second, seconds; } k_questions[] =
+			{ { 3, 0, 60000, 10 }, { 3, 0, 60000, 10 }, { 3, 8, 60000, 10 }, { 1, 8, 5000, 1 } };
+		s_console_address nobody = other;
+		nobody.address = ADDRESS(192, 0, 2, 3);
+		nobody.mac.bytes[5] = 3;
+		XNetRegisterKey(&k_other_key_id, k_known_key);
+		const s_console_address *consoles[] = { &other, &nobody, &other };
+		const s_block8 *ids[] = { &k_known_key_id, &k_known_key_id, &k_other_key_id };
+		const void *keys[] = { k_known_key, k_known_key, k_known_key };
+		Sleep(500);
+		for (dword i = 0; i < sizeof(k_questions) / sizeof(k_questions[0]); i++)
+		{
+			s_probe_results *results;
+			note("XNetQosLookup: %d", XNetQosLookup(k_questions[i].targets, consoles, ids, keys, 0, 0, 0, k_questions[i].answers,
+				k_questions[i].bits_per_second, 0, 0, &results));
+			watch(results, k_questions[i].seconds);
+			note("still pending: %u", results->pending);
+			XNetQosRelease(results);
+		}
 	}
 	stop_network();
 }

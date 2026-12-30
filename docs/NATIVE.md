@@ -20,6 +20,7 @@ other libraries of the game, and the missing parts of some of these, need tables
 | this one | who wants to use a library elsewhere: what to type, [what runs where](#what-runs), and [how it is built](#how-it-is-built) |
 | [NATIVE_PC.md](NATIVE_PC.md) | who writes a program of their own for a PC |
 | [NATIVE_WINDOWS.md](NATIVE_WINDOWS.md) | who wants programs for Windows |
+| [NATIVE_GAME.md](NATIVE_GAME.md) | who ports a game: which calls this one makes, how often and with which values, what the libraries make of them, and what goes wrong in a port that guesses |
 | [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md) | who ports a game: what it asks of the console in place of Windows, and what each library needs for that |
 | [NATIVE_NETWORK.md](NATIVE_NETWORK.md) | who writes the network anew, or a driver below it: what goes over the cable |
 | [NATIVE_64_BITS.md](NATIVE_64_BITS.md) | who brings one more library to 64 bits |

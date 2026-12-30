@@ -38,3 +38,30 @@ def signatures(g):
     g.expect('of no kind', g.call('XCalculateSignatureBegin', 3) == INVALID and last_error(g) == NOT_SUPPORTED)
     sizes = [g.call('XCalculateSignatureGetSize', kind) for kind in (0, 1, 2, 4, 8, 3)]
     g.expect(f'the sizes {sizes}', sizes == [20, 20, 20, 20, 100, 0])
+
+
+@run
+def signatures_at_once(g):
+    """Two saved games are signed at the same time, each with its head first and then the rest in large pieces, as the game reads them. A third one is given up
+    in the middle, because its file cannot be read to the end."""
+    heads, rests = (b'first' * 60, b'second' * 11), (bytes(range(1, 252)) * 300, bytes(range(7, 251)) * 500)
+    kinds, piece = (ROAMABLE, LOCAL), 0x8000
+    handles = [g.call('XCalculateSignatureBegin', kind) for kind in (*kinds, ROAMABLE)]
+    g.expect('there is no signature', INVALID not in handles and len(set(handles)) == 3)
+    *games, given_up = handles
+    for handle, head in zip((*games, given_up), (*heads, heads[0])):
+        g.expect('a head does not count', g.call('XCalculateSignatureUpdate', handle, head, len(head)) == 0)
+    for start in range(0, max(map(len, rests)), piece):
+        for handle, rest in zip(games, rests):
+            part = rest[start:start + piece]
+            if part:
+                g.expect('a piece does not count', g.call('XCalculateSignatureUpdate', handle, part, len(part)) == 0)
+        if start == piece:
+            g.expect('it cannot be given up', g.call('XCalculateSignatureEnd', given_up, 0) == 0)
+    for handle, kind, head, rest in zip(games, kinds, heads, rests):
+        digest = hmac.new(made_up_key('XboxSignatureKey'), head + rest, hashlib.sha1).digest()
+        if kind == LOCAL:
+            digest = hmac.new(made_up_key('XboxHDKey'), digest, hashlib.sha1).digest()
+        out = g.place(bytes(20))
+        g.expect('it has no end', g.call('XCalculateSignatureEnd', handle, out) == 0)
+        g.expect('it is another signature', g.memory.read(out, 20) == digest)

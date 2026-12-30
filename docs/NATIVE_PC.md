@@ -288,8 +288,8 @@ has nothing more than at its start. And the program of this page is taken from h
 with the commands of its chapter, for each row of its table but the last. There only a program in C was tried, by hand, which starts the thread with the
 functions of Windows.
 
-**The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)): the made-up console has 48 runs of the base library, the heap `other` and
-`xonlines`, which were compared with the original call by call. 45 of them are played on both kernels. After each call of the game the result has to be
+**The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)): the made-up console has 49 runs of the base library, the heap `other` and
+`xonlines`, which were compared with the original call by call. 46 of them are played on both kernels. After each call of the game the result has to be
 the same, the memory of the game, which of its functions were called, and the time that has passed. Two things are not compared: the times of files and
 how much room is free, because these are the PC's. Handles, addresses and numbers of threads may be others, but have to stand for the same thing each time.
 

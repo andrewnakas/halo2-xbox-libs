@@ -449,6 +449,18 @@ def split(t):
              '32 bytes, 8 of them secret, equal: 1')
 
 
+@run
+def match(t):
+    """Two consoles in a match, until the cable of one is pulled out. A minute after the last datagram (lost_time in start_parameters.h) the channel counts as
+    closed. The datagrams that have come are the 90 of the first three seconds and one more."""
+    t.two()
+    t.world.run(4)
+    t.world.cable('b', False)
+    t.run(200)
+    for name in 'ab':
+        t.expect(name, 'XNetConnect: 0', 'state: 1 in picture 0, 0 datagrams', 'state: 2 in picture 1', 'state: 3 in picture 1976, 91 datagrams')
+
+
 # ---- names, waiting, probes, the cable
 
 @run
@@ -489,6 +501,18 @@ def probes(t):
     t.run(60)
     t.expect('a', 'XNetQosListen: 0', 'XNetQosListen: 0')
     t.expect('b', 'XNetQosLookup: 0', '15 bytes of data', 'XNetQosLookup: 0', '3 received, 15 bytes of data')
+
+
+@run
+def search(t):
+    """One console asks three targets at once, as a game does that looks for others: one that answers, and two that do not and are given up after all tries.
+    The first two questions are only for the data, of which there are none yet the first time. The last one is given up by the program."""
+    t.two()
+    t.run(60)
+    t.expect('a', 'XNetQosListen: 0', 'without data: 0', 'with data: 0', 'with a rate: 0', 'XNetQosListen: 0')
+    given_up = 'target 1: flags 1, 5 sent, 0 received', 'target 2: flags 1, 5 sent, 0 received', 'still pending: 0'
+    t.expect('b', 'target 0: flags 3, 1 sent, 0 received, 0 bytes of data', *given_up, 'target 0: flags b, 1 sent, 0 received, 100 bytes of data', *given_up,
+             'target 0: flags b, 9 sent, 8 received, 100 bytes of data', *given_up, 'still pending: 1')
 
 
 @run
@@ -653,6 +677,8 @@ TESTS = Consoles('xnet', RUNS)
 FAULTS = [
     ('channel_packets.cpp', 'channel->received_bits |= 1 << distance;', 'channel->received_bits |= 1;',
      'a packet of a channel that comes twice counts twice'),
+    ('channels.cpp', 'if (channel->receive_time <= now - channel->lost_delay)', 'if (channel->send_time <= now - channel->lost_delay)',
+     'a channel stays open as long as this console sends, though nothing comes back'),
     ('lookup.cpp', 'after = in + 1;', 'after = in;', 'what follows a shortened name in the answer of a name server is read one byte too early'),
     ('tcp_data.cpp', 'socket->congestion_window = socket->send_segment_size;', 'socket->congestion_window = socket->send_segment_size * 2;',
      'after a loss a stream sends two packets at once, not one'),
@@ -662,6 +688,10 @@ FAULTS = [
      'only every third full packet of a stream is confirmed at once'),
     ('probe_results.cpp', 'target->received == set->wanted_count / 2', 'target->received == set->wanted_count / 3',
      'the first result of a measurement comes after a third of the answers, not half'),
+    ('probes.cpp', 'target->tries < parameters.probe_tries)', 'target->sent < parameters.probe_tries)',
+     'a console that does not answer is given up one try too early'),
+    ('probe_listener.cpp', 'if (flags & k_listen_set_rate)', 'if (flags & k_listen_set_data)',
+     'a console answers as fast as it likes, not at the rate that the program allows'),
     ('socket_calls.cpp', 'return SHORT_ADDRESS(socket);', 'return (dword)(size_t)socket;', 'the handle of a socket is the lower half of its address', 'x86-64'),
     ('chip.cpp', 'return FROM_SHORT_ADDRESS(byte, block->address - physical_offset);', 'return (byte *)(size_t)(block->address - physical_offset);',
      'what the chip has for the address of a packet is taken for the address itself', 'x86-64'),

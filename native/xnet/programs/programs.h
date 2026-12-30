@@ -75,7 +75,9 @@ void secure_at_once();
 void voices();
 void secure_stream();
 void split();
+void match();
 void probes();
+void search();
 // calculations.cpp
 void calculations();
 // cipher_examples.cpp

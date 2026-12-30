@@ -21,4 +21,7 @@ FAULTS = [
      'in some years the clocks change a day too early'),
     ('text.cpp', 'letter -= g_utf16_pair_base;', '', 'a character that takes two words becomes another one'),
     ('threads.cpp', 'priority = THREAD_PRIORITY_TIME_CRITICAL + 1;', ';', 'the most urgent thread is less urgent than the kernel allows'),
+    ('signatures.cpp', '\tXMemFree(context, k_memory_attributes);\n\treturn result ? 0',
+     '\tif (signature != 0)\n\t\tXMemFree(context, k_memory_attributes);\n\treturn result ? 0',
+     'the memory of a signature that is given up is lost'),
 ]

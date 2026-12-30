@@ -19,6 +19,7 @@ RUNS = {}
 LOOPBACK, CHAT, MAIL = 'g_loopback_mode_object', 'g_chat_mode_object', 'g_mail_mode_object'
 FIRST_BIN = 10                                         # the mix bin of the headphone at port 0; the next ones follow
 SPEAKERS, CENTER = 4, 2                                # in place of a port; the mix bin of the center speaker
+MUTE, SILENT = 0xffffffff, -10000                      # a priority with which nobody is heard; a volume, in hundredths of a decibel, that nobody hears
 RING = 0x1400                                          # bytes: 80 milliseconds of 16000 samples with 32 bits
 TALK = 0.4                                             # seconds of talk, then as much silence
 PUT_IN, PULLED_OUT = ('headset', 0, 0), ('headset', 0, 1)      # what the title is told of the headset at port 0
@@ -266,7 +267,7 @@ def three_players(g):
         if frame == 10:
             consoles[0].call('SetVoiceMask', 1, struct.pack('<4f', -1.0, 0.9, -1.0, -1.0))
         if frame == 50:
-            consoles[1].call('SetPlaybackPriority', 101, 0x9000000, 0, 0, 0xffffffff)
+            consoles[1].call('SetPlaybackPriority', 101, 0x9000000, 0, 0, MUTE)
         if frame == 60:
             status, count, names = g.place([7, 7]), g.place([0]), g.place(bytes(48))
             consoles[0].call('GetLocalTalkerStatus', 0, status)
@@ -281,6 +282,41 @@ def three_players(g):
         if frame == 70:
             consoles[1].call('UnregisterRemoteTalker', 101, 0x9000000, 0)
     talk(g, Cable(), 1.6, ((voice_of(200), voice_of(150)), (voice_of(310, 1),)), at)
+
+
+@run
+def nearby(g):
+    """A voice comes out of the speakers, louder on the side where the player stands, and softer the farther that is: the volumes are set anew all the time.
+    Too far away it is silent. The first priority after that gives all speakers the full volume, until the next volumes are set. Then the player leaves and
+    comes back, so that the packets are counted from the beginning again."""
+    left, right, xuid = 6, 7, (100, 0x9000000, 0)      # mix bins; and the account of the other player, see talk
+    step = 4                                           # frames from one time that the volumes are set to the next
+    away, back, gone, again = 40, 60, 80, 84           # the frames in which the player is too far away, near again, has left, and is there again
+
+    def volumes(frame):
+        return {left: -100 * frame, right: -40 * frame, CENTER: -70 * frame}      # hundredths of a decibel
+
+    def at(frame, consoles):
+        speaker, listener = consoles
+        streams = listener.g.kernel.streams.values()
+
+        def in_speakers():
+            return [{mixbin: stream.bins[mixbin] for mixbin in (left, right, CENTER)} for stream in streams if left in stream.bins]
+        if frame % step == 0 and not away <= frame < back:
+            pairs = [value for pair in volumes(frame).items() for value in pair]
+            g.expect('not in the speakers', listener.call('SetMixBinMapping', *xuid, SPEAKERS, listener.g.place([3, listener.g.place(pairs)])) == 0)
+            g.expect('nobody hears it', listener.call('SetPlaybackPriority', *xuid, SPEAKERS, 0) == 0)
+            expected = dict.fromkeys(volumes(frame), 0) if frame in (0, back) else volumes(frame)
+            g.expect(f'the speakers have {in_speakers()}', in_speakers() == [expected])
+        if frame == away:
+            listener.call('SetPlaybackPriority', *xuid, SPEAKERS, MUTE)
+            g.expect(f'it is not silent: {in_speakers()}', in_speakers() == [dict.fromkeys(volumes(frame), SILENT)])
+        if frame == gone:
+            speaker.call('UnregisterLocalTalker', 0)
+        if frame == again:
+            speaker.call('RegisterLocalTalker', 0)
+            speaker.call('SetProcessingMode', 0, speaker.g.variable(CHAT))
+    talk(g, Cable(40), 2.6, ((voice_of(200),), (lambda number: 0,)), at)
 
 
 @run
@@ -388,6 +424,8 @@ TESTS.beside = 'xnet',                                 # native/run_tests.py bui
 FAULTS = [
     ('remote_talker.cpp', 'memcpy(out.data, samples + k_stream_packet_size, out.size);', 'memcpy(out.data, samples, out.size);',
      'each piece of a voice is played 20 milliseconds too early'),
+    ('remote_talker.cpp', '\t\t\tfor (i = k_speakers; i < mixbins.count; i++)\n\t\t\t\tmixbin_volumes[i].volume = 0;',
+     '\t\t\tmixbin_volumes[k_speakers].volume = 0;', 'a voice that is heard again comes out of one speaker only with the full volume'),
     ('packet_queue.cpp', 'if (losses[delay_index] < wanted_loss)', 'if (losses[delay_index] > wanted_loss)',
      'after packets that came too late the delay becomes shorter, not longer'),
     ('local_talker.cpp', 'mail_max_time = duration - duration % k_frame_time;', 'mail_max_time = duration + k_frame_time - duration % k_frame_time;',

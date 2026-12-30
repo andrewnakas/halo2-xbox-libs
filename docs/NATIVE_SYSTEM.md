@@ -30,9 +30,9 @@ Everything is equal. [NATIVE.md](NATIVE.md) says on which processors each librar
 
 | Library | What of it | Runs | Steps | Functions reached |
 | --- | --- | --- | --- | --- |
-| [xapilib](../native/xapilib/tests/test_xapilib.py) | files, threads, memory, time, settings, signatures, sections | 33 | 19,955 | 144 of 151 |
+| [xapilib](../native/xapilib/tests/test_xapilib.py) | files, threads, memory, time, settings, signatures, sections | 34 | 20,096 | 144 of 151 |
 | [xpp](../native/xpp/tests/test_xpp.py) | USB, with gamepads, memory units and headsets | 31 | 466,559 | 256 of 263 |
-| [voice](../native/voice/tests/test_voice.py), in src/xvoice | the voice engine, without its codecs, on the headsets of xpp | 9 | 439,061 | 282 of 291 |
+| [voice](../native/voice/tests/test_voice.py), in src/xvoice | the voice engine, without its codecs, on the headsets of xpp | 10 | 507,001 | 282 of 291 |
 | [other](../native/other/tests/test_other.py) | the heap for the network code | 10 | 59,218 | 99 of 106 |
 | [xonlines](../native/xonlines/tests/test_xonlines.py) | signature files, the state of the network cable | 5 | 5,953 | 19 of 19 |
 | [initializers](../native/initializers/tests/test_initializers.py) | constants that are calculated before the game starts | 1 | 634 | 307 of 307 |
@@ -396,7 +396,7 @@ A result is 0 when all went well, else negative; `E_FAIL` means that the call do
 | `XHVEngine_GetLocalTalkerStatus` | is there a headset, and does somebody speak into it |
 | `XHVEngine_SetVoiceMask` | changes the player's voice before it is packed, so that nobody elsewhere hears the real one |
 | `XHVEngine_RegisterRemoteTalker`, `XHVEngine_UnregisterRemoteTalker`, `XHVEngine_GetRemoteTalkers` | a player elsewhere, by number. Nobody hears one before one of the next two calls |
-| `XHVEngine_SetPlaybackPriority`, `XHVEngine_SetMixBinMapping` | how important a voice is for a port, or that it is silent there; into which headphone or speaker it goes |
+| `XHVEngine_SetPlaybackPriority`, `XHVEngine_SetMixBinMapping` | how important a voice is for a port, or that it is silent there; into which headphone or speaker it goes, and how loud. The first priority after a silence sets the full volume, so the volumes have to come after it (the run `nearby`) |
 | `XHVEngine_SetMaxPlaybackStreamsCount` | how many voices are unpacked in one frame |
 | `XHVEngine_SubmitIncomingVoicePacket` | hands over packets that came from the network, 10 bytes each |
 | `XHVEngine_IsTalking` | was there something from this player in the last frame: for the sign beside a name |

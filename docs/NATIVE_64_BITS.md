@@ -94,8 +94,8 @@ registers of the chip and the memory of the game. What the library keeps for its
 
 | Kind | An example | The rule |
 | --- | --- | --- |
-| The source declares a function of the C library with 32 bits for a size | `operator new(unsigned int)`, `qsort`, `_strnicmp` in [xonline_lib.h](../include/xonline_lib.h) | `size_t` |
-| One source declares a function with a number of 32 bits, and in its own source it takes a size or an address | `crt_wcslen` in [text.cpp](../src/xapilib/text.cpp) | the types that the function has. The upper half would be whatever the register holds, and no compiler tells of it |
+| The source declares a function of the C library with 32 bits for a size | `operator new(unsigned int)`; [presence_peers.cpp](../src/xonline/presence_peers.cpp) with `qsort`, [xonline_lib.h](../include/xonline_lib.h) with `_strnicmp` | `size_t` |
+| One source declares a function with a number of 32 bits, and in its own source it takes a size or an address | [text.cpp](../src/xapilib/text.cpp) with `wcslen` | the types that the function has. The upper half would be whatever the register holds, and no compiler tells of it |
 | The values behind a text such as `"%d"` are found by the address of the text's parameter | `d3d_debug_print` in [patches.cpp](../src/d3d8/patches.cpp) | `va_list` and `va_start`: they give the same code |
 | A table is read at the place -1, and the place is a `dword` | the version for a home router in [web_request_head.cpp](../src/xonline/web_request_head.cpp) | `(long)` in the brackets. With 32 bits such a place starts over at 0, with 64 it lies far behind the table |
 | A difference is added to an address, and it can be below zero, but is a `dword` | the end of an erase block in [memory_unit_command.cpp](../src/xpp/memory_unit_command.cpp) | the difference is taken the other way round, so that it is above zero, and is taken off |
