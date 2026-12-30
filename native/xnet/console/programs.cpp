@@ -530,6 +530,48 @@ static void secure_at_once()
 	stop_network();
 }
 
+// voices: two consoles open a channel, and then each sends what the test gives it, a datagram for each piece, and notes what comes. An empty piece ends it.
+static void voices()
+{
+	s_block8 key_id;
+	s_socket_address from;
+	char data[k_most_from_test];
+	start_here();
+	dword address = agree_on_key(&key_id);
+	dword handle = open_socket(SOCK_DGRAM, 1000, _protected);
+	set_option(handle, SO_RCVTIMEO, 15000);
+	if (first())
+	{
+		receive_text(handle, &from);
+		address = from.address;
+	}
+	else
+		send_text(handle, "hello", address, 1000);
+	dword on = 1;
+	ioctlsocket(handle, FIONBIO, &on);
+	for (;; Sleep(5))
+	{
+		s_socket_address to = place(address, 1000);
+		long size, from_size = sizeof(from);
+		while ((size = take_from_test(data)) > 0)
+			if (sendto(handle, data, size, 0, &to, sizeof(to)) != size)
+				note("sendto fails, error %u", WSAGetLastError());
+		if (size == 0)
+			break;
+		while ((size = recvfrom(handle, data, sizeof(data), 0, &from, &from_size)) > 0)
+		{
+			char text[2 * sizeof(data) + 1];
+			for (long i = 0; i < 2 * size; i++)
+				text[i] = "0123456789abcdef"[(byte)data[i / 2] >> (i % 2 ? 0 : 4) & 15];
+			text[2 * size] = 0;
+			note("a voice: %s", text);
+		}
+	}
+	closesocket(handle);
+	note("XNetUnregisterKey: %d", XNetUnregisterKey(&key_id));
+	stop_network();
+}
+
 // secure_stream: a stream through a channel, ten thousand bytes each way.
 static void secure_stream()
 {
@@ -897,6 +939,7 @@ static const struct s_program { const char *name; void (*function)(); } g_progra
 	{ "broadcast", broadcast },
 	{ "secure", secure },
 	{ "secure_at_once", secure_at_once },
+	{ "voices", voices },
 	{ "secure_stream", secure_stream },
 	{ "split", split },
 	{ "names", names },

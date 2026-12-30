@@ -60,6 +60,12 @@ class World:
                 self.log.append((self.time, name, 'C', 'in' if connected else 'out'))
                 self.take(entry, entry[1].cable(connected))
 
+    def give(self, name, piece):
+        """Gives the program of a console a piece of data, see take_from_test in native/xnet/console/console.h."""
+        for entry in self.consoles:
+            if entry[0] == name:
+                self.take(entry, entry[1].data(piece))
+
     # ---- the clock
 
     def run(self, seconds=None, until=None):

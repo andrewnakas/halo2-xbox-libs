@@ -49,6 +49,10 @@ class NativeConsole:
     def cable(self, connected):
         return self.order(b'C', struct.pack('<I', connected))
 
+    def data(self, piece):
+        """Gives the program that runs something."""
+        return self.order(b'D', struct.pack('<I', len(piece)) + piece)
+
     def close(self):
         self.process.stdin.close()
         self.process.wait()

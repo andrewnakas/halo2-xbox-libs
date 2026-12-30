@@ -570,6 +570,10 @@ address,name,what it holds
 462df4,g_utf16_half_mask,0x3ff: the bits of one half
 462df8,g_utf16_first_half,0xd800: the marks of the first half of a pair
 462dfc,g_utf16_second_half,0xdc00: the marks of the second half of a pair
+462e00,g_inactive_mode_object,the mode of the voice engine to which g_inactive_mode points: nobody is heard
+462e10,g_loopback_mode_object,the mode of the voice engine to which g_loopback_mode points: players hear themselves
+462e28,g_chat_mode_object,the mode of the voice engine to which g_chat_mode points: the talk of the players
+462f30,g_mail_mode_object,the mode of the voice engine to which g_mail_mode points: voice messages
 462fd0,g_low_pass_8k,low-pass filters in front of the pitch search
 462fe4,g_low_pass_11k,
 462ff8,g_low_pass_16k,

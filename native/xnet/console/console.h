@@ -39,6 +39,9 @@ CHECK_SIZE(s_console_setup, 0x40);
 void note(const char *format, ...);                    // a line of text for the test. %s text, %u and %d numbers, %x hexadecimal, %a an IP address
 void stop_with(const char *why, dword value);          // the library has broken a rule: ends the console
 void frame_goes_out(const void *data, dword size);     // a packet leaves on the cable
+#define k_most_from_test 64
+long take_from_test(void *to);                         // the next piece that the test has given to the program, up to k_most_from_test bytes; returns its
+                                                       // size, -1 = there is none
 
 // ---- kernel.cpp
 

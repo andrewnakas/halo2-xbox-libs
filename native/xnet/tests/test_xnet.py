@@ -338,6 +338,24 @@ def secure(t):
         raise Failed('a channel needs one question and one answer')
 
 
+@run
+def voices(t):
+    """Two consoles send short packets of voices to each other through the channel, one every 20 milliseconds."""
+    t.two()
+    t.world.run(2)
+    sent = [bytes([who, number, *range(8)]) for who in range(2) for number in range(25)]
+    for number in range(25):
+        for who, name in enumerate('ab'):
+            t.world.give(name, sent[25 * who + number])
+        t.world.run(0.02)
+    t.world.run(0.1)
+    for name in 'ab':
+        t.world.give(name, b'')
+    t.run(20)
+    for who, name in enumerate('ba'):
+        t.expect(name, *['a voice: ' + piece.hex() for piece in sent[25 * who:25 * who + 25]])
+
+
 def secure_with(t, row_of_a='.', row_of_b='.'):
     """The secure session, with rows that begin after the announcement."""
     t.two(program='secure')
@@ -612,4 +630,5 @@ FAULTS = [
     ('lookup.cpp', 'after = in + 1;', 'after = in;', 'what follows a shortened name in the answer of a name server is read one byte too early'),
     ('tcp_data.cpp', 'socket->congestion_window = socket->send_segment_size;', 'socket->congestion_window = socket->send_segment_size * 2;',
      'after a loss a stream sends two packets at once, not one'),
+    ('channel_packets.cpp', 'sequence = ++channel->sent_count;', 'sequence = channel->sent_count += 2;', 'the packets of a channel have every second number'),
 ]

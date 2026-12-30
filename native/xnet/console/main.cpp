@@ -107,7 +107,7 @@ void stop_with(const char *why, dword value)
 	__builtin_trap();
 }
 
-// ---- the four orders
+// ---- the five orders
 
 EXPORTED void console_start(const s_console_setup *setup)
 {
@@ -131,6 +131,29 @@ EXPORTED void console_receive(const void *data, dword size)
 EXPORTED void console_cable(long connected)
 {
 	cable_changes(connected);
+}
+
+// Something for the program that runs, which takes it with take_from_test. What does not fit is lost.
+static struct { byte data[k_most_from_test]; dword size; } g_from_test[32];
+static dword g_from_test_count;
+
+EXPORTED void console_data(const void *data, dword size)
+{
+	if (g_from_test_count < sizeof(g_from_test) / sizeof(g_from_test[0]) && size <= k_most_from_test)
+	{
+		memcpy(g_from_test[g_from_test_count].data, data, size);
+		g_from_test[g_from_test_count++].size = size;
+	}
+}
+
+long take_from_test(void *to)
+{
+	if (g_from_test_count == 0)
+		return -1;
+	dword size = g_from_test[0].size;
+	memcpy(to, g_from_test[0].data, size);
+	memmove(&g_from_test[0], &g_from_test[1], --g_from_test_count * sizeof(g_from_test[0]));
+	return size;
 }
 
 // Ends an answer. Then the test can take g_outbox.
@@ -182,6 +205,12 @@ int main()
 			take(&number, sizeof(number));
 			take(frame, MIN(number, sizeof(frame)));
 			console_receive(frame, number);
+		}
+		else if (order == 'D')
+		{
+			take(&number, sizeof(number));
+			take(frame, MIN(number, sizeof(frame)));
+			console_data(frame, number);
 		}
 		else
 		{

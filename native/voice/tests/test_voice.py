@@ -1,0 +1,343 @@
+"""The voice engine with made-up headsets: players hear themselves, two consoles talk with each other, and voice mails are recorded and played."""
+import math
+import os
+import struct
+import sys
+
+import build
+from headsets import Headset
+from runs import Game, Runs, runs_into
+from voice_console import FIRST_OF_TITLE, TITLE_METHODS, VoiceConsole
+
+sys.path.append(os.path.join(build.HERE, 'xnet', 'tests'))
+from consoles import Run  # noqa: E402
+from native_console import NativeConsole  # noqa: E402
+
+RUNS = {}
+LOOPBACK, CHAT, MAIL = 'g_loopback_mode_object', 'g_chat_mode_object', 'g_mail_mode_object'
+FIRST_BIN = 10                                         # the mix bin of the headphone at port 0; the next ones follow
+SPEAKERS, CENTER = 4, 2                                # in place of a port; the mix bin of the center speaker
+RING = 0x1400                                          # bytes: 80 milliseconds of 16000 samples with 32 bits
+TALK = 0.4                                             # seconds of talk, then as much silence
+PUT_IN, PULLED_OUT = ('headset', 0, 0), ('headset', 0, 1)      # what the title is told of the headset at port 0
+
+
+run = runs_into(RUNS)
+
+
+def voice_of(pitch, starts=0):
+    """What a player says: a tone with overtones like a vowel, on and off; `starts`: 1 to begin with the pause. A function of the sample's number.
+    All samples are even and none is near the largest one: so no four bytes of them look like the address of a function or of a stack, in whose place Sameness
+    in console_memory.py would put something else."""
+    def sample(number):
+        second = number / 16000
+        if int(second / TALK) % 2 != starts:
+            return 0
+        return int(sum(6000 / n * math.sin(2 * math.pi * pitch * n * second) for n in (1, 2, 3, 5))) & ~1
+    return sample
+
+
+def loudness(data):
+    """The mean of the samples without their signs."""
+    samples = struct.unpack(f'<{len(data) // 2}h', data[:len(data) // 2 * 2])
+    return sum(map(abs, samples)) / max(len(samples), 1)
+
+
+class Player:
+    """A console with headsets at some of its ports, and its voice engine. voices: what is said into each."""
+
+    def __init__(self, g, *voices):
+        self.g, self.packets, self.told = g, [], []
+        self.ears = [Headset(voice) for voice in voices]
+        for port, ear in enumerate(self.ears):
+            g.kernel.plug(port, ear)
+        # the effects of the headphones, as a title finds them in the image that it has loaded into the sound processor
+        maps = []
+        for port in range(4):
+            state = g.place(bytes(0x14) + struct.pack('<II', 0x1400 + 32 * (FIRST_BIN + port), 0) + bytes(0x1c))
+            ring = g.place(bytes(RING))
+            g.memory.write32(state + 0x20, 0x7fffff)
+            g.kernel.effects.append((FIRST_BIN + port, state, ring, RING))
+            maps += [0, 0, state, 0x38, 0, 0, ring, RING]
+        effects = g.place([4, 0, *maps])
+        table = g.place([g.side.callback(FIRST_OF_TITLE + i) for i in range(len(TITLE_METHODS))])
+        for i, name in enumerate(TITLE_METHODS):
+            g.function(FIRST_OF_TITLE + i, getattr(self, name))
+        out = g.place([0])
+        g.expect('there is no engine', g.call('XHVEngineCreate', g.place([4, 4, 8, 0, effects, 0, 0, 0, 0]), out) == 0)
+        self.engine = g.memory.read32(out)
+        self.call('SetCallbackInterface', g.place([table]))
+
+    def call(self, name, *arguments):
+        return self.g.call('XHVEngine_' + name, self.engine, *arguments)
+
+    # ---- what the engine tells the title
+
+    def packet_ready(self, this, port, size, data):
+        self.packets.append((port, self.g.memory.read(data, size)))
+        return 0
+
+    def device_changed(self, this, port, event):
+        self.told.append(('headset', port, event))
+        return 0
+
+    def unknown_08(self, this, *arguments):
+        return 0
+
+    def microphone_data(self, this, port, size, data, talking):
+        return 0
+
+    def mail_recorded(self, this, port, duration, size):
+        self.told.append(('recorded', port, duration, size))
+        return 0
+
+    def mail_stopped(self, this, port):
+        self.told.append(('stopped', port))
+        return 0
+
+    # ---- what the title does
+
+    def enter(self, mode):
+        """Makes a mode usable and puts all players into it. A mode has to be there before the first player."""
+        mode = self.g.variable(mode)
+        self.g.expect('the mode cannot be used', self.call('EnableProcessingMode', mode) == 0)
+        for port in range(len(self.ears)):
+            self.g.expect('nobody can be there', self.call('RegisterLocalTalker', port) == 0)
+            self.g.expect('nobody can enter the mode', self.call('SetProcessingMode', port, mode) == 0)
+
+    def know(self, number):
+        """Another player is heard in all headphones here. number: of their account."""
+        xuid = number, 0x9000000, 0                    # three words: the number with 64 bits, and flags
+        self.g.expect('nobody new', self.call('RegisterRemoteTalker', *xuid) == 0)
+        for port in range(len(self.ears)):
+            self.g.expect('not in this headphone', self.call('SetPlaybackPriority', *xuid, port, 0) == 0)
+        return xuid
+
+    def frame(self):
+        """20 milliseconds pass."""
+        self.g.wait(20)
+        self.call('DoWork')
+
+    def heard(self, port=0):
+        """How loud the headphone was in each 100 milliseconds."""
+        data = self.ears[port].heard
+        return [round(loudness(data[at:at + 3200])) for at in range(0, len(data) - 3199, 3200)]
+
+    def end(self):
+        self.g.expect('somebody still has it', self.call('Release') == 0)
+
+
+@run
+def loopback(g):
+    """A player hears themselves."""
+    player = Player(g, voice_of(200))
+    player.enter(LOOPBACK)
+    for _ in range(100):
+        player.frame()
+    g.expect(f'the headphone plays {player.heard()}', max(player.heard()) > 2000 and min(player.heard()[2:]) == 0)
+    player.end()
+
+
+def another_console(g):
+    """A second console, which writes into the same list."""
+    return Game(g.name, g.make_console, **g.setup)
+
+
+class Cable:
+    """Between two consoles. Each packet takes its time; `lost` says which do not arrive, by their number."""
+
+    def __init__(self, delay=60, spread=0, lost=()):
+        self.delay, self.spread, self.lost, self.count, self.under_way = delay, spread, lost, 0, []
+
+    def send(self, now, to, data):
+        self.count += 1
+        if self.count not in self.lost:
+            self.under_way.append((now + self.delay + self.count * 37 % (self.spread + 1), self.count, to, data))
+
+    def arrivals(self, now):
+        come = sorted(packet for packet in self.under_way if packet[0] <= now)
+        self.under_way = [packet for packet in self.under_way if packet[0] > now]
+        return [(to, data) for _, _, to, data in come]
+
+
+class NetworkCable:
+    """The same with the network library: two consoles more, at the made-up cable of native/xnet, open a secure channel, and each packet goes through it as a
+    datagram of its own. That library is always the build with clang: it belongs to the world here, and native/xnet/tests compares it with the original."""
+
+    def __init__(self, fates=('.', '.')):
+        """fates: what happens to the packets of each console, see world.py: S comes late, D comes twice, L is lost."""
+        program = os.path.join(build.OUT, 'x86-32-clang', 'xnet')
+        self.net = Run('voices', lambda name: NativeConsole(program))
+        self.net.two()
+        self.net.world.run(2)                          # until the channel is open
+        for name, fate in zip('ab', fates):
+            self.net.world.fate(name, fate)
+        self.start, self.seen = self.net.world.time, len(self.net.world.log)
+
+    def send(self, now, to, data):
+        self.net.world.give('ab'[1 - to[0]], bytes([to[1]]) + data)
+
+    def arrivals(self, now):
+        world = self.net.world
+        world.run((self.start + now * 10000 - world.time) / 1e7)
+        new, self.seen = world.log[self.seen:], len(world.log)
+        come = [('ab'.index(who), bytes.fromhex(text.split(': ')[1])) for _, who, kind, text in new if kind == 'N' and text.startswith('a voice: ')]
+        return [((who, piece[0]), piece[1:]) for who, piece in come]
+
+    def close(self):
+        for name in 'ab':
+            self.net.world.give(name, b'')
+        self.net.run(20)
+        self.net.finish()                              # both programs have ended, and nothing is left in memory
+        self.net.world.close()
+
+
+def talk(g, cable, seconds, players=((voice_of(200),), (voice_of(310, 1),)), at=lambda frame, consoles: None):
+    """Two consoles talk with each other. Returns the players of each."""
+    games = [g, another_console(g)]
+    consoles = [Player(game, *voices) for game, voices in zip(games, players)]
+    known = []
+    for i, console in enumerate(consoles):
+        console.enter(CHAT)
+        console.call('SetMaxPlaybackStreamsCount', 4)
+        known.append([console.know(100 * (2 - i) + port) for port in range(len(players[1 - i]))])
+    for frame in range(int(seconds * 50)):
+        at(frame, consoles)
+        for i, console in enumerate(consoles):
+            console.frame()
+            for port, data in console.packets:
+                cable.send(20 * frame, (1 - i, port), data)
+            console.packets.clear()
+        for (i, port), data in cable.arrivals(20 * frame):
+            consoles[i].call('SubmitIncomingVoicePacket', *known[i][port], data, len(data))
+        for i, console in enumerate(consoles):
+            for xuid in known[i]:
+                console.call('IsTalking', *xuid)
+    for console in consoles:
+        console.end()
+    for name, game in zip(('first', 'second'), games):
+        if game is not g:
+            g.log.append(('note', f'the {name} console'))
+            g.log.extend(game.log)
+            game.side.close()
+    return consoles
+
+
+@run
+def two_consoles(g):
+    """A player at each of two consoles: each hears the other one, and only while they speak."""
+    for console in talk(g, Cable(), 2):
+        heard = console.heard()
+        g.expect(f'the headphone plays {heard}', max(heard) > 300 and heard.count(0) > 5)      # quieter for who speaks a lot
+        g.expect(f'the title is told {console.told}', console.told == [PUT_IN])
+
+
+@run
+def over_the_network(g):
+    """The same, and the packets go over the cable of the network library: encrypted, with some that come late, twice or never."""
+    cable = NetworkCable(('....S..L......D.', '.......L..S.....'))
+    for console in talk(g, cable, 2):
+        g.expect(f'the headphone plays {console.heard()}', max(console.heard()) > 300)
+    cable.close()
+
+
+@run
+def bad_cable(g):
+    """Packets are late, come in another order, and some are lost."""
+    for console in talk(g, Cable(80, 90, lost=(12, 13, 14, 40, 41, 77)), 2.4):
+        g.expect(f'the headphone plays {console.heard()}', max(console.heard()) > 200)
+
+
+@run
+def three_players(g):
+    """Two players share a console, and one of them is muted for the other console after a while. One speaks with another voice. At the end one leaves, and the
+    voice of the other console comes out of the center speaker."""
+    def at(frame, consoles):
+        if frame == 10:
+            consoles[0].call('SetVoiceMask', 1, struct.pack('<4f', -1.0, 0.9, -1.0, -1.0))
+        if frame == 50:
+            consoles[1].call('SetPlaybackPriority', 101, 0x9000000, 0, 0, 0xffffffff)
+        if frame == 60:
+            status, count, names = g.place([7, 7]), g.place([0]), g.place(bytes(48))
+            consoles[0].call('GetLocalTalkerStatus', 0, status)
+            consoles[0].call('GetRemoteTalkers', count, names)
+            g.expect('there is no headset', g.memory.read32(status) == 0)
+            g.expect(f'{g.memory.read32(count)} others', g.memory.read32(count) == 1 and g.memory.read32(names) == 200)
+        if frame == 65:
+            bins = g.place([1, g.place([CENTER, 0])])
+            g.expect('not in the speaker', consoles[0].call('SetMixBinMapping', 200, 0x9000000, 0, SPEAKERS, bins) == 0)
+            g.expect('they cannot leave', consoles[0].call('UnregisterLocalTalker', 1) == 0)
+            g.expect('they have left twice', consoles[0].call('UnregisterLocalTalker', 1) != 0)
+        if frame == 70:
+            consoles[1].call('UnregisterRemoteTalker', 101, 0x9000000, 0)
+    talk(g, Cable(), 1.6, ((voice_of(200), voice_of(150)), (voice_of(310, 1),)), at)
+
+
+@run
+def headset_pulled_out(g):
+    """A headset goes while its player talks, and comes back."""
+    def at(frame, consoles):
+        if frame == 20:
+            g.kernel.plug(0, None)
+        if frame == 40:
+            g.expect(f'the title is told {consoles[0].told}', consoles[0].told == [PUT_IN, PULLED_OUT])
+            g.kernel.plug(0, consoles[0].ears[0])
+    first, _ = talk(g, Cable(), 3.2, at=at)
+    g.expect(f'the title is told {first.told}', first.told == [PUT_IN, PULLED_OUT, PUT_IN])
+
+
+@run
+def mail(g):
+    """A voice mail of a second is recorded, played in the headphone, and then in the center speaker until the title stops it."""
+    player = Player(g, voice_of(200))
+    player.enter(MAIL)
+    player.frame()
+    player.frame()
+    player.told.clear()
+    room = 0x1000
+    letter = g.place(bytes(room))
+    g.expect('it cannot be recorded', player.call('VoiceMailRecord', 0, 1000, room, letter) == 0)
+    for _ in range(60):
+        player.frame()
+    g.expect(f'the title is told {player.told}', len(player.told) == 1 and player.told[0][:3] == ('recorded', 0, 1000))
+    size = player.told[0][3]
+    g.expect(f'it has {size} bytes', g.memory.read(letter, 4) == b'RIFF' and 400 < size < room - 100)
+    before = len(player.ears[0].heard)
+    g.expect('it cannot be played', player.call('VoiceMailPlay', 0, size, letter, 0) == 0)
+    for _ in range(80):
+        player.frame()
+    g.expect(f'the title is told {player.told[1:]}', player.told[1:] == [('stopped', 0)])
+    heard = player.heard()[before // 3200:]
+    g.expect(f'the headphone plays {heard}', max(heard) > 2000)
+    g.expect('it cannot be played', player.call('VoiceMailPlay', 0, size, letter, 1) == 0)
+    for _ in range(10):
+        player.frame()
+    g.expect('it cannot be stopped', player.call('VoiceMailStop', 0) == 0)
+    for _ in range(5):
+        player.frame()
+    g.expect(f'the title is told {player.told[2:]}', player.told[2:] == [('stopped', 0)])
+    # recorded until the title stops it
+    g.expect('it cannot be recorded', player.call('VoiceMailRecord', 0, 5000, room, letter) == 0)
+    for _ in range(20):
+        player.frame()
+    player.call('VoiceMailStop', 0)
+    for _ in range(5):
+        player.frame()
+    g.expect(f'the title is told {player.told[3:]}', any(what == 'recorded' for what, *_ in player.told[3:]))
+    player.end()
+
+
+TESTS = Runs('voice', RUNS, VoiceConsole)
+TESTS.beside = 'xnet',                                 # native/run_tests.py builds this library, too
+# faults for native/run_tests.py --faults: a file, what stands there, what is put in its place, what that does
+FAULTS = [
+    ('remote_talker.cpp', 'memcpy(out.data, samples + k_stream_packet_size, out.size);', 'memcpy(out.data, samples, out.size);',
+     'each piece of a voice is played 20 milliseconds too early'),
+    ('packet_queue.cpp', 'if (losses[delay_index] < wanted_loss)', 'if (losses[delay_index] > wanted_loss)',
+     'after packets that came too late the delay becomes shorter, not longer'),
+    ('local_talker.cpp', 'mail_max_time = duration - duration % k_frame_time;', 'mail_max_time = duration + k_frame_time - duration % k_frame_time;',
+     'a mail is a piece longer than it should be'),
+    ('microphone_input.cpp', 'mail_output_index = (mail_output_index + 1) & (k_mail_ring_size - 1);',
+     'mail_output_index = (mail_output_index + 2) & (k_mail_ring_size - 1);',
+     'every second piece of a mail is missing'),
+]

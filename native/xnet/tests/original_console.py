@@ -172,5 +172,8 @@ class OriginalConsole(original.Original):
     def cable(self, connected):
         return self.order('console_cable', int(connected))
 
+    def data(self, piece):
+        return self.order('console_data', self.place(piece or b'\0'), len(piece))
+
     def close(self):
         pass
