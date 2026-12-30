@@ -1,4 +1,5 @@
-; C library: strstr.
+; strstr: looks for a string in a text. It searches the first two characters of the string, and compares the rest where it finds them. A
+; string of one character is left to strchr.
 
 	.686
 	.model flat
@@ -8,8 +9,9 @@
 	~
 
 _TEXT	segment para public 'CODE'
-	extern _strchr_loaded:near      ; strchr behind its first two instructions
+	extern _strchr_loaded:near      ; strchr after its first two instructions
 
+; Returns the address of the first place where part is in text, or null if there is none. An empty part is found at the start.
 ; char *strstr(const char *text, const char *part)
 ; @asm 0x3217c0
 	public _strstr

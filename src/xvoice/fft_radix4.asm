@@ -1,11 +1,13 @@
-; Intel's signal processing library: fast Fourier transform of complex float vectors, radix 4. The result is in natural order; the elements of
-; the source are already in bit-reversed order (fft_radix4_forward, fft_radix4_inverse) or are read through the table of bit-reversed indexes (.._to).
+; Intel's signal processing library: fast Fourier transforms of complex float vectors, radix 4, forward and inverse. Begin with
+; cfft_ordered, which reads the elements of the source through the table of bit-reversed indexes (.._to), or with cfft_in_place, whose
+; elements are already in bit-reversed order; the four functions are made from them at the end. The result is in natural order.
 ; The length is a power of two from 8 to 1024; nothing checks it, and a longer transform stays unfinished. Nothing is divided by the length.
 ;
 ; Hand-written assembly: seven general registers with ebp among them, all of xmm0 to xmm7 with the same roles in every pass, and the
 ; passes of one length after the other as copies that differ in distances only. The macros below are these copies.
+; At the end `forward` and `inverse` set the signs, by the names add_j, sub_j and turn, for the two transforms that follow each of them.
 ;
-; Inside the transform the numbers stand in groups of 4: four real parts, then four imaginary parts, so a group takes 32 bytes.
+; Inside the transform the numbers are in groups of 4: four real parts, then four imaginary parts, so a group takes 32 bytes.
 ; Lengths that are a power of 4 begin with a step of 16 elements (two passes in one), the others with one of 8 (radix 4, then radix 2);
 ; after it every pass makes the blocks four times longer.
 
@@ -34,7 +36,7 @@ first_16_low macro dest
 	split_parts xmm4, xmm5, xmm3
 	endm
 
-; the same for the other two quarters, then a radix-4 step over the four groups
+; The same for the other two quarters, then a radix-4 step over the four groups.
 first_16_high macro dest, factors, before
 	half_step_cross xmm1, xmm2, xmm0
 	half_step_cross xmm5, xmm6, xmm7
@@ -47,19 +49,6 @@ first_16_high macro dest, factors, before
 	multiply_values xmm2, xmm6, xmm5, factors + 64
 	multiply_values xmm6, xmm4, xmm3, factors + 32
 	radix4_step_values dest, dest + 16, 32
-	endm
-
-; the passes behind the first step; finish: label behind them
-passes_after_8 macro
-	radix4_pass 64, 2, 0
-	radix4_pass 256, 8, 192
-	radix4_pass 1024, 32, 960
-	endm
-
-passes_after_16 macro
-	radix4_pass 128, 4, 96
-	radix4_pass 512, 16, 480
-	radix4_pass 2048, 64, 2016, read_factors_ahead
 	endm
 
 ; ---- the result ----
@@ -135,7 +124,8 @@ restore_all macro
 	ret
 	endm
 
-; an element from each quarter of the source, chosen by eax: x from the first two quarters (esi, edi), y from the others (ecx, edx)
+; An element from each quarter of the source: x from the first two quarters (esi, edi), y from the others (ecx, edx). eax comes from the
+; order table, twice the index of an element, so four times that is its place in bytes.
 load_ordered macro x, y
 	movlps x, qword ptr [esi + eax*4]
 	movhps x, qword ptr [edi + eax*4]
@@ -155,9 +145,11 @@ quarters_of_source macro
 	align 16
 	endm
 
+; Transforms a vector whose elements are in natural order, and gives the result as pairs in natural order.
 ; void name(const complex *source, complex *dest, int count, const float *factors, const int *order, float *buffer)
-; Works in `dest`; in `buffer` (8 bytes for an element, at a multiple of 16) where dest is the source or stands at no multiple of 16.
-; order: from fft_make_order_table, factors: from fft_make_pass_factors. The result is in pairs.
+; order: from fft_make_order_table; it begins with a 0 for the first element and ends with another 0. factors: from fft_make_pass_factors.
+; Works in `dest`; in `buffer` (8 bytes for an element, at a multiple of 16) where dest is the source or is at no multiple of 16.
+; The mask 0aaaaaaaah has the odd bits: it tells the powers of 4, whose only bit is an even one, from the other powers of two.
 cfft_ordered macro name
 	public name
 name	proc near
@@ -241,7 +233,8 @@ next_order macro
 	add ebx, 8
 	endm
 
-; two pairs of elements from the source in its own order
+; Four neighbors of the source, whose order is bit-reversed already: x gets the first and the third, which are elements 0 and 1 for half_step, y the
+; second and the fourth, elements 2 and 3.
 load_straight macro x, y, from
 	movlps x, qword ptr [esi + from]
 	movhps x, qword ptr [esi + from + 16]
@@ -249,9 +242,10 @@ load_straight macro x, y, from
 	movhps y, qword ptr [esi + from + 24]
 	endm
 
+; Transforms a vector of pairs in bit-reversed order; the result is in the same place in natural order.
 ; void name(complex *vector, int count, const float *factors, float *buffer, int interleaved)
-; In place, or in `buffer` where the vector stands at no multiple of 16. interleaved 1: the result is in pairs, otherwise it stays in groups of 4
-; real and 4 imaginary parts (for the next step of a longer transform).
+; Works in `buffer` (as above) where the vector is at no multiple of 16, and copies the result back. interleaved 1: the result is in
+; pairs, otherwise it stays in groups of 4 real and 4 imaginary parts, for the next step of a longer transform.
 cfft_in_place macro name
 	public name
 name	proc near
@@ -329,31 +323,7 @@ finish:
 	mov ebx, eax
 	mov esi, work
 	mov edi, vector
-	test edi, 7
-	jne odd_address
-	align 16
-copy_8:
-	movaps xmm0, [esi]
-	movlps qword ptr [edi], xmm0
-	movhps qword ptr [edi + 8], xmm0
-	add esi, 16
-	add edi, 16
-	sub ebx, 4
-	jg copy_8
-	jmp copied
-	align 16
-odd_address:
-	movlps xmm0, qword ptr [esi + 4]
-	movlps qword ptr [edi + 4], xmm0
-	mov ecx, [esi]
-	mov [edi], ecx
-	mov ecx, [esi + 12]
-	mov [edi + 12], ecx
-	add esi, 16
-	add edi, 16
-	sub ebx, 4
-	jg odd_address
-copied:
+	copy_back
 	jmp done
 pairs:
 	mov ebx, count
@@ -367,24 +337,24 @@ name	endp
 
 _TEXT	segment para public 'CODE'
 
-; forward, from another vector whose elements are read through the table
+; Transforms a vector forward, through the order table. `dest` may be the source.
 ; @asm 0x35fba0
 	forward
 	cfft_ordered _fft_radix4_forward_to
 
 	align 16
-; forward, in place
+; Transforms a vector forward, in place.
 ; @asm 0x360710
 	cfft_in_place _fft_radix4_forward
 
 	align 16
-; inverse, from another vector
+; Transforms a vector back, through the order table. `dest` may be the source.
 ; @asm 0x3612c0
 	inverse
 	cfft_ordered _fft_radix4_inverse_to
 
 	align 16
-; inverse, in place
+; Transforms a vector back, in place.
 ; @asm 0x361e30
 	cfft_in_place _fft_radix4_inverse
 

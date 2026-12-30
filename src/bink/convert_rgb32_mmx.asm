@@ -8,15 +8,7 @@ BINK32	segment para public 'CODE'
 
 row_32	macro to, from, odd
 	local next
-	mov edi, to
-	mov edx, from
-	mov ebp, from_u
-	mov ebx, from_v
-	mov eax, count
-	shl eax, 4
-	add eax, edi
-	mov to, eax
-	movq mm7, top
+	begin_row_32 to, from, 4, 0
 next:
 	load_4 odd
 	pack_32
@@ -45,7 +37,7 @@ rows_32	macro odd
 	leave_row
 	endm
 
-; With colors, 4 pixels at a time.
+; Converts two rows with colors, 4 pixels at a time.
 ; @retail 0x3edc20
 	public _rgb32_mmx@4
 _rgb32_mmx@4 proc near
@@ -53,7 +45,7 @@ _rgb32_mmx@4 proc near
 _rgb32_mmx@4 endp
 
 	align 16
-; The same for rows that begin with an odd pixel.
+; Converts two rows with colors that begin with an odd column, 4 pixels at a time.
 ; @retail 0x3ede70
 	public _rgb32_odd_mmx@4
 _rgb32_odd_mmx@4 proc near

@@ -27,7 +27,7 @@ enum                                           // the numbers of the 16 blocks
 	_shared_notifications,
 	_shared_pages,                 // page table of the voices
 	_shared_pieces,                // the pieces of the streams: 16 for each of the two parts of each voice
-	_shared_7,                     // 7 and 8: as large as 128 head filters, but nothing shows what they are for
+	_shared_7,                     // 7 and 8: as large as 128 pairs of head filters, but nothing shows what they are for
 	_shared_8,
 	_shared_scratch_pages,         // page tables of the first two blocks
 	_shared_ring_pages,
@@ -69,11 +69,11 @@ public:
 	s_shared_memory *page_table;  // 0xc
 	s_shared_memory *memory;      // 0x10
 	s_shared_memory scratch;      // 0x14, more memory for the effects of the title
-	dword field_24;
+	dword unknown_24;             // nothing uses it
 
 	c_signal_processor(long kind);
 	dword first_reserved() const { return end - reserved; }   // number of an entry in the page table
-	OBJECT_NEW
+	OBJECT_MEMORY
 	void free_scratch();
 	void map_memory(dword reserved);
 	void map_blocks(const struct s_block *blocks, dword count, dword *offset);
@@ -81,6 +81,8 @@ public:
 	HRESULT allocate_scratch(dword size);
 };
 CHECK_SIZE(c_signal_processor, 0x28);
+
+// @symbol ??0c_signal_processor@@QAE@J@Z 0x383c2c
 
 // Frees a signal processor and its scratch memory.
 __forceinline void destroy(c_signal_processor *processor)
@@ -107,7 +109,7 @@ long __stdcall codec_write(dword number, word value);
 
 void __stdcall key_stream_next(qword seed, void *out, dword size);
 void __stdcall make_image_key(void *key);
-long __stdcall decrypt_image_part(void *vector, byte *in, dword size, byte *out, long own_vector);
+long __stdcall decrypt_image_part(void *vector, byte *in, dword size, byte *out, long vector_in_data);
 
 // ---- the output: the bus master of the codec plays lists of blocks
 
@@ -134,13 +136,13 @@ enum { _output_analog, _output_digital, k_output_channel_count };   // the two c
 
 // the status bits of a digital output (IEC 60958), least significant first
 #define k_digital_48000         0x2000000       // 48,000 samples a second
-#define k_digital_no_samples    0x2             // the data are no plain samples but an encoded stream
+#define k_digital_no_samples    0x2             // the data is not plain samples but an encoded stream
 
 class c_output_channel                         // 0x30 bytes
 {
 public:
 	dword index;                  // 0x0: _output_analog or _output_digital
-	dword position;               // 0x4: how much was played: the counts of all blocks that are through
+	dword position;               // 0x4: how much was played: the counts of all blocks that have ended
 	class c_output *output;       // 0x8
 	dword flags;                  // 0xc
 	void (__stdcall *callback)(dword);   // 0x10: called after each block, 0 = none
@@ -150,10 +152,10 @@ public:
 	void *buffer;                 // 0x20: allocated with k_channel_queue, but nothing here reads or writes it
 	byte count;                   // 0x24, blocks in the list, with the one that is played
 	byte first;                   // 0x25, the one that is played
-	dword digital_format;         // 0x28, a DIGITAL_ number
-	dword field_2c;               // 0x2c
+	dword digital_format;         // 0x28, a k_digital_ number
+	dword field_2c;               // 0x2c: set to 0 with a new position; nothing reads it
 
-	OBJECT_NEW
+	OBJECT_MEMORY
 	c_output_channel(dword in_index, class c_output *in_output) : index(in_index), digital_format(k_digital_48000) { output = in_output; }
 
 	void stop();
@@ -166,13 +168,16 @@ public:
 	void start(dword bytes);
 	HRESULT open(dword flags, void (__stdcall *callback)(dword), dword callback_value);
 	void close();
-	void block_done();
+	void next_block();
 };
 CHECK_SIZE(c_output_channel, 0x30);
 
 #define k_output_at_once        1               // the interrupt itself goes on to the next block, not a deferred procedure
 #define k_output_ours           0x80000000      // c_output::handle_interrupt: the interrupt was the codec's
 
+// The codec with its two channels, and the interrupt that tells when a block was played.
+// @symbol ??0c_output@@QAE@XZ 0x384c17
+// @symbol ??1c_output@@QAE@XZ 0x385372
 class c_output                                 // 0x3c bytes
 {
 public:
@@ -198,6 +203,7 @@ CHECK_SIZE(c_output, 0x3c);
 
 // The program of the second signal processor. It hands the finished mix to the analog output and, for a digital receiver, makes an
 // encoded stream of it.
+// @symbol ??0c_encoder@@QAE@XZ 0x385502
 class c_encoder                                // 0xc bytes
 {
 public:
@@ -205,7 +211,7 @@ public:
 	class c_effects *effects;     // 0x4
 	dword *settings;              // 0x8, in the memory of the running program
 
-	OBJECT_NEW
+	OBJECT_MEMORY
 	c_encoder();
 	dword *get_settings();
 	void share_input(dword offset);
@@ -216,19 +222,14 @@ public:
 };
 CHECK_SIZE(c_encoder, 0xc);
 
-// @symbol ??_7c_hardware@@6B@ 0x4172c4
-// @symbol ??_Gc_hardware@@UAEPAXI@Z 0x384b13
-// @symbol ??0c_hardware@@QAE@PAVc_device_settings@@@Z 0x384721
-// @symbol ??1c_hardware@@UAE@XZ 0x384744
-// @symbol ??0c_output@@QAE@XZ 0x384c17
-// @symbol ??1c_output@@QAE@XZ 0x385372
-// @symbol ??0c_encoder@@QAE@XZ 0x385502
-// @symbol ??0c_signal_processor@@QAE@J@Z 0x383c2c
-
 enum e_front_end { _front_end_stop, _front_end_go, _front_end_switch_on, _front_end_switch_off };       // set_front_end
 enum e_run { _run_stop, _run_normal, _run_second_bit_only, _run_both_bits, _run_set_low_bits, _run_clear_low_bits };      // set_run_mode
 
 // What the voices need to be heard: the shared memory, the registers, the two signal processors and the output.
+// @symbol ??_7c_hardware@@6B@ 0x4172c4
+// @symbol ??_Gc_hardware@@UAEPAXI@Z 0x384b13
+// @symbol ??0c_hardware@@QAE@PAVc_device_settings@@@Z 0x384721
+// @symbol ??1c_hardware@@UAE@XZ 0x384744
 class c_hardware                               // 0x50 bytes
 {
 public:
@@ -240,6 +241,7 @@ public:
 
 	c_hardware(c_device_settings *settings);
 	virtual ~c_hardware();
+	void operator delete(void *block) { sound_free(block); }
 	HRESULT init_voices();
 	HRESULT init_effects();
 	HRESULT init_encoder();
@@ -282,7 +284,7 @@ struct s_piece { dword address; dword format; };        // a piece in _shared_pi
 CHECK_SIZE(s_piece, 0x8);
 
 #define k_voice_page_count 0x7ff                // entries that the pool gives away
-#define k_returns_page k_voice_page_count         // the one behind them shows what the effects return
+#define k_returns_page k_voice_page_count         // the one after them shows what the effects return
 
 void __stdcall pages_show(dword first, dword base, dword count);
 void __stdcall pages_unlock(dword base, dword count);
@@ -303,6 +305,7 @@ public:
 
 	c_page_pool();
 	virtual ~c_page_pool();
+	OBJECT_MEMORY
 	s_pages *add_range(s_pages *range, word first, word count, s_list *list);
 	HRESULT open(word count);
 	s_pages *take_range(dword base, word count);
@@ -317,7 +320,7 @@ struct s_heap_block                            // 0x10 bytes before the memory
 {
 	s_list entry;                 // 0x0
 	dword size;                   // 0x8, with this header
-	dword mark;                   // 0xc: heap_block, 0 = free
+	dword mark;                   // 0xc: k_heap_block, 0 = free
 };
 CHECK_SIZE(s_heap_block, 0x10);
 
@@ -341,7 +344,7 @@ public:
 	s_list blocks;                // 0x10
 	s_heap_block *largest;        // 0x18, of the free blocks
 
-	OBJECT_NEW
+	OBJECT_MEMORY
 	c_shared_heap();
 	virtual ~c_shared_heap();
 	s_heap_block *add_block(void *memory, dword size, s_list *list);
@@ -357,12 +360,12 @@ struct s_voice_registers                       // 0x80 bytes, a voice as the pro
 {
 	volatile dword mixbins;       // 0x0: these two as the registers APU_VOICE_MIXBINS and APU_VOICE_FORMAT
 	volatile dword format;        // 0x4
-	dword unknown_08[8];
+	dword unknown_08[8];          // other registers of the voice
 	volatile dword volumes[3];    // 0x28: the volumes at the moment, as in APU_VOICE_VOLUMES_0
-	dword unknown_34[8];
+	dword unknown_34[8];          // other registers
 	volatile dword state;         // 0x54: k_voice_state_new
 	volatile dword position;      // 0x58: in samples, k_voice_position_bits
-	dword unknown_5c[8];
+	dword unknown_5c[8];          // other registers
 	volatile dword next_and_pitch;   // 0x7c: the voice after this one, and the pitch in the high half
 };
 CHECK_SIZE(s_voice_registers, 0x80);
@@ -381,14 +384,16 @@ CHECK_SIZE(s_voice_registers, 0x80);
 #define k_mode_stream           0x800000        // in mode_bits
 
 enum { k_samples_8 = 0, k_samples_16 = 5, k_samples_packed = 10, k_samples_24 = 14, k_samples_32 = 15 };   // c_hardware_voice::sample_size
-enum e_piece { _piece_8, _piece_16, _piece_packed, _piece_32 };           // the same for the pieces of a stream
+enum e_piece { _piece_8, _piece_16, _piece_packed, _piece_32 };           // the samples of a stream's piece: numbers of its own, and none for 24 bits
 
-extern s_voice_registers *g_processor_voices;
+// the registers of the 256 voices, by number
+#define PROCESSOR_VOICES ((s_voice_registers *)g_shared_memory[_shared_voices].address)
 
 struct s_voice_timer;
 class c_hardware_voice;
 
-// takes the bits out: puts in 0 and returns what was there
+// Takes the bits out: puts in 0 and returns what was there. cmpxchg writes the 0 only if the word is still what was read; if an interrupt
+// has changed it in between, it is tried again.
 inline dword take_bits(volatile dword *bits)
 {
 	__asm
@@ -402,7 +407,7 @@ inline dword take_bits(volatile dword *bits)
 	}
 }
 
-// The processor's three lists of voices. _list_mixing has the buffers that read a mix bin, each behind the voices that play into it.
+// The processor's three lists of voices. _list_mixing has the buffers that read a mix bin, each after the voices that play into it.
 enum e_list { _list_plain, _list_3d, _list_mixing, k_voice_list_count, _list_none = 0xff };
 #define k_processor_title_effects 1             // c_processor::flags: the title has loaded effects; nothing here reads this
 #define k_group_extra_writes 3                  // of start_group, besides one for each processor voice
@@ -423,24 +428,26 @@ public:
 	dword *free_3d_voice_count;   // 0x5c, and how many of the first 64, which can
 	c_page_pool pages;            // 0x60
 	dword flags;                  // 0x80
-	volatile dword busy;          // 0x84, the lists below are being changed
+	volatile dword busy;          // 0x84: how many steps are under way that change the lists below or follow them; voice_ended ignores the
+	                              // end of a voice meanwhile
 	c_hardware_voice *voices[k_voice_count];   // 0x88: to whom each processor voice belongs, 0 = it is free
-	s_list active[k_voice_list_count];   // 0x488, voices that run: a list for each LIST_ number
+	s_list active[k_voice_list_count];   // 0x488, voices that run: a list for each kind in e_list
 	s_list ended;                 // 0x4a0, voices that came to their end
 	s_list timers;                // 0x4a8, in the order of their time
 	s_list events;                // 0x4b0, timers without a time
 	dword interrupts;             // 0x4b8, not yet seen by the deferred procedure
-	dword unknown_4bc;
+	dword unknown_4bc;            // nothing uses it
 	dword taken_interrupts;       // 0x4c0: the same, for the deferred procedure
-	dword unknown_4c4;
+	dword unknown_4c4;            // nothing uses it
 	KDPC dpc;                     // 0x4c8
 	KTIMER timer;                 // 0x4e8
 	KDPC timer_dpc;               // 0x510
 	HAL_SHUTDOWN_REGISTRATION shutdown;   // 0x52c
-	dword group_count;            // 0x53c: processor voices that will start together
+	dword group_count;            // 0x53c: processor voices that will start together, as counted by join_group
 
 	c_processor(c_device_settings *settings);
 	virtual ~c_processor();
+	using c_object::operator delete;         // both base classes have one
 	HRESULT load_effects_image(void *image, dword size, void **description);
 	void stop();
 	HRESULT take_voices(c_hardware_voice *voice);
@@ -473,18 +480,18 @@ CHECK_SIZE(c_processor, 0x540);
 
 // ---- the effects
 
-// Where an effect stands. In the image these are offsets; c_effects::start_image makes addresses of them. The numbers behind data,
-// data_2 and scratch are not used here, probably they are the sizes.
+// Where an effect is. In the image the places are offsets; c_effects::start_image makes addresses of them. Of the sizes only that of
+// the code is used here; the voice library looks at scratch_size too (_DSEFFECTMAP in xhv_lib.h, the same record).
 struct s_effect_entry             // 0x20 bytes
 {
 	dword code;                   // 0x0: in the processor's own program memory
 	dword code_size;              // 0x4: bytes
-	dword *data;                  // 0x8: in the first of its own data memories: the state, with the parameters
-	dword field_c;
+	dword *state;                 // 0x8: in the first of its own data memories; the parameters are in it
+	dword state_size;             // 0xc: bytes
 	dword data_2;                 // 0x10: in the second of the processor's own data memories
-	dword field_14;
+	dword data_2_size;            // 0x14: bytes
 	dword scratch;                // 0x18: in the memory of allocate_scratch
-	dword field_1c;
+	dword scratch_size;           // 0x1c: bytes
 };
 CHECK_SIZE(s_effect_entry, 0x20);
 
@@ -492,7 +499,7 @@ struct s_effects_layout
 {
 	dword count;
 	dword scratch_size;           // bytes that the effects need outside of the processor
-	s_effect_entry entries[1];    // `count` of them; behind them the image has a start vector (k_cipher_vector_size) for each
+	s_effect_entry entries[1];    // `count` of them; after them the image has a start vector (k_cipher_vector_size) for each
 };
 CHECK_SIZE(s_effects_layout, 0x28);
 
@@ -502,15 +509,15 @@ struct s_effect_image
 	dword size;
 
 	s_effect_image() : data(0), size(0) {}
-	OBJECT_NEW
+	OBJECT_MEMORY
 };
 CHECK_SIZE(s_effect_image, 0x8);
 
 struct s_effect_header { dword words[6]; };     // the head of s_effect_program as it was when the image started
 CHECK_SIZE(s_effect_header, 0x18);
 
-// The effects, which run on the first signal processor. An image has a small program at its head that loads the effects and takes
-// orders (s_effect_program); behind it come the effects, and a table of them.
+// The effects, which run on the first signal processor. A small program of the library at the start of the processor's memory loads the
+// effects and takes orders. An image has from 0x800 on what that program reads (s_effect_program), then the effects, and a table of them.
 // @symbol ??0c_effects@@QAE@XZ 0x37e195
 // @symbol ??1c_effects@@QAE@XZ 0x37e455
 class c_effects                                // 0x3c bytes
@@ -520,18 +527,18 @@ public:
 	dword returns;                // and the memory from which voices play what the effects return
 	c_signal_processor *processor;   // 0x8
 	s_effect_image *image;        // 0xc
-	dword field_10;
-	dword field_14;
+	dword field_10;               // set to 0; nothing reads it
+	dword field_14;               // set to 0x1000; nothing reads it
 	dword changed;                // 0x18, start of the parameters that `commit` hands over, k_effect_unchanged = none
 	dword changed_size;           // 0x1c
 	s_effects_layout *description;   // 0x20: where the effects are, for the title, too
 	s_effect_header header;       // 0x24
 
-	OBJECT_NEW
+	OBJECT_MEMORY
 	c_effects();
 	~c_effects();
 	void load_default_image();
-	HRESULT start_image(byte *image);
+	HRESULT start_image(byte *unused);
 	HRESULT find_effect(dword index, s_effect_entry **out);
 	void map_encoder_input(const struct s_block *blocks, dword count);
 	void map_returns(const struct s_block *blocks, dword count);
@@ -544,7 +551,7 @@ CHECK_SIZE(c_effects, 0x3c);
 
 struct s_reverb_filter            // out = in * gain + (the last out) * pole
 {
-	dword field_0;
+	dword field_0;                // set to 0; nothing here reads it
 	dword pole;
 	dword gain;
 };
@@ -555,22 +562,31 @@ CHECK_SIZE(s_reverb_filter, 0xc);
 #define k_reverb_lines 14
 #define k_reverb_line_reflections 4              // the first of the four that take the reflections,
 #define k_reverb_line_late 8                     // the first of those for the late reverb,
-#define k_reverb_line_last_tap 12                // and the one that last_line_tap reads
+#define k_reverb_line_late_tap 12                // and the one that late_tap reads
+#define k_reverb_echo_lines 4
+#define k_reverb_echo_taps (2 * k_reverb_echo_lines)     // two for each echo line
+#define k_reverb_reflection_lines 4
+#define k_reverb_reflection_taps (1 + k_reverb_reflection_lines)     // the first reflection, and the four after it
+#define k_reverb_late_lines 4
+#define k_reverb_mix_lines 4                     // that s_reverb_program::mix_factors is for: two factors for each
+#define k_reverb_mix_factors (2 * k_reverb_mix_lines)
+#define k_reverb_quarter_filters 3               // how many there are from _reverb_filters_quarter on,
+#define k_reverb_last_filters 2                  // and from _reverb_filters_last on
 enum                                           // s_reverb_program::filters
 {
 	_reverb_filter_input,          // in front of the reverb
-	_reverb_filters_quarter,       // three for a delay of a quarter of last_line_tap
+	_reverb_filters_quarter,       // three for a delay of a quarter of late_tap
 	_reverb_filters_late = 4,      // four, for the lines 8 to 11
-	_reverb_filters_last = 8,      // two for the delay of last_line_tap
+	_reverb_filters_last = 8,      // two for the delay of late_tap
 	k_reverb_filters = 10
 };
 
 // The state of the reverb effect in the memory of its processor. The effect calculates with fractions of 24 bits.
 struct s_reverb_program           // 0x220 bytes
 {
-	byte unknown_00[0x10];
+	byte unknown_00[0x10];        // nothing here uses it
 	dword flags;                  // 0x10
-	byte unknown_14[0xa8 - 0x14];
+	byte unknown_14[0xa8 - 0x14]; // nothing here uses it
 	struct { dword start, end; } lines[k_reverb_lines];   // 0xa8: in bytes; c_reverb_converter::prepare turns `end` into samples
 	union
 	{
@@ -578,20 +594,20 @@ struct s_reverb_program           // 0x220 bytes
 		struct
 		{
 			// where the lines are read: in samples while c_reverb_converter works, in bytes when it hands them over
-			dword taps[5];        // 0x118: the first reflection, and the four behind it
+			dword taps[k_reverb_reflection_taps];     // 0x118: the first reflection, and the four after it
 			dword reverb_tap;     // 0x12c: the start of the late reverb
-			struct { dword first, second; } echo_taps[4];   // 0x130, of the lines 0 to 3
-			dword line_taps[4];   // 0x150, of the lines 4 to 7
-			dword last_line_tap;  // 0x160, of line 12
+			struct { dword first, second; } echo_taps[k_reverb_echo_lines];   // 0x130, of the lines 0 to 3
+			dword line_taps[k_reverb_reflection_lines];   // 0x150, of the lines 4 to 7
+			dword late_tap;  // 0x160, of line 12
 
 			// factors
-			long mix_factors[4][2];         // 0x164: how much of one line goes into others,
+			long mix_factors[k_reverb_mix_lines][2];   // 0x164: how much of one line goes into others,
 			dword straight_factor;          // 0x184: and how much stays
 			dword mixed_factor;             // 0x188
-			dword reflections_volumes[4];   // 0x18c
+			dword reflections_volumes[k_reverb_reflection_lines];   // 0x18c
 			dword reverb_volume;            // 0x19c
 			dword reverb_volume_2;          // 0x1a0: always the same
-			dword field_1a4;
+			dword field_1a4;                // 0x1a4: set to 4; nothing here reads it
 			s_reverb_filter filters[k_reverb_filters];    // 0x1a8
 		};
 	};
@@ -600,7 +616,7 @@ CHECK_SIZE(s_reverb_program, 0x220);
 
 #define k_reverb_flags          0x10            // offsets in the state
 #define k_reverb_parameters     0x118
-#define k_reverb_changed        4               // in `flags`: the effect takes over its parameters
+#define k_reverb_changed        4               // in `flags`: the effect reads its parameters
 #define k_effect_deferred       1               // set_data: the change waits for c_effects::commit
 #define k_effect_unchanged      0x8000          // c_effects::changed: nothing waits for `commit`
 
@@ -611,9 +627,6 @@ class c_reverb_converter
 {
 	s_reverb_program *program;
 public:
-	void round_times();
-	void fit_echoes();
-	void turn_into_bytes();
 	void set_echo_delays(float spacing);
 	void set_reflections_volume(float factor);
 	void set_reflections_delay(float seconds);
@@ -630,16 +643,16 @@ public:
 CHECK_SIZE(c_reverb_converter, 0x4);
 
 // What the processor writes about a voice into memory. The first two notifications belong to no voice (c_hardware::set_idle uses
-// one of them), then come four for each voice.
+// one of them), then come four for each voice. If the library takes a voice out itself, it writes _notification_end in the processor's place.
 enum e_notification { _notification_part_0, _notification_part_1, _notification_end = 3 };       // a part of a stream was played; the voice has ended
 enum { _notification_written = 1, _notification_pending = 0x80 };                // s_notification::state
 
 struct s_notification             // 0x10 bytes
 {
 	qword time;                   // 0x0: nothing here reads this and the next two
-	dword field_8;
-	word field_c;
-	byte envelope_runs;           // 0 once the release of the envelope is over
+	dword info_32;                // 0x8: this and the next as in NVIDIA's public notification record
+	word info_16;
+	byte envelope_runs;           // 0 once the release of the envelope has ended
 	byte state;                   // 0xf
 };
 CHECK_SIZE(s_notification, 0x10);
@@ -662,7 +675,7 @@ CHECK_SIZE(c_notifier, 0x8);
 
 // s_voice_timer::flags
 #define k_timer_event           1               // has no time: run_events handles it
-#define k_timer_waits           2               // stands in a list
+#define k_timer_waits           2               // is in a list
 #define k_timer_repeats         4               // an event that stays in the list
 
 // s_voice_timer::index: what a timer or event of a voice is for. k_check_stop is the same number for buffers and streams: a voice
@@ -678,51 +691,36 @@ struct s_voice_timer              // 0x20 bytes
 	class c_hardware_voice *voice;   // 0xc: whose `handle` is called with `index` and `value`
 	dword index;                  // 0x10
 	dword value;                  // 0x14
-	qword time;                   // 0x18: system time in units of 100 ns; a timer without a time is an event
+	qword time;                   // 0x18: system time in units of 100 ns, a negative one counts from now; not used with k_timer_event
 };
 CHECK_SIZE(s_voice_timer, 0x20);
 
-// These two change a voice's flags in one instruction, because the interrupt also changes them. Worded for the compiler: they
-// stand in front of their callers in hardware_voice.cpp, some of which keep a value in ecx over the call.
+// These two change a voice's flags in one instruction, because the interrupt also changes them. They must stand in front of their callers
+// in hardware_voice.cpp, because some of those keep a value in the register ecx over the call.
 void __fastcall set_flags(volatile word *flags, word set);
 void __fastcall keep_flags(volatile word *flags, word kept);
-
-// @symbol ??_7c_hardware_voice@@6B@ 0x417254
-// @symbol ??_Gc_hardware_voice@@UAEPAXI@Z 0x3824cf
-// @symbol ??0c_hardware_voice@@QAE@PAVc_processor@@PAVc_voice_settings@@@Z 0x381e93
-// @symbol ??1c_hardware_voice@@UAE@XZ 0x3822cb
-// @symbol ?set_format@c_hardware_voice@@UAEJXZ 0x38094b
-// @symbol ?set_format@c_hardware_buffer@@UAEJXZ 0x382fe3
-// @symbol ?set_format@c_hardware_stream@@UAEJXZ 0x37feb7
-// @symbol ?poll@c_hardware_buffer@@UAEKXZ 0x3829f7
-// @symbol ?poll@c_hardware_stream@@UAEKXZ 0x37fdd2
-// @symbol ?start_timer@c_hardware_buffer@@UAEJK_KK@Z 0x382ad9
-// @symbol ?start_timer@c_hardware_stream@@UAEJK_KK@Z 0x37f8dc
-// @symbol ?stop_timer@c_hardware_buffer@@UAEXK@Z 0x382b08
-// @symbol ?stop_timer@c_hardware_stream@@UAEXK@Z 0x37f90b
-// @symbol ?handle@c_hardware_buffer@@UAEXKK@Z 0x3830fd
-// @symbol ?handle@c_hardware_stream@@UAEXKK@Z 0x380102
 
 // c_hardware_voice::flags
 #define k_state_has_voices          0x0001      // processor voices are taken
 #define k_state_started             0x0002
-#define k_state_plays               0x0003      // both of them
+#define k_state_plays               (k_state_has_voices | k_state_started)
+#define k_state_still_stopping      (k_state_has_voices | k_state_stopping)     // see k_state_stopping below
 #define k_state_paused              0x0004      // reasons for a pause: the title wants it,
 #define k_state_paused_for_group    0x0040      // the voice waits for others with which it is to start,
-#define k_state_starved             0x0400      // the stream has no more packets
-#define k_state_any_pause           0x0444
+#define k_state_starved             0x0400      // the stream has nothing left to play and waits for packets
+#define k_state_any_pause           (k_state_paused | k_state_paused_for_group | k_state_starved)
 #define k_state_released            0x0008      // the release of the envelopes has begun; nothing here reads this
 #define k_state_stream              0x0010
 #define k_state_holds_packets       0x0020      // a stream that takes packets, but does not start yet
 #define k_state_mapped              0x0100      // the processor can read the samples of the buffer
 #define k_state_loops               0x0200      // the buffer plays its loop
 #define k_state_last_packets        0x0800      // the stream stops when its packets are played
-#define k_state_ends_after_release  0x1000      // the stream stops when the release of its envelopes is over,
-#define k_state_release_ended       0x2000      // and now it is
+#define k_state_ends_after_release  0x1000      // the stream stops when the release of its envelopes has ended,
+#define k_state_release_ended       0x2000      // and now it has
 #define k_state_stopping            0x8000      // the voice was stopped, but the processor still has it in its list
 #define k_state_kept_by_stop        (k_state_has_voices | k_state_stream | k_state_mapped | k_state_ends_after_release | k_state_release_ended)
 
-// The volumes that c_hardware_voice::compute_volumes gives: three registers for each processor voice. They stand by registers:
+// The volumes that c_hardware_voice::compute_volumes gives: three registers for each processor voice. They are ordered by register:
 // the first one of each processor voice, then the second ones, then the third ones. WRITE_VOLUMES writes those of the processor
 // voice `i`.
 #define k_volume_values (3 * k_max_processor_voices)
@@ -733,12 +731,17 @@ void __fastcall keep_flags(volatile word *flags, word kept);
 
 // The hardware side of a buffer or stream: up to three processor voices, one for each two channels, and the values of their
 // registers.
+// @symbol ??_7c_hardware_voice@@6B@ 0x417254
+// @symbol ??_Gc_hardware_voice@@UAEPAXI@Z 0x3824cf
+// @symbol ??0c_hardware_voice@@QAE@PAVc_processor@@PAVc_voice_settings@@@Z 0x381e93
+// @symbol ??1c_hardware_voice@@UAE@XZ 0x3822cb
+// @symbol ?set_format@c_hardware_voice@@UAEJXZ 0x38094b
 class c_hardware_voice : public c_object       // 0x80 bytes
 {
 public:
 	c_processor *processor;       // 0x8
 	word voices[k_max_processor_voices];   // 0xc, numbers of the processor voices
-	volatile word flags;          // 0x12, STATE_ bits
+	volatile word flags;          // 0x12, k_state_ bits
 	union
 	{
 		dword format_bits;           // 0x14: from here to 0x40: values of voice registers
@@ -747,7 +750,8 @@ public:
 	union
 	{
 		dword mode_bits;
-		struct { dword envelope_release : 12; dword : 2; dword lfo_restarts : 1; dword lfo_2_restarts : 1; dword filter_mode : 2; dword filter_quality : 3; dword : 11; };
+		struct { dword envelope_release : 12; dword : 2; dword lfo_restarts : 1; dword lfo_2_restarts : 1;
+			dword filter_mode : 2; dword filter_quality : 3; dword : 11; };
 	};
 	union
 	{
@@ -861,11 +865,16 @@ public:
 };
 CHECK_SIZE(c_hardware_voice, 0x80);
 
-// The hardware side of a buffer.
+// The hardware side of a buffer: plays a range of samples in memory, once or again and again. Its poll returns whether the buffer has ended.
 // @symbol ??_7c_hardware_buffer@@6B@ 0x41727c
 // @symbol ??_Gc_hardware_buffer@@UAEPAXI@Z 0x38314c
 // @symbol ??1c_hardware_buffer@@UAE@XZ 0x38308f
 // @symbol ??0c_hardware_buffer@@QAE@PAVc_processor@@PAVc_buffer_settings@@@Z 0x382b22
+// @symbol ?set_format@c_hardware_buffer@@UAEJXZ 0x382fe3
+// @symbol ?poll@c_hardware_buffer@@UAEKXZ 0x3829f7
+// @symbol ?start_timer@c_hardware_buffer@@UAEJK_KK@Z 0x382ad9
+// @symbol ?stop_timer@c_hardware_buffer@@UAEXK@Z 0x382b08
+// @symbol ?handle@c_hardware_buffer@@UAEXKK@Z 0x3830fd
 class c_hardware_buffer : public c_hardware_voice   // 0x158 bytes
 {
 public:
@@ -909,28 +918,16 @@ public:
 };
 CHECK_SIZE(c_hardware_buffer, 0x158);
 
-struct s_packet                   // 0x18 bytes, as the title hands it over
-{
-	void *data;
-	dword size;                   // bytes
-	dword *done;                  // 0x8: gets 0, and the number of bytes when the packet is finished; may be null
-	dword *status;                // 0xc: gets E_PENDING, and the result when the packet is finished; may be null
-	void *context;                // 0x10: is handed to the title's function; without such a function it is an event, or 0
-	qword *time;                  // 0x14: nothing here uses it
-};
-CHECK_SIZE(s_packet, 0x18);
-typedef void (__stdcall *packet_function)(void *context, void *packet_context, dword status);
-
-void __stdcall sound_packet_begin(const s_packet *packet);
-void __stdcall sound_packet_finish(const s_packet *packet, dword done, packet_function callback, void *context, dword status);
+void __stdcall sound_packet_begin(const s_media_packet *packet);
+void __stdcall sound_packet_finish(const s_media_packet *packet, dword done, packet_function callback, void *context, dword status);
 
 struct s_stream_packet            // 0x30 bytes
 {
 	s_list entry;                 // 0x0
-	s_packet packet;              // 0x8
+	s_media_packet packet;        // 0x8
 	dword position;               // 0x20: where the next part goes on, in bytes from the start. Only counts while the packet waits
-	dword status;                 // 0x24: E_PENDING until the packet is finished
-	dword unknown_28[2];
+	dword completion_status;      // 0x24: E_PENDING until the packet is finished; then what goes to the title, where packet.status points
+	dword unknown_28[2];          // nothing uses them
 };
 CHECK_SIZE(s_stream_packet, 0x30);
 // a list of `count` pieces with `bytes` bytes, and the packets that end in them
@@ -939,11 +936,16 @@ CHECK_SIZE(s_stream_part, 0x10);
 enum { _part_played = 1, _part_filled = 2 };                              // c_hardware_stream::turn_parts
 
 // The hardware side of a stream. The title's packets are cut into pieces, each without a gap between its physical pages. The
-// processor plays two lists of pieces, the parts, in turn: while one plays the other is filled.
+// processor plays two lists of pieces, the parts, in turn: while one plays the other is filled. Its poll always returns 1.
 // @symbol ??_7c_hardware_stream@@6B@ 0x417210
 // @symbol ??_Gc_hardware_stream@@UAEPAXI@Z 0x38014d
 // @symbol ??1c_hardware_stream@@UAE@XZ 0x37fe5a
 // @symbol ??0c_hardware_stream@@QAE@PAVc_processor@@PAVc_stream_settings@@@Z 0x37f925
+// @symbol ?set_format@c_hardware_stream@@UAEJXZ 0x37feb7
+// @symbol ?poll@c_hardware_stream@@UAEKXZ 0x37fdd2
+// @symbol ?start_timer@c_hardware_stream@@UAEJK_KK@Z 0x37f8dc
+// @symbol ?stop_timer@c_hardware_stream@@UAEXK@Z 0x37f90b
+// @symbol ?handle@c_hardware_stream@@UAEXKK@Z 0x380102
 class c_hardware_stream : public c_hardware_voice   // 0x198 bytes
 {
 public:
@@ -958,7 +960,7 @@ public:
 	s_list free;                  // 0xb0: records without a packet
 	s_list finished;              // 0xb8: packets that the title has not got back yet
 	s_stream_packet *packets;     // 0xc0: all records
-	dword unknown_c4[2];
+	dword unknown_c4[2];          // nothing uses them
 	s_voice_timer timers[k_stream_timer_count];   // 0xd0
 	dword part;                   // 0x190, the one that plays
 	dword parts_filled;           // 0x194: 0 to 2
@@ -970,7 +972,7 @@ public:
 	HRESULT stop_at(qword time, dword flush_flags);
 	HRESULT end_after_packets();
 	void flush(dword keep_release_flags);
-	HRESULT add_packet(const void *packet);
+	HRESULT add_packet(const s_media_packet *packet);
 	HRESULT pause(dword mode);
 	virtual ~c_hardware_stream();
 	long has_packets();
@@ -994,7 +996,7 @@ public:
 };
 CHECK_SIZE(c_hardware_stream, 0x198);
 
-// the voice to which an entry of these lists belongs
+// Return the voice to which an entry of these lists belongs.
 inline c_hardware_voice *active_voice(s_list *entry) { return CONTAINING_RECORD(entry, c_hardware_voice, active_entry); }
 inline c_hardware_voice *ended_voice(s_list *entry) { return CONTAINING_RECORD(entry, c_hardware_voice, ended_entry); }
 inline c_hardware_voice *input_voice(s_list *entry) { return CONTAINING_RECORD(entry, c_hardware_voice, input_entry); }

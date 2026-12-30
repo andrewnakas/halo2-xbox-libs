@@ -1,4 +1,8 @@
 # names that the game's sources use for library functions and data, with the retail address each stands for (tools/gamemap2.py)
+?zlib_deflate_stream_initialize@@YGJPAUs_deflate_stream@@JJJJJPBDJ@Z,2cb640,1/1
+?zlib_deflate_stream_compress@@YGJPAUs_deflate_stream@@J@Z,2cb960,1/1
+?zlib_output_checksum_update@@YGKKPBEK@Z,2ce7b0,1/1
+?zlib_block_decoder_run@@YGJPAUs_block_state@@PAUs_inflate_stream@@J@Z,2ce9e0,1/1
 _XLaunchNewImage@8,2d07f2,5/5
 _XGetLaunchInfo@8,2d0915,1/1
 _XMemAllocDefault@8,2d09c0,2/2
@@ -37,6 +41,11 @@ _SetFileAttributesA@8,2d69f8,1/1
 _GetFileAttributesA@4,2d6a9e,1/1
 _GetFileAttributesExA@12,2d6ae9,2/2
 _DeleteFileA@4,2d6b6b,3/3
+??_M@YGXPAXIHP6EX0@Z@Z,322d01,1/1
+??_L@YGXPAXIHP6EX0@Z1@Z,322d61,1/1
+??0c_page_allocator@@QAE@XZ,329d20,1/1
+??1c_page_allocator@@UAE@XZ,329e10,1/1
+??0c_paged_heap_allocator@@QAE@PAX0JJJJ00JJJJJ@Z,32a850,1/1
 _XGetVideoStandard@0,330310,1/1
 _XGetVideoFlags@0,330339,1/1
 _XSaveFloatingPointStateForDpc@0,330382,1/1
@@ -89,6 +98,7 @@ _XHVEngine_UnregisterLocalTalker@8,332f27,1/1
 _XHVEngineCreate@8,333055,1/1
 _XHVEngine_Release@4,3330f8,1/1
 _XNetGetEthernetLinkStatus@0,36c47d,3/3
+?DbgPrint_36d1e2@@YAXPBD@Z,36d1e2,1/1
 _IDirectSound_Release@4,379f2a,1/1
 _IDirectSoundBuffer_Release@4,379f45,2/2
 _DirectSoundUseLightHRTF4Channel@0,379f5b,1/1
@@ -137,14 +147,15 @@ _IDirectSound_CommitDeferredSettings@4,37d141,1/1
 _IDirectSound_CreateSoundBuffer@16,37d4be,6/6
 _IDirectSound_CreateSoundStream@16,37d4e2,1/1
 _IDirectSound_SetDistanceFactor@12,37d506,1/1
-_IDirectSound_SetRolloffFactor@12,37d52a,1/1
+_IDirectSound_SetDopplerFactor@12,37d52a,1/1
 _IDirectSound_SetOrientation@32,37d54e,1/1
 _IDirectSound_SetPosition@20,37d598,1/1
-_IDirectSound_SetDopplerFactor@12,37d5cd,1/1
+_IDirectSound_SetRolloffFactor@12,37d5cd,1/1
 _DirectSoundCreate@12,37d797,1/1
 _DirectSoundCreateBuffer@8,37d7de,1/1
 _g_dwDirectSoundDeltaPanicCount,386ad8,2/2
 _WmaCreateInMemoryDecoder@20,387e31,2/2
+_WmaCreateInMemoryDecoderEx@20,387e31,1/1
 _XOnlineTaskContinue@4,3a0620,1/1
 _XOnlineTaskClose@4,3a062b,1/1
 _XOnlineGetUsers@8,3a0636,1/1
@@ -155,7 +166,7 @@ _XOnlineChangeLogonUsersTaskGetResults@8,3a0666,1/1
 _XOnlineGetLogonUsers@0,3a0671,4/4
 _XOnlineGetServiceInfo@8,3a067c,2/2
 _XOnlineSaveLogonState@4,3a0687,1/1
-_Sleep@4,3a0692,1/1
+_XOnlineTitleUpdate@4,3a0692,1/1
 _XOnlineOfferingIsNewContentAvailable@12,3a069d,1/1
 _XOnlineMatchSessionCreate@32,3a06a8,1/1
 _XOnlineMatchSessionUpdate@40,3a06b7,1/1
@@ -167,6 +178,7 @@ _XOnlineMatchSearchGetResults@12,3a073d,2/2
 _XOnlineMatchSearchParse@16,3a0748,2/2
 _XOnlineMatchSearchResultsLen@12,3a0753,1/1
 _XOnlineTitleIdIsSameTitle@4,3a075e,4/5
+_XOnlineTitleIdIsSamePublisher@4,3a0769,1/1
 _XOnlineNotificationSetState@24,3a0774,2/2
 _XOnlineGetNotificationEx@12,3a0798,1/1
 _XOnlineFriendsStartup@8,3a07a3,1/1
@@ -176,6 +188,7 @@ _XOnlineFriendsGetLatest@12,3a07c4,1/1
 _XOnlineFriendsGetTitleName@16,3a07cf,2/2
 _XOnlineFriendsRemove@8,3a07da,1/1
 _XOnlineFriendsGameInvite@20,3a07e5,1/1
+_XOnlineFriendsRevokeGameInvite@20,3a07e5,1/1
 _XOnlineFriendsAnswerRequest@12,3a0806,1/1
 _XOnlineFriendsAnswerGameInvite@12,3a0811,1/1
 _XOnlineFriendsJoinGame@8,3a081c,1/1
@@ -261,7 +274,8 @@ _recvfrom@24,3cd22b,1/1
 _send@16,3cd23a,1/1
 _sendto@24,3cd254,1/1
 _XNetInAddrToXnAddr@12,3cd32d,1/1
-_XNetConnect@4,3cd344,4/5
+_XNetUnregisterInAddr@4,3cd344,4/5
+_XNetConnect@4,3cd34f,1/1
 _XNetGetConnectStatus@4,3cd35a,1/1
 _XNetQosServiceLookup@12,3cd365,1/1
 _XNetStartup@4,3cd576,1/1
@@ -272,6 +286,17 @@ _WSAGetLastError@0,3cd718,17/17
 ___WSAFDIsSet@8,3cd71d,2/2
 _htonl@4,3ce17b,1/1
 _htons@4,3ce184,1/1
+?bink_register_sound_opener@@YGXPAX0@Z,3e0450,1/1
+?bink_open_movie@@YGPAXPBDK@Z,3e0af0,1/1
+?bink_is_frame_pending@@YGHPAX@Z,3e2330,1/1
+?bink_track_set_mix_bins@@YGHPAXKPAKK@Z,3e2630,1/1
+?bink_track_set_bin_volumes@@YGHPAXKPAKPAJK@Z,3e2680,1/1
+?BinkSetMemory@@YGHP6GPAXK@ZP6GXPAX@Z@Z,3e2820,1/1
+?bink_copy_decoded_frame@@YGHPAX0JJJJK@Z,3e2830,1/1
+?bink_decode_current_frame@@YGHPAX@Z,3e2870,1/1
+?bink_advance_movie_frame@@YGXPAX@Z,3e2e50,1/1
+?bink_close_decoder@@YGXPAX@Z,3e2ff0,1/1
+?bink_on_direct_sound_open@@YGPAXPAX@Z,3e3c90,1/1
 _D3DDevice_SetRenderState_EdgeAntiAlias@4,3f52f0,7/7
 _D3DDevice_SetRenderState_ShadowFunc@4,3f5330,9/9
 _D3DDevice_SetRenderState_FogColor@4,3f5370,7/7
@@ -333,3 +358,4 @@ _XInputClose@4,409988,2/2
 _XInputGetCapabilities@8,409994,1/1
 _XInputGetState@8,409b6c,1/1
 _XInputSetState@8,409bdf,2/2
+?g_pXo@@3PAVCXo@@A,48480c,1/1

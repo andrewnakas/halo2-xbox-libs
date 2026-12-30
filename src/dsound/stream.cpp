@@ -60,22 +60,22 @@ dword __stdcall c_stream::release()
 	return c_voice::release();
 }
 
-// Tells how the stream wants its data: in blocks of how many bytes, and how many bytes it reads ahead. The two other fields
-// always get the same numbers; nothing here shows what they mean.
+// Gets how the stream wants its data: in blocks of how many bytes, and how many bytes it reads ahead. The two other fields say that
+// it is a player and fills no packets itself.
 // @retail 0x37abd5
-HRESULT __stdcall c_stream::get_info(s_stream_info *info)
+HRESULT __stdcall c_stream::get_info(s_media_info *info)
 {
 	c_library_lock lock;
 	if (g_sound_shut_down)
 		return E_FAIL;
-	info->field_0 = 5;
+	info->kind = k_media_player;
 	info->lookahead = hardware->lookahead();
-	info->block_size = stream_settings->format.block_size;
-	info->field_8 = 0;
+	info->input_size = stream_settings->format.block_size;
+	info->output_size = 0;
 	return 0;
 }
 
-// Tells what the stream does at the moment, as STREAM_ bits.
+// Gets what the stream does at the moment, as k_stream_ bits.
 // @retail 0x37acd4
 HRESULT __stdcall c_stream::get_status(dword *status)
 {
@@ -87,9 +87,9 @@ HRESULT __stdcall c_stream::get_status(dword *status)
 
 // Hands a packet of samples to the stream, which plays it after those that it has. Fails if all places for packets are taken; the
 // packet then stays as it was. Also fails if too few processor voices are free; then the status that the title sees with the
-// packet is E_PENDING all the same. The second parameter is not used.
+// packet is E_PENDING anyway. `out`, a packet to be filled, is not used: a stream only takes packets.
 // @retail 0x37ad25
-HRESULT __stdcall c_stream::add_packet(const void *packet, const void *unused)
+HRESULT __stdcall c_stream::add_packet(const s_media_packet *packet, const s_media_packet *out)
 {
 	c_library_lock lock;
 	if (g_sound_shut_down)
@@ -103,7 +103,8 @@ HRESULT __stdcall c_stream::add_packet(const void *packet, const void *unused)
 	return result;
 }
 
-// Lets the stream end when all packets that it has are played. If it has none it stops at once.
+// Lets the stream end when all packets that it has are played. If it has none it stops at once. A new packet usually takes this back
+// (c_hardware_stream::end_after_packets).
 // @retail 0x37ac3c
 HRESULT __stdcall c_stream::end_after_packets()
 {
@@ -114,7 +115,8 @@ HRESULT __stdcall c_stream::end_after_packets()
 }
 
 // Stops the stream at once and gives its packets back, those that were not played yet with the status E_ABORT. For a caller at a
-// raised interrupt level sound_run_events gives them back.
+// raised interrupt level DirectSoundDoWork gives them back; with k_voice_takes_late that happens only when the stream has played again,
+// see c_hardware_stream::flush.
 // @retail 0x37ac89
 HRESULT __stdcall c_stream::flush()
 {
@@ -125,9 +127,10 @@ HRESULT __stdcall c_stream::flush()
 	return 0;
 }
 
-// Stops the stream and gives its packets back; `flags` holds FLUSH_ bits, which say how. Without any it happens at once, whatever
-// the time. With any it begins at `time`, or at once if that is 0 or has passed, and sound_run_events gives the packets back. The
-// time is a system time in units of 100 ns; a negative one counts from now.
+// Stops the stream and gives its packets back; `flags` holds k_flush_ bits, which say how. Without any it happens at once, whatever
+// the time, as in `flush`. With any it begins at `time`, or at once if that is 0 or has passed, and the packets come back later, see
+// c_hardware_stream::stop; a stream that does not play at that time keeps them. The time is a system time in units of 100 ns; a negative
+// one counts from now.
 // @retail 0x37aded
 HRESULT __stdcall c_stream::flush_at(qword time, dword flags)
 {
@@ -145,8 +148,8 @@ HRESULT __stdcall c_stream::flush_at(qword time, dword flags)
 	return result;
 }
 
-// Pauses the stream or lets it go on; `mode` is a PAUSE_ number. Fails for any other number, and if the group with which the
-// stream is to start is too large; in the second case it pauses all the same.
+// Pauses the stream or lets it go on; `mode` is an e_pause. Fails for any other number, and if the group with which the
+// stream is to start is too large; in the second case it pauses anyway.
 // @retail 0x37ad9c
 HRESULT __stdcall c_stream::pause(dword mode)
 {
@@ -247,7 +250,8 @@ HRESULT __stdcall c_stream::set_output(s_buffer *output)
 	return c_voice::set_output(output);
 }
 
-// Reads the volumes and the pitch that the processor uses at the moment. Fails if the stream has no processor voices.
+// Reads the volumes and the pitch that the processor uses at the moment for the first of the stream's processor voices. The volume of an
+// eighth mix bin comes back wrong, see c_hardware_voice::get_levels. Fails if the stream has no processor voices.
 // @retail 0x37b55c
 HRESULT __stdcall c_stream::get_levels(s_voice_levels *levels)
 {

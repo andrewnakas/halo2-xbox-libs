@@ -4,7 +4,14 @@
 
 void *memcpy(void *, const void *, unsigned int);
 
-// Takes the constant part out of the samples. With `halve` only every second sample is used.
+// A step of input_high_pass, for `sample`.
+#define HIGH_PASS_STEP() \
+	last_output = sample - last_input + last_output * factor; \
+	last_input = sample; \
+	*output++ = last_output;
+
+// Takes the constant part out of the samples: each output is the change of the input plus `factor` times the last output.
+// `count` is the number of samples that come out; with `halve` only every second one of twice as many is used.
 // @retail 0x349310
 void input_high_pass(const short *input, float *output, int count, s_high_pass *state, int halve)
 {
@@ -13,17 +20,15 @@ void input_high_pass(const short *input, float *output, int count, s_high_pass *
 	float last_output = state->output;
 	float sample;
 
-	if ((last_output > 0.0f ? last_output : -last_output) < 1e-05f)
+	if ((last_output > 0.0f ? last_output : -last_output) < 1e-05f)    // so that silence ends in 0, not in ever smaller numbers
 		last_output = 0.0f;
 	if (halve)
 	{
 		for (; count > 0; count--)
 		{
-			sample = (float)((*input << 1) >> 1);
+			sample = (float)((*input << 1) >> 1);   // as in the original the shifts change nothing: they double the sample and halve it again
 			input += 2;
-			last_output = sample - last_input + last_output * factor;
-			last_input = sample;
-			*output++ = last_output;
+			HIGH_PASS_STEP()
 		}
 	}
 	else
@@ -31,16 +36,15 @@ void input_high_pass(const short *input, float *output, int count, s_high_pass *
 		for (; count > 0; count--)
 		{
 			sample = (float)*input++;
-			last_output = sample - last_input + last_output * factor;
-			last_input = sample;
-			*output++ = last_output;
+			HIGH_PASS_STEP()
 		}
 	}
 	state->input = last_input;
 	state->output = last_output;
 }
 
-// Makes the state of input_high_pass. `factor` just below 1 is the filter's pole. 1 without memory, else 0.
+// Makes the state of input_high_pass. `factor` is how much of the last output comes back: just below 1 only the lowest
+// frequencies are lost. Returns 1 without memory, else 0.
 // @retail 0x3495b0
 short input_high_pass_create(s_high_pass **state, float factor)
 {
@@ -58,7 +62,7 @@ short input_high_pass_create(s_high_pass **state, float factor)
 	return result;
 }
 
-// Frees it.
+// Frees the state of input_high_pass and sets the pointer to null.
 // @retail 0x3495f0
 void input_high_pass_free(s_high_pass **state)
 {
@@ -66,7 +70,7 @@ void input_high_pass_free(s_high_pass **state)
 	*state = 0;
 }
 
-// Makes a ring for `size` samples. 1 without memory, and *out is null then; else 0.
+// Makes a ring for `size` samples. Returns 1 without memory, and *out is null then; else 0.
 // @retail 0x349610
 int sample_ring_create(int size, s_sample_ring **out)
 {
@@ -92,7 +96,7 @@ int sample_ring_create(int size, s_sample_ring **out)
 	return result;
 }
 
-// Frees it. The pointer stays as it is.
+// Frees a ring of samples. The pointer stays as it is.
 // @retail 0x349680
 void sample_ring_free(s_sample_ring **buffer)
 {
@@ -103,7 +107,8 @@ void sample_ring_free(s_sample_ring **buffer)
 	}
 }
 
-// Puts samples into the ring, `offset` behind its position, and moves the position on by `count`, which may not be more than the ring has.
+// Puts `count` samples into the ring, beginning `offset` places after the one that is written next, and moves that place on
+// by `count`, which may not be more than the ring has.
 // @retail 0x3496b0
 void sample_ring_put(s_sample_ring *buffer, int offset, int count, const float *samples)
 {
@@ -123,7 +128,8 @@ void sample_ring_put(s_sample_ring *buffer, int offset, int count, const float *
 	buffer->position = (count % size + position + size) % size;
 }
 
-// Copies `count` samples whose middle lies `offset` before the position.
+// Copies `count` samples whose middle lies `offset` before the newest one (for an even count: `offset` before the place that
+// is written next).
 // @retail 0x349750
 void sample_ring_get(s_sample_ring *buffer, int offset, int count, float *samples)
 {

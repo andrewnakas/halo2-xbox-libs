@@ -14,7 +14,6 @@ extern "C"
 // Results of the task; both are successes
 #define k_content_is_new 0x153101
 #define k_content_nothing_new 0x153102
-#define k_content_file 5                       // number of the file with the earlier answers
 #define k_content_query_size 0x15              // s_content_query without the padding
 #define k_content_task_tag 0x8044
 #define k_content_timeout 10000                // ms
@@ -37,39 +36,30 @@ extern "C"
 #define k_content_done 5
 #define k_content_no_account 6
 
-// s_content_task.file_state
-#define k_records_opening 1
-#define k_records_open 2
-#define k_records_writing 5
-#define k_records_written 6
-
 #pragma pack(push, 4)
 struct s_content_record           // 0x1c bytes: an earlier answer
 {
 	dword title_id;
 	byte country;                 // 0x4
-	dword unknown_8;
+	dword unknown_8;              // 0x8: stays 0
 	qword since;                  // 0xc: what the next question starts from
 	qword not_before;             // 0x14: no question before this time
 };
 CHECK_SIZE(s_content_record, 0x1c);
 #pragma pack(pop)
 
-// Puts the value there if the place is 0, in one step that no other thread can interrupt. Returns what was there before.
-inline void *claim(void *volatile *place, void *value)
+// Makes `record` the key of the earlier answer to this question: its title and country.
+__forceinline void set_record_key(s_content_record *record, const s_content_task *task)
 {
-	__asm
-	{
-		mov eax, 0
-		mov ecx, place
-		mov edx, value
-		cmpxchg [ecx], edx
-	}
+	memset(record, 0, sizeof(*record));
+	record->title_id = task->query.title_id;
+	record->country = task->query.country;
 }
 
-// Run: looks up the earlier answer in the file, waits for the logon, asks the server whether there is new content. When there is, the
-// earlier answer is removed from the file. Returns 0 while it goes on, then k_content_is_new, k_content_nothing_new (also without a question
-// if the earlier answer forbids one now, or if the console has no account), or an error of the file, the logon or the request.
+// Looks up the earlier answer in the file, waits for the logon, asks the server whether there is new content (run function of the task). When
+// there is, the earlier answer is removed from the file. Returns 0 while it goes on, then k_content_is_new, k_content_nothing_new (also
+// without a question if the earlier answer forbids one now, or if no user has an account here), or an error of the file, the logon or the
+// request.
 // @retail 0x3b0ca0
 HRESULT c_client::content_run(s_content_task *task)
 {
@@ -79,15 +69,16 @@ HRESULT c_client::content_run(s_content_task *task)
 		result = k_content_nothing_new;
 		goto done;
 	}
-	if (task->file_state == k_records_opening || task->file_state == k_records_writing)
+	// lets the file and the logon go on
+	if (task->file_state == k_cache_opening || task->file_state == k_cache_saving)
 	{
 		result = task_continue(task->file_task);
 		if (result == k_online_done)
 		{
-			if (task->file_state == k_records_opening)
-				task->file_state = k_records_open;
-			else if (task->file_state == k_records_writing)
-				task->file_state = k_records_written;
+			if (task->file_state == k_cache_opening)
+				task->file_state = k_cache_open;
+			else if (task->file_state == k_cache_saving)
+				task->file_state = k_cache_saved;
 		}
 		if (FAILED(result))
 			goto done;
@@ -104,6 +95,7 @@ HRESULT c_client::content_run(s_content_task *task)
 			goto done;
 	}
 	{
+		// the question itself, step by step
 		long again;
 		s_content_record record;
 		s_query query;
@@ -113,11 +105,10 @@ HRESULT c_client::content_run(s_content_task *task)
 			switch (task->state)
 			{
 			case k_content_read_record:
-				if (task->file_state != k_records_open)
+				// when the file is open: the earlier answer. It may forbid a new question for now; else it says from what time on content is new
+				if (task->file_state != k_cache_open)
 					break;
-				memset(&record, 0, sizeof(record));
-				record.title_id = task->query.title_id;
-				record.country = task->query.country;
+				set_record_key(&record, task);
 				memset(&query, 0, sizeof(query));
 				query.key = &record;
 				result = cache_find(task->file, &query);
@@ -126,7 +117,7 @@ HRESULT c_client::content_run(s_content_task *task)
 				if (query.found != 0)
 				{
 					qword now;
-					get_system_time_3303f3(&now);
+					GetSystemTimeAsFileTime(&now);
 					if (record.not_before > now)
 					{
 						result = k_content_nothing_new;
@@ -141,12 +132,15 @@ HRESULT c_client::content_run(s_content_task *task)
 				again = 1;
 				break;
 			case k_content_send:
-				result = web_request_init(k_service_content, k_content_method, "/xbos/ContentAvailable.ashx", task->reply, sizeof(task->reply), 0, 0, (const byte *)&task->query, k_content_query_size, k_content_timeout, task->event, &task->request, 0, 0);
+				// sends the question
+				result = web_request_init(k_service_content, k_content_method, "/xbos/ContentAvailable.ashx", task->reply, sizeof(task->reply),
+					0, 0, (const byte *)&task->query, k_content_query_size, k_content_timeout, task->event, &task->request, 0, 0);
 				if (FAILED(result))
 					goto done;
 				task->state = k_content_wait_reply;
 				break;
 			case k_content_wait_reply:
+				// waits for the answer. If there is new content, the earlier answer has to leave the file first
 				result = task_continue(&task->request);
 				if (result == 0)
 					break;
@@ -156,19 +150,18 @@ HRESULT c_client::content_run(s_content_task *task)
 					goto done;
 				memset(&query, 0, sizeof(query));
 				task->kept_result = k_content_is_new;
-				memset(&record, 0, sizeof(record));
-				record.title_id = task->query.title_id;
-				record.country = task->query.country;
+				set_record_key(&record, task);
 				query.key = &record;
 				cache_remove(task->file, &query);
 				result = cache_save(task->file, task->file_task);
 				if (FAILED(result))
 					goto done;
-				task->file_state = k_records_writing;
+				task->file_state = k_cache_saving;
 				task->state = k_content_wait_file;
 				break;
 			case k_content_wait_file:
-				if (task->file_state == k_records_written)
+				// waits until the file is written, then gives the result that was kept meanwhile
+				if (task->file_state == k_cache_saved)
 					task->result = task->kept_result;
 				break;
 			}
@@ -185,7 +178,7 @@ done:
 	return result;
 }
 
-// Clean-up of the question for new content, in any state.
+// Ends the question for new content in any state and frees its task (cleanup function of the task).
 // @retail 0x3b0f54
 void c_client::content_end(s_content_task *task)
 {
@@ -204,9 +197,10 @@ void c_client::content_end(s_content_task *task)
 	}
 }
 
-// Starts the question whether there is new content for this title; only one can run at a time (else k_online_busy). It logs on by itself if
-// nobody is logged on, and ends at the first run if the console has no account. `flags` go to the server. The other errors are
-// k_online_not_started, k_online_no_memory, and those of the logon and of the file; *out is then 0.
+// Starts the question whether there is new content for this title; only one can run at a time (else k_online_busy). If no logon is complete
+// the console logs on alone, without users; but if accounts_list finds no user's account the task ends at its first run. `flags` go to the
+// server. The other errors are k_online_not_started, k_online_no_memory, and those of the logon and of the file; *out is 0 then, only
+// k_online_not_started leaves it alone.
 // @retail 0x3b0fbe
 HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 {
@@ -217,18 +211,21 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 	s_content_task *task = (s_content_task *)memory_allocate_cleared(sizeof(s_content_task), k_content_task_tag);
 	if (task == 0)
 		return k_online_no_memory;
-	if (claim((void *volatile *)&content_task, task) != 0)
+	// only one such task at a time
+	if (set_if_empty((void *volatile *)&content_task, task) != 0)
 	{
 		memory_free(task, k_content_task_tag);
 		return k_online_busy;
 	}
 	content_started = 1;
+	// the task
 	task_init(task);
 	task->run = &c_client::content_run;
 	task->cleanup = &c_client::content_end;
 	task->event = event;
 	task->state = k_content_read_record;
 	task->result = 0;
+	// the question: the country is the one saved for this console, or else follows from the console's region
 	byte country = this->country;
 	if (country == 0)
 	{
@@ -242,10 +239,11 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 	task->query.country = country;
 	task->query.parental_control = XGetParentalControlSetting();
 	task->query.flags = flags;
+	// a logon of the console alone if there is none
 	if (!logon_is_complete())
 	{
-		s_user accounts[16];
-		s_user users[4];
+		s_user accounts[k_most_accounts];
+		s_user users[k_most_users];
 		dword service = k_service_content;
 		dword count;
 		if (FAILED(accounts_list(accounts, &count)) || count == 0)
@@ -258,10 +256,11 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 				goto failed;
 		}
 	}
-	result = cache_open(k_content_file, 0, event, 0, &task->file, &task->file_task);
+	// the file with the last answer
+	result = cache_open(k_cache_kind_content, 0, event, k_from_title, &task->file, &task->file_task);
 	if (SUCCEEDED(result))
 	{
-		task->file_state = k_records_opening;
+		task->file_state = k_cache_opening;
 		*out = task;
 		result = 0;
 	}

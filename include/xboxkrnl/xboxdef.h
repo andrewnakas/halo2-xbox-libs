@@ -5,6 +5,11 @@
 // SPDX-FileCopyrightText: 2019 Matt Borgerson
 // SPDX-FileCopyrightText: 2022 RadWolfie
 
+/**
+ * @file xboxdef.h
+ * @brief The basic types, and the records for strings, lists, critical sections, exceptions and the like, which xboxkrnl.h uses.
+ */
+
 #ifndef __XBOXDEF_H__
 #define __XBOXDEF_H__
 
@@ -153,7 +158,7 @@ typedef union _ULARGE_INTEGER
     struct
     {
         ULONG LowPart; /**< The low-order 32 bits. */
-        ULONG HighPart; /**< The high-order 32 bits. */ /**< The high-order 32 bits. */
+        ULONG HighPart; /**< The high-order 32 bits. */
     };
     struct
     {
@@ -165,7 +170,7 @@ typedef union _ULARGE_INTEGER
 
 /**
  * Header or descriptor for an entry in a doubly linked list.
- * Initialized by InitializeListHead, members shouldn't be updated manually.
+ * The header is initialized by InitializeListHead, an entry by the function that inserts it; members shouldn't be updated manually.
  */
 typedef struct _LIST_ENTRY
 {

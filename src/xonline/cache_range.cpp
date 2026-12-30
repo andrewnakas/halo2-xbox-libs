@@ -1,31 +1,31 @@
 // Online library: a piece of the content of a cache file (c_range), which counts in blocks and offsets, so that the signatures between the
-// blocks are left out. cache_file.cpp and cache_tasks.cpp include this file: the compiler makes the code of retail only if it has seen
+// blocks are left out. cache_file.cpp and cache_tasks.cpp include this file: the compiler makes the code of the original only if it has seen
 // the assignment.
 // @flags /O1 /Oi
 #include "xonline_cache.h"
 
-// A copy.
-c_range::c_range(const c_range &other)
+// Copies all members of a range.
+static __forceinline void copy_members(c_range *to, const c_range &from)
 {
-	first_block = other.first_block;
-	first_offset = other.first_offset;
-	last_block = other.last_block;
-	last_offset = other.last_offset;
-	index = other.index;
-	size = other.size;
+	to->first_block = from.first_block;
+	to->first_offset = from.first_offset;
+	to->last_block = from.last_block;
+	to->last_offset = from.last_offset;
+	to->index = from.index;
+	to->size = from.size;
 }
 
+// Copies a range.
+c_range::c_range(const c_range &other)
+{
+	copy_members(this, other);
+}
+
+// Copies all members of the other range into this one, which it returns. A range can be assigned to itself.
 c_range &c_range::operator=(const c_range &other)
 {
 	if (&other != this)
-	{
-		first_block = other.first_block;
-		first_offset = other.first_offset;
-		last_block = other.last_block;
-		last_offset = other.last_offset;
-		index = other.index;
-		size = other.size;
-	}
+		copy_members(this, other);
 	return *this;
 }
 
@@ -66,7 +66,7 @@ void c_range::skip_blocks(dword blocks)
 	size = last_block * k_content + last_offset + 1;
 }
 
-// Keeps only the first blocks and counts from the first one: their place in a buffer of its own.
+// Keeps only the first `blocks` blocks, up to the end of the last one, and counts from the first one: their place in a buffer of its own.
 // @retail 0x3bed83
 void c_range::keep_blocks(dword blocks)
 {

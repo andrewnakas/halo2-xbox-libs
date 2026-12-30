@@ -1,4 +1,5 @@
-; MMX converters of the movie player for surfaces of the kind YUY2: brightness and color differences are only put in turn.
+; MMX converters of the movie player for surfaces of the kind YUY2. They only put the bytes into the order brightness, U,
+; brightness, V.
 ; @asm 0x3f3df0
 ; @asm 0x3f3ee0
 ; @asm 0x3f3f80
@@ -11,7 +12,7 @@ gray	equ _g_mmx_no_color          ; eight times 80h, the color differences of gr
 
 BINKYUY2 segment para public 'CODE'
 
-; one row, eight pixels at a time
+; One row, eight pixels at a time.
 row_yuy2 macro to, from
 	local next
 	mov edi, to
@@ -40,7 +41,7 @@ next:
 	mov to, edi
 	endm
 
-; With colors, 8 pixels at a time.
+; Converts two rows with colors, 8 pixels at a time.
 ; @retail 0x3f3df0
 	public _yuy2_mmx@4
 _yuy2_mmx@4 proc near
@@ -54,7 +55,7 @@ _yuy2_mmx@4 proc near
 	leave_row
 _yuy2_mmx@4 endp
 
-; writes the brightness of four pixels twice each, with the color differences in `colors`
+; Writes the brightness of four pixels, each twice, with the U and V in `colors`; `bright` and `copy` are free registers.
 put_wide macro to, from, bright, copy, colors
 	movd bright, dword ptr [from]
 	add from, 4
@@ -71,7 +72,7 @@ BINKYUY2 ends
 
 BINKYUY2MX segment para public 'CODE'
 
-; Doubled width without colors, 4 pixels at a time.
+; Converts two rows without colors, doubled in width, 4 pixels at a time.
 ; @retail 0x3f3ee0
 	public _yuy2_wide_gray_mmx@4
 _yuy2_wide_gray_mmx@4 proc near
@@ -102,7 +103,7 @@ BINKYUY2MX ends
 
 BINKYUY2X2 segment para public 'CODE'
 
-; Doubled width, 4 pixels at a time.
+; Converts two rows with colors, doubled in width, 4 pixels at a time.
 ; @retail 0x3f3f80
 	public _yuy2_wide_mmx@4
 _yuy2_wide_mmx@4 proc near
@@ -144,40 +145,34 @@ BINKYUY2X2 ends
 
 BINKYUY2M segment para public 'CODE'
 
-; Without colors, 4 pixels at a time.
+; Puts the brightness of four pixels at a time together with the colors of gray. The caller stores the two pointers.
+gray_row macro to, from, to_register, from_register
+	local next
+	mov to_register, to
+	mov from_register, from
+	mov eax, count
+	lea eax, [to_register + eax * 8]
+	align 16
+next:
+	movd mm1, dword ptr [from_register]
+	punpcklbw mm1, mm2
+	add to_register, 8
+	add from_register, 4
+	cmp to_register, eax
+	movq qword ptr [to_register - 8], mm1
+	jb next
+	endm
+
+; Converts two rows without colors, 4 pixels at a time.
 ; @retail 0x3f4040
 	public _yuy2_gray_mmx@4
 _yuy2_gray_mmx@4 proc near
 	enter_row
 	movq mm2, gray
-	mov esi, to
-	mov ecx, from
-	mov eax, count
-	lea eax, [esi + eax * 8]
-	align 16
-gray_1:
-	movd mm1, dword ptr [ecx]
-	punpcklbw mm1, mm2
-	add esi, 8
-	add ecx, 4
-	cmp esi, eax
-	movq qword ptr [esi - 8], mm1
-	jb gray_1
+	gray_row to, from, esi, ecx
 	mov to, eax
 	mov from, ecx
-	mov edi, to_2
-	mov edx, from_2
-	mov eax, count
-	lea eax, [edi + eax * 8]
-	align 16
-gray_2:
-	movd mm1, dword ptr [edx]
-	punpcklbw mm1, mm2
-	add edi, 8
-	add edx, 4
-	cmp edi, eax
-	movq qword ptr [edi - 8], mm1
-	jb gray_2
+	gray_row to_2, from_2, edi, edx
 	mov to_2, edi
 	mov from_2, edx
 	leave_row

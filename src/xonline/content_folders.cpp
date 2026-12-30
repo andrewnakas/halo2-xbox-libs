@@ -1,6 +1,6 @@
 // Online library: folders of downloaded content: their paths (online_content_get_folder, online_content_get_path), the room on the disk, and
 // the server's list of servers for a package (package_read_server_list), with which the installation in package.cpp begins. Between them
-// two small helpers, for the size of a file and for hexadecimal numbers.
+// a small helper that sets the size of a file.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -8,15 +8,31 @@
 
 extern "C"
 {
-	int __stdcall XGetContentInstallLocationFromIDs(dword title_id, qword id, char *path);
+	int __stdcall XGetContentInstallLocationFromIDs(dword title_id, qword offering, char *path);
 }
 
 #define k_new_folder_clusters 20           // are added for a package that is not on the disk yet
 
+// The places of online_content_get_folder besides k_place_given, by the path that they stand for. Drives: t: storage of the title, u: storage
+// of the user, d: the disc of the title, y: the partition of the dashboard, z: the utility drive; f: is not used elsewhere. In the folder $c
+// lies downloaded content, in $u an update of a title
+#define k_place_t_content  0               // t:\$c\<package>
+#define k_place_u_content  1               // u:\$c\<package>
+#define k_place_d_content  2               // d:\$c\<title>\<package>
+#define k_place_t_update   3               // t:\$u
+#define k_place_y_4        4               // y: for this one, the next and k_place_y_8; why there are three is not visible here
+#define k_place_y_5        5
+#define k_place_z_t        6               // z:\$t
+#define k_place_z_update   7               // z:\$u
+#define k_place_y_8        8
+#define k_place_d          9               // d:
+#define k_place_f_update   10              // f:\$u
+#define k_place_f_content  11              // f:\$c\<package>
+
 #pragma pack(push, 4)
 struct s_mirror_list              // the answer to a question for servers
 {
-	word unknown_0;
+	word unknown_0;               // nothing here looks at it
 	word count;                   // 0x2
 	dword size;                   // 0x4: of the package
 	dword needed;                 // 0x8: room on the disk, in clusters
@@ -32,9 +48,30 @@ CHECK_SIZE(s_mirror_list, 0x334);
 #define k_mirror_head_size 4               // of s_mirror, in front of the text
 #define k_most_mirrors 16                  // the others are not looked at
 
-// The folder of a package or of an update, by a number for the place (s_package.place). Of the drives in the paths t: and u: are the
-// storage of the title and of the user, d: the disc. *size is the room in bytes, then the length of the path without its zero. If there
-// is too little the result is k_e_buffer_too_small and *size the length; else 0, also for an unknown place, and then nothing is written and
+// Writes a path that is always the same, for online_content_get_folder; goes to too_small if there is too little room.
+#define PUT_PATH(path) \
+	length = sizeof(path) - 1; \
+	if (*size <= length) \
+		goto too_small; \
+	lstrcpynA(out, path, *size); \
+	*size = length
+
+// The same for a path with numbers in it. `needed` is its length; for the first three such paths below the zero at the end counts, too.
+// `print` is the call that writes it.
+#define PRINT_PATH(needed, print) \
+	length = needed; \
+	if (*size <= length) \
+		goto too_small; \
+	printed = print; \
+	if (printed < 0) \
+		goto too_small; \
+	*size = printed
+
+// Writes the path of the folder of a package or of an update, chosen by a number for the place (s_package.place); this library itself uses only
+// k_place_given. Of the drives in the paths t: and u: are the storage of the title and of the user, d: the disc. *size is the room in bytes,
+// then the length of the path without its zero. If there is too little the result is k_e_insufficient_buffer and *size the length. As in the
+// original too much room is asked for with the places 0, 1, 2, 4 and 5: the length is one too many there, and a buffer that is just large
+// enough is refused; the library never uses these places. Else the result is 0, also for an unknown place, and then nothing is written and
 // *size stays.
 // @retail 0x3c7d1d
 HRESULT __stdcall online_content_get_folder(dword title_id, qword id, const char *given, dword place, dword *size, char *out)
@@ -43,85 +80,39 @@ HRESULT __stdcall online_content_get_folder(dword title_id, qword id, const char
 	int printed;
 	switch (place)
 	{
-	case 0:
-	case 1:          // downloaded content
-		length = 24;
-		if (*size <= length)
-			goto too_small;
-		printed = online_print(out, *size, "%c:\\$c\\%016I64x\\", (char)(place == 1 ? 'u' : place == 0 ? 't' : 'd'), id);   // never 'd'
-		if (printed < 0)
-			goto too_small;
-		*size = printed;
+	case k_place_t_content:
+	case k_place_u_content:
+		// the drive 'd' never comes here
+		PRINT_PATH(sizeof("t:\\$c\\0123456789abcdef\\"), online_print(out, *size, "%c:\\$c\\%016I64x\\",
+			(char)(place == k_place_u_content ? 'u' : place == k_place_t_content ? 't' : 'd'), id));
 		goto done;
-	case 2:          // content on the disc of the title
-		length = 33;
-		if (*size <= length)
-			goto too_small;
-		printed = online_print(out, *size, "d:\\$c\\%08x\\%016I64x\\", title_id, id);
-		if (printed < 0)
-			goto too_small;
-		*size = printed;
+	case k_place_d_content:
+		PRINT_PATH(sizeof("d:\\$c\\01234567\\0123456789abcdef\\"), online_print(out, *size, "d:\\$c\\%08x\\%016I64x\\", title_id, id));
 		goto done;
-	case 3:
-		length = 6;
-		if (*size <= length)
-			goto too_small;
-		lstrcpynA(out, "t:\\$u\\", *size);
-		*size = length;
+	case k_place_t_update:
+		PUT_PATH("t:\\$u\\");
 		break;
-	case 10:
-		length = 6;
-		if (*size <= length)
-			goto too_small;
-		lstrcpynA(out, "f:\\$u\\", *size);
-		*size = length;
+	case k_place_f_update:
+		PUT_PATH("f:\\$u\\");
 		break;
-	case 4:
-	case 5:
-		length = 4;
-		if (*size <= length)
-			goto too_small;
-		printed = online_print(out, *size, "y:\\");
-		if (printed < 0)
-			goto too_small;
-		*size = printed;
+	case k_place_y_4:
+	case k_place_y_5:
+		PRINT_PATH(sizeof("y:\\"), online_print(out, *size, "y:\\"));
 		goto done;
-	case 6:
-		length = 6;
-		if (*size <= length)
-			goto too_small;
-		lstrcpynA(out, "z:\\$t\\", *size);
-		*size = length;
+	case k_place_z_t:
+		PUT_PATH("z:\\$t\\");
 		break;
-	case 7:
-		length = 6;
-		if (*size <= length)
-			goto too_small;
-		lstrcpynA(out, "z:\\$u\\", *size);
-		*size = length;
+	case k_place_z_update:
+		PUT_PATH("z:\\$u\\");
 		break;
-	case 8:
-		length = 3;
-		if (*size <= length)
-			goto too_small;
-		lstrcpynA(out, "y:\\", *size);
-		*size = length;
+	case k_place_y_8:
+		PUT_PATH("y:\\");
 		break;
-	case 9:
-		length = 3;
-		if (*size <= length)
-			goto too_small;
-		lstrcpynA(out, "d:\\", *size);
-		*size = length;
+	case k_place_d:
+		PUT_PATH("d:\\");
 		break;
-	case 11:
-		length = 23;
-		if (*size <= length)
-			goto too_small;
-		printed = online_print(out, *size, "f:\\$c\\%016I64x\\", id);
-		if (printed < 0)
-			goto too_small;
-		*size = printed;
+	case k_place_f_content:
+		PRINT_PATH(sizeof("f:\\$c\\0123456789abcdef\\") - 1, online_print(out, *size, "f:\\$c\\%016I64x\\", id));
 		goto done;
 	case k_place_given:
 		length = strlen(given);
@@ -129,7 +120,7 @@ HRESULT __stdcall online_content_get_folder(dword title_id, qword id, const char
 		{
 too_small:
 			*size = length;
-			return k_e_buffer_too_small;
+			return k_e_insufficient_buffer;
 		}
 		strcpy(out, given);
 		*size = length;
@@ -139,8 +130,9 @@ done:
 	return 0;
 }
 
-// The same with the name of a file behind it. *size becomes the length of the whole path without its zero, also if there is too little room.
-// An unknown place gives k_e_buffer_too_small.
+// Writes the path of a file in such a folder. With k_place_given `folder` has to end with a backslash. *size is the room in bytes and becomes the
+// length of the whole path without its zero, also if there is too little room (it can be one more then, as above). An unknown place gives
+// k_e_insufficient_buffer, and then *size says nothing.
 // @retail 0x3c7ef2
 HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *folder, const char *name, dword place, dword *size, char *out)
 {
@@ -151,7 +143,7 @@ HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *
 	{
 		*size -= used;
 		if (*size <= length)
-			result = k_e_buffer_too_small;
+			result = k_e_insufficient_buffer;
 		else
 			lstrcpynA(out + used, name, *size);
 	}
@@ -159,8 +151,8 @@ HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *
 	return result;
 }
 
-// How many clusters a folder takes: one for itself and those of its files; with `deep` those of the folders in it, too, except those whose
-// name begins with a point. 0 if nothing is found in it or there is no such folder.
+// Counts how many clusters a folder takes: one for itself and those of its files; with `deep` those of the folders in it, too, except those
+// whose name begins with a point. Returns 0 if nothing is found in it or there is no such folder.
 // @retail 0x3c7f64
 dword __stdcall online_content_count_clusters(const char *path, dword cluster_size, long deep)
 {
@@ -170,7 +162,7 @@ dword __stdcall online_content_count_clusters(const char *path, dword cluster_si
 	if (online_print(pattern, sizeof(pattern), "%s\\*.*", path) < 0)
 		return 0;
 	void *handle = FindFirstFileA(pattern, &found);
-	if (handle == k_invalid_handle)
+	if (handle == INVALID_HANDLE_VALUE)
 		return 0;
 	do
 	{
@@ -184,9 +176,11 @@ dword __stdcall online_content_count_clusters(const char *path, dword cluster_si
 	return count;
 }
 
-// Is there room for a package, if what an older version of it takes now becomes free? `needed` is in clusters. Returns 0, also if the disk
-// does not tell its room, or k_e_disk_full and in *missing how many clusters are too few, or the error of the system if there is no path for
-// the package. The cache file does not count as room that becomes free.
+// Checks whether the disk has room for a package of `needed` clusters. Counts the space occupied by an older version as free,
+// except for the folder itself and the cache file. If online_content_count_clusters returns 0 there is no older version, or the search of
+// its folder has failed; then k_new_folder_clusters are needed besides.
+// Returns 0 if there is enough room or the free space is unknown. Returns k_e_disk_full if space runs short and writes the
+// shortage in clusters to *missing if supplied. Returns the system error if it cannot get the package path.
 // @retail 0x3c8036
 HRESULT __stdcall online_content_check_space(dword title_id, qword id, dword needed, dword *missing)
 {
@@ -244,45 +238,11 @@ HRESULT c_client::file_set_size(void *file, dword size)
 	return 0;
 }
 
-// Reads a number in hexadecimal digits, at most 16. `length` 0 = up to the zero of the text. k_e_invalid_data if there is anything else in it;
-// *out is then not set.
-// @retail 0x3c81d1
-HRESULT c_client::hex_to_number(const char *text, dword length, qword *out)
-{
-	HRESULT result;
-	dword count = length;
-	qword value = 0;
-	if (count == 0)
-		count = strlen(text);
-	if (count <= 16)
-	{
-		for (dword i = 0; i < count; i++)
-		{
-			qword digit = text[count - i - 1];
-			if (digit >= '0' && digit <= '9')
-				digit -= '0';
-			else if (digit >= 'a' && digit <= 'f')
-				digit -= 'a' - 10;
-			else if (digit >= 'A' && digit <= 'F')
-				digit -= 'A' - 10;
-			else
-				goto bad;
-			value |= digit << (i * 4);
-		}
-		*out = value;
-		result = 0;
-	}
-	else
-	{
-bad:
-		result = k_e_invalid_data;
-	}
-	return result;
-}
-
 // Reads the list of servers for a package: its keys, sizes, the first server that can be used, and the others for later (s_package.mirrors).
-// Checks the room on the disk. A link that is not an address with a path is left out. k_e_invalid_data if the list is damaged or no server is
-// left, else the result of online_content_check_space.
+// Checks the room on the disk before it looks at the links. Only the first 16 links count, and the number in the answer itself is lowered to
+// that. A damaged link ends it: one of length 0, one longer than the answer or than its room, or one without a zero at its end. A whole link
+// that is not an address with a path is only skipped. Returns k_e_invalid_data for an empty list, then an error of online_content_check_space,
+// then k_e_invalid_data for a damaged link or if no server is left.
 // @retail 0x3c8296
 HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dword size)
 {
@@ -296,13 +256,14 @@ HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dw
 	memcpy(package->public_key, list->public_key, sizeof(package->public_key));
 	package->folder_id = list->folder_id;
 	package->total = list->size;
-	package->needed_blocks = task->needed = list->needed;
+	package->needed_clusters = task->needed = list->needed;
 	result = online_content_check_space(package->title_id, package->id, list->needed, &task->missing);
 	if (FAILED(result))
 		goto done;
 	if (list->count > k_most_mirrors)
 		list->count = k_most_mirrors;
 	{
+		// the links: the first good one becomes the server, the others are kept for later
 		s_mirror *out = package->mirrors;
 		package->mirror_count = 0;
 		package->next_mirror = 0;

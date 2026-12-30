@@ -1,53 +1,65 @@
-// Input devices: start, the state of the ports, and the entries for the title. The title begins with input_init_devices, which leads to
-// input_start; it asks input_get_device_changes from time to time what was put in or taken out, and opens a device with input_open. Then
-// it reads with input_get_state, sends with input_set_state (both in input_polling.cpp) and ends with input_close_device.
+// Input devices: the start, the slots that have a device, and the functions for the title. The title begins with
+// XInitDevices, which starts USB and with it input_start. From time to time it asks XGetDeviceChanges what was put
+// in or taken out, and opens a device with XInputOpen. Then it reads with XInputGetState, sends with XInputSetState (both in
+// input_polling.cpp) and ends with XInputClose.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 #include "layout_checks.h"
 
-extern long g_input_started;          // set once the input devices are initialised
-extern s_driver g_input_driver;
-extern s_driver g_input_driver_b;
-extern s_need g_input_need;
+extern long g_input_started;              // set once input_start has run
+// The drivers of input devices: of the console's own, and of those of the class HID. input_start fills in the device types.
+extern s_driver g_input_driver, g_hid_driver;
+extern s_need g_input_need;               // input_start sets where the devices sit and how many there may be
 
 #pragma pack(push, 1)
-struct s_capabilities             // 0x19 bytes
+// What the title gets: a 1 in each bit of the reports that the device uses.
+struct s_capabilities
 {
-	byte subtype;                 // 0x0
-	word reserved;                // 0x1: the answer for the input report begins here with its header, which is cleared afterwards
-	byte in[0x10];                // 0x3
-	byte out[6];                  // 0x13: header and data of the output report
+	byte subtype;                 // 0x0: from the descriptor of the device
+	word in_header;               // 0x1: the header of the input report, only while the device answers; the title gets 0
+	byte in[0x10];                // 0x3: data of the input report; the 18 bytes of a gamepad's go on into the header of `out`
+	byte out[6];                  // 0x13: the output report, with its header
 };
 CHECK_SIZE(s_capabilities, 0x19);
 #pragma pack(pop)
 
-#define k_ports 4                         // of the console, each for a controller with two sockets
-#define k_types_most 20
-#define k_input_get_capabilities 1        // request to the maker's interface; the value says of which report, as with k_hid_get_report
+#define k_types_most 20                   // how many types may be linked in; that is not checked
+#define k_input_get_capabilities 1        // a request with k_setup_vendor; the value says of which report, as with k_hid_get_report
 
-// Driver start of the input devices: counts how many may be open at once, takes the memory for them and notes what they need of the USB
-// stack. It is the driver of two classes and is called for both; the second call does nothing.
+// Reports what `count` devices of one kind need, if there are any; `place` says where they sit: k_need_at_port and so on.
+__forceinline void add_input_need(c_needs *needs, byte place, dword count)
+{
+	if (count)
+	{
+		g_input_need.place = place;
+		g_input_need.count = (byte)count;
+		needs->add_need(&g_input_need);
+	}
+}
+
+// Works out how many may be open at once, allocates their records and reports what they need of USB (driver start of the input
+// devices). Two drivers have this start, one for each class that input devices come with; the second call does nothing.
 // @retail 0x408a4c
 void __stdcall input_start(c_needs *needs)
 {
 	void *types[k_types_most];
 	dword type_count = 0;
-	dword at_port_count = 0;      // see k_need_at_port and the others
+	dword at_port_count = 0;              // see k_need_at_port and the others
 	dword one_socket_count = 0;
 	dword two_sockets_count = 0;
 
 	if (g_input_started)
 		return;
 	g_input_started = 1;
-	// How many of each type the title wants, sorted by where they sit.
-	long all = needs->no_preallocation();
+	// How many devices the title wants, added up by where they sit. Without a list free_count of each type keeps the value that is linked in.
+	long without_list = needs->no_preallocation();
 	for (s_input_type **type = g_input_types_begin; type < g_input_types_end; type++)
 	{
 		if (*type != 0)
 		{
 			types[type_count++] = (*type)->type;
-			if (!all)
+			if (!without_list)
 				(*type)->free_count = (byte)needs->preallocated_count((*type)->type);
 			if ((*type)->start != 0)
 				(*type)->start();
@@ -59,29 +71,30 @@ void __stdcall input_start(c_needs *needs)
 				at_port_count += (*type)->free_count;
 		}
 	}
-	// Records for all devices that may be put in, whether the title wants them or not: one at each port, and one or two in its sockets.
+	// Records for the devices that may be put in: one for each port of the console, and one or two more for the sockets of the gamepad there
+	// if the title wants types that sit in them.
 	if (two_sockets_count)
-		g_input_device_count = k_ports * 3;
+		g_input_device_count = k_port_count * (1 + k_sockets_per_port);
 	else if (one_socket_count)
-		g_input_device_count = k_ports * 2;
+		g_input_device_count = k_port_count * 2;
 	else
-		g_input_device_count = k_ports;
-	// Records for open devices: as many as the title wants, but not more than have a place.
-	if (at_port_count > k_ports)
-		at_port_count = k_ports;
-	if (one_socket_count > k_ports)
-		one_socket_count = k_ports;
+		g_input_device_count = k_port_count;
+	// Records for open devices: as many as the title wants, but no more than there are places.
+	if (at_port_count > k_port_count)
+		at_port_count = k_port_count;
+	if (one_socket_count > k_port_count)
+		one_socket_count = k_port_count;
 	dword inputs = one_socket_count + two_sockets_count;
-	if (inputs > k_ports * 2)
-		inputs = k_ports * 2;
+	if (inputs > k_port_count * k_sockets_per_port)
+		inputs = k_port_count * k_sockets_per_port;
 	inputs += at_port_count;
-	// One block of memory: the table of the public types, the open devices, the devices.
+	// One block of memory for the table of the device types, the records for open devices and those for the devices that are put in.
 	dword size = inputs * sizeof(s_input) + g_input_device_count * sizeof(s_input_device) + type_count * sizeof(types[0]);
-	byte *memory = (byte *)usb_allocate_at_start(size, '_DIX');
+	byte *memory = (byte *)usb_allocate_at_start(size, k_pool_tag_input);
 	g_input_driver.type_count = type_count;
-	g_input_driver_b.type_count = type_count;
+	g_hid_driver.type_count = type_count;
 	g_input_driver.types_memory = memory;
-	g_input_driver_b.types_memory = memory;
+	g_hid_driver.types_memory = memory;
 	memcpy(memory, types, type_count * sizeof(types[0]));
 	s_input *input = (s_input *)(memory + type_count * sizeof(types[0]));
 	g_free_inputs = 0;
@@ -95,31 +108,17 @@ void __stdcall input_start(c_needs *needs)
 	g_input_devices_used = 0;
 	for (dword i = 0; i < g_input_device_count; i++)
 		g_input_devices[i].flags &= ~k_input_device_used;
-	// what they need of the USB stack
-	if (at_port_count)
-	{
-		g_input_need.type = k_need_at_port;
-		g_input_need.count = (byte)at_port_count;
-		needs->add_need(&g_input_need);
-	}
-	if (two_sockets_count)
-	{
-		g_input_need.type = k_need_two_sockets;
-		g_input_need.count = (byte)two_sockets_count;
-		needs->add_need(&g_input_need);
-	}
-	if (one_socket_count)
-	{
-		g_input_need.type = k_need_one_socket;
-		g_input_need.count = (byte)one_socket_count;
-		needs->add_need(&g_input_need);
-	}
+	// what they need of USB
+	add_input_need(needs, k_need_at_port, at_port_count);
+	add_input_need(needs, k_need_two_sockets, two_sockets_count);
+	add_input_need(needs, k_need_one_socket, one_socket_count);
 	KeInitializeTimerEx(&g_attach_timer, NotificationTimer);
 }
 
-// The type of input device with this number, and in `index` its place among the types that are linked in; 0 if there is none.
+// Finds the type of input device with this number. Returns 0 if it is not linked in. `index` gets its place among the types that
+// are linked in, which is also its place in s_driver::types.
 // @retail 0x409800
-s_input_type *__fastcall input_find_type(byte id, byte *index)
+s_input_type *__fastcall input_find_type_by_id(byte id, byte *index)
 {
 	*index = 0;
 	byte count = 0;
@@ -138,21 +137,22 @@ s_input_type *__fastcall input_find_type(byte id, byte *index)
 	return 0;
 }
 
-// The type of input device behind a public type; 0 if there is none.
+// Finds the type of input device that belongs to a device type. Returns 0 if it is not linked in.
 // @retail 0x409837
-s_input_type *__fastcall input_find_type_of(s_public_type *public_type)
+s_input_type *__fastcall input_find_type_by_device_type(s_device_type *device_type)
 {
 	for (s_input_type **type = g_input_types_begin; type < g_input_types_end; type++)
-		if (*type != 0 && (*type)->type == public_type)
+		if (*type != 0 && (*type)->type == device_type)
 			return *type;
 	return 0;
 }
 
-// Notes in the public type that a device was connected to or taken from a slot.
+// Notes for the title that a device was put into a slot, or taken out if `connected` is 0. The enumeration calls this for all
+// device types, also for those of memory units and headsets.
 // @retail 0x409862
-void __stdcall input_device_changed(s_public_type *type, dword port, byte connected)
+void __stdcall input_device_changed(s_device_type *type, dword slot, byte connected)
 {
-	dword bit = 1 << port;
+	dword bit = 1 << slot;
 	type->changed |= bit;
 	if (connected)
 		type->current |= bit;
@@ -160,10 +160,11 @@ void __stdcall input_device_changed(s_public_type *type, dword port, byte connec
 		type->current &= ~bit;
 }
 
-// The slots that have a device now; if asked, also those that had one at the last look, and those whose device was exchanged since then.
-// The last look is that of input_get_device_changes: this function only reads.
+// Returns the slots that have a device now, one bit for each. If they are not 0, `previous` gets those that had one at the last
+// XGetDeviceChanges, and `exchanged` those whose device was exchanged since then. This changes nothing: the next
+// XGetDeviceChanges still reports these changes.
 // @retail 0x409884
-dword __stdcall input_get_devices(s_public_type *type, dword *previous, dword *exchanged)
+dword __stdcall input_get_devices(s_device_type *type, dword *previous, dword *exchanged)
 {
 	KIRQL irql = KeRaiseIrqlToDpcLevel();
 	dword current = type->current;
@@ -175,17 +176,18 @@ dword __stdcall input_get_devices(s_public_type *type, dword *previous, dword *e
 	return current;
 }
 
-// Public entry: starts the USB stack with the title's list of device types.
+// Starts USB for the title. The parameters are its list of device types, see usb_start.
 // @retail 0x4098c0
-void __stdcall input_init_devices(dword count, s_preallocation *types)
+extern "C" void __stdcall XInitDevices(dword count, s_preallocation *types)
 {
 	usb_start(count, types);
 }
 
-// The slots whose device was put in or taken out since the last call; true if there are any. A slot whose device was exchanged counts as
-// both. A device that was put in and taken out again between two calls does not show.
+// Tells the title into which slots a device was put since the last call (`insertions`) and out of which one was taken
+// (`removals`), one bit for each slot. Returns 1 if there are any, else 0. A slot whose device was exchanged is in both. A device
+// that was put in and taken out again between two calls is not reported.
 // @retail 0x4098c5
-long __stdcall input_get_device_changes(s_public_type *type, dword *insertions, dword *removals)
+extern "C" long __stdcall XGetDeviceChanges(s_device_type *type, dword *insertions, dword *removals)
 {
 	if (type->changed == 0)
 	{
@@ -197,7 +199,7 @@ long __stdcall input_get_device_changes(s_public_type *type, dword *insertions, 
 	*insertions = type->current & ~type->previous;
 	*removals = type->previous & ~type->current;
 	// volatile: a new change may come in from the interrupt side (docs/STEERED.md)
-	dword both = ((volatile s_public_type *)type)->changed & type->previous & type->current;
+	dword both = ((volatile s_device_type *)type)->changed & type->previous & type->current;
 	*removals |= both;
 	*insertions |= both;
 	type->changed = 0;
@@ -206,13 +208,14 @@ long __stdcall input_get_device_changes(s_public_type *type, dword *insertions, 
 	return (*insertions | *removals) != 0;
 }
 
-// Opens the input device at a port and slot: 1 is the second socket of a controller. Without `polling` the settings of the type count.
-// Returns 0 after a failure; SetLastError has the reason.
+// Opens the input device in a port of the console for the title, or, for a type that sits in the sockets of a gamepad, the one
+// in socket 0 or 1 there. If `polling` is 0 the usual settings of the type are taken. After a failure it returns 0 and sets the
+// thread's last error to the reason.
 // @retail 0x409932
-s_input *__stdcall input_open(s_public_type *public_type, dword port, dword slot, s_polling *polling)
+extern "C" s_input *__stdcall XInputOpen(s_device_type *device_type, dword port, dword socket_index, s_polling *polling)
 {
 	s_input *input = 0;
-	s_input_type *type = input_find_type_of(public_type);
+	s_input_type *type = input_find_type_by_device_type(device_type);
 	if (type == 0)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
@@ -220,10 +223,10 @@ s_input *__stdcall input_open(s_public_type *public_type, dword port, dword slot
 	}
 	if (polling == 0)
 		polling = type->polling;
-	dword where = port;
-	if (slot == 1)
-		where += k_slot_second_socket;
-	dword error = input_open_at(type, where, &input, polling);
+	dword slot = port;
+	if (socket_index == 1)
+		slot += k_slot_second_socket;
+	dword error = input_open_at(type, slot, &input, polling);
 	if (input == 0)
 		SetLastError(error);
 	return input;
@@ -231,15 +234,17 @@ s_input *__stdcall input_open(s_public_type *public_type, dword port, dword slot
 
 // Closes an input device for the title.
 // @retail 0x409988
-void __stdcall input_close_device(s_input *input)
+extern "C" void __stdcall XInputClose(s_input *input)
 {
 	input_close(input);
 }
 
-// Asks the device which bits of its reports it uses, first of the output report, then of the input report. Returns a Win32 error, 0 if all
-// is well; ERROR_ACCESS_DENIED if devices of this type cannot be asked. The device has 50 ms for each answer.
+// Asks a device which bits of its reports it uses, first those of the output report, then those of the input report. Returns 0
+// or a Win32 error: ERROR_ACCESS_DENIED for a type with k_input_type_no_capabilities, ERROR_DEVICE_NOT_CONNECTED if the device was
+// taken out, or that of a request that has failed. The device has 50 ms for each answer. As in the original the remote control must not
+// be asked: its type has no output report, and the size of that is read through a null pointer.
 // @retail 0x409994
-dword __stdcall input_get_capabilities(s_input *input, s_capabilities *capabilities)
+extern "C" dword __stdcall XInputGetCapabilities(s_input *input, s_capabilities *capabilities)
 {
 	s_request request;
 	KEVENT event;
@@ -258,27 +263,23 @@ dword __stdcall input_get_capabilities(s_input *input, s_capabilities *capabilit
 		{
 			size = device->type->out->size;
 			INIT_EVENT(&event, NotificationEvent, 0);
-			SET_CONTROL(&request, capabilities->out, size + k_input_header_size, k_direction_in, 1, input_set_event_when_done, &event,
+			// the output report
+			SET_CONTROL(&request, capabilities->out, size + k_input_header_size, k_direction_in, k_may_be_short,
+				input_set_event_when_done, &event,
 				k_setup_in | k_setup_vendor | k_setup_interface, k_input_get_capabilities, k_hid_output_report, device->interface_number,
 				(word)(size + k_input_header_size));
-			device->node->send_request(&request);
-			KfLowerIrql(irql);
-			input_wait_for_request(device->node, &request, &event);
-			irql = KeRaiseIrqlToDpcLevel();
-			if (input->device != 0 && !(device->flags & k_input_device_removed))
+			if (input_send_and_wait(input, device, &request, &event, &irql))
 			{
 				if (request.status >= 0)
 				{
 					size = device->type->in->size;
-					SET_CONTROL(&request, &capabilities->reserved, size + k_input_header_size, k_direction_in, 1, input_set_event_when_done, &event,
+					// the input report
+					SET_CONTROL(&request, &capabilities->in_header, size + k_input_header_size, k_direction_in, k_may_be_short,
+						input_set_event_when_done, &event,
 						k_setup_in | k_setup_vendor | k_setup_interface, k_input_get_capabilities, k_hid_input_report, device->interface_number,
 						(word)(size + k_input_header_size));
 					INIT_EVENT(&event, NotificationEvent, 0);
-					device->node->send_request(&request);
-					KfLowerIrql(irql);
-					input_wait_for_request(device->node, &request, &event);
-					irql = KeRaiseIrqlToDpcLevel();
-					if (input->device != 0 && !(device->flags & k_input_device_removed))
+					if (input_send_and_wait(input, device, &request, &event, &irql))
 					{
 						if (request.status < 0)
 							result = usb_win32_error(request.status);
@@ -295,7 +296,7 @@ dword __stdcall input_get_capabilities(s_input *input, s_capabilities *capabilit
 	}
 	else
 		result = ERROR_DEVICE_NOT_CONNECTED;
-	capabilities->reserved = 0;
+	capabilities->in_header = 0;
 	KfLowerIrql(irql);
 	return result;
 }

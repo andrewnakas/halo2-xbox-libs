@@ -1,12 +1,40 @@
-// Multiplication, division, remainder and shifts of 64-bit numbers, written by hand. The compiler calls these functions.
-// Arguments: a and b on the stack, taken off by the function, and the result in edx:eax; the shifts have the number in edx:eax
-// and the count in cl. Division by a number of more than 32 bits shifts both until the divisor fits into 32, and corrects the
-// quotient, which may be one too high.
+// Multiplication, division, remainder and shifts of 64-bit numbers, written by hand. The compiler calls these functions for such
+// numbers. Begin with _aulldiv; the other divisions and the remainders work in the same way. a and b are on the stack, and the
+// function takes them off; the result is in edx:eax (edx is the high half). The shifts have the number in edx:eax and the count in cl.
+//
+// How to divide: if b fits into 32 bits the processor can do it in two steps, the high half first. If not, both numbers are shifted to
+// the right until b fits. The quotient that comes out is right or one too high: a multiplication with b tells which.
 // @flags /O1
+
+// Shifts a (edx:eax) and b (the registers high:low) to the right together, until b fits into `low`.
+#define SHIFT_UNTIL_B_FITS(high, low) \
+	__asm shift: \
+	__asm shr high, 1 \
+	__asm rcr low, 1 \
+	__asm shr edx, 1 \
+	__asm rcr eax, 1 \
+	__asm or high, high \
+	__asm jne shift
+
+// The quotient in eax may be one too high: moves it to esi and multiplies it with b. Goes to `too_high` if the product is larger than a, else
+// to `right`. a and b are at these offsets from esp.
+#define CHECK_QUOTIENT(a, b) \
+	__asm mov esi, eax \
+	__asm mul dword ptr [esp + b + 4] \
+	__asm mov ecx, eax \
+	__asm mov eax, [esp + b] \
+	__asm mul esi \
+	__asm add edx, ecx \
+	__asm jc too_high \
+	__asm cmp edx, [esp + a + 4] \
+	__asm ja too_high \
+	__asm jb right \
+	__asm cmp eax, [esp + a] \
+	__asm jbe right
 
 // ---- multiplication and division
 
-// a * b for two numbers of 64 bits, with or without sign. Takes its arguments from the stack.
+// Returns the low 64 bits of a * b, which are the same with and without sign.
 // @asm 0x320bd0
 extern "C" __declspec(naked) void __cdecl _allmul()
 {
@@ -35,7 +63,7 @@ extern "C" __declspec(naked) void __cdecl _allmul()
 	}
 }
 
-// a / b without sign, 64 bits. Division by zero is an exception of the processor.
+// Returns a / b without sign. Division by zero is an exception of the processor.
 // @asm 0x320d00
 extern "C" __declspec(naked) void __cdecl _aulldiv()
 {
@@ -46,7 +74,7 @@ extern "C" __declspec(naked) void __cdecl _aulldiv()
 		mov eax, [esp + 24]            // high half of b
 		or eax, eax
 		jne big_divisor
-		mov ecx, [esp + 20]
+		mov ecx, [esp + 20]            // b fits: the high half of a first, then what remains of it with the low half
 		mov eax, [esp + 16]
 		xor edx, edx
 		div ecx
@@ -60,26 +88,9 @@ extern "C" __declspec(naked) void __cdecl _aulldiv()
 		mov ebx, [esp + 20]
 		mov edx, [esp + 16]
 		mov eax, [esp + 12]
-	shift:
-		shr ecx, 1
-		rcr ebx, 1
-		shr edx, 1
-		rcr eax, 1
-		or ecx, ecx
-		jne shift
+		SHIFT_UNTIL_B_FITS(ecx, ebx)
 		div ebx
-		mov esi, eax                   // the quotient may be one too high: multiply back
-		mul dword ptr [esp + 24]
-		mov ecx, eax
-		mov eax, [esp + 20]
-		mul esi
-		add edx, ecx
-		jc too_high
-		cmp edx, [esp + 16]
-		ja too_high
-		jb right
-		cmp eax, [esp + 12]
-		jbe right
+		CHECK_QUOTIENT(12, 20)
 	too_high:
 		dec esi
 	right:
@@ -92,7 +103,7 @@ extern "C" __declspec(naked) void __cdecl _aulldiv()
 	}
 }
 
-// a / b with sign, rounded towards zero.
+// Returns a / b with sign, rounded toward zero.
 // @asm 0x320d70
 extern "C" __declspec(naked) void __cdecl _alldiv()
 {
@@ -126,7 +137,7 @@ extern "C" __declspec(naked) void __cdecl _alldiv()
 	b_positive:
 		or eax, eax
 		jne big_divisor
-		mov ecx, [esp + 24]
+		mov ecx, [esp + 24]            // b fits: two divisions
 		mov eax, [esp + 20]
 		xor edx, edx
 		div ecx
@@ -140,32 +151,15 @@ extern "C" __declspec(naked) void __cdecl _alldiv()
 		mov ecx, [esp + 24]
 		mov edx, [esp + 20]
 		mov eax, [esp + 16]
-	shift:
-		shr ebx, 1
-		rcr ecx, 1
-		shr edx, 1
-		rcr eax, 1
-		or ebx, ebx
-		jne shift
+		SHIFT_UNTIL_B_FITS(ebx, ecx)
 		div ecx
-		mov esi, eax                   // the quotient may be one too high: multiply back
-		mul dword ptr [esp + 28]
-		mov ecx, eax
-		mov eax, [esp + 24]
-		mul esi
-		add edx, ecx
-		jc too_high
-		cmp edx, [esp + 20]
-		ja too_high
-		jb right
-		cmp eax, [esp + 16]
-		jbe right
+		CHECK_QUOTIENT(16, 24)
 	too_high:
 		dec esi
 	right:
 		xor edx, edx
 		mov eax, esi
-	set_sign:
+	set_sign:                          // negative if just one operand was
 		dec edi
 		jne finish
 		neg edx
@@ -179,7 +173,7 @@ extern "C" __declspec(naked) void __cdecl _alldiv()
 	}
 }
 
-// a / b without sign in edx:eax, and the remainder in ebx:ecx.
+// Returns a / b without sign in edx:eax, and the remainder in ebx:ecx (ebx is the high half).
 // @asm 0x3281a0
 extern "C" __declspec(naked) void __cdecl _aulldvrm()
 {
@@ -189,7 +183,7 @@ extern "C" __declspec(naked) void __cdecl _aulldvrm()
 		mov eax, [esp + 20]            // high half of b
 		or eax, eax
 		jne big_divisor
-		mov ecx, [esp + 16]
+		mov ecx, [esp + 16]            // b fits: two divisions
 		mov eax, [esp + 12]
 		xor edx, edx
 		div ecx
@@ -209,26 +203,9 @@ extern "C" __declspec(naked) void __cdecl _aulldvrm()
 		mov ebx, [esp + 16]
 		mov edx, [esp + 12]
 		mov eax, [esp + 8]
-	shift:
-		shr ecx, 1
-		rcr ebx, 1
-		shr edx, 1
-		rcr eax, 1
-		or ecx, ecx
-		jne shift
+		SHIFT_UNTIL_B_FITS(ecx, ebx)
 		div ebx
-		mov esi, eax                   // the quotient may be one too high: multiply back
-		mul dword ptr [esp + 20]
-		mov ecx, eax
-		mov eax, [esp + 16]
-		mul esi
-		add edx, ecx
-		jc too_high
-		cmp edx, [esp + 12]
-		ja too_high
-		jb right
-		cmp eax, [esp + 8]
-		jbe right
+		CHECK_QUOTIENT(8, 16)
 	too_high:
 		dec esi
 		sub eax, [esp + 16]
@@ -253,7 +230,7 @@ extern "C" __declspec(naked) void __cdecl _aulldvrm()
 
 // ---- remainders
 
-// a % b without sign.
+// Returns a % b without sign.
 // @asm 0x372c70
 extern "C" __declspec(naked) void __cdecl _aullrem()
 {
@@ -263,7 +240,7 @@ extern "C" __declspec(naked) void __cdecl _aullrem()
 		mov eax, [esp + 20]            // high half of b
 		or eax, eax
 		jne big_divisor
-		mov ecx, [esp + 16]
+		mov ecx, [esp + 16]            // b fits: two divisions; only the remainder counts
 		mov eax, [esp + 12]
 		xor edx, edx
 		div ecx
@@ -277,13 +254,7 @@ extern "C" __declspec(naked) void __cdecl _aullrem()
 		mov ebx, [esp + 16]
 		mov edx, [esp + 12]
 		mov eax, [esp + 8]
-	shift:
-		shr ecx, 1
-		rcr ebx, 1
-		shr edx, 1
-		rcr eax, 1
-		or ecx, ecx
-		jne shift
+		SHIFT_UNTIL_B_FITS(ecx, ebx)
 		div ebx
 		mov ecx, eax                   // the quotient may be one too high: multiply back
 		mul dword ptr [esp + 20]
@@ -311,7 +282,7 @@ extern "C" __declspec(naked) void __cdecl _aullrem()
 	}
 }
 
-// a % b with sign; the result has the sign of a.
+// Returns a % b with sign. The result has the sign of a.
 // @asm 0x373150
 extern "C" __declspec(naked) void __cdecl _allrem()
 {
@@ -343,7 +314,7 @@ extern "C" __declspec(naked) void __cdecl _allrem()
 	b_positive:
 		or eax, eax
 		jne big_divisor
-		mov ecx, [esp + 20]
+		mov ecx, [esp + 20]            // b fits: two divisions; only the remainder counts
 		mov eax, [esp + 16]
 		xor edx, edx
 		div ecx
@@ -359,13 +330,7 @@ extern "C" __declspec(naked) void __cdecl _allrem()
 		mov ecx, [esp + 20]
 		mov edx, [esp + 16]
 		mov eax, [esp + 12]
-	shift:
-		shr ebx, 1
-		rcr ecx, 1
-		shr edx, 1
-		rcr eax, 1
-		or ebx, ebx
-		jne shift
+		SHIFT_UNTIL_B_FITS(ebx, ecx)
 		div ecx
 		mov ecx, eax                   // the quotient may be one too high: multiply back
 		mul dword ptr [esp + 24]
@@ -399,7 +364,7 @@ extern "C" __declspec(naked) void __cdecl _allrem()
 
 // ---- shifts
 
-// Shifts edx:eax to the right by cl bits, without sign.
+// Shifts edx:eax to the right by cl bits, without sign: zeros come in. 64 bits and more leave 0.
 // @asm 0x372c50
 extern "C" __declspec(naked) void __cdecl _aullshr()
 {
@@ -425,7 +390,7 @@ extern "C" __declspec(naked) void __cdecl _aullshr()
 	}
 }
 
-// Shifts edx:eax to the right by cl bits, with sign.
+// Shifts edx:eax to the right by cl bits, with sign: copies of the sign come in. 64 bits and more leave 0 or -1.
 // @asm 0x372cf0
 extern "C" __declspec(naked) void __cdecl _allshr()
 {
@@ -451,7 +416,7 @@ extern "C" __declspec(naked) void __cdecl _allshr()
 	}
 }
 
-// Shifts edx:eax to the left by cl bits.
+// Shifts edx:eax to the left by cl bits. 64 bits and more leave 0.
 // @asm 0x3732b0
 extern "C" __declspec(naked) void __cdecl _allshl()
 {

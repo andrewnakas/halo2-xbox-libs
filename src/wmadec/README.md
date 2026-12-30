@@ -1,0 +1,91 @@
+# wmadec: music
+
+This library decodes music in the format Windows Media Audio (WMA), versions 1 and 2. The game makes a decoder with
+`WmaCreateInMemoryDecoderEx` (387e31) and gives it a callback, a function of the game that hands over parts of the file. Then the game asks
+the object for samples (`c_audio_file::add_packet`), one buffer after the other, and plays them with the [sound library](../dsound/README.md).
+
+## Start here
+
+1. The head of [wmadec_lib.h](../../include/wmadec_lib.h) explains how the sound is stored, and the words that all files use.
+2. `audio_file_decode` ([audio_file.cpp](audio_file.cpp)) fills a buffer of the game. `c_audio_file::open` gets everything ready before
+   that.
+3. `superframe_decode_block` ([decoder.c](decoder.c)) has the order of superframes, frames and blocks.
+4. `block_decode` ([decoder.c](decoder.c)) has the steps for one block.
+
+## How it works
+
+**A second of music, from the file to samples.** At 44,100 samples a second that is about 22 *frames* of 2,048 samples. A frame is one
+*block*, or is cut into smaller ones.
+
+1. `asf_open` ([asf_stream.c](asf_stream.c)) reads the header of the file once: sample rate, channels, size of the packets. The file has the
+   form ASF, a public format that can carry several streams. If the file is protected, `c_audio_file::restart` gives up afterward.
+2. `audio_file_decode` takes the samples that are left of the last block. If it needs more it calls `asf_decode_block`, which asks the
+   decoder for the next one.
+3. The decoder fetches its data itself. `bits_fetch` ([bit_reader.c](bit_reader.c)) calls `asf_feed_decoder`, which takes the audio out of
+   the packets piece by piece. `asf_next_payload` leaves the parts of other streams aside.
+4. `superframe_begin` ([decoder.c](decoder.c)) looks at the number of the *superframe*, the unit in which the data comes, if the stream has
+   such numbers. If one is missing, the next block is decoded but not heard, because it would need the one before.
+5. `block_read_header` ([block_header.c](block_header.c)) reads how large the block is, how loud, and where its *weights* come from, the
+   factors for step 7. In streams for low bit rates ten numbers for each channel stand for all of them. `filter_from_indices`
+   ([filter.c](filter.c)) makes a filter of these, and `filter_to_weights` ([filter_weights.c](filter_weights.c)) calculates the weights.
+6. `block_read_values` ([values.c](values.c)) reads whole numbers in codes of different length, short ones for frequent values. Each number
+   belongs to a *line*, one frequency of the block.
+7. The numbers are multiplied by the weights: `channel_make_spectrum` ([spectrum.c](spectrum.c)), or at low bit rates
+   `codec_dequantize_low_rate` ([audio_decoder.c](../dsound/audio_decoder.c)). A stream with a weight for each band and without added noise
+   has a shorter way for steps 6 and 7: `channel_read_spectrum` ([values.c](values.c)) does both at once. Before the sound was packed it was
+   divided by the weights and rounded, so that the ear hears as little as possible of the error.
+8. If the block has half the sum and half the difference of two channels, `block_decode` makes left and right again: sum plus difference,
+   and sum less difference.
+9. `inverse_transform` ([transform.c](transform.c)) turns the lines back into samples. The method is the MDCT, a cosine transform in which
+   each block overlaps with its neighbors.
+10. `block_finish` ([output.c](output.c)) finds which samples are ready, and `codec_take_samples` writes them for the game. Where two blocks
+    overlap, the old one fades out while the new one fades in. At the beginning of the music as many samples as the first block has are
+    left out, or two frames if that block is silent (`codec_drop_first_samples`).
+
+**Going to another time.** `c_audio_file::seek` calls `asf_seek` ([asf_stream.c](asf_stream.c)), which calculates the packet as if all lasted
+equally long, and returns the time that is written in it. The decoder starts anew there, so the first block is not heard. The game never does
+this.
+
+**Memory.** The decoder takes all of its memory from `malloc` when the stream is opened: `codec_allocate` ([codec_setup.c](codec_setup.c))
+shows how much for which size of a frame. Decoding allocates nothing.
+
+## The files
+
+| File | What it does |
+| --- | --- |
+| **The file** | |
+| [audio_file.cpp](audio_file.cpp) | The object that the game holds. Fills its buffers with samples, and goes to another time of the music. |
+| [asf_header.c](asf_header.c) | Reads the header of the file: format, times, texts, protection. |
+| [asf_packet.c](asf_packet.c) | Reads the headers inside the file. Flags say how many bytes a field has, and which fields are there. |
+| [asf_stream.c](asf_stream.c) | Decides what comes next: a packet, a piece of audio, a superframe or a block. |
+| **The decoder** | |
+| [decoder.c](decoder.c) | The order of the work: superframes, frames, blocks, and the steps of a block. Makes left and right from sum and difference. |
+| [codec_setup.c](codec_setup.c) | Chooses sizes, bands and functions for the format of a stream, and allocates the memory for them. |
+| [codec_create.c](codec_create.c) | Makes and frees the decoder, and divides its memory among the channels. |
+| **Reading a block** | |
+| [bit_reader.c](bit_reader.c) | Reads bits, fetches new data, looks up codes. |
+| [block_header.c](block_header.c) | Size, loudness, weights, and which channels are there. |
+| [values.c](values.c) | The whole numbers of the block. |
+| **From numbers to a spectrum** | |
+| [spectrum.c](spectrum.c) | Multiplies the numbers by their weights, and puts noise where the encoder has saved bits. |
+| [filter.c](filter.c) | Low bit rates: turns the ten numbers of a channel into a filter. |
+| [filter_weights.c](filter_weights.c) | Calculates the weight of each line from that filter. |
+| **From a spectrum to samples** | |
+| [transform.c](transform.c) | The inverse MDCT, with a Fourier transform inside. |
+| [output.c](output.c) | Which samples are heard, and how neighboring blocks overlap. |
+| [output_fast.c](output_fast.c) | Writes the samples faster, 16 of each channel at a time, for two channels with SSE. |
+
+## Good to know
+
+- The work is done in the thread that calls. A call for samples works until the buffer is full, the music ends or an error comes.
+- If the decoder runs out of data in the middle of a block, the call tries again at once, and lets other threads run only now and then
+  (`yield_period`). A packet that is not there when the next one is looked for is an error.
+- Nearly every step of reading can stop where the data runs out and go on there. That is why these functions are state machines whose cases
+  fall through.
+- The game counts bytes, the decoder samples of one channel. A sample has 16 bits, and with two channels left and right alternate.
+- Another decoder can take the place of this one: the game calls only `WmaCreateInMemoryDecoderEx`, and `add_packet` and `release` of the
+  object ([audio_file.cpp](audio_file.cpp)). A buffer that does not get full tells the game that the music has ended.
+- The code for files on the disk and for a queue of packets is there, but the functions that would start it are not.
+- Two functions of this decoder stand in the sound library, in [audio_decoder.c](../dsound/audio_decoder.c): the one of step 7, and the
+  choice of the *window*, the curve with which a block fades in and out.
+- One Fourier transform and one output function are assembly. [in_c/wmadec](../../in_c/wmadec) has them in C.

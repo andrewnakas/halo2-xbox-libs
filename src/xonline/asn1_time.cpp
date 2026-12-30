@@ -1,23 +1,26 @@
-// Online library: times as text, as they stand in ASN.1 messages (GeneralizedTime): asn1_time_to_text for asn1_write_time,
-// asn1_text_to_time for asn1_read_time, and small helpers. The fraction is that of the last part that is there: with hours and minutes, of
-// a minute.
+// Online library: times as text, as they are in ASN.1 messages (GeneralizedTime). asn1_write_time calls asn1_time_to_text, asn1_read_time
+// calls asn1_text_to_time; the others are small helpers. A text is YYYYMMDDhhmmss. A fraction can follow, and then Z for UTC or the offset
+// from it. In a text that is read the seconds, or minutes and seconds, may be missing as well; a fraction belongs to the last part that is
+// there, be it the second, the minute or the hour.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-#define k_seconds_at  14                 // where the text goes on behind the seconds
-#define k_shortest    10                 // letters of a time: up to the hour
+#define k_seconds_at  14                 // where the text goes on after the seconds
+#define k_shortest    10                 // characters of a time that ends with the hour
 
-// parts of one; with so many digits a fraction is read
+// Into how many parts an hour, a minute and a second are cut to read a fraction of it: seven, five and three digits. Further digits are
+// skipped.
 #define k_hour_parts   10000000
 #define k_minute_parts 100000
 #define k_second_parts 1000
+#define k_offset_parts 10000             // an offset, hhmm, is read in the same way: so two digits alone stand for hours
 
 extern "C"
 {
 	int __cdecl sprintf(char *, const char *, ...);
 }
 
-// The length of a string, 0 without one.
+// Returns the length of a string, or 0 without one.
 // @retail 0x3ca325
 long __stdcall asn1_string_length(const char *text)
 {
@@ -26,7 +29,7 @@ long __stdcall asn1_string_length(const char *text)
 	return strlen(text);
 }
 
-// 1 for a digit, else 0.
+// Returns 1 for a digit, else 0.
 // @retail 0x3ca376
 long __stdcall asn1_is_digit(char c)
 {
@@ -35,7 +38,7 @@ long __stdcall asn1_is_digit(char c)
 	return 0;
 }
 
-// The number that some digits stand for; ends early at a zero byte. That they are digits is not checked.
+// Returns the number that some digits stand for; ends early at a zero byte. That they are digits is not checked.
 // @retail 0x3ca38e
 long __stdcall asn1_parse_digits(const char *text, dword count)
 {
@@ -53,8 +56,9 @@ long __stdcall asn1_parse_digits(const char *text, dword count)
 	return value;
 }
 
-// A time as text, YYYYMMDDhhmmss, with a fraction if there is one, then Z or the offset from UTC as hours or hours and minutes; nothing if
-// that is 0. `text` needs room for 24 bytes. Returns 1, or 0 without text or time.
+// Writes a time as YYYYMMDDhhmmss with a fraction if the milliseconds are nonzero. If `utc` is set, the text ends in Z.
+// Otherwise a nonzero offset from UTC follows as signed hours or signed hours and minutes. A zero offset adds nothing.
+// `text` needs room for 24 bytes. Returns 1 on success or 0 if either pointer is null.
 // @retail 0x3ca3b5
 long __stdcall asn1_time_to_text(char *text, const s_asn1_time *time)
 {
@@ -91,8 +95,8 @@ long __stdcall asn1_time_to_text(char *text, const s_asn1_time *time)
 	return 0;
 }
 
-// Reads the digits of a fraction and gives its value in units of 1 / scale, a power of 10; digits that are too small for that are passed
-// over. `end` gets what follows.
+// Reads the digits of a fraction and gives how many parts it is of `scale`, a power of 10; digits that are too small for that are skipped.
+// `end` gets what follows.
 // @retail 0x3ca4dc
 static dword __stdcall asn1_parse_fraction(const char *text, dword scale, const char **end)
 {
@@ -111,8 +115,9 @@ static dword __stdcall asn1_parse_fraction(const char *text, dword scale, const 
 }
 
 // Reads a time from its text. Minutes and seconds may be missing, and the last part may have a fraction. Returns 1, or 0 if the text is too
-// short or does not end where it should; then the time stays as it was. Whether such a time exists is not checked. As in the original two
-// digits are passed over even if only one is there at the end of the text, and the reading goes on behind its zero.
+// short or does not end where it should; then the time stays as it was. Whether such a time exists is not checked. As in the original this
+// function does not notice if the text ends after the first of the two digits of the minute or the second: it then reads on behind the zero
+// that ends the text, and what stands there decides whether the time is good.
 // @retail 0x3ca529
 long __stdcall asn1_text_to_time(s_asn1_time *time, const char *text)
 {
@@ -155,7 +160,7 @@ long __stdcall asn1_text_to_time(s_asn1_time *time, const char *text)
 						milliseconds = asn1_parse_fraction(at + 1, k_second_parts, &at);
 				}
 			}
-			// the offset, hhmm or hh: read like a fraction, so that two digits stand for hours
+			// UTC, or the offset from it, or neither of them
 			if (*at == 'Z')
 			{
 				utc = 1;
@@ -163,12 +168,12 @@ long __stdcall asn1_text_to_time(s_asn1_time *time, const char *text)
 			}
 			else if (*at == '+')
 			{
-				value = asn1_parse_fraction(at + 1, 10000, &at);
+				value = asn1_parse_fraction(at + 1, k_offset_parts, &at);
 				offset = value / 100 * 60 + value % 100;
 			}
 			else if (*at == '-')
 			{
-				value = asn1_parse_fraction(at + 1, 10000, &at);
+				value = asn1_parse_fraction(at + 1, k_offset_parts, &at);
 				offset = -(long)(value % 100) - value / 100 * 60;
 			}
 			if (*at == 0)

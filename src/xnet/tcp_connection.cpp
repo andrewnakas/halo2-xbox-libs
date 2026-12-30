@@ -2,19 +2,19 @@
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
-// the connection that a link in a list of children belongs to; 0 at the end of the list
+// Returns the connection that a link in a list of children belongs to, or 0 at the end of the list.
 __forceinline s_socket *child_or_none(LIST_ENTRY *entry, const LIST_ENTRY *list)
 {
 	return entry != list ? AROUND(s_socket, children, entry) : 0;
 }
 
-// how many sequence numbers SYN and FIN take: one each, as if they were a byte of data
+// Returns how many sequence numbers SYN and FIN take: one each, as if they were a byte of data.
 __forceinline dword control_size(byte flags)
 {
 	return HAS_FLAG(flags, k_tcp_syn) + HAS_FLAG(flags, k_tcp_fin);
 }
 
-// true if a packet confirms something that has been sent and was not confirmed before
+// Returns true if a packet confirms something that has been sent and was not confirmed before.
 __forceinline bool confirms_news(const s_socket *socket, const s_tcp_fields *tcp)
 {
 	dword confirmed = _byteswap_ulong(tcp->acknowledge);
@@ -53,7 +53,7 @@ void c_stack::tcp_check_packet(s_packet *packet, s_ip_header *ip, s_tcp_header *
 
 // Takes a TCP packet: finds the socket and acts by its state. One without protection from outside of this console is dropped
 // silently unless there is a socket for it that has allowed that (k_socket_plain). Any other packet that fits nothing is answered
-// with a reset (RST), unless it is one itself. The steps: the socket; a connection that stands; one that begins, ends or breaks;
+// with a reset (RST), unless it is one itself. The steps: the socket; an established connection; one that begins, ends or breaks;
 // the confirmation of what has come; and, at `reject`, the reset.
 // @retail 0x3def9e
 void c_stack::tcp_receive_packet(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, s_tcp_fields *tcp, byte *data, dword size)
@@ -67,7 +67,7 @@ void c_stack::tcp_receive_packet(s_packet *packet, s_ip_header *ip, s_port sourc
 	if (socket == 0)
 		goto reject;
 	state = socket->state;
-	// the usual case first: a connection that stands or comes to its end, and a packet with nothing but data and a confirmation
+	// the usual case first: a connection that is established or ending, and a packet without FIN, SYN or RST
 	if (state >= k_state_established && !(tcp->flags & (k_tcp_fin | k_tcp_syn | k_tcp_rst)))
 	{
 		socket = tcp_receive_data(socket, tcp, data, size);
@@ -86,7 +86,8 @@ void c_stack::tcp_receive_packet(s_packet *packet, s_ip_header *ip, s_port sourc
 		{
 		default:                  // k_state_syn_received, or a standing connection that ends or breaks
 		{
-			// a packet that lies outside of the window only gets a confirmation, which tells the other side where we are
+			// a packet that lies outside of the window only gets a confirmation, which tells the other side where we are; a reset not
+			// even that
 			dword sequence = _byteswap_ulong(tcp->sequence);
 			dword first, end;
 			if (!tcp_clip_to_window(socket, sequence, sequence + control_size(flags) + size, &first, &end))
@@ -184,7 +185,7 @@ reject:
 }
 
 // Begins a connection, or answers one that a listening socket got if `answer` is set. A socket without a port gets one. Returns 0
-// if the SYN is on its way (the connection stands only later, see tcp_connected), or a status.
+// if the SYN is on its way (the connection is established only later, see tcp_connected), or a status.
 // @retail 0x3dec98
 long c_stack::tcp_connect(s_socket *socket, dword address, s_port port, long answer)
 {
@@ -203,7 +204,7 @@ long c_stack::tcp_connect(s_socket *socket, dword address, s_port port, long ans
 	long result;
 	s_irql irql;
 	irql.raise();
-	// after a failed try the socket begins anew
+	// after a failed try the socket starts over
 	if (socket->flags & k_socket_may_connect_again)
 	{
 		LINK_REMOVE((LIST_ENTRY *)socket);
@@ -223,7 +224,7 @@ long c_stack::tcp_connect(s_socket *socket, dword address, s_port port, long ans
 		result = NET_ERROR(WSAEALREADY);
 		goto done;
 	}
-	// an old connection between the same ports may be coming to its end: it has to go
+	// an old connection between the same ports may be ending: it has to go
 	{
 		s_socket *other = next_socket(0);
 		while (other != 0)
@@ -231,7 +232,7 @@ long c_stack::tcp_connect(s_socket *socket, dword address, s_port port, long ans
 			s_socket *following = next_socket(other);
 			if ((other->flags & k_socket_stream) && other->port == socket->port && other->remote_address.value == address && other->remote_port == port.value)
 			{
-				if (!(other->flags & k_socket_ending))
+				if (!other->is_ending)
 				{
 					result = NET_ERROR(WSAEADDRINUSE);
 					goto done;
@@ -293,16 +294,17 @@ long c_stack::tcp_send_syn(s_socket *socket, long answer)
 	return 0;
 }
 
-// Takes the answer to our SYN, with which the connection stands, or a SYN that crossed ours, which is answered. False if the
+// Takes the answer to our SYN, which establishes the connection, or a SYN that crossed ours, which is answered. False if the
 // options are damaged or there is no memory for the answer.
 // @retail 0x3de391
-long c_stack::tcp_receive_syn(s_socket *socket, const s_tcp_fields *tcp, const byte *options, dword size)
+long c_stack::tcp_receive_syn(s_socket *socket, const s_tcp_fields *tcp, const byte *options, dword options_size)
 {
-	if (!tcp_read_options(options, size, &size))
+	dword segment_size;
+	if (!tcp_read_options(options, options_size, &segment_size))
 		return 0;
 	socket->remote_sequence = _byteswap_ulong(tcp->sequence);
 	socket->receive_next = socket->remote_sequence + 1;
-	socket->send_segment_size = size;
+	socket->send_segment_size = segment_size;
 	long result;
 	if (tcp->flags & k_tcp_ack)
 	{
@@ -353,7 +355,7 @@ void c_stack::tcp_measure_round_trip(s_socket *socket)
 		socket->repeat_delay = SECONDS(parameters.min_repeat_seconds);
 }
 
-// Makes a connection stand once our SYN is confirmed: sets the first values of the windows and wakes who waits for it.
+// Establishes a connection once our SYN is confirmed: sets the first values of the windows and wakes whoever waits for it.
 // @retail 0x3ddd6b
 void c_stack::tcp_connected(s_socket *socket, const s_tcp_fields *tcp)
 {
@@ -372,8 +374,8 @@ void c_stack::tcp_connected(s_socket *socket, const s_tcp_fields *tcp)
 	if (socket->send_segment_size > socket->receive_segment_size)
 		socket->send_segment_size = socket->receive_segment_size;
 	socket->congestion_window = socket->send_segment_size * 2;
-	socket->slow_start_limit = MAXIMUM(socket->send_window, socket->congestion_window);
-	socket->window_step = MINIMUM((dword)socket->send_size / 2, socket->send_segment_size);
+	socket->slow_start_limit = MAX(socket->send_window, socket->congestion_window);
+	socket->window_step = MIN((dword)socket->send_size / 2, socket->send_segment_size);
 	if (socket->window_step < 1)
 		socket->window_step = 1;
 	socket->state = k_state_established;
@@ -389,9 +391,10 @@ void c_stack::tcp_connected(s_socket *socket, const s_tcp_fields *tcp)
 // the caller sends a reset. If there is no room for one more connection or no memory, the result is true, too, but the SYN is
 // left without an answer, and the other side will repeat it.
 // @retail 0x3deee1
-long c_stack::tcp_accept(s_socket *socket, const s_tcp_fields *tcp, dword address, s_port port, const byte *options, dword size)
+long c_stack::tcp_accept(s_socket *socket, const s_tcp_fields *tcp, dword address, s_port port, const byte *options, dword options_size)
 {
-	if (!tcp_read_options(options, size, &size))
+	dword segment_size;
+	if (!tcp_read_options(options, options_size, &segment_size))
 		return 0;
 	s_socket *child = tcp_make_child(socket);
 	if (child != 0)
@@ -399,7 +402,7 @@ long c_stack::tcp_accept(s_socket *socket, const s_tcp_fields *tcp, dword addres
 		child->state = k_state_syn_received;
 		child->remote_sequence = _byteswap_ulong(tcp->sequence);
 		child->receive_next = child->remote_sequence + 1;
-		child->send_segment_size = size;
+		child->send_segment_size = segment_size;
 		child->set(k_socket_held);
 		long result = tcp_connect(child, address, port, 1);
 		child->clear(k_socket_held);
@@ -431,7 +434,7 @@ s_socket *c_stack::tcp_make_child(s_socket *socket)
 	return child;
 }
 
-// Notes a new connection of a listening socket; it takes over the settings.
+// Notes a new connection of a listening socket; it copies the settings.
 // @retail 0x3dd87b
 void s_socket::add_child(s_socket *child)
 {
@@ -467,7 +470,7 @@ s_socket *s_socket::first_connected_child()
 	return child;
 }
 
-// Closes the newest connections that nobody has accepted, until `count` are left.
+// Closes the newest connections that the program has not accepted, until `count` are left.
 // @retail 0x3dd5d4
 void c_stack::tcp_close_children(s_socket *socket, dword count)
 {
@@ -492,7 +495,7 @@ __forceinline long send_last(c_stack *stack, s_socket *socket, byte next_state)
 }
 
 // Closes one or both directions of a connection (`how`: k_socket_send_closed, k_socket_receive_closed). If the direction to
-// receive is closed while there is data that nobody has read, the whole connection is broken, and unless `quiet` is set that is
+// receive is closed while there is data that was not read yet, the whole connection is broken, and unless `quiet` is set that is
 // an error. Returns 0 or a status; without memory for the FIN the direction to send stays open.
 // @retail 0x3de405
 long c_stack::tcp_shutdown(s_socket *socket, long how, long quiet)
@@ -505,7 +508,7 @@ long c_stack::tcp_shutdown(s_socket *socket, long how, long quiet)
 		socket->set(k_socket_receive_closed);
 		if (socket->received_size != 0)
 		{
-			// data that nobody will read is lost: the other side has to know
+			// data that will not be read is lost: the other side has to know
 			tcp_send_socket_reset(socket);
 			result = quiet ? 0 : NET_ERROR(WSAECONNRESET);
 			socket = tcp_break(socket, NET_ERROR(WSAECONNRESET));
@@ -537,7 +540,7 @@ long c_stack::tcp_shutdown(s_socket *socket, long how, long quiet)
 	return result;
 }
 
-// Sends a FIN behind all data. Returns 0, or a status if there is no memory.
+// Sends a FIN after all data. Returns 0, or a status if there is no memory.
 // @retail 0x3de348
 long c_stack::tcp_send_fin(s_socket *socket)
 {
@@ -577,7 +580,7 @@ void c_stack::tcp_receive_fin(s_socket *socket, dword sequence)
 			socket->state = k_state_closing;
 			break;
 		}
-		// goes on with the next case
+		// falls through to the next case
 	case k_state_fin_wait_2:
 		socket->state = k_state_time_wait;
 		// and here, too
@@ -612,7 +615,7 @@ long c_stack::tcp_close(s_socket *socket, long now)
 // @retail 0x3dd914
 s_socket *c_stack::tcp_break(s_socket *socket, dword status)
 {
-	if (socket->parent == 0 && !HAS_FLAG(socket->flags, k_socket_ending))    // the shift decides registers (docs/STEERED.md)
+	if (socket->parent == 0 && !socket->is_ending)
 	{
 		LINK_REMOVE((LIST_ENTRY *)socket);
 		LINK_INSERT_LAST(&closing_sockets, (LIST_ENTRY *)socket);

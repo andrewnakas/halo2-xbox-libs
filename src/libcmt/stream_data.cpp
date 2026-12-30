@@ -1,19 +1,28 @@
-// Streams: reading, writing and their buffers. Begin with fread and fwrite. getc and putc work in the buffer by themselves and
-// call _filbuf and _flsbuf at its end.
+// Streams: reading, writing and their buffers. Begin with fread and fwrite. The macros getc and putc of stdio.h work in the buffer by
+// themselves; at its end they call _filbuf, which reads the next one, and _flsbuf, which writes it.
 // @flags /O1
 #include "crt_files.h"
+#include <limits.h>
 
 #pragma intrinsic(memcpy)
 
-enum { k_inner_buffer_size = 2 };    // bytes of _charbuf that serve as a buffer without memory for one
+enum { k_inner_buffer_size = 2 };    // bytes of FILE::_charbuf that serve as the buffer if there is no memory for a larger one
 
-extern "C" extern char *g_console_buffers[2];            // of stdout and stderr, for _stbuf
+extern "C" char *g_console_buffers[2];            // of stdout and stderr, for _stbuf
 
 // ---- blocks and lines
 
-// Reads `count` items of `size` bytes from a stream that the caller has locked. Large parts go past the buffer. Returns the
-// number of whole items. As in the original: that size * count can be too large for 32 bits is not noticed; `count` comes back
-// then although less was read. The same is true of _fwrite_lk.
+// Returns the size of a stream's buffer in bytes, or if it has none yet that of the usual one. _fread_lk and _fwrite_lk decide by it whether
+// to go past the buffer.
+__forceinline unsigned int size_of_buffer(FILE *stream)
+{
+	return HAS_BUFFER(stream) ? stream->_bufsiz : k_buffer_size;
+}
+
+// Reads `count` items of `size` bytes from a stream that the caller has locked. Large parts go past the buffer. Returns the number of
+// whole items that were read; 0 for a size of 0. As in the original it is not noticed if size * count does not fit into 32 bits: then
+// only as many bytes are read as the low 32 bits say, but `count` comes back as if all had been read, or 0 if these bits are 0. The
+// same is true of _fwrite_lk.
 // @retail 0x3223e5
 extern "C" size_t __cdecl _fread_lk(void *buffer, size_t size, size_t count, FILE *stream)
 {
@@ -22,13 +31,10 @@ extern "C" size_t __cdecl _fread_lk(void *buffer, size_t size, size_t count, FIL
 	int c;
 	if ((left = total = size * count) == 0)
 		return 0;
-	if (HAS_BUFFER(stream))
-		buffer_size = stream->_bufsiz;
-	else
-		buffer_size = k_buffer_size;
+	buffer_size = size_of_buffer(stream);
 	while (left != 0)
 	{
-		if (HAS_BUFFER(stream) && stream->_cnt != 0)
+		if (HAS_BUFFER(stream) && stream->_cnt != 0)    // what is in the buffer
 		{
 			part = left < (unsigned int)stream->_cnt ? left : stream->_cnt;
 			memcpy(data, stream->_ptr, part);
@@ -37,7 +43,7 @@ extern "C" size_t __cdecl _fread_lk(void *buffer, size_t size, size_t count, FIL
 			stream->_ptr += part;
 			data += part;
 		}
-		else if (left >= buffer_size)
+		else if (left >= buffer_size)                   // whole buffers, straight to the caller
 		{
 			part = buffer_size ? left - left % buffer_size : left;
 			done = _read(stream->_file, data, part);
@@ -54,7 +60,7 @@ extern "C" size_t __cdecl _fread_lk(void *buffer, size_t size, size_t count, FIL
 			left -= done;
 			data += done;
 		}
-		else
+		else                                            // the next buffer, and its first character
 		{
 			if ((c = _filbuf(stream)) == EOF)
 				return (total - left) / size;
@@ -66,7 +72,8 @@ extern "C" size_t __cdecl _fread_lk(void *buffer, size_t size, size_t count, FIL
 	return count;
 }
 
-// Reads `count` items of `size` bytes. Returns how many whole ones there were; feof and ferror tell why it stopped.
+// Reads `count` items of `size` bytes. Returns the number of whole items that were read; 0 for a size of 0. If the input ended or failed
+// before that, feof and ferror tell which.
 // @retail 0x3224dd
 extern "C" size_t __cdecl fread(void *buffer, size_t size, size_t count, FILE *stream)
 {
@@ -83,8 +90,9 @@ extern "C" size_t __cdecl fread(void *buffer, size_t size, size_t count, FILE *s
 	return result;
 }
 
-// Writes `count` items of `size` bytes to a stream that the caller has locked. Large parts go past the buffer. Returns the
-// number of whole items.
+// Writes `count` items of `size` bytes to a stream that the caller has locked. Large parts go past the buffer. Returns the number of
+// whole items that were written; 0 for a size of 0. Otherwise a number below `count` means an error, unless size * count does not fit into
+// 32 bits (see _fread_lk).
 // @retail 0x3227a4
 extern "C" size_t __cdecl _fwrite_lk(const void *buffer, size_t size, size_t count, FILE *stream)
 {
@@ -93,13 +101,10 @@ extern "C" size_t __cdecl _fwrite_lk(const void *buffer, size_t size, size_t cou
 	int c;
 	if ((left = total = size * count) == 0)
 		return 0;
-	if (HAS_BUFFER(stream))
-		buffer_size = stream->_bufsiz;
-	else
-		buffer_size = k_buffer_size;
+	buffer_size = size_of_buffer(stream);
 	while (left != 0)
 	{
-		if (HAS_BIG_BUFFER(stream) && stream->_cnt != 0)
+		if (HAS_BIG_BUFFER(stream) && stream->_cnt != 0)       // as much as the buffer has room for
 		{
 			part = left < (unsigned int)stream->_cnt ? left : stream->_cnt;
 			memcpy(stream->_ptr, data, part);
@@ -108,7 +113,7 @@ extern "C" size_t __cdecl _fwrite_lk(const void *buffer, size_t size, size_t cou
 			stream->_ptr += part;
 			data += part;
 		}
-		else if (left >= buffer_size)
+		else if (left >= buffer_size)                          // whole buffers, straight from the caller
 		{
 			if (HAS_BIG_BUFFER(stream) && _flush(stream))
 				return (total - left) / size;
@@ -127,7 +132,7 @@ extern "C" size_t __cdecl _fwrite_lk(const void *buffer, size_t size, size_t cou
 				return (total - left) / size;
 			}
 		}
-		else
+		else                                                   // one character for _flsbuf, which makes a buffer or writes the full one
 		{
 			c = *data;
 			if (_flsbuf(c, stream) == EOF)
@@ -140,7 +145,8 @@ extern "C" size_t __cdecl _fwrite_lk(const void *buffer, size_t size, size_t cou
 	return count;
 }
 
-// Writes `count` items of `size` bytes. Returns how many whole ones were written.
+// Writes `count` items of `size` bytes. Returns the number of whole items that were written; 0 for a size of 0. Otherwise a number below
+// `count` means an error, with the same exception as for _fwrite_lk.
 // @retail 0x3228bb
 extern "C" size_t __cdecl fwrite(const void *buffer, size_t size, size_t count, FILE *stream)
 {
@@ -157,18 +163,17 @@ extern "C" size_t __cdecl fwrite(const void *buffer, size_t size, size_t count, 
 	return result;
 }
 
-// Reads a line with its line feed, at most `count` - 1 characters, and ends it with 0. Returns `text`, or 0 if there was
-// nothing to read.
+// Reads a line with its line feed, or the first `count` - 1 characters of a longer one, and puts a 0 after them. Returns `text`, or
+// null if there was nothing to read or `count` is not above 0. With a `count` of 1 nothing is read, and the text is empty.
 // @retail 0x321b9f
-extern "C" char *__cdecl fgets(char *text, int count, FILE *file)
+extern "C" char *__cdecl fgets(char *text, int count, FILE *from)
 {
 	char *end = text;
 	char *result = text;
-	FILE *stream;
 	int c;
 	if (count <= 0)
 		return 0;
-	stream = file;
+	FILE *stream = from;          // a second name only for the compiler (docs/STEERED.md)
 	lock_stream(stream);
 	__try
 	{
@@ -198,11 +203,9 @@ done:	;
 
 // ---- single characters
 
-#pragma auto_inline(off)
-
-// getc from an empty buffer: fills it, gives the stream one first if it needs it. Returns the first character, or EOF at the
-// end of the file or on failure; the flags of the stream tell which.
-// The first buffer after fseek is a small one; then it gets its full size again.
+// Fills the empty buffer of a stream for getc, and makes the buffer first if there is none. Returns the first character, or EOF at the
+// end of the file (sets _IOEOF) or on failure (sets _IOERR). A stream that is not open, or that only stands for memory (_IOSTRG), gives
+// EOF without a flag. If fseek has made the buffer a small one, it has its full size again from the next time on.
 // @retail 0x325e51
 extern "C" int __cdecl _filbuf(FILE *stream)
 {
@@ -227,55 +230,68 @@ extern "C" int __cdecl _filbuf(FILE *stream)
 	}
 	if (!(stream->_flag & (_IOWRT | _IORW)) && (FILE_FLAGS(stream->_file) & (_file_text | _file_at_end)) == (_file_text | _file_at_end))
 		stream->_flag |= _stream_ends_with_mark;
-	if (stream->_bufsiz == k_small_buffer_size && (stream->_flag & _IOMYBUF) && !(stream->_flag & k_stream_chosen_size))
+	if (stream->_bufsiz == k_small_buffer_size && (stream->_flag & _IOMYBUF) && !(stream->_flag & _stream_chosen_size))
 		stream->_bufsiz = k_buffer_size;
 	stream->_cnt--;
 	return *(unsigned char *)stream->_ptr++;
 }
 
-// putc into a full buffer, or into none: writes the buffer, gives the stream one if it needs it, and puts `c` in. Returns `c`,
-// or EOF on failure.
+// The beginning of _flsbuf and _flswbuf: makes the stream one that is written to, with a buffer unless it is the console, and sets `size`
+// and `written` to 0. Returns `failure` from the function (sets _IOERR) if the stream cannot be written to: if it is for reading only, if
+// it stands for memory, or if it is for both and was read last, but not up to the end of the file.
+#define BEGIN_WRITING(stream, file, failure) \
+	if (!(stream->_flag & (_IOWRT | _IORW)) || (stream->_flag & _IOSTRG)) \
+	{ \
+		stream->_flag |= _IOERR; \
+		return failure; \
+	} \
+	if (stream->_flag & _IOREAD) \
+	{ \
+		stream->_cnt = 0; \
+		if (stream->_flag & _IOEOF) \
+		{ \
+			stream->_ptr = stream->_base; \
+			stream->_flag &= ~_IOREAD; \
+		} \
+		else \
+		{ \
+			stream->_flag |= _IOERR; \
+			return failure; \
+		} \
+	} \
+	stream->_flag |= _IOWRT; \
+	stream->_flag &= ~_IOEOF; \
+	written = size = stream->_cnt = 0; \
+	if (!HAS_BUFFER(stream)) \
+	{ \
+		if (!((stream == stdout || stream == stderr) && _isatty(file))) \
+			_getbuf(stream); \
+	}
+
+// Writes what is in the buffer of a stream, `size` bytes; that is 0 if the buffer is new. The buffer is empty then, but for the first
+// `reserved` bytes, in which the caller puts its character.
+#define WRITE_BUFFER(stream, file, reserved) \
+	size = stream->_ptr - stream->_base; \
+	stream->_ptr = stream->_base + reserved; \
+	stream->_cnt = stream->_bufsiz - reserved; \
+	if (size > 0) \
+		written = _write(file, stream->_base, size); \
+	else if (FILE_FLAGS(file) & _file_append) \
+		_lseek(file, 0, SEEK_END);
+
+// Takes a character from putc when the buffer is full or there is none: writes the buffer, or makes one, and puts the character in as
+// the first. stdout and stderr get no buffer if they are the console: there the character is written at once. Returns the character as
+// a number from 0 to 255, or EOF on failure (sets _IOERR).
 // @retail 0x322fb1
 extern "C" int __cdecl _flsbuf(int c, FILE *stream)
 {
 	int file = stream->_file;
 	int size, written;
-	if (!(stream->_flag & (_IOWRT | _IORW)) || (stream->_flag & _IOSTRG))
-	{
-		stream->_flag |= _IOERR;
-		return EOF;
-	}
-	if (stream->_flag & _IOREAD)
-	{
-		stream->_cnt = 0;
-		if (stream->_flag & _IOEOF)
-		{
-			stream->_ptr = stream->_base;
-			stream->_flag &= ~_IOREAD;
-		}
-		else
-		{
-			stream->_flag |= _IOERR;
-			return EOF;
-		}
-	}
-	stream->_flag |= _IOWRT;
-	stream->_flag &= ~_IOEOF;
-	written = size = stream->_cnt = 0;
-	if (!HAS_BUFFER(stream))
-	{
-		if (!((stream == stdout || stream == stderr) && _isatty(file)))
-			_getbuf(stream);
-	}
+	BEGIN_WRITING(stream, file, EOF);
+	// writes what is in the buffer, or without one the character itself
 	if (HAS_BIG_BUFFER(stream))
 	{
-		size = stream->_ptr - stream->_base;
-		stream->_ptr = stream->_base + 1;
-		stream->_cnt = stream->_bufsiz - 1;
-		if (size > 0)
-			written = _write(file, stream->_base, size);
-		else if (FILE_FLAGS(file) & _file_append)
-			_lseek(file, 0, SEEK_END);
+		WRITE_BUFFER(stream, file, 1)
 		*stream->_base = (char)c;
 	}
 	else
@@ -291,48 +307,16 @@ extern "C" int __cdecl _flsbuf(int c, FILE *stream)
 	return c & 0xff;
 }
 
-// The same as _flsbuf for a wide character. Returns it, or WEOF on failure.
+// Does the same as _flsbuf for a wide character. Returns the character as a number from 0 to 65535, or WEOF on failure.
 // @retail 0x326391
 extern "C" int __cdecl _flswbuf(int c, FILE *stream)
 {
 	int file = stream->_file;
 	int size, written;
-	if (!(stream->_flag & (_IOWRT | _IORW)) || (stream->_flag & _IOSTRG))
-	{
-		stream->_flag |= _IOERR;
-		return WEOF;
-	}
-	if (stream->_flag & _IOREAD)
-	{
-		stream->_cnt = 0;
-		if (stream->_flag & _IOEOF)
-		{
-			stream->_ptr = stream->_base;
-			stream->_flag &= ~_IOREAD;
-		}
-		else
-		{
-			stream->_flag |= _IOERR;
-			return WEOF;
-		}
-	}
-	stream->_flag |= _IOWRT;
-	stream->_flag &= ~_IOEOF;
-	written = size = stream->_cnt = 0;
-	if (!HAS_BUFFER(stream))
-	{
-		if (!((stream == stdout || stream == stderr) && _isatty(file)))
-			_getbuf(stream);
-	}
+	BEGIN_WRITING(stream, file, WEOF);
 	if (HAS_BIG_BUFFER(stream))
 	{
-		size = stream->_ptr - stream->_base;
-		stream->_ptr = stream->_base + sizeof(wchar_t);
-		stream->_cnt = stream->_bufsiz - sizeof(wchar_t);
-		if (size > 0)
-			written = _write(file, stream->_base, size);
-		else if (FILE_FLAGS(file) & _file_append)
-			_lseek(file, 0, SEEK_END);
+		WRITE_BUFFER(stream, file, sizeof(wchar_t))
 		*(wchar_t *)stream->_base = (wchar_t)c;
 	}
 	else
@@ -350,8 +334,9 @@ extern "C" int __cdecl _flswbuf(int c, FILE *stream)
 	return c & 0xffff;
 }
 
-// Writes a wide character to a stream that the caller has locked: into a text file as the bytes of a multibyte character, else
-// as it is. Returns it, or WEOF on failure.
+// Writes a wide character to a stream that the caller has locked. Into a text file it goes as the bytes that wctomb makes of it, which
+// is one here; elsewhere as it is, 16 bits. Returns the character, or WEOF on failure (errno EILSEQ in a text file for a character above
+// 255).
 // @retail 0x321e34
 extern "C" wchar_t __cdecl _putwc_lk(wchar_t c, FILE *stream)
 {
@@ -359,7 +344,7 @@ extern "C" wchar_t __cdecl _putwc_lk(wchar_t c, FILE *stream)
 	{
 		if (FILE_FLAGS(stream->_file) & _file_text)
 		{
-			char bytes[5];
+			char bytes[MB_LEN_MAX];
 			int size = wctomb(bytes, c);
 			if (size == -1)
 			{
@@ -377,8 +362,9 @@ extern "C" wchar_t __cdecl _putwc_lk(wchar_t c, FILE *stream)
 	return (wchar_t)_flswbuf(c, stream);
 }
 
-// Puts a character back into a stream that the caller has locked. In memory it must be the one that stands there. Returns it,
-// or EOF if there is no room or the stream is not for reading.
+// Puts a character back into a stream that the caller has locked, so that it is read next. Returns the character as a number from 0 to
+// 255. Returns EOF if `c` is EOF, if there is no room in the buffer, if the stream is not for reading, or if the stream has no file and
+// the character that is there is another one.
 // @retail 0x3262c0
 extern "C" int __cdecl _ungetc_lk(int c, FILE *stream)
 {
@@ -410,7 +396,7 @@ extern "C" int __cdecl _ungetc_lk(int c, FILE *stream)
 
 // ---- buffers
 
-// Gives a stream a buffer of 4096 bytes, or the two bytes inside the stream if there is no memory.
+// Gives a stream a buffer of 4096 bytes, or the two bytes inside of the stream if there is no memory.
 // @retail 0x3264e4
 extern "C" void __cdecl _getbuf(FILE *stream)
 {
@@ -430,21 +416,22 @@ extern "C" void __cdecl _getbuf(FILE *stream)
 	stream->_cnt = 0;
 }
 
-// Gives the buffer of a stream back, if the library made it.
+// Frees the buffer of a stream if _getbuf has allocated it (_IOMYBUF).
 // @retail 0x32604e
 extern "C" void __cdecl _freebuf(FILE *stream)
 {
 	if (IN_USE(stream) && (stream->_flag & _IOMYBUF))
 	{
 		free(stream->_base);
-		stream->_flag &= ~(_IOMYBUF | k_stream_chosen_size);
+		stream->_flag &= ~(_IOMYBUF | _stream_chosen_size);
 		stream->_base = stream->_ptr = 0;
 		stream->_cnt = 0;
 	}
 }
 
-// Gives stdout or stderr a buffer for one call of printf, if it is the console and has none: 4096 bytes, which are kept for the
-// next time, or without memory the two bytes inside the stream. Returns 1 if it did; then _ftbuf must follow. Else 0.
+// Gives stdout or stderr a buffer for one call of printf, if it is the console and has none. The buffer has 4096 bytes and is kept for
+// the next time; without memory it is the two bytes inside of the stream. Returns 1 if the stream has got one: then _ftbuf must
+// follow. Else returns 0.
 // @retail 0x324e4a
 extern "C" int __cdecl _stbuf(FILE *stream)
 {
@@ -474,7 +461,8 @@ extern "C" int __cdecl _stbuf(FILE *stream)
 	return 1;
 }
 
-// Ends what _stbuf began, if `buffered` (its result) is not 0: writes the buffer and takes it away again.
+// Writes the buffer that _stbuf has given to a stream, and takes it away again. `buffered` is the result of _stbuf; with 0 nothing
+// happens.
 // @retail 0x324ed2
 extern "C" void __cdecl _ftbuf(int buffered, FILE *stream)
 {

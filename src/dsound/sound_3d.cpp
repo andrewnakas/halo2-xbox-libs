@@ -1,5 +1,5 @@
-// 3-D sound. Begin with sound_3d_locate, which calculates where a voice stands relative to the listener, and then
-// sound_3d_compute: what that comes to in volumes, pitch and filters. Before them stand small functions that call the 3-D
+// 3-D sound. Begin with sound_3d_locate, which calculates where a voice is relative to the listener, and then
+// sound_3d_compute: what that comes to in volumes, pitch and filters. Before them are small functions that call the 3-D
 // functions which the title has chosen (see flat_3d.cpp).
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
@@ -34,7 +34,7 @@ void __stdcall sound_3d_cone_volume(dword inside, dword outside, long outside_vo
 // @retail 0x379e21
 void __stdcall sound_3d_pan(float distance_factor, float distance, float azimuth, float elevation, dword surround, long *front, long *rear)
 {
-	g_pan_function(distance_factor, distance, azimuth, elevation, surround, front, rear);
+	g_front_and_rear_function(distance_factor, distance, azimuth, elevation, surround, front, rear);
 }
 
 // Calls the chosen function that shares the front between the center speaker and the two beside it.
@@ -44,7 +44,7 @@ void __stdcall sound_3d_center(float azimuth, float elevation, long *beside_cent
 	g_center_function(azimuth, elevation, beside_center, center);
 }
 
-// Calls the chosen function for the change of the pitch of a voice that moves.
+// Calls the chosen function for the Doppler effect: the change of the pitch when voice and listener come closer or move apart.
 // @retail 0x379e77
 void __stdcall sound_3d_doppler(float distance_factor, float doppler_factor, float speed, long *pitch)
 {
@@ -58,12 +58,12 @@ void __stdcall sound_3d_head_filters(float azimuth, float elevation, dword surro
 	g_head_filter_function(azimuth, elevation, surround, out);
 }
 
-// Calculates again where a voice stands relative to the listener, as far as a changed parameter asks for it. `voice` may be null:
-// then only the listener's right axis is calculated. There are two sets of CHANGED_ bits: `changed` has the values that are not
-// what they were, `known` those that were calculated at least once. Each step runs if a value on which it depends has changed, or
-// if its own result is not known yet; if the result is a new one, it marks that in `changed` for the steps behind it. The order
-// is: the listener's right axis, offset and distance, the angles in which the listener hears the voice, the angle to the voice's
-// cone, and the speed.
+// Calculates again where a voice is relative to the listener, as far as a changed parameter asks for it. `voice` may be null:
+// then only the listener's right axis is calculated. There are two sets of k_changed_ bits: `changed` has the parameters that were
+// set and the results that have become different, `known` the results that were calculated at least once. Each step runs if
+// something on which it depends is in `changed`, or if its own result is not known yet; if the result is different from the old
+// one, it marks that in `changed` for the steps after it. The order is: the listener's right axis, offset and distance, the
+// angles in which the listener hears the voice, the angle to the voice's cone, and the speed.
 // @retail 0x37ca0a
 void __stdcall sound_3d_locate(s_listener *listener, s_voice_3d *voice)
 {
@@ -168,10 +168,11 @@ void __stdcall sound_3d_locate(s_listener *listener, s_voice_3d *voice)
 
 // Calculates what the 3-D parameters come to in volumes, pitch and filters. Each step runs only if a value on which it depends
 // has changed; a new mode counts as a change of everything. In the mode DS3DMODE_DISABLE each step gives 0. If the result of a
-// step is not what it was, it goes into `out`, and `out->dirty` gets its RESULT_ bit. `reverb` and `voice_reverb` may be null:
+// step is not what it was, it goes into `out`, and `out->dirty` gets its k_result_ bit. `reverb` and `voice_reverb` may be null:
 // then the last step is left out.
 // @retail 0x37ae57
-void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *voice, const s_reverb *reverb, const s_voice_reverb *voice_reverb, s_voice_3d_result *out)
+void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *voice, const s_reverb *reverb, const s_voice_reverb *voice_reverb,
+	s_voice_3d_result *out)
 {
 	c_fpu_state state;
 	s_voice_3d_result now;

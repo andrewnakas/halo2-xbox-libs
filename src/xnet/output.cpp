@@ -7,10 +7,10 @@
 struct s_capture_entry { dword size; dword time; };    // in front of each packet: the size with this header, and milliseconds since the start
 CHECK_SIZE(s_capture_entry, 0x8);
 
-struct s_processor_block { byte unknown_00[0x1c]; dword idle_ticks; };    // a part of the block that belongs to a processor
+struct s_processor_block { byte unknown_00[0x1c]; dword idle_ticks; };    // the front of the block of a processor; only the ticks count here
 CHECK_SIZE(s_processor_block, 0x20);
 
-// the block of the processor that runs this
+// Returns the block of the processor that runs this.
 inline s_processor_block *processor_block()
 {
 	__asm mov eax, fs:[0x20]
@@ -28,7 +28,8 @@ void c_stack::receive_packet(s_packet *packet, dword type)
 		packet->flags = (packet->flags & ~k_packet_type) | k_packet_ip;
 		ip_receive_packet(packet);
 	}
-	else if (type == k_ethernet_pppoe_session || type == k_ethernet_pppoe_session_2 || type == k_ethernet_pppoe_discovery || type == k_ethernet_pppoe_discovery_2)
+	else if (type == k_ethernet_pppoe_session || type == k_ethernet_pppoe_session_2 || type == k_ethernet_pppoe_discovery
+		|| type == k_ethernet_pppoe_discovery_2)
 	{
 		dword size = packet->size;
 		if (size >= k_pppoe_head_size)
@@ -39,7 +40,7 @@ void c_stack::receive_packet(s_packet *packet, dword type)
 			{
 				if (length < size)
 					packet->size = (word)length;
-				pppoe_receive(packet, (word)type);
+				pppoe_receive(packet, type);
 			}
 		}
 	}
@@ -49,7 +50,7 @@ void c_stack::receive_packet(s_packet *packet, dword type)
 		other_packets(packet->ethernet_header(), raw_size(packet));
 }
 
-// Queues a packet for the chip. `next_hop` is the address of the machine on the local network that gets it, and stands in front
+// Queues a packet for the chip. `next_hop` is the address of the machine on the local network that gets it, and is in front
 // of the packet's data until then; 0 lets output_run drop the packet. It does not count for a packet that has its Ethernet header
 // already (k_packet_has_ethernet, k_packet_ppp).
 // @retail 0x3dc87d
@@ -72,8 +73,16 @@ void c_stack::output_request()
 		KeInsertQueueDpc(&output_dpc, 0, 0);
 }
 
-// Sends the queued packets while the chip has room. Those for this console go back to ip_receive_packet; those for a neighbor
-// whose hardware address is not known wait for it; those without a next hop, or for a neighbor who does not answer, are dropped.
+// Hands a finished packet to the chip. Before that it is copied into the ring of the last packets, if there is one (s_capture).
+__forceinline void send_to_chip(c_stack *stack, s_packet *packet)
+{
+	stack->capture_packet(packet, 1);
+	stack->chip_send(packet);
+}
+
+// Sends the queued packets while the chip has room. Those that have their Ethernet header already go straight to the chip. Of the
+// others, those for this console go back to ip_receive_packet; those for a neighbor whose hardware address is not known wait for
+// it; those without a next hop, or for a neighbor who does not answer, are dropped.
 // @retail 0x3dce32
 void c_stack::output_run()
 {
@@ -90,8 +99,7 @@ void c_stack::output_run()
 		packet_flags = packet->flags;
 		if (packet_flags & (k_packet_has_ethernet | k_packet_ppp))
 		{
-			capture_packet(packet, 1);
-			chip_send(packet);
+			send_to_chip(this, packet);
 			continue;
 		}
 		hop = ((s_ip_address *)packet->data)[-1];
@@ -99,8 +107,8 @@ void c_stack::output_run()
 			goto release;
 		if (hop.value == k_address_loopback || hop.value == address.value)
 		{
-			// the packet itself comes in here. Afterwards k_packet_loopback goes, and the old k_packet_layout comes back: `release` needs
-			// it, and so does the next try of a stream
+			// the packet itself comes in here. Afterward k_packet_loopback goes, and the old k_packet_layout comes back, which the next
+			// try of a stream needs
 			packet->flags = (packet_flags & ~k_packet_layout) | k_packet_loopback | k_packet_ip;
 			ip_receive_packet(packet);
 			packet->flags = (packet->flags & ~(k_packet_loopback | k_packet_layout)) | (packet_flags & k_packet_layout);
@@ -141,7 +149,7 @@ release:
 	}
 }
 
-// Is called by the kernel after output_request.
+// Runs the output; the kernel calls this after output_request.
 // @retail 0x3dcf81
 void __stdcall output_routine(KDPC *, void *stack, void *, void *)
 {
@@ -156,8 +164,7 @@ void c_stack::output_send(s_packet *packet, const s_mac *to)
 	ethernet->destination = *to;
 	ethernet->source = mac;
 	ethernet->type = k_ethernet_ip;
-	capture_packet(packet, 1);
-	chip_send(packet);
+	send_to_chip(this, packet);
 }
 
 // Starts the chip, then the output and the list of neighbors. Returns 0 or a status.
@@ -174,7 +181,7 @@ long c_stack::output_start(s_start *start)
 	return 0;
 }
 
-// First half of the stop: no more output.
+// Lets nothing more go out: the first half of the stop.
 // @retail 0x3dc710
 void c_stack::output_halt()
 {
@@ -186,7 +193,7 @@ void c_stack::output_halt()
 	chip_halt();
 }
 
-// Second half of the stop: frees what still waits, then stops the chip.
+// Frees what still waits, then stops the chip: the second half of the stop.
 // @retail 0x3dc841
 void c_stack::output_stop()
 {
@@ -201,8 +208,8 @@ void c_stack::output_stop()
 	chip_stop();
 }
 
-// Keeps a copy of a packet in the ring, if there is one; the oldest ones make room. The second parameter is 1 for a packet that
-// goes out and 0 for one that comes in, but nobody looks at it.
+// Keeps a copy of a packet in the ring, if there is one; the oldest ones make room. If it is too large even for the empty ring, the ring stays
+// as it was. The second parameter is 1 for a packet that goes out and 0 for one that comes in, but nothing looks at it.
 // @retail 0x3dc757
 void c_stack::capture_packet(s_packet *packet, long)
 {
@@ -237,7 +244,7 @@ void c_stack::capture_packet(s_packet *packet, long)
 	}
 }
 
-// Copies bytes into the ring, or out of it if `out` is set, or only steps over them if `data` is 0. Returns the place behind
+// Copies bytes into the ring, or out of it if `out` is set, or only steps over them if `data` is 0. Returns the place after
 // them; the end of the ring goes on at its start.
 // @retail 0x3dc62c
 byte *c_stack::capture_copy(byte *at, dword size, void *data, long out)

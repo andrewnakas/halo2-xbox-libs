@@ -9,9 +9,11 @@
 
 typedef struct s_fft_spec s_fft_spec;   // see fft_real.asm
 
-// All return 0, or a number below 0 for a wrong argument or without memory; a count below 1 is a wrong argument. A transform takes 2^order real
-// numbers, order 0 to 30; `out` of the forward one has a complex number more than half as many (order 0: one), which is `in` of the inverse one.
-// `in` and `out` may be the same. `work` is ippsFFTGetBufSize_R_32f bytes long, or 0: then the transform allocates it itself.
+// All return 0, or a number below 0 for a wrong argument or without memory; a count below 1 is a wrong argument. A transform takes n = 2^order
+// real numbers, order 0 to 30. `out` of the forward one gets n / 2 + 1 complex numbers, real part first, so it needs room for n + 2 floats
+// (for order 0 one number, 2 floats); these are `in` of the inverse one, which does not look at the imaginary parts of the first and the
+// last. `in` and `out` may be the same. `work` is ippsFFTGetBufSize_R_32f bytes long, or 0:
+// then the transform allocates it itself.
 int __stdcall ippsFFTInitAlloc_R_32f(s_fft_spec **spec, int order, int flag, int hint);
 int __stdcall ippsFFTGetBufSize_R_32f(const s_fft_spec *spec, int *size);
 int __stdcall ippsFFTFree_R_32f(s_fft_spec *spec);
@@ -19,8 +21,10 @@ int __stdcall ippsFFTFwd_RToCCS_32f(const float *in, float *out, const s_fft_spe
 int __stdcall ippsFFTInv_CCSToR_32f(const float *in, float *out, const s_fft_spec *spec, unsigned char *work);
 int __stdcall ippsCopy_16sc(const void *in, void *out, int count);     // elements of 4 bytes
 int __stdcall ippsDotProd_32f(const float *a, const float *b, int count, float *sum);
-// As retail's symbols have it, this one is called MinIndx; but it finds the largest element, the first of several. index: 0 if it is not wanted.
+// Finds the largest element, the first of several; if that is 0 and the vector has -0 too, it may be a later one. index: 0 if it is not wanted.
+// The table of functions names it MinIndx, which would be the smallest; so the callers here use a name that is true.
 int __stdcall ippsMinIndx_32f(const float *values, int count, float *value, int *index);
+#define vector_find_largest ippsMinIndx_32f
 
 // For the checker: the functions of the .asm files.
 // @symbol _ippsCopy_16sc@12 0x352998

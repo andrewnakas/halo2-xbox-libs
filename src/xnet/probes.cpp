@@ -12,7 +12,7 @@ struct s_server_message           // 0x18 bytes: the server passes on what follo
 };
 CHECK_SIZE(s_server_message, 0x18);
 
-struct s_channel_message          // 0x10 bytes: a probe through a channel; a large one has k_large_probe_extra zeros behind it
+struct s_channel_message          // 0x10 bytes: a probe through a channel; a large one has k_large_probe_extra zeros after it
 {
 	s_attribute header;
 	s_block8 set_id;              // 0x4
@@ -24,7 +24,7 @@ CHECK_SIZE(s_channel_message, 0x10);
 
 #define LIST_EMPTY(head) ((head)->Flink == (head))
 
-// true if a second message follows at once: the distance of the two when they arrive tells the rate
+// Returns true if a second message follows at once: the distance of the two when they arrive tells the rate.
 __forceinline long is_pair(const s_probe_set *set, const s_probe_target *target)
 {
 	return set->probe_count > 0 && target->state != k_target_data;
@@ -58,117 +58,137 @@ __forceinline void answer_for_ourselves(c_stack *stack, s_probe_set *set, s_prob
 	stack->probe_set_event(set);
 }
 
+// Notes the console number `index` in its target, and makes what is the same in every probe for it: the keys for the digest and the cipher,
+// and the encrypted part of the message.
+__forceinline void prepare_console(c_stack *stack, const s_probe_set *set, s_probe_target *target, const s_console_address **consoles,
+	const s_block8 **ids, const void **keys, dword index)
+{
+	target->key_id = *ids[index];
+	target->console = *consoles[index];
+	memcpy(target->secret_address, consoles[index], sizeof(target->secret_address));
+	stack->key_derive(&target->key_id, keys[index], target->key, sizeof(target->key), target->cipher_key, sizeof(target->cipher_key));
+	stack->cipher_run(1, target->cipher_key, sizeof(target->cipher_key), &set->id, target->secret_address, k_probe_secret_size);
+}
+
+// Decides how the probes get to a console, and gives its target the first state. A console on the local network or behind the same router is
+// measured at once; one on the internet is tried first (k_target_trying); one that cannot be reached is done. So is this console itself,
+// which gets its result without a packet. `index`: its place in the results.
+__forceinline void begin_console(c_stack *stack, s_probe_set *set, s_probe_target *target, dword index, long data_only)
+{
+	if (KEY_KIND(&target->key_id) != k_key_local && KEY_KIND(&target->key_id) != k_key_online)
+		stack->probe_set_state(set, target, k_target_done);
+	else if (memcmp(&stack->mac, &target->console.mac, sizeof(stack->mac)) == 0)
+	{
+		answer_for_ourselves(stack, set, target, index);
+		stack->probe_set_state(set, target, k_target_done);
+	}
+	else if (KEY_KIND(&target->key_id) == k_key_online)
+	{
+		if (stack->logon_state == k_logon_done && target->console.address != 0 && target->console.online_address != 0 && target->console.online_port != 0)
+		{
+			// where the probes go
+			dword *to = &target->address;
+			word *port = &target->port;
+			if (target->console.online_address == stack->server->outside.address)
+			{
+				// behind the same router
+				*to = target->console.address;
+				*port = k_channel_port;
+				stack->probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
+			}
+			else
+			{
+				*to = target->console.online_address;
+				*port = target->console.online_port;
+				stack->probe_set_state(set, target, k_target_trying);
+			}
+		}
+		else
+			stack->probe_set_state(set, target, k_target_done);
+	}
+	else
+		stack->probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
+}
+
+// Finds or makes the channel through which the server number `index` is measured, and gives its target the first state: it waits if the
+// channel has to be opened first, and is done if there can be none.
+__forceinline void begin_server(c_stack *stack, s_probe_set *set, s_probe_target *target, const s_ip_address *addresses, const dword *services,
+	dword index, long data_only)
+{
+	target->in_channel = 1;
+	s_ip_address to = addresses[index];
+	if (to.is_made_up())
+	{
+		s_channel *channel = stack->channel_find(to.value);
+		if (channel != 0 && channel->is_server)
+			to = channel->remote_address;
+	}
+	if (!to.is_host() || to.value == stack->address.value)
+	{
+		stack->probe_set_state(set, target, k_target_done);
+		return;
+	}
+	dword service = services[index];
+	s_service_session *session = stack->service_session(service);
+	if (session == 0)
+	{
+		stack->probe_set_state(set, target, k_target_done);
+		return;
+	}
+	s_channel *channel = stack->channel_find_server(to, service, session);
+	if (channel == 0)
+		channel = stack->channel_new_server(to.value, service);
+	if (channel == 0 || channel->state == k_channel_closed)
+	{
+		stack->probe_set_state(set, target, k_target_done);
+		return;
+	}
+	channel->probe_count++;
+	target->channel = channel;
+	if (channel->state == k_channel_new)
+		stack->channel_connect(channel);
+	if (is_connecting(channel))
+		stack->probe_set_state(set, target, k_target_connecting);
+	else
+		stack->probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
+}
+
 // Makes a set of probes for several consoles and servers and begins to send, if one of them can be reached already. Returns 0, or
 // WSAENOBUFS. `out` gets the place of the results, which fill themselves until the caller frees them with free_probe. `answers`:
-// how many pairs shall come back from each target, 0 for the data only. `bits`: the rate for sending in bits per second, 0 for
-// the usual one. `event`, which may be 0, is set each time a target is through; before that for each complete pair of a console
-// and for the first one of a server, and with k_probe_large_packets when half of the pairs of a server are there. A target that
-// cannot be reached is through at once: its result is final, but has no times and no rates.
+// how many pairs should come back from each target, at most k_most_answers, 0 for the data only; a target that does not answer
+// any longer is finished with fewer. `bits_per_second`: the rate for sending, 0 for the usual one. `event`, which may be 0, is set
+// each time a target is finished; before that for each complete pair of a console and for the first one of a server, and with
+// k_probe_large_packets when half of the pairs of a server are there. A target that cannot be asked at all is finished at once:
+// its result is final, but has no times and no rates.
 // @retail 0x3d915c
 long c_stack::start_probe(dword console_count, const s_console_address **consoles, const s_block8 **ids, const void **keys,
-	dword address_count, const s_ip_address *addresses, const dword *services, dword answers, dword bits, dword flags, HANDLE event, s_probe_results **out)
+	dword address_count, const s_ip_address *addresses, const dword *services, dword answers, dword bits_per_second, dword flags,
+	HANDLE event, s_probe_results **out)
 {
-	s_probe_set *set = probe_set_allocate(console_count + address_count, answers, bits, flags, event);
+	s_probe_set *set = probe_set_allocate(console_count + address_count, answers, bits_per_second, flags, event);
 	if (set == 0)
 		return WSAENOBUFS;
 	long data_only = set->probe_count == 0;
 	s_probe_target *target = set->targets;
 
-	// the keys of the consoles, and what is the same in every probe for them
+	// the keys of the consoles, before the set can be seen by the ticks and the interrupt
 	for (dword i = 0; i < console_count; i++, target++)
-	{
-		target->key_id = *ids[i];
-		target->console = *consoles[i];
-		memcpy(target->secret_address, consoles[i], sizeof(target->secret_address));
-		key_derive(&target->key_id, keys[i], target->key, sizeof(target->key), target->cipher_key, sizeof(target->cipher_key));
-		cipher_run(1, target->cipher_key, sizeof(target->cipher_key), &set->id, target->secret_address, k_probe_secret_size);
-	}
+		prepare_console(this, set, target, consoles, ids, keys, i);
 
 	s_irql irql;
 	irql.raise();
 	set->next = probe_sets;
 	probe_sets = set;
 
-	// how each console is reached
+	// the first state of each target: the consoles, then the servers
 	target = set->targets;
 	dword i;
 	for (i = 0; i < console_count; i++, target++)
-	{
-		if (KEY_KIND(&target->key_id) != k_key_local && KEY_KIND(&target->key_id) != k_key_online)
-			probe_set_state(set, target, k_target_done);
-		else if (memcmp(&mac, &target->console.mac, sizeof(mac)) == 0)
-		{
-			// this console itself: no packet is needed
-			answer_for_ourselves(this, set, target, i);
-			probe_set_state(set, target, k_target_done);
-		}
-		else if (KEY_KIND(&target->key_id) == k_key_online)
-		{
-			// `volatile` only for the code of the comparison (docs/STEERED.md)
-			if (logon_state == k_logon_done && target->console.address != 0 && target->console.online_address != 0 && *(volatile word *)&target->console.online_port != 0)
-			{
-				if (target->console.online_address == server->outside.address)
-				{
-					// behind the same router
-					target->address = target->console.address;
-					target->port = k_channel_port;
-					probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
-				}
-				else
-				{
-					target->address = target->console.online_address;
-					target->port = target->console.online_port;
-					probe_set_state(set, target, k_target_trying);
-				}
-			}
-			else
-				probe_set_state(set, target, k_target_done);
-		}
-		else
-			probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
-	}
+		begin_console(this, set, target, i, data_only);
 
-	// the servers: each through a channel, which may have to be opened first
 	dword target_count = set->target_count;
 	for (; i < target_count; i++, target++)
-	{
-		target->in_channel = 1;
-		s_ip_address to = addresses[i - console_count];
-		if (to.is_made_up())
-		{
-			s_channel *channel = channel_find(to.value);
-			if (channel != 0 && (channel->flags & k_channel_server))
-				to = channel->remote_address;
-		}
-		if (!to.is_host() || to.value == address.value)
-		{
-			probe_set_state(set, target, k_target_done);
-			continue;
-		}
-		dword service = services[i - console_count];
-		s_service_session *session = service_session(service);
-		if (session == 0)
-		{
-			probe_set_state(set, target, k_target_done);
-			continue;
-		}
-		s_channel *channel = channel_find_server(to, service, session);
-		if (channel == 0)
-			channel = channel_new_server(to.value, service);
-		if (channel == 0 || channel->state == k_channel_closed)
-		{
-			probe_set_state(set, target, k_target_done);
-			continue;
-		}
-		channel->probe_count++;
-		target->channel = channel;
-		if (channel->state == k_channel_new)
-			channel_connect(channel);
-		if (channel->state >= k_channel_connecting && channel->state <= k_channel_challenged)
-			probe_set_state(set, target, k_target_connecting);
-		else
-			probe_set_state(set, target, data_only ? k_target_data : k_target_measuring);
-	}
+		begin_server(this, set, target, addresses, services, i - console_count, data_only);
 
 	*out = &set->results;
 	probe_send_next(set);
@@ -176,7 +196,7 @@ long c_stack::start_probe(dword console_count, const s_console_address **console
 	return 0;
 }
 
-// Frees a set of probes that belongs to these results, whether it is through or not. Returns 0, or WSAEINVAL if there is none.
+// Frees a set of probes that belongs to these results, whether it is finished or not. Returns 0, or WSAEINVAL if there is none.
 // @retail 0x3d8567
 long c_stack::free_probe(const s_probe_results *results)
 {
@@ -205,7 +225,7 @@ long c_stack::free_probe(const s_probe_results *results)
 // Makes a set with room for all targets, their results and their data, and its three packets. Nothing is known of the targets
 // yet. Returns 0 if there is no memory.
 // @retail 0x3d8f61
-s_probe_set *c_stack::probe_set_allocate(dword target_count, dword answers, dword bits, dword flags, void *event)
+s_probe_set *c_stack::probe_set_allocate(dword target_count, dword answers, dword bits_per_second, dword flags, void *event)
 {
 	dword wanted;
 	dword probe_count = 0;
@@ -213,15 +233,16 @@ s_probe_set *c_stack::probe_set_allocate(dword target_count, dword answers, dwor
 		wanted = 0;
 	else
 	{
-		wanted = MINIMUM(answers, k_most_answers);
-		probe_count = parameters.invite_tries + wanted + 2;    // a pair goes out with each invitation, too; two are to spare
+		wanted = MIN(answers, k_most_answers);
+		// a pair also goes out with the direct try (k_target_trying) and with each invitation, the first one and invite_tries more
+		probe_count = parameters.invite_tries + wanted + 2;
 	}
 	dword probe_size = probe_count * sizeof(s_probe);
 	dword data_size = parameters.probe_data_size * k_probe_data_unit;
 	dword sort_size = probe_count != 0 ? probe_count * (2 * sizeof(dword) + sizeof(s_probe_group)) : 0;
 	// one block for all: the set, for each target its record, its result, its data and its pairs, and the room to sort
 	dword size = target_count * (sizeof(s_probe_target) + sizeof(s_quality) + data_size + probe_size) + sort_size + sizeof(s_probe_set) - sizeof(s_quality);
-	s_probe_set *set = (s_probe_set *)ExAllocatePoolWithTag(size, 'HTEN');
+	s_probe_set *set = (s_probe_set *)ExAllocatePoolWithTag(size, k_probe_set_tag);
 	if (set == 0)
 		return 0;
 	memset(set, 0, size);
@@ -231,13 +252,13 @@ s_probe_set *c_stack::probe_set_allocate(dword target_count, dword answers, dwor
 	LINK_INITIALIZE(&set->waiting);
 	set->event = reference_event((HANDLE)event);
 	set->flags = flags;
-	set->bits_per_second = bits != 0 ? MINIMUM(MAXIMUM(bits, k_lowest_rate), k_highest_rate) : parameters.probe_kilobits * 1000;
+	set->bits_per_second = bits_per_second != 0 ? MIN(MAX(bits_per_second, k_lowest_rate), k_highest_rate) : parameters.probe_kilobits * 1000;
 	set->next_send_milliseconds = KeTickCount;
 	set->probe_count = probe_count;
 	set->wanted_count = wanted;
-	dword packet_size = sizeof(dword) + sizeof(s_probe_message);
+	dword packet_size = k_index_size + sizeof(s_probe_message);
 	if (flags & k_probe_large_packets)
-		packet_size = sizeof(dword) + sizeof(s_probe_message) + k_large_probe_extra;
+		packet_size = k_index_size + sizeof(s_probe_message) + k_large_probe_extra;
 	if (!probe_allocate_packet(k_invite_packet_size - sizeof(s_ip_header) - sizeof(s_udp_header), &c_stack::probe_packet_sent, set, &set->server_packet)
 		|| !probe_allocate_packet(packet_size, &c_stack::probe_packet_sent, set, &set->packet)
 		|| !probe_allocate_packet(packet_size, &c_stack::probe_packet_sent, set, &set->second_packet))
@@ -246,7 +267,7 @@ s_probe_set *c_stack::probe_set_allocate(dword target_count, dword answers, dwor
 		return 0;
 	}
 
-	// behind the set: the results, the targets, the room to sort, and the data and the pairs of each target
+	// after the set: the results, the targets, the room to sort, and the data and the pairs of each target
 	byte *end = (byte *)&set->results.targets[target_count];
 	set->targets = (s_probe_target *)end;
 	s_probe_target *targets = (s_probe_target *)end;
@@ -295,14 +316,14 @@ void c_stack::probe_set_free(s_probe_set *set)
 }
 
 // Makes a packet that can be sent again and again. `release` is called each time it has left the console: it has to mark it as
-// free (BUSY) and may send the next one. True if that worked, also for a size of 0, which makes none; false if there is no
-// memory.
+// free (BUSY) and may send the next one. True if the packet is in `out`, and also for a size of 0, which makes none and leaves `out` as it is;
+// false if there is no memory.
 // @retail 0x3d71ca
 long c_stack::probe_allocate_packet(dword size, packet_callback release, void *owner, s_packet **out)
 {
 	if (size > 0)
 	{
-		s_owned_packet *packet = (s_owned_packet *)packet_allocate('FTEN', k_packet_udp, size, 0, sizeof(s_owned_packet), release);
+		s_owned_packet *packet = (s_owned_packet *)packet_allocate(k_probe_packet_tag, k_packet_udp, size, 0, sizeof(s_owned_packet), release);
 		if (packet == 0)
 			return 0;
 		packet->busy = 0;
@@ -361,7 +382,7 @@ void c_stack::probe_send_next(s_probe_set *set)
 	dword when = k_never;
 	dword now = time;
 
-	// those whose time is over
+	// those whose time has run out
 	while (!LIST_EMPTY(&set->waiting))
 	{
 		s_probe_target *target = (s_probe_target *)set->waiting.Flink;
@@ -405,7 +426,9 @@ void c_stack::probe_send_next(s_probe_set *set)
 		}
 		if ((set->server_packet != 0 && BUSY(set->server_packet)) || BUSY(set->packet) || BUSY(set->second_packet))
 			break;                // probe_packet_sent comes back here
-		// what it will send counts for the rate; then it waits so long for the answer
+		// What it will send counts for the rate. As in the original the extra bytes of k_probe_large_packets are left out of
+		// that, so that with them more is sent in a second than the title has allowed. `seconds`: how long it then waits for the
+		// answer
 		long pair = is_pair(set, target);
 		dword bits;
 		dword seconds;
@@ -448,7 +471,7 @@ void c_stack::probe_send_next(s_probe_set *set)
 			s_probe_target *before = (s_probe_target *)set->waiting.Blink;
 			while (target->time < before->time)
 				before = (s_probe_target *)before->link.Blink;
-			LINK_INSERT_BEHIND(&before->link, &target->link);
+			LINK_INSERT_AFTER(&before->link, &target->link);
 		}
 		else
 			LINK_INSERT_FIRST(&set->waiting, &target->link);
@@ -460,7 +483,7 @@ void c_stack::probe_send_next(s_probe_set *set)
 	timer_set(&set->timer, when);
 }
 
-// Gives a target a state: one that has something to send goes to the end of the list `ready`, one that is through gets its
+// Gives a target a state: one that has something to send goes to the end of the list `ready`, one that is finished gets its
 // result. The same state once more counts as one more try.
 // @retail 0x3d832c
 void c_stack::probe_set_state(s_probe_set *set, s_probe_target *target, byte state)
@@ -486,6 +509,17 @@ void c_stack::probe_set_state(s_probe_set *set, s_probe_target *target, byte sta
 	}
 }
 
+// Writes into the message of a probe which one it is: its set, its target, its number, and whether a second one follows. The number is
+// `sent`, which counts all probes to this target, a pair as one; `tries` begins again with each state.
+template <class message_type> __forceinline void name_probe(message_type *message, const s_probe_set *set, s_probe_target *target, long pair)
+{
+	message->set_id = set->id;
+	message->target = (word)(target - set->targets);
+	message->probe = (byte)target->sent;
+	target->sent++;
+	message->flags = pair ? 0 : k_probe_single;
+}
+
 // Sends a probe directly to a console, or a pair of them if the times are wanted (is_pair). It is signed with the key of the
 // target; its encrypted part was made in start_probe.
 // @retail 0x3d7863
@@ -497,6 +531,7 @@ void c_stack::probe_send(s_probe_set *set, s_probe_target *target)
 	packet->flags = (packet->flags & ~(k_packet_has_ethernet | k_packet_ppp | k_packet_layout)) | k_packet_udp;
 	long pair = is_pair(set, target);
 	packet->size = k_probe_packet_size;
+	// the headers: through the internet to the address of the target, or on the local network to its hardware address
 	ip_begin_header(packet, 0, k_protocol_udp);
 	if (KEY_KIND(&target->key_id) == k_key_online)
 	{
@@ -517,21 +552,20 @@ void c_stack::probe_send(s_probe_set *set, s_probe_target *target)
 		open->udp.source = k_channel_port;
 		open->udp.destination = k_channel_port;
 	}
+	// the message: which set, which target, which probe, then the encrypted address and the digest over all of it
 	open->udp.index = 0;
 	s_probe_message *message = (s_probe_message *)(open + 1);
 	message->unused_4 = 0;
 	message->header.size = sizeof(*message);
 	message->header.type = k_message_probe;
-	message->set_id = set->id;
-	message->target = (word)(target - set->targets);
-	message->probe = (byte)target->sent;
-	target->sent++;
-	message->flags = pair ? 0 : k_probe_single;
+	name_probe(message, set, target, pair);
 	message->key_id = target->key_id;
 	memcpy(&message->address, target->secret_address, sizeof(target->secret_address));
 	message->zero = target->secret_zero;
 	set->results.targets[message->target].sent = (word)target->sent;
-	hmac_digest(target->key, sizeof(target->key), message, k_probe_signed_size, message + 1, message->header.size - sizeof(*message), message->digest, sizeof(message->digest));
+	hmac_digest(target->key, sizeof(target->key), message, k_probe_signed_size, message + 1, message->header.size - sizeof(*message),
+		message->digest, sizeof(message->digest));
+	// the second one of a pair is a copy with another flag, and so with another digest
 	if (pair)
 	{
 		second->flags = (second->flags & ~(k_packet_has_ethernet | k_packet_ppp | k_packet_layout)) | k_packet_udp;
@@ -544,7 +578,8 @@ void c_stack::probe_send(s_probe_set *set, s_probe_target *target)
 		memcpy(second->data, open, k_probe_packet_size);
 		s_probe_message *second_message = (s_probe_message *)(second->data + sizeof(s_open_packet));
 		second_message->flags = k_probe_second;
-		hmac_digest(target->key, sizeof(target->key), second_message, k_probe_signed_size, second_message + 1, second_message->header.size - sizeof(*message), second_message->digest, sizeof(message->digest));
+		hmac_digest(target->key, sizeof(target->key), second_message, k_probe_signed_size, second_message + 1,
+			second_message->header.size - sizeof(*message), second_message->digest, sizeof(message->digest));
 		read_time(&target->probes[message->probe].sent_time);
 	}
 	BUSY(packet) = 1;
@@ -563,8 +598,10 @@ void c_stack::probe_send_invitation(s_probe_set *set, s_probe_target *target)
 {
 	s_packet *packet = set->server_packet;
 	s_open_packet *open = (s_open_packet *)packet->data;
-	packet->flags = (packet->flags & ~(k_packet_has_ethernet | k_packet_ppp | k_packet_layout)) | k_packet_message | PACKET_SET_PADDING(k_invite_padding) | PACKET_SET_SECRET_SIZE(k_invite_secret_size);
+	packet->flags = (packet->flags & ~(k_packet_has_ethernet | k_packet_ppp | k_packet_layout)) | k_packet_message
+		| PACKET_SET_PADDING(k_invite_padding) | PACKET_SET_SECRET_SIZE(k_invite_secret_size);
 	ip_begin_header(packet, server->address, 0);
+	// to the server: the invitation inside of a message that it passes on
 	s_server_message *envelope = (s_server_message *)(open + 1);
 	envelope->header.type = k_message_pass_on;
 	envelope->header.size = sizeof(s_server_message) + sizeof(s_invite_message);
@@ -585,8 +622,8 @@ void c_stack::probe_send_invitation(s_probe_set *set, s_probe_target *target)
 	probe_send(set, target);
 }
 
-// Sends a probe, or a pair of them, through the channel to a server. With k_probe_large_packets every second one, of pairs and
-// single probes alike, is larger by k_large_probe_extra zeros.
+// Sends a probe, or a pair of them, through the channel to a server. With k_probe_large_packets every second call for a target
+// sends larger packets, one or both, each with k_large_probe_extra zeros more.
 // @retail 0x3d7bd6
 void c_stack::probe_send_in_channel(s_probe_set *set, s_probe_target *target)
 {
@@ -594,25 +631,25 @@ void c_stack::probe_send_in_channel(s_probe_set *set, s_probe_target *target)
 	s_packet *second = set->second_packet;
 	s_channel *channel = target->channel;
 	dword extra = (set->flags & k_probe_large_packets) && (target->sent & 1) ? k_large_probe_extra : 0;
-	packet->flags = (packet->flags & ~(k_packet_has_ethernet | k_packet_ppp | k_packet_layout)) | PACKET_SET_SECRET_SIZE(extra + sizeof(s_channel_message)) | k_packet_message;
+	packet->flags = (packet->flags & ~(k_packet_has_ethernet | k_packet_ppp | k_packet_layout))
+		| PACKET_SET_SECRET_SIZE(extra + sizeof(s_channel_message)) | k_packet_message;
 	packet->size = (word)(extra + k_channel_probe_size);
 	byte *ip = packet->data;
 	long pair = is_pair(set, target);
 	ip_begin_header(packet, channel->address, 0);
+	// the message; the channel encrypts and signs it
 	s_channel_message *message = (s_channel_message *)(ip + sizeof(s_open_packet));
 	message->header.size = (word)(extra + sizeof(s_channel_message));
 	message->header.type = k_message_channel_probe;
-	message->set_id = set->id;
-	message->target = (word)(target - set->targets);
-	message->probe = (byte)target->sent;
-	target->sent++;
-	message->flags = pair ? 0 : k_probe_single;
+	name_probe(message, set, target, pair);
 	if (extra != 0)
 		memset(message + 1, 0, extra);
 	set->results.targets[message->target].sent = (word)target->sent;
+	// the second one of a pair
 	if (pair)
 	{
-		second->flags = (second->flags & ~(k_packet_has_ethernet | k_packet_ppp | k_packet_layout)) | PACKET_SET_SECRET_SIZE(extra + sizeof(s_channel_message)) | k_packet_message;
+		second->flags = (second->flags & ~(k_packet_has_ethernet | k_packet_ppp | k_packet_layout))
+			| PACKET_SET_SECRET_SIZE(extra + sizeof(s_channel_message)) | k_packet_message;
 		second->size = (word)(extra + k_channel_probe_size);
 		memcpy(second->ethernet_header(), packet->ethernet_header(), sizeof(s_ethernet_header));
 		memcpy(second->data, packet->data, extra + k_channel_probe_size);
@@ -642,7 +679,7 @@ void c_stack::probe_target_done(s_probe_set *set, s_probe_target *target)
 	probe_set_event(set);
 }
 
-// Is called when a channel was opened or closed: the targets that use it begin, or are through.
+// Starts the targets that use a channel once it is open, or ends them if it was closed.
 // @retail 0x3d8e9f
 void c_stack::probe_channel_changed(s_channel *channel)
 {
@@ -675,14 +712,14 @@ void c_stack::probe_channel_changed(s_channel *channel)
 	}
 }
 
-// Is called when the timer of a set is due: sends what is next.
+// Sends what is next in a set when its timer is due.
 // @retail 0x3d8f3e
 void c_stack::probe_timer_due(s_timer *timer)
 {
 	probe_send_next(AROUND(s_probe_set, timer, timer));
 }
 
-// Is called when a packet of a set has left the console and can be used again: sends what is next.
+// Marks a packet of a set as free, now that it has left the console, and sends what is next.
 // @retail 0x3d8f4e
 void c_stack::probe_packet_sent(s_packet *packet)
 {

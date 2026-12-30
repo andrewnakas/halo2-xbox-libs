@@ -25,7 +25,7 @@ enum                              // of the rates, in bits per second
 	k_group_width = 5000,         // rates that lie closer together make a group
 };
 
-// finds the set of probes with this id and stores it in `set`; false if there is none
+// Finds the set of probes with this id and stores it in `set`. False if there is none.
 __forceinline bool find_set(const c_stack *stack, const s_block8 *id, s_probe_set *&set)
 {
 	for (set = stack->probe_sets; set != 0; set = set->next)
@@ -34,22 +34,24 @@ __forceinline bool find_set(const c_stack *stack, const s_block8 *id, s_probe_se
 	return set != 0;
 }
 
-// Notes the answer to the second probe of a pair: its time there and back is taken without the time that the other side has
-// waited and without the two gaps. True if the first answer is there, too, so that the pair counts. If the two have changed
-// places on the way, the pair never counts: a first answer that comes later is ignored.
+// Notes the answer to the second probe of a pair, unless it is there already. True if it is a new one and the first answer is there, too, so
+// that the pair counts. The time there and back is measured from the start of the pair, so the gap between the two probes is taken off it,
+// as is the time that the other side has waited and, if the first answer is there, the gap between the two answers. If the answers
+// have changed places on the way, the pair never counts, because a first answer that comes later is ignored; but the time and the
+// gap of the second one stay, and are used for the result if any pair of this target is complete.
 __forceinline bool note_second_answer(c_stack *stack, s_probe *probe, const int64 &now, const dword &delay, const dword &gap)
 {
 	if (probe->second_time != 0)
 		return false;
 	probe->second_time = now;
 	probe->times[1] = stack->microseconds_between(&now, &probe->sent_time);
-	probe->times[1] -= MINIMUM(probe->times[1], delay);
+	probe->times[1] -= MIN(probe->times[1], delay);
 	probe->up_gap = gap;
-	probe->times[1] -= MINIMUM(probe->times[1], probe->up_gap);
+	probe->times[1] -= MIN(probe->times[1], probe->up_gap);
 	if (probe->first_time == 0)
 		return false;
 	probe->down_gap = stack->microseconds_between(&now, &probe->first_time);
-	probe->times[1] -= MINIMUM(probe->times[1], probe->down_gap);
+	probe->times[1] -= MIN(probe->times[1], probe->down_gap);
 	return true;
 }
 
@@ -60,11 +62,11 @@ __forceinline void note_first_answer(c_stack *stack, s_probe *probe, const int64
 		return;
 	probe->first_time = now;
 	probe->times[0] = stack->microseconds_between(&now, &probe->sent_time);
-	probe->times[0] -= MINIMUM(probe->times[0], delay);
+	probe->times[0] -= MIN(probe->times[0], delay);
 }
 
 // Goes on after a complete pair: with the next pair, until enough of them have come or been sent; then it asks for the data, or
-// the target is through if there is none. `flags`: k_probe_... of the answer.
+// the target is finished if there is none. `flags`: k_probe_... of the answer.
 __forceinline void go_on_after_pair(c_stack *stack, s_probe_set *set, s_probe_target *target, const byte &flags)
 {
 	if (target->received < set->wanted_count && target->sent < set->probe_count)
@@ -75,8 +77,8 @@ __forceinline void go_on_after_pair(c_stack *stack, s_probe_set *set, s_probe_ta
 }
 
 // Takes the answer of a console to a probe and checks it; a bad one is ignored. An answer has either the data that the console
-// wants to tell, with which its target is through, or the times of one probe. With the second one of these a pair is complete;
-// then the target wants another pair, or the data, or is through, and the set may send its next probe.
+// wants to tell, with which its target is finished, or the times of one probe. The answer to the second probe completes a pair if
+// the first one is there; then the target wants another pair, or the data, or is finished, and the set may send its next probe.
 // @retail 0x3d87e6
 void c_stack::probe_receive_answer(s_packet *packet, s_ip_address address, word port, void *data, dword size)
 {
@@ -85,6 +87,7 @@ void c_stack::probe_receive_answer(s_packet *packet, s_ip_address address, word 
 	s_reply_message *message = (s_reply_message *)data;
 	if (message->header.size < k_reply_head_size)
 		return;
+	// does the answer belong to a question that is still open?
 	s_probe_set *set;
 	if (!find_set(this, &message->set_id, set))
 		return;
@@ -98,6 +101,7 @@ void c_stack::probe_receive_answer(s_packet *packet, s_ip_address address, word 
 		return;
 	if (message->padding > (with_data ? (long)sizeof(s_block8) - 1 : 0))
 		return;
+	// the data is filled up to whole blocks for the cipher; an answer with times has none
 	dword secret_size = message->header.size - k_reply_head_size;
 	dword data_size = secret_size - message->padding;
 	if (!with_data)
@@ -107,6 +111,7 @@ void c_stack::probe_receive_answer(s_packet *packet, s_ip_address address, word 
 	}
 	else if (message->padding > secret_size || secret_size % sizeof(s_block8) || data_size > (dword)parameters.probe_data_size * k_probe_data_unit)
 		return;
+	// is it signed with the key of that console? Then the data can be decrypted
 	if (!hmac_is_right(target->key, sizeof(target->key), message, k_reply_signed_size, message->data, secret_size, message->digest, sizeof(message->digest)))
 		return;
 	if (secret_size > 0)
@@ -131,7 +136,8 @@ void c_stack::probe_receive_answer(s_packet *packet, s_ip_address address, word 
 	}
 	else
 	{
-		dword count = MINIMUM(set->probe_count, target->sent);
+		// the times of one probe
+		dword count = MIN(set->probe_count, target->sent);
 		if (message->probe >= count)
 			return;
 		s_probe *probe = &target->probes[message->probe];
@@ -154,7 +160,8 @@ void c_stack::probe_receive_answer(s_packet *packet, s_ip_address address, word 
 }
 
 // Takes the answer of a server through its channel, as probe_receive_answer that of a console. With k_probe_large_packets it also
-// works out a first result when half of the answers are there. The channel has checked and decrypted the message already.
+// works out a first result when half as many pairs are complete as are wanted (rounded down). The channel has checked and decrypted the
+// message already.
 // @retail 0x3d8bc0
 void c_stack::probe_receive_channel_answer(s_packet *packet, s_channel *channel, void *data, dword size)
 {
@@ -163,6 +170,7 @@ void c_stack::probe_receive_channel_answer(s_packet *packet, s_channel *channel,
 	s_channel_reply *message = (s_channel_reply *)data;
 	if (message->header.size != size || size < k_channel_reply_head_size)
 		return;
+	// does the answer belong to a question that is still open?
 	s_probe_set *set;
 	if (!find_set(this, &message->set_id, set))
 		return;
@@ -184,6 +192,7 @@ void c_stack::probe_receive_channel_answer(s_packet *packet, s_channel *channel,
 	}
 	else if (data_size > (dword)parameters.probe_data_size * k_probe_data_unit)
 		return;
+	// with data it ends the target, otherwise it is one of a pair of answers
 	s_quality *result = &set->results.targets[message->target];
 	if (with_data)
 	{
@@ -205,7 +214,7 @@ void c_stack::probe_receive_channel_answer(s_packet *packet, s_channel *channel,
 	}
 	else
 	{
-		dword count = MINIMUM(probe_count, target->sent);
+		dword count = MIN(probe_count, target->sent);
 		if (message->probe >= count)
 			return;
 		s_probe *probe = &target->probes[message->probe];
@@ -247,7 +256,8 @@ void c_stack::probe_receive_invitation(s_packet *packet, s_ip_address address, w
 	s_probe_target *target = &set->targets[message->target];
 	if (target->state != k_target_inviting || target->in_channel != 0 || memcmp(&target->key_id, &message->key_id, sizeof(target->key_id)) != 0)
 		return;
-	if (!hmac_is_right(target->key, sizeof(target->key), message, k_invite_signed_size, message + 1, message->size - sizeof(*message), message->digest, sizeof(message->digest)))
+	if (!hmac_is_right(target->key, sizeof(target->key), message, k_invite_signed_size, message + 1, message->size - sizeof(*message),
+		message->digest, sizeof(message->digest)))
 		return;
 	target->address = address.value;
 	target->port = port;
@@ -285,9 +295,9 @@ void c_stack::probe_fill_quality(s_probe_set *set, s_probe_target *target)
 			if (count > 1)
 				sort(set->sort_room, count);
 			dword time = (median(set->sort_room, count) + 500) / 1000;    // rounds to milliseconds
-			result->middle_time = (word)MINIMUM(time, k_time_unknown);
+			result->middle_time = (word)MIN(time, k_time_unknown);
 			time = (set->sort_room[0] + 500) / 1000;
-			result->best_time = (word)MINIMUM(time, k_time_unknown);
+			result->best_time = (word)MIN(time, k_time_unknown);
 		}
 		result->up_rate = probe_rate(set, target, 0);
 		result->down_rate = probe_rate(set, target, 1);
@@ -298,11 +308,13 @@ void c_stack::probe_fill_quality(s_probe_set *set, s_probe_target *target)
 
 // Gives the rate to a target, or with `down` the rate back, in bits per second. Each pair of packets gives a value: the size of
 // the second one over the time between the arrivals of the two. Of one or two values the median counts. More of them are put into
-// groups of values that lie close together, and the group counts whose mean is nearest to all the others. There must be a pair
-// with such a time: retail does not check that.
+// groups of values that lie close together, and the group counts whose mean is nearest to all the others. As in the original it
+// is not checked whether any pair has such a time: if the other side reports a gap of 0 for all of them, the rate is made of a
+// number that is left in `sort_room` and the one in front of it.
 // @retail 0x3d72ec
 dword c_stack::probe_rate(s_probe_set *set, s_probe_target *target, long down)
 {
+	// a rate for each pair
 	dword bits;    // of the second packet of a pair
 	s_probe *probes = target->probes;
 	dword probe_count = set->probe_count;
@@ -320,7 +332,7 @@ dword c_stack::probe_rate(s_probe_set *set, s_probe_target *target, long down)
 			if (!down && (set->flags & k_probe_large_packets) && target->in_channel != 0 && (i & 1))
 				sent_bits += k_large_probe_extra * 8;
 			dword rate = MulDiv(sent_bits, k_second_microseconds, gap);
-			*out++ = MINIMUM(rate, k_highest_result);
+			*out++ = MIN(rate, k_highest_result);
 		}
 	}
 
@@ -373,12 +385,12 @@ dword c_stack::probe_rate(s_probe_set *set, s_probe_target *target, long down)
 		if (best > groups[i].distance)
 			best = groups[i].distance;
 	}
-	dword *to = set->sort_room;
+	dword *means_end = set->sort_room;
 	group = groups;
 	for (dword i = 0; i < group_count; i++, group++)
 		if (group->distance == best)
-			*to++ = group->value;
-	return median(set->sort_room, to - set->sort_room);
+			*means_end++ = group->value;
+	return median(set->sort_room, means_end - set->sort_room);
 }
 
 // Gives the median of sorted numbers: the one in the middle, for an even count the mean of the two in the middle. There must be

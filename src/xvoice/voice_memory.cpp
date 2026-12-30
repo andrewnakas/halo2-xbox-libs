@@ -3,10 +3,10 @@
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 
-#define k_voice_heap_attributes 0x218a0000 // for XMemAlloc and XMemFree; the tag stands in the lower half
-#define k_no_tag 0x2000                    // instead of 0
+#define k_voice_heap_attributes 0x218a0000 // for XMemAlloc and XMemFree; the tag is in the lower half
 
-// Allocates `size` bytes and clears them. `tag` says who has the memory; voice_engine_free wants the same. Null if there is none.
+// Allocates `size` bytes and clears them. `tag` says who has the memory; voice_engine_free wants the same. Returns null if there
+// is none.
 // @retail 0x33463f
 void *__stdcall voice_engine_allocate(unsigned int size, DWORD tag)
 {
@@ -16,7 +16,7 @@ void *__stdcall voice_engine_allocate(unsigned int size, DWORD tag)
 	return p;
 }
 
-// Frees memory; null is allowed.
+// Frees memory of voice_engine_allocate; null is allowed. k_no_tag would stand for a tag of 0, but every caller gives its tag.
 // @retail 0x334677
 void __stdcall voice_engine_free(void *p, DWORD tag)
 {
@@ -27,5 +27,10 @@ void __stdcall voice_engine_free(void *p, DWORD tag)
 // Does nothing.
 // @retail 0x3361a4
 void c_microphone_input::clean_up()
+{
+}
+
+// Does nothing either.
+c_local_talker::~c_local_talker()
 {
 }

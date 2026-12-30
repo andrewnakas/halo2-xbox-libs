@@ -1,4 +1,5 @@
-// The length of a vector. A file of its own: its callers do not see this function.
+// The length of a vector. It is in a file of its own so that its callers do not see the body: the compiler would use what it learns
+// from it and make other code for them than the original has.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 

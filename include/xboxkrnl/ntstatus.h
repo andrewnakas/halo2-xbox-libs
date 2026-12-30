@@ -4,6 +4,10 @@
 // SPDX-FileCopyrightText: 2021 RadWolfie
 // SPDX-FileCopyrightText: 2022 Ryan Wendland
 
+/**
+ * @file ntstatus.h
+ * @brief The status codes (NTSTATUS) that functions of the kernel return. The tests for them, such as NT_SUCCESS, are in xboxkrnl.h.
+ */
 
 #ifndef _NTSTATUS_
 #define _NTSTATUS_

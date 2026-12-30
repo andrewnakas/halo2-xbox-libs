@@ -1,8 +1,11 @@
 ; Pieces of the radix-4 Fourier transforms of Intel's signal processing library (fft_radix4.asm, fft_radix4_split.asm).
 ;
-; Inside a transform the numbers stand in groups of 4: four real parts in one xmm register, four imaginary parts in another. The twiddle
-; table (edx) has 96 bytes for each group: the factors of the third, the second and the fourth quarter of the block, real parts first.
-; Forward and inverse transform differ where a value is multiplied by j: `add_j` and `sub_j` are addps and subps, or the reverse.
+; A radix-4 step puts four quarters of a block together: from each it takes an element and makes the four sums and differences of them. Inside a
+; transform the numbers are in groups of 4: four real parts in one xmm register, four imaginary parts in another. The twiddle
+; factors are complex numbers of magnitude 1, which turn the elements before they are put together. Their table (edx) has 96 bytes for
+; each group: the factors of the third, the second and the fourth quarter of the block, real parts first. Forward and inverse transform
+; differ where a value is multiplied by j, the imaginary unit, which turns it by a quarter of a circle: `add_j` and `sub_j` are addps and subps, or
+; the reverse.
 
 	extern _g_eighth_turns:oword	; cos and -sin of k/8 turns, k = 0..3
 	extern _g_turn_forward:oword	; sign bit in the third number
@@ -20,14 +23,14 @@ sub_j	textequ <addps>
 turn	textequ <_g_turn_inverse>
 	endm
 
-; a = a + b, b = b - a
+; Makes a sum and a difference: a becomes a + b, and b becomes b - a, both from the values before. t is lost.
 sum_difference macro a, b, t
 	movaps t, a
 	addps a, b
 	subps b, t
 	endm
 
-; the same, with both results stored
+; Does the same and stores both results.
 store_sum_difference macro a, b, t, to_sum, to_difference
 	movaps t, a
 	addps a, b
@@ -36,7 +39,7 @@ store_sum_difference macro a, b, t, to_sum, to_difference
 	movaps [to_difference], b
 	endm
 
-; one part of `a + j*b` and `a - j*b`. first and second: add_j and sub_j, or the reverse
+; Computes and stores one part, real or imaginary, of `a + j*b` and of `a - j*b`. `first` and `second` are add_j and sub_j, or the reverse.
 store_turned macro a, b, t, first, second, to_first, to_second
 	movaps t, a
 	first a, b
@@ -45,8 +48,8 @@ store_turned macro a, b, t, first, second, to_first, to_second
 	movaps [to_second], t
 	endm
 
-; two pairs of elements: x holds elements 0 and 1, y elements 2 and 3 of a radix-4 step; x becomes the difference, with the sign of the
-; multiplication by j, y the sum
+; Does half a radix-4 step on two pairs of elements: x holds elements 0 and 1, y elements 2 and 3. x becomes the difference, with the sign of
+; the multiplication by j, and y the sum.
 half_step macro x, y, t
 	movaps t, x
 	subps x, y
@@ -54,28 +57,30 @@ half_step macro x, y, t
 	addps y, t
 	endm
 
-; brings together what the second half of the step adds
+; Sorts the two complex numbers in each register for the second half of the step, which adds and subtracts them: t gets the first of the sum
+; and of the difference, `sum` the second ones, that of the difference with its two parts exchanged. This and the sign from half_step are the
+; multiplication by j.
 half_step_cross macro sum, difference, t
 	movaps t, sum
 	shufps sum, difference, 0beh
 	movlhps t, difference
 	endm
 
-; four complex numbers in a, b: real parts to a, imaginary parts to im
+; Sorts the four complex numbers in a and b: the real parts go to a, the imaginary parts to im.
 split_parts macro a, b, im
 	movaps im, a
 	shufps a, b, 88h
 	shufps im, b, 0ddh
 	endm
 
-; the same: real parts to re, imaginary parts to a
+; Does the same with other registers: the real parts go to re, the imaginary parts to a.
 split_parts_2 macro a, b, re
 	movaps re, a
 	shufps re, b, 88h
 	shufps a, b, 0ddh
 	endm
 
-; the group at from_re, from_im times the twiddle factors at edx + factor; the real parts are in `re` already
+; Multiplies the group at from_re, from_im by the twiddle factors at edx + factor. Its real parts have to be in `re` already.
 multiply_group macro re, im, from_re, from_im, factor
 	movaps im, [edx + factor]
 	mulps re, im
@@ -88,13 +93,13 @@ multiply_group macro re, im, from_re, from_im, factor
 	add_j im, xmm7
 	endm
 
-; the same from memory
+; Loads the real parts and does the same.
 load_multiply_group macro re, im, from_re, from_im, factor
 	movaps re, [from_re]
 	multiply_group re, im, from_re, from_im, factor
 	endm
 
-; the group in re, im times the factors at p: real parts to product, imaginary parts to im
+; Multiplies the group in re, im by the factors at p: the real parts go to product, the imaginary parts to im.
 multiply_values macro product, re, im, p
 	movaps product, [p]
 	mulps product, re
@@ -106,14 +111,17 @@ multiply_values macro product, re, im, p
 	add_j im, re
 	endm
 
+; Has factors fetched into the cache, 32, 64 and 96 bytes ahead. edx points at the next group already, so the last line belongs to the one after
+; it.
 read_factors_ahead macro
 	prefetcht0 byte ptr [edx + 32]
 	prefetcht0 byte ptr [edx + 64]
 	prefetcht0 byte ptr [edx + 96]
 	endm
 
-; A radix-4 step on four groups. Multiplied already: the second in xmm2 (real parts) and xmm3, the third in xmm0 and xmm1, the fourth in xmm4
-; and xmm5. re and im: where the parts of the first stand; distance: bytes from group to group
+; Does a radix-4 step on four groups. The last three are multiplied by their twiddle factors already: the second is in xmm2 (real parts) and xmm3
+; (imaginary parts), the third in xmm0 and xmm1, the fourth in xmm4 and xmm5. re and im: where the parts of the first are; distance: bytes from
+; group to group
 radix4_step macro re, im, distance
 	sum_difference xmm4, xmm0, xmm6
 	sum_difference xmm5, xmm1, xmm7
@@ -128,7 +136,7 @@ radix4_step macro re, im, distance
 	store_turned xmm4, xmm0, xmm5, sub_j, add_j, im + distance, im + 3*distance
 	endm
 
-; The same at the end of the first step, with the second group in xmm6 and xmm3, the third in xmm0 and xmm1, the fourth in xmm2 and xmm5
+; Does the same at the end of the first step, with the second group in xmm6 and xmm3, the third in xmm0 and xmm1, the fourth in xmm2 and xmm5
 radix4_step_values macro re, im, distance
 	sum_difference xmm2, xmm0, xmm7
 	sum_difference xmm5, xmm1, xmm7
@@ -144,7 +152,7 @@ radix4_step_values macro re, im, distance
 	store_turned xmm2, xmm0, xmm7, sub_j, add_j, im + distance, im + 3*distance
 	endm
 
-; One radix-4 pass over ebx blocks at esi; the parts of a group stand one behind the other, 32 bytes. ebp: twiddle table. distance: bytes
+; Does one radix-4 pass over ebx blocks at esi; the parts of a group are one after the other, 32 bytes. ebp: twiddle table. distance: bytes
 ; between the quarters of a block, steps: groups in a quarter, factors: offset of the pass in the table, ahead: read_factors_ahead for
 ; the longest
 radix4_blocks macro distance, steps, factors, ahead
@@ -168,7 +176,7 @@ group:
 	jg block
 	endm
 
-; The next pass, on the vector `work`. eax: number of blocks of the pass before; with fewer than 4 the transform is finished
+; Does the next pass, on the vector `work`. eax: number of blocks of the pass before; with fewer than 4 the transform is finished
 radix4_pass macro distance, steps, factors, ahead
 	cmp eax, 4
 	jl finish
@@ -179,8 +187,24 @@ radix4_pass macro distance, steps, factors, ahead
 	radix4_blocks distance, steps, factors, ahead
 	endm
 
-; First step of 8 elements: radix 4 on the even ones (sums in xmm1, differences in xmm0) and the odd ones (xmm4, xmm3), then radix 2 with the
-; eighth turns at `factors`. first_re .. second_im: where the two groups go; the others are instructions of the loop that stand inside
+; The passes after the first step; radix4_blocks says what the numbers are. Each has four times as many groups in a quarter as the
+; one before, and 96 bytes of factors for each group. The factors of all passes stand one after the other, but the first step on 16 elements
+; uses the first 96 bytes. When the transform is done radix4_pass jumps to the label `finish`, which is after the passes.
+passes_after_8 macro
+	radix4_pass 64, 2, 0
+	radix4_pass 256, 8, 192
+	radix4_pass 1024, 32, 960
+	endm
+
+passes_after_16 macro
+	radix4_pass 128, 4, 96
+	radix4_pass 512, 16, 480
+	radix4_pass 2048, 64, 2016, read_factors_ahead
+	endm
+
+; Does the first step on 8 elements: radix 4 on the even ones (sums in xmm1, differences in xmm0) and the odd ones (xmm4, xmm3), then radix 2
+; with the eighth turns at `factors`. first_re .. second_im: where the two groups go. The last three are instructions of the loop that stand
+; in between: before the factors are read, between multiplications and sums, and after the real parts are stored
 first_8	macro factors, first_re, second_re, first_im, second_im, before, between, after_re
 	half_step_cross xmm4, xmm3, xmm5
 	half_step_cross xmm1, xmm0, xmm2
@@ -209,4 +233,34 @@ first_8	macro factors, first_re, second_re, first_im, second_im, before, between
 	movaps [first_im], xmm4
 	subps xmm0, xmm3
 	movaps [second_im], xmm0
+	endm
+
+; Copies ebx floats from esi, at a multiple of 16, to edi, at any address; ebx is a multiple of 4 and not 0.
+copy_back macro
+	local aligned, unaligned, copied
+	test edi, 7
+	jne unaligned
+	align 16
+aligned:
+	movaps xmm0, [esi]
+	movlps qword ptr [edi], xmm0
+	movhps qword ptr [edi + 8], xmm0
+	add esi, 16
+	add edi, 16
+	sub ebx, 4
+	jg aligned
+	jmp copied
+	align 16
+unaligned:
+	movlps xmm0, qword ptr [esi + 4]
+	movlps qword ptr [edi + 4], xmm0
+	mov ecx, [esi]
+	mov [edi], ecx
+	mov ecx, [esi + 12]
+	mov [edi + 12], ecx
+	add esi, 16
+	add edi, 16
+	sub ebx, 4
+	jg unaligned
+copied:
 	endm

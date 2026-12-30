@@ -1,6 +1,7 @@
 ; Intel's signal processing library: the largest element of a vector and its index. Output of Intel's C compiler: stack aligned through ebx,
 ; arguments of calls stored to the bottom of the frame or, for functions that take them off, pushed (see fft_real.asm); `fcomi` and `fcmovnbe`, which VC
-; never makes. ippsMinIndx_32f has its public name from retail's symbols, though it looks for the largest, not the smallest element.
+; never makes. ippsMinIndx_32f is the name in the table of functions, though it looks for the largest, not the smallest element; C code calls it
+; vector_find_largest (ipps_lib.h).
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -15,24 +16,17 @@
 	extern _largest_float_of_blocks:near
 	extern _find_dword:near	; int (const float *vector, float value): the first element of this value
 	extern _find_largest_float_x87:near
-
-; n bytes of filler in front of a label at a multiple of 16, as Intel's compiler writes them. They are data because MASM has no
-; spelling for these forms of `lea esi, [esi]` and `lea edi, [edi]` (an index byte without an index, or a displacement of 0)
-fill	macro n
-	if n eq 3
-	db 8dh, 76h, 0
-	elseif n eq 4
-	db 8dh, 74h, 26h, 0
-	elseif n eq 8
-	db 90h, 8dh, 0b4h, 26h, 0, 0, 0, 0
-	endif
-	endm
+	include ipps_filler.inc
 
 _TEXT	segment para public 'CODE'
 
-; int __stdcall ippsMinIndx_32f(const float *vector, int count, float *result, int *index): 0, -8 (null pointer) or -6 (count below 1).
-; index: of the first one if several are the largest; a null pointer if only the value is wanted.
-; The variant for large vectors wants 34 elements at a multiple of 4
+; Finds the largest element, *result, and the index of the first one that is as large, *index; `index` may be null if only the value is
+; wanted. Returns 0, or -8 for a null pointer (`vector`, `result`) and -6 for a count below 1. As in the original the index of ippsMinIndx_32f
+; can be that of a later element if the largest one is 0 and the vector has both 0 and -0, because the search in blocks looks for the bits of
+; the one that it has found. That search is used if `index` is not null, from 34 elements on, if the vector
+; is at a multiple of 4 bytes.
+;
+; int __stdcall ippsMinIndx_32f(const float *vector, int count, float *result, int *index)
 ; @asm 0x356e24 intel
 	public _ippsMinIndx_32f@16
 _ippsMinIndx_32f@16	proc near
@@ -112,10 +106,15 @@ bad_count:
 _ippsMinIndx_32f@16	endp
 	fill 4
 
-; float find_largest_float(const float *vector, int count, int *index): returns the largest element, index gets its place.
-; Single elements up to a multiple of 16, blocks of 800h elements, whose
-; largest is found with the processor's SSE unit and looked up only if it beats the one before, a last block of a multiple of 8, the tail.
-; esi: index of the largest so far; edi: elements done
+k_block_elements equ 800h	; so many are looked at at once, 8192 bytes
+
+; Returns the largest element; *index gets the place of the first one (of 0 and -0 see above). The caller gives at least 34 elements, at a
+; multiple of 4 bytes, and a place for the index.
+; float find_largest_float(const float *vector, int count, int *index)
+; Single elements up to a multiple of 16 bytes; then blocks of k_block_elements, whose largest is found with the SSE unit and looked up only if
+; it beats the one before; a last block of 8 to k_block_elements elements, a multiple of 8; and the last 0 to 7 alone. find_dword, which looks
+; an element up, needs no length, because the element is in the block.
+; edi: elements done; esi: index of the largest so far, but in the loop over the blocks their address, while the index waits in saved_best
 ; @asm 0x356ec4 intel
 	public _find_largest_float
 _find_largest_float	proc near
@@ -169,7 +168,7 @@ at_16:
 	and edx, 7
 	sub ebp, edx
 	mov tail, edx
-	lea eax, [ebp - 800h]
+	lea eax, [ebp - k_block_elements]
 	test eax, eax
 	jle last_blocks
 	mov edx, vector
@@ -181,7 +180,7 @@ at_16:
 next_block:
 	mov saved_left, ebp
 	mov [esp], esi
-	mov dword ptr [esp + 4], 800h
+	mov dword ptr [esp + 4], k_block_elements
 	call _largest_float_of_blocks
 	fld qword ptr largest
 	fcomip st, st(1)
@@ -198,9 +197,9 @@ larger_in_block:
 	mov saved_best, eax
 	add saved_best, edi
 block_done:
-	add esi, 2000h
-	add edi, 800h
-	add ebp, 0fffff800h
+	add esi, 4*k_block_elements
+	add edi, k_block_elements
+	add ebp, -k_block_elements
 	test ebp, ebp
 	jg next_block
 	mov ebp, saved_left

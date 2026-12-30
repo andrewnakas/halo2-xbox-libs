@@ -1,6 +1,8 @@
 // Online library: what all transfers with the storage server have in common. A file there has a name such as
 // "//title.4d530064/t:4d530064/map.bin" (storage_make_path). For the server the name is packed into a record that also says who asks and
-// what for (storage_write_name; s_storage_name in the header begins it).
+// what for (storage_write_name). It has four parts: s_storage_name, the text of the name, the "wish" (s_write_wish or s_read_wish: how the
+// file is to be stored or read), and a head for the action (s_upload_head or s_read_head: the title and the file).
+// Two functions are about the disk of the console: storage_get_folder and online_storage_remove_oldest.
 // Begin with storage_block_start, which reads or writes one block of memory. Before its request can be sent two answers may be needed:
 // which server has the file (storage_lookup.cpp), and the teams of the user if the file belongs to a team (teams_info.cpp).
 // storage_file_request_run waits for both and completes the request; the downloads of packages use it too. Folders are sent by
@@ -13,7 +15,7 @@ extern "C"
 {
 	wchar *__cdecl wcscat(wchar *, const wchar *);
 	int __cdecl swprintf(wchar *, const wchar *, ...);
-	int __stdcall XRemoveContent(const char *path);
+	int __stdcall XRemoveContent(const char *directory);
 }
 
 // s_storage_name.action has two more values that nothing in the library uses
@@ -23,26 +25,26 @@ extern "C"
 #define k_largest_upload 100000000         // bytes; goes into each name that is made for writing
 
 #pragma pack(push, 1)
-struct s_read_wish { dword zero[2]; word extra; }; // 0xa bytes: the wish for k_action_read; extra: bytes that follow, here 0
+struct s_read_wish { dword zero[2]; word extra; }; // 0xa bytes: the wish for k_action_read; extra: bytes that belong to it, here 0
 CHECK_SIZE(s_read_wish, 0xa);
 
-struct s_read_head                // 0x19 bytes: what stands behind the wish of a file that is read
+struct s_read_head                // 0x19 bytes: the head for k_action_read
 {
 	dword title_id;               // 0x0
 	dword title_version;          // 0x4
-	byte user_flags;              // 0x8: bits 8 to 15 of the user's flags
-	dword field_9;                // 0x9: this and the next are always 0
-	dword field_d;
+	byte user_country;            // 0x8: from the user's flags
+	dword disk_size;              // 0x9: this and the next as in s_upload_head, but always 0
+	dword size;                   // 0xd
 	s_time time;                  // 0x11: of the copy that is here already; 0 = none
 };
 CHECK_SIZE(s_read_head, 0x19);
 #pragma pack(pop)
 
-extern const char *const g_online_storage_folders[6];      // folders by k_facility_..
+extern const char *const g_online_storage_folders[6];      // the folder of each kind of storage, by k_facility_..; there is none with the number 0
 
-// Checks that the lengths in the record of a name fit together: it must be exactly *size bytes long, without a head behind it.
-// k_storage_bad_name if not; then *size becomes the length by what the record says, as far as it was read. For an action other than reading
-// and writing ERROR_NOT_SUPPORTED, which counts as a success; *size stays.
+// Checks that the lengths in the record of a name fit together: *size must be exactly that of s_storage_name, the text and the wish with its
+// extra bytes; the head for the action must not be there. Returns k_storage_bad_name if not; then *size becomes the length by what the record
+// says, as far as it was read. For an action other than reading and writing ERROR_NOT_SUPPORTED, which counts as a success; *size stays.
 // @retail 0x3c7292
 HRESULT __stdcall online_storage_check_name(const byte *name, dword *size)
 {
@@ -87,15 +89,15 @@ bad:
 	return result;
 }
 
-// The same for a record in an s_file_name.
+// Checks the record in an s_file_name with online_storage_check_name, which can change the size that is there, too.
 // @retail 0x3c72f2
 HRESULT __stdcall online_storage_check_file_name(s_file_name *name)
 {
 	return online_storage_check_name(name->body, &name->size);
 }
 
-// Copies the part of a path behind the last slash. *size is the room in bytes and becomes the length with the zero; if that is not
-// less than the room nothing is copied, and the result is 0 all the same. k_storage_bad_text if there is no slash.
+// Copies the part of a path after the last slash. *size is the room in bytes and becomes the length with the zero; if that is not
+// less than the room nothing is copied, and the result is 0 anyway. Returns k_storage_bad_text if there is no slash.
 // @retail 0x3c7306
 HRESULT __stdcall online_storage_last_part(const char *path, char *out, dword *size)
 {
@@ -117,7 +119,7 @@ HRESULT __stdcall online_storage_last_part(const char *path, char *out, dword *s
 	return k_storage_bad_text;
 }
 
-// The size in bytes of an s_file_name with its record; k_storage_bad_name if the record is larger than any that is made here.
+// Gives the size in bytes of an s_file_name with its record. Returns k_storage_bad_name if the record is larger than any that is made here.
 // @retail 0x3c7357
 HRESULT __stdcall online_storage_get_name_size(s_file_name *name, dword *size)
 {
@@ -127,7 +129,7 @@ HRESULT __stdcall online_storage_get_name_size(s_file_name *name, dword *size)
 	return 0;
 }
 
-// k_storage_bad_facility if it is none of the five.
+// Returns 0 if this is one of the five kinds of storage (k_facility_..), else k_storage_bad_facility.
 // @retail 0x3c737a
 HRESULT c_client::storage_check_facility(dword facility)
 {
@@ -136,20 +138,24 @@ HRESULT c_client::storage_check_facility(dword facility)
 	return k_storage_bad_facility;
 }
 
-// Makes the record that tells the server which file is meant, who asks from which console, and what is to be done; behind it stands the
-// head for this action. For k_action_write `first` is the size on the disk, `second` the size of the data, `time` the time that the caller
-// gave and `hash` the signature, or 0; for k_action_read `time` is that of the copy that is here already, or 0. *size is the room in bytes
-// and becomes the size that is needed; k_e_buffer_too_small if that is more. k_online_no_user or k_online_no_such_user without a user.
+// Makes the record that tells the server which file is meant, who asks from which console, and what is to be done; after it is the
+// head for this action. For k_action_write `disk_size` is what the file takes on the disk, `data_size` what will be sent, both in bytes, `time`
+// the time that the caller gave and `hash` the signature, or 0. For k_action_read the sizes are 0, and `time` is that of the copy that is
+// here already, or 0. *size is the room in bytes and becomes the size that is needed. Returns k_e_insufficient_buffer if that is more. Returns
+// k_online_no_user or k_online_no_such_user without a user, and *size stays as it is; this is only looked at if the first part has room.
 // @retail 0x3c7394
-HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword first, dword second, const s_time *time, const byte *hash, byte *out, dword *size)
+HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword disk_size,
+	dword data_size, const s_time *time, const byte *hash, byte *out, dword *size)
 {
 	HRESULT result = 0;
 	s_user *users;
-	byte user_flags;
+	byte user_country;
 	long team = 0;
 	dword length = strlen(name);
 	if (facility == k_facility_team)
 		team = 1;
+
+	// each of the four parts is only written if it fits, but always counted: who asks and what for
 	if (*size >= sizeof(s_storage_name))
 	{
 		s_storage_name *head = (s_storage_name *)out;
@@ -161,16 +167,20 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 		users = logon_get_users();
 		if (users == 0)
 			return k_online_no_user;
-		if (user >= 4)
+		if (user >= k_most_users)
 			return k_online_no_such_user;
 		head->user_id = users[user].id;
-		user_flags = users[user].flag_bytes[1];
+		user_country = (byte)users[user].country;
 		head->length = (word)length;
 	}
+
+	// the text of the name
 	dword total = length + sizeof(s_storage_name);
-	byte *const &text = out + sizeof(s_storage_name);     // a reference only for the compiler
+	s_buffer text = { length, out + sizeof(s_storage_name) };
 	if (total <= *size)
-		memcpy(text, name, length);
+		memcpy(text.data, name, text.size);
+
+	// the wish
 	if (action == k_action_write)
 	{
 		s_write_wish *write = (s_write_wish *)(out + total);
@@ -193,6 +203,8 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 			read->extra = 0;
 		}
 	}
+
+	// the head for the action
 	switch (action)
 	{
 	case k_action_write:
@@ -205,15 +217,15 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 				head->title_version = title_version;
 				head->field_9 = field_9;
 				head->packing = packing;
-				head->disk_size = first;
-				head->size = second;
-				head->user_flags = users[user].flag_bytes[1];
+				head->disk_size = disk_size;
+				head->size = data_size;
+				head->user_country = (byte)users[user].country;
 				head->field_8a = 0;
 				if (hash != 0)
 					memcpy(head->hash, hash, sizeof(head->hash));
 				else
 					memset(head->hash, 0, sizeof(head->hash));
-				memset(head->unknown_22, 0, sizeof(head->unknown_22));
+				memset(head->field_22, 0, sizeof(head->field_22));
 			}
 		}
 		break;
@@ -226,9 +238,9 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 			{
 				head->title_id = storage_title_id;
 				head->title_version = title_version;
-				head->user_flags = user_flags;
-				head->field_9 = first;
-				head->field_d = second;
+				head->user_country = user_country;
+				head->disk_size = disk_size;     // these two are always 0 here
+				head->size = data_size;
 				if (time != 0)
 					head->time = *time;
 				else
@@ -249,22 +261,23 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 		break;
 	}
 	if (total > *size)
-		result = k_e_buffer_too_small;
+		result = k_e_insufficient_buffer;
 	*size = total;
 	return result;
 }
 
-// The folder on the disk for a stored file: that of its kind of storage, then the last part of the name and a backslash. *size is the
-// room in bytes and becomes the length without the zero. k_e_buffer_too_small if that is more than the room, k_storage_bad_facility or
-// k_storage_bad_text. As in the original a length equal to the room counts as fitting: the name is then left out and the zero stands one byte
-// behind the room.
+// Writes the path of the folder on the disk for a stored file: that of its kind of storage, then the last part of the name and a backslash.
+// *size is the room in bytes and becomes the length without the zero. Returns k_e_insufficient_buffer if that is more than the room,
+// k_storage_bad_facility, or k_storage_bad_text if the name has no slash; *size says nothing then. As in the original a length equal to the room
+// counts as fitting: the name is then left out and the zero is one byte after the room; the only caller has room for 512 bytes, which no name
+// can fill.
 // @retail 0x3c75b1
 HRESULT c_client::storage_get_folder(dword facility, const char *name, char *out, dword *size)
 {
 	HRESULT result = storage_check_facility(facility);
 	if (FAILED(result))
 		return result;
-	if (facility > 0 && facility <= k_facility_user)
+	if (facility > 0 && facility <= k_facility_user)       // as in the original: always true after storage_check_facility
 	{
 		const char *folder = g_online_storage_folders[facility];
 		dword length = strlen(folder);
@@ -289,7 +302,7 @@ HRESULT c_client::storage_get_folder(dword facility, const char *name, char *out
 		if (SUCCEEDED(result))
 		{
 			if (length > *size)
-				result = k_e_buffer_too_small;
+				result = k_e_insufficient_buffer;
 			else
 				*(word *)(out + length - 1) = '\\';
 			*size = length;
@@ -301,9 +314,10 @@ HRESULT c_client::storage_get_folder(dword facility, const char *name, char *out
 	return k_storage_bad_facility;
 }
 
-// Removes the oldest folder of k_facility_limited, by the time it was made, if there are more than `limit`. Only one with each call: 1 = there
-// are still too many, 0 = no more than `limit`. If a folder cannot be removed the result is 1, too: the error is overwritten, as in
-// the original.
+// Removes the oldest folder of k_facility_limited, by the time it was made, if there are more than `limit`. Only one with each call: returns 1
+// if there are still too many, else 0, also if there is nothing to look through. As in the original the error is overwritten if the folder
+// cannot be removed: the result is 1, too, so storage_limit_run tries again and again, until the download that waits for it ends with
+// k_e_timeout.
 // @retail 0x3c7640
 HRESULT __stdcall online_storage_remove_oldest(dword limit, long)
 {
@@ -343,8 +357,8 @@ HRESULT __stdcall online_storage_remove_oldest(dword limit, long)
 	return result;
 }
 
-// The address of the server that a look-up has found, as the network can use it for the storage service. The error of the look-up or of the
-// network if there is none.
+// Gets the server address from the lookup task and asks the network to convert it for the storage service.
+// Returns the lookup error if the lookup fails. Otherwise it returns the result of the network conversion.
 // @retail 0x3c7761
 HRESULT c_client::storage_get_server(void *task, s_service_address *out)
 {
@@ -360,14 +374,17 @@ HRESULT c_client::storage_get_server(void *task, s_service_address *out)
 	return result;
 }
 
-// Runs before the request: waits for the address of the server and for the teams of the user; k_online_done when both are there. The request
-// was written without the teams (storage_block_start), so they are put behind the name, and head and body are written once more for
-// the new length. Any failure ends the request; k_e_buffer_too_small if head, name and teams are more than its buffer, which is noticed
-// only after they have been written there, as in the original.
+// Runs before the request of a block or a package: waits for the address of the server and, if they had to be asked for, for the teams of the
+// user. Returns 0 while it waits, k_online_done when both are there. In the second case the request was written without the teams
+// (storage_block_start, storage_download): they are put after the name, and head and body are written once more for the new length. A failure
+// ends the request, but as in the original not one of network_address_for_server: its errors are above 0, and the request goes on without the
+// address. Returns k_e_insufficient_buffer if head, name and teams are more than its buffer. As in the original the length of name and teams is
+// tested only after they were copied into the buffer.
 // @retail 0x3c77a3
 HRESULT c_client::storage_file_request_run(s_file_request *task)
 {
 	HRESULT result = 0;
+	// the address of the server
 	if (task->name_task != 0)
 	{
 		result = task_continue(task->name_task);
@@ -382,6 +399,7 @@ HRESULT c_client::storage_file_request_run(s_file_request *task)
 			task->name_task = 0;
 		}
 	}
+	// the teams: they go after the name, and head and body into the buffer once more
 	if (task->teams_task != 0)
 	{
 		result = task_continue(task->teams_task);
@@ -397,14 +415,15 @@ HRESULT c_client::storage_file_request_run(s_file_request *task)
 			task_close(task->teams_task);
 			task->teams_task = 0;
 			qword length = request->size + task->size + added;
-			result = web_request_print_post(request->address.service, task->url, request->address.address, (char *)request->buffer, &(request->data.size = request->buffer_size), 0, 0, length, request->flags);
+			result = web_request_print_post(request->address.service, task->url, request->address.address, (char *)request->buffer,
+				&(request->data.size = request->buffer_size), 0, 0, length, request->flags);
 			if (FAILED(result))
 				goto done;
 			memcpy(request->buffer + request->data.size, task->body, task->size + added);
 			request->data.size += task->size + added;
 			if (request->data.size > request->buffer_size)
 			{
-				result = k_e_buffer_too_small;
+				result = k_e_insufficient_buffer;
 				goto done;
 			}
 		}
@@ -415,7 +434,7 @@ done:
 	return result;
 }
 
-// Callback when the request for a block is closed: ends the two tasks, if they are still there.
+// Ends the two tasks, if they are still there (callback when the request for a block is closed).
 // @retail 0x3c791a
 void c_client::storage_block_close(s_file_task *task)
 {
@@ -423,9 +442,11 @@ void c_client::storage_block_close(s_file_task *task)
 	close_task(this, &task->file_request.teams_task);
 }
 
-// Puts the teams of the user at `out` if the file belongs to a team; else *size becomes 0. *size is the room in bytes and becomes the size of
-// the teams. If they are not known a task is made that asks for them, and the result is k_online_teams_unknown: the caller has to wait for
-// *task. With any other failure *task is 0.
+// Writes the user's teams at `out` for a team file. For other files it sets *size to 0.
+// *size gives the room in bytes and receives the number of bytes needed; it stays as it is if teams_pack_info has no memory. If the teams are
+// unknown, that count allows k_teams_of_one_size bytes for the user. The function starts a task to get the teams and returns
+// k_online_teams_unknown.
+// The caller must wait for *task before packing the teams again. On any other failure *task is 0.
 // @retail 0x3c7955
 HRESULT c_client::storage_add_teams(long facility, dword user, char *out, dword *size, void *event, void **task)
 {
@@ -447,7 +468,7 @@ HRESULT c_client::storage_add_teams(long facility, dword user, char *out, dword 
 			goto failed;
 		else if (*size > space)
 		{
-			result = k_e_buffer_too_small;
+			result = k_e_insufficient_buffer;
 failed:
 			if (*task != 0)
 			{
@@ -464,7 +485,8 @@ failed:
 }
 
 // Makes the name of a file on the server for a team, the title or a user; other kinds give k_storage_bad_facility. *size is the room in
-// characters and becomes the length with the zero; k_e_buffer_too_small if that is more. `out` may be 0 to learn the length; the result is the same.
+// characters and becomes the length with the zero. Returns k_e_insufficient_buffer if that is more. `out` may be 0 to learn the length; the result
+// is the same.
 // @retail 0x3c79f2
 HRESULT c_client::storage_make_path(long facility, qword user_id, qword team_id, const wchar *name, wchar *out, dword *size)
 {
@@ -473,6 +495,7 @@ HRESULT c_client::storage_make_path(long facility, qword user_id, qword team_id,
 		return k_online_not_started;
 	const wchar *format;
 	dword length;
+	// the front part, which depends on the kind
 	switch (facility)
 	{
 	case k_facility_team:
@@ -503,6 +526,7 @@ HRESULT c_client::storage_make_path(long facility, qword user_id, qword team_id,
 		result = k_storage_bad_facility;
 		goto done;
 	}
+	// and the name
 	length += wcslen(name) + 1;
 	if (length <= *size)
 	{
@@ -510,7 +534,7 @@ HRESULT c_client::storage_make_path(long facility, qword user_id, qword team_id,
 			wcscat(out, name);
 	}
 	else
-		result = k_e_buffer_too_small;
+		result = k_e_insufficient_buffer;
 	*size = length;
 done:
 	return result;
@@ -519,24 +543,29 @@ done:
 // Starts a request that reads or writes one block of memory. The caller has the memory: `name_body` holds the record of the name
 // (`name_size` bytes) and has room for `space` bytes, `buffer` is for head and body of the request and for the answer. A block to send is
 // `data`; of a block to read the first `reply_size` bytes of the answer go to `name_body`, which is free again by then. `run` waits for the
-// server's address and the teams before anything is sent, `close` is called at the end, `received` (or 0) when the head of the answer
-// is there. `flags` is not used here. If the start fails the two tasks are ended; the caller frees the memory.
+// server's address and the teams before anything is sent, `close` is called at the end, `received` (or 0) when the head of the answer is
+// there. `flags` is not used here. If the start fails the two tasks are ended; the caller frees the memory. As in the original the teams
+// that are known at once may take all of `space`, though they are written after the name. The callers have room for the longest record of a
+// name and k_teams_of_one_size bytes.
 // @retail 0x3c7b28
-HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *task, const wchar *name, char *name_body, dword name_size, dword space, dword reply_size, const char *url, byte *buffer, dword buffer_size, const void *data, dword size, dword flags, dword timeout, void *event, s_file_request *file_request, HRESULT (c_client::*run)(s_file_request *), void (c_client::*close)(s_file_task *), request_step received)
+HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *task, const wchar *name, char *name_body, dword name_size,
+	dword space, dword reply_size, const char *url, byte *buffer, dword buffer_size, const void *data, dword size, dword flags, dword timeout,
+	void *event, s_file_request *file_request, HRESULT (c_client::*run)(s_file_request *), void (c_client::*close)(s_file_task *),
+	request_step received)
 {
 	if (this == 0)
 		return k_online_not_started;
 	HRESULT result;
-	dword length;
 	s_request *request = &task->request;
+	// the request with its answer
 	task_init(request);
-	request->method = -1;
+	request->method = k_no_method;
 	request->event = event;
 	request->buffer = buffer;
 	request->buffer_size = buffer_size;
 	request->timeout = timeout;
 	request->wait.run = &c_client::web_request_block_ready;
-	request->wait.state = 0;
+	request->wait.state = k_part_comes;
 	request->result = 0;
 	request->sent = 0;
 	request->done = 0;
@@ -549,6 +578,7 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 		request->reply_used = 0;
 		request->reply_size = reply_size;
 	}
+	// the task that finds the server and adds the teams before anything is sent
 	task_init(file_request);
 	file_request->event = event;
 	file_request->run = run;
@@ -559,10 +589,12 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 	file_request->space = space;
 	file_request->cleanup = 0;
 	file_request->request = request;
+	// the parts of the body, and what is called at each stage. This task_init clears the `run` that was set above, but not the `state`: both
+	// are set once more here
 	task_init(&request->wait);
 	request->wait.event = event;
 	request->wait.run = &c_client::web_request_block_ready;
-	request->wait.state = 0;
+	request->wait.state = k_part_comes;
 	s_upload_calls *stream = &request->stream;
 	stream->more = &c_client::web_request_has_more;
 	stream->received = received != 0 ? received : &c_client::web_request_no_callback;
@@ -571,20 +603,19 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 	stream->notify = &c_client::web_request_copy_block;
 	stream->before = (s_task *)file_request;
 	stream->after = 0;
-	result = storage_lookup_start(name, 0, 1, event, &file_request->name_task);
+	// starts all three: the look-up, the teams, the request
+	result = storage_lookup_start(name, k_lookup_with_cache, k_from_own_heap, event, &file_request->name_task);
 	if (FAILED(result))
 		goto failed;
 	result = storage_add_teams(facility, user, name_body + name_size, &space, event, &file_request->teams_task);
 	if (SUCCEEDED(result))
-		length = *(volatile dword *)&name_size + space;     // volatile only for the compiler
-	else if (result == k_online_teams_unknown)
-		length = name_size;
-	else
+		name_size += space;      // what is sent: the name with the teams after it
+	else if (result != k_online_teams_unknown)
 		goto failed;
 	request->transfer.data = (void *)data;
 	request->transfer.size = size;
 	request->size = size;
-	result = web_request_start(url, 0, 0, name_body, length, request);
+	result = web_request_start(url, 0, 0, name_body, name_size, request);
 	if (FAILED(result))
 	{
 failed:

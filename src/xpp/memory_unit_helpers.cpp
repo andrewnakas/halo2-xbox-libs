@@ -1,10 +1,11 @@
-// Memory units: small helpers for memory_unit_disk.cpp. Most important is memory_unit_run_command, the way of all commands to the unit. A
-// file of its own: the callers must not see these bodies, or the compiler would use what it learns from them.
+// Memory units: the helpers of memory_unit_disk.cpp. Begin with memory_unit_run_command, with which that file starts each command;
+// only the recovery sends one again without it. The functions are in a file of their own because the compiler must not see their
+// bodies when it compiles the callers: it would use what it learns from them and make other code.
 // @flags /O1 /Oi /Ob1
 #include "xl.h"
 #include "xpp_lib.h"
 
-// The bytes of a dword in reverse order; SCSI sends the high byte first.
+// Returns the bytes of a dword in reverse order. SCSI sends the high byte first.
 // @retail 0x40b656
 dword __stdcall memory_unit_swap_dword(dword value)
 {
@@ -16,8 +17,8 @@ dword __stdcall memory_unit_swap_dword(dword value)
 	return swapped;
 }
 
-// Goes on with the next write that needs the shared block, by calling its transfer.done as if a step of it had gone well. Does nothing if
-// none waits.
+// Starts the next write that waits for the shared block, by calling its transfer.done as if a step of it had just succeeded.
+// Does nothing if none waits.
 // @retail 0x40b710
 void __stdcall memory_unit_start_next_partial_write()
 {
@@ -29,7 +30,8 @@ void __stdcall memory_unit_start_next_partial_write()
 	}
 }
 
-// Writes a mark into each sector of a transfer that could not be read, so that a later read knows it (memory_unit_read_done).
+// Writes k_corrupt_mark into the buffer at the beginning of each sector of a read that has failed: which of them could not be read
+// is not known. When such a sector is read later, memory_unit_read_done finds the mark.
 // @retail 0x40b72c
 void __fastcall memory_unit_mark_corrupt(s_transfer *transfer)
 {
@@ -37,14 +39,14 @@ void __fastcall memory_unit_mark_corrupt(s_transfer *transfer)
 		memcpy(transfer->buffer + i, k_corrupt_mark, sizeof(k_corrupt_mark));
 }
 
-// True if exactly one bit is set, but not for 1: a unit with blocks of a single byte is not supported.
+// Returns 1 if a number is a power of two greater than 1, else 0. So blocks of a single byte are not supported.
 // @retail 0x40b753
 long __stdcall memory_unit_is_power_of_two_above_one(dword value)
 {
 	return value > 1 && !(value & (value - 1));
 }
 
-// The number of the lowest set bit, 32 if there is none.
+// Returns the number of the lowest bit that is set, or 32 if there is none.
 // @retail 0x40b76d
 byte __stdcall memory_unit_lowest_bit(dword value)
 {
@@ -55,7 +57,7 @@ byte __stdcall memory_unit_lowest_bit(dword value)
 	return count;
 }
 
-// Sends the command in unit->transfer. If the unit is gone, the command ends at once with STATUS_DEVICE_NOT_CONNECTED.
+// Sends the command in unit->transfer. If the memory unit is gone, the command ends at once with STATUS_DEVICE_NOT_CONNECTED.
 // @retail 0x40d70e
 void __fastcall memory_unit_run_command(s_unit *unit)
 {

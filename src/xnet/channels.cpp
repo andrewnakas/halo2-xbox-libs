@@ -1,19 +1,22 @@
 // Channels: the table of them, how they are made, found, connected, watched and closed. xnet.h says what a channel is. Begin with
 // address_for_console, which makes one, then channel_connect, channel_opened and channel_close; channels_scan watches them.
+// security_start and security_stop begin and end this level of the stack: the output, the search for an address, the routes, the keys and the
+// channels.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
-// tells the other side that the channel ends, once
+// Tells the other side that the channel ends, unless that was tried already or the other side has told us (k_channel_closing), or the
+// channel was never open.
 __forceinline void tell_close(c_stack *stack, s_channel *channel, dword reason)
 {
-	if (channel->state >= k_channel_open && !(channel->flags & k_channel_closing))
+	if (channel->state >= k_channel_open && !channel->is_closing)
 	{
 		channel->flags |= k_channel_closing;
 		stack->channel_send_close(channel, reason);
 	}
 }
 
-// true if the channel to a server is good for this service: it was made for it, or for another one with the same ticket
+// Returns true if the channel to a server is good for this service: it was made for it, or for another one with the same ticket.
 __forceinline bool serves(c_stack *stack, const s_channel *channel, dword service_id, const s_service_session *session)
 {
 	if (channel->service_id == service_id)
@@ -46,9 +49,10 @@ __forceinline void free_memory(void *memory)
 		ExFreePool(memory);
 }
 
-// Starts the output, the search for an address and the list of routes; makes room for keys and channels, and the key for packets
-// to everybody. Returns 0 or a status. If there is no memory, the bare error code comes back, which start() takes for a good
-// status: so it is in retail.
+// Starts the output, prepares the search for an address and the list of routes; makes room for keys, channels and a challenge, and
+// the key for packets to everybody. Returns 0 or a status. As in the original, if there is no memory for the keys, the channels or the
+// challenge, the bare error code WSAENOBUFS comes back, a number above 0 that start() takes for a good status: the network then starts
+// without what is missing, and its first tick divides by scan_delay, which is still 0 (channels_scan).
 // @retail 0x3d0d3c
 long c_stack::security_start(s_start *start)
 {
@@ -60,10 +64,10 @@ long c_stack::security_start(s_start *start)
 	if (FAILED(result))
 		return result;
 	LINK_INITIALIZE(&routes);
-	security_keys = (s_security_key *)allocate_zero(parameters.max_security_keys * sizeof(s_security_key), 'oTEN');
+	security_keys = (s_security_key *)allocate_zero(parameters.max_security_keys * sizeof(s_security_key), k_security_keys_tag);
 	if (security_keys == 0)
 		return WSAENOBUFS;
-	channels = (s_channel *)allocate_zero(parameters.max_channels * sizeof(s_channel), 'pTEN');
+	channels = (s_channel *)allocate_zero(parameters.max_channels * sizeof(s_channel), k_channels_tag);
 	if (channels == 0)
 		return WSAENOBUFS;
 	challenge = (s_challenge *)LocalAlloc(LMEM_ZEROINIT, sizeof(s_challenge));
@@ -73,7 +77,7 @@ long c_stack::security_start(s_start *start)
 	// the key for packets to everybody: the same in all consoles with this program
 	struct { byte number; byte lan_key[k_key_size]; } seed;
 	byte digest[2 * k_digest_size];
-	memcpy(seed.lan_key, CERTIFICATE->lan_key, sizeof(seed.lan_key));
+	memcpy(seed.lan_key, EXECUTABLE->certificate->lan_key, sizeof(seed.lan_key));
 	seed.number = 0;
 	XcHMAC_2d6f96(&XboxLANKey, k_key_size, &seed, sizeof(seed), 0, 0, digest);
 	seed.number = 1;
@@ -157,7 +161,7 @@ long c_stack::address_for_console(const s_console_address *console, const s_bloc
 		if (channel != 0)
 		{
 			time = *(s_block8 *)&channel->peer.time;
-			if ((channel->flags & k_channel_online) && memcmp(&channel->console, console, sizeof(*console)) != 0)
+			if (channel->is_online && memcmp(&channel->console, console, sizeof(*console)) != 0)
 				channel_close(channel, k_close_by_stack);
 			if (channel->state == k_channel_closed)
 			{
@@ -218,7 +222,7 @@ done:
 }
 
 // Gives the made-up address for a server whose key the program knows, and makes the channel if there is none; nothing is sent
-// yet. The server's address and port stand in `console` as the online ones. Returns 0, WSAEINVAL if the address or the key is not
+// yet. The server's address and port are in `console` as the online ones. Returns 0, WSAEINVAL if the address or the key is not
 // good or there is no ticket, or WSAENOMORE if the table is full.
 // @retail 0x3d4ea9
 long c_stack::address_for_direct_server(const s_console_address *console, dword service_id, const s_block8 *key_id, dword *out)
@@ -256,8 +260,11 @@ long c_stack::address_for_direct_server(const s_console_address *console, dword 
 	return error;
 }
 
-// Gives the console, and the id of the key, behind a made-up address; for k_address_loopback this console. Both pointers may be
-// 0. Returns 0, or WSAEINVAL if there is no channel to a console with this address or it is closed.
+// Gives the console, and the id of the key, behind a made-up address; for k_address_loopback this console, without an id. Both
+// pointers may be 0; what they lead to is cleared first. Returns 0, or WSAEINVAL if there is no channel with this address, if it
+// is closed, or if it leads to a server of the online service. As in the original a channel to a server whose key the program
+// knows (k_channel_direct) is not sorted out, though its record has no console and no key at these places: `console` gets other
+// numbers, and for `id` the number of the service is taken for the address of a key.
 // @retail 0x3d2010
 long c_stack::console_for_address(dword address, s_console_address *console, s_block8 *id)
 {
@@ -275,7 +282,7 @@ long c_stack::console_for_address(dword address, s_console_address *console, s_b
 	s_irql irql;
 	irql.raise();
 	s_channel *channel = channel_find(address);
-	if (channel != 0 && channel->state != k_channel_closed && !(channel->flags & k_channel_server))
+	if (channel != 0 && channel->state != k_channel_closed && !channel->is_server)
 	{
 		if (console != 0)
 			*console = channel->console;
@@ -289,18 +296,20 @@ long c_stack::console_for_address(dword address, s_console_address *console, s_b
 	return result;
 }
 
-// True for a made-up address without a channel, or with a closed one.
+// Returns true for a made-up address without a channel, or with a closed one.
 // @retail 0x3d1664
 long c_stack::is_dead_address(dword address)
 {
-	if (address == 0 || (byte)address != 0)    // worded for the compiler: s_ip_address::is_made_up gives other code here
-		return 0;
-	s_irql irql;
-	irql.raise();
-	s_channel *channel = channel_find(address);
-	long result = channel != 0 && channel->state != k_channel_closed ? 0 : 1;
-	irql.lower();
-	return result;
+	if (s_ip_address(address).is_made_up())
+	{
+		s_irql irql;
+		irql.raise();
+		s_channel *channel = channel_find(address);
+		long result = channel != 0 && channel->state != k_channel_closed ? 0 : 1;
+		irql.lower();
+		return result;
+	}
+	return 0;
 }
 
 // Closes the channel behind a made-up address and returns 0. One to a server is freed, too, even if it was closed already.
@@ -353,7 +362,7 @@ long c_stack::connect_channel(dword address)
 	{
 		if (channel->state == k_channel_closed)
 		{
-			if (!(channel->flags & k_channel_server))
+			if (!channel->is_server)
 			{
 invalid:
 				result = WSAEINVAL;
@@ -384,7 +393,7 @@ long c_stack::get_channel_state(dword address)
 			result = k_connect_state_new;
 			goto done;
 		}
-		if (channel->state >= k_channel_connecting && channel->state <= k_channel_challenged)
+		if (is_connecting(channel))
 		{
 			result = k_connect_state_connecting;
 			goto done;
@@ -444,7 +453,7 @@ long c_stack::get_machine_id(const s_console_address *console, s_block8 *out)
 {
 	if (s_ip_address(console->address).is_host() && s_ip_address(console->online_address).is_host() && console->online_port != 0)
 	{
-		*out = *(const s_block8 *)&console->online_id[8];
+		*out = *(const s_block8 *)&console->online_id[k_machine_id_offset];
 		return 0;
 	}
 	out->low = 0;
@@ -452,8 +461,9 @@ long c_stack::get_machine_id(const s_console_address *console, s_block8 *out)
 	return WSAEINVAL;
 }
 
-// Takes a free channel and gives it a new address. If there is none, it takes a closed one to another console: the one whose last
-// packet came the longest time ago. Returns 0 if there is none of these either.
+// Takes a free channel and gives it a new address. If there is none, it takes a closed one to another console: the one with the
+// oldest receive_time, which is when its last packet came or, if none came, when its times were last started. Returns 0 if there
+// is none of these either.
 // @retail 0x3d40d3
 s_channel *c_stack::channel_allocate()
 {
@@ -490,7 +500,7 @@ s_channel *c_stack::channel_allocate()
 }
 
 // Makes a channel to another console, on the local network or through the online service; the id of the key says which. Returns 0
-// if the table is full, as the next two.
+// if there is no place for it in the table (channel_allocate).
 // @retail 0x3d4191
 s_channel *c_stack::channel_new_console(const s_console_address *console, s_security_key *key)
 {
@@ -514,7 +524,7 @@ s_channel *c_stack::channel_new_console(const s_console_address *console, s_secu
 	return channel;
 }
 
-// Makes a channel to a server of the online service.
+// Makes a channel to a server of the online service. Returns 0 if there is no place for it in the table.
 // @retail 0x3d41fe
 s_channel *c_stack::channel_new_server(dword address, dword service_id)
 {
@@ -531,7 +541,7 @@ s_channel *c_stack::channel_new_server(dword address, dword service_id)
 	return channel;
 }
 
-// Makes a channel to a server whose key the program knows.
+// Makes a channel to a server whose key the program knows. Returns 0 if there is no place for it in the table.
 // @retail 0x3d423e
 s_channel *c_stack::channel_new_direct(const s_server_address *server, dword service_id, const s_security_key *key)
 {
@@ -566,7 +576,7 @@ void c_stack::channel_free(s_channel *channel, dword reason)
 s_channel *c_stack::channel_find(dword address)
 {
 	s_channel *result = 0;
-	if (channels != 0 && address != 0 && (byte)address == 0)
+	if (channels != 0 && s_ip_address(address).is_made_up())
 	{
 		dword index = address >> 24;    // the last number is the place in the table
 		if (index < parameters.max_channels)
@@ -579,14 +589,15 @@ s_channel *c_stack::channel_find(dword address)
 	return result;
 }
 
-// Finds the channel to a console with a certain key. Returns 0 if there is none.
+// Finds the channel to a console with a certain key, also one that is closed. Returns 0 if there is none. As in the original a channel to a
+// server whose key the program knows is not sorted out, see console_for_address.
 // @retail 0x3d137b
 s_channel *c_stack::channel_find_console(const s_console_address *console, const void *key_id)
 {
 	s_channel *channel = channels;
 	for (dword count = parameters.max_channels; count > 0; count--)
 	{
-		if (channel->state != k_channel_free && !(channel->flags & k_channel_server) && memcmp(&channel->console.mac, &console->mac, sizeof(s_mac)) == 0
+		if (channel->state != k_channel_free && !channel->is_server && memcmp(&channel->console.mac, &console->mac, sizeof(s_mac)) == 0
 			&& memcmp(&channel->key->id, key_id, sizeof(s_block8)) == 0)
 			return channel;
 		channel++;
@@ -609,7 +620,7 @@ s_channel *c_stack::channel_find_direct(const s_server_address *server, dword se
 	return find_server(this, k_channel_direct, server->address, service_id, session);
 }
 
-// Starts the times of a channel anew: last packet in and out, and after which time it counts as lost.
+// Starts the times of a channel over: last packet in and out, and after which time it counts as lost.
 // @retail 0x3d14fb
 void c_stack::channel_reset_times(s_channel *channel)
 {
@@ -633,7 +644,7 @@ void c_stack::channel_connect(s_channel *channel)
 		random_bytes(&channel->nonce, sizeof(channel->nonce));
 		start_channel_timer(this, channel);
 	}
-	if (channel->flags & k_channel_server)
+	if (channel->is_server)
 		channel_ask_server(channel);
 	else if (channel->flags & k_channel_direct)
 		channel_ask_direct(channel);
@@ -641,8 +652,9 @@ void c_stack::channel_connect(s_channel *channel)
 		channel_ask_console(channel, 0);
 }
 
-// Repeats the message that fits the state when no answer came in time, or closes the channel after the last try. A renewal counts
-// its tries anew each time (channel_renew), so it goes on until the channel is lost for another reason.
+// Repeats the message that fits the state when no answer came in time, or closes the channel after the last try. A renewal never
+// comes to its last try, because channel_renew sets the number of tries anew each time: it is repeated until the answer comes or
+// the channel closes for another reason.
 // @retail 0x3d3a8c
 void c_stack::channel_timed_out(s_timer *timer)
 {
@@ -668,7 +680,7 @@ void c_stack::channel_timed_out(s_timer *timer)
 void c_stack::channel_opened(s_channel *channel, long tell)
 {
 	channel->state = k_channel_open;
-	if (channel->flags & k_channel_server)
+	if (channel->is_server)
 	{
 		check_users_changed();
 		if (channel->probe_count > 0)
@@ -719,17 +731,17 @@ void c_stack::channel_close(s_channel *channel, dword reason)
 	channel->received_number = 0;
 	channel->received_bits = 0;
 	memset(&channel->nonce, 0, sizeof(channel->nonce));
-	memset(&channel->remote_nonce, 0, sizeof(channel->remote_nonce));
+	memset(&channel->answer_nonce, 0, sizeof(channel->answer_nonce));
 	timer_set(&channel->timer, k_never);
 	channel->waiting.release_all(this);
 	if (renewing)
 		check_users_changed();
-	if (channel->flags & k_channel_online)
+	if (channel->is_online)
 	{
 		channel->remote_address.value = 0;
 		channel->remote_port = 0;
 	}
-	if (channel->flags & k_channel_server)
+	if (channel->is_server)
 	{
 		channel->server.count = 0;
 		if (channel->probe_count > 0)
@@ -743,8 +755,8 @@ void c_stack::channel_close(s_channel *channel, dword reason)
 }
 
 // Tells the other sides that their channels end. With `online_only` this is done only for the channels of the online service (to
-// consoles and to servers), and these are closed and forgotten; else for all, which stay as they are, because the whole stack
-// stops.
+// consoles and to servers), and these are then closed and freed. Else it is done for all, and none is freed, because the whole
+// stack stops. k_channel_closing is set in each open one, so that it is told only once, even if there was no memory for the message.
 // @retail 0x3d2ba1
 void c_stack::channels_close(long online_only)
 {
@@ -792,7 +804,7 @@ void c_stack::channels_scan()
 				dword limit = now - channel->keep_alive_delay;
 				if (channel->keep_alive_time <= limit)
 				{
-					if (channel->flags & k_channel_server)
+					if (channel->is_server)
 					{
 						if (channel->send_time <= limit || (channel == server && (notices_number != 0 || any_change != 0)))
 							channel_send_presence(channel);

@@ -5,10 +5,10 @@
 
 extern dword g_heap_bytes, g_heap_used;
 
-enum { smallest_block = 0x50 };   // bytes; a smaller rest is not worth a block of its own
-enum { block_alignment = 8 };     // the size of a block is a multiple of so many bytes
+enum { k_worthless_rest = 0x50 };   // bytes; only a larger rest is worth a block of its own
+enum { k_block_alignment = 8 };     // `allocate` rounds a size, with the header, up to a multiple of this many bytes
 
-// Start-up code sets these two references, because an object with a constructor stands in front of them: see s_debug_setup.
+// Start-up code sets these two references, because an object with a constructor is in front of them: see s_debug_setup.
 // @symbol _$E3 0x3808a8
 // @symbol _$E5 0x3808b3
 static s_debug_setup debug_setup;
@@ -42,6 +42,7 @@ c_shared_heap::~c_shared_heap()
 	c_irql_lock lock;
 	g_shared_heap = 0;
 	s_heap_region *region;
+	// takes one after the other out of the list; an empty one gives back its own head
 	while ((region = (s_heap_region *)list_unlink(regions.next)) != (s_heap_region *)&regions)
 	{
 		if (region->memory)
@@ -51,7 +52,7 @@ c_shared_heap::~c_shared_heap()
 	g_heap_used_counter = 0;
 }
 
-// Adds what is left behind the first `used` bytes of a piece of memory. True if the heap has taken it: then the whole piece
+// Adds what is left after the first `used` bytes of a piece of memory. True if the heap has taken it: then the whole piece
 // belongs to the heap, which frees it at the end. False if too little is left to be worth it: then the piece stays with the
 // caller.
 // @retail 0x380523
@@ -59,7 +60,7 @@ long c_shared_heap::add_region(void *memory, dword size, dword used)
 {
 	c_irql_lock lock;
 	dword left = size - used;
-	long result = left > sizeof(s_heap_region) + smallest_block;
+	long result = left > sizeof(s_heap_region) + k_worthless_rest;
 	if (result)
 	{
 		s_heap_region *region = (s_heap_region *)((byte *)memory + used);
@@ -73,14 +74,14 @@ long c_shared_heap::add_region(void *memory, dword size, dword used)
 	return result;
 }
 
-// Allocates `size` bytes from the smallest free block that is large enough. Null if there is none. What is left of the block
-// stays free if it is worth a block of its own.
+// Allocates `size` bytes from the smallest free block that is large enough. Returns null if there is none. What is left of the
+// block stays free if it is worth a block of its own.
 // @retail 0x3805a7
 void *c_shared_heap::allocate(dword size)
 {
 	s_heap_block *found = 0;
 	c_irql_lock lock;
-	size = (size + sizeof(s_heap_block) + block_alignment - 1) / block_alignment * block_alignment;
+	size = (size + sizeof(s_heap_block) + k_block_alignment - 1) / k_block_alignment * k_block_alignment;
 	if (largest && largest->size >= size)
 	{
 		s_heap_block *block;
@@ -91,12 +92,12 @@ void *c_shared_heap::allocate(dword size)
 		}
 		if (found)
 		{
-			if (size + smallest_block < found->size)
+			if (size + k_worthless_rest < found->size)
 			{
 				add_block((byte *)found + size, found->size - size, &found->entry);
 				found->size = size;
 			}
-			found->mark = heap_block;
+			found->mark = k_heap_block;
 			if (found == largest)   // look for the block that is the largest now
 			{
 				largest = 0;
@@ -113,7 +114,7 @@ void *c_shared_heap::allocate(dword size)
 	return found ? found + 1 : 0;
 }
 
-// Joins a free block with the free block behind it. Returns the first one.
+// Joins a free block with the free block after it. Returns the first one.
 // @retail 0x380688
 s_heap_block *c_shared_heap::join(s_heap_block *block, s_heap_block *next)
 {

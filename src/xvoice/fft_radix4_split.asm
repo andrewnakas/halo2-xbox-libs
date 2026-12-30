@@ -1,10 +1,12 @@
 ; Intel's signal processing library: the transforms of fft_radix4.asm for a complex vector in two arrays, real and imaginary parts apart.
+; Begin with split_fft_ordered (.._to) or split_fft_in_place; the four functions are made from them at the end.
 ; Hand-written assembly for the same reasons; the passes are the same macros (include/ipps_fft.inc).
 ;
-; The ordered ones (.._to) read the source through the table of bit-reversed indexes, work in the buffer in groups of 4 real and
-; 4 imaginary parts and take these apart at the end. The others work in the two arrays themselves, or in the buffer if one of them
-; stands at no multiple of 16; a pass then has two moving pointers. Their source is in bit-reversed order. Lengths from 8 to 1024, the result in
-; natural order. The buffer has 8 bytes for an element and stands at a multiple of 16.
+; The ordered ones (.._to) read the source through the table of bit-reversed indexes, work in the buffer in groups of 4 real and 4 imaginary
+; parts and take these apart at the end. The others work in the two arrays themselves, or in the buffer if one of them is at no multiple
+; of 16; a pass then has two moving pointers. Their source is in bit-reversed order.
+; The length is a power of two from 8 to 1024, the result is in natural order, and nothing is divided by the length. The buffer has 8 bytes
+; for an element and is at a multiple of 16.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"
@@ -19,34 +21,26 @@
 
 	extern _g_turn_pairs:oword	; sign bits in the first and the third number
 
-save_registers macro
-	push ebx
-	push esi
-	push edi
-	push ebp
-	endm
-
-restore_registers macro
-	pop ebp
-	pop edi
-	pop esi
-	pop ebx
-	ret
-	endm
+	include ipps_registers.inc
 
 ; ---- in order, through the table ----
 
-; two elements that follow each other, real and imaginary parts woven: at offset from the pointers in ecx and eax
+; Two elements that follow each other, real and imaginary parts woven: at offset from the pointers in ecx and eax.
 load_two macro x, at
 	movlps x, qword ptr [ecx + at]
 	movlps xmm7, qword ptr [eax + at]
 	unpcklps x, xmm7
 	endm
 
+; Transforms a vector whose elements are in natural order.
 ; void name(const float *re, const float *im, float *dest_re, float *dest_im, int count, const float *factors, const int *order,
 ;           float *buffer)
-; The first loop does two radix-4 steps at a time, on elements k and k + 1 of each quarter of the source; their results lie half the vector
-; apart. For a power of 4 all other passes are radix 4, otherwise a pass of radix 2 follows.
+; order and factors as in fft_radix4.asm. The first loop does two radix-4 steps at a time, on elements k and k + 1 of each quarter of the
+; source. It takes only the entries of the table with an even index. The lowest bit of an index is the highest one of its reverse, so these
+; reversed indexes are all those of the first half of a quarter; and because an entry is twice a reversed index, they give each even k of the
+; quarter once. In the same way the results of k + 1 lie half the vector after those of k.
+; For a power of 4, whose one bit is at an even place (`test eax, 0aaaaaaaah` gives 0), all other passes are radix 4, otherwise a pass of
+; radix 2 comes first.
 split_fft_ordered macro name
 	public name
 name	proc near
@@ -58,7 +52,7 @@ count	textequ <[esp + 36]>
 factors	textequ <[esp + 40]>
 order	textequ <[esp + 44]>
 work	textequ <[esp + 48]>
-	save_registers
+	save_all
 	mov ebx, order
 	mov ebp, count
 	mov esi, re
@@ -91,7 +85,7 @@ loop_two:
 	movaps xmm6, xmm2
 	add_j xmm2, xmm5
 	sub_j xmm6, xmm5
-	;; from pairs to groups of 4
+	;; from pairs to groups of 4, and the two transforms apart: that of k goes to edx, that of k + 1 half the vector further on
 	movaps xmm1, xmm0
 	movlhps xmm0, xmm2
 	movhlps xmm2, xmm1
@@ -145,9 +139,7 @@ loop_radix2:
 	add esi, 64
 	dec ebx
 	jg loop_radix2
-	radix4_pass 64, 2, 0
-	radix4_pass 256, 8, 192
-	radix4_pass 1024, 32, 960
+	passes_after_8
 	jmp finish
 
 power_of_4:
@@ -156,9 +148,7 @@ power_of_4:
 	mov esi, work
 	align 16
 	radix4_blocks 32, 1, 0
-	radix4_pass 128, 4, 96
-	radix4_pass 512, 16, 480
-	radix4_pass 2048, 64, 2016, read_factors_ahead
+	passes_after_16
 
 finish:
 	mov ebx, count
@@ -205,36 +195,31 @@ unaligned:
 	sub ebx, 8
 	jg unaligned
 done:
-	restore_registers
+	restore_all
 name	endp
 	endm
 
 ; ---- in place ----
 
-; four elements from offset `at` of both arrays: x gets real and imaginary parts of the first and the third, y of the second and the fourth
-load_four macro x, y, t, at
+; Four elements from offset `at` of both arrays: x gets real and imaginary parts of the first and the third, y of the second and the fourth.
+; early: 1 to make the copy in y two instructions earlier.
+load_four macro x, y, t, at, early
 	movlps x, qword ptr [esi + at]
 	movhps x, qword ptr [edi + at]
+	if early
+	movaps y, x
+	endif
 	movlps t, qword ptr [esi + at + 8]
 	movhps t, qword ptr [edi + at + 8]
+	if early eq 0
 	movaps y, x
+	endif
 	shufps x, t, 88h
 	shufps y, t, 0ddh
 	endm
 
-; the same instructions with the copy earlier
-load_four_2 macro x, y, t, at
-	movlps x, qword ptr [esi + at]
-	movhps x, qword ptr [edi + at]
-	movaps y, x
-	movlps t, qword ptr [esi + at + 8]
-	movhps t, qword ptr [edi + at + 8]
-	shufps x, t, 88h
-	shufps y, t, 0ddh
-	endm
-
-; multiply_values with the subtraction one place earlier
-multiply_values_2 macro product, re, im, p
+; Does the same as multiply_values with the subtraction one place earlier.
+multiply_values_early_sub macro product, re, im, p
 	movaps product, [p]
 	mulps product, re
 	movaps xmm7, [p + 16]
@@ -245,7 +230,7 @@ multiply_values_2 macro product, re, im, p
 	add_j im, re
 	endm
 
-; radix4_pass on two arrays, esi and edi. The real parts of the third quarter are loaded at the end of the loop for the next turn.
+; Does the same as radix4_pass on two arrays, esi and edi. The real parts of the third quarter are loaded at the end of the loop for the next turn.
 split_pass macro distance, steps, factors, ahead
 	local block, group
 	cmp eax, 4
@@ -279,37 +264,11 @@ group:
 	jg block
 	endm
 
-; count floats from esi to edi, which may stand at any address; ebx: count
-copy_back macro
-	local aligned, unaligned, copied
-	test edi, 7
-	jne unaligned
-	align 16
-aligned:
-	movaps xmm0, [esi]
-	movlps qword ptr [edi], xmm0
-	movhps qword ptr [edi + 8], xmm0
-	add esi, 16
-	add edi, 16
-	sub ebx, 4
-	jg aligned
-	jmp copied
-	align 16
-unaligned:
-	movlps xmm0, qword ptr [esi + 4]
-	movlps qword ptr [edi + 4], xmm0
-	mov ecx, [esi]
-	mov [edi], ecx
-	mov ecx, [esi + 12]
-	mov [edi + 12], ecx
-	add esi, 16
-	add edi, 16
-	sub ebx, 4
-	jg unaligned
-copied:
-	endm
-
+; Transforms a vector in bit-reversed order; the result is in the same arrays in natural order.
 ; void name(float *re, float *im, int count, const float *factors, float *buffer)
+; If one of the arrays is at no multiple of 16, both halves of the buffer take their place, and at the end the result is copied back.
+; The first loop does two passes at once: 8 elements (radix 4, then 2), or 16 for a power of 4. There ebp points to where the imaginary
+; parts go; after it, ebp holds the factors.
 split_fft_in_place macro name
 	public name
 name	proc near
@@ -320,7 +279,7 @@ im	textequ <[esp + 32]>
 count	textequ <[esp + 36]>
 factors	textequ <[esp + 40]>
 buffer	textequ <[esp + 44]>
-	save_registers
+	save_all
 	sub esp, 8
 	mov eax, count
 	mov ebp, factors
@@ -349,9 +308,9 @@ in_place:
 	mov ebp, work_im
 	align 16
 loop_8:
-	load_four xmm3, xmm4, xmm5, 16
+	load_four xmm3, xmm4, xmm5, 16, 0
 	half_step xmm3, xmm4, xmm5
-	load_four xmm0, xmm1, xmm2, 0
+	load_four xmm0, xmm1, xmm2, 0, 0
 	half_step xmm0, xmm1, xmm2
 	first_8 edx, ecx, ecx + 16, ebp, ebp + 16, <next_8>, , <add ecx, 32>
 	add ebp, 32
@@ -373,9 +332,9 @@ by_16:
 	mov ebp, work_im
 	align 16
 loop_16:
-	load_four_2 xmm0, xmm1, xmm2, 0
+	load_four xmm0, xmm1, xmm2, 0, 1
 	half_step xmm0, xmm1, xmm2
-	load_four_2 xmm3, xmm4, xmm5, 16
+	load_four xmm3, xmm4, xmm5, 16, 1
 	half_step xmm3, xmm4, xmm5
 	half_step_cross xmm1, xmm0, xmm2
 	half_step_cross xmm4, xmm3, xmm5
@@ -387,9 +346,9 @@ loop_16:
 	shufps xmm0, xmm2, 0ddh
 	movaps [ebp], xmm0
 	split_parts xmm4, xmm5, xmm3
-	load_four_2 xmm2, xmm1, xmm7, 32
+	load_four xmm2, xmm1, xmm7, 32, 1
 	half_step xmm2, xmm1, xmm0
-	load_four_2 xmm6, xmm5, xmm7, 48
+	load_four xmm6, xmm5, xmm7, 48, 1
 	half_step xmm6, xmm5, xmm7
 	half_step_cross xmm1, xmm2, xmm0
 	half_step_cross xmm5, xmm6, xmm7
@@ -398,8 +357,8 @@ loop_16:
 	split_parts_2 xmm1, xmm0, xmm2
 	split_parts_2 xmm5, xmm7, xmm6
 	multiply_values xmm0, xmm2, xmm1, edx
-	multiply_values_2 xmm2, xmm6, xmm5, edx + 64
-	multiply_values_2 xmm6, xmm4, xmm3, edx + 32
+	multiply_values_early_sub xmm2, xmm6, xmm5, edx + 64
+	multiply_values_early_sub xmm6, xmm4, xmm3, edx + 32
 	radix4_step_values ecx, ebp, 16
 	add esi, 64
 	add edi, 64
@@ -427,7 +386,7 @@ finish:
 	copy_back
 done:
 	add esp, 8
-	restore_registers
+	restore_all
 name	endp
 	endm
 
@@ -439,23 +398,23 @@ next_8	macro
 _TEXT	segment para public 'CODE'
 
 	forward
-; forward, from two arrays to two others
+; Transforms a vector forward, from two arrays to two others.
 ; @asm 0x3629e0
 	split_fft_ordered _fft_split_radix4_forward_to
 
 	align 16
-; forward, in place
+; Transforms a vector forward, in place.
 ; @asm 0x363450
 	split_fft_in_place _fft_split_radix4_forward
 
 	inverse
 	align 16
-; inverse, from two arrays to two others
+; Transforms a vector back, from two arrays to two others.
 ; @asm 0x364070
 	split_fft_ordered _fft_split_radix4_inverse_to
 
 	align 16
-; inverse, in place
+; Transforms a vector back, in place.
 ; @asm 0x364ae0
 	split_fft_in_place _fft_split_radix4_inverse
 

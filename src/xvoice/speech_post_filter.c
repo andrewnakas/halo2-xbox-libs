@@ -1,15 +1,16 @@
-// The post filter: begin with post_filter_block, at the end. Harmonics and formants of the decoded speech are raised, the loudness is kept.
-// The formant filter works in the spectrum: 128 values, of which up to 80 are the block and the rest is room for the end of the filter's
-// response, which is added to the next block (overlap).
+// The post filter, which hides the noise of the codec: begin with post_filter_block, at the end. It raises the harmonics of
+// the pitch and the formants (the peaks of the spectrum that the mouth forms) of the decoded speech and keeps its loudness.
+// The formant filter works in the spectrum, on 128 values: up to 80 of them are the block, the rest is room for the end of
+// the filter's response, which is added to the next block (the overlap).
 // @flags /O1 /Oi
-#include "wmav_lib.h"
+#include "wmav_functions.h"
 
 typedef int (*t_fft)(float *values, int bits);
 
-// The memory, k_post_filter_state floats: histories of the prediction filter (16) and of the synthesis filter (16), the old residual (416 and
-// 16 more), the new one (160 values), and behind that, counted from the new residual: the gain that keeps the loudness, the last two inputs
-// and outputs of the high-pass filter, and the overlap (160), what the formant filter adds to the next blocks
-enum { k_old_residual = 432, k_gain = 160, k_in_1 = 161, k_in_2 = 162, k_out_1 = 164, k_out_2 = 165, k_overlap = 167 };
+// The memory, k_post_filter_state floats: the histories of the prediction filter (16) and of the synthesis filter (16), the old residual
+// (416), the new one (160), the gain that keeps the loudness, the last two inputs and outputs of the high-pass filter, and the overlap (160).
+// k_new_residual counts from the history of the synthesis filter, the other places count from the new residual.
+enum { k_new_residual = 432, k_gain = 160, k_in_1 = 161, k_in_2 = 162, k_out_1 = 164, k_out_2 = 165, k_overlap = 167 };
 
 double fabs(double);
 double sqrt(double);
@@ -17,18 +18,10 @@ double log(double);
 void *memset(void *, int, unsigned int);
 #pragma intrinsic(fabs, sqrt, log, memset)
 
-#define MIN(a, b) ((a) < (b) ? (a) : (b))
-#define MAX(a, b) ((a) > (b) ? (a) : (b))
-
-void float_clear(float *values, word count);
-void float_copy(const float *from, float *to, word count);
-float dot_product(const float *a, const float *b, short count);
-int prediction_filter(float *to, const float *from, const float *filter, float *history, word count, word order);
-void synthesis_filter(float *to, const float *from, const float *filter, float *history, short count, short order, short load, short save);
-
 #define k_transform_width 7                               // the transforms have 1 << 7 values
 #define k_transform_size 128
 #define k_spectrum_values (k_transform_size / 2 + 1)      // 65 complex ones, for half the spectrum
+#define k_most_filtered_samples 80                        // of a block; one that is only copied, in silence, may have more
 #define k_lag_range 3                                     // samples around the coded lag in which the best one is looked for
 #define k_harmonics_share 0.6f                            // weight of the signal a pitch lag ago
 
@@ -37,10 +30,15 @@ static const float g_ten = 10.0f;
 static const float g_log10_of_2 = 0.30103f;
 static const float g_decibels_of_amplitude = -20.0f;
 static const float g_decibels_of_power = -10.0f;
+// By the shape that the format asks for, the stronger the larger, and by the mode of the filter (k_post_filter_silence and so on), which makes no
+// difference here.
 extern const float g_post_filter_exponents[12][4];
-extern const float g_post_filter_divisors[12][4];
+extern const float g_post_filter_divisors[12][4];      // the same for all shapes
 
-// Turns a spectrum by a quarter: from the logarithm of the amplitudes to the phases of minimum phase.
+// Finds the phases of a filter from its amplitudes, for the filter that answers as early as possible (minimum phase). `phase` holds the
+// natural logarithms of the 65 amplitudes and gets the phases; it needs room for the 130 floats of the transform. The values are mirrored to a
+// full period, transformed, turned by a quarter in the complex plane and transformed back, which is a Hilbert transform. Returns the error of
+// the first transform only.
 static HRESULT turn_phase(float *phase, t_fft forward, t_fft inverse)
 {
 	float value;
@@ -64,7 +62,9 @@ static HRESULT turn_phase(float *phase, t_fft forward, t_fft inverse)
 	return k_wmav_ok;
 }
 
-// Gives the values the loudness of the input, by a gain that follows slowly.
+// Gives the values the loudness of the input, by a gain that each sample brings nearer to the wanted one, by a hundredth of the difference.
+// Wanted is the sum of the magnitudes of the input divided by that of the values, or 0 if these are all 0. `loudness` is the gain, kept from
+// block to block. `count` must be above 0.
 __forceinline void keep_loudness(const float *input, float *values, float *loudness, int count)
 {
 	float in_sum, out_sum, ratio, gain;
@@ -109,7 +109,8 @@ __forceinline void keep_loudness(const float *input, float *values, float *loudn
 	}
 }
 
-// Product of two spectra: the first and the last value are real, 63 complex ones between them.
+// Multiplies a spectrum by another one. As the real transform leaves them, the first and the last value are real, with 63
+// complex ones between them.
 // @asm 0x34c802
 // @retail 0x34c802
 void spectrum_multiply(float *spectrum, const float *factor)
@@ -148,46 +149,50 @@ void spectrum_multiply(float *spectrum, const float *factor)
 	}
 }
 
-// How much a filter leans to low frequencies: the correlation of neighbours, divided by the energy. k_wmav_fail and 0 without
-// energy.
+// Measures how much a filter leans to low frequencies: the correlation of neighbors divided by the energy, from -1 to 1.
+// `filter` is without its leading 1, which counts here. The test for a filter without energy is never true for that
+// reason. Always returns k_wmav_ok.
 // @retail 0x34c850
 static HRESULT filter_tilt(const float *filter, word order, float *tilt)
 {
 	float coefficient = filter[0];
 	float energy = (float)(coefficient * coefficient) + 1.0f;
-	float neighbours = filter[0] * filter[1];
+	float neighbors = filter[0] * filter[1];
 	int i;
 
 	for (i = 1; i < order - 1; i++)
 	{
 		coefficient = filter[i];
 		energy += coefficient * coefficient;
-		neighbours += filter[i] * filter[i + 1];
+		neighbors += filter[i] * filter[i + 1];
 	}
 	coefficient = filter[order - 1];
 	energy += coefficient * coefficient;
-	neighbours += filter[0];
+	neighbors += filter[0];
 	if (energy == 0.0f)
 	{
 		*tilt = 0.0f;
 		return k_wmav_fail;
 	}
-	*tilt = neighbours / energy;
+	*tilt = neighbors / energy;
 	return k_wmav_ok;
 }
 
-// From a spectrum to its impulse response, cut off behind some samples, without its tilt if wanted, with the energy one; then
-// back to a spectrum. Hands the result of a transform on.
+// Makes the final formant filter from its spectrum: goes back to the impulse response, keeps `count` values of it, takes a part
+// of its tilt out if wanted, gives it the energy one, and transforms it to a spectrum again. Returns the error of that last
+// transform; the one of the first is ignored. As in the original filter_tilt counts a 1 in front of the response, though none
+// belongs there: the tilt (the slope of the spectrum), which only streams with k_wmav_flag_tilt have taken out, comes out too
+// high, and too much of the low frequencies goes with it.
 // @retail 0x34c8cf
 static HRESULT response_finish(float *response, short count, int take_tilt_out, t_fft forward, t_fft inverse)
 {
-	float work[128];
+	float work[k_transform_size];
 	float tilt, energy, gain;
 	HRESULT result;
 	short i;
 
 	inverse(response, k_transform_width);
-	float_clear(&response[count], (word)(130 - count));
+	float_clear(&response[count], (word)(2 * k_spectrum_values - count));
 	// a filter of order 1 against the tilt
 	if (take_tilt_out)
 	{
@@ -216,16 +221,35 @@ static HRESULT response_finish(float *response, short count, int take_tilt_out, 
 	return forward(response, k_transform_width);
 }
 
-// The formant filter as a spectrum: from the prediction filter's gain in decibels, squeezed (exponent, range) and turned back into a
-// response of minimum phase with `count` samples. `shape` and `mode` choose the row and column of the tables. k_wmav_fail if the spectrum
-// is flat; else hands the result of a transform on.
+// Two to the power of y * log2(x), that is x to the power of y, for the two numbers on the processor's stack of floats: x on top, y below it. The
+// result goes to [esi]; esi goes on to the next number, and ecx, which counts them, sets the flags for the jump.
+#define EXP2_OF_PRODUCT \
+	__asm fyl2x \
+	__asm fld st(0) \
+	__asm frndint \
+	__asm fsub st(1), st \
+	__asm fxch st(1) \
+	__asm f2xm1 \
+	__asm add esi, 4 \
+	__asm dec ecx \
+	__asm fld1 \
+	__asm faddp st(1), st \
+	__asm fscale \
+	__asm fstp st(1) \
+	__asm fstp dword ptr [esi - 4]
+
+// Makes the formant filter as a spectrum. The synthesis filter's gain at each frequency is taken in decibels and squeezed, so
+// that the peaks of the speech are raised only a little; the phases are those of minimum phase, and the response is cut to
+// `count` samples. `shape` and `mode` choose the row and the column of the tables for the squeezing. Returns k_wmav_fail if the
+// spectrum is flat, unless its level lies outside of -15 to 15 dB; else the error of a forward transform, those of the inverse ones are not
+// looked at.
 // @retail 0x34c9dc
 static HRESULT formant_filter_response(const float *filter, float *response, short count, word shape, int take_tilt_out, t_fft forward, t_fft inverse,
 	word order, short mode)
 {
-	float spectrum[130];
-	float phase[130];
-	float most, least, range, divisor = 1.47f, exponent = 0.25f, unused_scale, scale_tenth, value;
+	float spectrum[2 * k_spectrum_values];
+	float phase[2 * k_spectrum_values];
+	float most, least, range, divisor = 1.47f, exponent = 0.25f, to_power_of_10;
 	float *phases, *amplitudes;
 	short i;
 	HRESULT result;
@@ -235,11 +259,11 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 		divisor = g_post_filter_divisors[shape][mode];
 		exponent = g_post_filter_exponents[shape][mode];
 	}
-	// 1. The spectrum of the prediction filter with its leading 1
+	// 1. The spectrum of the prediction filter, with its leading 1
 	spectrum[0] = 1.0f;
 	for (i = 0; i < order; i++)
 		spectrum[i + 1] = filter[i];
-	for (i = order + 1; i < 130; i++)
+	for (i = order + 1; i < 2 * k_spectrum_values; i++)
 		spectrum[i] = 0.0f;
 	result = forward(spectrum, k_transform_width);
 	if (result != k_wmav_ok)
@@ -278,7 +302,7 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 		fmul g_decibels_of_amplitude
 		fstp dword ptr [edi + 4]
 	}
-	// 3. Squeezed: ((value - least) / range + 0.1) to the power of `exponent`, 0.1 to 1.1 before
+	// 3. Squeezed: each value is brought into 0.1 to 1.1 and raised to the power of `exponent`
 	most = -15.0f;
 	least = 15.0f;
 	for (i = 0; i < k_spectrum_values; i++)
@@ -289,13 +313,15 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 			least = spectrum[i];
 	}
 	range = most - least;
-	// from here on `divisor` is the new range in decibels, and then the factor to the natural logarithm of an amplitude
+	// `divisor` becomes the new range in decibels, and below the factor from the squeezed value to the natural logarithm of the amplitude;
+	// to_power_of_10 is the factor from it to the common logarithm
 	divisor = range / divisor;
 	if (most == least)
 		return k_wmav_fail;
 	range = (float)(1.0 / range);
-	scale_tenth = divisor * 0.05f;
+	to_power_of_10 = divisor * 0.05f;
 	divisor = (float)((log(10.0) * 0.05) * divisor);
+	// the power is 2 to exponent * log2(value): the processor scales by the whole part (fscale) and calculates the rest (f2xm1)
 	__asm
 	{
 		lea esi, spectrum
@@ -306,48 +332,24 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 		fsub least
 		fmul range
 		fadd g_tenth
-		fyl2x
-		fld st(0)
-		frndint
-		fsub st(1), st
-		fxch st(1)
-		f2xm1
-		add esi, 4
-		dec ecx
-		fld1
-		faddp st(1), st
-		fscale
-		fstp st(1)
-		fstp dword ptr [esi - 4]
+		EXP2_OF_PRODUCT
 		jne next_power
 	}
 	for (i = 0; i < k_spectrum_values; i++)
 		phase[i] = divisor * spectrum[i];
-	// 4. The amplitudes: 10 to the power of value * scale_tenth
+	// 4. The amplitudes: 10 to the power of the decibels / 20, calculated in the same way
 	__asm
 	{
 		lea esi, spectrum
 		mov ecx, 65
 	next_exp:
 		fld dword ptr [esi]
-		fmul scale_tenth
+		fmul to_power_of_10
 		fld g_ten
-		fyl2x
-		fld st(0)
-		frndint
-		fsub st(1), st
-		fxch st(1)
-		f2xm1
-		add esi, 4
-		dec ecx
-		fld1
-		faddp st(1), st
-		fscale
-		fstp st(1)
-		fstp dword ptr [esi - 4]
+		EXP2_OF_PRODUCT
 		jne next_exp
 	}
-	// 5. The phases that belong to them, and both together as complex numbers
+	// 5. The phases that belong to them, then both together as complex numbers
 	result = turn_phase(phase, forward, inverse);
 	if (result != k_wmav_ok)
 		return result;
@@ -377,19 +379,27 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 	return response_finish(response, count, take_tilt_out, forward, inverse);
 }
 
-// The post filter over 16 to 80 samples (160 in mode k_post_filter_silence): raises the harmonics of the pitch (mode k_post_filter_pitch)
-// and the formants (all but k_post_filter_silence), keeps the loudness and takes the lowest frequencies out if `high_pass` is above 8. If
-// it is not enabled it copies. `lag` is the pitch, `state` the memory, `overlap_left` how many values of the overlap are still to come.
-// k_wmav_bad_argument for a count, mode or order out of range; if a step fails, nothing is written, but the result is k_wmav_ok.
+// Runs the post filter over a block of decoded speech, 16 to 80 samples (up to 160 in mode k_post_filter_silence), a multiple
+// of 4. It raises the harmonics of the pitch in mode k_post_filter_pitch and the formants in all modes but
+// k_post_filter_silence, keeps the loudness, and takes the lowest frequencies out if `high_pass` is above 8. If it is not
+// enabled it copies the block and looks at nothing else.
+//
+// `lag` is the pitch in samples, `state` the memory, `history` how many samples of the residual it keeps for the next block, at most 416, and
+// `overlap_left` how many values of the overlap are still to be added.
+//
+// Returns k_wmav_bad_argument if `input`, `out`, `filter` or `state` is null, or for a count, a mode or an order (2 to 16) out of range. With
+// SSE only the orders 10 and 16 work, and nothing here checks that. If a step fails, `out` stays as it was, though the histories may have
+// moved on, and the result is still k_wmav_ok. Only the inverse transforms in turn_phase and response_finish are not asked for an error.
 // @retail 0x34ccbf
 HRESULT post_filter_block(const float *input, float *out, const float *filter, float *state, short lag, short count, short mode, word order,
-	short history, short min_lag, short max_lag, word shape, int take_tilt_out, byte high_pass, t_fft forward, t_fft inverse, short *overlap_left, int enabled)
+	short history, short min_lag, short max_lag, word shape, int take_tilt_out, byte high_pass, t_fft forward, t_fft inverse, short *overlap_left,
+	int enabled)
 {
-	float work[176];
-	float response[130];
-	float spectrum[256];
-	float mixed[160];
-	float shaped[17];
+	float work[k_most_order + k_most_frame_samples];
+	float response[2 * k_spectrum_values];
+	float spectrum[2 * k_transform_size];
+	float mixed[k_most_frame_samples];
+	float shaped[k_most_order + 1];
 	short tail_count;
 	float tilt, pitch_gain, normalize, best_product, product, energy;
 	int i, j, k, m, n;
@@ -405,19 +415,20 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 		float_copy(input, out, count);
 		return k_wmav_ok;
 	}
-	if (count < 16 || count > k_most_frame_samples || (count > 80 && mode != k_post_filter_silence) || mode < 0 || mode > k_post_filter_music || order <= 1 || order > k_most_order)
+	if (count < 16 || count > k_most_frame_samples || (count > k_most_filtered_samples && mode != k_post_filter_silence) || mode < 0 || mode > k_post_filter_music
+		|| order <= 1 || order > k_most_order)
 		return k_wmav_bad_argument;
-	// how much of the filter's response goes on behind the block; block and response must fit into 128 values
-	if (count <= 80)
-		tail_count = MIN(count - 1, 127 - count);
+	// How much of the filter's response goes on after the block; block and response must fit into one transform
+	if (count <= k_most_filtered_samples)
+		tail_count = MIN(count - 1, k_transform_size - 1 - count);
 	else
 		tail_count = 0;
 	memset(work, 0, sizeof(work));
 	if (state == 0 || input == 0 || out == 0 || filter == 0)
 		return k_wmav_bad_argument;
 	// 1. The residual, and in it the lag that fits best
-	out_history = state + 16;
-	residual = out_history + k_old_residual;
+	out_history = state + k_most_order;
+	residual = out_history + k_new_residual;
 	if (prediction_filter(residual, input, filter, state, count, order))
 		goto done;
 	if (mode != k_post_filter_pitch)
@@ -429,6 +440,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	{
 		best_product = 0.0f;
 		best_lag = lag;
+		// m is the lag that is tried
 		for (m = (short)MAX(min_lag, lag - k_lag_range); m <= (short)MIN(max_lag, lag + k_lag_range); m++)
 		{
 			product = dot_product(residual, residual - m, count);
@@ -441,7 +453,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 		energy = dot_product(residual - best_lag, residual - best_lag, count);
 		if (best_product * energy == 0.0f)
 			pitch_gain = 0.0f;
-		else if (best_product < 0.0f)
+		else if (best_product < 0.0f)           // never true: the search begins at 0
 			pitch_gain = 0.0f;
 		else if (best_product > energy)
 			pitch_gain = 1.0f;
@@ -454,7 +466,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 		mixed[j] = (pitch_gain * residual[j - best_lag] * k_harmonics_share + residual[j]) * normalize;
 	history_size = order;
 	synthesis_filter(&work[history_size], mixed, filter, out_history, count, order, 1, 1);
-	// 3. The prediction filter without most of its tilt, one order higher
+	// 3. The prediction filter with a filter against its tilt, which makes the order one higher
 	for (i = 0; i < order; i++)
 		shaped[i] = filter[i];
 	if (filter_tilt(shaped, order, &tilt) != k_wmav_ok)
@@ -466,7 +478,8 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	for (i = 1; i < order; i++)
 		shaped[i] = tilt * filter[i - 1] + filter[i];
 	shaped[order] = tilt * filter[order - 1];
-	// 4. The formants. Silence only gets what the blocks before left over.
+	// 4. The formants. Silence only gets the overlap that is left from the blocks before; what does not fit into this block moves to the start
+	// of the overlap for the next one.
 	if (mode == k_post_filter_silence)
 	{
 		left = *overlap_left;
@@ -501,22 +514,24 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	}
 	else
 	{
-		// multiply the spectra of speech and filter
+		// Multiply the spectra of speech and filter
 		if (formant_filter_response(shaped, response, tail_count, shape, take_tilt_out, forward, inverse, order + 1, mode) != k_wmav_ok)
 			goto done;
 		float_copy(synthesis, spectrum, count);
-		for (i = count; i < 256; i++)
+		for (i = count; i < 2 * k_transform_size; i++)
 			spectrum[i] = 0.0f;
 		if (forward(spectrum, k_transform_width) != 0)
 			goto done;
 		spectrum_multiply(spectrum, response);
 		spectrum[1] = 0.0f;
-		spectrum[129] = 0.0f;
+		spectrum[k_transform_size + 1] = 0.0f;
 		if (inverse(spectrum, k_transform_width) != 0)
 			goto done;
-		for (i = 128; i < 256; i++)
+		for (i = k_transform_size; i < 2 * k_transform_size; i++)
 			spectrum[i] = 0.0f;
-		// the first values get the overlap added, the tail becomes the new overlap
+		// The first values get the overlap added; what lies after the block becomes the new overlap. If the old one reaches beyond the block too,
+		// both are added where they meet, and the rest of the longer one follows. `left` is first the length of the old overlap, then that of the
+		// part where both meet, and at last that of the new one
 		left = *overlap_left;
 		if (left <= count)
 		{
@@ -574,7 +589,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 		residual[k_out_1] = out[count - 1];
 		residual[k_out_2] = out[count - 2];
 	}
-	// the residual moves on
+	// The residual moves on: its end is the past of the next block
 	float_copy(&residual[count - history], residual - history, history);
 done:
 	return k_wmav_ok;

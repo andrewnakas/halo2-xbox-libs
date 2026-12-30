@@ -1,21 +1,34 @@
 // Online library: writing ASN.1 values: tags, lengths, structures, numbers, strings, bits and times. kerberos_write.cpp calls these
 // functions. A structure is written by asn1_begin_structure, the functions for its members, and asn1_end_structure.
-// Each function writes at the place where the encoder stands and returns 1, or 0 if there is no room; the error then stands in the encoder.
+// Each function writes at the place where the encoder is and returns 1, or 0 if there is no room; the error is then in the encoder. Room is
+// made by asn1_encoder_reserve, whose remark says when it makes too little.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-#define k_length_open  0x80                     // stands for the length with the CER rules: two zeros end the structure
+#define k_part_size  1000                       // bytes: asn1_write_long_bytes writes a longer string in parts
 
-#define k_part_size  1000                       // a longer string is written in parts
+// The first values that need one byte more: of tags, which have 7 bits in each byte after the first, of lengths, and of numbers, whose highest bit is
+// the sign.
+extern const dword g_asn1_tag_limits[5], g_asn1_length_limits[4], g_asn1_unsigned_limits[4];
 
-extern const dword g_asn1_tag_limits[5], g_asn1_length_limits[4], g_asn1_unsigned_limits[4];   // first values that need one byte more: tags, lengths, numbers
+// Writes a string in one piece: tag, length and contents.
+__forceinline long write_piece(s_encoder *encoder, dword tag, dword length, const void *data)
+{
+	if (asn1_write_tag(encoder, tag) && asn1_write_length(encoder, length))
+	{
+		memcpy(encoder->at, data, length);
+		encoder->at += length;
+		return 1;
+	}
+	return 0;
+}
 
 // Writes a tag, those with large numbers in several bytes.
 // @retail 0x3cb7fb
 long __stdcall asn1_write_tag(s_encoder *encoder, dword tag)
 {
 	dword kind = (tag >> 24) & (k_tag_byte_class | k_tag_byte_constructed);
-	dword number = tag & 0x1fffffff;
+	dword number = tag & k_tag_number;
 	dword bytes = asn1_count_bytes(number, g_asn1_tag_limits, 5);
 	if (asn1_encoder_reserve(encoder, bytes))
 	{
@@ -28,22 +41,23 @@ long __stdcall asn1_write_tag(s_encoder *encoder, dword tag)
 		{
 			*encoder->at = (byte)(kind | k_tag_byte_long);
 			encoder->at++;
+			// each case falls through to the next one
 			switch (bytes)
 			{
 			case 6:
-				*encoder->at = (byte)((number >> 28) | 0x80);
+				*encoder->at = (byte)((number >> 28) | k_tag_byte_more);
 				encoder->at++;
 			case 5:
-				*encoder->at = (byte)((number >> 21) | 0x80);
+				*encoder->at = (byte)((number >> 21) | k_tag_byte_more);
 				encoder->at++;
 			case 4:
-				*encoder->at = (byte)((number >> 14) | 0x80);
+				*encoder->at = (byte)((number >> 14) | k_tag_byte_more);
 				encoder->at++;
 			case 3:
-				*encoder->at = (byte)((number >> 7) | 0x80);
+				*encoder->at = (byte)((number >> 7) | k_tag_byte_more);
 				encoder->at++;
 			case 2:
-				*encoder->at = (byte)(number & 0x7f);
+				*encoder->at = (byte)(number & k_tag_byte_part);
 				encoder->at++;
 			}
 		}
@@ -52,7 +66,7 @@ long __stdcall asn1_write_tag(s_encoder *encoder, dword tag)
 	return 0;
 }
 
-// Writes a length and makes room for the contents as well.
+// Writes a length; the room that it asks for is for the contents, too.
 // @retail 0x3cb8c6
 long __stdcall asn1_write_length(s_encoder *encoder, dword length)
 {
@@ -88,6 +102,7 @@ long __stdcall asn1_write_unsigned(s_encoder *encoder, dword tag, dword value)
 		dword bytes = asn1_count_bytes(value, g_asn1_unsigned_limits, 4);
 		if (asn1_write_length(encoder, bytes))
 		{
+			// each case falls through to the next one
 			switch (bytes)
 			{
 			case 5:
@@ -112,8 +127,8 @@ long __stdcall asn1_write_unsigned(s_encoder *encoder, dword tag, dword value)
 	return 0;
 }
 
-// Writes the tag of a structure and leaves one byte for its length; `mark` gets its place in the buffer, for asn1_end_structure. With the
-// CER rules the length stays open.
+// Writes the tag of a structure and reserves one byte for its length. `mark` gets the byte offset of the length in the buffer.
+// Under the Canonical Encoding Rules (CER), it writes an open length and sets `mark` to 0. Pass `mark` to asn1_end_structure in either case.
 // @retail 0x3cbb3d
 long __stdcall asn1_begin_structure(s_encoder *encoder, dword tag, dword *mark)
 {
@@ -172,28 +187,16 @@ long __stdcall asn1_end_structure(s_encoder *encoder, dword mark)
 // @retail 0x3cbdae
 long __stdcall asn1_write_bytes(s_encoder *encoder, dword tag, dword length, const void *data)
 {
-	if (asn1_write_tag(encoder, tag) && asn1_write_length(encoder, length))
-	{
-		memcpy(encoder->at, data, length);
-		encoder->at += length;
-		return 1;
-	}
-	return 0;
+	return write_piece(encoder, tag, length, data);
 }
 
-// Writes a string of bytes or characters; one of more than 1000 bytes in parts, whatever the rules are.
+// Writes a string of bytes or characters; one of more than 1000 bytes in parts, whatever the rules are. The only caller, asn1_write_time, never
+// has as many.
 // @retail 0x3cbdf9
 long __stdcall asn1_write_long_bytes(s_encoder *encoder, dword tag, dword length, const byte *data)
 {
 	if (length <= k_part_size)
-	{
-		if (asn1_write_tag(encoder, tag) && asn1_write_length(encoder, length))
-		{
-			memcpy(encoder->at, data, length);
-			encoder->at += length;
-			return 1;
-		}
-	}
+		return write_piece(encoder, tag, length, data);
 	else
 	{
 		dword mark;
@@ -202,6 +205,7 @@ long __stdcall asn1_write_long_bytes(s_encoder *encoder, dword tag, dword length
 			while (length != 0)
 			{
 				dword part = length > k_part_size ? k_part_size : length;
+				// as write_piece, but written out only for the compiler (docs/STEERED.md)
 				if (!asn1_write_tag(encoder, k_tag_octet_string))
 					return 0;
 				if (!asn1_write_length(encoder, part))

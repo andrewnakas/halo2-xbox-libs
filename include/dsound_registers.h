@@ -10,16 +10,16 @@
 // ---- interrupts, and the front end: the part that carries out what is written to the voice registers below. When it meets a command
 // ---- that it leaves to the library, a method, it stops ("traps") and raises an interrupt
 
-#define APU_INTERRUPTS              0x1000    // INTERRUPT_ bits; a bit that is written is cleared
+#define APU_INTERRUPTS              0x1000    // k_interrupt_ bits; a bit that is written is cleared
 #define APU_INTERRUPTS_ENABLED      0x1004    // bit 0 = all
-#define APU_FRONT_END               0x1100    // FRONT_END_ bits
+#define APU_FRONT_END               0x1100    // k_front_end_ bits
 #define APU_SCRATCH_LAST_PAGE_2     0x1148    // always the same as APU_SCRATCH_LAST_PAGE
 #define APU_NOTIFICATIONS_ADDRESS   0x115c
 #define APU_TRAPPED_METHOD          0x1300    // the method at which the front end has stopped, and the value that was written
 #define APU_TRAPPED_VALUE           0x1304
 #define APU_MARK_ADDRESS            0x1324    // where the processor writes a mark, see c_processor::wait_for_marks
 #define APU_MARK_VALUE              0x1334
-#define APU_HOLD                    0x1510    // bit 0
+#define APU_HOLD                    0x1510    // bit 0 is set while the two registers of a mark are written, and at the shutdown
 
 #define k_interrupt_any               0x01
 #define k_interrupt_encoder           0x08      // the encoder's processor has stopped
@@ -45,7 +45,7 @@
 #define APU_LIST_TOP                0x2054    // of the first list of voices; three registers for each of the three lists
 #define APU_LIST_CURRENT            0x2058
 #define APU_LIST_NEXT               0x205c
-#define APU_LIST_SIZE               0xc
+#define APU_LIST_STRIDE             0xc       // bytes from a register of one list to the same one of the next
 #define APU_EFFECTS_PAGE_COUNT      0x20d4
 #define APU_SCRATCH_LAST_PAGE       0x20d8
 #define APU_ENCODER_PAGE_COUNT      0x20dc
@@ -55,7 +55,7 @@
 #define k_run_on_2                    0x10      // a second bit that also counts as running; what sets it apart does not show here
 #define k_run_low_bits                0x07
 
-// ---- the rings between the signal processors and memory: up to four each, 0x10 apart
+// ---- the rings between the signal processors and memory: up to four each
 
 #define APU_EFFECTS_RING_START      0x3024
 #define APU_EFFECTS_RING_END        0x3028
@@ -63,7 +63,7 @@
 #define APU_OUTPUT_RING_START       0x4024
 #define APU_OUTPUT_RING_END         0x4028
 #define APU_OUTPUT_RING_POSITION    0x402c
-#define APU_RING_REGISTERS          0x10
+#define APU_RING_STRIDE             0x10      // bytes from a register of one ring to the same one of the next
 
 // ---- the queue of the front end. Whoever writes to these registers must first wait until the queue has room
 
@@ -71,8 +71,9 @@
 #define k_queue_size                  0x80
 #define APU_ASK_NOTIFICATION        0x20104   // the processor writes notification 0 when it comes to this
 #define APU_VOICES_ON               0x2010c   // 0 = the lists of voices are passed over
-#define APU_VOICE_PLACE             0x20120   // behind which voice the next voice comes: its number, or PLACE_AT_HEAD
-#define PLACE_AT_HEAD(list)         (((list) + 1) << 16 & 0x30000 | k_voice_number_none)     // of a list, a LIST_ number
+#define APU_VOICE_PLACE             0x20120   // after which voice the next voice comes: its number, or PLACE_AT_HEAD
+// The head of a list of voices: the list stands in bits 16 and 17 as its number in e_list plus 1, because 0 there means a place after a voice.
+#define PLACE_AT_HEAD(list)         (((list) + 1) << 16 & 0x30000 | k_voice_number_none)
 #define APU_VOICE_START             0x20124   // this one and the next three take the number of a voice in the low half
 #define APU_VOICE_STOP              0x20128
 #define APU_VOICE_RELEASE           0x2012c
@@ -88,7 +89,7 @@
 #define APU_VOICE                   0x202f8   // the voice that the registers below stand for
 #define APU_VOICE_LOCK              0x202fc   // 1 = the processor leaves the voice alone while its registers are changed
 #define APU_VOICE_MIXBINS           0x20300   // the first six mix bins, five bits each
-#define APU_VOICE_FORMAT            0x20304   // FORMAT_ bits
+#define APU_VOICE_FORMAT            0x20304   // k_format_ bits
 #define APU_VOICE_ENVELOPE_2_ATTACK 0x20308
 #define APU_VOICE_ENVELOPE_2_DECAY  0x2030c
 #define APU_VOICE_ENVELOPE_ATTACK   0x20310
@@ -110,7 +111,9 @@
 #define APU_VOICE_LOOP_START        0x203a4   // this one and the next two in samples
 #define APU_VOICE_POSITION          0x203d8
 #define APU_VOICE_LAST_SAMPLE       0x203dc
-#define APU_HEAD_FILTER_VALUES      0x20400   // 16 registers. The first 15 hold two values for each ear,
+#define k_head_filter_pairs         15
+#define k_head_filter_delay_shift   25        // in APU_HEAD_FILTER_LAST
+#define APU_HEAD_FILTER_VALUES      0x20400   // 16 registers. The first k_head_filter_pairs hold two values for each ear,
 #define APU_HEAD_FILTER_LAST        0x2043c   // this one the last value for each ear and the delay between the ears
 #define APU_PIECE_ADDRESS           0x20600   // 64 pairs of registers
 #define APU_PIECE_FORMAT            0x20604
@@ -118,10 +121,11 @@
 #define APU_PAGE_ADDRESS            0x20808
 #define APU_SCRATCH_START           0x21000
 #define APU_SCRATCH_SIZE            0x21004
-#define APU_SCRATCH_PAGE            0x21800   // the same for the scratch memory of the effects
+#define APU_SCRATCH_PAGE            0x21800   // as APU_PAGE, for the scratch memory of the effects
 #define APU_SCRATCH_PAGE_ADDRESS    0x21808
 
 #define k_voice_number_none           0xffff    // no voice, no head filter
+#define k_voice_number_mask           0xffff    // in the registers that name a voice: its number; other bits are above it
 #define k_voice_paused                0x40000   // in APU_VOICE_PAUSE
 
 // ---- the signal processors: a program memory and two data memories of their own, and some registers
@@ -129,7 +133,7 @@
 #define APU_EFFECTS_DATA            0x30000
 #define APU_EFFECTS_DATA_2          0x36000
 #define APU_EFFECTS_CODE            0x3a000
-#define APU_EFFECTS_RESET           0x3fffc   // SIGNAL_PROCESSOR_ numbers
+#define APU_EFFECTS_RESET           0x3fffc   // k_signal_processor_off ..
 #define APU_ENCODER_RESET           0x5fffc
 
 #define k_signal_processor_off        0
@@ -153,6 +157,7 @@
 #define k_global_control_warm_reset   0x4
 #define k_global_control_link_off     0x8
 #define k_global_status_ready         0x100     // the codec answers
+#define k_global_status_bit_0         1         // what it says is not known; it is not acknowledged
 #define k_global_status_interrupts    0x51      // those of the two channels, and bit 0
 
 // a channel; its registers begin at k_codec_channels + g_channel_registers[index]

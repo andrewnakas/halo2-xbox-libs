@@ -1,18 +1,24 @@
-; Intel's signal processing library: bit reversal of a vector, the first (or last) step of a fast Fourier transform. swap_order_ works in place,
-; copy_order_ writes to another vector; the ending says what the elements are: 4, 8 or 16 bytes, complex numbers of two float or two double, float
-; and double. Integer registers or the coprocessor move them; swap_order_4 takes SSE, swap_order_8 and both .._complex MMX at multiples of 8.
+; Intel's signal processing library: puts the elements of a vector into bit-reversed order, the first (or last) step of a fast Fourier
+; transform: element i changes places with the one whose index has the bits of i in reverse order. swap_order_ works in place (begin with
+; exchange_pair), copy_order_ writes to another vector (copy_pair).
+; The ending says what the elements are: 4, 8 or 16 bytes, complex numbers of two float or two double, float and double. Integer registers
+; or the coprocessor move them; if the vectors lie at multiples of 8, swap_order_4 takes SSE for the pairs, and swap_order_8 and both
+; .._complex take MMX, copy_order_complex only from 8 elements on.
 ;
 ; count is a power of two, the one the table was made for; nothing checks it. swap_order_ does nothing for fewer than 4 elements, copy_order_
-; does not read the table for fewer than 8. A count of 0 is not allowed for copy_order_: it copies two elements even then, as in the original.
+; does not read the table for fewer than 8. 0 is no power of two: with it copy_order_ would copy two elements.
 ;
-; Hand-written assembly: the same register plan and the same table walk in all thirteen, scaled indexes as they stand in the table, MASM's own
+; Hand-written assembly: the same register plan and the same table walk in all thirteen, scaled indexes as they are in the table, MASM's own
 ; long filler in front of the loops. The routines of one group were surely made from macros as here.
 ;
-; table: made by fft_make_swap_table (fft_tables.asm); that of fft_make_order_table is another one.
-; Entries are twice the index of an element. First pairs (i, j) of the
-; lower half that change places, up to a pair with i = 0; then the indexes that stay where they are, up to 0. The first of these is 0
-; itself, left in ecx by the end of the pairs. With m half the number of elements, one pair of the table stands for four moves:
-; i and j; i + 1 and j + m; i + m and j + 1; i + m + 1 and j + m + 1.
+; table: made by fft_make_swap_table (fft_tables.asm); that of fft_make_order_table is another one. An entry is twice the index of an
+; element, and these indexes are even; so `scale`, by which the macros multiply an entry, is half the size of an element.
+; First come pairs (i, j) of the lower half that change places, up to a single 0; then the indexes that stay where they are, up to another
+; 0. The first index that stays is 0 itself. The 0 that ends the pairs stands for it and remains in ecx.
+; next_pair reads two entries at a time, so it also reads the entry after that 0. next_single reads this entry again at [ebp - 4] and advances the
+; pointer by one entry.
+; With m half the number of elements, one pair of the table stands for four exchanges: i and j; i + 1 and j + m; i + m and j + 1; i + m + 1
+; and j + m + 1.
 ; esi (and eax or edx) points to the upper half of the vector, elements at `+ item` are the odd ones.
 
 	comment ~ for the checker: this file has the addresses of the functions
@@ -24,36 +30,23 @@
 	.model flat
 	option scoped
 
-save_all macro
-	push ebx
-	push esi
-	push edi
-	push ebp
-	endm
+	include ipps_registers.inc
 
-restore_all macro
-	pop ebp
-	pop edi
-	pop esi
-	pop ebx
-	ret
-	endm
-
-; the next pair of the table
+; The next pair of the table.
 next_pair macro
 	mov ecx, [ebp]
 	mov edx, [ebp + 4]
 	add ebp, 8
 	endm
 
-; the next single index: the table pointer stands one entry too far, because of the pair with i = 0
+; The next single index: the table pointer is one entry too far, because next_pair always reads two.
 next_single macro
 	mov ecx, [ebp - 4]
 	add ebp, 4
 	test ecx, ecx
 	endm
 
-; two places in memory change their contents: n dwords by integer registers
+; Two places in memory change their contents: n dwords by integer registers.
 exchange_dwords macro a, b, n
 	local k
 k = 0
@@ -66,7 +59,7 @@ k = k + 4
 	endm
 	endm
 
-; the same with 8 bytes
+; The same with 8 bytes.
 exchange_mmx macro a, b
 	movq mm0, [a]
 	movq mm1, [b]
@@ -74,7 +67,7 @@ exchange_mmx macro a, b
 	movq [a], mm1
 	endm
 
-; the same with one number, `kind` dword or qword
+; The same with one number, `kind` dword or qword.
 exchange_real macro a, b, kind
 	fld kind ptr [a]
 	fld kind ptr [b]
@@ -82,13 +75,13 @@ exchange_real macro a, b, kind
 	fstp kind ptr [b]
 	endm
 
-; the same with a complex number, two of them
+; The same with a complex number, two of them.
 exchange_complex macro a, b, kind, part
 	exchange_real <a>, <b>, kind
 	exchange_real <a + part>, <b + part>, kind
 	endm
 
-; four exchanges for a pair of the table
+; Four exchanges for a pair of the table.
 exchange_pair macro scale, item, n
 	exchange_dwords <edi + ecx*scale>, <edi + edx*scale>, n
 	exchange_dwords <esi + ecx*scale + item>, <esi + edx*scale + item>, n
@@ -96,7 +89,7 @@ exchange_pair macro scale, item, n
 	exchange_dwords <edi + ecx*scale + item>, <esi + edx*scale>, n
 	endm
 
-; an index that stays: only the elements i + 1 and i + m change places
+; An index that stays: only the elements i + 1 and i + m change places.
 exchange_middle macro scale, item, n
 	exchange_dwords <edi + ecx*scale + item>, <esi + ecx*scale>, n
 	endm
@@ -123,7 +116,7 @@ singles:
 	jmp done
 	endm
 
-; complex elements on the coprocessor, both loops
+; Complex elements on the coprocessor, both loops.
 in_place_complex macro scale, kind, part, reach
 	local pairs, singles
 	cmp ecx, 0
@@ -169,7 +162,8 @@ in_place_start macro scale
 
 _TEXT	segment para public 'CODE'
 
-; void swap_order_4(void *vector, int count, const int *table): elements of 4 bytes, in place
+; Changes the order of elements of 4 bytes, in place.
+; void swap_order_4(void *vector, int count, const int *table)
 ; @asm 0x35eb50
 	public _swap_order_4
 _swap_order_4	proc near
@@ -212,15 +206,15 @@ done:
 _swap_order_4	endp
 
 	align 16
-; elements of 8 bytes, in place
+; Changes the order of elements of 8 bytes, in place.
 ; @asm 0x35ec40
 	public _swap_order_8
 _swap_order_8	proc near
 	in_place_start 4
 	test edi, 7
-	jne odd_address
+	jne not_at_8
 	in_place_mmx done
-odd_address:
+not_at_8:
 	cmp ecx, 0
 	jle singles
 	align 16
@@ -238,7 +232,7 @@ done:
 _swap_order_8	endp
 
 	align 16
-; elements of 16 bytes, in place
+; Changes the order of elements of 16 bytes, in place.
 ; @asm 0x35edd0
 	public _swap_order_16
 _swap_order_16	proc near
@@ -260,22 +254,22 @@ done:
 _swap_order_16	endp
 
 	align 16
-; complex numbers of two float, in place
+; Changes the order of complex numbers of two float, in place.
 ; @asm 0x35ef60
 	public _swap_order_complex
 _swap_order_complex	proc near
 	in_place_start 4
 	test edi, 7
-	jne odd_address
+	jne not_at_8
 	in_place_mmx done
-odd_address:
+not_at_8:
 	in_place_complex 4, dword, 4
 done:
 	restore_all
 _swap_order_complex	endp
 
 	align 16
-; double, in place
+; Changes the order of numbers of the type double, in place.
 ; @asm 0x35f0d0
 	public _swap_order_double
 _swap_order_double	proc near
@@ -300,7 +294,7 @@ done:
 _swap_order_double	endp
 
 	align 16
-; complex numbers of two double, in place
+; Changes the order of complex numbers of two double, in place.
 ; @asm 0x35f170
 	public _swap_order_complex_double
 _swap_order_complex_double	proc near
@@ -312,7 +306,7 @@ _swap_order_complex_double	endp
 
 ; ---- to another vector ----
 
-; n dwords from a to b; the others move one element each and take no n
+; Copies n dwords from a to b; the other copies of this kind move one element each and do not use n.
 copy_dwords macro a, b, n
 	local k
 k = 0
@@ -352,8 +346,9 @@ copy_complex_double macro a, b, n
 	fstp qword ptr [b]
 	endm
 
-; eight copies for a pair of the table: `lower` and `upper` are the registers of the destination's halves; `turn` is what stands between
-; the halves
+; Copies eight elements for one pair of the table, the first four to the lower half of the destination, the last four to the upper half. `lower`
+; and `upper` are the registers with the addresses of these halves. If both are ebx, `turn` loads the upper address into it after the first four
+; copies, otherwise it is empty.
 copy_pair macro copy, scale, item, n, lower, upper, turn
 	copy <edi + ecx*scale>, <lower + edx*scale>, n
 	copy <edi + edx*scale>, <lower + ecx*scale>, n
@@ -366,7 +361,7 @@ copy_pair macro copy, scale, item, n, lower, upper, turn
 	copy <esi + edx*scale + item>, <upper + ecx*scale + item>, n
 	endm
 
-; an index that stays
+; An index that stays.
 copy_single macro copy, scale, item, n, lower, upper
 	copy <edi + ecx*scale>, <lower + ecx*scale>, n
 	copy <edi + ecx*scale + item>, <upper + ecx*scale>, n
@@ -374,7 +369,7 @@ copy_single macro copy, scale, item, n, lower, upper
 	copy <esi + ecx*scale + item>, <upper + ecx*scale + item>, n
 	endm
 
-; fewer than 8 elements, without the table: the first, the last, and with 4 the two in the middle
+; Fewer than 8 elements, without the table: the first, the last, and with 4 the two in the middle.
 copy_few macro copy, scale, item, n, upper
 	copy edi, ebx, n
 	copy <esi + ecx*scale - item>, <upper + ecx*scale - item>, n
@@ -445,7 +440,8 @@ name	endp
 	endm
 
 	align 16
-; void copy_order_4(const void *source, void *dest, int count, const int *table): elements of 4 bytes, to another vector
+; Copies elements of 4 bytes in the new order to another vector.
+; void copy_order_4(const void *source, void *dest, int count, const int *table)
 ; @asm 0x35f240
 	public _copy_order_4
 _copy_order_4	proc near
@@ -479,12 +475,12 @@ done:
 _copy_order_4	endp
 
 	align 16
-; elements of 8 bytes, to another vector
+; Copies elements of 8 bytes in the new order to another vector.
 ; @asm 0x35f320
 	to_other_dwords _copy_order_8, 4, 8, 2
 
 	align 16
-; elements of 16 bytes, to another vector
+; Copies elements of 16 bytes in the new order to another vector.
 ; @asm 0x35f480
 	to_other_dwords _copy_order_16, 8, 16, 4
 
@@ -538,24 +534,24 @@ name	endp
 	endm
 
 	align 16
-; float, to another vector
+; Copies numbers of the type float in the new order to another vector.
 ; @asm 0x35f6d0
 	to_other_real _copy_order_float, copy_float, 2, 4, <near ptr>
 
 	align 16
-; complex numbers of two float, to another vector
+; Copies complex numbers of two float in the new order to another vector.
 ; @asm 0x35f790
 	public _copy_order_complex
 _copy_order_complex	proc near
 	to_other_real_start 4
 	test edi, 7
-	jne odd_address
+	jne not_at_8
 	test ebx, 7
-	jne odd_address
+	jne not_at_8
 	pairs_and_singles copy_mmx, 4, 8
 	emms
 	jmp done
-odd_address:
+not_at_8:
 	pairs_and_singles copy_complex_float, 4, 8
 	jmp done
 few:
@@ -565,12 +561,12 @@ done:
 _copy_order_complex	endp
 
 	align 16
-; double, to another vector
+; Copies numbers of the type double in the new order to another vector.
 ; @asm 0x35f990
 	to_other_real _copy_order_double, copy_double, 4, 8, <near ptr>
 
 	align 16
-; complex numbers of two double, to another vector
+; Copies complex numbers of two double in the new order to another vector.
 ; @asm 0x35fa50
 	to_other_real _copy_order_complex_double, copy_complex_double, 8, 16
 

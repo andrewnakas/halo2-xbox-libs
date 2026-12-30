@@ -1,6 +1,6 @@
 // Online library: the list of watched players: pool, groups by game, sort order, request; and small helpers of other requests. A
-// peer (s_peer) comes from the pool of the list, stands in a slot, and belongs to the group of those who are in the same game.
-// Everything here is called by presence_list.cpp, where to begin reading; logon_check_user and message_get_method by others too.
+// peer (s_peer) comes from the pool of the list, is in a slot, and belongs to the group of those who are in the same game. Begin reading
+// with presence_list.cpp, which calls the functions here; logon_check_user and message_get_method serve other files, too.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "presence_small.cpp"
@@ -17,7 +17,7 @@ struct s_peer_body                // the request that tells whom to watch
 	dword type;                   // 0x0
 	dword size;                   // 0x4: of what follows the head
 	long user;                    // 0x8
-	byte address[0x14];           // 0xc
+	byte online_id[k_online_id_size];    // 0xc
 	qword id;                     // 0x20
 	word count;                   // 0x28
 	qword ids[1];                 // 0x2a
@@ -25,14 +25,14 @@ struct s_peer_body                // the request that tells whom to watch
 CHECK_SIZE(s_peer_body, 0x32);
 #pragma pack(pop)
 
-// The number of the web method that a request belongs to. `service` is the place of its server in g_online_message_services:
+// Returns the number of the web method that a request belongs to. `service` is the place of its server in g_online_message_services:
 // k_presence_server, k_notification_server, else the one for teams.
 // @retail 0x3a5ce4
-HRESULT c_client::message_get_method(long service, long message)
+HRESULT c_client::message_get_method(long server, long message)
 {
-	if (service == k_presence_server)
+	if (server == k_presence_server)
 		return online_presence_method(message);
-	if (service == k_notification_server)
+	if (server == k_notification_server)
 		return online_notification_method(message);
 	return online_teams_request_method(message);
 }
@@ -50,7 +50,7 @@ void c_peer_pool::add_used(s_peer *peer)
 	}
 }
 
-// Takes a peer out of the list of those in use; he must be in it.
+// Takes a peer out of the list of those in use; it must be in it.
 // @retail 0x3a5d2d
 void c_peer_pool::remove_used(s_peer *peer)
 {
@@ -65,8 +65,8 @@ void c_peer_pool::remove_used(s_peer *peer)
 	}
 }
 
-// Puts a peer in front of the free list. If that is empty his `next` is not cleared, as in the original: after all 1000 were in use
-// it can still point at one that is.
+// Puts a peer in front of the free list. As in the original the peer's `next` is not cleared if the free list is empty: after all 1000
+// were in use it can end in one that still is, but nobody takes that one, because presence_add_names lets no more than 1000 names in.
 // @retail 0x3a5d58
 void c_peer_pool::add_free(s_peer *peer)
 {
@@ -79,7 +79,7 @@ void c_peer_pool::add_free(s_peer *peer)
 	}
 }
 
-// A free peer, 0 if there is none.
+// Takes a peer out of the free list. Returns 0 if there is none.
 // @retail 0x3a5d78
 s_peer *c_peer_pool::take_free()
 {
@@ -128,8 +128,9 @@ HRESULT c_client::presence_clear_names(c_peer_list *list)
 	return 0;
 }
 
-// 0 if a user is logged on at this place. k_online_not_logged_on without a logon, k_online_no_user if nobody is there, k_online_bad_guest if
-// it is only a guest. The name of the public function that asks is not used.
+// Returns 0 if a user is logged on at this place; the result of that user's own logon is not looked at. Returns k_online_not_logged_on
+// without a logon, k_online_no_user if nobody is there, k_online_bad_guest if it is only a guest. The name of the public function that
+// asks is not used.
 // @retail 0x3a5e69
 HRESULT c_client::logon_check_user(const char *caller, long index)
 {
@@ -142,13 +143,13 @@ HRESULT c_client::logon_check_user(const char *caller, long index)
 		user += index;
 		if (((dword *)&user->id)[0] == 0 && ((dword *)&user->id)[1] == 0)   // tested by halves
 			result = k_online_no_user;
-		else if (user->flags & k_guest_number)
+		else if (user->flags & k_guest_number_mask)
 			result = k_online_bad_guest;
 	}
 	return result;
 }
 
-// Continues a request for news: 0 while it runs. At the end the result in the reply counts, with k_online_done for 0.
+// Continues a request for news. Returns 0 while it runs, or its error if it fails. Else the result in the reply counts, with k_online_done for 0.
 // @retail 0x3a5ea6
 HRESULT c_client::notification_continue(s_service_task *task)
 {
@@ -173,11 +174,11 @@ void c_client::presence_free_body(s_service_task *task)
 	}
 }
 
-// Takes a peer for one of the wanted users; `name` is the place in `wanted`. He is in the group of those without a game at first. E_FAIL if
-// no peer is free. As in the original a peer that was used before is not cleared: until news come, he shows state, game and data of the
-// player who had him.
+// Takes a peer for one of the wanted users; `wanted_index` is the place in `wanted`. At first it is in the group of those without a game. Returns
+// E_FAIL if no peer is free. As in the original a peer that was used before is not cleared: the new player shows the state and the game of the
+// one before until news comes, the data until news brings others, and the mark of a request for friendship even after that.
 // @retail 0x3a5ef0
-HRESULT c_peer_list::fill_slot(long slot, long name)
+HRESULT c_peer_list::fill_slot(long slot, long wanted_index)
 {
 	HRESULT result = 0;
 	s_peer *peer = pool.take_free();
@@ -185,17 +186,17 @@ HRESULT c_peer_list::fill_slot(long slot, long name)
 		result = E_FAIL;
 	else
 	{
-		slots[slot].order = wanted[name].order;
+		slots[slot].order = wanted[wanted_index].order;
 		slots[slot].peer = peer;
 		slots[slot].group = &no_group;
 		no_group.count++;
-		slots[slot].peer->data.id = wanted[name].id;
+		slots[slot].peer->data.id = wanted[wanted_index].id;
 		pool.add_used(peer);
 	}
 	return result;
 }
 
-// Gives the peer of a slot back to the pool. The caller has taken him out of his group before.
+// Gives the peer of a slot back to the pool. The caller has taken it out of its group before.
 // @retail 0x3a5f7c
 void c_peer_list::free_slot(long slot)
 {
@@ -204,13 +205,21 @@ void c_peer_list::free_slot(long slot)
 	slots[slot].peer = 0;
 }
 
-// Puts a peer into the group of his game, with a new group if there is none. If the group exists it only counts him: the slot does
-// not learn which group it is, as in the original. Always 0.
+// Counts a peer in a group of its game, with the invitation if that player has sent one.
+#define COUNT_IN_GROUP(group, peer) \
+	(group).count++; \
+	(group).joinable = (peer)->data.state.joinable; \
+	if ((peer)->data.state.received_invite) \
+		(group).inviting++;
+
+// Counts a peer, and an invitation from that player, in the group of the game, with a new group if there is none; who is in no game goes into
+// no_group. Always returns 0. As in the original the slot does not learn its new group if that of the game exists already: the player is
+// still sorted as one of the old group, and is counted once more with each piece of news.
 // @retail 0x3a5fa9
 HRESULT c_peer_list::join_group(long slot)
 {
 	s_peer *peer = slots[slot].peer;
-	byte none[8] = { 0, 0, 0, 0, 0, 0, 0, 0 };
+	byte none[k_session_size] = { 0, 0, 0, 0, 0, 0, 0, 0 };
 	if (compare_sessions(&peer->data.session, none) == 0)
 	{
 		no_group.count++;
@@ -223,27 +232,21 @@ HRESULT c_peer_list::join_group(long slot)
 		{
 			if (compare_sessions(&peer->data.session, &groups[i].session) == 0)
 			{
-				groups[i].count++;
-				groups[i].joinable = peer->data.state.joinable;
-				if (peer->data.state.received_invite)
-					groups[i].inviting++;
+				COUNT_IN_GROUP(groups[i], peer)
 				return 0;
 			}
 			if (groups[i].count == 0 && unused == k_most_peers)
 				unused = i;
 		}
 		*(qword *)&groups[unused].session = *(qword *)&peer->data.session;
-		groups[unused].count++;
-		groups[unused].joinable = peer->data.state.joinable;
-		if (peer->data.state.received_invite)
-			groups[unused].inviting++;
+		COUNT_IN_GROUP(groups[unused], peer)
 		slots[slot].group = &groups[unused];
 	}
 	return 0;
 }
 
-// Order of the games: negative if `a` comes first, positive if `b` does. First those with more invitations for us, then those that
-// can be joined, then those with more peers; the bytes of the session decide at last.
+// Compares two games for their order: negative if `a` comes first, positive if `b` does. First those with more invitations for us, then those
+// that can be joined, then those with more peers; the bytes of the session decide at last.
 // @retail 0x3a6122
 int __stdcall online_compare_peer_groups(const s_peer_group *a, const s_peer_group *b)
 {
@@ -264,31 +267,14 @@ int __stdcall online_compare_peer_groups(const s_peer_group *a, const s_peer_gro
 	return compare_sessions(&a->session, &b->session);
 }
 
-// Order within a game, with the same sign: who invites us, has accepted, was invited, asks to be a friend, was asked; then who is
-// online. The same as in c_client::friends_compare.
+// Compares two players of a game for their order, with the same sign: who invites us, has accepted, was invited and has not refused, asks to
+// be a friend, was asked; then who is online and not hidden. Returns 0 if that is all the same. c_client::friends_compare goes by the same
+// marks, but also by title and name.
 // @retail 0x3a6180
 int __stdcall online_compare_peers(const s_peer *a, const s_peer *b)
 {
 	int order;
-	if (a->data.state.value != b->data.state.value)
-	{
-		order = (b->data.state.value & k_friend_invited_us) - (a->data.state.value & k_friend_invited_us);
-		if (order != 0)
-			return order;
-		order = (b->data.state.value & k_friend_accepted) - (a->data.state.value & k_friend_accepted);
-		if (order != 0)
-			return order;
-		order = ((b->data.state.value & k_friend_sent_invite) && !(b->data.state.value & k_friend_refused)) - ((a->data.state.value & k_friend_sent_invite) && !(a->data.state.value & k_friend_refused));
-		if (order != 0)
-			return order;
-		// the topmost bit, moved out of the sign: he has asked us to be a friend
-		order = ((b->data.state.value >> 1) & k_friend_asked_by_us) - ((a->data.state.value >> 1) & k_friend_asked_by_us);
-		if (order != 0)
-			return order;
-		order = (b->data.state.value & k_friend_asked_by_us) - (a->data.state.value & k_friend_asked_by_us);
-		if (order != 0)
-			return order;
-	}
+	COMPARE_MARKS(order, a->data.state.value, b->data.state.value)
 	int first = a->data.state.value & k_friend_online;
 	if (a->data.state.value & k_friend_hidden)
 		first = 0;
@@ -298,7 +284,7 @@ int __stdcall online_compare_peers(const s_peer *a, const s_peer *b)
 	return second - first;
 }
 
-// For qsort: by order number, larger ones first, then by game, then by peer.
+// Compares two slots for qsort: by order number, larger ones first, then by game, then by peer.
 // @retail 0x3a622b
 int __cdecl online_compare_peer_slots(const void *left, const void *right)
 {
@@ -321,21 +307,21 @@ void c_peer_list::sort()
 	qsort(slots, slot_count, sizeof(s_peer_slot), online_compare_peer_slots);
 }
 
-// Fills in the request that tells the server whom to watch; the next step of its task sends it. E_FAIL if there is no secure
+// Fills in the request that tells the server whom to watch; the next step of its task sends it. Returns E_FAIL if there is no secure
 // connection to the servers.
 // @retail 0x3a6281
 HRESULT c_peer_list::prepare_request()
 {
 	HRESULT result = 0;
 	s_user *users = client->logon_get_users();
-	watch_task->body_size = slot_count * 8 + k_watch_request_head;
+	watch_task->body_size = slot_count * sizeof(qword) + k_watch_request_head;
 	s_peer_body *body = (s_peer_body *)watch_task->body;
 	body->type = k_presence_watch_peers;
-	body->size = slot_count * 8 + k_watch_request_head - k_message_head;
+	body->size = slot_count * sizeof(qword) + k_watch_request_head - k_message_head;
 	body->user = user;
 	body->id = users[user].id;
 	body->count = (word)slot_count;
-	if (client->network_poll_logon(body->address, 0) != k_gateway_on)
+	if (client->network_poll_logon(body->online_id, 0) != k_connection_on)
 		result = E_FAIL;
 	else
 	{
@@ -344,7 +330,7 @@ HRESULT c_peer_list::prepare_request()
 			ids[i] = slots[i].peer->data.id;
 		watch_task->reply = watch_task->reply_data;
 		watch_task->reply_size = k_peer_reply_size;
-		watch_task->state = k_peer_task_start;
+		watch_task->state = k_service_task_send;
 		watching = 1;
 	}
 	return result;

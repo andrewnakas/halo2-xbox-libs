@@ -3,8 +3,6 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-extern dword g_free_pages;
-
 // Fills in the record of a free range of `count` pages, from entry `first` of the page table on, and puts it into a list. Returns
 // the record.
 // @retail 0x3801fd
@@ -34,12 +32,13 @@ c_page_pool::~c_page_pool()
 	*free_count = 0;
 }
 
-// Makes the records for a table of `count` pages. In the beginning the pages are one free range. Fails if there is no memory.
+// Makes the records for a table of `count` pages, one more than there can be ranges. In the beginning the pages are one free range. Fails
+// if there is no memory.
 // @retail 0x38029c
 HRESULT c_page_pool::open(word count)
 {
 	*free_count = count;
-	entries = (s_pages *)sound_allocate(data_tag, (count + 1) * sizeof(s_pages), 1);
+	entries = (s_pages *)sound_allocate(k_data_tag, (count + 1) * sizeof(s_pages), 1);
 	HRESULT result = HRESULT_FROM_POINTER(entries);
 	if (SUCCEEDED(result))
 	{
@@ -94,7 +93,7 @@ s_pages *c_page_pool::take_range(dword base, word count)
 	return found;
 }
 
-// Joins a free range with the free range behind it. Returns the first one.
+// Joins a free range with the free range after it. Returns the first one.
 // @retail 0x3803f8
 s_pages *c_page_pool::join(s_pages *range, s_pages *next)
 {
@@ -109,7 +108,7 @@ s_pages *c_page_pool::join(s_pages *range, s_pages *next)
 void __stdcall pages_show(dword first, dword base, dword count)
 {
 	c_irql_level level;
-	MmLockUnlockBufferPages((void *)base, count << PAGE_SHIFT, 0);
+	MmLockUnlockBufferPages((void *)base, count << PAGE_SHIFT, k_lock_pages);
 	for (; count; count--)
 	{
 		dword physical = MmGetPhysicalAddress((void *)base);
@@ -127,12 +126,12 @@ void __stdcall pages_show(dword first, dword base, dword count)
 // @retail 0x380486
 void __stdcall pages_unlock(dword base, dword count)
 {
-	MmLockUnlockBufferPages((void *)base, count << PAGE_SHIFT, 1);
+	MmLockUnlockBufferPages((void *)base, count << PAGE_SHIFT, k_unlock_pages);
 }
 
 // Lets the voices read `size` bytes of memory and returns the range that shows them. The memory is locked in place until the last
 // `unmap` of the range. If there is a range already that begins at the same page and has as many pages, it only gets one more
-// reference. Null if no single free range is large enough, even if enough pages are free in all.
+// reference. Else a single free range must be large enough: if there is none the function returns null, even if enough pages are free in all.
 // @retail 0x3806be
 s_pages *c_page_pool::map(void *data, dword size)
 {

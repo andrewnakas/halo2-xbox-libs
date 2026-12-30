@@ -2,14 +2,10 @@
 //   server_lookup_start    asks for the addresses of a server by its name; console_account.cpp and services_ticket.cpp use it, too
 //   ticket_request_start   one request to the server for users and console; console_ticket.cpp makes one for each user and one for the
 //                          console. ticket_request_continue drives it, ticket_request_get_result hands over the ticket
-// What stands in the messages is made and read by ticket_encode_request and ticket_decode_reply (kerberos_requests.cpp). What went wrong
+// What is in the messages is made and read by ticket_encode_request and ticket_decode_reply (kerberos_requests.cpp). What went wrong
 // is noted in the logon task at work (`current`).
 // @flags /O1 /Oi
 #include "xonline_lib.h"
-
-// Sockets
-#define WSAEINPROGRESS                 0x2734
-#define WSAETIMEDOUT                   0x274c
 
 // s_server.state
 #define k_server_new                     0           // not asked for yet
@@ -19,10 +15,8 @@
 #define k_server_known                   4
 #define k_server_known_5                 5           // handled the same; nothing here sets it
 
-#define k_server_for_tickets             1           // place in c_client.servers
-
-// stores value if *slot holds expected; returns what was there
-inline long exchange_if(long *slot, long value, long expected)
+// Stores `value` if *slot holds `expected`, and returns what was there.
+inline long compare_exchange(long *slot, long value, long expected)
 {
 	__asm
 	{
@@ -33,13 +27,10 @@ inline long exchange_if(long *slot, long value, long expected)
 	}
 }
 
-long __stdcall network_start_lookup(s_server *, void *event, s_addresses **);     // the name is the first member of the server
-long __stdcall network_free_lookup(s_addresses *);
-
-// The result of a look-up: 0 while it runs, k_online_done, k_logon_name_not_found or k_logon_name_timeout. Gives the addresses of the server
-// if its name was found, else 0.
+// Returns the result of a look-up: 0 while it runs, k_online_done, k_logon_name_not_found or k_logon_name_timeout. Gives the addresses of the
+// server if its name was found, else 0.
 // @retail 0x3a0da5
-HRESULT c_client::server_lookup_get_result(s_lookup *lookup, s_addresses **addresses)
+HRESULT c_client::server_lookup_get_result(s_lookup *lookup, s_lookup_result **addresses)
 {
 	if (lookup->result == k_online_done)
 		*addresses = &lookup->server->addresses;
@@ -48,7 +39,8 @@ HRESULT c_client::server_lookup_get_result(s_lookup *lookup, s_addresses **addre
 	return lookup->result;
 }
 
-// Hands over the ticket if the request is done, else 0; the ticket that it was built on is freed. Returns the result of the request.
+// Hands over the ticket if the request has ended well, and frees the ticket that it was built on; else the ticket is 0 and both stay with the
+// task. After the end of the request it may be called only once. Returns the result of the request.
 // @retail 0x3a0dcd
 HRESULT c_client::ticket_request_get_result(s_ticket_task *task, s_ticket **ticket)
 {
@@ -73,7 +65,7 @@ HRESULT c_client::ticket_request_get_result(s_ticket_task *task, s_ticket **tick
 HRESULT c_client::server_lookup_continue(s_lookup *lookup)
 {
 	s_server *server = lookup->server;
-	s_addresses *answer = lookup->answer;
+	s_lookup_result *answer = lookup->answer;
 	if (lookup->result == 0)
 	{
 		if (answer == 0)
@@ -113,12 +105,13 @@ HRESULT c_client::server_lookup_continue(s_lookup *lookup)
 	return lookup->result;
 }
 
-// Clean-up of a look-up; one that still runs is given up. The record belongs to another task and is not freed. Another task that waits for
-// the same look-up is not told, as in the original: it gets no result until somebody asks for the server again.
+// Ends a look-up; one that still runs is given up (cleanup function of the task). The record belongs to another task and is not freed. As in the
+// original another task that waits for the same look-up is not told that it was given up: it goes on waiting, and gets a result only when
+// somebody asks for the server again.
 // @retail 0x3a1512
 void c_client::server_lookup_cancel(s_lookup *lookup)
 {
-	s_addresses *answer = lookup->answer;
+	s_lookup_result *answer = lookup->answer;
 	if (lookup->result == 0)
 	{
 		if (answer != 0)
@@ -148,13 +141,13 @@ HRESULT c_client::server_lookup_start(long index, void *event, s_lookup *lookup)
 	lookup->server = server;
 	for (;;)
 	{
-		switch ((dword)exchange_if(&server->state, k_server_asked, k_server_new))
+		switch ((dword)compare_exchange(&server->state, k_server_asked, k_server_new))
 		{
 		case k_server_not_found:
-			exchange_if(&server->state, k_server_new, k_server_not_found);
+			compare_exchange(&server->state, k_server_new, k_server_not_found);
 			continue;
 		case k_server_timed_out:
-			exchange_if(&server->state, k_server_new, k_server_timed_out);
+			compare_exchange(&server->state, k_server_new, k_server_timed_out);
 			continue;
 		case k_server_asked:
 			lookup->result = 0;
@@ -168,7 +161,7 @@ HRESULT c_client::server_lookup_start(long index, void *event, s_lookup *lookup)
 		case k_server_new:
 		{
 			lookup->event = event;
-			HRESULT status = network_start_lookup(server, event, &lookup->answer);
+			HRESULT status = network_start_lookup(server->name, event, &lookup->answer);
 			if (status != 0 || lookup->answer == 0)
 			{
 				server->state = k_server_not_found;
@@ -186,8 +179,8 @@ HRESULT c_client::server_lookup_start(long index, void *event, s_lookup *lookup)
 }
 
 // Sends the request as a datagram and sets the time until when to wait for the answer. Each try goes to the next address of the server,
-// a repetition after an error in the answer to the same one. Each is encoded anew, with a nonce of its own. Fails with k_online_no_memory
-// if the message cannot be built, with k_logon_ticket_failed if it cannot be sent.
+// a repetition after an error in the answer to the same one. Each is encoded again, with a nonce of its own: a random number that the answer
+// has to name. Fails with k_online_no_memory if the message cannot be built, with k_logon_ticket_failed if it cannot be sent.
 // @retail 0x3a1630
 HRESULT c_client::ticket_request_send(s_ticket_task *task)
 {
@@ -204,7 +197,7 @@ HRESULT c_client::ticket_request_send(s_ticket_task *task)
 	{
 		s_socket_address address;
 		address.family = AF_INET;
-		address.address = task->addresses->list[task->attempt % task->addresses->count];
+		address.address = task->addresses->addresses[task->attempt % task->addresses->count];
 		address.port = k_port_kerberos;
 		s_buffer buffer;
 		buffer.size = size;
@@ -226,10 +219,39 @@ HRESULT c_client::ticket_request_send(s_ticket_task *task)
 	return result;
 }
 
-// Waits for the address, then for the answer. The request is repeated after two seconds without an answer, six tries in all, and up to
-// twice if our clock was wrong or the server wants proof of the key. An answer that is not for us is ignored. Returns 0 while it runs,
-// then k_online_done or the error: k_online_no_such_user if the server does not know a user or his key is wrong, k_logon_ticket_timeout without
-// any answer, else k_logon_ticket_failed, k_online_no_memory or an error of the look-up.
+// Starts to receive the next answer; notes the error if that fails, which ends the task.
+__forceinline HRESULT start_receiving(c_client *client, s_ticket_task *task)
+{
+	HRESULT result = client->socket_transfer_start(&task->receive, k_socket_receive);
+	if (FAILED(result))
+	{
+		client->current->ticket_state = k_request_not_sent;
+		client->current->error = result;
+		task->result = k_logon_ticket_failed;
+	}
+	return result;
+}
+
+// Sends the request and starts to receive the answer, in ticket_request_continue. An error of either is noted in the task and leaves the switch.
+#define SEND_AND_START_RECEIVING() \
+	result = ticket_request_send(task); \
+	if (FAILED(result)) \
+	{ \
+		task->result = result; \
+		break; \
+	} \
+	result = start_receiving(this, task); \
+	if (FAILED(result)) \
+		break;
+
+// Waits for the address of the server, then for the answer. The request is repeated after two seconds without a good answer, six tries in all,
+// each at the next address (`attempt`); and at most twice in all it is sent once more to the same address, if our clock was wrong or the server
+// wants proof of the key (`repetitions`). An answer that ticket_decode_reply does not accept, because it is damaged or not for us, is ignored,
+// and the two seconds go on.
+//
+// Returns 0 while it runs, then k_online_done or the error: k_online_no_such_user if the server does not know a user or the key is wrong,
+// k_logon_ticket_timeout when the last two seconds are over, else k_logon_ticket_failed, k_online_no_memory or an error of the look-up. As in
+// the original the result KRB_ERR_GENERIC of ticket_decode_reply, which is above 0, counts as a success.
 // @retail 0x3a174c
 HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 {
@@ -237,6 +259,7 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 	switch (task->state)
 	{
 	case k_ticket_lookup:
+		// waits for the address of the server; then the first request goes out, and the task is ready to receive
 		result = server_lookup_continue(&task->lookup);
 		if (result == k_online_done)
 		{
@@ -245,20 +268,7 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 			task->buffer.size = sizeof(task->reply);
 			task->buffer.data = task->reply;
 			socket_transfer_init(current->socket, &task->buffer, 1, 0, task->event, &task->receive);
-			result = ticket_request_send(task);
-			if (FAILED(result))
-			{
-				task->result = result;
-				break;
-			}
-			result = socket_transfer_start(&task->receive, 0);
-			if (FAILED(result))
-			{
-				current->ticket_state = k_request_not_sent;
-				current->error = result;
-				task->result = k_logon_ticket_failed;
-				break;
-			}
+			SEND_AND_START_RECEIVING()
 			task->state = k_ticket_answer;
 		}
 		else if (FAILED(result))
@@ -268,33 +278,22 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 		}
 		break;
 	case k_ticket_answer:
+		// waits for the answer: what it says decides whether to ask again, to wait for another one, or to end. Without an answer in time the
+		// request goes to the next address
 		result = task_continue(&task->receive);
 		if (result == k_online_done)
 		{
 			dword size = 0;
 			socket_transfer_get_result(&task->receive, &size, 0, 0);
 			result = ticket_decode_reply(task->reply, size, task->ticket);
-			dword code = result & 0xffff;
+			dword code = SERVER_ERROR(result);
 			if (code == KRB_AP_ERR_SKEW || code == KDC_ERR_PREAUTH_REQUIRED)
 			{
-				// the answer has set the clock, or has brought data for the next request
-				if (task->refused < k_ticket_repetitions)
+				// once more: the answer has set the clock, or has brought data for the next request
+				if (task->repetitions < k_ticket_repetitions)
 				{
-					task->refused++;
-					result = ticket_request_send(task);
-					if (FAILED(result))
-					{
-						task->result = result;
-						break;
-					}
-					result = socket_transfer_start(&task->receive, 0);
-					if (FAILED(result))
-					{
-						current->ticket_state = k_request_not_sent;
-						current->error = result;
-						task->result = k_logon_ticket_failed;
-						break;
-					}
+					task->repetitions++;
+					SEND_AND_START_RECEIVING()
 				}
 				else
 				{
@@ -307,14 +306,9 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 			else if (result == k_not_accepted)
 			{
 				// not for us, or damaged: wait for another one
-				result = socket_transfer_start(&task->receive, 0);
+				result = start_receiving(this, task);
 				if (FAILED(result))
-				{
-					current->ticket_state = k_request_not_sent;
-					current->error = result;
-					task->result = k_logon_ticket_failed;
 					break;
-				}
 			}
 			else if (result == k_not_built)
 			{
@@ -328,7 +322,7 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 				current->error = result;
 				if (task->for_console == 0 && (code == KDC_ERR_C_PRINCIPAL_UNKNOWN || code == KDC_ERR_PREAUTH_FAILED))
 				{
-					current->refused_user |= 1;
+					current->refused_user = 1;
 					task->result = k_online_no_such_user;
 					break;
 				}
@@ -356,6 +350,7 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 		}
 		else if (GetTickCount() >= task->deadline)
 		{
+			// no good answer in time: the next try goes to the next address; the task is still ready to receive
 			task->attempt++;
 			if (task->attempt >= g_online_ticket_tries)
 			{
@@ -376,7 +371,7 @@ HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 	return task->result;
 }
 
-// Clean-up: gives up look-up and request, and frees the ticket if nobody has taken it, with the one it was built on.
+// Gives up look-up and request, and frees the ticket if the caller has not taken it over, with the one it was built on (cleanup function of the task).
 // @retail 0x3a1a49
 void c_client::ticket_request_free(s_ticket_task *task)
 {
@@ -396,10 +391,10 @@ void c_client::ticket_request_free(s_ticket_task *task)
 	heap_free(task);
 }
 
-// Starts to ask for the ticket of a user (an s_user) or of the console (an s_machine), on top of the ticket `previous` that the users
-// before him have; 0 = he is the first. From then on `previous` belongs to the request; after an error it stays with the caller. Fails
-// with k_online_no_memory, or if the look-up of the server cannot begin; in the second case the new ticket stays in the heap, as in the
-// original.
+// Starts to ask for the ticket of a user (an s_user) or of the console (an s_machine), on top of the ticket `previous` of the users before
+// that one; 0 = this is the first. From then on `previous` belongs to the request, also if that fails later; only if this function returns an
+// error it stays with the caller. Fails with k_online_no_memory, or if the look-up of the server cannot begin. As in the original the new
+// ticket, 1384 bytes, stays in the heap of the library if the look-up cannot begin.
 // @retail 0x3a1ad1
 HRESULT c_client::ticket_request_start(long for_console, s_ticket *previous, const void *user, void *event, s_ticket_task **out)
 {

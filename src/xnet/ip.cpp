@@ -2,6 +2,7 @@
 // with send_ip_packet for the way out; ip_receive_piece keeps pieces until it has a whole packet.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
+#include "atomic_numbers.h"
 #include "layout_checks.h"
 
 enum                              // s_ip_header::fragment
@@ -63,8 +64,8 @@ void c_stack::ip_receive_packet(s_packet *packet)
 		return;
 	if (source == k_address_everybody)
 		return;
-	// is it for us? Two kinds of UDP packets always are, since we may not have an address yet: those to the DHCP client port, and those to
-	// k_address_no_ip, from consoles on this network
+	// is it for us? The address must be ours or that of everybody. Two kinds of UDP packets pass without that, since we may not have an address
+	// yet: those to the DHCP client port, and those to k_address_no_ip, from consoles on this network
 	if (!(packet->flags & k_packet_loopback))
 	{
 		if ((byte)destination == k_loopback_network || (byte)source == k_loopback_network)
@@ -72,7 +73,8 @@ void c_stack::ip_receive_packet(s_packet *packet)
 		if (source == address.value && source != 0)
 			return;
 		if (!broadcast && destination != k_address_everybody && address.value != destination
-			&& (ip->protocol != k_protocol_udp || size < header_size + sizeof(s_udp_header) || ((s_udp_header *)((byte *)ip + header_size))->destination != k_dhcp_client_port)
+			&& (ip->protocol != k_protocol_udp || size < header_size + sizeof(s_udp_header)
+				|| ((s_udp_header *)((byte *)ip + header_size))->destination != k_dhcp_client_port)
 			&& (destination != k_address_no_ip || ip->protocol != k_protocol_udp))
 			return;
 	}
@@ -100,6 +102,7 @@ void c_stack::ip_receive_packet(s_packet *packet)
 
 // Takes one piece of a packet; when the last missing one has come, the whole packet goes back to ip_receive_packet. If a piece
 // does not fit the others, all of them are given up. Without room for one more packet or without memory the piece is dropped.
+// The first parameter is not used.
 // @retail 0x3d5b66
 void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, dword size)
 {
@@ -108,7 +111,7 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 	s_packet *whole = reassemblies.head;
 	first &= k_ip_piece_offset;
 	dword id_and_protocol = (_byteswap_ushort(ip->id) << 16) | ip->protocol;
-#define PART ((s_reassembly *)whole)    // a macro: retail goes from the packet each time
+#define PART ((s_reassembly *)whole)    // a macro: the original goes from the packet each time
 	// the packet that the piece belongs to
 	for (; whole != 0; whole = whole->next)
 		if (PART->id_and_protocol == id_and_protocol && PART->source == ip->source.value && PART->destination == ip->destination.value)
@@ -118,9 +121,9 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 	{
 		if (reassembly_count >= parameters.max_reassemblies)
 			return;
-		long most = parameters.reassembly_units * k_reassembly_unit;
-		dword header = ((most / k_piece_unit + 7) / 8 + k_reassembly_header_size + 3) & ~3;    // with a bit for each unit, a multiple of 4
-		whole = packet_allocate('lTEN', k_packet_from_heap | k_packet_ip, most, 0, header, &c_stack::reassembly_free);
+		long most_bytes = parameters.reassembly_units * k_reassembly_unit;
+		dword record_size = ((most_bytes / k_piece_unit + 7) / 8 + k_reassembly_header_size + 3) & ~3;    // with a bit for each unit, a multiple of 4
+		whole = packet_allocate(k_reassembly_tag, k_packet_from_heap | k_packet_ip, most_bytes, 0, record_size, &c_stack::reassembly_free);
 		if (whole == 0)
 			return;
 		PART->timer.initialize(&c_stack::reassembly_timed_out);
@@ -132,7 +135,7 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 		PART->received_units = 0;
 		PART->expected_units = 0;
 		PART->highest_end = 0;
-		memset(PART->bits, 0, header - k_reassembly_header_size);
+		memset(PART->bits, 0, record_size - k_reassembly_header_size);
 		timer_set(&PART->timer, time + SECONDS(parameters.reassembly_seconds));
 		reassemblies.add_last(whole);
 		reassembly_count++;
@@ -155,7 +158,7 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 		// does the data fit? The last piece tells how much there has to be
 		dword start = first * k_piece_unit;
 		dword end = start + size;
-		dword end_unit = (size + k_piece_unit - 1) / k_piece_unit + first;    // behind the last one
+		dword end_unit = (size + k_piece_unit - 1) / k_piece_unit + first;    // after the last one
 		dword unit = first;
 		if (end + k_longest_ip_header > whole->size)
 			goto free_whole;
@@ -233,19 +236,21 @@ void c_stack::reassembly_free_all()
 
 // Sends a packet the way that its destination asks for: to this console, to everybody, through a channel, or without protection
 // if it may go so (k_packet_plain). If the channel is not open yet, the packet waits for that; but not for a channel to a server
-// before the logon is done. If no way is left, as with a closed channel, the packet is queued without a next hop: then the output
-// drops it and calls its `release`.
+// of the online service before the logon is done. If no way is left, as with a closed channel, the packet is queued without a
+// next hop: then the output drops it and calls its `release`.
 // @retail 0x3d3ff7
 void c_stack::send_packet(s_packet *packet, s_route **route)
 {
 	s_ip_header *ip = (s_ip_header *)packet->data;
 	dword destination = ip->destination.value;
+	// to this console itself
 	if ((byte)destination == k_loopback_network || destination == address.value)
 	{
 		ip->source.value = destination;
 		ip_send(packet, route);
 		return;
 	}
+	// protected, to everybody or through a channel; or without protection
 	if ((packet->flags & k_packet_type) >= k_packet_message)
 	{
 		if (destination == k_address_everybody)
@@ -261,7 +266,7 @@ void c_stack::send_packet(s_packet *packet, s_route **route)
 				send_protected_packet(packet, channel, route);
 				return;
 			}
-			if (!(channel->flags & k_channel_server) || logon_state >= k_logon_done)
+			if (!channel->is_server || logon_state >= k_logon_done)
 			{
 				channel_keep_packet(channel, packet);
 				return;
@@ -287,7 +292,7 @@ void c_stack::send_ip_packet(s_packet *packet, s_ip_address destination, byte pr
 	KfLowerIrql(irql);
 }
 
-// Fills in the IP header of a packet, all but the source, the size and the checksum.
+// Fills in the IP header of a packet. The source and the size are 0 for now, and the checksum is not touched.
 // @retail 0x3d0fec
 void c_stack::ip_begin_header(s_packet *packet, s_ip_address destination, byte protocol)
 {
@@ -337,6 +342,7 @@ void c_stack::ip_send(s_packet *packet, s_route **cache)
 		tcp->fields.checksum = 0;
 		tcp->fields.checksum = (word)~checksum_add_3dfe90(checksum_add_3dfe90(0, &pseudo, sizeof(pseudo)), tcp, size);
 	}
+	// beyond the send rate: is dropped
 	if (packet->flags & k_packet_too_much)
 	{
 		packet->flags &= ~k_packet_too_much;
@@ -349,6 +355,7 @@ void c_stack::ip_send(s_packet *packet, s_route **cache)
 	{
 		if (search_state == k_search_ppp_ready)
 		{
+			// the headers for the PPP server
 			packet->flags |= k_packet_ppp;
 			s_ethernet_header *ethernet = (s_ethernet_header *)packet->ethernet_header();
 			s_pppoe_message *header = (s_pppoe_message *)(ethernet + 1);
@@ -356,13 +363,14 @@ void c_stack::ip_send(s_packet *packet, s_route **cache)
 			ethernet->source = mac;
 			ethernet->type = ppp_type;
 			header->version = k_pppoe_version;
-			header->code = 0;
+			header->code = k_pppoe_session_data;
 			header->session = ppp_session;
 			header->size = _byteswap_ushort(packet->size + sizeof(header->protocol));
 			header->protocol = k_ppp_ip_packet;
 		}
 		else
 		{
+			// the route: that of the socket if it is still good, else a new one
 			s_route *route = cache != 0 ? *cache : 0;
 			if (route == 0 || (route->flags & k_route_removed))
 			{
@@ -386,7 +394,7 @@ void c_stack::ip_send(s_packet *packet, s_route **cache)
 	output_add(packet, destination);
 }
 
-// True for an address that one machine can have: not 0.x.x.x, not 127.x.x.x, not a group and not everybody.
+// Returns true for an address that one machine can have: not 0.x.x.x, not 127.x.x.x, not a group and not everybody.
 // @retail 0x3d0846
 long s_ip_address::is_host()
 {
@@ -395,20 +403,18 @@ long s_ip_address::is_host()
 	return 1;
 }
 
-// Gives the mask that goes with the class of the address, as it was before masks were told: 255.0.0.0, 255.255.0.0 and so on.
+// Returns the mask that goes with the class of the address, the one in use before addresses had masks: 255.0.0.0, 255.255.0.0 and so on;
+// 0 for an address from 240.0.0.0 on, for which there is none.
 // @retail 0x3d05e3
-void s_ip_address::class_mask(dword *mask)
+s_ip_address s_ip_address::class_mask()
 {
 	if (class_a())
-		*mask = 0xff;
-	else if (class_b())
-		*mask = 0xffff;
-	else if (class_c())
-		*mask = 0xffffff;
-	else if (multicast())
-		*mask = 0xf0;
-	else if (value == k_address_everybody)    // both arms are equal; retail has the test (docs/STEERED.md)
-		*mask = 0;
-	else
-		*mask = 0;
+		return 0xff;
+	if (class_b())
+		return 0xffff;
+	if (class_c())
+		return 0xffffff;
+	if (multicast())
+		return 0xf0;
+	return 0;
 }

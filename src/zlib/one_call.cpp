@@ -1,7 +1,20 @@
-// zlib 1.1.4 (Jean-loup Gailly and Mark Adler; zlib license, see orig/README): the version is in the texts of the executable. Its
-// sources stand unchanged in orig/. This file links them and holds the two entries that the game calls (1995a0, 199740): begin with
-// compress2 and uncompress, each does its whole work in one call. In zlib they have three parameters less; here the caller also says
-// where zlib gets its memory.
+// Packs and unpacks a piece of memory in one call, with zlib. Begin with compress2 and uncompress; the functions of the game at 1995a0
+// and 199740 call them. zlib has two functions with the same names that do the same (orig/compress.c, orig/uncompr.c; not linked here),
+// but these take three parameters more: with them the caller says where zlib gets its working memory. All the work is done by the other
+// sources in orig/, zlib 1.1.4 by Jean-loup Gailly and Mark Adler, unchanged (license in orig/README; the executable holds this version
+// number as a text). The list below says where each of their functions is in the executable and what it does.
+//
+// The words of that list: the packed data consists of blocks in the deflate format (RFC 1951), with a header of two bytes in front and a checksum
+// after them (RFC 1950). A match is a string of bytes that has been in the data before; only its length and its distance are written. It may
+// begin so near that it overlaps itself: a distance of 1 repeats one byte.
+// The window is the memory with the last 32 KB of the data, where matches are looked for. Matches and single bytes are written in Huffman
+// codes, where frequent values take few bits. A tree says which code each value has; to unpack it becomes a look-up table. A block with
+// its own codes has three trees: one for single bytes and the lengths of matches, one for the distances, and one that packs the code
+// lengths of these two. A block with the fixed codes of the format comes without trees, because both sides know these codes.
+//
+// Game and zlib were built in one link with link-time code generation, so even the functions that the game calls take arguments in
+// registers (@nopin). /d2inlT40 is an undocumented option: it limits which functions the linker puts in place of their calls. Without it
+// seven functions here contain others that the executable calls. All values from 30 to 40 give the same code.
 // @flags /O2 /Gz /arch:SSE /d2inlT40
 // @ltcg
 // @nopin
@@ -15,134 +28,142 @@
 // @with orig/infcodes.c
 // @with orig/infutil.c
 // @with orig/inffast.c
-// @symbol _z_errmsg 0x475dc0
-// @symbol compress2 0x2cb510
-// @symbol uncompress 0x2cb5b0
-// @symbol deflateInit2_ 0x2cb640
-// @symbol deflateReset 0x2cb850
-// @symbol putShortMSB 0x2cb8c0
-// @symbol flush_pending 0x2cb8f0
-// @symbol deflate 0x2cb960
-// @symbol deflateEnd 0x2cbbf0
-// @symbol read_buf 0x2cbc90
-// @symbol lm_init 0x2cbd00
-// @symbol longest_match 0x2cbd90
-// @symbol fill_window 0x2cbf00
-// @symbol deflate_stored 0x2cc020
-// @symbol deflate_fast 0x2cc170
-// @symbol deflate_slow 0x2cc470
-// @symbol inflateReset 0x2cc850
-// @symbol inflateEnd 0x2cc890
-// @symbol inflateInit2_ 0x2cc8d0
-// @symbol inflate 0x2cc9d0
-// @symbol _tr_init 0x2ccdc0
-// @symbol init_block 0x2cce20
-// @symbol pqdownheap 0x2cce90
-// @symbol gen_bitlen 0x2ccf60
-// @symbol gen_codes 0x2cd1a0
-// @symbol build_tree 0x2cd220
-// @symbol scan_tree 0x2cd410
-// @symbol send_tree 0x2cd4f0
-// @symbol build_bl_tree 0x2cda00
-// @symbol send_all_trees 0x2cda70
-// @symbol _tr_stored_block 0x2cdce0
-// @symbol _tr_align 0x2cdd80
-// @symbol _tr_flush_block 0x2cdf70
-// @symbol compress_block 0x2ce140
-// @symbol set_data_type 0x2ce570
-// @symbol bi_flush 0x2ce600
-// @symbol bi_windup 0x2ce680
-// @symbol copy_block 0x2ce6f0
-// @symbol zcalloc 0x2ce780
-// @symbol zcfree 0x2ce7a0
-// @symbol adler32 0x2ce7b0
-// @symbol inflate_blocks_reset 0x2ce8e0
-// @symbol inflate_blocks_new 0x2ce950
-// @symbol inflate_blocks 0x2ce9e0
-// @symbol inflate_blocks_free 0x2cf480
-// @symbol huft_build 0x2cf4f0
-// @symbol inflate_trees_bits 0x2cf9e0
-// @symbol inflate_trees_dynamic 0x2cfa80
-// @symbol inflate_flush 0x2cfbf0
-// @symbol inflate_codes_new 0x2cfd30
-// @symbol inflate_codes 0x2cfd70
-// @symbol inflate_fast 0x2d0460
+// ---- deflate.c
+// @symbol deflateInit2_ 0x2cb640         begins packing: checks the settings, allocates the state and its buffers
+// @symbol deflateReset 0x2cb850          sets the state back to the beginning of a stream
+// @symbol putShortMSB 0x2cb8c0           writes 16 bits, the high byte first
+// @symbol flush_pending 0x2cb8f0         copies finished bytes to the caller, as many as there is room for
+// @symbol deflate 0x2cb960               packs until the input or the room for the result ends
+// @symbol deflateEnd 0x2cbbf0            frees what deflateInit2_ has allocated
+// @symbol read_buf 0x2cbc90              takes input into the window and adds it to the checksum
+// @symbol lm_init 0x2cbd00               empties the hash table and sets how long to search at this level
+// @symbol longest_match 0x2cbd90         looks for the longest match, within the limits of the level
+// @symbol fill_window 0x2cbf00           moves the window on and fills it with input
+// @symbol deflate_stored 0x2cc020        level 0: writes the data as they are
+// @symbol deflate_fast 0x2cc170          levels 1 to 3: takes the longest match that it finds at a place, without a look one byte further on
+// @symbol deflate_slow 0x2cc470          levels 4 to 9: first looks for a longer match one byte further on
+// ---- inflate.c
+// @symbol inflateReset 0x2cc850          sets the state back to the beginning of a stream
+// @symbol inflateEnd 0x2cc890            frees all memory of the unpacking
+// @symbol inflateInit2_ 0x2cc8d0         begins unpacking: allocates the state and the window
+// @symbol inflate 0x2cc9d0               unpacks until the data or the room for the result ends
+// ---- trees.c
+// @symbol _tr_init 0x2ccdc0              prepares the three trees of a block and begins the first block
+// @symbol init_block 0x2cce20            begins a block: sets the counts of all values back
+// @symbol pqdownheap 0x2cce90            moves a node down in the heap that finds the rarest values
+// @symbol gen_bitlen 0x2ccf60            decides how many bits each value of a tree gets
+// @symbol gen_codes 0x2cd1a0             makes the codes from the numbers of bits
+// @symbol build_tree 0x2cd220            makes a Huffman tree from the counts of its values
+// @symbol scan_tree 0x2cd410             counts how often each code length occurs in a tree
+// @symbol send_tree 0x2cd4f0             writes the code lengths of a tree, packed
+// @symbol build_bl_tree 0x2cda00         makes the tree that packs the code lengths of the other two
+// @symbol send_all_trees 0x2cda70        writes the three trees in front of their block
+// @symbol _tr_stored_block 0x2cdce0      writes a block as it is
+// @symbol _tr_align 0x2cdd80             writes an empty block, for Z_PARTIAL_FLUSH; not used by the two entries
+// @symbol _tr_flush_block 0x2cdf70       ends a block and writes it: as it is, with the fixed codes or with its own
+// @symbol compress_block 0x2ce140        writes the matches and single bytes of a block in its codes
+// @symbol set_data_type 0x2ce570         guesses from the counts whether the data are text
+// @symbol bi_flush 0x2ce600              writes the whole bytes that wait in the bit buffer
+// @symbol bi_windup 0x2ce680             writes all of the bit buffer, filled up to a whole byte
+// @symbol copy_block 0x2ce6f0            writes bytes as they are, with their number in front
+// ---- zutil.c
+// @symbol zcalloc 0x2ce780               allocates with calloc, if the caller has no function for it
+// @symbol zcfree 0x2ce7a0                frees with free, if the caller has no function for it
+// @symbol _z_errmsg 0x475dc0             the texts for the error numbers, from Z_NEED_DICT down
+// ---- adler32.c
+// @symbol adler32 0x2ce7b0               adds bytes to the checksum of the unpacked data
+// ---- infblock.c
+// @symbol inflate_blocks_reset 0x2ce8e0  frees what an unfinished block has allocated and empties the window
+// @symbol inflate_blocks_new 0x2ce950    allocates the state of the blocks, room for the tables, and the window
+// @symbol inflate_blocks 0x2ce9e0        unpacks block after block, up to the last one
+// @symbol inflate_blocks_free 0x2cf480   frees what inflate_blocks_new has allocated
+// ---- inftrees.c
+// @symbol huft_build 0x2cf4f0            makes the look-up tables of a code from its numbers of bits
+// @symbol inflate_trees_bits 0x2cf9e0    makes the table that unpacks the code lengths
+// @symbol inflate_trees_dynamic 0x2cfa80 makes the two tables of a block that has its own codes
+// ---- infutil.c
+// @symbol inflate_flush 0x2cfbf0         copies finished bytes to the caller, as many as there is room for
+// ---- infcodes.c
+// @symbol inflate_codes_new 0x2cfd30     allocates the state for the matches and single bytes of a block
+// @symbol inflate_codes 0x2cfd70         unpacks the matches and single bytes of a block
+// ---- inffast.c
+// @symbol inflate_fast 0x2d0460          the same without a check at each byte, while input and room are plenty
 extern "C" {
-// the header declares zlib's own two, with fewer parameters
+// zlib.h declares zlib's own two under these names, with fewer parameters: here they get other names, which nothing uses
 #define compress2 zlib_compress2
 #define uncompress zlib_uncompress
 #include "orig/zlib.h"
 #undef compress2
 #undef uncompress
 
-// Compresses a piece of memory. *target_length is the room at `target` in bytes, and gets the length of the result. `level` is 0 to 9,
-// or -1 for the usual one. Returns Z_OK, Z_BUF_ERROR if there was not enough room, or another error of zlib; then *target_length has
-// not changed.
+// Fills in what zlib has to know before it begins: the packed or unpacked data, the room for the result, and the functions for its memory.
+static __forceinline void stream_prepare(z_stream &stream, Bytef *target, uLong target_size, const Bytef *source, uLong source_length,
+	alloc_func allocate, free_func release, voidpf opaque)
+{
+	stream.next_in = (Bytef *)source;       // zlib only reads there
+	stream.avail_in = (uInt)source_length;
+	stream.next_out = target;
+	stream.avail_out = (uInt)target_size;
+	stream.zalloc = allocate;
+	stream.zfree = release;
+	stream.opaque = opaque;
+}
+
+// Packs a piece of memory. *target_length is the room at `target` in bytes, and becomes the length of the result. `level` goes from 0 (the
+// bytes stay as they are, in blocks) to 9 (mostly the smallest result, the slowest way), or is Z_DEFAULT_COMPRESSION, which means 6. For its
+// working memory zlib calls allocate(opaque, count, size of one) and release(opaque, address); where one of the two is null it calls calloc
+// or free. If `allocate` is null, `release` gets a null instead of `opaque` too. Returns Z_OK, Z_BUF_ERROR if there was not enough room,
+// Z_MEM_ERROR if `allocate` has returned null, or Z_STREAM_ERROR for any other level or a null `source`. After a failure *target_length is
+// unchanged, but `target` may hold a part of the result. As in the original, if only a later call of `allocate` fails, the memory of the
+// earlier ones is usually not released: deflateEnd looks at a status that is not set yet, and does nothing unless it happens to have a value
+// that it knows.
+// @retail 0x2cb510
 int compress2(Bytef *target, uLongf *target_length, const Bytef *source, uLong source_length, int level,
 	alloc_func allocate, free_func release, voidpf opaque)
 {
 	z_stream stream;
 	int result;
 
-	stream.next_in = (Bytef *)source;
-	stream.avail_in = (uInt)source_length;
-	stream.next_out = target;
-	stream.avail_out = (uInt)*target_length;
-	stream.zalloc = allocate;
-	stream.zfree = release;
-	stream.opaque = opaque;
+	stream_prepare(stream, target, *target_length, source, source_length, allocate, release, opaque);
 	result = deflateInit(&stream, level);
 	if (result != Z_OK)
 		return result;
-	result = deflate(&stream, Z_FINISH);
+	result = deflate(&stream, Z_FINISH);    // Z_FINISH: this is all of the input
 	if (result != Z_STREAM_END)
 	{
 		deflateEnd(&stream);
-		return result == Z_OK ? Z_BUF_ERROR : result;
+		return result == Z_OK ? Z_BUF_ERROR : result;   // Z_OK: deflate would go on if it got more room
 	}
 	*target_length = stream.total_out;
 	result = deflateEnd(&stream);
 	return result;
 }
 
-// Unpacks what compress2 made. *target_length is the room at `target` in bytes, and gets the length of the result. Returns Z_OK,
-// Z_BUF_ERROR if the room or the data ended too early, or another error of zlib (Z_DATA_ERROR: the data are damaged); then
-// *target_length has not changed.
+// Unpacks what compress2 has packed. *target_length is the room at `target` in bytes, and becomes the length of the result. source_length
+// may count bytes after the end of the packed data; they must be readable, but do not matter. `allocate`, `release` and `opaque` are
+// those of compress2. Returns Z_OK, Z_BUF_ERROR if the room or the packed data ended too early, Z_DATA_ERROR if the data is damaged,
+// Z_MEM_ERROR if `allocate` has returned null, or Z_STREAM_ERROR for a null `source`. Data from elsewhere may need a dictionary that both
+// sides know: then the result is Z_NEED_DICT, which is above 0, so compare with Z_OK. After a failure *target_length is unchanged, but
+// `target` may hold a part of the result.
+// @retail 0x2cb5b0
 int uncompress(Bytef *target, uLongf *target_length, const Bytef *source, uLong source_length,
 	alloc_func allocate, free_func release, voidpf opaque)
 {
 	z_stream stream;
 	int result;
 
-	stream.next_in = (Bytef *)source;
-	stream.avail_in = (uInt)source_length;
-	stream.next_out = target;
-	stream.avail_out = (uInt)*target_length;
-	stream.zalloc = allocate;
-	stream.zfree = release;
-	stream.opaque = opaque;
+	stream_prepare(stream, target, *target_length, source, source_length, allocate, release, opaque);
 	result = inflateInit(&stream);
 	if (result != Z_OK)
 		return result;
-	result = inflate(&stream, Z_FINISH);
+	result = inflate(&stream, Z_FINISH);    // Z_FINISH: all of the result must fit into `target`
 	if (result != Z_STREAM_END)
 	{
 		inflateEnd(&stream);
-		return result == Z_OK ? Z_BUF_ERROR : result;
+		return result == Z_OK ? Z_BUF_ERROR : result;   // with Z_FINISH inflate returns Z_BUF_ERROR itself, never Z_OK
 	}
 	*target_length = stream.total_out;
 	result = inflateEnd(&stream);
 	return result;
 }
 }
-
-extern Bytef *source_a, *target_a;
-extern uLongf length_a;
-extern uLong source_length_a;
-extern int level_a, result_a;
-extern alloc_func allocate_a;
-extern free_func release_a;
-extern voidpf opaque_a;
-// Only for the compiler: stand-ins for the game's callers. How the arguments are passed depends on the callers (docs/STEERED.md, F).
-void call_compress() { result_a = compress2(target_a, &length_a, source_a, source_length_a, level_a, allocate_a, release_a, opaque_a); }
-void call_uncompress() { result_a = uncompress(target_a, &length_a, source_a, source_length_a, allocate_a, release_a, opaque_a); }

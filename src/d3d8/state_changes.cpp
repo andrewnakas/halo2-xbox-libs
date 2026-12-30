@@ -1,29 +1,32 @@
 // Sending the state that was only marked (k_changed_ bits in g_changes) until the next draw: points, texture programs and filters, fog, lights,
-// matrices, addresses of the vertex streams. Begin with d3d_send_changes, near the end. The functions d3d_push_.. write at the place that they
-// get and return the next free one; those named d3d_send_.. take room and store `put` themselves.
+// matrices, addresses of the vertex streams. Begin near the end: with d3d_send_changes, which calls the function for each marked kind of state, and
+// d3d_send_changes_and_streams, which every draw from vertex streams calls (D3DDevice_Begin, whose vertices come one by one, needs only the first).
+// The functions d3d_push_.. write at the place that they get and return the next free one; those that send one kind of state take room and store
+// `put` themselves.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include "layout_checks.h"
 
-push_dword *__stdcall d3d_push_program(push_dword *push, const dword *program, dword count);
-void __stdcall d3d_normalize(float *vector);
-float __stdcall d3d_inverse_square_root(float value);
-void __stdcall d3d_transform_vector(float *result, const float *vector, float w, const float *matrix);
-dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword normalize);
-void __stdcall d3d_specular_factors(float power, float *a, float *b);     // two numbers of the chip's formula for this power
+void __stdcall d3d_normalize(float *vector);                                           // math.cpp
+float __stdcall d3d_inverse_square_root(float value);                                  // math.cpp
+void __stdcall d3d_transform_vector(float *result, const float *vector, float w, const float *matrix);    // math.cpp
+dword __stdcall d3d_invert_matrix(float *result, const float *matrix, dword exact);    // math.cpp
+void __stdcall d3d_specular_factors(float power, float *offset, float *slope);         // math.cpp
+#define k_largest_point 0x1ff       // eighths of a pixel, the 9 bits that the chip has for it
 
-// Sends the size of points, and how it falls with the distance.
+// Sends the size of points, and with _rs_point_scale how it falls with the distance: by the title's three factors a, b and c.
 // @retail 0x3ff920
 void __stdcall d3d_send_points(s_device *device)
 {
 	push_dword *start = begin_push(device);
 	push_dword *push = start;
-	float least = as_float(g_render_states[k_rs_point_size_least]);
-	float most = as_float(g_render_states[k_rs_point_size_most]);
-	float size = as_float(g_render_states[k_rs_point_size]);
+	float least = as_float(g_render_states[_rs_point_size_least]);
+	float most = as_float(g_render_states[_rs_point_size_most]);
+	float size = as_float(g_render_states[_rs_point_size]);
 	dword scaled = g_render_states[_rs_point_scale];
 	if (scaled == 0)
 	{
+		// one size for all points, within the limits
 		size = size * device->scale;
 		if (size < least)
 			size = least;
@@ -34,12 +37,13 @@ void __stdcall d3d_send_points(s_device *device)
 	}
 	else
 	{
+		// the eight parameters: the three factors, the difference of the limits three times, minus the lower limit divided by it, the lower limit
 		float a = as_float(g_render_states[_rs_point_scale_a]);
 		float b = as_float(g_render_states[_rs_point_scale_b]);
 		float c = as_float(g_render_states[_rs_point_scale_c]);
 		most -= least;      // from here on the difference
-		float factor = (float)device->viewport_height;
-		factor = most / (factor * size);
+		float height = (float)device->viewport_height;
+		float factor = most / (height * size);
 		factor *= factor;
 		start[0] = METHOD(8, NV097_SET_POINT_PARAMS);
 		((float *)start)[1] = a * factor;
@@ -54,47 +58,53 @@ void __stdcall d3d_send_points(s_device *device)
 		push = start + 9;
 	}
 	push_2(push, METHOD(2, NV097_SET_POINT_PARAMS_ENABLE), scaled, g_render_states[_rs_point_sprite]);
-	dword value = d3d_float_to_int(size * 8.0f + 0.5f);      // eighths of a pixel, 9 bits
-	if (value > 0x1ff)
-		value = 0x1ff;
+	dword value = d3d_float_to_int(size * 8.0f + 0.5f);      // eighths of a pixel
+	if (value > k_largest_point)
+		value = k_largest_point;
 	push_1(push + 3, METHOD(1, NV097_SET_POINT_SIZE), value);
 	device->put = push + 5;
 }
 
-// the program of a texture stage without a pixel shader; bump mapping is asked for by the stage before. A macro, not an inline function, only
-// for the compiler
-#define STAGE_PROGRAM(program, control, stage) \
-	control = device->texture_kinds[stage]; \
-	program = k_program_2d; \
-	if (control & k_kind_none) \
-		program = k_program_none; \
-	else if (g_stage_states[stage - 1][_ts_color_operation] == _op_bump) \
-		program = k_program_bump; \
-	else if (g_stage_states[stage - 1][_ts_color_operation] == _op_bump_luminance) \
-		program = k_program_bump_luminance; \
-	else if (control & k_kind_cube) \
-		program = k_program_cube; \
-	else if ((control & k_kind_depth) || (control & k_header_dimensions) == k_dimensions_3) \
-		program = k_program_3d;
+// Chooses the program of a texture stage without a pixel shader. A stage without a texture has none. After a stage with a bump operation it is the
+// program for that; else the kind of the texture decides.
+__forceinline void choose_program(s_device *device, dword stage, dword &program)
+{
+	dword control = device->texture_kinds[stage];
 
-// a pixel shader's program made to fit the kind of texture that is set
-#define FITTING_PROGRAM(program, control, stage) \
-	control = device->texture_kinds[stage]; \
-	program = programs >> (stage) * 5 & 0x1f; \
-	if ((control & k_kind_none) && program != k_program_pass_through && program != k_program_clip_plane && \
-		program != k_program_dot_depth && program != k_program_dot_product) \
-		program = k_program_none; \
-	else if (program >= k_program_2d && program <= k_program_cube) \
-	{ \
-		if (control & k_kind_cube) \
-			program = k_program_cube; \
-		else if (!(control & k_kind_depth) && (control & k_header_dimensions) != k_dimensions_3) \
-			program = k_program_2d; \
-		else \
-			program = k_program_3d; \
-	} \
-	else if (program == k_program_dot_3d || program == k_program_dot_cube) \
+	program = k_program_2d;
+	if (control & k_kind_none)
+		program = k_program_none;
+	else if (stage != 0 && g_stage_states[stage - 1][_ts_color_operation] == _op_bump)
+		program = k_program_bump;
+	else if (stage != 0 && g_stage_states[stage - 1][_ts_color_operation] == _op_bump_luminance)
+		program = k_program_bump_luminance;
+	else if (control & k_kind_cube)
+		program = k_program_cube;
+	else if ((control & k_kind_depth) || (control & k_header_dimensions) == k_dimensions_3)
+		program = k_program_3d;
+}
+
+// Chooses the program of a texture stage with a pixel shader: the shader's own, made to fit the kind of texture that is set.
+__forceinline void choose_fitting_program(s_device *device, dword programs, dword stage, dword &program)
+{
+	dword control = device->texture_kinds[stage];
+
+	program = programs >> stage * k_program_bits & k_program_mask;
+	if ((control & k_kind_none) && program != k_program_pass_through && program != k_program_clip_plane &&
+		program != k_program_dot_depth && program != k_program_dot_product)
+		program = k_program_none;
+	else if (program >= k_program_2d && program <= k_program_cube)
+	{
+		if (control & k_kind_cube)
+			program = k_program_cube;
+		else if (!(control & k_kind_depth) && (control & k_header_dimensions) != k_dimensions_3)
+			program = k_program_2d;
+		else
+			program = k_program_3d;
+	}
+	else if (program == k_program_dot_3d || program == k_program_dot_cube)
 		program = control & k_kind_cube ? k_program_dot_cube : k_program_dot_3d;
+}
 
 // Sends which program each texture stage runs: made from the textures that are set, or those of the pixel shader, fitted to the
 // textures if the shader asks for it.
@@ -104,22 +114,15 @@ void __stdcall d3d_send_texture_programs(s_device *device)
 	dword programs;
 	if (device->pixel_shader == 0)
 	{
-		dword all, program, control;
-		STAGE_PROGRAM(program, control, 3)
+		dword all, program;
+		choose_program(device, 3, program);
 		all = program;
-		STAGE_PROGRAM(program, control, 2)
-		all = all << 5 | program;
-		STAGE_PROGRAM(program, control, 1)
-		all = all << 5 | program;
-		control = device->texture_kinds[0];
-		program = k_program_2d;
-		if (control & k_kind_none)
-			program = k_program_none;
-		else if (control & k_kind_cube)
-			program = k_program_cube;
-		else if ((control & k_kind_depth) || (control & k_header_dimensions) == k_dimensions_3)
-			program = k_program_3d;
-		all = all << 5 | program;
+		choose_program(device, 2, program);
+		all = all << k_program_bits | program;
+		choose_program(device, 1, program);
+		all = all << k_program_bits | program;
+		choose_program(device, 0, program);
+		all = all << k_program_bits | program;
 		programs = all;
 	}
 	else
@@ -127,15 +130,15 @@ void __stdcall d3d_send_texture_programs(s_device *device)
 		programs = device->texture_programs;
 		if (device->fits_programs != 0)
 		{
-			dword all, program, control;
-			FITTING_PROGRAM(program, control, 3)
+			dword all, program;
+			choose_fitting_program(device, programs, 3, program);
 			all = program;
-			FITTING_PROGRAM(program, control, 2)
-			all = all << 5 | program;
-			FITTING_PROGRAM(program, control, 1)
-			all = all << 5 | program;
-			FITTING_PROGRAM(program, control, 0)
-			all = all << 5 | program;
+			choose_fitting_program(device, programs, 2, program);
+			all = all << k_program_bits | program;
+			choose_fitting_program(device, programs, 1, program);
+			all = all << k_program_bits | program;
+			choose_fitting_program(device, programs, 0, program);
+			all = all << k_program_bits | program;
 			programs = all;
 		}
 	}
@@ -144,7 +147,9 @@ void __stdcall d3d_send_texture_programs(s_device *device)
 	device->put = push + 2;
 }
 
-extern const dword g_minification_filters[];      // by the filter between levels, and 3 times that within one
+// The filter for smaller pictures as NV097_SET_TEXTURE_FILTER wants it, a number from bit 16 on: by the filter within a level (k_filter_point,
+// k_filter_linear), and then by the one between levels (none, k_filter_point, k_filter_linear).
+extern const dword g_minification_filters[2][3];
 
 // values of NV097_SET_TEXTURE_CONTROL0 and NV097_SET_TEXTURE_FILTER
 #define k_texture_enabled 0x40000000
@@ -159,16 +164,20 @@ extern const dword g_minification_filters[];      // by the filter between level
 // @retail 0x3ffe00
 void __stdcall d3d_send_texture_states(s_device *device, dword changed)
 {
-	for (dword i = 0; i < 4; i++, changed >>= 1)
+	for (dword i = 0; i < k_stage_count; i++, changed >>= 1)
 	{
 		if (changed & 1)
 		{
+			// address modes, and the control word: first level, what happens to pixels without alpha or with the color key, whether the stage is on
 			const dword *states = g_stage_states[i];
 			dword address = (states[_ts_address_w] << 8 | states[_ts_address_v]) << 8
-				| g_render_states[_rs_wrap_0 + (states[_ts_coordinates] & 0xffff)] | states[_ts_address_u];
+				| g_render_states[_rs_wrap_0 + (states[_ts_coordinates] & k_coordinates_set)] | states[_ts_address_u];
 			dword control = states[_ts_first_level] << 26 | states[_ts_alpha_kill] | states[_ts_color_key_mode] | k_texture_last_level;
 			if (device->textures[i] != 0)
 				control |= k_texture_enabled;
+			// the filters: point and linear go to the chip as they are. If one of the two is anisotropic and none beyond that, both become linear,
+			// with the anisotropy - 1 in the control word, or point if the anisotropy is 0. If one is beyond that, it is a convolution with one of
+			// two kernels
 			dword minify = states[_ts_minify];
 			dword magnify = states[_ts_magnify];
 			dword kernel = k_kernel_quincunx;
@@ -200,28 +209,26 @@ void __stdcall d3d_send_texture_states(s_device *device, dword changed)
 				}
 			}
 			device->texture_controls[i] = control | k_texture_enabled;
-			// 13 bits, 8 of them behind the point
+			// 13 bits, 8 of them after the point
 			int detail = d3d_float_to_int((as_float(states[_ts_detail_bias]) + *(float *)&device->detail_bias) * 256.0f + 0.5f);
 			if (detail < -4096)
 				detail = -4096;
 			else if (detail > 4095)
 				detail = 4095;
 			dword signs = states[_ts_color_operation] >= _op_bump ? k_signed_green_blue : states[_ts_color_signs];      // the two values of a bump map
-			dword filter = g_minification_filters[states[_ts_mip_filter] + minify * 3] | detail & 0x1fff | magnify << 24 | signs | kernel;
+			dword filter = g_minification_filters[minify - 1][states[_ts_mip_filter]] | detail & 0x1fff | magnify << 24 | signs | kernel;
 			push_dword *push = begin_push(device);
-			push_2(push, METHOD(2, NV097_SET_TEXTURE_ADDRESS) + i * 64, address, control);
-			push_1(push + 3, METHOD(1, NV097_SET_TEXTURE_FILTER) + i * 64, filter);
+			push_2(push, METHOD(2, NV097_SET_TEXTURE_ADDRESS) + STAGE_METHODS(i), address, control);
+			push_1(push + 3, METHOD(1, NV097_SET_TEXTURE_FILTER) + STAGE_METHODS(i), filter);
 			device->put = push + 5;
 		}
 	}
 }
 
-#define k_fog_from_vertex 0                      // _rs_fog_mode, the public D3DFOGMODE numbers; what is left is EXP2
-#define k_fog_exp 1
-#define k_fog_linear 3
-
-// the last combiner, which makes A * B + (1 - A) * C + D: with fog A = alpha of the fog, B = the pixel's color, C = the fog's color; without it
-// D = the pixel's color. That is input 12, or 14 for the sum with the specular color. The second value takes the pixel's alpha
+// The two values of the last combiner, which makes A * B + (1 - A) * C + D. The first, NV097_SET_COMBINER_SPECULAR_FOG_CW0, has the inputs for the
+// color: with fog A = alpha of the fog, B = the pixel's color, C = the fog's color; without it only D = the pixel's color. The pixel's color is input
+// 12, or 14 for its sum with the specular color; in B it is 16 bits higher than in D. The second, .._CW1, takes the pixel's alpha
+#define k_steepest_fog 8192.0f          // for a fog that begins and ends at the same place
 #define k_last_combiner_fog 0x13000300
 #define k_last_combiner_alpha 0x1c80
 
@@ -236,6 +243,7 @@ void __stdcall d3d_send_fog(s_device *device)
 		float start = as_float(g_render_states[_rs_fog_start]);
 		float end = as_float(g_render_states[_rs_fog_end]);
 		float density = as_float(g_render_states[_rs_fog_density]);
+		// bias and scale by the formula of the title
 		dword source = (g_render_states[_rs_fog_by_range] == 0) + 1;      // 0 = the alpha of the specular color, 1 = distance, 2 = depth
 		dword formula;
 		float bias, scale;
@@ -248,7 +256,7 @@ void __stdcall d3d_send_fog(s_device *device)
 		}
 		else if (mode == k_fog_linear)
 		{
-			float slope = end != start ? 1.0f / (end - start) : 8192.0f;
+			float slope = end != start ? 1.0f / (end - start) : k_steepest_fog;
 			formula = NV097_SET_FOG_MODE_V_LINEAR;
 			bias = end * slope + 1.0f;
 			scale = -slope;
@@ -327,9 +335,6 @@ dword __stdcall d3d_color_sources()
 	return sources;
 }
 
-struct s_material { float diffuse[4], ambient[4], specular[4], emissive[4]; float power; };
-CHECK_SIZE(s_material, 0x44);
-
 struct s_light                // the first part is the public D3DLIGHT8 ..
 {
 	dword kind;               // k_light_
@@ -338,13 +343,14 @@ struct s_light                // the first part is the public D3DLIGHT8 ..
 	float range, falloff;
 	float attenuation[3];
 	float theta, phi;
-	dword field_68;           // .. the rest is calculated when the title sets the light
+	dword unknown_68;         // .. the rest is calculated when the title sets the light; but nothing uses this one
 	float back_direction[3];  // against the direction of the light
 	float spot_falloff[3];
 	float cone_scale, cone_offset;
 };
 CHECK_SIZE(s_light, 0x8c);
 
+#define k_light_methods 128     // from the method for one light to that for the next one of the same kind
 #define k_light_spot 2          // the public D3DLIGHTTYPE numbers; 1 = a point
 #define k_light_directional 3
 
@@ -354,9 +360,6 @@ CHECK_SIZE(s_light, 0x8c);
 #define k_sources_diffuse 0x30
 #define k_sources_specular 0xc0
 
-// front and back: `materials` of the device
-__forceinline s_material *materials_of(s_device *device) { return (s_material *)((byte *)device + 0xf00); }
-
 // Writes the colors of a light, multiplied with those of the material where these do not come from the vertex; with two-sided
 // lighting for both sides. Returns the next free place.
 // @retail 0x400660
@@ -364,9 +367,9 @@ push_dword *__stdcall d3d_push_light_colors(push_dword *push, const s_light *lig
 {
 	dword sides = g_render_states[_rs_two_sided];
 	s_device *device = g_current_device;
-	const s_material *material = materials_of(device);
-	push[0] = (index + (METHOD(9, NV097_SET_LIGHT_AMBIENT_COLOR) >> 7)) << 7;      // 128 bytes for each light
-	for (;;)
+	const s_material *material = &device->materials[0];
+	push[0] = (index + (METHOD(9, NV097_SET_LIGHT_AMBIENT_COLOR) >> 7)) << 7;      // 128 bytes for each light, 64 for its back colors
+	for (;;)      // the front, then the back if it is lit too
 	{
 		if (!(sources & k_sources_ambient))
 		{
@@ -409,7 +412,7 @@ push_dword *__stdcall d3d_push_light_colors(push_dword *push, const s_light *lig
 			break;
 		push[0] = (index + (METHOD(9, NV097_SET_BACK_LIGHT_AMBIENT_COLOR) >> 6)) << 6;
 		sources >>= 8;
-		material = materials_of(device) + 1;
+		material = &device->materials[1];
 	}
 	return push;
 }
@@ -420,32 +423,32 @@ push_dword *__stdcall d3d_push_specular(push_dword *push)
 {
 	s_device *device = g_current_device;
 	dword sides = g_render_states[_rs_two_sided];
-	float a, b, c, d;
-	float power = materials_of(device)[0].power;
+	float offset, slope, half_offset, half_slope;
+	float power = device->materials[0].power;
 	push[0] = METHOD(6, NV097_SET_SPECULAR_PARAMS);
-	d3d_specular_factors(power, &a, &b);
-	d3d_specular_factors(power * 0.5f, &c, &d);
-	((float *)push)[1] = a;
-	((float *)push)[2] = b;
-	((float *)push)[3] = a + 1.0f - b;
-	((float *)push)[4] = c;
-	((float *)push)[5] = d;
-	((float *)push)[6] = c + 1.0f - d;
+	d3d_specular_factors(power, &offset, &slope);
+	d3d_specular_factors(power * 0.5f, &half_offset, &half_slope);
+	((float *)push)[1] = offset;
+	((float *)push)[2] = slope;
+	((float *)push)[3] = offset + 1.0f - slope;
+	((float *)push)[4] = half_offset;
+	((float *)push)[5] = half_slope;
+	((float *)push)[6] = half_offset + 1.0f - half_slope;
 	push += 7;
 	while (sides != 0)      // once at most
 	{
 		sides--;
-		power = materials_of(device)[1].power;
+		power = device->materials[1].power;
 		push[0] = METHOD(6, NV097_SET_SPECULAR_PARAMS_BACK);
-		d3d_specular_factors(power, &a, &b);
-		d3d_specular_factors(power * 0.5f, &c, &d);
-		((float *)push)[1] = a;
-		((float *)push)[2] = b;
-		((float *)push)[3] = a + 1.0f - b;
+		d3d_specular_factors(power, &offset, &slope);
+		d3d_specular_factors(power * 0.5f, &half_offset, &half_slope);
+		((float *)push)[1] = offset;
+		((float *)push)[2] = slope;
+		((float *)push)[3] = offset + 1.0f - slope;
 		push += 7;      // here and not at the end, only for the compiler
-		((float *)push)[-3] = c;
-		((float *)push)[-2] = d;
-		((float *)push)[-1] = c + 1.0f - d;
+		((float *)push)[-3] = half_offset;
+		((float *)push)[-2] = half_slope;
+		((float *)push)[-1] = half_offset + 1.0f - half_slope;
 	}
 	return push;
 }
@@ -456,11 +459,11 @@ push_dword *__stdcall d3d_push_specular(push_dword *push)
 push_dword *__stdcall d3d_push_ambient(push_dword *push, dword sources)
 {
 	dword sides = g_render_states[_rs_two_sided];
-	const s_material *material = materials_of(g_current_device);
+	const s_material *material = &g_current_device->materials[0];
 	dword color = g_render_states[_rs_ambient];
-	dword base_method = METHOD(3, NV097_SET_SCENE_AMBIENT_COLOR), factor_method = METHOD(3, NV097_SET_MATERIAL_EMISSION);
-	dword alpha_method = METHOD(1, NV097_SET_MATERIAL_ALPHA);
-	for (;;)
+	dword base_header = METHOD(3, NV097_SET_SCENE_AMBIENT_COLOR), factor_header = METHOD(3, NV097_SET_MATERIAL_EMISSION);
+	dword alpha_header = METHOD(1, NV097_SET_MATERIAL_ALPHA);
+	for (;;)      // the front, then the back if it is lit too
 	{
 		float red = (float)(color >> 16 & 0xff);
 		float green = (float)(color >> 8 & 0xff);
@@ -469,6 +472,8 @@ push_dword *__stdcall d3d_push_ambient(push_dword *push, dword sources)
 		green *= 0.003921569f;
 		blue *= 0.003921569f;
 		float factor_red, factor_green, factor_blue;
+		// The chip adds a color that is the same for all vertices to the one that comes from the vertex times a factor. The ambient color comes from
+		// the vertex: the light is the factor. The glow comes from it: the factor is 1. Neither does: the factor is 0
 		if (sources & k_sources_ambient)
 		{
 			factor_red = red;
@@ -499,25 +504,25 @@ push_dword *__stdcall d3d_push_ambient(push_dword *push, dword sources)
 			factor_green = 0.0f;
 			factor_blue = 0.0f;
 		}
-		push[0] = base_method;
+		push[0] = base_header;
 		((float *)push)[1] = red;
 		((float *)push)[2] = green;
 		((float *)push)[3] = blue;
-		push[4] = factor_method;
+		push[4] = factor_header;
 		((float *)push)[5] = factor_red;
 		((float *)push)[6] = factor_green;
 		((float *)push)[7] = factor_blue;
-		push[8] = alpha_method;
+		push[8] = alpha_header;
 		((float *)push)[9] = material->diffuse[3];
 		push += 10;
 		if (sides-- == 0)
 			break;
 		sources >>= 8;
-		material = materials_of(g_current_device) + 1;
+		material = &g_current_device->materials[1];
 		color = g_render_states[_rs_back_ambient];
-		base_method = METHOD(3, NV097_SET_BACK_SCENE_AMBIENT_COLOR);
-		factor_method = METHOD(3, NV097_SET_BACK_MATERIAL_EMISSION);
-		alpha_method = METHOD(1, NV097_SET_BACK_MATERIAL_ALPHA);
+		base_header = METHOD(3, NV097_SET_BACK_SCENE_AMBIENT_COLOR);
+		factor_header = METHOD(3, NV097_SET_BACK_MATERIAL_EMISSION);
+		alpha_header = METHOD(1, NV097_SET_BACK_MATERIAL_ALPHA);
 	}
 	return push;
 }
@@ -527,75 +532,119 @@ push_dword *__stdcall d3d_push_ambient(push_dword *push, dword sources)
 #define k_light_control_local_eye 0x10000
 #define k_light_control_alpha 0x20000           // the specular color keeps its own alpha
 
-// room for the next light; what was written until now counts from here on
+// Stores what was written until now as `put`, and returns room for the next light.
 __forceinline push_dword *next_push(s_device *device, push_dword *push)
 {
 	device->put = push;
-	push_dword *start = push;
-	if (push >= device->limit)
-		start = d3d_make_space(g_segment_size >> 1, g_segment_size);
-	return start;
+	return begin_push(device);
 }
 
-__forceinline void push_float(push_dword *push, dword method, float a) { push[0] = method; ((float *)push)[1] = a; }
+// Writes a command with one float.
+__forceinline void push_float(push_dword *push, dword header, float a) { push[0] = header; ((float *)push)[1] = a; }
 
-// volatile here and below only for the compiler: it keeps the order of loads and stores
-__forceinline void push_vector(push_dword *push,
+// Writes three floats. `volatile` here and below is only for the compiler: it keeps the order of loads and stores.
+__forceinline void push_3_floats(push_dword *push,
 	const float *v) { ((volatile float *)push)[0] = v[0]; ((volatile float *)push)[1] = v[1]; ((volatile float *)push)[2] = v[2]; }
 
-// Sends lighting: the switches and the material, then each light that is marked, or only its colors if just the material has
-// changed.
+// Writes the switches of lighting and the material, and moves `push` on.
+__forceinline void push_lighting(push_dword *&push, s_device *device)
+{
+	dword specular = g_render_states[_rs_specular] != 0 || (device->flags & k_device_stages_use_specular) ? 1 : 0;
+	// uses_fixed_pipeline, but written out: with a call of it the compiler does the tests in another order
+	if (!(device->vertex_shader->flags & (k_shader_transformed | k_shader_program)) && g_render_states[_rs_lighting] != 0
+		&& (device->constant_mode & ~k_constants_no_viewport) != k_constants_all)
+	{
+		dword control = k_light_control_separate_specular;
+		if (specular != 0)
+		{
+			if (g_render_states[_rs_local_viewer] != 0 && device->light_kinds != 0)
+				control = k_light_control_separate_specular | k_light_control_local_eye;
+			push = d3d_push_specular(push);
+		}
+		push_1(push, METHOD(1, NV097_SET_LIGHT_CONTROL), control);
+		push_1(push + 2, METHOD(1, NV097_SET_LIGHTING_ENABLE), 1);
+		push_1(push + 4, METHOD(1, NV097_SET_SPECULAR_ENABLE), 1);
+		dword sources = d3d_color_sources();
+		device->color_sources = sources;
+		push_1(push + 6, METHOD(1, NV097_SET_COLOR_MATERIAL), sources);
+		push = d3d_push_ambient(push + 8, sources);
+	}
+	else
+	{
+		push_1(push, METHOD(1, NV097_SET_LIGHTING_ENABLE), 0);
+		push_1(push + 2, METHOD(1, NV097_SET_SPECULAR_ENABLE), specular);
+		push_1(push + 4, METHOD(1, NV097_SET_LIGHT_CONTROL), k_light_control_separate_specular | k_light_control_alpha);
+		push += 6;
+	}
+}
+
+// Writes the cone of the spotlight `i`: how it falls toward the edge, and its axis. Moves `push` on. `direction` is a
+// variable of the caller's for the axis, only for its place on the stack.
+__forceinline void push_cone(push_dword *&push, s_device *device, const s_light *light, dword i, float *direction)
+{
+	d3d_transform_vector(direction, light->back_direction, 0.0f, device->matrices[k_matrix_view]);
+	float scale = d3d_inverse_square_root(direction[2] * direction[2] + direction[1] * direction[1] + direction[0] * direction[0])
+		* light->cone_scale;
+	push[0] = METHOD(7, NV097_SET_LIGHT_SPOT_FALLOFF) + i * k_light_methods;
+	push[1] = *(const dword *)&light->spot_falloff[0];
+	push[2] = *(const dword *)&light->spot_falloff[1];
+	push[3] = *(const dword *)&light->spot_falloff[2];
+	{
+		const volatile float *v = direction;
+		((volatile float *)push)[4] = v[0] * scale;
+		((volatile float *)push)[5] = v[1] * scale;
+		((volatile float *)push)[6] = direction[2] * scale;
+	}
+	push[7] = *(const dword *)&light->cone_offset;
+	push += 8;
+}
+
+// Writes where the light `i` is, how far it reaches, and how it falls with the distance. Moves `push` on.
+__forceinline void push_position(push_dword *&push, s_device *device, const s_light *light, dword i)
+{
+	float position[3];
+	push_float(push, METHOD(1, NV097_SET_LIGHT_LOCAL_RANGE) + i * k_light_methods, light->range);
+	d3d_transform_vector(position, light->position, 1.0f, device->matrices[k_matrix_view]);
+	push[2] = METHOD(6, NV097_SET_LIGHT_LOCAL_POSITION) + i * k_light_methods;
+	{
+		const volatile float *v = position;
+		((volatile float *)push)[3] = v[0];
+		((volatile float *)push)[4] = v[1];
+		((volatile float *)push)[5] = v[2];
+	}
+	push[6] = *(const dword *)&light->attenuation[0];
+	push[7] = *(const dword *)&light->attenuation[1];
+	push[8] = *(const dword *)&light->attenuation[2];
+	push += 9;
+}
+
+// Sends lighting: the switches and the material, then each light that is marked, or only its colors if just the material has changed. A directional
+// light has a direction and the direction halfway to the viewer, every other one a position, a range and how it falls with the distance, and a
+// spotlight also its cone.
 // @retail 0x400a20
 void __stdcall d3d_send_lights(s_device *device, dword changed)
 {
-	push_dword *start = begin_push(device);
-	push_dword *push = start;
+	push_dword *push = begin_push(device);
 	if (changed & k_changed_lighting)
-	{
-		dword specular = g_render_states[_rs_specular] != 0 || (device->flags & k_device_stages_use_specular) ? 1 : 0;
-		if (!(device->vertex_shader->flags & (k_shader_transformed | k_shader_program)) && g_render_states[_rs_lighting] != 0
-			&& (device->constant_mode & ~k_constants_no_viewport) != k_constants_all)
-		{
-			dword control = k_light_control_separate_specular;
-			if (specular != 0)
-			{
-				if (g_render_states[_rs_local_viewer] != 0 && device->light_kinds != 0)
-					control = k_light_control_separate_specular | k_light_control_local_eye;
-				push = d3d_push_specular(start);
-			}
-			push_1(push, METHOD(1, NV097_SET_LIGHT_CONTROL), control);
-			push_1(push + 2, METHOD(1, NV097_SET_LIGHTING_ENABLE), 1);
-			push_1(push + 4, METHOD(1, NV097_SET_SPECULAR_ENABLE), 1);
-			dword sources = d3d_color_sources();
-			device->color_sources = sources;
-			push_1(push + 6, METHOD(1, NV097_SET_COLOR_MATERIAL), sources);
-			push = d3d_push_ambient(push + 8, sources);
-		}
-		else
-		{
-			push_1(start, METHOD(1, NV097_SET_LIGHTING_ENABLE), 0);
-			push_1(start + 2, METHOD(1, NV097_SET_SPECULAR_ENABLE), specular);
-			push_1(start + 4, METHOD(1, NV097_SET_LIGHT_CONTROL), k_light_control_separate_specular | k_light_control_alpha);
-			push = start + 6;
-		}
-	}
-	if (changed & (k_changed_lights | k_changed_light_colors))
+		push_lighting(push, device);
+	if (changed & (k_changed_lights | k_changed_light_colors))      // the lights
 	{
 		dword sources = device->color_sources;
 		push_1(push, METHOD(1, NV097_SET_LIGHT_ENABLE_MASK), device->light_kinds);
 		push += 2;
-		for (dword i = 0; i < 8; i++)
+		for (dword i = 0; i < k_light_count; i++)
 		{
 			const s_light *light = device->lights[i];
 			float direction[3];
 			if (light == 0)
 				continue;
-			if (!(changed & CHANGED_LIGHT(i)))
+			if (!(changed & CHANGED_LIGHT(i)))      // not this one, but maybe the material
 			{
 				if (changed & k_changed_light_colors)
 					push = d3d_push_light_colors(next_push(device, push), light, sources, i);
 				continue;
 			}
+			// a marked light, all of it; positions and directions are turned to those that the viewer sees
 			push = d3d_push_light_colors(next_push(device, push), light, sources, i);
 			if (light->kind == k_light_directional)
 			{
@@ -606,10 +655,10 @@ void __stdcall d3d_send_lights(s_device *device, dword changed)
 				half[1] = direction[1];
 				half[2] = direction[2] - 1.0f;      // halfway to the viewer, who looks along z
 				d3d_normalize(half);
-				push[0] = METHOD(1, NV097_SET_LIGHT_LOCAL_RANGE) + i * 128;
+				push[0] = METHOD(1, NV097_SET_LIGHT_LOCAL_RANGE) + i * k_light_methods;
 				((volatile float *)push)[1] = 1e30f;      // no range
-				push[2] = METHOD(6, NV097_SET_LIGHT_INFINITE_HALF_VECTOR) + i * 128;
-				push_vector(push + 3, half);
+				push[2] = METHOD(6, NV097_SET_LIGHT_INFINITE_HALF_VECTOR) + i * k_light_methods;
+				push_3_floats(push + 3, half);
 				{
 					const volatile float *v = direction;
 					((volatile float *)push)[6] = v[0];
@@ -620,82 +669,58 @@ void __stdcall d3d_send_lights(s_device *device, dword changed)
 			}
 			else
 			{
-				float position[3];
-				push_float(push, METHOD(1, NV097_SET_LIGHT_LOCAL_RANGE) + i * 128, light->range);
-				d3d_transform_vector(position, light->position, 1.0f, device->matrices[k_matrix_view]);
-				push[2] = METHOD(6, NV097_SET_LIGHT_LOCAL_POSITION) + i * 128;
-				{
-					const volatile float *v = position;
-					((volatile float *)push)[3] = v[0];
-					((volatile float *)push)[4] = v[1];
-					((volatile float *)push)[5] = v[2];
-				}
-				push[6] = *(const dword *)&light->attenuation[0];
-				push[7] = *(const dword *)&light->attenuation[1];
-				push[8] = *(const dword *)&light->attenuation[2];
-				push += 9;
+				push_position(push, device, light, i);
 				if (light->kind == k_light_spot)
-				{
-					d3d_transform_vector(direction, light->back_direction, 0.0f, device->matrices[k_matrix_view]);
-					float scale = d3d_inverse_square_root(direction[2] * direction[2] + direction[1] * direction[1] + direction[0] * direction[0])
-						* light->cone_scale;
-					push[0] = METHOD(7, NV097_SET_LIGHT_SPOT_FALLOFF) + i * 128;
-					push[1] = *(const dword *)&light->spot_falloff[0];
-					push[2] = *(const dword *)&light->spot_falloff[1];
-					push[3] = *(const dword *)&light->spot_falloff[2];
-					{
-						const volatile float *v = direction;
-						((volatile float *)push)[4] = v[0] * scale;
-						((volatile float *)push)[5] = v[1] * scale;
-						((volatile float *)push)[6] = direction[2] * scale;
-					}
-					push[7] = *(const dword *)&light->cone_offset;
-					push += 8;
-				}
+					push_cone(push, device, light, i, direction);
 			}
 		}
 	}
 	device->put = push;
 }
 
-struct __declspec(align(16)) s_matrix { float m[16]; };
+struct __declspec(align(16)) s_matrix_values { float m[16]; };
 
-// Writes a command with a matrix of 16 values. Returns the place behind it.
-__forceinline push_dword *push_matrix(push_dword *push, dword method, const float *matrix)
+// Writes a command with a matrix of 16 values. Returns the place after it.
+__forceinline push_dword *push_matrix(push_dword *push, dword header, const float *matrix)
 {
-	d3d_push_matrix(push, method, (const dword (*)[4])matrix);
-	return push + 17;
+	d3d_push_matrix(push, header, (const dword (*)[4])matrix);
+	return push + k_matrix_command;
 }
 
-// the inverse of a matrix for the normals. As in the original, a matrix that has no inverse is not noticed: then the chip gets what `inverse` holds by
-// chance
-__forceinline push_dword *push_inverse(push_dword *push, dword method, const float *matrix, float *inverse)
+// Writes a command with three rows of the inverse of a matrix, for the normals. Returns the place after it. If the chip normalizes the normals, the
+// inverse is right only up to a positive factor. If the matrix has no inverse, `inverse` stays as it was, see d3d_send_matrices.
+__forceinline push_dword *push_inverse(push_dword *push, dword header, const float *matrix, float *inverse)
 {
 	d3d_invert_matrix(inverse, matrix, g_render_states[_rs_normalize] == 0);
-	push[0] = method;
+	push[0] = header;
 	memcpy((dword *)push + 1, inverse, 48);      // three rows
 	return push + 13;
 }
 
-// Sends the matrices from model to eye and from model to screen, and the inverse for the normals if somebody needs them; with
-// vertex blending one for each matrix. Does nothing if the title sends its matrices itself (k_changed_own_matrices), or for vertex programs and
-// transformed vertices, which use none of that.
+// Sends the matrix from model to eye and the one from model to screen. With vertex blending there are four from model to eye, and for the way to the
+// screen the one from eye to screen that all share. If lighting or a texture stage needs normals, each matrix from model to eye is followed by three
+// rows of its inverse (push_inverse). Does nothing if the title sends its matrices itself (k_changed_own_matrices) or if the fixed pipeline is not
+// used. As in the original a matrix that has no inverse is not noticed: the chip then gets for the normals what the memory of the inverse holds, that
+// of the matrix before or anything at all.
 // @retail 0x400d90
 void __stdcall d3d_send_matrices(dword changed, s_device *device)
 {
-	struct { s_matrix model, inverse, world, all; } m;      // one struct for all, only for their places on the stack
-	if ((changed & k_changed_own_matrices) || (device->vertex_shader->flags & (k_shader_transformed | k_shader_program))
-		|| (device->constant_mode & ~k_constants_no_viewport) == k_constants_all)
+	// one struct for all, only for their places on the stack: the first matrix from model to eye, an inverse, the other ones from model to eye, and the
+	// one from model to screen
+	struct { s_matrix_values model_eye, inverse, blend_eye, model_screen; } m;
+	if ((changed & k_changed_own_matrices) || !uses_fixed_pipeline(device))
 		return;
+	// the first matrix, with its inverse
 	push_dword *push = begin_push(device);
-	d3d_multiply_matrices(m.model.m, device->matrices[k_matrix_world], device->matrices[k_matrix_view]);
-	push = push_matrix(push, METHOD(16, NV097_SET_MODEL_VIEW_MATRIX), m.model.m);
+	d3d_multiply_matrices(m.model_eye.m, device->matrices[k_matrix_world], device->matrices[k_matrix_view]);
+	push = push_matrix(push, METHOD(16, NV097_SET_MODEL_VIEW_MATRIX), m.model_eye.m);
 	if (device->normal_stages != 0 || g_render_states[_rs_lighting] != 0)
-		push = push_inverse(push, METHOD(12, NV097_SET_INVERSE_MODEL_VIEW_MATRIX), m.model.m, m.inverse.m);
+		push = push_inverse(push, METHOD(12, NV097_SET_INVERSE_MODEL_VIEW_MATRIX), m.model_eye.m, m.inverse.m);
+	// the way to the screen, and with blending the other three
 	if (g_render_states[_rs_vertex_blend] == 0)
 	{
-		d3d_multiply_matrices(m.all.m, m.model.m, device->projection_viewport);
-		push = push_matrix(push, METHOD(16, NV097_SET_COMPOSITE_MATRIX), m.all.m);
+		d3d_multiply_matrices(m.model_screen.m, m.model_eye.m, device->projection_viewport);
+		push = push_matrix(push, METHOD(16, NV097_SET_COMPOSITE_MATRIX), m.model_screen.m);
 	}
 	else
 	{
@@ -704,22 +729,23 @@ void __stdcall d3d_send_matrices(dword changed, s_device *device)
 		push = start;
 		for (dword i = 1; i < 4; i++)
 		{
-			d3d_multiply_matrices(m.world.m, device->matrices[k_matrix_world + i], device->matrices[k_matrix_view]);
-			push = push_matrix(push, METHOD(16, NV097_SET_MODEL_VIEW_MATRIX) + i * 64, m.world.m);
+			d3d_multiply_matrices(m.blend_eye.m, device->matrices[k_matrix_world + i], device->matrices[k_matrix_view]);
+			push = push_matrix(push, METHOD(16, NV097_SET_MODEL_VIEW_MATRIX) + i * k_matrix_methods, m.blend_eye.m);
 			if (device->normal_stages != 0 || g_render_states[_rs_lighting] != 0)
-				push = push_inverse(push, METHOD(12, NV097_SET_INVERSE_MODEL_VIEW_MATRIX) + i * 64, m.world.m, m.inverse.m);
+				push = push_inverse(push, METHOD(12, NV097_SET_INVERSE_MODEL_VIEW_MATRIX) + i * k_matrix_methods, m.blend_eye.m, m.inverse.m);
 		}
 	}
 	device->put = push;
 }
 
 void __stdcall d3d_send_texture_programs(s_device *device);
-dword __stdcall d3d_send_combiners(s_device *device, dword changed);
-void __stdcall d3d_send_texture_matrices(s_device *device);
+dword __stdcall d3d_send_combiners(s_device *device, dword changed);    // combiners.cpp
+void __stdcall d3d_send_texture_matrices(s_device *device);             // texture_matrices.cpp
 void __stdcall d3d_send_lights(s_device *device, dword changed);
 void __stdcall d3d_send_matrices(dword changed, s_device *device);
 
-// Sends everything that is marked as changed since the last draw.
+// Sends all states that are marked as changed, but for the vertex streams. Their marks stay for d3d_send_changes_and_streams, and so do the two bits
+// that say that the title gives streams or matrices itself. The combiners come before programs and textures, because they can mark these, too.
 // @retail 0x400fa0
 void __stdcall d3d_send_changes()
 {
@@ -744,7 +770,24 @@ void __stdcall d3d_send_changes()
 	g_changes = changed & (k_changed_shader | k_changed_direct_streams | k_changed_own_matrices);
 }
 
-extern const byte g_vertex_elements[];     // the vertex's element for each input of the chip: 16 for the fixed pipeline, 16 for programs
+// Writes the address of each input that has a stream, moved on by `base` vertices, and moves `push` on.
+__forceinline void push_stream_addresses(push_dword *&push, const s_shader *shader, const byte *elements, dword base)
+{
+	for (dword i = 0; i < k_vertex_input_count; i++)
+	{
+		dword element = elements[i];
+		if (shader->slots[element].format != k_slot_nothing)
+		{
+			const s_stream_source *stream = &g_stream_sources[shader->slots[element].stream];
+			if (stream->buffer != 0)
+			{
+				push_1(push, METHOD(1, NV097_SET_VERTEX_DATA_ARRAY_OFFSET) + i * 4,
+					stream->stride * base + stream->buffer->data + shader->slots[element].offset + stream->offset);
+				push += 2;
+			}
+		}
+	}
+}
 
 // Sends all marked changes and then, if they have changed or another base index is used, the addresses of the vertex streams. `base` is added to all
 // indices by moving these addresses. Streams that the title has given directly were sent already; `base` does not count for them.
@@ -764,59 +807,21 @@ void __stdcall d3d_send_changes_and_streams(s_device *device, dword base)
 	const byte *elements = &g_vertex_elements[shader->flags & k_shader_program];      // 0 or 16
 	push_dword *start = begin_push(device);
 	push_dword *push = start;
+	// strides and formats of all 16 inputs
 	if (changed & k_changed_stream_formats)
 	{
-		start[0] = METHOD(16, NV097_SET_VERTEX_DATA_ARRAY_FORMAT);
+		start[0] = METHOD(k_vertex_input_count, NV097_SET_VERTEX_DATA_ARRAY_FORMAT);
 		push = start + 1;
-		for (dword i = 0; i < 16; i++)
+		for (dword i = 0; i < k_vertex_input_count; i++)
 		{
 			dword element = elements[i];
 			*push++ = (g_stream_sources[shader->slots[element].stream].stride << 8) + shader->slots[element].format;
 		}
 	}
+	// the address of each input that has a stream; if `base` is not 0 it moves on by that many vertices
 	if (base == 0)
-	{
-		for (dword i = 0; i < 16; i++)
-		{
-			dword element = elements[i];
-			if (shader->slots[element].format != k_slot_nothing)
-			{
-				const s_stream_source *stream = &g_stream_sources[shader->slots[element].stream];
-				if (stream->buffer != 0)
-				{
-					push_1(push, METHOD(1, NV097_SET_VERTEX_DATA_ARRAY_OFFSET) + i * 4, stream->buffer->data + shader->slots[element].offset + stream->offset);
-					push += 2;
-				}
-			}
-		}
-	}
+		push_stream_addresses(push, shader, elements, 0);
 	else
-	{
-		for (dword i = 0; i < 16; i++)
-		{
-			dword element = elements[i];
-			if (shader->slots[element].format != k_slot_nothing)
-			{
-				const s_stream_source *stream = &g_stream_sources[shader->slots[element].stream];
-				if (stream->buffer != 0)
-				{
-					push_1(push, METHOD(1, NV097_SET_VERTEX_DATA_ARRAY_OFFSET) + i * 4,
-						stream->stride * base + stream->buffer->data + shader->slots[element].offset + stream->offset);
-					push += 2;
-				}
-			}
-		}
-	}
+		push_stream_addresses(push, shader, elements, base);
 	device->put = push;
-}
-
-// Fills in the header of a surface whose memory is there already; `data` is its physical address, `pitch` its bytes for a line or 0 for the usual ones.
-// @retail 0x4011e0
-void __stdcall d3d_make_surface_header(dword width, dword height, dword format, dword data, dword pitch, s_surface *surface)
-{
-	d3d_make_format(width, height, 1, 1, format, pitch, 0, 0, &surface->format, &surface->size);
-	surface->common = k_type_surface | 1;
-	surface->lock = 0;
-	surface->data = data;
-	surface->parent = 0;
 }

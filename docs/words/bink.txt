@@ -2,300 +2,300 @@
 # "converter" are explained at the head of include/bink_lib.h. The functions 36d450..371ea0 are Takuya Ooura's FFT package under its own
 # names; src/bink/fft.c says what each one does.
 # --- memory
-36d220 movie_memory_reserve | Adds a block of `size` bytes to those that movie_memory_allocate_reserved allocates in one piece; its address goes to where `pointer` points then. Sizes are rounded up so that the blocks begin on different lines of the cache. As in the original, from the sixth block on all begin on the same line, and nothing checks whether the list could grow.
-36d300 movie_memory_reserved_size | Returns the bytes that all blocks reserved so far need.
-36d310 movie_memory_allocate_reserved | Allocates a block of `size` bytes with all reserved ones behind it, and sets their pointers. movie_memory_free frees them together with it. Returns 0 if there is no memory, and leaves the pointers as they were. The list is empty afterwards in both cases.
-36d390 movie_memory_set_functions | Sets the functions that allocate and free memory from now on; null means malloc and free.
-36d3b0 movie_memory_allocate | Allocates `size` bytes at a multiple of 32. Asks the game's function first, and malloc if that returns null; -1 from it means that malloc is not tried. Returns 0 if there is no memory, or for a size of 0 or -1. The bytes in front of the block say where it really begins, and which function frees it.
-36d420 movie_memory_free | Frees a block with the function that belongs to it. Null is allowed.
-372030 movie_choose_mmx | Decides whether the player uses MMX: if the processor has it and `flags` does not forbid it (k_movie_no_mmx). The processor is only asked the first time.
+36d220 movie_memory_reserve | Reserves a block of `size` bytes: the next movie_memory_allocate_reserved allocates it and stores its address where `pointer` points. The size is rounded up further than needed, so that the blocks do not all begin at the same place in the cache, where they would push each other out: counted from the first block they begin at the places 0, 1, 3, 7, 15, 31. As in the original all from the sixth on begin at place 31, so that these do push each other out. Whether there was memory for longer lists is not checked; the player never reserves so many blocks that it needs them.
+36d300 movie_memory_reserved_size | Returns how many bytes all blocks need that are reserved at the moment.
+36d310 movie_memory_allocate_reserved | Allocates a block of `size` bytes with all reserved ones after it, and stores their addresses where their `pointer`s point. movie_memory_free frees them together with it. Returns 0 if there is no memory, and then stores nothing. In both cases no block is reserved afterward.
+36d390 movie_memory_set_functions | Sets the functions that allocate and free memory from now on. If `allocate` is null, malloc and free are used; if not, `release` must not be null either. Blocks that exist already are freed by the function that was set when they were made.
+36d3b0 movie_memory_allocate | Allocates `size` bytes at an address that is a multiple of 32. Asks the game's function first, and malloc if that returns null; if it returns -1, malloc is not tried. Returns 0 if there is no memory, or for a size of 0 or -1. movie_memory_free frees the block.
+36d420 movie_memory_free | Frees a block of movie_memory_allocate or movie_memory_allocate_reserved. Null is allowed.
+372030 movie_choose_mmx | Sets g_movie_uses_mmx: to 1 if the processor has MMX and `flags` does not forbid it (k_movie_no_mmx), else to 0. The processor is only asked the first time.
 # --- the movie
-3e0400 movie_allocate | Allocates a block with all reserved ones behind it, and counts the bytes in movie->allocated_size. Returns 0 if there is no memory.
-3e0420 movie_set_error | Keeps the text of the last error. As in the original its length is not checked, and there is room for 256 characters.
-3e0450 movie_set_sound_system | Chooses the sound system for the movies that are opened from now on. Returns 1 if it can open tracks. Returns 0 for null, and if tracks of another system were opened. If it has no function to open tracks, the one of the last system stays, and the result is 1 if there is one.
-3e04a0 sound_add_silence | Puts silence in front of the decoded sound, so that at least silence_size bytes are there. Returns how long the silence is in milliseconds, 0 if none was needed; for a track that plays 8 bits twice as much, because the ring holds 16. Nobody uses it.
-3e0530 movie_feed_sounds | Moves decoded sound of all tracks into the sound system, as much as it takes. It waits for a whole chunk, but not in the last 3/4 second of the movie. Does nothing if the feeder is at work with this movie.
-3e07f0 movie_start_clock | Starts the clock that says when each frame is due, if it does not run: the last decoded frame counts as shown now.
-3e0820 movie_read_frame | Gets the packed data of a frame; 1 is the first, and 0 means the same. When the movie begins anew more than 5 minutes after the last such time, the next decoding starts the sound anew too. An error in reading is only noticed by movie_decode_frame.
-3e0900 find_largest_second | Finds the `second` frames in a row that take the most bytes. Returns that number of bytes, `frame` gets the first of them (0 is the first of the movie), `all_keys` whether all frames are key frames. For a movie shorter than a second the average is taken.
-3e09b0 reader_get_urgency | How urgently the reader should read for this movie: most of all while less than half of the ring is filled, else once a round. 0 = not at all.
-3e0a00 reader_run | The reader's work for a movie: reads one part of the file ahead.
-3e0a20 reader_lock | Waits until nobody else works with the file of this movie, and takes it.
-3e0a40 reader_try_lock | Takes the file of this movie if nobody else works with it. Returns 1 if that went well, else 0.
-3e0a60 reader_unlock | Gives the file of this movie back.
-3e0a80 reader_yield | Lets other threads run.
-3e0a90 feeder_get_urgency | How urgently the feeder should feed the tracks of this movie: once a round, 0 = not at all.
-3e0ab0 feeder_run | The feeder's work for a movie: moves its decoded sound into the sound system.
-3e0af0 movie_open | Opens a movie and gets the data of its first frame. `name` is the file's name, or with a flag an open file or the movie itself in memory, which must stay until movie_close. Returns 0 on failure and keeps a text that says why; a file that the game had opened stays open then. A track that cannot be played is left out, and is no failure. As in the original some things are not checked: a frame rate divisor of 0 in the file is a division by zero, and a track is kept without memory for its decoder.
-3e1a10 movie_copy_part | Copies a part of the current picture to a surface, in the pixel format that the low bits of `flags` name (k_surface_...); another format copies nothing. `pitch` is in bytes, less than 0 for a surface that stands upside down; only then to_height, its number of rows, is used. All other numbers are pixels, and the part is given in those of the enlarged picture. Only the changed blocks are copied if enough of them stayed the same. With sound, a picture that is more than two frames late is not copied, but at most three times in a row. Returns 1 if the picture was left out, or if a late one was copied only because of k_movie_no_skip; else 0.
-3e22d0 movie_end_frame | Notes how long the frame took from the start of its decoding up to `time`, if it is one of the two slowest.
-3e2330 movie_wait | Returns 1 while it is too early for the next frame, and uses the time to read ahead; 0 when the next frame is due. Always 1 while the movie is paused or its sound is turned off, always 0 after an error or without a movie; and 0, unless it is paused, without a frame rate or before the first frame was decoded. If the player is more than two frames late, the clock is moved: at once without sound, bit by bit within a second with sound.
-3e2530 movie_pause | Pauses the movie with its sound, or goes on. Returns `pause`, or 0 without a movie.
-3e25f0 movie_find_track | Returns the number of the playing track with this id, -1 if there is none.
-3e2630 movie_set_mixbins | Sets the speakers (mix bins) that a track goes to; see sound_output_set_mixbins. `id` is that of the track in the file. Does nothing if the track does not play.
-3e2680 movie_set_mixbin_volumes | Sets how loud a track is on each speaker (mix bin); see sound_output_set_mixbin_volumes. Does nothing if the track does not play.
-3e26e0 movie_turn_sound_on | Turns the sound on or off. Returns 1 if a track plays now, else 0.
-3e2820 movie_set_memory_functions | Entry for the game: sets the functions that allocate and free memory; null means malloc and free.
-3e2830 movie_copy | Copies the whole current picture to a surface at `x`, `y`; see movie_copy_part.
-3e2870 movie_decode_frame | Decodes the sound and the picture of the current frame, unless that is done already. Sound that finds no room pushes out the oldest. Returns 1 if the file could not be read, now or before, and decodes nothing then; else 0.
-3e2e50 movie_next_frame | Goes to the next frame and gets its data; the first one follows the last one. If the sound had run dry, it first fills nine tenths of the ring of the file and starts the sound anew. An error in reading is only noticed by movie_decode_frame.
-3e2ff0 movie_close | Closes a movie, ends the helper threads if this was the last one that needed them, and frees everything, but not a movie in the game's memory, nor does it close a file that the game had opened. Null is allowed.
+3e0400 movie_allocate | Allocates a block with all reserved ones after it, and counts the bytes in movie->allocated_size. Returns 0 if there is no memory.
+3e0420 movie_set_error | Keeps the text of the last error. There is room for 255 characters and the 0; the length is not checked, but the four texts of movie_open are far shorter.
+3e0450 movie_set_sound_system | Chooses the sound system for the movies that are opened from now on. Returns 1 if it can open tracks. Returns 0 for null, and if tracks of another system were opened. If it has no function to open tracks, the one of the last system stays, and the result is 1 if there is one. As in the original g_open_track_count does not go down when a movie is closed: once a track has been opened, another system is refused for good.
+3e04a0 sound_add_silence | Puts silence in front of the decoded sound of a track, so that at least silence_size bytes are there. Returns how long the silence is in milliseconds, 0 if none was needed. For a track that plays 8 bits the result is twice as much, because the ring always holds 16; nothing uses it.
+3e0530 movie_feed_sounds | Moves decoded sound of all tracks into the sound system, as much as it takes. A track waits until it has more than one chunk of sound (wanted_size), except in the last 3/4 second of the movie. Does nothing if the feeder is at work with this movie, or if the tracks are not all open yet.
+3e07f0 movie_start_clock | Starts the clock that says when each frame is due, if it does not run: the frame that was decoded last is due now.
+3e0820 movie_read_frame | Gets the packed data of a frame; 1 is the first, and 0 means the same. When the movie returns to the first frame more than 5 minutes after its first start, or after the last time that this happened, the next decoding starts the sound over. An error in reading is only noticed by movie_decode_frame.
+3e0900 find_largest_second | Returns how many bytes the largest second of a movie takes: `second` frames in a row, the number of frames in a second. `frame` gets the first of these frames (0 is the first of the movie), `all_keys` whether all frames of the movie are key frames. For a movie that is not longer than a second, the result is what a second takes on the average. As in the original the last second is not looked at, so that the ring of the file, which gets this size rounded up, can be too small for it if it is the largest. Each difference of two offsets can be wrong by one, because the bits for key frames are still in them.
+3e09b0 reader_get_urgency | Returns how urgently the reader should read for this movie. A ring that is less than half full comes before all others, the emptiest one first. A fuller one gets one turn in each round, first the movie whose last turn was the longest ago; after its turn the result is 0, not at all.
+3e0a00 reader_run | Reads one part of the file ahead: the reader's work for a movie.
+3e0a20 reader_lock | Waits until no other thread works with the file of this movie, and locks it.
+3e0a40 reader_try_lock | Locks the file of this movie if no other thread works with it. Returns 1 if that went well, else 0.
+3e0a60 reader_unlock | Unlocks the file of this movie.
+3e0a80 reader_yield | Lets other threads run that wait for the processor.
+3e0a90 feeder_get_urgency | Returns how urgently the feeder should feed the tracks of this movie. Each movie gets one turn in a round, first the one whose last turn was the longest ago; after its turn the result is 0, not at all.
+3e0ab0 feeder_run | Moves the decoded sound of a movie into the sound system: the feeder's work.
+3e0af0 movie_open | Opens a movie and gets the data of its first frame. `name` is the file's name, or with a flag an open file or the movie itself in memory, which must stay until movie_close. Returns 0 on failure and keeps a text that says why; a file that the game had opened stays open then. A first frame that cannot be read whole is no failure here: movie_decode_frame returns 1 for it. A track that cannot be played is left out, and is no failure. As in the original some things are not checked: a frame rate divisor of 0 in the file is a division by zero here, a frame rate of 0 is one in movie_decode_frame, and a track that has no memory for its decoder is kept all the same, until track_decoder_decode reads from address 0. Two threads must not open movies at the same time, because all movies share the settings for the next one and the list of memory_reserve.c.
+3e1a10 movie_copy_part | Copies a part of the current picture to a surface, to the place `x`, `y`. Returns 1 if the picture was left out because it is late, or was late and copied only because of k_movie_no_skip; else 0.  The part (from_x, from_y, width, height) is given in pixels of the enlarged picture. `flags` holds the pixel format (k_surface_..., another number copies nothing) and flags of movie_copy. `pitch` is the number of bytes from row to row, less than 0 for a surface that is upside down; only then to_height, the number of its rows, is used.  If enough blocks stayed the same, only the changed ones are copied, and the edges that whole blocks do not cover. The surface must still hold the last picture then, and the part should begin at multiples of 16 pixels of the packed picture, which are counted before it is enlarged; with k_size_half_rows more is needed, see convert_blocks. Or k_movie_copy_all must be set: that copies the whole part.  If a track plays, and the movie has a frame rate and is not paused, a picture is late when the next frame was due more than two frames ago. It is left out then, unless k_movie_no_skip is set. After three late pictures the next late one is copied all the same, and the count begins again. It also begins again with a picture that comes when the next frame is due, but by two frames at most; not with one that comes earlier. With k_movie_no_skip a late picture that is copied in parts counts once for each part.
+3e22d0 movie_end_frame | Measures how long the last decoded frame took, from the start of its decoding up to `time`. If that is one of the two longest times, keeps it together with movie->frame, which after movie_next_frame is the number of the frame after it. Does nothing if the frame was measured already.
+3e2330 movie_wait | Returns 1 as long as the next frame is not due, and uses the time to read ahead; else 0. The clock does not count in these cases, of which the first one that fits decides: no movie, or an error                                  0 no frame was decoded yet, and the movie is not paused  0 the movie is paused, or its sound is turned off        1 the movie has no frame rate                            0 If the frame was due more than two frames ago, the clock starts over if no track plays; if one does, the picture may stay behind the clock, a little less with each frame.
+3e2530 movie_pause | Pauses the movie with its sound if `pause` is not 0, else lets it go on; its clock starts over then. Returns `pause`, or 0 without a movie.
+3e25f0 movie_find_track_by_id | Returns the number i of the playing track that has this id in the file, -1 if none has.
+3e2630 movie_set_mixbins | Sets the mix bins that a track goes to: `count` numbers in `bins`, see sound_output_set_mixbins. `id` is the track's id in the file. Does nothing if the track does not play.
+3e2680 movie_set_mixbin_volumes | Sets how loud a track is in each of its mix bins: `count` numbers in `bins` and as many volumes, see sound_output_set_mixbin_volumes. `id` is the track's id in the file. Does nothing if the track does not play.
+3e26e0 movie_turn_sound_on | Turns the sound of a movie on or off. Returns 1 if one of its tracks is on now, else 0. When the sound goes on, the clock starts over. As in the original only the first track's ring of decoded sound is emptied when the sound goes off; any other track begins with old sound the next time. In this executable a movie never plays more than one track.
+3e2820 movie_set_memory_functions | Sets the functions that allocate and free memory. If `allocate` is null, malloc and free are used; if not, `release` must not be null either.
+3e2830 movie_copy | Copies the whole current picture to a surface, to the place `x`, `y`; movie_copy_part explains the parameters. Returns 1 if the picture came too late and was left out, or was late and copied only because of k_movie_no_skip; else 0.
+3e2870 movie_decode_frame | Decodes the sound and the picture of the current frame. If that is done already, it only returns 0. Sound that finds no room pushes out the oldest. Returns 1 if the file could not be read, now or before, and decodes nothing then; else 0.
+3e2e50 movie_next_frame | Goes to the next frame and gets its data; the first one follows the last one. If the sound had nothing left to play, though the movie was neither at its first frame nor in its last 3/4 second, the sound is turned off until nine tenths of the ring of the file are filled, or as much as can be read. An error in reading is only noticed by movie_decode_frame.
+3e2ff0 movie_close | Closes a movie: its tracks, its file and its memory, and the helper threads if no other movie needs them. A movie in the game's memory stays there, and a file that the game had opened stays open. Null is allowed.
 # --- sound output
-3e3120 sound_output_update | Sends sample rate, volume and mix bins of a track to its sound buffer. Without a choice the track goes to the first six mix bins, which are the speakers.
-3e3260 sound_output_clear | Fills a part of the sound buffer with silence; `offset` and `bytes` in bytes.
-3e3310 sound_output_get_position | Reads where the sound buffer plays and where it may be written. Reads again until the positions of two readings lie less than 1,024 bytes apart.
-3e3380 sound_output_ready | Tells whether the sound buffer takes data, and works out how much. It asks for the positions at most every 12 ms. If playing has overtaken the writing, it clears two chunks from the hardware's write position on, goes on behind them, and sets `ran_dry`. Returns 1, or 0 if there is too little room, if the track is paused or off, or if the positions make no sense.
-3e3530 sound_output_lock | Gives the place in the sound buffer where the next data goes, and its size in bytes; up to the end of the buffer at most. Returns 0 if there is none.
-3e35c0 sound_output_start | Plays the sound buffer in a loop and waits until the play position is in the first chunk. Starts it again if nothing has moved for 50 ms. As in the original it waits without a limit and without letting other threads run.
-3e3670 sound_output_unlock | Ends the writing: `size` bytes were written. Starts the sound buffer when it has been filled for the first time. Returns 1.
+3e3120 sound_output_update | Sends sample rate, volume and mix bins of a track to its sound buffer, if it has one. If no mix bins were chosen, the track goes to the first six, which are the speakers.
+3e3260 sound_output_clear | Fills `bytes` bytes of the sound buffer with silence, from `offset` on.
+3e3310 sound_output_get_position | Reads where the sound buffer plays and where it may be written. Each try reads three times and compares the first time with the third: if a position has gone back, or on by 1,024 bytes or more, it tries again. So it does when a position has just passed the end of the ring.
+3e3380 sound_output_ready | Returns 1 if the sound buffer takes data; `available` says how much. Returns 0 if the track is paused or off. If the sound buffer has not been started yet, nothing else is tested. If it plays, the positions are read again if the last time was more than 12 ms ago, and the result is 0 if they make no sense. It is also 0 if there is no room, or less than a chunk; less is enough only if the last write has not used up all of `available`.  If the last reading was longest_time or more ago, or there is as much room as most_available or more, playing counts as having overtaken the writing: two chunks from the hardware's write position on are filled with silence, the writing goes on after them, and `ran_dry` is set.
+3e3530 sound_output_lock | Gives the place in the sound buffer where the next data goes, and its size; it ends at the end of the ring at the latest. Returns 1, or 0 if there is no room or no access. sound_output_unlock must follow in the first case.
+3e35c0 sound_output_start | Plays the sound buffer in a loop, and waits until the play position is no further than the end of the first chunk. Starts it again if the position has not moved at all within 50 ms. As in the original it waits without a limit and does not give way to other threads: when a paused movie goes on, that can keep the processor busy for half a second, until the ring has come round to its start. This game pauses a movie only to close it.
+3e3670 sound_output_unlock | Ends the writing: `size` bytes were written. Starts the sound buffer once first_available bytes are in it, unless the track is paused. With so many it is full or holds the sound of the whole movie; if the length of the movie is not known, one chunk is enough. Returns 1.
 3e3700 sound_output_set_volume | Sets the volume, 0 to 32767; more counts as 32767.
-3e3730 sound_output_set_pan | Keeps the pan, at most 65536. As in the original nothing uses it.
-3e3760 sound_output_set_mixbins | Sets the mix bins that the track goes to, 8 at most. 0 of them means the first six.
-3e37a0 sound_output_set_mixbin_volumes | Sets the volume of the track in each of up to 8 mix bins, 0 to 32767.
-3e3850 sound_output_turn_on | Turns the track on or off. Off stops the sound buffer, waits until it stands, and clears it. On lets it start again as soon as it has been filled. Returns whether it is on now.
-3e38e0 sound_output_pause | Pauses the sound buffer or plays it again. Returns whether it is paused now.
-3e3950 sound_output_open_device | Counts one more user of the sound device, and makes the device for the first one if the game gave none. Returns 0 if that fails.
-3e39a0 sound_output_close | Stops and frees the sound buffer of a track, and the device after the last track.
-3e3a10 sound_output_open | Makes the sound buffer of a track: a ring for 600 ms, filled with silence. `rate` is in samples per second, `bits` 8 or 16. Fills in the functions of `track`; its `close` gives back what was made here. Returns 0 if there is no device or no sound buffer; as in the original the memory and the user of the device are not given back then, and nothing checks whether there was memory.
-3e3c90 sound_output_system | The sound system for movie_set_sound_system: plays through DirectSound. `parameter` is the game's sound device, or null if the player should make one itself. Returns the function that opens a track, 0 if the device cannot be made.
+3e3730 sound_output_set_pan | Keeps the pan (left or right), at most 65536. As in the original nothing reads it, so that it has no effect on the sound.
+3e3760 sound_output_set_mixbins | Sets the mix bins that the track goes to: `count` numbers in `bins`, of which the first 8 count. A count of 0 means the first six mix bins.
+3e37a0 sound_output_set_mixbin_volumes | Sets the volume of the track in each of its mix bins: `count` numbers in `bins` and as many volumes, 0 to 32767, of which the first 8 count.
+3e3850 sound_output_turn_on | Turns the track on or off. Off stops the sound buffer, waits until it has stopped, and clears it. On lets it start over: it plays as soon as it has been filled again. Returns whether the track is on now.
+3e38e0 sound_output_pause | Pauses the sound buffer, or plays it again if it had been started or is filled. Returns whether it is paused now.
+3e3950 sound_output_open_device | Counts one more user of the sound device, and makes the device for the first one if the game gave none. Returns 1, or 0 if that fails; then the user is not counted.
+3e39a0 sound_output_close | Stops and frees the sound buffer of a track with its memory. The device goes with the last track, if the player has made it.
+3e3a10 sound_output_open | Makes the sound buffer of a track: a ring for 600 ms, filled with silence. `rate` is in samples per second, `bits` 8 or 16. Fills in the functions of `track`; its `close` gives back what was made here. Returns 1, or 0 if there is no device or no sound buffer. As in the original, without a sound buffer its memory is not freed, and the user of the device stays counted, so that a device that the player has made is never released. Nothing checks whether there was memory. `flags` is not used.
+3e3c90 sound_output_system | Sets the DirectSound device for all tracks and returns the function that opens a track: the sound system for movie_set_sound_system. `parameter` is the game's sound device, or null if the player should make one itself. Returns 0 if there is no device: to find that out it opens the device once and lets go of it again. It would also return 0 for a change of the device if g_sound_device_fixed were set.
 # --- helper threads
-3e3d30 wait_for_both | Waits until both handles were signaled, in whichever order. Either may be null.
-3e3d80 worker_run_jobs | Runs jobs, the most urgent one that is free first, until none of the jobs wants to run or the thread is to stop. If all of them are taken it looks again at once.
-3e3e80 worker_main | The helper thread: runs its jobs once every period, until it is told to end.
-3e3ef0 worker_create | Makes a helper thread that runs its jobs `rate` times a second, 1 to 1000; it does not run before worker_resume. A negative rate gives it a priority below normal. worker_end ends and frees it. Returns 0 if there is no memory or no thread.
-3e3fa0 worker_add_job | Gives a helper thread one more job, with a mutex of its own. The memory of the job stays the caller's.
-3e3fe0 worker_tell_to_end | Tells a thread to end, wakes it and gives it the highest priority, so that it ends soon. Does not wait for it.
+3e3d30 wait_for_both | Waits until both objects were signaled, in whichever order. Of two mutexes the caller has both then; while it waits for the second it already has the first. Either may be null.
+3e3d80 worker_run_jobs | Works for one round: asks all jobs how urgent they are, runs the most urgent one that no other thread has locked, asks again, and so on, until no job wants to run or the thread is to pause or end. So a job can run more than once in a round. Only the 16 most urgent jobs are tried; if all of them are locked it asks again at once, without sleeping.
+3e3e80 worker_main | Runs a helper thread: sleeps for a period, works for a round, and so on, until `end_event` is signaled or its state is k_worker_ends. While it is paused it waits for its mutex. `parameter` is the s_worker. Returns 0.
+3e3ef0 worker_create | Makes a helper thread that works in rounds, about `rate` times a second: it sleeps 1000 / rate milliseconds, rounded down, before each. `rate` is 1 to 1000; with a minus in front the period is the same and the priority of the thread is below normal. The thread does not run before worker_resume; worker_end ends and frees it. Returns 0 if there is no memory or no thread.
+3e3fa0 worker_add_job | Gives a helper thread one more job, with a mutex of its own. The memory of `job` stays the caller's; worker_remove_two_jobs takes the job away again.
+3e3fe0 worker_tell_to_end | Tells a thread to end, wakes it and gives it the highest priority, so that it ends soon. Does not wait for it. If the thread is paused, the caller must be the one who paused it.
 3e4020 worker_free | Closes the handles of a thread that has ended, and frees its memory.
-3e4050 worker_pause_two | Pauses up to two threads, and waits until they do nothing any more. Either may be null.
-3e40d0 worker_resume | Starts a thread, or lets it go on after a pause.
-3e4100 worker_end | Ends a thread, waits for that, and frees it.
-3e4180 job_try_lock | Takes a job if nobody else has it. Returns 1 if that went well, or if the job has no mutex; else 0.
-3e41b0 job_lock | Waits until nobody has the job, and takes it. Does nothing if the job has no mutex.
-3e41e0 job_lock_two | Waits until nobody has the two jobs, and takes them. Neither may be null, but one may have no mutex.
-3e4240 job_unlock | Gives a job back.
-3e4260 worker_end_two | Ends up to two threads, waits for that, and frees them. Either may be null.
-3e4300 worker_yield | Lets other threads run.
-3e4310 worker_remove_job | Closes a job that was taken out of the list of its thread. Ends the thread if that was its last job and `end` is set (returns 1); else waits until the thread has let go of the job (returns 0).
-3e4380 worker_remove_two_jobs | Takes a job from each of up to two threads, whichever are not null. With `end` a thread without jobs ends. Returns which threads ended: 1 for the first, 2 for the second, 3 for both, 0 for none.
+3e4050 worker_pause_two | Pauses up to two threads: waits until each has finished the job that it runs, and takes its mutex. The caller keeps the mutexes until it lets the threads go on (worker_resume) or ends them. Either may be null.
+3e40d0 worker_resume | Starts a thread that has not run yet, or lets a paused one go on. Only the thread that paused it can do that, because it has the mutex.
+3e4100 worker_end | Ends a thread, waits for that, and frees it. If the thread is paused, the caller must be the one who paused it.
+3e4180 job_try_lock | Locks a job if no other thread has locked it: then the helper thread does not run it. Returns 1 if that went well, or if `job` is null or has no mutex, because then no thread runs it; else 0. As with any mutex of the system, the thread that has locked it can lock it again, and must unlock it as often.
+3e41b0 job_lock | Waits until no other thread has locked a job, and locks it. Does nothing if `job` is null or has no mutex.
+3e41e0 job_lock_two | Locks two jobs, `a` and `b`, in the order in which they become free. Neither may be null, but a job may have no mutex. The other two parameters are not used.
+3e4240 job_unlock | Unlocks a job. Does nothing if `job` is null or has no mutex.
+3e4260 worker_end_two | Ends up to two threads, waits for that, and frees them. Either may be null. If one is paused, the caller must be the one who paused it.
+3e4300 worker_yield | Lets other threads run that wait for the processor.
+3e4310 worker_remove_job | Finishes the removal of a job that was just taken out of the list of its thread, and closes its mutex. If the list is empty now and `end` is 1, ends the thread and returns 1; else only waits until the thread cannot be at work with the job anymore, and returns 0.
+3e4380 worker_remove_two_jobs | Takes job `a` from `worker_a` and job `b` from `worker_b`. Does nothing for a worker that is null; any other must have a job, see unlink_job. When it returns, no thread works with the jobs anymore. If `end` is 1, a thread that has lost its last job ends. Returns which threads have ended: k_first_worker_ended, k_second_worker_ended, both, or 0.
 # --- clock and sound decoder
-3e4560 movie_get_time | Returns a time in milliseconds. From the fast clock, if there is one, it counts from the first call, which returns 0; if that clock has moved away from the slow one by more than 200 ms, it is set right. If it goes back a little the last time is returned again. Without a fast clock the result is that of GetTickCount.
-3e4680 track_write_mono | Turns `count` values into 16-bit samples: multiplies with `scale` and cuts to what fits.
-3e46d0 track_write_stereo | The same for two channels that lie one behind the other; the samples alternate.
-3e4750 track_read_lines | Reads the lines of a block from the third one on. A run of 8 to 512 lines shares the number of bits that each line takes, 0 for a run of zeros; each line is multiplied with the level of its band.
-3e4a40 track_decode_block | Decodes a block of all channels into 16-bit samples. Returns the number of bytes it took from `in`, a multiple of 4. As in the original nothing checks where the data ends.
-3e4e00 track_decoder_open | Makes the decoder of a sound track. The sample rate decides how long its blocks are: 2,048 samples from 44,100 Hz on, 1,024 from 22,050 Hz on, else 512. With k_track_cosine each channel is transformed by itself, else both channels as one with twice the rate. Returns 0 if there is no memory. track_decoder_close frees it.
-3e5030 track_decoder_decode | Decodes one block. `data` and `size` get the samples and their number of bytes, `in_end` the place behind the block's data; each of the three may be null. The samples stand in the decoder's own memory until the next call. The first 1/16 of a block is blended with the last 1/16 of the one before, which was held back for that.
+3e4560 movie_get_time | Returns the time in milliseconds. With the fast counter it is the time since the first call, which returns 0. If the counter has moved away from GetTickCount by more than 200 ms since the last result, that difference is made good at once. A step back is not passed on: the last result is returned again, and the next call still compares with the readings of that result. Without a fast counter, which this console always has, the result is that of GetTickCount. Either way it begins at 0 again after 2^32 ms, that is 49 days; the difference of two times is right even then.
+3e4680 track_write_samples | Writes what the transform of one spectrum gave as 16-bit samples: multiplies each value by `scale` and limits it to what fits. With the Fourier transform and two channels the samples of the two alternate in it already.
+3e46d0 track_write_alternating | Writes what the transforms of two channels gave as 16-bit samples, which alternate in `out`: multiplies each value by `scale` and limits it to what fits. `in` holds `count` values of the first channel, and after them as many of the second.
+3e4750 track_read_lines | Reads the lines of a spectrum from the third one on; the spectrum has `count` lines. Multiplies each by the level of its band. The lines come in runs of 8 to 512, and all of a run take the same number of bits; with 0 bits they are all 0. A line that is not 0 has one more bit for its sign. A run that is longer than what is left ends with the spectrum.
+3e4a40 track_decode_block | Decodes a block of all channels into 16-bit samples. The parameters are the fields of s_track_decoder. Returns the number of bytes that it took from `in`, a multiple of 4. As in the original nothing checks where the data ends, or whether the exponents of its numbers are in g_float_scales: a damaged file is read past its end, or gives wrong sound.
+3e4e00 track_decoder_open | Makes the decoder of a sound track with `rate` samples a second; `type` is k_track_cosine or 0. The rate decides how long its blocks are, for each channel: 2,048 samples from 44,100 Hz on, 1,024 from 22,050 Hz on, else 512. Returns 0 if there is no memory. track_decoder_close frees it.
+3e5030 track_decoder_decode | Decodes the block at `in`. `data` and `size` get the samples and their number of bytes, `in_end` the place after the block's data; each of the three may be null. The samples are in the decoder's own memory until the next call. The first 1/16 of a block, but for the very first one, is blended with the last 1/16 of the one before, which was held back for that; so each call gives 15/16 of a block.
 3e5100 track_decoder_close | Frees the decoder of a sound track. Null is allowed.
 # --- files
-3e8b40 movie_file_read_header | Reads `size` bytes at `offset` of the movie straight into `data`, or where the last reading ended if it is k_where_it_is. For the header and its tables, before the ring is in use. Returns the number of bytes that were read; `error` is not set if they are fewer.
-3e8bd0 movie_file_slow_down | Waits until reading `size` bytes, which began at the time `start`, has taken as long as it would at `rate` bytes a second. What it waits too long is taken off the next time.
-3e8c60 movie_file_read_frame | Gives the player `size` bytes at `offset`: out of the ring as far as they are there, the rest straight from the file. Another place than the next one empties the ring, unless it is in it already. Returns the number of bytes; if they are fewer than wanted, `error` is set. Reads nothing and returns 0 if it was set before. `frame` is not used.
-3e8f40 movie_file_round_ring_size | Rounds the size of the ring up to whole parts of 16,384 bytes.
-3e8f60 movie_file_set_ring | Sets the memory of the ring, the size of the file in bytes, and the rate in bytes per second that a slower drive is imitated with, 0 for none. The size of the ring is cut to whole parts; the memory stays the caller's.
-3e8fc0 movie_file_close | Closes the file, but not one that the game had opened itself.
-3e9000 movie_file_read_ahead | Reads the next part of the file into the ring if there is room for it and as much left in the file. Returns the number of bytes, 0 if nothing was read or after an error, -1 if somebody else works with the file or if `io` has no try_lock yet. If fewer bytes come than a part has, `error` is set.
-3e9190 movie_file_open | Opens the file of a movie by its name, or takes an open one (k_movie_name_is_handle) and begins where that stands. Fills in the functions of `io`; its `close` closes the file. Returns 0 if the file cannot be opened, else 1.
+3e8b40 movie_file_read_header | Reads `size` bytes at `offset` of the movie straight into `data`; with k_where_it_is, where the last reading ended. This is for the header and its tables, before the ring is in use. Returns the number of bytes that were read. If they are fewer than wanted, `error` is not set.
+3e8bd0 movie_file_slow_down | Imitates a slower drive: waits until reading `size` bytes, which began at the time `start`, has taken as long as it would at `rate` bytes a second. If it waits too long, or the reading itself took too long, it waits that much less the next time.
+3e8c60 movie_file_read_frame | Gives the player `size` bytes at `offset` of the movie; with k_where_it_is, the next ones. As many as possible come out of the ring, the rest is read straight from the file. If `offset` is not where the player is, and not in the ring either, the ring is emptied. Returns the number of bytes; if they are fewer than wanted, `error` is set. If it was set before, reads nothing and returns 0. `frame` is not used.
+3e8f40 movie_file_round_ring_size | Rounds a size for the ring up to whole parts of k_part_size bytes. Returns the result.
+3e8f60 movie_file_set_ring | Sets the memory of the ring, which stays the caller's, and its `size` in bytes, which is cut to whole parts; the size of the movie in bytes; and the bytes per second of a slower drive that is to be imitated, 0 for none.
+3e8fc0 movie_file_close | Closes the file, unless the caller of movie_file_open had opened it.
+3e9000 movie_file_read_ahead | Reads the next part of the file (k_part_size bytes) into the ring and returns the number of bytes that were read; if they are fewer than a part has, `error` is set. Reads nothing and returns 0 if the ring has no room for a part, if less than a part is left in the file (movie_file_read_frame reads that last piece), or if `error` was set before. Returns -1 if somebody else works with the file, or if `io` has no try_lock yet.
+3e9190 movie_file_open | Opens the file of a movie and fills in the functions of the file system in `io`. `name` is the file's name; with k_movie_name_is_handle it is an open file, in which the movie begins at the current position, and which stays the caller's to close. Returns 1, or 0 if the file cannot be opened.
 # --- picture decoder: lists
-3e5110 symbols_merge | Merges two lists of `count` symbols into one; each bit says from which one the next symbol comes, until one of them is used up. Returns the number of bits used.
-3e5180 symbols_read | Reads which of the 16 code tables is used, and which value each of its 16 symbols stands for: the order is given as steps of a merge sort, or as a list of the first few.
-3e5810 list_read_color_symbols | Reads the symbols for colors: 16 orders for the high half, one for each high half that can go before, and one for the low half.
-3e5880 list_read_types | Reads the block types of a row, if the last ones are used up. A symbol from 12 on repeats the last type 4, 8, 12 or 32 times.
-3e5b00 list_read_signed_colors | Reads the colors of a row of blocks, if the last ones are used up. In files of the older versions a color is packed as a sign and a size around 128.
-3e5dd0 list_read_colors | Reads the colors of a row of blocks, if the last ones are used up.
-3e6090 list_read_runs | Reads the lengths of runs for a row of blocks, if the last ones are used up.
-3e62a0 list_read_patterns | Reads the patterns of blocks with two colors for a row of blocks, if the last ones are used up: a byte is a line of 8 pixels.
-3e64a0 list_read_motion | Reads one of the two parts of the motion of a row of blocks, if the last ones are used up: numbers with a sign, -15 to 15.
-3e6720 list_read_first_values | Reads the first coefficients of the transformed blocks of a row, if the last ones are used up. Each is given as the difference to the one before; 8 differences share their number of bits.
-3e6a40 list_get_sizes | Sets how many bytes each of the 9 lists needs for a plane that is `width` pixels wide.
+3e5110 symbols_merge | Merges two lists of `count` symbols into one. Each bit of `bits`, the lowest first, says from which one the next symbol comes: 0 = `a`, 1 = `b`. When one of them is used up, the rest of the other follows. Returns the number of bits used.
+3e5180 symbols_read | Reads which of the 16 code tables a list uses, and which value each of its 16 symbols stands for. The values are the numbers 0 to 15 in another order, which is packed in one of three ways: table 0 has no order, all symbols stand for themselves; else a bit tells whether the order is given as the steps of a merge sort (0), or by naming the first few values (1).
+3e5810 list_read_color_symbols | Reads the code tables of the colors: 16 for the high half (s_color_tables), and one for the low half.
+3e5880 list_read_types | Reads block types: one type of 4 bits if all are the same, else a symbol for each. A symbol from k_first_repeat on repeats the type before it 4, 8, 12 or 32 times; if it is the first one, that is type 0.
+3e5b00 list_read_signed_colors | Reads colors in files of the older versions (k_movie_old): there a color is packed as a sign and its distance from 128.
+3e5dd0 list_read_colors | Reads colors in files of the newer versions, where the two symbols are the color itself.
+3e6090 list_read_runs | Reads the lengths of runs, each less one.
+3e62a0 list_read_patterns | Reads the patterns of blocks with two colors: a byte for each line of 8 pixels, in which a bit is 1 for the second color. The low half of the byte comes first.
+3e64a0 list_read_motion | Reads one of the two parts of the motion of blocks, in pixels: numbers with a sign, -15 to 15.
+3e6720 list_read_first_values | Reads the first coefficients of transformed blocks, 16 bits each. The first of them is packed as it is, with list->bits bits; if one of these is a sign, it comes last, and is left out for 0. Each other one is packed as its difference to the one before. Up to 8 differences in a row take the same number of bits, and one more for the sign if they are not 0; with 0 bits the coefficients stay the same. As in the original fill_16, which repeats a coefficient, writes twice as much as is wanted: up to 16 bytes too many, which the next values overwrite, or for which a list has room after its values (k_list_extra).
+3e6a40 list_get_sizes | Sets `sizes` to the number of bytes that each of the nine lists (e_list) needs for a plane that is `width` pixels wide.
 # --- picture decoder: planes and blocks
-3e6ae0 plane_decode | Decodes one plane, block by block: `to` is the new picture, `from` the last one. Sets the mask for each block that changes. `step` is 1 for the brightness and the transparency, 2 for a color plane. `unchanged_out` gets the number of blocks of 8x8 that did not change and whose place in the mask was not marked before. Returns the end of the plane's data. As in the original nothing checks the data: runs, motion and lists can lead out of their memory.
-3e89b0 picture_decode | Decodes the picture of a frame: transparency, brightness, and the two planes of color differences. Marks the blocks that change in `mask`, which the planes share; so the last plane gives the number for all of them. Returns how many blocks of 16x16 did not change. There is no result for bad data. `key_frame` is not used.
-3eb3a0 transform_block | The inverse cosine transform of a block; writes 8x8 pixels. As in the original a result outside of 0..255 is not cut.
-3eb6d0 transform_block_doubled | The same, but writes each pixel four times: 16x16 pixels.
-3eba70 block_transform | Writes a transformed block of 8x8 pixels. The larger `step`, 0 to 15, the coarser the block was packed.
-3ebaa0 block_transform_doubled | Writes a transformed block, doubled to 16x16 pixels.
-3ebad0 block_transform_add | Writes the sum of a transformed block and the 8x8 pixels `old`. As in the original a sum outside of 0..255 is not cut.
-3ebe60 block_read_coefficients | Reads the coefficients of a block, all but the first, which it leaves alone. They come bit by bit, the highest bits of all of them first, and end up in their usual order, row by row.
-3ec770 block_read_differences | Reads the differences of a block in the same way. It ends when more than `most` bits of differences have come. They stay in the order in which they were packed.
-3ecc50 block_add_differences | Reads differences from the stream and writes their sums with the 8x8 pixels `from`.
+3e6ae0 plane_decode | Decodes one plane of `width` x `height` pixels, block by block, into the new picture at `to_start`; `from_start` is the same plane of the last picture. Sets the mask for each block that changes. A place of the mask covers 16x16 pixels of the picture: that is 2x2 blocks if `step` is 1 (brightness and transparency), and one block if it is 2 (a color plane). `unchanged_out` gets the number of blocks of the type k_block_same whose place in the mask was not marked when they were decoded. Returns the end of the plane's data. As in the original no length and no distance that the data gives is tested here, so that a damaged file is not noticed.
+3e89b0 picture_decode | Decodes the picture of a frame, `width` x `height` pixels, from `data`: transparency, brightness, and the two color planes. `picture` and `alpha` get it, `old_picture` and `old_alpha` are the last one. Marks in `mask` what changes; marks that are there already stay. Returns how many blocks of 16x16 pixels did not change. With colors these are the blocks that stayed the same in the last plane and were not marked by any plane. Without colors it is only an estimate: a quarter of the blocks of 8x8 that stayed the same in the brightness and were not marked at that moment, wherever they are. Bad data is not noticed. `key_frame` is not used.
+3eb3a0 transform_block | Transforms the block of coefficients `in` back and writes 8x8 pixels to `out`; `pitch` is the number of bytes from row to row. `table` has a factor for each coefficient. As in the original a result outside of 0..255 is not limited: its lowest 8 bits are written, so that a little more than white becomes black. The same goes for the sums of block_transform_add and block_add_differences.
+3eb6d0 transform_block_doubled | Transforms the block of coefficients `in` back and writes each of the 8x8 pixels as a square of four: 16x16 pixels. The parameters are those of transform_block.
+3eba70 block_transform | Transforms a block of coefficients back and writes it as 8x8 pixels. `step` is the number of the step size, 0 to 15: the larger, the coarser the block was packed.
+3ebaa0 block_transform_doubled | Transforms a block of coefficients back and writes it enlarged to 16x16 pixels.
+3ebad0 block_transform_add | Transforms a block of coefficients back, and writes its sums with the 8x8 pixels `old`, which are one after the other. The sums are not limited, see transform_block.
+3ebe60 block_read_coefficients | Reads the coefficients of a block, all but the first, which it leaves alone. One that begins in a pass is read whole, with all of its lower bits. At the end they are put into their usual order, row by row.
+3ec770 block_read_differences | Reads the differences of a block, which must be all 0 before. Each pass first gives one more bit to every difference that has begun already, and then finds those that begin now. Each difference that begins counts as a change, and so does each further bit that is 1; the reading ends with number `last_change`, counted from 0, or after the last pass. The differences stay in the order in which they were packed. As in the original 8 passes, the most that the data can ask for, give wrong differences: `high` has a sign and begins at -128 then, stays negative, and mixes the signs up.
+3ecc50 block_add_differences | Reads the differences of a block and writes their sums with the 8x8 pixels `from`, which are one after the other, to the picture at `to`; `pitch` is the number of bytes there from row to row. `last_change`: see block_read_differences. The sums are not limited, see transform_block.
 # --- copies to surfaces: the common part
-3e9250 convert_need_rows | Makes sure that the row buffer has room for two rows of `size` bytes. As in the original nobody checks whether there was memory.
-3e92a0 convert_free_rows | Frees the row buffer.
-3e92d0 convert_twice | Doubles the height by converting two rows twice.
-3e93a0 convert_twice_odd | The same for rows that begin with an odd pixel.
-3e9470 convert_and_copy | Doubles the height by converting two rows into the row buffer, and copying each of them twice.
-3e9530 convert_and_copy_odd | The same for rows that begin with an odd pixel.
-3e95f0 compare_heights | Takes in how long one way to double the height took, and chooses the way for the next two rows. The two take turns; the one that is ahead by about half of 64 comparisons is used from then on.
-3e96d0 measure_height | Converts two rows with the way whose turn it is, and measures the time.
-3e9710 measure_height_odd | The same for rows that begin with an odd pixel.
-3e9750 choose_height | Chooses how the height is doubled: the way that has won, or measuring. After 2,048 rows the choice is measured anew. Without a time stamp counter the rows are copied.
-3e97e0 convert_prepare | Chooses the converters for rows of `width` pixels. `pitch` becomes the step between two rows of the picture, `rest` what is left of it behind them; both in bytes. As in the original nothing is chosen without MMX, also not the slow converters: those of the last time stay, and `rest` is not set.
-3e9be0 compare_starts | The same comparison for the pixels in front of the fast converter: they go up to an even pixel of the picture, or up to an address that is a multiple of four pixels.
-3e9c70 convert_picture | Copies a part of a picture to a surface, two rows at a time. In a row the pixels before and behind the groups of 4 or 8 go through the slow converters.
-3ea0f0 convert_blocks | Copies the blocks of 16x16 pixels that are marked in the mask, two neighbors at once where it can. What the blocks do not cover at the right and at the bottom is always copied. As in the original these two edges come from a wrong row with k_size_half_rows if from_y is not 0: it is halved here, and once more in convert_picture.
+3e9250 convert_need_rows | Makes sure that the row buffer has room for two rows of `size` bytes, and sets where the second one begins. As in the original it is not checked whether there was memory: then the converters write from address 0 on, and because the size is noted all the same, only a call for more room tries again.
+3e92a0 convert_free_rows | Frees the row buffer, if there is one.
+3e92d0 convert_twice | Converts two rows and doubles the height: the converter runs twice.
+3e93a0 convert_twice_odd | Converts two rows that begin with an odd column, and doubles the height: the converter runs twice.
+3e9470 convert_and_copy | Converts two rows and doubles the height: the converter writes into the row buffer, and each row is copied twice from there.
+3e9530 convert_and_copy_odd | Converts two rows that begin with an odd column, and doubles the height in the same way, by copies from the row buffer.
+3e95f0 compare_heights | Takes in how many ticks one way to double the height took, and chooses the way for the next two rows. The two take turns, and after each pair of times the score goes one down or up. The way that wins when the score has reached its end, 0 or 63, is chosen.
+3e96d0 measure_height | Converts two rows with the way to double the height whose turn it is, and measures the time.
+3e9710 measure_height_odd | Converts two rows that begin with an odd column with the way to double the height whose turn it is, and measures the time.
+3e9750 choose_height | Sets how the height is doubled for the next `height` rows: in the way that is chosen, or in turns, so that both are measured. The first call after 2,048 rows or more with one choice begins a new trial. Without a time stamp counter the rows are always copied.
+3e97e0 convert_prepare | Chooses the converters for `height` rows of `width` pixels of the picture. `pitch` holds the bytes from one row of the surface that is written to the next, rows that are left out counted in; it becomes twice as many if the height is doubled, so that the copy of each row has its place in between. `rest` gets what is left of these after the pixels of a row. As in the original nothing is chosen without MMX (k_movie_no_mmx), not even the slow converters, which do not need it: those of the last copy stay, and `rest` is not set.
+3e9be0 compare_starts | Ends the measuring of two rows, if it is under way, and takes in the time, in the same way as compare_heights. The place that wins when the score has reached its end, 0 or 31, is chosen. As in the original it tests k_start_running even after a choice, when the bit belongs to the count of rows: once an odd number of rows was copied, the choice is lost and a new trial begins.
+3e9c70 convert_picture | Copies a part of a picture to a surface, two rows at a time. The parameters are those of PICTURE_PARAMETERS in bink_lib.h, with `flags` in front of `alpha`, and the converters of the pixel format.
+3ea0f0 convert_blocks | Copies the blocks of 16x16 pixels that are marked in the mask, two neighbors at once where it can. What whole blocks do not cover at the right and at the bottom of the part is always copied (convert_picture). The parameters are those of BLOCKS_PARAMETERS in bink_lib.h, with `flags` in front of `alpha`, and the converters of the pixel format. The part should begin at multiples of 16, and with k_size_half_rows at a row that is a multiple of 32, because the mask is only asked for the place where a block begins. As in the original the edges at the right and at the bottom come from a wrong row with k_size_half_rows if from_y is not 0: it is halved here, and once more in convert_picture. The game always copies from row 0 on.
 3eaab0 test_time_stamp | Tests whether the processor has a time stamp counter, by using it.
-3eab30 convert_set_surface | Fills the tables that the converters for this pixel format (k_surface_...) need, if they are not filled already; for any other number those for 32 bits. As in the original the 16-bit table for gray is only filled the first time, for the format of that time, and its brightest entries are 255 instead of white.
+3eab30 convert_set_surface | Fills the tables that the converters for the pixel format `surface` (k_surface_...) need, if they are not filled already. Any number that is not a format with 16 bits means the tables for 32 bits. The slow converters use those for single pixels.  Two things are odd. As in the original the slow converters for 32 bits make all but white about a sixth darker than the MMX converters do: the edges of a picture whose place or size is no multiple of 4 pixels are darker than the rest. The table of gray 16-bit pixels is, as in the original, only filled the first time, for the format of that time, even if that has 32 bits, so that it is wrong for each one that has its colors in other places; and its entries for white are 255, which is all of the blue and some or all of the green in 16 bits, but no red.
 # --- converters: one set for each pixel format
 # rgb32
-3ecfc0 rgb32_gray_row_wide | One row without colors, doubled in width.
-3ed010 rgb32_gray_rows_wide | Two rows without colors, doubled in width.
-3ed0a0 rgb32_gray_row_high | One row without colors, doubled in height.
-3ed100 rgb32_gray_rows_high | Two rows without colors, doubled in height.
-3ed1a0 rgb32_gray_row_both | One row without colors, doubled in width and height.
-3ed210 rgb32_gray_rows_both | Two rows without colors, doubled in width and height.
-3ed2e0 rgb32_color_row_wide | One row with colors, doubled in width.
-3ed3b0 rgb32_color_rows_wide | Two rows with colors, doubled in width.
-3ed4b0 rgb32_color_row_high | One row with colors, doubled in height.
-3ed580 rgb32_color_rows_high | Two rows with colors, doubled in height.
-3ed6a0 rgb32_color_row_both | One row with colors, doubled in width and height.
-3ed790 rgb32_color_rows_both | Two rows with colors, doubled in width and height.
-3ed8e0 rgb32_gray_row | One row without colors.
-3ed930 rgb32_gray_rows | Two rows without colors.
-3ed9c0 rgb32_color_row | One row with colors.
-3eda80 rgb32_color_rows | Two rows with colors.
-3edb70 movie_copy_picture_rgb32 | Copies a part of a picture to a surface of this format: 32 bits a pixel.
-3edbc0 movie_copy_blocks_rgb32 | Copies the changed blocks of a part of a picture to a surface of this format: 32 bits a pixel.
-3edc20 rgb32_mmx | in assembly, see the .asm files
-3ede70 rgb32_odd_mmx | The same for rows that begin with an odd pixel.
+3ecfc0 rgb32_gray_row_wide | Converts one row without colors, doubled in width.
+3ed010 rgb32_gray_rows_wide | Converts two rows without colors, doubled in width.
+3ed0a0 rgb32_gray_row_high | Converts one row without colors, doubled in height.
+3ed100 rgb32_gray_rows_high | Converts two rows without colors, doubled in height.
+3ed1a0 rgb32_gray_row_both | Converts one row without colors, doubled in width and height.
+3ed210 rgb32_gray_rows_both | Converts two rows without colors, doubled in width and height.
+3ed2e0 rgb32_color_row_wide | Converts one row with colors, doubled in width.
+3ed3b0 rgb32_color_rows_wide | Converts two rows with colors, doubled in width.
+3ed4b0 rgb32_color_row_high | Converts one row with colors, doubled in height.
+3ed580 rgb32_color_rows_high | Converts two rows with colors, doubled in height.
+3ed6a0 rgb32_color_row_both | Converts one row with colors, doubled in width and height.
+3ed790 rgb32_color_rows_both | Converts two rows with colors, doubled in width and height.
+3ed8e0 rgb32_gray_row | Converts one row without colors. GRAY_ROW does not fit here, nor GRAY_ROWS in the next function: the pointers move after the store.
+3ed930 rgb32_gray_rows | Converts two rows without colors.
+3ed9c0 rgb32_color_row | Converts one row with colors.
+3eda80 rgb32_color_rows | Converts two rows with colors.
+3edb70 movie_copy_picture_rgb32 | Copies a part of a picture to a surface of this format.
+3edbc0 movie_copy_blocks_rgb32 | Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover, see convert_blocks.
+3edc20 rgb32_mmx | Converts two rows with colors, 4 pixels at a time.
+3ede70 rgb32_odd_mmx | Converts two rows with colors that begin with an odd column, 4 pixels at a time.
 # rgba32
-3ee160 rgba32_gray_row_wide | One row without colors, doubled in width.
-3ee1d0 rgba32_gray_rows_wide | Two rows without colors, doubled in width.
-3ee290 rgba32_gray_row_high | One row without colors, doubled in height.
-3ee300 rgba32_gray_rows_high | Two rows without colors, doubled in height.
-3ee3c0 rgba32_gray_row_both | One row without colors, doubled in width and height.
-3ee450 rgba32_gray_rows_both | Two rows without colors, doubled in width and height.
-3ee550 rgba32_color_row_wide | One row with colors, doubled in width.
-3ee630 rgba32_color_rows_wide | Two rows with colors, doubled in width.
-3ee760 rgba32_color_row_high | One row with colors, doubled in height.
-3ee850 rgba32_color_rows_high | Two rows with colors, doubled in height.
-3ee990 rgba32_color_row_both | One row with colors, doubled in width and height.
-3eea90 rgba32_color_rows_both | Two rows with colors, doubled in width and height.
-3eec00 rgba32_gray_row | One row without colors.
-3eec70 rgba32_gray_rows | Two rows without colors.
-3eed30 rgba32_color_row | One row with colors.
-3eee10 rgba32_color_rows | Two rows with colors.
-3eef40 movie_copy_picture_rgba32 | Copies a part of a picture to a surface of this format: 32 bits a pixel, transparency in the upper 8.
-3eef90 movie_copy_blocks_rgba32 | Copies the changed blocks of a part of a picture to a surface of this format: 32 bits a pixel, transparency in the upper 8.
-3eeff0 rgba32_mmx | in assembly, see the .asm files
-3ef290 rgba32_odd_mmx | The same for rows that begin with an odd pixel.
+3ee160 rgba32_gray_row_wide | Converts one row without colors, doubled in width.
+3ee1d0 rgba32_gray_rows_wide | Converts two rows without colors, doubled in width.
+3ee290 rgba32_gray_row_high | Converts one row without colors, doubled in height.
+3ee300 rgba32_gray_rows_high | Converts two rows without colors, doubled in height.
+3ee3c0 rgba32_gray_row_both | Converts one row without colors, doubled in width and height.
+3ee450 rgba32_gray_rows_both | Converts two rows without colors, doubled in width and height.
+3ee550 rgba32_color_row_wide | Converts one row with colors, doubled in width.
+3ee630 rgba32_color_rows_wide | Converts two rows with colors, doubled in width.
+3ee760 rgba32_color_row_high | Converts one row with colors, doubled in height.
+3ee850 rgba32_color_rows_high | Converts two rows with colors, doubled in height.
+3ee990 rgba32_color_row_both | Converts one row with colors, doubled in width and height.
+3eea90 rgba32_color_rows_both | Converts two rows with colors, doubled in width and height.
+3eec00 rgba32_gray_row | Converts one row without colors. GRAY_ROW does not fit here, nor GRAY_ROWS in the next function: the pointers move after the store.
+3eec70 rgba32_gray_rows | Converts two rows without colors.
+3eed30 rgba32_color_row | Converts one row with colors.
+3eee10 rgba32_color_rows | Converts two rows with colors.
+3eef40 movie_copy_picture_rgba32 | Copies a part of a picture to a surface of this format.
+3eef90 movie_copy_blocks_rgba32 | Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover, see convert_blocks.
+3eeff0 rgba32_mmx | Converts two rows with colors, 4 pixels at a time.
+3ef290 rgba32_odd_mmx | Converts two rows with colors that begin with an odd column, 4 pixels at a time.
 # rgb16
-3ef5c0 rgb16_gray_row_high | One row without colors, doubled in height.
-3ef620 rgb16_gray_rows_high | Two rows without colors, doubled in height.
-3ef6c0 rgb16_gray_row_wide | One row without colors, doubled in width.
-3ef710 rgb16_gray_rows_wide | Two rows without colors, doubled in width.
-3ef7a0 rgb16_gray_row_both | One row without colors, doubled in width and height.
-3ef810 rgb16_gray_rows_both | Two rows without colors, doubled in width and height.
-3ef8f0 rgb16_color_row_high | One row with colors, doubled in height.
-3ef9d0 rgb16_color_rows_high | Two rows with colors, doubled in height.
-3efb00 rgb16_color_row_wide | One row with colors, doubled in width.
-3efbe0 rgb16_color_rows_wide | Two rows with colors, doubled in width.
-3efd10 rgb16_color_row_both | One row with colors, doubled in width and height.
-3efe10 rgb16_color_rows_both | Two rows with colors, doubled in width and height.
-3eff80 rgb16_gray_row | One row without colors.
-3effd0 rgb16_gray_rows | Two rows without colors.
-3f0050 rgb16_color_row | One row with colors.
-3f0120 rgb16_color_rows | Two rows with colors.
-3f0230 movie_copy_picture_rgb16 | Copies a part of a picture to a surface of this format: 16 bits a pixel, in any of the five orders.
-3f0280 movie_copy_blocks_rgb16 | Copies the changed blocks of a part of a picture to a surface of this format: 16 bits a pixel, in any of the five orders.
-3f02e0 rgb16_mmx | in assembly, see the .asm files
-3f0530 rgb16_odd_mmx | The same for rows that begin with an odd pixel.
+3ef5c0 rgb16_gray_row_high | Converts one row without colors, doubled in height.
+3ef620 rgb16_gray_rows_high | Converts two rows without colors, doubled in height.
+3ef6c0 rgb16_gray_row_wide | Converts one row without colors, doubled in width.
+3ef710 rgb16_gray_rows_wide | Converts two rows without colors, doubled in width.
+3ef7a0 rgb16_gray_row_both | Converts one row without colors, doubled in width and height.
+3ef810 rgb16_gray_rows_both | Converts two rows without colors, doubled in width and height.
+3ef8f0 rgb16_color_row_high | Converts one row with colors, doubled in height.
+3ef9d0 rgb16_color_rows_high | Converts two rows with colors, doubled in height.
+3efb00 rgb16_color_row_wide | Converts one row with colors, doubled in width.
+3efbe0 rgb16_color_rows_wide | Converts two rows with colors, doubled in width.
+3efd10 rgb16_color_row_both | Converts one row with colors, doubled in width and height.
+3efe10 rgb16_color_rows_both | Converts two rows with colors, doubled in width and height.
+3eff80 rgb16_gray_row | Converts one row without colors.
+3effd0 rgb16_gray_rows | Converts two rows without colors.
+3f0050 rgb16_color_row | Converts one row with colors.
+3f0120 rgb16_color_rows | Converts two rows with colors.
+3f0230 movie_copy_picture_rgb16 | Copies a part of a picture to a surface with 16 bits for each pixel. That is each such format but k_surface_yuy2; k_surface_5551 and k_surface_4444 only if no transparency is decoded. convert_set_surface must have been called for it.
+3f0280 movie_copy_blocks_rgb16 | Copies the blocks that changed in a part of a picture to such a surface, and the edges that whole blocks do not cover, see convert_blocks.
+3f02e0 rgb16_mmx | Converts two rows with colors, 4 pixels at a time.
+3f0530 rgb16_odd_mmx | Converts two rows with colors that begin with an odd column, 4 pixels at a time.
 # rgba4444
-3f0820 rgba4444_gray_row_high | One row without colors, doubled in height.
-3f0890 rgba4444_gray_rows_high | Two rows without colors, doubled in height.
-3f0970 rgba4444_gray_row_wide | One row without colors, doubled in width.
-3f09e0 rgba4444_gray_rows_wide | Two rows without colors, doubled in width.
-3f0ab0 rgba4444_gray_row_both | One row without colors, doubled in width and height.
-3f0b40 rgba4444_gray_rows_both | Two rows without colors, doubled in width and height.
-3f0c50 rgba4444_color_row_high | One row with colors, doubled in height.
-3f0d40 rgba4444_color_rows_high | Two rows with colors, doubled in height.
-3f0ea0 rgba4444_color_row_wide | One row with colors, doubled in width.
-3f0f90 rgba4444_color_rows_wide | Two rows with colors, doubled in width.
-3f10f0 rgba4444_color_row_both | One row with colors, doubled in width and height.
-3f1200 rgba4444_color_rows_both | Two rows with colors, doubled in width and height.
-3f13a0 rgba4444_gray_row | One row without colors.
-3f1400 rgba4444_gray_rows | Two rows without colors.
-3f14c0 rgba4444_color_row | One row with colors.
-3f15b0 rgba4444_color_rows | Two rows with colors.
-3f1700 movie_copy_picture_rgba4444 | Copies a part of a picture to a surface of this format: 4 bits each for transparency, red, green and blue.
-3f1750 movie_copy_blocks_rgba4444 | Copies the changed blocks of a part of a picture to a surface of this format: 4 bits each for transparency, red, green and blue.
-3f17b0 rgba4444_mmx | in assembly, see the .asm files
-3f1a10 rgba4444_odd_mmx | The same for rows that begin with an odd pixel.
+3f0820 rgba4444_gray_row_high | Converts one row without colors, doubled in height.
+3f0890 rgba4444_gray_rows_high | Converts two rows without colors, doubled in height.
+3f0970 rgba4444_gray_row_wide | Converts one row without colors, doubled in width.
+3f09e0 rgba4444_gray_rows_wide | Converts two rows without colors, doubled in width.
+3f0ab0 rgba4444_gray_row_both | Converts one row without colors, doubled in width and height.
+3f0b40 rgba4444_gray_rows_both | Converts two rows without colors, doubled in width and height.
+3f0c50 rgba4444_color_row_high | Converts one row with colors, doubled in height.
+3f0d40 rgba4444_color_rows_high | Converts two rows with colors, doubled in height.
+3f0ea0 rgba4444_color_row_wide | Converts one row with colors, doubled in width.
+3f0f90 rgba4444_color_rows_wide | Converts two rows with colors, doubled in width.
+3f10f0 rgba4444_color_row_both | Converts one row with colors, doubled in width and height.
+3f1200 rgba4444_color_rows_both | Converts two rows with colors, doubled in width and height.
+3f13a0 rgba4444_gray_row | Converts one row without colors.
+3f1400 rgba4444_gray_rows | Converts two rows without colors.
+3f14c0 rgba4444_color_row | Converts one row with colors.
+3f15b0 rgba4444_color_rows | Converts two rows with colors.
+3f1700 movie_copy_picture_rgba4444 | Copies a part of a picture to a surface of this format.
+3f1750 movie_copy_blocks_rgba4444 | Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover, see convert_blocks.
+3f17b0 rgba4444_mmx | Converts two rows with colors, 4 pixels at a time.
+3f1a10 rgba4444_odd_mmx | Converts two rows with colors that begin with an odd column, 4 pixels at a time.
 # rgba5551
-3f1d00 rgba5551_gray_row_high | One row without colors, doubled in height.
-3f1d70 rgba5551_gray_rows_high | Two rows without colors, doubled in height.
-3f1e50 rgba5551_gray_row_wide | One row without colors, doubled in width.
-3f1ec0 rgba5551_gray_rows_wide | Two rows without colors, doubled in width.
-3f1f90 rgba5551_gray_row_both | One row without colors, doubled in width and height.
-3f2020 rgba5551_gray_rows_both | Two rows without colors, doubled in width and height.
-3f2130 rgba5551_color_row_high | One row with colors, doubled in height.
-3f2220 rgba5551_color_rows_high | Two rows with colors, doubled in height.
-3f23a0 rgba5551_color_row_wide | One row with colors, doubled in width.
-3f2490 rgba5551_color_rows_wide | Two rows with colors, doubled in width.
-3f2600 rgba5551_color_row_both | One row with colors, doubled in width and height.
-3f2710 rgba5551_color_rows_both | Two rows with colors, doubled in width and height.
-3f28c0 rgba5551_gray_row | One row without colors.
-3f2920 rgba5551_gray_rows | Two rows without colors.
-3f29d0 rgba5551_color_row | One row with colors.
-3f2ac0 rgba5551_color_rows | Two rows with colors.
-3f2c20 movie_copy_picture_rgba5551 | Copies a part of a picture to a surface of this format: one bit of transparency and 5 bits each for red, green and blue.
-3f2c70 movie_copy_blocks_rgba5551 | Copies the changed blocks of a part of a picture to a surface of this format: one bit of transparency and 5 bits each for red, green and blue.
-3f2cd0 rgba5551_mmx | in assembly, see the .asm files
-3f2f30 rgba5551_odd_mmx | The same for rows that begin with an odd pixel. As in the original the second row goes on with the transparency of the first one, whose pointer stays where it was.
+3f1d00 rgba5551_gray_row_high | Converts one row without colors, doubled in height.
+3f1d70 rgba5551_gray_rows_high | Converts two rows without colors, doubled in height.
+3f1e50 rgba5551_gray_row_wide | Converts one row without colors, doubled in width.
+3f1ec0 rgba5551_gray_rows_wide | Converts two rows without colors, doubled in width.
+3f1f90 rgba5551_gray_row_both | Converts one row without colors, doubled in width and height.
+3f2020 rgba5551_gray_rows_both | Converts two rows without colors, doubled in width and height.
+3f2130 rgba5551_color_row_high | Converts one row with colors, doubled in height.
+3f2220 rgba5551_color_rows_high | Converts two rows with colors, doubled in height.
+3f23a0 rgba5551_color_row_wide | Converts one row with colors, doubled in width.
+3f2490 rgba5551_color_rows_wide | Converts two rows with colors, doubled in width.
+3f2600 rgba5551_color_row_both | Converts one row with colors, doubled in width and height.
+3f2710 rgba5551_color_rows_both | Converts two rows with colors, doubled in width and height.
+3f28c0 rgba5551_gray_row | Converts one row without colors.
+3f2920 rgba5551_gray_rows | Converts two rows without colors.
+3f29d0 rgba5551_color_row | Converts one row with colors.
+3f2ac0 rgba5551_color_rows | Converts two rows with colors.
+3f2c20 movie_copy_picture_rgba5551 | Copies a part of a picture to a surface of this format.
+3f2c70 movie_copy_blocks_rgba5551 | Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover, see convert_blocks.
+3f2cd0 rgba5551_mmx | Converts two rows with colors, 4 pixels at a time.
+3f2f30 rgba5551_odd_mmx | Converts two rows with colors that begin with an odd column, 4 pixels at a time. As in the original the second row does not take its own transparency: it goes on reading where the first row has stopped. ALPHA stays where it was, and ALPHA_2 gets the place after both rows. The next two rows are found from there (NEXT_TWO_ROWS in convert.c), so that their transparency comes from the wrong places, too.
 # yuy2
-3f3220 yuy2_gray_row_both | One row without colors, doubled in width and height.
-3f32b0 yuy2_gray_rows_both | Two rows without colors, doubled in width and height.
-3f33c0 yuy2_gray_row_wide | One row without colors, doubled in width.
-3f3430 yuy2_gray_rows_wide | Two rows without colors, doubled in width.
-3f3500 yuy2_gray_row_high | One row without colors, doubled in height.
-3f3560 yuy2_gray_rows_high | Two rows without colors, doubled in height.
-3f3610 yuy2_color_row_both | One row with colors, doubled in width and height.
-3f36d0 yuy2_color_rows_both | Two rows with colors, doubled in width and height.
-3f3800 yuy2_color_row_wide | One row with colors, doubled in width.
-3f38a0 yuy2_color_rows_wide | Two rows with colors, doubled in width.
-3f39a0 yuy2_color_row_high | One row with colors, doubled in height.
-3f3a20 yuy2_color_rows_high | Two rows with colors, doubled in height.
-3f3b00 yuy2_gray_row | One row without colors.
-3f3b50 yuy2_gray_rows | Two rows without colors.
-3f3be0 yuy2_color_row | One row with colors.
-3f3c50 yuy2_color_rows | Two rows with colors.
-3f3d10 movie_copy_picture_yuy2 | Copies a part of a picture to a surface of this format: YUY2. The picture has to start at a whole pair of pixels: an odd column is left out.
-3f3d90 movie_copy_blocks_yuy2 | Copies the changed blocks of a part of a picture to a surface of this format: YUY2.
-3f3df0 yuy2_mmx | in assembly, see the .asm files
-3f3ee0 yuy2_wide_gray_mmx | Doubled width without colors, 4 pixels at a time.
-3f3f80 yuy2_wide_mmx | Doubled width, 4 pixels at a time.
-3f4040 yuy2_gray_mmx | Without colors, 4 pixels at a time.
+3f3220 yuy2_gray_row_both | Converts one row without colors, doubled in width and height.
+3f32b0 yuy2_gray_rows_both | Converts two rows without colors, doubled in width and height.
+3f33c0 yuy2_gray_row_wide | Converts one row without colors, doubled in width.
+3f3430 yuy2_gray_rows_wide | Converts two rows without colors, doubled in width.
+3f3500 yuy2_gray_row_high | Converts one row without colors, doubled in height.
+3f3560 yuy2_gray_rows_high | Converts two rows without colors, doubled in height.
+3f3610 yuy2_color_row_both | Converts one row with colors, doubled in width and height.
+3f36d0 yuy2_color_rows_both | Converts two rows with colors, doubled in width and height.
+3f3800 yuy2_color_row_wide | Converts one row with colors, doubled in width.
+3f38a0 yuy2_color_rows_wide | Converts two rows with colors, doubled in width.
+3f39a0 yuy2_color_row_high | Converts one row with colors, doubled in height.
+3f3a20 yuy2_color_rows_high | Converts two rows with colors, doubled in height.
+3f3b00 yuy2_gray_row | Converts one row without colors.
+3f3b50 yuy2_gray_rows | Converts two rows without colors.
+3f3be0 yuy2_color_row | Converts one row with colors.
+3f3c50 yuy2_color_rows | Converts two rows with colors.
+3f3d10 movie_copy_picture_yuy2 | Copies a part of a picture to a surface of this format. Only whole pairs of pixels are copied: a first column that is odd, on the surface or in the picture, moves on by one, and the width becomes even.
+3f3d90 movie_copy_blocks_yuy2 | Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover, see convert_blocks. Nothing here makes the columns and the width even: the caller must give even ones.
+3f3df0 yuy2_mmx | Converts two rows with colors, 8 pixels at a time.
+3f3ee0 yuy2_wide_gray_mmx | Converts two rows without colors, doubled in width, 4 pixels at a time.
+3f3f80 yuy2_wide_mmx | Converts two rows with colors, doubled in width, 4 pixels at a time.
+3f4040 yuy2_gray_mmx | Converts two rows without colors, 4 pixels at a time.
 # --- fast converters for all formats of one pixel size
-3f40e0 wide_gray_16_mmx | Doubled width without colors, 8 pixels at a time.
-3f4220 wide_16_mmx | Doubled width, 4 pixels at a time.
-3f4480 wide_odd_16_mmx | The same for rows that begin with an odd pixel.
-3f4780 gray_16_mmx | Without colors, 8 pixels at a time.
-3f4890 gray_16_table | Without colors from the table, 4 pixels at a time, without MMX. Nothing calls it.
-3f4980 wide_gray_32_mmx | Doubled width without colors, 8 pixels at a time.
-3f4b40 wide_32_mmx | Doubled width, 4 pixels at a time.
-3f4dc0 wide_odd_32_mmx | The same for rows that begin with an odd pixel.
-3f50e0 gray_32_mmx | Without colors, 8 pixels at a time.
+3f40e0 wide_gray_16_mmx | Converts two rows without colors, doubled in width, 8 pixels at a time.
+3f4220 wide_16_mmx | Converts two rows with colors, doubled in width, 4 pixels at a time.
+3f4480 wide_odd_16_mmx | Converts two rows with colors that begin with an odd column, doubled in width, 4 pixels at a time.
+3f4780 gray_16_mmx | Converts two rows without colors, 8 pixels at a time.
+3f4890 gray_16_table | Converts two rows without colors, 4 pixels at a time, without MMX: from the table g_gray_16. Nothing calls it.
+3f4980 wide_gray_32_mmx | Converts two rows without colors, doubled in width, 8 pixels at a time.
+3f4b40 wide_32_mmx | Converts two rows with colors, doubled in width, 4 pixels at a time.
+3f4dc0 wide_odd_32_mmx | Converts two rows with colors that begin with an odd column, doubled in width, 4 pixels at a time.
+3f50e0 gray_32_mmx | Converts two rows without colors, 8 pixels at a time.
 # --- globals: memory, movie, sound output
 4849d0 movie_first_block_sizes | the first list for the sizes of reserved blocks
 484a50 movie_first_block_pointers | the first list for the places of their addresses
 466d60 movie_block_pointers | where the addresses of the reserved blocks go
 466d64 movie_block_sizes | the sizes of the reserved blocks in bytes
-466d68 movie_block_room | room in both lists: number of blocks
+466d68 movie_block_room | entries of each of the two lists
 484ad0 movie_reserved_size | bytes of all reserved blocks
 484ad4 movie_block_count | number of reserved blocks
-484af4 movie_allocate_function | allocates memory; null = malloc
-484af8 movie_free_function | frees what movie_allocate_function gave
+484af4 movie_allocate_function | the function of the game that allocates memory; null = malloc
+484af8 movie_free_function | the function of the game that frees it
 5637dc movie_uses_mmx | whether the player uses MMX
-466d6c processor_has_mmx | -1 = not tested yet
-4848c8 next_frame_rate_divisor | belongs to next_frame_rate
+466d6c processor_has_mmx | 1 = the processor has MMX; 0 = it has not; -1 = not tested yet
+4848c8 next_frame_rate_divisor | divides g_next_frame_rate
 4848d0 movie_error | text of the last error
 56cfa0 sound_system | the chosen sound system
 56cfa4 sound_open | its function that opens a track
 56cfa8 open_track_count | opened tracks of all movies; as in the original it is never counted down
 56cfac reader | the helper thread that reads the files ahead
 56cfb0 feeder | the helper thread that moves decoded sound into the sound system
-56cfb4 next_frame_rate | frame rate for the next movie with k_movie_frame_rate; k_not_set
-56cfb8 next_ring_size | bytes of the file's ring for the next movie with k_movie_ring_size; k_not_set
-56cfbc next_read_rate | bytes per second for the next movie with k_movie_read_rate; k_not_set
+56cfb4 next_frame_rate | frame rate for the next movie with k_movie_frame_rate; or k_not_set
+56cfb8 next_ring_size | bytes of the file's ring for the next movie with k_movie_ring_size; or k_not_set
+56cfbc next_read_rate | bytes per second of an imitated slower drive for the next movie with k_movie_read_rate; or k_not_set
 56cfc0 next_track_count | number of tracks that the next movie plays
 56cfc4 next_track_ids | the ids of these tracks
 56cfe4 next_open_file | function that opens the file of the next movie with k_movie_own_files
@@ -306,13 +306,13 @@
 570a0c sound_device_users | open tracks, plus one during the test in sound_output_system
 # --- globals: clock and sound decoder
 570a10 clock_unread | 1 = the clock was not read yet
-570a14 clock_correction | milliseconds that are added to the fast clock
-484ae8 clock_frequency | of the fast clock; 0 = there is none
-484ae0 clock_start | first reading of the fast clock
+570a14 clock_correction | milliseconds that are added to the time of the fast counter
+484ae8 clock_frequency | of the fast counter; per second; 0 = there is none
+484ae0 clock_start | first reading of the fast counter
 484ad8 clock_last_time | the last result in milliseconds
-484af0 clock_last_ticks | the slow clock at that time
-570a18 line_run_lengths | lengths of runs of lines in groups of 8
-570a28 band_ends | where the bands end in Hz
+484af0 clock_last_ticks | GetTickCount at the time of the last result
+570a18 line_run_lengths | lengths of runs of lines; in groups of 8 lines
+570a28 band_starts | where the bands start in Hz
 570a90 band_levels | the level for each packed number: 10 ^ (0.0664 * i)
 570e90 float_scales | 2 ^ (i - 23)
 # --- globals: picture decoder
@@ -333,15 +333,15 @@
 43bd70 codes_14 | code table 14
 43bdf0 codes_15 | code table 15
 570f00 code_tables | the 16 code tables
-43be78 code_table_bits | the most bits that a code of each table takes
+43be78 code_table_bits | bits of the longest code of each table
 43be88 type_repeats | how often the symbols from 12 on repeat the last block type
 43bfd8 bit_counts | how many bits a number up to 128 takes; the compiler sees that it is never used
-43e108 pixel_orders | orders in which runs fill the 64 pixels of a block
+43e108 pixel_orders | the 16 ways on which runs fill the 64 pixels of a block
 43be90 second_color_masks | for four bits of a pattern: which of four pixels have the second color
 43bed0 first_color_masks | and which have the first
 43bf10 second_color_masks_wide | the same for two bits; each pixel twice
 43bf20 first_color_masks_wide | and for the first color
-43c080 transform_factors | what the coefficients of whole blocks are multiplied with; one table for each step
+43c080 transform_factors | what the coefficients of whole blocks are multiplied by; one table for each step size
 43d0a0 transform_factors_moved | the same for blocks that are added to a moved one
 # --- globals: converters
 57a058 row_buffer_size | bytes of the row buffer
@@ -352,29 +352,29 @@
 484afc fast_shift | the fast converter needs a multiple of 1 << fast_shift pixels
 484b08 fast_pixels | 1 << fast_shift
 484b2c fast_mask | fast_pixels - 1
-484b28 fast_even | the fast converter for rows that begin with an even pixel of the picture
+484b28 fast_even | the fast converter for rows that begin with an even column of the picture
 484b00 fast_odd | and for rows that begin with an odd one
-484b14 single_even | what the functions that double the height call
-484b04 single_odd | the same for rows that begin with an odd pixel
+484b14 single_even | the converter that the functions call that double the height
+484b04 single_odd | the same for rows that begin with an odd column
 484b0c trial_even | the way to double the height that is measured next
-484b18 trial_odd | the same for rows that begin with an odd pixel
+484b18 trial_odd | the same for rows that begin with an odd column
 484b10 slow_rows | converts two rows; any number of pixels
 484b30 slow_row | converts one row; any number of pixels
-484b1c start_ticks | processor ticks for two rows; measured by compare_starts
-484b20 height_measuring | the ways to double the height are being compared
-484b24 start_times | the state of compare_starts: one entry of s_converter::times
-484b34 height_times | the state of compare_heights: another entry
+484b1c start_ticks | when the two rows were begun; then how many ticks of the processor they took
+484b20 height_measuring | the two ways to double the height are being compared
+484b24 start_trial | the entry of s_converter::trials that compare_starts works with
+484b34 height_trial | the entry of s_converter::trials that compare_heights works with
 57a064 difference_tables_filled | the tables of color differences and of 16-bit gray are filled
-57a054 tables_32_filled | the tables for 32 bits are filled
+57a054 tables_32_filled | 1 = the tables for 32 bits are filled; -1 = not yet
 57a050 table_surface | the 16-bit format that the tables are filled for; -1 = none yet
 466d98 mmx_black | four times 16: the darkest brightness
-466da0 mmx_scale | four times 1.164 (255 / 219); 14 bits behind the point
-466da8 mmx_top | four times 7f00h: added and subtracted with saturation it cuts to 0..255
-466db0 mmx_gray_to_16 | four times the number that copies a brightness to red; green and blue of a 16-bit pixel
-466db8 mmx_scale_16 | four times the factor that makes the brightness as short as a part of a 16-bit pixel
-466dc0 mmx_top_16 | like mmx_top for the largest value of such a part
+466da0 mmx_scale | four times 1.164 (255 / 219); 14 bits after the point
+466da8 mmx_top | four times 7f00h: added and subtracted with saturation it limits to 0..255
+466db0 mmx_gray_to_16 | four times the number that puts a level into red; green and blue of a 16-bit pixel
+466db8 mmx_scale_16 | four times the factor that makes a level of 4 or 5 bits from the brightness
+466dc0 mmx_top_16 | like mmx_top for the largest such level
 466dc8 mmx_no_color | eight times 80h: the color differences of gray
-466d70 mmx_gray_to_32 | 00010101h twice: copies a brightness to red; green and blue
+466d70 mmx_gray_to_32 | 00010101h twice: puts a level of 8 bits into red; green and blue
 466d80 mmx_gray_to_32_2 | the same again
 57a018 blue_place | where blue stands in a 16-bit pixel: the shift in bits
 57a020 green_place | where green stands
@@ -382,11 +382,11 @@
 57a030 blue_lost | how many of 8 bits blue loses in a 16-bit pixel; 0 = the format has 32 bits
 57a038 green_lost | how many bits green loses
 57a040 red_lost | how many bits red loses
-570f40 light_times_4 | the brightness times four. Nothing in the executable reads it
-571350 light_16 | brightness as an index into blue_16; green_16 and red_16. Nothing in the executable fills it; so it is 0
-571760 blue_16_table | the table that begins 256 entries in front of blue_16
-572370 green_16_table | the same for green_16
-572f80 red_16_table | the same for red_16
+570f40 light_times_4 | the level of each brightness times four. Nothing in the executable reads it
+571350 light_16 | brightness as an index into the three tables that follow. Nothing in the executable fills it; so it is 0
+571760 blue_16_table | blue of a 16-bit pixel for -256..511; limited to 0..255
+572370 green_16_table | the same for green
+572f80 red_16_table | the same for red
 574fc0 blue_16_twice | like blue_16_table for two pixels. Nothing reads it
 575bd0 green_16_twice | like green_16_table for two pixels. Nothing reads it
 5767e0 red_16_twice | like red_16_table for two pixels. Nothing reads it
@@ -395,12 +395,12 @@
 573380 red_16 | red of a 16-bit pixel for -256..511
 573b90 alpha_4444 | transparency in the upper 4 bits of a pixel. Nothing in the executable fills it; so it is 0
 573fa0 light_32 | for each brightness its place in parts_32
-5743b0 parts_32 | a part of a 32-bit pixel for -256..511: cut to 0..255
+5743b0 parts_32 | a part of a 32-bit pixel for -256..511: limited to 0..255
 5773f0 gray_16 | the 16-bit pixel for a brightness without color
 5777f0 gray_16_twice | the same for two pixels. Nothing reads it
 577bf0 gray_32 | the 32-bit pixel for a brightness without color
 577ff0 place | where the converters read and write
-578018 u_blue | what U adds to blue
+578018 difference_tables | what U and V add to the parts of a pixel: eight tables; the last four with the number in both halves for MMX
 578418 v_green | what V adds to green
 578818 u_green | what U adds to green
 578c18 v_red | what V adds to red

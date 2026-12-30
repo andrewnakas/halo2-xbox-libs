@@ -1,6 +1,9 @@
-; C library: memcpy, which also copies overlapping ranges correctly. Whole words are moved with rep movsd from an aligned
-; destination; fewer than 8 words and the bytes at the ends go through jump tables that stand between the code.
-; void *memcpy(void *to, const void *from, unsigned count): returns `to`; a count of 0 copies nothing
+; Copies count bytes and returns to. The ranges may overlap, so this is memmove too, under both names: if to lies inside of the source it
+; copies downwards, from the last byte to the first, else upwards.
+;
+; Both ways have three parts. The heads copy one to three bytes, until the destination is aligned. Then come words of four bytes, with rep
+; movsd, or by a jump table if they are fewer than 8. The tails copy the last bytes, up to three. The jump tables are between the code.
+; void *memcpy(void *to, const void *from, unsigned count)
 ; @asm 0x320890
 
 	.686
@@ -10,10 +13,19 @@ to	equ [ebp + 8]
 from	equ [ebp + 12]
 count	equ [ebp + 16]
 
+return_destination macro
+	mov eax, to
+	pop esi
+	pop edi
+	leave
+	ret
+	endm
+
 _TEXT	segment para public 'CODE'
-	public _memcpy
+	public _memcpy, _memmove
 
 _memcpy	proc near
+_memmove::
 	push ebp
 	mov ebp, esp
 	push edi
@@ -40,7 +52,7 @@ upwards:
 	jmp dword ptr [edx*4 + up_tails]
 	align 4
 
-up_align:
+up_align:                             ; to the head for the bytes that are missing, or to a tail if there are less than 4
 	mov eax, edi
 	mov edx, 3
 	sub ecx, 4
@@ -134,31 +146,19 @@ up_word_0:
 up_tails	dd up_tail_0, up_tail_1, up_tail_2, up_tail_3
 
 up_tail_0:
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 up_tail_1:
 	mov al, [esi]
 	mov [edi], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 up_tail_2:
 	mov al, [esi]
 	mov [edi], al
 	mov al, [esi + 1]
 	mov [edi + 1], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 up_tail_3:
 	mov al, [esi]
@@ -167,14 +167,10 @@ up_tail_3:
 	mov [edi + 1], al
 	mov al, [esi + 2]
 	mov [edi + 2], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 
-downwards:
+downwards:                            ; esi and edi point to the last word
 	lea esi, [esi + ecx - 4]
 	lea edi, [edi + ecx - 4]
 	test edi, 3
@@ -290,31 +286,19 @@ down_word_0:
 down_tails	dd down_tail_0, down_tail_1, down_tail_2, down_tail_3
 
 down_tail_0:
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 down_tail_1:
 	mov al, [esi + 3]
 	mov [edi + 3], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 down_tail_2:
 	mov al, [esi + 3]
 	mov [edi + 3], al
 	mov al, [esi + 2]
 	mov [edi + 2], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 	align 4
 down_tail_3:
 	mov al, [esi + 3]
@@ -323,11 +307,7 @@ down_tail_3:
 	mov [edi + 2], al
 	mov al, [esi + 1]
 	mov [edi + 1], al
-	mov eax, to
-	pop esi
-	pop edi
-	leave
-	ret
+	return_destination
 _memcpy	endp
 _TEXT	ends
 	end

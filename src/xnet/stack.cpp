@@ -4,10 +4,10 @@
 #include "xnet.h"
 #include "layout_checks.h"
 
-// The stack starts as zeros: the constructor sets nothing.
+// Allocates the memory of the stack, all zeros; so the constructor has nothing to set.
 __forceinline void *c_stack::operator new(unsigned int size)
 {
-	return allocate_zero(size, 'DTEN');
+	return allocate_zero(size, k_stack_tag);
 }
 
 __forceinline c_stack::c_stack() {}
@@ -24,15 +24,15 @@ struct s_version                  // 0x190 bytes: what WSAStartup tells about th
 };
 CHECK_SIZE(s_version, 0x190);
 
-// waits until nobody else starts or stops the stack
+// Waits until no other thread is starting or stopping the stack.
 __forceinline void lock_stack()
 {
 	while (try_lock(&g_stack_lock))
 		Sleep(0);
 }
 
-// Lets others start and stop the stack, and gives the result of the call: `error` as it is for the network; for the sockets the
-// thread gets the error, and the result is SOCKET_ERROR.
+// Lets others start and stop the stack, and gives the result of the call: 0 if `error` is 0. Else it is `error` for a call of the
+// network; for one of the sockets the thread gets the error, and the result is SOCKET_ERROR.
 __forceinline long unlock_stack(long &error, long sockets)
 {
 	g_stack_lock = 0;
@@ -44,7 +44,7 @@ __forceinline long unlock_stack(long &error, long sockets)
 	return error;
 }
 
-// Makes the stack if nobody uses it yet, and counts one more user: of the sockets, or else of the network. A new stack begins to
+// Makes the stack if it has no user yet, and counts one more user: of the sockets, or else of the network. A new stack begins to
 // look for an address with the settings on the disk, unless k_parameters_no_settings forbids that. Returns 0 or an error, see
 // unlock_stack; if something fails, all that was started is stopped again.
 // @retail 0x3cd370
@@ -56,6 +56,7 @@ long __stdcall start_stack(c_stack **stack_pointer, void *unused, const s_parame
 	c_stack *stack = *stack_pointer;
 	if (stack == 0)
 	{
+		// 1. the stack
 		stack = new c_stack;
 		*stack_pointer = stack;
 		if (stack == 0)
@@ -63,6 +64,7 @@ long __stdcall start_stack(c_stack **stack_pointer, void *unused, const s_parame
 			error = RtlNtStatusToDosError(NET_ERROR(WSAENOBUFS));
 			goto done;
 		}
+		// 2. what it starts with: the random numbers come from the settings on the disk, and new ones go back
 		s_start start;
 		s_settings settings;
 		start.parameters = parameters;
@@ -78,18 +80,21 @@ long __stdcall start_stack(c_stack **stack_pointer, void *unused, const s_parame
 		{
 			memcpy(settings.random, start.random, sizeof(start.random));
 			save_settings(&settings);
+			// 3. the search for an address
 			if (parameters == 0 || !(parameters->flags & k_parameters_no_settings))
 				error = stack->configure(&settings, 0);
 		}
+		// a failure: stop all that was started
 		if (error != 0)
 		{
 			close_settings_disk(stack->disk);
 			stack->stop();
-			*stack_pointer = 0;   // its memory is not freed; so it is in retail
+			*stack_pointer = 0;   // as in the original its memory, 0xd50 bytes, is not freed: each start that fails here loses it
 			goto done;
 		}
 		stack->run();
 	}
+	// 4. one more user
 	if (sockets)
 	{
 		stack->socket_user_count++;
@@ -107,9 +112,9 @@ done:
 	return unlock_stack(error, sockets);
 }
 
-// Counts one user less: of the sockets, or else of the network. The last user of the sockets closes all of them; the last user of
-// all saves the connection, stops all parts and frees the stack. Returns 0, or an error if there is no such user, see
-// unlock_stack.
+// Takes one user off the count: of the sockets, or else of the network. The last user of the sockets closes all of them; the last user of
+// all saves the lease of the address (a PPP session is not kept), stops all parts and frees the stack. Returns 0, or an error if there is no
+// such user, see unlock_stack.
 // @retail 0x3cd5a8
 long __stdcall stop_stack(c_stack **stack_pointer, long sockets)
 {
@@ -140,22 +145,22 @@ long __stdcall stop_stack(c_stack **stack_pointer, long sockets)
 	return unlock_stack(error, sockets);
 }
 
-// Starts the network for a program, and the stack if nobody uses it yet; `parameters` may be 0 for the defaults. Returns 0 or an
+// Starts the network for a program, and the stack if it has no user yet; `parameters` may be 0 for the defaults. Returns 0 or an
 // error.
 // @retail 0x3cd576
-long __stdcall network_start(const s_parameters *parameters)
+long __stdcall XNetStartup(const s_parameters *parameters)
 {
 	return start_stack(&g_network_stack, 0, parameters, 0, 0, 0);
 }
 
-// Ends what network_start has begun; the last user stops the stack. Returns 0 or an error.
+// Ends what XNetStartup has begun; the last user stops the stack. Returns 0 or an error.
 // @retail 0x3cd67b
-long __stdcall network_stop()
+long __stdcall XNetCleanup()
 {
 	return stop_stack(&g_network_stack, 0);
 }
 
-// Starts the sockets for a program, and the stack if nobody uses it yet. Returns 0 or SOCKET_ERROR.
+// Starts the sockets for a program, and the stack if it has no user yet. Returns 0 or SOCKET_ERROR.
 // @retail 0x3cd58d
 long __stdcall WSAStartup(word version, s_version *out)
 {
@@ -169,8 +174,9 @@ long __stdcall WSACleanup()
 	return stop_stack(&g_network_stack, 1);
 }
 
-// Starts all parts of the stack, the lowest first: each start function begins with that of the part below it. Returns a status,
-// see NET_ERROR; after a failure stop() takes back what was done.
+// Starts all parts of the stack, the lowest first: each start function begins with that of the part below it. Returns 0 or a status
+// below 0, see NET_ERROR; the caller then has to take back with stop() what was done. An error number above 0, which security_start
+// may give, counts as good here.
 // @retail 0x3cd7a0
 long c_stack::start(s_start *start)
 {
@@ -203,8 +209,8 @@ void c_stack::stop()
 	free_challenge();
 }
 
-// Tells the other sides that this console goes away, gives these packets up to half a second to leave (chip_flush), then forgets
-// the address and stops the output.
+// Tells the other sides that this console goes away, gives the chip up to half a second to send these packets (chip_flush; a driver
+// of other code is only asked to send them), then forgets the address and stops the output.
 // @retail 0x3d3236
 void c_stack::disconnect()
 {
@@ -244,7 +250,7 @@ void c_stack::set_flags(dword bits)
 }
 
 // Keeps the ticks and all other work of the stack away: raises the interrupt level to dispatch level, or, if `raise` is 0, lowers
-// it to PASSIVE_LEVEL. The level before is not kept, so the caller has to come with PASSIVE_LEVEL; s_irql keeps it.
+// it to PASSIVE_LEVEL again. The level before is not kept, so the first call has to come with PASSIVE_LEVEL; s_irql keeps it.
 // @retail 0x3d0d22
 void c_stack::hold(long raise)
 {

@@ -1,4 +1,5 @@
-// The stack of its own on which the codecs run in a deferred call.
+// The stack of its own on which the codecs run in a deferred call, because they need more than such a call has. Begin with
+// codec_stack_create; then the functions call_.. run a function of a codec there.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 
@@ -14,7 +15,8 @@ void __stdcall codec_stack_free()
 	}
 }
 
-// Makes the stack of 24 KB on which the codecs run, because a deferred call has too little of its own. E_OUTOFMEMORY.
+// Creates the shared 24 KB stack for the codecs if it is missing. If another caller installs a stack first, this caller
+// frees its own copy. Returns 0 on success or E_OUTOFMEMORY if allocation fails.
 // @retail 0x33563b
 HRESULT __stdcall codec_stack_create()
 {
@@ -29,8 +31,8 @@ HRESULT __stdcall codec_stack_create()
 	return 0;
 }
 
-// Calls the encoder or the decoder of the chat codec with the stack at `stack`, the end of the memory, because it needs more than a
-// deferred call has. ebp keeps the old one. Returns what the codec returns.
+// Calls the encoder or the decoder of the chat codec with another stack. `stack` is the upper end of its memory. ebp keeps
+// the old one. Returns what the codec returns.
 // @asm 0x336d39
 // @retail 0x336d39
 int __stdcall call_chat_codec_on_stack(void *stack, int (__cdecl *function)(void *, s_chat_codec_io *, s_voice_effect_block *),
@@ -47,11 +49,12 @@ int __stdcall call_chat_codec_on_stack(void *stack, int (__cdecl *function)(void
 	}
 }
 
-// The same for a function that decodes a packet of a mail.
+// Calls the decoder of the mail codec with another stack, as call_chat_codec_on_stack does. Returns what the decoder returns,
+// see speech_decoder_decode.
 // @asm 0x33721a
 // @retail 0x33721a
-int __stdcall call_mail_decode_on_stack(void *stack, int (__stdcall *function)(void *, byte *, DWORD, DWORD *, DWORD, __int64, DWORD *),
-	void *codec, byte *data, DWORD bytes, DWORD *used, DWORD more, __int64 time, DWORD *samples)
+int __stdcall call_mail_decode_on_stack(void *stack, HRESULT (__stdcall *function)(void *, byte *, DWORD, DWORD *, int, __int64, DWORD *),
+	void *codec, byte *data, DWORD bytes, DWORD *used, int is_new_block, __int64 time, DWORD *samples)
 {
 	__asm
 	{
@@ -59,7 +62,7 @@ int __stdcall call_mail_decode_on_stack(void *stack, int (__stdcall *function)(v
 		push samples
 		push dword ptr time + 4
 		push dword ptr time
-		push more
+		push is_new_block
 		push used
 		push bytes
 		push data
@@ -69,7 +72,8 @@ int __stdcall call_mail_decode_on_stack(void *stack, int (__stdcall *function)(v
 	}
 }
 
-// The same for a function that gives out decoded samples of a mail.
+// Has the decoder of the mail codec give out samples, with another stack, as call_chat_codec_on_stack does. Returns what
+// speech_decoder_get_samples returns.
 // @asm 0x337241
 // @retail 0x337241
 int __stdcall call_mail_take_samples_on_stack(void *stack, int (__stdcall *function)(void *, DWORD *, byte *, DWORD, DWORD *, __int64 *),

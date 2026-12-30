@@ -3,8 +3,8 @@
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
-// True for one packet with the data in place of two with the times: the console has asked for that, or the listener does not want
-// to be measured; that answer then says so (k_probe_refused).
+// Returns true for one packet with the data in place of two with the times: the console has asked for that, or the listener does
+// not want to be measured; that answer then says so (k_probe_refused).
 __forceinline long answers_with_data(const s_listener *listener, const s_reply *reply)
 {
 	return !listener->enabled || reply->state == k_reply_data;
@@ -13,7 +13,7 @@ __forceinline long answers_with_data(const s_listener *listener, const s_reply *
 // Makes the listener of a key, changes it, or stops it: `flags` (k_listen_...) say what, and which of the other parameters count.
 // Data that is too long is cut off. Returns 0, WSAEINVAL if the key is unknown, or WSAENOBUFS.
 // @retail 0x3d83a7
-long c_stack::listen(const s_block8 *key_id, const void *data, dword data_size, dword bits, dword flags)
+long c_stack::listen(const s_block8 *key_id, const void *data, dword data_size, dword bits_per_second, dword flags)
 {
 	long error;
 	s_irql irql;
@@ -33,10 +33,11 @@ long c_stack::listen(const s_block8 *key_id, const void *data, dword data_size, 
 		}
 		else
 		{
+			// a new listener: one block for it, the entries for the consoles that ask and the data; the two packets are apart
 			if (listener == 0)
 			{
 				dword size = parameters.max_replies * sizeof(s_reply) + parameters.probe_data_size * k_probe_data_unit + sizeof(s_listener) - sizeof(s_reply);
-				listener = (s_listener *)allocate_zero(size, 'GTEN');
+				listener = (s_listener *)allocate_zero(size, k_listener_tag);
 				if (listener == 0)
 				{
 					error = WSAENOBUFS;
@@ -48,7 +49,7 @@ long c_stack::listen(const s_block8 *key_id, const void *data, dword data_size, 
 				listener->next_send_milliseconds = KeTickCount;
 				listener->data = (byte *)&listener->replies[parameters.max_replies];
 				listener->reply_count = parameters.max_replies;
-				dword packet_size = padded_size(parameters.probe_data_size * k_probe_data_unit) + sizeof(dword) + k_reply_head_size;
+				dword packet_size = padded_size(parameters.probe_data_size * k_probe_data_unit) + k_index_size + k_reply_head_size;
 				if (!probe_allocate_packet(packet_size, &c_stack::listener_packet_sent, listener, &listener->packet)
 					|| !probe_allocate_packet(packet_size, &c_stack::listener_packet_sent, listener, &listener->second_packet))
 				{
@@ -59,12 +60,13 @@ long c_stack::listen(const s_block8 *key_id, const void *data, dword data_size, 
 				key->listener = listener;
 				listener->key = key;
 			}
+			// what the flags ask for
 			if (flags & k_listen_set_rate)
-				listener->bits_per_second = MINIMUM(MAXIMUM(bits, k_lowest_rate), k_highest_rate);
+				listener->bits_per_second = MIN(MAX(bits_per_second, k_lowest_rate), k_highest_rate);
 			if (flags & k_listen_set_data)
 			{
 				dword most = parameters.probe_data_size * k_probe_data_unit;
-				dword size = MINIMUM(data_size, most);
+				dword size = MIN(data_size, most);
 				listener->data_size = size;
 				memcpy(listener->data, data, size);
 			}
@@ -91,6 +93,12 @@ void c_stack::listener_free(s_listener *listener)
 	}
 }
 
+// Returns true if an entry is for the same target of the same set as a probe.
+__forceinline bool is_for_target(const s_reply *reply, const s_probe_message *message)
+{
+	return reply->target == message->target && memcmp(&reply->set_id, &message->set_id, sizeof(reply->set_id)) == 0;
+}
+
 // Takes the probe of another console: checks it and queues an answer; the answer to a pair waits for the second probe. If there
 // is no room for one more console, or the probe is a bad or an old one, there is no answer.
 // @retail 0x3d7f2e
@@ -107,7 +115,8 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 	s_listener *listener = key->listener;
 	if (listener == 0)
 		return;
-	if (!hmac_is_right(key->key, sizeof(key->key), message, k_probe_signed_size, message + 1, message->header.size - sizeof(*message), message->digest, sizeof(message->digest)))
+	if (!hmac_is_right(key->key, sizeof(key->key), message, k_probe_signed_size, message + 1, message->header.size - sizeof(*message),
+		message->digest, sizeof(message->digest)))
 		return;
 	cipher_run(0, key->cipher_key, sizeof(key->cipher_key), &message->set_id, &message->address, k_probe_secret_size);
 	if (message->zero != 0)
@@ -128,8 +137,8 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 	s_reply *match = 0;
 	dword count = listener->reply_count;
 	s_reply *reply = listener->replies;
-	dword recent = time - SECONDS(parameters.reply_seconds);
-	dword old;
+	dword oldest_first = time - SECONDS(parameters.reply_seconds);    // a first probe from before this time does not wait anymore
+	dword oldest_answer;                                              // and an answer from before this one is not sent anymore
 
 	if (message->flags & k_probe_second)
 	{
@@ -138,34 +147,35 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 		{
 			if (count <= 0)
 				return;
-			if (reply->probe >= message->probe && reply->target == message->target && memcmp(&reply->set_id, &message->set_id, sizeof(reply->set_id)) == 0)
+			if (reply->probe >= message->probe && is_for_target(reply, message))
 				break;
 		}
-		if (reply->probe != message->probe || reply->state != k_reply_first || reply->time < recent)
+		if (reply->probe != message->probe || reply->state != k_reply_first || reply->time < oldest_first)
 			return;
 		reply->second_time = now;
 		reply->state = k_reply_pair;
 		goto ready;
 	}
 
-	// a first or a single probe: finds an entry for it. Entries whose time is over become free: a first probe whose second one did not
-	// come, and an answer for which whoever asked has given up. If an entry for this set and target has the same number or a higher one, the
-	// probe is an old one and is dropped. Best is an entry for this set and target that has the data in the queue, is free, or still waited
-	// for its second probe (`match`). Without one it is the oldest free entry, or one for this set and target whose times are in the queue
-	// and are then not sent (`fallback`)
-	old = time - SECONDS(parameters.probe_seconds * parameters.probe_tries);
+	// a first or a single probe: finds an entry for it. Entries whose time has run out become free: a first probe whose second
+	// one did not come, and an answer for which whoever asked has given up. If an entry for this set and target has the same
+	// number or a higher one, the probe is an old one and is dropped. Best is an entry for this set and target that has the data
+	// in the queue, is free, or still waited for its second probe (`match`). Without one it is the oldest free entry, or one for
+	// this set and target whose times are in the queue and are then not sent (`fallback`). A free entry takes the place of such a
+	// one if it is older, but never the other way round
+	oldest_answer = time - SECONDS(parameters.probe_seconds * parameters.probe_tries);
 	for (; count > 0; count--, reply++)
 	{
-		if (reply->state == k_reply_first && reply->time < recent)
+		if (reply->state == k_reply_first && reply->time < oldest_first)
 			reply->state = k_reply_free;
-		if (reply->state > k_reply_first && reply->time < old)
+		if (reply->state > k_reply_first && reply->time < oldest_answer)
 		{
 			LINK_TAKE_OUT(&reply->link);
 			reply->state = k_reply_free;
 		}
 		if (reply->state == k_reply_free && (fallback == 0 || fallback->time > reply->time))
 			fallback = reply;
-		if (reply->target == message->target && memcmp(&reply->set_id, &message->set_id, sizeof(reply->set_id)) == 0)
+		if (is_for_target(reply, message))
 		{
 			if (reply->probe >= message->probe)
 				return;
@@ -257,12 +267,14 @@ void c_stack::listener_send_answer(s_listener *listener, s_reply *reply)
 	packet->flags &= ~(k_packet_has_ethernet | k_packet_ppp);
 	s_security_key *key = listener->key;
 	s_open_packet *open = (s_open_packet *)packet->data;
+	// how large the packet gets
 	long with_data = answers_with_data(listener, reply);
 	dword data_size = with_data ? listener->data_size : 0;
 	dword padded = padded_size(data_size);
 	dword message_size = padded + k_reply_head_size;
 	dword size = message_size + sizeof(s_open_packet);
 	packet->size = (word)size;
+	// the headers; a console on the same network gets the answer at its hardware address
 	if (!KEY_KIND(&key->id))
 	{
 		packet->flags |= k_packet_has_ethernet;
@@ -278,6 +290,8 @@ void c_stack::listener_send_answer(s_listener *listener, s_reply *reply)
 	open->ip.source.value = reply->address.value == k_address_no_ip ? k_address_no_ip : address.value;
 	open->udp.destination = reply->port;
 	open->udp.index = 0;
+	// the message, its data encrypted, and how long the first probe of a pair has waited here; in an answer with data `delay` means
+	// nothing, and the other side does not look at it
 	s_reply_message *message = (s_reply_message *)(open + 1);
 	message->unused_4 = 0;
 	message->header.size = (word)message_size;
@@ -297,6 +311,7 @@ void c_stack::listener_send_answer(s_listener *listener, s_reply *reply)
 	message->delay = microseconds_between(&now, &reply->first_time);
 	message->gap = 0;
 	hmac_digest(key->key, sizeof(key->key), message, k_reply_signed_size, message->data, padded, message->digest, sizeof(message->digest));
+	// the second packet is a copy with its own times
 	if (!with_data)
 	{
 		second->flags &= ~(k_packet_has_ethernet | k_packet_ppp);
@@ -313,6 +328,7 @@ void c_stack::listener_send_answer(s_listener *listener, s_reply *reply)
 		message->gap = microseconds_between(&reply->second_time, &reply->first_time);
 		hmac_digest(key->key, sizeof(key->key), message, k_reply_signed_size, 0, 0, message->digest, sizeof(message->digest));
 	}
+	// off they go
 	BUSY(packet) = 1;
 	ip_send(packet, 0);
 	if (!with_data)
@@ -322,14 +338,15 @@ void c_stack::listener_send_answer(s_listener *listener, s_reply *reply)
 	}
 }
 
-// Is called when the timer of a listener is due: sends the next answer.
+// Tries to send the next answer (listener_answer_next) when the timer of a listener is due.
 // @retail 0x3d8246
 void c_stack::listener_timer_due(s_timer *timer)
 {
 	listener_answer_next(AROUND(s_listener, timer, timer));
 }
 
-// Is called when a packet of a listener has left the console and can be used again: sends the next answer.
+// Marks a listener's packet as free, now that it has left the console, and tries to send the next answer, which needs the other packet to
+// be free as well.
 // @retail 0x3d8256
 void c_stack::listener_packet_sent(s_packet *packet)
 {

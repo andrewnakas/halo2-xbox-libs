@@ -1,12 +1,16 @@
 // Asks the processor whether it has SSE, for the functions that have two ways.
 // @flags /O1 /Oi
-#include "wmav_lib.h"
+#include "wmav_functions.h"
+
+#define k_eflags_id 0x200000            // a bit of the processor's flags that can be changed only if the instruction cpuid exists
+#define k_feature_sse 25                // bit of g_cpu_features
 
 static int g_cpu_asked;                 // the processor was asked
+// what cpuid answers; only g_cpu_features is ever read
 static int g_cpu_highest_function, g_cpu_vendor_1, g_cpu_vendor_2, g_cpu_vendor_3;
-static dword g_cpu_signature, g_cpu_features, g_cpu_brand;
+static dword g_cpu_signature, g_cpu_features, g_cpu_function_1_ebx;
 
-// Asks the processor what it can do.
+// Asks the processor what it is and what it can do, at the first call only. On a processor without cpuid the values stay 0.
 // @retail 0x34551b
 void cpu_identify(void)
 {
@@ -21,7 +25,7 @@ void cpu_identify(void)
 			pushfd
 			pop eax
 			mov ecx, eax
-			xor eax, 0x200000
+			xor eax, k_eflags_id
 			push eax
 			popfd
 			pushfd
@@ -40,7 +44,7 @@ void cpu_identify(void)
 			cpuid
 			mov g_cpu_signature, eax
 			mov g_cpu_features, edx
-			mov g_cpu_brand, ebx
+			mov g_cpu_function_1_ebx, ebx
 			jmp done
 		too_old:
 			jmp done
@@ -54,10 +58,10 @@ void cpu_identify(void)
 	}
 }
 
-// Whether the processor has SSE.
+// Returns whether the processor has SSE.
 // @retail 0x345589
 int cpu_has_sse(void)
 {
 	cpu_identify();
-	return g_cpu_features >> 25 & 1;
+	return g_cpu_features >> k_feature_sse & 1;
 }

@@ -3,7 +3,7 @@
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
-// from now on a request, of either kind, waits for data or for room
+// Notes that a request, of either kind, waits for data or for room from now on.
 __forceinline void begin_waiting(s_request *kept, long &status)
 {
 	kept->overlapped->bytes = 0;
@@ -12,29 +12,18 @@ __forceinline void begin_waiting(s_request *kept, long &status)
 	kept->overlapped->status = status = k_status_pending;
 }
 
-// Ends an overlapped request that did not have to wait: stores the result, sets its event and gives the reference to that back.
-// The references are worded for the compiler.
-__forceinline void finish_at_once(s_overlapped *overlapped, KEVENT *const &event, const dword &flags, dword *const &bytes, dword status)
-{
-	overlapped->flags = flags;
-	overlapped->bytes = *bytes;
-	overlapped->status = status;
-	KeSetEvent(event, 0, 0);
-	ObfDereferenceObject(event);
-}
-
 // Makes a socket, for a stream or for datagrams; `pooled`: with memory from the stack's own heap. If there are too many, the
 // closing stream whose time ends first is closed at once. Returns 0 if there is none or no memory.
 // @retail 0x3cf450
 s_socket *c_stack::socket_allocate(long stream, long pooled)
 {
 	dword size = stream ? sizeof(s_socket) : k_datagram_socket_size;
-	dword tag = stream ? 'aTEN' : '8TEN';
+	dword tag = stream ? k_stream_socket_tag : k_datagram_socket_tag;
 	while (socket_count >= parameters.max_sockets)
 	{
 		s_socket *first = 0;
 		for (s_socket *socket = next_socket(0); socket != 0; socket = next_socket(socket))
-			if ((socket->flags & k_socket_stream) && (socket->flags & k_socket_ending) && (first == 0 || socket->close_time < first->close_time))
+			if ((socket->flags & k_socket_stream) && socket->is_ending && (first == 0 || socket->close_time < first->close_time))
 				first = socket;
 		if (first == 0)
 			break;
@@ -63,8 +52,9 @@ s_socket *c_stack::socket_allocate(long stream, long pooled)
 	return socket;
 }
 
-// Closes a socket. A connected stream first ends its connection, for which it has some time (tcp_close), unless `now` is set. The
-// memory stays while the program holds the handle or a function of the stack still uses the socket (k_socket_held). Returns 0.
+// Closes a socket. A connected stream first ends its connection, for which it has some time, unless `now` is set or the program
+// has set that time to 0 (tcp_close). The memory stays while the program holds the handle or a function of the stack still uses
+// the socket (k_socket_held). Returns 0.
 // @retail 0x3cef53
 long c_stack::socket_close(s_socket *socket, long now)
 {
@@ -184,7 +174,7 @@ s_socket *c_stack::socket_find(word port, dword remote_address, word remote_port
 	dword best_score = 3;         // the smaller the better: how many of address and port of the sender are left open
 	for (s_socket *socket = next_socket(0); socket != 0; socket = next_socket(socket))
 	{
-		if (!(socket->flags & k_socket_stream) != datagram || socket->port != port || (open_only && (socket->flags & k_socket_ending)))
+		if ((!(socket->flags & k_socket_stream)) != datagram || socket->port != port || (open_only && socket->is_ending))
 			continue;
 		dword score = 0;
 		if (socket->remote_address.value != remote_address)
@@ -213,10 +203,27 @@ s_socket *c_stack::socket_find(word port, dword remote_address, word remote_port
 	return best;
 }
 
+// Gets a reference to the event of an overlapped request. False if it has none.
+__forceinline bool take_event(s_request *request, const s_overlapped *overlapped)
+{
+	request->event = reference_event(overlapped->event);
+	return request->event != 0;
+}
+
+// Ends an overlapped request that did not have to wait, once its flags and bytes are stored: stores the status, sets the event and gives
+// back the reference to it.
+__forceinline void finish_at_once(s_overlapped *overlapped, const s_request *request, dword status)
+{
+	overlapped->status = status;
+	KeSetEvent(request->event, 0, 0);
+	ObfDereferenceObject(request->event);
+}
+
 // Receives from either kind of socket. Returns 0 or a status. If there is no data yet, an overlapped request is kept
-// (k_status_pending); any other caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one. If the other side of a
-// stream has closed and all is read, the result is 0 without any bytes. `*request->bytes` gets how much came; for a request that
-// is kept, its s_overlapped::bytes does at the end.
+// (k_status_pending); any other caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one. Only one receive can wait
+// at a socket, beside one send: a second one gets WSAEWOULDBLOCK in any case. If the other side of a stream has closed and all is
+// read, the result is 0 without any bytes. `*request->bytes` gets how much came; for a request that is kept, its s_overlapped::bytes
+// does at the end.
 // @retail 0x3cebe3
 long c_stack::socket_receive(s_socket *socket, s_receive_request *request)
 {
@@ -233,8 +240,7 @@ long c_stack::socket_receive(s_socket *socket, s_receive_request *request)
 	s_overlapped *overlapped = request->overlapped;
 	if (overlapped != 0)
 	{
-		request->event = reference_event(overlapped->event);
-		if (request->event == 0)
+		if (!take_event((s_request *)request, overlapped))
 			return NET_ERROR(WSASYSCALLFAILURE);
 	}
 	else
@@ -279,13 +285,19 @@ long c_stack::socket_receive(s_socket *socket, s_receive_request *request)
 		}
 	}
 	else if (overlapped != 0)
-		finish_at_once(overlapped, request->event, request->flags, request->bytes, status);
+	{
+		// it did not have to wait
+		overlapped->flags = request->flags;
+		overlapped->bytes = *request->bytes;
+		finish_at_once(overlapped, (s_request *)request, status);
+	}
 	return status;
 }
 
 // Sends through either kind of socket. If too much is waiting to be sent already, an overlapped request is kept
-// (k_status_pending); any other caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one or a request is kept
-// already. Returns 0 or a status; `request->size` tells how much was taken.
+// (k_status_pending); any other caller waits, or gets WSAEWOULDBLOCK if the socket is a non-blocking one. Only one send can wait at
+// a socket, beside one receive: a second one gets WSAEWOULDBLOCK in any case. Returns 0 or a status. If it is 0, `request->size` tells how
+// much was taken; for a request that is kept s_overlapped::bytes does at the end, if that is good.
 // @retail 0x3ced9f
 long c_stack::socket_send(s_socket *socket, s_send_request *request)
 {
@@ -296,8 +308,7 @@ long c_stack::socket_send(s_socket *socket, s_send_request *request)
 	s_overlapped *overlapped = request->overlapped;
 	if (overlapped != 0)
 	{
-		request->event = reference_event(overlapped->event);
-		if (request->event == 0)
+		if (!take_event((s_request *)request, overlapped))
 			return NET_ERROR(WSASYSCALLFAILURE);
 	}
 	// no room
@@ -327,7 +338,12 @@ long c_stack::socket_send(s_socket *socket, s_send_request *request)
 		status = tcp_send(socket, request, 0);
 done:
 	if (overlapped != 0)
-		finish_at_once(overlapped, request->event, 0, &request->size, status);
+	{
+		// it did not have to wait
+		overlapped->flags = 0;
+		overlapped->bytes = request->size;
+		finish_at_once(overlapped, (s_request *)request, status);
+	}
 	return status;
 }
 
@@ -346,7 +362,7 @@ long c_stack::socket_keep_receive(s_socket *socket, s_receive_request *request)
 		kept = request;
 	else
 	{
-		kept = (s_receive_request *)ExAllocatePoolWithTag(sizeof(s_receive_request), 'cTEN');
+		kept = (s_receive_request *)ExAllocatePoolWithTag(sizeof(s_receive_request), k_receive_request_tag);
 		if (kept == 0)
 			return NET_ERROR(WSAENOBUFS);
 		*kept = *request;
@@ -372,8 +388,8 @@ long c_stack::socket_keep_send(s_socket *socket, s_send_request *request)
 		status = 0;
 	else
 	{
-		dword size = sizeof(s_send_request) + request->buffer_count * sizeof(s_buffer) + (request->address != 0 ? sizeof(s_address) : 0);
-		s_send_request *kept = (s_send_request *)ExAllocatePoolWithTag(size, 'dTEN');
+		dword size = sizeof(s_send_request) + request->buffer_count * sizeof(s_buffer) + (request->address != 0 ? sizeof(s_socket_address) : 0);
+		s_send_request *kept = (s_send_request *)ExAllocatePoolWithTag(size, k_send_request_tag);
 		if (kept == 0)
 			status = NET_ERROR(WSAENOBUFS);
 		else
@@ -383,7 +399,7 @@ long c_stack::socket_keep_send(s_socket *socket, s_send_request *request)
 			byte *end = (byte *)(kept + 1);
 			if (request->address != 0)
 			{
-				kept->address = (s_address *)end;
+				kept->address = (s_socket_address *)end;
 				*kept->address = *request->address;
 				end = (byte *)(kept->address + 1);
 			}
@@ -441,7 +457,7 @@ void c_stack::socket_drop_all(s_socket *socket)
 	}
 }
 
-// Throws away the data that nobody has read.
+// Throws away the data that was not read yet.
 // @retail 0x3cd863
 void c_stack::socket_drop_received(s_socket *socket)
 {
@@ -482,7 +498,7 @@ dword __stdcall buffers_size(const s_buffer *buffers, dword count)
 	return size;
 }
 
-// Copies `size` bytes from a list of buffers, beginning `offset` bytes behind its start; less if the list ends before.
+// Copies `size` bytes from a list of buffers, beginning `offset` bytes after its start; less if the list ends before.
 // @retail 0x3cd6ae
 void __stdcall buffers_read(const s_buffer *buffers, dword count, dword offset, char *destination, dword size)
 {

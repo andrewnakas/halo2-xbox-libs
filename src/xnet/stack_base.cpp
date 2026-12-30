@@ -13,9 +13,10 @@ enum
 	k_heap_end_tag = 0x6754,      // "Tg"
 
 	k_random_skipped = 256,       // bytes at the start of the RC4 stream, which tell too much about the key
+	k_noise_size = 512,           // room for what collect_noise finds
 };
 
-// the place in free_blocks of the list for free blocks of this size
+// Returns the place in free_blocks of the list for free blocks of this size.
 __forceinline dword block_list(word units)
 {
 	if (units <= k_heap_small_limit)
@@ -23,13 +24,14 @@ __forceinline dword block_list(word units)
 	return k_heap_list_count - 1;
 }
 
+// Every member of s_parameters: its value if the program gives 0, then the least and the greatest that it may have. The size is always kept as 0.
 extern const s_parameters g_default_parameters;
 extern const byte g_lowest_parameters[sizeof(s_parameters)];
 extern const byte g_highest_parameters[sizeof(s_parameters)];
 
-extern "C" long __stdcall GetDiskFreeSpaceExA(const char *path, void *available, void *total, void *free);
+extern "C" long __stdcall GetDiskFreeSpaceExA(const char *path, void *available, void *total, void *free);    // src/xapilib/disk.cpp
 
-// Sets up the lowest part: takes over the program's parameters within their limits, starts the random numbers, makes the timer of
+// Sets up the lowest part: copies the program's parameters within their limits, starts the random numbers, makes the timer of
 // the ticks (ticks_start starts it) and the heap. Returns 0, or a status if there is no memory for the heap.
 // @retail 0x3d087b
 long c_stack::base_start(s_start *start)
@@ -61,6 +63,7 @@ long c_stack::base_start(s_start *start)
 			highest++;
 		}
 	}
+	// the random numbers, then the clock and its timer, which does not run yet
 	random_start(start);
 	LINK_INITIALIZE(&timers);
 	KeInitializeDpc(&timer_dpc, tick_routine, this);
@@ -69,8 +72,9 @@ long c_stack::base_start(s_start *start)
 	last_tick_milliseconds = KeTickCount;
 	set_flags(k_stack_timer_made);
 
+	// the heap, with a list of free blocks for each size up to k_heap_small_limit units and one for all larger ones
 	dword size = parameters.heap_pages * PAGE_SIZE;
-	s_heap_block *block = (s_heap_block *)ExAllocatePoolWithTag(size, 'eTEN');
+	s_heap_block *block = (s_heap_block *)ExAllocatePoolWithTag(size, k_heap_tag);
 	if (block == 0)
 		return NET_ERROR(WSAENOBUFS);
 	heap = (byte *)block;
@@ -148,14 +152,14 @@ void c_stack::ticks_stop()
 	}
 }
 
-// Is called by the kernel (a deferred procedure call) each time its timer is due, and passes that on to the stack.
+// Passes a tick on to the stack. The kernel calls this (a deferred procedure call) each time its timer is due.
 // @retail 0x3d086f
 void __stdcall tick_routine(KDPC *, void *stack, void *, void *)
 {
 	((c_stack *)stack)->tick();
 }
 
-// One tick, every 200 ms: calls the timers that are due, then the parts that have something to do in every tick.
+// Does the work of a tick, every 200 ms: calls the timers that are due, then the parts that have something to do in every tick.
 // @retail 0x3d0645
 void c_stack::tick()
 {
@@ -190,15 +194,15 @@ void c_stack::timer_set(s_timer *timer, dword time)
 			s_timer *before = (s_timer *)timers.Blink;
 			while (time < before->time)
 				before = before->previous;
-			LINK_INSERT_BEHIND((LIST_ENTRY *)before, (LIST_ENTRY *)timer);
+			LINK_INSERT_AFTER((LIST_ENTRY *)before, (LIST_ENTRY *)timer);
 		}
 		else
 			LINK_INSERT_FIRST(&timers, (LIST_ENTRY *)timer);
 	}
 }
 
-// Lets a timer go off after `delay` ticks, unless it is set to an earlier time already. Returns the time at which the delay is
-// over, in either case.
+// Lets a timer go off after `delay` ticks, unless it is set to an earlier time already. Returns the time at which the delay ends,
+// in either case.
 // @retail 0x3cff61
 dword c_stack::timer_set_before(s_timer *timer, dword delay)
 {
@@ -220,6 +224,7 @@ void *c_stack::heap_allocate(dword size, dword tag)
 	// in units from here on. Worded for the compiler: a variable of its own for the units gives other code
 	size = (size + k_heap_header_size + k_heap_unit - 1) / k_heap_unit;
 	irql.raise();
+	// a free block that is large enough
 	if (size <= k_heap_small_limit)
 	{
 		for (dword i = size - 1; i <= k_heap_list_count - 1; i++)    // the first list that has a block
@@ -355,7 +360,7 @@ dword __stdcall collect_noise(void *buffer, dword size)
 		noise.add(&free, sizeof(free));
 	}
 	dword type, settings_size;
-	byte settings[256];
+	byte settings[k_console_settings_size];
 	if (ExQueryNonVolatileSetting_2d6f9c(XC_MAX_ALL, &type, settings, sizeof(settings), &settings_size) >= 0)    // all of them
 		noise.add(settings, settings_size);
 	noise.add(HalDiskModelNumber.Buffer, HalDiskModelNumber.Length);
@@ -369,7 +374,7 @@ dword __stdcall collect_noise(void *buffer, dword size)
 // @retail 0x3d031b
 void c_stack::random_start(s_start *start)
 {
-	byte noise[512];
+	byte noise[k_noise_size];
 	byte digest[k_digest_size];
 	dword size = collect_noise(noise, sizeof(noise));
 	sha1_digest(start->random, sizeof(start->random), &start->counter, sizeof(start->counter), noise, size, digest, sizeof(digest));

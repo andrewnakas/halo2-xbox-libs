@@ -1,5 +1,5 @@
-// The parameters of effects, from natural units such as hertz and decibels. Begin with sound_effect_set_parameters, which the
-// title calls; reverb_convert does the same for the listener's reverb. The reverb's own calculation stands in reverb.cpp.
+// The parameters of effects, from natural units such as hertz and decibels. Begin with XAudioSetEffectData, which the
+// title calls; reverb_convert does the same for the listener's reverb. The reverb's own calculation is in reverb.cpp.
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 #include "layout_checks.h"
@@ -15,14 +15,14 @@ extern "C"
 // @symbol __CIpow 0x372d48
 // @symbol __CIsinh 0x372d2c
 
-inline dword parameters_size() { return sizeof(((s_reverb_program *)0)->parameters); }
+inline dword reverb_parameters_size() { return sizeof(((s_reverb_program *)0)->parameters); }
 
 extern dword g_prepare_before_conversion;
 
 extern double g_two_pi;
 
-// kinds of effects whose parameters the title may give in natural units
-enum { effect_two_filters = 4, effect_filter = 10, effect_reverb = 12 };
+// Kinds of effects whose parameters the title may give in natural units.
+enum e_effect { _effect_two_filters = 4, _effect_filter = 10, _effect_reverb = 12 };
 
 struct s_effect_description
 {
@@ -37,11 +37,12 @@ struct s_effect_description
 };
 CHECK_SIZE(s_effect_description, 0x34);
 
-// The same as the effect takes it: behind the type 0x14 bytes for a filter, 0x2c for two filters, 0x108 for the reverb.
+// The same as the effect takes it: after the type 0x14 bytes for a filter, 0x2c for two filters, 0x108 for the reverb, though more may be
+// written there (see XAudioSetEffectData).
 struct s_effect_result { dword type; byte data[1]; };
 CHECK_SIZE(s_effect_result, 0x8);
 
-// Gives the title the values that went to the effect, if it wants them. A macro: as a function it gives other code.
+// Gives the title the values that went to the effect, if it wants them.
 #define COPY_RESULT(values, size) \
 	if (out) \
 	{ \
@@ -49,7 +50,7 @@ CHECK_SIZE(s_effect_result, 0x8);
 		memcpy(out->data, values, size); \
 	}
 
-enum { filter_offset = 0x1c };   // where the coefficients stand in the state of an effect with filters, in bytes
+enum { k_filter_offset = 0x1c };   // where an effect with filters has them in its state, in bytes; with two filters their volume is in front of them
 
 // Turns a value from -1 to 1 into a signed 24-bit fraction, the numbers of the signal processors. Values beyond that are clamped.
 // Between -1 and 0 the result is one below the usual one, because the executable only flips the bits of the amount: -0.5 gives
@@ -86,16 +87,21 @@ static void __stdcall compute_peaking_filter(float frequency, float q, float gai
 	out[4] = to_fraction_24(-((1.0 - low) * scale));
 }
 
-// Turns the title's values for a filter, two filters or the reverb into those of the effect and hands them to it; the title calls
-// this directly. `out` may be null; else it gets the values, also if the effect could not take them. Fails if there is no device,
-// no such effect, or no such type. The reverb is an exception: if the effect's state cannot be read, also because there is no
-// such effect, it returns 0 and leaves `out` as it was.
-// @symbol ?reverb_parameter_bytes@?1??sound_effect_set_parameters@@YGJKPBUs_effect_description@@PAUs_effect_result@@@Z@4KA 0x385768
+// Turns the title's values for a filter, two filters or the reverb into those of the effect and hands them to it. The title calls
+// this directly; it must have loaded an image with at least one effect before. `out` may be null; else it gets the values, also if the
+// effect could not take them. Fails if there is no device, no such effect, or no such type. Only for the reverb it returns 0, and leaves
+// `out` as it was, if the effect's state cannot be read, also because there is no such effect.
+//
+// As in the original the number of bytes that go to the effect and to `out` for the reverb can become wrong. It is a static variable,
+// `reverb_parameter_bytes`, and lies at the same address as two others, which hold the number of samples in an output ring; each of the three
+// is set when its own function runs for the first time. If restart_signal_processors, which runs after an error, does so for the first time
+// after this function, the 0x108 here become 0x800: from then on both get 1,784 bytes too many, of what lies in memory behind the parameters.
+// @symbol ?reverb_parameter_bytes@?1??XAudioSetEffectData@@YGJKPBUs_effect_description@@PAUs_effect_result@@@Z@4KA 0x385768
 // @retail 0x37ba6f
-HRESULT __stdcall sound_effect_set_parameters(dword effect, const s_effect_description *description, s_effect_result *out)
+extern "C" HRESULT __stdcall XAudioSetEffectData(dword effect, const s_effect_description *description, s_effect_result *out)
 {
 	HRESULT result = 0;
-	static dword reverb_parameter_bytes = parameters_size();     // shares its address with others, see c_hardware::init_ring_registers
+	static dword reverb_parameter_bytes = reverb_parameters_size();     // shares its address with others, see c_hardware::init_ring_registers
 	union
 	{
 		dword filter[5];
@@ -107,11 +113,12 @@ HRESULT __stdcall sound_effect_set_parameters(dword effect, const s_effect_descr
 	{
 		switch (description->type)
 		{
-		case effect_reverb:
+		case _effect_reverb:
 		{
 			s_reverb_program program;
 			s_reverb reverb;
 			c_reverb_converter converter;
+			// the state of the effect as it is, with the new parameters and the order to read them
 			if (FAILED(g_sound_device->get_effect_data(effect, 0, &program, k_reverb_parameters)))
 				break;
 			reverb.values = description->reverb;
@@ -125,19 +132,19 @@ HRESULT __stdcall sound_effect_set_parameters(dword effect, const s_effect_descr
 			COPY_RESULT(program.parameters, reverb_parameter_bytes)
 			break;
 		}
-		case effect_filter:
+		case _effect_filter:
 		{
 			compute_peaking_filter(description->filter.frequency, description->filter.q, description->filter.gain, filter);
-			result = g_sound_device->set_effect_data(effect, filter_offset, filter, sizeof(filter), 0);
+			result = g_sound_device->set_effect_data(effect, k_filter_offset, filter, sizeof(filter), 0);
 			COPY_RESULT(filter, sizeof(filter))
 			break;
 		}
-		case effect_two_filters:
+		case _effect_two_filters:
 		{
 			filters.volume = to_fraction_24(description->filters.volume);
 			compute_peaking_filter(description->filters.frequency_1, description->filters.q_1, description->filters.gain_1, filters.filter_1);
 			compute_peaking_filter(description->filters.frequency_2, description->filters.q_2, description->filters.gain_2, filters.filter_2);
-			result = g_sound_device->set_effect_data(effect, filter_offset, &filters, sizeof(filters), 0);
+			result = g_sound_device->set_effect_data(effect, k_filter_offset, &filters, sizeof(filters), 0);
 			COPY_RESULT(&filters, sizeof(filters))
 			break;
 		}
@@ -150,7 +157,7 @@ HRESULT __stdcall sound_effect_set_parameters(dword effect, const s_effect_descr
 }
 
 // Calculates the parameters of the reverb effect from the listener's reverb. `program` must hold the state of the effect, as for
-// c_reverb_converter::convert. Also works in a deferred procedure. The functions of the converter stand in another file: this one
+// c_reverb_converter::convert. Also works in a deferred procedure. The functions of the converter are in another file: this one
 // does not see their bodies.
 // @retail 0x37b138
 void __stdcall reverb_convert(const s_reverb *reverb, s_reverb_program *program)

@@ -1,27 +1,30 @@
-// The state of the search for a frame's excitation: how it begins for a frame and a mode, how it is copied between the tries, and what lasts
-// from superframe to superframe (s_wmav_memory).
+// The state of the search for a frame's excitation: how it begins for a frame (search_begin_frame) and for each mode that is
+// tried (search_begin_mode), and how the winner's state goes on to the next frame (search_hand_on) and to the next superframe
+// (search_save_memory, s_wmav_memory). The table of all modes, g_encoder_modes, is here too; search_load_mode copies a row of it.
 // @flags /O1 /Oi
 // @symbol _do_nothing 0x3361a4
-#include "wmav_lib.h"
+#include "wmav_functions.h"
 
 void *memcpy(void *, const void *, unsigned int);
 #pragma intrinsic(memcpy)
 
-#define MIN(a, b) ((a) < (b) ? (a) : (b))
-#define MAX(a, b) ((a) > (b) ? (a) : (b))
-
-void srand(unsigned int);
-void float_clear(float *values, word count);
-void float_copy(const float *from, float *to, word count);
-void packet_clear(byte *packet);
+void srand(unsigned int);    // src/libcmt/random_numbers.cpp
 void do_nothing(void);    // an empty function; the linker folded all of them into one
 void search_note_last_pitch(s_wmav_search *to, const s_wmav_search *from);
-void search_load_mode(s_wmav_search *search, int mode);
-double absolute(double value);
+void search_load_mode(s_wmav_search *search, short mode);
+
+// Keeps the pitch at the end of a frame for the next one: 0 if it has none, else that of the last part or of the frame.
+#define TAKE_LAST_PITCH \
+	if (from->pitch_coding == k_pitch_none) \
+		to->last_pitch = 0.0f; \
+	else if (from->pitch_coding == k_pitch_part) \
+		to->last_pitch = from->part_pitches_from_1[from->parts]; \
+	else \
+		to->last_pitch = from->pitch;
 
 extern const s_wmav_speech_mode g_encoder_modes[];
 
-// Start values of what the search keeps from superframe to superframe.
+// Sets the start values of what the search keeps from superframe to superframe.
 // @retail 0x340de2
 void search_memory_init(s_wmav_memory *memory, short order)
 {
@@ -51,8 +54,8 @@ void search_memory_init(s_wmav_memory *memory, short order)
 	memory->post_filter_mode = k_post_filter_silence;
 }
 
-// Copies a search up to the end of its old excitation; what stands behind it is made anew for each mode. k_wmav_fail without one of the
-// two.
+// Copies a search up to the end of its old excitation; what is after it is made for each mode. Returns k_wmav_fail if
+// one of the two is null.
 // @retail 0x340efa
 HRESULT search_copy(const s_wmav_search *from, s_wmav_search *to)
 {
@@ -63,47 +66,42 @@ HRESULT search_copy(const s_wmav_search *from, s_wmav_search *to)
 	return k_wmav_ok;
 }
 
-// After a frame: what the next one needs from it goes to its own search.
+// Two steps of search_hand_on and search_save_memory. The excitation and where its next pulse may be:
+#define HAND_ON_EXCITATION \
+	to->seed = from->seed; \
+	float_copy(from->excitation, to->excitation, (word)from->history_samples); \
+	float_copy(from->weighting_histories, to->weighting_histories, 3 * k_most_order); \
+	to->next_epoch = from->next_epoch;
+// The shift of the residual, and the end of the input:
+#define HAND_ON_SHIFT \
+	to->shift_start = from->shift_start; \
+	to->shift = from->shift; \
+	to->shift_direction = from->shift_direction; \
+	float_copy(from->residual_overrun, to->residual_overrun, sizeof(to->residual_overrun) / sizeof(float)); \
+	float_copy(from->input_history, to->input_history, from->order);
+
+// Hands on what the next frame of the superframe needs: from the search that won to the one of the frame.
 // @retail 0x340f34
 void search_hand_on(const s_wmav_search *from, s_wmav_search *to)
 {
-	to->seed = from->seed;
-	float_copy(from->excitation, to->excitation, (word)from->history_samples);
-	float_copy(from->weighting_histories, to->weighting_histories, 3 * k_most_order);
-	to->next_epoch = from->next_epoch;
+	HAND_ON_EXCITATION
 	search_note_last_pitch(to, from);
 	float_copy(from->residual, to->last_residual, k_most_frame_samples);
-	to->shift_start = from->shift_start;
-	to->shift = from->shift;
-	to->shift_direction = from->shift_direction;
-	float_copy(from->residual_overrun, to->residual_overrun, sizeof(to->residual_overrun) / sizeof(float));
-	float_copy(from->input_history, to->input_history, from->order);
+	HAND_ON_SHIFT
 	float_copy(from->zeros_history, to->zeros_history, from->order);
 	float_copy(from->poles_history, to->poles_history, from->order);
 	float_copy(from->gain_factors, to->gain_factors, k_gain_factors);
 	to->post_filter_mode = from->post_filter_mode;
 }
 
-// After the last frame of a superframe: saves what the next superframe needs.
+// Saves what the next superframe needs, after the last frame of a superframe.
 // @retail 0x341050
 void search_save_memory(const s_wmav_search *from, s_wmav_memory *to)
 {
-	to->seed = from->seed;
-	float_copy(from->excitation, to->excitation, (word)from->history_samples);
-	float_copy(from->weighting_histories, to->weighting_histories, 3 * k_most_order);
-	to->next_epoch = from->next_epoch;
+	HAND_ON_EXCITATION
 	to->last_type = from->type;
-	if (from->pitch_coding == k_pitch_none)
-		to->last_pitch = 0.0f;
-	else if (from->pitch_coding == k_pitch_part)
-		to->last_pitch = from->last_and_part_pitches[from->parts];
-	else
-		to->last_pitch = from->pitch;
-	to->shift_start = from->shift_start;
-	to->shift = from->shift;
-	to->shift_direction = from->shift_direction;
-	float_copy(from->residual_overrun, to->residual_overrun, sizeof(to->residual_overrun) / sizeof(float));
-	float_copy(from->input_history, to->input_history, from->order);
+	TAKE_LAST_PITCH
+	HAND_ON_SHIFT
 	float_copy(from->residual, to->last_residual, from->frame_samples);
 	float_copy(from->zeros_history, to->zeros_history, from->order);
 	float_copy(from->poles_history, to->poles_history, from->order);
@@ -113,7 +111,8 @@ void search_save_memory(const s_wmav_search *from, s_wmav_memory *to)
 	to->post_filter_mode = from->post_filter_mode;
 }
 
-// Before the first frame of a superframe: the reverse of search_save_memory.
+// Loads what the last superframe left, before the first frame of a superframe. output_history is not copied but shared. The
+// line spectral frequencies are not loaded here, search_begin_frame points to them; post_filter_mode is not loaded at all.
 // @retail 0x3411e9
 void search_load_memory(s_wmav_memory *from, s_wmav_search *to)
 {
@@ -139,8 +138,8 @@ void search_load_memory(s_wmav_memory *from, s_wmav_search *to)
 	float_copy(from->gain_factors, to->gain_factors, k_gain_factors);
 }
 
-// Prepares the search for a frame: input, filters, pitch and class; for the first frame of a superframe also what the superframe before
-// left behind. The pitch is cut to a whole sample within the limits.
+// Prepares the search for a frame: input, filters, pitch and class, and for the first frame of a superframe what the one
+// before left behind. The pitch is cut to a whole sample within the limits.
 // @retail 0x34174c
 void search_begin_frame(s_wmav_encoder *encoder, s_wmav_search *search, int superframe, int frame)
 {
@@ -164,7 +163,7 @@ void search_begin_frame(s_wmav_encoder *encoder, s_wmav_search *search, int supe
 	first_sample = (short)((superframe * frames + frame) * samples);
 	search->input = encoder->filtered + first_sample;
 	search->output = encoder->output + first_sample;
-	packet_clear(search->packet);
+	packet_clear(&search->packet);
 	search->mode_bits = encoder->mode_bits;
 	if (frame == 0)
 	{
@@ -179,20 +178,20 @@ void search_begin_frame(s_wmav_encoder *encoder, s_wmav_search *search, int supe
 	}
 }
 
-// Prepares the search for the next mode of the list: a copy of the frame's search, with the mode's values and without bits.
-// k_wmav_fail without a search.
+// Prepares searches[index] for the mode at that place of the list: a copy of the frame's search (`from`) with the values of the mode and an
+// empty packet. Returns k_wmav_fail if `from` or searches[index] is null.
 // @retail 0x3418ec
 HRESULT search_begin_mode(const s_wmav_mode_choice *choice, const s_wmav_search *from, s_wmav_search **searches, short index)
 {
 	if (search_copy(from, searches[index]))
 		return k_wmav_fail;
-	searches[index]->packet_read = 0;
-	searches[index]->packet_written = 0;
+	searches[index]->packet.read = 0;
+	searches[index]->packet.bits = 0;
 	search_load_mode(searches[index], (short)choice->modes[index]);
 	return k_wmav_ok;
 }
 
-// Copies the values of a mode from the table to the search, and its values for a part to each part.
+// Copies the values of a mode from the table to the search. What the table has for all parts is written for each part.
 // @retail 0x3452b4
 void search_load_mode(s_wmav_search *search, short mode)
 {
@@ -206,7 +205,7 @@ void search_load_mode(s_wmav_search *search, short mode)
 	search->weight_in_bits = g_encoder_modes[mode].weight_in;
 	search->weight_out_bits = g_encoder_modes[mode].weight_out;
 	search->search_width = g_encoder_modes[mode].search_width;
-	search->unused_table_value = g_encoder_modes[mode].field_6;
+	search->unused_value = g_encoder_modes[mode].unused_value;
 	search->mode_code = search->mode_bits[mode].code;
 	search->mode_code_width = search->mode_bits[mode].code_width;
 	for (i = 0; i < search->parts; i++)
@@ -217,9 +216,9 @@ void search_load_mode(s_wmav_search *search, short mode)
 	}
 }
 
-// The pitch of each part of a frame, on a line from the last frame's pitch, at the middle of the part. After a frame without pitch, or if
-// the pitch jumps by more than a tenth, the frame's own pitch stands everywhere. As in the original the shares are exchanged: the first
-// part gets most of the new pitch, the last one most of the old one; decoder_interpolate_pitch does the same.
+// Gives each part of a frame its pitch, from a line between the last frame's pitch and this one's, at the middle of the part.
+// After a frame without pitch, or if the pitch jumps by more than a tenth, the frame's own pitch is used everywhere. The line
+// runs the wrong way, see decoder_interpolate_pitch, which does the same.
 // @retail 0x3453b8
 void search_interpolate_pitch(s_wmav_search *search)
 {
@@ -247,10 +246,5 @@ void search_interpolate_pitch(s_wmav_search *search)
 void search_note_last_pitch(s_wmav_search *to, const s_wmav_search *from)
 {
 	to->last_type = from->type;
-	if (from->pitch_coding == k_pitch_none)
-		to->last_pitch = 0.0f;
-	else if (from->pitch_coding == k_pitch_part)
-		to->last_pitch = from->last_and_part_pitches[from->parts];
-	else
-		to->last_pitch = from->pitch;
+	TAKE_LAST_PITCH
 }

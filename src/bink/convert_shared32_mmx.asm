@@ -12,20 +12,13 @@
 three_a	equ _g_mmx_gray_to_32     ; twice 00010101h: copies 8 bits to red, green and blue
 three_b	equ _g_mmx_gray_to_32_2   ; the same again
 
-BINK32MX segment para public 'CODE'
-
-wide_gray_row macro to, from, to_register, from_register
-	local next
-	mov to_register, to
-	mov from_register, from
-	mov eax, count
-	shl eax, 5
-	add eax, to_register
-	align 16
-next:
-	movd mm3, dword ptr [from_register]
+; Loads the brightness of eight pixels, limits it to 0..255, puts each level into both words of a pixel and multiplies it into
+; red, green and blue (three_a, three_b): gray pixels in mm3, mm1 and mm6. The last two are still levels, in mm4: the caller
+; multiplies them. Moves both pointers on. With `reload`, 1 or 0, mm7 is loaded again.
+load_gray_32 macro from, to, step, reload
+	movd mm3, dword ptr [from]
 	pxor mm4, mm4
-	movd mm6, dword ptr [from_register + 4]
+	movd mm6, dword ptr [from + 4]
 	punpcklbw mm3, mm4
 	psubusw mm3, mm0
 	punpcklbw mm6, mm4
@@ -33,10 +26,15 @@ next:
 	psllw mm3, 2
 	pmulhw mm3, mm5
 	psllw mm6, 2
+	if reload
 	movq mm7, top
 	pmulhw mm6, mm5
-	add from_register, 8
-	add to_register, 64
+	else
+	pmulhw mm6, mm5
+	nop
+	endif
+	add from, 8
+	add to, step
 	paddsw mm3, mm7
 	psubusw mm3, mm7
 	paddsw mm6, mm7
@@ -50,6 +48,21 @@ next:
 	punpcklwd mm6, mm6
 	punpckhwd mm4, mm4
 	pmullw mm6, mm2
+	endm
+
+BINK32MX segment para public 'CODE'
+
+; Eight gray pixels at a time, each of them doubled.
+wide_gray_row macro to, from, to_register, from_register
+	local next
+	mov to_register, to
+	mov from_register, from
+	mov eax, count
+	shl eax, 5
+	add eax, to_register
+	align 16
+next:
+	load_gray_32 from_register, to_register, 64, 1
 	movq mm7, mm3
 	punpckldq mm3, mm3
 	punpckhdq mm7, mm7
@@ -77,7 +90,7 @@ next:
 	mov from, from_register
 	endm
 
-; Doubled width without colors, 8 pixels at a time.
+; Converts two rows without colors, doubled in width, 8 pixels at a time.
 ; @retail 0x3f4980
 	public _wide_gray_32_mmx@4
 _wide_gray_32_mmx@4 proc near
@@ -96,15 +109,7 @@ BINK32X2 segment para public 'CODE'
 
 wide_row macro to, from, odd
 	local next
-	mov edi, to
-	mov edx, from
-	mov ebp, from_u
-	mov ebx, from_v
-	mov eax, count
-	shl eax, 5
-	add eax, edi
-	mov to, eax
-	movq mm7, top
+	begin_row_32 to, from, 5, 0
 next:
 	load_4 odd
 	pack_32
@@ -141,7 +146,7 @@ wide_rows macro odd
 	leave_row
 	endm
 
-; Doubled width, 4 pixels at a time.
+; Converts two rows with colors, doubled in width, 4 pixels at a time.
 ; @retail 0x3f4b40
 	public _wide_32_mmx@4
 _wide_32_mmx@4 proc near
@@ -149,7 +154,7 @@ _wide_32_mmx@4 proc near
 _wide_32_mmx@4 endp
 
 	align 16
-; The same for rows that begin with an odd pixel.
+; Converts two rows with colors that begin with an odd column, doubled in width, 4 pixels at a time.
 ; @retail 0x3f4dc0
 	public _wide_odd_32_mmx@4
 _wide_odd_32_mmx@4 proc near
@@ -160,6 +165,7 @@ BINK32X2 ends
 
 BINK32M	segment para public 'CODE'
 
+; Eight gray pixels at a time in the width of the picture: like wide_gray_row, but without doubling the pixels at the end.
 gray_row macro to, from, to_register, from_register
 	local next
 	mov to_register, to
@@ -169,33 +175,7 @@ gray_row macro to, from, to_register, from_register
 	add eax, to_register
 	align 16
 next:
-	movd mm3, dword ptr [from_register]
-	pxor mm4, mm4
-	movd mm6, dword ptr [from_register + 4]
-	punpcklbw mm3, mm4
-	psubusw mm3, mm0
-	punpcklbw mm6, mm4
-	psubusw mm6, mm0
-	psllw mm3, 2
-	pmulhw mm3, mm5
-	psllw mm6, 2
-	pmulhw mm6, mm5
-	nop
-	add from_register, 8
-	add to_register, 32
-	paddsw mm3, mm7
-	psubusw mm3, mm7
-	paddsw mm6, mm7
-	movq mm1, mm3
-	punpcklwd mm3, mm3
-	punpckhwd mm1, mm1
-	pmullw mm3, mm2
-	pmullw mm1, mm2
-	psubusw mm6, mm7
-	movq mm4, mm6
-	punpcklwd mm6, mm6
-	punpckhwd mm4, mm4
-	pmullw mm6, mm2
+	load_gray_32 from_register, to_register, 32, 0
 	movq qword ptr [to_register - 32], mm3
 	pmullw mm4, mm2
 	movq qword ptr [to_register - 24], mm1
@@ -207,7 +187,7 @@ next:
 	mov from, from_register
 	endm
 
-; Without colors, 8 pixels at a time.
+; Converts two rows without colors, 8 pixels at a time.
 ; @retail 0x3f50e0
 	public _gray_32_mmx@4
 _gray_32_mmx@4 proc near

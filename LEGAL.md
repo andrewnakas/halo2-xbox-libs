@@ -14,7 +14,7 @@ original or leaked source code; leaked symbols, program databases or linker maps
 **What you must supply.** Your own lawfully obtained copy of the game and of the compiler. The project cannot provide them or help to find
 them.
 
-**Licence scope.** The GPL covers only the contributors' own work. It grants no rights in Halo 2, in the Xbox development kit or in anything
+**License scope.** The GPL covers only the contributors' own work. It grants no rights in Halo 2, in the Xbox development kit or in anything
 else that belongs to others.
 
 **Contact.** If you hold rights and have a concern about something here, please open an issue, or write to the owner of this repository

@@ -7,16 +7,15 @@ address,name,what it holds
 385798,g_adpcm_guid,the kind of a compressed format
 3857a8,g_pcm_guid,the kind of a format with plain samples
 3857b8,g_default_reverb,
-3857ec,g_default_listener,
-385804,g_ahead,the direction straight ahead
+3857e8,g_default_listener,
 385828,g_default_voice_reverb,
-385854,g_default_voice_3d,
+385850,g_default_voice_3d,
 38589c,g_space_voice_mixbins,the four speakers of voices in space; and the reverb
-3858a8,g_space_mixbins,the four mix bins of voices in space
+3858a4,g_space_mixbins,the mix bins of the speakers in space
 385a48,g_to_the_right,the direction to the right
 385a58,g_head_filters,two head filters for each three degrees; from straight behind (180) to straight ahead (0)
 38699c,g_list_registers,the registers of the processor's three lists of voices
-3869c0,g_plain_head_filter,lets the sound through unchanged
+3869c0,g_plain_head_filter,the filter for a sound from straight ahead
 3869e0,g_fraction_24,1.0 as a fraction of the signal processors
 3869e4,g_fraction_16,1.0 as a 16-bit fraction
 3869e8,g_reflections,the four early reflections of the reverb
@@ -25,7 +24,7 @@ address,name,what it holds
 386a90,g_ring_sizes,the sizes of the two output rings in bytes: plain samples and the encoded stream
 386ab4,g_channel_registers,where the registers of the two channels begin
 386ac0,g_channel_interrupts,their bits in the codec's interrupt status
-386ad8,g_signal_processor_restarts,how often both signal processors had to be restarted
+386ad8,g_sound_processor_restart_count,how often both signal processors had to be restarted
 386ae0,g_pool_bytes,bytes taken from the kernel's pool
 386ae4,g_contiguous_bytes,bytes of memory without gaps between its physical pages
 386ae8,g_heap_bytes,bytes of the memory in whose rest the shared heap works
@@ -34,7 +33,7 @@ address,name,what it holds
 386af4,g_free_3d_voices,free processor voices that can
 386af8,g_free_pages,free entries in the page table of the voices
 386afc,g_encoder_restarts,how often the encoder's processor had to be restarted
-386b04,g_speaker_configuration,which speakers the console plays for; as SPEAKERS_ bits
+386b04,g_speaker_configuration,which speakers the console plays for; as k_speakers_ bits
 386b08,g_forced_speaker_configuration,the same; forced by the title; 0xffffffff = take that of the console
 386b0c,g_sound_shut_down,set when the console shuts down or restarts: from then on the methods that take the lock do nothing and return E_FAIL
 386b14,g_prepare_before_conversion,a switch that nothing in the executable sets; see reverb_convert
@@ -57,16 +56,16 @@ address,name,what it holds
 3871d4,g_speed_function,
 3871d8,g_distance_volume_function,
 3871dc,g_cone_volume_function,
-3871e0,g_pan_function,
+3871e0,g_front_and_rear_function,
 3871e4,g_center_function,
 3871e8,g_doppler_function,
 3871ec,g_head_filter_function,
+3871f0,g_3d_functions_installed,which 3-D functions are chosen: 2 = the flat ones; nothing here reads it
 3871f8,g_processor_interrupt,the interrupt of the processor
 38726c,g_heap_used_counter,reference to g_heap_used
 387270,g_heap_counter,reference to g_heap_bytes
 387278,g_key_stream,the last number of the key stream
-387280,g_shared_memory,the 16 blocks that the processor shares; by the SHARED_ numbers
-3872b0,g_processor_voices,the 256 voices; as the processor keeps them: the address of the block _shared_voices
+387280,g_shared_memory,the 16 blocks that the processor shares; by the _shared_ numbers
 39259c,g_asf_header,GUID of the header object
 3925ac,g_asf_file_properties,GUID of the file properties
 3925bc,g_asf_stream_properties,GUID of the stream properties
@@ -94,8 +93,8 @@ address,name,what it holds
 39adc8,g_window_128,the same for 128 samples
 39afc8,g_window_64,the same for 64 samples
 39b200,g_sines_by_size,sines and cosines for the windows and transforms of the audio decoder; by the number of samples / 128
-39b248,g_exponents_down,10 ^ (-n / 16) * 2 ^ (n / 4 without the fraction)
-39b364,g_exponents_up,10 ^ (n / 16) / 2 ^ (n / 4 without the fraction)
+39b248,g_exponents_down,10 ^ (-n / 16) * 2 ^ (n / 4 without the fraction) for n from 0 to 71
+39b368,g_exponents_up,10 ^ (n / 16) / 2 ^ (n / 4 without the fraction) for n from 1 to 50
 39b430,g_gain_fractions,10 ^ ((n + 18) / 20) divided by a power of two from g_gain_powers
 39b630,g_gain_powers,powers of two from 16 on
 39b67c,g_critical_bands,upper edges of the critical bands of hearing in Hz
@@ -118,25 +117,25 @@ address,name,what it holds
 3e01f0,g_default_parameters,the parameters of the stack that the program does not give
 3e0240,g_lowest_parameters,the least value of each parameter
 3e0290,g_highest_parameters,the greatest value of each parameter
-3e02dc,g_disc_drive_name,the name of the disc drive for the kernel
+3e02dc,g_network_cdrom_device,the disc drive; for the network library
 3e02e8,g_oldest_time,the oldest date that a clock which was set can show
 3e0300,g_md5_constants,one for each of the 64 steps of MD5
-4039c4,g_minification_filters,the chip's filter for each filter between levels and within one
+4039d0,g_minification_filters,the chip's filter for each filter between levels and within one
 4039e8,g_tile_pitches,the pitches that a tile can have; in bytes
-403a50,g_format_properties,the FORMAT_ bits of each surface format
+403a50,g_format_properties,the k_property_ bits of each surface format
 403a98,g_identity_matrix,
 403ad8,g_detail_biases,what is added to the level of detail for each scale of the target; in halves
 403af8,g_render_state_functions,the functions of the render states from 136 on
-403b88,g_whole_viewport,larger than any target; D3DDevice_SetViewport cuts it
+403b88,g_whole_viewport,larger than any target; D3DDevice_SetViewport cuts it to the part that is used
 403ca0,g_fixed_pipeline_constants,the vertex constants 60 to 62 for the fixed pipeline
-403cd0,g_pass_through_program,vertex program for transformed vertices with fog
-403d90,g_pass_through_program_affine,the same if the projection leaves w alone
-403e40,g_pass_through_program_no_fog,the same without fog
+403cd0,g_pass_through_program,vertex program for vertices in screen coordinates; its fog goes by w
+403d90,g_pass_through_program_affine,the same for a projection that leaves w alone; its fog goes by the depth
+403e40,g_pass_through_program_vertex_fog,the same with the fog in the alpha of the specular color
 403f00,g_coordinate_counts,the number of texture coordinates for each code in a vertex format
-403f10,g_changes_of_matrices,the CHANGED_ bits of each matrix
-403f38,g_quad_stage_states,texture stage states for them
-403f90,g_quad_render_states,render states for the library's own rectangles
-404030,g_quad_program,vertex program for them
+403f10,g_changes_of_matrices,the k_changed_ bits of each matrix
+403f38,g_picture_stage_states,the states of texture stage 0 for that
+403f90,g_picture_render_states,the render states with which the library draws a picture itself
+404030,g_picture_program,the vertex program for that; two instructions
 404050,g_palette_sizes,bytes of a palette of each size
 404060,g_first_stage_states,
 404080,g_first_render_states,from number 57 on
@@ -145,13 +144,8 @@ address,name,what it holds
 404338,g_text_error_details,
 404380,g_text_chip_error,
 4043e0,g_video_modes,sorted by region; then by cable
-404e40,g_texture_coordinate_indices,the texture stage states with the number 28; one line for each stage
 404fd0,g_stop_after_kick,if it is not 0; the chip gets no commands after the first kick; nothing in the executable sets it
-405030,g_patches_waiting,in the device: how many of its patches are to be run
-405244,g_device_patches,in the device: 64 records of 20 bytes for d3d_run_patches
-405918,g_device_created,1 after Direct3D_CreateDevice; nothing reads it
-405f68,g_stage_textures,the textures of the device again: g_device.textures
-407480,g_stopped_channel,stands for the registers of the channel after that
+407480,g_stopped_channel,takes the place of the registers put and get of the channel after that
 40748c,g_video_settings,what the kernel says about cable and region; 0 = not asked yet
 407730,g_chip_registers,nothing reads it
 408338,g_index_data,the indices of the next draw
@@ -176,35 +170,35 @@ address,name,what it holds
 408688,g_film_order_last,the fourth word of the tool's order; nothing uses it
 408690,g_film_position,where the next picture goes in the file
 408698,g_film_file,
-40869c,g_film_options,FILM_ bits
-4086c4,g_input_types_begin,
-4086cc,g_input_types_end,
-4086d4,g_drivers_begin,
-4086ec,g_drivers_end,
-4086f0,g_more_hubs,
-4087a8,g_memory_unit_type,
-4087d0,g_memory_unit_need,
-4087e0,g_memory_unit_driver,
-408824,g_input_driver,
-40883c,g_input_driver_b,
-408854,g_input_need,
-408860,g_input_started,
-408864,g_start_page_left,
-408884,g_earphones_left,
-408888,g_microphones_left,
-40888c,g_free_voice_streams,
-408890,g_voice_rates,
-4088b0,g_microphone_type,
-4088bc,g_earphone_type,
-4088c8,g_wide_microphone_type,
-408910,g_communicator_need,
-40891c,g_communicators_started,
-408920,g_mount_lock,
+40869c,g_film_options,k_film_ bits
+4086c4,g_input_types_begin,the types of input devices; collected by the linker from the object files; an entry may be 0
+4086cc,g_input_types_end,the end of g_input_types_begin
+4086d4,g_drivers_begin,the drivers of all classes; collected by the linker from the object files; an entry may be 0
+4086ec,g_drivers_end,the end of g_drivers_begin
+4086f0,g_more_hubs,set = room for 14 external hubs instead of 6; and a hub may sit behind a hub
+4087a8,XDEVICE_TYPE_MEMORY_UNIT_TABLE,the device type of the memory units
+4087d0,g_memory_unit_need,what the memory units need of USB
+4087e0,g_memory_unit_driver,the kernel's driver object of the memory units
+408824,g_input_driver,the driver of the input devices of the class that the console has for its own
+40883c,g_hid_driver,the driver of the input devices of the class HID
+408854,g_input_need,what the input devices need of USB
+408860,g_input_started,set once input_start has run
+408864,g_start_page_left,bytes that are left of the first page of memory for usb_allocate_at_start
+408884,g_headphones_left,how many headphones may still be opened
+408888,g_microphones_left,how many microphones may still be opened
+40888c,g_free_voice_streams,the first free voice stream
+408890,g_voice_rates,the eight sample rates of the headsets
+4088b0,XDEVICE_TYPE_VOICE_MICROPHONE_TABLE,the device type of the ordinary microphones
+4088bc,XDEVICE_TYPE_VOICE_HEADPHONE_TABLE,the device type of the headphones
+4088c8,g_wide_microphone_type,the device type of the microphones with other rates
+408910,g_communicator_need,what a direction of a headset needs of USB
+40891c,g_communicators_started,set once headset_start has run
+408920,g_mount_lock,held while a memory unit is mounted or unmounted
 411a30,g_tls_directory,the first values of the variables that each thread has for itself
 411aac,g_content_metadata_name,"\\ContentMeta.xbx": the signed file in each folder of content
 411c84,g_drive_z,"\\??\\Z:"; the utility drive
 411c8c,g_drive_n,"\\??\\N:"; the secondary utility drive
-411cb4,g_whole_disk,"\\Device\\Harddisk0\\partition0"
+411cb4,g_whole_disk,"\\Device\\Harddisk0\\partition0": the whole disk
 411ec8,g_havok_callbacks_members,the settings that CinfoFunctions declares
 411f28,g_havok_descriptor_members,the settings that hkClass declares
 411fa8,g_havok_type_descriptor_callback_table,Lists the callbacks that create type descriptors and export their descriptions
@@ -264,7 +258,7 @@ address,name,what it holds
 415094,g_havok_action_members,the settings that hkAction declares
 4150b0,g_havok_constraint_members,the settings that hkConstraint declares
 415404,g_havok_shared_deactivator_callback_table,Lists the type callbacks for the shared deactivator that rejects both sleep tests
-415718,g_format_table,for format strings: low half: class of each character from ' ' on; high half: state that follows from class and state
+415718,g_format_table,for format strings; two tables in one: low half of a byte: the class of each character from ' ' on; high half: the state that follows from class and state
 416204,g_exit_one,1.0
 416218,g_exit_largest,the largest double
 416220,g_exit_smallest,the smallest normal double
@@ -313,7 +307,6 @@ address,name,what it holds
 42ae70,g_mode_codes,first code of each length
 42aea4,g_encoder_mode_count,
 42aea8,g_encoder_modes,how the encoder's modes code the excitation
-42aec4,g_encoder_mode_costs,the column bits of g_encoder_modes
 42b4c0,g_voiced_mean,mean of the 12 spectrum parameters of voiced frames
 42b4f0,g_unvoiced_mean,mean of the 12 spectrum parameters of unvoiced frames
 42bb2c,g_voiced_code_book,for the first pair of voiced frames
@@ -386,7 +379,7 @@ address,name,what it holds
 430a20,g_gain_prediction,weights of the last gains
 430a40,g_excitation_filters_8,interpolation filters for the excitation; an eighth of a sample apart
 430c60,g_excitation_filters_4,interpolation filters for the excitation; a quarter of a sample apart
-430d20,g_padding_lengths,bits of the padding behind a superframe; 10 to 160
+430d20,g_padding_lengths,bits of the padding after a superframe; 10 to 160
 430d78,g_tenth,constants of formant_filter_response
 430d7c,g_ten,
 430d80,g_log10_of_2,
@@ -415,7 +408,7 @@ address,name,what it holds
 43a670,g_line_shape,what a single frequency looks like in the spectrum; 32 values for each step
 43aa1c,g_compress_scales,factor for each range of spectrum_compress
 43aa38,g_compress_polynomials,polynomial for each range
-43abf8,g_cosine,256 values for a circle; and a part of the next one
+43aaf8,g_circle,sine and cosine; 256 values for a circle; the cosine begins at entry 64
 43b008,g_cycle_correction,makes up for what the B-spline in cycle_resample takes from the upper harmonics
 43b264,g_float_128,128; for pitch_rate
 43b268,g_float_64,64
@@ -427,8 +420,8 @@ address,name,what it holds
 43b338,g_pitch_distances,for each of the 89 pitches the distance of the harmonics; 1/4096
 43b4c0,g_unvoiced_levels,six levels of unvoiced harmonics; binary logarithms
 43b4d8,g_unvoiced_level_pitches,the pitches between which these change; samples
-43b4f0,g_spline_weights,weights of four neighbours for 64 places between two samples
-43b900,g_signature_file_upper_case,each letter as capital
+43b4f0,g_spline_weights,weights of four neighbors for 64 places between two samples
+43b900,g_signature_file_upper_case,each letter as a capital
 43baa0,g_codes_0,code table 0: every symbol has 4 bits
 43bab0,g_codes_1,code table 1
 43bad0,g_codes_2,code table 2
@@ -445,16 +438,16 @@ address,name,what it holds
 43bcf0,g_codes_13,code table 13
 43bd70,g_codes_14,code table 14
 43bdf0,g_codes_15,code table 15
-43be78,g_code_table_bits,the most bits that a code of each table takes
+43be78,g_code_table_bits,bits of the longest code of each table
 43be88,g_type_repeats,how often the symbols from 12 on repeat the last block type
 43be90,g_second_color_masks,for four bits of a pattern: which of four pixels have the second color
 43bed0,g_first_color_masks,and which have the first
 43bf10,g_second_color_masks_wide,the same for two bits; each pixel twice
 43bf20,g_first_color_masks_wide,and for the first color
 43bfd8,g_bit_counts,how many bits a number up to 128 takes; the compiler sees that it is never used
-43c080,g_transform_factors,what the coefficients of whole blocks are multiplied with; one table for each step
+43c080,g_transform_factors,what the coefficients of whole blocks are multiplied by; one table for each step size
 43d0a0,g_transform_factors_moved,the same for blocks that are added to a moved one
-43e108,g_pixel_orders,orders in which runs fill the 64 pixels of a block
+43e108,g_pixel_orders,the 16 ways on which runs fill the 64 pixels of a block
 43e544,g_havok_default_filter_callback_table,callbacks of hkNullCollisionFilter
 43e574,g_dispatch_largest,the largest double
 43e57c,g_dispatch_smallest,the smallest normal double
@@ -462,9 +455,9 @@ address,name,what it holds
 43e58c,g_dispatch_scale_up,1536.0
 43e594,g_dispatch_infinity,infinity
 43e59c,g_dispatch_zero,0.0
-43e5e8,g_changes_of_stage_states,the CHANGED_ bits of each texture stage state below 22
-43e640,g_changes_of_render_states,the CHANGED_ bits of each render state from 92 to 135
-43e6f0,g_render_state_methods,the method of each render state below 92
+43e5e8,g_changes_of_stage_states,the k_changed_ bits of each texture stage state below 22
+43e640,g_changes_of_render_states,the k_changed_ bits of each render state from 92 to 135
+43e6f0,g_render_state_headers,the command header of each render state below 92
 450fa0,g_simulation_entity_slayer_globals_methods,virtual functions of g_simulation_entity_slayer_globals
 451058,g_simulation_entity_ctf_globals_methods,virtual functions of g_simulation_entity_ctf_globals
 451188,g_simulation_entity_oddball_globals_methods,virtual functions of g_simulation_entity_oddball_globals
@@ -483,38 +476,38 @@ address,name,what it holds
 452848,g_simulation_entity_device_methods,virtual functions of g_simulation_entity_device
 4536c4,g_text_new_line,
 453760,g_havok_abstract_allocator_methods,virtual functions of the abstract allocator: all of them end the program
-461180,g_runtime_initializers,functions that run first at the start
-46118c,g_runtime_initializers_end,end of that table
-461190,g_cpp_initializers,constructors of global objects
-461810,g_cpp_initializers_end,end of that table
-461814,g_c_initializers,functions that start parts of the C library
-46182c,g_c_initializers_end,end of that table
-461830,g_c_terminators,functions that end parts of the C library; not called by a quick exit
-461838,g_c_terminators_end,end of that table
-46183c,g_last_terminators,functions that are called at every exit
-461844,g_last_terminators_end,end of that table
-461848,g_launch_hooks,functions that take over XLaunchNewImageA
-461850,g_launch_hooks_end,end of that table
+461180,g_runtime_initializers,functions that _rtinit calls; first of all
+46118c,g_runtime_initializers_end,the end of g_runtime_initializers
+461190,g_cpp_initializers,constructors of global objects; which _cinit calls
+461810,g_cpp_initializers_end,the end of g_cpp_initializers
+461814,g_c_initializers,functions that start parts of the C library; which _cinit calls
+46182c,g_c_initializers_end,the end of g_c_initializers
+461830,g_c_terminators,functions that end parts of the C library (__endstdio); a quick exit leaves them out
+461838,g_c_terminators_end,the end of g_c_terminators
+46183c,g_last_terminators,functions that exit_program always calls (remove_exception_filter)
+461844,g_last_terminators_end,the end of g_last_terminators
+461848,g_launch_hooks,functions that do the work of XLaunchNewImageA in its place
+461850,g_launch_hooks_end,the end of g_launch_hooks
 461860,g_physical_protections,by k_attribute_protection_shift: read only; writable without cache; writable; writable with write combining
-461870,g_dashboard_partition,"\\Device\\Harddisk0\\Partition2\\"
+461870,g_dashboard_partition,"\\Device\\Harddisk0\\Partition2\\": the partition of the dashboard
 461890,g_update_path_format,"\\Device\\Harddisk0\\Partition1\\TDATA\\%08x\\$u\\%s"
 4618c0,g_drive_y,"\\??\\Y:"; the partition of the dashboard
 4618c8,g_drive_d,"\\??\\D:"; where the title was started from
-4618d0,g_cdrom_device,"\\Device\\CdRom0"
-4618d8,g_data_partition,"\\Device\\Harddisk0\\partition1\\"
+4618d0,g_cdrom_device,"\\Device\\CdRom0": the disc drive
+4618d8,g_data_partition,"\\Device\\Harddisk0\\partition1\\": the data of all titles
 4618e0,g_drive_t,"\\??\\T:"; the title's own data
-4618e8,g_title_data_directory,"\\Device\\Harddisk0\\partition1\\TDATA"
+4618e8,g_title_data_directory,"\\Device\\Harddisk0\\partition1\\TDATA": one folder of data for each title
 4618f0,g_drive_u,"\\??\\U:"; the saved games
-4618f8,g_user_data_directory,"\\Device\\Harddisk0\\partition1\\UDATA"
+4618f8,g_user_data_directory,"\\Device\\Harddisk0\\partition1\\UDATA": one folder of saved games for each title
 461900,g_thread_notify_lock,guards g_thread_notify_list
 46191c,g_thread_notify_list,the routines that are called when a thread begins or ends
 461924,g_drive_w,"\\??\\W:"; the data of another title
-461d60,g_heap_segment_reserve,default: bytes that a new segment of a heap reserves
-461d64,g_heap_segment_commit,default: bytes of it that are committed at once
-461d68,g_heap_decommit_total_threshold,default: with so many bytes free; freed pages go back to the kernel
-461d6c,g_heap_decommit_block_threshold,default: only from blocks of at least so many bytes
-461d80,g_utility_drive_entry,the entry of the cache table that drive Z: uses; -1 before it is mounted
-461d84,g_secondary_drive_entry,the same for the secondary drive; -1 if there is none
+461d60,g_heap_segment_reserve,default: bytes of address space of a new segment
+461d64,g_heap_segment_commit,default: bytes of a new segment that are committed at once
+461d68,g_heap_decommit_total_threshold,default: pages go back to the kernel only if so many bytes of the heap are free
+461d6c,g_heap_decommit_block_threshold,default: only a free block of at least so many bytes gives pages back to the kernel
+461d80,g_utility_drive_entry,the entry of the cache table that was chosen for drive Z:; -1 before that
+461d84,g_secondary_drive_entry,the entry of the cache table that was chosen for drive N:; -1 if there is none
 461d88,g_shutdown_registration,makes the kernel call XapiShutdownNotification
 461d98,g_disk_idle_event,set when the disk channel has come to rest
 461de0,g_havok_base_type_descriptor_name,Type name string passed to the root Havok type descriptor
@@ -531,8 +524,8 @@ address,name,what it holds
 461f90,g_ceil_control,control word for ceil: no exceptions; 64 bits; rounds up
 461f94,g_floor_control,control word for floor: no exceptions; 64 bits; rounds down
 461fa8,g_floating_point_initializer,optional start of the floating point library
-461fac,g_thread_begins,called when a thread begins
-461fb0,g_thread_ends,called when a thread ends
+461fac,g_thread_begins,called when a thread begins; here a function that does nothing
+461fb0,g_thread_ends,called when a thread ends; here a function that does nothing
 461fb4,g_acos_name,"acos"
 461fd0,g_function_names,the names of the mathematical functions; with their numbers
 4620b8,g_infinity,infinity
@@ -541,20 +534,17 @@ address,name,what it holds
 4620d8,g_minus_zero,-0.0
 4620e0,g_too_large_for_double,an 80-bit number that is too large for the other formats
 4620ec,g_too_small_for_double,an 80-bit number that is too small for them
-4620f8,g_fatal_exit,leaves the program after a fatal error
+4620f8,g_fatal_exit,ends the program after a fatal error; exit_program_at_once
 462380,g_character_classes,the classes of the characters 0..255; bits of ctype.h
 462384,g_wide_character_classes,the same for wide characters below 256
 462388,g_longest_character,bytes of the longest character of the locale
 46238c,g_decimal_point,the character in front of the decimals
 462398,g_error_numbers,errors of the system and the values of errno for them
-462500,g_no_file_handle,stands for file handle -1
+462500,g_no_file_handle,the entry that stands for file handle -1
 4625e0,g_locks,the numbered locks
 46270c,g_security_cookie,the guard frames carry it; to show that nothing has overwritten them
 462710,g_inconsistency_handler,called when the tables of an exception are damaged; terminate at the start
-462720,g_format_float,double to text
-462724,g_drop_zeros,removes zeros at the end of the decimals
-462728,g_parse_float,text to float or double
-46272c,g_add_decimal_point,puts a decimal point behind the digits
+462720,g_float_functions,the conversions of floating point numbers; until install_float_conversions sets them all are float_not_loaded
 462738,g_indefinite,the result of an invalid operation; 80 bits
 462742,g_half_pi,half of pi; 80 bits
 46274c,g_dispatch_one,1.0
@@ -562,7 +552,7 @@ address,name,what it holds
 462770,g_no_matherr,not 0: the program has no matherr of its own; so it is not called
 462778,g_exception_actions,exceptions of the system and the signals that they become
 462800,g_fatal_messages,the texts of fatal errors; with their numbers
-462898,g_kind_bits,the bit for each kind of character in a code page
+462898,g_kind_bits,the bit in g_character_kinds for each of the four kinds: 1; 2; 4 and 8
 4628a0,g_code_pages,the code pages with characters of two bytes
 4629cc,g_double_format,what a double looks like
 4629e4,g_single_format,what a float looks like
@@ -577,9 +567,9 @@ address,name,what it holds
 462de8,g_utf16_last,0x10ffff; the last character of UTF-16
 462dec,g_utf16_half_shift,10: bits in each half of a pair
 462df0,g_utf16_pair_base,0x10000; the first character that needs a pair
-462df4,g_utf16_half_mask,0x3ff
-462df8,g_utf16_first_half,0xd800
-462dfc,g_utf16_second_half,0xdc00
+462df4,g_utf16_half_mask,0x3ff: the bits of one half
+462df8,g_utf16_first_half,0xd800: the marks of the first half of a pair
+462dfc,g_utf16_second_half,0xdc00: the marks of the second half of a pair
 462fd0,g_low_pass_8k,low-pass filters in front of the pitch search
 462fe4,g_low_pass_11k,
 462ff8,g_low_pass_16k,
@@ -638,10 +628,10 @@ address,name,what it holds
 465298,g_short_forward_scaled,transforms of 1; 2; 4 and 8 numbers forward with a factor
 4652a8,g_short_forward,without a factor
 4652b8,g_short_inverse_scaled,inverse with a factor
-4652bc,g_column_orders,by the order of a long transform: order of the transform of its columns
 4652c8,g_short_inverse,inverse without a factor
 4652d8,g_sine_table,sine; 256 values for a circle
 4652dc,g_cosine_table,cosine; 256 values for a circle
+4652e8,g_column_orders,by the order of a long transform from 11 on: order of the transform of its columns
 465340,g_eighth_turns,cos and -sin of k/8 turns
 465360,g_turn_forward,sign bit in the third number
 465370,g_turn_inverse,sign bit in the fourth number
@@ -650,8 +640,8 @@ address,name,what it holds
 4653a0,g_twice_conjugate,2 and -2
 4653b0,g_first_set_bits,the lowest bit that is set; for 4 bits
 4653c0,g_online_ticket_server_names,formats of the names: accounts of consoles; tickets of users and console; tickets of services
-4653cc,g_online_ticket_tries,
-4653d0,g_online_account_tries,
+4653cc,g_online_ticket_tries,how often a request for a ticket is sent if no answer comes
+4653d0,g_online_account_tries,how often the request for the account of the console is sent if no answer comes
 4653d4,g_online_ticket_timeouts,milliseconds; for each try
 4653ec,g_online_account_timeouts,milliseconds; for each try
 465404,g_online_text_check_path,
@@ -661,36 +651,36 @@ address,name,what it holds
 465484,g_online_arbitration_extend_path,the path for more time
 465488,g_online_arbitration_report_path,the path for a report
 465490,g_online_teams_text_errors,the errors for a refused name; description; motto and URL
-4654a0,g_online_partition2_path,"\Device\Harddisk0\Partition2\"; for paths on drive Y
+4654a0,g_online_dashboard_partition,"\Device\Harddisk0\Partition2\": the partition of the dashboard; for paths on drive Y
 4654d0,g_online_update_path_format,the format of the path of a file in the update folder of a title
 465500,g_online_match_paths,Pages of the matchmaking servers: session; search; delete.
 46550c,g_online_presence_paths,Pages of the presence server and of the notification server.
 465514,g_online_stats_page_indices,which page each kind of statistics task uses: for 0 to 6 the page of the same number
-466c4c,g_online_service_methods,for each service its methods; with the last calls and the time between two calls
+466c50,g_online_service_methods,for each service from 1 on the table of its methods with their limits
 466ca0,g_online_known_encryptions,list of the kinds of encryption for a request; the only one is 23
 466ca8,g_online_end_of_time,a request asks for tickets that hold until then
-466cb0,g_online_gateway_header_names,the 22 fields in the head of an answer that are kept
-466d08,g_online_gateway_service_path,from the root of the description to a service
-466d28,g_online_gateway_reply_path,to the reply when the port is open
-466d34,g_online_gateway_error_path,to the error
-466d48,g_online_gateway_ip_headers,head of the request to a WANIPConnection
-466d4c,g_online_gateway_ppp_headers,head of the request to a WANPPPConnection
-466d50,g_signature_file_first_hash,the lowest number of a hash made here; the numbers below are for the caller's signatures
-466d54,g_signature_file_handle,the open file; -1 = none
+466cb0,g_online_router_header_names,the 22 fields in the head of an answer that are kept
+466d08,g_online_router_service_path,from the root of the description to a service
+466d28,g_online_router_reply_path,to the reply when the port is open
+466d34,g_online_router_error_path,to the error
+466d48,g_online_router_ip_headers,head of the request to a WANIPConnection
+466d4c,g_online_router_ppp_headers,head of the request to a WANPPPConnection
+466d50,g_signature_file_first_hash,the first number for hashes; also if there are none; k_first_hash_unknown until the numbers are handed out
+466d54,g_signature_file_handle,the open file or INVALID_HANDLE_VALUE
 466d58,g_asn1_largest_depth,5: so deep may decoders stand in each other
 466d5c,g_asn1_largest_message,2000 bytes: more is not decoded
 466d60,g_movie_block_pointers,where the addresses of the reserved blocks go
 466d64,g_movie_block_sizes,the sizes of the reserved blocks in bytes
-466d68,g_movie_block_room,room in both lists: number of blocks
-466d6c,g_processor_has_mmx,-1 = not tested yet
-466d70,g_mmx_gray_to_32,00010101h twice: copies a brightness to red; green and blue
+466d68,g_movie_block_room,entries of each of the two lists
+466d6c,g_processor_has_mmx,1 = the processor has MMX; 0 = it has not; -1 = not tested yet
+466d70,g_mmx_gray_to_32,00010101h twice: puts a level of 8 bits into red; green and blue
 466d80,g_mmx_gray_to_32_2,the same again
 466d98,g_mmx_black,four times 16: the darkest brightness
-466da0,g_mmx_scale,four times 1.164 (255 / 219); 14 bits behind the point
-466da8,g_mmx_top,four times 7f00h: added and subtracted with saturation it cuts to 0..255
-466db0,g_mmx_gray_to_16,four times the number that copies a brightness to red; green and blue of a 16-bit pixel
-466db8,g_mmx_scale_16,four times the factor that makes the brightness as short as a part of a 16-bit pixel
-466dc0,g_mmx_top_16,like mmx_top for the largest value of such a part
+466da0,g_mmx_scale,four times 1.164 (255 / 219); 14 bits after the point
+466da8,g_mmx_top,four times 7f00h: added and subtracted with saturation it limits to 0..255
+466db0,g_mmx_gray_to_16,four times the number that puts a level into red; green and blue of a 16-bit pixel
+466db8,g_mmx_scale_16,four times the factor that makes a level of 4 or 5 bits from the brightness
+466dc0,g_mmx_top_16,like mmx_top for the largest such level
 466dc8,g_mmx_no_color,eight times 80h: the color differences of gray
 466dd8,g_havok_solver_workspace_registration,the record of the working memory of the solver
 466de4,g_havok_pointer_array_registration,Startup registration record for the Havok pointer array service
@@ -776,7 +766,7 @@ address,name,what it holds
 46fbd0,g_actor_behavior_cover_regroup_mask,Holds the allowed actor state bitmask for the joint cover regroup behavior
 46fbd4,g_actor_behavior_support_ally_mask,Holds the allowed actor state bitmask for the support-ally behavior
 46fbd8,g_actor_behavior_vehicle_board_mask,Holds the allowed actor state bitmask for the vehicle boarding behavior
-46fbe0,g_actor_behavior_prop_spacing_mask,Holds the allowed actor state bitmask for the behavior that keeps spacing from its target prop
+46fbe0,g_actor_behavior_close_approach_mask,Holds the allowed actor state bitmask for g_actor_behavior_close_approach
 470a5c,g_game_engine_ctf_assault,Points to the shared CTF and Assault game engine instance placed in the engine table at startup
 470b48,g_actor_behavior_smash_obstacle_mask,Holds the startup capability bitmask copied into the smash obstacle behavior trigger handler
 470b54,g_actor_behavior_aggression_mask,Holds the startup capability bitmask copied into the melee aggression trigger handler
@@ -789,8 +779,7 @@ address,name,what it holds
 475af4,g_ball_possession_mode_engine,Points to the Oddball game engine instance placed in the engine table at startup
 475af8,g_game_engine_hill,Points to the King of the Hill game engine instance placed in the engine table at startup
 475afc,g_territories_mode_engine,Points to the Territories game engine instance placed in the engine table at startup
-475cb4,g_vertex_elements,the vertex element for each input of the chip: 16 for the fixed pipeline; of which the texture stages change four; then 16 for programs
-475cbd,g_texture_vertex_elements,the vertex element that each texture stage reads: part of the table g_vertex_elements
+475cb4,g_vertex_elements,the vertex element for each input of the chip: 16 without a vertex program of the title; of which the texture stages change four; then 16 with one
 475d40,g_root_guess_a,0.47
 475d44,g_root_guess_b,1.47
 475d78,g_film_file_name,
@@ -829,7 +818,7 @@ address,name,what it holds
 47db98,g_actor_behavior_vehicle_charging,Defines the behavior that drives a vehicle toward a target to charge or ram it
 47dbe8,g_actor_behavior_peek,Defines the behavior that exposes an actor from cover to aim and fire
 47dc38,g_actor_behavior_cover,Defines the behavior that moves an actor into cover and waits until safe
-47dc88,g_actor_behavior_vehicle_reposition,Defines the behavior that repositions a vehicle to its preferred combat range
+47dc88,g_actor_behavior_vehicle_reposition,Defines the behavior that drives a vehicle to another firing position; preferably beyond its preferred range from the target
 47dcd4,g_actor_behavior_rally_range,Defines the trigger that rallies an actor when a visible target comes within range
 47dce8,g_actor_behavior_rally_attention,Defines the trigger that rallies an actor when enemy attention falls below the threshold
 47dd00,g_actor_behavior_joint_rally,Defines the joint behavior that invites clump members to rally together
@@ -849,7 +838,7 @@ address,name,what it holds
 47e260,g_actor_behavior_ally_body,Defines the postcombat behavior that walks to and faces a fallen ally
 47e300,g_actor_behavior_postcombat,Defines the initial postcombat behavior group for inspecting enemy bodies
 47e350,g_actor_behavior_postcombat_allies,Defines the second postcombat behavior group for visiting allies and regrouping
-47e39c,g_actor_behavior_inspect_trigger,Defines the trigger that starts inspecting a tracked target during search
+47e39c,g_actor_behavior_inspect_trigger,Defines the trigger that sends an actor to inspect the place of a target that it tracks
 47e3b0,g_actor_behavior_grenade_probe,Defines the trigger that throws a probing grenade at a target last sighting
 47e3c8,g_actor_behavior_joint_search,Defines the joint behavior group that coordinates clump members searching for a target
 47e42c,g_actor_behavior_retreat_overheat,Defines the trigger that initiates retreat when the actor weapon overheats
@@ -870,11 +859,11 @@ address,name,what it holds
 47e7a8,g_actor_behavior_cover_group,Defines the parent behavior group that manages cover actions and regrouping
 47e7f8,g_actor_behavior_impulse_reaction,Defines the behavior that plays a timed flinch reaction after a strong impulse
 47e848,g_actor_behavior_suppressive_fire,Defines the behavior that fires suppressively at the last known position of a target
-47e898,g_actor_behavior_stalk,Defines the joint behavior for crouching and sneaking toward a slow unaware target
+47e898,g_actor_behavior_stalk,Defines the joint behavior for sneaking up on a target that does not notice the actors
 47e908,g_actor_behavior_inspect,Defines the behavior that moves to overlook and inspect a lost target location
 47e97c,g_actor_behavior_vehicle_crouch,Defines the trigger that toggles crouching inside a vehicle from recent damage
 47e990,g_actor_behavior_player_vehicle,Defines the trigger that sends an actor into a nearby friendly player vehicle
-47e9a4,g_actor_behavior_vehicle_reentry,Defines the trigger that returns an actor to a previously assigned vehicle
+47e9a4,g_actor_behavior_vehicle_reentry,Defines the trigger that sends an actor back into the vehicle that it left when it overturned
 47e9b8,g_actor_behavior_vehicle_seek,Defines the trigger that chooses a nearby empty vehicle to enter or flip upright
 47e9d0,g_actor_behavior_vehicle_enter,Defines the joint behavior for actors choosing seats and entering a vehicle
 47ea3c,g_actor_behavior_vehicle_exit,Defines the trigger that makes a passenger exit a driverless vehicle after waiting
@@ -888,7 +877,7 @@ address,name,what it holds
 47eda8,g_actor_behavior_cover_regroup,Defines the joint behavior for nearby allies to coordinate leaving cover together
 47ee68,g_actor_behavior_support_ally,Defines the behavior that provides covering fire for an ally against a shared target
 47eeb8,g_actor_behavior_vehicle_board,Defines the behavior that boards an enemy vehicle to strike or eject the rider
-47efa8,g_actor_behavior_keep_distance,Defines the behavior that keeps an actor at a safe standoff distance from enemy targets
+47efa8,g_actor_behavior_close_approach,Defines the behavior that brings an actor close to its target and lets it crouch there
 47f7dc,g_actor_behavior_smash_obstacle,Defines the trigger that requests a melee smash against a blocking obstacle in reach
 47f7f0,g_actor_behavior_aggression,Defines the trigger that enables aggressive melee pursuit without threat evasion
 47f858,g_actor_behavior_swarm_scatter,Defines the swarm behavior that scatters creatures away after heavy losses
@@ -899,7 +888,7 @@ address,name,what it holds
 47fc90,g_camera_axis_defaults_table,Stores default input indices; scale; bounds and enable flags for four camera control axes
 48004c,g_unused_table,
 4800ac,g_fmod_description,name; number and jump table of fmod
-480108,g_mounted_units,
+480108,g_mounted_units,one bit for each memory unit that is mounted
 48010c,g_online_signature_begin_call,set by online_signature_install; called by XCalculateSignatureBegin
 480110,g_online_signature_add_call,the same for XCalculateSignatureUpdate
 480114,g_online_signature_end_call,the same for XCalculateSignatureEnd
@@ -942,9 +931,9 @@ address,name,what it holds
 4806f8,g_havok_motion_deactivator_type,Describes the class of deactivators that put a body to sleep by how little it moves
 480720,g_havok_spring_type,Describes the class of spring joints
 480748,g_havok_prismatic_type,Describes the class of joints that slide along one axis
-480770,g_havok_mass_scaled_contact_table,Points to the method table that a contact with scaled body masses takes
-480880,g_havok_velocity_bias_contact_table,Points to the method table that a contact with an added velocity takes
-480990,g_havok_unmodified_contact_table,Points to the method table of a plain contact; only such a contact may take a modifier
+480770,g_havok_mass_scaled_contact_table,Holds a whole contact; a contact with scaled body masses takes over its table of virtual functions
+480880,g_havok_velocity_bias_contact_table,Holds a whole contact; a contact with an added velocity takes over its table of virtual functions
+480990,g_havok_unmodified_contact_table,Holds a whole contact; a plain contact takes over its table of virtual functions; only such a contact may take a modifier
 480aa0,g_havok_property_type,Describes the record of one object property: a key and a value
 480ac8,g_havok_world_object_type,Describes the base class of the entities and query volumes in a world
 480af0,g_havok_query_volume_type,Describes the base class of volumes that track overlaps
@@ -954,72 +943,71 @@ address,name,what it holds
 480b90,g_havok_constraint_type,Describes the base class of constraints
 480bb8,g_havok_shared_deactivator,Holds the one deactivator shared by all entities that never go to sleep
 480bc0,g_havok_joint_base_type,Describes the class between constraints and the six kinds of joints
-480be8,g_havok_entity_deactivator_type,Describes the parent class of the motion deactivator and the shared deactivator
+480be8,g_havok_rigid_body_deactivator_type,Describes the parent class of the motion deactivator and the shared deactivator
 480c10,g_havok_deactivator_base_type,Describes the class at the root of the deactivators
 480c38,g_havok_shared_deactivator_type,Describes the class of the deactivator that never lets a body sleep
-480c80,g_no_memory_exception,the std::bad_alloc that operator new throws
-480c90,g_purecall_handler,called for a call of a function that a class only declares
+480c90,g_purecall_handler,a function of the program that is called when a virtual function without a body is called; nobody sets one here
 480cd4,g_skip_math_errors,not 0: mathematical functions leave without a look at the exceptions
-480cdc,g_new_handler,called when there is no memory; returns 0 to give up
-480ce8,g_character_locale,the locale of the characters; 0: "C"
-480cf8,g_locale_code_page,the code page of the locale
-480d00,g_withheld_permissions,permissions that a new file does not get
-480d04,g_exit_returns,the program goes on after the exit functions
-480d08,g_program_ends,the exit functions run or have run
+480cdc,g_new_handler,a function of the program that is called when there is no memory; it returns 0 to give up. Nobody sets one here
+480ce8,g_character_locale,the locale of the characters; 0: "C"; and nobody sets another
+480cf8,g_locale_code_page,the code page of the locale; nobody sets it here
+480d00,g_withheld_permissions,permissions (_S_..) that a new file does not get; nobody sets it here; so it is 0
+480d04,g_exit_returns,not 0: the program goes on after exit_program
+480d08,g_program_ends,1: exit_program runs or has run; nobody here reads it
 480d20,g_stream_changes,grows when a stream is opened or gets a buffer; nobody here reads it
 480d24,g_console_buffers,the buffers of stdout and stderr when these are the console
 480d2c,g_thread_notification,tells this library that a thread begins or ends
-480d48,g_new_stream_flags,flags that every stream begins with
+480d48,g_new_stream_flags,flags that _openfile begins with; nobody sets any here
 480d50,g_static_locks,the critical sections of the locks that are made at the start
-480ed8,g_malloc_calls_new_handler,not 0: malloc; calloc and realloc ask the new handler too
+480ed8,g_malloc_calls_new_handler,not 0: malloc; calloc and realloc ask the new handler too; nobody sets it here
 480edc,g_previous_exception_filter,the filter for unhandled exceptions that was set before ours
-480ee0,g_message_hook,called in front of the text of a fatal error
-480ee4,g_create_lock,makes a critical section; returns 0 on failure
-480ee8,g_locale_code_page_wanted,the program asked for the code page of the locale
-480eec,g_default_file_mode,_O_BINARY: files are binary unless they are opened as text
+480ee0,g_message_hook,a function of the program that is called in front of the text of a fatal error; nobody sets one here
+480ee4,g_create_lock,makes a critical section; returns 0 on failure; it is set when the first lock is made
+480ee8,g_locale_code_page_wanted,1: the program asked for the code page of the locale
+480eec,g_default_file_mode,_O_BINARY: files are binary unless they are opened as text; nobody sets it here; so they are text unless they are opened as binary
 480ef0,g_heap_area_page_size,what c_area_source::get_page_size returns; 0 before the first call
 480ef8,g_heap_shared_find,room for the page table that heaps can share (a c_find)
 480f78,g_heap_shared_find_users,heaps that use that table now
-480f7c,g_heap_table_lock,guards the table that all heaps share
-480f90,g_heap_table_guard,what that table itself uses as its lock
+480f7c,g_heap_table_lock,taken to make or destroy the table that heaps share; protects the count of these heaps too
+480f90,g_heap_table_guard,says that the table that heaps share must claim its locks
 480fb8,g_heap_spinlock_semaphore_makers,threads that make a semaphore for a c_spinlock now
-480fbc,g_heap_system_limits_users,living objects with the base class c_system_limits; the first one fills in the four values behind
+480fbc,g_heap_system_limits_users,living objects with the base class c_system_limits; the first one fills in the four values after it
 480fc0,g_heap_area_alignment,0x10000 bytes. Never read
 480fc4,g_heap_processor_count,1. Never read
 480fc8,g_heap_machine_memory,0x4000000 bytes: 64 MB. Never read
 480fcc,g_heap_page_size,0x1000 bytes: the smallest page that a heap accepts
 480fd0,g_heap_sharelock_semaphore_makers,threads that make a semaphore for a c_sharelock now
-480fd8,g_unit_globals,
-483fe8,g_input_device_count,
-483fea,g_input_devices_used,
-483fec,g_input_devices,
-483ff0,g_free_inputs,
-483ff4,g_attach_descriptor,
-484008,g_attach_request,
-484038,g_attach_index,
-484040,g_attach_timer,
-484068,g_attach_timer_dpc,
-484088,g_controller_count,
-484090,g_usb_nodes,
-484178,g_hub_descriptors,
-4841a8,g_hub_port_request,
-4841d8,g_hub_port_device,
-4841e0,g_hub_timer,
-484208,g_hub_timer_dpc,
-484224,g_hub_timer_purpose,
-484228,g_new_hub,
-484230,g_hub_count,
-484232,g_hubs_used,
-484234,g_hubs,
-48423c,g_interrupt_count,
+480fd8,g_unit_globals,the free units; the shared block and the sockets of the memory units
+483fe8,g_input_device_count,number of records for input devices
+483fea,g_input_devices_used,how many of them are used
+483fec,g_input_devices,the records of the input devices that are put in
+483ff0,g_free_inputs,the first free record for an open input device
+483ff4,g_attach_descriptor,the descriptor of the input device that is being attached
+484008,g_attach_request,the request to that device
+484038,g_attach_index,number of its record; nothing reads it
+484040,g_attach_timer,the time that it has for an answer
+484068,g_attach_timer_dpc,calls input_attach_timed_out
+484088,g_controller_count,number of USB host controllers
+484090,g_usb_nodes,the tree of hubs; devices and interfaces; and the state of the enumeration
+484178,g_hub_descriptors,the descriptor of the hub that is being attached: of its configuration; later of the hub itself
+4841a8,g_hub_port_request,the request that resets or disables a port of an external hub
+4841d8,g_hub_port_device,the device behind that port
+4841e0,g_hub_timer,the one timer of all external hubs
+484208,g_hub_timer_dpc,calls usb_hub_timed_out
+484224,g_hub_timer_purpose,what that timer waits for
+484228,g_new_hub,a new external hub that has not reported anything yet; or 0
+484230,g_hub_count,number of records for external hubs
+484232,g_hubs_used,how many of them are used
+484234,g_hubs,the records of the external hubs
+48423c,g_interrupt_count,how often the USB host controller has interrupted; nothing reads it
 484248,g_voice_timer,runs once for each frame of 20 ms
 484270,g_voice_timer_call,the deferred call of g_voice_timer
 48428c,g_voice_engine,the engine; null while there is none
 484290,g_headset_format,what microphones and headphones deliver and take: 16 bits; 16000 samples per second
-4842a8,g_headset_rates,
-4842ac,g_headset_open_counts,
-4842b0,g_microphones,
-484320,g_earphones,
+4842a8,g_headset_rates,the sample rate of each headset; a place in g_voice_rates
+4842ac,g_headset_open_counts,how many directions of each headset are open
+4842b0,g_microphones,the microphone of each port of the console
+484320,g_headphones,the headphone of each port of the console
 484390,g_opens_headphones,not 0 = some mode plays through the headphones; so they are opened with the microphones
 484394,g_codec_stack,upper end of the stack that the codecs use in deferred calls
 484398,g_first_queue_start,when the first queue has started; in ms; 0 = none yet
@@ -1031,7 +1019,7 @@ address,name,what it holds
 4847d0,g_cpu_vendor_3,
 4847d4,g_cpu_signature,
 4847d8,g_cpu_features,bit 25: SSE
-4847dc,g_cpu_brand,
+4847dc,g_cpu_function_1_ebx,
 4847e4,g_fft_512,tables of the transforms by length; null = not made yet
 4847e8,g_fft_256,
 4847ec,g_fft_128,
@@ -1052,67 +1040,67 @@ address,name,what it holds
 484840,g_online_last_time,what the clock said at the last call of kerberos_get_new_time
 484848,g_online_time_step,what is added while the clock stands still
 484850,g_chip_interrupt,the interrupt of the network chip
-4848c0,g_signature_file_next_number,behind the numbers of the caller's signatures
-4848c8,g_next_frame_rate_divisor,belongs to next_frame_rate
+4848c0,g_signature_file_given_end,the numbers below this one are for given signatures
+4848c8,g_next_frame_rate_divisor,divides g_next_frame_rate
 4848d0,g_movie_error,text of the last error
 4849d0,g_movie_first_block_sizes,the first list for the sizes of reserved blocks
 484a50,g_movie_first_block_pointers,the first list for the places of their addresses
 484ad0,g_movie_reserved_size,bytes of all reserved blocks
 484ad4,g_movie_block_count,number of reserved blocks
 484ad8,g_clock_last_time,the last result in milliseconds
-484ae0,g_clock_start,first reading of the fast clock
-484ae8,g_clock_frequency,of the fast clock; 0 = there is none
-484af0,g_clock_last_ticks,the slow clock at that time
-484af4,g_movie_allocate_function,allocates memory; null = malloc
-484af8,g_movie_free_function,frees what movie_allocate_function gave
+484ae0,g_clock_start,first reading of the fast counter
+484ae8,g_clock_frequency,of the fast counter; per second; 0 = there is none
+484af0,g_clock_last_ticks,GetTickCount at the time of the last result
+484af4,g_movie_allocate_function,the function of the game that allocates memory; null = malloc
+484af8,g_movie_free_function,the function of the game that frees it
 484afc,g_fast_shift,the fast converter needs a multiple of 1 << fast_shift pixels
 484b00,g_fast_odd,and for rows that begin with an odd one
-484b04,g_single_odd,the same for rows that begin with an odd pixel
+484b04,g_single_odd,the same for rows that begin with an odd column
 484b08,g_fast_pixels,1 << fast_shift
 484b0c,g_trial_even,the way to double the height that is measured next
 484b10,g_slow_rows,converts two rows; any number of pixels
-484b14,g_single_even,what the functions that double the height call
-484b18,g_trial_odd,the same for rows that begin with an odd pixel
-484b1c,g_start_ticks,processor ticks for two rows; measured by compare_starts
-484b20,g_height_measuring,the ways to double the height are being compared
-484b24,g_start_times,the state of compare_starts: one entry of s_converter::times
-484b28,g_fast_even,the fast converter for rows that begin with an even pixel of the picture
+484b14,g_single_even,the converter that the functions call that double the height
+484b18,g_trial_odd,the same for rows that begin with an odd column
+484b1c,g_start_ticks,when the two rows were begun; then how many ticks of the processor they took
+484b20,g_height_measuring,the two ways to double the height are being compared
+484b24,g_start_trial,the entry of s_converter::trials that compare_starts works with
+484b28,g_fast_even,the fast converter for rows that begin with an even column of the picture
 484b2c,g_fast_mask,fast_pixels - 1
 484b30,g_slow_row,converts one row; any number of pixels
-484b34,g_height_times,the state of compare_heights: another entry
+484b34,g_height_trial,the entry of s_converter::trials that compare_heights works with
 484b4c,g_havok_default_filter_type,Describes the class of the default collision filter
-509438,g_placement_visible_node_count,Holds the number of octree cells found in view for the placed models
+509438,g_placement_visible_node_count,Holds the number of octree leaves found in view for the placements
 51f0f0,g_shader_cache,
 51f400,g_transparent_plane_table,Maps cluster and instanced geometry parts to their transparent sorting planes
 5234c8,g_visibility_slot_byte_scale,Converts a stored visibility byte to a fraction between zero and one
 5234cc,g_octree_leaf_radius_1,half the edge of a leaf: 4 units; copy 1; nothing reads it
 5234d0,g_octree_leaf_scale_1,one over the edge of a leaf; copy 1; nothing reads it
-5234d4,g_octree_leaf_diagonal_1,half the diagonal of a face of a leaf; copy 1; nothing reads it
+5234d4,g_octree_leaf_half_face_diagonal_1,half the diagonal of a face of a leaf; copy 1; nothing reads it
 5234d8,g_octree_search_radius_1,how far around the camera the tree is searched: 40 units; copy 1; nothing reads it
 5234dc,g_view_default_horizontal_fov,Supplies the base field of view when no camera placement is provided
 5234e0,g_minimum_fov_1,1 degrees; copy 1; nothing reads it
 5234e4,g_maximum_fov_1,110 degrees; copy 1; nothing reads it
 525908,g_octree_leaf_radius_2,half the edge of a leaf: 4 units; copy 2; nothing reads it
 52590c,g_octree_leaf_scale_2,one over the edge of a leaf; copy 2; nothing reads it
-525910,g_octree_leaf_diagonal_2,half the diagonal of a face of a leaf; copy 2; nothing reads it
+525910,g_octree_leaf_half_face_diagonal_2,half the diagonal of a face of a leaf; copy 2; nothing reads it
 525914,g_octree_search_radius_2,how far around the camera the tree is searched: 40 units; copy 2; nothing reads it
 525918,g_default_fov_2,70 degrees; copy 2; nothing reads it
 52591c,g_minimum_fov_2,1 degrees; copy 2; nothing reads it
 525920,g_maximum_fov_2,110 degrees; copy 2; nothing reads it
 525924,g_placement_octree_leaf_radius,Sets the node radius at which the placement octree search tests and collects leaves
 525928,g_octree_leaf_scale_3,one over the edge of a leaf; copy 3; nothing reads it
-52592c,g_octree_leaf_diagonal_3,half the diagonal of a face of a leaf; copy 3; nothing reads it
+52592c,g_octree_leaf_half_face_diagonal_3,half the diagonal of a face of a leaf; copy 3; nothing reads it
 525930,g_placement_octree_search_radius,Limits the octree search bounds around the camera when gathering visible placements
 525934,g_default_fov_3,70 degrees; copy 3; nothing reads it
 525938,g_minimum_fov_3,1 degrees; copy 3; nothing reads it
 52593c,g_maximum_fov_3,110 degrees; copy 3; nothing reads it
 525940,g_octree_leaf_radius_4,half the edge of a leaf: 4 units; copy 4; nothing reads it
 525944,g_octree_leaf_scale_4,one over the edge of a leaf; copy 4; nothing reads it
-525948,g_octree_leaf_diagonal_4,half the diagonal of a face of a leaf; copy 4; nothing reads it
+525948,g_octree_leaf_half_face_diagonal_4,half the diagonal of a face of a leaf; copy 4; nothing reads it
 52594c,g_octree_search_radius_4,how far around the camera the tree is searched: 40 units; copy 4; nothing reads it
 525950,g_octree_leaf_radius_5,half the edge of a leaf: 4 units; copy 5; nothing reads it
 525954,g_octree_leaf_scale_5,one over the edge of a leaf; copy 5; nothing reads it
-525958,g_octree_leaf_diagonal_5,half the diagonal of a face of a leaf; copy 5; nothing reads it
+525958,g_octree_leaf_half_face_diagonal_5,half the diagonal of a face of a leaf; copy 5; nothing reads it
 52595c,g_near_detail_fade_start,where near detail begins to fade
 525960,g_middle_detail_fade_start,where middle detail begins to fade
 525964,g_far_detail_fade_start,where far detail begins to fade
@@ -1125,9 +1113,9 @@ address,name,what it holds
 525998,g_placement_fade_bias_table,Stores the far distance divided by the fade interval for each detail class
 5259a4,g_octree_leaf_radius_6,half the edge of a leaf: 4 units; copy 6; nothing reads it
 5259a8,g_octree_leaf_scale_6,one over the edge of a leaf; copy 6; nothing reads it
-5259ac,g_octree_leaf_diagonal_6,half the diagonal of a face of a leaf; copy 6; nothing reads it
+5259ac,g_octree_leaf_half_face_diagonal_6,half the diagonal of a face of a leaf; copy 6; nothing reads it
 5259b0,g_octree_search_radius_6,how far around the camera the tree is searched: 40 units; copy 6; nothing reads it
-5259b4,g_placement_full_turn_radians,Scales a packed model rotation from a fraction of a turn to radians
+5259b4,g_placement_full_turn_radians,Scales the packed rotation of a placement from a fraction of a turn to radians
 525a00,g_voice_channels,Holds per-player chat channels used to queue; send and receive voice packets
 52731c,g_voice_processing_mode_table,Maps voice mode indices to the processing modes selected for headset ports
 527330,g_session_lifecycle_state,Tracks the party and match sessions and the state of joining; matchmaking and play
@@ -1135,6 +1123,7 @@ address,name,what it holds
 546a80,g_online_result_upload_port,Holds the result upload server port in network byte order
 546a84,g_unused_web_port,80; in network order; nothing reads it
 546a8c,g_online_result_upload_connection,Maintains the HTTP connection that sends results to the selected server
+54760c,g_unused_upload_value,0; between g_online_result_upload_connection and g_upload_storage; nothing uses it
 547610,g_upload_storage,
 547628,g_default_fov_4,70 degrees; copy 4; nothing reads it
 54762c,g_minimum_fov_4,1 degrees; copy 4; nothing reads it
@@ -1158,7 +1147,7 @@ address,name,what it holds
 5476cc,g_math_empty_bounds,Provides inverted limits for building two- or three-dimensional bounds from points
 5476e4,g_octree_leaf_radius_7,half the edge of a leaf: 4 units; copy 7; nothing reads it
 5476e8,g_octree_leaf_scale_7,one over the edge of a leaf; copy 7; nothing reads it
-5476ec,g_octree_leaf_diagonal_7,half the diagonal of a face of a leaf; copy 7; nothing reads it
+5476ec,g_octree_leaf_half_face_diagonal_7,half the diagonal of a face of a leaf; copy 7; nothing reads it
 5476f0,g_octree_search_radius_7,how far around the camera the tree is searched: 40 units; copy 7; nothing reads it
 547f08,g_default_fov_8,70 degrees; copy 8; nothing reads it
 547f0c,g_minimum_fov_8,1 degrees; copy 8; nothing reads it
@@ -1171,7 +1160,7 @@ address,name,what it holds
 547f80,g_fog_default_blend_distance,Sets the distance over which fog fades when a cluster or sky supplies no positive blend distance
 54d548,g_octree_leaf_radius_8,half the edge of a leaf: 4 units; copy 8; nothing reads it
 54d54c,g_octree_leaf_scale_8,one over the edge of a leaf; copy 8; nothing reads it
-54d550,g_octree_leaf_diagonal_8,half the diagonal of a face of a leaf; copy 8; nothing reads it
+54d550,g_octree_leaf_half_face_diagonal_8,half the diagonal of a face of a leaf; copy 8; nothing reads it
 54d554,g_octree_search_radius_8,how far around the camera the tree is searched: 40 units; copy 8; nothing reads it
 54d558,g_default_fov_10,70 degrees; copy 10; nothing reads it
 54d55c,g_minimum_fov_10,1 degrees; copy 10; nothing reads it
@@ -1203,7 +1192,7 @@ address,name,what it holds
 54e840,g_maximum_fov_16,110 degrees; copy 16; nothing reads it
 54e844,g_octree_leaf_radius_9,half the edge of a leaf: 4 units; copy 9; nothing reads it
 54e848,g_octree_leaf_scale_9,one over the edge of a leaf; copy 9; nothing reads it
-54e84c,g_octree_leaf_diagonal_9,half the diagonal of a face of a leaf; copy 9; nothing reads it
+54e84c,g_octree_leaf_half_face_diagonal_9,half the diagonal of a face of a leaf; copy 9; nothing reads it
 54e850,g_octree_search_radius_9,how far around the camera the tree is searched: 40 units; copy 9; nothing reads it
 54e854,g_camera_default_fov,Supplies the default 70-degree field of view in radians for camera setup and projection
 54e858,g_camera_minimum_fov,Sets the lower field of view limit to one degree in radians
@@ -1271,8 +1260,8 @@ address,name,what it holds
 55e478,g_minimum_fov_31,1 degrees; copy 31; nothing reads it
 55e47c,g_maximum_fov_31,110 degrees; copy 31; nothing reads it
 55e480,g_default_fov_32,70 degrees; copy 32; nothing reads it
-55e484,g_camera_minimum_field_of_view,Holds the narrowest first person field of view; 1 degree
-55e488,g_camera_maximum_field_of_view,Holds the widest first person field of view; 110 degrees
+55e484,g_first_person_camera_minimum_fov,Holds the narrowest first person field of view; 1 degree
+55e488,g_first_person_camera_maximum_fov,Holds the widest first person field of view; 110 degrees
 55e48c,g_default_fov_33,70 degrees; copy 33; nothing reads it
 55e490,g_minimum_fov_33,1 degrees; copy 33; nothing reads it
 55e494,g_maximum_fov_33,110 degrees; copy 33; nothing reads it
@@ -1303,14 +1292,14 @@ address,name,what it holds
 55e5d8,g_maximum_fov_38,110 degrees; copy 38; nothing reads it
 55e5dc,g_octree_leaf_radius_10,half the edge of a leaf: 4 units; copy 10; nothing reads it
 55e5e0,g_octree_leaf_scale_10,one over the edge of a leaf; copy 10; nothing reads it
-55e5e4,g_octree_leaf_diagonal_10,half the diagonal of a face of a leaf; copy 10; nothing reads it
+55e5e4,g_octree_leaf_half_face_diagonal_10,half the diagonal of a face of a leaf; copy 10; nothing reads it
 55e5e8,g_octree_search_radius_10,how far around the camera the tree is searched: 40 units; copy 10; nothing reads it
 55e5ec,g_default_fov_39,70 degrees; copy 39; nothing reads it
 55e5f0,g_minimum_fov_39,1 degrees; copy 39; nothing reads it
 55e5f4,g_maximum_fov_39,110 degrees; copy 39; nothing reads it
 55e5f8,g_octree_leaf_radius_11,half the edge of a leaf: 4 units; copy 11; nothing reads it
 55e5fc,g_octree_leaf_scale_11,one over the edge of a leaf; copy 11; nothing reads it
-55e600,g_octree_leaf_diagonal_11,half the diagonal of a face of a leaf; copy 11; nothing reads it
+55e600,g_octree_leaf_half_face_diagonal_11,half the diagonal of a face of a leaf; copy 11; nothing reads it
 55e604,g_octree_search_radius_11,how far around the camera the tree is searched: 40 units; copy 11; nothing reads it
 55e608,g_unused_zero,nothing reads it
 55e60c,g_default_fov_40,70 degrees; copy 40; nothing reads it
@@ -1320,44 +1309,46 @@ address,name,what it holds
 55e61c,g_golden_ratio_2,(1 + the square root of 5) / 2
 55e620,g_golden_ratio_2_again,the same number once more; nothing reads it
 55e628,g_icosahedron_corners,its twelve corners; nothing reads them
-55f000,g_host_memory,
-55f0c0,g_saved_floating_point_state,what floating_point_save saved
+55f000,g_host_memory,the memory that the USB host controller shares with us; and what is free of it
+55f0c0,g_saved_floating_point_state,what XSaveFloatingPointStateForDpc saved
 55f0e0,g_power_down_dpc,runs XapiAutoPowerDownTimeout
 55f100,g_power_down_timer,time until the console switches itself off
 55f128,g_power_down_wanted,the owner has chosen that the console switches itself off
-55f12c,g_power_down_setting_failed,that setting could not be read
-55f130,g_heap_debug_flags,HEAP_DEBUG_ flags; nothing in this library sets them
-55f134,g_unhandled_exception_filter,the title's filter; or 0
+55f12c,g_power_down_setting_failed,that setting could not be read; nothing in the library looks at this
+55f130,g_heap_debug_flags,k_heap_debug_ flags; nothing in this library sets them
+55f134,g_unhandled_exception_filter,the title's filter for exceptions that nobody handles; or 0
 55f138,g_thread_storage_size,bytes for the variables of a thread; with 4 for the pointer in front
-55f140,g_original_code_selector,before its limit was lowered; 0 if it was not
-55f148,g_process_heap,the heap behind LocalAlloc
+55f140,g_original_code_descriptor,that of the kernel's code segment before its limit was lowered; 0 if it was not
+55f148,g_process_heap,the heap behind LocalAlloc; which start-up makes
 55f160,g_root_exponents,x ^ (-1/4) for each exponent of a float; made by make_root_tables
 55f560,g_root_mantissas,x ^ (-1/4) for the upper 12 bits of the mantissa; made by make_root_tables
 563560,g_transform_without_sse,not 0 = the codec takes fourier_transform instead of fourier_transform_sse
-563580,g_signature_file_head,
-563610,g_signature_file_files,
-563620,g_signature_file_unnumbered,signatures without a number yet
-563640,g_signature_file_head_signature,
-5636c0,g_signature_file_folder,the folder of files that are given without their data; nothing writes it
-5637c8,g_signature_file_given_count,how many signatures the caller gave
-5637d0,g_signature_file_signatures,signatures by number
+563580,g_signature_file_head,the head of the file; until it is written description.offset is an address in memory
+563610,g_signature_file_files,the files with their parts
+563620,g_signature_file_unnumbered,the signatures that were entered without a number; they stay here when they get one
+563640,g_signature_file_options,the signature of the head
+5636b0,g_signature_file_unused_1,only set to 0
+5636c0,g_signature_file_folder,where files are opened that come without their data; nothing sets it
+5637c4,g_signature_file_unused_2,only set to 0
+5637c8,g_signature_file_given_count,how many given signatures there are
+5637d0,g_signature_file_signatures,the signatures by number
 5637dc,g_movie_uses_mmx,whether the player uses MMX
 5637e0,g_code_page_locale,the locale of the current code page
-5637e4,g_multibyte_data,the current set of tables; which the threads share
-5637e8,g_code_page_is_multibyte,the current code page has characters of two bytes
-563800,g_character_kinds,kinds of the characters -1..255 in the current code page
+5637e4,g_multibyte_data,the copy of the tables of the current code page that the threads share
+5637e8,g_code_page_is_multibyte,1: the current code page has characters of two bytes
+563800,g_character_kinds,the kinds of the characters -1..255 in the current code page; a bit for each
 563904,g_code_page,the current code page; 0: only characters of one byte
-563920,g_code_page_case_info,from the table of code pages; what it means is not known
+563920,g_code_page_case_info,the capitals of two bytes in the current code page; and the distance to the small letters
 563940,g_character_cases,copied for the threads; but filled by nobody here
-563a40,g_heap_kind,1: blocks keep the size that was asked for; 3: a heap for small blocks stands in front (not linked in)
+563a40,g_heap_kind,which heap malloc uses (_heap_of_system or _heap_small_blocks); nobody sets it; and with 0 it is the process heap; the sizes of malloc rounded up to 16
 563a44,g_file_handle_count,how many file handles there are
-563a60,g_file_handles,up to 64 blocks of 32 file handles
-563b60,g_early_thread_data,the data of threads that have no variables of their own
+563a60,g_file_handles,the table of file handles: up to 64 blocks of 32
+563b60,g_early_thread_data,the data of all threads that have no variables of their own
 563b64,g_streams,every stream; open or not
-563b68,g_stream_count,length of that table
-563b6c,g_exit_functions_end,behind the last entry of the exit list
+563b68,g_stream_count,how many entries that table has: 512; or 20 if there was too little memory
+563b6c,g_exit_functions_end,after the last entry of the exit list
 563b70,g_exit_functions,the exit list: what atexit was given
-563b74,g_code_page_is_set,the tables of the code page are set up
+563b74,g_code_page_initialization_tried,1: __initmbctable has run, also if it failed
 563b80,g_encoder_start,goes to the start of the encoder's memory
 563ea0,g_encoder_program,goes to 0x600
 5644a0,g_encoder_part_0,
@@ -1422,35 +1413,34 @@ address,name,what it holds
 56cfa8,g_open_track_count,opened tracks of all movies; as in the original it is never counted down
 56cfac,g_reader,the helper thread that reads the files ahead
 56cfb0,g_feeder,the helper thread that moves decoded sound into the sound system
-56cfb4,g_next_frame_rate,frame rate for the next movie with k_movie_frame_rate; k_not_set
-56cfb8,g_next_ring_size,bytes of the file's ring for the next movie with k_movie_ring_size; k_not_set
-56cfbc,g_next_read_rate,bytes per second for the next movie with k_movie_read_rate; k_not_set
+56cfb4,g_next_frame_rate,frame rate for the next movie with k_movie_frame_rate; or k_not_set
+56cfb8,g_next_ring_size,bytes of the file's ring for the next movie with k_movie_ring_size; or k_not_set
+56cfbc,g_next_read_rate,bytes per second of an imitated slower drive for the next movie with k_movie_read_rate; or k_not_set
 56cfc0,g_next_track_count,number of tracks that the next movie plays
 56cfc4,g_next_track_ids,the ids of these tracks
 56cfe4,g_next_open_file,function that opens the file of the next movie with k_movie_own_files
 5709ec,g_player_sound_device,the DirectSound device; -1 = none was chosen yet
 5709f0,g_sound_device_is_ours,the player makes the device and releases it
 5709f4,g_sound_device_fixed,if it is set another device is refused; nothing sets it
+5709f8,g_sound_output_unused_1,only set to 0
 5709fc,g_create_sound_device,the function that makes the device
+570a08,g_sound_output_unused_2,only set to 0
 570a0c,g_sound_device_users,open tracks; plus one during the test in sound_output_system
 570a10,g_clock_unread,1 = the clock was not read yet
-570a14,g_clock_correction,milliseconds that are added to the fast clock
-570a18,g_line_run_lengths,lengths of runs of lines in groups of 8
-570a28,g_band_ends,where the bands end in Hz
+570a14,g_clock_correction,milliseconds that are added to the time of the fast counter
+570a18,g_line_run_lengths,lengths of runs of lines; in groups of 8 lines
+570a28,g_band_starts,where the bands start in Hz
 570a90,g_band_levels,the level for each packed number: 10 ^ (0.0664 * i)
 570e90,g_float_scales,2 ^ (i - 23)
 570f00,g_code_tables,the 16 code tables
-570f40,g_light_times_4,the brightness times four. Nothing in the executable reads it
-571350,g_light_16,brightness as an index into blue_16; green_16 and red_16. Nothing in the executable fills it; so it is 0
-571760,g_blue_16_table,the table that begins 256 entries in front of blue_16
-571b60,g_blue_16,blue of a 16-bit pixel for -256..511
-572370,g_green_16_table,the same for green_16
-572770,g_green_16,green of a 16-bit pixel for -256..511
-572f80,g_red_16_table,the same for red_16
-573380,g_red_16,red of a 16-bit pixel for -256..511
+570f40,g_light_times_4,the level of each brightness times four. Nothing in the executable reads it
+571350,g_light_16,brightness as an index into the three tables that follow. Nothing in the executable fills it; so it is 0
+571760,g_blue_16_table,blue of a 16-bit pixel for -256..511; limited to 0..255
+572370,g_green_16_table,the same for green
+572f80,g_red_16_table,the same for red
 573b90,g_alpha_4444,transparency in the upper 4 bits of a pixel. Nothing in the executable fills it; so it is 0
 573fa0,g_light_32,for each brightness its place in parts_32
-5743b0,g_parts_32,a part of a 32-bit pixel for -256..511: cut to 0..255
+5743b0,g_parts_32,a part of a 32-bit pixel for -256..511: limited to 0..255
 574fc0,g_blue_16_twice,like blue_16_table for two pixels. Nothing reads it
 575bd0,g_green_16_twice,like green_16_table for two pixels. Nothing reads it
 5767e0,g_red_16_twice,like red_16_table for two pixels. Nothing reads it
@@ -1458,14 +1448,7 @@ address,name,what it holds
 5777f0,g_gray_16_twice,the same for two pixels. Nothing reads it
 577bf0,g_gray_32,the 32-bit pixel for a brightness without color
 577ff0,g_place,where the converters read and write
-578018,g_u_blue,what U adds to blue
-578418,g_v_green,what V adds to green
-578818,g_u_green,what U adds to green
-578c18,g_v_red,what V adds to red
-579018,g_mmx_u_blue,the same with the number in both halves for MMX
-579418,g_mmx_v_green,the same with the number in both halves for MMX
-579818,g_mmx_u_green,the same with the number in both halves for MMX
-579c18,g_mmx_v_red,the same with the number in both halves for MMX
+578018,g_difference_tables,what U and V add to the parts of a pixel: eight tables; the last four with the number in both halves for MMX
 57a018,g_blue_place,where blue stands in a 16-bit pixel: the shift in bits
 57a020,g_green_place,where green stands
 57a028,g_red_place,where red stands
@@ -1475,7 +1458,7 @@ address,name,what it holds
 57a048,g_has_time_stamp,the processor has a time stamp counter: 1 = yes; 0 = not tested; -1 = no
 57a04c,g_red_blue_swapped,the tables of color differences have red and blue exchanged
 57a050,g_table_surface,the 16-bit format that the tables are filled for; -1 = none yet
-57a054,g_tables_32_filled,the tables for 32 bits are filled
+57a054,g_tables_32_filled,1 = the tables for 32 bits are filled; -1 = not yet
 57a058,g_row_buffer_size,bytes of the row buffer
 57a05c,g_row_buffer,room for two converted rows
 57a060,g_row_buffer_2,its second row

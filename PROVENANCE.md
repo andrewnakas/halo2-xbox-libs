@@ -13,7 +13,7 @@ refers to.
 | Names such as `RtlAllocateHeap`, `XapiThreadStartup` or `?...@XHVNamespace@@...`: about 1,190 library functions | halo2-decompiled's table. That project derived them from the libraries' signatures, see its own provenance notes. Class and structure names inside such decorated names come with them |
 | Kernel imports | nxdk's public headers (CC0) |
 | zlib, the FFT of Bink | The public originals, in the `orig` folders |
-| All other names | Chosen from what the code does. `function_<address>`, `data_<address>` and `field_<offset>` stand where nobody has chosen yet |
+| All other names | Chosen from what the code does. `g_<address>` and `field_<offset>` stand where nobody has chosen yet |
 
 ## What may not come in
 
@@ -22,5 +22,5 @@ documents, or files of the Xbox development kit.
 
 ## If you see something
 
-A name or a passage that you recognise from such a source is a mistake, even if someone arrived at it by themselves. Please open an issue
+A name or a passage that you recognize from such a source is a mistake, even if someone arrived at it by themselves. Please open an issue
 with file and line; it will be renamed or rewritten.

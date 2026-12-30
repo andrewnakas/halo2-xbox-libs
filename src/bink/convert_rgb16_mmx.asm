@@ -8,7 +8,7 @@ BINK16	segment para public 'CODE'
 
 row_16	macro to, from, odd
 	local next
-	begin_row_16 to, from, 3
+	begin_row_16 to, from, 3, 0
 next:
 	load_4 odd
 	pack_16
@@ -30,7 +30,7 @@ rows_16	macro odd
 	leave_row
 	endm
 
-; With colors, 4 pixels at a time.
+; Converts two rows with colors, 4 pixels at a time.
 ; @retail 0x3f02e0
 	public _rgb16_mmx@4
 _rgb16_mmx@4 proc near
@@ -38,7 +38,7 @@ _rgb16_mmx@4 proc near
 _rgb16_mmx@4 endp
 
 	align 16
-; The same for rows that begin with an odd pixel.
+; Converts two rows with colors that begin with an odd column, 4 pixels at a time.
 ; @retail 0x3f0530
 	public _rgb16_odd_mmx@4
 _rgb16_odd_mmx@4 proc near
