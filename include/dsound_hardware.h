@@ -266,7 +266,7 @@ struct s_pages                    // a range of entries in the page table of the
 	word first;                   // 0x8
 	word count;                   // 0xa
 	dword references;             // 0xc: 0 = free
-	dword base;                   // 0x10: the memory that they show
+	byte *base;                   // 0x10: the memory that they show
 };
 CHECK_SIZE(s_pages, 0x14);
 
@@ -286,8 +286,8 @@ CHECK_SIZE(s_piece, 0x8);
 #define k_voice_page_count 0x7ff                // entries that the pool gives away
 #define k_returns_page k_voice_page_count         // the one after them shows what the effects return
 
-void __stdcall pages_show(dword first, dword base, dword count);
-void __stdcall pages_unlock(dword base, dword count);
+void __stdcall pages_show(dword first, byte *base, dword count);
+void __stdcall pages_unlock(byte *base, dword count);
 
 // The processor's voices read their samples through a page table. The pool knows which entries are free and what the others show.
 // @symbol ??_7c_page_pool@@6B@ 0x417240
@@ -308,7 +308,7 @@ public:
 	OBJECT_MEMORY
 	s_pages *add_range(s_pages *range, word first, word count, s_list *list);
 	HRESULT open(word count);
-	s_pages *take_range(dword base, word count);
+	s_pages *take_range(byte *base, word count);
 	s_pages *join(s_pages *range, s_pages *next);
 	s_pages *map(void *data, dword size);
 	void free_range(s_pages *range);
@@ -486,7 +486,7 @@ struct s_effect_entry             // 0x20 bytes
 {
 	dword code;                   // 0x0: in the processor's own program memory
 	dword code_size;              // 0x4: bytes
-	dword *state;                 // 0x8: in the first of its own data memories; the parameters are in it
+	SHORT_POINTER(dword) state;   // 0x8: in the first of its own data memories; the parameters are in it
 	dword state_size;             // 0xc: bytes
 	dword data_2;                 // 0x10: in the second of the processor's own data memories
 	dword data_2_size;            // 0x14: bytes
@@ -601,8 +601,12 @@ struct s_reverb_program           // 0x220 bytes
 			dword late_tap;  // 0x160, of line 12
 
 			// factors
-			long mix_factors[k_reverb_mix_lines][2];   // 0x164: how much of one line goes into others,
-			dword straight_factor;          // 0x184: and how much stays
+			union
+			{
+				long mix_factors[k_reverb_mix_lines][2];   // 0x164: how much of one line goes into others
+				long all_mix_factors[k_reverb_mix_factors];   // the same in one row
+			};
+			dword straight_factor;          // 0x184: how much of a line stays in it
 			dword mixed_factor;             // 0x188
 			dword reflections_volumes[k_reverb_reflection_lines];   // 0x18c
 			dword reverb_volume;            // 0x19c

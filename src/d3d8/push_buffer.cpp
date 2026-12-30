@@ -17,7 +17,7 @@ extern struct s_stopped_channel { dword put, get; } g_stopped_channel;
 
 // Makes the word that a fence leaves in `mark`: the place in the push buffer in bits 7 to 31, five bits of the number in bits 2 to 6, two bits
 // of the round.
-#define FENCE_MARK(push, time, wraps) (((dword)(push) << 3 | (time) & 0x1f) << 2 | (wraps) & 3)
+#define FENCE_MARK(push, time, wraps) ((SHORT_ADDRESS(push) << 3 | (time) & 0x1f) << 2 | (wraps) & 3)
 #define k_mark_time 0x7c
 #define k_mark_wraps 3
 #define MARK_PLACE(mark) ((mark) >> 5 & 0x7fffffc)      // the way back: the place, without the highest bits of its address
@@ -129,8 +129,8 @@ dword __stdcall d3d_set_fence(dword flags)
 __forceinline dword unwrap(s_device *device, push_dword *push)
 {
 	if (push <= device->put)
-		push = (push_dword *)((dword)push + device->wrap_size);
-	return (dword)push;
+		push = (push_dword *)((byte *)push + device->wrap_size);
+	return LOWER_HALF(push);
 }
 
 // Returns how many bytes were written from one place in the push buffer to another; negative if `to` is the older one.
@@ -212,7 +212,7 @@ s_fence *__stdcall d3d_find_fence(dword time)
 // @retail 0x3fa880
 push_dword *__stdcall d3d_read_position(s_device *device)
 {
-	push_dword *get = (push_dword *)(device->channel->get | k_cached_address);
+	push_dword *get = FROM_SHORT_ADDRESS(push_dword, device->channel->get | k_cached_address);
 	if (get >= device->push_start && get < device->push_end)
 	{
 		device->cached_wraps = device->wraps - (device->put < get);
@@ -222,7 +222,7 @@ push_dword *__stdcall d3d_read_position(s_device *device)
 	dword mark = device->registers->mark;
 	dword behind = (device->wraps - mark) & k_mark_wraps;      // rounds
 	dword cached = device->wraps - device->cached_wraps;
-	get = (dword *)(MARK_PLACE(mark) | k_cached_address);
+	get = FROM_SHORT_ADDRESS(dword, MARK_PLACE(mark) | k_cached_address);
 	if (cached < behind || cached == behind && device->cached_get > get)
 		return device->cached_get;
 	device->cached_get = get;
@@ -249,7 +249,7 @@ push_dword *__stdcall d3d_read_position_for_wait(s_device *device, dword wait)
 		while (((current << 2 ^ mark) & k_mark_time) != 0);
 	}
 	dword read = device->channel->get;
-	push_dword *get = (push_dword *)(read | k_cached_address);
+	push_dword *get = FROM_SHORT_ADDRESS(push_dword, read | k_cached_address);
 	if (!(get >= device->push_start && get < device->push_end))
 	{
 		dword time = *device->gpu_time + 2;
@@ -343,8 +343,8 @@ push_dword *__stdcall d3d_make_space(dword wanted, dword size)
 	if (device->flags & k_device_recording)
 	{
 		// the recording is longer than its memory: begin again. `recorded` counts on, so that the title can see how much it needs
-		device->recorded += (dword)device->put - device->recording->data;
-		device->put = (dword *)device->recording->data;
+		device->recorded += SHORT_ADDRESS(device->put) - device->recording->data;
+		device->put = FROM_SHORT_ADDRESS(dword, device->recording->data);
 		return device->put;
 	}
 	push_dword *put = device->put;
@@ -356,8 +356,8 @@ push_dword *__stdcall d3d_make_space(dword wanted, dword size)
 		if ((dword *)((byte *)put + wanted) > device->push_end)
 		{
 			device->wraps++;
-			device->wrap_size = (dword)device->put - (dword)device->push_start;
-			*device->put = JUMP(device->push_start);
+			device->wrap_size = (byte *)device->put - (byte *)device->push_start;
+			*device->put = JUMP(SHORT_ADDRESS(device->push_start));
 			if (get > device->put)
 				get = device->push_start + 1;
 			put = device->push_start;
@@ -401,7 +401,7 @@ push_dword *__stdcall d3d_make_space(dword wanted, dword size)
 // Returns how far the push buffer is written. While commands are recorded, that is the place at which it was left for the recording.
 __forceinline dword written_end(s_device *device)
 {
-	return (dword)(device->flags & k_device_recording ? device->outside_put : device->put);
+	return SHORT_ADDRESS(device->flags & k_device_recording ? device->outside_put : device->put);
 }
 
 // Lets the chip read as far as `put`.
@@ -429,7 +429,7 @@ void __stdcall d3d_kick(s_device *device)
 	}
 	else
 	{
-		put = (dword)device->put & k_physical_bits;
+		put = SHORT_ADDRESS(device->put) & k_physical_bits;
 		device->channel = CONTAINING_RECORD(&g_stopped_channel.put, s_channel, put);      // only `put` and `get` have memory
 		device->channel->put = put;
 		device->channel->get = put;
@@ -656,7 +656,7 @@ void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word
 	push_dword *start = reserve_push(2 + 7 + k_largest_command);      // the beginning, the small command, a large one
 	push_1(start, METHOD(1, NV097_SET_BEGIN_END), type);
 	push_dword *push = start + 2;
-	dword unaligned = (dword)-(int)push >> 2 & 7;      // dwords up to a multiple of 32 bytes
+	dword unaligned = (32 - ADDRESS_BITS(push, 31)) / 4 & 7;      // dwords up to the next multiple of 32 bytes, 0 if it is at one
 	if (count >= unaligned * 2 + k_fewest_for_blocks)
 	{
 		// the small command
@@ -753,7 +753,7 @@ void __stdcall d3d_destroy_resource(s_resource *resource)
 		goto header;
 	block = resource->data | k_cached_address;
 release:
-	free_memory((void *)block, _memory_texture);      // whatever it is: only headers are given back in another way
+	free_memory(FROM_SHORT_ADDRESS(void, block), _memory_texture);      // whatever it is: only headers are given back in another way
 header:
 	XMemFree(resource, k_header_memory_freed);
 }

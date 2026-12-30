@@ -72,7 +72,7 @@ __forceinline void *c_new_pages::new_area(long alignment_mask, long size, bool f
 	void *result = source->new_area(alignment_mask, size, for_page);
 	if (result != 0)
 	{
-		if (((long)result & alignment_mask) == 0)
+		if (ADDRESS_BITS(result, alignment_mask) == 0)
 			return result;
 		source->delete_area(result, size, for_page);
 		report_failure("Alignment of allocation in VerifyNewArea", true);

@@ -119,7 +119,7 @@ extern "C" int __cdecl _alloc_osfhnd()
 // Connects a file handle with one of the system. Returns 0, or -1 if there is no file handle of this number or if it has one of the
 // system already (errno EBADF).
 // @retail 0x326528
-extern "C" int __cdecl _set_osfhnd(int file, long os_handle)
+extern "C" int __cdecl _set_osfhnd(int file, intptr_t os_handle)
 {
 	if ((unsigned int)file < g_file_handle_count && FILE_HANDLE(file)->os_handle == -1)
 	{

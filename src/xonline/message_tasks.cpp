@@ -79,8 +79,7 @@ s_request_info *c_client::message_task_get_info(s_message_task *task)
 	return (s_request_info *)task->post.data;
 }
 
-// Returns the place of the user who has begun a task. It is also called with a message to send, and gives the flags of that: s_draft.flags
-// is at the same place, and the linker has joined the two functions, which had the same code.
+// Returns the place of the user who has begun a task.
 // @retail 0x3a9208
 long c_client::message_task_get_user(s_message_task *task)
 {

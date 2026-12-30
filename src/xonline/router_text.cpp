@@ -544,8 +544,8 @@ void c_client::router_write_request(s_router_task *task, word port)
 		"    </u:AddPortMapping>\r\n"
 		"  </s:Body>\r\n"
 		"</s:Envelope>\r\n\r\n",
-		service, port, port, status.address[0], status.address[1], status.address[2], status.address[3],
-		status.address[0], status.address[1], status.address[2], status.address[3], port, port);
+		service, port, port, status.address_bytes[0], status.address_bytes[1], status.address_bytes[2], status.address_bytes[3],
+		status.address_bytes[0], status.address_bytes[1], status.address_bytes[2], status.address_bytes[3], port, port);
 }
 
 // Stops the timer and closes the socket and the web request (cleanup function of the task). The memory belongs to the logon.
@@ -736,7 +736,7 @@ void c_client::router_choose_port(s_router_task *task)
 	dword hash[5];
 	XNetGetTitleXnAddr(&address);
 	XcSHAInit_2d6f90(&sha);
-	XcSHAUpdate_2d6f8a(&sha, address.mac, sizeof(address.mac));
+	XcSHAUpdate_2d6f8a(&sha, address.mac.bytes, sizeof(address.mac.bytes));
 	XcSHAFinal_2d6f84(&sha, hash);
 	dword port = k_port_online;
 	dword step = (hash[0] & 0x7fff) + 1;      // so consoles behind one router ask for different ports

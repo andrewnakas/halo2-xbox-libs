@@ -8,11 +8,11 @@
 extern "C"
 {
 	void *__cdecl memmove(void *, const void *, unsigned int);
-	unsigned int __cdecl wcslen(const WCHAR *);
+	size_t __cdecl wcslen(const WCHAR *);
 	WCHAR *__cdecl wcscpy(WCHAR *, const WCHAR *);
-	int __cdecl wcsncmp(const WCHAR *, const WCHAR *, unsigned int);
+	int __cdecl wcsncmp(const WCHAR *, const WCHAR *, size_t);
 	int __cdecl _wcsicmp(const WCHAR *, const WCHAR *);
-	int __cdecl _wcsnicmp(const WCHAR *, const WCHAR *, unsigned int);
+	int __cdecl _wcsnicmp(const WCHAR *, const WCHAR *, size_t);
 
 	extern const char g_found_content_metadata_name[];        // "\\ContentMeta.xbx" once more, for the search
 	extern const char g_find_content_pattern[];               // "$C\\*"

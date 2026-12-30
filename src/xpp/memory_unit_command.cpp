@@ -212,7 +212,7 @@ void __fastcall memory_unit_transfer_next_piece(s_request *request, s_unit *unit
 		else if (unit->bytes_started < unit->transfer.buffer_to)
 			buffer = unit->transfer.buffer - unit->transfer.buffer_from + unit->bytes_started;
 		else
-			buffer = g_unit_globals.block + (unit->transfer.buffer_from - unit->transfer.buffer_to) + unit->bytes_started;
+			buffer = g_unit_globals.block - (unit->transfer.buffer_to - unit->transfer.buffer_from) + unit->bytes_started;
 	}
 	else
 		buffer = unit->transfer.buffer + unit->bytes_started;
@@ -260,7 +260,7 @@ void __fastcall memory_unit_send_command(s_unit *unit)
 {
 	s_command *command = &unit->transfer.command;
 	command->signature = k_command_signature;
-	command->tag = (dword)unit->irp;
+	command->tag = SHORT_ADDRESS(unit->irp);
 	command->length = unit->transfer.length;
 	command->flags = unit->transfer.direction << 7;       // bit 0, the data goes to the console, becomes bit 7
 	command->lun = 0;

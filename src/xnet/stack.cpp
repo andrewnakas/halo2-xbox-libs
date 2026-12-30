@@ -2,27 +2,14 @@
 // stack_base.cpp.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
-#include "layout_checks.h"
 
 // Allocates the memory of the stack, all zeros; so the constructor has nothing to set.
-__forceinline void *c_stack::operator new(unsigned int size)
+__forceinline void *c_stack::operator new(size_t size)
 {
 	return allocate_zero(size, k_stack_tag);
 }
 
 __forceinline c_stack::c_stack() {}
-
-struct s_version                  // 0x190 bytes: what WSAStartup tells about the library (WSADATA)
-{
-	word version;
-	word highest_version;
-	char description[257];        // 0x4
-	char status[129];             // 0x105
-	word max_sockets;             // 0x186
-	word max_datagram;            // 0x188
-	char *vendor;                 // 0x18c
-};
-CHECK_SIZE(s_version, 0x190);
 
 // Waits until no other thread is starting or stopping the stack.
 __forceinline void lock_stack()

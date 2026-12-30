@@ -15,6 +15,7 @@ extern "C" void __stdcall memory_unit_timed_out(KDPC *, void *, void *, void *);
 #define k_memory_unit_device_type 0x3a    // the kernel's number for this kind of device object
 #define k_device_name "\\Device\\MU_"     // and one digit
 #define k_device_name_length 12
+char g_memory_unit_device_name[] = k_device_name "0";    // memory_unit_start writes the digit of each device object into it
 
 // Makes a device object, with an s_unit in it, for each memory unit that may be mounted at the same time, and reports what these need
 // of USB (driver start of the memory units). Their number is one more than the title wants, but at most k_memory_unit_socket_count;
@@ -33,7 +34,7 @@ void __stdcall memory_unit_start(c_needs *needs)
 	memset(g_unit_globals.sockets, 0, k_memory_unit_socket_count * sizeof(s_unit_socket));
 	if (needs->no_preallocation() || (count = needs->preallocated_count(&XDEVICE_TYPE_MEMORY_UNIT_TABLE) + 1) > k_memory_unit_socket_count)
 		count = k_memory_unit_socket_count;
-	RtlInitAnsiString(&name, k_device_name "0");
+	RtlInitAnsiString(&name, g_memory_unit_device_name);
 	for (dword i = 0; i < count; i++)
 	{
 		name.Buffer[k_device_name_length - 1] = (char)(i > 9 ? i + 'A' : i + '0');     // there are at most 8, so it is always a digit
@@ -70,7 +71,7 @@ s_unit *__stdcall memory_unit_take()
 	return unit;
 }
 
-#define k_unit_kept 0x10                  // the first bytes of an s_unit, which are not cleared: device object, index, `next` and flags
+#define k_unit_kept offsetof(s_unit, irp)    // the first bytes of an s_unit, which are not cleared: device object, index, `next` and flags
 
 // Clears an s_unit, except for its device object and its index, and puts it into the free list.
 // @retail 0x409c2d

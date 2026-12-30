@@ -20,7 +20,6 @@ extern "C"
 #define k_factory_serial_number          0x100       // XC_FACTORY_SERIAL_NUMBER
 
 #define k_sockets_version                0x200       // for WSAStartup
-#define k_sockets_description_size       0x190       // bytes of what it tells about the sockets, the WSADATA of Win32
 
 extern long g_online_client_lock;      // 0 = free
 // The names of the servers for tickets, by k_server_..; the domain of the console, if it has one, comes in with a point in front of it.
@@ -131,7 +130,7 @@ long c_client::client_flush_files()
 			}
 			if (content_task->has_record != 0)
 			{
-				task_close((void *)content_task->has_record);   // a truth value, see above
+				task_close((void *)(size_t)content_task->has_record);   // a truth value, see above
 				idle = 0;
 			}
 		}
@@ -197,12 +196,12 @@ void c_client::client_stop()
 // @retail 0x3a0c39
 extern "C" HRESULT __stdcall XOnlineStartup(dword *heap_size)
 {
-	byte description[k_sockets_description_size];      // nothing looks at it
+	s_version version;                                  // nothing looks at it
 
 	while (try_lock(&g_online_client_lock) != 0)
 		Sleep(0);
 	HRESULT result = 0;
-	if (WSAStartup(k_sockets_version, (s_version *)description) != 0)
+	if (WSAStartup(k_sockets_version, &version) != 0)
 	{
 		result = HRESULT_FROM_WIN32(GetLastError());
 		if (SUCCEEDED(result))

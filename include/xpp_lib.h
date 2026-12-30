@@ -39,6 +39,7 @@
 //   ohci_interrupt_dpc     (ohci_interrupt.cpp) finds the descriptors that are done, and usb_finish_request calls the driver's callback.
 // usb_enumeration.cpp shows how a new device gets its driver.
 #pragma once
+#include <stddef.h>
 #include <xboxkrnl/xboxkrnl.h>
 #include "win32_values.h"
 #include "win32_functions.h"
@@ -46,6 +47,7 @@
 #include "controller_ports.h"
 #include "device_types.h"
 #include "layout_checks.h"
+#include "short_addresses.h"
 
 extern "C"
 {
@@ -258,7 +260,6 @@ typedef void (__stdcall *buffer_callback)(void *result, void *context);     // t
 
 typedef void (__stdcall *request_callback)(s_request *request, void *context);
 
-#pragma pack(push, 1)
 struct s_setup                    // the 8 bytes that begin a control transfer (USB)
 {
 	byte type;
@@ -269,8 +270,10 @@ struct s_setup                    // the 8 bytes that begin a control transfer (
 };
 CHECK_SIZE(s_setup, 0x8);
 
-#define k_request_size_state       0x18    // s_request::size, how much of the record is used, for a request about a state,
-#define k_request_size_open        0x20    // and for one that opens an endpoint. The others have records of their own, or use all of it
+// s_request::size, how much of the record is used, for a request about a state, and for one that opens an endpoint. The others have records of their own, or
+// use all of it
+#define k_request_size_state       (offsetof(s_request, state) + sizeof(dword))
+#define k_request_size_open        (offsetof(s_request, open) + sizeof(((s_request *)0)->open))
 
 // s_request::flags, of a transfer
 #define k_request_is_canceled      1
@@ -284,6 +287,7 @@ CHECK_SIZE(s_setup, 0x8);
 #define k_endpoint_state_data0     4       // go on with a DATA0
 #define k_endpoint_state_data1     8       // go on with a DATA1
 
+// Each form of the union has its pointers in the same places: usb_close_enumeration_endpoint finds as close.toggle what the last transfer had as `buffer`.
 struct s_request
 {
 	byte size;                    // 0x0: bytes of the record that are used
@@ -382,7 +386,7 @@ struct s_transfer_request         // the first 0x28 bytes of a request, enough f
 	byte function;                // 0x1
 	word pad_02;
 	long status;                  // 0x4
-	byte body[0x20];              // 0x8: laid out as in s_request, up to `setup`
+	byte body[offsetof(s_request, setup) - 8];    // 0x8: laid out as in s_request, up to `setup`
 };
 CHECK_SIZE(s_transfer_request, 0x28);
 
@@ -429,7 +433,6 @@ struct s_need                     // what a driver needs for its devices
 	byte isochronous_descriptors; // in the ring of each isochronous endpoint
 };
 CHECK_SIZE(s_need, 0xa);
-#pragma pack(pop)
 
 struct s_pool_need                // what the host controller has to allocate for all drivers together
 {
@@ -638,8 +641,8 @@ CHECK_SIZE(c_nodes, 0xe8);
 // The controller uses physical addresses. The s_shared, the endpoints and the descriptors lie in one block of memory,
 // g_host_memory.areas[0], in which the physical and the virtual address differ by a constant. (For the buffers of the transfers the kernel
 // is asked, MmGetPhysicalAddress.) The low bits of a link are flags, k_link_flags.
-#define PHYSICAL(p) ((dword)(p) - g_host_memory.to_physical)
-#define VIRTUAL(type, address) ((type *)(g_host_memory.to_physical + (address)))
+#define PHYSICAL(p) (SHORT_ADDRESS(p) - g_host_memory.to_physical)
+#define VIRTUAL(type, address) FROM_SHORT_ADDRESS(type, g_host_memory.to_physical + (address))
 #define LINK_ADDRESS(x) ((x) & ~k_link_flags)
 
 // bits of the registers (OHCI)
@@ -846,7 +849,8 @@ struct s_isochronous_buffer       // what the caller hands over: data for some f
 };
 CHECK_SIZE(s_isochronous_buffer, 0x20);
 
-struct s_isochronous_descriptor   // up to eight packets. The first 32 bytes are for the controller (OHCI), the others are our own
+// up to eight packets. The first 32 bytes are for the controller (OHCI), which finds such a record only at a multiple of 32; the others are our own
+struct __declspec(align(32)) s_isochronous_descriptor
 {
 	union
 	{
@@ -973,7 +977,7 @@ CHECK_SIZE(s_host, 0x4e0);
 
 struct s_host_globals             // the memory shared with the controller, and what is free of it
 {
-	dword to_physical;            // 0x0: address of that memory minus its physical address
+	dword to_physical;            // 0x0: the SHORT_ADDRESS of that memory minus its physical address
 	byte *areas[1];               // 0x4: where it begins: with the s_shared of the controller
 	s_endpoint *endpoints;        // 0x8: free ones
 	s_transfer_descriptor *descriptors;       // 0xc: free ones

@@ -123,7 +123,7 @@ void __stdcall lzx_translate_calls(s_unpacker *unpacker, byte *data, long size)
 		unpacker->translated_position += 5;
 	}
 	unpacker->translated_position = stop + k_call_tail;
-	memcpy((byte *)((dword)end - k_call_tail), saved, k_call_tail);
+	memcpy((byte *)((size_t)end - k_call_tail), saved, k_call_tail);      // the casts are only for the compiler: docs/STEERED.md
 }
 
 // Unpacks the next `size` bytes of the output, with the heads of the LZX blocks that begin there, and hands them out; it goes on in the middle

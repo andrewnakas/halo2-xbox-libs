@@ -81,6 +81,7 @@ from the sources as they are: [NATIVE.md](NATIVE.md).
 | `signatures.h` | the kinds of signature, and the functions that write signature files |
 | `network_values.h` | numbers with which the network and the online library talk to each other, among them the services of the online service |
 | `network_functions.h` | the public functions of the network library, for the title and the online library: the sockets, addresses, probes, settings on the disk |
+| `network_records.h` | the records that the network library shares with a program and with the online library |
 | `console_records.h` | the header of the running program, and the kernel's record of the processor |
 | `title_memory.h` | the functions of the game from which the libraries take their memory |
 | `device_types.h` | the kinds of USB devices, as a title names them |
@@ -89,6 +90,7 @@ from the sources as they are: [NATIVE.md](NATIVE.md).
 | `speech_codec_values.h` | what the speech codec says to the voice engine, which keeps voice mails with it |
 | `controller_ports.h` | the ports for controllers, and the sockets of a gamepad, by number |
 | `media_objects.h` | what sound streams, headsets and the audio decoder have in common, and what the voice library needs of the sound library |
+| `short_addresses.h` | words for the places where an address has to fit into 32 bits, because a chip or a file has it, or a program as a handle: for the network, the online, the sound, the graphics and the USB library, and the voice engine |
 | `atomic_numbers.h` | counting in one instruction, for numbers that a thread and an interrupt change |
 | `xl.h`, `layout_checks.h`, `placement_new.h` | short names of types, `MIN` and `MAX`; the check of record sizes; `new` in memory that is there already |
 | `xboxkrnl/` | the public header of the kernel, from nxdk |
@@ -131,7 +133,7 @@ The forms are those of [halo2-decompiled](https://github.com/kirklandsig/halo2-d
 | `// @asm 0x342966` | this function was hand-written assembly in retail too (with `intel` after the address: made by another compiler) |
 | `// @flags /O1 /Oi` | compiler options of this file |
 | `// @ltcg`, `// @with FILE`, `// @nopin` | this file is linked with those files, and the linker makes the machine code of all of them at once (`tools/ltcg.py`) |
-| `// 0x14` after a member | its byte offset; `tools/layout.py check` compares it with the compiler's |
+| `// 0x14` after a member | its byte offset, with addresses of 32 bits; `tools/layout.py check` compares it with the compiler's |
 
 `CHECK_SIZE(s_name, 0x1c);` stops compilation if the record has another size.
 

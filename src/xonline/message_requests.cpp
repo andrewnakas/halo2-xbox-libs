@@ -267,9 +267,6 @@ HRESULT c_client::message_request_new(long server, dword request, dword size, dw
 	return result;
 }
 
-// Gives the flags of a message to send: the function reads draft->flags, see there.
-#define DRAFT_FLAGS(draft) message_task_get_user((s_message_task *)(draft))
-
 // The request has started: if the message is one that the library has made (`own_draft` is not 0), the task frees it from now on.
 __forceinline void hand_over(c_client *client, s_message_task *task, s_draft *&own_draft)
 {
@@ -358,7 +355,7 @@ check:
 		body->user_id = online_users[user].id;
 		body->context = messages_draft_get_context(draft);
 		body->title_id = title_id;
-		body->flags = DRAFT_FLAGS(draft);
+		body->flags = messages_draft_get_flags(draft);
 		body->count = (word)count;
 		body->draft_size = length;
 		qword *ids = body->targets;
@@ -513,7 +510,7 @@ HRESULT c_client::friends_request(long user, s_user_id target, s_draft *draft, v
 		goto done;
 	body->user_id = online_users[user].id;
 	body->target = target.id;
-	body->flags = DRAFT_FLAGS(draft);
+	body->flags = messages_draft_get_flags(draft);
 	body->draft_size = length;
 	memset(body->name, 0, sizeof(body->name));
 	messages_draft_write(task, length, body->data);
@@ -588,7 +585,7 @@ HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *
 				goto done;
 			body->user_id = online_users[user].id;
 			body->target = 0;
-			body->flags = DRAFT_FLAGS(draft);
+			body->flags = messages_draft_get_flags(draft);
 			body->draft_size = length;
 			memcpy(body->name, name, name_length);
 			memset(body->name + name_length, 0, k_name_size - name_length);
@@ -659,7 +656,7 @@ __forceinline HRESULT c_client::teams_recruit_start(const char *function, long u
 		strncpy(body->name, name, sizeof(body->name));
 	}
 	body->privileges = properties->privileges;
-	body->flags = DRAFT_FLAGS(draft);
+	body->flags = messages_draft_get_flags(draft);
 	body->properties_size = properties->length;
 	body->draft_size = length;
 	{

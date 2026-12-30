@@ -750,7 +750,7 @@ long c_stack::get_state(s_network_state *state)
 	s_irql irql;
 	irql.raise();
 	state->link_state = link_state;
-	state->address = address;
+	state->address = address.value;
 	state->mask = mask;
 	memcpy(state->routers, routers, sizeof(state->routers));
 	memcpy(state->name_servers, name_servers, sizeof(state->name_servers));

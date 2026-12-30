@@ -92,7 +92,7 @@ HRESULT c_effects::start_image(byte *)
 		layout->entries[i].code += image->size + (k_effect_code_address - k_effect_code_offset);
 		layout->entries[i].data_2 += k_effect_data_2_address;
 		layout->entries[i].state += (long)(k_effect_data_address - k_effect_code_offset) / 4 - memory->program.code_count;
-		layout->entries[i].scratch += (dword)processor->scratch.address - k_effects_memory_size;
+		layout->entries[i].scratch += SHORT_ADDRESS(processor->scratch.address) - k_effects_memory_size;
 	}
 	memcpy(description, layout, size);
 	memory->program.command = k_effect_command_start;
@@ -202,7 +202,7 @@ HRESULT c_effects::set_data(dword effect, dword offset, const void *data, dword 
 	if (SUCCEEDED(result))
 	{
 		s_effect_memory *memory = (s_effect_memory *)processor->memory->address;
-		dword start = (dword)entry->state + memory->program.code_count * 4 - (k_effect_data_address - k_effect_code_offset) + offset;   // in the shared memory
+		dword start = SHORT_ADDRESS(entry->state) + memory->program.code_count * 4 - (k_effect_data_address - k_effect_code_offset) + offset;   // in the shared memory
 		processor->write(start, data, size);
 		if (flags & k_effect_deferred)
 		{

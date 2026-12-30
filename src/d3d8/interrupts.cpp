@@ -426,7 +426,7 @@ void s_miniport::run_command(dword data)
 	case k_command_patch_counted:
 		g_device.patches_waiting--;      // falls through to the next case
 	case k_command_patch:
-		d3d_run_patches((s_patch *)(argument | k_cached_address));
+		d3d_run_patches(FROM_SHORT_ADDRESS(s_patch, argument | k_cached_address));
 		d3d_flush_write_buffer();
 		break;
 	case k_command_signal_fence:
@@ -435,7 +435,7 @@ void s_miniport::run_command(dword data)
 	case k_command_callback:
 	case k_command_callback_idle:
 	{
-		void (__cdecl *callback)(dword) = (void (__cdecl *)(dword))REGISTER(registers, NV_PGRAPH_ZSTENCILCLEARVALUE);
+		title_callback callback = (title_callback)FROM_SHORT_ADDRESS(void, REGISTER(registers, NV_PGRAPH_ZSTENCILCLEARVALUE));
 		callback(REGISTER(registers, NV_PGRAPH_COLORCLEARVALUE));
 		break;
 	}

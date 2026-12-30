@@ -64,7 +64,7 @@ c_find::c_find(long hash_entries, long recent_entries, long threshold, bool all_
 // addresses is not in use, this only counts the calls.
 __forceinline bool c_find::find_recent(void *address, c_page **page)
 {
-	dword start = smallest_page_of(address);
+	size_t start = smallest_page_of(address);
 	if (recent_calls >= recent_threshold)
 	{
 		s_recent_page *entry = get_recent(start);
@@ -99,7 +99,7 @@ void c_find::delete_page(c_page *page)
 		long step = recent_step(cache);
 		for (long offset = 0; offset < cache->page_size; offset += step)
 		{
-			dword start = smallest_page_of(address + offset);
+			size_t start = smallest_page_of(address + offset);
 			s_recent_page *entry = get_recent(start);
 			if (start == entry->address)
 				entry->clear();
@@ -132,7 +132,7 @@ void c_find::remember_page(void *address, c_page *page, long version)
 		upgrade();
 		if (version == page->version)
 		{
-			dword start = smallest_page_of(address);
+			size_t start = smallest_page_of(address);
 			s_recent_page *entry = get_recent(start);
 			entry->address = start;
 			entry->page = page;
@@ -422,7 +422,7 @@ void c_find::insert_page(c_page *page)
 		long step = recent_step(cache);
 		for (long offset = 0; offset < cache->page_size; offset += step)
 		{
-			dword start = smallest_page_of(address + offset);
+			size_t start = smallest_page_of(address + offset);
 			s_recent_page *entry = get_recent(start);
 			entry->address = start;
 			entry->page = page;

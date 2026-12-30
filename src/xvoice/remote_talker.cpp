@@ -90,7 +90,7 @@ void c_remote_talker::get_stream_packet(s_media_packet *out, DWORD number)
 	memset(out, 0, sizeof(*out));
 	out->data = stream_buffer + number * k_stream_packet_size;
 	out->size = k_stream_packet_size;
-	out->context = (void *)number;
+	out->context = (void *)(size_t)number;
 	memset(out->data, 0, k_stream_packet_size);
 }
 
@@ -123,7 +123,7 @@ void c_remote_talker::mail_packet_done(void *context)
 	if (state == _mail_playing)
 	{
 		s_media_packet out;
-		get_stream_packet(&out, (DWORD)context);
+		get_stream_packet(&out, (DWORD)(size_t)context);
 		memcpy(out.data, samples + mail_part * k_stream_packet_size, out.size);
 		mail_part = (mail_part + 1) % k_mail_frames;
 		stream->add_packet(&out, 0);
@@ -382,7 +382,7 @@ void c_remote_talker::finish_mail()
 void c_remote_talker::chat_packet_done(void *context)
 {
 	s_media_packet out;
-	get_stream_packet(&out, (DWORD)context);
+	get_stream_packet(&out, (DWORD)(size_t)context);
 	memcpy(out.data, samples + k_stream_packet_size, out.size);
 	stream->add_packet(&out, 0);
 }

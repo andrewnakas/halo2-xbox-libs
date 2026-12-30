@@ -14,10 +14,9 @@ enum
 {
 	k_longest_ip_header = 0x3c,
 	k_piece_unit = 8,             // bytes: each piece but the last one is a multiple of this
-	k_reassembly_header_size = 0x44,
 };
 
-struct s_reassembly               // a packet that is put together: 0x44 bytes and the bits, in front of the packet's data
+struct s_reassembly               // a packet that is put together: these fields and the bits, in front of the packet's data
 {
 	byte packet[k_packet_header_size];    // the start of s_packet
 	s_timer timer;                // 0x14
@@ -32,6 +31,7 @@ struct s_reassembly               // a packet that is put together: 0x44 bytes a
 	byte bits[1];                 // 0x44: one for each unit that has come
 };
 CHECK_SIZE(s_reassembly, 0x48);
+#define k_reassembly_header_size OFFSET_OF(s_reassembly, bits)
 
 // Checks a packet's IP header and hands the packet to its protocol: UDP, TCP or ICMP. Pieces are put together first. What is
 // damaged or not for us is dropped.

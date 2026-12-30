@@ -5,7 +5,7 @@
 
 extern "C"
 {
-	unsigned int __cdecl wcslen(const WCHAR *);
+	size_t __cdecl wcslen(const WCHAR *);
 
 	// how many bytes follow the first byte of a UTF-8 character, in the old forms of five and six bytes, too
 	extern const signed char g_utf8_following_bytes[256];

@@ -166,7 +166,7 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 	record->Result.Format = _FpFormatFp64;
 	record->Result.Value.Fp64Value = *result;
 	_clrfp();
-	RaiseException(code, 0, 1, (const unsigned long *)&record);
+	RaiseException(code, 0, 1, &record);
 	take_changes(record, control);
 	*result = record->Result.Value.Fp64Value;
 }

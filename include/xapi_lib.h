@@ -27,6 +27,7 @@
 #include "kernel_functions.h"
 #include "title_memory.h"
 #include "layout_checks.h"
+#include "short_addresses.h"
 #pragma warning(disable: 4035)   // inline functions that leave their result in eax
 #include "console_records.h"
 #include "signatures.h"
@@ -38,11 +39,11 @@ extern "C"
 	int __cdecl memcmp(const void *, const void *, unsigned int);
 	unsigned int __cdecl strlen(const char *);
 	char *__cdecl strcpy(char *, const char *);
-	char *__cdecl strncpy(char *, const char *, unsigned int);
-	int __cdecl _strnicmp(const char *, const char *, unsigned int);
+	char *__cdecl strncpy(char *, const char *, size_t);
+	int __cdecl _strnicmp(const char *, const char *, size_t);
 	int __cdecl sprintf(char *, const char *, ...);
-	int __cdecl _snprintf(char *, unsigned int, const char *, ...);
-	int __cdecl _snwprintf(WCHAR *, unsigned int, const WCHAR *, ...);
+	int __cdecl _snprintf(char *, size_t, const char *, ...);
+	int __cdecl _snwprintf(WCHAR *, size_t, const WCHAR *, ...);
 }
 
 // @symbol __tls_array 0x4
@@ -467,7 +468,7 @@ extern "C"
 	DWORD WINAPI video_cable_kind(void);     // src/dsound/video_cable.cpp
 
 	extern HANDLE g_process_heap;                             // the heap that LocalAlloc uses; start-up makes it
-	extern DWORD g_thread_storage_size;                       // bytes for the variables of a thread, with 4 for the pointer in front
+	extern DWORD g_thread_storage_size;                       // bytes for the variables of a thread, and for the pointer in front
 	extern qword g_original_code_descriptor;                  // that of the kernel's code segment before its limit was lowered; 0 if it was not
 	extern const s_tls_directory g_tls_directory;             // the variables that each thread has for itself
 	extern char g_dashboard_partition[];                      // "\\Device\\Harddisk0\\Partition2\\": the partition of the dashboard

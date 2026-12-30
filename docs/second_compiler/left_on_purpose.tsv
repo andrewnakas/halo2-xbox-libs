@@ -16,7 +16,7 @@ tautological-constant-out-of-range-compare	src/xvoice/speech_modes.c	*	1	the ori
 pointer-bool-conversion	src/xvoice/voice_engine.cpp	talkers	3	the original tests the address of an array; a comment says so
 absolute-value	src/xvoice/speech_noise_code.c	*	1	the original takes the absolute value of a number that is never below 0 here
 cast-function-type-strict	*	*	27	tables and records of functions for several kinds of records, and start-up functions; each function takes as many bytes of arguments as it gets, or its caller takes them off the stack
-cast-qual	*	volatile qualifier	103	mostly the push buffer: it is volatile, but floats go into it by plain stores, as the order in the original needs it
+cast-qual	*	volatile qualifier	105	mostly the push buffer: it is volatile, but floats go into it by plain stores, as the order in the original needs it
 cast-qual	*	*	106	mostly functions and records of the system that only read, but are declared without `const`
 implicit-int-conversion	*	*	79	C has one rule for them, and the bytes show that the original cuts off the same bits; where a size may be too large the function says so
 sign-compare	*	*	143	C has one rule for them, and the bytes show that the original does the same. Mostly codes of errors, which are written as unsigned numbers
@@ -28,9 +28,9 @@ shadow	*	a local variable	16	a macro or an inner block with variables of its own
 implicit-fallthrough	*	*	93	a comment at the place or above the `switch` says so
 bitwise-op-parentheses	*	*	55	flags are written `x & ~old | new` everywhere here
 logical-op-parentheses	*	*	9	`a && b || c && d`, one case on each side
-shift-op-parentheses	*	*	4	the sum is meant to come first
+shift-op-parentheses	*	*	3	the sum is meant to come first
 comma	*	*	4	two steps of a loop in one line; in tcp_data.cpp the wording gives the bytes (docs/IDIOMS.md)
-invalid-offsetof	*	*	2	a class with a base; the old compiler puts its members where the comments say
+invalid-offsetof	*	*	10	a class with a base; the old compiler puts its members where the comments say
 overloaded-virtual	include/dsound_hardware.h	::open	2	a buffer and a stream open themselves, and call the function of the voice by its full name
 delete-non-abstract-non-virtual-dtor	src/wmadec/audio_file.cpp	delete this	1	nothing is derived from this class
 microsoft-enum-forward-reference	src/d3d8/inlined.cpp	*	1	a name that is only there because it is part of a function's name for the linker
@@ -48,3 +48,5 @@ between	*	says void (); 	5	float_control.cpp only puts their addresses into a ta
 between	*	_sopen	1	the public declaration ends in `...`; the one call has all four arguments
 between	*	LARGE_INTEGER	2	a record of 8 bytes here, a number of 8 bytes or another record of 8 there
 between	*	XboxH	2	variables of the kernel with a record of the online library's own
+gnu-folding-constant	*	byte packet[k_packet_header_size];	2	the size is the place of a member, OFFSET_OF. The old compiler takes that for a constant, and clang does, too, and says so
+vla-cxx-extension	*	byte packet[k_packet_header_size];	2	the size is the place of a member, OFFSET_OF. The old compiler takes that for a constant, and clang does, too, and says so

@@ -61,13 +61,13 @@ void __cdecl mainCRTStartup(void)
 {
 	// the certificate must not claim more bytes than the headers still have after its beginning
 	s_executable *executable = EXECUTABLE;
-	DWORD size = executable->headers_size - (DWORD)executable->certificate + k_executable_base;
+	DWORD size = executable->headers_size - LOWER_HALF(executable->certificate) + LOWER_HALF(executable);
 	if (size < executable->certificate->size)
 		executable->certificate->size = size;
 	// Compiled code finds a thread's variables by a pointer, which it reads at the address in fs:[4] + index * 4. The thread's storage ends
-	// at the address in fs:[4] and begins with this pointer, so the index is negative. The 4 bytes more are for the pointer.
-	g_thread_storage_size = (g_tls_directory.data_end - g_tls_directory.data_start + g_tls_directory.zero_size + 15 & ~15) + 4;
-	*g_tls_directory.index = (int)g_thread_storage_size / -4;
+	// at the address in fs:[4] and begins with this pointer, so the index is negative.
+	g_thread_storage_size = (g_tls_directory.data_end - g_tls_directory.data_start + g_tls_directory.zero_size + 15 & ~15) + sizeof(void *);
+	*g_tls_directory.index = (int)g_thread_storage_size / -(int)sizeof(void *);
 	HANDLE thread = CreateThread(0, 0, mainXapiStartup, 0, 0, 0);
 	if (thread == 0)
 		XapiBootToDash(LDT_LAUNCH_DASHBOARD_REASON_ERROR, k_dashboard_error_general, 0);
@@ -239,7 +239,7 @@ __forceinline BOOL prepare_drives(DWORD *reason, DWORD *parameter_1, DWORD *para
 	// T: and U: are the title's own folders
 	if (!(EXECUTABLE->flags & (k_executable_no_disk | k_executable_no_title_drives)))
 	{
-		const WCHAR *title = EXECUTABLE->certificate->title_name;
+		const WCHAR *title = (const WCHAR *)EXECUTABLE->certificate->title_name;
 		status = XapiSetupPerTitleDriveLetters(EXECUTABLE->certificate->title_id, title);
 		if (!NT_SUCCESS(status))
 		{

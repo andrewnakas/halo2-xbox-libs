@@ -11,7 +11,7 @@ extern "C"
 
 #define k_port_logon            0xe904              // 1257 in network order: the own port of the requests
 #define k_cable_connected       1                   // bit of XNetGetEthernetLinkStatus
-#define k_router_task_block_size 0x38f8             // bytes; an s_router_task has 4 less
+#define k_router_task_block_size (sizeof(s_router_task) + 4)     // bytes; as in the original 4 more than the task has
 #define k_flags_of_guests       0x30000             // s_user.flags: no_teams, and bit 17, whose use is not visible here
 #define k_first_good_time       0x1c19a15f088ea60   // 10 January 2002: a clock that shows an earlier time was not set
 

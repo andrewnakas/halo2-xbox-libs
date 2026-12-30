@@ -16,9 +16,9 @@
 #include "xonline_asn1.h"
 #include "layout_checks.h"
 
-// Sizes in bytes
-#define k_arena_size 2000
-#define k_large_arena_size 3000
+// Sizes in bytes. Most of what an arena holds are addresses and numbers as long as one, so its size is counted in these
+#define k_arena_size (500 * sizeof(void *))
+#define k_large_arena_size (750 * sizeof(void *))
 #define k_versions_digest_size 0x14          // SHA-1 in front of the text with the versions
 #define k_versions_text_size 0x80
 #define k_size_account sizeof(s_machine_account)          // of what an answer brings, and encrypted
@@ -1000,7 +1000,7 @@ close:
 	byte *copy;
 	dword item_size;
 	{
-		dword block = arena.spare_size >= local.item.value.data.length ? 0 : (dword)_alloca(local.item.value.data.length);
+		size_t block = arena.spare_size >= local.item.value.data.length ? 0 : (size_t)_alloca(local.item.value.data.length);
 		copy = (byte *)block;
 	}
 	item_size = local.item.value.data.length;

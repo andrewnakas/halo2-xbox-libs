@@ -37,6 +37,7 @@
 #include "win32_values.h"
 #include "win32_functions.h"
 #include "placement_new.h"
+#include "short_addresses.h"
 #include "layout_checks.h"
 
 extern "C"
@@ -651,7 +652,7 @@ struct c_find : c_system_limits, c_sizes  // 0x7c bytes
 {
 	struct s_recent_page
 	{
-		dword address;          // a multiple of the smallest page size, or k_no_address
+		size_t address;         // a multiple of the smallest page size, or k_no_address
 		c_page *page;
 		void clear() { address = k_no_address; page = k_no_page; }
 	};
@@ -690,7 +691,7 @@ struct c_find : c_system_limits, c_sizes  // 0x7c bytes
 	void reset_recent() { recent_calls = 0; }
 
 	// Returns the beginning of the smallest page in which the address is: this is what the table of recent addresses looks for.
-	dword smallest_page_of(const void *address) { return (dword)address & ~smallest_page_mask; }
+	size_t smallest_page_of(const void *address) { return (size_t)address & ~(size_t)smallest_page_mask; }
 	// Returns how many bytes the addresses that a page has in that table are apart: there is one for each allocation, or, if these are
 	// shorter, one for each smallest page.
 	long recent_step(c_cache *cache)
@@ -701,8 +702,8 @@ struct c_find : c_system_limits, c_sizes  // 0x7c bytes
 		return step;
 	}
 	// Return the place of an address in the two tables, by the highest bits of a product that spreads the addresses.
-	c_list *get_list(void *address) { return &hash[((dword)address * k_hash_multiplier >> hash_shift) & hash_mask]; }
-	s_recent_page *get_recent(dword address) { return &recent[(address * k_hash_multiplier >> recent_shift) & recent_mask]; }
+	c_list *get_list(void *address) { return &hash[(LOWER_HALF(address) * k_hash_multiplier >> hash_shift) & hash_mask]; }
+	s_recent_page *get_recent(size_t address) { return &recent[(LOWER_HALF(address) * k_hash_multiplier >> recent_shift) & recent_mask]; }
 	// Returns whether it is time to grow: there are more than three quarters as many pages as lists.
 	__forceinline bool is_crowded() { return page_count + hash_size / 4 > hash_size; }
 	bool find_recent(void *address, c_page **page);

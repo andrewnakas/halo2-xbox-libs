@@ -140,7 +140,7 @@ void __stdcall D3DDevice_SetVertexShaderInputDirect(const s_shader::s_slot *slot
 	if (slots != 0)
 	{
 		memcpy(g_direct_shader.slots, slots, sizeof(g_direct_shader.slots));
-		d3d_set_direct_streams((dword)&g_direct_shader | 1, count, streams);      // the handle of a shader: its address + 1
+		d3d_set_direct_streams(SHORT_ADDRESS(&g_direct_shader) | 1, count, streams);      // the handle of a shader: its address + 1
 	}
 	else
 		d3d_set_direct_streams(0, count, streams);
@@ -164,11 +164,11 @@ void __stdcall D3DDevice_SetDepthClipPlanes(float near_z, float far_z, dword fla
 
 // Puts a function and a number for it into the push buffer. With k_callback_idle the chip then waits until it is idle and has the
 // function called; for another type only the two values are sent, and nothing here has it called.
-void __stdcall D3DDevice_InsertCallback(dword type, void (__cdecl *callback)(dword), dword context)
+void __stdcall D3DDevice_InsertCallback(dword type, title_callback callback, dword context)
 {
 	s_device *device = g_current_device;
 	push_dword *push = begin_push(device);
-	push_2(push, METHOD(2, NV097_SET_ZSTENCIL_CLEAR_VALUE), (dword)callback, context);
+	push_2(push, METHOD(2, NV097_SET_ZSTENCIL_CLEAR_VALUE), SHORT_ADDRESS((const void *)callback), context);
 	if (type == k_callback_idle)
 	{
 		push_1(push + 3, METHOD(1, NV097_WAIT_FOR_IDLE), 0);
@@ -260,7 +260,7 @@ s_resource *__stdcall D3DDevice_CreatePalette2(dword size)
 		return 0;
 	}
 	palette->common = size << k_palette_size_shift | k_resource_allocated | k_type_palette | 1;
-	palette->data = (dword)memory & k_physical_bits;
+	palette->data = SHORT_ADDRESS(memory) & k_physical_bits;
 	return palette;
 }
 
@@ -282,7 +282,7 @@ s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword d
 		return 0;
 	}
 	texture->common = k_resource_allocated | k_type_texture | 1;
-	texture->data = (dword)memory & k_physical_bits;
+	texture->data = SHORT_ADDRESS(memory) & k_physical_bits;
 	texture->format = format_bits;
 	texture->size = size;
 	texture->lock = 0;
@@ -293,7 +293,7 @@ s_surface *__stdcall D3DDevice_CreateTexture2(dword width, dword height, dword d
 // memory, as the chip wants it. Recorded commands keep the processor's address.
 void __stdcall D3DResource_Register(s_resource *resource, void *base)
 {
-	dword data = resource->data + (dword)base;
+	dword data = resource->data + SHORT_ADDRESS(base);
 	if ((resource->common & k_resource_type) != k_type_push_buffer)
 		data &= k_physical_bits;
 	resource->data = data;
@@ -322,7 +322,7 @@ __forceinline void *open_level(s_surface *surface, dword face, dword level, dwor
 	d3d_find_level(surface, face, level, &bits, pitch, bytes, &format, &size);
 	if (flags & k_lock_uncached)
 		bits |= k_uncached_address;
-	return (void *)bits;
+	return FROM_SHORT_ADDRESS(void, bits);
 }
 
 // Gives the title the address and the pitch of one level, see open_level. The callers do not look at their `rectangle`: the address is always that of

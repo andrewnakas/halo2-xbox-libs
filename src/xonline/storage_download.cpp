@@ -163,7 +163,7 @@ HRESULT c_client::storage_download(long facility, dword user, const wchar *name,
 		wait->run = &c_client::storage_limit_run;
 		wait->cleanup = 0;
 		wait->facility = facility;
-		result = package_init(task, 0, storage_title_id, 0, 0, k_place_given, k_package_plain, k_request_timeout, (dword)wait, 0, event);
+		result = package_init(task, 0, storage_title_id, 0, 0, k_place_given, k_package_plain, k_request_timeout, wait, 0, event);
 		if (FAILED(result))
 			goto failed;
 		task->download.close = (download_step)&c_client::storage_download_close;
@@ -178,7 +178,7 @@ HRESULT c_client::storage_download(long facility, dword user, const wchar *name,
 		length = WideCharToMultiByte(0, 0, name, wcslen(name) + 1, names->name, sizeof(names->name), 0, 0);
 		if (length == 0)
 			goto bad_name;
-		task->package.id = (long)names->name;
+		task->package.id = (long)LOWER_HALF(names->name);    // as in the original, though nothing asks for the id where the folder is given
 		if (folder != 0)
 			length = strlen(folder);
 		else

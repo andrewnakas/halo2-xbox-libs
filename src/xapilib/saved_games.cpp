@@ -9,8 +9,8 @@
 extern "C"
 {
 	void *__cdecl memmove(void *, const void *, unsigned int);
-	unsigned int __cdecl wcslen(const WCHAR *);
-	WCHAR *__cdecl wcsncpy(WCHAR *, const WCHAR *, unsigned int);
+	size_t __cdecl wcslen(const WCHAR *);
+	WCHAR *__cdecl wcsncpy(WCHAR *, const WCHAR *, size_t);
 	int __cdecl wcscmp(const WCHAR *, const WCHAR *);
 	WCHAR *__cdecl wcsstr(const WCHAR *, const WCHAR *);
 

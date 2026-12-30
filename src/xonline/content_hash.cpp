@@ -128,14 +128,14 @@ HRESULT c_client::content_hash_get_rest(const s_hash *hash, dword *left)
 // @retail 0x3c99e5
 HRESULT c_client::package_get_signature_results(s_request *request, HRESULT **results, dword *count)
 {
+	dword size;       // bytes of the answer
 	qword total;
 	if (this == 0)
 		return k_online_not_started;
-	// `results` takes the size of the answer when it has done its work as an address
-	HRESULT result = web_request_get_results(request, (byte **)results, (dword *)&results, 0, &total, 0, 0);
+	HRESULT result = web_request_get_results(request, (byte **)results, &size, 0, &total, 0, 0);
 	if (FAILED(result))
 		return result;
-	*count = (dword)results >> 2;      // bytes to results
+	*count = size / sizeof(HRESULT);
 	return 0;
 }
 

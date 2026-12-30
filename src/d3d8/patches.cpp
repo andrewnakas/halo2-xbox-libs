@@ -3,8 +3,9 @@
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include "layout_checks.h"
+#include <stdarg.h>
 
-extern "C" int __cdecl _vsnprintf(char *text, size_t size, const char *format, char *arguments);    // src/libcmt/print.cpp
+extern "C" int __cdecl _vsnprintf(char *text, size_t size, const char *format, va_list values);     // src/libcmt/print.cpp
 #define DbgPrint DbgPrint_36d1e2                // the jump to the kernel's function
 extern "C" void __cdecl DbgPrint(const char *text);
 
@@ -41,7 +42,7 @@ void __stdcall d3d_run_patches(s_patch *patch)
 		patch->next = -1;
 		if (target & k_patch_kept)
 			patch->target = target & ~k_patch_waiting;
-		patch = (s_patch *)next;
+		patch = FROM_SHORT_ADDRESS(s_patch, next);
 	}
 	while ((dword)(next + 1) > 1);      // neither 0 nor -1
 }
@@ -53,6 +54,8 @@ void __stdcall d3d_run_patches(s_patch *patch)
 void __cdecl d3d_debug_print(const char *format, ...)
 {
 	char text[260];
-	_vsnprintf(text, sizeof(text), format, (char *)(&format + 1));
+	va_list values;
+	va_start(values, format);
+	_vsnprintf(text, sizeof(text), format, values);
 	DbgPrint(text);
 }

@@ -341,7 +341,7 @@ HRESULT c_client::web_request_file_read(s_request *request)
 HRESULT c_client::web_request_file_run(s_task *wait)
 {
 	HRESULT result = 0;
-	s_request *request = (s_request *)((byte *)wait - (dword)&((s_request *)0)->wait);   // the request that has this task
+	s_request *request = (s_request *)((byte *)wait - offsetof(s_request, wait));   // the request that has this task
 	if (request->wait.state == k_part_comes)
 		result = web_request_file_read(request);
 	else
@@ -392,7 +392,7 @@ HRESULT c_client::web_request_get_results(s_request *request, byte **data, dword
 {
 	if (this == 0)
 		return k_online_not_started;
-	task_no_op((long)request);      // does nothing
+	task_no_op(request);      // does nothing
 	if (data != 0)
 		*data = request->buffer;
 	if (size != 0)

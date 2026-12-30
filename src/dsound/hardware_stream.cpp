@@ -312,7 +312,7 @@ void c_hardware_stream::return_packet(s_stream_packet *packet, dword status)
 	if (packet->completion_status != E_PENDING)
 		status = packet->completion_status;
 	MmLockUnlockBufferPages(packet->packet.data, packet->packet.size, k_unlock_pages);
-	sound_packet_finish(&packet->packet, packet->packet.size, (packet_function)settings->callback, (void *)settings->callback_context, status);
+	sound_packet_finish(&packet->packet, packet->packet.size, settings->callback, settings->callback_context, status);
 }
 
 // Handles the event _stream_return_packets: gives the finished packets back to the title. The event comes again as long as the

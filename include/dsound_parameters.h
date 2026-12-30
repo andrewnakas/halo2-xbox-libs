@@ -308,7 +308,7 @@ CHECK_SIZE(s_voice_format, 0xc);
 struct s_position_event           // the library signals `event` when a buffer passes this position
 {
 	dword position;               // in bytes, or k_dsbpn_offsetstop
-	dword event;
+	void *event;
 };
 CHECK_SIZE(s_position_event, 0x8);
 #define k_dsbpn_offsetstop 0xffffffff           // signals when the buffer stops (public name of DirectSound)
@@ -498,8 +498,8 @@ struct s_stream_description       // 0x18 bytes, what the title gives
 	dword flags;                  // k_voice_ bits
 	dword packet_count;           // how many packets may wait at the same time
 	const s_wave_format *format;
-	dword callback;
-	dword callback_context;
+	packet_function callback;     // is called for each packet that is done, 0 = none
+	void *callback_context;       // is handed to it
 	const s_mixbins *mixbins;
 };
 CHECK_SIZE(s_stream_description, 0x18);
@@ -511,8 +511,8 @@ class c_stream_settings : public c_voice_settings   // 0xc8 bytes
 {
 public:
 	dword packet_count;           // 0xbc
-	dword callback;               // the title's function for finished packets, 0 = none
-	dword callback_context;       // is handed to it
+	packet_function callback;     // the title's function for finished packets, 0 = none
+	void *callback_context;       // is handed to it
 
 	c_stream_settings() {}
 	virtual ~c_stream_settings() {}

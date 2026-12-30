@@ -160,7 +160,7 @@ HRESULT c_client::match_search_get_results(s_match_task *task, byte ***rows, dwo
 	{
 		byte *data = task->answer;
 		byte *row = data + k_answer_head;
-		byte *end = (byte *)task->answer_size + (dword)data;
+		byte *end = data + task->answer_size;
 		for (dword i = 0; i < task->row_limit; i++)
 		{
 			if (row + offsetof(s_match_row, offsets) > end)

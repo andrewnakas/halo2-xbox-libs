@@ -14,7 +14,7 @@
 #include "layout_checks.h"
 
 #define k_most_peer_data               0x20       // bytes from the title of a peer
-#define k_news_task_size               0x1a50     // s_peer_task without its reply, then k_news_head and k_news_room, rounded up
+#define k_news_task_size               (offsetof(s_peer_task, reply_data) + k_news_head + k_news_room + 3 & ~3)     // with the whole reply, in whole dwords
 #define k_close_time                   5000       // ms that the server has for the last request
 
 #pragma pack(push, 1)

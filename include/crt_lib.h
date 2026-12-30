@@ -181,7 +181,7 @@ extern "C"
 	unsigned long __stdcall GetLastError();
 	void __stdcall SetLastError(unsigned long);
 	unsigned long __stdcall GetCurrentThreadId();
-	void __stdcall RaiseException(unsigned long code, unsigned long flags, unsigned long count, const unsigned long *arguments);
+	void __stdcall RaiseException(unsigned long code, unsigned long flags, unsigned long count, const void *arguments);
 	void __stdcall OutputDebugStringA(const char *);
 	void __stdcall GetSystemTimeAsFileTime(unsigned __int64 *);             // in 100 ns since 1601
 	__declspec(dllimport) void __stdcall RtlInitializeCriticalSection(void *);

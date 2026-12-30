@@ -227,7 +227,7 @@ HRESULT c_client::storage_put_upload_head(s_files_task *task, byte field_9, dwor
 // @retail 0x3ab9f4
 HRESULT c_client::storage_upload_count_file(s_file_callback *callback)
 {
-	s_files_task *task = (s_files_task *)((byte *)callback - (dword)&((s_files_task *)0)->file_found);     // the callback is this member of the task
+	s_files_task *task = (s_files_task *)((byte *)callback - offsetof(s_files_task, file_found));     // the callback is this member of the task
 	s_walk_task *find = &task->find;
 	byte hash[k_digest_size] = { 0 };
 	dword length = find->length + strlen(find->found.name);

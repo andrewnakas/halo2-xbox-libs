@@ -16,6 +16,7 @@
 //                      interrupt level: nothing may wait there
 #pragma once
 #include "xl.h"
+#include "short_addresses.h"
 #include <xboxkrnl/xboxkrnl.h>
 #include "win32_values.h"
 #include "console_records.h"
@@ -53,9 +54,10 @@ void __stdcall sound_pool_free(void *block);
 void *__stdcall sound_contiguous_allocate(dword size, dword alignment, dword protection, long zero);
 void __stdcall sound_contiguous_free(void *block);
 
-// Stands in the classes whose objects do not count their references: their memory is the library's too. `new` fills it with 0.
+// Stands in the classes whose objects do not count their references: their memory is the library's too. `new` fills it with 0. It returns null if there
+// is no memory, and throw() says so: without it a compiler may take for granted that there is an object.
 #define OBJECT_MEMORY \
-	void *operator new(unsigned int size) { return sound_allocate(k_object_tag, size, 1); } \
+	void *operator new(size_t size) throw() { return sound_allocate(k_object_tag, size, 1); } \
 	void operator delete(void *block) { sound_free(block); }
 #define HRESULT_FROM_POINTER(p) ((p) ? 0 : E_OUTOFMEMORY)          // of memory that was just allocated
 
@@ -209,6 +211,10 @@ CHECK_SIZE(c_fpu_state, 0x1);
 
 // ---- units
 
+// One over a constant, rounded to a float. The original multiplies by that number instead of dividing, which can give another last place. The cast is
+// for compilers that calculate with floats as with doubles: they would not round it.
+#define RECIPROCAL(constant)    ((float)(1.0f / (constant)))
+
 #define k_pitch_octave          4096            // pitches: 0 = the processor's own rate, and this much more for each octave
 #define k_lowest_pitch          (-32767)
 #define k_highest_pitch         8191
@@ -248,7 +254,7 @@ public:
 	virtual dword __stdcall release();
 	virtual void __stdcall destroy();
 
-	void *operator new(unsigned int size);                               // filled with 0; memory.cpp
+	void *operator new(size_t size) throw();                             // filled with 0, or null; memory.cpp
 	void operator delete(void *block) { sound_free(block); }
 };
 CHECK_SIZE(c_object, 0x8);

@@ -20,10 +20,12 @@
 //   tick             200 ms, the unit of c_stack::time and of all timers (s_timer). Where a time has another unit, its comment says so.
 #pragma once
 #include "xl.h"
+#include "short_addresses.h"
 #include <xboxkrnl/xboxkrnl.h>
 #include "win32_values.h"
 #include "cipher_sizes.h"
 #include "network_values.h"
+#include "network_records.h"
 
 // ---- numbers with a meaning
 
@@ -253,9 +255,9 @@ enum                              // options of the TCP header
 	k_segment_size_option_size = 4,   // kind, size of the option, and the number in two bytes
 };
 enum { k_tcp_max_window = 0xffff };       // the 16 bits of s_tcp_fields::window cannot tell more
-enum { k_received_header_size = 0x14 };   // of s_received and s_segment: what is in front of the data
-enum { k_packet_header_size = 0x14 };     // of s_packet: the part that every packet has
-enum { k_datagram_socket_size = 0x60 };   // a socket for datagrams has only the first part of s_socket
+#define k_received_header_size OFFSET_OF(s_received, data)    // also of s_segment: what is in front of the data
+#define k_packet_header_size OFFSET_OF(s_packet, link)        // the part that every packet has
+#define k_datagram_socket_size OFFSET_OF(s_socket, parent)    // a socket for datagrams has only the first part of s_socket
 
 enum                              // s_socket::signature
 {
@@ -403,17 +405,6 @@ struct s_irql
 
 struct s_block8 { dword low, high; };     // 8 bytes: an id, a random number, a time or a block of the cipher
 
-struct s_overlapped               // the caller's record of a request that the caller does not wait for: tells how it ends. For files see overlapped.h
-{
-	void *request;                // the kept s_receive_request or s_send_request, while it waits
-	dword flags;                  // 0x4: of the result: 0 or MSG_PARTIAL
-	dword bytes;                  // 0x8: how many have been received or sent
-	dword status;                 // 0xc: k_status_pending while it waits, then the result
-	HANDLE event;                 // 0x10: is set at the end
-};
-
-struct s_buffer { dword size; char *data; };
-struct s_socket_address { short family; word port; dword address; byte zero[8]; };
 struct s_fd_set { dword count; dword sockets[FD_SETSIZE]; };
 
 struct s_request                  // the start of the next two: a call that may have to wait, for data or for room
@@ -428,7 +419,7 @@ struct s_receive_request          // 0x1c bytes
 	s_overlapped *overlapped;     // 0x4
 	dword flags;                  // 0x8: of the result: 0 or MSG_PARTIAL
 	dword *bytes;                 // 0xc: gets the number of bytes
-	char *data;                   // 0x10: where the next bytes go
+	byte *data;                   // 0x10: where the next bytes go
 	dword size;                   // 0x14: how many more there is room for
 	s_socket_address *address;           // 0x18: gets the address of the sender, or 0
 };
@@ -443,34 +434,9 @@ struct s_send_request             // 0x18 bytes
 	s_socket_address *address;           // 0x14: where to, or 0 for the address of the socket
 };
 
-struct __single_inheritance c_stack;
-struct s_timer;
-struct s_event_timer;
 struct s_settings;
 struct s_packet;
-typedef void (c_stack::*timer_callback)(s_timer *);
 typedef void (c_stack::*packet_callback)(s_packet *);
-
-// calls back at `time`; kept in a list sorted by time
-struct s_timer
-{
-	s_timer *next;
-	s_timer *previous;            // 0x4
-	dword time;                   // 0x8
-	timer_callback callback;      // 0xc
-
-	void initialize(timer_callback function)
-	{
-		time = k_never;
-		next = 0;
-		callback = function;
-	}
-};
-
-struct s_event_timer : s_timer    // sets an event when it is due; the online library keeps these
-{
-	void *event;                  // 0x10
-};
 
 struct s_port
 {
@@ -506,10 +472,10 @@ struct s_packet                   // the header of every packet buffer
 	union
 	{
 		LIST_ENTRY link;          // 0x14: in s_socket::sending
-		byte timer_data[0x10];    // 0x14: a s_timer
+		byte timer_data[sizeof(s_timer)];    // 0x14
 		struct
 		{
-			byte link_place[8];   // 0x14: here is `link`
+			byte link_place[sizeof(LIST_ENTRY)];    // 0x14: here is `link`
 			s_socket *socket;     // 0x1c: that sent it
 			dword data_size;      // 0x20
 		};
@@ -558,8 +524,7 @@ struct s_packet_list
 };
 
 #pragma pack(push, 1)
-struct s_mac { byte bytes[6]; };          // a hardware address
-enum { k_mac_group = 1 };                 // in the first byte: the address does not stand for one machine but for a group
+enum { k_mac_group = 1 };                 // in the first byte of an s_mac: the address does not stand for one machine but for a group
 // Set an address to all ones, which stands for everybody, and ask for it. Macros, because the original reaches the bytes through the structure
 // around them.
 #define MAC_SET_EVERYBODY(mac) (*(dword *)&(mac).bytes[0] = 0xffffffff, *(word *)&(mac).bytes[4] = 0xffff)
@@ -611,16 +576,6 @@ struct s_ip_address               // in network order: the low byte is the first
 // @symbol ??0s_neighbor@@QAE@XZ 0x3cd272
 // @symbol ??0s_ip_address@@QAE@XZ 0x3cd272
 // @symbol ??_H@YGXPAXIHP6EPAX0@Z@Z 0x020670
-
-struct s_service_session          // what the online library has for a service's servers, without the ticket: a key, and numbers for the key exchange
-{
-	byte private_number[k_exchange_size];
-	byte public_number[k_exchange_size];    // 0x60
-	byte key[k_key_size];         // 0xc0
-	dword ticket_index;           // 0xd0: one ticket may be good for several services; they share a channel
-	dword ticket_size;            // 0xd4: the largest size of what network_make_request writes
-	dword user_bits;              // 0xd8: a byte for each user that the ticket names: some flags and the place in the ticket
-};
 
 struct c_client                   // the online library
 {
@@ -988,14 +943,6 @@ struct s_probe_set;
 struct s_listener;
 
 enum { k_machine_id_offset = 8 };    // in the online id: there stands the id of the machine, 8 bytes
-struct s_console_address          // 0x24 bytes: how to reach another console
-{
-	dword address;
-	dword online_address;         // 0x4
-	word online_port;             // 0x8
-	s_mac mac;                    // 0xa
-	byte online_id[k_online_id_size];    // 0x10
-};
 
 struct s_server_address { dword id; dword address; word port; };
 
@@ -1132,7 +1079,6 @@ enum                              // c_stack::search_state: the search for an ad
 	k_search_choose_ready = 0x1b, // the end
 };
 
-enum { k_most_routers = 4, k_most_name_servers = 4 };    // that a connection knows
 enum { k_fixed_name_servers = 2 };                       // that the settings have room for
 
 enum                              // c_stack::state_flags
@@ -1528,14 +1474,6 @@ struct s_wire_name                // a name as it is in a message: size and lett
 	long matches(const byte *other);
 };
 
-enum { k_lookup_address_count = 8 };
-struct s_lookup_result            // what the caller of network_start_lookup sees; it fills itself
-{
-	dword status;                 // WSAEINPROGRESS, 0 or an error
-	dword count;                  // 0x4
-	dword addresses[k_lookup_address_count];    // 0x8
-};
-
 struct s_lookup                   // 0x48 bytes and the name after it: a question to the name servers
 {
 	s_lookup *next;
@@ -1825,21 +1763,6 @@ struct s_ppp_offers
 #define BLOCK_OF_LINK(entry) AROUND(s_heap_block, link, entry)
 #define PACKET_OF_LINK(entry) AROUND(s_packet, link, entry)
 
-#pragma pack(push, 2)
-struct s_network_state            // 0x3a bytes: what the program sees
-{
-	dword link_state;
-	s_ip_address address;         // 0x4
-	dword mask;                   // 0x8
-	dword routers[k_most_routers];    // 0xc
-	dword name_servers[k_most_name_servers];    // 0x1c
-	dword offer_count;            // 0x2c
-	s_ppp_offer *offers;          // 0x30
-	long port_is_wanted;          // 0x34: the router should be asked to pass a port on to this console
-	word port;                    // 0x38: which one
-};
-#pragma pack(pop)
-
 struct s_select_entry             // 0x14 bytes
 {
 	dword handle;
@@ -1898,7 +1821,7 @@ struct s_heap_block               // 32 bytes, the unit of the heap; a block is 
 	word size;                    // 0x4: in units
 	word previous_size;           // 0x6
 	LIST_ENTRY link;              // 0x8: of a free block; the data starts here
-	byte rest[16];                // 0x10: the rest of the unit
+	byte rest[32 - 8 - sizeof(LIST_ENTRY)];    // 0x10: the rest of the unit
 };
 
 // what a driver of other code (s_driver) calls, in the place of the chip's interrupt; the functions are in chip.cpp
@@ -2062,7 +1985,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	HANDLE disk;                  // 0xd48
 	dword pad_d4c;
 
-	void *operator new(unsigned int size);
+	void *operator new(size_t size);
 	c_stack();
 	bool sockets_started() { return this != 0 && socket_user_count > 0; }
 	__forceinline long socket_start_error() { return this == 0 || socket_user_count <= 0 ? WSANOTINITIALISED : 0; }
@@ -2549,7 +2472,7 @@ long __stdcall load_settings(s_settings *settings);
 s_socket *__stdcall acquire_socket(dword handle);
 // sockets.cpp
 dword __stdcall buffers_size(const s_buffer *buffers, dword count);
-void __stdcall buffers_read(const s_buffer *buffers, dword count, dword offset, char *destination, dword size);
+void __stdcall buffers_read(const s_buffer *buffers, dword count, dword offset, byte *destination, dword size);
 // keys.cpp
 long __stdcall is_weak_number(const byte *number);
 
@@ -2819,6 +2742,7 @@ CHECK_SIZE(s_challenge, 0xa54);
 CHECK_SIZE(s_ppp_offer, 0x18c);
 CHECK_SIZE(s_ppp_offers, 0x190);
 CHECK_SIZE(s_network_state, 0x3a);
+CHECK_SIZE(s_version, 0x190);
 CHECK_SIZE(s_select_entry, 0x14);
 CHECK_SIZE(s_settings, 0x1ec);
 CHECK_SIZE(s_heap_block, 0x20);

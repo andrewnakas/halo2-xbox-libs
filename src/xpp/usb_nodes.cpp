@@ -486,7 +486,7 @@ void *__stdcall usb_allocate_at_start(dword size, dword tag)
 	void *result;
 	if (g_start_page_left >= needed)
 	{
-		result = (void *)(k_start_page_end - g_start_page_left);
+		result = FROM_SHORT_ADDRESS(void, k_start_page_end - g_start_page_left);
 		g_start_page_left -= needed;
 		KfLowerIrql(irql);
 		memset(result, 0xcc, needed);

@@ -4,8 +4,8 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-#define k_message_task_head 0x17c              // bytes of an s_message_task in front of its data
-#define k_of_library ((void *)1)               // for `internal`: the library itself has begun the task
+#define k_message_task_head offsetof(s_message_task, data)     // bytes of an s_message_task in front of its data
+#define k_of_library 1                         // for `internal`: the library itself has begun the task
 
 // sizes of the requests with their heads
 #define k_list_request 0x28                    // up to user_id
@@ -39,7 +39,7 @@
 // then, and nothing but the task's own fields is filled in. The library's own tasks come from its own heap. The task starts in the
 // state k_task_finished: the caller sends the request and sets another. Returns E_OUTOFMEMORY without memory; `*task` is 0 then.
 // @retail 0x3a9299
-HRESULT c_client::message_task_new(void *internal, dword info_size, dword body_size, dword reply_size, long user, message_task_step run,
+HRESULT c_client::message_task_new(long internal, dword info_size, dword body_size, dword reply_size, long user, message_task_step run,
 	message_task_cleanup cleanup, void *event, s_message_task **task, void **info, void **body, void **reply)
 {
 	*task = (s_message_task *)(internal != 0 ? heap_allocate(info_size + body_size + reply_size + k_message_task_head, k_message_task_tag)
@@ -88,7 +88,7 @@ long c_client::messages_is_for_us(s_message *message, long *listed)
 
 // Makes a task and fills in the head of its request (k_request_..). `body_size` counts the head. Returns E_OUTOFMEMORY without memory.
 // @retail 0x3a9e99
-HRESULT c_client::message_task_new_request(void *internal, dword type, dword body_size, dword reply_size, long user, message_task_step run,
+HRESULT c_client::message_task_new_request(long internal, dword type, dword body_size, dword reply_size, long user, message_task_step run,
 	void *event, s_message_task **task, s_message_head **body, void **reply)
 {
 	void *same_place;                // the maker has 0 bytes of its own, so its part begins where the request does

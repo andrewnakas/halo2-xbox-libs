@@ -143,7 +143,7 @@ long __fastcall ohci_attach_isochronous_buffer(s_host *host, s_request *request)
 		descriptor->control.delay = request->attach.delay;
 		descriptor->control.packets_minus_one = buffer->count - 1;
 		// where each packet begins, counted from the page of the first one
-		dword offset = (dword)buffer->data & k_page_offset;
+		dword offset = ADDRESS_BITS(buffer->data, k_page_offset);
 		dword start = offset;
 		for (dword i = 0; i < buffer->count; i++)
 		{

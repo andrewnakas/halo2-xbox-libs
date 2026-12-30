@@ -45,8 +45,8 @@ void s_miniport::claim_instance_memory()
 	saved_config_0 = READ(registers, NV_PFB_CFG0);
 	saved_config_1 = READ(registers, NV_PFB_CFG1);
 	field_b0 = ((READ(registers, 0x1218) & 0x100) != 0x100) + 2;      // a register of the bus without a public name
-	dword offset;
-	dword end = (dword)MmClaimGpuInstanceMemory(k_instance_memory_size, (SIZE_T *)&offset);
+	SIZE_T offset;
+	dword end = SHORT_ADDRESS(MmClaimGpuInstanceMemory(k_instance_memory_size, &offset));
 	instance_memory = end - k_instance_memory_size;
 	dword address = offset + NV_PRAMIN;
 	handle_table = address;

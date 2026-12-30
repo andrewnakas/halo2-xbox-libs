@@ -20,7 +20,7 @@ Words:
   machine code. The link with the whole game is made by `tools/gamelink.py`.
 - *Plausible* marks a wording that a programmer could well have chosen; the others look like nobody's code.
 
-**104 entries** in groups A to F, which name 183 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
+**105 entries** in groups A to F, which name 184 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
 
 Where an entry gives a number of rows, so many differ with the plain wording. *Tried* names other ordinary wordings that do not give retail's
 bytes either, with the rows that then differ. The entries were found by a search of the comments, casts, pragmas and flags, and by scripts that
@@ -87,7 +87,7 @@ here the plain form gives other code.
 - 401030, 400a20 `d3d8/state_changes.cpp`, 3f9fc0 `d3d8/swap_and_clear.cpp`: inline functions that write commands move the caller's `push` on through a reference, and `clear_rectangle` changes the edges, `depth_for_buffer` the depth of its caller. Plausible. Why: with a result or by value 29 rows of the first and 46 to 107 of the last differ.
 - 3a88e3 `xonline/message_draft.cpp`, 3a680e `xonline/message_requests.cpp`, 33e37f `xvoice/speech_pitch.c`, 34260a `xvoice/speech_filters.c`: equal cases of a `switch`, each written out. Why: with one body for the first three types of messages 46 rows differ, with one for the two about competitions 11, with one for the two replies 15; with one for 8000 Hz and the default 13 in each of the two filters.
 
-## E. Spellings chosen by trial (64)
+## E. Spellings chosen by trial (65)
 
 Each of these is harmless C, too, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -148,6 +148,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3c5d34 `xonline/router_text.cpp`: the two bytes of a port exchanged by shifts, while the lines after it use `_byteswap_ushort`. Why: 11 rows with that.
 - 3c6f4d `xonline/storage_download.cpp`: `length` holds three sizes one after the other, and `buffer` and `size` are used again for other things. Why: 21 to 29 rows with names of their own.
 - 3c8d6f `xonline/folder_tasks.cpp`: two labels, `done` and `out`, at one place. Why: with one label the compiler merges other ends of the branches (7 rows).
+- 3cc057 `xonline/lzx.cpp`: at the last use `end` is made a number and an address again before `k_call_tail` is taken off. Why: retail works the same difference out twice (5 rows with the plain `end - k_call_tail` that stands above, also as another type of pointer or with an index).
 - 40bc9e `xpp/memory_unit_disk.cpp`: in its three steps the length is reached through `unit->transfer`, all else through the local pointer `transfer`. Why: 10 rows with `transfer->length` in any of them. Tried: all mixtures of `unit` and `transfer` here and in the callers (with `unit` throughout 2 rows of each are left), one pointer for all steps (48 rows). The step in the middle fits without the pointer, too; the first needs it only for `buffer`, the last for `direction`, `buffer_from` and one of the other two.
 - 33c400 `xvoice/chat_encoder.c`: `*out = envelope[(short)(i * scale)];` though `from` has this index already. Why: 4 rows with `from`. Tried: the index written out at every place, `from` as an int, a name for the value (4 to 7 rows). That a value is stored here at all, and again in the next lines, is the original's doing.
 - 3459f0 `xvoice/speech_decode_frame.c`: the arrays `window_counts` and `window_starts` as one list, `window_numbers`, for the first half of the frame, while the second half names its array; and the pitch of the second half is set inside of the condition of its loop. Why: retail does not share the pitch that the last test has loaded, and the loop is entered by a jump (9 rows with a pointer to `window_starts`, 14 to 28 with the arrays by name, in 350 forms of the two loops).
@@ -184,8 +185,8 @@ loops, the targets of interlocked operations, and `IsBadReadPtr`/`IsBadWritePtr`
 These are written plainly, but they match only as long as something around them stays as it is: how many declarations stand in front of a class,
 which functions the compiler can see in the same file, in which order they stand. Read this list before you move something.
 
-- 3df3b2 `xnet/udp.cpp`: the declaration of `udp_packet_sent` stands at a chosen place among the methods of `c_stack` in `xnet.h`. The number of declarations before it, modulo 64, decides the order in which two registers are loaded. If declarations are added or taken away in front of it, two rows may come back; then another place in the class has to be found (about one place in five is good). For the same reason the `CHECK_SIZE` lines of `xnet.h` and `xonline_lib.h` stand at the end of these headers, `xl.h` has none, `atomic_numbers.h` is a header of its own that `xnet.h` does not include, and `xnet.h` includes `network_functions.h` behind the class.
-- 3d5b66 `xnet/ip.cpp`: the same with the declarations of `reassembly_free` and `reassembly_timed_out` (most places are good). 3c8ab3 `xonline/storage_lookup.cpp`: the same with the declarations in front of the class `c_client`, among them those of `network_functions.h`: about 45 of 64 numbers are good. Check them when a header grows.
+- 3df3b2 `xnet/udp.cpp`: the declaration of `udp_packet_sent` stands at a chosen place among the methods of `c_stack` in `xnet.h`. The number of declarations before it, modulo 64, decides the order in which two registers are loaded. If declarations are added or taken away in front of it, two rows may come back; then another place in the class has to be found (about one place in five is good). For the same reason the `CHECK_SIZE` lines of `xnet.h` and `xonline_lib.h`, with those for `network_records.h`, stand at the end of these headers, `xl.h` has none, `atomic_numbers.h` is a header of its own that `xnet.h` does not include, and `xnet.h` includes `network_functions.h` behind the class.
+- 3d5b66 `xnet/ip.cpp`: the same with the declarations of `reassembly_free` and `reassembly_timed_out` (most places are good). 3c8ab3 `xonline/storage_lookup.cpp`: the same with the declarations in front of the class `c_client`, among them those of `network_functions.h` and `network_records.h`: about 45 of 64 numbers are good. Check them when a header grows.
 - 3ddd6b `xnet/tcp_connection.cpp`: needs the body of 3dd35d (`tcp_measure_round_trip`) in its file. 3dffcc `xnet/icmp.cpp`: the opposite; it must not see the functions that it calls and has a file of its own.
 - 32fd20 `other/heap_bucket.cpp`: the condition `HAS_NO_GAPS()` is a macro; as an inline function it costs 34 rows.
 - 32da70 `other/heap_find.cpp`: the names of the locals `new_hash_bits` and `new_recent_bits` decide which of the two stands first on the stack; some other pairs of names cost 8 rows. And `c_find::is_crowded` in `other_lib.h` is forced inline; as a plain inline function the compiler calls it here.

@@ -62,7 +62,7 @@ CHECK_SIZE(s_team_create, 0x18);
 #define k_tag_create        0x808d         // the task with both steps
 
 // Give how many bytes of an s_team_body are in front of a field, from its start and from the id on, as s_team_body.size counts.
-#define BODY_UP_TO(field) ((dword)&((s_team_body *)0)->field)
+#define BODY_UP_TO(field) ((dword)offsetof(s_team_body, field))
 #define SIZE_UP_TO(field) (BODY_UP_TO(field) - BODY_UP_TO(id))
 
 // For a text that the server does not allow: name, description, motto, URL.

@@ -32,7 +32,7 @@ void *WINAPI XLoadSectionByHandle(HANDLE section)
 	NTSTATUS status = XeLoadSection((XBE_SECTION_HEADER *)section);
 	if (!win32_result(status))
 		return 0;
-	return (void *)((XBE_SECTION_HEADER *)section)->VirtualAddress;
+	return FROM_SHORT_ADDRESS(void, ((XBE_SECTION_HEADER *)section)->VirtualAddress);
 }
 
 // Gives up one use of a section, as counted by XLoadSectionByHandle; after the last one the section is unloaded. Returns FALSE on failure.

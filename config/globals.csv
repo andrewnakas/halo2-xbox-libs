@@ -194,6 +194,7 @@ address,name,what it holds
 408910,g_communicator_need,what a direction of a headset needs of USB
 40891c,g_communicators_started,set once headset_start has run
 408920,g_mount_lock,held while a memory unit is mounted or unmounted
+4114dc,g_memory_unit_device_name,"\\Device\\MU_0"; memory_unit_start writes the digit
 411a30,g_tls_directory,the first values of the variables that each thread has for itself
 411aac,g_content_metadata_name,"\\ContentMeta.xbx": the signed file in each folder of content
 411c84,g_drive_z,"\\??\\Z:"; the utility drive
@@ -535,6 +536,7 @@ address,name,what it holds
 4620e0,g_too_large_for_double,an 80-bit number that is too large for the other formats
 4620ec,g_too_small_for_double,an 80-bit number that is too small for them
 4620f8,g_fatal_exit,ends the program after a fatal error; exit_program_at_once
+462100,_iob,the first 20 streams; in front are stdin and stdout and stderr
 462380,g_character_classes,the classes of the characters 0..255; bits of ctype.h
 462384,g_wide_character_classes,the same for wide characters below 256
 462388,g_longest_character,bytes of the longest character of the locale

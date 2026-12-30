@@ -14,7 +14,7 @@ dword &g_contiguous_counter = g_contiguous_bytes;
 
 // Allocates memory for the library's objects, filled with 0. Returns null if there is none.
 // @retail 0x379c7f
-void *c_object::operator new(unsigned int size)
+void *c_object::operator new(size_t size) throw()
 {
 	return sound_allocate(k_object_tag, size, 1);
 }

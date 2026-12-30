@@ -15,7 +15,7 @@
 #define k_seconds_to_2003              0x2f422c080 // from 1601, where the time of the kernel begins
 #define k_default_minutes              43200      // 30 days
 #define k_tag_draft                    0x93       // tag of memory
-#define k_draft_head                   0x10e9     // bytes of an s_draft in front of its first attribute
+#define k_draft_head                   (offsetof(s_draft, attributes) + k_attributes_head)     // bytes of an s_draft in front of its first attribute
 #define k_default_capacity             0x80       // bytes for the data of the attributes at first
 
 static int64 g_online_message_extra_time = 180000000000;   // five hours in units of 100 ns
@@ -653,6 +653,12 @@ done:
 qword c_client::messages_draft_get_context(s_draft *draft)
 {
 	return draft->context;
+}
+
+// Returns the flags of a message to send. Its address in the original is that of message_task_get_user, see xonline_lib.h.
+dword c_client::messages_draft_get_flags(s_draft *draft)
+{
+	return draft->flags;
 }
 
 // Returns how many attributes of the announced number are still open.

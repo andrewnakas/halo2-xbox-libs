@@ -14,8 +14,7 @@
 #include "xapi_lib.h"
 #include "layout_checks.h"
 
-#define k_unit 16                              // bytes
-#define k_unit_shift 4                         // turns bytes into units and back
+#define k_unit sizeof(s_heap_block)            // 16 bytes on the console
 #define k_free_lists 128                       // a block of fewer units is in the list of its size, a longer one in the first list
 #define k_heap_segments 64
 #define k_maximum_units 0xff00                 // of one block

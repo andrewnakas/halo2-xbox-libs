@@ -118,7 +118,7 @@
 2d1f7e XapiCallThreadNotifyRoutines | Calls all registered routines, because a thread begins (`create` is TRUE) or ends.
 2d1fb6 SetThreadPriority | Sets the priority of a thread relative to that of the title. 15 and -15 become 16 and -16, with which the kernel goes to the highest and the lowest priority that it allows. Returns FALSE on failure.
 2d2008 ResumeThread | Takes back one suspension of a thread, which runs again when none is left. Returns how many suspensions there were before this call, or -1 on failure.
-2d202e RaiseException | Raises an exception with `count` parameters, which are in `arguments`; more than 15 are left out. Without `arguments` there are none, whatever `count` says. Of `flags` only EXCEPTION_NONCONTINUABLE counts.
+2d202e RaiseException | Raises an exception with `count` parameters, which are in `arguments`; more than 15 are left out. Without `arguments` there are none, whatever `count` says; each is a number as long as an address. Of `flags` only EXCEPTION_NONCONTINUABLE counts.
 2d2084 SwitchToThread | Lets another thread run. Returns FALSE if none was ready.
 2d2097 SetUnhandledExceptionFilter | Sets the title's filter for exceptions that no handler takes and returns the one before.
 2d20a9 XRegisterThreadNotifyRoutine | Registers a routine that is called when a thread begins or ends, or with `add` FALSE takes it out of the list. The record belongs to the caller and must stay as long as it is registered.

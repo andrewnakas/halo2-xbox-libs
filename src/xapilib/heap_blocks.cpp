@@ -47,7 +47,7 @@ extern "C"
 		REMOVE_ANY_BLOCK(heap, block) \
 		if ((block)->flags & k_block_filled) \
 		{ \
-			SIZE_T fill_size = ((block)->size << k_unit_shift) - k_fill_at; \
+			SIZE_T fill_size = ((block)->size * k_unit) - k_fill_at; \
 			SIZE_T fill_found; \
 			if (((block)->flags & k_block_extra) && fill_size > k_extra_not_filled) \
 				fill_size -= k_extra_not_filled; \
@@ -229,7 +229,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	if (block_flags & k_block_last)
 	{
 		// commits the pages after the block; up to that call `free_units` counts bytes
-		free_units = (units - block->size) << k_unit_shift;
+		free_units = (units - block->size) * k_unit;
 		free_units = free_units + (PAGE_SIZE - 1) & ~(PAGE_SIZE - 1);
 		next = RtlpFindAndCommitPages(heap, heap->segments[block->segment], &free_units, next);
 		if (next == 0)
@@ -259,7 +259,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	}
 	// `free_units` was the length of both together; now it is what is left over
 	free_units -= units;
-	old_bytes = (block->size << k_unit_shift) - block->unused_bytes;
+	old_bytes = (block->size * k_unit) - block->unused_bytes;
 	if (free_units <= 2)
 	{
 		units += free_units;
@@ -278,7 +278,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 		block->size = (WORD)units;
 		BYTE last = next_flags & k_block_last;
 		block->flags |= last;
-		block->unused_bytes = (BYTE)((units << k_unit_shift) - bytes);
+		block->unused_bytes = (BYTE)((units * k_unit) - bytes);
 		if (!last)
 			(block + block->size)->previous_size = block->size;
 		else
@@ -287,7 +287,7 @@ BOOLEAN WINAPI RtlpGrowBlockInPlace(s_heap *heap, ULONG flags, s_heap_block *blo
 	else
 	{
 		block->size = (WORD)units;
-		block->unused_bytes = (BYTE)((units << k_unit_shift) - bytes);
+		block->unused_bytes = (BYTE)((units * k_unit) - bytes);
 		// `rest` becomes a free block, joined with a free block after it
 		rest = block + units;
 		rest->previous_size = (WORD)units;
@@ -354,7 +354,7 @@ SIZE_T WINAPI RtlSizeHeap(HANDLE, ULONG, void *memory)
 		return (SIZE_T)-1;
 	if (block->flags & k_block_direct)
 		return CONTAINING_RECORD(block, s_heap_direct, block)->committed - block->size;
-	return (block->size << k_unit_shift) - block->unused_bytes;
+	return (block->size * k_unit) - block->unused_bytes;
 }
 
 // Allocates a block of at least `size` bytes. One of fewer than k_free_lists units comes from the list of its size, else from the
@@ -382,7 +382,7 @@ void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 	// as in the original a size less than 32 bytes below 4 GB is not refused: the sum wraps around to nearly nothing, and so is
 	// the block
 	bytes = ((size != 0 ? size : 1) + k_unit + (k_unit - 1)) & ~(k_unit - 1);
-	units = bytes >> k_unit_shift;
+	units = bytes / k_unit;
 	__try
 	{
 		if (!(flags & HEAP_NO_SERIALIZE))
@@ -714,16 +714,16 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 				{
 					s_heap_direct *direct = CONTAINING_RECORD(block, s_heap_direct, block);
 					old_bytes = direct->committed - block->size;
-					old_units = (block->size + old_bytes) >> k_unit_shift;
+					old_units = (block->size + old_bytes) / k_unit;
 					bytes += sizeof(s_heap_direct) - k_unit;
 					bytes = (bytes + (PAGE_SIZE - 1)) & ~(PAGE_SIZE - 1);
 				}
 				else
 				{
 					old_units = block->size;
-					old_bytes = (old_units << k_unit_shift) - block->unused_bytes;
+					old_bytes = (old_units * k_unit) - block->unused_bytes;
 				}
-				units = bytes >> k_unit_shift;
+				units = bytes / k_unit;
 				if (units <= old_units)
 				{
 					// There is room enough. A single unit that would be left over stays with the block.
@@ -755,7 +755,7 @@ void *WINAPI RtlReAllocateHeap(HANDLE handle, ULONG flags, void *memory, SIZE_T 
 						{
 							s_heap_direct *direct = CONTAINING_RECORD(block, s_heap_direct, block);
 							free_address = (BYTE *)direct + bytes;
-							free_size = (old_units << k_unit_shift) - bytes;
+							free_size = (old_units * k_unit) - bytes;
 							status = NtFreeVirtualMemory(&free_address, &free_size, MEM_RELEASE);
 							if (NT_SUCCESS(status))
 								direct->committed -= free_size;

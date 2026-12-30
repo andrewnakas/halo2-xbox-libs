@@ -11,14 +11,15 @@ extern "C"
 	extern int g_default_file_mode;     // _O_BINARY: files are binary unless they are opened as text; 0, as here: the other way round
 	extern int g_withheld_permissions;  // _S_.., what a new file may not get; 0 here
 
-	long __stdcall CreateFileA(const char *path, unsigned long access, unsigned long share, void *security,
+	// the base library has these handles as pointers, the C library as numbers of the same length
+	intptr_t __stdcall CreateFileA(const char *path, unsigned long access, unsigned long share, void *security,
 		unsigned long disposition, unsigned long flags, void *model);
-	int __stdcall CloseHandle(long);
-	int __stdcall ReadFile(long file, void *buffer, unsigned long size, unsigned long *read, void *overlapped);
-	int __stdcall WriteFile(long file, const void *buffer, unsigned long size, unsigned long *written, void *overlapped);
-	unsigned long __stdcall SetFilePointer(long file, long distance, long *distance_high, unsigned long method);
-	int __stdcall SetEndOfFile(long file);
-	int __stdcall FlushFileBuffers(long file);
+	int __stdcall CloseHandle(intptr_t);
+	int __stdcall ReadFile(intptr_t file, void *buffer, unsigned long size, unsigned long *read, void *overlapped);
+	int __stdcall WriteFile(intptr_t file, const void *buffer, unsigned long size, unsigned long *written, void *overlapped);
+	unsigned long __stdcall SetFilePointer(intptr_t file, long distance, long *distance_high, unsigned long method);
+	int __stdcall SetEndOfFile(intptr_t file);
+	int __stdcall FlushFileBuffers(intptr_t file);
 }
 
 enum                              // for CreateFileA; the rest is in win32_values.h

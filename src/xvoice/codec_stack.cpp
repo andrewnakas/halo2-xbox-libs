@@ -9,7 +9,7 @@ void __stdcall codec_stack_free()
 {
 	if (g_codec_stack)
 	{
-		void *stack = (void *)exchange((LONG *)&g_codec_stack, 0);
+		void *stack = exchange(&g_codec_stack, 0);
 		if (stack)
 			MmDeleteKernelStack(stack, (byte *)stack - k_codec_stack_size);
 	}

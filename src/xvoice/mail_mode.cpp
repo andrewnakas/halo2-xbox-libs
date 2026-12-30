@@ -77,7 +77,7 @@ void c_mail_mode::do_work()
 	for (DWORD i = 0; i < count; i++)
 	{
 		c_local_talker *talker = (c_local_talker *)done[i].value;
-		DWORD port = (DWORD)done[i].value;
+		DWORD port = (DWORD)(size_t)done[i].value;
 		switch (done[i].type)
 		{
 		case _mail_work_frame:
@@ -157,7 +157,7 @@ void c_mail_mode::queue_playback_end(DWORD port)
 {
 	if (work_count < k_max_mail_work)
 	{
-		QUEUE_ONCE(_mail_work_played, (void *)port)
+		QUEUE_ONCE(_mail_work_played, (void *)(size_t)port)
 	}
 }
 
@@ -230,7 +230,7 @@ void c_mail_mode::queue_stop(c_local_talker *talker)
 		}
 		else
 		{
-			QUEUE_ONCE(_mail_work_played, (void *)talker->port)
+			QUEUE_ONCE(_mail_work_played, (void *)(size_t)talker->port)
 		}
 	}
 }

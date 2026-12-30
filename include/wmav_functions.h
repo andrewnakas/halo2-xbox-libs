@@ -217,7 +217,7 @@ void float_fill(float *to, float value, word count);
 void samples_to_short(const float *from, short *to, int count);
 void noise_next_seed(word *seed);
 // What noise_next_seed does, for the decoder: sets the next seed of the noise.
-__inline void update_seed(word *seed) { *seed = (*seed + 1) % k_noise_seeds; }
+static __inline void update_seed(word *seed) { *seed = (*seed + 1) % k_noise_seeds; }
 
 // `mode` becomes the mode of the post filter that belongs to a code book, k_post_filter_...
 #define POST_FILTER_MODE(mode, book) \

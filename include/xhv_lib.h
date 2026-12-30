@@ -44,6 +44,7 @@
 #include "device_types.h"
 #include "title_memory.h"
 #include "layout_checks.h"
+#include "short_addresses.h"
 
 extern "C"
 {
@@ -158,13 +159,13 @@ CHECK_SIZE(s_effect_state, 0x38);
 
 struct _DSEFFECTMAP             // 0x20 bytes: where an effect is, the same as s_effect_entry in dsound_hardware.h; sizes in bytes
 {
-	void *code;
+	DWORD code;
 	DWORD code_size;
-	s_effect_state *state;       // 0x8
+	SHORT_POINTER(s_effect_state) state;    // 0x8
 	DWORD state_size;
-	void *data_2;
+	DWORD data_2;
 	DWORD data_2_size;
-	void *scratch;               // 0x18  of a headphone's effect: the ring that it writes, 32 bits for a sample
+	SHORT_POINTER(void) scratch; // 0x18  of a headphone's effect: the ring that it writes, 32 bits for a sample
 	DWORD scratch_size;          // 0x1c
 };
 CHECK_SIZE(_DSEFFECTMAP, 0x20);
@@ -366,6 +367,20 @@ again:
 	}
 }
 
+// The same for an address.
+inline void *exchange(void *volatile *target, void *value)
+{
+	__asm
+	{
+		mov edx, value
+		mov ecx, target
+		mov eax, [ecx]
+again:
+		cmpxchg [ecx], edx
+		jne again
+	}
+}
+
 void *__stdcall voice_engine_allocate(unsigned int size, DWORD tag);
 void __stdcall voice_engine_free(void *, DWORD tag);
 HRESULT __stdcall codec_stack_create();
@@ -377,9 +392,11 @@ int __stdcall call_mail_take_samples_on_stack(void *stack, int (__stdcall *funct
 	void *codec, DWORD *samples, byte *buffer, DWORD bytes, DWORD *written, __int64 *time);
 void __stdcall codec_stack_free();
 
+// The memory of a class. `new` returns null if there is none left, and throw() says so: without it a compiler may take for granted that there is an
+// object.
 #define XHV_HEAP(tag) \
-	static void *operator new(unsigned int size) { return voice_engine_allocate(size, tag); } \
-	static void *operator new[](unsigned int size) { return voice_engine_allocate(size, tag); } \
+	static void *operator new(size_t size) throw() { return voice_engine_allocate(size, tag); } \
+	static void *operator new[](size_t size) throw() { return voice_engine_allocate(size, tag); } \
 	static void operator delete(void *p) { voice_engine_free(p, tag); } \
 	static void operator delete[](void *p) { voice_engine_free(p, tag); }
 

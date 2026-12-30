@@ -134,7 +134,7 @@ HANDLE WINAPI CreateThread(void *security, DWORD stack_size, thread_start start,
 // @retail 0x2d2234
 DWORD WINAPI GetCurrentThreadId(void)
 {
-	return (DWORD)current_thread()->UniqueThread;
+	return LOWER_HALF(current_thread()->UniqueThread);        // the kernel has the number as a handle
 }
 
 // Saves the floating point registers, for code that interrupts a thread and uses them itself. There is one record for the whole

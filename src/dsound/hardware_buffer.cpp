@@ -337,7 +337,7 @@ void c_hardware_buffer::pass_events(dword to, dword signal)
 		if (next->position == k_dsbpn_offsetstop || next->position >= to)
 			break;
 		if (signal)
-			NtSetEvent((HANDLE)next->event, 0);
+			NtSetEvent(next->event, 0);
 		next_event++;
 	}
 	last_position = to;
@@ -352,7 +352,7 @@ void c_hardware_buffer::signal_stop_events()
 	{
 		if (settings->position_events[i - 1].position != k_dsbpn_offsetstop)
 			break;
-		NtSetEvent((HANDLE)settings->position_events[i - 1].event, 0);
+		NtSetEvent(settings->position_events[i - 1].event, 0);
 	}
 }
 

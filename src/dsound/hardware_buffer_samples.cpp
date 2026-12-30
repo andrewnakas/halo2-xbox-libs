@@ -12,12 +12,12 @@ void c_hardware_buffer::set_address(dword offset)
 	c_irql_lock lock;
 	if (settings->flags & k_voice_plays_returns)
 	{
-		offset = (dword)settings->data & k_page_mask;
+		offset = ADDRESS_BITS(settings->data, k_page_mask);
 		page = k_returns_page;
 	}
 	else
 	{
-		offset += (dword)settings->data & k_page_mask;
+		offset += ADDRESS_BITS(settings->data, k_page_mask);
 		page = pages->first + (offset >> PAGE_SHIFT);
 		offset &= k_page_mask;
 	}

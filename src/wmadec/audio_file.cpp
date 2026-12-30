@@ -175,7 +175,7 @@ struct c_audio_file               // 0xcc bytes
 
 	c_audio_file();
 	~c_audio_file();
-	void *operator new(size_t size) { return XMemAlloc(size, k_object_memory); }
+	void *operator new(size_t size) throw() { return XMemAlloc(size, k_object_memory); }      // null if there is no memory: throw() says so
 	void operator delete(void *memory) { XMemFree(memory, k_object_memory_freed); }
 
 	virtual long __stdcall add_reference();

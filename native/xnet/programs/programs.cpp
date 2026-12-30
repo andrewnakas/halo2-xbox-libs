@@ -810,7 +810,7 @@ static void try_options(dword datagram, dword stream)
 	result_of("TCP_NODELAY for datagrams", setsockopt(datagram, k_protocol_tcp, TCP_NODELAY, &one, 4));
 }
 
-static s_buffer g_two_pieces[2] = { { 6, (char *)"in two" }, { 7, (char *)" pieces" } };        // of one datagram
+static s_buffer g_two_pieces[2] = { { 6, (byte *)"in two" }, { 7, (byte *)" pieces" } };        // of one datagram
 
 // Gives a socket for datagrams an address of its own for the other side, sends without naming one, and takes the address away again.
 static void send_to_a_fixed_address(dword datagram)
@@ -938,7 +938,7 @@ static void waits()
 		s_overlapped overlapped;
 		memset(&overlapped, 0, sizeof(overlapped));
 		overlapped.event = kernel_make_event(NotificationEvent);
-		s_buffer buffer = { sizeof(text), text };
+		s_buffer buffer = { sizeof(text), (byte *)text };
 		result_of("a request", WSARecv(handle, &buffer, 1, &bytes, &flags, &overlapped, 0));
 		result_of("is it done?", WSAGetOverlappedResult(handle, &overlapped, &bytes, 0, &flags), 0);
 		result_of("a second one", recvfrom(handle, text, sizeof(text), 0, &from, &size));

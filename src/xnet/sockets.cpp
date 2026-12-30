@@ -500,11 +500,11 @@ dword __stdcall buffers_size(const s_buffer *buffers, dword count)
 
 // Copies `size` bytes from a list of buffers, beginning `offset` bytes after its start; less if the list ends before.
 // @retail 0x3cd6ae
-void __stdcall buffers_read(const s_buffer *buffers, dword count, dword offset, char *destination, dword size)
+void __stdcall buffers_read(const s_buffer *buffers, dword count, dword offset, byte *destination, dword size)
 {
 	while (size > 0 && count-- != 0)
 	{
-		char *data = buffers->data;
+		byte *data = buffers->data;
 		dword length = buffers->size;
 		if (offset > 0)
 		{

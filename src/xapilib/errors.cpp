@@ -40,9 +40,9 @@ DWORD WINAPI XapiSetLastNTError(NTSTATUS status)
 }
 
 // Raises an exception with `count` parameters, which are in `arguments`; more than 15 are left out. Without `arguments` there
-// are none, whatever `count` says. Of `flags` only EXCEPTION_NONCONTINUABLE counts.
+// are none, whatever `count` says; each is a number as long as an address. Of `flags` only EXCEPTION_NONCONTINUABLE counts.
 // @retail 0x2d202e
-void WINAPI RaiseException(DWORD code, DWORD flags, DWORD count, const ULONG_PTR *arguments)
+void WINAPI RaiseException(DWORD code, DWORD flags, DWORD count, const void *arguments)
 {
 	EXCEPTION_RECORD record;
 	record.ExceptionCode = code;
@@ -55,9 +55,10 @@ void WINAPI RaiseException(DWORD code, DWORD flags, DWORD count, const ULONG_PTR
 		if (n > EXCEPTION_MAXIMUM_PARAMETERS)
 			n = EXCEPTION_MAXIMUM_PARAMETERS;
 		record.NumberParameters = n;
+		const ULONG_PTR *argument = (const ULONG_PTR *)arguments;
 		ULONG_PTR *information = record.ExceptionInformation;
 		while (n--)
-			*information++ = *arguments++;
+			*information++ = *argument++;
 	}
 	else
 		record.NumberParameters = 0;

@@ -170,7 +170,7 @@ push_dword *__stdcall d3d_push_program(push_dword *push, const dword *program, d
 void __stdcall d3d_load_shader(dword handle, dword address)
 {
 	s_device *device = g_current_device;
-	s_shader *shader = (s_shader *)(handle - 1);
+	s_shader *shader = FROM_SHORT_ADDRESS(s_shader, handle - 1);
 	if (!(device->flags & k_device_no_copies))
 		d3d_remember_shader(shader, address);
 	dword count = shader->program_size;
@@ -201,7 +201,7 @@ void __stdcall D3DDevice_SelectVertexShaderDirect(const s_shader::s_slot *slots,
 	if (slots != 0)
 	{
 		memcpy(g_direct_shader.slots, slots, sizeof(g_direct_shader.slots));
-		d3d_select_shader((dword)&g_direct_shader | 1, address);
+		d3d_select_shader(SHORT_ADDRESS(&g_direct_shader) | 1, address);
 	}
 	else
 	{
@@ -220,7 +220,7 @@ void __stdcall d3d_select_shader(dword handle, dword address)
 	s_device *device = g_current_device;
 	if (handle != 0)
 	{
-		s_shader *shader = (s_shader *)(handle - 1);
+		s_shader *shader = FROM_SHORT_ADDRESS(s_shader, handle - 1);
 		dword flags = device->vertex_shader->flags;
 		g_changes |= k_changed_shader;
 		device->vertex_shader = shader;
@@ -339,7 +339,7 @@ void __stdcall d3d_set_vertex_shader(dword handle)
 	s_shader *shader;
 	if (handle & 1)
 	{
-		shader = (s_shader *)(handle - 1);
+		shader = FROM_SHORT_ADDRESS(s_shader, handle - 1);
 		if (shader->flags & k_shader_program)
 		{
 			d3d_load_shader(handle, 0);
@@ -672,7 +672,7 @@ void __stdcall d3d_set_direct_streams(dword handle, dword count, const s_stream 
 	device->stream_count = count;
 	memcpy(device->streams, streams, count * sizeof(s_stream));
 	push_dword *push = begin_push(device);
-	const s_shader *shader = (const s_shader *)(handle - 1);
+	const s_shader *shader = FROM_SHORT_ADDRESS(const s_shader, handle - 1);
 	dword formats[k_vertex_input_count];
 	push[0] = METHOD(k_vertex_input_count, NV097_SET_VERTEX_DATA_ARRAY_OFFSET);
 	for (dword i = 0; i < k_vertex_input_count; i++)

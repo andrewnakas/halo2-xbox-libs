@@ -106,18 +106,18 @@ void c_stack::udp_deliver(s_socket *socket, s_ip_address address, word port, con
 	if (split)
 	{
 		first_size = size;
-		buffers[0].data = (char *)&first_size;
+		buffers[0].data = (byte *)&first_size;
 		buffers[0].size = sizeof(word);    // of `first_size` only the lower half
-		buffers[1].data = (char *)data;
+		buffers[1].data = (byte *)data;
 		buffers[1].size = size;
-		buffers[2].data = (char *)clear;
+		buffers[2].data = (byte *)clear;
 		buffers[2].size = clear_size;
 		count = 3;
 		total = size + clear_size + sizeof(word);
 	}
 	else
 	{
-		buffers[0].data = (char *)data;
+		buffers[0].data = (byte *)data;
 		buffers[0].size = size;
 		count = 1;
 	}
@@ -149,7 +149,7 @@ void c_stack::udp_deliver(s_socket *socket, s_ip_address address, word port, con
 		s_received *entry = (s_received *)heap_allocate(total + k_received_header_size, k_received_tag);
 		if (entry != 0)
 		{
-			buffers_read(buffers, count, 0, (char *)entry->data, total);
+			buffers_read(buffers, count, 0, entry->data, total);
 			entry->address = address.value;
 			entry->port = port;
 			entry->size = total;
@@ -234,7 +234,7 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 		word secret_size;
 		if (size < sizeof(secret_size))
 			return NET_ERROR(WSAEMSGSIZE);
-		buffers_read(request->buffers, request->buffer_count, 0, (char *)&secret_size, sizeof(secret_size));
+		buffers_read(request->buffers, request->buffer_count, 0, (byte *)&secret_size, sizeof(secret_size));
 		if ((dword)secret_size + sizeof(secret_size) > size)
 			return NET_ERROR(WSAEMSGSIZE);
 		start = sizeof(secret_size);
@@ -286,13 +286,13 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 	packet->references = 2;       // the list of the socket, and whoever sends it
 	packet->set_ports(socket->port, port);
 	if (size > 0)
-		buffers_read(request->buffers, request->buffer_count, start, (char *)packet->payload(), size);
+		buffers_read(request->buffers, request->buffer_count, start, packet->payload(), size);
 	if (clear_size > 0)
 	{
 		if (address.value == k_address_everybody)
 			memcpy(packet->clear_payload(), &title, clear_size);
 		else
-			buffers_read(request->buffers, request->buffer_count, start + size, (char *)packet->clear_payload(), clear_size);
+			buffers_read(request->buffers, request->buffer_count, start + size, packet->clear_payload(), clear_size);
 	}
 	s_irql irql;
 	irql.raise();

@@ -8,7 +8,7 @@
 
 extern "C"
 {
-	void __cdecl qsort(void *, unsigned int, unsigned int, int (__cdecl *)(const void *, const void *));
+	void __cdecl qsort(void *, size_t, size_t, int (__cdecl *)(const void *, const void *));
 }
 
 #pragma pack(push, 1)

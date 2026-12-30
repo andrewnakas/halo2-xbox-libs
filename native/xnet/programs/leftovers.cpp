@@ -29,7 +29,7 @@ static void waiting_sends(dword handle, dword address)
 	s_socket_address to = { AF_INET, htons(5000), address };
 	s_overlapped overlapped[3];
 	static char data[1000];
-	s_buffer buffer = { sizeof(data), data };
+	s_buffer buffer = { sizeof(data), (byte *)data };
 	dword bytes = 0, flags;
 	set_option(handle, SO_SNDBUF, 1);
 	memset(overlapped, 0, sizeof(overlapped));

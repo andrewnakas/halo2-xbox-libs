@@ -67,6 +67,7 @@
 #include "title_memory.h"
 #include <string.h>
 #include "layout_checks.h"
+#include "short_addresses.h"
 
 #define ASSEMBLY __declspec(naked)    // in front of functions that are hand-written assembly in the executable too
 
@@ -401,8 +402,8 @@ struct s_miniport           // the driver: what lies below Direct3D
 	dword display_mode;      // as the kernel wants it for AvSetDisplayMode
 	dword display_format;    // k_format_ number
 	dword instance_memory;   // address for the processor; nothing reads it, nor `chip_id`, `memory_size` and `revision`
-	byte interrupt[0x70];    // the kernel's KINTERRUPT, for d3d_handle_interrupt
-	byte deferred_call[0x1c];     // the kernel's KDPC, for d3d_handle_deferred
+	byte interrupt[28 * sizeof(void *)];      // the kernel's KINTERRUPT, for d3d_handle_interrupt. Its size is counted in addresses, as that of the next one
+	byte deferred_call[7 * sizeof(void *)];   // the kernel's KDPC, for d3d_handle_deferred
 	dword interrupts_enabled;     // 0 until the driver is ready: d3d_handle_interrupt takes no interrupt before
 	dword deferred_call_pending;  // 1 from the time that d3d_handle_interrupt has shown a half picture until d3d_handle_deferred is done
 	dword chip_id;
@@ -764,6 +765,7 @@ CHECK_SIZE(s_device, 0x24a0);
 #define k_command_signal_fence 5
 #define k_command_callback 6                    // calls a function; arguments: function, its argument
 #define k_command_callback_idle 7               // the same; whoever sends it has put NV097_WAIT_FOR_IDLE in front
+typedef void (__cdecl *title_callback)(dword);  // a function of the title that D3DDevice_InsertCallback sends, with its argument
 #define k_command_noise 8                       // the noise for DXT1: 1 = on
 #define k_command_write_register 9              // arguments: register, value
 #define k_command_nothing 11
@@ -914,7 +916,7 @@ enum e_element { _element_position, _element_weights, _element_normal, _element_
 #define METHOD_ON(subchannel, count, method) ((count) << 18 | (subchannel) << 13 | (method))      // for another object than the 3-D one
 #define REPEATED(method) (0x40000000 | (method))              // all values go to the same method
 #define REPEATED_METHOD(count, method) (((count) << 18) + REPEATED(method))      // the same with its count
-#define JUMP(address) (((dword)(address) & k_physical_bits) + 1)     // the chip reads on at another address
+#define JUMP(address) (((address) & k_physical_bits) + 1)     // the chip reads on at another place, given by its SHORT_ADDRESS
 
 // Dwords that a function may write after one begin_push. `limit` lies as far before the end of the segment, and one dword more for a jump
 #define k_push_room 128

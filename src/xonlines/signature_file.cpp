@@ -24,10 +24,11 @@
 // Functions that return an int return 1 on success and 0 on failure, unless they say otherwise. Only some failures set the last error.
 // @flags /O1 /Oi
 #include "xapi_lib.h"
+#include "short_addresses.h"
 
 extern "C"
 {
-	void __cdecl qsort(void *, unsigned int, unsigned int, int (__cdecl *)(const void *, const void *));
+	void __cdecl qsort(void *, size_t, size_t, int (__cdecl *)(const void *, const void *));
 	HANDLE WINAPI XCalculateSignatureBegin(DWORD kind);               // INVALID_HANDLE_VALUE on failure
 	DWORD WINAPI XCalculateSignatureUpdate(HANDLE signature, const void *data, DWORD size);
 	DWORD WINAPI XCalculateSignatureEnd(HANDLE signature, BYTE *out);
@@ -509,7 +510,7 @@ extern "C" int __stdcall XcsSetSignatureFileInformationEx(dword title_id, dword 
 	g_signature_file_head.flags = flags;
 	g_signature_file_head.description.size = size;
 	void *copy = LocalAlloc(0, size);
-	g_signature_file_head.description.offset = (dword)copy;
+	g_signature_file_head.description.offset = SHORT_ADDRESS(copy);
 	if (copy == 0)
 		return 0;
 	memcpy(copy, description, size);
@@ -765,7 +766,7 @@ extern "C" int __stdcall XcsWriteSignatureFile()
 	g_signature_file_head.header_size = sizeof(s_content_header);
 	g_signature_file_head.magic = k_content_file_magic;
 	g_signature_file_head.content_type = k_content_type;
-	void *description = (void *)g_signature_file_head.description.offset;
+	void *description = FROM_SHORT_ADDRESS(void, g_signature_file_head.description.offset);
 	g_signature_file_head.description.offset = sizeof(s_content_header);
 	signature_file_compute_digest(&g_signature_file_head.description, description);
 	g_signature_file_head.files.offset =
@@ -787,7 +788,7 @@ extern "C" int __stdcall XcsWriteSignatureFile()
 	}
 	CloseHandle(g_signature_file_handle);
 	g_signature_file_handle = INVALID_HANDLE_VALUE;
-	g_signature_file_head.description.offset = (dword)description;      // the address again; signature_file_reset does not free it
+	g_signature_file_head.description.offset = SHORT_ADDRESS(description);      // the address again; signature_file_reset does not free it
 	signature_file_reset();
 	return result;
 }

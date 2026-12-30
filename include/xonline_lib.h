@@ -42,12 +42,14 @@
 //                      start of the console, and time-outs are milliseconds. Only s_message.time counts seconds, since 2003
 #pragma once
 #include "xl.h"
+#include "short_addresses.h"
 #include "atomic_numbers.h"
 #include "win32_values.h"
 #include "win32_functions.h"
 #include "overlapped.h"
 #include "kernel_functions.h"
 #include "network_values.h"
+#include "network_records.h"
 #include "network_functions.h"
 #include "console_records.h"
 
@@ -63,7 +65,7 @@ extern "C"
 	unsigned int strlen(const char *);
 	char *strcpy(char *, const char *);
 	char *strcat(char *, const char *);
-	char *__cdecl strncpy(char *, const char *, unsigned int);
+	char *__cdecl strncpy(char *, const char *, size_t);
 	// @symbol _strchr 0x3219f0
 	char *__cdecl strchr(const char *, int);
 	int __cdecl _stricmp(const char *, const char *);
@@ -850,37 +852,9 @@ struct __single_inheritance c_peer_list;
 struct s_user_id { qword id; dword flags; };                     // the low two bits of the flags: number of a guest, 0 = the owner of the account
 struct s_time { dword low; dword high; };                       // a time of the kernel: 100 ns since 1601, in halves
 union s_large { struct { dword low; dword high; }; qword value; };
-struct s_event_timer { s_event_timer *next, *previous; dword time; void *callback; void *event; };   // of the network library: sets the event when it is due
 #define k_sha1_context_size 0x74    // bytes
 struct s_sha { dword state[k_sha1_context_size / 4]; };
 struct s_digest { byte hash[k_digest_size]; dword nonce[2]; };    // of a part of a cabinet
-
-struct s_buffer { dword size; byte *data; };
-struct s_socket_address { short family; word port; dword address; byte zero[8]; };
-
-struct s_console_address          // 0x24 bytes: how to reach another console
-{
-	dword address;
-	dword online_address;         // 0x4
-	word online_port;             // 0x8
-	byte mac[6];                  // 0xa: its hardware address
-	byte online_id[k_online_id_size];    // 0x10: by which the online service knows it
-};
-
-struct s_network_state            // 0x3c bytes: what the network library has found out
-{
-	dword link_state;
-	byte address[4];              // 0x4: of this console
-	byte mask[4];                 // 0x8
-	dword router;                 // 0xc: the address of the first one
-	dword other_routers[3];       // 0x10
-	dword name_servers[4];        // 0x1c
-	dword offer_count;            // 0x2c: these two are for connections with PPP over Ethernet
-	void *offers;                 // 0x30
-	dword port_is_wanted;         // 0x34: the router should be asked to pass a port on to this console
-	word port;                    // 0x38: which one, in network order
-	word pad_3a;
-};
 
 struct s_file_attributes { dword attributes; s_time created; s_time accessed; s_time written; dword size_high; dword size; };
 
@@ -1135,13 +1109,6 @@ struct s_machine_account          // 0x54 bytes: what the servers answer
 struct s_account_record { qword id; qword last_used; dword unknown_10, unknown_14; };     // nothing here sets or reads the last two
 struct s_account_place { dword used; qword vector; };   // on the hard disk; vector is the start value of the cipher
 
-struct s_lookup_result            // 0x28 bytes: the answer to a question to the name servers
-{
-	long status;                  // WSAEINPROGRESS, 0 or an error
-	dword count;
-	dword addresses[8];
-};
-
 struct s_server                   // 0x44 bytes: a server of the logon service
 {
 	char name[0x18];
@@ -1182,16 +1149,6 @@ struct s_ticket                   // 0x568 bytes: for the console and its users
 	byte digest[k_digest_size];     // 0x150: of the plain key
 	dword ticket_size;            // 0x164
 	byte ticket[k_ticket_capacity]; // 0x168: coded
-};
-
-struct s_service_session          // 0xdc bytes: what the network library needs for a channel to the servers of a service
-{
-	byte private_number[k_exchange_size];
-	byte public_number[k_exchange_size]; // 0x60
-	byte key[k_key_size];         // 0xc0
-	dword ticket_index;           // 0xd0: one ticket may be good for several services
-	dword ticket_size;            // 0xd4: of the ticket and what goes with it when it is sent
-	dword user_bits;              // 0xd8: a byte for each user: guest number and other flags, 0x20 = here, upper two bits = place in the ticket
 };
 
 struct s_services_ticket          // 0x6e0 bytes: for the services of a logon
@@ -1552,7 +1509,7 @@ struct s_message_task             // a request to the server that may carry a me
 	message_task_step run;
 	message_task_cleanup cleanup; // 0x4
 	void *event;                  // 0x8
-	void *internal;               // 0xc: not 0: begun by the library itself: memory from its own heap
+	long internal;                // 0xc: 0, or k_of_library: begun by the library itself, memory from its own heap
 	long state;                   // 0x10: k_task_..
 	long user;                    // 0x14
 	s_message_task *next;         // 0x18
@@ -2942,6 +2899,9 @@ struct c_client
 	void messages_add_listener(message_listener on_message, details_listener on_details, dword user, void *object);
 	void messages_remove_listener(message_listener on_message, details_listener on_details, dword user, void *object);
 	qword messages_draft_get_context(s_draft *draft);
+	// The linker of the original has made one function of this and message_task_get_user, because their code is the same.
+	// @symbol ?messages_draft_get_flags@c_client@@QAEKPAUs_draft@@@Z 0x3a9208
+	dword messages_draft_get_flags(s_draft *draft);
 	word messages_draft_free_places(s_draft *draft);
 	void messages_draft_hand_over(s_message_task *task);
 	word messages_draft_size(s_draft *draft);
@@ -2951,7 +2911,7 @@ struct c_client
 	long message_task_get_user(s_message_task *task);
 	HRESULT message_task_get_reply(s_message_task *task, dword **data, dword *size);
 	long messages_is_wanted(byte type, dword flags);
-	HRESULT message_task_new(void *internal, dword info_size, dword body_size, dword reply_size, long user, message_task_step run,
+	HRESULT message_task_new(long internal, dword info_size, dword body_size, dword reply_size, long user, message_task_step run,
 		message_task_cleanup cleanup, void *event, s_message_task **task, void **info, void **body, void **reply);
 	void message_task_close(s_message_task *task);
 	HRESULT messages_delete_step(s_message_task *task);
@@ -2966,7 +2926,7 @@ struct c_client
 	void message_task_close_carrier(s_message_task *task);
 	HRESULT message_task_step_carrier(s_message_task *task);
 	long messages_is_for_us(s_message *message, long *listed);
-	HRESULT message_task_new_request(void *internal, dword type, dword body_size, dword reply_size, long user, message_task_step run,
+	HRESULT message_task_new_request(long internal, dword type, dword body_size, dword reply_size, long user, message_task_step run,
 		void *event, s_message_task **task, s_message_head **body, void **reply);
 	HRESULT messages_details_step(s_message_task *task);
 	long messages_add(long user, s_message *message);
@@ -2977,7 +2937,7 @@ struct c_client
 	HRESULT message_task_new_carrier(dword service, dword method, const char *url, dword info_size, dword body_size, dword reply_size,
 		long user, s_draft *draft, message_task_step run, message_task_cleanup cleanup, void *event, s_message_task **out, void **info,
 		void **body);
-	HRESULT messages_details_start(void *internal, long user, long number, word size, dword set, dword clear, void *event, s_message_task **out);
+	HRESULT messages_details_start(long internal, long user, long number, word size, dword set, dword clear, void *event, s_message_task **out);
 	HRESULT messages_list_step(s_message_task *task);
 	HRESULT messages_fetch_step(s_message_task *task);
 	long messages_is_fetching(s_message_task *task, long user, long number);
@@ -3232,7 +3192,7 @@ struct c_client
 	HRESULT package_save_progress(s_install *task);
 	HRESULT package_run(s_package *package);
 	HRESULT package_init(s_install *task, dword method, dword title_id, dword id_low, dword id_high, dword place, dword flags, dword timeout,
-		dword wait_task, dword end_task, void *event);
+		void *wait_task, void *end_task, void *event);
 	HRESULT storage_limit_run(s_limit_task *task);
 	void storage_download_close(s_install *task);
 	void storage_file_request_close(s_file_request *task);
@@ -3422,7 +3382,7 @@ struct c_client
 
 	// tasks, memory, transfers
 	void task_init(void *task);
-	void task_no_op(long);
+	void task_no_op(void *);
 	HRESULT task_continue(void *task);
 	HRESULT task_close(void *task);
 	byte *text_to_utf8(word *length, byte *out, const wchar *text);
@@ -3743,9 +3703,9 @@ inline s_large at_position(dword low)
 
 // Sends a datagram without waiting: the same as WSASendTo.
 __forceinline long send_to(long socket, s_buffer *buffers, long count, dword *sent, long flags, const s_socket_address *address,
-	long address_size, s_overlapped *overlapped, long done)
+	long address_size, s_overlapped *overlapped, void *done)
 {
-	return WSASendTo(socket, buffers, count, sent, flags, address, address_size, overlapped, (void *)done);
+	return WSASendTo(socket, buffers, count, sent, flags, address, address_size, overlapped, done);
 }
 
 // Closes a file if it is open, and marks it as closed; c_client::file_close takes 0 for a closed file, too.
@@ -3781,7 +3741,8 @@ CHECK_SIZE(s_overlapped, 0x14);
 CHECK_SIZE(s_buffer, 0x8);
 CHECK_SIZE(s_socket_address, 0x10);
 CHECK_SIZE(s_console_address, 0x24);
-CHECK_SIZE(s_network_state, 0x3c);
+CHECK_SIZE(s_network_state, 0x3a);
+CHECK_SIZE(s_version, 0x190);
 CHECK_SIZE(s_file_attributes, 0x24);
 CHECK_SIZE(s_find_data, 0x140);
 CHECK_SIZE(s_task, 0x10);

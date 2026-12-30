@@ -398,7 +398,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					if (status.port_is_wanted != 0)
 					{
 						// goes on beside the logon; k_logon_take_services waits for it
-						if (FAILED(router_start(status.router, status.port, task->event, task->router_task_memory)))
+						if (FAILED(router_start(status.routers[0], status.port, task->event, task->router_task_memory)))
 						{
 							task->status = k_router_error_no_network;
 							memory_free(task->router_task_memory, k_router_task_tag);

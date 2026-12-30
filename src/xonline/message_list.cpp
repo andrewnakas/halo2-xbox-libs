@@ -379,7 +379,7 @@ void c_client::messages_details_arrived(long user, s_message *message, s_message
 	}
 	if (i < list->count)
 	{
-		long tell = (long)task->internal;
+		long tell = task->internal;
 		if (entry->flags & k_message_details_wanted)
 		{
 			entry->flags &= ~k_message_details_wanted;

@@ -158,7 +158,7 @@ HRESULT c_local_talker::note_insertion()
 	memset(packet, 0, sizeof(*packet)); \
 	packet->data = buffer + index * k_headset_packet_size; \
 	packet->size = k_headset_packet_size; \
-	packet->context = (void *)index;
+	packet->context = (void *)(size_t)index;
 
 // Describes one of the two packets for the microphone. Returns 0.
 // @retail 0x334c43
@@ -187,7 +187,7 @@ void c_local_talker::microphone_packet_done(void *context)
 	BOOL talking;
 
 	KeSaveFloatingPointState(&save);
-	get_microphone_packet(&packet, (DWORD)context);
+	get_microphone_packet(&packet, (DWORD)(size_t)context);
 	talking = 0;
 	if (g_voice_engine->talkers[port])
 		title->microphone_data(port, packet.size, packet.data, &talking);
@@ -209,7 +209,7 @@ void c_local_talker::headphone_packet_done(void *context)
 	void *buffer = 0;
 	s_media_packet packet;
 
-	get_headphone_packet(&packet, (DWORD)context);
+	get_headphone_packet(&packet, (DWORD)(size_t)context);
 	if (mode->uses_headphone())
 	{
 		g_voice_engine->GetSRCInfo((word)port, &size, &buffer, &position);

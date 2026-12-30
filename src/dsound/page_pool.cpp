@@ -52,7 +52,7 @@ HRESULT c_page_pool::open(word count)
 // Takes `count` pages out of the smallest free range that is large enough. `base` is the address of the memory that they will
 // show. Returns the range with one reference, or null if no free range is large enough.
 // @retail 0x380327
-s_pages *c_page_pool::take_range(dword base, word count)
+s_pages *c_page_pool::take_range(byte *base, word count)
 {
 	s_pages *found = 0;
 	s_pages *range;
@@ -105,13 +105,13 @@ s_pages *c_page_pool::join(s_pages *range, s_pages *next)
 // Locks `count` pages of memory from the address `base` on, so that they stay in place, and writes their physical addresses into
 // the page table of the voices, from entry `first` on.
 // @retail 0x380419
-void __stdcall pages_show(dword first, dword base, dword count)
+void __stdcall pages_show(dword first, byte *base, dword count)
 {
 	c_irql_level level;
-	MmLockUnlockBufferPages((void *)base, count << PAGE_SHIFT, k_lock_pages);
+	MmLockUnlockBufferPages(base, count << PAGE_SHIFT, k_lock_pages);
 	for (; count; count--)
 	{
-		dword physical = MmGetPhysicalAddress((void *)base);
+		dword physical = MmGetPhysicalAddress(base);
 		level.raise();
 		APU_WAIT(2 * 4);
 		APU(PAGE) = first;
@@ -124,9 +124,9 @@ void __stdcall pages_show(dword first, dword base, dword count)
 
 // Unlocks memory that pages_show has locked. The entries of the page table stay as they are until they are used again.
 // @retail 0x380486
-void __stdcall pages_unlock(dword base, dword count)
+void __stdcall pages_unlock(byte *base, dword count)
 {
-	MmLockUnlockBufferPages((void *)base, count << PAGE_SHIFT, k_unlock_pages);
+	MmLockUnlockBufferPages(base, count << PAGE_SHIFT, k_unlock_pages);
 }
 
 // Lets the voices read `size` bytes of memory and returns the range that shows them. The memory is locked in place until the last
@@ -136,24 +136,24 @@ void __stdcall pages_unlock(dword base, dword count)
 s_pages *c_page_pool::map(void *data, dword size)
 {
 	c_irql_level level;
-	dword count = (((dword)data & k_page_mask) + size + k_page_mask) >> PAGE_SHIFT;
-	data = (void *)((dword)data & ~k_page_mask);
+	dword count = (ADDRESS_BITS(data, k_page_mask) + size + k_page_mask) >> PAGE_SHIFT;
+	data = (void *)((size_t)data & ~k_page_mask);
 	s_pages *found;
 	level.raise();
 	for (s_pages *range = (s_pages *)ranges.next; range != (s_pages *)&ranges; range = (s_pages *)range->entry.next)
 	{
-		if (range->references && (dword)data == range->base && (word)count == range->count)
+		if (range->references && data == range->base && (word)count == range->count)
 		{
 			range->references++;
 			found = range;
 			goto done;
 		}
 	}
-	found = take_range((dword)data, (word)count);
+	found = take_range((byte *)data, (word)count);
 	if (found)
 	{
 		level.lower();
-		pages_show(found->first, (dword)data, (word)count);
+		pages_show(found->first, (byte *)data, (word)count);
 	}
 done:
 	level.lower();
@@ -190,7 +190,7 @@ void c_page_pool::unmap(s_pages *range)
 	c_irql_lock lock;
 	if (!--range->references)
 	{
-		dword base = range->base;
+		byte *base = range->base;
 		dword count = range->count;
 		free_range(range);
 		lock.lower();

@@ -99,7 +99,7 @@ long c_stack::tcp_send(s_socket *socket, s_send_request *request, long flags)
 	dword room = MAX(socket->send_size - socket->sending_size, most);
 	if (left > room)
 		request->size = left = most;
-	char *data = buffer->data;
+	byte *data = buffer->data;
 	dword data_left = buffer->size;
 	while (left > 0)
 	{

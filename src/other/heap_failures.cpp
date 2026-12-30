@@ -6,7 +6,7 @@
 
 extern "C"
 {
-	int __cdecl _vsnprintf(char *, unsigned int, const char *, va_list);
+	int __cdecl _vsnprintf(char *, size_t, const char *, va_list);
 }
 // @symbol __vsnprintf 0x321980
 
@@ -34,5 +34,5 @@ void report_failure(const char *message, bool print)
 {
 	if (print)
 		heap_print("*** Software Failure: %s ***\n", message);
-	RaiseException(k_heap_failure, 0, 1, (const dword *)message);
+	RaiseException(k_heap_failure, 0, 1, message);
 }

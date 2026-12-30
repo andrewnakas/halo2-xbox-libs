@@ -382,7 +382,7 @@ HRESULT __stdcall D3DDevice_EndVisibilityTest(dword index)
 	s_device *device = g_current_device;
 	report->time_low = device->time;       // until the chip writes the time there: the number of the next fence, which is to come after the command
 	push_dword *push = begin_push(device);
-	push_2(push, METHOD(2, NV097_SET_ZPASS_PIXEL_COUNT_ENABLE), 0, (dword)report & k_physical_bits | k_get_report_pixel_count);
+	push_2(push, METHOD(2, NV097_SET_ZPASS_PIXEL_COUNT_ENABLE), 0, SHORT_ADDRESS(report) & k_physical_bits | k_get_report_pixel_count);
 	device->put = push + 3;
 	return 0;
 }
@@ -503,7 +503,7 @@ s_surface *__stdcall d3d_create_picture(dword width, dword height, dword format)
 		PAGE_READWRITE | PAGE_WRITECOMBINE);
 	if (surface == 0)
 		return 0;
-	surface->data = (dword)((byte *)surface + k_picture_header) & k_physical_bits;
+	surface->data = SHORT_ADDRESS((byte *)surface + k_picture_header) & k_physical_bits;
 	surface->common = k_resource_own_picture | k_resource_allocated | k_type_surface | 1;
 	surface->format = header_format;
 	surface->size = header_size;
@@ -572,9 +572,9 @@ void __stdcall D3DDevice_SetSoftDisplayFilter(dword enable)
 struct s_gamma { byte values[k_gamma_bytes]; };
 CHECK_SIZE(s_gamma, 0x300);
 
-// Tells a debugger about the device: a render state, a texture stage state, a palette or a pointer, by number. The answer is one dword, of a tile
-// an s_tile, of the gamma table k_gamma_bytes bytes, of a palette the number of colors and the colors; k_question_finish has none. Returns
-// E_INVALIDARG for questions that it does not know; the number of a render state is not checked.
+// Tells a debugger about the device: a render state, a texture stage state, a palette or a pointer, by number. The answer is one dword or the address,
+// of a tile an s_tile, of the gamma table k_gamma_bytes bytes, of a palette the number of colors and the colors; k_question_finish has none.
+// Returns E_INVALIDARG for questions that it does not know; the number of a render state is not checked.
 // @retail 0x3f8d20
 HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 {
@@ -608,7 +608,7 @@ HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 			return E_INVALIDARG;
 		dword count = 1 << (k_most_colors_log - size);
 		answer[0] = count;       // then the colors
-		memcpy(answer + 1, (const void *)(palette->data | k_cached_address), count * 4);
+		memcpy(answer + 1, FROM_SHORT_ADDRESS(const void, palette->data | k_cached_address), count * 4);
 		return 0;
 	}
 	// all others
@@ -618,22 +618,22 @@ HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 		d3d_kick_and_wait(device);
 		return 0;
 	case k_question_front_buffer:
-		*answer = (dword)device->front_buffer;
+		*(s_surface **)answer = device->front_buffer;
 		return 0;
 	case k_question_back_buffer:
-		*answer = (dword)device->back_buffer;
+		*(s_surface **)answer = device->back_buffer;
 		return 0;
 	case k_question_third_buffer:
-		*answer = (dword)device->third_buffer;
+		*(s_surface **)answer = device->third_buffer;
 		return 0;
 	case k_question_depth_buffer:
-		*answer = (dword)device->depth_buffer;
+		*(s_surface **)answer = device->depth_buffer;
 		return 0;
 	case k_question_texture:
 	case k_question_texture + 1:
 	case k_question_texture + 2:
 	case k_question_texture + 3:
-		*answer = (dword)device->textures[question - k_question_texture];
+		*(s_resource **)answer = device->textures[question - k_question_texture];
 		return 0;
 	case k_question_tile:
 	case k_question_tile + 1:
@@ -649,10 +649,10 @@ HRESULT __cdecl d3d_answer_question(dword question, dword *answer)
 		*(s_gamma *)answer = *(const s_gamma *)device->miniport.gamma[device->miniport.gamma_index];
 		return 0;
 	case k_question_put:
-		*answer = (dword)device->put;
+		*(push_dword **)answer = device->put;
 		return 0;
 	case k_question_render_target:
-		*answer = (dword)device->render_target;
+		*(s_surface **)answer = device->render_target;
 		return 0;
 	case k_question_field_1c1c:
 		*answer = device->field_1c1c;

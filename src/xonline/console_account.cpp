@@ -62,7 +62,7 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 		{
 			s_console_address address;
 			XNetGetTitleXnAddr(&address);
-			XcHMAC_2d6f96(fallback_serial_key, k_serial_size, address.mac, sizeof(address.mac), 0, 0, digest);
+			XcHMAC_2d6f96(fallback_serial_key, k_serial_size, address.mac.bytes, sizeof(address.mac.bytes), 0, 0, digest);
 			for (dword i = 0; i < k_serial_size; i++)
 				identity.serial[i] = digest[i] % 10 + '0';
 			identity.serial[9] = '9';

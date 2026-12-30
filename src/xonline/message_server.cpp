@@ -309,7 +309,7 @@ HRESULT c_client::message_task_new_carrier(dword service, dword method, const ch
 // Asks for a message with its attributes, which have `size` bytes; the server can change its flags at the same time. `internal` is
 // k_of_library, or 0 if the title asks. Returns an error if there is no memory or if the request cannot be started; `*out` is 0 then.
 // @retail 0x3aa93a
-HRESULT c_client::messages_details_start(void *internal, long user, long number, word size, dword set, dword clear, void *event, s_message_task **out)
+HRESULT c_client::messages_details_start(long internal, long user, long number, word size, dword set, dword clear, void *event, s_message_task **out)
 {
 	*out = 0;
 	s_message_task *task = 0;

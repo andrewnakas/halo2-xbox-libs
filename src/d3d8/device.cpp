@@ -16,7 +16,7 @@ __forceinline void pause()
 __forceinline bool chip_reads_at(s_device *device, push_dword *place)
 {
 	dword get = device->channel->get;
-	return (get & k_physical_bits) == ((dword)place & k_physical_bits);
+	return (get & k_physical_bits) == (SHORT_ADDRESS(place) & k_physical_bits);
 }
 
 // Makes an object of a kind (NV.. class) in instance memory and enters it into the table of handles. `mode` is the object's second dword, whose
@@ -102,12 +102,12 @@ HRESULT __stdcall d3d_create_push_buffer(s_device *device);            // push_b
 // chip has got through it.
 __forceinline void start_reading(s_device *device)
 {
-	*(volatile dword *)k_cached_address = JUMP(device->push_start);
+	*FROM_SHORT_ADDRESS(volatile dword, k_cached_address) = JUMP(SHORT_ADDRESS(device->push_start));
 	__asm wbinvd
 	d3d_kick(device);
 	while (!chip_reads_at(device, device->put))
 		pause();
-	*(volatile dword *)k_cached_address = 0xdeadbeef;      // this value is easy to recognize
+	*FROM_SHORT_ADDRESS(volatile dword, k_cached_address) = 0xdeadbeef;      // this value is easy to recognize
 }
 
 // Gives a debugger the addresses of what it wants to know, if it has left a record for them.
@@ -165,11 +165,11 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	device->depth_instance = depth.instance;
 	miniport->create_memory_object(_object_copy_target, NV_DMA_IN_MEMORY, 0, k_last_of_memory, &copy_target);
 	device->copy_instance = copy_target.instance;
-	miniport->create_memory_object(_object_notifier, NV_DMA_TO_MEMORY, (dword)device->notifier, k_notifier_size - 1, &notifier);
-	miniport->create_memory_object(_object_copy_notifier, NV_DMA_IN_MEMORY, (dword)device->copy_notifier, k_notifier_size - 1, &copy_notifier);
+	miniport->create_memory_object(_object_notifier, NV_DMA_TO_MEMORY, SHORT_ADDRESS(device->notifier), k_notifier_size - 1, &notifier);
+	miniport->create_memory_object(_object_copy_notifier, NV_DMA_IN_MEMORY, SHORT_ADDRESS(device->copy_notifier), k_notifier_size - 1, &copy_notifier);
 	// as in the original these two reach one byte further than their memory, because the last number is the size - 1
 	miniport->create_memory_object(_object_reports, NV_DMA_IN_MEMORY, k_cached_address, k_physical_bits + 1, &reports);
-	miniport->create_memory_object(_object_fence, NV_DMA_IN_MEMORY, (dword)device->gpu_time, k_notifier_size, &fence);
+	miniport->create_memory_object(_object_fence, NV_DMA_IN_MEMORY, SHORT_ADDRESS(device->gpu_time), k_notifier_size, &fence);
 	miniport->create_memory_object(_object_push_buffer, NV_DMA_FROM_MEMORY, 0, k_last_of_memory, &push_buffer);
 	miniport->open_channel(&push_buffer, &channel);
 	miniport->register_object(&push_buffer);
@@ -225,7 +225,7 @@ void s_device::close()
 	if (device->put != 0)
 	{
 		d3d_wait_for_fence(g_current_device->time, k_wait_for_all);
-		*device->put = JUMP(device->push_start);      // so that the chip is at the start, not somewhere in memory that is given back
+		*device->put = JUMP(SHORT_ADDRESS(device->push_start));      // so that the chip is at the start, not somewhere in memory that is given back
 		device->put = device->push_start;
 		d3d_kick(device);
 		while (!chip_reads_at(device, device->push_start))
@@ -253,7 +253,7 @@ void s_device::close()
 		if (g_stream_sources[i].buffer != 0)
 			release_internal_reference(g_stream_sources[i].buffer);
 	}
-	for (dword i = 0; i < sizeof(device->reports) / 4; i++)
+	for (dword i = 0; i < sizeof(device->reports) / sizeof(device->reports[0]); i++)
 	{
 		if (device->reports[i] != 0)
 			free_memory(device->reports[i], _memory_report);
@@ -459,10 +459,10 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 		dword size = d3d_make_format(full_width, full_height, 1, 1, format, pitch, 0, 0, &surface_format, &surface_size);
 		dword drawn_count = separate_pictures ? 1 : buffer_count;
 		dword total = round_to_tile_size(drawn_count * size, pitch);
-		dword address = (dword)allocate_memory(total, _memory_buffer);
+		dword address = SHORT_ADDRESS(allocate_memory(total, _memory_buffer));
 		if (address == 0)
 			return E_OUTOFMEMORY;
-		device->buffer_memory = (void *)address;
+		device->buffer_memory = FROM_SHORT_ADDRESS(void, address);
 		for (dword i = 0; i < drawn_count; i++)
 		{
 			make_buffer(device, i, address, surface_format, surface_size);
@@ -472,7 +472,7 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 		{
 			s_tile tile;
 			memset(&tile, 0, sizeof(tile));
-			tile.memory = (dword)device->buffer_memory;
+			tile.memory = SHORT_ADDRESS(device->buffer_memory);
 			tile.size = total;
 			tile.pitch = d3d_surface_pitch(device->back_buffer);
 			d3d_set_tile(k_tile_color, &tile);
@@ -480,10 +480,10 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 		if (separate_pictures)      // the pictures to be shown, in the size of the display
 		{
 			size = d3d_make_format(width, height, 1, 1, color_format, 0, 0, 0, &surface_format, &surface_size);
-			address = (dword)allocate_memory(size * back_buffer_count, _memory_buffer);
+			address = SHORT_ADDRESS(allocate_memory(size * back_buffer_count, _memory_buffer));
 			if (address == 0)
 				return E_OUTOFMEMORY;
-			device->extra_memory = (void *)address;
+			device->extra_memory = FROM_SHORT_ADDRESS(void, address);
 			for (dword i = 1; i <= back_buffer_count; i++)
 			{
 				make_buffer(device, i, address, surface_format, surface_size);
@@ -495,10 +495,10 @@ HRESULT __stdcall d3d_create_buffers(const s_parameters *parameters, s_device *d
 			pitch = d3d_tile_pitch(depth_format, full_width);
 			size = d3d_make_format(full_width, full_height, 1, 1, depth_format, pitch, 0, 0, &surface_format, &surface_size);
 			total = round_to_tile_size(size, pitch);
-			address = (dword)allocate_memory(total, _memory_buffer);
+			address = SHORT_ADDRESS(allocate_memory(total, _memory_buffer));
 			if (address == 0)
 				return E_OUTOFMEMORY;
-			device->depth_memory = (void *)address;
+			device->depth_memory = FROM_SHORT_ADDRESS(void, address);
 			device->own_depth_buffer = &device->depth_header;
 			make_surface(&device->depth_header, address, surface_format, surface_size);
 			if (full_width != k_width_without_tiles)

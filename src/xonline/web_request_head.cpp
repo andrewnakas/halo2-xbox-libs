@@ -39,14 +39,14 @@ struct s_date                     // the parts of a time, as the system calls gi
 };
 CHECK_SIZE(s_date, 0x10);
 
-struct s_version { word low; word high; };   // the two numbers in front of BUILD, the high one first
-CHECK_SIZE(s_version, 0x4);
+struct s_library_version { word low; word high; };   // the two numbers in front of BUILD, the high one first
+CHECK_SIZE(s_library_version, 0x4);
 #pragma pack(pop)
 
 extern const char g_online_month_names[13][4];         // from 1 on, as in s_date
 extern const char g_online_day_names[7][4];            // Sunday is 0
 // Which version of a service this library speaks with, by the number of the service.
-extern const s_version g_online_service_versions[k_service_count];
+extern const s_library_version g_online_service_versions[k_service_count];
 
 // Moves `text` past spaces and tabs.
 __forceinline void skip_blanks(char *&text)
@@ -194,7 +194,7 @@ HRESULT c_client::web_request_print_get(dword service, const char *path, dword a
 		return k_e_insufficient_buffer;
 	}
 	// writes the lines: the first one with User-Agent, Content-type, Host, If-Range and Range, those of the caller, the empty one
-	const s_version *version = &g_online_service_versions[service];
+	const s_library_version *version = &g_online_service_versions[(long)service];     // -1 for a home router, see k_no_service
 	word high = version->high;
 	word low = version->low;
 	const char *format = flags & k_get_http_1_0 ? "GET %s HTTP/1.0\r\nUser-Agent: %x/%d.%02d.%04u\r\n" : "GET %s HTTP/1.1\r\nUser-Agent: %x/%d.%02d.%04u\r\n";
@@ -245,7 +245,7 @@ HRESULT c_client::web_request_print_post(dword service, const char *path, dword 
 		return k_e_insufficient_buffer;
 	}
 	// writes the lines: the first one with User-Agent, Content-type, Content-Length, those of the caller, the empty one
-	const s_version *version = &g_online_service_versions[service];
+	const s_library_version *version = &g_online_service_versions[(long)service];     // -1 for a home router, see k_no_service
 	word high = version->high;
 	word low = version->low;
 	const char *format = flags & k_post_http_1_1 ? "POST %s HTTP/1.1\r\nUser-Agent: %x/%d.%02d.%04u\r\n"

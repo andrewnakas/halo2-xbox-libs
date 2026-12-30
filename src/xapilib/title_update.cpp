@@ -13,6 +13,17 @@ extern "C"
 #define k_update_path "t:\\$u\\"
 #define k_update_versions 16                   // an update can be for this many versions of the title
 
+// The first bytes of an executable file. They are those of an s_executable, but in a file an address is a number with 32 bits.
+struct s_file_header
+{
+	BYTE unused_000[0x104];
+	DWORD base;                              // 0x104: where the program will be in memory
+	BYTE unused_108[0x118 - 0x108];
+	DWORD certificate;                       // 0x118: where its s_certificate will be then
+	BYTE unused_11c[0x184 - 0x11c];
+};
+CHECK_SIZE(s_file_header, 0x184);
+
 #define k_header_read 0x178                    // bytes of an executable's header that are read; the place of the certificate is among them
 #define k_certificate_read 0x1d0               // bytes of its certificate that are read, all but the end
 
@@ -59,14 +70,14 @@ HRESULT WINAPI XapipUpdateMountDashPartition(void)
 HRESULT WINAPI XoUpdateLoadXBEInfo(const char *path, s_certificate *certificate)
 {
 	HRESULT result = 0;
-	s_executable header;
+	s_file_header header;
 	DWORD size;
 	HANDLE file = CreateFileA(path, GENERIC_READ, 0, 0, OPEN_EXISTING, FILE_FLAG_SEQUENTIAL_SCAN | FILE_ATTRIBUTE_NORMAL, 0);
 	if (file == INVALID_HANDLE_VALUE || !ReadFile(file, &header, k_header_read, &size, 0))
 		goto error;
-	if (size != k_header_read || (DWORD)header.certificate < header.base)
+	if (size != k_header_read || header.certificate < header.base)
 		goto bad;
-	size = (DWORD)header.certificate - header.base;            // where the certificate is in the file
+	size = header.certificate - header.base;            // where the certificate is in the file
 	// as in the original a failure of SetFilePointer is not noticed here, because it returns -1 then and not 0: the certificate
 	// is read from the wrong place
 	if (!SetFilePointer(file, size, 0, FILE_BEGIN) || !ReadFile(file, certificate, k_certificate_read, &size, 0))

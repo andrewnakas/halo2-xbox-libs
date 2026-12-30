@@ -260,7 +260,7 @@ word __stdcall htons(word number)
 // @retail 0x3cd748
 s_socket *__stdcall acquire_socket(dword handle)
 {
-	s_socket *socket = (s_socket *)handle;
+	s_socket *socket = FROM_SHORT_ADDRESS(s_socket, handle);
 	dword error;
 	if (socket != 0 && handle != INVALID_SOCKET)
 	{
@@ -368,7 +368,7 @@ failed:
 			socket->set(k_socket_split);
 		LINK_INSERT_LAST(&sockets, (LIST_ENTRY *)socket);
 		irql.lower();
-		return (dword)socket;
+		return SHORT_ADDRESS(socket);
 	}
 	irql.lower();
 	SetLastError(WSAENOBUFS);
@@ -521,7 +521,7 @@ long c_stack::call_recv(dword handle, char *data, dword size, dword flags)
 		return SOCKET_ERROR;
 	dword result;
 	s_receive_request request;
-	request.data = data;
+	request.data = (byte *)data;
 	request.size = size;
 	request.address = 0;
 	request.flags = flags;
@@ -558,7 +558,7 @@ long c_stack::call_recvfrom(dword handle, char *data, dword size, dword flags, s
 {
 	s_buffer buffer;
 	buffer.size = size;
-	buffer.data = data;
+	buffer.data = (byte *)data;
 	if (call_wsa_recv_from(handle, &buffer, 1, &size, &flags, address, address_size, 0, 0) == 0)
 		return size;
 	return SOCKET_ERROR;
@@ -601,7 +601,7 @@ long c_stack::call_send(dword handle, const char *data, dword size, dword)
 		return SOCKET_ERROR;
 	s_buffer buffer;
 	buffer.size = size;
-	buffer.data = (char *)data;
+	buffer.data = (byte *)data;
 	s_send_request request;
 	request.overlapped = 0;
 	request.buffers = &buffer;
@@ -641,7 +641,7 @@ long c_stack::call_sendto(dword handle, char *data, dword size, dword flags, con
 {
 	s_buffer buffer;
 	buffer.size = size;
-	buffer.data = data;
+	buffer.data = (byte *)data;
 	if (call_wsa_send_to(handle, &buffer, 1, &size, flags, address, address_size, 0, 0) == 0)
 		return size;
 	return SOCKET_ERROR;

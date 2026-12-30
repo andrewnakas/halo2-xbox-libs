@@ -14,7 +14,7 @@ void c_client::task_init(void *task)
 
 // Does nothing. Only web_request_get_results calls it.
 // @retail 0x3b0658
-void c_client::task_no_op(long)
+void c_client::task_no_op(void *)
 {
 }
 

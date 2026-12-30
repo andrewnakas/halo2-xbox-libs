@@ -58,7 +58,7 @@ enum
 
 struct s_file_handle              // 0x28 bytes
 {
-	long os_handle;               // 0x0: -1: none
+	intptr_t os_handle;           // 0x0: -1: none
 	unsigned char flags;          // 0x4
 	char peeked;                  // 0x5: a character that was read too early and comes first in the next read, or k_nothing_peeked
 	int lock_ready;               // 0x8: not 0: `lock` has been made
@@ -114,7 +114,7 @@ extern "C"
 	intptr_t __cdecl _get_osfhandle(int);
 
 	int __cdecl _alloc_osfhnd();
-	int __cdecl _set_osfhnd(int, long);
+	int __cdecl _set_osfhnd(int, intptr_t);
 	int __cdecl _free_osfhnd(int);
 	int __cdecl _lock_fhandle(int);
 	void __cdecl _unlock_fhandle(int);

@@ -127,7 +127,7 @@ CHECK_SIZE(s_arbitration_user, 0xc);
 #pragma pack(pop)
 
 // Gives how many bytes of the message are in front of a field.
-#define MESSAGE_UP_TO(field) ((dword)&((s_arbitration_body *)0)->field)
+#define MESSAGE_UP_TO(field) ((dword)offsetof(s_arbitration_body, field))
 
 extern const char *g_online_arbitration_register_path, *g_online_arbitration_extend_path, *g_online_arbitration_report_path;
 

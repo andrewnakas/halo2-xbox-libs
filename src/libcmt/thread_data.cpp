@@ -19,9 +19,18 @@ enum
 	k_first_access_error = 19, k_last_access_error = 36,    // errors of the system that all become EACCES
 	k_first_format_error = 188, k_last_format_error = 202,  // ... ENOEXEC
 	DISPATCH_LEVEL = 2,           // interrupt level at which a thread cannot wait anymore
-	k_bug_not_at_this_level = 10, // the kernel stops the console with this number (IRQL_NOT_LESS_OR_EQUAL)
-	k_thread_variables = 0x28   // offset in the kernel's record of a thread: the address of a pointer with the thread's own variables after it, or 0
+	k_bug_not_at_this_level = 10  // the kernel stops the console with this number (IRQL_NOT_LESS_OR_EQUAL)
 };
+
+struct s_kernel_thread            // the front of the kernel's record of a thread, KTHREAD of xboxkrnl.h, which does not go together with crt_lib.h
+{
+	struct { unsigned long kind, state; void *waiting[2]; } object;      // what others wait for
+	void *mutexes[2];             // 0x10: a list of those that it owns
+	unsigned long time;           // 0x18
+	void *stack[3];               // 0x1c
+	void *variables;              // 0x28: a pointer with the thread's own variables after it, or 0
+};
+CHECK_SIZE(s_kernel_thread, 0x2c);
 
 extern "C"
 {
@@ -42,7 +51,7 @@ __declspec(thread) s_thread_data *thread_data;         // each thread has its ow
 // The segment register fs points to a record of the kernel for the running processor: at 0x24 is the interrupt level, at 0x28 the
 // record of the running thread.
 __forceinline unsigned char current_irql() { __asm movzx eax, byte ptr fs:[0x24] }
-__forceinline char *current_thread() { __asm mov eax, fs:[0x28] }
+__forceinline s_kernel_thread *current_thread() { __asm mov eax, fs:[0x28] }
 
 // Returns the place where the pointer to this thread's data is. All threads without variables of their own share one place.
 // At the interrupt level DISPATCH_LEVEL or above it stops the console.
@@ -50,7 +59,7 @@ __forceinline s_thread_data **thread_data_place()
 {
 	if (current_irql() >= DISPATCH_LEVEL)
 		KeBugCheck(k_bug_not_at_this_level);
-	if (*(void **)(current_thread() + k_thread_variables) != 0)
+	if (current_thread()->variables != 0)
 		return &thread_data;
 	return &g_early_thread_data;
 }

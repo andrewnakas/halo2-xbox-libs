@@ -183,7 +183,7 @@ void __stdcall d3d_film_frame()
 	dword height = front->height();
 	dword width = front->width();
 	s_surface target;
-	make_frame_surface(width, height, shift, true_color, (dword)device->tool_data + sizeof(s_picture_file) & k_physical_bits, &target);
+	make_frame_surface(width, height, shift, true_color, SHORT_ADDRESS(device->tool_data) + sizeof(s_picture_file) & k_physical_bits, &target);
 	d3d_draw_scaled_copy(&target, front, scales[shift]);
 	D3DResource_Release(front);
 	d3d_wait_for_fence(g_current_device->time, k_wait_for_all);
@@ -401,7 +401,7 @@ void __stdcall d3d_film_after_swap()
 		switch (g_film_question)
 		{
 		case 1:      // which version is this
-			sprintf((char *)data[1], "%s:%s", "1.00.5849.1", "Release");
+			sprintf(FROM_SHORT_ADDRESS(char, data[1]), "%s:%s", "1.00.5849.1", "Release");
 			device->tool_command = k_tool_answer;
 			break;
 		default:

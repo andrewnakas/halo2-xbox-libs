@@ -268,7 +268,7 @@ BOOLEAN WINAPI RtlpInitializeHeapSegment(s_heap *heap, s_heap_segment *segment, 
 		previous_size = heap->entry.size;
 	else
 		previous_size = 0;
-	size = (WORD)(((BYTE *)first - (BYTE *)segment) >> k_unit_shift);
+	size = (WORD)(first - &segment->entry);
 	// the header of the first block must be committed as well
 	if ((void *)(first + 1) >= uncommitted)
 	{

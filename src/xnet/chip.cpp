@@ -67,7 +67,7 @@ CHECK_SIZE(s_wrapped_type, 0x8);
 // Returns the memory that a block stands for; `physical_offset` turns our addresses into those of the chip.
 __forceinline byte *buffer_of(const s_chip_block *block, dword physical_offset)
 {
-	return (byte *)(block->address - physical_offset);
+	return FROM_SHORT_ADDRESS(byte, block->address - physical_offset);
 }
 
 // Returns the block after this one; after the last one comes the first.
@@ -147,13 +147,13 @@ long c_stack::chip_start(s_start *start)
 		if (blocks == 0)
 			return NET_ERROR(WSAENOBUFS);
 		memset(blocks, 0, PAGE_SIZE);
-		physical_offset = MmGetPhysicalAddress(blocks) - (dword)blocks;
+		physical_offset = MmGetPhysicalAddress(blocks) - SHORT_ADDRESS(blocks);
 		next_send = done_send = first_send = blocks;
 		last_send = blocks + max_send_count - 1;
 		max_send_count--;             // one block is kept back, for a packet that needs two, see chip_send
 		next_receive = first_receive = blocks + k_most_blocks;
 		last_receive = first_receive + receive_count - 1;
-		dword address = (dword)blocks + physical_offset + PAGE_SIZE + k_chip_buffer_start;
+		dword address = SHORT_ADDRESS(blocks) + physical_offset + PAGE_SIZE + k_chip_buffer_start;
 		for (s_chip_block *block = first_receive; block <= last_receive; block++)
 		{
 			block->address = address;
@@ -187,8 +187,8 @@ long c_stack::chip_start(s_start *start)
 		chip[k_chip_random_seed / 4] = seed | 0x7f00;
 		chip[k_chip_setup_a0 / 4] = 0x16070f;
 		chip[k_chip_setup_a4 / 4] = 0x16;
-		chip[k_chip_send_blocks / 4] = (dword)first_send + physical_offset;
-		chip[k_chip_receive_blocks / 4] = *(volatile dword *)&physical_offset + /* volatile only for the order: docs/STEERED.md */ (dword)first_receive;
+		chip[k_chip_send_blocks / 4] = SHORT_ADDRESS(first_send) + physical_offset;
+		chip[k_chip_receive_blocks / 4] = *(volatile dword *)&physical_offset + /* volatile only for the order: docs/STEERED.md */ SHORT_ADDRESS(first_receive);
 		chip[k_chip_block_counts / 4] = ((receive_count << 16) - 0x10000) | max_send_count;
 		chip[k_chip_setup_140 / 4] = 0x300010;
 		chip[k_chip_setup_13c / 4] = 0x300010;

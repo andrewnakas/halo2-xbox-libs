@@ -10,8 +10,8 @@
 
 extern "C"
 {
-	void *__stdcall VirtualAlloc(void *address, dword size, dword type, dword protect);
-	int __stdcall VirtualFree(void *address, dword size, dword type);
+	void *__stdcall VirtualAlloc(void *address, size_t size, dword type, dword protect);
+	int __stdcall VirtualFree(void *address, size_t size, dword type);
 }
 
 long g_heap_area_page_size;            // 0 before the first call of get_page_size
@@ -59,7 +59,7 @@ void *c_area_source::new_area(long alignment_mask, long size, bool)
 		{
 			if (!VirtualFree(reserved, 0, MEM_RELEASE))
 				break;
-			void *aligned = (void *)(((long)reserved + alignment_mask) & ~alignment_mask);
+			void *aligned = (void *)(((size_t)reserved + alignment_mask) & ~alignment_mask);
 			void *result = VirtualAlloc(aligned, size, MEM_RESERVE | MEM_COMMIT, PAGE_READWRITE);
 			if (result != 0)
 				return result;

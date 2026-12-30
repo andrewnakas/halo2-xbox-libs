@@ -493,13 +493,13 @@ extern "C" void __stdcall ohci_interrupt_dpc(KDPC *, void *context, void *, void
 		{
 			s_transfer_descriptor *descriptor = VIRTUAL(s_transfer_descriptor, address);
 			address = descriptor->next;
-			descriptor->next = (dword)list;
+			descriptor->next = SHORT_ADDRESS(list);
 			list = descriptor;
 		}
 		while (list != 0)
 		{
 			s_transfer_descriptor *descriptor = list;
-			list = (s_transfer_descriptor *)list->next;
+			list = FROM_SHORT_ADDRESS(s_transfer_descriptor, list->next);
 			if (descriptor->control.isochronous)
 				ohci_isochronous_done(host, (s_isochronous_descriptor *)descriptor);
 			else

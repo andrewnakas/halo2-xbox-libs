@@ -60,7 +60,7 @@ dword __fastcall ohci_count_descriptors(s_request *request, s_endpoint *endpoint
 dword __fastcall ohci_next_page_piece(byte **buffer, dword *left, dword *count)
 {
 	dword address = MmGetPhysicalAddress(*buffer);
-	*count = PAGE_SIZE - ((dword)*buffer & k_page_offset);
+	*count = PAGE_SIZE - ADDRESS_BITS(*buffer, k_page_offset);
 	if (*count > *left)
 		*count = *left;
 	*left -= *count;

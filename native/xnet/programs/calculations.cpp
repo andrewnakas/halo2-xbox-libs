@@ -471,13 +471,13 @@ static void odds_and_ends()
 		for (dword j = 0; j < 3; j++)
 		{
 			fill(pieces[j], sizeof(pieces[j]));
-			buffers[j].data = pieces[j];
+			buffers[j].data = (byte *)pieces[j];
 			buffers[j].size = any_number(41);
 		}
 		memset(out, 0, sizeof(out));
 		add(buffers_size(buffers, 3));
 		dword offset = any_number(130);
-		buffers_read(buffers, 3, offset, out, any_number(121));
+		buffers_read(buffers, 3, offset, (byte *)out, any_number(121));
 		add(out, sizeof(out));
 
 		char text[32];

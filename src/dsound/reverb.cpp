@@ -255,8 +255,8 @@ void c_reverb_converter::set_echo_delays(float spacing)
 void c_reverb_converter::compute_decay_filter(s_reverb_filter *out, dword samples, float decay, float ratio, float frequency)
 {
 	float pole, gain;
-	float seconds = samples * (1.0f / k_reverb_rate);
-	float volume = seconds / decay * -6000.0f;     // `decay` is the time in which the reverb falls by 60 decibels
+	// the delay in seconds; `decay` is the time in which the reverb falls by 60 decibels
+	float volume = (samples * RECIPROCAL(k_reverb_rate)) / decay * -6000.0f;
 	long low = float_to_long(volume);
 	if (ratio < 1.0f)
 		volume /= ratio;
@@ -386,10 +386,10 @@ void c_reverb_converter::convert(const s_reverb *reverb, s_reverb_program *to)
 		program->late_tap = program->lines[k_reverb_line_late_tap].end;
 	for (i = 0; i < k_reverb_mix_factors; i++)
 	{
-		if (program->mix_factors[0][i] > k_fraction_24_largest)
-			program->mix_factors[0][i] = k_fraction_24_largest;
-		else if (program->mix_factors[0][i] < -k_fraction_24_largest)
-			program->mix_factors[0][i] = -k_fraction_24_largest;
+		if (program->all_mix_factors[i] > k_fraction_24_largest)
+			program->all_mix_factors[i] = k_fraction_24_largest;
+		else if (program->all_mix_factors[i] < -k_fraction_24_largest)
+			program->all_mix_factors[i] = -k_fraction_24_largest;
 	}
 
 	// 6. All taps become bytes, four for each sample, because the effect counts in bytes

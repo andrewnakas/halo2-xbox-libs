@@ -129,7 +129,7 @@ void c_cache::forget_all()
 // @retail 0x32e320
 c_page *c_cache::find_child_page(void *address, c_find *find)
 {
-	return find->find_page((void *)((dword)address & ~(allocation_size - 1)), this);
+	return find->find_page((void *)((size_t)address & ~(allocation_size - 1)), this);
 }
 
 // Returns the page in which the address lies, or 0. It looks for a page that begins at the address, rounded down to the page
@@ -138,8 +138,8 @@ c_page *c_cache::find_child_page(void *address, c_find *find)
 // @retail 0x32e340
 c_page *c_cache::find_page(void *address, c_find *find)
 {
-	dword mask = ~(page_size - 1);
-	return find->find_page((void *)((dword)address & mask), parent);
+	long mask = ~(page_size - 1);
+	return find->find_page((void *)((size_t)address & mask), parent);
 }
 
 // Makes up to `requested` allocations. *actual gets how many there are. False if there is not even one. They all come from the

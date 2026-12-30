@@ -32,7 +32,7 @@ void __stdcall ohci_take_over_controller(s_host *host);
 
 // The memory that the drivers and the controller share. An s_shared and what is empty after it take as much as eight descriptors.
 #define k_shared_bytes 0x100
-#define k_shared_descriptors (k_shared_bytes / sizeof(s_transfer_descriptor))
+#define k_shared_descriptors ((k_shared_bytes + sizeof(s_transfer_descriptor) - 1) / sizeof(s_transfer_descriptor))
 #define k_spare_bytes_per_page 16         // what they are for does not show here
 
 union u_control                   // the register `control`
@@ -81,7 +81,7 @@ long __stdcall ohci_start(s_host *host, byte index, s_resources *resources)
 	index--;                              // the caller counts from 1
 	host->index = index;
 	host->registers_size = resources->length;
-	host->registers = (volatile s_registers *)resources->address;
+	host->registers = (volatile s_registers *)(size_t)resources->address;
 	ohci_read_revision(host);
 	ohci_take_over_controller(host);
 	volatile s_registers *registers = host->registers;
@@ -158,7 +158,7 @@ void s_pool_need::allocate_memory()
 	size = pages << PAGE_SHIFT;
 	byte *memory = (byte *)MmAllocateContiguousMemory(size);
 	MmLockUnlockBufferPages(memory, size, 0);
-	g_host_memory.to_physical = (dword)memory - MmGetPhysicalAddress(memory);
+	g_host_memory.to_physical = SHORT_ADDRESS(memory) - MmGetPhysicalAddress(memory);
 	memset(memory, 0, size);
 	// the shared area
 	g_host_memory.areas[0] = memory;
