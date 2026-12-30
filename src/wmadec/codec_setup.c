@@ -482,6 +482,8 @@ long __stdcall codec_allocate(s_codec *codec)
 	codec->windows[_window_256] = g_window_256;
 	codec->windows[_window_128] = g_window_128;
 	codec->windows[_window_64] = g_window_64;
+	// As in the original this points to the beginning of a table, though falling_window is the end of one: the fading out in front of the very
+	// first block reads what stands in front of the table. Nothing is heard of it, because the lines of that block are still 0.
 	codec->falling_window = g_window_1024;
 done:
 	return result;

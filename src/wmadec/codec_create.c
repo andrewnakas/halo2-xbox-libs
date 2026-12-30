@@ -58,7 +58,7 @@ void *__stdcall decoder_allocate_aligned(dword size, dword alignment)
 	if (memory == 0)
 		return 0;
 	GET_LOG(n, alignment);
-	aligned = (byte *)((dword)(memory + alignment) & (0xffffffff << n));
+	aligned = (byte *)((size_t)(memory + alignment) & (~(size_t)0 << n));
 	aligned[-1] = (byte)(aligned - memory);
 	return aligned;
 }
