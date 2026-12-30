@@ -1,18 +1,32 @@
 # The libraries on a PC of today
 
-These libraries of the console run on Linux, built by clang or gcc from the sources in `src/`; three of them also run [on Windows](#on-windows). Tests run
-each beside the original on the same input. Those that need more than memory and data run on a made-up console, and there are two of these:
+Clang and gcc build these libraries of the console from the sources in `src/`, for Linux on an x86 or an ARM and for Windows, with 32 and with 64 bits. What
+you can do with them today:
 
-- **[native/console](../native/console/kernel.h) is for running programs.** Its kernel is C++ and part of the program, so whole programs work on it, and a
-  port can begin with it. The network library uses it. Compared is what comes out: each packet, and what the programs say about their results.
-- **[native/system](../native/system/console/console.h) is for comparing each step.** There the test, in Python, is the kernel, for the library and for the
-  original alike. It sees every call of the kernel with its arguments, and every byte of memory that changes, so it finds more. But no program runs on it
-  without the test. The base library, the heap, the voice engine, the signature files and the constructors use it.
+- **Use a library in a program of your own.** One command builds it, and [a small program](#what-to-type) shows how to link it. You need neither the game nor
+  the old compiler.
+- **Run a program of your own** on the files, the threads, the clock and the network of your PC, as a title runs on the console:
+  [NATIVE_PC.md](NATIVE_PC.md).
+- **Watch a library at work.** One command prints in words what a library says over the network or to the kernel. For the kernel you need the executable of
+  the game.
+- **See that it is right.** With the executable the tests run each library beside the original, and compare all that comes out.
 
-A third kernel is no test: with it a program of your own runs on the files, threads, memory and clock of your PC, see [NATIVE_PC.md](NATIVE_PC.md).
+There is no picture, no sound device and no real headset: what a library needs of these is made up. No library has talked to a real console. The other
+libraries of the game, and the missing parts of some of these, need tables that `src/` only declares; [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#what-runs-and-what-does-not)
+says which.
 
-Who wants to use one of the libraries elsewhere begins here: this page says what to type, what your program has to give, what was compared, and what does
-not work. Who looks for a certain file finds the way to it [further down](#what-is-where-in-native).
+| Page | For whom |
+| --- | --- |
+| this one | who wants to use a library elsewhere: what to type, [what runs where](#what-runs), and [how it is built](#how-it-is-built) |
+| [NATIVE_PC.md](NATIVE_PC.md) | who writes a program of their own for a PC |
+| [NATIVE_WINDOWS.md](NATIVE_WINDOWS.md) | who wants programs for Windows |
+| [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md) | who ports a game: what it asks of the console in place of Windows, and what each library needs for that |
+| [NATIVE_NETWORK.md](NATIVE_NETWORK.md) | who writes the network anew, or a driver below it: what goes over the cable |
+| [NATIVE_64_BITS.md](NATIVE_64_BITS.md) | who brings one more library to 64 bits |
+
+Who looks for a certain file finds the way to it [further down](#what-is-where-in-native).
+
+## What runs
 
 | Library | What it does | What it takes to run it | Functions that run | On |
 | --- | --- | --- | --- | --- |
@@ -31,10 +45,9 @@ not work. Who looks for a certain file finds the way to it [further down](#what-
 - **On**: every library runs on x86 with 32 bits, built by clang and by gcc. *all* runs besides on x86 with 64 bits and on ARM with 32 and with 64, built by
   clang; *64* on the same but for the ARM with 32, where the constants run [if asked](#builds-that-only-run-if-asked). *32; on a PC's kernel all* are those
   whose test beside the original needs 32 bits; on the [kernel for a PC](NATIVE_PC.md#with-64-bits-and-for-an-arm) they run everywhere. [With 64
-  bits](#with-64-bits) says more. zlib, the network and the part of xonline also run on Windows with 32 bits, built by clang.
+  bits](#with-64-bits) says more. All this is Linux; which of them run on Windows says [a page of its own](NATIVE_WINDOWS.md).
 
-Everything is equal: each byte, and in the network each packet with its time. The other libraries and the missing parts need tables that `src/` only
-declares today; [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#what-runs-and-what-does-not) says which.
+Everything is equal: each byte, and in the network each packet with its time.
 
 Nothing was tried on a Mac, on an ARM outside of the emulator qemu, or on a Windows itself: the programs for Windows ran on Linux under Wine.
 
@@ -47,7 +60,7 @@ the old compiler are not needed to build a library:
 ```
 python native/build.py zlib                      # with clang, for x86 with 32 bits
 python native/build.py xnet --with gcc
-python native/build.py zlib --for x86-64         # or arm32, arm64, x86-32-windows
+python native/build.py zlib --for x86-64         # or arm32, arm64, x86-64-windows, x86-32-windows
 ```
 
 Each call says where the result is: `build/native/x86-32-clang/libzlib.a` is the library for your own program, and `zlib` beside it a small program
@@ -75,7 +88,8 @@ clang -m32 build/hello.cpp build/native/x86-32-clang/libzlib.a -o build/hello
 build/hello                                      # 0: 47 bytes became 23
 ```
 
-And these show, packet by packet, how a console is lent an address, and call by call, how a file is made and read:
+And these show, packet by packet, how a console is lent an address, and call by call, how a file is made and read. The first runs without the executable, as
+all runs of the network do:
 
 ```
 python native/run_tests.py --show lease
@@ -97,9 +111,9 @@ python native/run_tests.py --reach zlib          # says which functions of the o
 
 The original's code is read in place from your executable and runs in the emulator Unicorn; the native library runs as a program of its own. For the
 ARM builds the tests need clang with `lld`, `qemu-user`, and the C libraries for ARM (`libc6-dev-armhf-cross`, `libc6-dev-arm64-cross`,
-`libgcc-13-dev-armhf-cross`, `libgcc-13-dev-arm64-cross`). A build that your PC cannot make is NOT RUN, with the reason. [Windows](#on-windows) needs
-clang, MinGW and Wine; without them one sentence says so, and the rest goes on. The tests end with 1 if a result differs, or if the original or one of
-the two builds for x86 with 32 bits was not run.
+`libgcc-13-dev-armhf-cross`, `libgcc-13-dev-arm64-cross`). A build that your PC cannot make is NOT RUN, with the reason. [Windows](NATIVE_WINDOWS.md) needs
+clang, MinGW and Wine; without them one sentence for 64 bits and one for 32 say so, and the rest goes on. The tests end with 1 if a result differs, or if
+the original or one of the two builds for x86 with 32 bits was not run.
 
 ### Builds that only run if asked
 
@@ -108,6 +122,7 @@ These find faults of other kinds than the usual builds, and take longer:
 | Type behind `python native/run_tests.py` | What it is | What runs |
 | --- | --- | --- |
 | `--on x86-64-gcc` | gcc with 64 bits. It gives other code than clang, and is as strict about types | all libraries that run with 64 bits |
+| `--on x86-64-windows-gcc` | the gcc of MinGW, for Windows with 64 bits | all that clang builds for it |
 | `initializers --on arm32-clang` | an ARM with 32 bits. The addresses of the console go beyond 3 gigabytes, so it takes the emulator or a Linux with 64 bits | the constants |
 | `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits. One number is another with `-O0` and gcc for 32 bits: the voice engine makes a headphone louder or softer by 1 of 8,388,607 steps, because gcc rounds a `float` there that the original does not |
 | `--on x86-64-clang --option=-fsanitize=undefined --option=-fno-sanitize=alignment,function,nonnull-attribute` | clang looks at each calculation. The last option leaves out what the sources do on purpose and the [options](#how-it-is-built) allow | all libraries that run with 64 bits. It names only methods that are called without an object: they ask for that themselves, or need none |
@@ -133,6 +148,20 @@ the line. It sees variables and the stack, and not whether a library stays insid
 
 Where a row leads to a header, its first lines say what each of the files beside it is for.
 
+### Two made-up consoles
+
+A library that needs more than memory and data is tried out on a made-up console, and there are two of these:
+
+- **[native/console](../native/console/kernel.h) is for running programs.** Its kernel is C++ and part of the program, so whole programs work on it, and a
+  port can begin with it. The network library uses it. Compared is what comes out: each packet, and what the programs say about their results.
+- **[native/system](../native/system/console/console.h) is for comparing each step.** There the test, in Python, is the kernel, for the library and for the
+  original alike. It sees every call of the kernel with its arguments, and every byte of memory that changes, so it finds more. But no program runs on it
+  without the test. The base library, the heap, the voice engine, the signature files and the constructors use it.
+
+In both the threads take turns, and the clock only goes on when it is told to, so that each run is the same again.
+
+A third kernel is no test: with it a program of your own runs on your PC, see [NATIVE_PC.md](NATIVE_PC.md).
+
 ## How it is built
 
 The sources stay as they are. `native/build.py` copies a library to `build/native/sources`, puts C in place of the assembly, and compiles the copy.
@@ -141,7 +170,7 @@ The sources stay as they are. `native/build.py` copies a library to `build/nativ
   [their page](../native/instead/README.md) explains the form of these files.
 - [native/port.h](../native/port.h) is read in front of every source. It gives the words of the old compiler that others do not know. Two things in it
   are more than words: `memcpy` is `memmove`, as in the original, because some sources move a part of an array by a few places; and `__try` catches
-  nothing.
+  nothing, so that what stands below `__except` never runs.
 - What only one library needs is in its own folder, `native/<library>/`. The folders and files there have the same names for all libraries:
 
 | In `native/<library>/` | What it is |
@@ -155,8 +184,7 @@ The sources stay as they are. `native/build.py` copies a library to `build/nativ
 
 A file whose name ends in `_on_linux` or `_on_windows` is only built for that system.
 
-What the tests have in common is in [native/tests](../native/tests). In both made-up consoles the threads take turns, and the clock only goes on when it is
-told to, so that each run is the same again.
+What the tests have in common is in [native/tests](../native/tests).
 
 If you build a library in your own way, take these options along. Without them the code is wrong, not only slower:
 
@@ -171,42 +199,11 @@ If you build a library in your own way, take these options along. Without them t
 | `-malign-double` (all but zlib and libcmt) | the old compiler puts numbers of 64 bits at multiples of 8, these two on Linux with 32 bits at multiples of 4; `CHECK_SIZE` finds the records that change |
 | `-U_FORTIFY_SOURCE` | some records end with an array of one element that stands for any number. With this macro, which some Linux systems set by themselves, the program stops when a function writes behind the first |
 | `-fmax-type-align=1` (clang) | on ARM numbers may stand at any address |
+| `-fc++-abi=itanium` (clang, for an ARM with 32 bits) | in front of an array of objects with a destructor stands only its length. The rules of this processor want the size of an object there as well, and then each object lies further back than on the console |
 | `-ffp-contract=off` | no multiplication and addition in one step, which leaves out a rounding |
 | `-ffp-eval-method=double` (clang), `-mfpmath=387 -fno-tree-pre` (gcc) | for `src/`: expressions with floats keep 53 bits between their steps, as on the console. With gcc each thread also has to set the coprocessor to 53 bits: `round_as_the_console` in [rounding.h](../native/include/rounding.h) |
 
 `long` has 32 bits in the sources but those of zlib. Where it has 64, port.h makes it an `int`.
-
-## On Windows
-
-The programs for Windows have 32 bits, too. They are built on Linux: by clang, with the headers, the libraries and the linker of MinGW, which brings the
-C library of Windows to other compilers. On Debian or Ubuntu that takes `gcc-mingw-w64-i686` and, to run them, `wine` with its part for 32 bits. The
-program from above, once more:
-
-```
-python native/build.py zlib --for x86-32-windows
-clang --target=i686-w64-mingw32 -static build/hello.cpp build/native/x86-32-windows-clang/libzlib.a -o build/hello.exe
-wine build/hello.exe                             # 0: 47 bytes became 23
-python native/run_tests.py --on x86-32-windows   # only these; without the two words they run together with those for Linux
-```
-
-**Compared:** all runs of zlib, of the network and of the part of xonline: everything is equal. For that these differences between the systems had to be met;
-a port to Windows meets them, too:
-
-| What differs | What was done |
-| --- | --- |
-| Memory above 2 gigabytes, where the network chip has its registers, is only there for a program that asks for it, on a Windows with 64 bits | the linker gets `--large-address-aware` |
-| Another system says that somebody touches the registers of a chip | a file for each system: `registers_on_linux.cpp` and `registers_on_windows.cpp` in [native/console](../native/console) |
-| The headers of Windows have the names of the console's kernel and of its Win32, some with other types | only files that are for Windows alone read them, through [windows_functions.h](../native/include/windows_functions.h) |
-| The standard input and output are texts: a byte is added at each end of a line | [program_on_windows.c](../native/tests/program_on_windows.c) turns that off for the programs of the tests |
-| A method gets its object in a register, not on the stack | [method_pointers.h](../native/xnet/include/method_pointers.h) calls methods through a pointer of the compiler |
-| The linker has an underscore in front of each name of C | assembly and `__asm__` names take `SYMBOL` and `LINKED_AS` of [port.h](../native/port.h) |
-| Numbers of 64 bits lie at multiples of 8, as with the old compiler | nothing: `-malign-double` changes nothing here |
-
-**Not built** as libraries of their own: libcmt, the base library, and what is built on that: they have functions of the C library, and Windows has these
-itself, with the same names and other contents in the headers. In the program of [NATIVE_PC.md](NATIVE_PC.md) they run there, under
-[other names](../native/libcmt/include/names_on_windows.h). Nor the voice engine and the constants; for each of these
-`python native/build.py voice --for x86-32-windows` says the reason. The compiler of Microsoft was not tried. A program for Windows with 64 bits needs the
-headers, the libraries and the linker of MinGW for 64 bits (`gcc-mingw-w64-x86-64`), which were not there; nobody has tried that either.
 
 ## zlib
 

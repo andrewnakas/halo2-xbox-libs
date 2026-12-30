@@ -17,7 +17,7 @@ def play(name, command):
     folder = tempfile.mkdtemp(prefix='runs-', dir=build.OUT)
     try:
         done = subprocess.run([*command, folder, name], capture_output=True, timeout=TIME_LIMIT)
-        log = done.stderr.decode('latin-1')
+        log = done.stderr.decode('latin-1').replace('\r\n', '\n')              # it is a text, and on Windows a line of one ends with both
         lines = done.stdout.decode('latin-1').split('\n') + [re.sub(r'^ *[\d.]+ +', 'log: ', line) for line in log.split('\n') if line]
         for path, _, files in sorted(os.walk(folder)):
             for file in sorted(set(files) - {BY_CHANCE}):
@@ -68,4 +68,7 @@ FAULTS = [
     ('xapilib/heap_blocks.cpp', 'k_unit + (k_unit - 1)) & ~(k_unit - 1);', '16 + 15) & ~15;', 'a block of the heap has 16 bytes for the record in front of it', 'x86-64'),
     ('xapilib/file_io.cpp', '*transferred = overlapped->internal_high;', '*transferred = ((dword *)overlapped)[1];',
      'the size of an overlapped transfer is looked for where it stands with 32 bits', 'arm64'),
+    ('pc/system_on_windows.cpp', 'return VirtualAlloc(address, size, MEM_COMMIT',
+     'return VirtualAlloc((void *)(size_t)(unsigned long)(size_t)address, size, MEM_COMMIT',
+     'the address of memory that is to be used is kept in a `long`', 'x86-64-windows'),
 ]

@@ -91,11 +91,11 @@ class Memory:
     def holds_address(self, address):
         """A block of the game is there for an address, which the library will write."""
 
-    def lie_there(self, address, parts):
+    def holds_parts(self, address, parts):
         """The library has cut a piece of memory for itself, in which these things lie one behind the other: (name of a record, how many), or (None, so many
         bytes) for others. Where each lies is counted in the program, so its number is another one than on the console, where the pieces are shorter."""
 
-    def is_filled(self, address, size, record):
+    def holds_records(self, address, size, record):
         """The library has got a block of this size for records of this kind, or for one. In front of a row the compiler may keep their number."""
 
     def record_words(self, address, record, count):
@@ -131,6 +131,10 @@ class Memory:
 
     def write32(self, address, value):
         struct.pack_into('<I', self.bytes, self.at(address, 4), value & 0xffffffff)
+
+    def write_size(self, address, value):
+        """Writes a number that is as long as an address, such as a SIZE_T."""
+        self.write32(address, value)
 
     def read16(self, address):
         return struct.unpack_from('<H', self.bytes, self.at(address, 2))[0]

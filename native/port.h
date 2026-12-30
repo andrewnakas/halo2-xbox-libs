@@ -3,7 +3,7 @@
 #pragma once
 
 // The headers of the system come first, because further down `long` gets another meaning. They declare some names that the sources have, too, in
-// another form or for another function. These get other names here. The last seven only matter on Windows.
+// another form or for another function. These get other names here. The last eight only matter on Windows.
 #define __NO_CTYPE 1              // isspace and the others shall be plain functions
 #define _GLIBCXX_INCLUDE_NEXT_C_HEADERS    // in C++, too, the plain headers of C: those of C++ do not go with -malign-double (build.py)
 #define select select_of_the_system
@@ -16,6 +16,7 @@
 #define wcscat wcscat_of_the_system
 #define wcschr wcschr_of_the_system
 #define _snwprintf _snwprintf_of_the_system
+#define swprintf swprintf_of_the_system
 #include <ctype.h>
 #include <errno.h>
 #include <float.h>
@@ -39,6 +40,13 @@
 #undef wcscat
 #undef wcschr
 #undef _snwprintf
+#undef swprintf
+
+// What these words mean on Windows comes back in native/include/windows_functions.h, for the few files that read its headers.
+#pragma push_macro("__cdecl")
+#pragma push_macro("__stdcall")
+#pragma push_macro("__fastcall")
+#pragma push_macro("__declspec")
 
 // The calling conventions: functions that are built together and call each other all have the usual one.
 #define __cdecl
@@ -91,10 +99,10 @@ static inline void *calloc_32(unsigned int count, unsigned int size) { return ca
 #define __finally
 
 // The sources take `long` for 32 bits, as the old compiler does. Where it has 64, on Linux with addresses of 64 bits, it becomes `int`; none of them
-// has a `long long` or a `long double`. __int64 is a word of clang itself (-fms-extensions), for gcc it is a type that is made here. To such a one nobody can
-// say `unsigned`, so build.py makes unsigned_int64 of `unsigned __int64`.
+// has a `long long` or a `long double`. __int64 is a word of clang itself (-fms-extensions), for gcc it is a type that is made here, or on Windows a macro of
+// the headers there. To such a type nobody can say `unsigned`, so build.py makes unsigned_int64 of `unsigned __int64`.
 typedef unsigned long long unsigned_int64;
-#ifndef __clang__
+#if !defined(__clang__) && !defined(__int64)
 typedef long long __int64;
 #endif
 #if __SIZEOF_LONG__ == 8 && !defined(k_long_as_it_is)

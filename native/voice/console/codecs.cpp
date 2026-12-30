@@ -1,5 +1,5 @@
 // The functions of the two codecs. Those of src/xvoice need tables that only the executable has, so each of these asks the test, which has codecs of its own:
-// native/voice/tests/made_up_codecs.py.
+// native/voice/tests/made_up_codecs.py. One more, which has words among its parameters, is in headsets.cpp.
 #include "console.h"
 
 // Each argument is as long as an address, so it does no harm to take more than there are. With 32 bits a time is two of them, and one function has 15; the last
@@ -19,7 +19,6 @@ ASK(chat_codec_encode_16khz)
 ASK(chat_codec_decode)
 ASK(chat_codec_make_voice_effect)
 ASK(speech_encoder_create)
-ASK(speech_encoder_init_format)
 ASK(speech_encoder_set_up)
 ASK(speech_encoder_encode)
 ASK(speech_encoder_flush)

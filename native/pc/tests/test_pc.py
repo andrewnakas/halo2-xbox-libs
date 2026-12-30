@@ -5,6 +5,7 @@ import contextlib
 import os
 import re
 import shutil
+import signal
 import socket
 import subprocess
 import tempfile
@@ -197,5 +198,5 @@ FAULTS = [
     ('pc/game_memory.cpp', 'g_game_blocks -= memory != 0;', '', 'memory of the game that was given back still counts'),
     ('pc/settings.cpp', 'g_certificate.title_id = g_own_title.number;', 'g_certificate.title_id = 1;', 'the program gets the drives of another one'),
     ('pc/devices.cpp', 'k_first_port = 47000;', 'k_first_port = 47010;', 'two consoles meet at other ports'),
-    ('pc/clock.cpp', '\tsystem_call_each_millisecond(clock_tick);\n', '', 'the clock stands still for a program that only looks at it'),
+    ('pc/clock.cpp', '\tsystem_call_each_millisecond(tick);\n', '', 'the clock stands still for a program that only looks at it'),
 ]

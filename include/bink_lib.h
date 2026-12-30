@@ -29,6 +29,7 @@
 #pragma once
 #include "win32_values.h"
 #include "layout_checks.h"
+#include "short_addresses.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -217,7 +218,7 @@ struct s_track                     // 0x17c bytes
 	u32 rate;                      // 0x70: samples per second
 	s32 bits;                      // 0x74: 8 or 16, of a sample
 	s32 channels;                  // 0x78
-	u32 output[0x100 / 4];         // 0x7c: what the sound system keeps; for sound_output.c an s_track_output
+	u32 output[sizeof(s_track_output) / sizeof(u32)];    // 0x7c: what the sound system keeps; for sound_output.c an s_track_output
 };
 CHECK_SIZE(s_track, 0x17c);
 

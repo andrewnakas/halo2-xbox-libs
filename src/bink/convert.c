@@ -569,7 +569,7 @@ static __forceinline void align_surface(u8 **to, u32 *x, u32 pixel_size)
 {
 	if (pixel_size == 2)
 	{
-		if (((u32)*to & 3) == 2)
+		if (ADDRESS_BITS(*to, 3) == 2)
 		{
 			(*x)++;
 			*to = (u8 *)((size_t)*to & ~(size_t)3);
@@ -577,17 +577,17 @@ static __forceinline void align_surface(u8 **to, u32 *x, u32 pixel_size)
 	}
 	else if (pixel_size == 3)
 	{
-		if ((((u32)*to + 1) & 3) == 0)
+		if (ADDRESS_BITS(*to + 1, 3) == 0)
 		{
 			(*x)++;
 			*to -= 3;
 		}
-		else if ((((u32)*to - 2) & 3) == 0)
+		else if (ADDRESS_BITS(*to - 2, 3) == 0)
 		{
 			*x += 2;
 			*to -= 6;
 		}
-		else if ((((u32)*to - 1) & 3) == 0)
+		else if (ADDRESS_BITS(*to - 1, 3) == 0)
 		{
 			*x += 3;
 			*to -= 9;

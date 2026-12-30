@@ -5,6 +5,12 @@
 #include "registers.h"
 #include "windows_functions.h"
 
+#ifdef __i386__
+#define INSTRUCTION Eip                                // the register that says where the processor is
+#else
+#define INSTRUCTION Rip
+#endif
+
 // Has a closed page opened, and the processor stop after the instruction that touches it; then has the page closed again.
 static LONG CALLBACK exception_comes(EXCEPTION_POINTERS *exception)
 {
@@ -15,7 +21,7 @@ static LONG CALLBACK exception_comes(EXCEPTION_POINTERS *exception)
 	if (record->ExceptionCode == EXCEPTION_ACCESS_VIOLATION)
 	{
 		// the first number is 1 for a write, the second one the address
-		page_is_touched(record->ExceptionInformation[1], record->ExceptionInformation[0] == 1, (const byte *)registers->Eip);
+		page_is_touched(record->ExceptionInformation[1], record->ExceptionInformation[0] == 1, (const byte *)registers->INSTRUCTION);
 		registers->EFlags |= k_trace_flag;
 		return EXCEPTION_CONTINUE_EXECUTION;
 	}
@@ -38,10 +44,19 @@ void begin_to_notice()
 
 void notice_on_stack(void *, dword) {}                 // it is always that of whoever has touched the page
 
-bool reserve_registers(dword address, dword size)
+// Windows gives out addresses in blocks of 64 KB, and two chips can have something in one of them. Whoever comes first reserves the whole block, and each takes
+// its pages.
+bool take_pages(size_t address, dword size)
 {
-	return VirtualAlloc((void *)address, size, MEM_RESERVE | MEM_COMMIT, PAGE_NOACCESS) == (void *)address;
+	void *block = (void *)(address & ~(size_t)(k_block - 1)), *place = (void *)address;
+	MEMORY_BASIC_INFORMATION found;
+
+	VirtualAlloc(block, (address + size - (size_t)block + k_block - 1) & ~(size_t)(k_block - 1), MEM_RESERVE, PAGE_NOACCESS);
+	return VirtualQuery(place, &found, sizeof(found)) != 0 && found.State == MEM_RESERVE && found.AllocationBase == block
+		&& VirtualAlloc(place, size, MEM_COMMIT, PAGE_NOACCESS) == place;
 }
+
+bool reserve_registers(dword address, dword size) { return take_pages(address, size); }
 
 void open_pages(size_t address, dword size, bool open)
 {

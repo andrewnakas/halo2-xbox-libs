@@ -11,6 +11,7 @@ import struct
 import subprocess
 import tempfile
 
+import layouts
 from console_memory import CALLBACKS, KERNEL, PHYSICAL, PROCESSOR, Memory, Sameness
 from whole_addresses import LONGER, WholeAddresses
 
@@ -50,9 +51,19 @@ def symbols_of(program, made):
 
 
 def has_long_addresses(program):
-    """Whether a program for Linux has addresses of 64 bits: its fifth byte says so."""
+    """Whether a program has addresses of 64 bits: see first_address."""
+    return first_address(program) is not None
+
+
+def first_address(program):
+    """Where a program with 64 bits begins for nm: one for Linux at 0, one for Windows at an address in its head. None for a program with 32 bits. The first bytes
+    say which it is; that of Windows has its head where the number at 3c says."""
     with open(program, 'rb') as f:
-        return f.read(5) == b'\x7fELF\2'
+        start = f.read(0x1000)
+    if start[:2] != b'MZ':
+        return 0 if start[:5] == b'\x7fELF\2' else None
+    head = struct.unpack_from('<I', start, 0x3c)[0]
+    return struct.unpack_from('<Q', start, head + 0x30)[0] if start[head:head + 6] == b'PE\0\0\x64\x86' else None
 
 
 def map_of_whole(program, reference, kernel, more=()):
@@ -60,7 +71,9 @@ def map_of_whole(program, reference, kernel, more=()):
     address in this program); address of a function on both sides -> its address here, and its name; the pages with these variables; and where g_callbacks of
     memory.cpp lies. reference: a program for Linux with 32 bits."""
     from beside import AT
-    here = {name: (address, size, kind) for address, size, kind, name in symbols_of(program, os.path.getmtime(program))}
+    first = first_address(program)
+    here = {name: (address - first, size, kind) for address, size, kind, name in symbols_of(program, os.path.getmtime(program))}
+    types, kinds, _ = layouts.read(program + '.layouts')
     linked_as = {address: name for address, _, kind, name in symbols_of(reference, os.path.getmtime(reference)) if kind not in 'tTwW'}
     variables = {linked_as[address]: (address, size, here[linked_as[address]][0]) for address, size in map_of(reference, kernel, more)[0].values()
                  if linked_as[address] in here}
@@ -70,7 +83,7 @@ def map_of_whole(program, reference, kernel, more=()):
         if name.startswith('vtable for ') and name[11:] in tables:
             functions[tables[name[11:]]] = address + 16, name            # as in read_map, but the two in front are longer
     variables['g_kernel_data'] = *PROCESSOR, here['g_kernel_data'][0]      # of the kernel, see kernel.cpp
-    pages = pages_of({name: (at, here[name][1] or size) for name, (_, size, at) in variables.items()})
+    pages = pages_of({name: (at, max(here[name][1], types[kinds[name]][2] if name in kinds else size)) for name, (_, size, at) in variables.items()})
     return variables, functions, pages, here['g_callbacks'][0]
 
 
@@ -235,6 +248,7 @@ class NativeSide(Side):
     def watch(self, address, size, on):
         """Tells the chips of each look at a piece of memory from now on, or no longer."""
         self.send(WATCH, self.thread, self.memory.address(address), size, on)
+        self.take(self.message.size)
 
     def close(self):
         self.process.stdin.close()

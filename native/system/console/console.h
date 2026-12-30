@@ -31,7 +31,7 @@ enum e_message
 	_message_call,           // the thread calls the function `name` with `values`; without a name the one at the address in the last value
 	_message_answer,         // values[0] is the answer to what the thread asked last
 	_message_copy,           // sends values[1] bytes from the address values[0]
-	_message_watch,          // from now on each look at the values[1] bytes at values[0] is told; values[2] = 0: no longer
+	_message_watch,          // from now on each look at the values[1] bytes at values[0] is told; values[2] = 0: no longer. It is sent back when that is so
 
 	// from this program
 	_message_done,           // a function that the test has called has come back with values[0]
@@ -57,11 +57,21 @@ CHECK_LAYOUT(sizeof(s_message) == 2 * sizeof(dword) + k_most_values * sizeof(siz
 // test may have functions called on this one, such as the library's own for an interrupt.
 size_t ask_test(s_message *message);
 
-// The library calls something that is not built here, a function of the kernel, of another library or of the game. The test gets the name and up to
-// k_most_values arguments, and its answer is returned.
-template <class... arguments> size_t ask(const char *name, arguments... values)
+// Puts an argument behind those that a message has already. Where an address has 32 bits, a number of 64 is two values.
+template <class t_argument> void add_argument(size_t *&end, t_argument argument)
 {
-	s_message message = { _message_ask, 0, { (size_t)values... } };
+	*end++ = (size_t)argument;
+	if (sizeof(argument) > sizeof(size_t))
+		*end++ = (size_t)((qword)argument >> 32);
+}
+
+// The library calls something that is not built here, a function of the kernel, of another library or of the game. The test gets the name and the arguments,
+// up to k_most_values, and its answer is returned.
+template <class... t_arguments> size_t ask(const char *name, t_arguments... arguments)
+{
+	s_message message = { _message_ask };
+	size_t *end = message.values;
+	const int in_this_order[] = { 0, (add_argument(end, arguments), 0)... };
 	snprintf(message.name, sizeof(message.name), "%s", name);
 	return ask_test(&message);
 }
@@ -116,7 +126,7 @@ inline byte *memory_at(dword number)
 //   mirror:f0000000-f4000000        the first region of the file once more, at these addresses
 //   registers:fed00000-fed01000     registers of a chip
 void map_memory(int count, char **more);
-size_t program_start();                        // the address from which the pages with variables are counted
+size_t program_start();                        // the address from which the pages with variables are counted: 0 with 32 bits
 
 // The functions that stand for those of the game, by their numbers from 0 on. With 32 bits their addresses say everything.
 void *callback_at(dword which);
@@ -125,6 +135,7 @@ bool find_callback(const volatile void *function, dword *which);      // false f
 // ---- system_on_linux.cpp, system_on_windows.cpp
 
 void free_addresses(char **arguments);         // sees to it that nothing of the system lies where the console has its memory
+size_t first_address();                        // where this program begins
 void open_shared_memory(const char *path);     // the file that this program and the test share
 bool share_memory(void *place, dword size, dword offset);            // puts a part of it at an address; false if something else is there
 void share_variables(byte *place, dword size, dword offset);         // the same for pages of this program: the file gets what they hold

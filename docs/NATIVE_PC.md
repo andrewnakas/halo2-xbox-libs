@@ -46,12 +46,12 @@ build/native/x86-32-clang/pc build/one 1 & build/native/x86-32-clang/pc build/tw
 
 Each now also prints `heard: hello from console 2`, or 1. The cable is a pair of UDP ports, 47001 and 47002, at 127.0.0.1. No packet leaves the PC.
 
-**For Windows** the program is built on Linux, with clang, MinGW (`gcc-mingw-w64-i686`) and Wine, in which `build.py` tries whether a program runs. On a
-Windows itself nobody has tried it yet:
+**For Windows** the program is built on Linux, for 64 or for 32 bits. [NATIVE_WINDOWS.md](NATIVE_WINDOWS.md) names the packages for that; one of them is
+Wine, in which `build.py` tries whether a program runs. On a Windows itself nobody has tried it yet:
 
 ```
-python native/build.py pc --for x86-32-windows
-wine build/native/x86-32-windows-clang/pc.exe build/drives
+python native/build.py pc --for x86-64-windows   # or x86-32-windows
+wine build/native/x86-64-windows-clang/pc.exe build/drives
 ```
 
 ## A program of your own
@@ -98,6 +98,15 @@ clang -m32 -malign-double -fshort-wchar -fms-extensions -include native/port.h -
 build/hello build/drives
 ```
 
+The same for Windows with 64 bits, where the program also needs three libraries of the system:
+
+```
+clang --target=x86_64-w64-mingw32 -static -w -fshort-wchar -fms-extensions -include native/port.h -I build/native/sources/pc/include \
+      my/hello.cpp -Wl,--start-group build/native/x86-64-windows-clang/lib{pc,xapilib,libcmt,xnet}.a -Wl,--end-group -Wl,--allow-multiple-definition \
+      -lws2_32 -lwinmm -ladvapi32 -o build/hello.exe
+wine build/hello.exe build/drives
+```
+
 Which functions there are, and what each may be relied on for, says [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md) for files, threads, memory and time, and
 [NATIVE_NETWORK.md](NATIVE_NETWORK.md) for the network. This is where they are declared:
 
@@ -119,9 +128,9 @@ python native/build.py pc --for arm64            # or arm32
 qemu-aarch64 build/native/arm64-clang/pc build/drives
 ```
 
-Only clang builds these. For an ARM it needs `lld`, `qemu-user` and the C libraries that [NATIVE.md](NATIVE.md#what-to-type) names. qemu is an emulator, and
-`build.py` tries in it whether a program runs; on an ARM itself nobody has tried it yet. All builds can go on with the drives of another one, and two consoles
-of different kinds talk with each other:
+gcc builds only for an x86, also with 64 bits. For an ARM clang needs `lld`, `qemu-user` and the C libraries that [NATIVE.md](NATIVE.md#what-to-type)
+names. qemu is an emulator, and `build.py` tries in it whether a program runs; on an ARM itself nobody has tried it yet. All builds can go on with the
+drives of another one, and two consoles of different kinds talk with each other:
 
 ```
 build/native/x86-64-clang/pc build/one 1 & build/native/x86-32-clang/pc build/two 2; wait
@@ -133,8 +142,8 @@ things are different in the program:
 - **An address does not fit into a `dword`.** Handles of files, events and threads are addresses for a program: keep them in a `void *`. The handle of a
   socket is still a number with 32 bits.
 - **Records with an address in them are longer** than on the console. So include the headers from here, and write `sizeof`, not a number.
-- **`long` has 32 bits**, as on the console, because [port.h](../native/port.h) makes an `int` of it. A header of your system that is read later may need the
-  long one: the first lines of [system_on_linux.cpp](../native/pc/system_on_linux.cpp) show how it gets it.
+- **`long` has 32 bits**, as on the console. Windows has it so; on Linux [port.h](../native/port.h) makes an `int` of it. A header of Linux that is read later
+  may need the long one: the first lines of [system_on_linux.cpp](../native/pc/system_on_linux.cpp) show how it gets it.
 
 [NATIVE_64_BITS.md](NATIVE_64_BITS.md) says how the libraries came to 64 bits.
 
@@ -185,7 +194,7 @@ Everything that is different from system to system stands in one file for each: 
 signals, memory in pages, files and folders, the cable, and random numbers. For a third system
 
 1. write a file with these functions. No other file of the folder has a `#ifdef` or a header of a system;
-2. add the system to `PROCESSORS`, `system_of` and `for_system` in [build.py](../native/build.py), where the names of such files are chosen;
+2. add the system to `PROCESSORS`, `system_of`, `for_system` and `LIBRARIES_OF` in [build.py](../native/build.py), where the names of such files are chosen;
 3. see whether its C library lacks the two functions in [texts_on_linux.cpp](../native/pc/texts_on_linux.cpp), or has names that the libraries define,
    too, as that of Windows does: [names_on_windows.h](../native/libcmt/include/names_on_windows.h).
 
@@ -198,8 +207,9 @@ The processor is an x86 or an ARM, with 32 or 64 bits. Another one has to put th
 python native/run_tests.py pc                    # the example, and
 python native/run_tests.py pc_steps              # the kernel beside the made-up one: ten seconds each
 python native/run_tests.py pc_runs               # each processor beside the x86 with 32 bits: some seconds
-python native/run_tests.py --faults pc pc_steps pc_runs         # 43 planted faults, and what finds each: two minutes
-python native/run_tests.py pc pc_steps --on x86-32-windows      # both under Wine
+python native/run_tests.py --faults pc pc_steps pc_runs         # 44 planted faults, and what finds each: two minutes
+python native/run_tests.py pc pc_runs --on x86-64-windows       # both under Wine
+python native/run_tests.py pc pc_steps --on x86-32-windows
 ```
 
 The first and the third need what the example needs. The others play the runs of the libraries, and need what those need: [NATIVE.md](NATIVE.md#what-to-type).
@@ -226,13 +236,13 @@ Three are played, and what they demand themselves is met, but their steps come i
 two threads goes first here, while the made-up kernel has all take turns; in `other.many_pages` and `other.two_heaps` the heap goes through its pages by
 their addresses, and those are others. On Windows the ten runs of `other` are left out, because the test cannot call the methods of that heap there.
 
-33 more runs are only for this kernel ([own_runs.py](../native/pc/tests/own_runs.py)). Each says in a sentence what it demands. They are about names that
+34 more runs are only for this kernel ([own_runs.py](../native/pc/tests/own_runs.py)). Each says in a sentence what it demands. They are about names that
 would lead out of a drive, the disc, links of the owner, the rights of a file on the PC, files that two have open, when a file is deleted, what may be
 emptied, how large a partition is, second handles and closed ones, which thread goes first, waiting for several objects, timers, the fast counter and the
-date, more memory than there is, blocks that become shorter, the end, the page for the next program, and the log.
+date, a PC that has much else to do, more memory than there is, blocks that become shorter, the end, the page for the next program, and the log.
 
 **Each processor** ([test_pc_runs.py](../native/pc/tests/test_pc_runs.py)): the runs above share the memory of the game with the test, at addresses of 32
-bits, so they stay with the x86 that has these. A [program](../native/pc/tests/runs/runs.h) with 10 runs goes further: files, folders, signatures, the
+bits, so they stay with the x86 that has these, on Linux and on Windows. A [program](../native/pc/tests/runs/runs.h) with 10 runs goes further: files, folders, signatures, the
 signature files of content, threads, locks, pages, 5,700 random steps with the two heaps, and the network. It says in words what comes of each step. These
 6,100 lines, and all files that are left, have to be those of the build for an x86 with 32 bits. Among them are each packet that the network library sends,
 with the same key for its random numbers. One file is left out: in it the network library keeps a seed for its random numbers, made of whatever its memory

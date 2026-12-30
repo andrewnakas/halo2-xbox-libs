@@ -63,7 +63,7 @@ void *__stdcall movie_memory_allocate(u32 size)
 		return 0;
 	kind = k_block_of_malloc;
 found:
-	offset = (u8)(k_block_extra - ((u32)block & (k_block_alignment - 1)));
+	offset = (u8)(k_block_extra - ADDRESS_BITS(block, k_block_alignment - 1));
 	block += offset;
 	HEAD(block).offset = offset;
 	HEAD(block).kind = kind;

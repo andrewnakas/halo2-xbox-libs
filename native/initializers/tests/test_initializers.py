@@ -58,6 +58,10 @@ FAULTS = [
     ('behavior_masks.cpp', 'g_actor_behavior_rally_group.mask = g_actor_behavior_rally_mask;',
      'g_actor_behavior_rally_group.mask = g_actor_behavior_cover_mask;',
      'an actor has the states of another group'),
+    ('game_tables.cpp', 'g_numbered_records[i].number = g_next_record_number++;', 'g_numbered_records[i].number = g_next_record_number + i;',
+     'the counter for the next record stays where it was'),
     ('game_tables.cpp', '[_headset_chat] = g_chat_mode;', '[_headset_chat] = (void *)(size_t)(dword)(size_t)g_chat_mode;',
      'the table keeps the lower half of an address', 'x86-64'),
+    ('system/console/system_on_windows.cpp', 'return (size_t)&__ImageBase;', 'return (unsigned long)(size_t)&__ImageBase;',
+     'the address at which the program begins is kept in a `long`', 'x86-64-windows'),
 ]

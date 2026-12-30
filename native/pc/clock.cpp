@@ -8,23 +8,27 @@ static int64 g_start;                                   // system_time() when th
 bool g_does_due_work;
 extern "C" { volatile DWORD KeTickCount; }              // milliseconds since the start; starts over after 49.7 days
 
-int64 kernel_time() { return system_time() - g_start; }
-
-// Brings KeTickCount up to date. Two threads of the PC call this. The number never goes back.
-void clock_tick()
+// Each look at the time also brings KeTickCount up to date: so whoever goes on or is called because a time is over sees that by both. Two threads of the PC call
+// this. The number never goes back.
+int64 kernel_time()
 {
-	dword now = (dword)(kernel_time() / k_100ns_per_millisecond), old;
+	const int64 time = system_time() - g_start;
+	const dword now = (dword)(time / k_100ns_per_millisecond);
+	dword old;
 
 	do
 		old = KeTickCount;
 	while ((long)(now - old) > 0 && !__sync_bool_compare_and_swap(&KeTickCount, old, now));
+	return time;
 }
+
+static void tick() { kernel_time(); }
 
 void clock_start()
 {
 	g_start = system_time();
 	g_date = system_date();
-	system_call_each_millisecond(clock_tick);
+	system_call_each_millisecond(tick);
 }
 
 void do_due_work()
@@ -55,7 +59,6 @@ void kernel_idle()
 		stop_with("all threads wait for something that never comes", threads_count());
 	if (next > kernel_time())
 		system_sleep(next - kernel_time());
-	clock_tick();
 	do_due_work();
 }
 

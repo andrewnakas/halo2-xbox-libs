@@ -69,10 +69,10 @@ extern "C"
 	// @symbol _strchr 0x3219f0
 	char *__cdecl strchr(const char *, int);
 	int __cdecl _stricmp(const char *, const char *);
-	int __cdecl _strnicmp(const char *, const char *, unsigned int);
-	unsigned int __cdecl wcslen(const wchar *);
+	int __cdecl _strnicmp(const char *, const char *, size_t);
+	size_t __cdecl wcslen(const wchar *);
 	wchar *__cdecl wcscpy(wchar *, const wchar *);
-	wchar *__cdecl wcsncpy(wchar *, const wchar *, unsigned int);
+	wchar *__cdecl wcsncpy(wchar *, const wchar *, size_t);
 	unsigned short __cdecl _byteswap_ushort(unsigned short);
 	char *__stdcall lstrcpynA(char *, const char *, int);
 	int __stdcall lstrlenW(const wchar *);

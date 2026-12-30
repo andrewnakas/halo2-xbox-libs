@@ -1,6 +1,7 @@
 // The threads of a made-up console, and what they wait for: events, locks, the time. The threads take turns: one runs until it waits, then the next one that
 // need not wait anymore. A program can also run without a thread; then it must not wait here. Begin with run_threads.
 #include "kernel.h"
+#include "layout_checks.h"
 
 enum { k_thread_count = 4, k_thread_stack = 0x10000, k_most_objects = 64 /* as many as Windows NT allows */ };
 
@@ -25,7 +26,10 @@ static dword g_other_last_error;  // that of a program without a thread
 // Stores the registers that a function has to keep and the stack pointer, and goes on where another stack was stored. For each processor two numbers
 // describe the stack of a new thread: how many words it has at its end, and which of them switch_stack takes for the place where the thread goes on. In front
 // of that are the registers. With so many words the function finds the stack as after a call.
-extern "C" void switch_stack(void **from, void *to) __asm__("switch_stack");
+//
+// sysv_abi: with 64 bits this function is called in the way of Linux on Windows, too. So the assembly finds its arguments in the same registers, and whoever
+// calls it stores those that only Windows wants to be kept.
+extern "C" __attribute__((sysv_abi)) void switch_stack(void **from, void *to) __asm__("switch_stack");
 #if defined(__i386__)
 enum { k_first_words = 10, k_start_word = 4 };
 __asm__(
@@ -46,7 +50,7 @@ __asm__(
 	"	pop %ebp\n"
 	"	ret\n");
 #elif defined(__x86_64__)
-enum { k_first_words = 8, k_start_word = 6 };
+enum { k_first_words = 12, k_start_word = 6 };
 __asm__(
 	".text\n"
 	".globl switch_stack\n"
@@ -112,6 +116,9 @@ __asm__(
 	"	vpop {d8-d15}\n"
 	"	pop {r4-r11, pc}\n");
 #endif
+
+// Above the place where the first function would go back to it needs four words on its own stack: on Windows with 64 bits a function may write there.
+CHECK_LAYOUT(sizeof(void *) == 4 || k_first_words - k_start_word - 1 >= 1 + 4);
 
 // Where a new thread begins: runs its function, and gives its place back.
 static void run_new_thread()

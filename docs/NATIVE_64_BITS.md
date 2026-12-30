@@ -36,9 +36,9 @@ number is the distance from the start of the memory, and two functions know wher
 them to `send`, to `recv` or in an `s_buffer` as they are. In exchange it has to be built with the headers of this library: a record with an address in it is
 longer than on the console, and a program that was made for the form of the console cannot read it.
 
-**How the tests see to it.** With 64 bits the made-up console puts its memory, the stacks of its threads and the program with its data thousands of
-gigabytes apart ([far_memory_on_linux.cpp](../native/console/far_memory_on_linux.cpp)). So an address that is cut leads nowhere, and one that gets a number
-though it lies outside of the stretch stops the console at once.
+**How the tests see to it.** With 64 bits the made-up console puts its memory, the stacks of its threads and the program with its data thousands of gigabytes
+apart ([far_memory_on_linux.cpp](../native/console/far_memory_on_linux.cpp), and one for Windows). So an address that is cut leads nowhere, and one that gets
+a number though it lies outside of the stretch stops the console at once.
 
 **The console that compares each step** ([native/system](../native/system/console/console.h)) does the same, and has one task more. Its kernel, its chips and
 its runs are in Python, and they see the memory of the library: there each record with an address is longer than in the original. So none of them sees it as
@@ -90,7 +90,7 @@ in [voice_console.py](../native/voice/tests/voice_console.py)).
 
 | Kind | An example | The rule |
 | --- | --- | --- |
-| The source declares a function of the C library with 32 bits for a size | `operator new(unsigned int)`, `qsort` | `size_t` |
+| The source declares a function of the C library with 32 bits for a size | `operator new(unsigned int)`, `qsort`, `_strnicmp` in [xonline_lib.h](../include/xonline_lib.h) | `size_t` |
 | One source declares a function with a number of 32 bits, and in its own source it takes a size or an address | `crt_wcslen` in [text.cpp](../src/xapilib/text.cpp) | the types that the function has. The upper half would be whatever the register holds, and no compiler tells of it |
 | The values behind a text such as `"%d"` are found by the address of the text's parameter | `d3d_debug_print` in [patches.cpp](../src/d3d8/patches.cpp) | `va_list` and `va_start`: they give the same code |
 | A table is read at the place -1, and the place is a `dword` | the version for a home router in [web_request_head.cpp](../src/xonline/web_request_head.cpp) | `(long)` in the brackets. With 32 bits such a place starts over at 0, with 64 it lies far behind the table |
@@ -102,11 +102,15 @@ in [voice_console.py](../native/voice/tests/voice_console.py)).
 | --- | --- | --- |
 | A pointer to a method | `s_timer::callback` | none in the source. `build.py` makes an [s_method_pointer](../native/xnet/include/method_pointers.h) of it, which is as long as an address |
 | The distance of two addresses, or the place of a member, goes into a `dword` | `AROUND` in [xnet.h](../include/xnet.h) | none: both lie in one record or packet, so the number is small |
-| `long` and `unsigned long` | everywhere | none: [port.h](../native/port.h) makes 32 bits of them |
+| `long` and `unsigned long` | everywhere | none: on Linux [port.h](../native/port.h) makes 32 bits of them, and on Windows they have 32 as on the console |
 | Records of the cable, the disk, or a chip | `s_ip_header`, `s_settings`, `s_chip_block` | none: they have no pointers. `CHECK_SIZE` watches over them |
 | The way in which the console passes arguments | `__stdcall` | none: port.h leaves the word out, and all functions are built together |
 
 There is no second copy of a function for 64 bits, and no `#if` in one.
+
+**Linux or Windows** makes no difference for a source: what is right for one is right for the other. In C++ the two only give other names to a function with a
+`dword` among its parameters, because that is an `unsigned int` on Linux here and an `unsigned long` on Windows. Whoever needs such a name for the linker gives
+the function one with `LINKED_AS` of [port.h](../native/port.h).
 
 ## Step by step
 
@@ -135,15 +139,15 @@ Change a record of a header with care: how many declarations stand in front of a
 Macros do not count.
 
 **3. The build.** In the row of the library in [build.py](../native/build.py) put `whole_addresses=True` in place of `only_32_bits=True` (a library whose own
-test needs 32 bits, as in step 4, keeps both), and give it a list of its own, `native/<library>/include/longer_records.h`. The
-[online library](../native/xonline/include/longer_records.h) has it, and takes in that of the
-[network](../native/xnet/include/longer_network_records.h), which it uses. From then on the compiler refuses, for 64 bits, to cut an address or to make one
-of a short number without the words above, to hand a `SHORT_POINTER` to a function such as `printf`, and to build a record that has another size than on the
-console and is not in the list. So none of these faults can come back.
+test needs 32 bits, as in step 4, keeps both), and give it a list of its own, `native/<library>/include/longer_records.h`. The [online
+library](../native/xonline/include/longer_records.h) has it, and takes in that of the [network](../native/xnet/include/longer_network_records.h), which it
+uses. From then on the compiler refuses, for 64 bits, to cut an address or to make one of a short number without the words above, to hand a `SHORT_POINTER` to
+a function such as `printf`, and to build a record that has another size than on the console and must not have it. So none of these faults can come back.
 
 ```
 python native/build.py xnet --for x86-64
 python native/build.py xnet --for arm64
+python native/build.py xnet --for x86-64-windows      # what this needs says NATIVE_WINDOWS.md
 ```
 
 **4. The runs.** The same ones as with 32 bits, beside the original. For the network `mixed-x86-64-clang` is one console with the
@@ -166,6 +170,8 @@ A library that runs on [native/system](../native/system/console/console.h), as t
   ([runs.py](../native/system/tests/runs.py)).
 - Variables of the game that hold addresses are defined in the console of the library, so that the compiler can say what they are
   ([others.cpp](../native/initializers/console/others.cpp)).
+- If the library says with each request for memory whom it is for, as the voice engine does with its tags, the made-up kernel tells the test with
+  `memory.holds_records` what will be in the block ([voice_console.py](../native/voice/tests/voice_console.py)).
 
 The base library, the heap `other` and `xonlines` cut their memory into pieces themselves, and with 64 bits these lie at other places than on the
 console. So here they do not run beside the original. They go on the kernel of the PC instead, below a program that says in words what comes of each step, and
@@ -182,8 +188,9 @@ The second line watches the memory here, too. Its last two options leave out the
 **5. Faults of this kind.** `FAULTS` in the test of a library takes a processor as its last word, and all that have `x86-64` there are of this kind: those of
 the [network](../native/xnet/tests/test_xnet.py), of the [unpacker of downloads](../native/xonline/tests/test_xonline.py), of the
 [voice engine](../native/voice/tests/test_voice.py), of the [base library and the heaps](../native/pc/tests/test_pc_runs.py), and of the
-[constants](../native/initializers/tests/test_initializers.py). Each has to be found by a run. Plant one
-at each kind of place that your library has: what is not found shows what the runs leave out.
+[constants](../native/initializers/tests/test_initializers.py). Each has to be found by a run. Plant one at each kind of place that your library has: what is
+not found shows what the runs leave out. Three more have `x86-64-windows` there, such as an address that is kept in a `long`. On Linux the `long` of the
+system has room for it, on Windows not: so such a fault can only stand in a file for Windows.
 
 ```
 python native/run_tests.py --faults xnet xonline voice pc_runs initializers
@@ -197,6 +204,10 @@ python native/run_tests.py --faults xnet xonline voice pc_runs initializers
 - **An address that is right by chance.** While the data of the program lay beside the memory of the library, a short address served for both. And half an
   address is a whole one if the other half was there before: a run has to clear the room for an answer. A console must not help either. Ours stops when it is
   asked for a page outside of its memory, and takes no number for an address, even if it is the right number.
+- **A page with more than one thing in it.** On Windows the console that compares each step cannot share the variables of a library with the test. It copies
+  them, page by page, and closes a page that is watched. With 64 bits the linker puts variables of the console into the same pages. So what the console notes
+  about closed pages has a page of its own, and all else that it sets has to be in the copy before the test sends the next message
+  ([main.cpp](../native/system/console/main.cpp)).
 - **The registers of a chip.** The library reaches them at a fixed address. On an x86 the console lets the processor do the instruction and stops it
   afterward ([registers.cpp](../native/console/registers.cpp)); on an ARM it does the instruction itself, and for watched memory puts a breakpoint behind it
   ([registers_on_arm.cpp](../native/console/registers_on_arm.cpp)). Most ports have no such chip and need neither.

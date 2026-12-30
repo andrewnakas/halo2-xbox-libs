@@ -21,7 +21,7 @@ import struct
 import layouts
 from build import CODE
 from console_memory import CALLBACKS, PHYSICAL, REGIONS, SEEN_BY_CHIPS, STACKS, Memory
-from layouts import EITHER, NOTHING
+from layouts import ADDRESS_OR_NUMBER, NOTHING
 
 # k_far_memory and k_far_stacks of native/system/console/console.h
 FAR_MEMORY, FAR_STACKS = 0x300012340000, 0x200012340000
@@ -184,7 +184,7 @@ class WholeAddresses(Memory):
     def holds_address(self, address):
         self.becomes(address, AN_ADDRESS)
 
-    def lie_there(self, address, parts):
+    def holds_parts(self, address, parts):
         at = self.address(address) - FAR_MEMORY        # not `address`, which can stand for the end of the piece before
         for record, count in parts:
             kind = self.by_name[record] if record else ('', 1, 1, [(0, 0, 1, None)])
@@ -193,9 +193,9 @@ class WholeAddresses(Memory):
             at += count * kind[2]
         self.has_physical_pieces |= at >= PHYSICAL[0]
 
-    def is_filled(self, address, size, record):
+    def holds_records(self, address, size, record):
         there = self.by_name[record][2]
-        self.lie_there(address, ((None, size % there), (record, size // there)))
+        self.holds_parts(address, ((None, size % there), (record, size // there)))
 
     def record_words(self, address, record, count):
         kind = self.by_name[record]
@@ -231,7 +231,7 @@ class WholeAddresses(Memory):
             return FILLED_ADDRESS
         if number in self.functions:
             return self.start + self.functions[number]
-        if target not in (EITHER, NOTHING, None):
+        if target not in (ADDRESS_OR_NUMBER, NOTHING, None):
             self.becomes(number, self.types[target], is_said)
         piece = self.piece_with(number)
         if piece is None and number not in self.blocks:            # the end of a piece belongs to it, unless something else begins there
@@ -381,7 +381,7 @@ class WholeAddresses(Memory):
                 seen[at:end] = raw[there:long_end]
             for at, there, target in piece.addresses:
                 value, = ADDRESS.unpack_from(raw, there)
-                struct.pack_into('<I', seen, at, self.number(value) if target != EITHER else self.number_or_half(value))
+                struct.pack_into('<I', seen, at, self.number(value) if target != ADDRESS_OR_NUMBER else self.number_or_half(value))
             piece.raw, piece.seen = raw, bytes(seen)
         return piece.seen
 
@@ -396,7 +396,7 @@ class WholeAddresses(Memory):
                     self.bytes[piece.place + there + first - at:piece.place + there + last - at] = bytes(now[first:last])
                 else:
                     number, = struct.unpack_from('<I', now, at)
-                    is_address = target != EITHER or number in self.functions or self.has(number, 1)
+                    is_address = target != ADDRESS_OR_NUMBER or number in self.functions or self.has(number, 1)
                     ADDRESS.pack_into(self.bytes, piece.place + there, self.address(number, target) if is_address else number)
 
     def read(self, address, size):
@@ -431,6 +431,9 @@ class WholeAddresses(Memory):
 
     def write32(self, address, value):
         self.write(address, struct.pack('<I', value & 0xffffffff))
+
+    def write_size(self, address, value):
+        self.write(address, struct.pack('<Q', value))      # else the upper half would be whatever was there before
 
     def read16(self, address):
         return int.from_bytes(self.read(address, 2), 'little')

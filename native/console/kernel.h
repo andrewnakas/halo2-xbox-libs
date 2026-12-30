@@ -9,7 +9,7 @@
 //   interrupts.cpp       what a chip calls when it wants to be heard
 //   memory.cpp           memory in blocks, and memory in whole pages, which a chip can read
 //   short_addresses.cpp  numbers of 32 bits for addresses of 64, which the chips want, and a program for its sockets
-//   far_memory_on_linux.cpp  with 64 bits, memory that lies far from the program
+//   far_memory_on_linux.cpp, far_memory_on_windows.cpp   with 64 bits, memory that lies far from the program
 //   without_system.cpp   what compilers ask of the C library, for the console around the original
 //   registers.cpp        notices when a library touches the registers of a chip (registers.h), with registers_on_linux.cpp or registers_on_windows.cpp; on an
 //                        ARM registers_on_arm.cpp does
@@ -59,7 +59,7 @@ HANDLE kernel_make_event(EVENT_TYPE type);             // for CreateEvent of a p
 dword kernel_count_signals(HANDLE event);              // how often it was set
 extern dword g_locks_held;                             // critical sections in which somebody is
 
-// ---- far_memory_on_linux.cpp
+// ---- far_memory_on_linux.cpp, far_memory_on_windows.cpp
 
 // Makes a block of memory for a console, which begins at a page. With 64 bits each block lies thousands of gigabytes away from the others and from the
 // program with its variables. So an address that a library cuts to 32 bits, or counts from its own memory, leads nowhere, and a run finds it.

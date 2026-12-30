@@ -7,7 +7,7 @@
 #include "programs.h"
 #include "start_parameters.h"
 
-extern "C" int __cdecl _strnicmp(const char *, const char *, unsigned int);
+extern "C" int __cdecl _strnicmp(const char *, const char *, size_t);
 
 // ---- addresses, all from the three networks that are set apart for examples (RFC 5737). The consoles have 192.0.2.1 and 192.0.2.2, the name server
 // 192.0.2.53; with a router the second console is 198.51.100.2

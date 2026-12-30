@@ -30,7 +30,7 @@ void __stdcall ohci_take_over_controller(s_host *host);
 #define k_frame_periodic_start 10793      // nine tenths: when only this much of the frame is left, interrupt and isochronous endpoints come first
 #define k_frame_periodic_limit 9071       // the most that these endpoints may use of a frame together
 
-// The memory that the drivers and the controller share. An s_shared and what is empty after it take as much as eight descriptors.
+// The memory that the drivers and the controller share: an s_shared and what is empty after it, as much as eight descriptors of the console.
 #define k_shared_bytes 0x100
 #define k_shared_descriptors ((k_shared_bytes + sizeof(s_transfer_descriptor) - 1) / sizeof(s_transfer_descriptor))
 #define k_spare_bytes_per_page 16         // what they are for does not show here

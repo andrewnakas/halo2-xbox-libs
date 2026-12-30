@@ -10,15 +10,15 @@
 enum { k_most_places = 4 };
 
 struct s_place { size_t address; dword size; };
-static s_place g_registers[k_most_places], g_watched[k_most_places];
-
-// what page_is_touched leaves for instruction_is_done
-static struct
+struct s_open                     // what page_is_touched leaves for instruction_is_done
 {
 	size_t pages[2];              // that are open for the instruction, 0 = none
 	dword written;                // the register that it writes, 0 = none
 	dword size;                   // of that, in bytes
-} g_open;
+};
+
+// All of this has a page of its own: in one with variables of the library it would be closed together with these, and could not be read.
+static struct __attribute__((aligned(k_page))) { s_place registers[k_most_places], watched[k_most_places]; s_open open; } g_notes;
 
 // Whether an address lies in one of these places.
 static bool is_in(const s_place (&places)[k_most_places], size_t address)
@@ -79,7 +79,7 @@ static void put_number(dword address, dword size, dword value)
 // Whether a page is closed because a part of it is watched.
 bool page_is_watched(size_t address)
 {
-	for (const s_place &watched : g_watched)
+	for (const s_place &watched : g_notes.watched)
 		if (watched.size != 0 && address / k_page >= watched.address / k_page && address / k_page <= (watched.address + watched.size - 1) / k_page)
 			return true;
 	return false;
@@ -90,13 +90,13 @@ static void open_page(size_t address)
 {
 	size_t page = address & ~(size_t)(k_page - 1);
 	open_pages(page, k_page, true);
-	g_open.pages[g_open.pages[0] != 0] = page;       // one instruction can touch two: movs
+	g_notes.open.pages[g_notes.open.pages[0] != 0] = page;       // one instruction can touch two: movs
 }
 
 // Asks the console for the value of the register, or tells it that watched memory is read, and opens the page. An address that is neither ends the program.
 void page_is_touched(size_t place, bool is_write, const byte *instruction)
 {
-	if (is_in(g_registers, place))
+	if (is_in(g_notes.registers, place))
 	{
 		dword address = (dword)place;                // all registers lie below 4 gigabytes
 		bool reads_first;
@@ -107,13 +107,13 @@ void page_is_touched(size_t place, bool is_write, const byte *instruction)
 		put_number(address, size, value);
 		if (is_write)
 		{
-			g_open.written = address;
-			g_open.size = size;
+			g_notes.open.written = address;
+			g_notes.open.size = size;
 		}
 	}
 	else if (page_is_watched(place))
 	{
-		if (!is_write && is_in(g_watched, place))
+		if (!is_write && is_in(g_notes.watched, place))
 			memory_looked_at(place);
 		open_page(place);
 	}
@@ -127,15 +127,15 @@ void page_is_touched(size_t place, bool is_write, const byte *instruction)
 // Closes the pages of the instruction again, and tells the console what was written into a register.
 void instruction_is_done()
 {
-	dword written = g_open.written, size = g_open.size, value = written != 0 ? get_number(written, size) : 0;
+	dword written = g_notes.open.written, size = g_notes.open.size, value = written != 0 ? get_number(written, size) : 0;
 
-	for (size_t &page : g_open.pages)
+	for (size_t &page : g_notes.open.pages)
 	{
 		if (page != 0)
 			open_pages(page, k_page, false);
 		page = 0;
 	}
-	g_open.written = 0;
+	g_notes.open.written = 0;
 	if (written != 0)
 		register_written(written, size, value);
 }
@@ -152,7 +152,7 @@ static s_place *find_place(s_place (&places)[k_most_places], size_t address)
 
 bool map_registers(dword address, dword size)
 {
-	s_place *place = find_place(g_registers, 0);
+	s_place *place = find_place(g_notes.registers, 0);
 	begin_to_notice();
 	place->address = address;
 	place->size = size;
@@ -161,7 +161,7 @@ bool map_registers(dword address, dword size)
 
 void watch_memory(size_t address, dword size, bool on)
 {
-	s_place *watched = find_place(g_watched, on ? 0 : address);
+	s_place *watched = find_place(g_notes.watched, on ? 0 : address);
 	begin_to_notice();
 	watched->address = on ? address : 0;
 	watched->size = on ? size : 0;

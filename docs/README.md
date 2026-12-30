@@ -104,11 +104,8 @@ with questions. Beside each stands the function that decides the matter, and the
 ## More than one library
 
 - [READING_THE_SOURCE.md](READING_THE_SOURCE.md) says where things are and what the names mean, [IN_C.md](IN_C.md) what `in_c/` is.
-- [NATIVE.md](NATIVE.md) builds libraries for a PC of today and compares them with the original;
-  [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md) says what the game asks of the console in place of Windows, and
-  [NATIVE_NETWORK.md](NATIVE_NETWORK.md) what goes over the cable and what a port of the network needs.
-  [NATIVE_64_BITS.md](NATIVE_64_BITS.md) is for whoever wants to bring one more library to a processor with 64 bits.
-  Begin with [NATIVE_PC.md](NATIVE_PC.md) if you want to write a program of your own on them that uses the files, threads and clock of your PC.
+- [NATIVE.md](NATIVE.md) builds libraries for a PC of today and compares them with the original. Its first table says which of the pages `NATIVE_...` is for
+  whom: for a program of your own, for a port of the game, for the network.
 - [RENAMES.tsv](RENAMES.tsv) has the address, the name and the file of each function: with it one finds a function of which only the address
   is known.
 - [AS_IN_THE_ORIGINAL.md](AS_IN_THE_ORIGINAL.md) lists what a reader would not expect, probably mistakes of the original.

@@ -38,12 +38,6 @@ VARIABLE(g_executable, 0x10000)
 		return ask(name, a, b, c, d, e, f, g, h, i, j); \
 	}
 #define ASK(name) ASK_AS(#name, name)
-// The second argument is a time with 64 bits. An ARM with 32 leaves out one place in front of it, so there the function has to say so.
-#ifdef __arm__
-#define ASK_WITH_TIME(name) size_t name(size_t a, qword time, size_t b) { return ask(#name, a, (dword)time, (dword)(time >> 32), b); }
-#else
-#define ASK_WITH_TIME(name) ASK(name)
-#endif
 #define ASK_AT(name, place) ASK_AS(#name, name##_##place)      // the sources call it by the address of its jump (src/imports), which is part of the name there
 
 extern "C"
@@ -67,7 +61,8 @@ extern "C"
 
 	// time, events and waiting
 	ASK(KeInitializeTimerEx)
-	ASK_WITH_TIME(KeSetTimer)
+	// this one says its parameters: an ARM with 32 bits has a number of 64 only in every second place, and leaves one out in front of the time
+	size_t KeSetTimer(size_t timer, qword time, size_t call) { return ask("KeSetTimer", timer, time, call); }
 	ASK(KeCancelTimer)
 	ASK(KeQuerySystemTime)
 	ASK(KeDelayExecutionThread)

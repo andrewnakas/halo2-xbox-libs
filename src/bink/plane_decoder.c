@@ -428,7 +428,7 @@ static __forceinline void put_doubled_raw(u8 *to, u32 pitch, s_list *colors)
 	s32 j;
 
 	// if the colors are not at a multiple of 4 they are read one by one
-	if ((u32)colors->read & 3)
+	if (ADDRESS_BITS(colors->read, 3))
 	{
 		for (j = 0; j < 8; j++)
 		{

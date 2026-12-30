@@ -337,7 +337,7 @@ static void list_read_types(s_list *list, s_bits *stream)
 					value |= value << 16;
 					count -= run;
 					// four at a time if the place allows it; every run is a multiple of 4
-					if ((u32)out & 3)
+					if (ADDRESS_BITS(out, 3))
 					{
 						do
 						{

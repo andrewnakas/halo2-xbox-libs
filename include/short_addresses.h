@@ -7,10 +7,10 @@
 // A pointer to a `type` in a record that a chip or a file has. It is used as any other pointer.
 #define SHORT_POINTER(type) type *
 // The number for a pointer, and the pointer to a `type` for a number. 0 stands for no address.
-#define SHORT_ADDRESS(pointer) ((dword)(pointer))
+#define SHORT_ADDRESS(pointer) ((unsigned long)(pointer))
 #define FROM_SHORT_ADDRESS(type, number) ((type *)(number))
 // Only the lowest bits of an address, such as its place in a page: they are the same however long it is.
-#define ADDRESS_BITS(pointer, mask) ((dword)(pointer) & (mask))
+#define ADDRESS_BITS(pointer, mask) ((unsigned long)(pointer) & (mask))
 // The lower 32 bits of an address, where any number of it will do: for its order among others in the same block of memory, or for a hash. No address can be
 // made of them again. The distance of two addresses needs no mark: it is the difference of two pointers.
-#define LOWER_HALF(pointer) ((dword)(pointer))
+#define LOWER_HALF(pointer) ((unsigned long)(pointer))

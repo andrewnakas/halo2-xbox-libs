@@ -13,6 +13,12 @@ HRESULT __stdcall headset_open(s_device_type *type, DWORD port, DWORD packet_cou
 	return ask("headset_open", type, port, packet_count, format, callback, context, out);
 }
 
+// This one belongs to a codec, like those in codecs.cpp. It says its parameters, because two of them are words: a call leaves the rest of their places undefined.
+HRESULT __stdcall speech_encoder_init_format(s_wma_format *format, DWORD samples_per_second, word channels, DWORD bytes_per_second, word buffer_packets, int mode)
+{
+	return ask("speech_encoder_init_format", format, samples_per_second, channels, bytes_per_second, buffer_packets, mode);
+}
+
 // ---- for native/layouts.py, which with 64 bits asks the compiler what a function gets. The compiler says so of a function that is called or defined in a file.
 // Nobody calls these two
 

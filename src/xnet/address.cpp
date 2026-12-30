@@ -6,7 +6,7 @@
 
 extern "C"
 {
-	int __cdecl _wcsnicmp(const wchar_t *, const wchar_t *, unsigned int);
+	int __cdecl _wcsnicmp(const wchar_t *, const wchar_t *, size_t);
 	int __stdcall MultiByteToWideChar(unsigned int code_page, dword flags, const char *text, int size, wchar_t *result, int result_size);
 }
 

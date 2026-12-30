@@ -15,7 +15,7 @@ struct s_label                    // a part of a name
 };
 CHECK_SIZE(s_label, 0x2);
 
-extern "C" int __cdecl _strnicmp(const char *, const char *, unsigned int);    // src/libcmt/strings.cpp
+extern "C" int __cdecl _strnicmp(const char *, const char *, size_t);    // src/libcmt/strings.cpp
 
 extern "C" unsigned int __cdecl strlen(const char *);
 #pragma intrinsic(strlen)

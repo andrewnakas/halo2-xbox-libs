@@ -23,3 +23,8 @@ void page_is_touched(size_t address, bool is_write, const byte *instruction);
 void instruction_is_done();                            // the processor has stopped after it
 bool reserve_registers(dword address, dword size);     // closed pages at this address; false if something else is there
 void open_pages(size_t address, dword size, bool open); // whether these pages may be read and written; they are whole ones
+
+// ---- registers_on_windows.cpp
+
+const dword k_block = 0x10000;                         // bytes: the smallest piece in which Windows gives out addresses
+bool take_pages(size_t address, dword size);           // closed pages at this address, also in the middle of a block; false if something else is there

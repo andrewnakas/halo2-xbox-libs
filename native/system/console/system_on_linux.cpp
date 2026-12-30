@@ -17,6 +17,9 @@ void free_addresses(char **arguments)
 		execv("/proc/self/exe", arguments);
 }
 
+extern "C" byte __executable_start;            // from the linker
+size_t first_address() { return (size_t)&__executable_start; }
+
 // ---- memory
 
 static int g_file;                             // with the memory of the console

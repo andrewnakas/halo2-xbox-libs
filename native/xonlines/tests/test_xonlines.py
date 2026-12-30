@@ -181,6 +181,8 @@ FAULTS = [
      'the chip is set up while the network library uses it'),
     ('signature_file.cpp', 'if (SetFilePointer(handle, offset, 0, FILE_BEGIN)', 'if (SetFilePointer(handle, 0, 0, FILE_BEGIN)',
      'the signature of the second half of a file is made of its first half'),
+    ('signature_file.cpp', '\ttable->count = place + 1;\n', '', 'after a file that could not be read one number is left out'),
+    ('signature_file.cpp', '\tg_signature_file_given_count = 0;\n', '', 'the second signature file counts the signatures of the first one, too'),
     ('signature_file.cpp', 'memcpy(table->entries, old, capacity * sizeof(void *));', 'memcpy(table->entries, old, capacity * sizeof(void *) / 2);',
      'a table forgets half of its entries when it grows'),
 ]

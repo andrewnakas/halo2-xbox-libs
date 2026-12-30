@@ -52,7 +52,7 @@ class VoiceKernel(Headsets, SoundLibrary, Codecs, SystemKernel):
         """Memory for a library. The engine says with each request whom it is for."""
         address = super().XMemAlloc(size, attributes)
         if attributes >> 16 == ENGINE and attributes & 0xffff in RECORDS:
-            self.memory.is_filled(address, size, RECORDS[attributes & 0xffff])
+            self.memory.holds_records(address, size, RECORDS[attributes & 0xffff])
         return address
 
     def MmCreateKernelStack(self, size, debug):

@@ -90,7 +90,7 @@ extern "C" char *__cdecl strtok(char *text, const char *delimiters)
 // Copies at most `count` characters and fills the rest up with zeros. There is no 0 at the end if the text has `count` characters or
 // more. Returns `to`. It copies single bytes until `from` is aligned, then four at a time until one of them is the end.
 // @asm 0x3203e0
-extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, unsigned int count)
+extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, size_t count)
 {
 	__asm
 	{
@@ -234,7 +234,7 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, u
 // Compares at most `count` characters of two strings. Returns 0 if they are equal, -1 if `a` has the smaller character where they first
 // differ, and 1 if `b` has it.
 // @asm 0x321340
-extern "C" __declspec(naked) int __cdecl strncmp(const char *a, const char *b, unsigned int count)
+extern "C" __declspec(naked) int __cdecl strncmp(const char *a, const char *b, size_t count)
 {
 	__asm
 	{

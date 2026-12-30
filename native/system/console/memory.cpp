@@ -95,8 +95,7 @@ bool find_callback(const volatile void *function, dword *which)
 	return false;
 }
 
-extern "C" byte __executable_start;               // the linker says where the program begins
-size_t program_start() { return (size_t)&__executable_start; }
+size_t program_start() { return first_address(); }
 #endif
 
 void map_memory(int count, char **more)

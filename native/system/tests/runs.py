@@ -389,7 +389,10 @@ class Runs:
     def play(self, name, command, reference):
         """Plays a run with a build, or if `command` is None with the original, see Console. Returns what has failed, or an empty text, and the list."""
         function = self.runs[name]
-        game = self.game(name, lambda **setup: self.console(command, reference, **setup), **function.setup)
+        try:
+            game = self.game(name, lambda **setup: self.console(command, reference, **setup), **function.setup)
+        except RuntimeError as error:                  # the program has ended before the run began
+            return str(error), []
         try:
             function(game)
             game.end()

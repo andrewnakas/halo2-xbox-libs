@@ -2,6 +2,7 @@
 // web_request_read_head takes the head of the answer out of the buffer, line by line with web_request_read_line. Between them dates, links
 // and hexadecimal numbers. The requests themselves are in web_request.cpp and web_download.cpp.
 // @flags /O1 /Oi
+#include <stdarg.h>
 #include "xonline_lib.h"
 #include "layout_checks.h"
 #pragma intrinsic(_rotr)
@@ -11,7 +12,7 @@ extern "C"
 {
 	long __cdecl atol(const char *);
 	int64 __cdecl _atoi64(const char *);
-	int __cdecl _vsnprintf(char *, unsigned int, const char *, char *);
+	int __cdecl _vsnprintf(char *, size_t, const char *, va_list);
 	unsigned int __cdecl _rotr(unsigned int, int);
 	int __stdcall FileTimeToSystemTime(const s_time *, s_date *);
 	int __stdcall SystemTimeToFileTime(const s_date *, s_time *);
@@ -61,7 +62,9 @@ int __cdecl online_print(char *out, dword size, const char *format, ...)
 {
 	if (size > 0)
 	{
-		int length = _vsnprintf(out, size, format, (char *)(&format + 1));
+		va_list values;
+		va_start(values, format);
+		int length = _vsnprintf(out, size, format, values);
 		if (length != size)
 			return length;
 	}

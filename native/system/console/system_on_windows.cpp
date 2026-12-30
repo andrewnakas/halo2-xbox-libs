@@ -8,6 +8,9 @@
 
 void free_addresses(char **) {}                // the addresses that the console needs are free from the start
 
+extern "C" { extern IMAGE_DOS_HEADER __ImageBase; }        // from the linker
+size_t first_address() { return (size_t)&__ImageBase; }
+
 // ---- memory
 
 static HANDLE g_shared;                        // the file with the memory of the console
@@ -22,10 +25,9 @@ void open_shared_memory(const char *path)
 
 static void *share(void *place, dword size, dword offset) { return MapViewOfFileEx(g_shared, FILE_MAP_ALL_ACCESS, 0, offset, size, place); }
 
-bool share_memory(void *place, dword size, dword offset) { return share(place, size, offset) == place; }
-
 // Windows cannot put a file in place of pages of a running program. So the variables stay where they are, and a copy of them is in the file: it is made anew
-// before each message to the test, and read back after each message from it.
+// before each message to the test, and read back after each message from it. The same goes for memory of a chip that does not begin at a multiple of 64 KB,
+// because there Windows shows no file.
 enum { k_most_pieces = 64 };
 static struct { byte *place; dword size; void *copy; } g_variables[k_most_pieces];
 static dword g_variables_count;
@@ -38,7 +40,17 @@ void share_variables(byte *place, dword size, dword offset)
 	g_variables[g_variables_count].size = size;
 	g_variables[g_variables_count++].copy = share(0, size, offset);
 	open_pages((size_t)place, size, true);     // pages with constants, too, because the test writes what is compared
-	variables_to_file();
+}
+
+bool share_memory(void *place, dword size, dword offset)
+{
+	if ((size_t)place % k_block == 0)
+		return share(place, size, offset) == place;
+	if (!take_pages((size_t)place, size))
+		return false;
+	share_variables((byte *)place, size, offset);
+	memcpy(place, g_variables[g_variables_count - 1].copy, size);          // the test can have put something there already
+	return true;
 }
 
 // Copies all pages with variables in one direction. A page that is closed because it is watched is opened for that.
@@ -75,15 +87,19 @@ static struct { void *fiber, *stack_end; void (*begin)(); } g_fibers[k_most_thre
 
 static void CALLBACK begin_on_stack(void *thread)
 {
-	const auto &own = g_fibers[(dword)thread];
+	const auto &own = g_fibers[(size_t)thread];
+#ifdef __i386__
 	__asm__ __volatile__("mov %0, %%esp\n call *%1" : : "r"(own.stack_end), "r"(own.begin));
+#else
+	__asm__ __volatile__("mov %0, %%rsp\n sub $32, %%rsp\n call *%1" : : "r"(own.stack_end), "r"(own.begin));      // 32 bytes belong to each function called
+#endif
 }
 
 void make_context(dword thread, void *stack, dword size, void (*begin)())
 {
 	g_fibers[thread].stack_end = (byte *)stack + size;
 	g_fibers[thread].begin = begin;
-	g_fibers[thread].fiber = CreateFiber(0, begin_on_stack, (void *)thread);
+	g_fibers[thread].fiber = CreateFiber(0, begin_on_stack, (void *)(size_t)thread);
 }
 
 void change_context(dword from, dword to)
@@ -95,11 +111,16 @@ void change_context(dword from, dword to)
 
 extern "C" { extern const IMAGE_TLS_DIRECTORY _tls_used; extern ULONG _tls_index; }        // from the C library: where the first values are, and the number
 
-// The variables of which a thread has its own: Windows keeps the address in the record of the thread, at 2c, in a table for all parts of the program.
+// The variables of which a thread has its own: Windows keeps the address in the record of the thread, at 2c, with 64 bits at 58, in a table for all parts of
+// the program.
 s_own_variables own_variables()
 {
 	byte **blocks;
+#ifdef __i386__
 	__asm__("movl %%fs:0x2c, %0" : "=r"(blocks));
+#else
+	__asm__("movq %%gs:0x58, %0" : "=r"(blocks));
+#endif
 	s_own_variables own = { blocks[_tls_index], (dword)(_tls_used.EndAddressOfRawData - _tls_used.StartAddressOfRawData) + _tls_used.SizeOfZeroFill };
 	return own;
 }

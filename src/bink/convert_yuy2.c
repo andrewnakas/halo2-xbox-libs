@@ -362,7 +362,7 @@ static s_converter g_yuy2_converter =
 void __stdcall movie_copy_picture_yuy2(PICTURE_PARAMETERS)
 {
 	// as in convert_picture: the start of the surface goes back to a multiple of four bytes, where a pair begins
-	if (((u32)to & 3) == 2)
+	if (ADDRESS_BITS(to, 3) == 2)
 	{
 		x++;
 		to = (u8 *)((size_t)to & ~(size_t)3);

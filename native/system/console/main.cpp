@@ -67,8 +67,10 @@ static void send(const s_message *message)
 
 static void take_message()
 {
-	take(&g_message, sizeof(g_message));
+	s_message message;
+	take(&message, sizeof(message));
 	variables_from_file();
+	g_message = message;                       // only now: with 64 bits it can lie in a page with variables of the library, and these come back as they were
 }
 
 void stop_with(const char *text, size_t number)
@@ -157,7 +159,10 @@ static size_t carry_out()
 			give_part(from, size);
 		}
 		else if (g_message.kind == _message_watch)
+		{
 			watch_memory(g_message.values[0], g_message.values[1], g_message.values[2] != 0);
+			send(&g_message);
+		}
 		take_message();
 		change_thread();
 	}
@@ -202,6 +207,7 @@ int main(int count, char **arguments)
 	g_own = own_variables();
 	if (g_own.size > k_most_own)
 		stop_with("the variables of a thread need more than k_most_own bytes:", g_own.size);
+	variables_to_file();                       // the first message brings them back
 	obey();
 	return 0;
 }

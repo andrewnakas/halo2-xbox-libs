@@ -50,7 +50,6 @@ const int64 k_cluster = 0x4000;   // bytes: in such pieces the disk of the conso
 // ---- clock.cpp
 
 void clock_start();
-void clock_tick();                                      // brings KeTickCount up to date
 void kernel_idle();                                     // no thread can go on: sleeps until something is due, and does that
 void do_due_work();                                     // chips, interrupts and timers do what is due. Called wherever a program may wait without telling the
                                                         // kernel

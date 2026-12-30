@@ -342,6 +342,31 @@ def only_locks(g):
 
 
 @run
+def much_else_to_do(g):
+    """The PC has so much else to do that time passes between any two looks at its clock. Whoever goes on or is called because a time is over still sees by the
+    console's own clock that it is: a thread that waits for a timer, and a deferred procedure that runs while the program asks for the date."""
+    seen = []
+
+    def called(_):                                     # the deferred procedure of the timer
+        seen.append((yield 'GetTickCount',))
+        return 0
+    timer, call, wanted = g.place(bytes(0x28)), g.place(bytes(0x1c)), 100      # KTIMER, KDPC; milliseconds
+    due, now = -wanted * MILLISECOND, g.place(bytes(8))
+    g.call('KeInitializeTimerEx', timer, 0)
+    g.call('KeInitializeDpc', call, g.function(1, called), 0)
+    for time_of_a_look, waits in ((1, True), (7, True), (1, False), (7, False)):
+        g.call('set_time_of_a_look', time_of_a_look)
+        start = g.call('GetTickCount')
+        g.call('KeSetTimerEx', timer, due & 0xffffffff, due >> 32 & 0xffffffff, 0, call)
+        for _ in range(0 if waits else 2 * wanted):
+            if not seen:
+                g.call('KeQuerySystemTime', now)
+        g.expect('it does not run out', g.call('KeWaitForSingleObject', timer, 0, 0, 0, 0) == 0)
+        waited, until_called = g.call('GetTickCount') - start, seen.pop() - start
+        g.expect(f'who has waited sees {waited} ms, who was called {until_called}', waited >= wanted and until_called >= wanted)
+
+
+@run
 def timer_for_one(g):
     """A timer of the kind that lets one thread go on is not signaled anymore when one has waited for it. The other kind stays so."""
     at_once, no_time = struct.unpack('<2I', struct.pack('<q', -MILLISECOND)), g.place(struct.pack('<q', 0))

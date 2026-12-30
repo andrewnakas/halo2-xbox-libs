@@ -1,11 +1,11 @@
 """How the records of a library lie in memory in a build with addresses of 64 bits, beside the same records with 32: there every address in a record is
 longer, and what stands behind it comes later. Nobody writes these places down by hand. Both are asked of the compiler, which leaves a description of all
-types, variables and functions in a program (the option -g, read with readelf).
+types, variables and functions in a program (the option -g, read with objdump, which knows programs for Linux and for Windows).
 
 build.py calls write() for a library that runs on native/system. The test reads the file with read(), see native/system/tests/whole_addresses.py:
 
     types       a list; each is (name, size on the console, size here, fields). A field is (place on the console, place here, size on the console, target).
-                target: None for plain bytes; for an address the number of the type that it leads to, or NOTHING, or EITHER
+                target: None for plain bytes; for an address the number of the type that it leads to, or NOTHING, or ADDRESS_OR_NUMBER
     variables   name -> number of its type
     functions   name -> (number of the type of its result or None, [number of the type of each parameter])"""
 import marshal
@@ -13,7 +13,7 @@ import re
 import subprocess
 
 NOTHING = -1                                           # an address leads to something of which nothing has to be known: bytes, a text, a function
-EITHER = -2                                            # an address in one form of a union, and a number in another
+ADDRESS_OR_NUMBER = -2                                 # an address in one form of a union, and a number in another
 THROUGH = {'typedef', 'const_type', 'volatile_type', 'restrict_type', 'atomic_type'}       # say nothing about the place in memory
 RECORDS = {'structure_type', 'class_type', 'union_type'}
 HEAD = re.compile(r' <(\d+)><(\w+)>: Abbrev Number: \d+(?: \(DW_TAG_(\w+)\))?')
@@ -38,7 +38,7 @@ class Description:
     def __init__(self, program):
         self.entries, open_ones, entry = {}, {}, None
         self.variables, self.functions, self.records = {}, {}, {}
-        said = subprocess.Popen(['readelf', '--debug-dump=info', program], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+        said = subprocess.Popen(['objdump', '--dwarf=info', program], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
         for line in said.stdout:
             head = HEAD.match(line)
             if head:
@@ -52,7 +52,7 @@ class Description:
             if detail and detail[1] in WANTED:
                 entry.says[detail[1]] = SAID.match(detail[2])[1].strip()
         if said.wait():
-            raise RuntimeError(f'readelf cannot read {program}')
+            raise RuntimeError(f'objdump cannot read {program}')
         for entry in self.entries.values():
             whole = self.entries.get(entry.number('specification'), entry)
             name = whole.says.get('name')
@@ -115,6 +115,8 @@ class Pairs:
             for a, b in zip((p for p in one.parts if p.tag == 'subrange_type'), (p for p in other.parts if p.tag == 'subrange_type')):
                 count *= a.number('count', a.number('upper_bound', -1) + 1)
                 own *= b.number('count', b.number('upper_bound', -1) + 1)
+            if self.joined(fields) == [(0, 0, size, None)] and size == longer:         # plain bytes: one field, however many there are
+                return size * count, longer * own, [(0, 0, size * min(count, own), None)]
             return size * count, longer * own, [(i * size + at, i * longer + there, length, target)
                                                 for i in range(min(count, own)) for at, there, length, target in fields]
         if one.tag in RECORDS:
@@ -130,7 +132,7 @@ class Pairs:
             if one.tag == 'union_type':                # the longest form counts, and of two that are as long the one with more addresses
                 size, counts = max(forms, key=lambda form: (form[0], sum(target is not None for _, _, _, target in form[1])))
                 plain = [(there, there + length) for _, form in forms for _, there, length, target in form if target is None]
-                forms = [(size, [(at, there, length, EITHER if target is not None and any(first <= there < end for first, end in plain) else target)
+                forms = [(size, [(at, there, length, ADDRESS_OR_NUMBER if target is not None and any(first <= there < end for first, end in plain) else target)
                                  for at, there, length, target in counts])]
             for _, form in forms:
                 fields += form

@@ -1,4 +1,9 @@
 // The program of the runs: takes the folder for the drives and the name of a run.
+#include <stdio.h>
+#pragma push_macro("long")                     // this header needs the `long` of the compiler, for which port.h has another meaning with 64 bits
+#undef long
+#include <unistd.h>
+#pragma pop_macro("long")
 #include "runs.h"
 
 s_own_title g_own_title = { 0x12340064, "Runs" };
@@ -11,10 +16,14 @@ static dword g_random = 1;
 
 void say(const char *format, ...)
 {
+	char line[1000];
 	va_list values;
 	va_start(values, format);
-	vdprintf(1, format, values);                        // at once, because the program can end in the middle of a run
+	const int length = vsnprintf(line, sizeof(line), format, values);
 	va_end(values);
+	if (length < 0 || length >= (int)sizeof(line))
+		abort();                                        // the line is too long for this
+	write(1, line, length);                             // at once, because the program can end in the middle of a run
 }
 
 void step(const char *what, DWORD result) { say("%s: %x, error %u\n", what, (unsigned int)result, (unsigned int)GetLastError()); }

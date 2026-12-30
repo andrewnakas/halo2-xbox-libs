@@ -7,6 +7,7 @@ native/run_tests.py runs, and FAULTS for its --faults."""
 import importlib
 import traceback
 
+import build
 from native_console import NativeConsole, setup_record
 from packet_words import told
 from world import World
@@ -122,7 +123,7 @@ class Consoles:
         kinds = {name: ([*runner, program],) for name, (program, runner) in programs.items()}
         if has_original:
             around = importlib.import_module('original_console').console_around_the_original(self.library)
-            built = {f'mixed-{name}' if number else 'mixed': name for number, name in enumerate(kinds) if number == 0 or '64' in name}
+            built = {f'mixed-{name}' if number else 'mixed': name for number, name in enumerate(kinds) if number == 0 or build.has_64_bits(name)}
             kinds.update({pair: (*kinds[name], around) for pair, name in built.items()}, original=(None, around))
         waiting = {name: {kind: pool.submit(one_run, self.library, name, *consoles) for kind, consoles in kinds.items()} for name in parts}
         for name, by_kind in waiting.items():

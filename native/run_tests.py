@@ -5,8 +5,9 @@
                                                Wine is there, for Windows
   python native/run_tests.py zlib stream       only these libraries, and the parts of a library with such a word in their names, here xnet.stream
                                                and others
-  python native/run_tests.py --on x86-32-gcc   only one build, here or x86-32-clang, x86-64-clang, arm32-clang, arm64-clang or x86-32-windows; several
-                                               are possible. Only in this way run x86-64-gcc, and with arm32-clang initializers
+  python native/run_tests.py --on x86-32-gcc   only one build, here or x86-32-clang, x86-64-clang, arm32-clang, arm64-clang, x86-32-windows or
+                                               x86-64-windows; several are possible. Only in this way run x86-64-gcc and x86-64-windows-gcc, and with
+                                               arm32-clang initializers
   python native/run_tests.py --option=-O3      with one more option for the compilers; several are possible. With -fsanitize=.. the last lines say what that
                                                check has found
   python native/run_tests.py --show lease      one run in words: of the network with what goes over the cable, of a library that asks the kernel with what
@@ -40,9 +41,10 @@ import build  # noqa: E402
 
 sys.path += [os.path.join(HERE, folder, 'tests') for folder in ('system', *build.LIBRARIES)]
 BUILDS = {'-'.join(b): b for b in (('x86-32', 'clang'), ('x86-32', 'gcc'), ('x86-64', 'clang'), ('arm32', 'clang'), ('arm64', 'clang'))}
-WINDOWS = 'x86-32-windows'                       # with clang, under Wine
-BUILDS[WINDOWS] = WINDOWS, 'clang'
+WINDOWS = 'x86-32-windows', 'x86-64-windows'     # with clang, under Wine
+BUILDS.update({name: (name, 'clang') for name in WINDOWS})
 BUILDS['x86-64-gcc'] = 'x86-64', 'gcc'
+BUILDS['x86-64-windows-gcc'] = 'x86-64-windows', 'gcc'
 NEEDED = list(BUILDS)[:2]
 WORKERS = min(12, os.cpu_count() or 1)
 FAULTS_AT_ONCE = 4                               # libraries with a fault that run at the same time
@@ -88,7 +90,7 @@ def chosen_parts(words):
     return chosen
 
 
-def not_read():
+def what_cannot_be_read():
     """Which tests this computer cannot read, and why, to be put behind a sentence; or an empty string."""
     unread = [library for library in build.LIBRARIES if not tests_of(library)]
     return f', but the tests of {", ".join(unread)} cannot be read: {lacking(unread[0])}' if unread else ''
@@ -98,7 +100,7 @@ def what_stops(flags, chosen, words):
     """Why the runs that were asked for cannot begin, or an empty string. What only the original lacks stops nothing here: run_library tells of it."""
     for word in words:
         if not chosen_parts([word]):
-            return f'No library and no run has "{word}" in its name' + not_read()
+            return f'No library and no run has "{word}" in its name' + what_cannot_be_read()
     if flags & {'--show', '--faults'} and build.missing('x86-32', 'clang'):
         return build.missing('x86-32', 'clang')
     for library in chosen:
@@ -116,9 +118,9 @@ def told(library, part, count, results):
 
 
 def is_extra(library, name):
-    """Whether this build only runs if --on asks for it, so that the usual run stays as fast as it is: that of gcc with 64 bits, and on an ARM with 32 the
-    libraries that run on native/system."""
-    return name == 'x86-64-gcc' or name == 'arm32-clang' and any(build.LIBRARIES[part].on_system for part in build.with_needs(library))
+    """Whether this build only runs if --on asks for it, so that the usual run stays as fast as it is: those of gcc with 64 bits, and on an ARM with 32
+    the libraries that run on native/system."""
+    return name in ('x86-64-gcc', 'x86-64-windows-gcc') or name == 'arm32-clang' and any(build.LIBRARIES[part].on_system for part in build.with_needs(library))
 
 
 def builds_of(library, wanted, left_out=()):
@@ -179,7 +181,8 @@ def search_faults(pool, chosen):
     def finders(library, parts, program, processor):
         """The parts that find the fault in this program. processor: for which it is built if that matters; then it has the name of that build, because the
         results of some builds may differ in more than those of others."""
-        name, runner = (f'{processor[0]}-clang', build.PROCESSORS[processor[0]][2]) if processor else ('faulty', [])
+        name = next(name for name, of in BUILDS.items() if of == (processor[0], 'clang')) if processor else 'faulty'
+        runner = build.PROCESSORS[processor[0]][2] if processor else []
         tests, programs = tests_of(library), {name: (program, runner)}
         if tests.TESTS.unit != 'cases':               # the right one is as good as the original here, and faster
             programs['right'] = build.build(library, *processor), runner
@@ -189,7 +192,7 @@ def search_faults(pool, chosen):
         for library, parts in chosen.items():
             for number, (file, right, wrong, meaning, *processor) in enumerate(tests_of(library).FAULTS):
                 program = build.build(library, *processor, fault=(file, right, wrong))
-                own = f'{program}.{number}'            # the next build goes into the same folder
+                own = f'.{number}'.join(os.path.splitext(program))             # the next build goes into the same folder
                 for suffix in ('', '.layouts'):        # the second is there for a library of native/system with 64 bits
                     if os.path.exists(program + suffix):
                         shutil.copy2(program + suffix, own + suffix)
@@ -217,6 +220,26 @@ def show_reach(chosen, marks):
             print(f'    {file}: ' + ', '.join(names))
 
 
+def compare(pool, chosen, builds, options):
+    """Builds and runs all that was chosen, and prints what each part comes to. Returns how much was compared, by its unit, and what is not good."""
+    count, failed = {}, []
+    left_out = [] if builds else [name for name in WINDOWS if build.missing(*BUILDS[name])]
+    for name in left_out:
+        print(f'Nothing runs for {name} here: {build.missing(*BUILDS[name])}.', flush=True)
+    # each library is built and run in a thread of its own; all share the compilers and the processes
+    with concurrent.futures.ThreadPoolExecutor(build.COMPILERS) as compilers, concurrent.futures.ThreadPoolExecutor(len(chosen)) as threads:
+        waiting = {library: threads.submit(run_library, pool, compilers, library, parts, builds_of(library, builds, left_out), options)
+                   for library, parts in chosen.items()}
+        for library, result in waiting.items():
+            lines, size, bad = result.result()
+            print('\n'.join(lines), flush=True)
+            if size:
+                unit = tests_of(library).TESTS.unit
+                count[unit] = count.get(unit, 0) + size
+            failed += bad
+    return count, failed
+
+
 def main(words):
     options = [word.split('=', 1)[1] for word in words if word.startswith('--option=')]
     words = [word for word in words if not word.startswith('--option=')]
@@ -233,7 +256,7 @@ def main(words):
                 if {part, f'{library}.{part}'} & set(words) and hasattr(tests_of(library).TESTS, 'show')]
         if len(runs) != 1:
             sys.exit('--show takes the name of one run, of a library that has such runs'
-                     + (', but here are ' + ' and '.join('.'.join(run) for run in runs) if runs else not_read()))
+                     + (', but here are ' + ' and '.join('.'.join(run) for run in runs) if runs else what_cannot_be_read()))
         return 0 if tests_of(runs[0][0]).TESTS.show(runs[0][1], build.build(runs[0][0], options=options)) else 1
     if '--reach' in flags:
         import original
@@ -248,22 +271,7 @@ def main(words):
         pool.submit(int).result()                     # the processes begin here, before there are threads
         if '--faults' in flags:
             return search_faults(pool, chosen)
-        count, failed = {}, []
-        no_windows = '' if builds else build.missing(*BUILDS[WINDOWS])
-        if no_windows:
-            print(f'Nothing runs for Windows here: {no_windows}.', flush=True)
-        # each library is built and run in a thread of its own; all share the compilers and the processes
-        with concurrent.futures.ThreadPoolExecutor(build.COMPILERS) as compilers, concurrent.futures.ThreadPoolExecutor(len(chosen)) as threads:
-            left_out = [WINDOWS] if no_windows else []
-            waiting = {library: threads.submit(run_library, pool, compilers, library, parts, builds_of(library, builds, left_out), options)
-                       for library, parts in chosen.items()}
-            for library, result in waiting.items():
-                lines, size, bad = result.result()
-                print('\n'.join(lines), flush=True)
-                if size:
-                    unit = tests_of(library).TESTS.unit
-                    count[unit] = count.get(unit, 0) + size
-                failed += bad
+        count, failed = compare(pool, chosen, builds, options)
     total = ' and '.join(f'{size} {unit}' for unit, size in count.items())
     print(f'\n{total or "nothing was compared"} in {time.time() - start:.0f} s, {len(failed)} failures')
     print('\n'.join(failed), end='\n' if failed else '')

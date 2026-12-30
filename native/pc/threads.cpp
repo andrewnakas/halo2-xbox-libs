@@ -94,7 +94,6 @@ static void end_wait(s_thread *thread)
 {
 	thread->result = outcome(thread);
 	thread->waits = false;
-	clock_tick();                                       // who has waited for a time sees by the clock that it is over
 	if (thread->result == STATUS_TIMEOUT)
 		return;
 	for (dword i = 0; i < thread->object_count; i++)

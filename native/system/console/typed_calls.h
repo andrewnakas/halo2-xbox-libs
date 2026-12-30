@@ -3,7 +3,7 @@
 #pragma once
 
 // The number of the value with which an argument begins. A record has as many values as it fills, everything else has one.
-template <class... t_parameters> int begins_at(int argument)
+template <class... t_parameters> int place_of_argument(int argument)
 {
 	const size_t sizes[] = { sizeof(t_parameters)..., 0 };
 	int place = 0;
@@ -21,13 +21,13 @@ template <int... places> struct s_places_up_to<0, places...> { typedef s_places<
 template <class t_result, class... t_parameters, int... places>
 size_t call_typed(t_result (*function)(t_parameters...), const size_t *values, s_places<places...>)
 {
-	return (size_t)function(*(t_parameters *)&values[begins_at<t_parameters...>(places)]...);
+	return (size_t)function(*(t_parameters *)&values[place_of_argument<t_parameters...>(places)]...);
 }
 
 template <class... t_parameters, int... places>
 size_t call_typed(void (*function)(t_parameters...), const size_t *values, s_places<places...>)
 {
-	function(*(t_parameters *)&values[begins_at<t_parameters...>(places)]...);
+	function(*(t_parameters *)&values[place_of_argument<t_parameters...>(places)]...);
 	return 0;
 }
 

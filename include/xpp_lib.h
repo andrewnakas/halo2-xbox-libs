@@ -40,6 +40,7 @@
 // usb_enumeration.cpp shows how a new device gets its driver.
 #pragma once
 #include <stddef.h>
+#include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
 #include "win32_values.h"
 #include "win32_functions.h"
@@ -386,7 +387,7 @@ struct s_transfer_request         // the first 0x28 bytes of a request, enough f
 	byte function;                // 0x1
 	word pad_02;
 	long status;                  // 0x4
-	byte body[offsetof(s_request, setup) - 8];    // 0x8: laid out as in s_request, up to `setup`
+	byte body[offsetof(s_request, setup) - offsetof(s_request, done)];    // 0x8: laid out as in s_request, from `done` up to `setup`
 };
 CHECK_SIZE(s_transfer_request, 0x28);
 

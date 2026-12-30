@@ -36,7 +36,7 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
   depends on that; `-Wsign-compare` shows a place where a new line would.
 - **Records in packets lie at odd addresses.** An x86 does not mind. For an ARM clang takes care of it with
   `-fmax-type-align=1`; with another compiler these places need `memcpy` or packed records, and
-  `python native/run_tests.py xnet --option=-fsanitize=undefined` names them while the runs go.
+  `python native/run_tests.py xnet --on x86-32-clang --option=-fsanitize=undefined` names them while the runs go.
 - **One line reads two bytes too many**: `(word)(dword &)port` in [channel_messages.cpp](../src/xnet/channel_messages.cpp) is so for the bytes
   of the original ([STEERED.md](STEERED.md)). Write `port`. With that change the address sanitizer of gcc finds nothing in any run.
 
@@ -311,8 +311,8 @@ If the cable stays out (`cable_stays_out`), `send` fails after 16 seconds, when 
 ## What the comparison shows
 
 Each run happens with the original on both consoles, with each build on both, and with the original on one and a build on the other: that of clang for x86
-with 32 bits, and those for x86 and ARM with 64. The builds are those of clang and gcc for x86 with 32 bits, and of clang for x86 with 64, for ARM with 32
-and with 64, and for Windows. All packets, results and times are equal, also those of the ten runs with the chip.
+with 32 bits, and those with 64. The builds are those of clang and gcc for x86 with 32 bits, and of clang for x86 with 64, for ARM with 32 and with 64, and
+for Windows with 32 and with 64. All packets, results and times are equal, also those of the ten runs with the chip.
 In the emulator the network library is the one of the executable. Under it is the same kernel, built from the same files. So a difference is a fault of
 a C version, a fault of a source that its bytes have hidden, or a missing compiler option. What our kernel does wrong can be the same on both sides; so
 each run also looks at the results themselves, and `kernel_ciphers` at the ciphers.

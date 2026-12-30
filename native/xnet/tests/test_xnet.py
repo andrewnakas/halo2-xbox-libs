@@ -673,4 +673,7 @@ FAULTS = [
      'the place where a program wants to receive, here on its stack, gets a number of 32 bits', 'x86-64'),
     ('udp.cpp', 'heap_allocate(total + k_received_header_size, k_received_tag)', 'heap_allocate(total + 0x14, k_received_tag)',
      'the memory for a kept datagram is as small as with 32 bits', 'x86-64'),
+    # where a function gets its arguments as on Windows with 64 bits, and built for that
+    ('console/threads.cpp', '__attribute__((sysv_abi)) ', '', 'who changes from one thread to another looks for the stacks in the registers of Linux',
+     'x86-64-windows'),
 ]

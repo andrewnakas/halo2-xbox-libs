@@ -4,9 +4,9 @@
 
 #if __SIZEOF_POINTER__ == 4
 #define SHORT_POINTER(type) type *
-#define SHORT_ADDRESS(pointer) ((dword)(pointer))
+#define SHORT_ADDRESS(pointer) ((unsigned long)(pointer))
 #define FROM_SHORT_ADDRESS(type, number) ((type *)(number))
-#else
+#elif defined(__cplusplus)
 unsigned int short_address(const volatile void *pointer);      // 0 for 0. An address outside of that memory has no number: stops the program
 void *from_short_address(unsigned int number);
 
@@ -26,5 +26,6 @@ template <class t_type> struct s_short_pointer
 #define SHORT_ADDRESS(pointer) short_address(pointer)
 #define FROM_SHORT_ADDRESS(type, number) ((type *)from_short_address(number))
 #endif
-#define ADDRESS_BITS(pointer, mask) ((dword)(size_t)(pointer) & (mask))
-#define LOWER_HALF(pointer) ((dword)(size_t)(pointer))
+// These two are all that a library in C has of the words here with 64 bits
+#define ADDRESS_BITS(pointer, mask) ((unsigned long)(size_t)(pointer) & (mask))
+#define LOWER_HALF(pointer) ((unsigned long)(size_t)(pointer))
