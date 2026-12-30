@@ -45,7 +45,7 @@
 3767b0 set_far_detail_distance | Sets the distance up to which far detail is drawn.
 3767d0 set_placement_fade_start_table | Puts the three distances at which detail begins to fade into a table. Nothing reads this table.
 376810 set_placement_draw_distance_table | Puts the three distances up to which detail is drawn into a table.
-376850 set_placement_fade_scale_table | Sets the scale of the fade for each class: one over the distance over which it fades out. A placement that is d units away is drawn with the opacity bias - d * scale.
+376850 set_placement_fade_scale_table | Sets the scale of the fade for each class: one over the distance over which it fades out. While it fades, a placement that is d units away is drawn with the opacity bias - d * scale.
 3768c0 set_placement_fade_bias_table | Sets the bias that goes with the scale, for each class: with it the opacity is 1 where the fade starts and 0 where it ends.
 376920 set_octree_leaf_radius_6 | Sets copy 6 of half the edge of a leaf.
 376940 set_octree_leaf_scale_6 | Sets copy 6 of one over the edge of a leaf.
@@ -349,7 +349,6 @@
 378ad0 register_havok_object_name_registry | Registers the registry that keeps names for objects.
 378af0 register_havok_startup_hook | Registers the object that is told once that the library starts. The usual one does nothing.
 378b10 register_havok_timing_buffer | Registers the owner of the buffer into which the library writes the times that it measures.
-378b30 construct_havok_callbacks_type | Constructs the descriptor of CinfoFunctions, the record of the callbacks that belong to a class. 6 settings: createFunc, initCinfoFunc, destroyCinfoFunc, getCinfoFunc and others.
 378b60 construct_havok_descriptor_type | Constructs the descriptor of hkClass, the class of these descriptors themselves. 8 settings: name, cinfoFunctions, parent, sizeCinfo and others.
 378ba0 register_havok_processor_clock | Registers the clock that counts the processor's cycles.
 378bc0 construct_havok_swept_shape_type | Constructs the descriptor of hkConvexSweepShape, the class of swept shapes. Settings: childShape, maxLinearVelocity, linearVelocityClipDiff.
@@ -403,7 +402,6 @@
 3795a0 construct_havok_deactivator_base_type | Constructs the descriptor of hkEntityDeactivator, the class at the root of the deactivators, which decide whether a body may sleep.
 3795d0 construct_havok_shared_deactivator_type | Constructs the descriptor of hkFakeRigidBodyDeactivator, the class of the deactivator that never lets a body sleep.
 379600 construct_heap_area_source | Registers the destructor of an area source of the plain kind, which takes memory from the kernel. The compiler has filled in the object, and nothing else in the executable refers to it.
-379610 construct_heap_table_lock | Constructs the lock for making and destroying the shared table, in which heaps look up the page of an address. The first heap that uses the table makes it and the last one destroys it; this lock also protects the count of these heaps. What is in the table is protected by two locks of its own, and g_heap_table_guard says whether they must be claimed. The semaphore on which threads wait counts up to 0x100. The other number, how often a thread may try before it waits, is stored but never used.
 379630 register_havok_solver_workspace | Registers the working memory of the solver, the part that works out how bodies in contact move.
 379650 register_havok_pointer_array | Registers the owner of a list of pointers. Nothing uses the list.
 379670 register_havok_text_record | Registers the owner of a list of records with texts. Nothing uses the list.
@@ -441,7 +439,6 @@
 3798c0 destroy_firing_position_owners | Frees the table of the owners, if there is one.
 3798e0 destroy_havok_base_type_descriptor | Destroys the descriptor of hkSerializable: takes it out of the registry of names, if it is there.
 3798f0 destroy_havok_descriptor_type | Destroys the descriptor of hkClass: takes it out of the registry of names, if it is there.
-379900 destroy_havok_callbacks_type | Destroys the descriptor of CinfoFunctions: takes it out of the registry of names, if it is there.
 379910 destroy_havok_swept_shape_type | Destroys the descriptor of hkConvexSweepShape: takes it out of the registry of names, if it is there.
 379920 destroy_havok_rounded_shape_type | Destroys the descriptor of hkConvexShape: takes it out of the registry of names, if it is there.
 379930 destroy_havok_rounded_shape_parent_type | Destroys the descriptor of hkSphereRepShape: takes it out of the registry of names, if it is there.
@@ -489,10 +486,7 @@
 379bd0 destroy_havok_rigid_body_deactivator_type | Destroys the descriptor of hkRigidBodyDeactivator: takes it out of the registry of names, if it is there.
 379be0 destroy_havok_deactivator_base_type | Destroys the descriptor of hkEntityDeactivator: takes it out of the registry of names, if it is there.
 379bf0 destroy_havok_shared_deactivator_type | Destroys the descriptor of hkFakeRigidBodyDeactivator: takes it out of the registry of names, if it is there.
-379bfa destroy_no_memory_exception | Destroys the exception for "no memory" of operator new. The function that throws it for the first time makes it and registers this (std::_Nomemory in src/libcmt/exception_objects.cpp).
 379c10 destroy_heap_area_source | Destroys the area source: that only sets the pointer to its virtual functions once more.
-379c20 destroy_heap_table_lock | Destroys the lock: closes its semaphore, if a thread ever had to wait.
-379c30 destroy_heap_table_guard | Destroys the guard, which says that the shared table must claim its locks. The first heap that uses the table makes it and registers this (src/other/heap_front_end.cpp).
 379c40 destroy_havok_default_filter_type | Destroys the descriptor of hkNullCollisionFilter: takes it out of the registry of names, if it is there.
 # --- globals
 411ec8 havok_callbacks_members | the settings that CinfoFunctions declares (ours)
@@ -828,7 +822,6 @@
 480be8 havok_rigid_body_deactivator_type | Describes the parent class of the motion deactivator and the shared deactivator (ours)
 480c10 havok_deactivator_base_type | Describes the class at the root of the deactivators
 480c38 havok_shared_deactivator_type | Describes the class of the deactivator that never lets a body sleep
-480c80 no_memory_exception | the std::bad_alloc that operator new throws (ours)
 480f7c heap_table_lock | taken to make or destroy the table that heaps share; protects the count of these heaps too (ours)
 480f90 heap_table_guard | says that the table that heaps share must claim its locks
 484b4c havok_default_filter_type | Describes the class of the default collision filter

@@ -1,7 +1,8 @@
-// Registers and runs the destructors of the 17 definitions of simulation entities. An entity is a thing that a network game keeps equal on
-// all consoles; the definition of its kind has the functions that send and receive it. Such a definition is only a pointer to its virtual
-// functions, which the compiler has set, so nothing is left to construct. At exit the destructor sets the pointer once more. Begin with
-// the first pair of functions, for Slayer. The others are the same; the destructor for weapons sets the table of the items.
+// Registers the destructors of the 17 definitions of simulation entities. An entity is a thing that a network game keeps equal on all
+// consoles; the definition of its kind has the functions that send and receive it. Such a definition is only a pointer to its virtual
+// functions, which the compiler has set, so nothing is left to construct. The destructor would set the pointer once more, but never runs, see
+// initializers_lib.h. Begin with the first pair of functions, for Slayer. The others are the same; the destructor for weapons sets the table
+// of the items.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 

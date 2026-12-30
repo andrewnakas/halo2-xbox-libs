@@ -17,7 +17,7 @@ struct s_havok_registration             // 0xc bytes
 	void **storage;                 // 0x8: the global that then points to it
 };
 CHECK_SIZE(s_havok_registration, 0xc);
-extern s_havok_registration *g_havok_service_registrations;     // the first record of the list
+extern s_havok_registration *g_havok_service_registrations;     // the first record of the list; the game's own sources define it
 extern s_havok_registration g_havok_object_name_registry_registration, g_havok_startup_hook_registration,
 	g_havok_timing_buffer_registration, g_havok_processor_clock_registration, g_havok_array_service_registration,
 	g_havok_solver_workspace_registration, g_havok_pointer_array_registration, g_havok_text_record_registration;

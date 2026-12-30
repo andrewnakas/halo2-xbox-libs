@@ -126,8 +126,8 @@ void set_placement_draw_distance_table()
 	g_placement_draw_distance_table[_detail_far] = g_far_detail_distance;
 }
 
-// Sets the scale of the fade for each class: one over the distance over which it fades out. A placement that is d units away is drawn with
-// the opacity bias - d * scale.
+// Sets the scale of the fade for each class: one over the distance over which it fades out. While it fades, a placement that is d units
+// away is drawn with the opacity bias - d * scale.
 // @retail 0x376850
 void set_placement_fade_scale_table()
 {
@@ -147,8 +147,9 @@ void set_placement_fade_bias_table()
 
 // ---- how things move
 
-extern float g_unit_animation_periodic_weight_scale, g_unit_animation_channel_weight_scale, g_havok_minimum_mass_ratio,
-	g_character_physics_flight_rest_turn_rate;
+extern float g_unit_animation_periodic_weight_scale, g_unit_animation_channel_weight_scale,
+	g_character_physics_flight_rest_turn_rate;      // the game's own sources define these
+extern float g_havok_minimum_mass_ratio;      // the game's own sources define it
 
 #define k_animation_weight_scale (1.0f / 128.0f)
 

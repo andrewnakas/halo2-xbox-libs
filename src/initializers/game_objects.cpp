@@ -52,8 +52,8 @@ void construct_postgame_teams()
 	vector_constructor_iterator(g_postgame_teams, sizeof(g_postgame_teams[0]), COUNT(g_postgame_teams), postgame_team_constructor);
 }
 
-// ---- hash tables. The global is a pointer that is 0 until the game makes the table, so there is nothing to construct. When the title
-// ends, the memory goes back to the allocator that it came from
+// ---- hash tables. The global is a pointer that is 0 until the game makes the table, so there is nothing to construct. The
+// function for the end of the title, which never runs, would give the memory back to the allocator that it came from
 
 // Gives out memory and takes it back.
 struct c_data_allocator

@@ -212,7 +212,7 @@ struct s_material_response              // 0x58 bytes
 };
 CHECK_SIZE(s_material_response, 0x58);
 extern s_material_response g_projectile_impact_fallback;
-extern short g_havok_default_material_index;
+extern short g_havok_default_material_index;      // the game's own sources define it
 
 // Sets what a projectile does when its tag has no response for the material that it hits, nor for a parent of that material: it
 // detonates, and the response adds no effects.

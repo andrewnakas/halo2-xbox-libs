@@ -3,10 +3,12 @@
 // The compiler makes a function without parameters for each global object that a constructor fills, and for each constant that is not
 // finished at compile time. The C library calls them all, in the order of the table g_cpp_initializers (_cinit in
 // src/xapilib/startup.cpp), before the main function of the title, that is, of the game, runs. If the object has a destructor, the
-// function also hands a second function to atexit, which calls the destructor if the title ends by exit. (If its main function comes
-// back, the console goes to the dashboard without that.)
-// Eight entries of the table belong to the sound, graphics and USB libraries and are in their folders; all others are here.
-// In the original the compiler has made these functions. Here each is written out, with a name:
+// function also hands a second function to atexit, which would call the destructor at the end of the title. It never gets that far: the
+// only call of exit_program (src/libcmt/program_end.cpp) leaves the functions of atexit out, and if the main function comes back, the
+// console goes to the dashboard without them.
+// Nine entries of the table belong to the sound, graphics, USB and heap libraries and are in their folders; all others are here.
+// In the original the compiler has made these functions. Here each is written out, with a name, but for the two of
+// g_havok_callbacks_type (havok_classes.cpp), which the compiler makes here as well:
 //   construct_<object>, destroy_<object>    the two functions of an object. Often the constructor leaves no code, because the compiler
 //                                           has filled in the object: then the first function only registers the second one
 //   set_<constant>                          stores a number, or copies one
@@ -29,7 +31,7 @@
 extern "C" int __cdecl atexit(void (__cdecl *function)());
 
 #define k_pi 3.14159265f
-#define DEGREES(x) ((x) * 0.0174532925f)     // in radians
+#define DEGREES(x) ((x) * 0.0174532925f)     // an angle of x degrees, in radians
 #define k_none (-1)                          // no index, no tag, no input
 #define COUNT(array) (sizeof(array) / sizeof(array[0]))
 

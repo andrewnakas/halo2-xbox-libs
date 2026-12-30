@@ -4,7 +4,8 @@
 // Begin with c_havok_type_descriptor. Its constructor, which is in halo2-decompiled, puts its arguments into the fields. Then read
 // construct_havok_world_type, which uses all that a descriptor can have.
 // The names in quotes are in the executable, and so are the names of the settings; the names of the descriptors (g_havok_..._type) are
-// ours and say what the class is for. The comment above each function gives the settings of the class, or the first ones of many.
+// ours and say what the class is for. The comment above each function gives the settings that the class adds to those of its parent, or the
+// first ones of many.
 // Other objects of Havok are in havok_objects.cpp.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
@@ -60,7 +61,7 @@ CHECK_SIZE(c_havok_type_descriptor, 0x28);
 #define LIST(array) array, COUNT(array)     // two arguments: a list and its length
 #define k_no_list 0, 0
 
-extern c_havok_type_descriptor g_havok_base_type_descriptor, g_havok_callbacks_type, g_havok_descriptor_type,
+extern c_havok_type_descriptor g_havok_base_type_descriptor, g_havok_descriptor_type,
 	g_havok_swept_shape_type, g_havok_rounded_shape_type, g_havok_rounded_shape_parent_type, g_havok_shape_base_type,
 	g_havok_capsule_type, g_havok_sphere_type, g_havok_transform_shape_type, g_havok_mask_filter_type,
 	g_havok_shape_collection_type, g_havok_child_wrapper_type, g_havok_shape_reference_type, g_havok_multisphere_type,
@@ -73,8 +74,8 @@ extern c_havok_type_descriptor g_havok_base_type_descriptor, g_havok_callbacks_t
 	g_havok_action_type, g_havok_constraint_type, g_havok_joint_base_type, g_havok_rigid_body_deactivator_type,
 	g_havok_deactivator_base_type, g_havok_shared_deactivator_type, g_havok_default_filter_type;
 
-// These tables of the callbacks are in the game's part of the library, and so are the callbacks but for two of the default filter
-// (src/other/havok_default_filter.cpp).
+// These tables of the callbacks are in the game's part of the library, and so are the callbacks. Only the last table and two of its
+// callbacks belong to the default filter (src/other/havok_default_filter.cpp).
 extern const t_descriptor_callback g_havok_type_descriptor_callback_table[], g_havok_swept_shape_callback_table[],
 	g_havok_capsule_callback_table[], g_havok_sphere_callback_table[], g_havok_transform_shape_callback_table[],
 	g_havok_mask_filter_callback_table[], g_havok_child_wrapper_callback_table[], g_havok_multisphere_callback_table[],
@@ -118,22 +119,13 @@ void construct_havok_base_type_descriptor()
 	atexit(destroy_havok_base_type_descriptor);
 }
 
-// Destroys the descriptor of CinfoFunctions: takes it out of the registry of names, if it is there.
-// @retail 0x379900
-void destroy_havok_callbacks_type()
-{
-	g_havok_callbacks_type.~c_havok_type_descriptor();
-}
-
-// Constructs the descriptor of CinfoFunctions, the record of the callbacks that belong to a class. 6 settings: createFunc, initCinfoFunc,
-// destroyCinfoFunc, getCinfoFunc and others.
-// @retail 0x378b30
-void construct_havok_callbacks_type()
-{
-	new (&g_havok_callbacks_type) c_havok_type_descriptor("CinfoFunctions", k_no_parent,
-		k_no_callbacks, SETTINGS_SIZE(24), k_no_list, LIST(g_havok_callbacks_members));
-	atexit(destroy_havok_callbacks_type);
-}
+// The descriptor of CinfoFunctions, the record of the callbacks that belong to a class. 6 settings: createFunc, initCinfoFunc, destroyCinfoFunc,
+// getCinfoFunc and others. Nothing in the game's sources names it, so it is defined here, and the compiler makes the function that constructs it and
+// the one that destroys it at exit.
+// @symbol _$E1 0x378b30
+// @symbol _$E2 0x379900
+c_havok_type_descriptor g_havok_callbacks_type("CinfoFunctions", k_no_parent, k_no_callbacks, SETTINGS_SIZE(24), k_no_list,
+	LIST(g_havok_callbacks_members));
 
 // Destroys the descriptor of hkClass: takes it out of the registry of names, if it is there.
 // @retail 0x3798f0

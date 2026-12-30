@@ -2161,7 +2161,7 @@ address	name	file	former file
 0x378ad0	register_havok_object_name_registry	initializers/havok_objects.cpp	initializers/3762e0.cpp
 0x378af0	register_havok_startup_hook	initializers/havok_objects.cpp	initializers/3762e0.cpp
 0x378b10	register_havok_timing_buffer	initializers/havok_objects.cpp	initializers/3762e0.cpp
-0x378b30	construct_havok_callbacks_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
+0x378b30	_$E1	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x378b60	construct_havok_descriptor_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x378ba0	register_havok_processor_clock	initializers/havok_objects.cpp	initializers/3762e0.cpp
 0x378bc0	construct_havok_swept_shape_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
@@ -2253,7 +2253,7 @@ address	name	file	former file
 0x3798c0	destroy_firing_position_owners	initializers/game_objects.cpp	initializers/376430.cpp
 0x3798e0	destroy_havok_base_type_descriptor	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x3798f0	destroy_havok_descriptor_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
-0x379900	destroy_havok_callbacks_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
+0x379900	_$E2	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x379910	destroy_havok_swept_shape_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x379920	destroy_havok_rounded_shape_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
 0x379930	destroy_havok_rounded_shape_parent_type	initializers/havok_classes.cpp	initializers/3762e0.cpp
