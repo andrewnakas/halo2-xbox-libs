@@ -10,7 +10,13 @@ template <class t_class, class t_result, class... t_arguments> struct s_bound_me
 {
 	t_class *object;
 	unsigned long address;
-	t_result operator()(t_arguments... arguments) const { return ((t_result (*)(t_class *, t_arguments...))address)(object, arguments...); }
+	t_result operator()(t_arguments... arguments) const
+	{
+		// the compiler's own pointer begins with the address: so it is called as each system wants it, on Windows with the object in a register
+		t_result (t_class::*method)(t_arguments...) = 0;
+		memcpy(&method, &address, sizeof(address));
+		return (object->*method)(arguments...);
+	}
 };
 template <class t_class, class t_function> struct s_method_pointer
 {

@@ -1,5 +1,5 @@
 // How a console notices that the library reads or writes the registers of a chip, or looks at a piece of memory, on an x86. registers.cpp does it, with the
-// help of the system: registers_on_linux.cpp. In the emulator the tests do this in Python.
+// help of the system: registers_on_linux.cpp or registers_on_windows.cpp. In the emulator the tests do this in Python.
 #pragma once
 #include "xl.h"
 

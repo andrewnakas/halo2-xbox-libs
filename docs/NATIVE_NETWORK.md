@@ -314,5 +314,5 @@ The runs go through 433 of the 444 functions of `src/xnet` (`python native/run_t
   (`c_stack::system_shuts_down`);
 - memory that runs out, and damaged messages: the runs lose, delay, double and reorder packets, but change none;
 - a processor with 64 bits. The sources keep addresses in numbers of 32 bits, and a socket's handle is an address; that takes more than options;
-- a processor other than x86. Of the console here only `switch_stack` in `threads.cpp` and `registers.cpp` with `registers_on_linux.cpp` need an x86;
+- a processor other than x86. Of the console here only `switch_stack` in `threads.cpp` and `registers.cpp` with its files for the systems need an x86;
 - a real network, and a real console on the other side.

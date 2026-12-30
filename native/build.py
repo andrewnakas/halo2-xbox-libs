@@ -4,6 +4,7 @@
   python native/build.py zlib                       with clang, for x86 with 32 bits
   python native/build.py zlib --with gcc            with gcc, only for x86 with 32 bits
   python native/build.py zlib --for arm64           for another processor: x86-32, x86-64, arm32 or arm64
+  python native/build.py zlib --for x86-32-windows  for Windows with 32 bits, with clang and the headers and libraries of MinGW
   python native/build.py zlib --option=-O0          one more option for the compiler; several are possible
 
 The libraries: zlib; xnet, the network; libcmt, strings and sorting of the C library; xapilib, what a game calls instead of Windows: files, waiting, memory
@@ -13,7 +14,7 @@ are called: libzlib.a for your own program, and zlib, the program that the tests
 
 The sources of src/ are built as they are, but for their assembly: .asm files and functions that are assembly have C versions in in_c/, and for each
 other piece of assembly the folders `instead` have C, which is put in its place in a copy of the source (prepare). native/port.h is read in front of
-every file. What only one library needs is in the folder with its name:
+every file. A file whose name ends in _on_linux or _on_windows is only built for that system. What only one library needs is in the folder with its name:
 
   program.c or .cpp                 the program that tries it out
   console/                          a made-up console around the library, for one that needs more than memory and data: what a port replaces. The
@@ -60,12 +61,15 @@ MORE_OPTIONS = {
 WITH_53_BITS = {'clang': ['-ffp-eval-method=double'], 'gcc': ['-mfpmath=387', '-fno-tree-pre']}
 LANGUAGE = {'.c': ['-std=gnu99'], '.cpp': ['-std=gnu++11', '-Wno-narrowing', '-fno-exceptions', '-fno-rtti']}
 X86_32 = ['-m32', '-msse2', '-mfpmath=sse']
-# processor -> options for clang, options for gcc (None: only clang builds for it here), the command in front of a program that runs it on another computer
+# processor -> options for clang, options for gcc (None: only clang builds for it here), the command in front of a program that runs it on another computer or
+# system. Linux puts the libraries of Wine at another address each time, now and then where the console has its memory: setarch -R keeps it from that
 PROCESSORS = {
     'x86-32': (X86_32, X86_32, []),
     'x86-64': (['-m64', '-fPIE'], None, []),
     'arm32': (['--target=arm-linux-gnueabihf', '-fuse-ld=lld'], None, ['qemu-arm']),
-    'arm64': (['--target=aarch64-linux-gnu', '-fuse-ld=lld', '-fPIE'], None, ['qemu-aarch64'])}
+    'arm64': (['--target=aarch64-linux-gnu', '-fuse-ld=lld', '-fPIE'], None, ['qemu-aarch64']),
+    'x86-32-windows': (['--target=i686-w64-mingw32', '-msse2', '-mfpmath=sse', '-fno-threadsafe-statics'], None,
+                       ['setarch', '-R', 'wine'])}
 
 
 @dataclasses.dataclass
@@ -78,6 +82,7 @@ class Library:
     header: str = ''                         # is read after port.h in front of each source, but not of the program
     needs: list = ()                         # libraries whose folders of native/ and whose functions this one takes, too
     only_32_bits: bool = False               # it keeps addresses in numbers of 32 bits
+    not_on_windows: str = ''                 # why it is not built for Windows
     method_pointers: bool = False            # its pointers to methods become those of native/xnet/include
     whole: bool = False                      # all of its files are linked, also those that nobody names
     on_system: bool = False                  # it runs on the console of native/system, and not on that of native/console
@@ -89,6 +94,8 @@ class Library:
 EIGHTS = ['-malign-double']
 # For fixed_places: each variable gets a section of its own, by whose name the linker finds it, and gcc does not count on it to lie at a multiple of 32
 FIXED_PLACES = {'clang': ['-fdata-sections'], 'gcc': ['-fdata-sections', '-malign-data=abi']}
+# why a library is not built for Windows
+C_NAMES = 'it has functions of the C library, and Windows has these itself, with the same names'
 LIBRARIES = {
     # zlib is made for a `long` of any size, and its types have to be the same for whoever calls it
     'zlib': Library(['one_call.cpp', *(f'orig/{name}.c' for name in ('deflate', 'inflate', 'trees', 'zutil', 'adler32', 'infblock', 'inftrees', 'infcodes',
@@ -97,30 +104,35 @@ LIBRARIES = {
     # of the C library what needs no table: strings, sorting, and a product that is divided. All public names begin with crt_, see
     # native/libcmt/include/crt_names.h
     'libcmt': Library(['characters.cpp', 'strings.cpp', 'wide_strings.cpp', 'sort.cpp'], ['strings.c', 'strstr.c', 'strchr.c', 'compare_ascii.c', 'mul_div.c'],
-                      ['-fdata-sections'], header='crt_names.h'),
+                      ['-fdata-sections'], header='crt_names.h', not_on_windows=C_NAMES),
     # files, waiting, memory, time and settings: what the game calls instead of Windows. The files that are not here need names of drives and folders
     'xapilib': Library([name + '.cpp' for name in ('disk', 'errors', 'file_io', 'file_names', 'heap_blocks', 'heap_create', 'heap_segments', 'kernel_objects',
                                                    'memory', 'physical_memory', 'power_down', 'sections', 'settings', 'signatures', 'text',
                                                    'threads', 'time')],
-                       options=EIGHTS, header='base_names.h', needs=['libcmt'], only_32_bits=True, fixed_places=True, on_system=True),
+                       options=EIGHTS, header='base_names.h', needs=['libcmt'], only_32_bits=True, fixed_places=True, on_system=True,
+                       not_on_windows=C_NAMES),
     # the heap that the game makes for its network code
-    'other': Library(['heap*.cpp'], options=EIGHTS, header='base_names.h', needs=['xapilib'], only_32_bits=True, fixed_places=True, on_system=True),
+    'other': Library(['heap*.cpp'], options=EIGHTS, header='base_names.h', needs=['xapilib'], only_32_bits=True, fixed_places=True, on_system=True,
+                     not_on_windows=C_NAMES),
     # of the online library what unpacks a download; the rest needs tables of the executable
     'xonline': Library(['lzx.cpp', 'lzx_start.cpp'], options=EIGHTS, header='method_pointers.h', needs=['xnet'], only_32_bits=True, method_pointers=True),
     # signature files for content, and the state of the network cable
-    'xonlines': Library(['*.cpp'], options=EIGHTS, header='base_names.h', needs=['xapilib'], only_32_bits=True, fixed_places=True, on_system=True),
+    'xonlines': Library(['*.cpp'], options=EIGHTS, header='base_names.h', needs=['xapilib'], only_32_bits=True, fixed_places=True, on_system=True,
+                        not_on_windows=C_NAMES),
     # what runs before the game, but only what calculates: constants, angles, masks and tables
     'initializers': Library(['header_constants.cpp', 'field_of_view.cpp', 'game_constants.cpp', 'behavior_masks.cpp', 'game_tables.cpp'], options=EIGHTS,
-                            only_32_bits=True, fixed_places=True, on_system=True, whole=True),
+                            only_32_bits=True, fixed_places=True, on_system=True, whole=True,
+                            not_on_windows='it calls htons as a function of C, and that of Windows has another form'),
     # the voice engine around the codecs, which carries voices between headsets and the network
     'voice': Library([name + '.cpp' for name in ('voice_engine', 'voice_modes', 'voice_codecs', 'voice_memory', 'chat_mode', 'mail_mode', 'local_talker',
                                                  'remote_talker', 'microphone_input', 'packet_queue', 'queue_start', 'codec_stack')],
-                     folder='xvoice', options=EIGHTS, only_32_bits=True, fixed_places=True, on_system=True),
+                     folder='xvoice', options=EIGHTS, only_32_bits=True, fixed_places=True, on_system=True,
+                     not_on_windows='a method gets its object in a register there, and the console of the tests does not know that'),
 }
 
 
 # of native/console: native/system takes these files, too
-FOR_BOTH = 'registers.cpp', 'registers_on_linux.cpp'
+FOR_BOTH = 'registers.cpp', 'registers_on_linux.cpp', 'registers_on_windows.cpp'
 
 
 def with_needs(library):
@@ -306,7 +318,16 @@ def prepare(library, copies, fault=None):
         write_if_new(os.path.join(copies, name), text)
 
 
-def paths(library):
+def system_of(processor):
+    return 'windows' if processor.endswith('windows') else 'linux'
+
+
+def for_system(files, system):
+    """Without the files that are made for another system: NAME_on_linux.cpp and NAME_on_windows.cpp. With system=None none of either is left."""
+    return [path for path in files if (re.search(r'_on_(linux|windows)\.', os.path.basename(path)) or [None, system])[1] == system]
+
+
+def paths(library, system='linux'):
     """The files of a library that are compiled, in src/, in_c/ and native/."""
     found = []
     for folder, patterns in (('src', LIBRARIES[library].sources), ('in_c', LIBRARIES[library].in_c)):
@@ -315,7 +336,7 @@ def paths(library):
             if not files:
                 sys.exit(f'{folder}/{library}/{pattern} is not there')
             found += [f for f in map(os.path.normpath, files) if f not in found]
-    own = sorted(glob.glob(os.path.join(HERE, library, '*.c*')))
+    own = for_system(sorted(glob.glob(os.path.join(HERE, library, '*.c*'))), system)
     return found + [path for path in own if os.path.splitext(os.path.basename(path))[0] != 'program']
 
 
@@ -333,11 +354,11 @@ def consoles(library):
     return [os.path.join(HERE, 'console'), *([os.path.join(HERE, 'system', 'console')] if LIBRARIES[library].on_system else []), *own]
 
 
-def console_of(library):
+def console_of(library, system='linux'):
     """The files of the made-up console around a library. Of two with one name the own one counts, not that of the library which is needed."""
     files = {os.path.basename(path): path for folder in consoles(library) for path in sorted(glob.glob(os.path.join(folder, '*.c*')))}
     left_out = os.path.join(HERE, 'console') if LIBRARIES[library].on_system else ''
-    return [path for name, path in files.items() if name in FOR_BOTH or os.path.dirname(path) != left_out]
+    return for_system([path for name, path in files.items() if name in FOR_BOTH or os.path.dirname(path) != left_out], system)
 
 
 # ---- where the variables lie
@@ -390,13 +411,21 @@ def static(processor, options=()):
     an address that a source keeps in 32 bits does not work by chance. The checks of the compilers (sanitizers) need the libraries of the system."""
     if any(option.startswith('-fsanitize') for option in options):
         return []
+    if system_of(processor) == 'windows':
+        return ['-static', '-Wl,--large-address-aware']                        # the console has memory above 2 gigabytes
     return ['-static-pie' if processor.endswith('64') else '-static']
+
+
+# What the programs need besides the C library: `delete` on Linux, and the clock (clock_gettime, nanosleep) on Windows
+LIBRARY_OF = {'linux': '-lstdc++', 'windows': '-lwinpthread'}
 
 
 def not_made_for(library, processor):
     """Why a library cannot be built for a processor, on whatever computer; or an empty string."""
     if LIBRARIES[library].only_32_bits and not processor.startswith('x86-32'):
         return f'{library} is only for an x86 with 32 bits: it keeps addresses in numbers of 32 bits'
+    if system_of(processor) == 'windows' and LIBRARIES[library].not_on_windows:
+        return f'{library} is not built for Windows: {LIBRARIES[library].not_on_windows}'
     return ''
 
 
@@ -411,6 +440,11 @@ def missing(processor, compiler, library=None):
 TRIED = threading.Lock()
 
 
+def suffix(processor):
+    """What the name of a program ends with."""
+    return '.exe' if system_of(processor) == 'windows' else ''
+
+
 @functools.lru_cache
 def try_compiler(processor, compiler):
     """Builds and runs a small program. Returns what is missing for it."""
@@ -421,9 +455,11 @@ def try_compiler(processor, compiler):
     for tool in (compiler_name(compiler), *(word for word in runner if not word.startswith('-'))):
         if not shutil.which(tool):
             return f'{tool} is not installed'
+    if system_of(processor) == 'windows' and not shutil.which('i686-w64-mingw32-ld'):
+        return 'MinGW, which has the headers, the libraries and the linker for Windows with 32 bits, is not installed'
     os.makedirs(OUT, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as folder:
-        source, program = os.path.join(folder, 'trial.cpp'), os.path.join(folder, 'trial')
+        source, program = os.path.join(folder, 'trial.cpp'), os.path.join(folder, 'trial' + suffix(processor))
         with open(source, 'w') as f:
             f.write('#include <math.h>\n#include <stdio.h>\nint main() { return puts("yes") < 0 || sqrt(4.0) != 2.0; }\n')
         for command in ([compiler_name(compiler), *options, *static(processor), source, '-lm', '-o', program],
@@ -465,7 +501,7 @@ def build(library, processor='x86-32', compiler='clang', options=(), fault=None,
         with concurrent.futures.ThreadPoolExecutor(COMPILERS) as own:
             return build(library, processor, compiler, options, fault, own)
     top = os.path.join(OUT, '-'.join([f'{processor}-{compiler}', *(re.sub(r'\W+', '_', option).strip('_') for option in options)]))
-    copies = os.path.join(OUT, 'sources')
+    copies, system = os.path.join(OUT, 'sources'), system_of(processor)
     if fault:
         top = os.path.join(OUT, f'fault_in_{library}')
         copies = os.path.join(top, 'sources')
@@ -479,8 +515,8 @@ def build(library, processor='x86-32', compiler='clang', options=(), fault=None,
         return pool.submit(compile_one, source, command, top, f' with {compiler} for {processor}')
     for part in with_needs(library):
         prepare(part, os.path.join(copies, part), fault if part == library else None)
-        parts[part] = [start(path, part) for path in paths(part)]
-    around = [*program_of(library), *console_of(library)]
+        parts[part] = [start(path, part) for path in paths(part, system)]
+    around = [*program_of(library), *console_of(library, system), *for_system([os.path.join(HERE, 'tests', 'program_on_windows.c')], system)]
     around = [start(path, library, True) for path in around]
     parts = {part: objects for part, objects in reversed(parts.items()) if objects}
     archives = {part: os.path.join(top, f'lib{part}.a') for part in parts}
@@ -492,9 +528,9 @@ def build(library, processor='x86-32', compiler='clang', options=(), fault=None,
     linked = [word for part, archive in archives.items()
               for word in (['-Wl,--whole-archive', archive, '-Wl,--no-whole-archive'] if LIBRARIES[part].whole else [archive])]
     unused = '-Wl,--no-gc-sections' if LIBRARIES[library].whole else '-Wl,--gc-sections'      # whether functions that nobody calls stay
-    program = os.path.join(top, library)
+    program = os.path.join(top, library + suffix(processor))
     make([compiler_name(compiler), *PROCESSORS[processor][compiler != 'clang'], *options, *static(processor, options), unused, *script,
-          *(p.result() for p in around), *linked, '-lm', '-lstdc++', '-o', program], program, f'{library} with {compiler} for {processor} does not link')
+          *(p.result() for p in around), *linked, '-lm', LIBRARY_OF[system], '-o', program], program, f'{library} with {compiler} for {processor} does not link')
     return program
 
 
@@ -510,7 +546,7 @@ def command_for(path, library, include, processor, compiler, options, is_program
             command += [word for folder in consoles(library) for word in ('-I', folder)]
     if LIBRARIES[library].fixed_places:
         command += FIXED_PLACES[compiler]
-    own = [option for option in LIBRARIES[library].options if processor == 'x86-32' or option not in EIGHTS]
+    own = [option for option in LIBRARIES[library].options if processor == 'x86-32' or option not in EIGHTS]          # Windows does so by itself
     return [*command, *own, *options]
 
 

@@ -1,6 +1,6 @@
 # The libraries on a PC of today
 
-These libraries of the console run on Linux, built by clang or gcc from the sources in `src/`. Tests run
+These libraries of the console run on Linux, built by clang or gcc from the sources in `src/`; three of them also run [on Windows](#on-windows). Tests run
 each beside the original on the same input. Those that need more than memory and data run on a made-up console, and there are two of these:
 
 - **[native/console](../native/console/kernel.h) is for running programs.** Its kernel is C++ and part of the program, so whole programs work on it, and a
@@ -31,7 +31,8 @@ Everything is equal: each byte, and in the network each packet with its time. Th
 declares today; [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#what-runs-and-what-does-not) says which.
 
 All run on x86 with 32 bits, built by either compiler. zlib and libcmt also run on x86 with 64 bits and on ARM with 32 and 64, built by clang. The others need
-an x86 with 32 bits, because they keep addresses in numbers of 32 bits. Nothing was tried on Windows, on a Mac, or on an ARM outside of the emulator qemu.
+an x86 with 32 bits, because they keep addresses in numbers of 32 bits. zlib, the network and the part of xonline also run on Windows with 32 bits, built by
+clang. Nothing was tried on a Mac, on an ARM outside of the emulator qemu, or on a Windows itself: the programs for Windows ran on Linux under Wine.
 
 ## What to type
 
@@ -42,7 +43,7 @@ the old compiler are not needed to build a library:
 ```
 python native/build.py zlib                      # with clang, for x86 with 32 bits
 python native/build.py xnet --with gcc
-python native/build.py zlib --for x86-64         # or arm32, arm64
+python native/build.py zlib --for x86-64         # or arm32, arm64, x86-32-windows
 ```
 
 Each call says where the result is: `build/native/x86-32-clang/libzlib.a` is the library for your own program, and `zlib` beside it a small program
@@ -92,7 +93,7 @@ python native/run_tests.py --reach zlib          # says which functions of the o
 
 The original's code is read in place from your executable and runs in the emulator Unicorn; the native library runs as a program of its own. For the
 ARM builds the tests need clang with `lld`, `qemu-user`, and the C libraries for ARM (`libc6-dev-armhf-cross`, `libc6-dev-arm64-cross`,
-`libgcc-13-dev-armhf-cross`, `libgcc-13-dev-arm64-cross`). A build that your PC cannot make is NOT
+`libgcc-13-dev-armhf-cross`, `libgcc-13-dev-arm64-cross`); [Windows](#on-windows) needs clang, MinGW and Wine. A build that your PC cannot make is NOT
 RUN, with the reason. The tests end with 1 if a result differs, or if the original or one of the two builds for x86 with 32 bits was not run.
 
 ## How it is built
@@ -115,6 +116,8 @@ The sources stay as they are. `native/build.py` copies a library to `build/nativ
 | `program.cpp`, or the folder `programs/` | programs that call the library as a game does: the best example of how that is done |
 | `tests/` | what `run_tests.py` runs |
 
+A file whose name ends in `_on_linux` or `_on_windows` is only built for that system.
+
 What the tests have in common is in [native/tests](../native/tests). In both consoles the threads take turns, and the clock only goes on when it is told to, so
 that each run is the same again.
 
@@ -134,6 +137,35 @@ If you build a library in your own way, take these options along. Without them t
 | `-ffp-eval-method=double` (clang), `-mfpmath=387 -fno-tree-pre` (gcc) | for `src/`: expressions with floats keep 53 bits between their steps, as on the console. With gcc each thread also has to set the coprocessor to 53 bits: `round_as_the_console` in [rounding.h](../native/include/rounding.h) |
 
 `long` has 32 bits in the sources but those of zlib. Where it has 64, port.h makes it an `int`.
+
+## On Windows
+
+The programs for Windows have 32 bits, too. They are built on Linux: by clang, with the headers, the libraries and the linker of MinGW, which brings the
+C library of Windows to other compilers. On Debian or Ubuntu that takes `gcc-mingw-w64-i686` and, to run them, `wine` with its part for 32 bits. The
+program from above, once more:
+
+```
+python native/build.py zlib --for x86-32-windows
+clang --target=i686-w64-mingw32 -static build/hello.cpp build/native/x86-32-windows-clang/libzlib.a -o build/hello.exe
+wine build/hello.exe                             # 0: 47 bytes became 23
+python native/run_tests.py --on x86-32-windows   # without these words nothing runs for Windows
+```
+
+**Compared:** all runs of zlib, of the network and of the part of xonline: everything is equal. For that these differences between the systems had to be met;
+a port to Windows meets them, too:
+
+| What differs | What was done |
+| --- | --- |
+| Memory above 2 gigabytes, where the network chip has its registers, is only there for a program that asks for it, on a Windows with 64 bits | the linker gets `--large-address-aware` |
+| Another system says that somebody touches the registers of a chip | a file for each system: `registers_on_linux.cpp` and `registers_on_windows.cpp` in [native/console](../native/console) |
+| The headers of Windows have the names of the console's kernel and of its Win32, some with other types | only files that are for Windows alone read them, through [windows_functions.h](../native/include/windows_functions.h) |
+| The standard input and output are texts: a byte is added at each end of a line | [program_on_windows.c](../native/tests/program_on_windows.c) turns that off for the programs of the tests |
+| A method gets its object in a register, not on the stack | [method_pointers.h](../native/xnet/include/method_pointers.h) calls methods through a pointer of the compiler |
+| The linker has an underscore in front of each name of C | assembly and `__asm__` names take `SYMBOL` and `LINKED_AS` of [port.h](../native/port.h) |
+| Numbers of 64 bits lie at multiples of 8, as with the old compiler | nothing: `-malign-double` changes nothing here |
+
+**Not built:** the other libraries. For each of them `python native/build.py xapilib --for x86-32-windows` says the reason. The compiler of Microsoft was not
+tried, nor a program for Windows with 64 bits.
 
 ## zlib
 

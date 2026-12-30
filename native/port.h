@@ -3,12 +3,19 @@
 #pragma once
 
 // The headers of the system come first, because further down `long` gets another meaning. They declare some names that the sources have, too, in
-// another form or for another function. These get other names here.
+// another form or for another function. These get other names here. The last seven only matter on Windows.
 #define __NO_CTYPE 1              // isspace and the others shall be plain functions
 #define _GLIBCXX_INCLUDE_NEXT_C_HEADERS    // in C++, too, the plain headers of C: those of C++ do not go with -malign-double (build.py)
 #define select select_of_the_system
 #define strchr strchr_of_the_system
 #define towlower towlower_of_the_system
+#define sprintf sprintf_of_the_system
+#define wcslen wcslen_of_the_system
+#define wcscpy wcscpy_of_the_system
+#define wcsncpy wcsncpy_of_the_system
+#define wcscat wcscat_of_the_system
+#define wcschr wcschr_of_the_system
+#define _snwprintf _snwprintf_of_the_system
 #include <ctype.h>
 #include <errno.h>
 #include <float.h>
@@ -25,6 +32,13 @@
 #undef select
 #undef strchr
 #undef towlower
+#undef sprintf
+#undef wcslen
+#undef wcscpy
+#undef wcsncpy
+#undef wcscat
+#undef wcschr
+#undef _snwprintf
 
 // The calling conventions: functions that are built together and call each other all have the usual one.
 #define __cdecl
@@ -35,6 +49,13 @@
 #define __declspec(what)
 
 #define _alloca __builtin_alloca
+
+// The name that the linker and assembly have for a C function, as a text: on Windows with an underscore in front. LINKED_AS gives a function this name;
+// it stands behind the declaration.
+#define SYMBOL(name) SYMBOL_WITH(__USER_LABEL_PREFIX__, name)
+#define SYMBOL_WITH(prefix, name) SYMBOL_OF(prefix, name)
+#define SYMBOL_OF(prefix, name) #prefix #name
+#define LINKED_AS(name) __asm__(SYMBOL(name))
 
 // Some sources declare the functions for memory themselves, with 32 bits for a size, as the old compiler has it; so they get functions of that form
 // here. The memcpy of the original is its memmove, too, and some sources rely on that: they move a part of an array by a few places.
@@ -79,8 +100,10 @@ static inline void *calloc_32(unsigned int count, unsigned int size) { return ca
 #endif
 
 // The old compiler makes one instruction of each of these four.
-#define _lrotl rotate_left        // clang knows these two names itself, with a `long` of another size
+#define _lrotl rotate_left        // clang knows the first two names itself, with a `long` of another size, and the headers of Windows the others
 #define _rotr rotate_right
+#define _byteswap_ulong swap_bytes_32
+#define _byteswap_ushort swap_bytes_16
 #ifdef __cplusplus
 extern "C" {
 #endif

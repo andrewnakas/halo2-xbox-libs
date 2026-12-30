@@ -4,7 +4,8 @@
   python native/run_tests.py                   all libraries, with clang and gcc for x86 with 32 bits, and with clang for the other processors
   python native/run_tests.py zlib stream       only these libraries, and the parts of a library with such a word in their names, here xnet.stream
                                                and others
-  python native/run_tests.py --on x86-32-gcc   only one build, here or x86-32-clang, x86-64-clang, arm32-clang, arm64-clang; several are possible
+  python native/run_tests.py --on x86-32-gcc   only one build, here or x86-32-clang, x86-64-clang, arm32-clang, arm64-clang, or for Windows, which does
+                                               not run without this word, x86-32-windows; several are possible
   python native/run_tests.py --option=-O3      with one more option for the compilers; several are possible
   python native/run_tests.py --show lease      one run in words: of the network with what goes over the cable, of a library that asks the kernel with what
                                                each call comes to, such as `files`
@@ -12,7 +13,7 @@
   python native/run_tests.py --reach xnet      the usual tests, and then which functions of the original have run while they went on, and which not
 
 The original's code is read in place from your executable (RETAIL_XBE, see README.md) and runs in the emulator Unicorn; the native library runs as a
-program of its own, for another processor in the emulator qemu. How the two are compared stands in native/tests/beside.py for the
+program of its own, for another processor in the emulator qemu, for Windows under Wine. How the two are compared stands in native/tests/beside.py for the
 libraries that only compute, in native/system/tests/runs.py for those of which each step is compared, and in native/xnet/tests/consoles.py for the network:
 there `mixed` stands for one console with the original and one with the first build.
 
@@ -35,6 +36,8 @@ import build  # noqa: E402
 
 sys.path += [os.path.join(HERE, folder, 'tests') for folder in ('system', *build.LIBRARIES)]
 BUILDS = {'-'.join(b): b for b in (('x86-32', 'clang'), ('x86-32', 'gcc'), ('x86-64', 'clang'), ('arm32', 'clang'), ('arm64', 'clang'))}
+WINDOWS = 'x86-32-windows'                       # with clang, under Wine
+BUILDS[WINDOWS] = WINDOWS, 'clang'
 NEEDED = list(BUILDS)[:2]
 WORKERS = min(12, os.cpu_count() or 1)
 FAULTS_AT_ONCE = 4                               # libraries with a fault that run at the same time
@@ -102,8 +105,8 @@ def told(library, part, count, results):
 
 
 def builds_of(library, wanted):
-    """The builds of a library that shall run: those that were asked for, otherwise all that it is made for."""
-    return [name for name in BUILDS if name in wanted or not wanted and not build.not_made_for(library, BUILDS[name][0])]
+    """The builds of a library that shall run: those that were asked for, otherwise all that it is made for, but none for Windows."""
+    return [name for name in BUILDS if name in wanted or not wanted and name != WINDOWS and not build.not_made_for(library, BUILDS[name][0])]
 
 
 def run_library(pool, compilers, library, parts, builds, options):

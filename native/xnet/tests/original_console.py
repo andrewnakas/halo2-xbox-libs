@@ -24,7 +24,7 @@ MOST_INSTRUCTIONS = 2_000_000_000           # for one order; more means that som
 
 def console_around_the_original(library):
     """Builds the console of a library for an OriginalConsole."""
-    return build_console(library, addresses('xnet'), [path for path in build.console_of(library) if not path.endswith('_on_linux.cpp')])
+    return build_console(library, addresses('xnet'), build.console_of(library, system=None))
 
 
 class OriginalConsole(AroundTheOriginal, original.Original):

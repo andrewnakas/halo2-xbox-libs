@@ -9,11 +9,11 @@
 //   interrupts.cpp       what a chip calls when it wants to be heard
 //   memory.cpp           memory in blocks, and memory in whole pages, which a chip can read
 //   without_system.cpp   what compilers ask of the C library, for the console around the original
-//   registers.cpp        notices when a library touches the registers of a chip (registers.h), with registers_on_linux.cpp
+//   registers.cpp        notices when a library touches the registers of a chip (registers.h), with registers_on_linux.cpp or registers_on_windows.cpp
 //
 // A deferred call is a function that an interrupt or a timer leaves for a moment at which nothing more urgent runs; the sources of the libraries say
 // deferred procedure. The other made-up kernel is native/system: there the test is the kernel, because each call of it is compared. Of this folder it takes
-// only registers.cpp and registers_on_linux.cpp.
+// only registers.cpp with its files for the systems.
 #pragma once
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
