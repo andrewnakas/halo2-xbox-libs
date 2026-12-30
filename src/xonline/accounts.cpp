@@ -86,7 +86,7 @@ void c_client::accounts_put_user(const s_account *account, dword memory_unit, s_
 // @retail 0x3b06e4
 void c_client::accounts_seal(s_account *account, const qword *vector)
 {
-	dword digest[5];
+	dword digest[k_digest_size / sizeof(dword)];
 	if (vector != 0)
 	{
 		XcHMAC_2d6f96(XboxHDKey, k_key_size, account, k_signed_size, 0, 0, digest);
@@ -106,7 +106,7 @@ void c_client::accounts_seal(s_account *account, const qword *vector)
 // @retail 0x3b07d9
 long c_client::accounts_unseal(s_account *account, const qword *vector)
 {
-	dword digest[5];
+	dword digest[k_digest_size / sizeof(dword)];
 	if (vector != 0)
 	{
 		void *data = account->key;
@@ -193,7 +193,7 @@ HRESULT c_client::accounts_list(s_user *users, dword *count)
 	}
 	if (domain_letters[0] != k_domain_gsrv)
 	{
-		dword present = input_get_devices(&g_memory_unit_type, 0, 0);
+		dword present = input_get_devices(&XDEVICE_TYPE_MEMORY_UNIT_TABLE, 0, 0);
 		for (i = 0; i < k_port_count; i++)
 			for (j = 0; j < k_sockets_per_port; j++)
 				if (present & (1 << (i + j * k_slot_second_socket)))

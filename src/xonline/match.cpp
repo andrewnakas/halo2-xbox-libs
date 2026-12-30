@@ -4,9 +4,9 @@
 // match_search_parse for each). All go through match_new_task and match_send; match_run waits for the answer. The entries for the title
 // are in api.cpp.
 //
-// A session has attributes of the types k_query_number, k_query_text, k_query_bytes and k_query_null. In a message each begins with a dword, its number
-// with the type in it; then come 8 bytes, or a word for the size and the bytes, or nothing. A table of offsets is in front of
-// them. The columns that the title gives for the results have only the type as their id.
+// A session has attributes of the types k_query_number, k_query_text, k_query_bytes and k_query_null. In a message each begins with a dword, its
+// number with the type in it; then come 8 bytes, or a word for the size and the bytes, or nothing. A table of offsets is in front of them. The
+// columns that the title gives for the results have only the type as their id.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "layout_checks.h"
@@ -331,10 +331,11 @@ void c_client::match_pack_attributes(long changed_only, const void *base, dword 
 	}
 }
 
-// Waits for the answer: the run of these tasks. For a session it takes the id and the key, and keeps the id as one of this console; for a
-// search it notes how much has arrived. Returns 0 while it runs, then k_online_done or the error of the request, or if it has none
-// k_match_failed if there is no answer or its status is not 200. An error is returned only once: the request is gone then, and a further call
-// says k_online_done.
+// Waits for the answer: the run of these tasks. For a session it takes the id and the key, and keeps the id as one of this console; an
+// empty answer changes neither. For a search it notes how much has arrived.
+//
+// Returns 0 while it runs, then k_online_done or the error of the request, or if it has none k_match_failed if there is no answer or its
+// status is not 200. An error is returned only once: the request is gone then, and a further call says k_online_done.
 // @retail 0x3b3525
 HRESULT c_client::match_run(s_match_task *task)
 {
@@ -415,13 +416,14 @@ void c_client::match_end(s_match_task *task)
 	if (task->rows != 0)
 		memory_free(task->rows, k_match_rows_tag);
 	if (task->probes != 0)
-		network_free_probe(task->probes);
+		XNetQosRelease(task->probes);
 	memory_free(task, k_match_task_tag);
 }
 
-// Makes the task of a request, with memory for `size` bytes of the request, for the answer and for a list of `row_count` rows. The answer gets
-// `answer_limit` bytes, but at least k_min_answer_size; if that is 0 it has no memory of its own and goes after the web request. With a
-// `row_count` of 0 there is no list. Returns E_OUTOFMEMORY without memory, and *out is 0 then.
+// Makes the task of a request, with memory for `size` bytes of the request, for the answer and for a list of `row_count` rows. With a
+// `row_count` of 0 there is no list. If `answer_limit` is above 0, the task has that many bytes for the answer, but at least
+// k_min_answer_size. If it is 0, the web request keeps the answer, up to k_min_answer_size bytes, and it is gone with the request.
+// Returns E_OUTOFMEMORY without memory, and *out is 0 then.
 // @retail 0x3b36c2
 HRESULT c_client::match_new_task(s_match_task **out, dword size, dword answer_limit, qword session, void *event, dword row_count, dword kind)
 {
@@ -531,7 +533,7 @@ HRESULT c_client::match_session_send(qword session, dword public_filled, dword p
 	if (SUCCEEDED(result))
 	{
 		s_session_request *body = (s_session_request *)task->body;
-		network_get_own_address(&body->address);
+		XNetGetTitleXnAddr(&body->address);
 		body->size = size;
 		body->title_id = title_id;
 		body->public_open = public_open;
@@ -551,7 +553,8 @@ HRESULT c_client::match_session_send(qword session, dword public_filled, dword p
 }
 
 // Sends a search with its parameters, the console's address, its router type and its number of users. The caller can read at most
-// `row_count` sessions from the answer. `answer_limit` gives the room in bytes as described in match_new_task.
+// `row_count` sessions from the answer. `answer_limit`, the room for it in bytes, must be above 0: with 0 the answer goes with the web
+// request (see match_new_task), and match_search_get_results has nothing to read.
 // Returns E_OUTOFMEMORY with `*out` set to 0 if the task cannot be allocated. If the request cannot start, returns its error.
 // The caller must close the task in `*out` even in that case.
 // @retail 0x3b399f
@@ -569,7 +572,7 @@ HRESULT c_client::match_search_send(dword query, dword row_count, dword count, c
 		body->size = size;
 		body->title_id = title_id;
 		body->query = query;
-		network_get_own_address(&body->address);
+		XNetGetTitleXnAddr(&body->address);
 		body->user_count = 0;
 		s_user *users = logon_get_users();
 		if (users != 0)

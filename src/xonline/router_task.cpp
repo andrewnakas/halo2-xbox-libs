@@ -80,9 +80,11 @@ __forceinline HRESULT ask_for_description(c_client *client, s_router_task *task)
 }
 
 // Searches (up to six times, once a second), reads the description of the router, asks for the port (run function of the task). A port that is
-// taken is replaced by another one, up to five times. Returns 0 while it goes on, then k_online_done, k_router_error_not_found if no answer
-// could be used, k_router_error_no_network if a socket failed or the description did not come, or k_router_error_bad_answer for everything else.
-// Whether there is a port also goes into the state of the router in the logon task.
+// taken is replaced by another one, up to five times. Whether there is a port also goes into the state of the router in the logon task.
+//
+// Returns 0 while it goes on, then k_online_done or one of three errors: k_router_error_not_found if no answer could be used,
+// k_router_error_no_network if a socket failed or the download of the description broke off, k_router_error_bad_answer for everything else, also
+// if that download could not be started.
 // @retail 0x3c5ef6
 HRESULT c_client::router_run(s_router_task *task)
 {
@@ -199,7 +201,7 @@ bad:                                   // the later states jump here, too
 		}
 		break;
 	case k_router_task_map_port:
-		// reads the reply. If another device has the port, the next one is asked for
+		// reads the reply. If another device has the port, asks for the one that router_choose_port gives
 		result = task_continue(&task->request);
 		if (result == k_online_done || FAILED(result))
 		{

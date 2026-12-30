@@ -169,7 +169,7 @@ HRESULT c_client::text_check_allocate(word count, dword request_size, dword repl
 }
 
 // Starts to ask the server whether `count` texts are allowed. `language` is passed on. Fails with E_OUTOFMEMORY or the error of
-// web_request_init; then there is no task.
+// web_request_init; then *out is 0. Without a client it returns k_online_not_started and leaves *out alone.
 // @retail 0x3a5b82
 HRESULT c_client::text_check_start(word count, const wchar **texts, word language, void *event, s_text_check **out)
 {

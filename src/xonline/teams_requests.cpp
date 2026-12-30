@@ -10,7 +10,7 @@
 
 extern "C"
 {
-	dword __stdcall XGetLanguage();
+	int __stdcall XGetLanguage();
 }
 
 #pragma pack(push, 4)
@@ -107,9 +107,9 @@ __forceinline HRESULT result_in_reply(s_service_task *task, HRESULT result)
 	return result;
 }
 
-// Runs a request to a service whose answer begins with a result: those about teams except the one that makes a team, and those that start and
-// stop the watching of players (presence_list.cpp). Returns 0 while it waits; at the end the result in the answer, k_online_done if that is 0,
-// or the error of the request if it failed.
+// Runs a request to a service whose answer has its result at the place of s_team_reply.result: those about teams except the one that makes a
+// team, and those that start and stop the watching of players (presence_list.cpp). Returns 0 while it waits; at the end the result in the answer,
+// k_online_done if that is 0, or the error of the request if it failed.
 // @retail 0x3ae672
 HRESULT c_client::service_task_run_with_result(s_service_task *task)
 {
@@ -548,45 +548,46 @@ done:
 	return result;
 }
 
-// Makes a team (public entry).
+// Starts to make a team (public entry).
 // @retail 0x3afb80
-HRESULT __stdcall XOnlineTeamCreate(long user, s_team_properties *team, s_member_properties *properties, long member_limit, void *event, s_team_create **out)
+extern "C" HRESULT __stdcall XOnlineTeamCreate(long user, s_team_properties *team, s_member_properties *properties, long member_limit,
+	void *event, s_team_create **out)
 {
 	return g_online_client->teams_create_start(user, team, properties, member_limit, event, out);
 }
 
-// Deletes a team (public entry).
+// Starts to delete a team (public entry).
 // @retail 0x3afb8f
-HRESULT __stdcall XOnlineTeamDelete(long user, s_user_id team, void *event, s_service_task **out)
+extern "C" HRESULT __stdcall XOnlineTeamDelete(long user, s_user_id team, void *event, s_service_task **out)
 {
 	return g_online_client->teams_delete_start(user, team, event, out);
 }
 
-// Changes a member (public entry).
+// Starts to change what a member of a team may do and its data (public entry).
 // @retail 0x3afbb9
-HRESULT __stdcall XOnlineTeamMemberSetProperties(long user, s_user_id team, s_user_id member, s_member_properties *properties, void *event,
+extern "C" HRESULT __stdcall XOnlineTeamMemberSetProperties(long user, s_user_id team, s_user_id member, s_member_properties *properties, void *event,
 	s_service_task **out)
 {
 	return g_online_client->teams_set_member_start(user, team, member, properties, event, out);
 }
 
-// Removes a member (public entry).
+// Starts to remove a member from a team (public entry).
 // @retail 0x3afbf1
-HRESULT __stdcall XOnlineTeamMemberRemove(long user, s_user_id team, s_user_id member, void *event, s_service_task **out)
+extern "C" HRESULT __stdcall XOnlineTeamMemberRemove(long user, s_user_id team, s_user_id member, void *event, s_service_task **out)
 {
 	return g_online_client->teams_remove_member_start(user, team, member, event, out);
 }
 
-// Lists the teams of a user (public entry).
+// Starts to list the teams of a user (public entry).
 // @retail 0x3afc26
-HRESULT __stdcall XOnlineTeamEnumerateByUserXUID(long user, s_user_id owner, void *event, s_service_task **out)
+extern "C" HRESULT __stdcall XOnlineTeamEnumerateByUserXUID(long user, s_user_id owner, void *event, s_service_task **out)
 {
 	return g_online_client->teams_list_start(user, owner, event, out);
 }
 
-// Lists the members of a team (public entry).
+// Starts to list the members of a team (public entry).
 // @retail 0x3afc76
-HRESULT __stdcall XOnlineTeamMembersEnumerate(long user, s_user_id team, dword flags, void *event, s_service_task **out)
+extern "C" HRESULT __stdcall XOnlineTeamMembersEnumerate(long user, s_user_id team, dword flags, void *event, s_service_task **out)
 {
 	return g_online_client->teams_list_members_start(user, team, flags, event, out);
 }

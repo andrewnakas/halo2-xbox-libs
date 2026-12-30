@@ -104,8 +104,9 @@ struct s_recruit_request : s_message_head   // recruits a user for a team, or an
 CHECK_SIZE(s_recruit_request, 0x5c);
 #pragma pack(pop)
 
-// Ends the waiting of a friend request by name with the result that the friends service has got. The errors "exists" and "no such
-// user" of the server get their public codes.
+// Ends the waiting of a friend request by name and sets the event of its task. `result` comes from the friends service, or from this file if
+// the time is over or the task is closed. A success becomes k_online_done, and the errors "exists" and "no such user" of the server get
+// their public codes.
 // @retail 0x3a67ab
 void c_client::friends_request_by_name_done(s_message_task *task, HRESULT result)
 {
@@ -242,14 +243,15 @@ void c_client::message_request_close(s_message_task *task)
 	message_task_close_carrier(task);
 }
 
-// Makes a request to one of the services in g_online_message_services (k_presence_server..), with the head filled in and room for a
-// reply. The caller adds the rest. `expected_reply` 0: only the status of the answer counts. Returns E_OUTOFMEMORY without memory.
+// Makes a request to one of the services in g_online_message_services, with the head filled in and room for a reply. `server` is a place in
+// that table (k_presence_server..), not the number of the service. The caller adds the rest. `expected_reply` 0: only the status of the answer
+// counts. Returns E_OUTOFMEMORY without memory.
 // @retail 0x3a7136
-HRESULT c_client::message_request_new(long service, dword request, dword size, dword expected_reply, dword reply_size, long user,
+HRESULT c_client::message_request_new(long server, dword request, dword size, dword expected_reply, dword reply_size, long user,
 	s_draft *draft, void *event, s_message_task **task, s_request_info **info, s_game_invite_request **body)
 {
-	HRESULT result = message_task_new_carrier(g_online_message_services[service].service, message_get_method(service, request),
-		g_online_message_services[service].path, sizeof(s_request_info), size, reply_size, user, draft, &c_client::message_request_step,
+	HRESULT result = message_task_new_carrier(g_online_message_services[server].service, message_get_method(server, request),
+		g_online_message_services[server].path, sizeof(s_request_info), size, reply_size, user, draft, &c_client::message_request_step,
 		&c_client::message_request_close, event, task, (void **)info, (void **)body);
 	if (SUCCEEDED(result))
 	{
@@ -748,35 +750,36 @@ done:
 
 // Invites users to a session (public entry).
 // @retail 0x3a8321
-HRESULT __stdcall XOnlineGameInviteSend(long user, dword count, s_user_id *users, qword session, dword flags, s_draft *draft, void *event, s_message_task **out)
+extern "C" HRESULT __stdcall XOnlineGameInviteSend(long user, dword count, s_user_id *users, qword session, dword flags, s_draft *draft,
+	void *event, s_message_task **out)
 {
 	return g_online_client->game_invite_send(user, count, users, session, flags, draft, event, out);
 }
 
 // Answers an invitation that came as a message (public entry).
 // @retail 0x3a834e
-HRESULT __stdcall XOnlineGameInviteAnswer(long user, s_game_invite *invite, long answer, void *event, s_message_task **out)
+extern "C" HRESULT __stdcall XOnlineGameInviteAnswer(long user, s_game_invite *invite, long answer, void *event, s_message_task **out)
 {
 	return g_online_client->game_invite_answer(user, invite, answer, event, out);
 }
 
 // Asks a user to be a friend, with a message if the title gives one (public entry).
 // @retail 0x3a835d
-HRESULT __stdcall XOnlineFriendsRequestEx(long user, s_user_id target, s_draft *draft, void *event, s_message_task **out)
+extern "C" HRESULT __stdcall XOnlineFriendsRequestEx(long user, s_user_id target, s_draft *draft, void *event, s_message_task **out)
 {
 	return g_online_client->friends_request(user, target, draft, event, out);
 }
 
 // Asks a user, given by name, to be a friend, with a message if the title gives one (public entry).
 // @retail 0x3a838a
-HRESULT __stdcall XOnlineFriendsRequestByNameEx(long user, const char *name, s_draft *draft, void *event, s_message_task **out)
+extern "C" HRESULT __stdcall XOnlineFriendsRequestByNameEx(long user, const char *name, s_draft *draft, void *event, s_message_task **out)
 {
 	return g_online_client->friends_request_by_name(user, name, draft, event, out);
 }
 
 // Asks a user to join a team (public entry).
 // @retail 0x3a8399
-HRESULT __stdcall XOnlineTeamMemberRecruit(long user, s_user_id team, s_user_id target, s_member_properties *properties, s_draft *draft,
+extern "C" HRESULT __stdcall XOnlineTeamMemberRecruit(long user, s_user_id team, s_user_id target, s_member_properties *properties, s_draft *draft,
 	void *event, s_message_task **out)
 {
 	return g_online_client->teams_recruit(user, team, target, properties, draft, event, out);
@@ -784,7 +787,8 @@ HRESULT __stdcall XOnlineTeamMemberRecruit(long user, s_user_id team, s_user_id 
 
 // Asks a user, given by name, to join a team (public entry).
 // @retail 0x3a83d4
-HRESULT __stdcall XOnlineTeamMemberRecruitByName(long user, s_user_id team, const char *name, s_member_properties *properties, s_draft *draft,
+extern "C" HRESULT __stdcall XOnlineTeamMemberRecruitByName(long user, s_user_id team, const char *name, s_member_properties *properties,
+	s_draft *draft,
 	void *event, s_message_task **out)
 {
 	return g_online_client->teams_recruit_by_name(user, team, name, properties, draft, event, out);
@@ -792,7 +796,7 @@ HRESULT __stdcall XOnlineTeamMemberRecruitByName(long user, s_user_id team, cons
 
 // Answers a team that recruits (public entry).
 // @retail 0x3a8407
-HRESULT __stdcall XOnlineTeamMemberAnswerRecruit(long user, s_user_id team, long answer, void *event, s_message_task **out)
+extern "C" HRESULT __stdcall XOnlineTeamMemberAnswerRecruit(long user, s_user_id team, long answer, void *event, s_message_task **out)
 {
 	return g_online_client->teams_answer_recruit(user, team, answer, event, out);
 }

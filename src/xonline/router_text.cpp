@@ -36,6 +36,8 @@ extern "C"
 #define k_most_depth 15                    // of elements inside each other
 #define k_most_children 10                 // that are kept of the element with the wanted path
 
+#define k_search_interval 1000             // ms, between two searches for a router
+
 // Other ports to ask for: k_first_other_port and the next k_other_ports - 1
 #define k_first_other_port 5000
 #define k_other_ports 43391
@@ -284,14 +286,16 @@ void c_client::router_split_attributes(char *text, char **names, char **values, 
 
 // Compares `name` with the prefixes that one element declares ("xmlns:" and the prefix). After the one that fits, `rest` is what remains of
 // the name, and the search ends at `done`.
+#define k_xmlns_length 6                       // of "xmlns:"
 #define LOOK_FOR_PREFIX(element) \
 	for (i = 0; i < (element).attribute_count; i++) \
 	{ \
 		dword length = strlen((element).attribute_names[i]); \
-		if (length >= 7 && _strnicmp((element).attribute_names[i], "xmlns:", 6) == 0) \
+		if (length >= k_xmlns_length + 1 && _strnicmp((element).attribute_names[i], "xmlns:", k_xmlns_length) == 0) \
 		{ \
-			length -= 6; \
-			if ((value_length = strlen((element).attribute_values[i])) != 0 && _strnicmp(name, (element).attribute_names[i] + 6, length) == 0) \
+			length -= k_xmlns_length; \
+			if ((value_length = strlen((element).attribute_values[i])) != 0 \
+				&& _strnicmp(name, (element).attribute_names[i] + k_xmlns_length, length) == 0) \
 			{ \
 				rest = name + length; \
 				if (*rest == ':') \
@@ -454,7 +458,7 @@ HRESULT c_client::router_send_search(s_router_task *task)
 		result = k_router_error_no_network;
 		goto done;
 	}
-	task->deadline = (task->tries + 1) * 1000 + task->started;
+	task->deadline = (task->tries + 1) * k_search_interval + task->started;
 	{
 		dword now = GetTickCount();
 		network_set_timer(&task->timer, task->event, now < task->deadline ? task->deadline - now : 1);
@@ -515,7 +519,8 @@ HRESULT c_client::router_read_search_answer(s_router_task *task)
 	return 0;
 }
 
-// Writes the SOAP text that asks the router to forward a UDP port to the same port of this console, without an end in time.
+// Writes the text that asks the router to forward a UDP port to the same port of this console, without an end in time: XML in the form of the
+// protocol SOAP, a call of the function AddPortMapping.
 // @retail 0x3c583a
 void c_client::router_write_request(s_router_task *task, word port)
 {
@@ -584,6 +589,34 @@ void c_client::router_take_reply(s_search *search, s_answer *answer, s_element *
 	*inside = 0;
 }
 
+// Sets `inside` if the open elements have the names of the wanted path. There are as many as the path has names.
+__forceinline void look_for_path(c_client *client, const s_search *search, s_element *elements, const dword &depth, long &inside)
+{
+	dword i;
+	for (i = 0; i < depth; i++)
+		if (!client->router_name_is(elements[i].name, search->path[i], elements, 0, i + 1))
+			break;
+	if (i == depth)
+		inside = 1;
+}
+
+// Keeps a child of the wanted element, which has just ended, in search->elements. `name` is that in its end tag.
+__forceinline void keep_child(s_search *search, char *name, const s_element *elements, const dword &depth)
+{
+	s_element *kept = &search->elements[search->count];
+	kept->name = name;
+	dword count = elements[depth - 1].attribute_count;
+	kept->attribute_count = count;
+	if (count > 0)
+	{
+		for (dword i = 0; i < count; i++)
+			kept->attribute_names[i] = elements[depth - 1].attribute_names[i];
+		memcpy(kept->attribute_values, elements[depth - 1].attribute_values, kept->attribute_count * sizeof(char *));
+	}
+	kept->text = elements[depth - 1].text;
+	search->count++;
+}
+
 // Reads an XML text in place. When an element with the wanted path ends, its direct children are in search->elements, as many as there is room for,
 // and go to router_take_service or router_take_reply, which say whether to go on. The name of a child is that in its end tag. As in the original a
 // child that ends itself, <name/>, gets what stands after its name in place of the name: nothing, or its attributes, so that nobody finds it. If
@@ -629,6 +662,7 @@ void c_client::router_read_xml(char *text, s_search *search, s_answer *answer)
 				}
 				if (depth >= k_most_depth)
 					goto bad;
+				// its name, its attributes, and where its text begins
 				elements[depth].name = start;
 				while (*start != 0)
 				{
@@ -643,18 +677,13 @@ void c_client::router_read_xml(char *text, s_search *search, s_answer *answer)
 				router_split_attributes(start, elements[depth].attribute_names, elements[depth].attribute_values, k_most_attributes,
 					&elements[depth].attribute_count);
 
-				// one level deeper; is that the wanted path?
+				// one level deeper; is that the wanted element?
 				if (_stricmp(elements[depth].name, "?xml") != 0)
 				{
 					depth++;
 					if (depth == search->depth)
 					{
-						dword i;
-						for (i = 0; i < depth; i++)
-							if (!router_name_is(elements[i].name, search->path[i], elements, 0, i + 1))
-								break;
-						if (i == depth)
-							inside = 1;
+						look_for_path(this, search, elements, depth, inside);
 					}
 				}
 				if (!single)
@@ -680,18 +709,7 @@ void c_client::router_read_xml(char *text, s_search *search, s_answer *answer)
 				case 1:                      // one of its children ends
 					if (search->count < search->size)
 					{
-						s_element *element = &search->elements[search->count];
-						element->name = start;
-						dword count = elements[depth - 1].attribute_count;
-						element->attribute_count = count;
-						if (count > 0)
-						{
-							for (dword i = 0; i < count; i++)
-								element->attribute_names[i] = elements[depth - 1].attribute_names[i];
-							memcpy(element->attribute_values, elements[depth - 1].attribute_values, element->attribute_count * sizeof(char *));
-						}
-						element->text = elements[depth - 1].text;
-						search->count++;
+						keep_child(search, start, elements, depth);
 					}
 					break;
 				}
@@ -707,15 +725,16 @@ bad:
 	answer->result = k_router_error_bad_answer;
 }
 
-// Chooses another port to ask for, when another device has the last one, by the number of tries: 3074, then a row whose step comes from the
-// console's Ethernet address. The console's own port, which was asked for first, does not count.
+// Chooses another port to ask for, when another device has the last one. The number of tries says which one of a row: the row begins with 3074
+// and goes on from k_first_other_port, with a step that comes from the console's Ethernet address and from the start again behind the last of the
+// k_other_ports. The console's own port, which was asked for first, does not count.
 // @retail 0x3c5c99
 void c_client::router_choose_port(s_router_task *task)
 {
 	s_console_address address;
 	s_sha sha;
 	dword hash[5];
-	network_get_own_address(&address);
+	XNetGetTitleXnAddr(&address);
 	XcSHAInit_2d6f90(&sha);
 	XcSHAUpdate_2d6f8a(&sha, address.mac, sizeof(address.mac));
 	XcSHAFinal_2d6f84(&sha, hash);
@@ -791,8 +810,8 @@ HRESULT c_client::router_read_description(s_router_task *task)
 	return k_router_error_bad_answer;
 }
 
-// Reads the result from the reply to the request for a port, which had this HTTP status. Returns 0, k_router_error_port_taken or
-// k_router_error_bad_answer.
+// Reads the result from the reply to the request for a port, which had this HTTP status. Returns 0 if the status is k_http_ok and the element of
+// the reply is there, k_router_error_port_taken if another status comes with the error that means this, else k_router_error_bad_answer.
 // @retail 0x3c5e55
 HRESULT c_client::router_read_reply(s_router_task *task, dword status)
 {

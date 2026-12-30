@@ -1,5 +1,5 @@
 // Online library: requests to a service with a fixed page (service_task_...), and requests in one datagram that is repeated until the
-// answer comes (datagram_...).
+// answer comes or no try is left (datagram_...).
 //   service_task_init   fills in the task; the caller adds body and reply, and service_task_run then sends the request itself
 //   datagram_start      sends at once, unless the method was called too often just before; datagram_run waits and repeats,
 //                       datagram_get_result has the answer, datagram_close ends it

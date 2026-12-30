@@ -1,6 +1,6 @@
 // Online library: starting another executable. online_launch_image is the place to begin: it leaves a page with paths and data in memory for the
 // executable that comes next and restarts the console. XLaunchNewImageA (src/xapilib/launch.cpp) calls it for all titles that use this library,
-// also for the dashboard. The other two start the update of a title: title_update_start is what the title calls (online_launch_update), and
+// also for the dashboard. The other two start the update of a title: title_update_start is what the title calls (XOnlineTitleUpdate), and
 // online_launch_title_update chooses between the two places of the update. None of them returns if all goes well.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
@@ -44,7 +44,8 @@ extern const char g_online_update_path_format[];  // "\\Device\\Harddisk0\\Parti
 // if that is the reason; if it is not there, the ordinary one starts. As in the original an error in saving the logon is not noticed: the place
 // for it is then all 0. `data` are left in memory for the executable, and `type` (LDT_..) says what they are; for the dashboard it does not
 // count. Returns only after an error, a number of Win32: ERROR_INVALID_PARAMETER for any other path, or for one on t: or y: that is too long. One
-// on d: is cut off instead.
+// on d: is cut off instead. As in the original the place of drive D is noted for the executable even if there was no memory for `data`, and
+// that write then goes to the address 0.
 // @retail 0x3b0272
 dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword flags, dword type)
 {

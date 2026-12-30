@@ -12,7 +12,7 @@ extern s_service_name g_online_query_service;      // no other part uses this se
 #define k_tag_query_task  0x8055
 
 #define k_least_reply_size 0x200           // bytes
-#define k_http_head_room 300               // bytes, for the head of the answer
+#define k_query_head_room 300               // bytes, for the head of the answer
 #define k_reply_head (3 * sizeof(dword))   // bytes of an s_search_reply in front of its rows
 #define k_value_head (2 * sizeof(dword))   // bytes of a value in a message in front of its contents: number and length
 
@@ -163,7 +163,7 @@ HRESULT c_client::query_start(dword field_4, dword field_8, dword field_c, dword
 		memcpy(body->columns, columns, columns_size);
 		query_pack_attributes((byte *)&body->columns[column_count], count, attributes, &body->attribute_count);
 		task->reply_size = query_results_size(rows, column_count, columns) + rows * column_count * k_value_head + k_reply_head;
-		task->reply_size = (task->reply_size > k_least_reply_size ? task->reply_size : k_least_reply_size) + k_http_head_room;
+		task->reply_size = (task->reply_size > k_least_reply_size ? task->reply_size : k_least_reply_size) + k_query_head_room;
 		s_search_reply *reply = (s_search_reply *)memory_allocate_cleared(task->reply_size, k_tag_query_reply);
 		service_task_init(task, &g_online_query_service, event);
 		task->reply = reply;
@@ -176,7 +176,7 @@ HRESULT c_client::query_start(dword field_4, dword field_8, dword field_c, dword
 
 // Copies the rows of the answer into the title's buffer. On entry, *size is the buffer size in bytes. On return it gives
 // the space needed for all the rows requested. If the buffer is too small, returns k_e_insufficient_buffer without
-// setting *total or *rows, even if the search failed.
+// setting *total or *rows, even if the search failed. Without a client it returns k_online_not_started and sets nothing.
 // With enough space, a failed search returns its error and sets *rows to 0. It leaves *total unchanged.
 // On success, *total is the number of rows the server finds and *rows is the number in the answer.
 //
@@ -241,7 +241,8 @@ HRESULT c_client::query_get_results(s_search_task *task, dword *total, dword *ro
 
 // Starts a search (public entry).
 // @retail 0x3b0254
-HRESULT __stdcall XOnlineQuerySearch(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_query_column *columns,
+extern "C" HRESULT __stdcall XOnlineQuerySearch(dword field_4, dword field_8, dword field_c, dword rows, dword column_count,
+	const s_query_column *columns,
 	dword count, const s_query_attribute *attributes, void *event, s_search_task **out)
 {
 	return g_online_client->query_start(field_4, field_8, field_c, rows, column_count, columns, count, attributes, event, out);
@@ -249,7 +250,7 @@ HRESULT __stdcall XOnlineQuerySearch(dword field_4, dword field_8, dword field_c
 
 // Copies the rows that were found into the buffer of the title, see query_get_results (public entry).
 // @retail 0x3b0263
-HRESULT __stdcall XOnlineQuerySearchGetResults(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
+extern "C" HRESULT __stdcall XOnlineQuerySearchGetResults(s_search_task *task, dword *total, dword *rows, dword *size, byte *out)
 {
 	return g_online_client->query_get_results(task, total, rows, size, out);
 }

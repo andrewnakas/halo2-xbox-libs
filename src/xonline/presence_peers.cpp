@@ -28,11 +28,11 @@ CHECK_SIZE(s_peer_body, 0x32);
 // Returns the number of the web method that a request belongs to. `service` is the place of its server in g_online_message_services:
 // k_presence_server, k_notification_server, else the one for teams.
 // @retail 0x3a5ce4
-HRESULT c_client::message_get_method(long service, long message)
+HRESULT c_client::message_get_method(long server, long message)
 {
-	if (service == k_presence_server)
+	if (server == k_presence_server)
 		return online_presence_method(message);
-	if (service == k_notification_server)
+	if (server == k_notification_server)
 		return online_notification_method(message);
 	return online_teams_request_method(message);
 }
@@ -149,7 +149,7 @@ HRESULT c_client::logon_check_user(const char *caller, long index)
 	return result;
 }
 
-// Continues a request for news. Returns 0 while it runs. At the end the result in the reply counts, with k_online_done for 0.
+// Continues a request for news. Returns 0 while it runs, or its error if it fails. Else the result in the reply counts, with k_online_done for 0.
 // @retail 0x3a5ea6
 HRESULT c_client::notification_continue(s_service_task *task)
 {
@@ -176,7 +176,7 @@ void c_client::presence_free_body(s_service_task *task)
 
 // Takes a peer for one of the wanted users; `wanted_index` is the place in `wanted`. At first it is in the group of those without a game. Returns
 // E_FAIL if no peer is free. As in the original a peer that was used before is not cleared: the new player shows the state and the game of the
-// one before until news come, the data until news bring others, and the mark of a request for friendship even after that.
+// one before until news comes, the data until news brings others, and the mark of a request for friendship even after that.
 // @retail 0x3a5ef0
 HRESULT c_peer_list::fill_slot(long slot, long wanted_index)
 {

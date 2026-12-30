@@ -130,8 +130,9 @@ done:
 	return 0;
 }
 
-// Writes the path of a file in such a folder. *size is the room in bytes and becomes the length of the whole path without its zero, also if
-// there is too little room (it can be one more then, as above). An unknown place gives k_e_insufficient_buffer, and then *size says nothing.
+// Writes the path of a file in such a folder. With k_place_given `folder` has to end with a backslash. *size is the room in bytes and becomes the
+// length of the whole path without its zero, also if there is too little room (it can be one more then, as above). An unknown place gives
+// k_e_insufficient_buffer, and then *size says nothing.
 // @retail 0x3c7ef2
 HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *folder, const char *name, dword place, dword *size, char *out)
 {

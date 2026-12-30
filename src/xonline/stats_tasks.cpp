@@ -11,7 +11,7 @@
 
 #define k_stats_commit_method 7              // of the service: a file is in place
 #define k_most_references 20                 // users or teams that refer to a file
-#define k_most_name 0x100                    // bytes of the name of a file, without a zero
+#define k_most_file_name 0x100                    // bytes of the name of a file, without a zero
 #define k_write_reply_size 0x388             // bytes, for the answer after writing
 #define k_name_characters 32                 // the most that there is room for in a column with the name of a player
 #define k_most_text_bytes 0x300              // the same for a column with another text, in bytes of UTF-8
@@ -47,15 +47,16 @@ extern const dword g_online_stats_page_indices[6];           // which page a kin
 
 // Gives the result of writing statistics, with the name of the file that has to follow, if one is wanted (public entry).
 // @retail 0x3ab6a6
-HRESULT __stdcall XOnlineStatWriteGetResult(s_stats_task *task, void **file, void **references, dword *count)
+extern "C" HRESULT __stdcall XOnlineStatWriteGetResult(s_stats_task *task, void **file, void **references, dword *count)
 {
 	return g_online_client->stats_write_get_result(task, file, references, count);
 }
 
 // Prepares the sending of a file that the server wants with the statistics: keeps the name that it gave, for the task that will send the file,
 // and prepares the task that tells the statistics server afterward that the file is there. The answer is the record of the name (s_storage_name
-// and what follows it), a word with the number of references, and these; its size, the last parameter, is not looked at. The report has the
-// title, the two sizes of the file, which stats_commit_step fills in, the text of the name, and the references.
+// and what follows it), a word with the number of references, and these: an s_user_id for each user or team that refers to the file. The size of
+// the answer, the last parameter, is not looked at. The report has the title, the two sizes of the file, which stats_commit_step fills in, the
+// name (only its text, not the record), and the references.
 // Returns k_stats_file_wanted, k_storage_bad_name if there are too many references, or k_storage_bad_text if the name is too long.
 // @retail 0x3ad01c
 HRESULT c_client::stats_prepare_file(s_stats_task *task, const byte *answer, long)
@@ -85,7 +86,7 @@ HRESULT c_client::stats_prepare_file(s_stats_task *task, const byte *answer, lon
 	answer += sizeof(word);
 	if (commit->report.count > k_most_references)
 		return k_storage_bad_name;
-	if (commit->report.name_length > k_most_name)
+	if (commit->report.name_length > k_most_file_name)
 		return k_storage_bad_text;
 	strcpy(commit->report.name, task->text);
 	size = commit->report.count * sizeof(s_user_id);

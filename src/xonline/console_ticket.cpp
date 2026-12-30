@@ -301,7 +301,7 @@ HRESULT c_client::console_ticket_continue(s_console_task *task)
 				}
 				else if (FAILED(result))
 				{
-					if (task->user > user_count && result == k_logon_ticket_failed)
+					if (task->user > user_count && result == k_logon_ticket_failed)      // it was the console's request
 						result = k_logon_console_failed;
 					task->result = result;
 					goto done;

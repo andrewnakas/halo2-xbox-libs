@@ -189,8 +189,9 @@ HRESULT c_client::web_request_run(s_request *request)
 
 // Starts a request that is filled in already: writes the head and a first part of the body into the buffer, and begins with the first
 // step that is needed. `body` may be 0; it comes in front of the request->size bytes that the callbacks bring. If address.service is 0 the
-// task before writes the request (E_INVALIDARG if there is none). After an error the request is shut down but not freed; for
-// k_e_insufficient_buffer request->data.size says how much is needed: for the head alone if even that does not fit, else for both.
+// task before writes the request (E_INVALIDARG if there is none); the head then counts as large as the buffer, so that there must be no `body`.
+// After an error the request is shut down but not freed; for k_e_insufficient_buffer request->data.size says how much is needed: for the head
+// alone if even that does not fit, else for both.
 // @retail 0x3b99e0
 HRESULT c_client::web_request_start(const char *path, const char *headers, dword headers_size, const void *body, dword size, s_request *request)
 {
@@ -637,8 +638,8 @@ HRESULT c_client::web_request_start_without_block(const char *path, const char *
 
 // Fills in a request whose body is in memory and starts it. The caller has cleared it. The address is that of the service, or the one in
 // `options`. `reply` also holds the head and the blocks of the body while they are sent, so it must have room for the head. `timeout` is
-// in ms, for each state; a longer delay by the limits is cut to it. `before` is a task that has to end first, or 0. Returns 0, an error
-// of service_get_info, k_online_too_often, or an error of web_request_start.
+// in ms, for each state; a longer delay by the limits is cut to it. `before` is a task that has to end first, or 0. `body` is not copied here:
+// it has to stay until it is sent. Returns 0, an error of service_get_info, k_online_too_often, or an error of web_request_start.
 // @retail 0x3ba40f
 HRESULT c_client::web_request_init(dword service, long method, const char *path, byte *reply, dword reply_size, const char *headers,
 	dword headers_size, const byte *body, dword body_size, dword timeout, void *event, s_request *request, s_request_options *options,
@@ -693,9 +694,10 @@ done:
 	return result;
 }
 
-// Makes and starts a request with a body in memory. The answer goes into the caller's buffer, or after the request if `reply` is 0. If
-// the start fails, *out is not set, and a request from the heap of the library is not freed; for k_e_insufficient_buffer *reply_size says how
-// much is needed. The other results are those of web_request_init, E_OUTOFMEMORY and k_online_not_started.
+// Makes and starts a request with a body in memory, which has to stay until it is sent. The answer goes into the caller's buffer, or after the
+// request if `reply` is 0. If the start fails, *out is not set, and a request from the heap of the library is not freed; for
+// k_e_insufficient_buffer *reply_size says how much is needed. The other results are those of web_request_init, E_OUTOFMEMORY and
+// k_online_not_started.
 // @retail 0x3ba54a
 HRESULT c_client::web_request_send(dword service, long method, const char *path, byte *reply, dword *reply_size, const char *headers,
 	dword headers_size, const byte *body, dword body_size, dword timeout, void *event, long on_heap, s_request **out)

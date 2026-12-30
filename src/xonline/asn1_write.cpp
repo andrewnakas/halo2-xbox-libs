@@ -5,7 +5,7 @@
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
-#define k_part_size  1000                       // bytes: a longer string is written in parts
+#define k_part_size  1000                       // bytes: asn1_write_long_bytes writes a longer string in parts
 
 // The first values that need one byte more: of tags, which have 7 bits in each byte after the first, of lengths, and of numbers, whose highest bit is
 // the sign.
@@ -190,7 +190,8 @@ long __stdcall asn1_write_bytes(s_encoder *encoder, dword tag, dword length, con
 	return write_piece(encoder, tag, length, data);
 }
 
-// Writes a string of bytes or characters; one of more than 1000 bytes in parts, whatever the rules are.
+// Writes a string of bytes or characters; one of more than 1000 bytes in parts, whatever the rules are. The only caller, asn1_write_time, never
+// has as many.
 // @retail 0x3cbdf9
 long __stdcall asn1_write_long_bytes(s_encoder *encoder, dword tag, dword length, const byte *data)
 {

@@ -7,8 +7,6 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-// Sockets
-
 // s_server.state
 #define k_server_new                     0           // not asked for yet
 #define k_server_asked                   1
@@ -248,9 +246,12 @@ __forceinline HRESULT start_receiving(c_client *client, s_ticket_task *task)
 
 // Waits for the address of the server, then for the answer. The request is repeated after two seconds without a good answer, six tries in all,
 // each at the next address (`attempt`); and at most twice in all it is sent once more to the same address, if our clock was wrong or the server
-// wants proof of the key (`repetitions`). An answer that is damaged or not for us is ignored, and the two seconds go on. Returns 0 while it
-// runs, then k_online_done or the error: k_online_no_such_user if the server does not know a user or the key is wrong, k_logon_ticket_timeout
-// when the last two seconds are over, else k_logon_ticket_failed, k_online_no_memory or an error of the look-up.
+// wants proof of the key (`repetitions`). An answer that ticket_decode_reply does not accept, because it is damaged or not for us, is ignored,
+// and the two seconds go on.
+//
+// Returns 0 while it runs, then k_online_done or the error: k_online_no_such_user if the server does not know a user or the key is wrong,
+// k_logon_ticket_timeout when the last two seconds are over, else k_logon_ticket_failed, k_online_no_memory or an error of the look-up. As in
+// the original the result KRB_ERR_GENERIC of ticket_decode_reply, which is above 0, counts as a success.
 // @retail 0x3a174c
 HRESULT c_client::ticket_request_continue(s_ticket_task *task)
 {

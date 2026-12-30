@@ -1,6 +1,7 @@
 // Online library: getting the account of the console, which it needs like a user. The console asks for it with its serial number and key,
-// then keeps it on the disk for later logons. Start with console_account_start, then call console_account_continue until the task ends; the
-// account is then in c_client.machine. The request is like the one for a ticket (ticket_request.cpp), and the account comes with the answer.
+// then keeps it on the disk for later logons. Start with console_account_start, then call console_account_continue until the task ends; if that
+// goes well the account is then in c_client.machine. The request is like the one for a ticket (ticket_request.cpp), and the account comes with
+// the answer.
 // The logon (logon.cpp) asks for a new account if none is saved, and once more if the request for the console's ticket fails with the saved
 // one or a server says that the account is out of date.
 // @flags /O1 /Oi
@@ -60,7 +61,7 @@ HRESULT c_client::console_account_send(s_machine_task *task)
 		if (EXECUTABLE->certificate->domain != 0)
 		{
 			s_console_address address;
-			network_get_own_address(&address);
+			XNetGetTitleXnAddr(&address);
 			XcHMAC_2d6f96(fallback_serial_key, k_serial_size, address.mac, sizeof(address.mac), 0, 0, digest);
 			for (dword i = 0; i < k_serial_size; i++)
 				identity.serial[i] = digest[i] % 10 + '0';
@@ -152,7 +153,8 @@ __forceinline HRESULT start_receiving(c_client *client, s_machine_task *task)
 // Returns 0 while the task runs, then k_online_done or an error. k_logon_console_refused means the server refuses the console or the
 // console has no usable identity. k_online_not_written means the disk write fails. The client still has the new account in `machine`.
 // k_logon_account_timeout means the last try ends without an accepted reply: a damaged one, or one for another request, does not count
-// and gives no more time. Other errors are k_logon_account_failed, k_online_no_memory and errors from the server lookup.
+// and gives no more time (ticket_decode_reply names one kind of damage that is taken for success). Other errors are k_logon_account_failed,
+// k_online_no_memory and errors from the server lookup.
 // @retail 0x3a1e60
 HRESULT c_client::console_account_continue(s_machine_task *task)
 {
@@ -271,7 +273,7 @@ HRESULT c_client::console_account_continue(s_machine_task *task)
 		}
 		else if (GetTickCount() >= task->deadline)
 		{
-			// no answer in time: the next try goes to the next address
+			// no answer in time: the next try goes to the next address; an answer to the last one still counts
 			task->attempt++;
 			if (task->attempt >= g_online_account_tries)
 			{

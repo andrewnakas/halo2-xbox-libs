@@ -25,7 +25,7 @@
 struct s_list_reply               // all messages of a user
 {
 	dword type;
-	byte unknown_04[0x20 - 4];    // 0x4: where a request has the rest of its s_message_head; nothing here looks at it
+	byte unknown_04[k_message_head - sizeof(dword)];    // 0x4: where a request has the rest of its s_message_head; nothing here looks at it
 	HRESULT result;               // 0x20
 	word count;                   // 0x24
 	s_message messages[1];        // 0x26
@@ -64,7 +64,7 @@ void c_client::messages_draft_name_files(s_draft *draft, s_user_id user, qword *
 	if (draft->upload_count > 0)
 	{
 		s_guid guid;
-		network_random_bytes(&guid, sizeof(guid));
+		XNetRandom(&guid, sizeof(guid));
 		s_message_file *file = draft->uploads;
 		for (word i = 0; i < draft->upload_count; file++, i++)
 		{
@@ -338,6 +338,97 @@ HRESULT c_client::messages_details_start(void *internal, long user, long number,
 	return result;
 }
 
+// Compares the messages of a reply with the list: `known` gets which entries of the list are in the reply, `is_new` which messages of the reply
+// are not in the list; those whose life has ended count as neither. Returns 0 if a message of the reply is wrong, else 1.
+__forceinline long compare_with_list(c_client *client, s_message_list *&list, s_message *&message, word *&count, const qword &now, long *known,
+	long *is_new, s_message *&entry, word &i, word &j)
+{
+	for (i = 0; i < *count; message++, i++)
+	{
+		if (!client->messages_is_valid(message))
+			return 0;
+		if (!online_message_is_over(message, (const int64 *)&now))
+		{
+			entry = list->messages;
+			for (j = 0; j < list->count; entry++, j++)
+			{
+				if (entry->number == message->number)
+				{
+					known[j] = 1;
+					break;
+				}
+			}
+			if (j >= list->count)
+			{
+				is_new[i] = 1;
+				for (dword k = 0; k < list->new_count; k++)   // need not be fetched alone anymore
+				{
+					if (list->new_numbers[k] == message->number)
+					{
+						list->new_count--;
+						if (k < list->new_count)
+							memmove(&list->new_numbers[k], &list->new_numbers[k + 1], (list->new_count - k) * sizeof(long));
+						break;
+					}
+				}
+			}
+		}
+	}
+	return 1;
+}
+
+// Tells the listeners which messages of the list are gone: those that are not `known`, because the reply does not have them. Their details are
+// not wanted anymore either.
+__forceinline void tell_gone(c_client *client, s_message_task *&task, s_message_list *&list, const long *known, s_message *&entry, word &i, long &listed)
+{
+	entry = list->messages;
+	for (i = 0; i < list->count; entry++, i++)
+	{
+		if (!known[i])
+		{
+			if (entry->flags & k_message_details_wanted)
+			{
+				entry->flags &= ~k_message_details_wanted;
+				list->details_count--;
+			}
+			if (client->messages_is_for_us(entry, &listed))
+				client->messages_tell_removed(task->user, entry);
+		}
+	}
+}
+
+// Shows a new message to the listeners. If one of them wants its details, `wanted` gets its number and `wanted_size` their size; if there is a
+// wanted message already, this one is only marked. If nobody wants the details the title gets its notice now.
+__forceinline void show_new_message(c_client *client, s_message_task *task, s_message_list *list, s_message *entry, long &wanted, word &wanted_size)
+{
+	long nobody_wants_details = 1;
+	for (dword k = 0; k < k_most_listeners; k++)
+	{
+		message_listener on_message = client->message_listeners[k].on_message;
+		if (on_message != 0 && (client->message_listeners[k].user == k_all_users || client->message_listeners[k].user == task->user))
+		{
+			void *object = client->message_listeners[k].object;
+			if ((client->*on_message)(object, task->user, k_message_has_come, entry))
+			{
+				if (wanted == 0)
+				{
+					wanted = entry->number;
+					wanted_size = entry->size;
+				}
+				else if (wanted != entry->number && !(entry->flags & k_message_details_wanted))
+				{
+					entry->flags |= k_message_details_wanted;
+					list->details_count++;
+				}
+				nobody_wants_details = 0;
+			}
+		}
+	}
+	client->teams_message_arrived(task->user, entry);
+	if (nobody_wants_details)
+		client->events.events_add_notice(task->user, entry);
+}
+
 // Waits for the list of messages and compares it with the old one: tells the listeners what is new and what is gone. Then goes
 // on with the details of the first message that a listener wants: the task becomes one of messages_details_step. The others that are
 // wanted are marked for messages_step.
@@ -385,53 +476,11 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 						word i, j;
 
 						// which messages of the reply are new, and which of the old list are still there
-						for (i = 0; i < *count; message++, i++)
-						{
-							if (!messages_is_valid(message))
-								goto bad;
-							if (!online_message_is_over(message, (const int64 *)&now))
-							{
-								entry = list->messages;
-								for (j = 0; j < list->count; entry++, j++)
-								{
-									if (entry->number == message->number)
-									{
-										known[j] = 1;
-										break;
-									}
-								}
-								if (j >= list->count)
-								{
-									is_new[i] = 1;
-									for (dword k = 0; k < list->new_count; k++)   // need not be fetched alone anymore
-									{
-										if (list->new_numbers[k] == message->number)
-										{
-											list->new_count--;
-											if (k < list->new_count)
-												memmove(&list->new_numbers[k], &list->new_numbers[k + 1], (list->new_count - k) * sizeof(long));
-											break;
-										}
-									}
-								}
-							}
-						}
+						if (!compare_with_list(this, list, message, count, now, known, is_new, entry, i, j))
+							goto bad;
 
 						// the ones that are gone
-						entry = list->messages;
-						for (i = 0; i < list->count; entry++, i++)
-						{
-							if (!known[i])
-							{
-								if (entry->flags & k_message_details_wanted)
-								{
-									entry->flags &= ~k_message_details_wanted;
-									list->details_count--;
-								}
-								if (messages_is_for_us(entry, &listed))
-									messages_tell_removed(task->user, entry);
-							}
-						}
+						tell_gone(this, task, list, known, entry, i, listed);
 
 						// the list is made from the reply; each new message that the title may see is shown to the listeners
 						long wanted = 0;   // number of the message whose details this task will fetch
@@ -447,34 +496,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 							{
 								*entry = *message;
 								if (is_new[i] && messages_is_for_us(entry, &listed))
-								{
-									long nobody_wants_details = 1;
-									for (dword k = 0; k < k_most_listeners; k++)
-									{
-										message_listener on_message = message_listeners[k].on_message;
-										if (on_message != 0 && (message_listeners[k].user == k_all_users || message_listeners[k].user == task->user))
-										{
-											void *object = message_listeners[k].object;
-											if ((this->*on_message)(object, task->user, k_message_has_come, entry))
-											{
-												if (wanted == 0)
-												{
-													wanted = entry->number;
-													wanted_size = entry->size;
-												}
-												else if (wanted != entry->number && !(entry->flags & k_message_details_wanted))
-												{
-													entry->flags |= k_message_details_wanted;
-													list->details_count++;
-												}
-												nobody_wants_details = 0;
-											}
-										}
-									}
-									teams_message_arrived(task->user, entry);
-									if (nobody_wants_details)
-										events.events_add_notice(task->user, entry);
-								}
+									show_new_message(this, task, list, entry, wanted, wanted_size);
 								entry++;
 								list->count++;
 								if (list->count >= k_most_messages)
@@ -587,21 +609,21 @@ long c_client::messages_is_fetching(s_message_task *task, long user, long number
 
 // Copies the messages of a user (public entry). `out` must have room for 125.
 // @retail 0x3ab04a
-HRESULT __stdcall XOnlineMessageEnumerate(long user, s_message_summary *out, dword *count)
+extern "C" HRESULT __stdcall XOnlineMessageEnumerate(long user, s_message_summary *out, dword *count)
 {
 	return g_online_client->messages_enumerate(user, out, count);
 }
 
 // Deletes a message, and blocks its sender, if it has one, when `block` is set (public entry).
 // @retail 0x3ab055
-HRESULT __stdcall XOnlineMessageDelete(long user, long number, long block)
+extern "C" HRESULT __stdcall XOnlineMessageDelete(long user, long number, long block)
 {
 	return g_online_client->messages_delete(user, number, block);
 }
 
 // Sends a message to one or more users (public entry). It must stay until the task has finished or is closed.
 // @retail 0x3ab060
-HRESULT __stdcall XOnlineMessageSend(long user, s_draft *draft, dword count, const s_user_id *users, void *event, s_message_task **out)
+extern "C" HRESULT __stdcall XOnlineMessageSend(long user, s_draft *draft, dword count, const s_user_id *users, void *event, s_message_task **out)
 {
 	return g_online_client->messages_send(user, draft, count, users, event, out);
 }
@@ -677,20 +699,187 @@ HRESULT c_client::messages_fetch_start(long user, long number, void *event, s_me
 
 // Asks for the attributes of a message; `set` and `clear` are flags of the message to change (public entry).
 // @retail 0x3ab2a6
-HRESULT __stdcall XOnlineMessageDetails(long user, long number, dword set, dword clear, void *event, s_message_task **out)
+extern "C" HRESULT __stdcall XOnlineMessageDetails(long user, long number, dword set, dword clear, void *event, s_message_task **out)
 {
 	return g_online_client->messages_details(user, number, set, clear, event, out);
 }
 
+// Starts the next deletion of a user that waits, and sets `busy` then. One that cannot be started is dropped, and the list is to be read again.
+__forceinline void start_waiting_deletion(c_client *client, dword user, s_message_list *list, long &busy)
+{
+	while (list->waiting != 0)
+	{
+		s_message_task *task = list->waiting;
+		list->waiting = task->next;
+		byte *body = task->data;
+		s_buffer answer = { k_answer_room, body + k_delete_request };
+		HRESULT result = client->ASK_MESSAGE_SERVER(k_message_method_other, answer.data, answer.size, body, k_delete_request);
+		if (FAILED(result))
+		{
+			client->message_task_close(task);
+			client->players[user].flags |= k_player_read_messages;
+		}
+		else
+		{
+			task->request_open = 1;
+			task->state = k_task_sent;
+			list->task = task;
+			busy = 1;
+			break;
+		}
+	}
+}
+
+// Takes the removed messages out of the list. If one of them is being fetched, or waits for that, the whole list is to be read again, and the
+// new messages (`added`) do not count.
+__forceinline void take_removed(c_client *client, const dword &user, s_message_list *&list, s_message_news &added, const s_message_news &removed,
+	dword &j, dword &k, word &index)
+{
+	for (j = 0; j < removed.count; j++)
+	{
+		word count = list->count;
+		s_message *message = list->messages;
+		for (index = 0; index < count; message++, index++)
+		{
+			if (message->number == removed.numbers[j])
+			{
+				long listed;
+				if (client->messages_is_for_us(message, &listed))
+					client->messages_tell_removed(user, message);
+				list->count--;
+				if (index < list->count)
+					memmove(message, message + 1, (list->count - index) * sizeof(s_message));
+				break;
+			}
+		}
+		if (index >= count)          // not in the list: perhaps it is just being fetched
+		{
+			if (list->task != 0 && client->messages_is_fetching(list->task, user, removed.numbers[j]))
+			{
+				client->players[user].flags |= k_player_read_messages;
+				added.count = 0;
+				break;
+			}
+			for (k = 0; k < list->new_count; k++)
+			{
+				if (list->new_numbers[k] == removed.numbers[j])
+				{
+					client->players[user].flags |= k_player_read_messages;
+					added.count = 0;
+					break;
+				}
+			}
+			if (index < list->new_count)     // index is compared, not k: see messages_step
+				break;
+		}
+	}
+}
+
+// Notes the new messages, to be fetched one by one. If they are too many for that, or one of them is removed already, the whole list is to be
+// read again.
+__forceinline void note_added(c_client *client, dword user, s_message_list *list, const s_message_news &added, const s_message_news &removed)
+{
+	dword k;
+	const dword &total = list->new_count + added.count;     // a reference only for the compiler
+	if (total <= k_most_new)
+	{
+		for (dword n = 0; n < added.count; n++)
+		{
+			for (k = 0; k < removed.count; k++)
+			{
+				if (removed.numbers[k] == added.numbers[n])
+				{
+					client->players[user].flags |= k_player_read_messages;
+					break;
+				}
+			}
+			if (k < removed.count)
+				break;
+			const dword *const &number = &added.numbers[n];     // a reference only for the compiler
+			list->new_numbers[list->new_count] = *number;
+			list->new_count++;
+		}
+	}
+	else
+		client->players[user].flags |= k_player_read_messages;
+}
+
+// Starts the next request of the library itself: one only, of the first user who has something to ask for. A list for which neither the whole
+// nor details are left to ask for counts as complete.
+__forceinline void ask_for_next(c_client *client, s_logon_task *&logon_task, dword &i, word &index)
+{
+	if (FAILED(client->service_get_info(k_service_messages, 0)))      // there is no server to ask: all lists count as complete
+	{
+		for (i = 0; i < k_most_users; i++)
+		{
+			if (client->players[i].messages != 0)
+			{
+				client->players[i].flags &= ~k_player_messages_loading;
+				client->events.players[i].loading = 0;
+			}
+		}
+	}
+	else
+	{
+		for (i = 0; i < k_most_users; i++)
+		{
+			s_message_list *list = client->players[i].messages;
+			if (list != 0)
+			{
+				// the whole list
+				if (client->players[i].flags & k_player_read_messages)
+				{
+					client->players[i].flags &= ~k_player_read_messages;
+					list->new_count = 0;
+					if (client->messages_list_start(i, logon_task->event, &list->task) == 0)
+						return;
+				}
+				// the details of the first message that a listener wants
+				if (list->details_count > 0)
+				{
+					s_message *message = list->messages;
+					for (index = 0; index < list->count; message++, index++)
+					{
+						if (message->flags & k_message_details_wanted)
+						{
+							message->flags &= ~k_message_details_wanted;
+							list->details_count--;
+							if (client->messages_details_start(k_of_library, i, message->number, message->size, 0, 0, logon_task->event, &list->task) == 0)
+								return;
+						}
+					}
+				}
+				// neither is left to ask for: the list counts as complete
+				if (client->players[i].flags & k_player_messages_loading)
+				{
+					client->players[i].flags &= ~k_player_messages_loading;
+					client->events.players[i].loading = 0;
+				}
+				// the first new message
+				if (list->new_count > 0)
+				{
+					long number = list->new_numbers[0];
+					list->new_count--;
+					if (list->new_count > 0)
+						memmove(&list->new_numbers[0], &list->new_numbers[1], list->new_count * sizeof(long));
+					if (client->messages_fetch_start(i, number, logon_task->event, &list->task) == 0)
+						return;
+				}
+			}
+		}
+	}
+}
+
 // Keeps the lists of messages of all users up to date; called again and again while the logon lasts. For each user it goes on with the request
-// under way. When it ends, the next waiting deletion can start. Then it looks at what the server's counters say about new and removed messages.
-// As in the original a wrong index is compared after a removed message that is not in the list was looked for among those that wait to be
-// fetched (new_numbers): if the list is shorter than new_count then, the other removed messages are passed over and stay in the list. The whole
-// list is read again (k_player_read_messages) if there are too many changes to handle one by one, if a removed message is being fetched or
-// waits to be fetched, or if the same number is among both the new and the removed ones.
+// under way. When that ends, the next waiting deletion of this user starts, whether a request of another user runs or not.
 //
-// If no request of any user runs after that, it looks for the next one to start: from user to user, for the whole list of the user first, then for
-// the details of messages, then for one new message.
+// Then it looks at what the server's counters say about removed and new messages. The whole list is read again (k_player_read_messages) if there
+// are too many changes to handle one by one, if a removed message is being fetched or waits to be fetched (new_numbers), or if the same number is
+// among both the new and the removed ones. As in the original a wrong index is compared after a removed message that is not in the list was looked
+// for in new_numbers: if the list is shorter than new_count then, the other removed messages are passed over and stay in the list.
+//
+// If no request of any user runs after that, it looks for something else to ask for: from user to user, for the whole list of the user first,
+// then for the details of messages, then for one new message. It starts only one request.
 //
 // Errors are not reported: a request that cannot be started or that fails is dropped, and only after a deletion that fails the list is read
 // again. A list counts as complete (k_player_messages_loading is cleared) when neither the list nor details are left to ask for, whether they
@@ -726,27 +915,7 @@ void c_client::messages_step(s_logon_task *logon_task)
 				{
 					task_close(list->task);
 					list->task = 0;
-					while (list->waiting != 0)
-					{
-						s_message_task *task = list->waiting;
-						list->waiting = task->next;
-						byte *body = task->data;
-						s_buffer answer = { k_answer_room, body + k_delete_request };
-						HRESULT result = ASK_MESSAGE_SERVER(k_message_method_other, answer.data, answer.size, body, k_delete_request);
-						if (FAILED(result))
-						{
-							message_task_close(task);
-							players[i].flags |= k_player_read_messages;
-						}
-						else
-						{
-							task->request_open = 1;
-							task->state = k_task_sent;
-							list->task = task;
-							busy = 1;
-							break;
-						}
-					}
+					start_waiting_deletion(this, i, list, busy);
 				}
 				else
 					busy = 1;
@@ -761,69 +930,9 @@ void c_client::messages_step(s_logon_task *logon_task)
 			{
 				if (added.count <= k_newest && removed.count <= k_newest)
 				{
-					for (j = 0; j < removed.count; j++)
-					{
-						word count = list->count;
-						s_message *message = list->messages;
-						for (index = 0; index < count; message++, index++)
-						{
-							if (message->number == removed.numbers[j])
-							{
-								long listed;
-								if (messages_is_for_us(message, &listed))
-									messages_tell_removed(i, message);
-								list->count--;
-								if (index < list->count)
-									memmove(message, message + 1, (list->count - index) * sizeof(s_message));
-								break;
-							}
-						}
-						if (index >= count)          // not in the list: perhaps it is just being fetched
-						{
-							if (list->task != 0 && messages_is_fetching(list->task, i, removed.numbers[j]))
-							{
-								players[i].flags |= k_player_read_messages;
-								added.count = 0;
-								break;
-							}
-							for (k = 0; k < list->new_count; k++)
-							{
-								if (list->new_numbers[k] == removed.numbers[j])
-								{
-									players[i].flags |= k_player_read_messages;
-									added.count = 0;
-									break;
-								}
-							}
-							if (index < list->new_count)     // index is compared, not k: see above
-								break;
-						}
-					}
+					take_removed(this, i, list, added, removed, j, k, index);
 					if (added.count > 0)
-					{
-						const dword &total = list->new_count + added.count;     // a reference only for the compiler
-						if (total <= k_most_new)
-						{
-							for (dword n = 0; n < added.count; n++)
-							{
-								for (k = 0; k < removed.count; k++)
-								{
-									if (removed.numbers[k] == added.numbers[n])
-									{
-										players[i].flags |= k_player_read_messages;
-										break;
-									}
-								}
-								if (k < removed.count)
-									break;
-								const dword *const &number = &added.numbers[n];     // a reference only for the compiler
-								list->new_numbers[list->new_count] = *number;
-								list->new_count++;
-							}
-						}
-						else
-							players[i].flags |= k_player_read_messages;
-					}
+						note_added(this, i, list, added, removed);
 				}
 				else
 					players[i].flags |= k_player_read_messages;
@@ -833,66 +942,5 @@ void c_client::messages_step(s_logon_task *logon_task)
 
 	// the next request: one only, of the first user who has something to ask for
 	if (has_lists && !busy && !notices_only)
-	{
-		if (FAILED(service_get_info(k_service_messages, 0)))      // there is no server to ask: all lists count as complete
-		{
-			for (i = 0; i < k_most_users; i++)
-			{
-				if (players[i].messages != 0)
-				{
-					players[i].flags &= ~k_player_messages_loading;
-					events.players[i].loading = 0;
-				}
-			}
-		}
-		else
-		{
-			for (i = 0; i < k_most_users; i++)
-			{
-				s_message_list *list = players[i].messages;
-				if (list != 0)
-				{
-					// the whole list
-					if (players[i].flags & k_player_read_messages)
-					{
-						players[i].flags &= ~k_player_read_messages;
-						list->new_count = 0;
-						if (messages_list_start(i, logon_task->event, &list->task) == 0)
-							return;
-					}
-					// the details of the first message that a listener wants
-					if (list->details_count > 0)
-					{
-						s_message *message = list->messages;
-						for (index = 0; index < list->count; message++, index++)
-						{
-							if (message->flags & k_message_details_wanted)
-							{
-								message->flags &= ~k_message_details_wanted;
-								list->details_count--;
-								if (messages_details_start(k_of_library, i, message->number, message->size, 0, 0, logon_task->event, &list->task) == 0)
-									return;
-							}
-						}
-					}
-					// neither is left to ask for: the list counts as complete
-					if (players[i].flags & k_player_messages_loading)
-					{
-						players[i].flags &= ~k_player_messages_loading;
-						events.players[i].loading = 0;
-					}
-					// the first new message
-					if (list->new_count > 0)
-					{
-						long number = list->new_numbers[0];
-						list->new_count--;
-						if (list->new_count > 0)
-							memmove(&list->new_numbers[0], &list->new_numbers[1], list->new_count * sizeof(long));
-						if (messages_fetch_start(i, number, logon_task->event, &list->task) == 0)
-							return;
-					}
-				}
-			}
-		}
-	}
+		ask_for_next(this, logon_task, i, index);
 }

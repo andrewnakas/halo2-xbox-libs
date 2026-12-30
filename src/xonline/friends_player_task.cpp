@@ -120,8 +120,8 @@ void c_client::friends_player_task_end(s_friends_task *task)
 // go to the network library. Returns k_online_wrong_size if the sizes do not fit; the entries in front of that place are used anyway, and so is
 // one whose size is larger than what is in it, but not one that goes beyond its size. Returns k_online_unexpected if the server reports an
 // error. An unknown change of the list gives E_INVALIDARG, but that and an error of friends_set_entry are forgotten if a good change follows. A
-// state with too much data is passed over. As in the original nothing tests whether the user that the answer of the server names is one of the
-// four on this console.
+// state with too much data is passed over, and an error of friends_set_state is not noticed. As in the original nothing tests whether the user
+// that the answer of the server names is one of the four on this console.
 // @retail 0x3b7b95
 HRESULT c_client::friends_take_news(s_friends_news *notice, qword size)
 {
@@ -138,7 +138,7 @@ HRESULT c_client::friends_take_news(s_friends_news *notice, qword size)
 		goto done;
 	}
 	{
-		// the head: whose news they are, and the counters; the entries are after them
+		// the head: whose news it is, and the counters; the entries are after them
 		s_player *player = friends_find_player(notice->user_id);
 		byte *end = (byte *)notice + notice->size + k_message_head;
 		byte *data = (byte *)((dword *)(notice + 1) + notice->counter_count);
@@ -250,10 +250,11 @@ done:
 	return result;
 }
 
-// Asks for news when some wait and tells the title when the list has changed (run function of the task of one player). When the task is to stop
+// Asks for news when some is waiting and tells the title when the list has changed (run function of the task of one player). When the task is to stop
 // it writes the list into the file. The states, k_friends_state_.., follow in the order running, stop, save_open, save, saved, save_close, done.
 // Returns k_online_news the first time no list changes are waiting at the server, even if the list has not changed. After that it returns
-// k_online_news for changes to the list or new title names. Returns 0 while there is nothing to report or the file is being written.
+// k_online_news when news has come, though it may have changed nothing, and for new title names. Returns 0 while there is nothing to report
+// or the file is being written.
 // Returns k_online_done when the task ends. After a bad answer the task waits 30 seconds before it asks again.
 // A file error or a failure to send a request ends the task. The function returns the error and cleans up the task without freeing it.
 // @retail 0x3b7e92

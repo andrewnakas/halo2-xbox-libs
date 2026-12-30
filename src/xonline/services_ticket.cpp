@@ -118,8 +118,9 @@ __forceinline long judge_saved_ticket(c_client *client, s_services_task *task, i
 // do, and only as long as not more than half of its life has passed; else the result is k_logon_not_saved. Without it the file is searched as
 // well, but a ticket from it only stands in if the task fails and the logon need not have new tickets (old_ticket). Only one past half of its
 // life is kept for that: a newer one is taken by a task with `file_only`, which the logon mostly tries first. The request is repeated after two
-// seconds without an answer, six tries in all, and at most twice in all because our clock was wrong. Without a ticket for users and console
-// none can be made: k_logon_not_saved, too. A new ticket goes into the file if none of its services was refused.
+// seconds without an answer, six tries in all; at most twice it is sent once more because our clock was wrong, which does not count as a try.
+// Without a ticket for users and console none can be made: k_logon_not_saved, too. A new ticket goes into the file if that is open and none of
+// the services was refused; an error in saving it is not told.
 //
 // Returns 0 while it runs, then k_online_done or the error: k_logon_ticket_refused if the server does not take the ticket for users and
 // console anymore, what the ticket says about all services together, k_logon_services_timeout, k_logon_services_failed, k_online_no_memory
@@ -247,7 +248,7 @@ HRESULT c_client::services_ticket_continue(s_services_task *task)
 			break;
 		case k_ticket_answer:
 			// Wait for a reply. If the decoder returns k_not_accepted, wait for another reply with the same deadline.
-		// A timeout advances the request to the next server address if any tries remain.
+			// A timeout advances the request to the next server address if any tries remain.
 			result = task_continue(&task->receive);
 			if (result == k_online_done)
 			{

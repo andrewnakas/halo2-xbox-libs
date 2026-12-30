@@ -12,7 +12,7 @@ extern "C"
 	long __cdecl atol(const char *);
 	int64 __cdecl _atoi64(const char *);
 	int __cdecl _vsnprintf(char *, unsigned int, const char *, char *);
-	unsigned long __cdecl _rotr(unsigned long, int);
+	unsigned int __cdecl _rotr(unsigned int, int);
 	int __stdcall FileTimeToSystemTime(const s_time *, s_date *);
 	int __stdcall SystemTimeToFileTime(const s_date *, s_time *);
 }
@@ -251,13 +251,7 @@ HRESULT c_client::web_request_print_post(dword service, const char *path, dword 
 	const char *format = flags & k_post_http_1_1 ? "POST %s HTTP/1.1\r\nUser-Agent: %x/%d.%02d.%04u\r\n"
 		: "POST %s HTTP/1.0\r\nUser-Agent: %x/%d.%02d.%04u\r\n";
 	length = online_print(out, left, format, path, service, high, low, k_build);
-	if (length < 0)
-	{
-		*size = needed + k_head_reserve;
-		return k_e_insufficient_buffer;
-	}
-	left -= length;
-	text = out + length;
+	NEXT_LINE(length, needed);
 	if (!(flags & k_post_without_type))
 	{
 		length = online_print(text, left, "Content-type: xon/%x\r\n", service);
@@ -266,7 +260,7 @@ HRESULT c_client::web_request_print_post(dword service, const char *path, dword 
 	length = online_print(text, left, "Content-Length: %I64u\r\n", content_size);
 	NEXT_LINE(length, needed);
 	END_HEAD(headers, headers_size, length, needed);
-	*size = length - (dword)out + (dword)text;
+	*size = text - out + length;
 	return 0;
 }
 
@@ -408,7 +402,8 @@ bad:
 }
 
 // Takes over what a line of the answer's head says: length, dates, an error of the server, the status, and how often the method may be
-// called from now on. Returns 1 for the empty line at the end, else 0; an unknown line is passed over.
+// called from now on. Returns 1 for the empty line at the end, else 0; an unknown line is passed over. As in the original it is not tested
+// whether the number in X-Err or X-DelayFlags could be read.
 // @retail 0x3c18d4
 long c_client::web_request_read_line(char *line, s_web_request *request)
 {

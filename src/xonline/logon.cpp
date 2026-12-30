@@ -17,7 +17,7 @@
 
 #define k_key_method                 0           // of k_service_signatures: gives the signing key
 
-// flags of network_get_own_address; 0 = not known yet
+// flags of XNetGetTitleXnAddr; 0 = not known yet
 #define k_address_has_router         0x20
 #define k_address_has_name_server    0x40
 #define k_address_failed             0x8000
@@ -228,7 +228,7 @@ s_service_session *c_client::network_get_session(dword service_id)
 	return service_get_session(service_id);
 }
 
-// Does the same as service_make_request, for the network. True if it is done.
+// Does the same as service_make_request, for the network. Returns true if that has made one.
 // @retail 0x3a3a0e
 long c_client::network_make_request(dword service_id, void *time, void *digest, dword digest_size, void *ticket, dword *ticket_size)
 {
@@ -264,7 +264,7 @@ dword c_client::network_get_service_address(dword service_id)
 		goto done; \
 	}
 
-// Declares `ids`, the account of each user as the network wants it: it knows a guest by the account 0.
+// Declares `ids`, the account of each user as the network wants it: 0 for a guest, as for an empty place.
 #define LIST_NETWORK_IDS(ids) \
 	qword ids[k_most_users]; \
 	for (i = 0; i < k_most_users; i++) \
@@ -377,7 +377,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 			{
 				// waits until the console has an address. One without a router or a name server ends the logon; else the 90 seconds begin
 				s_console_address address;
-				dword flags = network_get_own_address(&address);
+				dword flags = XNetGetTitleXnAddr(&address);
 				if (flags == 0)
 				{
 					network_set_timer(&task->timer, task->event, k_address_pause);
@@ -579,7 +579,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					}
 					if (task == logon || i == k_service_places)
 					{
-						network_random_bytes(session->private_number, sizeof(session->private_number));
+						XNetRandom(session->private_number, sizeof(session->private_number));
 						if (!XcModExp_36d206(session->public_number, g_exchange_base, session->private_number, g_exchange_prime, k_exchange_count))
 						{
 							task->status = k_online_unexpected;
@@ -619,8 +619,8 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 				}
 				else if (FAILED(result))
 				{
-					// four kinds of errors: the console needs a new account, no ticket was saved, the ticket for users and console is not
-					// taken, and all others, which end the logon
+					// four kinds of errors: the console needs a new account, no good ticket was saved, the ticket for users and console is
+					// not taken, and all others, which end the logon
 					if (result == k_logon_account_outdated)
 					{
 						task_close(task->services_task);
@@ -983,7 +983,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 				// original a free place in the list counts as such a service, because its result, k_service_pending, is no error: a
 				// logon with the probe alone is tested, too, and its router counts as k_router_many_ports, for lack of another
 				// server to compare with. The channel to the probe is closed after the test if its ticket is for no other service.
-				union { byte bytes[4]; dword value; } address = { 0 };
+				union { byte bytes[4]; dword value; } address = { { 0 } };
 				dword close = 0;
 				value = 0;                       // becomes 1 if another place in the list has no error
 				for (long k = 0; k < k_service_places; k++)

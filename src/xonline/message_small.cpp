@@ -1,5 +1,6 @@
-// Online library: small functions and sizes of the messages that message_tasks.cpp, message_list.cpp and message_server.cpp include: in
-// the original these were one source, and the callers depend on having seen these bodies. Begin reading with message_server.cpp.
+// Online library: what the three sources for messages share: which messages a title may see, the memory of a task, a new request, the start of
+// an upload, and the sizes of requests and replies. Begin reading with message_server.cpp. That file, message_tasks.cpp and message_list.cpp
+// include this one: in the original they were one source, and the callers depend on having seen these bodies.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 

@@ -62,7 +62,8 @@ bool c_client::lzx_init(byte *window, dword size, s_unpacker *unpacker)
 	return true;
 }
 
-// Unpacks one cabinet block to `out`. Returns true if lzx_unpack_blocks reports success and false if it detects bad data.
+// Unpacks one cabinet block to `out`. The `unpacked_size` bytes have to fit between the place that the window has reached and its end:
+// a block never goes on at the start of the window. Returns true if lzx_unpack_blocks reports success and false if it detects bad data.
 // It does not detect every error. The caller may pass 0 for `written`. Otherwise *written receives the number of bytes unpacked
 // on success or 0 on failure. Either result counts as one frame.
 // At least four bytes after the packed data must be readable. The unpacker reads ahead, but only damaged data can use those bytes.

@@ -66,7 +66,7 @@ void c_range::skip_blocks(dword blocks)
 	size = last_block * k_content + last_offset + 1;
 }
 
-// Keeps only the first blocks and counts from the first one: their place in a buffer of its own.
+// Keeps only the first `blocks` blocks, up to the end of the last one, and counts from the first one: their place in a buffer of its own.
 // @retail 0x3bed83
 void c_range::keep_blocks(dword blocks)
 {

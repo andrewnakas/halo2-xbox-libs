@@ -356,7 +356,7 @@ HRESULT c_client::package_look_for_cache(s_install *task)
 	package->flags &= ~k_package_resumed;
 	result = 0;
 
-	// there is none that can be used: the whole package
+	// without one that can be used the whole package is needed; else state 2 follows
 next:
 	if (!(package->flags & k_package_resumed))
 	{

@@ -8,10 +8,11 @@
 // s_method.flags: what happens to a call that comes too early. Without any of them it goes on at once
 #define k_limit_add 1                    // it waits, after the wait of the last one
 #define k_limit_refuse 2                 // it fails
-#define k_limit_replace 4                // it waits, and the last one is given up
+#define k_limit_replace 4                // it waits, and the last one is given up if it still runs
 
 // Notes a call of a method and says in *delay how many ms it has to wait. If the last call was too short a time ago, this one waits, is
-// refused (k_online_too_often), or takes the place of the last one, as the flags of the method say. *number is the number of the call for
+// refused (k_online_too_often), or waits and takes the place of the last one, as the flags of the method say. The last one is given up only if
+// it still runs, and the first call of all never is, because its request is not noted. *number is the number of the call for
 // web_request_end_call. For service 0, k_no_service and a method that is not in the table of its service nothing is noted, and delay and
 // number are 0; any other service must be one of k_service_... `size` is not used.
 // @retail 0x3c164b

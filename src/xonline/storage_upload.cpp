@@ -22,7 +22,7 @@ extern "C"
 	dword __stdcall XCalculateSignatureGetSize(dword kind);
 }
 
-#define k_files_wait 0x80000000                 // the end of a read or write sets the event: the task must not set it itself
+#define k_files_wait 0x80000000                 // the end of a read or write, or the web request, sets the event: the task must not do it itself
 
 #define k_cabinet_name "$.$$$"                  // of the file for the cabinet, in the folder that is sent
 #define k_block_shift 15                        // of k_cabinet_block_size
@@ -308,7 +308,8 @@ HRESULT c_client::storage_upload_wait_before(s_files_task *task)
 	return wait_for(this, task, (void *)task->name.before, _step_find_server);
 }
 
-// Step 2: waits until the address of the server is known. Returns the error of the look-up if it is not found.
+// Step 2: waits until the server is found, and takes its address. Returns the error of the look-up if it is not found. As in the original an
+// error of network_address_for_server does not count here, because it is above 0: the upload goes on without the address.
 // @retail 0x3abca3
 HRESULT c_client::storage_upload_find_server(s_files_task *task)
 {
@@ -465,6 +466,47 @@ HRESULT c_client::storage_upload_last_written(s_files_task *task)
 	return result;
 }
 
+// Copies the signature file into the first folder of the cabinet block by block, each with its head, and notes the digest of the folder. Returns
+// false after an error, which goes into `result`.
+__forceinline bool copy_signature_file(s_files_task *&task, void *&file, s_large &size, dword &from, dword &to, dword &count, HRESULT &result)
+{
+	XcSHAInit_2d6f90(&task->folder_sha);
+	from = 0;
+	to = task->folders[0].offset;
+	do
+	{
+		s_overlapped overlapped;
+		memset(&overlapped, 0, sizeof(overlapped));
+		overlapped.offset = from;
+		overlapped.offset_high = 0;
+		if (!ReadFile(file, task->output + k_block_head, k_cabinet_block_size, &count, &overlapped))
+		{
+			result = LAST_ERROR();
+			return 0;
+		}
+		from += count;
+		s_block *block = (s_block *)task->output;
+		block->checksum = 0;
+		block->packed_size = (word)count;
+		block->size = (word)count;
+		count += k_block_head;
+		XcSHAUpdate_2d6f8a(&task->folder_sha, block, count);
+		memset(&overlapped, 0, sizeof(overlapped));
+		overlapped.offset = to;
+		overlapped.offset_high = 0;
+		if (!WriteFile(task->cabinet_file, block, count, &count, &overlapped))
+		{
+			result = LAST_ERROR();
+			return 0;
+		}
+		to += count;
+	}
+	while (from < (int64)size.value);
+	XcSHAFinal_2d6f84(&task->folder_sha, task->folders[0].digest.hash);
+	memset(task->folders[0].digest.nonce, 0, sizeof(task->folders[0].digest.nonce));
+	return 1;
+}
+
 // Step 11: finishes the signature file and copies it into the first folder of the cabinet. Writing it closes it, so a second handle is
 // taken first. Returns the error of the system if something fails.
 // @retail 0x3ac130
@@ -491,40 +533,8 @@ HRESULT c_client::storage_upload_add_signatures(s_files_task *task)
 		goto close;
 	}
 	// copies it block by block, each with its head
-	XcSHAInit_2d6f90(&task->folder_sha);
-	from = 0;
-	to = task->folders[0].offset;
-	do
-	{
-		s_overlapped overlapped;
-		memset(&overlapped, 0, sizeof(overlapped));
-		overlapped.offset = from;
-		overlapped.offset_high = 0;
-		if (!ReadFile(file, task->output + k_block_head, k_cabinet_block_size, &count, &overlapped))
-		{
-			result = LAST_ERROR();
-			goto done;
-		}
-		from += count;
-		s_block *block = (s_block *)task->output;
-		block->checksum = 0;
-		block->packed_size = (word)count;
-		block->size = (word)count;
-		count += k_block_head;
-		XcSHAUpdate_2d6f8a(&task->folder_sha, block, count);
-		memset(&overlapped, 0, sizeof(overlapped));
-		overlapped.offset = to;
-		overlapped.offset_high = 0;
-		if (!WriteFile(task->cabinet_file, block, count, &count, &overlapped))
-		{
-			result = LAST_ERROR();
-			goto done;
-		}
-		to += count;
-	}
-	while (from < (int64)size.value);
-	XcSHAFinal_2d6f84(&task->folder_sha, task->folders[0].digest.hash);
-	memset(task->folders[0].digest.nonce, 0, sizeof(task->folders[0].digest.nonce));
+	if (!copy_signature_file(task, file, size, from, to, count, result))
+		goto done;
 	task->step = _step_end_cabinet;
 	result = 0;
 done:
@@ -534,25 +544,53 @@ close:
 	return result;
 }
 
-// Step 12: fills in the hashes, signs the head of the cabinet, writes head and folders, and cuts the file to its size. The SHA-1 of the
-// signature is kept in `names`, which is free by now, for the head of the request. Returns the error of the system if something fails. As in
-// the original it is not noticed if XCalculateSignatureUpdate or XCalculateSignatureEnd fails: the cabinet then goes out with a signature that
-// is wrong or all 0.
-// @retail 0x3ac2d0
-HRESULT c_client::storage_upload_end_cabinet(s_files_task *task)
+// Fills in the hashes of the list of files and of the list of folders.
+__forceinline void set_digests_of_lists(s_files_task *task)
 {
-	task->cabinet.size = task->packed_size;
-
-	// the hashes of the two lists
-	HRESULT result = cabinet_fill_file_list(task);
-	if (FAILED(result))
-		return result;
 	XcSHAFinal_2d6f84(&task->files_sha, task->cabinet.files_digest.hash);
 	memset(task->cabinet.files_digest.nonce, 0, sizeof(task->cabinet.files_digest.nonce));
 	XcSHAInit_2d6f90(&task->files_sha);
 	XcSHAUpdate_2d6f8a(&task->files_sha, task->folders, task->folder_count * sizeof(s_cabinet_folder));
 	XcSHAFinal_2d6f84(&task->files_sha, task->cabinet.folders_digest.hash);
 	memset(task->cabinet.folders_digest.nonce, 0, sizeof(task->cabinet.folders_digest.nonce));
+}
+
+// Puts the head of the cabinet into the output, signs it, and keeps the SHA-1 of the signature in `names`. Returns false if the signing
+// cannot begin. `count` is a variable of the caller only for the compiler.
+__forceinline bool sign_cabinet_head(s_files_task *task, dword &count)
+{
+	byte *head = task->output;
+	memcpy(head, &task->cabinet, sizeof(s_cabinet));
+	head += sizeof(s_cabinet);
+	count = k_signature_offset - sizeof(s_cabinet);   // nothing reads this value, see below
+	memset(head, 0, k_folders_offset - sizeof(s_cabinet));
+	head += k_signature_offset - sizeof(s_cabinet);
+	void *signature = XCalculateSignatureBegin(k_signature_online);
+	if (signature == INVALID_HANDLE_VALUE)
+		return 0;
+	XCalculateSignatureUpdate(signature, task->output, k_signed_head_size);
+	XCalculateSignatureEnd(signature, head);
+	count = XCalculateSignatureGetSize(k_signature_online);
+	XcSHAInit_2d6f90(&task->files_sha);
+	XcSHAUpdate_2d6f8a(&task->files_sha, head, count);
+	XcSHAFinal_2d6f84(&task->files_sha, task->names);
+	return 1;
+}
+
+// Step 12: fills in the hashes, signs the head of the cabinet, writes head and folders, and cuts the file to its size. The SHA-1 of the
+// signature is kept in `names`, which is free by now, for the head of the request. Returns the error of the system if something fails. As in
+// the original it is not noticed if XCalculateSignatureUpdate or XCalculateSignatureEnd fails: the cabinet then goes out with a signature that
+// is wrong or all 0. As in the original `count` first gets the size of the zeros in front of the signature, which nothing reads.
+// @retail 0x3ac2d0
+HRESULT c_client::storage_upload_end_cabinet(s_files_task *task)
+{
+	task->cabinet.size = task->packed_size;
+
+	// the list of files is complete now: the hashes of the two lists
+	HRESULT result = cabinet_fill_file_list(task);
+	if (FAILED(result))
+		return result;
+	set_digests_of_lists(task);
 
 	// the head with its signature
 	s_large position;
@@ -560,21 +598,9 @@ HRESULT c_client::storage_upload_end_cabinet(s_files_task *task)
 	position.high = 0;
 	if (!SetFilePointerEx(task->cabinet_file, position, &position, 0))
 		return LAST_ERROR();
-	byte *head = task->output;
-	memcpy(head, &task->cabinet, sizeof(s_cabinet));
-	head += sizeof(s_cabinet);
-	dword count = k_signature_offset - sizeof(s_cabinet);   // as in the original nothing reads this value
-	memset(head, 0, k_folders_offset - sizeof(s_cabinet));
-	head += k_signature_offset - sizeof(s_cabinet);
-	void *signature = XCalculateSignatureBegin(k_signature_online);
-	if (signature == INVALID_HANDLE_VALUE)
+	dword count;
+	if (!sign_cabinet_head(task, count))
 		return LAST_ERROR();
-	XCalculateSignatureUpdate(signature, task->output, k_signed_head_size);
-	XCalculateSignatureEnd(signature, head);
-	count = XCalculateSignatureGetSize(k_signature_online);
-	XcSHAInit_2d6f90(&task->files_sha);
-	XcSHAUpdate_2d6f8a(&task->files_sha, head, count);
-	XcSHAFinal_2d6f84(&task->files_sha, task->names);
 
 	if (!WriteFile(task->cabinet_file, task->output, k_folders_offset, &count, 0))
 		return LAST_ERROR();
@@ -591,15 +617,29 @@ HRESULT c_client::storage_upload_end_cabinet(s_files_task *task)
 	return result;
 }
 
-// Step 13: starts the web request that sends the cabinet. Returns the error of the request, of its head or of the teams if it cannot start.
-// @retail 0x3ac4a2
-HRESULT c_client::storage_upload_send(s_files_task *task)
+// Sets what the request calls while it sends: the next block of its body is read from the file.
+__forceinline void set_body_from_file(c_client *client, s_files_task *task, s_request *upload)
 {
-	// the request; the file of the cabinet is the last part of its body
-	s_request *upload = &task->upload;
+	client->task_init(&upload->wait);
+	upload->wait.run = &c_client::web_request_file_run;
+	upload->wait.event = task->event;
+	upload->wait.state = k_part_comes;
+	s_upload_calls *stream = &upload->stream;
+	stream->more = &c_client::web_request_has_more;
+	stream->received = &c_client::web_request_no_callback;
+	stream->notify = &c_client::web_request_read_block;
+	stream->close = 0;
+	stream->before = 0;
+	stream->block = &upload->wait;
+	stream->after = 0;
+}
+
+// Fills in the request that sends the cabinet: its buffer is the output of the task, and the file of the cabinet is the last part of its body.
+__forceinline void fill_upload_request(c_client *client, s_files_task *task, s_request *upload)
+{
 	upload->buffer = task->output;
 	upload->buffer_size = sizeof(task->output);
-	task_init(upload);
+	client->task_init(upload);
 	upload->event = task->event;
 	upload->result = 0;
 	upload->server_result = 0;
@@ -609,25 +649,21 @@ HRESULT c_client::storage_upload_send(s_files_task *task)
 	upload->sent = 0;
 	upload->timeout = k_long_timeout;
 	upload->method = k_upload_method;
+}
+
+// Step 13: starts the web request that sends the cabinet. Returns the error of the request, of its head or of the teams if it cannot start.
+// @retail 0x3ac4a2
+HRESULT c_client::storage_upload_send(s_files_task *task)
+{
+	s_request *upload = &task->upload;
+	fill_upload_request(this, task, upload);
 	HRESULT result = web_request_begin_call(k_service_storage, k_upload_method, upload, upload->size, &upload->delay, &upload->number);
 	if (SUCCEEDED(result))
 	{
 		upload->flags |= k_request_counted;
 		if (upload->delay > k_long_timeout)
 			upload->delay = k_long_timeout;
-		// what the request calls while it sends: the next block is read from the file
-		task_init(&upload->wait);
-		upload->wait.run = &c_client::web_request_file_run;
-		upload->wait.event = task->event;
-		upload->wait.state = k_part_comes;
-		s_upload_calls *stream = &upload->stream;
-		stream->more = &c_client::web_request_has_more;
-		stream->received = &c_client::web_request_no_callback;
-		stream->notify = &c_client::web_request_read_block;
-		stream->close = 0;
-		stream->before = 0;
-		stream->block = &upload->wait;
-		stream->after = 0;
+		set_body_from_file(this, task, upload);
 		// what goes in front of the cabinet: the head, and for a file of a team the teams of the user
 		dword size = sizeof(task->input);
 		result = storage_put_upload_head(task, 0, k_packing_cabinet, task->input, &size);
@@ -746,9 +782,11 @@ void c_client::storage_upload_close(s_files_task *task)
 		memory_free_untagged(task);
 }
 
-// Fills in a new task: checks the name of the file and copies it with the tasks that come with it. These are in `data` of the name, and
-// `before` and `after` must point into it. Returns k_storage_bad_facility or k_storage_bad_name if something of that is wrong, or the error of
-// the service. `directory` must not be empty and may have 510 characters; that is not checked.
+// Fills in a new task: copies the name of the file with the tasks that come with it. Of the name only the facility and the sizes are checked;
+// storage_put_upload_head looks at the rest. `before` and `after` are 0 or point to a task in `data` of the name. The only caller here gives 0
+// for both, so that the steps 1 and 15 have nothing to wait for; stats_prepare_file makes a name with a task.
+// Returns k_storage_bad_facility or k_storage_bad_name if something of that is wrong, or the error of the service. `directory` must not be empty
+// and may have 510 characters; that is not checked.
 // @retail 0x3ac879
 HRESULT c_client::storage_upload_init(s_files_task *task, dword title_id, long user, s_file_name *name, const char *directory, dword flags, void *event)
 {
@@ -916,16 +954,9 @@ done:
 	return result;
 }
 
-// Step 4: works out where everything goes in the cabinet, creates the file for it, checks the free space of drive T and enters the signature
-// file as the first file. The room for the signature file ends at a whole sector, where the files begin. Returns k_e_disk_full or the error of
-// the system. If the entry cannot be written the file is closed here and by storage_upload_clean_up once more.
-// @retail 0x3ad1b1
-HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
+// Fills in the head of the cabinet, but for its size and the hashes.
+__forceinline void fill_cabinet_head(s_files_task *task, s_cabinet *cabinet)
 {
-	HRESULT result;
-	task->file_count++;                  // the signature file
-	s_cabinet *cabinet = &task->cabinet;
-	task->folder_count = 2;              // the signature file, the files
 	cabinet->signature = k_cabinet_signature;
 	cabinet->reserved_4 = 0;
 	cabinet->reserved_c = 0;
@@ -940,7 +971,11 @@ HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
 	cabinet->head_extra = k_head_extra;
 	cabinet->folder_extra = sizeof(s_digest);
 	cabinet->block_extra = 0;
+}
 
+// Works out the places of the lists, of the signature file and of the files in the cabinet, and sets the counters of the task to its start.
+__forceinline void lay_out_cabinet(s_files_task *task, s_cabinet *cabinet)
+{
 	// Where everything goes: the lists, with zeros up to a whole sector and more, then the blocks of the signature file, which end where the
 	// next whole sector begins, and there the files
 	task->write_position.low = WHOLE_SECTORS(task->relative_names_size + task->file_count * k_entry_size + cabinet->files_offset + sizeof(k_signature_file));
@@ -964,6 +999,21 @@ HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
 	task->entries_position.value = cabinet->files_offset;
 	task->names_size = task->names_offset;
 	task->names_offset = 0;
+}
+
+// Step 4: works out where everything goes in the cabinet, creates the file for it, checks the free space of drive T and enters the signature
+// file as the first file. The room for the signature file ends at a whole sector, where the files begin. Returns k_e_disk_full or the error of
+// the system. If the entry cannot be written the file is closed here and by storage_upload_clean_up once more.
+// @retail 0x3ad1b1
+HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
+{
+	HRESULT result;
+	task->file_count++;                  // the signature file
+	s_cabinet *cabinet = &task->cabinet;
+	task->folder_count = 2;              // the signature file, the files
+	fill_cabinet_head(task, cabinet);
+
+	lay_out_cabinet(task, cabinet);
 
 	// the first handle writes the blocks of the files in whole sectors, the second one everything else
 	set_path(task, k_cabinet_name);
@@ -1006,6 +1056,34 @@ done:
 	return result;
 }
 
+// Opens the next file, which must be less than 4 GB, for reading from its start. Returns false after an error, which goes into `result`; the
+// file may be open then.
+__forceinline bool open_next_file(s_files_task *task, void *&file, HRESULT &result)
+{
+	s_large size;
+	const char *name = task->names + task->names_offset;
+	file = CreateFileA(name, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING, 0);
+	if (file == INVALID_HANDLE_VALUE)
+	{
+		result = LAST_ERROR();
+		return 0;
+	}
+	if (!GetFileSizeEx(file, &size))
+	{
+		result = LAST_ERROR();
+		return 0;
+	}
+	if (size.high > 0)
+	{
+		result = k_e_file_invalid;
+		return 0;
+	}
+	task->file_size = size.low;
+	task->file_position.value = 0;
+	task->read.file = file;
+	return 1;
+}
+
 // Step 6: opens the next file, writes its entry and starts to read. After the last one it finishes the folder and writes what is left, with
 // what is after it in the buffer up to a whole sector; step 12 cuts the file. Returns k_e_file_invalid for a file of 4 GB and more, or the
 // error of the system. If the entry or the first read fails the file is closed here and by storage_upload_clean_up once more. As in the
@@ -1019,27 +1097,8 @@ HRESULT c_client::storage_upload_next_file(s_files_task *task)
 	if (task->file_index < task->file_count && task->names_offset < task->names_size)
 	{
 		// open the file, less than 4 GB
-		s_large size;
-		const char *name = task->names + task->names_offset;
-		file = CreateFileA(name, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, FILE_FLAG_OVERLAPPED | FILE_FLAG_NO_BUFFERING, 0);
-		if (file == INVALID_HANDLE_VALUE)
-		{
-			result = LAST_ERROR();
-			goto done;
-		}
-		if (!GetFileSizeEx(file, &size))
-		{
-			result = LAST_ERROR();
+		if (!open_next_file(task, file, result))
 			goto failed;
-		}
-		if (size.high > 0)
-		{
-			result = k_e_file_invalid;
-			goto failed;
-		}
-		task->file_size = size.low;
-		task->file_position.value = 0;
-		task->read.file = file;
 		// its entry in the cabinet, and the first block of it
 		XcSHAInit_2d6f90(&task->file_sha);
 		result = ::cabinet_write_file_entry(task, task->folder_size, task->names + task->names_offset + strlen(task->directory),

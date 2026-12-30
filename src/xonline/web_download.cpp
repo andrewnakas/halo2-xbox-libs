@@ -1,9 +1,10 @@
 // Online library: downloads: web requests (GET, or POST with one block) whose answer goes to another task block by block, or stays in the
 // buffer if it has to fit there (web_download_check_answer).
 // Begin with web_download_start. From then on web_download_run does one step for each state k_download_.. (the table
-// g_online_download_steps); the functions of the steps say their number. web_request_free is the clean-up. The caller fills in
-// s_download_calls: whom to ask and to tell, and up to three tasks that run before the request, for a block, and at the end. The callback
-// `full` says when the task for a block gets what is in the buffer, which need not be full for that.
+// g_online_download_steps); the functions of the steps say their number. web_request_free is the clean-up; for a request that is a part of
+// another task it is web_request_shut_down, which does not free the memory. The caller fills in s_download_calls: whom to ask and to tell, and up
+// to three tasks that run before the request, for a block, and at the end. The callback `full` says when the task for a block gets what is in the
+// buffer, which need not be full for that.
 //
 // Each step returns 0 also when it has failed: the error goes into request->result and the state to k_download_end, so that step 7 closes the
 // connection. If step 4 fails it goes to k_download_done at once, and only the clean-up closes the connection. web_request_run_steps returns the
@@ -195,7 +196,8 @@ HRESULT c_client::web_download_check_answer(s_web_request *request)
 	return 0;
 }
 
-// Returns 1 until all is received, then 0 (callback).
+// Returns 1 until all is received, then 0 (callback). If the size is not known, `total` is that of the buffer until the connection ends: a full
+// buffer ends the download, too.
 // @retail 0x3b9377
 long c_client::web_download_wants_more(s_web_request *request)
 {

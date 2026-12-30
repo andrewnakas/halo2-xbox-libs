@@ -86,8 +86,9 @@ dword c_client::friends_get_latest(long player, dword count, s_friend *friends)
 	return count;
 }
 
-// Tells the server that a friend is removed. In the list the friend only moves to the end, until the server confirms it. Returns 1 if a
-// friends task runs for the player and `who` is not in the list, or an error if the message cannot be sent; nothing is changed then.
+// Tells the server that a friend is removed. In the list the friend only loses the marks of invitations and moves to the end, until the server
+// confirms it. Returns 1 if a friends task runs for the player and `who` is not in the list, or an error if the message cannot be sent; nothing
+// is changed then.
 // @retail 0x3b6d0e
 HRESULT c_client::friends_remove(long player, const s_user_id *who)
 {

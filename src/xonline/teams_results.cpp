@@ -194,14 +194,14 @@ HRESULT c_client::teams_unpack_member(const s_member_entry *entry, s_team_member
 
 // Copies the team IDs and builds the index that XOnlineTeamGetDetails needs (public entry).
 // @retail 0x3aeba5
-HRESULT __stdcall XOnlineTeamEnumerateGetResults(s_team_list *list, dword *count, s_user_id *teams)
+extern "C" HRESULT __stdcall XOnlineTeamEnumerateGetResults(s_team_list *list, dword *count, s_user_id *teams)
 {
 	return g_online_client->teams_get_list(list, count, teams);
 }
 
 // Copies the member IDs and builds the index that XOnlineTeamMemberGetDetails needs (public entry).
 // @retail 0x3aebb0
-HRESULT __stdcall XOnlineTeamMembersEnumerateGetResults(s_member_list *list, dword *count, s_user_id *members)
+extern "C" HRESULT __stdcall XOnlineTeamMembersEnumerateGetResults(s_member_list *list, dword *count, s_user_id *members)
 {
 	return g_online_client->teams_get_members(list, count, members);
 }
@@ -258,11 +258,14 @@ HRESULT c_client::teams_get_member_details(s_member_list *list, s_user_id id, s_
 
 // Copies one team of a list (public entry).
 // @retail 0x3afc50
-HRESULT __stdcall XOnlineTeamGetDetails(s_team_list *list, s_user_id id, s_team *team) { return g_online_client->teams_get_details(list, id, team); }
+extern "C" HRESULT __stdcall XOnlineTeamGetDetails(s_team_list *list, s_user_id id, s_team *team)
+{
+	return g_online_client->teams_get_details(list, id, team);
+}
 
 // Copies one member of a list (public entry).
 // @retail 0x3afca3
-HRESULT __stdcall XOnlineTeamMemberGetDetails(s_member_list *list, s_user_id id, s_team_member *member)
+extern "C" HRESULT __stdcall XOnlineTeamMemberGetDetails(s_member_list *list, s_user_id id, s_team_member *member)
 {
 	return g_online_client->teams_get_member_details(list, id, member);
 }

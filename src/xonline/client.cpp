@@ -1,6 +1,6 @@
 // Online library: the client, the one object that everything belongs to. XOnlineStartup makes it and starts the network, XOnlineCleanup
-// frees it; both are called by the title. In between are what they need, closing of the cache files, and small questions about the
-// logon that the title and other files ask: its result, its users, the kind of router. The logon itself is in logon_start.cpp.
+// frees it; both are called by the title. In between are the functions that they need, those that close the cache files, and small questions
+// about the logon that the title and other files ask: its result, its users, the kind of router. The logon itself is in logon_start.cpp.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
@@ -13,7 +13,7 @@ extern "C"
 // The kinds of router, seen from other consoles; the title gets these numbers
 #define k_nat_open                       1
 #define k_nat_moderate                   2           // the second server did not answer
-#define k_nat_strict                     3           // a new port for each target
+#define k_nat_strict                     3           // a new port for each target, or no server to test it with
 
 #define k_heap_size                      0x20000     // bytes: the most for the library's own heap, if the title gives no size
 #define k_heap_start_size                0x1000      // what it has at once
@@ -195,7 +195,7 @@ void c_client::client_stop()
 // call that succeeds needs an XOnlineCleanup of its own, and makes all news about messages count as new again (events_init). `heap_size` as in
 // client_start, whose error comes back if it fails; or E_OUTOFMEMORY, or the error of the sockets. A call that fails needs no XOnlineCleanup.
 // @retail 0x3a0c39
-HRESULT __stdcall XOnlineStartup(dword *heap_size)
+extern "C" HRESULT __stdcall XOnlineStartup(dword *heap_size)
 {
 	byte description[k_sockets_description_size];      // nothing looks at it
 
@@ -245,7 +245,7 @@ HRESULT __stdcall XOnlineStartup(dword *heap_size)
 // only the last one, takes the pointer to the client out of `events`: after two calls of XOnlineStartup and one of XOnlineCleanup the
 // function XOnlineGetNotificationEx reads through the pointer 0 (the game starts the library only once at a time).
 // @retail 0x3a0d36
-HRESULT __stdcall XOnlineCleanup()
+extern "C" HRESULT __stdcall XOnlineCleanup()
 {
 	HRESULT result = 0;
 	while (try_lock(&g_online_client_lock) != 0)
@@ -303,7 +303,7 @@ HRESULT c_client::logon_change_get_results(s_logon_task *task, long *results)
 }
 
 // Returns the four places of the users who are logged on; 0 as long as no logon is complete. They stay when the connection is lost,
-// until the task of the logon is closed.
+// until the task of the logon is closed. While a change of users runs they are another four places, with those who stay where they are.
 // @retail 0x3a0f6c
 s_user *c_client::logon_get_users()
 {
@@ -312,8 +312,8 @@ s_user *c_client::logon_get_users()
 	return online_users;
 }
 
-// Finds the place of the user with this account; a guest with the same account does not count. Returns -1 if there is none. A logon must
-// be: that is not checked.
+// Finds the place of the user with this account; a guest with the same account does not count. Returns -1 if there is none. A logon must be
+// complete (logon_is_complete): that is not checked.
 // @retail 0x3a0f7a
 long c_client::logon_find_user(qword id)
 {
@@ -340,7 +340,7 @@ long c_client::router_get_type()
 	if (this == 0)
 		return k_nat_open;
 
-	union { byte bytes[4]; dword value; } address = { 0 };
+	union { byte bytes[4]; dword value; } address = { { 0 } };
 	long other_service = 0;
 	dword close = 0;
 	for (int i = 0; i < k_service_places; i++)

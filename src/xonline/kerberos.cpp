@@ -15,12 +15,12 @@ extern "C"
 
 #define k_message_incomplete 0x80000001      // result of kerberos_decode
 #define k_md5_block 64                       // bytes; a longer key is cut
-#define k_md5_size 16                        // bytes of a digest, and of the keys made of it
 #define k_inner_pad 0x36363636               // HMAC (RFC 2104) mixes the key with these two for its two digests
 #define k_outer_pad 0x5c5c5c5c
 #define k_last_year 2037                     // for times in messages
 #define k_microsecond 10                     // in the units of the kernel's times, 100 ns
-#define k_proof_prefix_size 8                // bytes of a digest that go in front of the time in s_key_proof.time_digest
+#define k_microseconds_in_second 1000000
+#define k_proof_prefix_size 8                // bytes of a digest that are hashed in front of the time for s_key_proof.time_digest
 
 struct s_key_proof { int64 time; byte name_digest[k_digest_size]; byte time_digest[k_digest_size]; };   // data of the item k_item_key_proof
 CHECK_SIZE(s_key_proof, 0x30);
@@ -109,7 +109,7 @@ void __stdcall kerberos_time_from_system(s_asn1_time *out, long *microseconds, c
 		out->second = (byte)fields.Second;
 		out->milliseconds = 0;
 		if (microseconds != 0)
-			*microseconds = (long)(*time / k_microsecond % 1000000);
+			*microseconds = (long)(*time / k_microsecond % k_microseconds_in_second);
 		out->offset = 0;
 	}
 	out->utc = 1;
@@ -137,8 +137,8 @@ dword __stdcall kerberos_swap_bytes(dword value)
 	return out.whole;
 }
 
-// Gives the time of now. As long as the clock shows the same as at the last call, one microsecond more is added at each call, so that requests in quick
-// succession differ in their time.
+// Gives the time of now. As long as the clock shows the same as at the last call, one microsecond more is added at each call, so that requests
+// in quick succession differ in their time.
 // @retail 0x3c2722
 void __stdcall kerberos_get_new_time(int64 *out)
 {
@@ -357,9 +357,9 @@ long __stdcall kerberos_begin_coding(s_ticket_memory *arena, s_encoder **encoder
 	return result;
 }
 
-// Decodes a message of the kind k_type_..; `value` gets the record, which is in the arena and may point into the message.
-// Returns k_message_incomplete if the message is cut short or empty, KRB_ERR_GENERIC (above 0!) for all other errors. `*value` is 0 then, or
-// stays as it was if there was no memory for a decoder.
+// Decodes a message of the kind k_type_..; `value` gets the record, which is in the arena and may point into the message. Returns 0 also if bytes
+// follow after the message, k_message_incomplete if it is cut short or empty, KRB_ERR_GENERIC (above 0!) for all other errors. After an error
+// `*value` is 0, or stays as it was if there was no memory for a decoder.
 // @retail 0x3c2fb9
 long __stdcall kerberos_decode(s_ticket_memory *arena, const void *data, dword size, dword type, void **value)
 {
@@ -456,7 +456,7 @@ long __stdcall kerberos_encrypt_bytes(s_ticket_memory *unused_arena, const void 
 	*out_size = size + sizeof(s_sealed);
 	s_sealed *head = (s_sealed *)out;
 	memset(head->checksum, 0, sizeof(head->checksum));
-	network_random_bytes(head->random, sizeof(head->random));
+	XNetRandom(head->random, sizeof(head->random));
 	kerberos_hmac_md5(usage_key, sizeof(usage_key), head->random, *out_size - sizeof(head->checksum), 0, 0, head->checksum);
 	kerberos_hmac_md5(usage_key, sizeof(usage_key), head->checksum, sizeof(head->checksum), 0, 0, data_key);
 	XcRC4Key_36d1ee(state, sizeof(data_key), data_key);
@@ -578,7 +578,7 @@ done:
 // @retail 0x3c3929
 long __stdcall kerberos_add_time(s_ticket_memory *arena, const s_typed_bytes *key, const int64 *time, s_typed_bytes_list **list)
 {
-	s_time_stamp stamp = { 0 };
+	s_time_stamp stamp = { { 0 } };
 	s_encrypted sealed;
 	memset(&sealed, 0, sizeof(sealed));
 	long result = 0;

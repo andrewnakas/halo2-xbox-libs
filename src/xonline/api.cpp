@@ -6,9 +6,14 @@
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
-// Lets a task do its next step and returns its result: 0 as long as it is not finished, below 0 an error, else mostly k_online_done. The
-// logon goes on after its k_online_logged_on, a change of users after k_online_users_changing, and the tasks for the lists of friends
-// and blocked players after k_online_idle: all have to be called further on.
+// The title calls them as C functions.
+extern "C"
+{
+
+// Lets a task do its next step and returns its result: 0 as long as it is not finished, below 0 an error, else mostly k_online_done. Some
+// go on after another result and have to be called further on: the logon after k_online_logged_on, a change of users after
+// k_online_users_changing, the task for the list of a player's friends after k_online_news, and the tasks that send messages about friends
+// or keep the lists of blocked players after k_online_idle.
 // @retail 0x3a0620
 HRESULT __stdcall XOnlineTaskContinue(void *task)
 {
@@ -84,7 +89,7 @@ HRESULT __stdcall XOnlineSaveLogonState(s_logon_record *record)
 // Leaves the title and starts its update program. Returns 0 if that fails. `number` is passed on to the program; what it means is not
 // visible here.
 // @retail 0x3a0692
-HRESULT __stdcall online_launch_update(dword number)
+HRESULT __stdcall XOnlineTitleUpdate(dword number)
 {
 	return g_online_client->title_update_start(number);
 }
@@ -176,7 +181,7 @@ long __stdcall XOnlineTitleIdIsSameTitle(dword other)
 
 // Returns true if the upper half of a title's number is that of the running title.
 // @retail 0x3a0769
-long __stdcall online_title_id_is_same_publisher(dword other)
+long __stdcall XOnlineTitleIdIsSamePublisher(dword other)
 {
 	return g_online_client->title_is_same_publisher(other);
 }
@@ -188,7 +193,8 @@ HRESULT __stdcall XOnlineNotificationSetState(long player, dword state, qword se
 	return g_online_client->notification_set_state(player, state, session, size, data);
 }
 
-// Takes the next notice for a user out of the queue, see notification_get. Returns 1 if there was one, else 0.
+// Takes the next notice for a user out of the queue, see notification_get. Returns 1 if it has given one, else 0: there is none, or it has to
+// wait for the list of messages.
 // @retail 0x3a0798
 long __stdcall XOnlineGetNotificationEx(long player, s_notice *out, dword *flags)
 {
@@ -240,7 +246,7 @@ HRESULT __stdcall XOnlineFriendsRemove(long player, const s_user_id *who)
 
 // Takes invitations to a game back, from `count` friends, or from all with 0. Sending them is XOnlineGameInviteSend.
 // @retail 0x3a07e5
-HRESULT __stdcall XOnlineFriendsCancelGameInvite(long player, qword session, dword count, const s_friend *friends)
+HRESULT __stdcall XOnlineFriendsRevokeGameInvite(long player, qword session, dword count, const s_friend *friends)
 {
 	return g_online_client->friends_withdraw_invitations(player, session, count, friends);
 }
@@ -339,4 +345,6 @@ HRESULT __stdcall XOnlineStatReadGetResult(s_stats_task *task, dword count, s_st
 long __stdcall XOnlineGetNatType()
 {
 	return g_online_client->router_get_type();
+}
+
 }

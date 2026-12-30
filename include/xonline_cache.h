@@ -11,7 +11,7 @@
 // A mark is a number of one byte, but never '*', which marks an entry that is not used. The latest entry's goes up by one with each writing.
 // For the data it is one more than the first byte that the buffer held before, so that by chance it can be the old mark again. The table gets
 // the mark that the data has; a record without data goes into the table without a new one. Both marks of the data must be the one in the table;
-// the latest entry has a mark of its own, twice. If they differ the writing was interrupted, and the record counts as damaged.
+// the latest entry has a mark of its own, twice. If they differ the record counts as damaged: that is so after a writing that was interrupted.
 //
 // The file is made of blocks of 512 bytes: 500 of content and 12 of a signature. "Content" in the comments counts without the
 // signatures.
@@ -26,7 +26,7 @@
 // @symbol ??0c_range@@QAE@ABU0@@Z 0x3becaf
 // @symbol ??4c_range@@QAEAAU0@ABU0@@Z 0x3becda
 // @symbol ?run_format@c_cache_task@@QAEJXZ 0x3bf751
-// The linker of the original has made one function of run_format and run_save, because their code is the same. run_save has the source.
+// The linker of the original has made one function of run_format and run_save, because their code is the same.
 
 // The file
 #define k_cache_folder_format "\\Device\\Harddisk0\\partition1\\CACHE%.4s\\"      // with c_client::suffix

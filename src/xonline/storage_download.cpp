@@ -2,7 +2,7 @@
 //   storage_download             brings a package, a cabinet that is not encrypted, and has it installed in a folder (package.cpp,
 //                                package_steps.cpp)
 //   storage_download_to_memory   brings one block of memory; storage_download_get_result copies it to the caller
-// Both return a task that the title lets go on; the entries for the title are in storage_memory.cpp. The two forms are not
+// Both return a task that the title lets go on; the entries for the title are in storage_calls.cpp. The two forms are not
 // interchangeable: a file of the other form gives k_storage_wrong_packing. The rest of the file are callbacks: package_check_plain_head,
 // storage_limit_run and storage_download_close for the installation, storage_check_block_head for the block.
 // @flags /O1 /Oi
@@ -10,7 +10,7 @@
 #include "layout_checks.h"
 
 #define k_limited_folders 20               // the most folders of k_facility_limited
-#define k_http_head_room 500               // bytes, for the head of a request or an answer
+#define k_storage_head_room 500               // bytes, for the head of a request or an answer
 #define k_check_method 1                   // of k_service_signatures: checks a signature
 #define k_check_timeout 10000              // ms, for this check
 #define k_check_reply_size 0x817d          // bytes asked for; whether s_package.check_reply has that much room is not tested here
@@ -273,7 +273,7 @@ HRESULT c_client::storage_download_to_memory(long facility, dword user, const wc
 	char text[k_storage_text_most];
 	// `length`, `buffer` and `size` are used again for other things only for the compiler: `length` is here the size of the task, then that of
 	// the text, then that of the name; `buffer` and `size` are from the first step on the place for the answer
-	dword length = size + sizeof(s_file_task) - sizeof(((s_file_task *)0)->file_request.buffer) + k_http_head_room + k_storage_name_most;
+	dword length = size + sizeof(s_file_task) - sizeof(((s_file_task *)0)->file_request.buffer) + k_storage_head_room + k_storage_name_most;
 	if (team)
 		length += k_teams_of_one_size;
 	s_file_task *task = (s_file_task *)memory_allocate_cleared(length, k_tag_download_to_memory);
@@ -287,7 +287,7 @@ HRESULT c_client::storage_download_to_memory(long facility, dword user, const wc
 		file_request->out = buffer;
 		file_request->out_size = size;
 		buffer = file_request->buffer;
-		size += k_http_head_room;
+		size += k_storage_head_room;
 		char *body = (char *)buffer + size;
 		result = service_get_info(k_service_storage, (s_service_info *)&task->request.address);
 		if (FAILED(result))
@@ -325,7 +325,7 @@ done:
 }
 
 // Copies what has arrived into the memory that was named at the start. Gives its address, how many bytes were copied, the size of the whole
-// block, and two values of 8 bytes from its head (0 as long as they have not come); each of them only if it is asked for.
+// block, and two values of 8 bytes from its head (0 as long as the whole head has not come); each of them only if it is asked for.
 // Returns k_e_insufficient_buffer if the block is larger than what was copied, because the memory is too small or not all has come yet. After a
 // failed request its error, and k_storage_wrong_packing if a package was found instead of a block; then nothing is copied.
 // @retail 0x3c70c5

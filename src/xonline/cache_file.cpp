@@ -6,9 +6,6 @@
 #include <xboxkrnl/xboxkrnl.h>
 #include "cache_range.cpp"
 
-// Results
-#define STATUS_OBJECT_PATH_NOT_FOUND 0xc000003a
-
 // Tags of memory
 #define k_tag_blocks 0x13
 
@@ -20,7 +17,7 @@ __forceinline dword whole_blocks(dword size)
 	return size;
 }
 
-// Returns how many bytes the data of a record of this kind takes, with its two marks.
+// Returns how many bytes the data of a record of this kind takes: with its two marks, in whole blocks.
 __forceinline dword contents_size(dword kind)
 {
 	return whole_blocks(g_online_cache_kinds[kind].data_size + 2);
@@ -452,8 +449,8 @@ dword c_cache::count_all_blocks()
 }
 
 // Looks for a key in the entry that is kept as the latest. Its data is at hand at once: if query->data is not 0 it is copied there.
-// With `copy_key` the whole key goes to query->key. If the two marks are not the same the entry is damaged and becomes empty. Returns
-// query->found.
+// With `copy_key` the whole key goes to query->key. If the key fits, but the two marks are not the same, the entry is damaged and becomes empty;
+// query->key and query->data have got what was in it by then. Returns query->found.
 // @retail 0x3bfcdd
 long c_cache::find_latest(long copy_key, s_query *query)
 {
@@ -696,7 +693,8 @@ void c_cache::set_latest(const void *key, const void *data)
 	}
 }
 
-// Marks the present entry as empty, in memory, and the latest one too if the key was found there. No entry is the present one then.
+// Marks the present entry as empty, in memory, and the latest one too if the last find_latest has found its key there. No entry is the present one
+// then.
 // @retail 0x3c03e8
 void c_cache::remove_entry()
 {

@@ -142,7 +142,7 @@ __forceinline HRESULT start_writing_table(c_cache_task *task)
 }
 
 // Signs head and table and starts to write them. The start_ functions return 0 once the work is under way. An error is also the result of
-// the task, which is done at once then.
+// the task, which is done at once then; only start_part leaves that to its callers.
 // @retail 0x3bf6d2
 HRESULT c_cache_task::start_save()
 {
@@ -152,6 +152,18 @@ HRESULT c_cache_task::start_save()
 // Waits until head and table are written. The run_ functions return 0 while they wait, then k_online_done or an error.
 // @retail 0x3bf751
 HRESULT c_cache_task::run_save()
+{
+	if (state != k_state_done)
+	{
+		CONTINUE_WRITING(cache->block_count * k_block);
+		if (state == k_state_done)
+			release_cache();
+	}
+	return result;
+}
+
+// Waits until the new head and table of start_format are written, just as run_save does.
+HRESULT c_cache_task::run_format()
 {
 	if (state != k_state_done)
 	{
@@ -298,8 +310,8 @@ HRESULT c_client::cache_find(c_cache *cache, s_query *query)
 	return result;
 }
 
-// Looks for the next record after the last one that was found. If only a part of the key is compared, query->key has to be set again first: the
-// last find has put a whole key there.
+// Looks for the next record after the last one that was found; after cache_remove none follows. If only a part of the key is compared, query->key
+// has to be set again first: the last find has put a whole key there.
 // @retail 0x3c04ed
 HRESULT c_client::cache_find_next(c_cache *cache, s_query *query)
 {
@@ -781,7 +793,8 @@ void c_cache_task::init_cache_task(c_cache *cache, void *event, c_client *client
 }
 
 // Looks for the place of the record (an older one with the same key is replaced) and starts with its data, or with its entry in the table
-// if there are none. If it has no data and need not be saved now it is done at once, and the event is set.
+// if there are none. If it has no data and need not be saved now it is done at once, and the event is set; the task has to run once all the same,
+// because that gives the file free for others.
 // @retail 0x3c0e75
 HRESULT c_cache_task::start_store()
 {

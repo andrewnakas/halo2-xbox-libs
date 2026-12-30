@@ -137,11 +137,13 @@ __forceinline void allow_saved(s_logon_task *task)
 // same account, or k_online_no_memory; the task is freed then, and *out is 0. Without a client the result is k_online_not_started, and
 // `out` is left alone.
 //
-// Not every failure is cleaned up. As in the original the socket and logon_event stay open if the start fails after they were made: the
-// socket then keeps the port k_port_logon, so that no later logon and no change of the users can have it as long as the network library
-// runs. As in the original the result does not tell if the socket cannot be made or bound: k_online_unexpected only goes into the task,
-// where XOnlineTaskContinue finds it, and the function returns what the opening of the two files has given, or a value that nothing has
-// set if both were open already.
+// Not every failure is cleaned up. As in the original the socket and logon_event stay open if the start fails after they were made. A
+// socket that was bound then keeps the port k_port_logon, so that no later logon and no change of the users can have it as long as the
+// network library runs.
+//
+// As in the original the result does not tell if the socket cannot be made or bound. k_online_unexpected only goes into the task, and the
+// function returns what the opening of the last file has given, or a value that nothing has set if both files were open already. If that is
+// an error, the task is freed, and nobody learns of the socket; else XOnlineTaskContinue finds k_online_unexpected in the task.
 // @retail 0x3a4fd5
 HRESULT c_client::logon_start(s_user *in_users, dword *in_services, long in_count, void *event, s_logon_task **out)
 {

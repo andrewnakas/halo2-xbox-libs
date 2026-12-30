@@ -32,7 +32,8 @@ struct s_stats_value              // 0x18 bytes: a parameter of a transaction
 		byte value8;              // 0x8
 		word value16;
 		dword value;
-		qword value64;
+		qword value64;            // also the id of a user
+		double value_double;
 		const wchar *text;
 	};
 	dword unknown_10[2];          // nothing here looks at them
@@ -406,19 +407,19 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 					*cursor++ = _value_empty;
 					break;
 				case _value_byte:
-					online_stats_put_value(&cursor, _value_byte, &value->value, 1);
+					online_stats_put_value(&cursor, _value_byte, &value->value8, sizeof(value->value8));
 					break;
 				case _value_word:
-					online_stats_put_value(&cursor, _value_word, &value->value, 2);
+					online_stats_put_value(&cursor, _value_word, &value->value16, sizeof(value->value16));
 					break;
 				case _value_dword:
-					online_stats_put_value(&cursor, _value_dword, &value->value, 4);
+					online_stats_put_value(&cursor, _value_dword, &value->value, sizeof(value->value));
 					break;
 				case _value_qword:
-					online_stats_put_value(&cursor, _value_qword, &value->value, 8);
+					online_stats_put_value(&cursor, _value_qword, &value->value64, sizeof(value->value64));
 					break;
 				case _value_double:
-					online_stats_put_value(&cursor, _value_double, &value->value, 8);
+					online_stats_put_value(&cursor, _value_double, &value->value_double, sizeof(value->value_double));
 					break;
 				case _value_text:
 					{
@@ -432,7 +433,7 @@ void c_client::stats_put_changes(dword title_id, dword count, s_stats_change *ch
 					}
 					break;
 				case _value_user:
-					online_stats_put_value(&cursor, _value_user, &value->value, 8);
+					online_stats_put_value(&cursor, _value_user, &value->value64, sizeof(value->value64));
 					break;
 				}
 			}

@@ -172,8 +172,9 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 				task->state = k_lookup_save_cache;
 				result = 0;
 				SetEvent(task->event);
-				// as in the original too much is copied: it runs over task->name up to its end, so that the search for old
-				// records below looks for no proper name, and they stay in the file
+				// as in the original too much is copied: the size is that of the whole record, not of what follows `server`. What is
+				// in memory behind `best` gets into task->name, so that the search for old records below looks for another name
+				// and may leave them in the file
 				memcpy(&task->record.server, &best.server, sizeof(best));
 			}
 			else
@@ -199,7 +200,8 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 				while (SUCCEEDED(result) && task->query.found)
 				{
 					// as in the original this looks at the record of the search before, not at the one just found, which is in
-					// `best`: old records go only if the name has no valid one
+					// `best`. So one time decides about all: if the name has a valid record nothing is removed, else the last record of
+					// that search counts for each
 					if (CompareFileTime(&task->record.expires, &now) < 0)
 						cache_remove(task->cache, &task->query);
 					wcscpy(best.name, task->name);
@@ -322,7 +324,7 @@ HRESULT c_client::storage_open_server(dword address, dword *out)
 		if (memcmp(&address, &server_address, sizeof(address)) != 0)
 		{
 			if (server_address != 0)
-				network_close_channel(server_address);
+				XNetUnregisterInAddr(server_address);
 			server_address = address;
 		}
 		*out = address;

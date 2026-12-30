@@ -48,7 +48,7 @@ dword __stdcall online_stats_column_size(const s_stats_column *column)
 
 // Gives the result of writing statistics: that of the task. If it is k_stats_file_wanted, also the name of the file for the server (an
 // s_file_name), and the users or teams that refer to it (records of 12 bytes) with their number; else these are 0. Both are in the task and
-// are gone with it. Each of the three may be left out.
+// are gone with it. Each of the three may be left out. Without a client it returns k_online_not_started and sets none of them.
 // @retail 0x3ba7b3
 HRESULT c_client::stats_write_get_result(s_stats_task *task, void **file, void **references, dword *count)
 {

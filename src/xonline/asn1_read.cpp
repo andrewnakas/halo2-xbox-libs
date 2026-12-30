@@ -360,9 +360,9 @@ long __stdcall asn1_has_more(s_decoder *decoder, byte *end)
 
 // Reads a bit string in one piece or in parts and gives its length in bits. For a string in one piece, the first content byte,
 // if present, gives the number of unused bits in the last byte. A string in parts contains separately tagged bit strings.
-// The result is a copy unless `in_place` is set. With `in_place` the result points into the message. The first nonempty part
-// must be the last part. After a failed read of a part, reading resumes where it stopped. The function can therefore return 1
-// with an error in the decoder.
+// The result is a copy of all parts, unless `in_place` is set, which nobody here does: then it points into the message, and the first part that
+// is not empty must be the last. After a failed read of a part, reading resumes where it stopped. The function can therefore return 1 with an
+// error in the decoder.
 // @retail 0x3cb298
 long __stdcall asn1_read_bit_string(s_decoder *decoder, dword tag, s_bits *value, long in_place)
 {
@@ -600,9 +600,9 @@ long __stdcall asn1_read_bytes_at_depth(s_decoder *decoder, dword tag, s_bytes *
 	return read_parts(decoder, tag, value, in_place, depth);
 }
 
-// Reads a byte string in one piece or in parts; parts with parts of their own are the error ASN1_ERR_CORRUPT. With `in_place` nothing is
-// copied, but then only the last part may have contents. After any other part that cannot be read it goes on where that reading has stopped,
-// so the result can be 1 with an error in the decoder.
+// Reads a byte string in one piece or in parts; parts with parts of their own are the error ASN1_ERR_CORRUPT. With `in_place`, which nobody here
+// sets, nothing is copied, but then only the last part may have contents. After any other part that cannot be read it goes on where that
+// reading has stopped, so the result can be 1 with an error in the decoder.
 // @retail 0x3cbb06
 long __stdcall asn1_read_byte_string(s_decoder *decoder, dword tag, s_bytes *value, long in_place)
 {

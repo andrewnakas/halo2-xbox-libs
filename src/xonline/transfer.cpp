@@ -1,7 +1,7 @@
 // Online library: asynchronous transfers: tasks for one read or write of a file (file_transfer_...), for sending or receiving on a socket
 // (socket_transfer_...), and for connecting a socket (socket_connect_...). Each has an _init, which fills in the task, a _start and a _run;
-// the first two also have a _get_result. The record belongs to the caller and is mostly a part of a larger one; such a one must not go to
-// task_close, because its clean-up frees the record. In front of them are the two functions for memory from the title.
+// the first two also have a _get_result. The record belongs to the caller and is mostly a part of a larger one; such a record must not go
+// to task_close, because its clean-up frees it. In front of them are the two functions for memory from the title.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "title_memory.h"

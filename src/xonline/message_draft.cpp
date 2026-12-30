@@ -95,8 +95,8 @@ long __stdcall online_message_key_is_valid(byte kind, word key)
 }
 
 // The cases of the two functions that read an attribute, for every type but a file and k_attribute_bool: sets `source` to where the value
-// is, or to 0 if there is nothing to copy anymore, and `length` to its size. A text is written to `value` at once, and `length` counts its
-// characters. `data` holds the larger values.
+// is, or to 0 if there is nothing to copy anymore, and `length` to its size in bytes. A text is written to `value` at once, and `length`
+// counts its characters. `data` holds the larger values.
 #define VALUE_CASES(data) \
 	case k_attribute_nothing: \
 		length = 0; \
@@ -119,7 +119,7 @@ long __stdcall online_message_key_is_valid(byte kind, word key)
 	{ \
 		byte *text = (data) + attribute->offset; \
 		int written = MultiByteToWideChar(CP_UTF8, 0, (char *)text + k_size_field, *(word *)text, (wchar *)value, size >> 1); \
-		if (written < 0) \
+		if (written < 0)          /* never: the function returns 0 if it fails */ \
 		{ \
 			result = E_FAIL; \
 			goto done; \
@@ -413,14 +413,14 @@ HRESULT c_client::messages_draft_free(s_draft *draft)
 // Adds an attribute to a message. A text must end with 0, and `value_size` is its size in bytes with that. Files are only noted here and
 // stored when the message is sent, so the bytes of a file must stay where they are; with the flag k_file_is_path `value` is a path,
 // which is copied. A file as bytes must not be empty: later a size of 0 means that there is a path. The memory for the data grows as needed.
-// Returns k_messages_too_large if the list and the data would have more than 4 KB then, k_online_wrong_size for more than 16 files,
-// k_online_no_memory without memory.
+// Returns k_messages_too_large if the memory has to grow and the list and the data would have more than 4 KB then, k_online_wrong_size for
+// more than 16 files, k_online_no_memory without memory.
 //
 // Some mistakes of the title are not caught. As in the original the 4 KB are only looked at when the memory has to grow: a message that
 // was begun with a larger `capacity` can have more, and the library of the receiver then refuses it. As in the original three more things
 // are not tested: that there are no more attributes than announced (one too many goes past the end of the message), that the size of a
-// value fits into a word, and that a path fits into its field (else it is cut and has no zero). A file counts in `upload_count` even if
-// there was no room for its description.
+// value fits into a word (for a text and for plain bytes with the two bytes for the length that stand in front), and that a path fits into
+// its field (else it is cut and has no zero). A file counts in `upload_count` even if there was no room for its description.
 // @retail 0x3a8a17
 HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size, const void *value, dword flags)
 {
@@ -562,10 +562,12 @@ done:
 	return result;
 }
 
-// Reads back an attribute of a message to send, with the same errors for a missing id, another type and too little room as
-// messages_get_attribute. For a file it gives the bytes, or the path if the size is 0, as it is for a file that was named by a path. As in
-// the original a file that is stored already, which happens while the message is sent, is not found among the uploads anymore: nothing
-// sets `source` and `length` then, so that it is left to chance what is copied and how much.
+// Reads back an attribute of a message to send. `size`, `*value_size` and the errors for a missing id, another type and too little room are
+// those of messages_get_attribute; so is what happens to a text that does not fit.
+//
+// For a file it gives the bytes, or the path if the size is 0, as it is for a file that was named by a path. As in the original a file that
+// is stored already, which happens while the message is sent, is not found among the uploads anymore: nothing sets `source` and `length`
+// then, so that it is left to chance what is copied and how much.
 // @retail 0x3a8cfa
 HRESULT c_client::messages_draft_get(s_draft *draft, word key, dword size, void *value, dword *value_size, dword *value_flags)
 {

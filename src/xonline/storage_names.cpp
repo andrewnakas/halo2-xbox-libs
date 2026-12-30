@@ -142,7 +142,7 @@ HRESULT c_client::storage_check_facility(dword facility)
 // head for this action. For k_action_write `disk_size` is what the file takes on the disk, `data_size` what will be sent, both in bytes, `time`
 // the time that the caller gave and `hash` the signature, or 0. For k_action_read the sizes are 0, and `time` is that of the copy that is
 // here already, or 0. *size is the room in bytes and becomes the size that is needed. Returns k_e_insufficient_buffer if that is more. Returns
-// k_online_no_user or k_online_no_such_user without a user.
+// k_online_no_user or k_online_no_such_user without a user, and *size stays as it is; this is only looked at if the first part has room.
 // @retail 0x3c7394
 HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword disk_size,
 	dword data_size, const s_time *time, const byte *hash, byte *out, dword *size)
@@ -443,8 +443,9 @@ void c_client::storage_block_close(s_file_task *task)
 }
 
 // Writes the user's teams at `out` for a team file. For other files it sets *size to 0.
-// *size gives the room in bytes and receives the number of bytes needed. If the teams are unknown, that count allows
-// k_teams_of_one_size bytes for the user. The function starts a task to get the teams and returns k_online_teams_unknown.
+// *size gives the room in bytes and receives the number of bytes needed; it stays as it is if teams_pack_info has no memory. If the teams are
+// unknown, that count allows k_teams_of_one_size bytes for the user. The function starts a task to get the teams and returns
+// k_online_teams_unknown.
 // The caller must wait for *task before packing the teams again. On any other failure *task is 0.
 // @retail 0x3c7955
 HRESULT c_client::storage_add_teams(long facility, dword user, char *out, dword *size, void *event, void **task)
@@ -544,8 +545,8 @@ done:
 // `data`; of a block to read the first `reply_size` bytes of the answer go to `name_body`, which is free again by then. `run` waits for the
 // server's address and the teams before anything is sent, `close` is called at the end, `received` (or 0) when the head of the answer is
 // there. `flags` is not used here. If the start fails the two tasks are ended; the caller frees the memory. As in the original the teams
-// that are known at once may take all of `space`, though they are written after the name; the callers reckon with a long name and all teams
-// of a user.
+// that are known at once may take all of `space`, though they are written after the name. The callers have room for the longest record of a
+// name and k_teams_of_one_size bytes.
 // @retail 0x3c7b28
 HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *task, const wchar *name, char *name_body, dword name_size,
 	dword space, dword reply_size, const char *url, byte *buffer, dword buffer_size, const void *data, dword size, dword flags, dword timeout,
@@ -588,7 +589,7 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 	file_request->space = space;
 	file_request->cleanup = 0;
 	file_request->request = request;
-	// the parts of the body, and what is called at each stage. task_init has cleared the `run` that was set above, but not the `state`: both
+	// the parts of the body, and what is called at each stage. This task_init clears the `run` that was set above, but not the `state`: both
 	// are set once more here
 	task_init(&request->wait);
 	request->wait.event = event;

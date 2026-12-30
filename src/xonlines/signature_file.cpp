@@ -222,7 +222,8 @@ s_signature *__stdcall signature_file_add_signature(long number, dword flags, dw
 	dword place;
 	if (number == k_number_later)
 	{
-		// without a number: after the others of its kind. The caller's signatures must not get as many as to reach the hashes
+		// without a number: after the others without one, given signatures and hashes alike. The given ones must not get as many as to reach
+		// the hashes
 		table = &g_signature_file_unnumbered;
 		place = g_signature_file_unnumbered.count;
 		number = -1 - place;
@@ -284,9 +285,9 @@ s_signature *__stdcall signature_file_add_signature(long number, dword flags, dw
 // Takes out and frees the signature that was added last. Its table then ends with the last entry in front of it that is in use, but never
 // gets shorter than one entry.
 //
-// One number is forgotten. As in the original g_signature_file_given_end is not set back: if a given signature has failed and the file is
-// written all the same, XcsWriteSignatureFile counts -1 hashes and writes in front of its memory. src/xonline/storage_upload.cpp gives the
-// file up then.
+// One number is forgotten. As in the original g_signature_file_given_end is not set back: if the last given signature has failed, there are no
+// hashes, and the file is written all the same, XcsWriteSignatureFile counts -1 hashes and writes in front of its memory.
+// src/xonline/storage_upload.cpp gives the file up then.
 // @retail 0x36c733
 void __stdcall signature_file_remove_signature(s_signature *signature)
 {
@@ -371,16 +372,16 @@ s_file *__stdcall signature_file_find_or_add_file(const char *name, dword size)
 // `number` is the number of the signature. Only k_number_later puts it in the right place, and that requires k_signature_of_part.
 // See signature_file_add_signature.
 //
-// `data` is the file in memory, and `data_size` the number of its bytes. Only a hash reads the bytes, so for a given signature `data` may
-// be any address but 0, as in src/xonline/storage_upload.cpp. If it is 0, the file is opened on the disk, in the folder
-// g_signature_file_folder, which nothing sets.
+// `data` is the file in memory, and `file_size` the number of its bytes. Only a hash reads the bytes, so for a given signature `data` may
+// be any address but 0, as in src/xonline/storage_upload.cpp. If it is 0 and k_signature_of_part is set, the file is opened on the disk, in the
+// folder g_signature_file_folder, which nothing sets.
 //
 // If it fails, signature and part are taken out again, but a file that was new stays in the table. Two cases go wrong that this program
 // does not have. As in the original the memory of a part that was in its table already is not freed after a failure; and an `offset` past
 // the end of the file is not noticed if `size` is 0.
 // @retail 0x36c8af
 extern "C" int __stdcall XcsRegisterSignatureWithData(long number, dword flags, const void *value, dword value_size,
-	const char *name, dword offset, dword size, const byte *data, dword data_size)
+	const char *name, dword offset, dword size, const byte *data, dword file_size)
 {
 	HANDLE handle = INVALID_HANDLE_VALUE;
 	s_part *part = 0;                    // the new part, until it is in the table of its file
@@ -412,11 +413,11 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long number, dword flags, 
 			handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
 			if (handle == INVALID_HANDLE_VALUE)
 				goto no_file;
-			data_size = GetFileSize(handle, 0);
-			if (data_size == INVALID_FILE_SIZE)
+			file_size = GetFileSize(handle, 0);
+			if (file_size == INVALID_FILE_SIZE)
 				goto failed;
 		}
-		file = signature_file_find_or_add_file(name, data_size);
+		file = signature_file_find_or_add_file(name, file_size);
 		if (file == 0)
 			goto failed;
 		if (size == 0)
@@ -670,11 +671,13 @@ inline s_given_signature *given_signatures(s_content_files *files)
 	return (s_given_signature *)(files->data + files->hash_count * k_digest_size);
 }
 
-// Writes everything that was entered into the signature file, closes the file and forgets it all. If writing fails, it returns 0 and leaves
-// the file empty. If it fails before that, because there is no memory or no number for a signature, or because the entries of the files take
-// too much room (the offset of an entry in the tree has to stay below 64 KB), the file stays open and nothing is forgotten:
-// signature_file_reset does that. It must not be called while no signature is entered: g_signature_file_first_hash is k_first_hash_unknown
-// then, and the loop over the given signatures runs far past their table.
+// Writes everything that was entered into the signature file, closes the file and forgets it all. Returns 1, or 0 if it fails. At least one
+// signature must be entered before: without one g_signature_file_first_hash is k_first_hash_unknown, and the loop over the given signatures runs
+// far past their table.
+//
+// If writing fails, the file is left empty. If it fails before that, because there is no memory or no number for a signature, or because the
+// entries of the files take too much room (the offset of an entry in the tree has to stay below 64 KB), the file stays open and nothing is
+// forgotten: signature_file_reset does that.
 //
 // Two things are wrong here. As in the original the test of these offsets takes the files in the order in which they were entered, not in
 // that of the tree: an entry that lies at 64 KB or beyond can still get through, and the upper half of its offset is lost. And the memory

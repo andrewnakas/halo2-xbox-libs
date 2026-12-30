@@ -271,7 +271,7 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 			{
 				CloseHandle(task->find);
 				task->find = INVALID_HANDLE_VALUE;
-				if (task->name[0] == 0)          // no folder in it: it is empty now
+				if (task->name[0] == 0)          // no folder is left in it, but perhaps some that are kept
 				{
 					leave_empty_folder(task);
 					goto done;
@@ -469,6 +469,7 @@ void c_client::folder_task_close(s_folder_task *task)
 // k_folder_delete needs k_name_room bytes at `name`. It adds a trailing backslash if needed. Leave room for it in `path`.
 // k_folder_find takes k_find_files or k_find_folders or both in `flags`. It runs `found_task` for each match and `last_task`
 // at the end. `last_task` may be 0.
+// Closing the task frees its memory. A task that is part of another record must not be closed: folder_task_stop_search ends its search.
 // Returns 0, or E_FAIL if k_make_without_last is set for k_folder_make and the path has no backslash.
 // @retail 0x3c91f1
 HRESULT c_client::folder_task_init(long kind, char *path, dword size, dword capacity, char *name, long flags, void *found_task, void *last_task,
@@ -684,9 +685,10 @@ void c_client::folder_walk_close(s_walk_task *task)
 }
 
 // Fills in a task that goes through a tree of folders and runs other tasks for its files and folders; both may be 0. `path` ends with a
-// backslash and has `capacity` bytes. `target` is 0 or a second path of that size, which gets the same names. `field_28` is only kept. Always
-// returns 0. As in the original two limits are not tested, neither here nor by the walk: the depth of the tree, for which there is
-// k_most_folder_depth, and whether a path has room for both the backslash and the zero after the name of a folder.
+// backslash and has `capacity` bytes. `target` is 0 or a second path like it, which gets the same names. `field_28` is only kept. Always
+// returns 0. Closing the task frees its memory; for one that is part of another record see folder_task_init. As in the original two limits are
+// not tested, neither here nor by the walk: the depth of the tree, for which there is k_most_folder_depth, and whether a path has room for both
+// the backslash and the zero after the name of a folder.
 // @retail 0x3c95f7
 HRESULT c_client::folder_walk_init(char *path, char *target, dword capacity, dword field_28, void *folder_task, void *file_task, void *event, s_walk_task *task)
 {

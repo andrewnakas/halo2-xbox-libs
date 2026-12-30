@@ -159,7 +159,7 @@ _XOnlineChangeLogonUsersTaskGetResults@8,3a0666,1/1
 _XOnlineGetLogonUsers@0,3a0671,4/4
 _XOnlineGetServiceInfo@8,3a067c,2/2
 _XOnlineSaveLogonState@4,3a0687,1/1
-_Sleep@4,3a0692,1/1
+_XOnlineTitleUpdate@4,3a0692,1/1
 _XOnlineOfferingIsNewContentAvailable@12,3a069d,1/1
 _XOnlineMatchSessionCreate@32,3a06a8,1/1
 _XOnlineMatchSessionUpdate@40,3a06b7,1/1
@@ -171,6 +171,7 @@ _XOnlineMatchSearchGetResults@12,3a073d,2/2
 _XOnlineMatchSearchParse@16,3a0748,2/2
 _XOnlineMatchSearchResultsLen@12,3a0753,1/1
 _XOnlineTitleIdIsSameTitle@4,3a075e,4/5
+_XOnlineTitleIdIsSamePublisher@4,3a0769,1/1
 _XOnlineNotificationSetState@24,3a0774,2/2
 _XOnlineGetNotificationEx@12,3a0798,1/1
 _XOnlineFriendsStartup@8,3a07a3,1/1
@@ -180,6 +181,7 @@ _XOnlineFriendsGetLatest@12,3a07c4,1/1
 _XOnlineFriendsGetTitleName@16,3a07cf,2/2
 _XOnlineFriendsRemove@8,3a07da,1/1
 _XOnlineFriendsGameInvite@20,3a07e5,1/1
+_XOnlineFriendsRevokeGameInvite@20,3a07e5,1/1
 _XOnlineFriendsAnswerRequest@12,3a0806,1/1
 _XOnlineFriendsAnswerGameInvite@12,3a0811,1/1
 _XOnlineFriendsJoinGame@8,3a081c,1/1
@@ -349,3 +351,4 @@ _XInputClose@4,409988,2/2
 _XInputGetCapabilities@8,409994,1/1
 _XInputGetState@8,409b6c,1/1
 _XInputSetState@8,409bdf,2/2
+?g_pXo@@3PAVCXo@@A,48480c,1/1

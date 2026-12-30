@@ -144,8 +144,8 @@ HRESULT c_client::friends_init()
 		memset(&players[i], 0, sizeof(s_player));
 		players[i].flags |= k_player_new;
 	}
-	network_random_bytes(random_id, sizeof(random_id));
-	network_random_bytes(random_key, sizeof(random_key));
+	XNetRandom(random_id, sizeof(random_id));
+	XNetRandom(random_key, sizeof(random_key));
 	random_id[0] = (random_id[0] & 0xf) | k_random_id_kind;
 	return 0;
 }
@@ -224,7 +224,7 @@ void c_client::friends_shut_down()
 // Reports the state (k_friend_..) and the session of a user to the user's friends, with up to 32 bytes from the title. The number of guests is
 // added. A state without k_friend_online becomes "on, but hidden". The report goes out with the next message that keeps the connection alive,
 // or at once if the session or k_friend_joinable has changed and there is a connection. Returns 0 even if the network library refuses it because
-// there are too many bytes.
+// there are too many bytes; the new state and session are noted all the same.
 // @retail 0x3b594b
 HRESULT c_client::notification_set_state(long player, dword state, qword session, dword size, const void *data)
 {
@@ -242,9 +242,9 @@ HRESULT c_client::notification_set_state(long player, dword state, qword session
 
 // Copies a part of the list of friends for the title: up to `*count` from place `first` on. If fewer are left there it begins
 // earlier, so that the last `*count` are copied. The entries with k_friend_no_version at the end are left out. `*count` becomes the number
-// of friends that were copied (the rest of `out` is zero), `*first_out` the place of the first one, `*after` how many follow. All three are
-// 0 and `out` stays as it was if no friends task runs for the player, or if k_player_busy is set, as it is while that task ends; that is no
-// error.
+// of friends that were copied (the rest of `out` is zero), `*first_out` the place of the first one, `*after` how many follow; the last two
+// pointers may be null. All three are 0 and `out` stays as it was if no friends task runs for the player, or if k_player_busy is set, as it is
+// while that task ends; that is no error.
 // A friend who hides looks like one who is off, except with an invitation to the user or a yes to one of the user's; for a friend who is off
 // session, title and data are cleared.
 // @retail 0x3b5a06

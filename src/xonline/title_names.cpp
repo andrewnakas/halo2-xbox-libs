@@ -2,12 +2,12 @@
 // with the first one the cache c_title_names. title_name_get then gives a name at once, or an empty text and notes that it is wanted. The
 // task (run_names_task) looks for all that is wanted in the cache file, asks the service for texts for the rest, and returns k_online_news
 // when there is a new name, so that the title asks again. Several tasks may wait; only one of them, `current`, does the work.
-// At the end are two small questions about titles.
+// At the end are two small questions about a title: is it the running one, and is it of the same publisher?
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 
 #define k_most_failures 2                      // then the server is not asked again
-#define k_most_name 0x27                       // characters of a name in an answer; a longer one becomes an empty text
+#define k_most_title_name 0x27                       // characters of a name in an answer; a longer one becomes an empty text
 #define k_title_names_version 1                // of the request
 
 // tags of the memory blocks
@@ -63,9 +63,9 @@ void c_title_names::next_names_task()
 }
 
 // Makes room: removes one entry with its name: the last one of the running title, or the first entry if there is none of it. Returns
-// E_UNEXPECTED if there are no entries. As in the original the search begins one place after the last entry: if an entry of the
-// running title that was removed before still stands there, it is taken, and then the length of what is moved up becomes -1 entries,
-// almost 4 GB, which the game does not survive.
+// E_UNEXPECTED if there are no entries. As in the original the search begins one place after the last entry, which is behind the whole list if
+// the cache is full. If the id of the running title stands there, as an entry that was removed before leaves it, that place is taken, and then
+// the length of what is moved up becomes -1 entries, almost 4 GB, which the game does not survive.
 // @retail 0x3b3c57
 HRESULT c_title_names::drop_name()
 {
@@ -256,9 +256,10 @@ __forceinline void write_request(c_title_names *names)
 // Looks for the missing names in the file, asks the service for texts for the rest, four of one language at a time, and keeps those in the file
 // (run function of the task). Returns k_online_news when a new name has come, else 0: the task never ends by itself, and an error is not
 // returned, it only closes file and request, and the next call begins again. An answer that is too short or has another number of names starts
-// the search in the file once more. After two failures of the server the names that are still missing become empty texts. As in the original an
-// answer whose status is not k_http_ok, but is no error either (below 400), stops the task for good: the state stays k_title_names_wait_answer,
-// each further call finds the same answer, and no more names come.
+// the search in the file once more. After two failures in a row the names that are still missing become empty texts; an answer that ends right
+// after a name sets the count of the failures back, even if names are missing in it. As in the original an answer whose status is not
+// k_http_ok, but is no error either (below 400), stops the task for good: the state stays k_title_names_wait_answer, each further call finds the
+// same answer, and no more names come.
 // @retail 0x3b3f83
 HRESULT c_title_names::run_names_task(s_title_names_task *task)
 {
@@ -415,7 +416,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 				memset(&record, 0, sizeof(record));
 				record.title_id = *next_title_id;
 				record.language = request_body->language;
-				record.name[MultiByteToWideChar(CP_UTF8, 0, (char *)answer_buffer + answer_position, *length, record.name, k_most_name)] = 0;
+				record.name[MultiByteToWideChar(CP_UTF8, 0, (char *)answer_buffer + answer_position, *length, record.name, k_most_title_name)] = 0;
 				answer_position += *length;
 				next_title_id++;
 				result = store_name(record.title_id, record.language, record.name);
@@ -498,7 +499,8 @@ HRESULT c_client::title_names_run(s_title_names_task *task)
 	return title_names->run_names_task(task);
 }
 
-// Starts a task that looks for the names of titles; the first one makes the cache. Returns E_OUTOFMEMORY without memory.
+// Starts a task that looks for the names of titles; the first one makes the cache. Returns E_OUTOFMEMORY without memory, and *out is 0 then.
+// Without a client it returns k_online_not_started and leaves *out alone.
 // @retail 0x3b463b
 HRESULT c_client::title_names_start(void *event, s_title_names_task **out)
 {

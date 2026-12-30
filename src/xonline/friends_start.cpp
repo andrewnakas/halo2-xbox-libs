@@ -9,9 +9,9 @@
 #include "layout_checks.h"
 
 // results for a user in the reply with the lists; with all three the list of messages is read again
-#define k_reply_user_error 0x80151200          // becomes the result of the user, unless that is an error already
-#define k_reply_user_note 0x1512f0             // the same
-#define k_reply_fetch_messages 0x1512f1        // nothing else
+#define k_reply_user_error ((HRESULT)0x80151200)          // becomes the result of the user, unless that is an error already
+#define k_reply_user_note 0x1512f0                        // the same
+#define k_reply_fetch_messages 0x1512f1                   // nothing else
 
 #define k_lists_reply_size 0x128c              // most for one user: head, 100 friends with their names, 250 blocked users
 #define k_lists_reply_head 0x10                // of it counted in its size: from result to blocked_count
@@ -367,7 +367,7 @@ HRESULT c_client::friends_lists_run(s_friends_task *task)
 					body->user_id = players[i].user_id;
 					body->title_id = title_id;
 					body->name_size = (word)length;
-					network_get_own_address(&body->own_address);
+					XNetGetTitleXnAddr(&body->own_address);
 					body->random_id_0 = random_id_0;
 					body->random_id_1 = random_id_1;
 					body->random_key = *(s_random_key *)random_key;
@@ -461,9 +461,10 @@ HRESULT c_client::friends_make_task(s_friends_task **out, void *event, dword kin
 }
 
 // Makes the task that fetches the lists after a logon, with memory for the lists of each new player. Without a new player it is done at once.
-// `users` has to stay until the task ends: it reads the names of the players there, and enters the server's result for each. Returns
-// E_OUTOFMEMORY without memory; the lists that were made so far stay with the players. As in the original the task itself is lost if there is no
-// memory for its lists or for the request: it is cleaned up but not freed, and `*out` is 0, so that nobody can close it.
+// `users` has to stay until the task ends: it reads the names of the players there, and enters what the server says about a user, unless that
+// one has an error already. Returns E_OUTOFMEMORY without memory; the lists that were made so far stay with the players. As in the original the
+// task itself is lost if there is no memory for its lists or for the request: it is cleaned up but not freed, and `*out` is 0, so that nobody
+// can close it.
 // @retail 0x3b839a
 HRESULT c_client::friends_lists_start(s_user *users, void *event, s_friends_task **out)
 {
@@ -581,7 +582,8 @@ HRESULT c_client::friends_change_players(const s_user *unused_old_users, s_user 
 				network_remove_notice_event(i, old[i].messages->event_number);
 				old[i].messages->event_number = 0;
 			}
-			// who stays takes everything along to the new place
+			// Who stays takes the rest along to the new place. If that is another one, the task for the friends ends, and the task for the
+			// messages learns the new number.
 			for (j = 0; j < k_most_users; j++)
 				if (id == users[j].id && !(users[j].flags & k_guest_number_mask))
 				{

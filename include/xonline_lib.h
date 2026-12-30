@@ -1,4 +1,5 @@
-// The section XONLINE: the logon, friends, messages, teams, matches, statistics, downloads. Used by every file of src/xonline.
+// The online library, the client of the online service: logon, friends, messages, teams, matches, statistics, downloads. Used by every file of
+// src/xonline.
 // The ASN.1 coder with the Kerberos messages has xonline_asn1.h besides, the cache files have xonline_cache.h.
 //
 // Begin with s_task and c_client below: nearly every function is a method of the one c_client, and nearly all work is done by tasks.
@@ -11,12 +12,13 @@
 //   a task             a record that stands for work under way. It begins with two pointers to methods: `run` and `cleanup`
 //   run, a step        whoever has started a task calls its `run` again and again (task_continue), and each call does one step, mostly without
 //                      waiting; a few steps run a small task of their own to its end. 0 = not finished, call again; below 0 = it has failed;
-//                      k_online_done = it has ended well. Other results above 0 are listed below with their meaning; most of them are news
-//                      from a task that goes on, such as k_online_logged_on from the logon, which has to be called further on to notice a
-//                      lost connection
+//                      k_online_done = it has ended well. Other results above 0 are listed below with their meaning, or in the one file that
+//                      has them (content.cpp); most of them are news from a task that goes on, such as k_online_logged_on from the logon,
+//                      which has to be called further on to notice a lost connection
 //   clean-up           `cleanup` ends a task at any time and frees it, or only what it has open if the task is part of another record
 //                      (task_close). Some parts of larger tasks have no `cleanup`; the larger task ends them itself
-//   the event          of a task: is set when calling `run` again can achieve something. An event of the kernel, from the caller
+//   the event          of a task: is set when calling `run` again can achieve something. An event of the kernel, mostly from the caller; the
+//                      logon and the web requests make one themselves if they get none
 //   to start           to make or fill in a task, and mostly to do its first step. What is wrong at once is the result of the start
 //   a service          a server of the online service, by its number k_service_.. (network_values.h)
 //   a method           one kind of call of a service, mostly a page of its own. The table of limits says how often each may be called
@@ -81,7 +83,7 @@ extern "C"
 	void *__stdcall FindFirstFileA(const char *, struct s_find_data *);
 	int __stdcall FindNextFileA(void *, struct s_find_data *);
 	int __stdcall GetDiskFreeSpaceExA(const char *, qword *, qword *, qword *);
-	int __stdcall XCloseContentSignatures(void *);
+	void __stdcall XCloseContentSignatures(void *);
 	void *__stdcall XLoadContentSignaturesEx(dword title_id, const char *directory);   // 0 = this title
 	void *__stdcall XCalculateSignatureBegin(dword kind);                 // INVALID_HANDLE_VALUE on failure
 	dword __stdcall XCalculateSignatureUpdate(void *, const void *, dword);
@@ -317,7 +319,7 @@ extern "C" int __cdecl atoi(const char *);
 
 // room for the teams of the users that go along with a request, in bytes (teams_pack_info)
 #define k_teams_of_one_size 0x54   // the most for one user: 12 of head, the ids of eight teams, 8 of data
-#define k_teams_of_all_size 0x156  // the most for four users, with the 6 bytes in front
+#define k_teams_of_all_size (6 + k_most_users * k_teams_of_one_size)   // the most for all users, with the 6 bytes in front
 
 // requests to the server for messages
 #define k_message_method_other   0    // each has its own limit of how often it may be called
@@ -808,7 +810,7 @@ extern "C" int __cdecl atoi(const char *);
 #define k_length_symbols      249       // of the code for the lengths of long matches
 #define k_literals            0x100     // symbols of the main code that are bytes; after them k_slot_symbols for each slot of distances:
 #define k_slot_symbols        8         // seven lengths of a match, and one for all that are longer
-#define k_main_symbols        2584      // room for k_literals and 8 for each of 291 slots; a window of k_unpack_window has far fewer
+#define k_main_symbols        (k_literals + 291 * k_slot_symbols)   // room for 291 slots; a window of k_unpack_window has far fewer
 #define k_nothing_seen        0x100     // what `seen` in c_player_events begins with; the counters count in steps of 0x100
 #define k_reply_result_at     8         // in dwords: a reply has its result right after the head
 #define k_test_title          0x4d2     // keeps an accepted invitation even if it is for this title itself
@@ -876,7 +878,8 @@ struct s_network_state            // 0x3c bytes: what the network library has fo
 	dword offer_count;            // 0x2c: these two are for connections with PPP over Ethernet
 	void *offers;                 // 0x30
 	dword port_is_wanted;         // 0x34: the router should be asked to pass a port on to this console
-	dword port;                   // 0x38: which one
+	word port;                    // 0x38: which one, in network order
+	word pad_3a;
 };
 
 struct s_file_attributes { dword attributes; s_time created; s_time accessed; s_time written; dword size_high; dword size; };
@@ -938,7 +941,7 @@ struct s_socket_transfer          // 0x38 bytes: the same for a socket: sending,
 struct s_query                    // a search in a cache file: what is wanted and what was found
 {
 	long found;
-	long pending;                 // 0x4: the data is not in memory and have to be read from the file
+	long pending;                 // 0x4: the data is not in memory and has to be read from the file
 	void *key;                    // 0x8: after a search the whole key of the entry
 	dword data_size;              // 0xc
 	void *data;                   // 0x10
@@ -1412,7 +1415,7 @@ struct s_logon_record             // 0x204 bytes: who is on, for the title start
 struct s_launch_data              // 0xc00 bytes: what is left in memory for the title started next
 {
 	dword type;                   // to the dashboard the reason, LDT_LAUNCH_DASHBOARD_REASON_..
-	dword number;                 // 0x4: to an update what the title gave online_launch_update; to the dashboard 0
+	dword number;                 // 0x4: to an update what the title gave XOnlineTitleUpdate; to the dashboard 0
 	dword parameter_1;            // 0x8: these two as in XapiBootToDash; to an update 0
 	dword parameter_2;            // 0xc
 	union { dword logon_offset; dword title_id; };   // 0x10: where the logon record is in this block
@@ -1528,7 +1531,7 @@ struct s_message_summary          // 0x40 bytes, as the game reads it
 	dword title_id;               // 0x28
 	word minutes;                 // 0x2c
 	word size;                    // 0x2e: of the attributes
-	char name[0x10];              // 0x30
+	char name[k_name_size];       // 0x30
 };
 
 struct s_post                     // the web request that is made when the files are stored
@@ -1908,7 +1911,7 @@ struct s_peer_group               // 0x14 bytes: peers in the same session
 {
 	s_session_id session;
 	byte inviting;                // 0x8: how many of them have invited us
-	long joinable;                // 0xc: from the peer that came last
+	long joinable;                // 0xc: from the peer that came last, or whose news came last
 	dword count;                  // 0x10
 };
 
@@ -2008,7 +2011,10 @@ struct s_peer_task : s_service_task   // 0x2c8 bytes, 0x1a50 for the news
 	union { s_peer_news news; byte reply_data[0x128]; };   // 0x1a0
 };
 
-struct s_query_column { dword id; dword size; };           // what the title wants to read; the kind of the value is in the bits 20-23, see k_query_type
+// What the title wants to read. In a search at the query server (query.cpp) the kind of the value is in the bits 20-23 of the id
+// (k_query_type), and the size of a text is in characters. In matchmaking (match.cpp) the id is one of k_query_.. itself; match_search_parse
+// takes the size of a text for bytes.
+struct s_query_column { dword id; dword size; };
 
 struct s_query_attribute          // 0x10 bytes: a property of a session
 {
@@ -2060,7 +2066,7 @@ struct c_title                    // which title the teams belong to
 struct s_team_member              // 0x92 bytes, what the game reads
 {
 	s_user_id id;
-	char name[0x10];              // 0xc
+	char name[k_name_size];       // 0xc
 	dword privileges;             // 0x1c
 	word size;                    // 0x20
 	byte data[0x64];              // 0x22
@@ -2660,7 +2666,7 @@ struct s_match_task               // 0x50 bytes: a request to the matchmaking se
 	byte *answer;                 // 0x40
 	dword answer_limit;           // 0x44
 	void *body;                   // 0x48: the request
-	struct s_probe_results *probes;    // 0x4c: from network_start_probe, given back at the end
+	struct s_probe_results *probes;    // 0x4c: from XNetQosLookup, given back at the end
 };
 
 struct s_router_task              // 0x38f4 bytes: the task that opens a port of the home router
@@ -2919,11 +2925,11 @@ struct c_client
 
 	// messages
 	void release_draft(s_message_task *task);
-	HRESULT message_get_method(long service, long message);
+	HRESULT message_get_method(long server, long message);
 	long messages_is_only_one(long user, s_message *message);
 	HRESULT message_request_step(s_message_task *task);
 	void message_request_close(s_message_task *task);
-	HRESULT message_request_new(long service, dword request, dword size, dword expected_reply, dword reply_size, long user, s_draft *draft,
+	HRESULT message_request_new(long server, dword request, dword size, dword expected_reply, dword reply_size, long user, s_draft *draft,
 		void *event, s_message_task **task, s_request_info **info, s_game_invite_request **body);
 	HRESULT messages_get_attribute(s_message_task *task, word key, dword size, void *value, dword *value_size, dword *value_flags);
 	HRESULT messages_download_file(s_message_task *task, word key, void *buffer, dword size, void *event, s_file_task **out);

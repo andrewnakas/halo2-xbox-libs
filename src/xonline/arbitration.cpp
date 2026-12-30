@@ -42,9 +42,9 @@
 #define k_datagram_repetitions 3                // so often one without an answer goes out again
 #define k_datagram_timeout  1000                // ms before a datagram is repeated
 #define k_users_mask        15                  // a bit for the place of each user
-#define k_http_head_room    0x100               // bytes for the head in front of a message
+#define k_arbitration_head_room 0x100           // bytes for the head in front of a message
 #define k_answer_size       0x3ac8              // bytes, for the answer to a registration or a report
-#define k_most_text         0x100               // characters of the text of a group, see arbitration_group_size
+#define k_most_group_text 0x100                 // characters of the text of a group, see arbitration_group_size
 #define k_tag_arbitration   0x9b
 
 // what a report has, in the flags of the message; the highest two come from the title
@@ -144,7 +144,7 @@ static __forceinline qword qword_from_halves(dword low, dword high)
 // arbitration_put_group, which writes the group, does not agree with this size if the text has 256 characters or more, because it writes only
 // the low byte of the length: of 256 characters it writes none, so that the message ends with 256 bytes that nobody has set, and a group with
 // a longer text is written but not counted, so that the message is cut off (the game reports no groups). What is not counted lies in the room
-// for the answer.
+// that the head has left over, and in that for the answer.
 // @retail 0x3ad6ed
 int c_client::arbitration_group_size(const s_group *group)
 {
@@ -152,7 +152,7 @@ int c_client::arbitration_group_size(const s_group *group)
 	if (group->text != 0)
 	{
 		length = strlen(group->text);
-		if (length > k_most_text)
+		if (length > k_most_group_text)
 			return 0;
 	}
 	else
@@ -395,7 +395,7 @@ HRESULT c_client::arbitration_create_round_id(qword *round)
 	if (this == 0)
 		return k_online_not_started;
 	do
-		network_random_bytes(round, sizeof(*round));
+		XNetRandom(round, sizeof(*round));
 	while (*round == 0);
 	return 0;
 }
@@ -464,7 +464,7 @@ HRESULT c_client::arbitration_make_task(dword body_size, dword reply_size, arbit
 
 // Makes a new number for a round (public entry).
 // @retail 0x3adc4c
-HRESULT __stdcall XOnlineArbitrationCreateRoundID(qword *round)
+extern "C" HRESULT __stdcall XOnlineArbitrationCreateRoundID(qword *round)
 {
 	return g_online_client->arbitration_create_round_id(round);
 }
@@ -540,7 +540,7 @@ done:
 }
 
 // Asks for more time for a round, by datagram: the head of a web request and the message in one packet. `seconds` goes to the server. Returns
-// the error of a step if it cannot start; `out` is not set then, unlike in the other two starts.
+// the error of a step if it cannot start; `*out` stays as it was then, while the other two starts set it to 0 first.
 // @retail 0x3adde5
 HRESULT c_client::arbitration_extend_start(const s_round_id *id, word seconds, void *event, s_arbitration_task **out)
 {
@@ -553,7 +553,7 @@ HRESULT c_client::arbitration_extend_start(const s_round_id *id, word seconds, v
 	HRESULT result = arbitration_get_server(&address, id->session);
 	if (SUCCEEDED(result))
 	{
-		dword size = k_http_head_room + MESSAGE_UP_TO(teams);
+		dword size = k_arbitration_head_room + MESSAGE_UP_TO(teams);
 		result = arbitration_make_task(size, k_answer_room, &c_client::arbitration_extend_step, event, &task, (void **)&start, &reply);
 		if (SUCCEEDED(result))
 		{
@@ -615,7 +615,7 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 	s_arbitration_body *body;
 	byte *next;
 	s_arbitration_task *task = 0;
-	dword limit = network_most_channel_data() - k_http_head_room;
+	dword limit = network_most_channel_data() - k_arbitration_head_room;
 	*out = 0;
 	long full = 0;                       // the rest does not fit into a datagram
 	dword all_flags = 0;
@@ -660,10 +660,10 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 			ADD_GROUP(groups->group_10, k_report_group_10)
 		}
 	}
-	dword changes_size, unused;
+	dword changes_size, has_fe_id;                // the second is not needed here
 	if (change_count > 0)
 	{
-		result = stats_changes_size("XOnlineArbitrationReport", change_count, (s_stats_change *)changes, &changes_size, &unused);
+		result = stats_changes_size("XOnlineArbitrationReport", change_count, (s_stats_change *)changes, &changes_size, &has_fe_id);
 		if (FAILED(result))
 			goto done;
 		all_flags |= k_report_changes;
@@ -704,11 +704,11 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 		goto done;
 	byte *start;
 	byte *reply;
-	result = arbitration_make_task(size + k_http_head_room, k_answer_size, &c_client::arbitration_report_step, event, &task, (void **)&start, (void **)&reply);
+	result = arbitration_make_task(size + k_arbitration_head_room, k_answer_size, &c_client::arbitration_report_step, event, &task, (void **)&start, (void **)&reply);
 	if (FAILED(result))
 		goto done;
 	task->request.status = 0;
-	head_size = k_http_head_room;
+	head_size = k_arbitration_head_room;
 	result = web_request_print_post(k_service_arbitration, g_online_arbitration_report_path, address.address.address, (char *)start, &head_size,
 		0, 0, datagram_size, address.flags);
 	if (FAILED(result))
@@ -784,14 +784,14 @@ done:
 
 // Registers for a round (public entry).
 // @retail 0x3ae32b
-HRESULT __stdcall XOnlineArbitrationRegister(const s_round_id *id, word seconds, long flags, void *event, s_arbitration_task **out)
+extern "C" HRESULT __stdcall XOnlineArbitrationRegister(const s_round_id *id, word seconds, long flags, void *event, s_arbitration_task **out)
 {
 	return g_online_client->arbitration_register_start(id, seconds, flags, event, out);
 }
 
 // Asks for more time (public entry).
 // @retail 0x3ae33a
-HRESULT __stdcall XOnlineArbitrationExtendRound(const s_round_id *id, word seconds, void *event, s_arbitration_task **out)
+extern "C" HRESULT __stdcall XOnlineArbitrationExtendRound(const s_round_id *id, word seconds, void *event, s_arbitration_task **out)
 {
 	return g_online_client->arbitration_extend_start(id, seconds, event, out);
 }
@@ -806,7 +806,8 @@ HRESULT c_client::arbitration_report_without_data(const s_round_id *id, dword ch
 
 // Reports the result of a round (public entry).
 // @retail 0x3ae36a
-HRESULT __stdcall XOnlineArbitrationReport(const s_round_id *id, dword change_count, const void *changes, const s_groups *groups, dword flags,
+extern "C" HRESULT __stdcall XOnlineArbitrationReport(const s_round_id *id, dword change_count, const void *changes,
+	const s_groups *groups, dword flags,
 	void *event, s_arbitration_task **out)
 {
 	return g_online_client->arbitration_report_without_data(id, change_count, changes, groups, flags, event, out);

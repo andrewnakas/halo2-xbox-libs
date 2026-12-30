@@ -142,7 +142,7 @@ void c_notices::add(byte type, dword number, dword flags)
 	advance(&end);
 }
 
-// Returns true if news about the watched players wait at the server.
+// Returns true if news about the watched players waits at the server.
 // @retail 0x3bba68
 long c_player_events::peer_news_wait()
 {
@@ -157,7 +157,7 @@ void c_player_events::add_notice(byte type, dword number, dword flags, long)
 	notices.add(type, number, flags);
 }
 
-// Returns true if news about the players that this player watches wait at the server.
+// Returns true if news about the players that this player watches waits at the server.
 // @retail 0x3bba92
 long c_events::events_peer_news_wait(long player)
 {
@@ -221,8 +221,8 @@ long c_notices::take(s_notice *out, long loading, dword do_not_wait, dword *flag
 	return 1;
 }
 
-// Gives the messages that came in and those that were removed since the last look. True if there are any. If `make_notices` is set, the newest
-// three that came in become notices, as far as the title wants to know of them.
+// Tells how many messages came in and how many were removed since the last look, and the numbers of the newest three of each, the oldest of them
+// first. True if there are any. If `make_notices` is set, the newest three that came in become notices, as far as the title wants to know of them.
 // @retail 0x3bbc15
 long c_player_events::get_message_news(long make_notices, s_message_news *added, s_message_news *removed)
 {
@@ -265,7 +265,8 @@ long c_events::events_get_notice(long player, s_notice *out, dword *flags)
 	return players[player].get_notice(out, flags);
 }
 
-// Gives the messages of a player that came in and those that were removed since the last look. True if there are any.
+// Does the same for a player as c_player_events::get_message_news: how many messages came in and were removed, and the numbers of the newest.
+// True if there are any.
 // @retail 0x3bbd14
 long c_events::events_get_message_news(long player, long make_notices, s_message_news *added, s_message_news *removed)
 {

@@ -3,8 +3,9 @@
 // that one calls the functions of the members. The structures are in xonline_asn1.h, and RFC 4120 has their description. Each function reads
 // the value at the place where `from` is and returns 1, or 0 at the first thing that is wrong; the error is in the decoder then (ASN1_ERR_..),
 // or asn1_decode makes it ASN1_ERR_CORRUPT. A string of bytes in parts can leave an error in the decoder with a result of 1, too; asn1_decode
-// returns it. Tag 0 as an argument means the tag of the type itself; APPLICATION(..) and CONTEXT(..) have the numbers of RFC 4120. Lengths may
-// be open, and strings may come in parts. A list or a member with a tag of its own has a function for each use.
+// returns it, unless bytes follow after the message: then the warning about these takes its place. Tag 0 as an argument means the tag of the type
+// itself; APPLICATION(..) and CONTEXT(..) have the numbers of RFC 4120. Lengths may be open, and strings may come in parts. A list or a member
+// with a tag of its own has a function for each use.
 // @flags /O1 /Oi
 #include "xonline_asn1.h"
 
@@ -34,13 +35,13 @@
 		return 0; \
 	return 1;
 
-// Reads the entries of a list up to its end into `*value`; `call` reads the value of the new `*entry` out of `body`. `next` is not looked at.
+// Reads the entries of a list up to its end into `*value`; `call` reads the value of the new `*entry` out of `body`.
 #define READ_ENTRIES(entry_type, call) \
-	dword next; \
+	dword ignored_tag; \
 	entry_type **entry = value; \
 	while (asn1_has_more(body, body_end)) \
 	{ \
-		if (!asn1_peek_tag(body, &next)) \
+		if (!asn1_peek_tag(body, &ignored_tag)) \
 			return 0; \
 		*entry = (entry_type *)asn1_allocate(body, sizeof(entry_type)); \
 		if (*entry == 0) \

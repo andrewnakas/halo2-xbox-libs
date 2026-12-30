@@ -159,8 +159,8 @@ done:
 	return result;
 }
 
-// Closes a file that this task has opened (`is_open`), and waits for that; or frees only the task of the file if the file is closed already. A
-// file that cannot be written is deleted. It declares `result`.
+// Closes a file that this task has opened (`is_open`), and waits for that; or frees only the task of the file if the file is closed already. If
+// the writing fails here, the file is deleted. It declares `result`.
 #define RELEASE_FILE(is_open, file, file_task, kind) \
 	HRESULT result = 0; \
 	if (is_open) \
@@ -222,7 +222,7 @@ HRESULT c_client::friends_file_close(s_friends_task *task)
 	return result;
 }
 
-// Closes the file and waits for that, or frees only the task if the file is closed already. A file that cannot be written is
+// Closes the file and waits for that, or frees only the task if the file is closed already. If the writing fails here, the file is
 // deleted. Nothing happens if this task has not opened it.
 // @retail 0x3b5027
 void c_client::friends_file_release(s_friends_task *task)
@@ -262,7 +262,7 @@ HRESULT c_client::blocked_file_close(s_friends_task *task)
 	return result;
 }
 
-// Closes the file and waits for that, or frees only the task if the file is closed already. A file that cannot be written is
+// Closes the file and waits for that, or frees only the task if the file is closed already. If the writing fails here, the file is
 // deleted. Nothing happens if this task has not opened it.
 // @retail 0x3b5123
 void c_client::blocked_file_release(s_friends_task *task)

@@ -9,7 +9,7 @@
 #define k_feedback_answer_size 0x9c            // room for the answer
 #define k_feedback_tag 0x37                    // tags of the memory blocks
 #define k_feedback_task_tag 0x8036
-#define k_most_text 255                        // bytes of UTF-8
+#define k_most_feedback_text 255                        // bytes of UTF-8
 
 #pragma pack(push, 1)
 struct s_feedback                 // the message
@@ -192,8 +192,8 @@ HRESULT c_client::feedback_send(long player, s_user_id about, dword kind, const 
 		if (text->text != 0)
 		{
 			length = WideCharToMultiByte(CP_UTF8, 0, text->text, lstrlenW(text->text) + 1, 0, 0, 0, 0);
-			if (length > k_most_text)
-				length = k_most_text;
+			if (length > k_most_feedback_text)
+				length = k_most_feedback_text;
 			size = length + k_feedback_head;
 		}
 	}

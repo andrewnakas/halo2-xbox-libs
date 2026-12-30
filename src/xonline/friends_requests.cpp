@@ -111,8 +111,8 @@ done:
 }
 
 // Waits for one request, copies parts of the answer and frees the request: the run of a friends task of the kind k_friends_task_request, which
-// the game never makes. Returns 0 while it runs or if there is no request, then the error of the request, or if it has none k_online_unexpected
-// if there is no answer or its status is not 200.
+// the game never makes. Returns 0 while it runs or if there is no request, then the error of the request, or k_online_unexpected if it ends
+// without an answer or with another status than 200.
 // @retail 0x3b4896
 HRESULT c_client::friends_request_run(s_friends_task *task)
 {
@@ -409,8 +409,8 @@ void c_client::friends_task_end(s_friends_task *task)
 	memory_free(task, k_friends_task_tag);
 }
 
-// Asks for the news that wait at the server, one kind at a time; the states come last. Returns 0 if none wait, or an error if the request
-// cannot be sent.
+// Asks for the news that waits at the server, one kind at a time; the states come last. Returns 0 if none waits or if the request has begun, which
+// task->requests tells, or an error if it cannot be sent.
 // @retail 0x3b54e0
 HRESULT c_client::friends_fetch_waiting_news(s_friends_task *task)
 {

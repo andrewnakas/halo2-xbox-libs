@@ -339,8 +339,9 @@ void c_client::message_task_close_carrier(s_message_task *task)
 	message_task_close(task);
 }
 
-// Does the same as messages_send_step, for the requests to other services (message_requests.cpp). As task->run is another function there,
-// messages_send_step leaves the content of the reply to the caller.
+// Stores the files of a message and sends its request to another service (message_requests.cpp). Returns 0 while it works, then k_online_done or
+// an error. It is messages_send_step that does this; as task->run is another function here, it only checks that a reply has come with the
+// status k_http_ok, and the caller has to look at the content.
 // @retail 0x3a9e34
 HRESULT c_client::message_task_step_carrier(s_message_task *task)
 {

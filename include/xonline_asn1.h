@@ -27,7 +27,9 @@
 
 // Results, with the names of the public msasn1.h: 0 is good, above 0 a warning, below 0 an error. asn1_encoder_create, asn1_decoder_create,
 // asn1_encode and asn1_decode return them, and the two functions .._set_error give back the one that they get. The functions for single values
-// return 1 if all is well and 0 after an error, which the coder then holds.
+// return 1 if all is well and 0 after an error, which the coder then holds. A string that comes in parts is the exception: a bad part is passed
+// over, so that the reader can return 1 with an error in the decoder, and asn1_read_bytes_at_depth returns k_too_deep if the parts are nested
+// too deeply.
 #define ASN1_WRN_NOEOD           0x3ea        // 1002: the message ends before the data does
 #define ASN1_ERR_EOD             0xfffffc16   // -1002: the data end too early
 #define ASN1_ERR_CORRUPT         0xfffffc15   // -1003
@@ -581,12 +583,14 @@ struct s_ticket_memory : s_arena  // memory for one message: taken from the fron
 	byte *spare;                  // 0xc: for a copy that has to outlive a section, when it is small
 	dword spare_size;             // 0x10
 	dword depth;                  // 0x14
-	byte *marks[8];               // 0x18: where each open section begins
+	byte *marks[8];               // 0x18: where each open section begins; there can be no more of them, which is not checked
 	c_client *client;             // 0x38: for the tables of the coder, and title and version
 };
 CHECK_SIZE(s_ticket_memory, 0x3c);
 
-struct s_sealed { byte checksum[16]; byte random[8]; }; // in front of encrypted data
+#define k_md5_size 16             // bytes of a digest, and of the keys made of it
+
+struct s_sealed { byte checksum[k_md5_size]; byte random[8]; }; // in front of encrypted data
 CHECK_SIZE(s_sealed, 0x18);
 
 extern const byte g_asn1_first_bits[], g_asn1_first_bits_2[], g_asn1_last_bits[];   // the first n bits of a byte (twice), the last n bits

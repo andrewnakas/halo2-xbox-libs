@@ -24,21 +24,22 @@ CHECK_SIZE(s_block_task, 0x117c);
 
 // Makes the name of a file on the storage server; the size is in characters (public entry).
 // @retail 0x3ab6b1
-HRESULT __stdcall XOnlineStorageCreateServerPath(long facility, qword user_id, qword team_id, const wchar *name, wchar *path, dword *size)
+extern "C" HRESULT __stdcall XOnlineStorageCreateServerPath(long facility, qword user_id, qword team_id, const wchar *name, wchar *path, dword *size)
 {
 	return g_online_client->storage_make_path(facility, user_id, team_id, name, path, size);
 }
 
 // Brings a stored package into a folder (public entry).
 // @retail 0x3ab6db
-HRESULT __stdcall XOnlineStorageDownload(dword facility, dword user, const wchar *name, const char *directory, dword flags, void *event, s_install **out)
+extern "C" HRESULT __stdcall XOnlineStorageDownload(dword facility, dword user, const wchar *name, const char *directory, dword flags,
+	void *event, s_install **out)
 {
 	return g_online_client->storage_download(facility, user, name, directory, flags, event, out);
 }
 
 // Brings a stored block into memory (public entry).
 // @retail 0x3ab6ea
-HRESULT __stdcall XOnlineStorageDownloadToMemory(dword facility, dword user, const wchar *name, void *buffer, dword size, dword flags,
+extern "C" HRESULT __stdcall XOnlineStorageDownloadToMemory(dword facility, dword user, const wchar *name, void *buffer, dword size, dword flags,
 	void *event, s_file_task **out)
 {
 	return g_online_client->storage_download_to_memory(facility, user, name, buffer, size, flags, event, out);
@@ -46,7 +47,8 @@ HRESULT __stdcall XOnlineStorageDownloadToMemory(dword facility, dword user, con
 
 // Copies what has come of a block into the memory that was named at the start, and gives its size and times (public entry).
 // @retail 0x3ab6f9
-HRESULT __stdcall XOnlineStorageDownloadToMemoryGetResults(s_file_task *task, void **data, dword *size, dword *total, s_time *out_8, s_time *out_86)
+extern "C" HRESULT __stdcall XOnlineStorageDownloadToMemoryGetResults(s_file_task *task, void **data, dword *size, dword *total,
+	s_time *out_8, s_time *out_86)
 {
 	return g_online_client->storage_download_get_result(task, data, size, total, out_8, out_86);
 }
@@ -67,8 +69,7 @@ HRESULT c_client::storage_upload_memory_start(long facility, dword user, const w
 	dword length = sizeof(s_block_task) + k_storage_name_most;
 	if (team)
 		length += k_teams_of_one_size;
-	s_block_task *task = (s_block_task *)(pooled ? heap_allocate_cleared(length, k_tag_upload_from_memory)
-		: memory_allocate_cleared(length, k_tag_upload_from_memory));
+	s_block_task *task = (s_block_task *)allocate(pooled, length, k_tag_upload_from_memory);
 	s_block_request *file_request = &task->file_request;
 	byte *transfer_buffer = file_request->buffer;
 	byte *name_body = transfer_buffer + sizeof(file_request->buffer);
@@ -131,7 +132,7 @@ HRESULT c_client::storage_get_progress(void *task, dword *percent, qword *out_do
 	if (this == 0)
 		return k_online_not_started;
 	s_files_task *files = (s_files_task *)task;
-	s_request *upload = (s_request *)task;
+	s_request *request = (s_request *)task;
 	if (files->run == (files_callback)&c_client::web_download_run)
 		result = web_download_get_progress((s_web_request *)task, percent, &done, &total);
 	else if (files->run == &c_client::storage_upload_step)
@@ -154,9 +155,9 @@ HRESULT c_client::storage_get_progress(void *task, dword *percent, qword *out_do
 	else if (files->run == (files_callback)&c_client::web_request_run)
 	{
 		// what is sent, and what is received
-		result = web_request_get_progress((s_request *)task, percent, &done, &total);
-		done += upload->done;
-		total += upload->total;
+		result = web_request_get_progress(request, percent, &done, &total);
+		done += request->done;
+		total += request->total;
 		if (percent != 0)
 		{
 			if (total == 0)
@@ -180,7 +181,8 @@ done:
 
 // Sends the files of a folder (public entry).
 // @retail 0x3ad149
-HRESULT __stdcall XOnlineStorageUploadByServerPath(long facility, dword user, const wchar *name, qword time, const char *directory, dword flags,
+extern "C" HRESULT __stdcall XOnlineStorageUploadByServerPath(long facility, dword user, const wchar *name, qword time,
+	const char *directory, dword flags,
 	void *event, void **out)
 {
 	return g_online_client->storage_upload_folder_start(facility, user, name, time, directory, flags, event, out);
@@ -188,7 +190,7 @@ HRESULT __stdcall XOnlineStorageUploadByServerPath(long facility, dword user, co
 
 // Sends a block of memory (public entry).
 // @retail 0x3ad176
-HRESULT __stdcall XOnlineStorageUploadFromMemory(long facility, dword user, const wchar *name, qword time, const void *data, dword size,
+extern "C" HRESULT __stdcall XOnlineStorageUploadFromMemory(long facility, dword user, const wchar *name, qword time, const void *data, dword size,
 	dword flags, void *event, void **out)
 {
 	return g_online_client->storage_upload_memory_start(facility, user, name, time, data, size, flags, event, out);
@@ -196,7 +198,7 @@ HRESULT __stdcall XOnlineStorageUploadFromMemory(long facility, dword user, cons
 
 // Gives the progress of a transfer (public entry).
 // @retail 0x3ad1a6
-HRESULT __stdcall XOnlineStorageGetProgress(void *task, dword *percent, qword *done, qword *total)
+extern "C" HRESULT __stdcall XOnlineStorageGetProgress(void *task, dword *percent, qword *done, qword *total)
 {
 	return g_online_client->storage_get_progress(task, percent, done, total);
 }

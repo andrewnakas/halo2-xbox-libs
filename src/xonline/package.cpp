@@ -8,7 +8,8 @@
 // received part, and at the end:
 //   before   0 waits for the server list or the request for a plain package. 1 looks for a cache file.
 //            With a usable cache, 2 reads it, 15 checks the file list and 5 finds the first file of the unfinished folder.
-//            Then 7 waits before the request. A partial reply lets 11 open that file.
+//            If that is the rest of a file from the folder before, 5 opens it too. Then 7 waits before the request. After a partial reply
+//            11 opens the file, or goes on with the one that 5 has opened.
 //            Without a cache file, 6 checks for an installed package. If it finds one, 7 skips the request and goes to the end.
 //            Otherwise 1 runs again. With k_package_fresh the package starts at 1 and skips both checks.
 //            For a full download, 3 waits for deletion of the old folder. Plain packages keep the folder and skip 3.
@@ -35,6 +36,7 @@ extern "C"
 #define k_cabinet_flags 7                  // the bits of s_cabinet.flags that are looked at; the lower two are for one of several cabinets
 #define k_server_no_package 1              // s_request.server_result: the server does not know the package
 #define k_block_head_size 8                // s_package.checksum, packed_size, unpacked_size
+#define k_path_room 0x104                  // for the path of the folder of a package
 #define k_key_length_most 0x4000           // of a public key, as XcPKGetKeyLen gives it
 
 // s_cabinet_folder.method: how the folder is packed, and the size of the window as a power of 2
@@ -355,6 +357,51 @@ HRESULT c_client::package_wait_signature(s_install *task)
 	return result;
 }
 
+// Installs the content signatures, which the first folder has brought, so that the system can check the other files. `path` is room for a path.
+// Returns false after an error, which goes into `result`.
+__forceinline bool install_signatures(s_package *package, char *path, HRESULT &result)
+{
+	dword length = k_path_room;
+	close_if_open(&package->file.file);
+	length = k_path_room;
+	result = online_content_get_folder(package->title_id, package->id, package->folder_path, package->place, &length, path);
+	if (FAILED(result))
+		return 0;
+	if (!XInstallContentSignaturesEx(package->title_id, 0, path, k_signatures_unsigned))
+		goto not_installed;
+	if (package->flags & k_package_utility_drive)
+	{
+		length = 0x200;          // more than `path` has, see package_unpack
+		result = online_content_get_path(package->title_id, package->id, package->folder_path, "target.xbx", package->place, &length, path);
+		if (FAILED(result))
+			return 0;
+		if (!XInstallContentSignaturesWithFileName(package->title_id, 0, path, k_signatures_unsigned | k_signatures_complete))
+		{
+not_installed:
+			HRESULT error = HRESULT_FROM_WIN32(GetLastError());
+			result = error;
+			return 0;
+		}
+	}
+	return 1;
+}
+
+// Ends the package after its last file: checks the hash of its last folder and closes the file. The result, k_online_done or an
+// error, goes into `result`.
+__forceinline void end_files(c_client *client, s_package *package, HRESULT &result)
+{
+	result = client->content_hash_check(&package->hash);
+	if (FAILED(result))
+		return;
+	result = client->cabinet_files_end(&package->files);
+	if (FAILED(result))
+		return;
+	package->flags |= k_package_done;
+	close_if_open(&package->file.file);
+	package->state = k_package_state_finish;
+	result = k_online_done;
+}
+
 // State 10: makes the next bytes of a file ready in `output`, and state 12 writes them. If the last file is complete it first takes the next
 // entry of the list of files; a new file is opened by state 11, which comes back to here. Then it unpacks the next block of the cabinet,
 // unless bytes of the last one are left that belong to the new file.
@@ -367,7 +414,8 @@ HRESULT c_client::package_wait_signature(s_install *task)
 // State 12 may leave less than a sector for the block that follows. What LZX unpacks goes after these bytes. As in the original a block that is
 // not packed goes to the front of `output` and overwrites what state 12 has left there for it, and the number of these bytes is added anyway,
 // so that the file comes out damaged; the cabinets of storage_upload.cpp leave no such bytes, because each file there begins with a new block
-// of 32 KB.
+// of 32 KB. As in the original the path of the second signature file may be longer than the room for it, 0x200 bytes instead of 0x104; but that
+// file is only written with k_package_utility_drive, which nothing sets.
 // @retail 0x3b17f6
 HRESULT c_client::package_unpack(s_install *task)
 {
@@ -376,7 +424,7 @@ HRESULT c_client::package_unpack(s_install *task)
 	dword size;
 	dword folder;                    // also takes the number of the entry, which is not needed, and at the end the size of the window
 	const byte *data;
-	char path[0x104];
+	char path[k_path_room];
 
 	// the next file; without one the package is complete
 	if (package->entry == 0)
@@ -391,16 +439,7 @@ HRESULT c_client::package_unpack(s_install *task)
 		}
 		if (result == ERROR_NO_MORE_ITEMS)
 		{
-			result = content_hash_check(&package->hash);
-			if (FAILED(result))
-				goto done;
-			result = cabinet_files_end(&package->files);
-			if (FAILED(result))
-				goto done;
-			package->flags |= k_package_done;
-			close_if_open(&package->file.file);
-			package->state = k_package_state_finish;
-			result = k_online_done;
+			end_files(this, package, result);
 			goto done;
 		}
 		dword entry_size = package->entry->size;
@@ -426,28 +465,8 @@ HRESULT c_client::package_unpack(s_install *task)
 				goto done;
 			if (package->folder == 0)
 			{
-				dword length = sizeof(path);
-				close_if_open(&package->file.file);
-				length = sizeof(path);
-				result = online_content_get_folder(package->title_id, package->id, package->folder_path, package->place, &length, path);
-				if (FAILED(result))
+				if (!install_signatures(package, path, result))
 					goto done;
-				if (!XInstallContentSignaturesEx(package->title_id, 0, path, k_signatures_unsigned))
-					goto not_installed;
-				if (package->flags & k_package_utility_drive)
-				{
-					length = 0x200;          // as in the original: more than `path` has, but nothing sets k_package_utility_drive
-					result = online_content_get_path(package->title_id, package->id, package->folder_path, "target.xbx", package->place, &length, path);
-					if (FAILED(result))
-						goto done;
-					if (!XInstallContentSignaturesWithFileName(package->title_id, 0, path, k_signatures_unsigned | k_signatures_complete))
-					{
-not_installed:
-						HRESULT error = HRESULT_FROM_WIN32(GetLastError());
-						result = error;
-						goto done;
-					}
-				}
 			}
 			result = package_begin_folder(package, folder);
 			if (FAILED(result))
@@ -660,7 +679,8 @@ HRESULT c_client::package_finish(s_install *task)
 	return result;
 }
 
-// State 18: waits for the task that has to end before the package may end.
+// State 18: waits for end_task, if there is one: a task that has to end before the package may end. Goes on with state 17 then. Returns the
+// error of that task if it fails, else 0.
 // @retail 0x3b1ea9
 HRESULT c_client::package_wait_end(s_install *task)
 {

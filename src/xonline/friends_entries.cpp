@@ -1,5 +1,5 @@
 // Online library: the list of friends in memory: its order, and changes of single entries. friends_compare is the order that all of them keep.
-// News from the server come in through friends_set_entry, friends_remove_entry, friends_set_state, friends_set_invitation and
+// News from the server comes in through friends_set_entry, friends_remove_entry, friends_set_state, friends_set_invitation and
 // friends_change_marks (friends_player_task.cpp). What the title does goes through friends_remove_entry, friends_change_marks,
 // friends_clear_invitation and friends_forget_our_invitations (friends_answers.cpp).
 // @flags /O1 /Oi
@@ -13,9 +13,9 @@
 	((news_version) >= (entry).version || (entry).version == k_friend_no_version || (entry).version == k_friend_no_version_2)
 
 // Sets `i` to the place of the friend with this id, or to the number of entries if there is none.
-#define FIND_FRIEND(list, id, i) \
+#define FIND_FRIEND(list, wanted, i) \
 	for (i = 0; i < list->count; i++) \
-		if (list->entries[i].id == id) \
+		if (list->entries[i].id == wanted) \
 			break;
 
 // Makes room at the end of the list for a new friend, whose place is then `i`. If the list is full, the last one is given up if it has
@@ -32,9 +32,9 @@
 	else \
 		list->count++
 
-// Compares two friends for their order: negative if `a` comes first, positive if `b` does. In front are those who invite the user, then who
-// has accepted an invitation, was invited and has not refused, asks to be a friend, was asked, is online and not hidden; of these who plays
-// this title; then it goes by name. Those with k_friend_no_version (being removed, or known only from news about their state) come last.
+// Compares two friends for their order: negative if `a` comes first, positive if `b` does. In front are those who invite the user, then those
+// who have accepted an invitation, were invited and have not refused, ask to be a friend, were asked, are online and not hidden, and play this
+// title; then it goes by name. Those with k_friend_no_version (being removed, or known only from news about their state) come last.
 // @retail 0x3b6262
 long c_client::friends_compare(const s_friend_entry *a, const s_friend_entry *b)
 {
@@ -171,7 +171,7 @@ HRESULT c_client::friends_set_state(s_friends_list *list, qword id, dword title,
 
 // Adds a friend or a request to the list, or changes the entry if the news is not older than it. `request` is k_friend_asked_by_us,
 // k_friend_asks_us, or 0 for a friend. Returns E_INVALIDARG if the id is 0 or the name has no or more than 16 bytes (of 16 the last becomes a
-// zero); E_FAIL for a new entry if the list is full and its last entry has a version.
+// zero); E_FAIL for a new entry if the list is full and its last entry has another version than k_friend_no_version.
 // @retail 0x3b699d
 HRESULT c_client::friends_set_entry(s_friends_list *list, qword id, const char *name, dword name_size, dword request, dword version)
 {

@@ -663,7 +663,7 @@ bool __stdcall lzx_make_table(s_unpacker *, dword count, const byte *lengths, by
 
 // Makes the table of the small code for the low three bits from the lengths of its 8 symbols. A code has at most 7 bits, so there is no
 // tree. False if the lengths fit no code. As in the original eight lengths of 0, which are no code either, are taken for good: the
-// table is all 0 then, and the low three bits of each distance become 0 without a bit from the input.
+// table is all 0 then, and each distance that uses this code gets three low bits of 0 without a bit from the input.
 // @retail 0x3ccec2
 bool __stdcall lzx_make_low_table(s_unpacker *, const byte *lengths, byte *table)
 {

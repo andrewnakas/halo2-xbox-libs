@@ -2,7 +2,7 @@
 // news, the marks for messages. "Peer" is a watched player.
 //   presence_start     makes the list with its three requests: watch these, watch nobody, news
 //   XOnlinePresenceAdd, then presence_submit   the title names the players and makes them the watched ones
-//   presence_step      the run of the list; news go through read_news and update_peer
+//   presence_step      the run of the list; the news goes through read_news and update_peer
 //   presence_get_latest   gives the title the peers with an order number
 //   presence_message_changed, presence_invite_details   listen to the messages, for the marks "has invited us" and so on
 //   presence_close     frees all
@@ -34,7 +34,8 @@ CHECK_SIZE(s_peer_entry_head, 0x6);
 #pragma pack(pop)
 
 #pragma pack(push, 4)
-// An entry of the sorted list seen from its peer on: its own order is in front.
+// An entry of the sorted list (s_peer_slot) seen from its peer on, so that the order of the entry after it comes last. The order of the entry
+// itself is slot[-1].next_order.
 struct s_slot_view { s_peer *peer; s_peer_group *group; dword next_order; };
 CHECK_SIZE(s_slot_view, 0xc);
 #pragma pack(pop)
@@ -99,11 +100,11 @@ HRESULT c_peer_list::prepare_news_request()
 }
 
 // Takes the news about one player into all places in the list that the player has: there can be several, with different order numbers. The first
-// one takes the news and counts in the groups, the others get a copy of it. In another game than before the player counts in another group, and a
-// known invitation no longer does. As in the original the groups, by which the list is sorted, are not kept right: who begins a game is not
-// counted out of no_group, and the places in the list keep the old group if there is one for the new game already (see join_group). The mark of
+// one takes the news and counts in the groups, the others get a copy of it. In another session than before the player counts in another group, and
+// a known invitation no longer does. As in the original the groups, by which the list is sorted, are not kept right: who joins a session is not
+// counted out of no_group, and the places in the list keep the old group if there is one for the new session already (see join_group). The mark of
 // the invitation goes before leave_group looks at it, so that the old group would keep it in `inviting`; but nothing in the library sets that
-// mark (see presence_invite_details). Returns E_INVALIDARG if the news have no id; news about somebody who is not watched are ignored.
+// mark (see presence_invite_details). Returns E_INVALIDARG if the news has no id; news about somebody who is not watched is ignored.
 // @retail 0x3a64d4
 HRESULT c_peer_list::update_peer(s_peer_entry *entry, const void *data)
 {
@@ -210,19 +211,19 @@ void c_client::presence_invite_details(c_peer_list *list, long, s_message *messa
 
 // Adds users to those that the title wants to watch (public entry). They count from XOnlinePresenceSubmit on.
 // @retail 0x3a695e
-HRESULT __stdcall XOnlinePresenceAdd(c_peer_list *list, dword order, dword count, s_user_id *users)
+extern "C" HRESULT __stdcall XOnlinePresenceAdd(c_peer_list *list, dword order, dword count, s_user_id *users)
 {
 	return g_online_client->presence_add_names(list, order, count, users);
 }
 
 // Forgets the users that were added (public entry). Who is watched stays so until XOnlinePresenceSubmit.
 // @retail 0x3a6969
-HRESULT __stdcall XOnlinePresenceClear(c_peer_list *list)
+extern "C" HRESULT __stdcall XOnlinePresenceClear(c_peer_list *list)
 {
 	return g_online_client->presence_clear_names(list);
 }
 
-// Empties the pool and puts all peers into the free list, the last one in front.
+// Empties the pool and puts all peers into the free list, the last one in front. The free list must be empty before: this does not clear it.
 // @retail 0x3a6974
 void c_peer_pool::reset()
 {
@@ -485,14 +486,14 @@ HRESULT c_client::presence_message_changed(c_peer_list *list, long, long removed
 
 // Makes the users that were added the watched ones, and tells the server (public entry).
 // @retail 0x3a6f9b
-HRESULT __stdcall XOnlinePresenceSubmit(c_peer_list *list)
+extern "C" HRESULT __stdcall XOnlinePresenceSubmit(c_peer_list *list)
 {
 	return g_online_client->presence_submit(list);
 }
 
 // Copies up to `count` watched users with this order number; the rest of `peers` is zero (public entry). See presence_get_latest.
 // @retail 0x3a6fa6
-HRESULT __stdcall XOnlinePresenceGetLatest(c_peer_list *list, dword order, dword count, s_peer_data *peers)
+extern "C" HRESULT __stdcall XOnlinePresenceGetLatest(c_peer_list *list, dword order, dword count, s_peer_data *peers)
 {
 	return g_online_client->presence_get_latest(list, order, count, peers);
 }
@@ -543,9 +544,11 @@ void c_client::presence_close(c_peer_list *list)
 	memory_free(list, k_peer_list_tag);
 }
 
-// Continues the requests of the list, and asks for the news when the counters of the user show that there are some. Returns k_online_news if
-// there is something new for the title, else 0, or the first error of a request (one of the look-up of title names does not count); the list
-// goes on after an error.
+// Continues the requests of the list, and asks for the news when the counters of the user show that there are some.
+//
+// Returns k_online_news if the list has changed since the title last read it, if names of titles have come, or if a reply with news has come,
+// even one without entries. Else it returns 0, or the first error of a request (one of the look-up of title names does not count); the list goes
+// on after an error.
 // @retail 0x3a7074
 HRESULT c_client::presence_step(c_peer_list *list)
 {
@@ -585,7 +588,7 @@ HRESULT c_client::presence_step(c_peer_list *list)
 			result = k_online_news;
 		}
 	}
-	// do more news wait at the server?
+	// does more news wait at the server?
 	if (events.events_peer_news_wait(list->user))
 	{
 		status = list->prepare_news_request();
@@ -674,7 +677,7 @@ done:
 
 // Makes the list of watched users, which is a task too (public entry).
 // @retail 0x3a8316
-HRESULT __stdcall XOnlinePresenceInit(long user, void *event, c_peer_list **out)
+extern "C" HRESULT __stdcall XOnlinePresenceInit(long user, void *event, c_peer_list **out)
 {
 	return g_online_client->presence_start(user, event, out);
 }

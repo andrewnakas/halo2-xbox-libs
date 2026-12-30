@@ -535,7 +535,7 @@ long c_client::ticket_encode_request(long for_console, const s_account *account,
 	options = kerberos_swap_bytes(k_option_canonicalize);
 	request.body.options.length = 32;             // bits
 	request.body.options.data = (byte *)&options;
-	network_random_bytes(&request.body.nonce, sizeof(request.body.nonce));
+	XNetRandom(&request.body.nonce, sizeof(request.body.nonce));
 	kerberos_time_from_system(&request.body.end, 0, &g_online_end_of_time);
 	if (account->domain[0] != 0)
 	{
@@ -709,6 +709,8 @@ done:
 
 // Reads the services ticket, key, times, service results and ports, and user results from the reply.
 // Handles errors as ticket_decode_reply does but ignores the data that comes with them.
+// As in the original KRB_ERR_GENERIC, for an item about the services that cannot be decoded, is above 0 and so a success for
+// services_ticket_continue, which then looks at the old ticket->status.
 // The caller must check ticket->status. If it is negative, the service and user results stay unchanged.
 // Otherwise, each requested service keeps its old result and port unless its ID appears in the reply.
 // @retail 0x3c43f3
@@ -958,7 +960,7 @@ long c_client::services_ticket_encode_request(s_ticket *console_ticket, byte *ou
 	memcpy(ticket->server_realm, console_ticket->server_realm, sizeof(ticket->server_realm));
 	kerberos_time_from_system(&message.body.end, 0, &g_online_end_of_time);
 	kerberos_time_from_system(&message.body.renewal, 0, &g_online_end_of_time);
-	network_random_bytes(&message.body.nonce, sizeof(message.body.nonce));
+	XNetRandom(&message.body.nonce, sizeof(message.body.nonce));
 	message.body.encryptions = (s_int_list *)&g_online_known_encryptions;
 	// the body. The name of one service stands for all: the first one, or with more than 12 the first short number, or the first long one if
 	// that place is free; the full list is in k_item_wanted_services
@@ -1071,12 +1073,12 @@ long c_client::service_encode_request(s_services_ticket *ticket, int64 *time, by
 	checksum.data.length = data_size;
 	place = out;
 	{
-		dword left = *size;
+		dword message_size = *size;        // the room, then what the message takes
 		if (kerberos_encode_ticket_use(&arena, ticket->client_name, ticket->client_realm, &key, 0, time, decoded, k_option_mutual, &checksum, 0,
-			&left, &place) != 0)
+			&message_size, &place) != 0)
 			result = k_not_built;
 		else
-			*size = left;
+			*size = message_size;
 	}
 done:
 	return result;
