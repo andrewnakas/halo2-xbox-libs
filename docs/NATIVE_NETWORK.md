@@ -75,7 +75,7 @@ block of the processor. Then it touches no register. What it has to do:
   change it itself.
 
 Who wants to keep [chip.cpp](../src/xnet/chip.cpp) can: [made_up_chip.cpp](../native/xnet/console/made_up_chip.cpp) is the chip in software,
-with its registers and its two rings of blocks, as far as the library uses it. Ten runs drive it. It shows one thing about the original: a packet
+with its registers and its two rings of blocks, as far as the library uses it. The runs `chip_...` drive it. It shows one thing about the original: a packet
 whose memory goes over the end of a page takes two blocks of the ring. So where the memory lies can change when a packet leaves.
 
 ### A kernel
@@ -256,6 +256,7 @@ the digests, one for the cipher, and a start value for the encryption.
 - `secure_at_once`: both ask at the same moment. The question of the console with the higher hardware address counts; the other one is dropped.
 - `secure_stream`, `secure_stream_with_losses`: a stream inside of the channel. If a piece is repeated, it gets a new number in the channel and is
   encrypted anew, so nobody who listens sees that it is the same.
+- `shut_down`: b is switched off. The library sends a last packet that closes the channel, so a second later `XNetGetConnectStatus` of a says 3, no channel.
 - `match`: both ask for the state of the channel in each picture, 30 times a second, and send a datagram, as the game does; after three seconds they send
   only once a second. At 4.0 the cable of b comes out. a goes on sending, and nothing tells it that nobody hears that: only when nothing has come for
   `lost_time`, here a minute, does `XNetGetConnectStatus` say 3, no channel, and not 2.
@@ -310,21 +311,20 @@ If the cable stays out (`cable_stays_out`), `send` fails after 16 seconds, when 
 | `leftovers` | Calls that no other run makes: a port that the home router passes on, two sockets with one port, `select` with three |
 | `calculations` | Calls what only computes, thousands of times with made-up inputs: names, options, checksums, digests, ciphers, keys, routes |
 | `kernel_ciphers` | The ciphers of our kernel, against published examples and Python |
-| `chip_...` | Ten of the runs, with the made-up chip in the place of the driver |
+| `chip_...` | Some of the runs above once more, with the made-up chip in the place of the driver |
 
 ## What the comparison shows
 
 Each run happens with the original on both consoles, with each build on both, and with the original on one and a build on the other: that of clang for x86
 with 32 bits, and those with 64. The builds are those of clang and gcc for x86 with 32 bits, and of clang for x86 with 64, for ARM with 32 and with 64, and
-for Windows with 32 and with 64. All packets, results and times are equal, also those of the ten runs with the chip.
+for Windows with 32 and with 64. All packets, results and times are equal, also those of the runs with the chip.
 In the emulator the network library is the one of the executable. Under it is the same kernel, built from the same files. So a difference is a fault of
 a C version, a fault of a source that its bytes have hidden, or a missing compiler option. What our kernel does wrong can be the same on both sides; so
 each run also looks at the results themselves, and `kernel_ciphers` at the ciphers.
 
-The runs go through 433 of the 444 functions of `src/xnet` (`python native/run_tests.py --reach xnet` names the others). What they never reach:
+The runs go through 434 of the 444 functions of `src/xnet` (`python native/run_tests.py --reach xnet` names the others). What they never reach:
 
-- the challenge of the logon server that brings code of its own along (`run_server_code`), and the console being switched off
-  (`c_stack::system_shuts_down`);
+- the challenge of the logon server that brings code of its own along (`run_server_code`);
 - memory that runs out, and damaged messages: the runs lose, delay, double and reorder packets, but change none;
 - a real ARM: these programs ran in the emulator qemu;
 - a real network, and a real console on the other side.

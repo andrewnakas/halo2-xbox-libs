@@ -75,6 +75,7 @@ void secure_at_once();
 void voices();
 void secure_stream();
 void split();
+void shut_down();
 void match();
 void probes();
 void search();

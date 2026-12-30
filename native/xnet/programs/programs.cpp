@@ -182,6 +182,7 @@ static const struct s_program { const char *name; void (*function)(); } g_progra
 	{ "voices", voices },
 	{ "secure_stream", secure_stream },
 	{ "split", split },
+	{ "shut_down", shut_down },
 	{ "match", match },
 	{ "names", names },
 	{ "ppp", ppp },

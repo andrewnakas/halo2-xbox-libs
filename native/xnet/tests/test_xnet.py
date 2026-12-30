@@ -450,6 +450,15 @@ def split(t):
 
 
 @run
+def shut_down(t):
+    """Two consoles have a channel, and one of them is switched off. The other one learns it from its last packet, long before lost_time is over."""
+    t.two()
+    t.run(30)
+    t.expect('a', 'state: 2', 'a second later: 3', 'still in use: 0')
+    t.expect('b', 'state: 2', 'still in use: 0')
+
+
+@run
 def match(t):
     """Two consoles in a match, until the cable of one is pulled out. A minute after the last datagram (lost_time in start_parameters.h) the channel counts as
     closed. The datagrams that have come are the 90 of the first three seconds and one more."""
@@ -667,7 +676,8 @@ def with_chip(name):
     RUNS['chip_' + name] = run_with_chip
 
 
-for each in ('address', 'datagrams', 'router', 'long_stream', 'secure', 'secure_stream_with_losses', 'both_choose', 'informed', 'cable', 'no_cable'):
+for each in ('address', 'datagrams', 'router', 'long_stream', 'secure', 'secure_stream_with_losses', 'both_choose', 'informed', 'cable', 'no_cable',
+             'shut_down'):
     with_chip(each)
 
 
@@ -682,6 +692,7 @@ FAULTS = [
     ('lookup.cpp', 'after = in + 1;', 'after = in;', 'what follows a shortened name in the answer of a name server is read one byte too early'),
     ('tcp_data.cpp', 'socket->congestion_window = socket->send_segment_size;', 'socket->congestion_window = socket->send_segment_size * 2;',
      'after a loss a stream sends two packets at once, not one'),
+    ('chip.cpp', '\tstack->output_run();\n\tstack->chip_flush();', '\tstack->chip_flush();', 'a console that is switched off does not tell the others'),
     ('channel_packets.cpp', 'sequence = ++channel->sent_count;', 'sequence = channel->sent_count += 2;', 'the packets of a channel have every second number'),
     ('address.cpp', 'dword half = (end - when) / 2;', 'dword half = (end - when) / 3;', 'a lease that nobody renews is asked for again too early'),
     ('tcp_connection.cpp', 'socket->unconfirmed < socket->receive_segment_size * 2', 'socket->unconfirmed < socket->receive_segment_size * 3',

@@ -123,6 +123,27 @@ void secure_at_once()
 	stop_network();
 }
 
+// shut_down: two consoles have a channel, and the second one is switched off. Its last packet says so, and the first one need not wait until nothing has come
+// for a long time.
+void shut_down()
+{
+	dword address;
+	start_here();
+	s_console_address other = know_each_other();
+	note("XNetXnAddrToInAddr: %d", XNetXnAddrToInAddr(&other, &k_known_key_id, &address));
+	note("XNetConnect: %d", XNetConnect(address));
+	Sleep(1000);
+	note("state: %d", XNetGetConnectStatus(address));
+	if (first())
+	{
+		Sleep(1000);
+		note("a second later: %d", XNetGetConnectStatus(address));
+	}
+	else
+		kernel_shut_down();
+	stop_network();
+}
+
 // voices: two consoles open a channel, and then each sends what the test gives it, a datagram for each piece, and notes what comes. An empty piece ends it.
 void voices()
 {
