@@ -4,7 +4,8 @@
 
 // What the home router does with our port: the result of network_test_router
 #define k_router_none 0                // the server sees our own address
-#define k_router_open 1                // it passes on what comes for our port, or there is no second server to test that
+#define k_router_open 1                // it passes on what comes for our port, or this could not be tested: there is no second server, or the
+                                       // channel to it was lost
 #define k_router_silent 2              // the second server did not answer the echo
 #define k_router_many_ports 3          // the router gives us another port for each target; also if there is no server to ask
 #define k_router_unknown 4             // not known yet: ask again

@@ -8,7 +8,7 @@
 extern "C"
 {
 
-// SHA-1: start, add as often as you like, end. The digest has k_digest_size bytes
+// SHA-1: start, add as often as you like, end. The digest has k_digest_size bytes, and `context`, which the caller provides, 116
 void __stdcall XcSHAInit_2d6f90(void *context);
 void __stdcall XcSHAUpdate_2d6f8a(void *context, const void *data, dword size);
 void __stdcall XcSHAFinal_2d6f84(void *context, void *digest);

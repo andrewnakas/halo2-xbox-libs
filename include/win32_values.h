@@ -1,6 +1,6 @@
-// Values of the public interfaces of Windows, of its sockets and of NT that more than one library uses, under their public names. What only one
-// library needs is in its own header. These are plain macros without types: C and C++ sources can include them, and they declare nothing
-// that could change the code. Include this after xboxkrnl.h, which has some of them itself.
+// Values of the public interfaces of Windows, of its sockets and of NT that more than one library uses, under their public names, with a few
+// more of the same groups. These are plain macros without types: C and C++ sources can include them, and they declare nothing that could
+// change the code. Include this after xboxkrnl.h, which has some of them itself.
 #pragma once
 
 // ---- results of functions (HRESULT)
@@ -33,13 +33,13 @@
 
 // ---- files: CreateFileA and its relatives
 #ifndef GENERIC_READ
-#define GENERIC_READ 0x80000000
-#define GENERIC_WRITE 0x40000000
+#define GENERIC_READ 0x80000000L
+#define GENERIC_WRITE 0x40000000L
 #endif
 #ifndef FILE_SHARE_READ
-#define FILE_SHARE_READ 1                       // others may read the file meanwhile
-#define FILE_SHARE_WRITE 2
-#define FILE_SHARE_DELETE 4
+#define FILE_SHARE_READ 0x00000001              // others may read the file meanwhile
+#define FILE_SHARE_WRITE 0x00000002
+#define FILE_SHARE_DELETE 0x00000004
 #endif
 #define CREATE_NEW 1                            // the file must be missing
 #define CREATE_ALWAYS 2                         // makes it, or empties the one that is there
@@ -47,7 +47,7 @@
 #define OPEN_ALWAYS 4                           // opens it, or makes it if it is missing
 #define TRUNCATE_EXISTING 5                     // it must be there and is emptied
 #ifndef FILE_ATTRIBUTE_NORMAL
-#define FILE_ATTRIBUTE_NORMAL 0x80
+#define FILE_ATTRIBUTE_NORMAL 0x00000080
 #endif
 #define FILE_FLAG_WRITE_THROUGH 0x80000000
 #define FILE_FLAG_OVERLAPPED 0x40000000         // reading and writing can return before the transfer has ended
@@ -92,7 +92,7 @@
 #define SD_RECEIVE 0                            // shutdown: which direction ends
 #define SD_SEND 1
 #define SD_BOTH 2
-#define FIONBIO 0x8004667e                      // ioctlsocket: with a value that is not 0 the calls do not wait anymore
+#define FIONBIO ((long)0x8004667e)              // ioctlsocket: with a value that is not 0 the calls do not wait anymore
 #define WSAEWOULDBLOCK 10035
 #define WSAEINPROGRESS 10036
 #define WSAEADDRNOTAVAIL 10049

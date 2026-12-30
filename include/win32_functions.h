@@ -19,7 +19,8 @@ int __stdcall CloseHandle(void *object);                                       /
 void *__stdcall CreateFileA(const char *path, unsigned long access, unsigned long share, void *security, unsigned long disposition,
 	unsigned long flags, void *model);                                         // INVALID_HANDLE_VALUE = failed
 int __stdcall DeleteFileA(const char *path);
-// These three return 0 also while the transfer goes on: then GetLastError gives ERROR_IO_PENDING, or ERROR_IO_INCOMPLETE for the third.
+// Read and write a file, and tell how a transfer has ended, with `wait` after waiting for that. They return 0 on failure, and also while the
+// transfer goes on: then GetLastError gives ERROR_IO_PENDING, or ERROR_IO_INCOMPLETE for the third.
 int __stdcall ReadFile(void *file, void *buffer, unsigned long size, unsigned long *read, struct s_overlapped *overlapped);
 int __stdcall WriteFile(void *file, const void *buffer, unsigned long size, unsigned long *written, struct s_overlapped *overlapped);
 int __stdcall GetOverlappedResult(void *file, struct s_overlapped *overlapped, unsigned long *transferred, int wait);

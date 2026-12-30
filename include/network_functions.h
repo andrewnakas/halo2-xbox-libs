@@ -50,33 +50,33 @@ extern "C"
 	dword __stdcall htonl(dword number);
 	word __stdcall htons(word number);
 	// stack.cpp
-	long __stdcall network_start(const s_parameters *parameters);
-	long __stdcall network_stop();
+	long __stdcall XNetStartup(const s_parameters *parameters);
+	long __stdcall XNetCleanup();
 	long __stdcall WSAStartup(word version, s_version *out);
 	long __stdcall WSACleanup();
 	// network_entries.cpp
 	long __stdcall network_get_state(s_network_state *state);
-	long __stdcall network_random_bytes(void *data, dword size);
-	long __stdcall network_make_key(s_block8 *id, void *key);
-	long __stdcall network_add_key(const s_block8 *id, const void *key);
-	long __stdcall network_remove_key(const s_block8 *id);
-	long __stdcall network_address_for_console(const s_console_address *console, const s_block8 *key_id, dword *out);
-	long __stdcall network_address_for_direct_server(const s_console_address *server, dword service_id, const s_block8 *key_id, dword *out);
+	long __stdcall XNetRandom(void *data, dword size);
+	long __stdcall XNetCreateKey(s_block8 *id, void *key);
+	long __stdcall XNetRegisterKey(const s_block8 *id, const void *key);
+	long __stdcall XNetUnregisterKey(const s_block8 *id);
+	long __stdcall XNetXnAddrToInAddr(const s_console_address *console, const s_block8 *key_id, dword *out);
+	long __stdcall XNetTsAddrToInAddr(const s_console_address *server, dword service_id, const s_block8 *key_id, dword *out);
 	long __stdcall network_get_machine_id(const s_console_address *console, void *out);
 	long __stdcall network_start_lookup(const char *name, void *event, s_lookup_result **out);
 	long __stdcall network_free_lookup(const s_lookup_result *result);
-	long __stdcall network_listen(const s_block8 *key_id, const void *data, dword data_size, dword bits_per_second, dword flags);
-	long __stdcall network_start_probe(dword console_count, const s_console_address **consoles, const s_block8 **key_ids, const void **keys,
+	long __stdcall XNetQosListen(const s_block8 *key_id, const void *data, dword data_size, dword bits_per_second, dword flags);
+	long __stdcall XNetQosLookup(dword console_count, const s_console_address **consoles, const s_block8 **key_ids, const void **keys,
 		dword service_count, const s_ip_address *addresses, const dword *services, dword answers, dword bits_per_second, dword flags,
 		void *event, s_probe_results **out);
-	long __stdcall network_free_probe(const s_probe_results *results);
-	dword __stdcall network_get_own_address(s_console_address *out);
+	long __stdcall XNetQosRelease(const s_probe_results *results);
+	dword __stdcall XNetGetTitleXnAddr(s_console_address *out);
 	long __stdcall network_address_for_server(dword address, dword service_id, dword *out);
-	long __stdcall network_console_for_address(dword address, s_console_address *console, s_block8 *key_id);
-	long __stdcall network_close_channel(dword address);
-	long __stdcall network_connect_channel(dword address);
-	long __stdcall network_get_channel_state(dword address);
-	long __stdcall network_probe_online_service(long unused, void *event, s_probe_results **out);
+	long __stdcall XNetInAddrToXnAddr(dword address, s_console_address *console, s_block8 *key_id);
+	long __stdcall XNetUnregisterInAddr(dword address);
+	long __stdcall XNetConnect(dword address);
+	long __stdcall XNetGetConnectStatus(dword address);
+	long __stdcall XNetQosServiceLookup(long unused, void *event, s_probe_results **out);
 	// settings_disk.cpp
 	void *__stdcall open_settings_disk();
 	long __stdcall close_settings_disk(void *disk);

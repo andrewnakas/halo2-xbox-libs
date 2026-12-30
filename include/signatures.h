@@ -31,7 +31,7 @@ int __stdcall XcsCreateSignatureFile(const char *path, const char *folder);
 int __stdcall XcsSetSignatureFileInformationEx(unsigned long title_id, unsigned long offering_low, unsigned long offering_high,
 	unsigned long kind_bits, unsigned long flags, const void *description, unsigned long size);
 int __stdcall XcsRegisterSignatureWithData(long number, unsigned long flags, const void *value, unsigned long value_size, const char *name,
-	unsigned long offset, unsigned long size, const unsigned char *data, unsigned long data_size);
+	unsigned long offset, unsigned long size, const unsigned char *data, unsigned long file_size);
 int __stdcall XcsWriteSignatureFile(void);
 // The functions behind k_signature_online: they begin a signature, add data to it and end it. The online library sets them at the start of the
 // program (online_signature_install)

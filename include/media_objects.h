@@ -36,7 +36,7 @@ CHECK_SIZE(s_media_info, 0x10);
 // ---- of the sound library, for the voice library as well
 
 // a flag of a sound stream: packets that were played go back to the title as soon as the stream goes through its parts
-// (c_hardware_stream::turn_parts), not later in sound_run_events. Mostly the deferred procedure of the sound processor does that, but also the
+// (c_hardware_stream::turn_parts), not later in DirectSoundDoWork. Mostly the deferred procedure of the sound processor does that, but also the
 // title's own call when it adds a packet or lets a stream go on that has held its packets back. The other flags are the k_voice_ numbers of
 // dsound_parameters.h
 #define k_voice_packets_at_once 0x40000000
@@ -48,10 +48,10 @@ CHECK_SIZE(s_media_info, 0x10);
 #define k_stream_starved        0x40000         // paused because it has no packets
 #define k_stream_release_ended  0x80000
 
-// sound_stream_flush_at stops a stream and gives its packets back. Without flags it does both at once, whatever the time; only if the
-// caller runs at a raised interrupt level, sound_run_events gives the packets back. With these flags it begins to stop at the given time,
-// or at once if the time is 0 or has passed; when the stream has stopped, sound_run_events gives the packets back. A stream that does not play
-// at that time keeps its packets.
+// IDirectSoundStream_FlushEx stops a stream and gives its packets back. Without flags it does both at once, whatever the time; only if the
+// caller runs at a raised interrupt level, DirectSoundDoWork gives the packets back. With these flags it begins to stop at the given time,
+// or at once if the time is 0 or has passed; when the stream has stopped, DirectSoundDoWork gives the packets back. A stream that does not play
+// at that time keeps its packets. In a stream with k_voice_takes_late this return can be lost, see c_hardware_stream::flush.
 #define k_flush_later           1               // stops without a release of the envelopes
 #define k_flush_by_release      2               // begins the release; the stream stops when that has ended
 #define k_flush_after_release   4               // the same, but the stream itself looks for the end of the release, not the event that the
