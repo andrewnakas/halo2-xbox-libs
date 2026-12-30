@@ -1,7 +1,9 @@
 // The functions of the C library that compilers call by themselves, for the console around the original, which has no other one.
-#ifdef _WIN32
+#ifdef k_around_the_original
 extern "C"
 {
+	int _fltused;                 // a program for Windows that calculates with floats asks for this name; nobody reads it
+
 	void *memmove(void *to, const void *from, unsigned int size)
 	{
 		char *out = (char *)to;
@@ -34,6 +36,13 @@ extern "C"
 			if (*left != *right)
 				return *left - *right;
 		return 0;
+	}
+
+	char *strcpy(char *to, const char *from)
+	{
+		for (unsigned int i = 0; (to[i] = from[i]) != 0; i++)
+			;
+		return to;
 	}
 
 	unsigned int strlen(const char *text)

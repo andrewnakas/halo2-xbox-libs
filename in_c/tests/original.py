@@ -2,6 +2,8 @@
 tools/image.py; nothing of it is written anywhere."""
 import bisect
 import ctypes
+import functools
+import mmap
 import os
 import platform
 import struct
@@ -24,18 +26,47 @@ THREAD = 0x3ffe0000                         # what fs points to: the head of the
 CONTROL_WORD = 0x27f
 
 
-def host_library():
-    """Builds host_coprocessor.c, unless that is done, and returns the path. Several processes may do it at the same time: each writes a file of its
-    own and moves it to its place."""
+def host_library(name):
+    """Builds a C file of this folder for this computer, unless that is done, and returns the path of the library. Several processes may do it at the same
+    time: each writes a file of its own and moves it to its place."""
     here = os.path.dirname(os.path.abspath(__file__))
-    path = os.path.join(image.ROOT, 'build', 'in_c', 'host_coprocessor.so')
-    source = os.path.join(here, 'host_coprocessor.c')
+    path, source = os.path.join(image.ROOT, 'build', 'in_c', name + '.so'), os.path.join(here, name + '.c')
     if not os.path.exists(path) or os.path.getmtime(path) < os.path.getmtime(source):
         os.makedirs(os.path.dirname(path), exist_ok=True)
         own = f'{path}.{os.getpid()}'
         subprocess.run([os.environ.get('CLANG', 'clang'), '-O1', '-fPIC', '-shared', source, '-o', own], check=True)
         os.replace(own, path)
     return path
+
+
+# In the environment: a file of IMAGE_END bytes in which all processes that run the original mark the addresses that they come to
+REACH = 'NATIVE_REACH'
+
+
+@functools.lru_cache
+def library_functions():
+    """The functions of all libraries by their addresses, from docs/RENAMES.tsv: address -> (name, library, file)."""
+    found = {}
+    for row in open(os.path.join(image.ROOT, 'docs', 'RENAMES.tsv'), encoding='utf-8').read().split('\n')[1:]:
+        if row and int(row.split('\t')[0], 16) in image.ROWS:                 # the list also has tables
+            address, name, file = row.split('\t')[:3]
+            found[int(address, 16)] = name, *file.split('/', 1)
+    return found
+
+
+def note_reach(uc):
+    """If somebody wants to know it, has an emulator mark each address to which a call or a jump leads, in the file that REACH names (reach_hook.c). Returns
+    what has to be kept as long as the emulator is there."""
+    if not os.environ.get(REACH):
+        return None
+    with open(os.environ[REACH], 'r+b') as file:
+        marks = mmap.mmap(file.fileno(), IMAGE_END)
+    library, emulator, handle = ctypes.CDLL(host_library('reach_hook')), unicorn.unicorn_py3.unicorn.uclib, ctypes.c_size_t()
+    status = emulator.uc_hook_add(uc._uch, ctypes.byref(handle), unicorn.UC_HOOK_BLOCK, library.mark_block, ctypes.byref(ctypes.c_char.from_buffer(marks)),
+                                  ctypes.c_uint64(min(library_functions())), ctypes.c_uint64(IMAGE_END - 1))
+    if status:
+        raise unicorn.UcError(status)
+    return library, marks
 
 
 class Fault(Exception):
@@ -59,6 +90,7 @@ class Original:
         self.set_segments()
         self.replaced = {}
         self.forget()
+        self.marks = note_reach(uc)
 
     def set_segments(self):
         """All segments begin at 0, but fs begins at THREAD, where the exception frames of a thread hang."""
@@ -77,7 +109,7 @@ class Original:
         fpatan, fprem, fsqrt, fsin and fcos (host_coprocessor.c). Returns False, and changes nothing, if this is no x86."""
         if platform.machine().lower() not in ('x86_64', 'amd64', 'i686'):
             return False
-        run = ctypes.CDLL(host_library()).run_on_host
+        run = ctypes.CDLL(host_library('host_coprocessor')).run_on_host
         run.restype, run.argtypes = ctypes.c_ushort, (ctypes.c_ubyte, ctypes.c_void_p, ctypes.c_ushort)
         takes_one_off = (0xf1, 0xf3)
 
@@ -117,6 +149,10 @@ class Original:
                 seen.add(starts[at])
         self.uc.hook_add(unicorn.UC_HOOK_CODE, hook, None, first, end)
         return seen
+
+    def add_memory(self, address, size):
+        """More memory, for a program beside the original."""
+        self.uc.mem_map(address, size)
 
     def forget(self):
         """Frees all memory that place() has given out."""

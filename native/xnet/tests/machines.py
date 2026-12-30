@@ -2,10 +2,15 @@
 much of the protocols as the runs need, and make only good packets."""
 import struct
 
+from native_console import NEVER
 from world import Machine
 
 EVERYBODY = b'\xff' * 6
 IP, ARP = 0x0800, 0x0806
+# messages of DHCP, and their options (RFC 2132). The options begin after 240 bytes with fields of a fixed place
+DISCOVER, OFFER, REQUEST, DECLINE, ACK, NAK, INFORM = 1, 2, 3, 4, 5, 6, 8
+MASK, ROUTER, NAME_SERVER, WANTED_ADDRESS, LEASE_TIME, MESSAGE, SERVER = 1, 3, 6, 50, 51, 53, 54
+OPTIONS = 240
 
 
 def address(text):
@@ -77,57 +82,69 @@ class Neighbor(Machine):
         return None
 
 
+def dhcp_options(message):
+    """The options of a message of DHCP: number -> value. A 0 between them fills up, 255 is the end."""
+    options, at = {}, OPTIONS
+    while message[at] != 255:
+        if message[at] == 0:
+            at += 1
+            continue
+        options[message[at]] = message[at + 2:at + 2 + message[at + 1]]
+        at += 2 + message[at + 1]
+    return options
+
+
 class DhcpServer(Neighbor):
     """Lends addresses (RFC 2131). offers: the addresses that it offers, one after the other; each console keeps the one that it was lent. `silent_until`:
-    it answers nothing before this time. `refuses_old`: it refuses a request for an address that it has not offered in this run."""
+    it answers nothing before this time; `silent_from`: and nothing from this time on. `refuses_old`: it refuses a request for an address that it has not
+    offered in this run."""
 
-    def __init__(self, own_mac, offers, seconds=1200, router='192.0.2.254', name_server='192.0.2.53', silent_until=0, refuses_old=False):
+    def __init__(self, own_mac, offers, seconds=1200, router='192.0.2.254', name_server='192.0.2.53', silent_until=0, silent_from=NEVER, refuses_old=False):
         super().__init__('dhcp server', own_mac, '192.0.2.67')
         self.offers, self.seconds, self.router, self.name_server = [address(o) for o in offers], seconds, address(router), address(name_server)
-        self.silent_until, self.refuses_old = silent_until, refuses_old
+        self.silent_until, self.silent_from, self.refuses_old = silent_until, silent_from, refuses_old
         self.lent = {}                      # hardware address -> address
 
     def receive_ip(self, frame, time):
-        if frame[23] != 17 or time < self.silent_until:
+        if frame[23] != 17 or not self.silent_until <= time < self.silent_from:
             return []
         packet = Udp(frame)
         if packet.target_port != 67:
             return []
-        message, options, at = packet.data, {}, 240
-        while message[at] != 255:
-            if message[at] == 0:
-                at += 1
-                continue
-            options[message[at]] = message[at + 2:at + 2 + message[at + 1]]
-            at += 2 + message[at + 1]
-        kind, owner = options[53][0], message[28:34]
-        if kind == 1:                       # discover: an offer
-            answer, given = 2, self.lent.get(owner) or self.offers[0]
-        elif kind == 3:                     # request: a confirmation, or a refusal
-            given = options.get(50) or message[12:16]
-            if self.refuses_old and given not in self.offers[:1] and self.lent.get(owner) != given:
-                answer, given = 6, bytes(4)
-            else:
-                answer = 5
-                self.lent[owner] = given
-        elif kind == 4:                     # decline: the address is taken, so this one is not offered again
-            self.lent.pop(owner, None)
-            self.offers = [o for o in self.offers if o != options[50]]
+        message, options = packet.data, dhcp_options(packet.data)
+        kind, own = options[MESSAGE][0], message[12:16]
+        answer, given = self.decide(kind, message[28:34], options.get(WANTED_ADDRESS) or own)
+        if answer is None:
             return []
-        else:                               # inform: only the lists
-            answer, given = 5, bytes(4)
-        made = struct.pack('>BBBB4s4s4s4s4s4s16s64x128x4s', 2, 1, 6, 0, message[4:8], bytes(4), message[12:16], given, self.address, bytes(4),
-                           owner + bytes(10), b'\x63\x82\x53\x63')
-        made += bytes([53, 1, answer, 54, 4]) + self.address
-        if answer != 6:
-            made += bytes([1, 4, 255, 255, 255, 0, 3, 4]) + self.router + bytes([6, 4]) + self.name_server
-            if kind != 8:
-                made += bytes([51, 4]) + struct.pack('>I', self.seconds)
-        made += b'\xff'
         # the console has no address yet, so the packet names the one that it gets, and goes to its hardware address
-        target = given if given != bytes(4) else message[12:16] if message[12:16] != bytes(4) else address('255.255.255.255')
+        target = next((a for a in (given, own) if a != bytes(4)), address('255.255.255.255'))
         goes_to = EVERYBODY if target == address('255.255.255.255') else packet.mac
-        return [(self, self.frame(goes_to, IP, udp_packet(self.address, 67, target, 68, made)))]
+        return [(self, self.frame(goes_to, IP, udp_packet(self.address, 67, target, 68, self.answer_to(message, answer, given, kind != INFORM))))]
+
+    def decide(self, kind, owner, wanted):
+        """What the server does about a message: the kind of its answer, None = it says nothing, and the address that it gives."""
+        if kind == DISCOVER:
+            return OFFER, self.lent.get(owner) or self.offers[0]
+        if kind == REQUEST:
+            if self.refuses_old and wanted not in self.offers[:1] and self.lent.get(owner) != wanted:
+                return NAK, bytes(4)
+            self.lent[owner] = wanted
+            return ACK, wanted
+        if kind == DECLINE:                 # somebody else has the address, so this one is not offered again
+            self.lent.pop(owner, None)
+            self.offers = [offer for offer in self.offers if offer != wanted]
+            return None, None
+        return ACK, bytes(4)                # INFORM: only the lists
+
+    def answer_to(self, message, answer, given, lends):
+        """The answer to a message. lends: it says for how long the address is lent."""
+        made = struct.pack('>BBBB4s4s4s4s4s4s16s64x128x4s', 2, 1, 6, 0, message[4:8], bytes(4), message[12:16], given, self.address, bytes(4),
+                           message[28:34] + bytes(10), b'\x63\x82\x53\x63')
+        options = [(MESSAGE, bytes([answer])), (SERVER, self.address)]
+        if answer != NAK:
+            options += [(MASK, bytes([255, 255, 255, 0])), (ROUTER, self.router), (NAME_SERVER, self.name_server)]
+            options += [(LEASE_TIME, struct.pack('>I', self.seconds))] if lends else []
+        return made + b''.join(bytes([number, len(value)]) + value for number, value in options) + b'\xff'
 
 
 class NameServer(Neighbor):

@@ -1,11 +1,12 @@
 """The network library: what is on the cable around the consoles, what happens to the packets, and what the consoles have to notice. The programs that
-they run are in native/xnet/console/programs.cpp, under the same names."""
+they run are in native/xnet/programs/programs.cpp, under the same names."""
 import hashlib
 import struct
 
 from ciphers import cipher
 from consoles import Consoles, Failed, mac
-from machines import EVERYBODY, IP, DhcpServer, NameServer, Neighbor, Router, address as to_bytes, checksum, ip_packet
+from machines import (ACK, DISCOVER, EVERYBODY, IP, NAK, OFFER, OPTIONS, REQUEST, DhcpServer, NameServer, Neighbor, Router, address as to_bytes, checksum,
+                      ip_packet)
 from online_service import ALIVE, CLOSE, PASS_ON, PRESENCE, PROBE, HomeRouter, Internet, Server
 from ppp_server import PppServer
 from world import SECOND
@@ -32,8 +33,8 @@ SAME_LEASE = 'address 192.0.2.1, mask 255.255.255.0, router 192.0.2.254, name se
 
 
 def dhcp_kinds(t, name):
-    """The kinds of the DHCP messages that a machine has sent."""
-    return [data[42 + 240 + 2] for _, data in t.packets(name, lambda frame: frame[23] == 17 and frame[34:36] in (b'\0\x43', b'\0\x44'))]
+    """The kinds of the DHCP messages that a machine has sent: the first option of each, behind 42 bytes of heads."""
+    return [data[42 + OPTIONS + 2] for _, data in t.packets(name, lambda frame: frame[23] == 17 and frame[34:36] in (b'\0\x43', b'\0\x44'))]
 
 
 @run
@@ -45,7 +46,7 @@ def lease(t):
     t.run(900)
     # 20 minutes are too few to be kept on the disk, so after the new start it asks from the beginning
     t.expect('a', SAME_LEASE, 'still in use: 0', SAME_LEASE, SAME_LEASE, 'still in use: 0')
-    if dhcp_kinds(t, 'a') != [1, 1, 3, 1, 3, 3]:
+    if dhcp_kinds(t, 'a') != [DISCOVER, DISCOVER, REQUEST, DISCOVER, REQUEST, REQUEST]:
         raise Failed(f'the console has sent {dhcp_kinds(t, "a")}')
 
 
@@ -56,8 +57,18 @@ def lease_kept(t):
     t.console('a', program='lease')
     t.run(900)
     t.expect('a', SAME_LEASE, 'still in use: 0', SAME_LEASE)
-    if dhcp_kinds(t, 'a') != [1, 3, 3]:
+    if dhcp_kinds(t, 'a') != [DISCOVER, REQUEST, REQUEST]:
         raise Failed(f'the console has sent {dhcp_kinds(t, "a")}')
+
+
+@run
+def lease_ends(t):
+    """The server falls silent. From the half of the lease on the console asks for more time, each time after half of what is left, at last everybody.
+    When the 20 minutes are over it has no address anymore."""
+    t.world.add_machine(DhcpServer(mac(67), ['192.0.2.1'], silent_from=60 * SECOND))
+    t.console('a')
+    t.run(1500)
+    t.expect('a', 'address 192.0.2.1,', 'address 0.0.0.0,', 'still in use: 0')
 
 
 @run
@@ -80,7 +91,7 @@ def lease_refused(t):
     server.lent, server.offers, server.refuses_old = {}, [bytes([192, 0, 2, 8])], True
     t.run(900)
     t.expect('a', 'address 192.0.2.1,', 'address 192.0.2.8,', 'address 192.0.2.8,')
-    if dhcp_kinds(t, 'dhcp server') != [2, 5, 6, 2, 5]:
+    if dhcp_kinds(t, 'dhcp server') != [OFFER, ACK, NAK, OFFER, ACK]:
         raise Failed(f'the server has sent {dhcp_kinds(t, "dhcp server")}')
 
 
@@ -119,13 +130,13 @@ def tested_address(t):
     t.world.add_machine(router)
     t.console('a')
     t.world.run(15)
-    for size in (32, 100):                  # the longer one gets no answer
+    for size in (32, 64, 65, 100):          # those with more than 64 bytes get no answer
         frame = neighbor.frame(mac(1), IP, ip_packet(neighbor.address, to_bytes('192.0.2.1'), 1, echo_request(size)))
         t.world.send('neighbor', 0, frame, t.world.time)
     t.run(60)
     answers = t.packets('a', lambda frame: frame[12:14] == b'\x08\x00' and frame[23] == 1)
-    if len(answers) != 1 or answers[0][1][34] != 0 or answers[0][1][38:74] != echo_request(32)[4:]:
-        raise Failed(f'{len(answers)} answers to two pings, one of them too long')
+    if [data[38:42 + size] for (_, data), size in zip(answers, (32, 64))] != [echo_request(size)[4:] for size in (32, 64)] or len(answers) != 2:
+        raise Failed(f'{len(answers)} answers to four pings, two of them too long')
 
 
 @run
@@ -304,6 +315,16 @@ def stream_when_counters_wrap(t):
 
 
 @run
+def one_way_stream(t):
+    """Only one console sends, 40,000 bytes, and the other one reads late: every second full packet is confirmed at once, until the window is closed. It
+    opens when the program reads."""
+    t.two()
+    t.run(100)
+    t.expect('a', 'select: 1', '40000 bytes received', 'still in use: 0')
+    t.expect('b', '40000 bytes sent', 'closes: 0', 'still in use: 0')
+
+
+@run
 def refused(t):
     """Nobody waits for the connection."""
     t.two()
@@ -466,7 +487,7 @@ def probes(t):
     t.two()
     t.run(60)
     t.expect('a', 'XNetQosListen: 0', 'XNetQosListen: 0')
-    t.expect('b', 'XNetQosLookup: 0', '15 bytes of data')
+    t.expect('b', 'XNetQosLookup: 0', '15 bytes of data', 'XNetQosLookup: 0', '3 received, 15 bytes of data')
 
 
 @run
@@ -531,12 +552,15 @@ def kernel_ciphers(t):
 
 @run
 def leftovers(t):
-    """What no other run uses: a port that the router passes on, sends that wait, select with three sockets, the ring of the last packets."""
+    """What no other run uses: a port that the router passes on, two sockets with one port, sends that wait, select with three sockets, the ring of the
+    last packets."""
     t.world.add_machine(DhcpServer(mac(67), ['192.0.2.1'], seconds=20000))
     t.two()
     t.run(60)
     t.expect('a', 'XNetRandom: 10093, XNetConnect: 10093, XNetGetConnectStatus: 3', 'socket: -1', 'its error: 10093',
              'should the router pass on a port? 1, port 3074', 'after network_set_forwarded_port: 0', 'address 192.0.2.1', 'after a new start: 1, port 3080',
+             'bind: 0', 'bind: 0', "'for one of two' from port 5010", 'nothing received, error 10060', 'connect: 0', 'nothing received, error 10060',
+             "'for one of two' from port 5010", 'connect: 0', "'for one of two' from port 5010", 'nothing received, error 10060',
              'select: 1, 1 in the first set, 0 in the last', 'which one: 0 1 0', '1000 bytes', '1000 bytes', 'still in use: 0')
     t.expect('b', 'WSASendTo: 0', 'WSASendTo: -1, error 997', 'WSASendTo: -1, error 10035', 'sent: 1, 1000 bytes', 'sent: 1, 1000 bytes', 'still in use: 0')
 
@@ -626,9 +650,14 @@ TESTS = Consoles('xnet', RUNS)
 # source file, a text in it, what stands there instead, and what that does
 FAULTS = [
     ('channel_packets.cpp', 'channel->received_bits |= 1 << distance;', 'channel->received_bits |= 1;',
-                 'a packet of a channel that comes twice counts twice'),
+     'a packet of a channel that comes twice counts twice'),
     ('lookup.cpp', 'after = in + 1;', 'after = in;', 'what follows a shortened name in the answer of a name server is read one byte too early'),
     ('tcp_data.cpp', 'socket->congestion_window = socket->send_segment_size;', 'socket->congestion_window = socket->send_segment_size * 2;',
      'after a loss a stream sends two packets at once, not one'),
     ('channel_packets.cpp', 'sequence = ++channel->sent_count;', 'sequence = channel->sent_count += 2;', 'the packets of a channel have every second number'),
+    ('address.cpp', 'dword half = (end - when) / 2;', 'dword half = (end - when) / 3;', 'a lease that nobody renews is asked for again too early'),
+    ('tcp_connection.cpp', 'socket->unconfirmed < socket->receive_segment_size * 2', 'socket->unconfirmed < socket->receive_segment_size * 3',
+     'only every third full packet of a stream is confirmed at once'),
+    ('probe_results.cpp', 'target->received == set->wanted_count / 2', 'target->received == set->wanted_count / 3',
+     'the first result of a measurement comes after a third of the answers, not half'),
 ]

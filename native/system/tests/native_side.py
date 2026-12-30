@@ -11,20 +11,14 @@ import struct
 import subprocess
 import tempfile
 
-from console_memory import CALLBACKS, KERNEL, Memory, Sameness
+from console_memory import CALLBACKS, KERNEL, PHYSICAL, Memory, Sameness
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
 
 # messages, e_message in native/system/console/console.h
-CALL, ANSWER, COPY, DONE, ASK, DATA = range(6)
+CALL, ANSWER, COPY, WATCH, DONE, ASK, READ, WRITE, LOOK, DATA = range(10)
 MESSAGE = struct.Struct('<II14I64s')
 TIME_LIMIT = 100                                       # seconds that a program may take from one message to the next
-
-
-def global_addresses():
-    """The variables of the original by name, from config/globals.csv."""
-    with open(os.path.join(ROOT, 'config', 'globals.csv'), encoding='utf-8') as f:
-        return {row.split(',')[1]: int(row.split(',')[0], 16) for row in f.read().split('\n')[1:] if row}
 
 
 def tables_of_methods():
@@ -38,18 +32,19 @@ def tables_of_methods():
     return found
 
 
-def map_of(program, kernel):
+def map_of(program, kernel, more=()):
     """What nm says of a program: its variables that the original has, too, as {name: (address, size)}; for each of its functions the address that stands for
     it on both sides; and the names of the variables that it only uses, because the game or another library has them. kernel: the names of the functions of
-    the kernel, in the order of KERNEL."""
-    return read_map(program, kernel, os.path.getmtime(program))
+    the kernel, in the order of KERNEL. more: (name, address) of variables that config/globals.csv does not have."""
+    return read_map(program, kernel, tuple(more), os.path.getmtime(program))
 
 
 @functools.lru_cache
-def read_map(program, kernel, made):
+def read_map(program, kernel, more, made):
     """The same. made: when the program was made, so that nothing old is taken for one that was made anew."""
-    from beside import AT                         # native/tests/beside.py: the functions of the original by name
-    known, tables, variables, functions, foreign = global_addresses(), tables_of_methods(), {}, {}, []
+    from beside import AT, VARIABLES              # native/tests/beside.py: the functions and variables of the original by name
+    known, tables, variables, functions, foreign = {**VARIABLES, **dict(more)}, tables_of_methods(), {}, {}, []
+    names = {address: name for name, address in more}
     after = dict(zip(sorted(known.values()), sorted(known.values())[1:]))
     for line in subprocess.run(['nm', '-S', '-C', program], capture_output=True, text=True, check=True).stdout.split('\n'):
         found = re.match(r'([0-9a-f]+) (?:([0-9a-f]+) )?(\w) (.*)', line)
@@ -62,7 +57,7 @@ def read_map(program, kernel, made):
                 functions[address] = there
         elif name.startswith('vtable for ') and name[11:] in tables:
             functions[address + 8] = tables[name[11:]]                   # in front of the first method stand two other dwords
-        elif known.get(name) == address:
+        elif known.get(name := names.get(address, name)) == address:
             if kind == 'A':                            # nobody says how long it is: at most up to the next one
                 size = min(after.get(address, address + 4) - address, 0x4000)
                 foreign.append(name)
@@ -91,6 +86,10 @@ def pages_of(variables):
 class Side:
     """What both have in common."""
 
+    def callback(self, number):
+        """The address of a function of the game."""
+        return CALLBACKS + 16 * number
+
     def text(self, address):
         """The bytes up to the next 0."""
         found = b''
@@ -99,18 +98,22 @@ class Side:
         return found[:found.index(b'\0')]
 
 class NativeSide(Side):
-    """program: of a build. kernel: the names of its functions. values_of_the_game: the variables that the program only uses, because the game has them,
-    begin with what they hold in the executable. Without this they begin empty, so that a run which needs such a value differs from the original."""
+    """program: of a build. hardware: the chips, see Hardware in runs.py. kernel: the names of its functions. values_of_the_game: the variables that the
+    program only uses, because the game has them, begin with what they hold in the executable. Without this they begin empty, so that a run which needs
+    such a value differs from the original."""
 
-    def __init__(self, program, kernel, values_of_the_game):
+    def __init__(self, program, hardware, kernel, values_of_the_game):
+        self.hardware = hardware
         self.variables, functions, foreign = map_of(program, kernel)
         self.sameness = Sameness(functions)
-        pages = pages_of(self.variables)
+        pages = [*pages_of(self.variables), *hardware.memory_at]
         handle, path = tempfile.mkstemp(dir='/dev/shm' if os.path.isdir('/dev/shm') else None)      # memory, not a disk
         os.unlink(path)
-        self.memory = Memory(pages, handle)
-        self.process = subprocess.Popen([program, str(handle), *(f'{address:x}-{address + size:x}' for address, size in pages)], stdin=subprocess.PIPE,
-                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0, pass_fds=(handle,))
+        self.memory = Memory(pages, handle, hardware.mirrors_at)
+        kinds = ('memory', pages), ('mirror', [(address, PHYSICAL[1]) for address in hardware.mirrors_at]), ('registers', hardware.registers_at)
+        more = [f'{kind}:{address:x}-{address + size:x}' for kind, places in kinds for address, size in places]      # see map_memory in console.h
+        self.process = subprocess.Popen([program, str(handle), *more], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, bufsize=0,
+                                        pass_fds=(handle,))
         os.close(handle)
         self.thread = 0
         self.send(COPY, 0, 0, 0)                       # the answer comes when the program has put its variables into the memory
@@ -150,10 +153,20 @@ class NativeSide(Side):
 
     def event(self):
         """Runs up to the next event. Returns ('done', thread, result) or ('ask', thread, name, arguments); how many arguments count only the kernel knows."""
-        kind, thread, *values, name = MESSAGE.unpack(self.take(MESSAGE.size))
-        if kind == DONE:
-            return 'done', thread, values[0]
-        return 'ask', thread, name.rstrip(b'\0').decode(), values
+        while True:
+            kind, thread, *values, name = MESSAGE.unpack(self.take(MESSAGE.size))
+            if kind == READ:
+                self.send(ANSWER, thread, self.hardware.read(values[0], values[1]))
+            elif kind == WRITE:
+                self.hardware.write(values[0], values[1], values[2])
+                self.send(ANSWER, thread, 0)
+            elif kind == LOOK:
+                self.hardware.looked_at(values[0])
+                self.send(ANSWER, thread, 0)
+            elif kind == DONE:
+                return 'done', thread, values[0]
+            else:
+                return 'ask', thread, name.rstrip(b'\0').decode(), values
 
     def read(self, address, size):
         """Reads memory, also the constants of the program."""
@@ -164,9 +177,9 @@ class NativeSide(Side):
         self.take(MESSAGE.size)
         return self.take(size)
 
-    def callback(self, number):
-        """The address of a function of the game."""
-        return CALLBACKS + 16 * number
+    def watch(self, address, size, on):
+        """Tells the chips of each look at a piece of memory from now on, or no longer."""
+        self.send(WATCH, self.thread, address, size, on)
 
     def close(self):
         self.process.stdin.close()

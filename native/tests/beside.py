@@ -32,11 +32,12 @@ CALLBACKS = original.RETURN + 0x100         # addresses of functions that only t
 TIME_LIMIT = 100                            # seconds for a run of a native program
 
 
-def addresses(library=''):
-    """The functions of the original by name, from docs/words; or only those of one library. Methods stand there without their class."""
+def addresses(first='', only=''):
+    """The functions of the original by name, from docs/words. first: the library that counts where two have a function with one name; only: the one library
+    whose functions are wanted. Methods stand there without their class."""
     found, folder = {}, os.path.join(ROOT, 'docs', 'words')
-    for file in sorted(os.listdir(folder)):
-        if file.startswith(library) and file.endswith('.txt') and file != 'public_names.txt':
+    for file in sorted(os.listdir(folder), key=lambda name: (name != first + '.txt', name)):
+        if file.startswith(only) and file.endswith('.txt') and file != 'public_names.txt':
             for address, name in re.findall(r'^([0-9a-f]{6}) (\S+) \|', open(os.path.join(folder, file), encoding='utf-8').read(), re.M):
                 found.setdefault(name, int(address, 16))
     return found
@@ -44,6 +45,11 @@ def addresses(library=''):
 
 AT = addresses()
 VARIABLES = ported.addresses()               # global variables by name, from config/globals.csv
+# the functions and variables of the kernel by name: where the executable has the address of each
+IMPORTS = {name.lstrip('@').split('@')[0]: place for place, name in original.image.IMPORTS.items()}
+# what the libraries read by themselves in the record of the processor, to which fs points: its distance from the beginning
+BEHIND_FS = {'g_interrupt_level': 0x24, 'g_running_thread': 0x28, 'g_in_deferred_call': 0x58}
+MEMORY_OF_THE_GAME = {'XMemAlloc': 0x12280, 'XMemFree': 0x122c0}      # functions of the game from which the libraries take their memory
 
 
 # ---- what a test is made of
@@ -116,11 +122,11 @@ def original_case(library, group, turn):
         return traceback.format_exc()
 
 
-def answers(program, emulator, messages, forms):
-    """Runs a program on all messages and takes its answers apart. forms: for each message the list of (what, value) of the original, which says what
-    comes: a number or a block. A program that stops too early gives only the answers up to there."""
+def answers(command, messages, forms):
+    """Runs a program, given as a command, on all messages and takes its answers apart. forms: for each message the list of (what, value) of the original,
+    which says what comes: a number or a block. A program that stops too early gives only the answers up to there."""
     try:
-        done = subprocess.run([*([emulator] if emulator else []), program], input=b''.join(messages), capture_output=True, timeout=TIME_LIMIT)
+        done = subprocess.run(command, input=b''.join(messages), capture_output=True, timeout=TIME_LIMIT)
     except subprocess.TimeoutExpired:
         return [], f'it was not done after {TIME_LIMIT} seconds'
     found, data, at = [], done.stdout, 0
@@ -155,9 +161,9 @@ def first_difference(theirs, ours):
             f'{ours[at:at + 8].hex(" ")} in the native library')
 
 
-def compared(found, program, emulator):
+def compared(found, program, runner):
     """Runs a program on all cases of a group. Returns whether its results are those of the original, and what is to say about them."""
-    ours, stopped = answers(program, emulator, [message for _, message, _ in found], [answer for _, _, answer in found])
+    ours, stopped = answers([*runner, program], [message for _, message, _ in found], [answer for _, _, answer in found])
     pairs, said = collections.defaultdict(list), [stopped] if stopped else []
     for (case, _, theirs), values in zip(found, ours):
         for (what, value), mine in zip(theirs, values):
@@ -179,8 +185,8 @@ class Cases:
         self.originals = {}                       # group -> its cases, once they have run
 
     def run(self, pool, parts, programs, has_original=True):
-        """Runs these groups. programs: the name of a build -> (its program, the emulator for its processor). Yields for each group its name, how many
-        cases it has, and a dictionary: the name of a build -> (whether all is equal, what is to say)."""
+        """Runs these groups. programs: the name of a build -> (its program, the command in front of it or an empty list). Yields for each group its
+        name, how many cases it has, and a dictionary: the name of a build -> (whether all is equal, what is to say)."""
         waiting = {group: [pool.submit(original_case, self.library, group, turn) for turn in range(self.groups[group].count)]
                    for group in parts if group not in self.originals}
         later = {}

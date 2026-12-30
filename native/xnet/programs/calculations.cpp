@@ -26,12 +26,14 @@ static void fill(void *data, dword size)
 
 // ---- what comes out
 
+// The checksum FNV-1a, with its public numbers
+const dword k_sum_start = 0x811c9dc5, k_sum_factor = 0x1000193;
 static dword g_sum;
 
 static void add(const void *data, dword size)
 {
 	for (const byte *in = (const byte *)data; size > 0; size--)
-		g_sum = (g_sum ^ *in++) * 0x1000193;
+		g_sum = (g_sum ^ *in++) * k_sum_factor;
 }
 static void add(dword number) { add(&number, sizeof(number)); }
 
@@ -39,7 +41,7 @@ static void add(dword number) { add(&number, sizeof(number)); }
 static void tell(const char *group, dword turn)
 {
 	note("%s, turn %u: %x", group, turn, g_sum);
-	g_sum = 0x811c9dc5;
+	g_sum = k_sum_start;
 }
 
 // ---- the groups
@@ -64,7 +66,7 @@ static void names()
 			{
 				dword longest = any_number(8) ? 20 : 66;
 				for (dword part = 1 + any_number(longest); part > 0 && length < 285; part--)
-					{
+				{
 					char first = any_number(2) ? 'a' : 'A';
 					text[length++] = (char)(first + any_number(26));
 				}
@@ -178,78 +180,97 @@ static void packets()
 	}
 }
 
-// The attributes of the messages that open a channel, the options of TCP and those of DHCP: rows of parts, each with its kind and its size.
+// ---- rows of parts, each with its kind and its size
+
+// The attributes of the messages that open a channel.
+static void attributes()
+{
+	byte row[6 * (sizeof(s_attribute) + 23 * 4)];
+	dword size = 0;
+	memset(row, 0, sizeof(row));
+	for (dword count = any_number(6); count > 0; count--)
+	{
+		s_attribute *attribute = (s_attribute *)(row + size);
+		attribute->type = (word)(k_attribute_number + any_number(8));
+		attribute->size = (word)(sizeof(s_attribute) + any_number(24) * 4);
+		fill(attribute + 1, attribute->size - sizeof(s_attribute));
+		size += attribute->size;
+	}
+	add(attributes_are_whole((const s_attribute *)row, size));
+	for (word type = k_attribute_number; type < k_attribute_number + 8; type++)
+	{
+		const byte *found = (const byte *)find_attribute((const s_attribute *)row, size, type);
+		add(found != 0 ? found - row : 0xffffffff);
+	}
+}
+
+// The options of TCP: nothing, the size of the segments, or one that the library does not know; behind the last one maybe the end.
+static void tcp_options()
+{
+	byte row[4 * 10];
+	dword size = 0;
+	for (dword count = any_number(4); count > 0; count--)
+	{
+		dword kind = any_number(3);
+		if (kind == 0)
+			row[size++] = k_tcp_option_none;
+		else if (kind == 1)
+		{
+			row[size++] = k_tcp_option_segment_size;
+			row[size++] = k_segment_size_option_size;
+			row[size++] = (byte)any_number(8);
+			row[size++] = (byte)any_number();
+		}
+		else
+		{
+			dword length = 2 + any_number(8);
+			row[size] = (byte)(3 + any_number(6));
+			row[size + 1] = (byte)length;
+			fill(row + size + 2, length - 2);
+			size += length;
+		}
+	}
+	row[size] = k_tcp_option_end;
+	dword most = 0;
+	add(g_network_stack->tcp_read_options(row, size + any_number(2), &most));
+	add(most);
+}
+
+// The options of DHCP (RFC 2132): between some of them a 0, which has no size, and 255 at the end.
+static void dhcp_options()
+{
+	byte row[8 * 15 + 1];
+	dword size = 0;
+	for (dword count = any_number(8); count > 0; count--)
+	{
+		dword length = 1 + any_number(12);
+		if (any_number(4) == 0)
+			row[size++] = 0;
+		row[size++] = (byte)(1 + any_number(60));
+		row[size++] = (byte)length;
+		fill(row + size, length);
+		size += length;
+	}
+	row[size++] = 0xff;
+	for (dword code = 1; code <= 60; code++)
+	{
+		const byte *found = row;
+		dword found_size = 0;
+		byte overload = 0;
+		add(find_dhcp_option(row, size, (byte)code, 1 + code % 4, code % 2, &found, &found_size, &overload));
+		add(found - row);
+		add(found_size);
+		add(overload);
+	}
+}
+
 static void rows()
 {
 	for (dword i = 0; i < 600; i++)
 	{
-		byte row[700];
-		dword size = 0;
-		memset(row, 0, sizeof(row));
-		for (dword count = any_number(6); count > 0; count--)
-		{
-			s_attribute *attribute = (s_attribute *)(row + size);
-			attribute->type = (word)(k_attribute_number + any_number(8));
-			attribute->size = (word)(sizeof(s_attribute) + any_number(24) * 4);
-			fill(attribute + 1, attribute->size - sizeof(s_attribute));
-			size += attribute->size;
-		}
-		add(attributes_are_whole((const s_attribute *)row, size));
-		for (word type = k_attribute_number; type < k_attribute_number + 8; type++)
-		{
-			const byte *found = (const byte *)find_attribute((const s_attribute *)row, size, type);
-			add(found != 0 ? found - row : 0xffffffff);
-		}
-		// TCP: nothing, the size of the segments, or an option that the library does not know, at the end maybe a 0
-		size = 0;
-		for (dword count = any_number(4); count > 0; count--)
-		{
-			dword kind = any_number(3);
-			if (kind == 0)
-				row[size++] = k_tcp_option_none;
-			else if (kind == 1)
-			{
-				row[size++] = k_tcp_option_segment_size;
-				row[size++] = k_segment_size_option_size;
-				row[size++] = (byte)any_number(8);
-				row[size++] = (byte)any_number();
-			}
-			else
-			{
-				dword length = 2 + any_number(8);
-				row[size] = (byte)(3 + any_number(6));
-				row[size + 1] = (byte)length;
-				fill(row + size + 2, length - 2);
-				size += length;
-			}
-		}
-		row[size] = k_tcp_option_end;
-		dword most = 0;
-		add(g_network_stack->tcp_read_options(row, size + any_number(2), &most));
-		add(most);
-		// DHCP
-		size = 0;
-		for (dword count = any_number(8); count > 0; count--)
-		{
-			dword length = 1 + any_number(12);
-			if (any_number(4) == 0)
-				row[size++] = 0;
-			row[size++] = (byte)(1 + any_number(60));
-			row[size++] = (byte)length;
-			fill(row + size, length);
-			size += length;
-		}
-		row[size++] = 0xff;
-		for (dword code = 1; code <= 60; code++)
-		{
-			const byte *found = row;
-			dword found_size = 0;
-			byte overload = 0;
-			add(find_dhcp_option(row, size, (byte)code, 1 + code % 4, code % 2, &found, &found_size, &overload));
-			add(found - row);
-			add(found_size);
-			add(overload);
-		}
+		attributes();
+		tcp_options();
+		dhcp_options();
 		if (i % 100 == 99)
 			tell("rows", i / 100);
 	}
@@ -306,9 +327,9 @@ static void ciphers()
 		memcpy(plain, data, sizeof(data));
 		g_network_stack->packet_vector(&vector, any_number(), &feedback);
 		add(&feedback, sizeof(feedback));
-		g_network_stack->cipher_run(1, key, key_size, &feedback, data, size);
+		g_network_stack->cipher_run(1, key, key_size, &feedback, data, size);      // encrypts,
 		add(data, sizeof(data));
-		g_network_stack->cipher_run(0, key, key_size, &feedback, data, size);
+		g_network_stack->cipher_run(0, key, key_size, &feedback, data, size);      // and decrypts
 		add(memcmp(data, plain, sizeof(data)) == 0);
 		if (i % 50 == 49)
 			tell("ciphers", i / 50);
@@ -420,20 +441,22 @@ static dword near_address()
 static void routes()
 {
 	static const dword k_masks[] = { 0, 0xff, 0xffff, 0xffffff, 0xffffffff, 0xf0ffff, 0xc0ffffff };
-	for (dword i = 0; i < 20; i++)
+	for (dword i = 0; i < 400; i++)
 	{
+		if (i % 8 == 0)               // few routes at a time, so that also those with short masks are asked for
+			g_network_stack->route_remove_all();
 		dword mask = k_masks[any_number(sizeof(k_masks) / sizeof(k_masks[0]))];
 		dword destination = near_address() & mask, gateway = ADDRESS(203, 0, 113, any_number(256));
 		g_network_stack->route_add(destination, mask, gateway, k_route_default, (word)any_number(4));
-	}
-	for (dword i = 0; i < 1000; i++)
-	{
-		s_route *route = g_network_stack->route_find(near_address());
-		add(route != 0 ? route->gateway : 0);
-		if (route != 0)
-			g_network_stack->route_release(route);
-		if (i % 250 == 249)
-			tell("routes", i / 250);
+		for (dword j = 0; j < 10; j++)
+		{
+			s_route *route = g_network_stack->route_find(near_address());
+			add(route != 0 ? route->gateway : 0);
+			if (route != 0)
+				g_network_stack->route_release(route);
+		}
+		if (i % 100 == 99)
+			tell("routes", i / 100);
 	}
 }
 
@@ -493,7 +516,7 @@ static void odds_and_ends()
 
 void calculations()
 {
-	g_sum = 0x811c9dc5;
+	g_sum = k_sum_start;
 	names();
 	addresses();
 	packets();

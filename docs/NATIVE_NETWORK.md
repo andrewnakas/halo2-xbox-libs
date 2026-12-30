@@ -16,7 +16,8 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
 
 | Folder or file | What it is |
 | --- | --- |
-| [console/](../native/xnet/console) | The kernel, the driver, and the programs that use the network as a game does. [console.h](../native/xnet/console/console.h) lists the files. |
+| [console/](../native/xnet/console) | The driver, and what else the library asks of the console besides the kernel, which is in [native/console](../native/console). [console.h](../native/xnet/console/console.h) lists the files. |
+| [programs/](../native/xnet/programs) | The programs that use the network as a game does. Begin with [programs.cpp](../native/xnet/programs/programs.cpp). |
 | [include/](../native/xnet/include) | A pointer to a method with 4 bytes, and the parameters with which the programs start the network |
 | [variables.cpp](../native/xnet/variables.cpp) | The variables that `src/xnet` only declares |
 | [rest.cpp](../native/xnet/rest.cpp) | Three functions that the original only finds by their addresses |
@@ -73,8 +74,8 @@ whose memory goes over the end of a page takes two blocks of the ring. So where 
 ### A kernel
 
 The library asks for the functions and variables below. Each has the name and the meaning of the public ones of Windows NT and Win32, but for the
-ciphers. [kernel.cpp](../native/xnet/console/kernel.cpp), [system.cpp](../native/xnet/console/system.cpp) and
-[ciphers.cpp](../native/xnet/console/ciphers.cpp) have them all, 1,100 lines together.
+ciphers. [native/console](../native/console), [system.cpp](../native/xnet/console/system.cpp),
+[devices.cpp](../native/xnet/console/devices.cpp) and [ciphers.cpp](../native/xnet/console/ciphers.cpp) have them all, 2,000 lines together.
 
 | What | Names | What the library counts on |
 | --- | --- | --- |
@@ -97,8 +98,9 @@ ciphers. [kernel.cpp](../native/xnet/console/kernel.cpp), [system.cpp](../native
 | Only a challenge of the logon server | `ObReferenceObjectByName`, `IoBuildSynchronousFsdRequest`, `IofCallDriver` | Another service need not ask for that. |
 | The online library | `c_client::network_get_session`, `network_make_request`, `network_check_reply`, `network_get_service_address` | Its tickets, and the addresses of its servers. They are only called for channels to servers. |
 
-The kernel here has one thread at a time and no interrupts, so the interrupt level is a number. Where threads really run at the same time, it has
-to be a lock that keeps out all others; the console has only one processor, and the library counts on that. This was not tried.
+The kernel here has one thread at a time, and a chip interrupts only while the clock goes on, so the interrupt level is a number. Where threads really
+run at the same time, it has to be a lock that keeps out all others; the console has only one processor, and the library counts on that. This was not
+tried.
 
 **Random numbers.** The library makes a stream of RC4 from the noise and from 20 bytes that the last start has put on the disk. `random_bytes`
 does not write the stream into the buffer, but mixes it with what is there, often a new variable on the stack. For a port that is good. A run
@@ -145,13 +147,16 @@ seconds   console a                                              DHCP server
                                                <---------------  ACK: another 20 minutes
 ```
 
+If the server does not answer that last question, the console repeats it after half of the time that is left, but not more than once a minute, and asks
+everybody when seven eighths of the 20 minutes are over. At their end the address is gone (`lease_ends`).
+
 A lease of an hour or more is kept on the disk. After a new start the console only asks whether it still holds (`lease_kept`), and if the server
 refuses, it begins with DISCOVER again (`lease_refused`). If somebody answers the ARP question, the console gives the address back with DECLINE,
 and begins anew after ten seconds (`lease_taken`).
 
 **Without a server** (`address`). DISCOVER goes out five times, one every four seconds. Then the console chooses an address of its own, which begins
-with 169.254. It asks by ARP whether somebody has it, once a second: four times, then four times more, now already in the name of the new address. The choice comes from the hardware address, so two consoles can choose the same: when each hears the other ask for it, both choose
-again (`both_choose`).
+with 169.254. It asks by ARP whether somebody has it, once a second: four times, then four times more, now already in the name of the new address. The
+choice comes from the hardware address, so two consoles can choose the same: when each hears the other ask for it, both choose again (`both_choose`).
 
 **By PPP over Ethernet** (`ppp`), the way to dial in. The console looks for a server and opens a session. Both say what they want for the link and
 refuse what they do not know. The server sends a number, the console sends a digest of it with the password, and gets its address. Every 30
@@ -184,6 +189,9 @@ In `stream` b connects with SYN, a agrees with SYN and ACK, and b confirms. Then
 the confirmations. A FIN ends one direction. b has connected and closes first; a confirms the FIN and sends its own, and b confirms that. b's side
 of the stream then stays for a minute, in case that last packet was lost. In `stream_ended_by_first` it is a that closes first, and a's side that
 stays. If nobody listens at the port, the answer to the SYN is a RST, and `connect` fails at once (`refused`).
+
+In `one_way_stream` only b sends, 40,000 bytes, and the program of a begins to read three seconds later. a confirms every second full packet at once,
+and says each time how much room it still has, its *window*. When that is too small for another packet, b waits. It goes on when a's program reads.
 
 `stream_with_losses` does the same on a bad cable. This is what happens to one lost piece; the numbers count a's bytes from 0, and what b sends of
 its own is left out:
@@ -288,7 +296,7 @@ If the cable stays out (`cable_stays_out`), `send` fails after 16 seconds, when 
 | `probes` | Measures the way to the other console: small packets in pairs, and the time between them when they arrive |
 | `stream_when_counters_wrap` | `KeTickCount` starts over at 0 in the middle of the stream, as it does after 49.7 days |
 | `direct_server` | A channel to a server whose key the program has |
-| `leftovers` | Calls that no other run makes |
+| `leftovers` | Calls that no other run makes: a port that the home router passes on, two sockets with one port, `select` with three |
 | `calculations` | Calls what only computes, thousands of times with made-up inputs: names, options, checksums, digests, ciphers, keys, routes |
 | `kernel_ciphers` | The ciphers of our kernel, against published examples and Python |
 | `chip_...` | Ten of the runs, with the made-up chip in the place of the driver |
@@ -300,11 +308,11 @@ In the emulator the network library is the one of the executable. Under it is th
 a C version, a fault of a source that its bytes have hidden, or a missing compiler option. What our kernel does wrong can be the same on both sides; so
 each run also looks at the results themselves, and `kernel_ciphers` at the ciphers.
 
-The runs go through 84% of the lines of `src/xnet`. What they never reach:
+The runs go through 433 of the 444 functions of `src/xnet` (`python native/run_tests.py --reach xnet` names the others). What they never reach:
 
 - the challenge of the logon server that brings code of its own along (`run_server_code`), and the console being switched off
   (`c_stack::system_shuts_down`);
 - memory that runs out, and damaged messages: the runs lose, delay, double and reorder packets, but change none;
 - a processor with 64 bits. The sources keep addresses in numbers of 32 bits, and a socket's handle is an address; that takes more than options;
-- a processor other than x86. Of the console here only `switch_stack` in `kernel.cpp` and `registers_on_linux.cpp` need an x86;
+- a processor other than x86. Of the console here only `switch_stack` in `threads.cpp` and `registers.cpp` with `registers_on_linux.cpp` need an x86;
 - a real network, and a real console on the other side.

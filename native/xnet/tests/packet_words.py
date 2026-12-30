@@ -1,7 +1,10 @@
 """Says in words what a packet is, for people. No test looks at these words."""
 import struct
 
-DHCP = {1: 'discover', 2: 'offer', 3: 'request', 4: 'decline', 5: 'ack', 6: 'nak', 8: 'inform'}
+from machines import ACK, DECLINE, DISCOVER, INFORM, MESSAGE, NAK, OFFER, REQUEST, WANTED_ADDRESS, dhcp_options
+
+DHCP = {DISCOVER: 'discover', OFFER: 'offer', REQUEST: 'request', DECLINE: 'decline', ACK: 'ack', NAK: 'nak', INFORM: 'inform'}
+CHANNELS = 3074                             # the port of the library's own messages
 MESSAGES = {0x5800: 'asks for a channel', 0x5801: 'answers: the channel can be opened', 0x5802: 'asks a server for a channel', 0x5803: 'server answers',
             0x5804: 'invitation', 0x5805: 'the answer to an invitation', 0x5806: 'probe', 0x5807: 'answer to a probe', 0x5808: 'asks a server for a channel',
             0x5809: 'server answers'}
@@ -37,17 +40,14 @@ def udp(source, target, data, everybody):
     source_port, target_port, size = struct.unpack_from('>HHH', data)
     data = data[8:size]
     if 67 in (source_port, target_port):
-        at, options = 240, {}
-        while at < len(data) and data[at] != 255:
-            options[data[at]] = data[at + 2:at + 2 + data[at + 1]]
-            at += 2 + data[at + 1]
-        kind = DHCP.get(options.get(53, b'\0')[0], '?')
+        options = dhcp_options(data)
+        kind = DHCP.get(options[MESSAGE][0], '?')
         offered = f' {dotted(data[16:20])}' if data[16:20] != bytes(4) else ''
-        wanted = f', wants {dotted(options[50])}' if 50 in options else ''
+        wanted = f', wants {dotted(options[WANTED_ADDRESS])}' if WANTED_ADDRESS in options else ''
         return f'DHCP {kind}{offered}{wanted}'
     if 53 in (source_port, target_port):
         return 'DNS ' + dns(data)
-    if 3074 in (source_port, target_port):
+    if CHANNELS in (source_port, target_port):
         index = data[:4]
         if index == bytes(4):
             kind, = struct.unpack_from('<H', data, 4)
@@ -105,7 +105,7 @@ FATES = {'.': '', 'L': '   LOST', 'D': '   arrives twice', 'S': '   arrives late
 
 
 def told(log):
-    """A log of world.py as lines of text."""
+    """A log of world.py as texts, one for each entry."""
     for time, name, kind, data in log:
-        text = words(data) + FATES[kind[1]] if kind[0] == 'F' else {'N': f'  "{data}"', 'C': f'  the cable is {data}', 'X': f'  STOPPED: {data}'}[kind[0]]
+        text = words(data) + FATES[kind[1]] if kind[0] == 'F' else {'N': f'  "{data}"', 'C': f'  the cable is {data}', 'X': f'  STOPPED: {data}'}[kind]
         yield f'{time / 1e7:10.4f}  {name:12} {text}'

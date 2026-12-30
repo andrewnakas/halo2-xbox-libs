@@ -1,5 +1,5 @@
-// What the network library asks of the console besides the kernel proper: settings, the hard disk, the state of the network cable, the header
-// of the program, and a few functions of the base library and the C library. All names and keys in here are made up.
+// What the network library asks of the console besides the kernel proper: settings, the hard disk, the header of the program, and a few functions of the
+// base library and the C library. All names and keys in here are made up. Begin with system_start.
 #include "console.h"
 #include "win32_values.h"
 
@@ -12,20 +12,15 @@ s_processor g_processor;
 static s_certificate g_certificate;
 s_executable g_executable;
 
-void system_start()
+void system_start(const s_console_setup *setup)
 {
+	g_setup = *setup;
+	devices_start(setup);
 	g_certificate.title_id = 0x12345678;
 	g_certificate.version = 1;
 	for (long i = 0; i < k_key_size; i++)
 		g_certificate.lan_key[i] = (byte)(0x30 + i);
 	g_executable.certificate = &g_certificate;
-	if (g_setup.chip)
-	{
-		if (!watch_registers())
-			stop_with("the registers of the chip cannot be put at their address", 0);
-	}
-	else
-		g_processor.network_driver = cable_driver();
 	// The disk of a console that was in use before: it has settings, though nothing is set. With an empty disk the first random numbers would also
 	// come from what happens to lie on the stack (load_settings), and no two runs would be equal.
 	s_settings settings;
@@ -45,23 +40,33 @@ extern "C"
 
 // ---- settings that stay while the console is switched off
 
+enum { k_serial_number_size = 12 };
+
+// Gives a setting of the console. All that the libraries ask for are bytes.
 extern "C" long __stdcall ExQueryNonVolatileSetting_2d6f9c(dword index, dword *type, void *data, dword size, dword *result_size)
 {
-	if (index == XC_FACTORY_ETHERNET_ADDR && size >= sizeof(g_setup.mac))
-	{
-		*type = 3;                // bytes
-		*result_size = sizeof(g_setup.mac);
-		memcpy(data, g_setup.mac, sizeof(g_setup.mac));
-		return STATUS_SUCCESS;
-	}
-	if (index == XC_MAX_ALL && size >= k_console_settings_size)
-	{
-		*type = 3;
-		*result_size = k_console_settings_size;
-		memset(data, 0x5a, k_console_settings_size);
-		return STATUS_SUCCESS;
-	}
-	return STATUS_OBJECT_NAME_NOT_FOUND;
+	static const byte k_own_key[k_key_size] = { 'e', 'n', 'c', 'i', 'p', 'h', 'e', 'r', 'e', 'd', ' ', 'k', 'e', 'y', '.', '.' };
+	byte all[k_console_settings_size];            // all settings in one piece: only noise for the random numbers
+	char serial_number[] = "000000000001";
+	const void *from;
+
+	memset(all, 0x5a, sizeof(all));
+	serial_number[k_serial_number_size - 1] += (char)g_setup.role;           // so the consoles of a run differ
+	if (index == XC_FACTORY_ETHERNET_ADDR)
+		from = g_setup.mac, *result_size = sizeof(g_setup.mac);
+	else if (index == XC_MAX_ALL)
+		from = all, *result_size = sizeof(all);
+	else if (index == XC_FACTORY_SERIAL_NUMBER)
+		from = serial_number, *result_size = k_serial_number_size;
+	else if (index == XC_FACTORY_ONLINE_KEY)
+		from = k_own_key, *result_size = sizeof(k_own_key);
+	else
+		return STATUS_OBJECT_NAME_NOT_FOUND;
+	if (size < *result_size)
+		return STATUS_BUFFER_TOO_SMALL;
+	*type = 3;                                    // REG_BINARY of Windows
+	memcpy(data, from, *result_size);
+	return STATUS_SUCCESS;
 }
 
 // ---- the hard disk: only the sectors 8 to 31, which have the settings
@@ -91,6 +96,8 @@ extern "C"
 	// Closes the disk, or an event of kernel_make_event.
 	NTSTATUS NTAPI NtClose(HANDLE handle)
 	{
+		if (handle == 0)
+			return STATUS_INVALID_HANDLE;
 		if (handle != k_disk_handle)
 			ObfDereferenceObject(handle);
 		return STATUS_SUCCESS;
@@ -103,9 +110,10 @@ extern "C"
 		return g_disk + (dword)offset->QuadPart - k_disk_first;
 	}
 
-	NTSTATUS NTAPI NtReadFile(HANDLE disk, HANDLE, PIO_APC_ROUTINE, PVOID, PIO_STATUS_BLOCK, PVOID data, ULONG size, PLARGE_INTEGER offset)
+	NTSTATUS NTAPI NtReadFile(HANDLE disk, HANDLE, PIO_APC_ROUTINE, PVOID, PIO_STATUS_BLOCK status, PVOID data, ULONG size, PLARGE_INTEGER offset)
 	{
 		memcpy(data, disk_place(disk, size, offset), size);
+		status->Information = size;
 		return STATUS_SUCCESS;
 	}
 
@@ -116,10 +124,14 @@ extern "C"
 	}
 }
 
-// How much room there is on a disk, and how much memory: goes into the first random numbers, which so differ from console to console.
+// How much room there is on a disk, a gigabyte and some more, and how much memory: goes into the first random numbers, which so differ from console to
+// console. The caller may leave each of the three numbers out.
 extern "C" long __stdcall GetDiskFreeSpaceExA(const char *, void *available, void *total, void *free)
 {
-	*(qword *)available = *(qword *)total = *(qword *)free = g_setup.noise;
+	void *const places[3] = { available, total, free };
+	for (long i = 0; i < 3; i++)
+		if (places[i] != 0)
+			*(qword *)places[i] = (1 << 30) + g_setup.noise;
 	return 1;
 }
 
@@ -130,45 +142,25 @@ extern "C" NTSTATUS NTAPI MmQueryStatistics(PMM_STATISTICS statistics)
 	return STATUS_SUCCESS;
 }
 
-// ---- the cable
-
-static long g_cable;
-bool cable_is_in() { return g_cable != 0; }
-
-void cable_changes(long connected)
+// Memory of a program, from the same pool as that of the kernel.
+extern "C" void *__stdcall LocalAlloc(unsigned int flags, unsigned long size)
 {
-	g_cable = connected;
-	if (g_setup.chip)
-		chip_cable_changes();         // a driver of ours needs no notice
+	void *memory = ExAllocatePoolWithTag(size, 'lcoL');
+	if (memory != 0 && (flags & LMEM_ZEROINIT))
+		memset(memory, 0, size);
+	return memory;
 }
 
-void frame_comes_in(const void *data, dword size)
+extern "C" void *__stdcall LocalFree(void *memory)
 {
-	if (g_setup.chip)
-		chip_receives(data, size);
-	else
-		cable_driver_receives(data, size);
-}
-
-extern "C" DWORD NTAPI PhyGetLinkState(BOOLEAN)
-{
-	return g_cable ? XNET_ETHERNET_LINK_ACTIVE | XNET_ETHERNET_LINK_100MBPS | XNET_ETHERNET_LINK_FULL_DUPLEX : 0;
-}
-
-// The function that the kernel calls when the console is switched off. No run switches it off that way.
-extern "C" VOID NTAPI HalRegisterShutdownNotification(PHAL_SHUTDOWN_REGISTRATION, BOOLEAN)
-{
+	ExFreePool(memory);
+	return 0;
 }
 
 // ---- errors, texts and arithmetic
 
-dword *last_error();              // kernel.cpp: each thread has one
-
 extern "C"
 {
-	void __stdcall SetLastError(unsigned long error) { *last_error() = error; }
-	unsigned long __stdcall GetLastError() { return *last_error(); }
-
 	// Turns a status into an error of Windows. The library only has such as were made of an error (0x8007....), and those of the kernel's wait.
 	ULONG NTAPI RtlNtStatusToDosError(NTSTATUS status)
 	{
@@ -202,10 +194,12 @@ extern "C"
 		return 0;
 	}
 
-	// From UTF-8, for characters below 0x10000. With a `result_size` of 0 it only counts them.
+	// From UTF-8, for characters below 0x10000. A `size` of -1 stands for a text up to its zero. With a `result_size` of 0 it only counts the characters.
 	int __stdcall MultiByteToWideChar(unsigned int, dword, const char *text, int size, wchar_t *result, int result_size)
 	{
 		int count = 0;
+		if (size == -1)
+			size = strlen(text) + 1;
 		for (int at = 0; at < size; count++)
 		{
 			byte first = text[at];

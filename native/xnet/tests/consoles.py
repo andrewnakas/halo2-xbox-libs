@@ -1,5 +1,5 @@
-"""Tests of the network: consoles on a made-up cable (world.py) run a program of native/xnet/console, and everything that they send and notice is
-compared, byte for byte and with its time.
+"""Tests of the network: consoles on a made-up cable (world.py) run a program of native/xnet/programs, and everything that they send and notice is compared,
+byte for byte and with its time.
 
 A run is a function that gets a Run. It puts machines and consoles on the cable, says what happens to the packets, lets the time pass, and says what
 the consoles have to notice; so it is a test even without the original. At the end of a test stands TESTS = Consoles(name of the library, its runs), which
@@ -28,6 +28,7 @@ class Run:
     def __init__(self, name, make):
         self.name, self.make, self.world = name, make, World()
         self.common = {}                    # what holds for all consoles of this run, as for console()
+        self.left_behind = 0                # so many blocks of memory the library never gives back, as the original
 
     def console(self, name, role=0, program=None, cable=0, **setup):
         number = len(self.world.consoles) + 1
@@ -59,8 +60,8 @@ class Run:
         return [(time, data) for time, who, kind, data in self.world.log if who == name and kind[0] == 'F' and wanted(data)]
 
     def finish(self):
-        """What holds at the end of each run: all programs have ended, nothing has stopped a console, no memory is left behind, and each kind of
-        misfortune that a row names has come to pass."""
+        """What holds at the end of each run: all programs have ended, nothing has stopped a console, no memory is left behind that the
+        original gives back, and each kind of misfortune that a row names has come to pass."""
         if self.world.stopped:
             raise Failed(self.world.stopped)
         for name, row in self.world.fates.items():
@@ -70,18 +71,17 @@ class Run:
         for name, *_ in self.world.consoles:
             self.expect(name, 'the program has ended')
             for note in self.world.notes(name):
-                if 'still in use:' in note and not note.endswith('still in use: 0'):
+                if note.startswith('stopped;') and not note.endswith(f'still in use: {self.left_behind}'):
                     raise Failed(f'{name} has left memory behind: {note}')
 
 
-def one_run(library, name, program, around=None):
-    """One run, in one of several processes. program: of a build. around: the console around the original, from build_console(); with both the first
-    console has the original and the other one the build. Returns what has failed, or an empty text, and the log."""
+def one_run(library, name, command, around=None):
+    """One run, in one of several processes. command: see NativeConsole. around: from console_around_the_original(); with both the first console has the
+    original and the other one the build. Returns what has failed, or an empty text, and the log."""
     def make(console):
-        if around and (not program or console == 'a'):
-            from original_console import OriginalConsole
-            return OriginalConsole(around)
-        return NativeConsole(program)
+        if around and (not command or console == 'a'):
+            return importlib.import_module('original_console').OriginalConsole(around)
+        return NativeConsole(command)
     run = Run(name, make)
     try:
         importlib.import_module('test_' + library).TESTS.runs[name](run)
@@ -96,12 +96,12 @@ def one_run(library, name, program, around=None):
 
 
 def first_difference(ours, theirs):
-    """Where two logs differ first, in words and, for a packet, with the first byte that is not the same."""
+    """Where two logs differ first, in words, for a packet with the first byte that is not the same."""
     for place in range(max(len(ours), len(theirs))):
         a, b = (log[place] if place < len(log) else None for log in (ours, theirs))
         if a != b:
-            lines = [f'entry {place + 1}:'] + ['    ' + (next(told([entry])) if entry else 'nothing more') for entry in (a, b)]
-            if a and b and isinstance(a[3], bytes) and isinstance(b[3], bytes) and a[3] != b[3]:
+            lines = [f'entry {place + 1}:'] + ['    ' + next(told([entry]) if entry else iter(['nothing more'])) for entry in (a, b)]
+            if a and b and a[2][0] == b[2][0] == 'F' and a[3] != b[3]:
                 at = next((i for i, (x, y) in enumerate(zip(a[3], b[3])) if x != y), min(len(a[3]), len(b[3])))
                 lines.append(f'    the packets differ from byte {at} on: {a[3][at:at + 8].hex(" ")} and {b[3][at:at + 8].hex(" ")}')
             return '\n'.join(lines)
@@ -116,13 +116,12 @@ class Consoles:
         self.library, self.runs, self.parts = library, runs, list(runs)
 
     def run(self, pool, parts, programs, has_original=True):
-        """Runs these runs with each build, with the original, and with one console of each kind. programs: the name of a build -> (its program, no
-        emulator). Yields for each run its name, how many packets and notes it has, and a dictionary: the kind -> (whether it is good, what is to say)."""
-        kinds = {name: (program,) for name, (program, _) in programs.items()}
+        """Runs these runs with each build, with the original, and with one console of each kind. programs: the name of a build -> (its program, the
+        command in front of it or an empty list). Yields for each run its name, how many packets and notes it has, and a dictionary: the kind -> (whether it
+        is good, what is to say)."""
+        kinds = {name: ([*runner, program],) for name, (program, runner) in programs.items()}
         if has_original:
-            from around_the_original import build_console
-            from original_console import ADDRESSES
-            around = build_console(ADDRESSES, self.library)
+            around = importlib.import_module('original_console').console_around_the_original(self.library)
             kinds.update(mixed=(*next(iter(kinds.values())), around), original=(None, around))
         waiting = {name: {kind: pool.submit(one_run, self.library, name, *consoles) for kind, consoles in kinds.items()} for name in parts}
         for name, by_kind in waiting.items():
@@ -138,7 +137,7 @@ class Consoles:
 
     def show(self, name, program):
         """Prints one run in words. Returns whether it is good."""
-        failed, log = one_run(self.library, name, program)
+        failed, log = one_run(self.library, name, [program])
         print('\n'.join(told(log)))
         print(failed or 'good')
         return not failed

@@ -9,6 +9,7 @@
 #include <ucontext.h>
 #include <unistd.h>
 #include "console.h"
+#include "registers.h"
 #include "rounding.h"
 
 enum { k_most_own = 256 };                     // bytes of the variables of which each thread has its own
@@ -135,6 +136,8 @@ static dword carry_out()
 			give(&g_message, sizeof(g_message));
 			give(from, size);
 		}
+		else if (g_message.kind == _message_watch)
+			watch_memory(g_message.values[0], g_message.values[1], g_message.values[2] != 0);
 		take(&g_message, sizeof(g_message));
 		change_thread();
 	}
@@ -164,7 +167,7 @@ dword ask_test(s_message *message)
 	return obey();
 }
 
-// The first argument is the number of the open file that holds the console's memory, the others are the pages with variables, see map_memory.
+// The first argument is the number of the open file that holds the console's memory; for the others see map_memory.
 int main(int count, char **arguments)
 {
 	if (count < 2)

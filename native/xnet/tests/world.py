@@ -20,10 +20,13 @@ SECOND = 1000 * MILLISECOND
 
 class Machine:
     """What World needs of a machine that is no console: receive() gets a packet and returns those that it answers, each as (machine that sends it,
-    packet)."""
-    name, cable = 'machine', 0
+    packet). wake() does the same without a packet, at the time that is in `due`."""
+    name, cable, due = 'machine', 0, NEVER
 
     def receive(self, frame, time):
+        return []
+
+    def wake(self, time):
         return []
 
 
@@ -73,13 +76,19 @@ class World:
         end = self.time + int(seconds * SECOND) if seconds is not None else NEVER
         while not (until and until(self)):
             arrival = self.on_the_way[0][0] if self.on_the_way else NEVER
-            due = min([arrival, *(entry[2] for entry in self.consoles)])
+            awake = min((machine.due for machine in self.machines), default=NEVER)
+            due = min([arrival, awake, *(entry[2] for entry in self.consoles)])
             if due > end or self.stopped or due == NEVER:
                 break
             self.time = max(self.time, due)
             if due == arrival:
                 _, _, sender, cable, frame = heapq.heappop(self.on_the_way)
                 self.arrive(sender, cable, frame)
+            elif due == awake:
+                for machine in self.machines:
+                    if machine.due <= self.time:
+                        for who, answer in machine.wake(self.time):
+                            self.send(who.name, who.cable, answer, self.time)
             else:
                 entry = min(self.consoles, key=lambda e: e[2])
                 self.take(entry, entry[1].run(self.time))
@@ -105,7 +114,7 @@ class World:
             if kind == 'F':
                 self.send(entry[0], entry[3], data, time)
             else:
-                self.log.append((time, entry[0], kind, data.decode()))
+                self.log.append((time, entry[0], kind, data if kind in 'GS' else data.decode()))
                 if kind == 'X':
                     self.stopped = f'{entry[0]}: {data.decode()}'
 

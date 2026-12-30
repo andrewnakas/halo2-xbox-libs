@@ -9,7 +9,7 @@
 
 // The class has no fields here, but call_setsockopt reads four bytes from the address of the object, so there must be so many.
 static dword g_client_room;
-c_client &g_client = *(c_client *)&g_client_room;
+c_client *g_client_object = (c_client *)&g_client_room;
 
 struct s_ticket { dword console; s_block8 time; byte signature[k_digest_size]; };
 struct s_ticket_answer { s_block8 time; byte digest[k_digest_size]; };

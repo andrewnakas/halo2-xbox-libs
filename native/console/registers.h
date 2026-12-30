@@ -1,0 +1,25 @@
+// How a console notices that the library reads or writes the registers of a chip, or looks at a piece of memory, on an x86. registers.cpp does it, with the
+// help of the system: registers_on_linux.cpp. In the emulator the tests do this in Python.
+#pragma once
+#include "xl.h"
+
+bool map_registers(dword address, dword size);         // so many bytes at this address are registers from now on; false if something else is there
+void watch_memory(dword address, dword size, bool on); // from now on, or no longer, each look at this memory is told
+void notice_on_stack(void *stack, dword size);         // the functions below run on this stack, and not on one that only this file knows
+
+// Each console has these itself. A register is named by its address, a size is in bytes.
+dword register_read(dword address, dword size);        // returns what the library gets
+void register_written(dword address, dword size, dword value);
+void memory_looked_at(dword address);                  // the library is about to read watched memory
+
+bool page_is_watched(dword address);                   // whether the page is closed because a part of it is watched
+
+// ---- between registers.cpp and the file for the system
+
+const dword k_page = 4096;                             // bytes
+void begin_to_notice();                                // has the system call the next two functions; it may be told so more than once
+// An instruction has touched a page that is closed. Gets ready for it, and opens the page; then the processor does this one instruction and stops.
+void page_is_touched(dword address, bool is_write, const byte *instruction);
+void instruction_is_done();                            // the processor has stopped after it
+bool reserve_registers(dword address, dword size);     // closed pages at this address; false if something else is there
+void open_pages(dword address, dword size, bool open); // whether these pages may be read and written; they are whole ones

@@ -9,6 +9,8 @@ import os
 import re
 import struct
 
+from entries import ON_THE_STACK  # native/tests/entries.py
+
 # the regions of native/system/console/console.h: address, size
 PHYSICAL, HEAP, STACKS, PROCESSOR = (0x80000000, 0x4000000), (0x2000000, 0x1000000), (0xb1000000, 32 * 0x40000), (0x3ffe0000, 0x1000)
 # The stacks lie where few numbers and no texts point to, because Sameness looks for such addresses in all that changes
@@ -18,18 +20,19 @@ STACK_SIZE, STORAGE = 0x40000, 0x1000                   # of each thread; and th
 GAME = HEAP[0] + HEAP[1] // 2                          # from here on the heap belongs to the game
 CALLBACKS = 0x1f00000                                  # functions of the game, 16 bytes each
 KERNEL = 0x3fff0100                                    # each function of the kernel gets 16 bytes from here on in the emulator
-ON_THE_STACK = 0x5354414b                              # stands for each address there
 NEAR = 32                                              # bytes on each side of a byte that decide what Sameness.of makes of it, see there
 
 
 class Memory:
-    """further: regions with variables, (address, size) for each. file: an open file with all of it, or None for memory that nobody else sees."""
+    """further: regions with variables, or memory that a chip has, (address, size) for each. file: an open file with all of it, or None for memory that
+    nobody else sees. mirrors: addresses at which PHYSICAL is there once more."""
 
-    def __init__(self, further, file=None):
+    def __init__(self, further, file=None, mirrors=()):
         self.regions, at = [], 0
         for address, size in [*REGIONS, *further]:
             self.regions.append((address, address + size, at - address))
             at += size
+        self.regions += [(address, address + PHYSICAL[1], -address) for address in mirrors]      # that one comes first in `bytes`
         if file is not None:
             os.ftruncate(file, at)
         self.bytes = mmap.mmap(-1 if file is None else file, at)

@@ -12,8 +12,10 @@ Lines that begin with `//==` say which piece the lines below them stand for:
 | `//== try_lock` | the first piece of assembly in the function `try_lock` |
 | `//== try_lock, piece 2` | the second one there; `__asm` lines without other code between them are one piece |
 | `//== try_lock, all of it` | the whole body of the function, without its braces |
+| `//== s_miniport::read_processor_clock` | the same for a function of a class: its name is written as in the source |
 | `//== #define k_executable_base` | the macro |
 | `//== in front` | nothing: they come before the first line of the source |
+| `//== line: int g_tries = 3;` | the line with exactly this text, which stands outside of a function |
 | `//== in struct c_sizes` | nothing: they come before the first member of the struct |
 
 A macro without assembly can be replaced, too: `XHV_HEAP` of the voice engine is, because today's compilers take more memory in front of an array than

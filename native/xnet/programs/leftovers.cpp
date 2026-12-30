@@ -1,11 +1,9 @@
-// The program for calls that no other run makes: the port that a router passes on, requests to send that have to wait, streams that lose data, and
-// the ring that keeps the last packets. Begin with leftovers.
+// The program for calls that no other run makes: the port that a router passes on, two sockets with one port, requests to send that have to wait, and the
+// ring that keeps the last packets. Begin with leftovers.
 #include "programs.h"
 #include "win32_values.h"
 
 extern "C" long __stdcall __WSAFDIsSet(dword handle, s_fd_set *set);
-
-static bool first() { return g_setup.role == 0; }
 
 // The port that a home router passes on to this console: it is kept with the lease, and good again after a new start behind the same router.
 static void forwarded_port()
@@ -83,6 +81,32 @@ static void both()
 	closesocket(third);
 }
 
+// Two sockets with one port: a datagram goes to the first one, or to the one that is connected to its sender.
+static void shared_port()
+{
+	s_socket_address sender = { AF_INET, htons(5010), k_address_loopback }, from;
+	dword from_handle = open_socket(SOCK_DGRAM, 5010, _plain), handles[2];
+	for (long i = 0; i < 2; i++)
+	{
+		s_socket_address own = { AF_INET, htons(5011), 0 };
+		handles[i] = socket(AF_INET, SOCK_DGRAM, 0);
+		set_option(handles[i], SO_REUSEADDR, 1);
+		set_option(handles[i], SO_RCVTIMEO, 1000);
+		note("bind: %d", bind(handles[i], &own, sizeof(own)));
+	}
+	for (long turn = 0; turn < 3; turn++)
+	{
+		if (turn > 0)
+			note("connect: %d", connect(handles[2 - turn], &sender, sizeof(sender)));      // the second one, and then the first one, too
+		send_text(from_handle, "for one of two", k_address_loopback, 5011);
+		for (long i = 0; i < 2; i++)
+			receive_text(handles[i], &from);
+	}
+	closesocket(from_handle);
+	closesocket(handles[0]);
+	closesocket(handles[1]);
+}
+
 // The ring that keeps the last packets for somebody who looks at the memory. Nothing in the library makes one, so this does it.
 static s_capture *begin_capture(void *memory, dword size)
 {
@@ -117,6 +141,7 @@ void leftovers()
 		start_network(0);
 		wait_for_address();
 		forwarded_port();
+		shared_port();
 		Sleep(1000);
 	}
 	else

@@ -1,20 +1,31 @@
 # The libraries on a PC of today
 
-These libraries of the console run on Linux, built by clang or gcc from the sources in `src/`. Tests run each beside the original on the same input and
-compare every byte that comes out. Who wants to use one of them elsewhere begins here: this page says what to type, what your program has to give, what was
-compared, and what does not work.
+These libraries of the console run on Linux, built by clang or gcc from the sources in `src/`. Tests run
+each beside the original on the same input. Those that need more than memory and data run on a made-up console, and there are two of these:
 
-| Library | What it does | What it takes to run it |
-| --- | --- | --- |
-| [zlib](#zlib) | packs and unpacks data | nothing |
-| [xnet](NATIVE_NETWORK.md) | the network, from the chip up to the sockets: two consoles talk on a made-up cable | a clock, random numbers, a few functions of the kernel, and the network chip or a cable of your own |
-| [xapilib](NATIVE_SYSTEM.md), a part | what the game calls instead of Windows: files, threads, memory, time, settings | the kernel |
-| [libcmt](NATIVE_SYSTEM.md#strings-and-sorting), a part | strings and sorting of the C library | nothing |
-| [xvoice](NATIVE_SYSTEM.md#voices), the engine: `voice` | carries voices between headsets and the network, records mail | headsets, codecs, a sound library, the kernel |
-| [other](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | a heap for the game's network code | xapilib, or another source of memory and semaphores |
-| [xonline](NATIVE_SYSTEM.md#downloads), a part | unpacks downloads | nothing |
-| [xonlines](NATIVE_SYSTEM.md#downloads) | files with signatures, the state of the network cable | xapilib, digests, the network chip |
-| [initializers](NATIVE_SYSTEM.md#what-runs-and-what-does-not), a part | constants and tables that are calculated before the game runs | the game's variables |
+- **[native/console](../native/console/kernel.h) is for running programs.** Its kernel is C++ and part of the program, so whole programs work on it, and a
+  port can begin with it. The network library uses it. Compared is what comes out: each packet, and what the programs say about their results.
+- **[native/system](../native/system/console/console.h) is for comparing each step.** There the test, in Python, is the kernel, for the library and for the
+  original alike. It sees every call of the kernel with its arguments, and every byte of memory that changes, so it finds more. But no program runs on it
+  without the test. The base library, the heap, the voice engine, the signature files and the constructors use it.
+
+Who wants to use one of the libraries elsewhere begins here: this page says what to type, what your program has to give, what was compared, and what does
+not work.
+
+| Library | What it does | What it takes to run it | Functions that run |
+| --- | --- | --- | --- |
+| [zlib](#zlib) | packs and unpacks data | nothing | 48 of 51 |
+| [xnet](NATIVE_NETWORK.md) | the network, from the chip up to the sockets: two consoles talk on a made-up cable | a clock, random numbers, a few functions of the kernel, and the network chip or a cable of your own | 433 of 444 |
+| [xapilib](NATIVE_SYSTEM.md), a part | what the game calls instead of Windows: files, threads, memory, time, settings | the kernel | 144 of 213 |
+| [libcmt](NATIVE_SYSTEM.md#strings-and-sorting), a part | strings and sorting of the C library | nothing | 42 of 395 |
+| [xvoice](NATIVE_SYSTEM.md#voices), the engine: `voice` | carries voices between headsets and the network, records mail | headsets, codecs, a sound library, the kernel | 302 of 862 |
+| [other](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | a heap for the game's network code | xapilib, or another source of memory and semaphores | 134 of 213; 44 of the others clean up after an exception |
+| [xonline](NATIVE_SYSTEM.md#downloads), a part | unpacks downloads | nothing | 25 of 945 |
+| [xonlines](NATIVE_SYSTEM.md#downloads) | files with signatures, the state of the network cable | xapilib, digests, the network chip | 19 of 19 |
+| [initializers](NATIVE_SYSTEM.md#what-runs-and-what-does-not), a part | constants and tables that are calculated before the game runs | the game's variables | 307 of 497: all that calculate |
+
+**Functions that run**: how many functions of the library the original has gone through while all tests went on, of all that it has. `python
+native/run_tests.py --reach` counts them, and names the others. The native library runs the same rows of calls.
 
 Everything is equal: each byte, and in the network each packet with its time. The other libraries and the missing parts need tables that `src/` only
 declares today; [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#what-runs-and-what-does-not) says which.
@@ -66,21 +77,23 @@ python native/run_tests.py --show lease
 python native/run_tests.py --show files
 ```
 
-The comparison needs the executable of the game, as `./xl` does, a package of Python, `pip install unicorn`, and for all but zlib and libcmt `lld-link` and
-`nm`:
+The comparison needs the executable of the game, as `./xl` does, two packages of Python, `pip install -r requirements.txt`, and for all libraries that run
+on a made-up console `lld-link` and `nm`:
 
 ```
 export RETAIL_XBE=/path/to/default.xbe
 python native/run_tests.py                       # all, in less than a minute
-python native/run_tests.py zlib secure           # one library, and the runs of the network with this word in their names
+python native/run_tests.py zlib secure           # one library, and the runs of the network with this word in their names. Several such
+                                                 # calls can run side by side
 python native/run_tests.py zlib --on x86-32-gcc  # one build
-python native/run_tests.py --faults zlib         # puts three faults into copies of the library, and says which tests find them
+python native/run_tests.py --faults zlib         # puts faults into copies of the library, one after the other, and says which tests find each
+python native/run_tests.py --reach zlib          # says which functions of the original have run meanwhile
 ```
 
 The original's code is read in place from your executable and runs in the emulator Unicorn; the native library runs as a program of its own. For the
 ARM builds the tests need clang with `lld`, `qemu-user`, and the C libraries for ARM (`libc6-dev-armhf-cross`, `libc6-dev-arm64-cross`,
-`libgcc-13-dev-armhf-cross`, `libgcc-13-dev-arm64-cross`). A build that your PC cannot make is NOT RUN, with the reason. The tests end with 1 if a
-result differs, or if the original or one of the two builds for x86 with 32 bits was not run.
+`libgcc-13-dev-armhf-cross`, `libgcc-13-dev-arm64-cross`). A build that your PC cannot make is NOT
+RUN, with the reason. The tests end with 1 if a result differs, or if the original or one of the two builds for x86 with 32 bits was not run.
 
 ## How it is built
 
@@ -91,9 +104,19 @@ The sources stay as they are. `native/build.py` copies a library to `build/nativ
 - [native/port.h](../native/port.h) is read in front of every source. It gives the words of the old compiler that others do not know. Two things in it
   are more than words: `memcpy` is `memmove`, as in the original, because some sources move a part of an array by a few places; and `__try` catches
   nothing.
-- What only one library needs is in its own folder, `native/<library>/`. There `program.cpp`, or the folder `console/`, is the best example of how the
-  library is called, and holds all that a port has to give; `variables.cpp` has the variables that `src/` only declares.
-- The libraries that need the kernel share the made-up console in [native/system](../native/system/console/console.h).
+- What only one library needs is in its own folder, `native/<library>/`. The folders and files there have the same names for all libraries:
+
+| In `native/<library>/` | What it is |
+| --- | --- |
+| `include/`, `instead/` | headers in place of those of the console or of the old compiler; C in place of assembly |
+| `variables.cpp` | the variables that `src/` only declares |
+| other `.c` and `.cpp` files, such as `rest.cpp` | what no source gives: they are built into the library |
+| `console/` | what the library needs of the console besides the kernel: the chip, the disk, the settings, functions of other libraries. This is what a port replaces |
+| `program.cpp`, or the folder `programs/` | programs that call the library as a game does: the best example of how that is done |
+| `tests/` | what `run_tests.py` runs |
+
+What the tests have in common is in [native/tests](../native/tests). In both consoles the threads take turns, and the clock only goes on when it is told to, so
+that each run is the same again.
 
 If you build a library in your own way, take these options along. Without them the code is wrong, not only slower:
 

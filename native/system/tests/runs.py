@@ -1,15 +1,7 @@
 """Runs of the libraries that need a kernel and threads: a made-up game calls the library, and everything that comes of it is compared with the original.
 
 A run is a function that gets a Game. It calls functions of the library as a game does, lets the time pass, and says what the library has to answer; so it
-is a test even without the original. What happens is written down in a list of entries:
-
-    ('call', name, arguments)      what the game calls
-    ('result', value)              what the function has returned
-    ('kernel', name, arguments)    the library has called this function of the kernel, or of another library
-    ('thread', number)             another thread goes on
-    ('memory', address, bytes)     memory that has changed: the variables of the library, what the kernel has given out, what belongs to the game
-    ('note', text)                 what the kernel has done
-    ('time', milliseconds)         so much time has passed since the start
+is a test even without the original. What happens is written down in a list of entries, see native/tests/entries.py.
 
 At the end of a test stands TESTS = Runs(name of the library, its runs, its Console), which native/run_tests.py runs, and FAULTS for its --faults."""
 import importlib
@@ -18,11 +10,12 @@ import os
 import struct
 import sys
 import traceback
-import zlib
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from console_memory import GAME, HEAP, NEAR, PHYSICAL  # noqa: E402
 from native_side import NativeSide, map_of  # noqa: E402
+from beside import VARIABLES  # noqa: E402  (native/tests/beside.py)
+from entries import Places, first_difference, words_of  # noqa: E402  (native/tests/entries.py)
 from system_kernel import BYTE, IN_CX_AND_DX, MILLISECOND, PAGE, START, TEXT, SystemKernel, Trouble  # noqa: E402
 
 MOST_VALUES = 14                                       # k_most_values of console.h: a function with more arguments does without the last ones
@@ -34,12 +27,29 @@ class Failed(Exception):
     """The run has not seen what it has to see."""
 
 
+def dword(value):
+    """A number as the 32 bits that the library gets, a float by its bits."""
+    return struct.unpack('<I', struct.pack('<f', value))[0] if isinstance(value, float) else int(value) & 0xffffffff
+
+
 class Hardware:
-    """What does something by itself while the time passes. Here that is nothing."""
-    works = False                                      # something happens in it, millisecond by millisecond
+    """A console without chips."""
+    registers_at = ()                                  # where those of the chips lie: (address, size) of each range
+    memory_at = ()                                     # the same for memory that the chips have besides that of the console
+    mirrors_at = ()                                    # addresses at which the memory of the console, PHYSICAL, is there once more
+    works = False                                      # something happens in it by itself, millisecond by millisecond
 
     def __init__(self, console):
         self.console = console
+
+    def read(self, address, size):
+        raise Trouble(f'nothing is at {address:08x}')
+
+    def write(self, address, size, value):
+        raise Trouble(f'nothing is at {address:08x}')
+
+    def looked_at(self, address):
+        """The library reads memory that Side.watch() has named."""
 
     def frame(self):
         """A millisecond passes."""
@@ -57,21 +67,22 @@ class Console:
     first = ()                                         # functions of the executable that run before all others
     without_result = ()                                # functions that return nothing: what they leave in eax means nothing
     one_byte = ()                                      # functions whose result is a byte: the rest of eax means nothing
-    instructions = ()                                  # of the original that the test carries out, see EmulatedSide
+    instructions = ()                                  # of the original that the test carries out: (address of the function, name of the first such one, name
+                                                       # of the function in the kernel, registers with its arguments, registers for its result)
     values_of_the_game = False                         # the library calculates with values that the game has, see NativeSide
     quiet = ()                                         # functions of the kernel that only one side calls: they are not written down
 
     def __init__(self, program, reference, **setup):
         """program: of a build, or None for the original; then reference is the program of a build that says which variables are to be compared."""
-        self.log, self.setup = [], setup
+        self.log, self.setup, self.is_original = [], setup, not program
         self.functions, self.marks = self.kernel.names_and_counts(), self.kernel.marks()
         names = sorted(self.functions)
         self.hardware = self.hardware(self)
         if program:
-            self.side = NativeSide(program, tuple(names), self.values_of_the_game)
+            self.side = NativeSide(program, self.hardware, tuple(names), self.values_of_the_game)
         else:
             from emulated_side import EmulatedSide
-            self.side = EmulatedSide(names, self, self.others, map_of(reference, tuple(names))[0], self.first, self.instructions)
+            self.side = EmulatedSide(self.hardware, names, self, map_of(reference, tuple(names))[0])
         self.events = 0                                # how many there were, see event
         self.rests = False                             # the first thread of the game does nothing
         self.game = {}                                 # number -> function of the game
@@ -181,9 +192,13 @@ class Console:
         """Writes down what a function of the library has returned. Returns it."""
         if name in self.one_byte:
             value &= 0xff
-        if name not in self.without_result:
+        if self.has_result(name):
             self.log.append(('result', self.side.sameness.value(value)))
         return value
+
+    def has_result(self, name):
+        """Whether a function of the library returns something."""
+        return name not in self.without_result
 
     def change_thread(self):
         """Has the next thread go on. Returns whether that is the first one of the game after a rest."""
@@ -219,9 +234,9 @@ class Console:
     # ---- memory of the game
 
     def place(self, data, align=16):
-        """Puts bytes, or whole numbers, into memory of the game. Returns the address."""
+        """Puts bytes, or whole numbers and floats, into memory of the game. Returns the address."""
         if not isinstance(data, (bytes, bytearray)):
-            data = struct.pack(f'<{len(data)}I', *(value & 0xffffffff for value in data))
+            data = struct.pack(f'<{len(data)}I', *map(dword, data))
         address = (self.placed + align - 1) // align * align
         self.placed = address + max(len(data), 1)
         self.side.memory.write(address, data)
@@ -229,17 +244,21 @@ class Console:
 
     def numbers(self, arguments):
         """The arguments of a call as numbers. Texts and bytes are put into memory of the game, and their addresses given."""
-        return [self.place(value.encode('latin-1') + b'\0') if isinstance(value, str) else self.place(value) if isinstance(value, bytes) else value & 0xffffffff
+        return [self.place(value.encode('latin-1') + b'\0') if isinstance(value, str) else self.place(value) if isinstance(value, bytes) else dword(value)
                 for value in arguments]
 
     # ---- what has changed in memory
 
+    def compared(self):
+        """The memory in which changes are noted, as (first address, end): the variables of the library, what the kernel has given out, what belongs to the
+        game."""
+        return [*((address, address + size) for address, size in sorted(self.side.variables.values())), (HEAP[0], self.kernel.highest['heap']),
+                (GAME, self.placed), (PHYSICAL[0] + PAGE, self.kernel.highest['physical'])]
+
     def note_changes(self, quietly=False):
-        """Writes down which bytes have changed in the variables of the library, in what the kernel has given out and in what belongs to the game."""
+        """Writes down which bytes have changed there."""
         memory = self.side.memory
-        regions = [(address, address + size) for address, size in sorted(self.side.variables.values())]
-        regions += [(HEAP[0], self.kernel.highest['heap']), (GAME, self.placed), (PHYSICAL[0] + PAGE, self.kernel.highest['physical'])]
-        for first, end in regions:
+        for first, end in self.compared():
             shift = memory.place(first) - first
             for start in range(first, end, AT_ONCE):
                 now = memory.bytes[start + shift:min(start + AT_ONCE, end) + shift]
@@ -280,7 +299,7 @@ class Console:
 
 
 class Game:
-    """One run."""
+    """One run. Runs may have a class of their own, made from this one, with what they do again and again."""
 
     def __init__(self, name, make_console, **setup):
         self.name, self.make_console, self.setup = name, make_console, setup
@@ -290,11 +309,11 @@ class Game:
         self.memory = self.side.memory
 
     def call(self, name, *arguments):
-        """Calls a function of the library and writes down everything that comes of it. Returns what the function returns. arguments:
-        numbers, texts or bytes."""
-        arguments = self.console.numbers(arguments)
-        self.log.append(('call', name, self.console.same(arguments)))
-        result = self.console.result_of(name, self.console.call(name, arguments))
+        """Calls a function of the library and writes down everything that comes of it. Returns what the function returns. arguments: numbers, floats, texts
+        or bytes."""
+        numbers = self.console.numbers(arguments)
+        self.log.append(('call', name, tuple(given if isinstance(given, float) else same for given, same in zip(arguments, self.console.same(numbers)))))
+        result = self.console.result_of(name, self.console.call(name, numbers))
         self.console.note_changes()
         return result
 
@@ -312,6 +331,9 @@ class Game:
     def variable(self, name):
         """The address of a variable of the library."""
         return self.side.variables[name][0]
+
+    def end(self):
+        """What is written down when the run is over."""
 
     def expect(self, wrong, good):
         """Ends the run if something is not as it has to be. wrong: says what is wrong then, such as 'the file is still there', or only what was looked at."""
@@ -336,73 +358,58 @@ def runs_into(found, begin=None):
     return run
 
 
-def play(library, name, program, reference):
-    """Plays a run. Returns what has failed, or an empty text, and the list."""
-    tests = importlib.import_module('test_' + library).TESTS
-    function = tests.runs[name]
-    game = Game(name, lambda **setup: tests.console(program, reference, **setup), **function.setup)
-    try:
-        function(game)
-        failed = ''
-    except (Failed, Trouble) as error:
-        failed = f'after {len(game.log)} entries: {error}'
-    except Exception:
-        failed = traceback.format_exc()
-    game.side.close()
-    return failed, game.log
-
-
 def one_run(library, name, program, reference):
-    """The same in one of several processes, with the list packed: equal lists give equal bytes, and most are never unpacked."""
-    failed, log = play(library, name, program, reference)
+    """Plays a run, in one of several processes. Returns the same as Runs.play, but the list packed: equal lists give equal bytes, and most are never
+    unpacked."""
+    failed, log = importlib.import_module('test_' + library).TESTS.play(name, program, reference)
     return failed, len(log), marshal.dumps(log, 2)
 
 
-def words_of(entry):
-    """An entry as text."""
-    kind, *what = entry
-    if kind in ('call', 'kernel'):
-        values = ', '.join(f'{value:x}' if isinstance(value, int) else repr(value) for value in what[1])
-        return f'{"" if kind == "call" else "    "}{what[0]}({values})'
-    if kind == 'memory':
-        more = f' .., {len(what[1])} bytes, check sum {zlib.crc32(what[1]):08x}' if len(what[1]) > 128 else ''
-        return f'    memory {what[0]:08x}: {what[1][:128].hex(" ", 4)}{more}'
-    if kind == 'result':
-        return f'    returns {what[0]:x}'
-    if kind == 'time':
-        return f'after {what[0]} ms'
-    if kind == 'thread':
-        return f'thread {what[0]} goes on'
-    return f'    {what[0]}'
-
-
-def difference(ours, theirs):
-    """Where two lists differ first, in words, or an empty text."""
-    for at in range(max(len(ours), len(theirs))):
-        a, b = (log[at] if at < len(log) else None for log in (ours, theirs))
-        if a != b:
-            if a and b and a[:2] == b[:2] and a[0] == 'memory':          # only what differs
-                same = next((i for i in range(0, min(len(a[2]), len(b[2])), 4) if a[2][i:i + 4] != b[2][i:i + 4]), 0)
-                a, b = (('memory', what[1] + same, what[2][same:same + 32]) for what in (a, b))
-            call = next((entry for entry in reversed(ours[:at + 1]) if entry[0] in ('call', 'time')), None)
-            sides = [f'      {whose}: {(words_of(entry) if entry else "nothing more").strip()[:400]}' for whose, entry in (('it', a), ('the other', b))]
-            return '\n'.join([f'entry {at + 1}' + (f', in {words_of(call)}' if call else ''), *sides])
-    return ''
+PLACES = Places(VARIABLES)
 
 
 class Runs:
     """The tests of one library. runs: name -> function. console: its class."""
     unit = 'steps'
+    game, console = Game, Console
 
-    def __init__(self, library, runs, console):
-        self.library, self.runs, self.console, self.parts = library, runs, console, list(runs)
+    def __init__(self, library, runs, console=None):
+        self.library, self.runs, self.console, self.parts = library, runs, console or self.console, list(runs)
+
+    def prepare(self):
+        """Builds what the original needs around it, before several processes ask for it."""
+
+    def play(self, name, program, reference):
+        """Plays a run with the program of a build, or if that is None with the original, see Console. Returns what has failed, or an empty text, and the
+        list."""
+        function = self.runs[name]
+        game = self.game(name, lambda **setup: self.console(program, reference, **setup), **function.setup)
+        try:
+            function(game)
+            game.end()
+            failed = ''
+        except (Failed, Trouble) as error:
+            failed = f'after {len(game.log)} entries: {error}'
+        except Exception:
+            failed = traceback.format_exc()
+        game.side.close()
+        return failed, game.log
+
+    def words_of(self, entry):
+        """The lines for an entry."""
+        return [words_of(entry, places=PLACES)]
+
+    def compare(self, ours, theirs):
+        """Compares two lists. Returns where they differ, in words, or an empty text; and a remark on what is allowed to differ and does."""
+        return first_difference(ours, theirs, self.words_of), ''
 
     def run(self, pool, parts, programs, has_original=True):
-        """Runs these runs with each build and with the original. programs: the name of a build -> (its program, no emulator). Yields for each run its name,
-        how many entries it has, and a dictionary: the kind -> (whether it is good, what is to say)."""
+        """Runs these runs with each build and with the original. programs: the name of a build -> (its program, an empty list: nothing has to
+        run it). Yields for each run its name, how many entries it has, and a dictionary: the kind -> (whether it is good, what is to say)."""
         kinds = {name: program for name, (program, _) in programs.items()}
         reference = next(iter(kinds.values()))
         if has_original:
+            self.prepare()
             kinds['original'] = None
         waiting = {name: {kind: pool.submit(one_run, self.library, name, program, reference) for kind, program in kinds.items()} for name in parts}
         for name, by_kind in waiting.items():
@@ -410,15 +417,14 @@ class Runs:
             right, results = list(kinds)[-1], {}
             _, count, theirs = found[right]
             for kind, (failed, _, ours) in found.items():
-                said = [failed] if failed else []
-                if ours != theirs:
-                    said.append(f'differs from {right} at {difference(marshal.loads(ours), marshal.loads(theirs))}')
-                results[kind] = not said, '; '.join(said)
+                other, remark = ('', '') if ours == theirs else self.compare(marshal.loads(ours), marshal.loads(theirs))
+                said = [*([failed] if failed else []), *([f'differs from {right} at {other}'] if other else [])]
+                results[kind] = not said, '; '.join(said) or remark
             yield name, count, results
 
     def show(self, name, program):
         """Prints one run in words. Returns whether it is good."""
-        failed, log = play(self.library, name, program, program)
-        print('\n'.join(words_of(entry) for entry in log))
+        failed, log = self.play(name, program, program)
+        print('\n'.join(line for entry in log for line in self.words_of(entry)))
         print(failed or 'good')
         return not failed

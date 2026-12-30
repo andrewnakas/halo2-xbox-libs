@@ -1,10 +1,11 @@
-"""A console as a program of this computer (native/xnet/build.py): its kernel, its driver and its programs are those of native/xnet/console, its
-network library is that of src/xnet."""
+"""A console as a program of this computer (native/build.py): its kernel is that of native/console, its driver that of
+native/xnet/console, its programs those of native/xnet/programs, and its network library that of src/xnet."""
 import struct
 import subprocess
 
 NEVER = 0x7fffffffffffffff
 MILLISECOND = 10000                         # times are in units of 100 ns, as in the kernel of the console
+ENTRY = struct.Struct('<cqI')               # the head of an entry in g_outbox: kind, time, size
 
 
 def setup_record(run, role, mac, first_tick=0, noise=1, date=0, cable_in=True, chip=False):
@@ -17,17 +18,18 @@ def read_answer(data):
     next_time, = struct.unpack_from('<q', data)
     told, at = [], 8
     while at < len(data):
-        kind, time, size = struct.unpack_from('<cqI', data, at)
-        told.append((kind.decode(), time, bytes(data[at + 13:at + 13 + size])))
-        at += 13 + size
+        kind, time, size = ENTRY.unpack_from(data, at)
+        at += ENTRY.size
+        told.append((kind.decode(), time, bytes(data[at:at + size])))
+        at += size
     return next_time, told
 
 
 class NativeConsole:
-    """All consoles have these methods. Each returns read_answer()."""
+    """All consoles have these methods. Each returns read_answer(). command: the program of a build, and in front of it what runs it."""
 
-    def __init__(self, program):
-        self.process = subprocess.Popen([program], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    def __init__(self, command):
+        self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
     def order(self, letter, data):
         self.process.stdin.write(letter + data)

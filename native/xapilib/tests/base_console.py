@@ -6,9 +6,8 @@ On the console the start of a program gives the drives their names and makes the
 import struct
 
 from base_kernel import OWN_VARIABLES, TITLE, BaseKernel
-from beside import AT, VARIABLES
+from beside import AT, MEMORY_OF_THE_GAME, VARIABLES
 from runs import Console, runs_into
-from system_kernel import MEMORY_OF_THE_GAME
 
 # numbers of which each program can have others. The original gets the same as native/xapilib/variables.cpp has
 OUR_CHOICE = {'g_heap_segment_reserve': [0x40000], 'g_heap_segment_commit': [0x4000], 'g_heap_decommit_total_threshold': [0x8000],
@@ -39,8 +38,8 @@ class LibraryKernel(BaseKernel):
 class BaseConsole(Console):
     kernel = LibraryKernel
     others = {**MEMORY_OF_THE_GAME, 'video_cable_kind': AT['video_cable_kind']}
-    instructions = ((AT['QueryPerformanceCounter'], b'\x0f\x31', 'read_time_stamp', ()),      # rdtsc
-                    (AT['OutputDebugStringA'], b'\xcd\x2d\xcc', 'debugger_prints', ('ecx',)))      # int 2dh, and int3 behind it
+    instructions = ((AT['QueryPerformanceCounter'], 'rdtsc', 'read_time_stamp', (), ('eax', 'edx')),
+                    (AT['OutputDebugStringA'], 'int int3', 'debugger_prints', ('ecx',), ()))
     quiet = 'debugger_prints',
     callbacks = {number: 1 for number in range(1, 20)}                   # functions of threads
     one_byte = 'RtlFreeHeap',
@@ -54,7 +53,7 @@ class BaseConsole(Console):
         memory.write32(VARIABLES['g_thread_storage_size'], OWN_VARIABLES)
         memory.write32(VARIABLES['_tls_index'], -OWN_VARIABLES // 4)
         self.kernel.RtlInitializeCriticalSection(VARIABLES['g_thread_notify_lock'])
-        if not self.side.sameness.functions:           # the original
+        if self.is_original:
             for name, values in OUR_CHOICE.items():
                 memory.write(VARIABLES[name], struct.pack(f'<{len(values)}I', *values))
 

@@ -10,7 +10,7 @@ from system_kernel import SystemKernel
 
 HERE = {int(address, 16) for path in build.paths('initializers') if path.endswith('.cpp')
         for address in re.findall(r'^// @retail 0x([0-9a-f]+)', open(path, encoding='utf-8').read(), re.M)}      # the functions of the files that are built
-NAMES = {address: name for name, address in addresses('initializers').items() if address in HERE}
+NAMES = {address: name for name, address in addresses(only='initializers').items() if address in HERE}
 FIRST, END = (VARIABLES['g_cpp_initializers' + end] for end in ('', '_end'))
 ORDER = struct.unpack(f'<{(END - FIRST) // 4}I', original.image.rd(FIRST, END - FIRST))
 

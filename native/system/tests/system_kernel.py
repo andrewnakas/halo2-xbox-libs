@@ -8,6 +8,7 @@ import inspect
 import struct
 
 import status
+from beside import BEHIND_FS
 from console_memory import GAME, HEAP, PHYSICAL, PROCESSOR, STACK_SIZE, STACKS
 from kernel_records import DPC_KIND, DPC_ROUTINE, DPC_WAITS, INSERTED, LOCK_COUNT, LOCK_OWNER, MUTANT_OWNER, STATE, TIMER_DPC, TIMER_DUE
 
@@ -16,7 +17,7 @@ MILLISECOND = 10000                                    # the kernel counts in 10
 START = 127_000_000_000_000_000                        # the time at the start of each run, from 1601 on: in 2003
 PASSIVE_LEVEL, DISPATCH_LEVEL = 0, 2                   # interrupt levels: of a thread, and of deferred procedures
 # where the libraries themselves look for these
-IRQL, CURRENT_THREAD, IN_DEFERRED_CALL = PROCESSOR[0] + 0x24, PROCESSOR[0] + 0x28, PROCESSOR[0] + 0x58
+IRQL, CURRENT_THREAD, IN_DEFERRED_CALL = (PROCESSOR[0] + BEHIND_FS[name] for name in ('g_interrupt_level', 'g_running_thread', 'g_in_deferred_call'))
 FREE, FIRST = 0xcd, 0x10                               # new memory is full of the first number, so that nobody can count on zeros; and its alignment
 OBJECT_SIZE = 0x10                                     # bytes of the record with which each object begins that a thread can wait for
 SYNCHRONIZATION_EVENT, MUTANT, SEMAPHORE, TIMER, SYNCHRONIZATION_TIMER = 1, 2, 5, 8, 9      # kinds of objects; 0 is an event that stays set
@@ -29,8 +30,6 @@ DATA = {'XboxHardwareInfo': PROCESSOR[0] + 0x400,      # flags of the hardware, 
         'XboxAlternateSignatureKeys': PROCESSOR[0] + 0x500,      # and of 16 other titles whose data it may use
         'g_processor': PROCESSOR[0] + 0xc00}           # not a variable of the kernel but its block for the processor, which fs:[0x20] leads to
 IN_CX_AND_DX = {'KfLowerIrql', 'ObfDereferenceObject'}      # get their arguments in ecx and edx
-# functions of the game with which the libraries ask it for memory, and where they are in the original
-MEMORY_OF_THE_GAME = {'XMemAlloc': 0x12280, 'XMemFree': 0x122c0}
 
 # marks of parameters: the address of a text, of which the list of a run has the text itself; and a number of 8 bits, which has anything in the others
 TEXT, BYTE = 'text', 'byte'
@@ -146,6 +145,13 @@ class SystemKernel:
         """Changes that for some pages."""
 
     # ---- interrupt levels and deferred procedures
+
+    def serve_interrupts(self):
+        """A chip asks for the processor: calls the routine of each interrupt, and then the deferred procedures that it leaves."""
+        for interrupt, routine, context in self.interrupts:
+            self.count += 1
+            self.at_level(DEVICE_LEVEL, routine, interrupt, context)
+        self.run_deferred()
 
     def set_irql(self, level):
         """Sets the interrupt level of the running thread. Returns the old one."""

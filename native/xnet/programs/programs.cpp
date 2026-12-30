@@ -1,6 +1,7 @@
 // The programs of the runs. Each uses the network as a game does, by the public functions (network_functions.h), and notes what it sees; the test
-// looks at these notes. native/xnet/tests/runs.py says what is on the cable around them. Begin with run_program at the end, which finds the program
-// by the name of the run. In a run with two consoles both have the same program, and g_setup.role tells them apart: 0 is the first one.
+// looks at these notes. native/xnet/tests/test_xnet.py has a function of the same name for each, which says what is on the cable around it. Begin with
+// run_program at the end, which finds the program by the name of the run. In a run with two consoles both have the same program, and g_setup.role tells
+// them apart: 0 is the first one.
 #include "console.h"
 #include "win32_values.h"
 #include "programs.h"
@@ -18,7 +19,7 @@ static const dword k_name_server_silent = ADDRESS(192, 0, 2, 54);    // no machi
 static const dword k_far_console = ADDRESS(198, 51, 100, 2);
 static const dword k_router = ADDRESS(192, 0, 2, 254), k_far_router = ADDRESS(198, 51, 100, 254);
 
-static bool first() { return g_setup.role == 0; }
+bool first() { return g_setup.role == 0; }
 static dword own_place() { return first() ? k_first_console : k_second_console; }
 static dword other_place() { return first() ? k_second_console : k_first_console; }
 
@@ -32,7 +33,7 @@ static s_socket_address place(dword address, word port)
 	return result;
 }
 
-// Notes the result of a call, and the error if it has failed.
+// Notes the result of a call, and the error if it has failed: `failure` is the result that says so. Returns the result.
 static long result_of(const char *call, long result, long failure = SOCKET_ERROR)
 {
 	if (result == failure)
@@ -47,16 +48,19 @@ static long result_of(const char *call, long result, long failure = SOCKET_ERROR
 // Starts the network and the sockets. `flags`: k_parameters_...
 void start_network(byte flags)
 {
+	const word k_version = 0x202;      // 2.2 of Windows Sockets
 	s_parameters parameters = k_start_parameters;
-	byte version[0x190];
+	byte version[0x190];               // room for all that WSAStartup says about itself
 	parameters.flags = flags;
 	long result = XNetStartup(&parameters);
 	if (result == 0)
-		result = WSAStartup(0x202, (s_version *)version);
+		result = WSAStartup(k_version, (s_version *)version);
 	if (result != 0)
 		note("the network does not start: %d", result);
 	g_client.network_set_client(&g_client);
 }
+
+static void note_block(const char *name, dword size) { note("still in use: %u bytes, %s", size, name); }
 
 // Ends the network, and notes if it has left any memory behind.
 void stop_network()
@@ -66,7 +70,7 @@ void stop_network()
 		note("the network does not stop");
 	kernel_count_memory(&blocks, &bytes);
 	note("stopped; blocks of memory still in use: %u", blocks);
-	kernel_name_blocks();
+	kernel_name_blocks(note_block);
 }
 
 // Waits until the search for an address has ended, and notes what it has found.
@@ -104,6 +108,14 @@ void start_at(dword address, dword router, dword name_server, dword second_name_
 	start_with(&settings, flags);
 }
 
+// Starts the network with an address that a DHCP server lends.
+void start_with_a_lease()
+{
+	start_network(0);
+	wait_for_address();
+}
+
+// Starts the network with the usual address of this console.
 static void start_here()
 {
 	start_at(own_place(), k_router, k_name_server, 0);
@@ -111,6 +123,7 @@ static void start_here()
 
 // ---- sockets
 
+// Makes a socket for datagrams or for a stream, and gives it a port, 0 = any that is free. Returns its handle.
 dword open_socket(long type, word port, e_protection protection)
 {
 	dword handle = socket(AF_INET, type, 0);
@@ -122,6 +135,7 @@ dword open_socket(long type, word port, e_protection protection)
 	return handle;
 }
 
+// Sets an option of a socket, and notes if that fails.
 void set_option(dword handle, long option, long value)
 {
 	if (setsockopt(handle, SOL_SOCKET, option, &value, sizeof(value)) != 0)
@@ -172,6 +186,16 @@ static void lease()
 	start_network(k_parameters_choose_without_dhcp);
 	wait_for_address();
 	Sleep(700000);                // the half of the lease: it has to be renewed
+	wait_for_address();
+	stop_network();
+}
+
+// lease_ends: goes on for longer than the address was lent.
+static void lease_ends()
+{
+	start_network(k_parameters_choose_without_dhcp);
+	wait_for_address();
+	Sleep(1300000);               // the lease is for 20 minutes, 1,200,000
 	wait_for_address();
 	stop_network();
 }
@@ -372,6 +396,43 @@ static void stream_ended_by_first() { stream_between(k_short_stream, true); }
 // long_stream: so many bytes that both sides have to wait for each other.
 static void long_stream() { stream_between(k_long_stream, false); }
 
+// one_way_stream: the second console only sends, in large pieces, and closes. The first one only receives, and begins with that late.
+static void one_way_stream()
+{
+	static char data[4000];
+	start_here();
+	Sleep(first() ? 0 : 500);
+	dword handle = make_stream(_plain, k_first_console), bytes = 0;
+	if (handle != 0 && !first())
+	{
+		for (long taken = 1; bytes < 40000 && taken > 0; bytes += MAX(taken, 0))
+			taken = send(handle, data, MIN(sizeof(data), 40000 - bytes), 0);
+		note("%u bytes sent", bytes);
+		result_of("closes", shutdown(handle, SD_SEND));
+		Sleep(5000);              // most of it still has to go out
+	}
+	else if (handle != 0)
+	{
+		Sleep(3000);
+		for (;;)
+		{
+			s_fd_set read = { 1, { handle } };
+			s_wait limit = { 20, 0 };
+			if (result_of("select", select(0, &read, 0, 0, &limit)) != 1)
+				break;
+			long count = recv(handle, data, sizeof(data), 0);
+			if (count <= 0)
+				break;
+			bytes += count;
+		}
+		note("%u bytes received", bytes);
+	}
+	if (handle != 0)
+		closesocket(handle);
+	Sleep(1000);
+	stop_network();
+}
+
 // refused: nobody listens at the port. The first console answers with a reset only through a socket that may talk without protection.
 static void refused()
 {
@@ -503,21 +564,29 @@ static void secure()
 	stop_network();
 }
 
+// A key that both consoles know from the start, and its id, whose first byte says that it is for a local network (KEY_KIND in xnet.h).
+static const s_block8 k_known_key_id = { 0x04030201, 0x08070605 };
+static const byte k_known_key[k_key_size] = { 'm', 'a', 'd', 'e', ' ', 'u', 'p' };
+
+// Registers that key. Returns the other console as that one would tell it: all but the addresses is the same here.
+static s_console_address know_each_other()
+{
+	s_console_address other;
+	XNetGetTitleXnAddr(&other);
+	other.address = other_place();
+	other.mac.bytes[5] = first() ? 2 : 1;
+	XNetRegisterKey(&k_known_key_id, k_known_key);
+	return other;
+}
+
 // secure_at_once: both consoles know the key and each other already, and ask for the channel at the same moment.
 static void secure_at_once()
 {
-	s_block8 key_id = { 0x04030201, 0x08070605 };
-	byte key[k_key_size] = { 'm', 'a', 'd', 'e', ' ', 'u', 'p' };
-	s_console_address own, other;
 	s_socket_address from;
 	dword address;
 	start_here();
-	XNetGetTitleXnAddr(&own);
-	other = own;
-	other.address = other_place();
-	other.mac.bytes[5] = first() ? 2 : 1;
-	XNetRegisterKey(&key_id, key);
-	note("XNetXnAddrToInAddr: %d", XNetXnAddrToInAddr(&other, &key_id, &address));
+	s_console_address other = know_each_other();
+	note("XNetXnAddrToInAddr: %d", XNetXnAddrToInAddr(&other, &k_known_key_id, &address));
 	dword handle = open_socket(SOCK_DGRAM, 1000, _protected);
 	set_option(handle, SO_RCVTIMEO, 5000);
 	send_text(handle, first() ? "from the first" : "from the second", address, 1000);
@@ -559,13 +628,7 @@ static void voices()
 		if (size == 0)
 			break;
 		while ((size = recvfrom(handle, data, sizeof(data), 0, &from, &from_size)) > 0)
-		{
-			char text[2 * sizeof(data) + 1];
-			for (long i = 0; i < 2 * size; i++)
-				text[i] = "0123456789abcdef"[(byte)data[i / 2] >> (i % 2 ? 0 : 4) & 15];
-			text[2 * size] = 0;
-			note("a voice: %s", text);
-		}
+			note_bytes("a voice", data, size);
 	}
 	closesocket(handle);
 	note("XNetUnregisterKey: %d", XNetUnregisterKey(&key_id));
@@ -634,7 +697,7 @@ static void look_up(const char *name)
 	NtClose(event);
 }
 
-// names: asks a name server. runs.py says what it knows.
+// names: asks a name server for names of which it knows some (NAMES in test_xnet.py).
 static void names()
 {
 	static const char *const k_names[] = { "console.example", "Alias.Example", "nobody.example", "silence.example", "no..name" };
@@ -716,66 +779,78 @@ static void redirect()
 	stop_network();
 }
 
-// options: what can be set for a socket and asked of it, and the calls that no other run uses. The console talks to itself.
-static void options()
+// Asks both sockets for each option, sets each, and asks again.
+static void try_options(dword datagram, dword stream)
 {
-	static const long k_options[] = { SO_ACCEPTCONN, SO_REUSEADDR, SO_EXCLUSIVEADDRUSE, SO_BROADCAST, SO_LINGER, SO_DONTLINGER, SO_SNDBUF, SO_RCVBUF,
-		SO_SNDTIMEO, SO_RCVTIMEO, SO_TYPE, 0x1007, 0x9999 };
-	start_here();
-	dword datagram = open_socket(SOCK_DGRAM, 5000, _protected), stream = open_socket(SOCK_STREAM, 0, _protected);
+	static const struct { long option; dword value; } k_options[] = {
+		{ SO_ACCEPTCONN, 1 }, { SO_REUSEADDR, 1 }, { SO_EXCLUSIVEADDRUSE, 0 }, { SO_BROADCAST, 1 }, { SO_LINGER, 5 << 16 | 1 /* on, for 5 seconds */ },
+		{ SO_DONTLINGER, 1 }, { SO_SNDBUF, 3000 }, { SO_RCVBUF, 70000 }, { SO_SNDTIMEO, 700 }, { SO_RCVTIMEO, 800 }, { SO_TYPE, 1 },
+		{ 0x1007, 1 }, { 0x9999, 1 } };          // the last two are options that the library does not have
+	const dword handles[] = { datagram, stream };
+	static const char *const k_kinds[] = { "datagrams", "stream" };
 	for (long turn = 0; turn < 2; turn++)
 	{
 		for (dword i = 0; i < sizeof(k_options) / sizeof(k_options[0]); i++)
 			for (long j = 0; j < 2; j++)
 			{
-				char value[4] = { 0x55, 0x55, 0x55, 0x55 };
-				long size = i % 3 == 0 && turn ? 1 : 4;
-				if (k_options[i] == SO_LINGER)
-					size = 4;             // needs four bytes
-				long result = getsockopt(j ? stream : datagram, SOL_SOCKET, k_options[i], value, &size);
-				note("getsockopt %x of the %s: %d, size %d, %x", k_options[i], j ? "stream" : "datagrams", result, size, *(dword *)value);
+				char value[4] = { 0x55, 0x55, 0x55, 0x55 };      // shows how many bytes are written
+				long size = i % 3 == 0 && turn && k_options[i].option != SO_LINGER ? 1 : 4;       // some options have room in one byte, too
+				long result = getsockopt(handles[j], SOL_SOCKET, k_options[i].option, value, &size);
+				note("getsockopt %x of the %s: %d, size %d, %x", k_options[i].option, k_kinds[j], result, size, *(dword *)value);
 			}
-		if (turn == 0)
-			for (dword i = 0; i < sizeof(k_options) / sizeof(k_options[0]); i++)
-				for (long j = 0; j < 2; j++)
-				{
-					static const dword k_values[] = { 1, 1, 0, 1, 0x50001, 1, 3000, 70000, 700, 800, 1, 1, 1 };
-					note("option %x of the %s", k_options[i], j ? "stream" : "datagrams");
-					result_of("setsockopt", setsockopt(j ? stream : datagram, SOL_SOCKET, k_options[i], &k_values[i], 4));
-				}
+		for (dword i = 0; turn == 0 && i < sizeof(k_options) / sizeof(k_options[0]); i++)
+			for (long j = 0; j < 2; j++)
+			{
+				note("option %x of the %s", k_options[i].option, k_kinds[j]);
+				result_of("setsockopt", setsockopt(handles[j], SOL_SOCKET, k_options[i].option, &k_options[i].value, 4));
+			}
 	}
 	dword one = 1;
 	result_of("TCP_NODELAY", setsockopt(stream, k_protocol_tcp, TCP_NODELAY, &one, 4));
 	result_of("TCP_NODELAY for datagrams", setsockopt(datagram, k_protocol_tcp, TCP_NODELAY, &one, 4));
-	// a socket for datagrams with an address of its own for the other side, and a datagram made of two buffers
-	s_socket_address to = place(k_address_loopback, 5000);
+}
+
+static s_buffer g_two_pieces[2] = { { 6, (char *)"in two" }, { 7, (char *)" pieces" } };        // of one datagram
+
+// Gives a socket for datagrams an address of its own for the other side, sends without naming one, and takes the address away again.
+static void send_to_a_fixed_address(dword datagram)
+{
+	s_socket_address to = place(k_address_loopback, 5000), nobody = place(0, 0);
 	char text[64];
-	s_buffer buffers[2] = { { 6, (char *)"in two" }, { 7, (char *)" pieces" } };
 	dword bytes = 0;
 	result_of("send without an address", send(datagram, "x", 1, 0));
 	result_of("connect", connect(datagram, &to, sizeof(to)));
-	result_of("WSASend", WSASend(datagram, buffers, 2, &bytes, 0, 0, 0));
+	result_of("WSASend", WSASend(datagram, g_two_pieces, 2, &bytes, 0, 0, 0));
 	long received = recv(datagram, text, sizeof(text) - 1, 0);
 	text[MAX(received, 0)] = 0;
 	note("%u bytes sent, received '%s'", bytes, text);
 	send(datagram, "longer than the room", 20, 0);
 	result_of("a part of a datagram", recv(datagram, text, 6, 0));
-	to = place(0, 0);
-	result_of("disconnect", connect(datagram, &to, sizeof(to)));
-	// requests to send that have to wait, because only so many bytes may be under way
-	one = 1;
-	setsockopt(datagram, SOL_SOCKET, SO_SNDBUF, &one, 4);
-	to = place(k_address_loopback, 5000);
+	result_of("disconnect", connect(datagram, &nobody, sizeof(nobody)));
+}
+
+// Sends by two requests that have to wait, because only one byte may be under way.
+static void send_by_requests(dword datagram)
+{
+	s_socket_address to = place(k_address_loopback, 5000);
 	s_overlapped overlapped[2];
+	dword one = 1, bytes = 0, flags;
+	setsockopt(datagram, SOL_SOCKET, SO_SNDBUF, &one, 4);
 	memset(overlapped, 0, sizeof(overlapped));
 	for (long i = 0; i < 2; i++)
 	{
-		dword flags;
 		overlapped[i].event = kernel_make_event(NotificationEvent);
-		result_of("WSASendTo", WSASendTo(datagram, buffers, 2, &bytes, 0, &to, sizeof(to), &overlapped[i], 0));
+		result_of("WSASendTo", WSASendTo(datagram, g_two_pieces, 2, &bytes, 0, &to, sizeof(to), &overlapped[i], 0));
 		result_of("its result", WSAGetOverlappedResult(datagram, &overlapped[i], &bytes, 1, &flags), 0);
 		NtClose(overlapped[i].event);
 	}
+}
+
+// Makes calls that fail: after the directions of a socket were closed, with a stream that is not connected, and for sockets that do not exist.
+static void make_mistakes(dword datagram, dword stream)
+{
+	s_socket_address to = place(k_address_loopback, 5000);
+	char text[64];
 	result_of("closes one direction", shutdown(datagram, SD_SEND));
 	result_of("sendto after that", sendto(datagram, (char *)"x", 1, 0, &to, sizeof(to)));
 	result_of("closes the other one", shutdown(datagram, SD_RECEIVE));
@@ -785,6 +860,17 @@ static void options()
 	result_of("no such family", socket(5, SOCK_STREAM, 0));
 	result_of("no such type", socket(AF_INET, 3, 0));
 	result_of("type and protocol do not fit", socket(AF_INET, SOCK_STREAM, k_protocol_udp));
+}
+
+// options: what can be set for a socket and asked of it, and the calls that no other run uses. The console talks to itself.
+static void options()
+{
+	start_here();
+	dword datagram = open_socket(SOCK_DGRAM, 5000, _protected), stream = open_socket(SOCK_STREAM, 0, _protected);
+	try_options(datagram, stream);
+	send_to_a_fixed_address(datagram);
+	send_by_requests(datagram);
+	make_mistakes(datagram, stream);
 	closesocket(datagram);
 	closesocket(stream);
 	stop_network();
@@ -880,40 +966,38 @@ static void waits()
 	stop_network();
 }
 
-// probes: the second console measures the way to the first one, which also tells something about itself.
+// probes: the second console measures the way to the first one, which also tells something about itself; then once more, with fewer bits a second.
 static void probes()
 {
-	s_block8 key_id = { 0x04030201, 0x08070605 };
-	byte key[k_key_size] = { 'm', 'a', 'd', 'e', ' ', 'u', 'p' };
-	s_console_address own, other;
 	start_here();
-	XNetGetTitleXnAddr(&own);
-	other = own;
-	other.address = other_place();
-	other.mac.bytes[5] = first() ? 2 : 1;
-	XNetRegisterKey(&key_id, key);
+	s_console_address other = know_each_other();
 	if (first())
 	{
-		note("XNetQosListen: %d", XNetQosListen(&key_id, "a game for four", 15, 0, k_listen_enable | k_listen_set_data));
+		note("XNetQosListen: %d", XNetQosListen(&k_known_key_id, "a game for four", 15, 0, k_listen_enable | k_listen_set_data));
 		Sleep(20000);
-		note("XNetQosListen: %d", XNetQosListen(&key_id, 0, 0, 0, k_listen_stop));
+		note("XNetQosListen: %d", XNetQosListen(&k_known_key_id, 0, 0, 0, k_listen_stop));
 	}
 	else
 	{
-		Sleep(500);
+		static const struct { dword answers, bits_per_second; } k_measurements[] = { { 8, 0 /* the usual rate */ }, { 3, 2000 } };
 		const s_console_address *consoles[1] = { &other };
-		const s_block8 *ids[1] = { &key_id };
-		const void *keys[1] = { key };
+		const s_block8 *ids[1] = { &k_known_key_id };
+		const void *keys[1] = { k_known_key };
 		s_probe_results *results;
 		HANDLE event = kernel_make_event(SynchronizationEvent);
-		note("XNetQosLookup: %d", XNetQosLookup(1, consoles, ids, keys, 0, 0, 0, 8, 0, 0, event, &results));
-		while (results->pending != 0)
-			WaitForSingleObject(event, 0xffffffff);
-		const s_quality *quality = &results->targets[0];
-		note("flags %x, %u sent, %u received, %u bytes of data, %u and %u ms", quality->flags, quality->sent, quality->received, quality->data_size,
-			quality->best_time, quality->middle_time);
-		note("bits per second: %u there, %u back", quality->up_rate, quality->down_rate);
-		XNetQosRelease(results);
+		Sleep(500);
+		for (long i = 0; i < 2; i++)
+		{
+			note("XNetQosLookup: %d", XNetQosLookup(1, consoles, ids, keys, 0, 0, 0, k_measurements[i].answers, k_measurements[i].bits_per_second, 0, event,
+				&results));
+			while (results->pending != 0)
+				WaitForSingleObject(event, 0xffffffff);
+			const s_quality *quality = &results->targets[0];
+			note("flags %x, %u sent, %u received, %u bytes of data, %u and %u ms", quality->flags, quality->sent, quality->received, quality->data_size,
+				quality->best_time, quality->middle_time);
+			note("bits per second: %u there, %u back", quality->up_rate, quality->down_rate);
+			XNetQosRelease(results);
+		}
 		NtClose(event);
 	}
 	stop_network();
@@ -930,11 +1014,13 @@ static void calculations_with_network()
 static const struct s_program { const char *name; void (*function)(); } g_programs[] = {      // the name is that of the run
 	{ "address", address },
 	{ "lease", lease },
+	{ "lease_ends", lease_ends },
 	{ "datagrams", datagrams },
 	{ "router", router },
 	{ "stream", stream },
 	{ "stream_ended_by_first", stream_ended_by_first },
 	{ "long_stream", long_stream },
+	{ "one_way_stream", one_way_stream },
 	{ "refused", refused },
 	{ "broadcast", broadcast },
 	{ "secure", secure },
@@ -961,6 +1047,7 @@ static const struct s_program { const char *name; void (*function)(); } g_progra
 	{ 0, 0 },
 };
 
+// Runs the program that has the name of the run. This is the thread of the game; it ends with the program.
 void run_program(void *)
 {
 	for (const s_program *program = g_programs; program->name != 0; program++)

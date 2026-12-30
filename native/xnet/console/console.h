@@ -1,24 +1,24 @@
 // The console of the tests: what the network library runs on. It has no real network and no real clock: the test (native/xnet/tests/world.py)
 // moves the clock on, gives the console the packets that come in, and takes those that go out.
 //
-//   kernel.cpp         the clock, the interrupt level, deferred calls, timers, events, threads, and the memory
-//   system.cpp         the other things that the library asks for: settings, disk, the state of the cable, a few functions of Win32
+//   basics.h           what every program may use
+//   system.cpp         what the library asks for besides the kernel of native/console: settings, disk, a few functions of Win32
+//   devices.cpp        the memory, the cable, and which chip there is: what the kernel wants to know of a console
 //   ciphers.cpp        digests, ciphers and the arithmetic of the key exchange
 //   cable_driver.cpp   the driver in the place of the network chip: the end of the cable
-//   made_up_chip.cpp   or a chip in software, for the library's own driver; registers_on_linux.cpp notices when that touches the registers
+//   made_up_chip.cpp   or a chip in software, for the library's own driver
 //   listen_and_accept.cpp   two calls of Windows Sockets that the game does not have
 //   online_client.cpp  stands for the online library
-//   programs.cpp       the programs that use the network as a game does, one for each run
-//   online.cpp         those that need the made-up online service
-//   leftovers.cpp      a program for the few calls that no other one makes
-//   calculations.cpp   the program that calls each function that only computes many times
-//   cipher_examples.cpp   the program that tries ciphers.cpp
 //   main.cpp           takes the orders of the test and gives the answers
+//   notes.cpp          texts for the test
 //
+// The programs that run on it are in native/xnet/programs.
 // The same files are built a second time around the original library, for the emulator (native/xnet/tests/original_console.py). So they use
 // nothing of the system but in main.cpp.
 #pragma once
 #include "xnet.h"
+#include "basics.h"
+#include "kernel.h"
 
 struct s_console_setup            // what the test says about a console when it switches it on; setup_record in native_console.py makes it
 {
@@ -36,35 +36,29 @@ CHECK_SIZE(s_console_setup, 0x40);
 
 // ---- main.cpp
 
-void note(const char *format, ...);                    // a line of text for the test. %s text, %u and %d numbers, %x hexadecimal, %a an IP address
-void stop_with(const char *why, dword value);          // the library has broken a rule: ends the console
 void frame_goes_out(const void *data, dword size);     // a packet leaves on the cable
 #define k_most_from_test 64
 long take_from_test(void *to);                         // the next piece that the test has given to the program, up to k_most_from_test bytes; returns its
                                                        // size, -1 = there is none
-
-// ---- kernel.cpp
-
-const int64 k_no_time = 0x7fffffffffffffffLL;
-const dword k_100ns_per_millisecond = 10000;
-
-void kernel_start(const s_console_setup *setup);
-void kernel_run(int64 until);                          // moves the clock on and does all that is due up to then
-int64 kernel_next_time();                              // when the next thing is due, k_no_time = never
-int64 kernel_time();                                   // since the console was switched on, in units of 100 ns
-void kernel_start_thread(void (*function)(void *), void *parameter);
-HANDLE kernel_make_event(EVENT_TYPE type);             // for CreateEvent of a program. Close it with NtClose
-void kernel_count_memory(dword *blocks, dword *bytes); // what is in use now
-void kernel_name_blocks();                             // a note for each block that is in use
-extern byte g_interrupt_level;                         // PASSIVE_LEVEL, DISPATCH_LEVEL, or in an interrupt that of the chip
+void tell(char kind, const void *data, dword size);    // an entry for the test, see there
 
 // ---- system.cpp
 
 extern s_console_setup g_setup;
-void system_start();
+extern s_processor g_processor;                        // the record of the processor, which has the driver of the network
+extern s_executable g_executable;                      // the header of the program, with its title, version and region
+void system_start(const s_console_setup *setup);        // switches the console on
+
+// ---- devices.cpp
+
+void devices_start(const s_console_setup *setup);       // the memory, the clock, and the chip or the driver
 void cable_changes(long connected);
 bool cable_is_in();
 void frame_comes_in(const void *data, dword size);     // to the driver or to the chip
+
+// ---- ciphers.cpp
+
+enum { k_des, k_triple_des };                          // how the kernel numbers its ciphers
 
 // ---- cable_driver.cpp
 
@@ -72,14 +66,17 @@ const dword k_bits_per_100ns = 10;                     // 100 megabits a second
 s_driver *cable_driver();
 void cable_driver_receives(const void *data, dword size);
 
-// ---- made_up_chip.cpp and registers_on_linux.cpp
+// ---- made_up_chip.cpp
 
 enum { k_chip_register_count = 0x400 / sizeof(dword) };
-void chip_works();
-int64 chip_next_time();                                // when it has something to do by itself, k_no_time = never
-void chip_receives(const void *data, dword size);
-void chip_cable_changes();
-bool watch_registers();
+bool network_chip_start();                             // puts the registers at their address; false if something else is there
+void network_chip_receives(const void *data, dword size);
+void network_chip_cable_changes();
+void network_chip_work();
+int64 network_chip_next_time();
+dword network_chip_interrupt();
+dword network_chip_read(dword address);
+void network_chip_written(dword address, dword value);
 
 // ---- listen_and_accept.cpp
 
@@ -88,8 +85,8 @@ dword stream_accept(dword handle, s_socket_address *address);
 
 // ---- programs.cpp and online_client.cpp
 
-#define ADDRESS(a, b, c, d) ((dword)(a) | (dword)(b) << 8 | (dword)(c) << 16 | (dword)(d) << 24)    // in network order
 const dword k_first_server = ADDRESS(203, 0, 113, 11);
 const dword k_second_server = ADDRESS(203, 0, 113, 12);
-extern c_client &g_client;
+extern c_client *g_client_object;                      // the object that the network library asks for tickets
+#define g_client (*g_client_object)
 void run_program(void *);

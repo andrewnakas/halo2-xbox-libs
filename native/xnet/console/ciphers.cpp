@@ -116,8 +116,8 @@ extern "C" void __stdcall XcHMAC_2d6f96(const void *key, dword key_size, const v
 // ---- RC4
 
 // The network library uses this cipher only for its random numbers: it encrypts whatever lies in the buffer that gets them, often a new variable
-// on the stack. That is good for random numbers, but no two builds would then give the same ones. So for a state that was made from a digest,
-// as theirs is, the buffer counts as empty, and the numbers are those of the stream alone.
+// on the stack. That is good for random numbers, but no two builds would then give the same ones. So for the state that lies in the one object of that
+// library the buffer counts as empty, and the numbers are those of the stream alone.
 struct s_rc4
 {
 	byte s[256];
@@ -144,7 +144,7 @@ extern "C" void __stdcall XcRC4Key_36d1ee(void *state, dword key_size, const voi
 		exchange(&rc4->s[i], &rc4->s[j]);
 	}
 	rc4->i = rc4->j = 0;
-	rc4->gives_random_numbers = key_size == k_digest_size;
+	rc4->gives_random_numbers = (dword)((byte *)state - (byte *)g_network_stack) < sizeof(c_stack);
 }
 
 extern "C" void __stdcall XcRC4Crypt_36d1e8(void *state, dword size, void *data)
@@ -262,7 +262,7 @@ extern "C" void __stdcall XcDESKeyParity_36d200(void *key, dword size)
 // The table has 128 bytes for each of the keys: one for DES, three for triple DES.
 extern "C" void __stdcall XcKeyTable_36d1fa(dword cipher, void *table, const void *key)
 {
-	for (dword i = 0; i < (cipher == 1 ? 3 : 1); i++)
+	for (dword i = 0; i < (cipher == k_triple_des ? 3 : 1); i++)
 		des_keys((qword *)table + 16 * i, (const byte *)key + k_des_key_size * i);
 }
 
@@ -275,7 +275,7 @@ extern "C" void __stdcall XcBlockCryptCBC_36d1f4(dword cipher, dword size, void 
 		qword block = read_block((const byte *)in + at);
 		qword result = encrypt ? block ^ last : block;
 		// triple DES: encrypts with the first key, decrypts with the second one, encrypts with the third one, or all that backward
-		if (cipher != 1)
+		if (cipher == k_des)
 			result = des_block(result, keys, encrypt != 0);
 		else if (encrypt)
 			result = des_block(des_block(des_block(result, keys, true), keys + 16, false), keys + 32, true);

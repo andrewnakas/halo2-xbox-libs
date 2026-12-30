@@ -3,8 +3,6 @@
 #include "programs.h"
 #include "win32_values.h"
 
-static bool first() { return g_setup.role == 0; }
-
 static void start_behind_router()
 {
 	if (first())
@@ -24,9 +22,10 @@ static HANDLE log_on()
 	for (;;)
 	{
 		byte id[k_online_id_size];
+		s_console_address own;
 		state = g_client.network_poll_logon(id, &reason);
 		if (state != last)
-			note("logon: state %u, id begins with %u", state, id[0]);
+			note("logon: state %u, id begins with %u, kind of the address %x", state, id[0], XNetGetTitleXnAddr(&own));
 		last = state;
 		if (state == k_logon_done || state == k_logon_failed)
 			break;
@@ -43,7 +42,7 @@ static s_console_address other_console()
 	memset(&other, 0, sizeof(other));
 	other.address = first() ? ADDRESS(198, 51, 100, 2) : ADDRESS(192, 0, 2, 1);
 	other.online_address = ADDRESS(203, 0, 113, first() ? 2 : 1);
-	other.online_port = htons(40001);
+	other.online_port = htons(40001);    // the first port that a home router gives (HomeRouter in online_service.py)
 	memcpy(&other.mac, g_setup.mac, sizeof(other.mac));
 	other.mac.bytes[5] = first() ? 2 : 1;
 	memset(other.online_id, first() ? 2 : 1, sizeof(other.online_id));
@@ -145,11 +144,14 @@ void online()
 	stop_network();
 }
 
-// Waits for the results of probes and notes them.
+// Waits for the results of probes and notes them, also those of the first half, which come when the last one still takes a while.
 static void note_quality(s_probe_results *results, HANDLE event)
 {
 	while (results->pending != 0)
+	{
 		WaitForSingleObject(event, 0xffffffff);
+		note("so far: flags %x, %u received", results->targets[0].flags, results->targets[0].received);
+	}
 	for (dword i = 0; i < results->count; i++)
 	{
 		const s_quality *quality = &results->targets[i];

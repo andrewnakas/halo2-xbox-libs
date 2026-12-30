@@ -1,13 +1,13 @@
 """The console for the runs of the voice engine: made-up headsets, codecs and a sound library, and a title that is told what the engine has for it."""
 import struct
 
-from beside import AT
+from beside import AT, MEMORY_OF_THE_GAME
 from console_memory import STACK_SIZE, STACKS
 from headsets import FIRST_OF_HALF, METHODS, Headsets
 from made_up_codecs import Codecs
 from runs import Console, Hardware
 from sound_library import FIRST_METHOD, STREAM_METHODS, SoundLibrary
-from system_kernel import MEMORY_OF_THE_GAME, SystemKernel
+from system_kernel import SystemKernel
 
 TITLE_METHODS = ('packet_ready', 'device_changed', 'unknown_08', 'microphone_data', 'mail_recorded', 'mail_stopped')
 FIRST_OF_TITLE = 20                                    # number of the first of them, as a function of the game

@@ -4,19 +4,20 @@
   python native/run_tests.py                   all libraries, with clang and gcc for x86 with 32 bits, and with clang for the other processors
   python native/run_tests.py zlib stream       only these libraries, and the parts of a library with such a word in their names, here xnet.stream
                                                and others
-  python native/run_tests.py --on x86-32-gcc   only one build; several are possible
+  python native/run_tests.py --on x86-32-gcc   only one build, here or x86-32-clang, x86-64-clang, arm32-clang, arm64-clang; several are possible
   python native/run_tests.py --option=-O3      with one more option for the compilers; several are possible
-  python native/run_tests.py --show lease      one run in words: of the network, with what goes over the cable, or of a library that needs the kernel, with
-                                               each call of it, such as `files`
+  python native/run_tests.py --show lease      one run in words: of the network with what goes over the cable, of a library that asks the kernel with what
+                                               each call comes to, such as `files`
   python native/run_tests.py --faults zlib     puts faults into copies of the library, one after the other, and says which parts find each
+  python native/run_tests.py --reach xnet      the usual tests, and then which functions of the original have run while they went on, and which not
 
 The original's code is read in place from your executable (RETAIL_XBE, see README.md) and runs in the emulator Unicorn; the native library runs as a
-program of its own, on another processor in the emulator qemu. For the libraries that only compute, native/tests/beside.py says how they are compared,
-for the base library and those that need a kernel native/system/tests/runs.py, and for the network native/xnet/tests/consoles.py: there `mixed` stands
-for one console with the original and one with the first build.
+program of its own, for another processor in the emulator qemu. How the two are compared stands in native/tests/beside.py for the
+libraries that only compute, in native/system/tests/runs.py for those of which each step is compared, and in native/xnet/tests/consoles.py for the network:
+there `mixed` stands for one console with the original and one with the first build.
 
-A build that this computer cannot make is NOT RUN, with the reason. Ends with 1 if a result differs, or if the original, or clang or gcc for x86 with
-32 bits, was not run."""
+A build that this computer cannot make is NOT RUN, with the reason. Ends with 1 if a result differs, or if the
+original, or clang or gcc for x86 with 32 bits, was not run."""
 import concurrent.futures
 import functools
 import importlib
@@ -24,6 +25,7 @@ import importlib.util
 import os
 import shutil
 import sys
+import tempfile
 import time
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -35,18 +37,19 @@ sys.path += [os.path.join(HERE, folder, 'tests') for folder in ('system', *build
 BUILDS = {'-'.join(b): b for b in (('x86-32', 'clang'), ('x86-32', 'gcc'), ('x86-64', 'clang'), ('arm32', 'clang'), ('arm64', 'clang'))}
 NEEDED = list(BUILDS)[:2]
 WORKERS = min(12, os.cpu_count() or 1)
-
-
-EXECUTABLE = os.environ.get('RETAIL_XBE') or os.path.join(os.path.dirname(ROOT), 'default.xbe')     # as in tools/image.py
+FAULTS_AT_ONCE = 4                               # libraries with a fault that run at the same time
+EXECUTABLE = os.environ.get('RETAIL_XBE') or os.path.join(os.path.dirname(ROOT), 'default.xbe')        # as in tools/image.py
 
 
 def lacking(library):
     """What this computer lacks for the original, or an empty string."""
-    if importlib.util.find_spec('unicorn') is None:
-        return 'the Python package unicorn is not installed (pip install unicorn)'
+    for package in ('unicorn', 'capstone'):
+        if importlib.util.find_spec(package) is None:
+            return f'the Python package {package} is not installed (pip install unicorn capstone)'
     if not os.path.exists(EXECUTABLE):
         return 'the executable of the game is not there; RETAIL_XBE says where it is, see README.md'
-    for tool in ('lld-link', 'nm') if build.LIBRARIES[library].only_32_bits else ():
+    # clang builds the console around the original
+    for tool in [build.compiler_name('clang'), 'lld-link', 'nm'] * bool(build.consoles(library)):
         if not shutil.which(tool):
             return f'{tool} is not installed'
     return ''
@@ -54,16 +57,13 @@ def lacking(library):
 
 @functools.lru_cache(None)                            # once for all: it is asked from several threads later, and a module must not be loaded in two
 def tests_of(library):
-    """The test of a library, or None for one that needs the emulator or the executable to begin with, if that is not there."""
+    """The test of a library, or None if it cannot be read without what this computer lacks: the emulator or the executable."""
     try:
         return importlib.import_module('test_' + library)
-    except ModuleNotFoundError as error:
-        if error.name != 'unicorn':
-            raise
-    except FileNotFoundError:                             # tools/image.py reads the executable at once
-        if os.path.exists(EXECUTABLE):
-            raise
-    return None
+    except (ModuleNotFoundError, FileNotFoundError):
+        if lacking(library):
+            return None
+        raise
 
 
 def chosen_parts(words):
@@ -78,12 +78,32 @@ def chosen_parts(words):
     return chosen
 
 
+def what_stops(flags, chosen, words):
+    """Why the runs that were asked for cannot begin, or an empty string. What only the original lacks stops nothing here: run_library tells of it."""
+    unread = [library for library in build.LIBRARIES if not tests_of(library)]
+    for word in words:
+        if not chosen_parts([word]):
+            return f'No library and no run has "{word}" in its name' + (
+                f', but the tests of {", ".join(unread)} cannot be read: {lacking(unread[0])}' if unread else '')
+    if flags & {'--show', '--faults'} and build.missing('x86-32', 'clang'):
+        return build.missing('x86-32', 'clang')
+    for library in chosen:
+        if flags & {'--show', '--faults'} and library in unread or '--reach' in flags and lacking(library):
+            return f'{library}: {lacking(library)}'
+    return ''
+
+
 def told(library, part, count, results):
     """What there is to say about a part, as lines."""
     unit = tests_of(library).TESTS.unit
     equal = [name for name, (good, said) in results.items() if good and not said and name != 'original']
     lines = [f'{library + "." + part:36} {count:5} {unit:18} ' + ('equal: ' + ', '.join(equal) if equal else '')]
     return lines + [f'    {name:14} {"" if good else "DIFFERS: "}{said}' for name, (good, said) in results.items() if said or not good]
+
+
+def builds_of(library, wanted):
+    """The builds of a library that shall run: those that were asked for, otherwise all that it is made for."""
+    return [name for name in BUILDS if name in wanted or not wanted and not build.not_made_for(library, BUILDS[name][0])]
 
 
 def run_library(pool, compilers, library, parts, builds, options):
@@ -99,9 +119,8 @@ def run_library(pool, compilers, library, parts, builds, options):
     for name in builds:
         why = build.missing(*BUILDS[name], library)
         if why:
-            if not (build.LIBRARIES[library].only_32_bits and name not in NEEDED):
-                lines.append(f'{library}, {name}: NOT RUN, {why}')
-                failed += [f'{library} was not run on {name}'] if name in NEEDED else []
+            lines.append(f'{library}, {name}: NOT RUN, {why}')
+            failed += [f'{library} was not run on {name}'] if name in NEEDED else []
             continue
         try:
             programs[name] = build.build(library, *BUILDS[name], options, pool=compilers), build.PROCESSORS[BUILDS[name][0]][2]
@@ -118,17 +137,40 @@ def run_library(pool, compilers, library, parts, builds, options):
 
 def search_faults(pool, chosen):
     """Builds each library with each of its faults and runs its tests. Returns the exit code: 0 if each fault is found."""
-    missed = 0
-    for library, parts in chosen.items():
-        tests = tests_of(library)
-        for file, right, wrong, meaning in tests.FAULTS:
-            programs = {'faulty': (build.build(library, fault=(file, right, wrong)), None)}
-            if tests.TESTS.unit != 'cases':           # the right one is as good as the original here, and faster
-                programs['right'] = build.build(library), None
-            found = [part for part, _, results in tests.TESTS.run(pool, parts, programs, tests.TESTS.unit == 'cases') if not results['faulty'][0]]
-            print(f'{library}, {file}: {meaning}\n    ' + (f'found by {", ".join(found)}' if found else 'NOT FOUND'), flush=True)
+    def finders(library, parts, program):
+        """The parts that find the fault in this program."""
+        tests, programs = tests_of(library), {'faulty': (program, [])}
+        if tests.TESTS.unit != 'cases':               # the right one is as good as the original here, and faster
+            programs['right'] = build.build(library), []
+        return [part for part, _, results in tests.TESTS.run(pool, parts, programs, tests.TESTS.unit == 'cases') if not results['faulty'][0]]
+    missed, waiting = 0, []
+    with concurrent.futures.ThreadPoolExecutor(FAULTS_AT_ONCE) as threads:
+        for library, parts in chosen.items():
+            for number, (file, right, wrong, meaning) in enumerate(tests_of(library).FAULTS):
+                program = build.build(library, fault=(file, right, wrong))
+                own = shutil.copy2(program, f'{program}.{number}')          # the next build goes into the same folder
+                waiting.append((f'{library}, {file}: {meaning}', threads.submit(finders, library, parts, own)))
+        for what, result in waiting:
+            found = result.result()
+            print(f'{what}\n    ' + (f'found by {", ".join(found)}' if found else 'NOT FOUND'), flush=True)
             missed += not found
+    print(f'\n{len(waiting) - missed} of {len(waiting)} faults were found')
     return 1 if missed else 0
+
+
+def show_reach(chosen, marks):
+    """Says for each folder of src/ that these libraries come from how many of its functions have run in the original, and names the others.
+    marks: what the emulators have written, see note_reach in in_c/tests/original.py."""
+    import original
+    for library in dict.fromkeys(build.LIBRARIES[library].folder or library for library in chosen):
+        functions = {address: (name, file) for address, (name, folder, file) in original.library_functions().items() if folder == library}
+        others = {}
+        for address, (name, file) in functions.items():
+            if not marks[address]:
+                others.setdefault(file, []).append(f'{name} ({address:x})')
+        print(f'\n{library}: {len(functions) - sum(map(len, others.values()))} of {len(functions)} functions of the original have run')
+        for file, names in sorted(others.items()):
+            print(f'    {file}: ' + ', '.join(names))
 
 
 def main(words):
@@ -136,17 +178,24 @@ def main(words):
     words = [word for word in words if not word.startswith('--option=')]
     builds = [words.pop(i + 1) for i in reversed(range(len(words) - 1)) if words[i] == '--on']
     flags = {word for word in words if word.startswith('--')}
-    chosen = chosen_parts([word for word in words if word not in flags])
-    unread = [library for library in build.LIBRARIES if not tests_of(library)]
-    if not chosen and unread and not flags - {'--show', '--faults'}:
-        sys.exit(f'No run of that name is known here, but those of {", ".join(unread)} are left out: {lacking(unread[0])}')
-    if not chosen or set(builds) - set(BUILDS) or flags - {'--on', '--show', '--faults'}:
+    words = [word for word in words if word not in flags]
+    chosen = chosen_parts(words)
+    if set(builds) - set(BUILDS) or flags - {'--on', '--show', '--faults', '--reach'}:
         sys.exit(__doc__)
+    if what_stops(flags, chosen, words):
+        sys.exit(what_stops(flags, chosen, words))
     if '--show' in flags:
-        runs = [(library, part) for library, parts in chosen.items() for part in parts if part in words and build.LIBRARIES[library].only_32_bits]
+        runs = [(library, part) for library, parts in chosen.items() for part in parts
+                if {part, f'{library}.{part}'} & set(words) and hasattr(tests_of(library).TESTS, 'show')]
         if len(runs) != 1:
-            sys.exit('--show takes the name of one run, of a library that has such runs')
+            sys.exit('--show takes the name of one run, of a library that has such runs'
+                     + (', but here are ' + ' and '.join('.'.join(run) for run in runs) if runs else ''))
         return 0 if tests_of(runs[0][0]).TESTS.show(runs[0][1], build.build(runs[0][0], options=options)) else 1
+    if '--reach' in flags:
+        import original
+        reach = tempfile.NamedTemporaryFile(dir=build.OUT)
+        reach.truncate(original.IMAGE_END)
+        os.environ[original.REACH] = reach.name
     start = time.time()
     with concurrent.futures.ProcessPoolExecutor(WORKERS) as pool:
         pool.submit(int).result()                     # the processes begin here, before there are threads
@@ -155,7 +204,7 @@ def main(words):
         count, failed = {}, []
         # each library is built and run in a thread of its own; all share the compilers and the processes
         with concurrent.futures.ThreadPoolExecutor(build.COMPILERS) as compilers, concurrent.futures.ThreadPoolExecutor(len(chosen)) as threads:
-            waiting = {library: threads.submit(run_library, pool, compilers, library, parts, [b for b in BUILDS if not builds or b in builds], options)
+            waiting = {library: threads.submit(run_library, pool, compilers, library, parts, builds_of(library, builds), options)
                        for library, parts in chosen.items()}
             for library, result in waiting.items():
                 lines, size, bad = result.result()
@@ -167,6 +216,8 @@ def main(words):
     total = ' and '.join(f'{size} {unit}' for unit, size in count.items())
     print(f'\n{total or "nothing was compared"} in {time.time() - start:.0f} s, {len(failed)} failures')
     print('\n'.join(failed), end='\n' if failed else '')
+    if '--reach' in flags:
+        show_reach(chosen, reach.read())
     return 1 if failed else 0
 
 

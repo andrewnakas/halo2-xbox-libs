@@ -1,22 +1,28 @@
-// The memory of the console at its own addresses, on Linux and x86. Begin with map_memory.
+// The memory of the console at its own addresses, on Linux and x86, and the registers of the chips, about which the test is asked. Begin with map_memory.
+// How each access to a register is noticed stands in native/console/registers.cpp.
 #include <errno.h>
-#include <signal.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
-#include <ucontext.h>
 #include <unistd.h>
 #include "console.h"
+#include "registers.h"
 
-enum { k_page = 4096, k_was_write = 2 };
-
-// The library has touched an address where nothing is. Ends the program, with a line that says where.
-static void touched(int, siginfo_t *info, void *context)
+// Tells the test of an access. Returns the answer.
+static dword tell(e_message kind, dword address, dword size = 0, dword value = 0)
 {
-	greg_t *registers = ((ucontext_t *)context)->uc_mcontext.gregs;
-	fprintf(stderr, "the library %s the address %08x, where nothing is, at %08x\n", registers[REG_ERR] & k_was_write ? "writes to" : "reads",
-		(dword)info->si_addr, (dword)registers[REG_EIP]);
-	_exit(3);
+	s_message message = { kind, 0, { address, size, value } };
+	return ask_test(&message);
+}
+
+dword register_read(dword address, dword size) { return tell(_message_read, address, size); }
+void register_written(dword address, dword size, dword value) { tell(_message_write, address, size, value); }
+void memory_looked_at(dword address) { tell(_message_look, address); }
+
+static void stop_because_of(dword address)
+{
+	fprintf(stderr, "the memory at %08x is not free\n", (unsigned)address);
+	_exit(2);
 }
 
 // Puts memory at an address: a part of the file, or with file = -1 memory of its own. Ends the program if something else is there.
@@ -24,14 +30,11 @@ static void map(dword address, dword size, int protection, int file, dword offse
 {
 	int flags = MAP_FIXED_NOREPLACE | (file < 0 ? MAP_PRIVATE | MAP_ANONYMOUS : MAP_SHARED);
 	if (mmap((void *)address, size, protection, flags, file, offset) != (void *)address)
-	{
-		fprintf(stderr, "the memory at %08x is not free\n", address);
-		_exit(2);
-	}
+		stop_because_of(address);
 }
 
-// Shares pages of this program with the test: writes what they hold to the file, and puts the file in their place. A page can also hold only variables that
-// this program does not have, those of the game or of another library: then nothing is there yet, and the file gives it zeros.
+// Shares pages of this program with the test: writes what they hold to the file, and puts the file in their place. Where nothing is yet, as in the memory of a
+// chip or in a page with variables of the game alone, the file gives zeros.
 static void share(dword address, dword end, int file, dword offset)
 {
 	bool good = true;
@@ -39,7 +42,7 @@ static void share(dword address, dword end, int file, dword offset)
 		good = good && (pwrite(file, (void *)page, k_page, offset + page - address) == k_page || errno == EFAULT);
 	if (!good || mmap((void *)address, end - address, PROT_READ | PROT_WRITE, MAP_FIXED | MAP_SHARED, file, offset) != (void *)address)
 	{
-		fprintf(stderr, "the variables at %08x cannot be shared\n", address);
+		fprintf(stderr, "the memory at %08x cannot be shared\n", (unsigned)address);
 		_exit(2);
 	}
 }
@@ -70,22 +73,7 @@ static void make_callbacks()
 	}
 }
 
-// Has Linux call `touched`, on a stack of its own.
-static void watch_addresses()
-{
-	static char stack[0x10000];
-	stack_t place = {};
-	struct sigaction action = {};
-
-	place.ss_sp = stack;
-	place.ss_size = sizeof(stack);
-	sigaltstack(&place, 0);
-	action.sa_flags = SA_SIGINFO | SA_ONSTACK;
-	action.sa_sigaction = touched;
-	sigaction(SIGSEGV, &action, 0);
-}
-
-void map_memory(int file, int count, char **pages)
+void map_memory(int file, int count, char **more)
 {
 	static const struct { dword address, size; } k_regions[] = { { k_physical_address, k_physical_size }, { k_heap_address, k_heap_size },
 		{ k_stacks_address, k_most_threads * k_stack_size }, { k_processor_address, k_processor_size }, { k_executable_address, k_executable_size } };
@@ -95,13 +83,25 @@ void map_memory(int file, int count, char **pages)
 		map(region.address, region.size, PROT_READ | PROT_WRITE, file, offset);
 		offset += region.size;
 	}
+	notice_on_stack((void *)(k_stacks_address + k_stack_of_chips * k_stack_size), k_stack_size);
 	for (int i = 0; i < count; i++)
 	{
-		char *rest;
-		dword address = strtoul(pages[i], &rest, 16), end = strtoul(rest + 1, 0, 16);
-		share(address, end, file, offset);
-		offset += end - address;
+		char kind[16];
+		unsigned address, end;
+		if (sscanf(more[i], "%15[a-z]:%x-%x", kind, &address, &end) != 3)
+			_exit(2);
+		if (strcmp(kind, "mirror") == 0)
+			map(address, end - address, PROT_READ | PROT_WRITE, file, 0);
+		else if (strcmp(kind, "registers") == 0)
+		{
+			if (!map_registers(address, end - address))
+				stop_because_of(address);
+		}
+		else
+		{
+			share(address, end, file, offset);
+			offset += end - address;
+		}
 	}
 	make_callbacks();
-	watch_addresses();
 }
