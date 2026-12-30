@@ -1,0 +1,51 @@
+# kind	file	piece of the message or of the line	how many	why they stay
+fortify-source	src/xonlines/signature_file.cpp	*	1	a fault of the original: it clears more than the record, see the comment there
+sizeof-pointer-memaccess	src/xvoice/speech_encoder_setup.c	*	1	a fault of the original: the size is that of a pointer; all of it was cleared before
+sometimes-uninitialized	src/xonlines/signature_file.cpp	*	2	a fault of the original: no place in the table for a number that the caller gives; nobody gives one
+sometimes-uninitialized	src/xonline/*	*	3	faults of the original: no value for a file that is stored already, for a task that has ended, or for a state that cannot be; the comments say what happens
+sometimes-uninitialized	src/dsound/hardware.cpp	*	1	what c_hardware::set_idle returns means nothing if the voices go on; so in the original
+sometimes-uninitialized	src/other/heap_cache.cpp	*	1	report_failure raises an exception and does not come back
+sometimes-uninitialized	src/wmadec/block_header.c	*	1	there are one or two channels; codec_set_up refuses more, and says what happens with none
+conditional-uninitialized	*	*	83	each was looked at: the value is set under the same condition under which it is used, or a comment says what the original does without it
+char-subscripts	src/xonlines/signature_file.cpp	*	2	a fault of the original: a letter above 0x7f counts as a negative number
+char-subscripts	src/libcmt/float_to_text.cpp	*	2	digits, and the length of a short text
+tautological-undefined-compare	*	this	123	the original asks in this way whether the library is started. For a compiler of today `this` is never null, so it drops the test, but not with -fno-delete-null-pointer-checks
+tautological-pointer-compare	src/xapilib/*	LaunchDataPage	2	the original tests the address of this variable of the kernel, too
+tautological-pointer-compare	src/xonline/teams_requests.cpp	*	4	the original tests the addresses of the texts in a record, too
+tautological-constant-out-of-range-compare	src/xvoice/speech_modes.c	*	1	the original has this test, and a second one that does find the value
+pointer-bool-conversion	src/xvoice/voice_engine.cpp	talkers	3	the original tests the address of an array; a comment says so
+absolute-value	src/xvoice/speech_noise_code.c	*	1	the original takes the absolute value of a number that is never below 0 here
+cast-function-type-strict	*	*	27	tables and records of functions for several kinds of records, and start-up functions; each function takes as many bytes of arguments as it gets, or its caller takes them off the stack
+cast-qual	*	volatile qualifier	103	mostly the push buffer: it is volatile, but floats go into it by plain stores, as the order in the original needs it
+cast-qual	*	*	106	mostly functions and records of the system that only read, but are declared without `const`
+implicit-int-conversion	*	*	79	C has one rule for them, and the bytes show that the original cuts off the same bits; where a size may be too large the function says so
+sign-compare	*	*	143	C has one rule for them, and the bytes show that the original does the same. Mostly codes of errors, which are written as unsigned numbers
+format	src/xapilib/content.cpp	%08X	1	`long` and `int` have the same size here; the text is that of the original
+format	src/xpp/memory_unit.cpp	%x	1	`long` and `int` have the same size here; the text is that of the original
+writable-strings	*	*	6	records with `char *` for texts that nobody changes
+shadow	*	a field of	224	a local copy of a member, or a parameter for it, has the name of the member
+shadow	*	a local variable	16	a macro or an inner block with variables of its own
+implicit-fallthrough	*	*	93	a comment at the place or above the `switch` says so
+bitwise-op-parentheses	*	*	55	flags are written `x & ~old | new` everywhere here
+logical-op-parentheses	*	*	9	`a && b || c && d`, one case on each side
+shift-op-parentheses	*	*	4	the sum is meant to come first
+comma	*	*	4	two steps of a loop in one line; in tcp_data.cpp the wording gives the bytes (docs/IDIOMS.md)
+microsoft-goto	*	*	52	a jump forward past variables with a first value, which are not used after the jump; another compiler may refuse it
+invalid-offsetof	*	*	2	a class with a base; the old compiler puts its members where the comments say
+overloaded-virtual	include/dsound_hardware.h	::open	2	a buffer and a stream open themselves, and call the function of the voice by its full name
+delete-non-abstract-non-virtual-dtor	src/wmadec/audio_file.cpp	delete this	1	nothing is derived from this class
+microsoft-enum-forward-reference	src/d3d8/inlined.cpp	*	1	a name that is only there because it is part of a function's name for the linker
+microsoft-cast	*	*	4	the address of a function in a record or variable for any address
+unused-function	src/bink/*	*	13	other sources include these files, each for some of the functions; orig/ is as its author wrote it
+unused-macros	src/xonline/*_small.cpp	*	22	other sources include these files, each for some of the constants
+unused-but-set-variable	src/xapilib/heap_blocks.cpp	REMOVE_FREE_BLOCK	7	the original compares a filled block and does nothing with the result
+unused-but-set-variable	src/xvoice/speech_lsf.c	row	1	a macro sets it for another function, too
+unused-private-field	include/crt_exception.h	decorated	1	the compiler puts the names of types there
+return-type	src/libcmt/program_end.cpp	*	1	_purecall ends the program
+ignored-pragmas	src/libcmt/frame_jumps.cpp	optimize	2	a switch of the old compiler for functions that change their frame
+ignored-pragma-intrinsic	src/d3d8/*	*	2	functions of the old compiler that become one instruction
+between	*	post_filter_block	1	so in the original: the callers give one argument more than the function has. Whoever calls it anew leaves that out
+between	*	says void (); 	5	float_control.cpp only puts their addresses into a table; the calls go through the right types
+between	*	_sopen	1	the public declaration ends in `...`; the one call has all four arguments
+between	*	LARGE_INTEGER	2	a record of 8 bytes here, a number of 8 bytes or another record of 8 there
+between	*	XboxH	2	variables of the kernel with a record of the online library's own
