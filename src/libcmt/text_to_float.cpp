@@ -31,9 +31,12 @@ enum
 	k_number_underflow = 1,             // the results of __strgtold12; 0: none of these. A number whose exponent is within k_max_exponent, but
 	                                    // which does not fit into the long form, becomes infinite or 0, and the result is still 0
 	k_number_overflow = 2,
-	k_no_number = 4,
-	k_sign_of_result = 0x80000000       // in a float, and in the high half of a double
+	k_no_number = 4
 };
+
+// The sign in a float, and in the high half of a double. It has an enum of its own, because it makes that unsigned for a compiler of today, and
+// -k_max_exponent has to be negative.
+enum { k_sign_of_result = 0x80000000 };
 
 enum { _converted_well = 0, _converted_too_large = 1, _converted_too_small = 2 };   // the results of _ld12cvt
 

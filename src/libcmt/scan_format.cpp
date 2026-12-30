@@ -422,7 +422,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 			read_modifiers(format, type, width_given, width, size, wide, suppressed, is_64, number_64, done);
 			if (!suppressed)
 			{
-				this_argument = arguments;
+				va_copy(this_argument, arguments);
 				target = va_arg(arguments, void *);
 			}
 			done = 0;

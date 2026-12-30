@@ -77,8 +77,12 @@ enum
 {
 	k_long_double_bias = 0x3fff,
 	k_long_double_sign = 0x8000,
-	k_long_double_special = 0x7fff, // the exponent of what is infinite or a NaN ("not a number", see crt_math.h)
-	k_fraction_top_bit = 0x80000000,                     // of the highest 32 bits of a fraction: the bit before the point
+	k_long_double_special = 0x7fff  // the exponent of what is infinite or a NaN ("not a number", see crt_math.h)
+};
+// Bits of the highest 32 bits of a fraction. They have an enum of their own, because the first makes it unsigned for a compiler of today.
+enum
+{
+	k_fraction_top_bit = 0x80000000,                     // the bit before the point
 	k_fraction_quiet_bit = 0x40000000                    // the next one: it makes a NaN quiet
 };
 

@@ -7,13 +7,16 @@
 enum
 {
 	k_powers_per_digit = 7,         // the tables have seven numbers for each digit of the power, see __multtenpow12
-	k_infinite_top = 0x7fff8000,    // the highest long of infinity: exponent and first bits of the fraction
-	k_minus_infinite_top = 0xffff8000,
 
 	// __ld12mul rounds away the lowest 16 bits of a product
 	k_rounding_middle = 0x8000,     // these 16 bits, exactly in the middle between two numbers
 	k_rounding_mask = 0x1ffff,      // they and the lowest bit that stays
 	k_rounding_middle_odd = 0x18000 // in the middle, and the number that stays is odd
+};
+enum                              // the highest long of an infinite number: exponent and first bits of the fraction
+{
+	k_infinite_top = 0x7fff8000,
+	k_minus_infinite_top = 0xffff8000
 };
 
 // Stores a + b in *sum. Returns the carry, 1 or 0.

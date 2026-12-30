@@ -7,6 +7,10 @@
 #include "crt_lib.h"
 #include "layout_checks.h"
 
+#ifndef va_copy                   // stdarg.h of the old compiler does not have it
+#define va_copy(to, from) ((to) = (from))
+#endif
+
 enum                              // flags of a conversion
 {
 	_format_sign = 1,              // '+'
