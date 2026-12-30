@@ -36,5 +36,7 @@ TESTS = Cases('xonline', [packages])
 FAULTS = [
     ('lzx.cpp', 'else if (0 - address <= unpacker->translated_position)', 'else if (0 - address < unpacker->translated_position)',
      'a call of x86 code to the very end of the file goes elsewhere'),
+    ('lzx.cpp', 'if (address < unpacker->translated_size)', 'if (address <= unpacker->translated_size)',
+     'a number behind the byte of a call counts as one though it is too large'),
     ('lzx_start.cpp', '} while (covered < size);', '} while (covered <= size);', 'the unpacker counts on more kinds of distances than the packer'),
 ]

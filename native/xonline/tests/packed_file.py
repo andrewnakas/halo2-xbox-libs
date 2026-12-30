@@ -169,40 +169,55 @@ class Packer:
         return slot, distance - FIRST[slot]
 
     def block(self, kind, size):
+        """Writes a block of LZX: its kind, its size, and the next `size` bytes in the way of this kind."""
         end = self.at + size
         self.bits.put(kind, 3)
         self.bits.put(size, 24)
         if kind == PLAIN:
-            self.bits.put(0, 16 - self.bits.count)      # up to the next word, or a whole one
-            self.bits.done += struct.pack('<3I', *self.last)
-            while self.at < end:
-                part = min(end - self.at, FRAME - self.at % FRAME)
-                self.bits.done += self.data[self.at:self.at + part]
-                self.step(part)
-                if self.at == end and size % 2:
-                    self.bits.done += b'\0'
-                self.end_of_frame()
-            return
-        # first what is written, then the codes for it
-        symbols, main, long, low = [], [0] * len(self.main), [0] * len(self.long), [0] * 8
+            self.plain_bytes(end, size)
+        else:
+            self.packed_bytes(kind, *self.symbols(kind, end))
+        self.at = end
+
+    def plain_bytes(self, end, size):
+        self.bits.put(0, 16 - self.bits.count)          # up to the next word, or a whole one
+        self.bits.done += struct.pack('<3I', *self.last)
         while self.at < end:
-            found = self.find(end)
-            if found is None:
-                symbols.append((self.data[self.at], None, 0, 0))
+            part = min(end - self.at, FRAME - self.at % FRAME)
+            self.bits.done += self.data[self.at:self.at + part]
+            self.step(part)
+            if self.at == end and size % 2:
+                self.bits.done += b'\0'
+            self.end_of_frame()
+
+    def symbols(self, kind, end):
+        """Decides how the bytes up to `end` are written. Returns the symbols, each as (symbol of the main code, symbol of the code for long matches or None,
+        slot of the distance, what is left of it), or a number where a block of the cabinet ends; and how often each symbol of the three codes comes."""
+        found, main, long, low = [], [0] * len(self.main), [0] * len(self.long), [0] * 8
+        while self.at < end:
+            match = self.find(end)
+            if match is None:
+                symbol, more = self.data[self.at], None
+                found.append((symbol, None, 0, 0))
                 self.step(1)
             else:
-                length, distance = found
+                length, distance = match
                 slot, rest = self.slot(distance)
-                self.used.add((kind, min(slot, 3) if slot < 4 else 'near' if EXTRA[slot] < 3 else 'far'))
-                symbols.append((256 + 8 * slot + min(length - 2, 7), length - 9 if length >= 9 else None, slot, rest))
+                self.used.add((kind, slot if slot < 3 else 'near' if EXTRA[slot] < 3 else 'far'))
+                symbol, more = 256 + 8 * slot + min(length - 2, 7), length - 9 if length >= 9 else None
+                found.append((symbol, more, slot, rest))
                 self.step(length)
                 if kind == ALIGNED and EXTRA[slot] >= 3:
                     low[rest & 7] += 1
-            main[symbols[-1][0]] += 1
-            if symbols[-1][1] is not None:
-                long[symbols[-1][1]] += 1
+            main[symbol] += 1
+            if more is not None:
+                long[more] += 1
             if self.at % FRAME == 0 or self.at == len(self.data):
-                symbols.append(self.at)
+                found.append(self.at)
+        return found, main, long, low
+
+    def packed_bytes(self, kind, symbols, main, long, low):
+        """Writes the lengths of the codes, then the symbols."""
         main, long, low = code_lengths(main, 16), code_lengths(long, 16), code_lengths(low, 7)
         if kind == ALIGNED:
             for length in low:
@@ -213,7 +228,7 @@ class Packer:
         self.main, self.long = main, long
         main_codes, long_codes, low_codes = codes_of(main), codes_of(long), codes_of(low)
         for one in symbols:
-            if isinstance(one, int):        # a block of the cabinet ends here
+            if isinstance(one, int):                    # a block of the cabinet ends here
                 self.at = one
                 self.end_of_frame()
                 continue
@@ -226,7 +241,6 @@ class Packer:
                 self.bits.put(*low_codes[rest & 7])
             else:
                 self.bits.put(rest, EXTRA[slot])
-        self.at = end
 
 
 def made_up_file(size, edge):
@@ -241,7 +255,8 @@ def made_up_file(size, edge):
             out += words[kind % 8]
         elif kind < 58:
             called = (n >> 8) % size // 97 * 97 if n >> 22 & 7 else size        # one place of a few, or the end of the file
-            out += b'\xe8' + struct.pack('<i', called - len(out)) + b'\x83\xc4\x04'
+            distance = called - len(out) if n >> 25 & 7 else size                # or a number that is no call: the first one too large for one
+            out += b'\xe8' + struct.pack('<i', distance) + b'\x83\xc4\x04'
         elif kind < 62:
             out += bytes((n >> 3) * i >> 7 & 0xff for i in range(1, 40))
         else:
