@@ -40,8 +40,8 @@ void __stdcall fourier_transform(float *values, long bits)
 	float even_cosine, odd_cosine, odd_sine;
 
 	// Each pass replaces two numbers that lie `half` apart by their sum and their difference, and turns the difference by an angle that
-	// grows from pair to pair. It does two pairs at once, with a sine and a cosine for the first (even) and the second one (odd). For the
-	// next pass all angles are twice as large.
+	// grows from pair to pair: p and q become p + q and (p - q) * (cosine + i * sine). It does two pairs at once, with a sine and a cosine
+	// for the first (even) and the second one (odd). For the next pass all angles are twice as large.
 	while (step > 4)
 	{
 		long i, j;
@@ -282,6 +282,7 @@ group:
 		xorps xmm3, xmm3
 		subps xmm3, xmm7
 		unpckhps xmm3, xmm7
+		// p + q and (p - q) * (cosine + i * sine) for two numbers: xmm4 = both cosines, each twice, xmm3 = -sine and sine of each
 pair:
 		movaps xmm0, [esi + eax * 4]
 		movaps xmm1, [esi + edx * 4]

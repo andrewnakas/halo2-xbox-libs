@@ -20,7 +20,7 @@ Words:
   machine code. The link with the whole game is made by `tools/gamelink.py`.
 - *Plausible* marks a wording that a programmer could well have chosen; the others look like nobody's code.
 
-**113 entries** in groups A to F, which name 191 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
+**115 entries** in groups A to F, which name 193 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
 
 Where an entry gives a number of rows, so many differ with the plain wording. *Tried* names other ordinary wordings that do not give retail's
 bytes either, with the rows that then differ. The entries were found by a search of the comments, casts, pragmas and flags, and by scripts that
@@ -87,7 +87,7 @@ here the plain form gives other code.
 - 401030, 400a20 `d3d8/state_changes.cpp`, 3f9fc0 `d3d8/swap_and_clear.cpp`: inline functions that write commands move the caller's `push` on through a reference, and `clear_rectangle` changes the edges, `depth_for_buffer` the depth of its caller. Plausible. Why: with a result or by value 29 rows of the first and 46 to 107 of the last differ.
 - 3a88e3 `xonline/message_draft.cpp`, 3a680e `xonline/message_requests.cpp`, 33e37f `xvoice/speech_pitch.c`, 34260a `xvoice/speech_filters.c`: equal cases of a `switch`, each written out. Why: with one body for the first three types of messages 46 rows differ, with one for the two about competitions 11, with one for the two replies 15; with one for 8000 Hz and the default 13 in each of the two filters.
 
-## E. Spellings chosen by trial (73)
+## E. Spellings chosen by trial (75)
 
 Each of these is harmless C, too, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -165,6 +165,8 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 34434a `xvoice/speech_input_analysis.c`: `value` is the correlation of a pitch first, and in step 6 how far one pitch is from being a multiple of another. Plausible. Why: one place on the stack (49 rows with a variable of its own, or with step 6 as an inline function, in 13 forms).
 - 350490 `xvoice/speech_lsf_quantizer.c`: each block with a loop over the frequencies has an index `n` of its own. Plausible. Why: 3 to 69 rows differ with one `n` for all or for some of them, in about 1,900 mixtures; how many variables a function has decides where the order of two operands turns.
 - 33e42e `xvoice/speech_pitch.c`: `product_sum` of `pitch_find_candidates` serves three things: the square that `add_energies` gets it for, the sum of the products, and the correlation that is made from it. Plausible. Why: 53 to 78 rows with a square of its own, in 256 mixtures, 32 with a variable for the correlation. Tried: `list_highest_peaks` as two functions, 9 to 14 rows.
+- 349e70 `xvoice/chat_voicing.c`: `value` is the largest energy of the envelope first, then the place of a peak, then the square of a quotient. Plausible. Why: with a variable of its own for the place, for the square or for each of the three 28 to 33 rows differ.
+- 34be50 `xvoice/speech_residual_pieces.c`: `offset` is the change over the whole piece first, and that for each sample at the end. Plausible. Why: with a variable of its own for the second 42 to 79 rows differ, in three forms.
 
 ## F. Stand-ins, flags and compiler hints (4)
 

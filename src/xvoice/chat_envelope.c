@@ -211,9 +211,9 @@ void spectrum_to_envelope(const float *parameters, float gain, float *levels, fl
 void envelope_sharpen(float *levels, float gain, const float *reflections)
 {
 	float envelope[5];
-	float before, after, product, base, first_reflection, magnitude_squared, square, twice, level, change;
+	float before, after, product, base, first_reflection, magnitude_squared, square, twice, level, change, back;
 	int index, new_index;
-	int i, part, n;
+	int i, angle, part, n;
 
 	vector_find_largest(levels, k_envelope_size, &before, &index);
 	product = 1.0f;
@@ -229,10 +229,10 @@ void envelope_sharpen(float *levels, float gain, const float *reflections)
 	first_reflection = reflections[0];
 	square = first_reflection * first_reflection + 1.0f;
 	twice = reflections[0] * -2.0f;
-	for (n = 0, part = 0; n <= 4; n++)
+	for (n = 0, angle = 0; n <= 4; n++)
 	{
-		magnitude_squared = twice * g_cosine_table[part] + square;
-		part += 32;
+		magnitude_squared = twice * g_cosine_table[angle] + square;
+		angle += 32;
 		envelope[n] = base - log2_fast(magnitude_squared) * 0.5f;
 	}
 	// each level but the first moves away from the smooth envelope by half of its distance, but not by more than the limits, and
@@ -248,15 +248,16 @@ void envelope_sharpen(float *levels, float gain, const float *reflections)
 			change = change > -1.0f ? change : -1.0f;
 		if (i < 16)
 		{
-			level = i * 0.0625f;
-			change *= level;
+			float part_of_change = i * 0.0625f;
+
+			change *= part_of_change;
 		}
 		levels[i] += change;
 	}
 	vector_find_largest(levels, k_envelope_size, &after, &new_index);
-	change = before - after;
+	back = before - after;
 	for (i = 0; i < k_envelope_size; i++)
-		levels[i] += change;
+		levels[i] += back;
 }
 
 // Turns a cepstrum into a spectrum of 2^`order` / 2 + 1 pairs: the level as a binary logarithm, and the phases that a filter

@@ -43,14 +43,14 @@ short pitch_finder_free(s_pitch_finder **state)
 // @retail 0x349090
 static int spectrum_find_bandwidth(const float *energies, int count)
 {
-	float sum = 0.0f;
-	float limit;
+	float total = 0.0f;
+	float sum, limit;
 	int last = count - 1;
 	int i;
 
 	for (i = last; i >= 0; i--)
-		sum += energies[i];
-	limit = sum * 0.05f;
+		total += energies[i];
+	limit = total * 0.05f;
 	sum = 0.0f;
 	for (i = last; i >= 0; i--)
 	{

@@ -546,6 +546,7 @@ extern "C" int __cdecl _ld12cvt(s_long_double *from, void *to, s_float_format *f
 	fraction[0] = from->high;
 	fraction[1] = from->low;
 	fraction[2] = from->extra << 16;
+	// 0, or a number that is denormal in the long form already, and so too small for the two others
 	if (exponent == -k_long_double_bias)
 	{
 		value = 0;
@@ -559,6 +560,7 @@ extern "C" int __cdecl _ld12cvt(s_long_double *from, void *to, s_float_format *f
 	}
 	else
 	{
+		// rounded, a number can become the next power of two. Then: too small even for a denormal one, denormal, too large, or normal
 		_CopyMan(saved, fraction);
 		if (_RoundMan(fraction, format->precision))
 			exponent++;
@@ -594,6 +596,7 @@ extern "C" int __cdecl _ld12cvt(s_long_double *from, void *to, s_float_format *f
 			result = _converted_well;
 		}
 	}
+	// sign, exponent and fraction, from the highest bit down; a double has the rest of the fraction in its lower half
 	value <<= 31 - format->exponent_bits;
 	value |= sign ? k_sign_of_result : 0;
 	value |= fraction[0];

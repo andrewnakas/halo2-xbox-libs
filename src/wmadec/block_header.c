@@ -424,6 +424,7 @@ void __stdcall block_noise_levels(s_decoder *decoder)
 				end = last < edge[k + 1] ? last : edge[k + 1];
 				if (noise_flags[k] == 1)
 				{
+					// the mean square of its lines
 					n = end - begin;
 					sum = 0.0f;
 					weight = &weights[begin];
@@ -436,7 +437,7 @@ void __stdcall block_noise_levels(s_decoder *decoder)
 				levels[j] = (float)sqrt(energies[j] / energies[count - 1]);
 			if (count > 0)
 				levels[count - 1] = 1.0f;
-			*noise_flags = count;
+			noise_flags[0] = count;       // this entry stands for no band, but for their number
 		}
 	}
 }

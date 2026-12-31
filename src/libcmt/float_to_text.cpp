@@ -122,6 +122,7 @@ static char *__cdecl finish_exponent_form(char *buffer, int precision, int upper
 		*p = *(p + 1);
 		*++p = g_decimal_point;
 	}
+	// the digits of the exponent are added to these zeros
 	p = strcpy(p + precision + (in_place == 0), "e+000");
 	if (upper_case)
 		*p = 'E';
@@ -192,9 +193,10 @@ static char *__cdecl finish_decimal_form(char *buffer, int precision, s_decimal 
 		*p++ = g_decimal_point;
 		if ((exponent = number->exponent) < 0)
 		{
-			exponent = -exponent;
-			if (in_place || precision >= exponent)
-				precision = exponent;
+			// the zeros behind the point, but not more than there are decimals
+			int zeros = -exponent;
+			if (in_place || precision >= zeros)
+				precision = zeros;
 			shift_text(p, precision);
 			memset(p, '0', precision);
 		}

@@ -110,7 +110,10 @@ __forceinline void keep_loudness(const float *input, float *values, float *loudn
 }
 
 // Multiplies a spectrum by another one. As the real transform leaves them, the first and the last value are real, with 63
-// complex ones between them.
+// complex ones between them. Each of these has its real part first, and the product of two is:
+//
+//	real = spectrum.real * factor.real - spectrum.imaginary * factor.imaginary
+//	imaginary = spectrum.real * factor.imaginary + spectrum.imaginary * factor.real
 // @asm 0x34c802
 // @retail 0x34c802
 void spectrum_multiply(float *spectrum, const float *factor)
@@ -339,7 +342,7 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 	}
 	for (i = 0; i < k_spectrum_values; i++)
 		phase[i] = to_power_of_e * spectrum[i];
-	// 4. The amplitudes: 10 to the power of squeezed value * to_power_of_10, calculated in the same way
+	// 4. The amplitudes: spectrum[i] = 10 ^ (spectrum[i] * to_power_of_10), calculated in the same way
 	__asm
 	{
 		lea esi, spectrum
@@ -351,7 +354,7 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 		EXP2_OF_PRODUCT
 		jne next_exp
 	}
-	// 5. The phases that belong to them, then both together as complex numbers
+	// 5. The phases that belong to them, then both together as complex numbers: amplitude * cos(phase) and amplitude * sin(phase)
 	result = turn_phase(phase, forward, inverse);
 	if (result != k_wmav_ok)
 		return result;

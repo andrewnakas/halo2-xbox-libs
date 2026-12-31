@@ -279,6 +279,7 @@ HRESULT speech_decoder_set_up(s_wmav_decoder *decoder, s_wmav_format *format)
 	decoder->half_lags_end = (short)(lag_range_128th * k_half_lags_end);
 	decoder->last_lag = (short)(decoder->max_lag - 1);
 	decoder->lag_difference_range = (word)((int)lag_range_128th * k_lag_difference_codes);
+	// four codes for each lag up to quarter_lags_end, two for each up to half_lags_end, one for each above
 	decoder->lag_codes = (short)(decoder->last_lag + (decoder->quarter_lags_end - (word)decoder->min_lag * 2) * 2 + decoder->half_lags_end + 1);
 	decoder->lowest_lag_difference = -(decoder->lag_difference_range >> 1);
 	decoder->highest_lag_difference = (decoder->lag_difference_range >> 1) - 1;

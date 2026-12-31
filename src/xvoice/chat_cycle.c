@@ -73,7 +73,7 @@ void overlap_add(const float *a, const float *b, int count, int size, float *out
 
 	if (rest & 1)
 		*out++ += *a++;
-	rest >>= 1;
+	rest >>= 1;                          // from here on those on one side
 	for (i = rest; i > 0; i--)
 		*out++ += *a++;
 	step = count > 0 ? 1.0f / count : 0.0f;

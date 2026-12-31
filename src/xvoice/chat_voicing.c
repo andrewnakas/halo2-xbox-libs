@@ -156,6 +156,7 @@ void voicing_find(float *state, float *envelope, float *pitch, float *voicing, f
 	float initial_pitch = *pitch;
 	float spacing = (float)k_spectrum_circle / initial_pitch;
 	float harmonics_to_low_end = initial_pitch * (k_low_end / k_spectrum_circle);
+	// `value` is the largest energy, then the place of a peak, then a square: one variable only for the compiler (docs/STEERED.md)
 	float top, largest, value, refined, total, explained, ratio, result;
 	int harmonic_count, bins, used_peak_count, i, k, peak_count;
 

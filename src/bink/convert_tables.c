@@ -101,7 +101,7 @@ static void test_time_stamp(void)
 // @retail 0x3eab30
 void __stdcall convert_set_surface(u32 surface)
 {
-	s32 i, y, red, green, blue;
+	s32 i, y, pixel, red, green, blue;
 
 	if (g_has_time_stamp == 0)
 		test_time_stamp();
@@ -200,8 +200,8 @@ void __stdcall convert_set_surface(u32 surface)
 			g_gray_16[i] = 255;
 		for (i = 0; i < 256; i++)
 		{
-			y = g_gray_16[i];
-			g_gray_16_twice[i] = (y << 16) | y;
+			pixel = g_gray_16[i];
+			g_gray_16_twice[i] = (pixel << 16) | pixel;
 		}
 		g_difference_tables_filled = 1;
 	}

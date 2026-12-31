@@ -192,6 +192,7 @@ extern "C" int __cdecl flush_streams(int which)
 				lock_stream_number(i, g_streams[i]);
 				__try
 				{
+					// asked again, since another thread may have closed the stream before the lock was free
 					if (IN_USE(g_streams[i]))
 					{
 						if (which == _flush_all)

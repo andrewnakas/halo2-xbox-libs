@@ -22,6 +22,7 @@ void cpu_identify(void)
 			push ebx
 			push ecx
 			push edx
+			// flips that bit of the flags and looks whether it stays flipped
 			pushfd
 			pop eax
 			mov ecx, eax
@@ -32,6 +33,7 @@ void cpu_identify(void)
 			pop eax
 			xor eax, ecx
 			je too_old
+			// function 0: the highest function that cpuid has, and the name of the maker in twelve letters
 			mov eax, 0
 			cpuid
 			mov g_cpu_highest_function, eax
@@ -40,6 +42,7 @@ void cpu_identify(void)
 			mov g_cpu_vendor_3, ecx
 			cmp eax, 1
 			jl done
+			// function 1: the model, and a bit for each thing that the processor can do
 			mov eax, 1
 			cpuid
 			mov g_cpu_signature, eax

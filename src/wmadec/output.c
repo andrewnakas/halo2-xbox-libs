@@ -424,15 +424,15 @@ long __stdcall channel_save_overlap(s_codec *codec, s_channel *channel, long unu
 	short *signs_to = channel->overlap_signs;
 	short *to = channel->overlap;
 	long n = codec->half_block * 3 - position;    // samples for which the output is read downward
-	long i, rest, sample;
+	long i, groups, rest, sample;
 	float value;
 
 	// the first half: 16 samples at a time, so that their signs fill a word, then those that are left
 	if (n < 0)
 		n = 0;
 	rest = n & 15;
-	n >>= 4;
-	for (i = 0; i < n; i++)
+	groups = n >> 4;
+	for (i = 0; i < groups; i++)
 	{
 		TIMES_16(SAVE_BACKWARD)
 		position += 16;
@@ -456,8 +456,8 @@ long __stdcall channel_save_overlap(s_codec *codec, s_channel *channel, long unu
 	if (n < 0)
 		n = 0;
 	rest = n & 15;
-	n >>= 4;
-	for (i = n; i > 0; i--)
+	groups = n >> 4;
+	for (i = groups; i > 0; i--)
 	{
 		TIMES_16(SAVE_FORWARD)
 		position++;                               // as in the original 1, not 16; the caller sets the position anew at once

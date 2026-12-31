@@ -235,7 +235,7 @@ static void __stdcall movie_file_close(s_movie_io *io)
 // @retail 0x3e9000
 static u32 __stdcall movie_file_read_ahead(s_movie_io *io)
 {
-	u32 rest, time;
+	u32 rest, start, time;
 	u32 got = 0;
 	s32 player_works = io->player_works;
 
@@ -246,7 +246,7 @@ static u32 __stdcall movie_file_read_ahead(s_movie_io *io)
 		rest = FILE(io)->size - FILE(io)->file_position;
 		if (FILE(io)->free >= k_part_size && rest >= k_part_size)
 		{
-			time = movie_get_time();
+			start = movie_get_time();
 			io->reads_ahead = 1;
 			ReadFile(FILE(io)->handle, FILE(io)->write, k_part_size, &got, 0);
 			io->reads_ahead = 0;
@@ -262,8 +262,8 @@ static u32 __stdcall movie_file_read_ahead(s_movie_io *io)
 			if (io->used > io->most_used)
 				io->most_used = io->used;
 			if (FILE(io)->rate != 0)
-				movie_file_slow_down(io, got, time);
-			time = movie_get_time() - time;
+				movie_file_slow_down(io, got, start);
+			time = movie_get_time() - start;
 			io->drive_time += time;
 			// whether the player worked at the start or works now
 			if (!player_works && !io->player_works)

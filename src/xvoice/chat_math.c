@@ -145,7 +145,7 @@ float root4_fast(float value)
 	while (value < 0.1f)
 	{
 		value *= 10.0f;
-		factor *= 0.562341332f;
+		factor *= 0.562341332f;      // the fourth root of 0.1
 	}
 	return ((1.000097156f - value * 0.480156243f) * value + 0.464491546f) * factor;
 }

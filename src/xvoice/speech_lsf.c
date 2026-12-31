@@ -70,7 +70,8 @@ void lsf_stabilize(float *lsf, dword samples_per_second, word count)
 }
 
 // Multiplies the factors 1 - 2 * cosine * z + z * z over `count` cosines, which gives one of the two polynomials of
-// lsf_to_lpc. The product is symmetric, so only its lower half is written, without the leading 1.
+// lsf_to_lpc. The product is symmetric, so only its lower half is written, without the leading 1. One factor more makes each coefficient
+// c[j] into c[j] - 2 * cosine * c[j - 1] + c[j - 2]; for the middle one c[j] is the same as c[j - 2], hence twice that.
 // @retail 0x3431d5
 static void lsf_expand_polynomial(const float *cosines, float *coefficients, int count)
 {

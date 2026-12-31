@@ -83,8 +83,22 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 	int i, table_index;
 	float scale = 512.0f;       // steps of the table for half a period: the loop counts a frequency in half periods
 
-	// |A|^2 of the prediction filter A at each frequency; sine and cosine are interpolated from the table, which has 1024 steps for a period:
-	// 0x400 bytes, a quarter, after the sine is the cosine. In the second half of the period (0x200) both have the other sign
+	// |A|^2 of the prediction filter A at each frequency, a fraction of the sample rate. In C:
+	//
+	//	for (i = 0; i < order; i++)
+	//	{
+	//		real = 1;
+	//		imaginary = 0;
+	//		for (k = 1; k <= order; k++)
+	//		{
+	//			real += lpc[k - 1] * cos(2 * pi * lsf[i] * k);
+	//			imaginary -= lpc[k - 1] * sin(2 * pi * lsf[i] * k);
+	//		}
+	//		weights[i] = real * real + imaginary * imaginary;
+	//	}
+	//
+	// Sine and cosine are interpolated from the table, which has 1024 steps for a period: 0x400 bytes, a quarter, after the sine is the cosine.
+	// In the second half of the period (0x200) both have the other sign
 	__asm
 	{
 			movsx ebx, order

@@ -115,6 +115,7 @@ void spectrum_dequantize(int *codes, float *spectrum, int count, float voicing)
 
 	CHOOSE_TABLES(voicing)
 	n = 0;
+	// pair by pair: its rest from the code books, plus what the pairs before it let one expect; the means come last
 	for (k = 0; k < k_spectrum_pairs; k++)
 	{
 		if (k < k_two_stage_pairs)

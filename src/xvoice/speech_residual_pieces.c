@@ -290,7 +290,7 @@ void warp_piece(float *out, const float *residual, const float *target, float *s
 		if ((target_energy != 0.0f && unchanged_energy != 0.0f ? (float)(best / sqrt(target_energy * unchanged_energy)) : 0.0f) < threshold)
 			offset = 0.0f;
 	}
-	// From here on `offset` is the change for each sample
+	// From here on `offset` is the change for each sample; one variable for both only for the compiler (docs/STEERED.md)
 	offset = (1.0f / count) * offset;
 	for (j = 0; j < count; j++)
 		excitation_at_lag(&out[first + j], &residual[first + j], j * offset + *shift);

@@ -102,7 +102,7 @@
 3e5880 list_read_types | Reads block types: one type of 4 bits if all are the same, else a symbol for each. A symbol from k_first_repeat on repeats the type before it 4, 8, 12 or 32 times; if it is the first one, that is type 0.
 3e5b00 list_read_signed_colors | Reads colors in files of the older versions (k_movie_old): there a color is packed as a sign and its distance from 128.
 3e5dd0 list_read_colors | Reads colors in files of the newer versions, where the two symbols are the color itself.
-3e6090 list_read_runs | Reads the lengths of runs, each less one.
+3e6090 list_read_runs | Reads the lengths of runs, each less one: one number of 4 bits if all are the same, else a symbol for each.
 3e62a0 list_read_patterns | Reads the patterns of blocks with two colors: a byte for each line of 8 pixels, in which a bit is 1 for the second color. The low half of the byte comes first.
 3e64a0 list_read_motion | Reads one of the two parts of the motion of blocks, in pixels: numbers with a sign, -15 to 15.
 3e6720 list_read_first_values | Reads the first coefficients of transformed blocks, 16 bits each. The first of them is packed as it is, with list->bits bits; if one of these is a sign, it comes last, and is left out for 0. Each other one is packed as its difference to the one before. Up to 8 differences in a row take the same number of bits, and one more for the sign if they are not 0; with 0 bits the coefficients stay the same. As in the original fill_16, which repeats a coefficient, writes twice as much as is wanted: up to 16 bytes too many, which the next values overwrite, or for which a list has room after its values (k_list_extra).

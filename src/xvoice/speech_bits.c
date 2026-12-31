@@ -52,16 +52,19 @@ void bits_move(const byte *from, int from_position, byte *to, int to_position, i
 	from_bit = from_position - from_byte * 8;
 	to_byte = to_position / 8;
 	to_bit = to_position - to_byte * 8;
-	// Four ways, since each side may begin at a byte or within one
+	// Four ways, since each side may begin at a byte or within one. `bits` has what the next byte of `to` begins with: at first the bits that stand there
+	// already and stay, then those that the byte before had no room for
 	if (from_bit == 0)
 	{
 		if (to_bit == 0)
 		{
+			// whole bytes
 			for (; done < count; done += 8)
 				to[to_byte++] = from[from_byte++];
 		}
 		else
 		{
+			// a byte of `from` goes into two of `to`: its first 8 - to_bit bits end one, the others begin the next
 			left = to[to_byte];
 			left >>= 8 - to_bit;
 			bits = left << (8 - to_bit);
@@ -81,6 +84,7 @@ void bits_move(const byte *from, int from_position, byte *to, int to_position, i
 	{
 		if (to_bit == 0)
 		{
+			// `window` has two bytes of `from`; the eight bits from from_bit on are a byte of `to`
 			next = from[from_byte++];
 			for (; done < from_bit + count - 8; done += 8)
 			{
@@ -92,6 +96,7 @@ void bits_move(const byte *from, int from_position, byte *to, int to_position, i
 		}
 		else
 		{
+			// both: the bits of the window from from_bit on go to to_bit of `next`, which has two bytes of `to`
 			left = to[to_byte];
 			low_shift = 8 - to_bit;
 			left >>= low_shift;
@@ -292,6 +297,7 @@ int packet_join(const s_wmav_packet *first, const s_wmav_packet *next, s_wmav_pa
 	from_bit = 7 - next->read % 8;
 	value = next->data[from];
 	count = next->bits;
+	// `bit` and `from_bit` count from the lowest bit of a byte: 7 is the first one. The bits behind the last one of the copy are cleared
 	at = &out->data[index];
 	*at &= 0xff << (bit + 1);
 	for (i = 0; i < count; i++)

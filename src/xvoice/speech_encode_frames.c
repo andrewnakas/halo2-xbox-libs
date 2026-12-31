@@ -135,17 +135,17 @@ void encoder_synthesize_frame(int wants_output, s_wmav_memory *memory, void *for
 // @retail 0x3413f2
 void encoder_blend_music_into_speech(s_wmav_encoder *encoder, int superframe)
 {
-	short i, count;
+	short i, samples, count;
 	float *out;
 	const float *music;
 	float weight, step;
 
 	if (encoder->wants_output)
 	{
-		count = encoder->superframe_frames * encoder->frame_samples;
-		out = encoder->output + count * superframe;
+		samples = encoder->superframe_frames * encoder->frame_samples;
+		out = encoder->output + samples * superframe;
 		music = encoder->music_end;
-		count = MIN(count, encoder->music_overlap);
+		count = MIN(samples, encoder->music_overlap);
 		step = weight = 1.0f / (count + 1);
 		for (i = 0; i < count; i++)
 		{

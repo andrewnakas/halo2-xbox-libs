@@ -127,6 +127,7 @@ void window_search_extra_pulse(const float *target, const float *response, short
 	// 3. Each code vector with each train, positive and then negative
 	for (j = 0; j < k_best_codes; j++)
 	{
+		// the code vector after the filter: the response, added or taken away at each of its pulses; and its products with target and pitch
 		float_clear(filtered_code, count);
 		code_pitch = 0.0f;
 		code_target = 0.0f;
@@ -146,6 +147,7 @@ void window_search_extra_pulse(const float *target, const float *response, short
 			}
 		}
 		code_energy = speech_dot_product(filtered_code, filtered_code, count);
+		// the energy of both together is code_energy + train_energy + 2 * their product, or less twice their product for the negative train
 		sign = 1.0f;
 		for (n = 0; n < place_count * 2; n++)
 		{

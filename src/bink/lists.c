@@ -434,7 +434,7 @@ static void list_read_colors(s_list *list, s_bits *stream, s_color_tables *table
 	READ_COLORS((void)0);
 }
 
-// Reads the lengths of runs, each less one.
+// Reads the lengths of runs, each less one: one number of 4 bits if all are the same, else a symbol for each.
 // @retail 0x3e6090
 static void list_read_runs(s_list *list, s_bits *stream)
 {
