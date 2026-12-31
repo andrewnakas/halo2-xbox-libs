@@ -401,17 +401,61 @@ __forceinline float find_pitch_gain(const float *residual, int best_lag, float b
 		return best_product / energy;
 }
 
-// Loops over the values of a block; `i` counts them. ADD_VALUES adds two rows from their beginning on. The other two work on the places from `first` on up
-// to `end`: COPY_VALUES copies them, and CLEAR_VALUES sets them to 0.
-#define ADD_VALUES(i, end, to, a, b) \
+// Loops over the values of a block. ADD_VALUES adds two rows from their beginning on. The other two work on the places from `first` on up to `end`:
+// COPY_VALUES copies them, and CLEAR_VALUES sets them to 0. They count with `i` of the function they stand in, but CLEAR_VALUES with an index of its
+// own, because of the compiler: docs/STEERED.md.
+#define ADD_VALUES(end, to, a, b) \
 	for (i = 0; i < end; i++) \
 		to[i] = a[i] + b[i];
-#define COPY_VALUES(i, first, end, to, from) \
+#define COPY_VALUES(first, end, to, from) \
 	for (i = first; i < end; i++) \
 		to[i] = from[i];
-#define CLEAR_VALUES(i, first, end, to) \
-	for (i = first; i < end; i++) \
-		to[i] = 0.0f;
+#define CLEAR_VALUES(first, end, to) \
+	{ \
+		int n; \
+	\
+		for (n = first; n < end; n++) \
+			to[n] = 0.0f; \
+	}
+
+// For post_filter_block: takes the block out of the inverse transform, with the overlap of the blocks before added to its first values. What lies
+// after the block, `tail_count` values, becomes the new overlap. If the old one reaches beyond the block too, both are added where they meet, and the
+// rest of the longer one follows.
+static __forceinline void join_overlap(float *mixed, const float *spectrum, float *overlap, short *overlap_left, short count, short tail_count)
+{
+	short left;
+	int i;
+
+	left = *overlap_left;
+	if (left <= count)
+	{
+		ADD_VALUES(*overlap_left, mixed, overlap, spectrum)
+		COPY_VALUES(left, count, mixed, spectrum)
+		COPY_VALUES(0, tail_count, overlap, (spectrum + count))
+		CLEAR_VALUES(tail_count, k_most_frame_samples, overlap)
+		*overlap_left = tail_count;
+	}
+	else
+	{
+		short both;
+
+		ADD_VALUES(count, mixed, overlap, spectrum)
+		both = MIN(left - count, tail_count);
+		for (i = 0; i < both; i++)
+			overlap[i] = overlap[count + i] + spectrum[count + i];
+		if (both == *overlap_left - count)
+		{
+			COPY_VALUES(both, tail_count, overlap, (spectrum + count))
+		}
+		else
+		{
+			COPY_VALUES(both, *overlap_left - count, overlap, (overlap + count))
+		}
+		left = MAX(*overlap_left - count, tail_count);
+		CLEAR_VALUES(left, k_most_frame_samples, overlap)
+		*overlap_left = left;
+	}
+}
 
 // Runs the post filter over a block of decoded speech, 16 to 80 samples (up to 160 in mode k_post_filter_silence), a multiple
 // of 4. It raises the harmonics of the pitch in mode k_post_filter_pitch and the formants in all modes but
@@ -436,7 +480,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	float shaped[k_most_order + 1];
 	short tail_count;
 	float tilt, pitch_gain, normalize, best_product, product;
-	int i, j, k, m, n;
+	int i, tried_lag;
 	int best_lag;
 	short left;
 	// the numbers of HIGH_PASS
@@ -460,7 +504,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	memset(work, 0, sizeof(work));
 	if (state == 0 || input == 0 || out == 0 || filter == 0)
 		return k_wmav_bad_argument;
-	// 1. The residual, and in it the lag that fits best. `m` is the lag that is tried
+	// 1. The residual, and in it the lag that fits best
 	out_history = state + k_most_order;
 	residual = out_history + k_new_residual;
 	if (prediction_filter(residual, input, filter, state, count, order))
@@ -474,25 +518,25 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	{
 		best_product = 0.0f;
 		best_lag = lag;
-		for (m = (short)MAX(min_lag, lag - k_lag_range); m <= (short)MIN(max_lag, lag + k_lag_range); m++)
+		for (tried_lag = (short)MAX(min_lag, lag - k_lag_range); tried_lag <= (short)MIN(max_lag, lag + k_lag_range); tried_lag++)
 		{
-			product = dot_product(residual, residual - m, count);
+			product = dot_product(residual, residual - tried_lag, count);
 			if (best_product < product)
 			{
 				best_product = product;
-				best_lag = m;
+				best_lag = tried_lag;
 			}
 		}
 		pitch_gain = find_pitch_gain(residual, best_lag, best_product, count);
 	}
 	// 2. The harmonics: a share of the residual a lag ago, and back to speech
 	normalize = (float)(1.0 / (k_harmonics_share * pitch_gain + 1.0));
-	for (j = 0; j < count; j++)
-		mixed[j] = (pitch_gain * residual[j - best_lag] * k_harmonics_share + residual[j]) * normalize;
+	for (i = 0; i < count; i++)
+		mixed[i] = (pitch_gain * residual[i - best_lag] * k_harmonics_share + residual[i]) * normalize;
 	history_size = order;
 	synthesis_filter(&work[history_size], mixed, filter, out_history, count, order, 1, 1);
 	// 3. The prediction filter with a filter against its tilt, which makes the order one higher
-	COPY_VALUES(i, 0, order, shaped, filter)
+	COPY_VALUES(0, order, shaped, filter)
 	if (filter_tilt(shaped, order, &tilt) != k_wmav_ok)
 		goto done;
 	tilt = (float)(tilt * -0.7);
@@ -511,22 +555,22 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 		{
 			if (left <= count)
 			{
-				ADD_VALUES(i, *overlap_left, mixed, synthesis, overlap)
-				COPY_VALUES(n, left, count, mixed, synthesis)
+				ADD_VALUES(*overlap_left, mixed, synthesis, overlap)
+				COPY_VALUES(left, count, mixed, synthesis)
 				*overlap_left = 0;
-				CLEAR_VALUES(i, 0, k_most_frame_samples, overlap)
+				CLEAR_VALUES(0, k_most_frame_samples, overlap)
 			}
 			else
 			{
-				ADD_VALUES(k, count, mixed, synthesis, overlap)
+				ADD_VALUES(count, mixed, synthesis, overlap)
 				*overlap_left -= count;
-				COPY_VALUES(k, 0, *overlap_left, overlap, (overlap + count))
-				CLEAR_VALUES(j, *overlap_left, k_most_frame_samples, overlap)
+				COPY_VALUES(0, *overlap_left, overlap, (overlap + count))
+				CLEAR_VALUES(*overlap_left, k_most_frame_samples, overlap)
 			}
 		}
 		else
 		{
-			COPY_VALUES(j, 0, count, mixed, synthesis)
+			COPY_VALUES(0, count, mixed, synthesis)
 		}
 	}
 	else
@@ -535,7 +579,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 		if (formant_filter_response(shaped, response, tail_count, shape, take_tilt_out, forward, inverse, order + 1, mode) != k_wmav_ok)
 			goto done;
 		float_copy(synthesis, spectrum, count);
-		CLEAR_VALUES(i, count, 2 * k_transform_size, spectrum)
+		CLEAR_VALUES(count, 2 * k_transform_size, spectrum)
 		if (forward(spectrum, k_transform_width) != 0)
 			goto done;
 		spectrum_multiply(spectrum, response);
@@ -543,43 +587,14 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 		spectrum[k_transform_size + 1] = 0.0f;
 		if (inverse(spectrum, k_transform_width) != 0)
 			goto done;
-		CLEAR_VALUES(i, k_transform_size, 2 * k_transform_size, spectrum)
-		// The first values get the overlap added; what lies after the block becomes the new overlap. If the old one reaches beyond the block too,
-		// both are added where they meet, and the rest of the longer one follows.
-		// (`left` holds three lengths one after the other only for the compiler, see docs/STEERED.md)
-		left = *overlap_left;                                   // of the old overlap
-		if (left <= count)
-		{
-			ADD_VALUES(k, *overlap_left, mixed, overlap, spectrum)
-			COPY_VALUES(j, left, count, mixed, spectrum)
-			COPY_VALUES(m, 0, tail_count, overlap, (spectrum + count))
-			CLEAR_VALUES(k, tail_count, k_most_frame_samples, overlap)
-			*overlap_left = tail_count;
-		}
-		else
-		{
-			ADD_VALUES(n, count, mixed, overlap, spectrum)
-			left = MIN(left - count, tail_count);               // now of the part where both meet
-			for (j = 0; j < left; j++)
-				overlap[j] = overlap[count + j] + spectrum[count + j];
-			if (left == *overlap_left - count)
-			{
-				COPY_VALUES(k, left, tail_count, overlap, (spectrum + count))
-			}
-			else
-			{
-				COPY_VALUES(n, left, *overlap_left - count, overlap, (overlap + count))
-			}
-			left = MAX(*overlap_left - count, tail_count);      // and at last of the new overlap
-			CLEAR_VALUES(i, left, k_most_frame_samples, overlap)
-			*overlap_left = left;
-		}
+		CLEAR_VALUES(k_transform_size, 2 * k_transform_size, spectrum)
+		join_overlap(mixed, spectrum, overlap, overlap_left, count, tail_count);
 	}
 	// 5. Loudness and high-pass filter
 	keep_loudness(input, mixed, &residual[k_gain], count);
 	if (high_pass <= 8)
 	{
-		COPY_VALUES(k, 0, count, out, mixed)
+		COPY_VALUES(0, count, out, mixed)
 	}
 	else
 	{

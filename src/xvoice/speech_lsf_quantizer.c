@@ -176,9 +176,89 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 	weights[order - 1] *= 0.16f;
 }
 
-// A loop of vector_quantize_stages, which computes the distance with the processor's stack of floats, from the last coefficient to the first. The
-// jump into it goes to `next`.
-#define ADD_TERMS_X87(add, next) \
+// ---- pieces of the first block of assembly in vector_quantize_stages, the distance
+//
+// The term of coefficient n is weights[n] * (sum[n] + stage_offset + gain * entry[n] - target[n])^2, and the distance is the sum of all terms. edx:
+// the sum so far, edi: the entry, ebx: the target, esi: the weights. xmm0 has the gain four times, xmm1 the offset. The processor's stack of floats
+// has the total of its terms on top, below it the offset, then the gain.
+
+// Puts the gain, the offset and a total of 0 into both, and the four addresses into their registers.
+#define START_BOTH \
+	__asm mov esi, gain \
+	__asm movss xmm0, [esi] \
+	__asm fld dword ptr [esi] \
+	__asm shufps xmm0, xmm0, 0 \
+	__asm mov esi, stage_offset \
+	__asm movss xmm1, [esi] \
+	__asm fld dword ptr [esi] \
+	__asm shufps xmm1, xmm1, 0 \
+	__asm fldz \
+	__asm mov esi, weights \
+	__asm mov ebx, target \
+	__asm mov edx, sum
+
+// Five terms at once, their instructions interleaved: that of coefficient `one` goes to the total on the stack of floats, those of the four
+// coefficients from `four` on into the register `terms`. `a` and `b` are registers for what is in between.
+#define ONE_TERM_AND_FOUR(one, four, terms, a, b) \
+	__asm fld dword ptr [edx + one * 4]                /* sum + offset */ \
+	__asm fadd st, st(2) \
+	__asm movups terms, xmmword ptr [edx + four * 4] \
+	__asm addps terms, xmm1 \
+	__asm fld dword ptr [edi + one * 4]                /* + gain * entry */ \
+	__asm fmul st, st(4) \
+	__asm movups a, xmmword ptr [edi + four * 4] \
+	__asm mulps a, xmm0 \
+	__asm faddp st(1), st \
+	__asm addps terms, a \
+	__asm fsub dword ptr [ebx + one * 4]               /* - target, squared */ \
+	__asm fmul st, st(0) \
+	__asm movups a, xmmword ptr [ebx + four * 4] \
+	__asm subps terms, a \
+	__asm mulps terms, terms \
+	__asm fmul dword ptr [esi + one * 4]               /* * weight */ \
+	__asm movups b, xmmword ptr [esi + four * 4] \
+	__asm mulps terms, b \
+	__asm faddp st(1), st
+
+// Adds the four floats of an SSE register into its lowest one. The gain in xmm0 is lost.
+#define ADD_TOGETHER(four) \
+	__asm movaps xmm0, four \
+	__asm shufps xmm0, xmm0, 0xe \
+	__asm addps four, xmm0 \
+	__asm movaps xmm0, four \
+	__asm shufps xmm0, xmm0, 1 \
+	__asm addps four, xmm0
+
+// The term of coefficient `one` on the stack of floats, and ADD_TOGETHER(four), interleaved.
+#define ONE_TERM_AND_ADD_TOGETHER(one, four) \
+	__asm fld dword ptr [edx + one * 4] \
+	__asm fadd st, st(2) \
+	__asm movaps xmm0, four \
+	__asm fld dword ptr [edi + one * 4] \
+	__asm fmul st, st(4) \
+	__asm shufps xmm0, xmm0, 0xe \
+	__asm faddp st(1), st \
+	__asm addps four, xmm0 \
+	__asm fsub dword ptr [ebx + one * 4] \
+	__asm movaps xmm0, four \
+	__asm fmul st, st(0) \
+	__asm shufps xmm0, xmm0, 1 \
+	__asm fmul dword ptr [esi + one * 4] \
+	__asm addps four, xmm0 \
+	__asm faddp st(1), st
+
+// The distance: what SSE has added up, in xmm2, plus the total on the stack of floats, which is empty afterward.
+#define DISTANCE_FROM_BOTH \
+	__asm movss distance, xmm2 \
+	__asm fadd distance \
+	__asm fstp distance \
+	__asm fstp st(0) \
+	__asm fstp st(0)
+
+// The whole distance with the stack of floats alone, one term after the other from the last coefficient, ecx - 1, to the first. Here edi has the
+// target and ebx the entry. The jump into the loop goes to `next`, because there is no term to add yet.
+#define DISTANCE_WITHOUT_SSE(add, next) \
+	__asm jmp next \
 	__asm add: \
 	__asm faddp st(1), st \
 	__asm next: \
@@ -197,59 +277,7 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 	__asm fstp st(0) \
 	__asm fstp st(0)
 
-// The beginning of vector_quantize_stages for orders 5, 6 and 10: puts gain, offset and 0 on the stack of floats, adds the first term of the
-// distance there, and computes four terms with SSE into xmm2. `first` is the first of these in bytes: 4 for coefficient 1, 8 for coefficient 2.
-#define FIRST_TERM_AND_FOUR(first) \
-	__asm mov esi, gain \
-	__asm movss xmm0, [esi] \
-	__asm fld dword ptr [esi] \
-	__asm shufps xmm0, xmm0, 0 \
-	__asm mov esi, stage_offset \
-	__asm movss xmm1, [esi] \
-	__asm fld dword ptr [esi] \
-	__asm shufps xmm1, xmm1, 0 \
-	__asm fldz \
-	__asm mov esi, weights \
-	__asm mov ebx, target \
-	__asm mov edx, sum \
-	__asm fld dword ptr [edx] \
-	__asm fadd st, st(2) \
-	__asm movups xmm2, xmmword ptr [edx + first] \
-	__asm addps xmm2, xmm1 \
-	__asm fld dword ptr [edi] \
-	__asm fmul st, st(4) \
-	__asm movups xmm3, xmmword ptr [edi + first] \
-	__asm mulps xmm3, xmm0 \
-	__asm faddp st(1), st \
-	__asm addps xmm2, xmm3 \
-	__asm fsub dword ptr [ebx] \
-	__asm fmul st, st(0) \
-	__asm movups xmm3, xmmword ptr [ebx + first] \
-	__asm subps xmm2, xmm3 \
-	__asm mulps xmm2, xmm2 \
-	__asm fmul dword ptr [esi] \
-	__asm movups xmm4, xmmword ptr [esi + first] \
-	__asm mulps xmm2, xmm4 \
-	__asm faddp st(1), st
-
-// Adds the four floats of an SSE register into its lowest one.
-#define ADD_TOGETHER(four) \
-	__asm movaps xmm0, four \
-	__asm shufps xmm0, xmm0, 0xe \
-	__asm addps four, xmm0 \
-	__asm movaps xmm0, four \
-	__asm shufps xmm0, xmm0, 1 \
-	__asm addps four, xmm0
-
-// The distance: what SSE has added up, in xmm2, plus the terms on the stack of floats, which is empty afterward.
-#define DISTANCE_FROM_BOTH \
-	__asm movss distance, xmm2 \
-	__asm fadd distance \
-	__asm fstp distance \
-	__asm fstp st(0) \
-	__asm fstp st(0)
-
-// ---- pieces of the second block of assembly in vector_quantize_stages, the sorted list
+// ---- pieces of the second block, the sorted list
 //
 // edi and ebx begin at the last place of the list and go up by a place with each one that moves down: edi for best_distances, of which edi + 0x1c is the
 // place itself and edi + 0x18 the one above, ebx for `paths`, where a place is a row of 0x10 bytes, ebx + 0x70 the row itself and ebx + 0x60
@@ -277,6 +305,21 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 	__asm mov eax, entry_index \
 	__asm mov [ebx + 0x70 + n * 4], eax
 
+// Moves the ecx - 1 last places down by one and puts the distance into the place that is free then. `entries_move_down` is an ENTRY_MOVES_DOWN for
+// each stage so far, `move_down` and `place_free` must be other names for each use.
+#define MAKE_ROOM(move_down, place_free, entries_move_down) \
+	LAST_PLACE \
+	__asm dec ecx \
+	__asm je place_free \
+	__asm move_down: \
+	DISTANCE_MOVES_DOWN \
+	entries_move_down \
+	__asm sub ebx, 0x10 \
+	__asm dec ecx \
+	__asm jne move_down \
+	__asm place_free: \
+	__asm fstp dword ptr [edi + 0x1c]
+
 // ----
 
 // Codes a vector in stages and keeps the best eight paths from stage to stage. In each stage every path so far is tried with every entry: a first
@@ -298,7 +341,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 	const float *entry;
 	float *sum;
 	int path_count;
-	int stage, path, entry_index, j, m, result_count;
+	int stage, path, entry_index, j, n, result_count;
 
 	for (path = 0; path < k_paths; path++)
 	{
@@ -309,8 +352,8 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 		}
 	}
 	for (path = 0; path < k_paths; path++)
-		for (m = 0; m < k_most_length; m++)
-			sums[path][m] = 0.0f;
+		for (n = 0; n < k_most_length; n++)
+			sums[path][n] = 0.0f;
 	vectors = codebook;
 	gain = gains;
 	path_count = 1;
@@ -328,10 +371,8 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 			sum = sums[path];
 			for (entry_index = 0; entry_index < sizes[stage]; entry_index++)
 			{
-				// The distance: the sum of weight * (sum so far + offset + gain * entry - target)^2. SSE takes four coefficients at a time: all of
-				// them if the order is a multiple of 4; for order 5, 6 and 10 the first 1 or 2 go through the processor's stack of floats. Other
-				// orders use only that, and so does a processor without SSE. edi leads to the entry, edx to the sum so far, ebx to the target, esi to
-				// the weights; xmm0 has the gain four times, xmm1 the offset
+				// The distance. SSE takes four coefficients at a time: all of them if the order is a multiple of 4; for order 5, 6 and 10 the first one
+				// or two go through the processor's stack of floats. Other orders use only that, and so does a processor without SSE.
 				__asm
 				{
 					mov eax, sse
@@ -339,56 +380,27 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					je no_sse
 					mov edi, entry
 					mov ecx, order
-					cmp ecx, 5          // five: one with the stack of floats, four with SSE
+					cmp ecx, 5
 					jne not_five
-					FIRST_TERM_AND_FOUR(4)
+					START_BOTH
+					ONE_TERM_AND_FOUR(0, 1, xmm2, xmm3, xmm4)       // coefficient 0, and 1 to 4
 					ADD_TOGETHER(xmm2)
 					DISTANCE_FROM_BOTH
 					jmp measured
 				not_five:
-					cmp ecx, 6          // six: two and four, whose sum is made in between
+					cmp ecx, 6
 					jne not_six
-					FIRST_TERM_AND_FOUR(8)
-					fld dword ptr [edx + 4]
-					fadd st, st(2)
-					movaps xmm0, xmm2
-					fld dword ptr [edi + 4]
-					fmul st, st(4)
-					shufps xmm0, xmm0, 0xe
-					faddp st(1), st
-					addps xmm2, xmm0
-					fsub dword ptr [ebx + 4]
-					movaps xmm0, xmm2
-					fmul st, st(0)
-					shufps xmm0, xmm0, 1
-					fmul dword ptr [esi + 4]
-					addps xmm2, xmm0
-					faddp st(1), st
+					START_BOTH
+					ONE_TERM_AND_FOUR(0, 2, xmm2, xmm3, xmm4)       // coefficient 0, and 2 to 5
+					ONE_TERM_AND_ADD_TOGETHER(1, xmm2)              // coefficient 1
 					DISTANCE_FROM_BOTH
 					jmp measured
 				not_six:
-					cmp ecx, 0xa        // ten: two and twice four
+					cmp ecx, 0xa
 					jne not_ten
-					FIRST_TERM_AND_FOUR(8)
-					fld dword ptr [edx + 4]
-					fadd st, st(2)
-					movups xmm3, xmmword ptr [edx + 0x18]
-					addps xmm3, xmm1
-					fld dword ptr [edi + 4]
-					fmul st, st(4)
-					movups xmm4, xmmword ptr [edi + 0x18]
-					mulps xmm4, xmm0
-					faddp st(1), st
-					addps xmm3, xmm4
-					fsub dword ptr [ebx + 4]
-					fmul st, st(0)
-					movups xmm4, xmmword ptr [ebx + 0x18]
-					subps xmm3, xmm4
-					mulps xmm3, xmm3
-					fmul dword ptr [esi + 4]
-					movups xmm4, xmmword ptr [esi + 0x18]
-					mulps xmm3, xmm4
-					faddp st(1), st
+					START_BOTH
+					ONE_TERM_AND_FOUR(0, 2, xmm2, xmm3, xmm4)       // coefficient 0, and 2 to 5
+					ONE_TERM_AND_FOUR(1, 6, xmm3, xmm4, xmm4)       // coefficient 1, and 6 to 9
 					addps xmm2, xmm3
 					ADD_TOGETHER(xmm2)
 					DISTANCE_FROM_BOTH
@@ -411,27 +423,27 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					xorps xmm7, xmm7
 					shr ecx, 2
 				next_four:
-					movups xmm2, xmmword ptr [edx]
+					movups xmm2, xmmword ptr [edx]    // sum + offset
 					addps xmm2, xmm1
 					add edx, 0x10
-					movups xmm3, xmmword ptr [edi]
+					movups xmm3, xmmword ptr [edi]    // + gain * entry
 					mulps xmm3, xmm0
 					add edi, 0x10
 					addps xmm2, xmm3
-					movups xmm4, xmmword ptr [ebx]
+					movups xmm4, xmmword ptr [ebx]    // - target, squared
 					subps xmm2, xmm4
 					add ebx, 0x10
 					mulps xmm2, xmm2
-					movups xmm4, xmmword ptr [esi]
+					movups xmm4, xmmword ptr [esi]    // * weight
 					mulps xmm2, xmm4
 					add esi, 0x10
 					dec ecx
-					addps xmm7, xmm2
+					addps xmm7, xmm2                  // the total
 					jne next_four
 					ADD_TOGETHER(xmm7)
 					movss distance, xmm7
 					jmp measured
-				any_order:              // one after the other, from the last to the first
+				any_order:
 					mov esi, gain
 					fld dword ptr [esi]
 					mov esi, stage_offset
@@ -441,10 +453,9 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					mov edi, target
 					mov ebx, entry
 					mov edx, sum
-					jmp next_term
-					ADD_TERMS_X87(add_term, next_term)
+					DISTANCE_WITHOUT_SSE(add_term, next_term)
 					jmp measured
-				no_sse:                 // the same loop once more
+				no_sse:                 // the same once more
 					xor eax, eax
 					mov esi, gain
 					fld dword ptr [esi]
@@ -456,14 +467,19 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					mov edi, target
 					mov ebx, entry
 					mov edx, sum
-					jmp next_term_x87
-					ADD_TERMS_X87(add_term_x87, next_term_x87)
+					DISTANCE_WITHOUT_SSE(add_term_x87, next_term_x87)
 				measured:
 				}
 				entry += order;
-				// Puts the distance into the sorted list of the best eight, with the path that leads to it: worse ones move down by one place. The
-				// first three stages copy only the entries that a path has by then. A path is a row of `paths`, 0x10 bytes: ebx + 0x60 is the last
-				// but one, ebx + 0x70 the last, and ebx goes back by a row with each place
+				// Puts the distance into the sorted list of the best eight, with the path that leads to it:
+				//     if (distance < best_distances[7])
+				//     {
+				//         for (place = 7; place > 0 && distance < best_distances[place - 1]; place--)
+				//             the distance and the path of place - 1 move down to `place`
+				//         best_distances[place] = distance;
+				//         paths[place] = the entries of old_paths[path], then entry_index
+				//     }
+				// A path has an entry for each stage so far. The first three stages have code of their own, which moves and copies just these.
 				__asm
 				{
 					fld distance
@@ -496,7 +512,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 				move_down:
 					DISTANCE_MOVES_DOWN
 					mov edx, 4
-				move_index:             // from the last entry of a row to the first; so ebx goes back by a row
+				move_index:             // from the last entry of a row to the first, so ebx goes back by a row
 					mov eax, [ebx + 0x6c]
 					mov [ebx + 0x7c], eax
 					sub ebx, 4
@@ -519,51 +535,18 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 				store_last:
 					NEW_ENTRY(0)
 					jmp inserted
-				first_stage:            // a path has one entry
-					LAST_PLACE
-					dec ecx
-					je place_free_1
-				move_down_1:
-					DISTANCE_MOVES_DOWN
-					ENTRY_MOVES_DOWN(0)
-					sub ebx, 0x10
-					dec ecx
-					jne move_down_1
-				place_free_1:
-					fstp dword ptr [edi + 0x1c]
+				first_stage:
+					MAKE_ROOM(move_down_1, place_free_1, ENTRY_MOVES_DOWN(0))
 					NEW_ENTRY(0)
 					jmp inserted
-				second_stage:           // two entries: the first one from the old path
-					LAST_PLACE
-					dec ecx
-					je place_free_2
-				move_down_2:
-					DISTANCE_MOVES_DOWN
-					ENTRY_MOVES_DOWN(0)
-					ENTRY_MOVES_DOWN(1)
-					sub ebx, 0x10
-					dec ecx
-					jne move_down_2
-				place_free_2:
-					fstp dword ptr [edi + 0x1c]
+				second_stage:
+					MAKE_ROOM(move_down_2, place_free_2, ENTRY_MOVES_DOWN(0) ENTRY_MOVES_DOWN(1))
 					FIND_OLD_PATH
 					ENTRY_FROM_OLD_PATH(0)
 					NEW_ENTRY(1)
 					jmp inserted
-				third_stage:            // three entries
-					LAST_PLACE
-					dec ecx
-					je place_free_3
-				move_down_3:
-					DISTANCE_MOVES_DOWN
-					ENTRY_MOVES_DOWN(0)
-					ENTRY_MOVES_DOWN(1)
-					ENTRY_MOVES_DOWN(2)
-					sub ebx, 0x10
-					dec ecx
-					jne move_down_3
-				place_free_3:
-					fstp dword ptr [edi + 0x1c]
+				third_stage:
+					MAKE_ROOM(move_down_3, place_free_3, ENTRY_MOVES_DOWN(0) ENTRY_MOVES_DOWN(1) ENTRY_MOVES_DOWN(2))
 					FIND_OLD_PATH
 					ENTRY_FROM_OLD_PATH(0)
 					ENTRY_FROM_OLD_PATH(1)
@@ -579,16 +562,16 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 		path_count = path_count * sizes[stage] < k_paths ? path_count * sizes[stage] : k_paths;
 		for (path = 0; path < path_count; path++)
 		{
-			for (m = 0; m < k_most_length; m++)
-				sums[path][m] = 0.0f;
+			for (n = 0; n < k_most_length; n++)
+				sums[path][n] = 0.0f;
 			entry = codebook;
 			for (j = 0; j <= stage; j++)
 			{
 				if (j > 0)
 					entry += sizes[j - 1] * order;
 				old_paths[path][j] = paths[path][j];
-				for (m = 0; m < order; m++)
-					sums[path][m] = gains[j] * entry[old_paths[path][j] * order + m] + sums[path][m] + offsets[j];
+				for (n = 0; n < order; n++)
+					sums[path][n] = gains[j] * entry[old_paths[path][j] * order + n] + sums[path][n] + offsets[j];
 			}
 		}
 		gain++;
@@ -600,13 +583,13 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 	{
 		for (j = 0; j < stages; j++)
 			indices[path * stages + j] = (word)old_paths[path][j];
-		for (m = 0; m < order; m++)
-			out[path * order + m] = sums[path][m];
+		for (n = 0; n < order; n++)
+			out[path * order + n] = sums[path][n];
 	}
 	return k_wmav_ok;
 }
 
-// One vector for lsf_quantize: finds its entries in the code book `book` (g_lsf_10 stands for g_lsf_10_stages, g_lsf_10_sizes, g_lsf_10_widths)
+// Codes one vector for lsf_quantize: finds its entries in the code book `book` (g_lsf_10 stands for g_lsf_10_stages, g_lsf_10_sizes, g_lsf_10_widths)
 // with the vectors, gains and offsets that `tables` has for a sample rate, and appends the indices and their widths for the packet.
 #define CODE_VECTOR(from, weights, to, length, book, tables, rate, first_index) \
 	result = vector_quantize_stages(from, weights, to, tables##_vectors_at_##rate, book##_stages, book##_sizes, first_index, length, 0, \
@@ -623,6 +606,39 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 		tables##_middle, rate, &indices[index_count]) \
 	CODE_VECTOR(from + book##_high_start, weights + book##_high_start, to + book##_high_start, book##_high_length, book##_high, \
 		tables##_high, rate, &indices[index_count])
+
+// The same with the code books that belong to the order and the sample rate: of `kind` lsf for the last frame, whose vector has a value for each
+// frequency, or of `kind` pair for the first two frames, whose vector has two. At order 10 the vector is coded as a whole, at order 16 in three
+// parts. lsf_quantize fails if the rate does not go with the order.
+#define CODE_BY_ORDER_AND_RATE(from, weights, to, kind, length_10, first_index) \
+	if (order == 10) \
+	{ \
+		if (samples_per_second == 8000) \
+		{ \
+			CODE_VECTOR(from, weights, to, length_10, g_##kind##_10, g_encoder_##kind, 8k, first_index) \
+		} \
+		else if (samples_per_second == 11025) \
+		{ \
+			CODE_VECTOR(from, weights, to, length_10, g_##kind##_10, g_encoder_##kind, 11k, first_index) \
+		} \
+		else \
+			return k_wmav_fail; \
+	} \
+	else if (order == 16) \
+	{ \
+		if (samples_per_second == 16000) \
+		{ \
+			CODE_THREE_PARTS(from, weights, to, g_##kind##_16, g_encoder_##kind, 16k, first_index) \
+		} \
+		else if (samples_per_second == 22050) \
+		{ \
+			CODE_THREE_PARTS(from, weights, to, g_##kind##_16, g_encoder_##kind, 22k, first_index) \
+		} \
+		else \
+			return k_wmav_fail; \
+	} \
+	else \
+		return k_wmav_fail;
 
 // Codes the line spectral frequencies of three frames, or of a single one. The last frame is coded by itself, the first two
 // as a mixture of it and of the last frame of the superframe before (`previous`, as the decoder has it) and what the mixture misses. `lpcs` are
@@ -644,7 +660,8 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, short 
 	float best_first[k_most_order], best_second[k_most_order], first_mixture[k_most_order], second_mixture[k_most_order];
 	HRESULT result;
 	int index_count = 0;
-	int rate_index, i, j, k, m, n, best_mixture, last_frame;
+	int rate_index, i, frame, best_mixture, last_frame;
+	int n;                                  // the number of a frequency, in each block a variable of its own: docs/STEERED.md
 	float scale, offset, error, least_error, share, first_difference, second_difference;
 	const word *mixtures;
 
@@ -675,46 +692,23 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, short 
 		widths[i] = 0;
 		indices[i] = 0;
 	}
-	for (k = 0; k < frames; k++)
+	for (frame = 0; frame < frames; frame++)
 	{
-		for (j = 0; j < order; j++)
-			differences[k][j] = lsfs[k][j] - g_lsf_means[rate_index][j];
-		lsf_weights(lsfs[k], lpcs[k], weights[k], order);
+		int n;
+
+		for (n = 0; n < order; n++)
+			differences[frame][n] = lsfs[frame][n] - g_lsf_means[rate_index][n];
+		lsf_weights(lsfs[frame], lpcs[frame], weights[frame], order);
 	}
 	last_frame = frames - 1;
-	// 2. The last frame: ten frequencies at once, or sixteen in three parts
-	if (order == 10)
-	{
-		if (samples_per_second == 8000)
-		{
-			CODE_VECTOR(differences[last_frame], weights[last_frame], out[last_frame], 10, g_lsf_10, g_encoder_lsf, 8k, indices)
-		}
-		else if (samples_per_second == 11025)
-		{
-			CODE_VECTOR(differences[last_frame], weights[last_frame], out[last_frame], 10, g_lsf_10, g_encoder_lsf, 11k, indices)
-		}
-		else
-			return k_wmav_fail;
-	}
-	else if (order == 16)
-	{
-		if (samples_per_second == 16000)
-		{
-			CODE_THREE_PARTS(differences[last_frame], weights[last_frame], out[last_frame], g_lsf_16, g_encoder_lsf, 16k, indices)
-		}
-		else if (samples_per_second == 22050)
-		{
-			CODE_THREE_PARTS(differences[last_frame], weights[last_frame], out[last_frame], g_lsf_16, g_encoder_lsf, 22k, indices)
-		}
-		else
-			return k_wmav_fail;
-	}
-	else
-		return k_wmav_fail;
-	// 3. The first two frames as a mixture of the last one and of the superframe before: the pair of shares that fits best. Each frequency
-	// has a share of its own.
+	// 2. The last frame
+	CODE_BY_ORDER_AND_RATE(differences[last_frame], weights[last_frame], out[last_frame], lsf, 10, indices)
+	// 3. The first two frames as a mixture of the last one and of the superframe before: share * before + (1 - share) * last. Each frequency has a share
+	// of its own, so a mixture has two rows of shares, for the first and for the second frame. The mixture that fits best is taken.
 	if (frames == 3)
 	{
+		int n;
+
 		switch (samples_per_second)
 		{
 		case 8000:
@@ -738,32 +732,36 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, short 
 			offset = g_mixture_offset_22k;
 			break;
 		}
-		for (k = 0; k < order; k++)
-			previous_difference[k] = previous[k] - g_lsf_means[rate_index][k];
+		for (n = 0; n < order; n++)
+			previous_difference[n] = previous[n] - g_lsf_means[rate_index][n];
 		least_error = k_huge_distance;
 		best_mixture = 0;
 		for (i = 0; i < g_lsf_mixture_count; i++)
 		{
+			int n;
+
 			error = 0.0f;
-			for (j = 0; j < order; j++)
+			for (n = 0; n < order; n++)
 			{
-				share = mixtures[i * order * 2 + j] * scale + offset;
-				first_mixture[j] = (1.0f - share) * out[2][j] + share * previous_difference[j];
-				share = mixtures[(i * 2 + 1) * order + j] * scale + offset;
-				second_mixture[j] = (1.0f - share) * out[2][j] + share * previous_difference[j];
-				first_difference = (float)(differences[0][j] - first_mixture[j]);
-				second_difference = (float)(differences[1][j] - second_mixture[j]);
-				error += (first_difference * first_difference) * weights[0][j];
-				error += (second_difference * second_difference) * weights[1][j];
+				share = mixtures[i * order * 2 + n] * scale + offset;
+				first_mixture[n] = (1.0f - share) * out[2][n] + share * previous_difference[n];
+				share = mixtures[(i * 2 + 1) * order + n] * scale + offset;
+				second_mixture[n] = (1.0f - share) * out[2][n] + share * previous_difference[n];
+				first_difference = (float)(differences[0][n] - first_mixture[n]);
+				second_difference = (float)(differences[1][n] - second_mixture[n]);
+				error += (first_difference * first_difference) * weights[0][n];
+				error += (second_difference * second_difference) * weights[1][n];
 			}
 			if (error < least_error)
 			{
+				int n;
+
 				least_error = error;
 				best_mixture = i;
-				for (j = 0; j < order; j++)
+				for (n = 0; n < order; n++)
 				{
-					best_first[j] = first_mixture[j];
-					best_second[j] = second_mixture[j];
+					best_first[n] = first_mixture[n];
+					best_second[n] = second_mixture[n];
 				}
 			}
 		}
@@ -771,41 +769,14 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, short 
 		indices[index_count] = (word)best_mixture;
 		widths[index_count] = g_lsf_mixture_width;
 		index_count++;
-		for (i = 0; i < order; i++)
+		for (n = 0; n < order; n++)
 		{
-			correction[i * 2] = (differences[0][i] - best_first[i]) * -1.0f;
-			correction[i * 2 + 1] = (differences[1][i] - best_second[i]) * -1.0f;
-			pair_weights[i * 2] = weights[0][i];
-			pair_weights[i * 2 + 1] = weights[1][i];
+			correction[n * 2] = (differences[0][n] - best_first[n]) * -1.0f;
+			correction[n * 2 + 1] = (differences[1][n] - best_second[n]) * -1.0f;
+			pair_weights[n * 2] = weights[0][n];
+			pair_weights[n * 2 + 1] = weights[1][n];
 		}
-		if (order == 10)
-		{
-			if (samples_per_second == 8000)
-			{
-				CODE_VECTOR(correction, pair_weights, correction, 20, g_pair_10, g_encoder_pair, 8k, &indices[index_count])
-			}
-			else if (samples_per_second == 11025)
-			{
-				CODE_VECTOR(correction, pair_weights, correction, 20, g_pair_10, g_encoder_pair, 11k, &indices[index_count])
-			}
-			else
-				return k_wmav_fail;
-		}
-		else if (order == 16)
-		{
-			if (samples_per_second == 16000)
-			{
-				CODE_THREE_PARTS(correction, pair_weights, correction, g_pair_16, g_encoder_pair, 16k, &indices[index_count])
-			}
-			else if (samples_per_second == 22050)
-			{
-				CODE_THREE_PARTS(correction, pair_weights, correction, g_pair_16, g_encoder_pair, 22k, &indices[index_count])
-			}
-			else
-				return k_wmav_fail;
-		}
-		else
-			return k_wmav_fail;
+		CODE_BY_ORDER_AND_RATE(correction, pair_weights, correction, pair, 2 * 10, &indices[index_count])
 		// 5. The first two frames as the decoder will have them
 		for (n = 0; n < order; n++)
 		{
@@ -814,15 +785,19 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, short 
 		}
 	}
 	// 6. The mean comes back to the last frame, all frames get their filters, and the last one of three is kept for the next superframe
-	for (m = 0; m < order; m++)
-		out[last_frame][m] += g_lsf_means[rate_index][m];
-	for (i = 0; i < frames; i++)
+	for (n = 0; n < order; n++)
+		out[last_frame][n] += g_lsf_means[rate_index][n];
+	for (frame = 0; frame < frames; frame++)
 	{
-		lsf_stabilize(out[i], samples_per_second, order);
-		lsf_to_lpc(out[i], filters[i], order);
+		lsf_stabilize(out[frame], samples_per_second, order);
+		lsf_to_lpc(out[frame], filters[frame], order);
 	}
 	if (frames == 3)
-		for (i = 0; i < order; i++)
-			previous[i] = out[2][i];
+	{
+		int n;
+
+		for (n = 0; n < order; n++)
+			previous[n] = out[2][n];
+	}
 	return k_wmav_ok;
 }

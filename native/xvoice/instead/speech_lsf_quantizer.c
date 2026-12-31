@@ -16,8 +16,6 @@ static inline four four_terms(const float *sum, const float *entry, const float 
 	return v * v * four_load(weights);
 }
 #define FOUR_TERMS(k) four_terms(sum + (k), entry + (k), target + (k), weights + (k), *gain, *stage_offset)
-//== #define ADD_TERMS_X87
-//== #define FIRST_TERM_AND_FOUR
 //== lsf_weights
 	for (i = 0; i < order; i++)
 	{

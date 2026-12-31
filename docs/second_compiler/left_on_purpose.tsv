@@ -6,7 +6,7 @@ sometimes-uninitialized	src/xonline/*	*	3	faults of the original: no value for a
 sometimes-uninitialized	src/dsound/hardware.cpp	*	1	what c_hardware::set_idle returns means nothing if the voices go on; so in the original
 sometimes-uninitialized	src/other/heap_cache.cpp	*	1	report_failure raises an exception and does not come back
 sometimes-uninitialized	src/wmadec/block_header.c	*	1	there are one or two channels; codec_set_up refuses more, and says what happens with none
-conditional-uninitialized	*	*	83	each was looked at: the value is set under the same condition under which it is used, or a comment says what the original does without it
+conditional-uninitialized	*	*	86	each was looked at: the value is set under the same condition under which it is used, or a comment says what the original does without it
 char-subscripts	src/xonlines/signature_file.cpp	*	2	a fault of the original: a letter above 0x7f counts as a negative number
 char-subscripts	src/libcmt/float_to_text.cpp	*	2	digits, and the length of a short text
 tautological-undefined-compare	*	this	123	the original asks in this way whether the library is started. For a compiler of today `this` is never null, so it drops the test, but not with -fno-delete-null-pointer-checks
@@ -24,7 +24,7 @@ format	src/xapilib/content.cpp	%08X	1	`long` and `int` have the same size here; 
 format	src/xpp/memory_unit.cpp	%x	1	`long` and `int` have the same size here; the text is that of the original
 writable-strings	*	*	6	records with `char *` for texts that nobody changes
 shadow	*	a field of	224	a local copy of a member, or a parameter for it, has the name of the member
-shadow	*	a local variable	13	a macro or an inner block with variables of its own
+shadow	*	a local variable	18	a macro or an inner block with variables of its own
 implicit-fallthrough	*	*	93	a comment at the place or above the `switch` says so
 bitwise-op-parentheses	*	*	55	flags are written `x & ~old | new` everywhere here
 logical-op-parentheses	*	*	9	`a && b || c && d`, one case on each side

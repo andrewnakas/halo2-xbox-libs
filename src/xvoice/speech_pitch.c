@@ -155,28 +155,11 @@ void pitch_low_pass(const float *samples, float *out, int size, int count, dword
 	}
 }
 
-// Finds up to five candidates for the pitch lag of a part in the `size` low-pass filtered samples. A first search takes only
-// every n-th sample (n is part->step) and lists the five highest peaks of the correlation, the highest first; a second one
-// takes all samples and looks around each of them for the best lag. The list keeps its order then, though the correlations
-// have changed; the candidate with the best one becomes the pitch. Without any peak above 0 the pitch is the shortest lag
-// and the correlation 0.
-//
-// An empty place in the list gets lag 100 and correlation -100, which makes it very expensive for part_smooth_pitch. `work`
-// receives every n-th sample and three zeros. part->values needs room for three lags more than are looked for, because SSE takes four at a
-// time.
-// @retail 0x33e42e
-void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_part *part)
+// Takes every `step`-th sample for the first search, and puts three zeros after them, because the SSE code takes four lags at a time.
+static __forceinline void take_every_nth(const float *samples, float *work, int size, int step)
 {
-	float *values = part->values;
-	float *peaks = part->peaks;
-	int step = part->step;
-	int lag_low, lag_high, count, i, j, k, compared, overlap, shortest, longest, lag, early_start, late_start, rising, skipped;
-	float longest_sum, product_sum, early_energy, late_energy, best, one, entering, leaving, root;
-	const float *sample;
-	const float *value;
-	float *peak_out, *peak, *first_peak;
+	int skipped, i, k;
 
-	// 1. Every step-th sample, with three zeros after them, because the SSE code takes four lags at a time
 	skipped = 0;
 	for (i = 0, k = 0; i < size; i++)
 	{
@@ -189,120 +172,123 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 	work[k++] = 0.0f;
 	work[k] = 0.0f;
 	work[k + 1] = 0.0f;
-	// The range of lags, in steps
-	count = size / step;
-	lag_high = part->max_lag / step;
-	if (lag_high * step > part->max_lag)
-		lag_high--;
-	lag_low = part->min_lag / step;
-	if (lag_low * step < part->min_lag)
-		lag_low++;
-	// 2. values[lag] = sum of work[i] * work[i + lag], not divided by the energies
-	if (cpu_has_sse())
-	{
-		// four lags at a time: xmm7 gets their sums, each sample is multiplied by the four that are `lag` to `lag` + 3 places after it. A
-		// last group may reach beyond lag_high
-		__asm
-		{
-			mov eax, lag_high
-			sub eax, lag_low
-			inc eax
-			mov ecx, eax
-			shr ecx, 2
-			test eax, 3
-			je whole
-			add ecx, 1
-		whole:
-			mov ebx, lag_low
-			mov eax, values
-			lea edi, [eax + ebx*4]
-		four_lags:
-			xorps xmm7, xmm7
-			mov esi, work
-			lea edx, [esi + ebx*4]
-			mov eax, count
-			sub eax, ebx
-		next:
-			movups xmm0, [edx]
-			movss xmm1, [esi]
-			shufps xmm1, xmm1, 0
-			mulps xmm0, xmm1
-			add edx, 4
-			add esi, 4
-			dec eax
-			addps xmm7, xmm0
-			jne next
-			movups [edi], xmm7
-			add edi, 16
-			add ebx, 4
-			dec ecx
-			jne four_lags
-		}
-	}
-	else
-	{
-		// one lag after the other
-		__asm
-		{
-			mov ecx, lag_low
-			mov ebx, count
-			sub ebx, ecx
-			dec ebx
-			mov edx, ecx
-			shl edx, 2
-			add edx, values
-		one_lag:
-			mov esi, work
-			mov edi, ecx
-			shl edi, 2
-			add edi, esi
-			fldz
-			mov eax, ebx
-		term:
-			fld dword ptr [esi]
-			fmul dword ptr [edi]
-			add esi, 4
-			add edi, 4
-			dec eax
-			faddp st(1), st
-			jge term
-			dec ebx
-			inc ecx
-			fstp dword ptr [edx]
-			add edx, 4
-			cmp ecx, lag_high
-			mov edi, edx
-			jle one_lag
-		}
-	}
-	// 3. Only the peaks stay: a value counts where the curve turns down, everything else is 0. The first lag counts too if the curve goes down
-	// from it, the last one if the curve does not go down to it
+}
+
+// Finds the shortest and the longest lag of a part in steps, both within the lags that are allowed.
+static __forceinline void find_lag_range(const s_wmav_part *part, int step, int *lag_low, int *lag_high)
+{
+	*lag_high = part->max_lag / step;
+	if (*lag_high * step > part->max_lag)
+		(*lag_high)--;
+	*lag_low = part->min_lag / step;
+	if (*lag_low * step < part->min_lag)
+		(*lag_low)++;
+}
+
+// The first search in pitch_find_candidates: values[lag] = the sum of work[i] * work[i + lag] for i from 0 to count - lag - 1, for each lag from
+// lag_low to lag_high. With SSE four lags at a time: xmm7 gets their sums, each sample is multiplied by the four that are `lag` to `lag` + 3 places
+// after it. The last group may reach beyond lag_high.
+#define CORRELATE_FOUR_LAGS_AT_ONCE \
+	__asm mov eax, lag_high \
+	__asm sub eax, lag_low \
+	__asm inc eax \
+	__asm mov ecx, eax \
+	__asm shr ecx, 2 \
+	__asm test eax, 3 \
+	__asm je whole \
+	__asm add ecx, 1 \
+	__asm whole: \
+	__asm mov ebx, lag_low \
+	__asm mov eax, values \
+	__asm lea edi, [eax + ebx*4] \
+	__asm four_lags: \
+	__asm xorps xmm7, xmm7 \
+	__asm mov esi, work \
+	__asm lea edx, [esi + ebx*4] \
+	__asm mov eax, count \
+	__asm sub eax, ebx \
+	__asm next: \
+	__asm movups xmm0, [edx] \
+	__asm movss xmm1, [esi] \
+	__asm shufps xmm1, xmm1, 0 \
+	__asm mulps xmm0, xmm1 \
+	__asm add edx, 4 \
+	__asm add esi, 4 \
+	__asm dec eax \
+	__asm addps xmm7, xmm0 \
+	__asm jne next \
+	__asm movups [edi], xmm7 \
+	__asm add edi, 16 \
+	__asm add ebx, 4 \
+	__asm dec ecx \
+	__asm jne four_lags
+
+// The same without SSE, one lag after the other.
+#define CORRELATE_LAG_BY_LAG \
+	__asm mov ecx, lag_low \
+	__asm mov ebx, count \
+	__asm sub ebx, ecx \
+	__asm dec ebx \
+	__asm mov edx, ecx \
+	__asm shl edx, 2 \
+	__asm add edx, values \
+	__asm one_lag: \
+	__asm mov esi, work \
+	__asm mov edi, ecx \
+	__asm shl edi, 2 \
+	__asm add edi, esi \
+	__asm fldz \
+	__asm mov eax, ebx \
+	__asm term: \
+	__asm fld dword ptr [esi] \
+	__asm fmul dword ptr [edi] \
+	__asm add esi, 4 \
+	__asm add edi, 4 \
+	__asm dec eax \
+	__asm faddp st(1), st \
+	__asm jge term \
+	__asm dec ebx \
+	__asm inc ecx \
+	__asm fstp dword ptr [edx] \
+	__asm add edx, 4 \
+	__asm cmp ecx, lag_high \
+	__asm mov edi, edx \
+	__asm jle one_lag
+
+// Lists the highest peaks among the values of the first search, the highest first, with their lags in samples. A peak is a value from which the curve
+// turns down: `peaks` receives these as they are and 0 for all others. The first lag counts too if the curve goes down from it, the last one if the
+// curve does not go down to it.
+static __forceinline void list_highest_peaks(s_wmav_part *part, const float *values, float *peaks, int lag_low, int lag_high, int step)
+{
+	const float *value;
+	float *peak;
+	int i, j, k, rising;
+
 	value = values + lag_low;
 	rising = 1;
-	peak_out = first_peak = peaks + lag_low;
+	peak = peaks + lag_low;
 	for (i = lag_low; i < lag_high; i++)
 	{
 		if (value[0] > value[1])
 		{
-			*peak_out = rising * value[0];
+			*peak = rising * value[0];
 			rising = 0;
 		}
 		else
 		{
-			*peak_out = 0.0f;
+			*peak = 0.0f;
 			rising = 1;
 		}
 		value++;
-		peak_out++;
+		peak++;
 	}
-	*peak_out = rising * *value;
-	// 4. The five highest peaks, sorted into the list
+	*peak = rising * *value;
 	for (i = 0; i < k_pitch_candidates; i++)
 	{
 		part->candidates[i] = 0.0f;
 		part->candidate_values[i] = 0.0f;
 	}
-	peak = first_peak;
+	peak = peaks + lag_low;
 	for (i = lag_low; i <= lag_high; i++, peak++)
 	{
 		if (*peak > part->candidate_values[k_pitch_candidates - 1])
@@ -319,68 +305,136 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 			part->candidates[j] = (float)(i * step);
 		}
 	}
-	// 5. Around each of them all lags, now over all samples: the sum of the products, divided by the root of the product of both energies. A
-	// lag of 0 is an empty place and ends the list.
+}
+
+// Finds the lags for the second search around candidate `i`: two samples more than a step to either side, or four if the first search has taken all
+// samples.
+static __forceinline void find_neighborhood(const s_wmav_part *part, int i, int step, int *shortest, int *longest)
+{
+	if (step != 1)
+	{
+		*shortest = (int)(part->candidates[i] - step - 2.0f);
+		if (*shortest < part->min_lag)
+			*shortest = part->min_lag;
+		*longest = (int)(step + part->candidates[i] + 2.0f);
+		if (*longest > part->max_lag)
+			*longest = part->max_lag;
+	}
+	else
+	{
+		*shortest = (int)(part->candidates[i] - 4.0f);
+		if (*shortest < part->min_lag)
+			*shortest = part->min_lag;
+		*longest = (int)(part->candidates[i] + 4.0f);
+		if (*longest > part->max_lag)
+			*longest = part->max_lag;
+	}
+}
+
+// Adds the squares of two pieces of `compared` samples, a lag apart, to their energies: the early piece begins the samples, the late one ends them.
+// The `overlap` samples that lie in both are squared only once. `square` is a variable of the caller, because of the compiler: docs/STEERED.md.
+static __forceinline void add_energies(const float *sample, int size, int compared, int overlap, int lag, float *early_energy, float *late_energy,
+	float *square)
+{
+	float one;
+	int j;
+
+	if (overlap > 1)
+	{
+		for (j = 0; j < compared - overlap; j++)
+		{
+			one = *sample++;
+			*early_energy += one * one;
+		}
+		for (j = compared - overlap; j < compared; j++)
+		{
+			one = *sample++;
+			*square = one * one;
+			*early_energy += *square;
+			*late_energy += *square;
+		}
+		for (j = compared; j < size; j++)
+		{
+			one = *sample++;
+			*late_energy += one * one;
+		}
+	}
+	else
+	{
+		for (j = 0; j < compared; j++)
+		{
+			one = sample[0];
+			*early_energy += one * one;
+			one = sample[lag];
+			sample++;
+			*late_energy += one * one;
+		}
+	}
+}
+
+// product_sum = the sum of samples[early_start + j] * samples[early_start + lag + j] for j from 0 to compared - 1.
+#define MULTIPLY_PIECES \
+	__asm mov esi, early_start \
+	__asm mov edi, lag \
+	__asm shl esi, 2 \
+	__asm shl edi, 2 \
+	__asm add esi, samples \
+	__asm add edi, esi \
+	__asm fldz \
+	__asm mov ecx, compared \
+	__asm product: \
+	__asm fld dword ptr [esi] \
+	__asm fmul dword ptr [edi] \
+	__asm add esi, 4 \
+	__asm add edi, 4 \
+	__asm faddp st(1), st \
+	__asm dec ecx \
+	__asm jne product \
+	__asm fstp product_sum
+
+// Finds up to five candidates for the pitch lag of a part in the `size` low-pass filtered samples. A first search takes only
+// every n-th sample (n is part->step) and lists the five highest peaks of the correlation, the highest first; a second one
+// takes all samples and looks around each of them for the best lag. The list keeps its order then, though the correlations
+// have changed; the candidate with the best one becomes the pitch. Without any peak above 0 the pitch is the shortest lag
+// and the correlation 0.
+//
+// An empty place in the list gets lag 100 and correlation -100, which makes it very expensive for part_smooth_pitch. `work`
+// receives every n-th sample and three zeros. part->values needs room for three lags more than are looked for, because SSE takes four at a
+// time.
+// @retail 0x33e42e
+void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_part *part)
+{
+	float *values = part->values;
+	float *peaks = part->peaks;
+	int step = part->step;
+	int lag_low, lag_high, count, i, j, compared, overlap, shortest, longest, lag, early_start, late_start;
+	float longest_sum, product_sum, early_energy, late_energy, best, entering, leaving, root;
+
+	// 1. The first search: every step-th sample, and the range of lags in steps
+	take_every_nth(samples, work, size, step);
+	count = size / step;
+	find_lag_range(part, step, &lag_low, &lag_high);
+	if (cpu_has_sse())
+	{
+		CORRELATE_FOUR_LAGS_AT_ONCE
+	}
+	else
+	{
+		CORRELATE_LAG_BY_LAG
+	}
+	list_highest_peaks(part, values, peaks, lag_low, lag_high, step);
+	// 2. Around each of the peaks all lags, now over all samples: the sum of the products, divided by the root of the product of both energies. A lag of
+	// 0 is an empty place and ends the list.
 	for (i = 0; i < k_pitch_candidates; i++)
 	{
 		if ((float)part->min_lag > part->candidates[i])
 			break;
-		if (step != 1)
-		{
-			shortest = (int)(part->candidates[i] - step - 2.0f);
-			if (shortest < part->min_lag)
-				shortest = part->min_lag;
-			longest = (int)(step + part->candidates[i] + 2.0f);
-			if (longest > part->max_lag)
-				longest = part->max_lag;
-		}
-		else
-		{
-			shortest = (int)(part->candidates[i] - 4.0f);
-			if (shortest < part->min_lag)
-				shortest = part->min_lag;
-			longest = (int)(part->candidates[i] + 4.0f);
-			if (longest > part->max_lag)
-				longest = part->max_lag;
-		}
-		// Two pieces of `compared` samples, a lag apart: the early one begins the samples, the late one ends them. Where they overlap a
-		// square is added to both energies.
+		find_neighborhood(part, i, step, &shortest, &longest);
 		compared = size - longest;
 		early_energy = 0.0f;
 		late_energy = 0.0f;
 		overlap = compared * 2 - size;
-		sample = samples;
-		if (overlap > 1)
-		{
-			for (j = 0; j < compared - overlap; j++)
-			{
-				one = *sample++;
-				early_energy += one * one;
-			}
-			for (j = compared - overlap; j < compared; j++)
-			{
-				one = *sample++;
-				product_sum = one * one;
-				early_energy += product_sum;
-				late_energy += product_sum;
-			}
-			for (j = compared; j < size; j++)
-			{
-				one = *sample++;
-				late_energy += one * one;
-			}
-		}
-		else
-		{
-			for (j = 0; j < compared; j++)
-			{
-				one = sample[0];
-				early_energy += one * one;
-				one = sample[longest];
-				sample++;
-				late_energy += one * one;
-			}
-		}
+		add_energies(samples, size, compared, overlap, longest, &early_energy, &late_energy, &product_sum);
 		if (early_energy < k_smallest_sum)
 			early_energy = k_smallest_sum;
 		if (late_energy < k_smallest_sum)
@@ -412,26 +466,7 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 				leaving = samples[late_start + compared];
 				late_energy = late_energy + entering * entering - leaving * leaving;
 			}
-			__asm
-			{
-				mov esi, early_start
-				mov edi, lag
-				shl esi, 2
-				shl edi, 2
-				add esi, samples
-				add edi, esi
-				fldz
-				mov ecx, compared
-			product:
-				fld dword ptr [esi]
-				fmul dword ptr [edi]
-				add esi, 4
-				add edi, 4
-				faddp st(1), st
-				dec ecx
-				jne product
-				fstp product_sum
-			}
+			MULTIPLY_PIECES
 			if (early_energy < k_smallest_sum)
 				early_energy = k_smallest_sum;
 			if (late_energy < k_smallest_sum)
@@ -439,7 +474,7 @@ void pitch_find_candidates(const float *samples, float *work, int size, s_wmav_p
 			root = (float)sqrt(late_energy * early_energy);
 			if (product_sum > k_most_correlation * root)
 				product_sum = k_most_correlation * root;
-			product_sum /= root;
+			product_sum /= root;                // the correlation
 			if (product_sum > best)
 			{
 				best = product_sum;

@@ -87,15 +87,19 @@ void lpc_weight(float *out, const float *in, float weight, word order)
 		out[i] = in[i] * factors[i];
 }
 
-// ---- pieces of synthesis_filter's code for SSE. ebx: the filter, esi: the excitation, edi: a place in front of the outputs, see there
+// ---- pieces of synthesis_filter's code for SSE. ebx: the filter, esi: the excitation, edi: `order` outputs in front of the first one of the round
+
+// Where the output lies that is `n` places in front of the first one of the round, in bytes from edi.
+#define BACK_10(n) (10 - (n)) * 4
+#define BACK_16(n) (16 - (n)) * 4
 
 // A coefficient, four times, in an SSE register; `n` is its number.
 #define FOUR_TIMES_FILTER(register, n) \
 	__asm movss register, [ebx + n * 4] \
 	__asm shufps register, register, 0
 
-// Two products at once. With SSE: takes `four`, a coefficient four times, times the four outputs at `outputs` out of xmm7. With the processor's stack
-// of floats: puts the single output at `output` times the coefficient at `place` of the stack on top.
+// Two products at once. With SSE: takes `four`, a coefficient four times, times the four outputs that begin at `outputs` out of xmm7. With the
+// processor's stack of floats: puts the single output at `output` times the coefficient at `place` of the stack on top.
 #define TWO_PRODUCTS(outputs, four, output, place) \
 	__asm movups xmm0, [edi + outputs] \
 	__asm mulps xmm0, four \
@@ -196,9 +200,17 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 		loaded:
 	}
 	// Four samples at a time. filter[3] and the ones above it only need outputs of earlier rounds, so SSE takes them for all four at once. The
-	// first three coefficients also need outputs of this round: the processor's stack of floats takes them, one sample after the other. Both kinds
-	// of products are interleaved. Behind each line stands which coefficient SSE takes, and then the single product; n is the first output of
-	// the round.
+	// first three coefficients also need outputs of this round: the processor's stack of floats takes them, one sample after the other. In C:
+	//     for (i = 0; i < 4; i++)
+	//     {
+	//         sum[i] = from[n + i];
+	//         for (k = 3; k < order; k++)
+	//             sum[i] -= filter[k] * to[n + i - 1 - k];
+	//     }
+	//     for (i = 0; i < 4; i++)
+	//         to[n + i] = sum[i] - filter[0] * to[n + i - 1] - filter[1] * to[n + i - 2] - filter[2] * to[n + i - 3];
+	// The assembly interleaves the products of both parts, but for those with outputs of this round, which come last. Behind each line stands
+	// which coefficient SSE takes, and then the single product and the output that it is for.
 	if (cpu_has_sse() && (word)order == 10)
 	{
 		float m11[4], temp, m10[4];
@@ -207,7 +219,7 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 		{
 			mov esi, from
 			mov edi, to
-			sub edi, 0x38                              // the first output is at edi + 0x28 once 0x10 is added
+			sub edi, (10 + 4) * 4                      // each round begins by going on by four
 			mov ebx, filter
 			fld dword ptr [ebx]
 			fld dword ptr [ebx + 4]
@@ -226,28 +238,28 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 		four_10:
 			movups xmm7, [esi]
 			add edi, 0x10
-			movups xmm0, [edi]                         // filter[9]; filter[2] * to[n - 1], for output 2
+			movups xmm0, [edi + BACK_10(10)]                     // filter[9]; filter[2] * to[n - 1], for output 2
 			mulps xmm0, xmm6
-			fld dword ptr [edi + 0x24]
+			fld dword ptr [edi + BACK_10(1)]
 			fmul st, st(1)
 			add esi, 0x10
 			subps xmm7, xmm0
-			TWO_PRODUCTS(0x04, xmm5, 0x20, st(2))      // filter[8]; filter[2] * to[n - 2], for output 1
-			TWO_PRODUCTS(0x08, xmm4, 0x24, st(4))      // filter[7]; filter[1] * to[n - 1], for output 1
+			TWO_PRODUCTS(BACK_10(9), xmm5, BACK_10(2), st(2))    // filter[8]; filter[2] * to[n - 2], for output 1
+			TWO_PRODUCTS(BACK_10(8), xmm4, BACK_10(1), st(4))    // filter[7]; filter[1] * to[n - 1], for output 1
 			faddp st(1), st
-			TWO_PRODUCTS(0x0c, xmm3, 0x1c, st(3))      // filter[6]; filter[2] * to[n - 3], for output 0
-			TWO_PRODUCTS(0x10, xmm2, 0x20, st(5))      // filter[5]; filter[1] * to[n - 2], for output 0
+			TWO_PRODUCTS(BACK_10(7), xmm3, BACK_10(3), st(3))    // filter[6]; filter[2] * to[n - 3], for output 0
+			TWO_PRODUCTS(BACK_10(6), xmm2, BACK_10(2), st(5))    // filter[5]; filter[1] * to[n - 2], for output 0
 			faddp st(1), st
-			movups xmm0, [edi + 0x14]                  // filter[4]; filter[0] * to[n - 1], for output 0
+			movups xmm0, [edi + BACK_10(5)]                      // filter[4]; filter[0] * to[n - 1], for output 0
 			movups xmm1, ORDER_10_FILTER_4
 			mulps xmm0, xmm1
-			fld dword ptr [edi + 0x24]
+			fld dword ptr [edi + BACK_10(1)]
 			fmul st, st(6)
 			subps xmm7, xmm0
 			faddp st(1), st
-			dec ecx                                    // its flags are for the jump at the end; nothing after it changes them
-			ONE_PRODUCT(0x18, ORDER_10_FILTER_3)
-			FOUR_OUTPUTS(0x28)
+			dec ecx                                              // its flags are for the jump at the end; nothing after it changes them
+			ONE_PRODUCT(BACK_10(4), ORDER_10_FILTER_3)
+			FOUR_OUTPUTS(BACK_10(0))
 			jne four_10
 			fstp st(0)
 			fstp st(0)
@@ -262,7 +274,7 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 		{
 			mov esi, from
 			mov edi, to
-			sub edi, 0x50                              // the first output is at edi + 0x40 once 0x10 is added
+			sub edi, (16 + 4) * 4                                // each round begins by going on by four
 			mov ebx, filter
 			fld dword ptr [ebx]
 			fld dword ptr [ebx + 4]
@@ -293,34 +305,34 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 		four_16:
 			movups xmm7, [esi]
 			add edi, 0x10
-			movups xmm0, [edi]                         // filter[15]; filter[2] * to[n - 1], for output 2
+			movups xmm0, [edi + BACK_16(16)]                     // filter[15]; filter[2] * to[n - 1], for output 2
 			mulps xmm0, xmm6
-			fld dword ptr [edi + 0x3c]
+			fld dword ptr [edi + BACK_16(1)]
 			fmul st, st(1)
 			add esi, 0x10
 			subps xmm7, xmm0
-			TWO_PRODUCTS(0x04, xmm5, 0x38, st(2))      // filter[14]; filter[2] * to[n - 2], for output 1
-			TWO_PRODUCTS(0x08, xmm4, 0x3c, st(4))      // filter[13]; filter[1] * to[n - 1], for output 1
+			TWO_PRODUCTS(BACK_16(15), xmm5, BACK_16(2), st(2))   // filter[14]; filter[2] * to[n - 2], for output 1
+			TWO_PRODUCTS(BACK_16(14), xmm4, BACK_16(1), st(4))   // filter[13]; filter[1] * to[n - 1], for output 1
 			faddp st(1), st
-			TWO_PRODUCTS(0x0c, xmm3, 0x34, st(3))      // filter[12]; filter[2] * to[n - 3], for output 0
-			TWO_PRODUCTS(0x10, xmm2, 0x38, st(5))      // filter[11]; filter[1] * to[n - 2], for output 0
+			TWO_PRODUCTS(BACK_16(13), xmm3, BACK_16(3), st(3))   // filter[12]; filter[2] * to[n - 3], for output 0
+			TWO_PRODUCTS(BACK_16(12), xmm2, BACK_16(2), st(5))   // filter[11]; filter[1] * to[n - 2], for output 0
 			faddp st(1), st
-			movups xmm0, [edi + 0x14]                  // filter[10]; filter[0] * to[n - 1], for output 0
+			movups xmm0, [edi + BACK_16(11)]                     // filter[10]; filter[0] * to[n - 1], for output 0
 			movups xmm1, ORDER_16_FILTER_10
 			mulps xmm0, xmm1
-			fld dword ptr [edi + 0x3c]
+			fld dword ptr [edi + BACK_16(1)]
 			fmul st, st(6)
 			subps xmm7, xmm0
 			faddp st(1), st
-			dec ecx                                    // its flags are for the jump at the end; nothing after it changes them
-			ONE_PRODUCT(0x18, ORDER_16_FILTER_9)
-			ONE_PRODUCT(0x1c, ORDER_16_FILTER_8)
-			ONE_PRODUCT(0x20, ORDER_16_FILTER_7)
-			ONE_PRODUCT(0x24, ORDER_16_FILTER_6)
-			ONE_PRODUCT(0x28, ORDER_16_FILTER_5)
-			ONE_PRODUCT(0x2c, ORDER_16_FILTER_4)
-			ONE_PRODUCT(0x30, ORDER_16_FILTER_3)
-			FOUR_OUTPUTS(0x40)
+			dec ecx                                              // its flags are for the jump at the end; nothing after it changes them
+			ONE_PRODUCT(BACK_16(10), ORDER_16_FILTER_9)
+			ONE_PRODUCT(BACK_16(9), ORDER_16_FILTER_8)
+			ONE_PRODUCT(BACK_16(8), ORDER_16_FILTER_7)
+			ONE_PRODUCT(BACK_16(7), ORDER_16_FILTER_6)
+			ONE_PRODUCT(BACK_16(6), ORDER_16_FILTER_5)
+			ONE_PRODUCT(BACK_16(5), ORDER_16_FILTER_4)
+			ONE_PRODUCT(BACK_16(4), ORDER_16_FILTER_3)
+			FOUR_OUTPUTS(BACK_16(0))
 			jne four_16
 			fstp st(0)
 			fstp st(0)
@@ -378,46 +390,50 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 	}
 }
 
-// The last pass of prediction_filter's code for SSE, the same for both orders: adds the products with filter[4] down to filter[0], four samples a
-// round. `offset` is the place of the first sample in `work`, in bytes.
-#define ADD_LAST_FIVE(offset, next) \
+// ---- pieces of prediction_filter's code for SSE. Output n is from[n] plus filter[k] * from[n - 1 - k] for each coefficient k. A round does four outputs,
+// n to n + 3, whose sums are in xmm7. `work` has the history and then the samples, so edx, which goes up with n, points at the sample that belongs to
+// the highest coefficient of the pass, and each coefficient below it needs the sample one place later.
+
+// Five coefficients, `first` and the ones after it, each four times in a register: xmm0 to xmm4. esi: the filter
+#define FOUR_TIMES_COEFFICIENT(register, n) \
+	__asm movss register, [esi + (n) * 4] \
+	__asm shufps register, register, 0
+#define FIVE_COEFFICIENTS(first) \
+	FOUR_TIMES_COEFFICIENT(xmm0, first) \
+	FOUR_TIMES_COEFFICIENT(xmm1, first + 1) \
+	FOUR_TIMES_COEFFICIENT(xmm2, first + 2) \
+	FOUR_TIMES_COEFFICIENT(xmm3, first + 3) \
+	FOUR_TIMES_COEFFICIENT(xmm4, first + 4)
+
+// Adds one coefficient times its four samples, which begin `later` places after edx. `temp` is a register that is free.
+#define ADD_PRODUCT(temp, later, coefficient) \
+	__asm movups temp, [edx + (later) * 4] \
+	__asm mulps temp, coefficient \
+	__asm addps xmm7, temp
+
+// A pass that adds the products with five coefficients, from `first` on, to the outputs that a pass before it has written. The sample for the highest
+// one is `order` - 5 - first places after the beginning of `work`. `next` must be another name for each use.
+#define ADD_FIVE_COEFFICIENTS(first, order, next) \
 	__asm mov esi, filter \
-	__asm movss xmm0, [esi] \
-	__asm shufps xmm0, xmm0, 0 \
-	__asm movss xmm1, [esi + 4] \
-	__asm shufps xmm1, xmm1, 0 \
-	__asm movss xmm2, [esi + 8] \
-	__asm shufps xmm2, xmm2, 0 \
-	__asm movss xmm3, [esi + 0xc] \
-	__asm shufps xmm3, xmm3, 0 \
-	__asm movss xmm4, [esi + 0x10] \
-	__asm shufps xmm4, xmm4, 0 \
+	FIVE_COEFFICIENTS(first) \
 	__asm lea edx, work \
-	__asm add edx, offset \
+	__asm add edx, (order - 5 - first) * 4 \
 	__asm mov edi, to \
 	__asm mov ecx, fours \
 	__asm next: \
 	__asm movups xmm7, [edi] \
-	__asm movups xmm6, [edx] \
-	__asm mulps xmm6, xmm4 \
-	__asm addps xmm7, xmm6 \
-	__asm movups xmm5, [edx + 4] \
-	__asm mulps xmm5, xmm3 \
-	__asm addps xmm7, xmm5 \
-	__asm movups xmm6, [edx + 8] \
-	__asm mulps xmm6, xmm2 \
-	__asm addps xmm7, xmm6 \
-	__asm movups xmm5, [edx + 0xc] \
-	__asm mulps xmm5, xmm1 \
-	__asm addps xmm7, xmm5 \
-	__asm movups xmm6, [edx + 0x10] \
-	__asm mulps xmm6, xmm0 \
-	__asm addps xmm7, xmm6 \
+	ADD_PRODUCT(xmm6, 0, xmm4) \
+	ADD_PRODUCT(xmm5, 1, xmm3) \
+	ADD_PRODUCT(xmm6, 2, xmm2) \
+	ADD_PRODUCT(xmm5, 3, xmm1) \
+	ADD_PRODUCT(xmm6, 4, xmm0) \
 	__asm add edx, 0x10 \
 	__asm movups [edi], xmm7 \
 	__asm add edi, 0x10 \
 	__asm dec ecx \
 	__asm jne next
+
+// ----
 
 // Turns speech into what the prediction leaves of it: the filter with zeros, to[n] = from[n] + filter[0] * from[n - 1] +
 // filter[1] * from[n - 2] and so on. `to` may be `from`. The history, newest value first, is read and written. count + order
@@ -439,145 +455,65 @@ int prediction_filter(float *to, const float *from, const float *filter, float *
 		for (i = 0; i < coefficients; i++)
 			work[i] = history[coefficients - 1 - i];
 		memcpy(work + coefficients, from, samples * sizeof(float));
-		// The coefficients in groups of 5 or 6, since each needs a register: the first pass writes the sums for the last coefficients, the
-		// next ones add to them. Four samples at a time.
+		// The coefficients in groups of 5 or 6, since each needs a register, and the highest first: the first pass takes the samples themselves and writes
+		// the outputs, the next ones add to them.
 		if (order == 10)
 		{
 			__asm
 			{
-			// the samples themselves and filter[9] down to filter[5]
 			mov esi, filter
-			movss xmm0, [esi + 0x14]
-			shufps xmm0, xmm0, 0
-			movss xmm1, [esi + 0x18]
-			shufps xmm1, xmm1, 0
-			movss xmm2, [esi + 0x1c]
-			shufps xmm2, xmm2, 0
-			movss xmm3, [esi + 0x20]
-			shufps xmm3, xmm3, 0
-			movss xmm4, [esi + 0x24]
-			shufps xmm4, xmm4, 0
+			FIVE_COEFFICIENTS(5)
 			lea edx, work
 			movsx eax, word ptr order
-			lea esi, [edx + eax*4]
+			lea esi, [edx + eax*4]             // the samples, behind the history
 			mov edi, to
 			sub edi, 0x10
 			mov ecx, fours
-		front_10:
+		first_pass_10:
 			movups xmm7, [esi]
-			movups xmm6, [edx]
-			mulps xmm6, xmm4
-			addps xmm7, xmm6
+			ADD_PRODUCT(xmm6, 0, xmm4)         // filter[9] * from[n - 10]
 			add edi, 0x10
 			add esi, 0x10
-			movups xmm5, [edx + 4]
-			mulps xmm5, xmm3
-			addps xmm7, xmm5
-			movups xmm6, [edx + 8]
-			mulps xmm6, xmm2
-			addps xmm7, xmm6
-			movups xmm5, [edx + 0xc]
-			mulps xmm5, xmm1
-			addps xmm7, xmm5
-			movups xmm6, [edx + 0x10]
-			mulps xmm6, xmm0
-			addps xmm7, xmm6
+			ADD_PRODUCT(xmm5, 1, xmm3)
+			ADD_PRODUCT(xmm6, 2, xmm2)
+			ADD_PRODUCT(xmm5, 3, xmm1)
+			ADD_PRODUCT(xmm6, 4, xmm0)         // filter[5] * from[n - 6]
 			add edx, 0x10
 			dec ecx
 			movups [edi], xmm7
-			jne front_10
-			ADD_LAST_FIVE(0x14, back_10)
+			jne first_pass_10
+			ADD_FIVE_COEFFICIENTS(0, 10, second_pass_10)
 			}
 		}
 		else if (order == 16)
 		{
 			__asm
 			{
-			// the samples themselves and filter[15] down to filter[10]
 			mov esi, filter
-			movss xmm0, [esi + 0x28]
-			shufps xmm0, xmm0, 0
-			movss xmm1, [esi + 0x2c]
-			shufps xmm1, xmm1, 0
-			movss xmm2, [esi + 0x30]
-			shufps xmm2, xmm2, 0
-			movss xmm3, [esi + 0x34]
-			shufps xmm3, xmm3, 0
-			movss xmm4, [esi + 0x38]
-			shufps xmm4, xmm4, 0
-			movss xmm5, [esi + 0x3c]
-			shufps xmm5, xmm5, 0
+			FIVE_COEFFICIENTS(10)
+			FOUR_TIMES_COEFFICIENT(xmm5, 15)
 			lea edx, work
 			movsx eax, word ptr order
 			lea esi, [edx + eax*4]
 			mov edi, to
 			sub edi, 0x10
 			mov ecx, fours
-		front_16:
+		first_pass_16:
 			movups xmm7, [esi]
-			movups xmm6, [edx]
-			mulps xmm6, xmm5
-			addps xmm7, xmm6
+			ADD_PRODUCT(xmm6, 0, xmm5)         // filter[15] * from[n - 16]
 			add edi, 0x10
 			add esi, 0x10
-			movups xmm6, [edx + 4]
-			mulps xmm6, xmm4
-			addps xmm7, xmm6
-			movups xmm6, [edx + 8]
-			mulps xmm6, xmm3
-			addps xmm7, xmm6
-			movups xmm6, [edx + 0xc]
-			mulps xmm6, xmm2
-			addps xmm7, xmm6
-			movups xmm6, [edx + 0x10]
-			mulps xmm6, xmm1
-			addps xmm7, xmm6
-			movups xmm6, [edx + 0x14]
-			mulps xmm6, xmm0
-			addps xmm7, xmm6
+			ADD_PRODUCT(xmm6, 1, xmm4)
+			ADD_PRODUCT(xmm6, 2, xmm3)
+			ADD_PRODUCT(xmm6, 3, xmm2)
+			ADD_PRODUCT(xmm6, 4, xmm1)
+			ADD_PRODUCT(xmm6, 5, xmm0)         // filter[10] * from[n - 11]
 			add edx, 0x10
 			dec ecx
 			movups [edi], xmm7
-			jne front_16
-			// filter[9] down to filter[5]
-			mov esi, filter
-			movss xmm0, [esi + 0x14]
-			shufps xmm0, xmm0, 0
-			movss xmm1, [esi + 0x18]
-			shufps xmm1, xmm1, 0
-			movss xmm2, [esi + 0x1c]
-			shufps xmm2, xmm2, 0
-			movss xmm3, [esi + 0x20]
-			shufps xmm3, xmm3, 0
-			movss xmm4, [esi + 0x24]
-			shufps xmm4, xmm4, 0
-			lea edx, work
-			add edx, 0x18
-			mov edi, to
-			mov ecx, fours
-		middle_16:
-			movups xmm7, [edi]
-			movups xmm6, [edx]
-			mulps xmm6, xmm4
-			addps xmm7, xmm6
-			movups xmm5, [edx + 4]
-			mulps xmm5, xmm3
-			addps xmm7, xmm5
-			movups xmm6, [edx + 8]
-			mulps xmm6, xmm2
-			addps xmm7, xmm6
-			movups xmm5, [edx + 0xc]
-			mulps xmm5, xmm1
-			addps xmm7, xmm5
-			movups xmm6, [edx + 0x10]
-			mulps xmm6, xmm0
-			addps xmm7, xmm6
-			add edx, 0x10
-			movups [edi], xmm7
-			add edi, 0x10
-			dec ecx
-			jne middle_16
-			ADD_LAST_FIVE(0x2c, back_16)
+			jne first_pass_16
+			ADD_FIVE_COEFFICIENTS(5, 16, second_pass_16)
+			ADD_FIVE_COEFFICIENTS(0, 16, third_pass_16)
 			}
 		}
 		else

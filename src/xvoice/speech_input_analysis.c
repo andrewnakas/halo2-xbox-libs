@@ -43,6 +43,53 @@ void encoder_filter_input(s_wmav_encoder *encoder)
 			encoder->samples_per_second);
 }
 
+// Finds the high-pass filter that belongs to a sample rate, for encoder_blend_input_at_transitions: the poles, and the zeros as a table of `steps` +
+// 1 rows, from the full filter to one that lets everything through. An unknown rate gets the filter of 8000 Hz.
+static __forceinline void find_filter_table(int samples_per_second, int *steps, const float **poles, const float **zeros)
+{
+	switch (samples_per_second)
+	{
+	case 22050:
+		*steps = 240;
+		*poles = g_high_pass_poles_22k;
+		*zeros = g_high_pass_zeros_22k[0];
+		break;
+	case 16000:
+		*steps = 120;
+		*poles = g_high_pass_poles_16k;
+		*zeros = g_high_pass_zeros_16k[0];
+		break;
+	case 11025:
+		*poles = g_high_pass_poles_11k;
+		*zeros = g_high_pass_zeros_11k[0];
+		*steps = 32;
+		break;
+	case 8000:
+		*poles = g_high_pass_poles_8k;
+		*zeros = g_high_pass_zeros_8k[0];
+		*steps = 32;
+		break;
+	default:
+		*poles = g_high_pass_poles_8k;
+		*zeros = g_high_pass_zeros_8k[0];
+		*steps = 32;
+		break;
+	}
+}
+
+static __forceinline void convert_samples(short *to, const float *from, int count)
+{
+	int i;
+
+	for (i = 0; i < count; i++)
+		to[i] = (short)from[i];
+}
+
+// The first sample of the music in a superframe, counted like input_position.
+#define MUSIC_PLACE(superframe) (superframe->input_position + superframe->music_offset)
+
+#define k_table_row (k_high_pass_order + 1)               // zeros in a row of the filter's table
+
 // Lets the high-pass filter come in or go out without a click where speech and music meet: runs it once more, with
 // coefficients that change step by step, and puts the result into the encoder's input. encoder_cut_superframes marks no
 // superframe as music or transition in this build, so nothing happens here.
@@ -51,48 +98,21 @@ void encoder_blend_input_at_transitions(s_wmav_encoder *encoder)
 {
 	int music_samples = encoder->music_samples;
 	int speech_samples = encoder->superframe_length;
-	const float *poles, *zeros, *filter;
-	const s_wmav_superframe *begin;
+	const float *poles, *zeros, *row;
+	const s_wmav_superframe *meeting;       // the superframe in which speech and music meet
 	const short *in;
 	short *converted, *first_converted;
 	float *out, *first_out;
 	float state[7];
-	int steps, step;
-	int copy_from_start, direction, count;
-	int i, j, n, index;
+	int steps, step_samples;
+	int copy_from_start, next_row, count;
+	int i, n, index;
 
-	// 1. The tables, with steps + 1 rows, from the full filter to one that lets everything through
-	switch (encoder->samples_per_second)
-	{
-	case 22050:
-		steps = 240;
-		poles = g_high_pass_poles_22k;
-		zeros = g_high_pass_zeros_22k[0];
-		break;
-	case 16000:
-		steps = 120;
-		poles = g_high_pass_poles_16k;
-		zeros = g_high_pass_zeros_16k[0];
-		break;
-	case 11025:
-		poles = g_high_pass_poles_11k;
-		zeros = g_high_pass_zeros_11k[0];
-		steps = 32;
-		break;
-	case 8000:
-		poles = g_high_pass_poles_8k;
-		zeros = g_high_pass_zeros_8k[0];
-		steps = 32;
-		break;
-	default:
-		poles = g_high_pass_poles_8k;
-		zeros = g_high_pass_zeros_8k[0];
-		steps = 32;
-		break;
-	}
-	// The samples for each row; the 480 samples of a superframe can be divided by each of these numbers
-	step = speech_samples / steps;
-	// 2. Each superframe: where the filter begins, and with which row
+	// 1. The table of the filter, and the samples for each of its rows; the 480 samples of a superframe can be divided by each number of steps
+	find_filter_table(encoder->samples_per_second, &steps, &poles, &zeros);
+	step_samples = speech_samples / steps;
+	// 2. Each superframe: where the filter begins to change, with which row, and in which direction it goes through the table (next_row). And how
+	// many of the filtered samples become the encoder's input at the end
 	for (i = 0; i < encoder->ready_superframes; i++)
 	{
 		const s_wmav_superframe *here = &encoder->superframes[i];
@@ -107,8 +127,8 @@ void encoder_blend_input_at_transitions(s_wmav_encoder *encoder)
 			count = music_samples;
 			copy_from_start = 1;
 			index = i + 1;
-			direction = k_high_pass_order + 1;
-			filter = zeros;
+			next_row = k_table_row;
+			row = zeros;
 		}
 		else
 		{
@@ -119,52 +139,56 @@ void encoder_blend_input_at_transitions(s_wmav_encoder *encoder)
 				continue;
 			after_music = here[-1].is_transition == 1;
 			next = here[1].type;
-			// Between two pieces of speech the filter just stays
 			if (after_music == 1 && next == k_superframe_speech)
 			{
+				// Between two pieces of speech the filter just stays
 				converted = encoder->input + here->input_position;
 				out = encoder->filtered + here->input_position;
 				count = music_samples * 2;
-				goto convert;
+				next_row = 0;
 			}
-			if (after_music == 1)
-				continue;
-			if (next == k_superframe_music)
-				count = music_samples * 2 - here[1].samples;
 			else
-				count = music_samples * 2 - here->samples;
-			// The filter comes in, from the last row back
-			index = i;
-			filter = zeros + steps * (k_high_pass_order + 1);
-			direction = -(k_high_pass_order + 1);
+			{
+				if (after_music == 1)
+					continue;
+				if (next == k_superframe_music)
+					count = music_samples * 2 - here[1].samples;
+				else
+					count = music_samples * 2 - here->samples;
+				// The filter comes in, from the last row back
+				index = i;
+				row = zeros + steps * k_table_row;
+				next_row = -k_table_row;
+			}
 		}
 		// 3. Half a superframe in front of the place, only to fill the state of the filter; then another row for each step
-		begin = &encoder->superframes[index];
-		in = encoder->raw_input + (begin->input_position + begin->music_offset) - speech_samples / 2;
-		out = encoder->filtered + (begin->input_position + begin->music_offset);
-		memset(state, 0, sizeof(state));
-		lattice_filter(in, out, state, poles, filter, speech_samples / 2, k_high_pass_order);
-		in += speech_samples / 2;
-		converted = encoder->input + (begin->input_position + begin->music_offset);
-		filter += direction;
-		for (n = 0; n < steps; n++)
+		if (next_row != 0)
 		{
-			lattice_filter(in, out, state, poles, filter, step, k_high_pass_order);
-			for (j = 0; j < step; j++)
-				converted[j] = (short)out[j];
-			filter += direction;
-			in += step;
-			out += step;
-			converted += step;
+			meeting = &encoder->superframes[index];
+			in = encoder->raw_input + MUSIC_PLACE(meeting) - speech_samples / 2;
+			out = encoder->filtered + MUSIC_PLACE(meeting);
+			memset(state, 0, sizeof(state));
+			lattice_filter(in, out, state, poles, row, speech_samples / 2, k_high_pass_order);
+			in += speech_samples / 2;
+			converted = encoder->input + MUSIC_PLACE(meeting);
+			row += next_row;
+			for (n = 0; n < steps; n++)
+			{
+				lattice_filter(in, out, state, poles, row, step_samples, k_high_pass_order);
+				convert_samples(converted, out, step_samples);
+				row += next_row;
+				in += step_samples;
+				out += step_samples;
+				converted += step_samples;
+			}
+			if (copy_from_start)
+			{
+				converted = first_converted;
+				out = first_out;
+			}
 		}
-		if (copy_from_start)
-		{
-			converted = first_converted;
-			out = first_out;
-		}
-convert:
-		for (j = 0; j < count; j++)
-			converted[j] = (short)out[j];
+		// 4. The samples after it as encoder_filter_input has filtered them; with copy_from_start those from the start of the superframe on
+		convert_samples(converted, out, count);
 	}
 }
 
