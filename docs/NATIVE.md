@@ -11,7 +11,7 @@ do with them today:
 - **Watch a library at work.** One command prints in words what a library says over the network, to a server, to a chip or to a gamepad.
 - **See that it is right.** The tests run each library beside the original, and compare all that comes out.
 
-You need Linux, Python 3.9 and clang ([in full](#what-to-type), also for gcc), and for most of it `default.xbe`, the executable from your own copy of the game.
+You need Linux, Python 3.9 and clang (or [gcc](#what-to-type)), and for most of it `default.xbe`, the executable from your own copy of the game.
 Begin with these lines:
 
 ```
@@ -63,8 +63,8 @@ Who looks for a certain file finds the way to it [further down](#what-is-where-i
 | [other](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | a heap for the game's network code | 147 of 213 | 32; on a PC's kernel all | everything equal |
 | [xonlines](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | the state of the network cable; files with signatures | 19 of 19 | 32; on a PC's kernel all | everything equal |
 
-- **Functions that run**: how many functions of the library the original has gone through while all tests went on, of all that it has. `python
-  native/run_tests.py --reach` counts them. The native library runs the same rows of calls. Why the others do not run stands [below](#what-no-run-reaches).
+- **Functions that run**: how many functions of the original have run in all tests together, of all that the library has. `python native/run_tests.py
+  --reach` counts them. The native library gets the same calls. Why the others do not run stands [below](#what-no-run-reaches).
 - **On**: every library runs on x86 with 32 bits, built by clang and by gcc. *all* runs besides on x86 with 64 bits and on ARM with 32 and with 64, built by
   clang; *64* on the same, but on the ARM with 32 only [if asked](#builds-that-only-run-if-asked). *32; on a PC's kernel all* are those whose test beside the
   original needs 32 bits; on the [kernel for a PC](NATIVE_PC.md#with-64-bits-and-for-an-arm) they run everywhere. [With 64 bits](#with-64-bits) says more. All
@@ -103,17 +103,17 @@ the functions that the game calls itself. This is what stands in them:
 
 | Library | Bytes | What no run takes |
 | --- | --- | --- |
-| xvoice | 17,900 | In the codec for speech, a third is music and the functions of the table above. The rest are many short ways: for kinds of sound that the made-up speech does not have, of which longer, louder and noisier speech reaches some 700 bytes; for settings that none of the seven formats has; and for a processor without SSE |
-| xonline | 15,000 | The same request fails at one more step, as when a packet cannot even be sent; what ticket servers and home routers may leave out or say in another form; a program for test servers; a task that ends while a file is at work |
+| xvoice | 17,900 | In the codec for speech, a third is music and the functions of the table above. The rest are many short ways: for kinds of sound that the made-up speech does not have; for settings that none of the seven formats has; and for a processor without SSE |
+| xonline | 15,000 | Requests that fail at one more step, as when a packet cannot even be sent; what ticket servers and home routers may leave out or say in another form; a program for test servers; a task that ends while a file is at work |
 | libcmt | 8,800 | Half are the functions of the table above. The others are for a program with a language of its own, for streams that this one never opens in that way, and for settings of the coprocessor that nobody makes |
-| xnet | 5,200 | Forms of messages that the standards for PPP and DHCP allow and a usual server does not send; the code that a logon server brings along; a second lack of memory behind the first |
+| xnet | 5,200 | Forms of messages that the standards for PPP and DHCP allow and a usual server does not send; the code that a logon server brings along; a second lack of memory after the first |
 | other | 3,700 | Settings of the heap that neither the game nor the network code uses, and stops for a caller that breaks its rules |
 | wmadec | 3,200 | Files with other lengths of the fields in their packets, very long names, or a table for low rates; and a pause while a thread decodes |
+| xpp | 2,800 | The functions of the table above; keyboards and mice, which this program does not ask for; faults of a hub in the middle of another fault |
 | dsound | 2,500 | What no public call can set: events at positions, a curve for the distance, a cone, the speed of sound; and a new format for a voice that plays |
 | d3d8 | 2,500 | A second channel of the chip, which this program does not have; errors in the list of commands; tiles that the game does not ask for; numbers from 2^31 on |
 | bink | 2,400 | Settings for the next film that no function here makes, such as a file of the caller's own or a rate; lengths of the transform that no film has; ways of two threads that meet at the same moment |
 | xapilib | 2,200 | Two free blocks side by side, which the heap always joins at once; corrections for two old versions of the kernel; a content file with a longer head than any |
-| xpp | 2,800 | The functions of the table above; keyboards and mice, which this program does not ask for; faults of a hub in the middle of another fault |
 | initializers, zlib, xonlines, imports | 6,800 | Mostly functions of the table above; and in zlib a dictionary that both sides have beforehand, one kind of a break in the packed data, and answers to data that are not good |
 
 ## What comes from your executable
@@ -237,7 +237,7 @@ These find faults of other kinds than the usual builds, and take longer. In each
 | `--on x86-64-gcc` | gcc with 64 bits. It gives other code than clang, and is as strict about types | all libraries that run with 64 bits, and the title |
 | `--on x86-64-windows-gcc` | the gcc of MinGW, for Windows with 64 bits | all that clang builds for it |
 | `d3d8 initializers xpp voice title --on arm32-clang` | an ARM with 32 bits, where a float and a number of 64 bits take another way into a function than the console's | these five. The addresses of the console go beyond 3 gigabytes, so it takes the emulator or a Linux with 64 bits |
-| `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits: everything is equal. Only in the emulator for an ARM code that is not optimized can be too slow for `pc.stands_still`, a run on the clock of the PC |
+| `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits: everything is equal. In the emulator for an ARM, code that is not optimized can be too slow for `pc.stands_still`, a run on the clock of the PC |
 | `--on x86-64-clang --option=-fsanitize=undefined --option=-fno-sanitize=alignment,function,nonnull-attribute` | clang looks at each calculation. The last option leaves out what the sources do on purpose and the [options](#how-it-is-built) allow | all that run with 64 bits; with `--on x86-32-clang` all. What it names stands [below](#what-the-check-of-each-calculation-names) and does no harm |
 | `--on x86-64-clang --option=-fsanitize=address --option=-fsanitize-recover=address` | clang looks at each access to memory | all that run with 64 bits. What it names changes no result. USB, the voice engine, the title and `pc_runs` need `--option=-mllvm --option=-asan-globals=0` besides: otherwise there are gaps in the lists that the linker puts together, and functions stay that nobody calls. Three runs of the online library with invitations show two players in another order, because this check brings a `qsort` of its own |
 
@@ -385,7 +385,7 @@ extern "C"
 	s32 movie_copy(s_movie *movie, u8 *to, s32 pitch, u32 to_height, u32 x, u32 y, u32 flags);
 }
 
-s_own_title g_own_title = { 0x12340002, "Film" };
+s_own_title g_own_title = { 0x12340002, "Film" };              // names the folders of your drives T: and U:
 
 // The sound chip reads the sound of the film where the player has put it, and it only sees memory of this kind.
 static void *take(u32 size) { return XMemAlloc(size, k_attribute_physical); }
@@ -479,7 +479,7 @@ the same but for [rounding](#rounding):
 - The encoders search for the best of many ways to pack a sound, and where two are nearly equal the last bit of a sum decides. So the chat encoder
   packs 77 of 80 short pieces (gcc: 70) into the very bytes of the original, and the speech encoder 51 of 70 (gcc: 57).
 - The speech encoder looks more than three seconds ahead, so only with the three long pieces, as with a longer voice mail, it writes packets while speech
-  still comes in. Of their 15,317 bytes 12,402 are equal (gcc: 12,183): some packets after another choice it is on the same way again.
+  still comes in. Of their 15,317 bytes 12,402 are equal (gcc: 12,183): a few packets after a different choice the two agree again.
 
 ## libcmt: printing, reading, mathematics
 

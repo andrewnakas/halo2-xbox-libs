@@ -286,9 +286,8 @@ seconds   console                                            server for statisti
 **The program** calls `XOnlineStatWrite` and `XOnlineStatWriteGetResult`. The result `0x159203` means: written, but the server wants a file. Its
 name comes with it, and the program sends the file as a [stored one](#stored-files). With the name comes a task that tells the statistics server
 when the file is there; `XOnlineStorageUploadByServerPath` cannot take it along, so `statistics_with_a_file` prepares the transfer itself, step by
-step. `XOnlineStatRead` takes a table of rows with the wanted
-columns; `XOnlineStatReadGetResult` fills it. A column that the server does not have gets the type 0. The columns come in any order: they are
-found by their numbers.
+step. `XOnlineStatRead` takes a table of rows with the wanted columns; `XOnlineStatReadGetResult` fills it. A column that the server does not have
+gets the type 0. The columns come in any order: they are found by their numbers.
 
 ## Rounds and their arbitration
 

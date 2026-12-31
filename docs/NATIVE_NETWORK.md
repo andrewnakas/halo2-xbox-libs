@@ -60,8 +60,8 @@ values to the original, so the times on this page are not those of the game.
 
 Every port has to write this, because no other machine has this chip. [cable_driver.cpp](../native/xnet/console/cable_driver.cpp) is a whole one in
 180 lines. It is an object with the functions of `s_driver` ([xnet.h](../include/xnet.h)), and the library finds it in `network_driver` in the
-block of the processor. Then it touches no register. This puts one of your own with the same name in its place, in a program that looks for an address with
-it. The program needs your executable:
+block of the processor. Then it touches no register. The first line builds a [title that runs alone](../native/title/alone/main.cpp) with a driver of your
+own, in a file with the same name, in place of that one. The title looks for an address as soon as it starts. To run it you need your executable:
 
 ```
 python native/build.py title --own=native/title/alone/main.cpp --own=my/cable_driver.cpp
