@@ -538,7 +538,8 @@ def nobody_is_there(g):
     # an engine for one player here, one for nobody elsewhere, and one without the effects of the sound library; and which modes each can have
     for wishes, usable in (({'players': 1}, [loopback, chat, mail]), ({'others': 0}, [loopback, mail]), ({'effects': False}, [])):
         g.expect('there is no engine', player.make(**wishes) == 0)
-        g.expect('a title that is not there is told', player.call('RegisterLocalTalker', 0) != 0 and player.call('DoWork') is not None)
+        g.expect('somebody is there before the title has said whom to tell', player.call('RegisterLocalTalker', 0) != 0)
+        player.call('DoWork')                          # nobody is told anything yet
         player.call('SetCallbackInterface', g.place([player.table]))
         modes = [mode for mode in (loopback, chat, mail) if player.call('EnableProcessingMode', mode) == 0]
         g.expect(f'{wishes}: {len(modes)} modes', modes == usable)
@@ -646,24 +647,23 @@ def mails_go_wrong(g):
     sizes = {room: record(1000, room)[-1][3] for room in (0x800, 200, 191, 92)}
     g.expect(f'the mails have {sizes} bytes', sizes[0x800] > 500 and 92 <= sizes[92] <= sizes[191] <= sizes[200] < 300)
     # the codec fails while a mail is recorded
-    for step in 'speech_encoder_create', 'set_format', 'speech_encoder_encode', 'speech_encoder_flush':
-        g.kernel.failing = step
+    for step in 'speech_encoder_create', 'speech_encoder_set_up', 'speech_encoder_encode', 'speech_encoder_flush':
+        g.kernel.let_fail(step)
         told = record(500)
         g.expect(f'with an error in {step} the title is told {told}', told[-1][0] == 'recorded')
-        g.kernel.failing = ''
+        g.kernel.let_fail('')
     # a second mail is recorded before the first one has ended
     record(1000, frames=10)
     told = record(400)
     g.expect(f'the title is told {told}', [what for what, *_ in told] == ['recorded'] * len(told) and told)
     size = told[-1][3]
     # this one is played: when the codec cannot be made, when it fails for a frame, and when all is well
-    for step in 'speech_encoder_create', 'speech_decoder_get_samples', '':
-        g.kernel.failing = step
-        g.expect(f'with an error in {step} it is played', (player.call('VoiceMailPlay', 0, size, letter, 0) == 0) == (step != 'speech_encoder_create'))
-        g.kernel.failing = step if 'get' in step else ''
+    for step, is_played in ('speech_decoder_create', False), ('speech_decoder_get_samples', True), ('', True):
+        g.kernel.let_fail(step)
+        g.expect(f'with an error in {step} it is played: {not is_played}', (player.call('VoiceMailPlay', 0, size, letter, 0) == 0) == is_played)
         go_on(60)
-        g.kernel.failing = ''
-        g.expect(f'the title is told {player.told}', player.told == [('stopped', 0)] * (step != 'speech_encoder_create'))
+        g.kernel.let_fail('')
+        g.expect(f'the title is told {player.told}', player.told == [('stopped', 0)] * is_played)
         player.told = []
     # the headset goes while a mail is recorded, and comes back
     record(3000, frames=10)
@@ -734,7 +734,7 @@ def chat_codec_fails(g):
     player.enter(LOOPBACK)
     mask, results = struct.pack('<4f', -1.0, 0.9, -1.0, -1.0), []
     for step in 'chat_codec_encode_16khz', 'chat_codec_decode', 'chat_codec_make_voice_effect', '':
-        g.kernel.failing = step
+        g.kernel.let_fail(step)
         results.append(player.call('SetVoiceMask', 0, mask))
         for _ in range(30):
             player.frame()

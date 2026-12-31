@@ -156,10 +156,6 @@ def texts(g):
     used = g.place([7])
     g.expect('back', g.call('WideCharToMultiByte', 0, 0, wide('abc'), -1, out, 100, 0, used) == 4 and g.memory.read(out, 4) == b'abc\0')
     g.expect('UTF-8 back', g.call('WideCharToMultiByte', 65001, 0, wide(text), -1, out, 100, 0, 0) == len(text.encode()) + 1)
-    # letters of 4 bytes become two words; forms of 5 and 6 bytes stand for no letter
-    for data in ('\U0001d11e'.encode(), b'\xf8\x88\x80\x80\x80', b'\xfc\x84\x80\x80\x80\x80', b'\xed\xa0\x80'):
-        g.call('UTF8ToUnicode', data + b'\0', -1, out, 50)
-        g.call('UTF8ToUnicode', data + b'\0', -1, out, 1)
     g.expect('it fits', g.call('MultiByteToWideChar', 0, 0, b'abc\0', -1, out, 2) == 0 == g.call('WideCharToMultiByte', 0, 0, wide('abc'), -1, out, 2, 0, 0))
     g.expect('no text has letters', g.call('lstrlenA', 0) == 0 == g.call('lstrlenW', 0) and g.call('WideCharToMultiByte', 0, 0, wide('abc'), -1, 0, 0, 0, 0) == 4)
     g.expect('to UTF-7', g.call('WideCharToMultiByte', 65000, 0, wide('abc'), -1, out, 100, 0, 0) == 0)
@@ -167,5 +163,8 @@ def texts(g):
     # a character that takes two words, and forms of five and six bytes, which stand for nothing that UTF-16 can show
     for data, words in (('\U0001f600'.encode(), '\U0001f600'), (b'\xf8\x88\x80\x80\x81', '\ufffd'), (b'\xfc\x84\x80\x80\x80\x81', '\ufffd')):
         g.expect(f'{data.hex()} is {words!r}', g.call('UTF8ToUnicode', data + b'\0', -1, out, 50) == len(wide(words)) // 2 and wide_at(g, out, 50) == words)
+        g.expect(f'{data.hex()} fits', g.call('UTF8ToUnicode', data + b'\0', -1, out, 1) == 0 and last_error(g) == NO_ROOM)
+    # one half of a pair of words, which is no character by itself, becomes that word all the same
+    g.expect('half of a pair', g.call('UTF8ToUnicode', b'\xed\xa0\x80\0', -1, out, 50) == 2 and g.memory.read(out, 4) == b'\0\xd8\0\0')
     g.call('lstrcpynA', out, 'a text that is too long', 7)
     g.expect('it was not cut', text_at(g, out) == 'a text' and g.call('lstrlenA', out) == 6 and g.call('lstrlenW', wide(text)) == len(text))

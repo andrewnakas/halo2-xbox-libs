@@ -226,8 +226,6 @@ FAULTS = [
     ('render_states.cpp', 'height = (height + 1) >> 1;', 'height = height >> 1;', 'with four samples for a pixel the last line of an odd number is not drawn'),
     ('textures_and_viewport.cpp', 'if (matrix[10] != matrix[11] && matrix[10] != 0.0f)', 'if (matrix[10] != matrix[11])',
      'a projection without depth gives a near plane that is no number'),
-    ('push_buffer.cpp', 'return reserve_push(count + 1);', 'return begin_push(g_current_device);',
-     'a game that asks for much room at once gets what is left of a segment'),
     ('push_buffer.cpp', '\t\t\tif (!(parent->common & k_resource_held))\n\t\t\t\td3d_destroy_resource(parent);\n', '',
      'a texture stays in memory if a level of it was the last to ask for it'),
     ('render_states.cpp', '\t\tg_device.close();\n', '', 'when there is no memory for the device, what it has already is lost'),

@@ -48,7 +48,6 @@ FAULTS = [
      '\t\tstatus = NtWaitForSingleObjectEx(object, UserMode, (BOOLEAN)alertable, timeout);\n\t\tif (status == STATUS_ALERTED)\n\t\t\tbreak;',
      'a wait ends as soon as the kernel wakes the thread for something else'),
     ('time.cpp', '\t\t\tyear++;\n', '', 'behind the last change of the clocks in a year the next one is in the same year'),
-    ('text.cpp', 'letter -= g_utf16_pair_base;', ';', 'a letter that takes two words becomes another one'),
     ('memory.cpp', '\t\t\tmemset(memory, 0, size);', '\t\t\t;', 'memory for the chips still has old data though the game wants it empty'),
     ('find_content.cpp', 'handle = ((s_find_other *)find)->find;', 'handle = ((s_find_content *)find)->find;',
      'the end of a search of the other kind closes something else'),

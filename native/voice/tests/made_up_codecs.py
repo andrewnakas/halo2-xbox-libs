@@ -38,7 +38,11 @@ def made_up(function):
 class Codecs:
     """Part of a kernel. All functions return 0 if nothing went wrong."""
     also = (*CHAT, *MAIL)
-    failing = ''                                       # the name of a method here that a run lets fail
+    failing = ''                                       # the name of the method that fails now
+
+    def let_fail(self, function):
+        """From now on this function of a codec fails, by its name; '' = none does. Those that share a method here fail together."""
+        self.failing = getattr(type(self), function).__name__ if function else ''
 
     def prepare_codecs(self):
         """Before the first call."""

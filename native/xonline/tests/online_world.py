@@ -196,7 +196,11 @@ def sound(*servers):
 
 
 def when(t, text, action, *arguments):
-    """Lets the time pass until the console has noted a text once more, at most for a minute; then the test does something at the server."""
-    count, end = len([note for note in t.world.notes('a') if text in note]), t.world.time + 60 * SECOND
-    t.world.run(until=lambda world: len([note for note in world.notes('a') if text in note]) > count or world.time > end)
+    """Lets the time pass until the console has noted a text once more; then the test does something at the server. The text has to come within a minute."""
+    def count():
+        return sum(text in note for note in t.world.notes('a'))
+    before, end = count(), t.world.time + 60 * SECOND
+    t.world.run(until=lambda world: count() > before or world.time > end)
+    if count() == before:
+        raise Failed(f'the console has not noted "{text}" within a minute')
     action(*arguments)
