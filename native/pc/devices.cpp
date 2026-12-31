@@ -40,7 +40,7 @@ dword physical_address(const void *address)
 {
 	const dword place = (const byte *)address - g_chip.memory;
 	if (place >= k_chip_memory_size)
-		stop_with("a chip shall use memory that it cannot see: XPhysicalAlloc gives such memory, not", LOWER_HALF(address));
+		stop_with("a chip cannot see this memory; it has to come from XPhysicalAlloc, or from XMemAlloc with k_attribute_physical", LOWER_HALF(address));
 	return CHIP_PHYSICAL(place);
 }
 

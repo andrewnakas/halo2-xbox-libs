@@ -98,6 +98,12 @@ PROCESSORS = {
     'x86-64-windows': (['--target=x86_64-w64-mingw32', *WINDOWS_64], WINDOWS_64, ['setarch', '-R', 'wine'])}
 # MinGW brings what clang needs for Windows: headers, libraries and the linker. How the names of its tools begin for each processor, and the package with it
 MINGW = {'x86-32-windows': ('i686-w64-mingw32', 'gcc-mingw-w64-i686'), 'x86-64-windows': ('x86_64-w64-mingw32', 'g++-mingw-w64-x86-64')}
+# tool -> the package of Debian and Ubuntu that has it
+PACKAGES = {'clang': 'clang', 'gcc': 'gcc', 'lld-link': 'lld', 'nm': 'binutils', 'qemu-arm': 'qemu-user', 'qemu-aarch64': 'qemu-user', 'setarch': 'util-linux',
+            'wine': 'wine', **{f'{begin}-gcc': package for begin, package in MINGW.values()}}
+# processor -> the packages that a compiler needs besides, with the libraries of C and C++; 13 is the version of gcc
+PARTS = {'x86-32': 'g++-multilib', 'x86-64': 'g++', 'arm32': 'lld and libstdc++-13-dev-armhf-cross', 'arm64': 'lld and libstdc++-13-dev-arm64-cross',
+         **{processor: package for processor, (_, package) in MINGW.items()}}
 
 
 @dataclasses.dataclass
@@ -553,6 +559,11 @@ def suffix(processor):
     return '.exe' if system_of(processor) == 'windows' else ''
 
 
+def not_installed(tool):
+    """The sentence for a tool that is not there, with the package that has it."""
+    return f'{tool} is not installed' + (f' (on Debian or Ubuntu the package {PACKAGES[tool]})' if tool in PACKAGES else '')
+
+
 @functools.lru_cache
 def try_compiler(processor, compiler):
     """Builds and runs a small program. Returns what is missing for it."""
@@ -560,12 +571,12 @@ def try_compiler(processor, compiler):
     options = clang if compiler == 'clang' else gcc
     if options is None:
         return f'{compiler} is not used for {processor}'
-    for tool in (compiler_name(compiler, processor), *(word for word in runner if not word.startswith('-'))):
+    for tool in (compiler_name(compiler, processor), 'nm', *(word for word in runner if not word.startswith('-'))):
         if not shutil.which(tool):
-            return f'{tool} is not installed'
+            return not_installed(tool)
     if processor in MINGW and not shutil.which(MINGW[processor][0] + '-ld'):
         return (f'MinGW, which has the headers, the libraries and the linker for Windows with {64 if has_64_bits(processor) else 32} bits, is not installed'
-                f' (on Debian or Ubuntu {MINGW[processor][1]})')
+                f' (on Debian or Ubuntu the package {MINGW[processor][1]})')
     os.makedirs(OUT, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=OUT) as folder:
         source, program = os.path.join(folder, 'trial.cpp'), os.path.join(folder, 'trial' + suffix(processor))
@@ -575,8 +586,9 @@ def try_compiler(processor, compiler):
                         [*runner, program]):
             done = subprocess.run(command, capture_output=True, text=True)
             if done.returncode:
-                said = (done.stderr.strip().splitlines() or ['it ends with an error'])[0]
-                return f'{compiler} cannot build or run a program for {processor} here: {said}'
+                lines = done.stderr.strip().splitlines() or ['it ends with an error']
+                said = next((line for line in lines if 'error' in line), lines[0])          # the lines in front only say which file was read from where
+                return f'{compiler} cannot build or run a program for {processor} here; on Debian or Ubuntu that takes {PARTS[processor]}: {said}'
     return ''
 
 
@@ -735,7 +747,18 @@ def command_for(path, library, include, processor, compiler, options, is_program
     return [*command, *own, *options]
 
 
+def wrong_word(wanted, processor, compiler):
+    """A sentence on the first word that names nothing, with those that do; or an empty string."""
+    for kind, words, known in (('library', wanted, LIBRARIES), ('processor', [processor], PROCESSORS), ('compiler', [compiler], ('clang', 'gcc'))):
+        for word in words:
+            if word not in known:
+                return f'There is no {kind} {word}. These are there: {", ".join(known)}.'
+    return ''
+
+
 def main(arguments):
+    if '--help' in arguments:
+        return print(__doc__)
     processor, compiler, options, own_files, wanted = 'x86-32', 'clang', [], [], []
     while arguments:
         word = arguments.pop(0)
@@ -748,8 +771,8 @@ def main(arguments):
             own_files.append(word.split('=', 1)[1])
         else:
             wanted.append(word)
-    if not wanted or set(wanted) - set(LIBRARIES) or processor not in PROCESSORS or compiler not in ('clang', 'gcc'):
-        sys.exit(__doc__)
+    if not wanted or wrong_word(wanted, processor, compiler):
+        sys.exit(wrong_word(wanted, processor, compiler) or __doc__)
     sources = {own: sources_of(own, system_of(processor)) for own in own_files}
     for own, files in sources.items():
         if not os.path.exists(own) or not files:

@@ -8,12 +8,12 @@ dword g_console_number;
 
 void kernel_start_here(const char *folder, dword console_number)
 {
+	clock_start();                                      // before the first line of the log, which begins with the time
 	const char *wrong = values_read(0);                 // nothing to do if the program has done it already, with a path of its own
 
 	if (wrong != 0)
 		stop_with(wrong, 0);
 	g_console_number = console_number;
-	clock_start();
 	if (!drives_start(folder))
 	{
 		char why[k_path_size + 64];

@@ -36,11 +36,13 @@ def lacking():
     """What this computer lacks for any of the tests, or an empty string."""
     clang = os.environ.get('CLANG', 'clang')
     if importlib.util.find_spec('unicorn') is None:
-        return 'the Python package unicorn is not installed (pip install unicorn)'
-    if not os.path.exists(os.environ.get('RETAIL_XBE') or os.path.join(os.path.dirname(ROOT), 'default.xbe')):        # as in tools/image.py
-        return 'the executable of the game is not there; RETAIL_XBE says where it is, see README.md'
+        return 'the Python package unicorn is not installed (pip install -r requirements.txt, see docs/NATIVE.md)'
+    named = os.environ.get('RETAIL_XBE')
+    if not os.path.exists(named or os.path.join(os.path.dirname(ROOT), 'default.xbe')):        # as in tools/image.py
+        return (f'there is no file {named}, which the variable RETAIL_XBE names' if named
+                else 'the executable of the game is not there: set the variable RETAIL_XBE of the environment to the path of default.xbe from your own copy')
     if not shutil.which(clang):
-        return f'{clang} is not installed, which builds the C versions; the variable CLANG can name another one'
+        return f'{clang} is not installed, which builds the C versions (on Debian or Ubuntu the package clang); the variable CLANG can name another one'
     return ''
 
 

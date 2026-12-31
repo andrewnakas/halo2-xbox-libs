@@ -55,7 +55,8 @@ BUILDS['x86-64-windows-gcc'] = 'x86-64-windows', 'gcc'
 NEEDED = list(BUILDS)[:2]
 WORKERS = min(12, os.cpu_count() or 1)
 FAULTS_AT_ONCE = 4                               # libraries with a fault that run at the same time
-EXECUTABLE = os.environ.get('RETAIL_XBE') or os.path.join(os.path.dirname(ROOT), 'default.xbe')        # as in tools/image.py
+NAMED = os.environ.get('RETAIL_XBE')
+EXECUTABLE = NAMED or os.path.join(os.path.dirname(ROOT), 'default.xbe')        # as in tools/image.py
 os.environ['RETAIL_XBE'] = EXECUTABLE           # the native programs take the values from it that the sources do not have: native/values/values.h
 
 
@@ -76,15 +77,16 @@ def lacking(library):
         return ''
     for package in ('unicorn', 'capstone'):
         if importlib.util.find_spec(package) is None:
-            return f'the Python package {package} is not installed (pip install unicorn capstone)'
+            return f'the Python package {package} is not installed (pip install -r requirements.txt, see docs/NATIVE.md)'
     if not os.path.exists(EXECUTABLE):
-        return 'the executable of the game is not there; RETAIL_XBE says where it is, see README.md'
+        return (f'there is no file {NAMED}, which the variable RETAIL_XBE names' if NAMED
+                else 'the executable of the game is not there: set the variable RETAIL_XBE of the environment to the path of default.xbe from your own copy')
     if misfit():
         return misfit()
     # clang builds what helps the emulator: with floating point numbers, with chips, and a console around the original. zlib needs nothing of that
     for tool in [build.compiler_name('clang')] * (library != 'zlib') + ['lld-link', 'nm'] * bool(build.consoles(library)):
         if not shutil.which(tool):
-            return f'{tool} is not installed'
+            return build.not_installed(tool)
     return ''
 
 
@@ -111,17 +113,17 @@ def chosen_parts(words):
     return chosen
 
 
-def what_cannot_be_read():
-    """A sentence on the libraries whose runs are not known on this computer, and why; or an empty string."""
-    unread = [library for library in build.LIBRARIES if not tests_of(library)]
-    return f' Those of {", ".join(unread)} need more: {lacking(unread[0])}' if unread else ''
+def unread():
+    """The libraries whose runs are not known on this computer, because their tests need what it lacks."""
+    return [library for library in build.LIBRARIES if not tests_of(library)]
 
 
 def what_stops(flags, chosen, words):
     """Why the runs that were asked for cannot begin, or an empty string. What only the original lacks stops nothing here: run_library tells of it."""
     for word in words:
         if not chosen_parts([word]):
-            return f'No library and no run that can be played here has "{word}" in its name.' + what_cannot_be_read()
+            return (f'"{word}" is no library and no run that can be read here; those of {len(unread())} libraries cannot, because {lacking(unread()[0])}'
+                    if unread() else f'No library and no run has "{word}" in its name.')
     if flags & {'--show', '--faults'} and build.missing('x86-32', 'clang'):
         return build.missing('x86-32', 'clang')
     for library in chosen:
@@ -305,16 +307,21 @@ def main(words):
     flags = {word for word in words if word.startswith('--')}
     words = [word for word in words if word not in flags]
     chosen = chosen_parts(words)
-    if set(builds) - set(BUILDS) or flags - {'--on', '--show', '--faults', '--rounding', '--reach'}:
-        sys.exit(__doc__)
+    if '--help' in flags:
+        return print(__doc__)
+    for word in [*builds, *flags]:
+        if word not in (*BUILDS, '--on', '--show', '--faults', '--rounding', '--reach'):
+            sys.exit(f'{word} is neither a build nor an option. The builds: {", ".join(BUILDS)}. --help says what the options do.')
     if what_stops(flags, chosen, words):
         sys.exit(what_stops(flags, chosen, words))
     if '--show' in flags:
         runs = [(library, part) for library, parts in chosen.items() for part in parts
                 if {part, f'{library}.{part}'} & set(words) and hasattr(tests_of(library).TESTS, 'show')]
         if len(runs) != 1:
-            sys.exit('--show takes the name of one run, of a library that has such runs'
-                     + (', but here are ' + ' and '.join('.'.join(run) for run in runs) if runs else '.' + what_cannot_be_read()))
+            named = [f'{library}.{part}' for library, parts in chosen.items() for part in parts if words and hasattr(tests_of(library).TESTS, 'show')]
+            sys.exit('--show takes the whole name of one run, of a library that has such runs'
+                     + (', but here are ' + ' and '.join('.'.join(run) for run in runs) if runs
+                        else f'. With {" or ".join(words)} there are: {", ".join(named)}.' if named else '.'))
         return 0 if tests_of(runs[0][0]).TESTS.show(runs[0][1], build.build(runs[0][0], options=options)) else 1
     if '--reach' in flags:
         import original

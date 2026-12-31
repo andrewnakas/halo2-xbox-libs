@@ -37,7 +37,7 @@ def missing(processor):
     """Why the programs for a processor cannot be built or run on this computer, or an empty string."""
     what, options, emulator = PROCESSORS[processor]
     if emulator and not shutil.which(emulator):
-        return f'{emulator} is not installed'
+        return f'{emulator} is not installed (on Debian or Ubuntu the package qemu-user)'
     os.makedirs(folder(processor), exist_ok=True)
     path = os.path.join(folder(processor), f'can_build.{os.getpid()}')       # two runs of the tests may ask at the same time
     with open(path + '.c', 'w') as f:
@@ -47,7 +47,8 @@ def missing(processor):
         subprocess.run([*([emulator] if emulator else []), path], check=True, capture_output=True)
     except (OSError, subprocess.CalledProcessError) as error:
         lines = (getattr(error, 'stderr', None) or str(error).encode()).decode(errors='replace').strip().splitlines()
-        return f'clang cannot build or run a program for {what} here: {lines[0] if lines else error}'
+        said = next((line for line in lines if 'error' in line), lines[0] if lines else error)
+        return f'clang cannot build or run a program for {what} here: {said}'
     finally:
         for made in (path + '.c', path):
             if os.path.exists(made):
