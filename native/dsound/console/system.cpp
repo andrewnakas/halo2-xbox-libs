@@ -28,7 +28,15 @@ void system_start()
 
 // ---- what the kernel asks of the chips of a console
 
-s_stretch memory_with_numbers() { return { (const byte *)&g_chip, sizeof(g_chip), PAGE_SIZE }; }
+// With 32 bits all memory of the program, because the chip reads it (chip.h).
+s_stretch memory_with_numbers()
+{
+#if __SIZEOF_POINTER__ == 4
+	return { 0, 0xffffffff, 0 };
+#else
+	return { (const byte *)&g_chip, sizeof(g_chip), PAGE_SIZE };
+#endif
+}
 dword physical_address(const void *address) { return CHIP_PHYSICAL((dword)((const byte *)address - g_chip.memory)); }
 void devices_work() { chip_go_to(kernel_time()); }
 int64 devices_next_time() { return CHIP_FRAME_TIME(g_chip.frames + 1); }

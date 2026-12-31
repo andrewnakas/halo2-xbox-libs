@@ -8,7 +8,7 @@ typedef uint16_t word;
 typedef uint8_t byte;
 #include "../../../include/dsound_registers.h"       // that of the console, not the copy with chip_registers.h
 
-#define k_mixbins 32
+#define k_returns_page 0x7ff                  // the entry of the voices' page table for what the effects return: include/dsound_hardware.h
 #define k_volumes 8                           // mix bins into which a voice plays
 #define k_silent 0xfff                        // a volume of 12 bits: how many 1/64 of a decibel it lies below full strength
 #define k_first_voices 64                     // those that can be placed in space
@@ -49,8 +49,11 @@ typedef struct s_mixer_voice
 	float level;                              // of the envelope at the end of the last frame
 } s_mixer_voice;
 
+void (*g_mixer_effects)(float bins[k_mixbins][k_chip_frame]);
 static s_mixer_voice g_voices[k_chip_voices];
 static float g_bins[k_mixbins][k_chip_frame];
+static uint32_t g_filled;                     // a bit for each mix bin into which something has played in this frame
+static uint32_t g_returned;                   // and for each whose sum write_returns has written the last time
 
 // How loud each mix bin is on the left and on the right. On the console the program of the effects makes this mix, for up to six speakers.
 static const float g_bin_sides[10][2] = {
@@ -266,7 +269,10 @@ static void add_to_bin(uint32_t bin, const float *samples, float factor)
 {
 	int t;
 
-	for (t = 0; t < k_chip_frame && factor != 0.0f; t++)
+	if (factor == 0.0f)
+		return;
+	g_filled |= 1u << bin;
+	for (t = 0; t < k_chip_frame; t++)
 		g_bins[bin][t] += samples[t] * factor;
 }
 
@@ -330,10 +336,38 @@ void mixer_voice(uint32_t number)
 	memset(voice->heard, 0, sizeof(voice->heard));
 }
 
+// Writes the sums of the mix bins that the effects return into the memory from which buffers play them: 32 samples of 24 bits for each, in four bytes. The
+// library has entered that memory into the page table when it started the chip. A sum of nothing is written only once, after the last one with a sound.
+static void write_returns(void)
+{
+	uint32_t page = *(const uint32_t *)chip_at(g_chip.window[APU_PAGES_ADDRESS / 4] + k_returns_page * 8), bin, t;
+	uint32_t filled = g_mixer_effects ? ~0u : g_filled, wanted = filled | g_returned;
+
+	g_returned = filled;
+	if (!page)
+		return;
+	for (bin = k_mixbin_returns; bin < k_mixbins - 1; bin++)
+	{
+		if (!(wanted >> bin & 1))
+			continue;
+		int32_t *samples = (int32_t *)chip_at(page + (bin - k_mixbin_returns) * k_chip_frame * 4);
+
+		for (t = 0; t < k_chip_frame; t++)
+		{
+			float sample = g_bins[bin][t] < -1.0f ? -1.0f : g_bins[bin][t] > 0.9999999f ? 0.9999999f : g_bins[bin][t];
+
+			samples[t] = (int32_t)(sample * 8388608.0f);
+		}
+	}
+}
+
 void mixer_frame(void)
 {
 	uint32_t t, side, bin;
 
+	if (g_mixer_effects)
+		g_mixer_effects(g_bins);
+	write_returns();
 	for (t = 0; t < k_chip_frame; t++)
 	{
 		for (side = 0; side < 2; side++)
@@ -347,6 +381,7 @@ void mixer_frame(void)
 		}
 	}
 	memset(g_bins, 0, sizeof(g_bins));
+	g_filled = 0;
 }
 
 void mixer_start(uint32_t number)
@@ -359,4 +394,5 @@ void mixer_reset(void)
 {
 	memset(g_voices, 0, sizeof(g_voices));
 	memset(g_bins, 0, sizeof(g_bins));
+	g_filled = g_returned = 0;
 }

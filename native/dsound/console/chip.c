@@ -12,7 +12,7 @@ typedef uint8_t byte;
 #define k_format_stays   0x800000             // the voice stays in its list when it has no more samples
 #define k_format_stream  0x1000000            // plays the parts of a stream
 #define k_format_loops   0x2000000
-#define k_format_plays_memory 0xe000          // set unless the voice reads a mix bin
+#define k_format_mixes    0x4000000            // the voice plays the mix bin into which other voices play: it has no samples and no position
 #define k_state_new      0x100000             // in k_voice_state: the chip has not begun with the voice yet
 #define k_position_mask  0xffffff
 #define k_pieces_per_part 16
@@ -32,11 +32,6 @@ s_chip g_chip __attribute__((aligned(4096)));
 #define REGISTER(offset) g_chip.window[(offset) / 4]
 
 // ---- memory
-
-uint8_t *chip_at(uint32_t physical)
-{
-	return &g_chip.memory[CHIP_PHYSICAL(physical) & (k_chip_memory_size - 1)];
-}
 
 static uint32_t *dword_at(uint32_t physical) { return (uint32_t *)chip_at(physical & ~3u); }
 
@@ -198,7 +193,7 @@ static void play_voice(uint32_t number)
 	if (voice->paused)
 		return;
 	move_envelope(voice, registers);
-	for (t = 0; t < k_chip_frame && voice->runs && (format & k_format_plays_memory); t++)       // a voice that reads a mix bin has no position
+	for (t = 0; t < k_chip_frame && voice->runs && !(format & k_format_mixes); t++)
 	{
 		if ((format & k_format_stream) && !stream_plays(voice, registers, &piece))
 		{

@@ -188,7 +188,7 @@ LIBRARIES = {
                       needs=['values']),
     # with the sound output of bink
     'dsound': Library(['*.cpp', '../libcmt/audio_flags.cpp', '../bink/sound_output.c'], options=[*EIGHTS, WITHOUT_LOCKS],
-                      whole_addresses=True, needs=['bink'], also=['tune'], waits='chip_wait();'),
+                      whole_addresses=True, needs=['bink'], also=['tune', 'in_a_program'], waits='chip_wait();'),
     # files, threads, memory, time, saved games: what the game calls instead of Windows
     'xapilib': Library(['*.cpp'], options=EIGHTS, header='base_names.h', needs=['libcmt'], only_32_bits=True, whole_addresses=True, fixed_places=True,
                        on_system=True, not_on=C_NAMES),

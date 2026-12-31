@@ -769,6 +769,16 @@ def tune(o, r, turn):
     return 'the tune', b'', [('sound', o.answer(b'', 'tune'))]
 
 
+@cases(1, program='in_a_program')
+def in_a_program(o, r, turn):
+    """What native/dsound/in_a_program.cpp hears, which has threads and memory of its own. The original has no part in this: the words follow from what the
+    program plays, 1,000 blocks of 64 samples in the long packet. Each sample is one step below its level because the mixer cuts off what is behind the point."""
+    return 'the program', b'', [('words', b'a sound: left 7999 to 7999, right 0 to 0\n'
+                                          b'its echo: left 0 to 0, right 3999 to 3999\n'
+                                          b'a long packet: 64000 samples of the same level\n'
+                                          b'two threads: left 999 to 999, right 1999 to 1999\n')]
+
+
 # ---- comparing
 
 def registers():
@@ -895,7 +905,7 @@ class Sounds(Calculations):
 
 
 TESTS = Sounds('dsound', [short_sound, device, without_device, forced_ends, no_memory, buffers, space, streams, streams_in_space, movie_sound, movie_without_sound,
-                          effects, images, everything, tune, values_of('dsound')], JUDGES, alone=True, emulator=OriginalSound)
+                          effects, images, everything, tune, in_a_program, values_of('dsound')], JUDGES, alone=True, emulator=OriginalSound)
 # source file, a text in it, what stands there instead, and what that does
 FAULTS = [
     ('hardware_voice_sound.cpp', '(values[7] >> 4 * n & 0xf) << 16', '(values[6] >> 4 * n & 0xf) << 16',
@@ -926,6 +936,9 @@ FAULTS = [
      'the same with the memory that an effect has besides', 'x86-64'),
     ('page_pool.cpp', 'data = (void *)((size_t)data & ~k_page_mask);', 'data = (void *)(size_t)((dword)(size_t)data & ~k_page_mask);',
      'of the first page of a sound only the lower half of the address is kept', 'x86-64'),
+    ('dsound/console/chip.c', '!(format & k_format_mixes)', '(format & 0xe000)', 'a buffer that plays what the effects return is silent'),
+    ('dsound/console/mixer.c', '(bin - k_mixbin_returns) * k_chip_frame', '(bin - k_mixbin_returns + 1) * k_chip_frame',
+     'each buffer that plays what the effects return hears the next mix bin'),
     ('dsound/from_executable.c', 'g_head_filters, 3904, 0x385a58', 'g_head_filters, 3904, 0x385a78', 'each ear hears what the other one should'),
     ('dsound/from_executable.c', 'g_echo_times, 8,', 'g_echo_times, 6,', 'the last two echoes come at once'),
     ('dsound/from_executable.c', 'NUMBERS(uint32_t, g_default_reverb,', 'NUMBERS(uint16_t, g_default_reverb,', 'half of the values of a room is read'),

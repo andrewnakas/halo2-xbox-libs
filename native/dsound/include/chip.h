@@ -27,7 +27,11 @@ extern "C" {
 
 // The physical address of a place in the memory, and the other way round. What lies side by side in the pool is not always side by side for the
 // chip, as on the console: pieces of 16 KB have changed places in pairs.
-#define CHIP_PHYSICAL(place) ((place) < k_chip_pool ? (place) : (place) ^ 0x4000)
+#define CHIP_PHYSICAL(place) ((place) < k_chip_pool || (place) >= k_chip_memory_size ? (place) : (place) ^ 0x4000)
+
+// With 32 bits the chip also reads the memory of the program around the console, such as the samples of a game that is a program of the PC: a physical address
+// says how far a place lies behind the beginning of `memory`, and any place of such a program has one. There nothing has changed places: the library cannot play
+// compressed samples if one block of them lies in two places (c_hardware_stream::add_to_part), so a game keeps its samples in memory without such gaps.
 
 // When frame `n` is due, in units of 100 ns: a frame lasts 20000 / 3 of them.
 #define CHIP_FRAME_TIME(n) ((uint64_t)(n) * 6666u + ((n) * 2u + 2) / 3)
@@ -100,8 +104,17 @@ uint32_t chip_interrupts(void);                                       // a bit f
 
 uint32_t chip_sum(uint32_t physical, uint32_t size);                  // a checksum of a piece of the memory, for a test
 
+// For chip.c and mixer.c. Returns the memory at a physical address. It is inline because it is asked for each sample.
+static inline uint8_t *chip_at(uint32_t physical)
+{
+#if __SIZEOF_POINTER__ == 4
+	return (uint8_t *)((uint32_t)g_chip.memory + CHIP_PHYSICAL(physical));
+#else
+	return &g_chip.memory[CHIP_PHYSICAL(physical) & (k_chip_memory_size - 1)];
+#endif
+}
+
 // For mixer.c
-uint8_t *chip_at(uint32_t physical);                                  // the memory at a physical address
 uint32_t *chip_voice_registers(uint32_t voice);                       // where the registers of a voice lie in the memory, see k_voice_ below
 uint32_t chip_step(int32_t pitch);
 

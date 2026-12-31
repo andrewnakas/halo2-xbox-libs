@@ -25,10 +25,11 @@ python native/run_tests.py --show short_sound                 # what the chip is
 python native/run_tests.py dsound                             # beside the original, in less than a minute
 ```
 
-`build.py` gives you `libdsound.a`, the library alone, and two programs. The last two lines need the Python packages that
-[NATIVE.md](NATIVE.md#what-to-type) names. To start a port, read [tune.cpp](../native/dsound/tune.cpp): it makes the device, a
-buffer, a stream and a sound in space, as a game does, and shows what has to happen below the library meanwhile. [NATIVE_TITLE.md](NATIVE_TITLE.md)
-has a title that uses the library beside those for graphics and the network.
+`build.py` gives you `libdsound.a`, the library alone, and three programs. The last two lines need the Python packages that
+[NATIVE.md](NATIVE.md#what-to-type) names. To start a port, read [tune.cpp](../native/dsound/tune.cpp): it makes the device, a buffer, a stream and a sound in
+space, as a game does, and shows what has to happen below the library meanwhile. For a program that has threads and memory of its own there is
+[in_a_program.cpp](../native/dsound/in_a_program.cpp). [NATIVE_TITLE.md](NATIVE_TITLE.md) has a title that uses the library beside those for graphics and the
+network.
 
 ## The parts
 
@@ -60,7 +61,9 @@ has room for commands and always has a codec that is ready, brings the tune to i
 
 - Memory: `ExAllocatePoolWithTag`, `ExQueryPoolBlockSize`, `ExFreePool`, `MmAllocateContiguousMemoryEx`, `MmQueryAllocationSize`,
   `MmFreeContiguousMemory`, `MmLockUnlockBufferPages`. Everything that the chip reads needs a physical address of 32 bits (`MmGetPhysicalAddress`), also the
-  samples that the game hands over. A mixer of your own can take any number for it from which it finds the memory again.
+  samples that the game hands over. A mixer of your own can take any number for it from which it finds the memory again. Compressed samples need memory
+  without a gap between the physical addresses of its pages: the library plays whole blocks only, and a packet with a block that lies in two places does not go
+  on there (`c_hardware_stream::add_to_part`), in the original as well.
 - An interrupt: `KeInitializeInterrupt`, `KeConnectInterrupt`, `KeSynchronizeExecution`, `KeDisconnectInterrupt`, `HalGetInterruptVector`. When
   `chip_interrupts` says so the routine that the library has connected has to run, and soon afterward its *deferred call*, the part that may take longer; the
   sources say deferred procedure (`KeInitializeDpc`, `KeInsertQueueDpc`, `KeRemoveQueueDpc`). While the library has raised the interrupt level
@@ -73,8 +76,10 @@ has room for commands and always has a codec that is ready, brings the tune to i
   `HalBootSMCVideoMode`), and a file or a section of the executable with effects (`CreateFileA` and `XGetSectionHandleA`, with those that go with them).
 - Three that may do nothing but return 0: `HalRegisterShutdownNotification`, `KeSaveFloatingPointState`, `KeRestoreFloatingPointState`.
 
-Here all of that runs in one thread, one after the other. A port whose sound has a thread of its own must make sure that the library's interrupt routine
-and the game's calls do not change the same lists at the same time: this was not tried.
+All of that runs one after the other, as on a console with one processor: the interrupt routine and the game's calls change the same lists. In a program with
+several threads a lock lets one of them in at a time, around each call and around the clock, in which the interrupts run.
+[in_a_program.cpp](../native/dsound/in_a_program.cpp) has this lock and is one of the tests; the game of
+[NATIVE_GAME.md](NATIVE_GAME.md#the-libraries-in-the-game) has played in this way.
 
 **Again and again** the game calls `DirectSoundDoWork`, and something calls the chip, 1,500 times a second: a *frame* of the chip is 32 samples.
 
@@ -163,12 +168,15 @@ come from: the ear that is turned away hears it a little later and with less of 
 
 It is a start, not a copy of the real chip. Missing are:
 
-- the effects of a game, among them the reverb, and the encoded sound for a digital receiver;
+- the effects of a game, among them the reverb: they are programs for a processor of the chip. There is a place for yours, `g_mixer_effects` in
+  [mixer.h](../native/dsound/console/mixer.h), a function that gets the sums of all mix bins once in a frame. What it leaves in the mix bins 11 to 30 is what
+  buffers with `k_voice_plays_return` play in the next frame. Without such a function these sums come back as they are;
+- the encoded sound for a digital receiver;
 - the two oscillators, the envelope for pitch and filter, and the equalizer (filter mode 2, and half of mode 3);
 - the headroom of the mix bins: the sources do not show its unit. The level of the filters for the ears is chosen by ear, for the same reason.
 
-And these are guesses, because nothing in the sources decides them: samples of 24 bits lie in four bytes each; a block of compressed samples gives 64
-samples after its head; an envelope with mode 1 begins with its delay, one with any other mode with its attack. Only mode 2 is known from the game.
+And these are guesses, because nothing in the sources decides them: a block of compressed samples gives 64 samples after its head; an envelope with mode 1
+begins with its delay, one with any other mode with its attack. Only mode 2 is known from the game.
 
 ## What is compared
 
@@ -196,7 +204,8 @@ After each call the tests compare:
   states of the effects are compared number by number, everything else by a checksum.
 - What the call has returned, which packets came back with which status, how much memory and how many pages the library has, and the time.
 
-The tune is compared as well: played by the original it is the same WAV file, no sample more than one step of 65,536 off.
+The tune is compared as well: played by the original it is the same WAV file, no sample more than one step of 65,536 off. For `in_a_program` there is no
+original: its threads, its samples in memory of its own and its echo have to sound as loud as the numbers in it say.
 
 If something differs, the test names the row, the call and the first other write:
 
