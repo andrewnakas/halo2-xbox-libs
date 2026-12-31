@@ -2,9 +2,10 @@
 come as a message. Each has a second run with trouble: the packets of the service are lost, late or doubled, and some requests fail."""
 import struct
 
-from message_server import DETAILS, MessageServer
+from message_server import DETAILS, LIST, MessageServer
 from online_service import TELL_PRESENCE
-from online_world import TROUBLE, Runs, sound, when
+from consoles import Runs
+from online_world import TROUBLE, sound, when
 from presence_server import (ACCEPT, ANSWER_INVITATION, ASK_FRIEND, ASKS_US, BLOCK, FETCH_LISTS, FETCH_NEWS, FRIENDS, INVITE, REFUSE, REMOVE, STOP_WATCHING,
                              UNBLOCK, WATCH, WITHDRAW, with_presence)
 from streams import Answer
@@ -36,10 +37,12 @@ def friends(t):
     services.send_notices(t.world)
     t.run(200)
     sound(tickets, services)
-    presence.expect(FETCH_LISTS, TELL_PRESENCE, FETCH_NEWS, ASK_FRIEND, FETCH_NEWS, FETCH_NEWS, *[ASK_FRIEND, FETCH_NEWS] * 2, ACCEPT, FETCH_NEWS, REFUSE, FETCH_NEWS, REMOVE, FETCH_NEWS)
+    presence.expect(FETCH_LISTS, TELL_PRESENCE, FETCH_NEWS, ASK_FRIEND, FETCH_NEWS, FETCH_NEWS, *[ASK_FRIEND, FETCH_NEWS] * 2, ACCEPT, FETCH_NEWS, REFUSE,
+                    FETCH_NEWS, REMOVE, FETCH_NEWS)
     t.expect('a', 'friends: 3', '3001, anna, state 0', '3001, anna, state 11, title 12345678, session 0 55', 'its data: ' + b'plays a map'.hex(),
-             'it ends: ' + DONE, '3001, anna, state 0, title 0, session 0 0', 'friends: 4', '3003, carla, state 40000000', 'it ends: ' + DONE, 'friends: 5', '1002, player two, state 40000000',
-             'it ends: ' + NOBODY, 'yes: 0', '3002, boris, state 0', 'no: 0', 'friends: 4', 'XOnlineFriendsRemove: 0', 'friends: 3', 'once more: 1', 'still in use: 0')
+             'it ends: ' + DONE, '3001, anna, state 0, title 0, session 0 0', 'friends: 4', '3003, carla, state 40000000', 'it ends: ' + DONE, 'friends: 5',
+             '1002, player two, state 40000000', 'it ends: ' + NOBODY, 'yes: 0', '3002, boris, state 0', 'no: 0', 'friends: 4', 'XOnlineFriendsRemove: 0', 'friends: 3',
+             'once more: 1', 'still in use: 0')
 
 
 @run
@@ -87,6 +90,32 @@ def invitations_in_trouble(t):
     t.run(400)
     sound(tickets, services)
     t.expect('a', 'it ends: ' + FAILED, '3002, boris, state c000011, title 11112222', 'XOnlineFriendsGetAcceptedGameInvite: 0, from 3002', 'still in use: 0')
+
+
+@run
+def answers_to_invitations(t):
+    """A message with an invitation waits when the friends are first looked at. Anna invites to another game and gets a yes. Boris has gone before the answer
+    comes, invites to another session, and is no friend anymore then."""
+    tickets, services, presence = with_friends(t)
+    presence.users[ONE].friends = {ANNA: FRIENDS, BORIS: FRIENDS}
+    server = MessageServer(services, presence)
+    server.put(ONE, ANNA, 'anna', b'', kind=INVITES, time=314_000_000, minutes=43200)
+
+    def now(*rows):
+        for who, session, title in rows:
+            presence.friend_does(ONE, who, ONLINE | JOINABLE if session else 0, title, session)
+            if session:
+                presence.friend_invites(ONE, who, session)
+        services.send_notices(t.world)
+    when(t, 'and opened again', now, (ANNA, 0x71, OTHER_GAME), (BORIS, 0x72, THIS_GAME))
+    when(t, 'yes to Anna', now, (BORIS, 0, 0))
+    when(t, 'too late', now, (BORIS, 0x73, THIS_GAME))
+    t.run(200)
+    sound(tickets, services)
+    t.expect('a', '3001, anna, state 14000000', 'and opened again', '3001, anna, state 1c000011, title 11112222, session 0 71', '3002, boris, state 8000011',
+             'yes to Anna: 0', '3001, anna, state 11', 'too late: 0', '3002, boris, state 8000011, title 12345678, session 0 73', 'to the session before: 0',
+             'no friend anymore: 0', 'friends: 1', 'no friend anymore: ' + NOBODY, 'who has not asked: 1', 'whom the player has asked: 80152004',
+             'a stranger: ' + NOBODY, 'still in use: 0')
 
 
 @run
@@ -149,8 +178,9 @@ def watched_players_in_trouble(t):
     t.expect('a', 'XOnlinePresenceSubmit: 0', 'the list of the watched: ' + FAILED, 'XOnlinePresenceSubmit: 0', 'in place 1: 3003, state 0', 'still in use: 0')
 
 
-def with_an_invitation(t):
-    """Two of the watched players send a message: Anna wants to be a friend, Boris invites the player to a session of another game."""
+def with_an_invitation(t, is_there=False):
+    """Two of the watched players send a message: Anna wants to be a friend, Boris invites the player to a session of another game. is_there: both have done
+    that before the player signs in, and the server is slow with the list."""
     tickets, services, presence = with_presence(t)
     server = MessageServer(services, presence)
     sent = {'time': 314_000_000, 'minutes': 43200}
@@ -159,8 +189,13 @@ def with_an_invitation(t):
     def send():
         server.tell(ONE, server.put(ONE, ANNA, 'anna', b'', kind=ASKS_TO_BE_A_FRIEND, **sent))
         server.tell(ONE, server.put(ONE, BORIS, 'boris', session, kind=INVITES, flags=FOR_ANY_GAME, title=OTHER_GAME, **sent))
-    when(t, 'XOnlinePresenceSubmit', send)
-    services.send_notices(t.world)
+    if is_there:
+        server.faults[LIST].append(2)
+        send()
+        services.notices.clear()
+    else:
+        when(t, 'XOnlinePresenceSubmit', send)
+        services.send_notices(t.world)
     return tickets, services, presence, server
 
 
@@ -183,6 +218,19 @@ def invited_by_message(t):
     server.expect(('one', ONE, 1), ('one', ONE, 2), *[('details', ONE, 2)] * 3)
     t.expect('a', 'in place 1: 3001, state 80000000', *['its session: 0, 0 78 of title 11112222', 'it ends: ' + DONE] * 2, 'in place 1: 3001, state 0',
              'XOnlineGameInviteSend: 0', 'it ends: ' + DONE, 'XOnlineSaveLogonState: 0', 'its kind 4c, version 1, 516 bytes', f'after the end: {NOT_LOGGED_ON}',
+             'XOnlineFriendsGetAcceptedGameInvite: 0, from 3002 to 1001, session 0 78', 'still in use: 0')
+
+
+@run
+def invited_before(t):
+    """The invitation waits when the player signs in. The library reads it together with the list, because the game watches the one who has sent it."""
+    t.name = 'invited_by_message'
+    tickets, services, presence, server = with_an_invitation(t, is_there=True)
+    take_messages_away(t, services, server)
+    t.run(300)
+    sound(tickets, services)
+    server.expect(('list', ONE), *[('details', ONE, 2)] * 3, ('list', ONE))
+    t.expect('a', 'in place 1: 3001, state 80000000', *['its session: 0, 0 78 of title 11112222', 'it ends: ' + DONE] * 2, 'in place 1: 3001, state 0',
              'XOnlineFriendsGetAcceptedGameInvite: 0, from 3002 to 1001, session 0 78', 'still in use: 0')
 
 
@@ -243,4 +291,7 @@ FAULTS = [
     ('client.cpp', 'id != k_service_presence && ', '', 'the logon that is kept for the next game names a service that this one adds by itself'),
     ('friends_lists.cpp', 'to->state &= k_friend_own_bits;', ';', 'a friend who hides is seen all the same'),
     ('friends_lists.cpp', 'friends_count_guests(*(qword *)&online_users[player].id) << k_guests_shift', '0', 'friends do not learn that a player has guests'),
+    ('friends_answers.cpp', 'else if (memcmp(&found->session, &who->session, k_session_size) == 0)', 'else if (1)',
+     'an answer to an invitation goes out though the friend is in another session by then'),
+    ('message_server.cpp', '\t\t\t\t\twanted = entry->number;', '\t\t\t\t\t;', 'the library does not read an invitation that waited before the logon'),
 ]

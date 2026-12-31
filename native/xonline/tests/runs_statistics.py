@@ -1,7 +1,8 @@
 """Runs in which statistics are written and read (native/xonline/programs/statistics.cpp)."""
 import struct
 
-from online_world import TROUBLE, Runs, sound
+from consoles import Runs
+from online_world import TROUBLE, sound
 from presence_server import with_presence
 from runs_storage import note_of, with_storage
 from stats_server import ANY_TEXT, DOUBLE, DWORD, FILE, NAME, QWORD, TEXT, WANTS_A_FILE, StatsServer

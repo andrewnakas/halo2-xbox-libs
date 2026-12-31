@@ -3,15 +3,15 @@ has to find out. The runs of the whole library are in the files runs_*.py, one f
 names."""
 import datetime
 import hashlib
-import struct
 
 from compare_values import compare_in
-from consoles import DATE, Consoles, Failed, mac
+from consoles import DATE, Consoles, Failed, Runs, mac
 import runs_friends
 import runs_matches
 import runs_messages
 import runs_packages
 import runs_questions
+import runs_refusals
 import runs_rounds
 import runs_signing_in
 import runs_single_calls
@@ -20,13 +20,12 @@ import runs_storage
 import runs_teams
 import runs_ticket_messages
 import runs_updates
-from online_world import Runs
 from packed_file import ALIGNED, PLAIN, VERBATIM, Packer, PackageServer, made_up_file
 from texts import TextServer
 from ticket_server import CLOCK_IS_WRONG, PREAUTHENTICATION_REQUIRED, TicketServer
 
 SUBJECTS = (runs_signing_in, runs_friends, runs_matches, runs_statistics, runs_rounds, runs_storage, runs_packages, runs_messages, runs_updates, runs_teams,
-            runs_questions, runs_single_calls, runs_ticket_messages)
+            runs_questions, runs_single_calls, runs_ticket_messages, runs_refusals)
 run = Runs()
 
 
@@ -138,7 +137,8 @@ FAULTS = [
     ('lzx_start.cpp', '} while (covered < size);', '} while (covered <= size);', 'the unpacker counts on more kinds of distances than the packer'),
     ('lzx.cpp', 'else if (0 - address <= unpacker->translated_position)', 'else if (0 - address < unpacker->translated_position)',
      'a call of x86 code to the very end of the file goes elsewhere'),
-    ('lzx.cpp', 'if (address < unpacker->translated_size)', 'if (address <= unpacker->translated_size)', 'a number behind the byte of a call counts as one though it is too large'),
+    ('lzx.cpp', 'if (address < unpacker->translated_size)', 'if (address <= unpacker->translated_size)',
+     'a number behind the byte of a call counts as one though it is too large'),
     ('router_text.cpp', "while (*end == ' ' || *end == '\\t')", 'while (0)', 'spaces behind a value of the home router belong to it'),
     ('web_request_head.cpp', 'const char *format = flags & k_get_http_1_0 ?', 'const char *format = 0 ?', 'no request goes out in the older form of HTTP'),
     ('lzx.cpp', 'memcpy((byte *)((size_t)end - k_call_tail)', 'memcpy((byte *)(size_t)(dword)((size_t)end - k_call_tail)',
@@ -150,7 +150,7 @@ FAULTS = [
      'the flags of an invitation are looked for where a task has its user', 'x86-64'),
     ('web_request_head.cpp', 'k_no_service\n\tword high = version->high;\n\tword low = version->low;\n\tconst char *format = flags & k_get_http_1_0',
      'k_no_service\n\tversion = &g_online_service_versions[service];\n\tword high = version->high;\n\tword low = version->low;\n\tconst char *format = flags & k_get_http_1_0',
-     'the place -1 of a table is looked for behind its end', 'x86-64'),
+     'the number -1, which stands for no service, becomes a very large one', 'x86-64'),
     ('logon_start.cpp', '(sizeof(s_router_task) + 4) ', '0x38f8 ', 'the memory for the talk with a home router is as small as with 32 bits', 'x86-64'),
     ('presence_list.cpp', '(offsetof(s_peer_task, reply_data) + k_news_head + k_news_room + 3 & ~3)', '0x1a50',
      'the memory for the news of watched players is as small as with 32 bits', 'x86-64'),

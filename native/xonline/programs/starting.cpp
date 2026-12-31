@@ -27,7 +27,13 @@ void start_client()
 	EXECUTABLE->certificate->version = 3;
 	EXECUTABLE->certificate->region = 1;
 	online_signature_install();
-	note("XOnlineStartup: %x", XOnlineStartup(0));
+	for (long tries = 0; tries < 2; tries++)           // a game that has no memory for it makes some and tries again
+	{
+		HRESULT result = XOnlineStartup(0);
+		note("XOnlineStartup: %x", result);
+		if (SUCCEEDED(result))
+			break;
+	}
 	g_client_object = g_online_client;
 }
 
@@ -145,7 +151,10 @@ s_user g_accounts[k_most_accounts];
 dword list_accounts()
 {
 	dword count = 0;
-	note("XOnlineGetUsers: %x", XOnlineGetUsers(g_accounts, &count));
+	HRESULT result = XOnlineGetUsers(g_accounts, &count);
+	note("XOnlineGetUsers: %x", result);
+	if (FAILED(result))
+		return 0;
 	for (dword i = 0; i < count; i++)
 		note("an account: %x, %s", (dword)g_accounts[i].id, g_accounts[i].name);
 	return count;
@@ -156,8 +165,15 @@ bool sign_in_as(const s_user *players, const dword *services, long service_count
 {
 	const dword k_most_seconds = 100;
 	g_logon_event = CreateEventA(0, 0, 0, 0);
-	HRESULT result = XOnlineLogon((s_user *)players, (dword *)services, service_count, g_logon_event, &g_logon);
-	note("XOnlineLogon: %x", result);
+	HRESULT result = 0;
+	for (long tries = 0; tries < 2; tries++)
+	{
+		g_logon = 0;
+		result = XOnlineLogon((s_user *)players, (dword *)services, service_count, g_logon_event, &g_logon);
+		note("XOnlineLogon: %x", result);
+		if (result != E_OUTOFMEMORY)
+			break;
+	}
 	if (FAILED(result))
 		return false;
 	result = run_task(g_logon, g_logon_event, k_most_seconds);
@@ -185,17 +201,22 @@ s_user guest_of(const s_user *player)
 void sign_out()
 {
 	remove_task(g_logon);
-	close_task(g_logon);
+	close_request(&g_logon);
 	CloseHandle(g_logon_event);
 	g_logon = 0;
 }
 
 // ---- how most programs begin and end
 
-void start_with_accounts()
+void start_client_at_home()
 {
 	start_at(first() ? ADDRESS(192, 0, 2, 1) : ADDRESS(192, 0, 2, 2), ADDRESS(192, 0, 2, 254), ADDRESS(192, 0, 2, 53), 0);
 	start_client();
+}
+
+void start_with_accounts()
+{
+	start_client_at_home();
 	put_accounts();
 }
 

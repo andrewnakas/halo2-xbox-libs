@@ -66,7 +66,8 @@ void sign_out();
 s_user guest_of(const s_user *player);                 // somebody without an account, who plays on that of this player: a flag tells them apart
 
 // How most programs begin and end. start_signed_in signs in with the first account, and lets the task of the logon go on beside the others.
-void start_with_accounts();
+void start_client_at_home();                           // with an address of its own behind the router
+void start_with_accounts();                            // the same, with the accounts on the disk
 bool start_signed_in(const dword *services, long service_count);
 void stop_signed_in();
 void stop_all();                                       // without signing out; notes the files on the disk

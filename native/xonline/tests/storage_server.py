@@ -86,16 +86,28 @@ class StorageServer:
 
     def name(self, body, action):
         """Reads the record of a name. Returns the name, who asks, and where the rest begins."""
-        what, version, service, team, user, length = struct.unpack_from('<HHIIQ8xH', body)
+        what, version, service, _, user, length = struct.unpack_from('<HHIIQ8xH', body)
         if (what, version, service) != (action, 1, STORAGE):
             raise ValueError(f'the record of a name: {what}, {version}, {service}')
         return body[0x1e:0x1e + length].decode(), user, 0x1e + length
+
+    def without_teams(self, body, rest):
+        """The rest of a request. If the file belongs to a team, the teams of the player stand in front of it, in the form in which the server for teams has
+        given them; the player has to be in one of them."""
+        is_team, = struct.unpack_from('<I', body, 8)
+        if not is_team:
+            return rest
+        version, size, users, player, count, more = struct.unpack_from('<HHHQHH', rest)
+        teams = struct.unpack_from(f'<{count}Q', rest, 0x12)
+        if (version, size, users) != (1, 2 + 0xc + 8 * count + more, 1) or teams != (0x5000,):
+            raise ValueError(f'the teams {teams} of {users} players')
+        return rest[4 + size:]
 
     def write(self, body):
         name, user, at = self.name(body, WRITE)
         date, largest, more = struct.unpack_from('<8xQIH', body, at)
         title, version, _, _, kind, digest, _, disk_size, _, size = struct.unpack_from('<IIBBI20s100sIHI', body, at + 0x16)
-        data = body[at + 0x16 + 0x90:]
+        data = self.without_teams(body, body[at + 0x16 + 0x90:])
         if (title, version, more) != (self.title, 3, 0) or not len(data) == size <= largest:
             raise ValueError(f'title {title:x}, version {version}, {len(data)} bytes of {size}')
         self.seen.append(('write', name, user, kind, read_cabinet(data) if kind == CABINET else data))
@@ -105,7 +117,7 @@ class StorageServer:
     def read(self, body):
         name, user, at = self.name(body, READ)
         title, version, date_there = struct.unpack_from('<IIx8xQ', body, at + 10)
-        if (title, version) != (self.title, 3) or len(body) != at + 10 + 0x19:
+        if (title, version) != (self.title, 3) or self.without_teams(body, body[at + 10 + 0x19:]):
             raise ValueError(f'title {title:x}, version {version}')
         self.seen.append(('read', name, user, date_there != 0))
         if name not in self.files:

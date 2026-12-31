@@ -70,6 +70,7 @@ static s_friends_task *g_service, *g_list;
 
 void begin_friends(void (*news)())
 {
+	g_service = g_list = 0;
 	note("XOnlineFriendsStartup: %x", XOnlineFriendsStartup(g_logon_event, &g_service));
 	add_task("the friends service", g_service, 0);
 	note("XOnlineFriendsEnumerate: %x", XOnlineFriendsEnumerate(0, g_logon_event, &g_list));
@@ -79,10 +80,11 @@ void begin_friends(void (*news)())
 void end_friends()
 {
 	note("XOnlineFriendsEnumerateFinish: %x", XOnlineFriendsEnumerateFinish(g_list));
-	play_until_end(g_list);
-	close_task(g_list);
+	if (g_list != 0)
+		play_until_end(g_list);
+	close_request(&g_list);
 	remove_task(g_service);
-	close_task(g_service);
+	close_request(&g_service);
 }
 
 static void start_friends(const dword *services = k_services, long service_count = 1)
@@ -155,6 +157,47 @@ void invitations()
 	start_client();
 	note_accepted_invitation();
 	note_accepted_invitation();
+	stop_all();
+}
+
+// answers_to_invitations: the friends are looked at a second time, as when a menu is closed and opened again. Then friends invite the player: Anna to another
+// game, and the player says yes. Boris has gone when the player says yes, comes back to another session, and then the player ends the friendship in place of
+// an answer. Last come answers that nobody has asked for.
+void answers_to_invitations()
+{
+	static const dword k_both_services[] = { k_service_matches, k_service_messages };
+	s_user_id anna = user(k_anna), boris = user(k_boris), carla = user(k_carla);
+	start_friends(k_both_services, 2);
+	note("XOnlineNotificationSetState: %x", XOnlineNotificationSetState(0, k_friend_online | k_friend_joinable, k_session, 0, 0));
+	play(50);
+	finish_message("XOnlineGameInviteSend", XOnlineGameInviteSend(0, 1, &anna, k_session, 0, 0, 0, &g_message));
+	play(100);
+	note("the menu is closed");
+	end_friends();
+	note("and opened again");
+	begin_friends(note_friends);
+	play(100);
+	note_friends();
+	s_friend_entry seen_first;                         // Boris as the player has seen this friend first. The game's record is the first part of this one
+	memset(&seen_first, 0, sizeof(seen_first));
+	*(s_friend *)&seen_first = *friend_with(k_boris);
+	note("XOnlineFriendsAnswerGameInvite, yes to Anna: %x", XOnlineFriendsAnswerGameInvite(0, (s_friend_entry *)friend_with(k_anna), k_invite_yes));
+	play(100);
+	note("XOnlineFriendsAnswerGameInvite, too late: %x", XOnlineFriendsAnswerGameInvite(0, &seen_first, k_invite_yes));
+	play(100);
+	note("XOnlineFriendsAnswerGameInvite, to the session before: %x", XOnlineFriendsAnswerGameInvite(0, &seen_first, k_invite_yes));
+	play(100);
+	for (long i = 0; i < 2; i++)
+	{
+		note("XOnlineFriendsAnswerGameInvite, no friend anymore: %x", XOnlineFriendsAnswerGameInvite(0, &seen_first, k_invite_remove));
+		play(100);
+	}
+	finish_message("XOnlineFriendsRequestEx", XOnlineFriendsRequestEx(0, carla, 0, 0, &g_message));
+	play(100);
+	note("XOnlineFriendsAnswerRequest, who has not asked: %x", XOnlineFriendsAnswerRequest(0, &anna, k_invite_yes));
+	note("XOnlineFriendsAnswerRequest, whom the player has asked: %x", XOnlineFriendsAnswerRequest(0, &carla, k_invite_yes));
+	note("XOnlineFriendsAnswerRequest, a stranger: %x", XOnlineFriendsAnswerRequest(0, &boris, k_invite_yes));
+	sign_out_with_friends();
 	stop_all();
 }
 

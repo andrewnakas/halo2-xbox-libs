@@ -314,6 +314,12 @@ If the cable stays out (`cable_stays_out`), `send` fails after 16 seconds, when 
 | `calculations` | Calls what only computes, thousands of times with made-up inputs: names, options, checksums, digests, ciphers, keys, routes |
 | `kernel_ciphers` | The ciphers of our kernel, against published examples and Python |
 | `chip_...` | Some of the runs above once more, with the made-up chip in the place of the driver |
+| `nobody_lends`, `lease_...`, `renewal_refused`, `tested_address_...`, `informed_by_nobody` | Trouble with the address: the DHCP server is silent or refuses, or another machine has the address by now |
+| `ppp_opens_late`, `ppp_bargains`, `ppp_same_number`, `ppp_gives_no_address`, and the other runs `ppp_...` | Trouble with the PPP server: it is late, does not know what the console wants, or gives no address |
+| `network_without_memory`, `full_tables` | Trouble at home: memory for only a part of the network, one piece more each time; all sockets, keys and channels in use |
+| `calls_too_early`, `probes_in_vain` | Calls before the network is started, and consoles that do not answer |
+
+The runs with trouble are in [trouble_runs.py](../native/xnet/tests/trouble_runs.py), all others in [test_xnet.py](../native/xnet/tests/test_xnet.py).
 
 ## What the comparison shows
 
@@ -329,6 +335,6 @@ The runs go through 442 of the 444 functions of `src/xnet`. What they never reac
 - the challenge of the logon server that brings code of its own along (`run_server_code`);
 - `s_packet_list::free_all`, which frees packets without a word to their owners. Its two callers are the end of the network and of the list of neighbors, and
   by then all packets have been given back;
-- memory that runs out, and damaged messages: the runs lose, delay, double and reorder packets, but change none;
+- damaged messages: the runs lose, delay, double and reorder packets, but change none;
 - a real ARM: these programs ran in the emulator qemu;
 - a real network, and a real console on the other side.

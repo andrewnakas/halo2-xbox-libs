@@ -589,8 +589,15 @@ extern "C" int __cdecl atoi(const char *);
 #define k_attribute_bool     10
 #define k_attribute_dword_11 11  // handled like a dword
 
-// an attribute with a fixed meaning
-#define k_attribute_session 0x581  // of an invitation: the session
+// the ids of attributes with a fixed meaning; the id is the low byte of a key
+#define k_id_file                      0xc1
+#define k_id_file_word                 0xc2
+#define k_id_file_number               0xc3       // not 0
+#define k_id_text                      0xc4
+#define k_id_language                  0xc5
+#define k_id_first_of_type             0x81       // of an invitation the session
+#define k_key_file                     0x9c1      // k_attribute_file and k_id_file
+#define k_attribute_session            0x581      // of an invitation: the session
 
 // states of a message task
 #define k_task_uploading 0  // the files go first

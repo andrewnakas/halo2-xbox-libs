@@ -45,18 +45,18 @@ extern "C"
 {
 	void *__stdcall XMemAlloc(dword size, dword attributes)
 	{
-		void *memory = ExAllocatePoolWithTag(size, attributes & 0xffff);
+		void *memory = memory_is_refused() ? 0 : ExAllocatePoolWithTag(size, attributes & 0xffff);
 		if (memory != 0 && attributes & k_attribute_zero)
 			memset(memory, 0, size);
 		return memory;
 	}
 	void __stdcall XMemFree(void *memory, dword) { if (memory != 0) ExFreePool(memory); }
 
-	HANDLE __stdcall HeapCreate(dword, dword, dword) { return (HANDLE)1; }     // all heaps are one here
+	HANDLE __stdcall HeapCreate(dword, dword, dword) { return (HANDLE)(size_t)!memory_is_refused(); }     // all heaps are one here
 	int __stdcall HeapDestroy(HANDLE) { return 1; }
 	void *__stdcall RtlAllocateHeap(HANDLE, dword flags, dword size)
 	{
-		void *memory = ExAllocatePoolWithTag(size, 'paeH');
+		void *memory = memory_is_refused() ? 0 : ExAllocatePoolWithTag(size, 'paeH');
 		if (memory != 0 && (flags & HEAP_ZERO_MEMORY))
 			memset(memory, 0, size);
 		return memory;
@@ -83,8 +83,7 @@ extern "C"
 		return ExQueryNonVolatileSetting_2d6f9c(index, type, data, size, result_size);
 	}
 
-	// There are no memory units.
-	s_device_type XDEVICE_TYPE_MEMORY_UNIT_TABLE;
+	s_device_type XDEVICE_TYPE_MEMORY_UNIT_TABLE;      // for input_get_devices in accounts.cpp
 
 	// ---- for src/xapilib/content.cpp: content that is added to a title
 
@@ -96,8 +95,6 @@ extern "C"
 	int __stdcall XFormatUtilityDrive() { return 1; }                          // nothing is on it
 	ULONG __stdcall XcPKGetKeyLen_36d212(PUCHAR) { return 0x100; }          // bytes: all public keys here are as long as real ones
 }
-dword __stdcall input_get_devices(s_device_type *, dword *, dword *) { return 0; }
-dword __stdcall memory_unit_read_header(dword, dword, void *, dword, dword) { stop_with("there are no memory units", 0); return 0; }
 
 extern "C"
 {

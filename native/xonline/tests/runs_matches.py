@@ -2,7 +2,8 @@
 import struct
 
 from match_server import BYTES, FIND_ONE, KEY, NULL, NUMBER, TEXT, MatchServer
-from online_world import TROUBLE, Runs, sound
+from consoles import Runs
+from online_world import TROUBLE, sound
 from presence_server import with_presence
 from streams import Answer
 

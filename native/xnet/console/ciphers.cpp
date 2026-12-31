@@ -115,9 +115,8 @@ extern "C" void __stdcall XcHMAC_2d6f96(const void *key, dword key_size, const v
 
 // ---- RC4
 
-// The network library uses this cipher only for its random numbers: it encrypts whatever lies in the buffer that gets them, often a new variable
-// on the stack. That is good for random numbers, but no two builds would then give the same ones. So for the state that lies in the one object of that
-// library the buffer counts as empty, and the numbers are those of the stream alone.
+// The network library uses this cipher only for its random numbers: it encrypts the buffer that gets them. In a test two builds have to get the same ones.
+// So for the state that lies in the one object of that library the buffer counts as empty, and the numbers are those of the stream alone.
 struct s_rc4
 {
 	byte s[256];

@@ -31,8 +31,12 @@ struct s_console_setup            // what the test says about a console when it 
 	word chip;                    // 1 = the library drives a chip itself, 0 = it has the driver of cable_driver.cpp
 	byte mac[6];                  // its hardware address
 	word pad_3e;
+	dword memory_refused;         // the online library gets no memory the time with this number, 0 = it always gets some
+	dword disk_delay;             // so many milliseconds longer than usual the hard disk takes for a transfer
+	dword disk_refused;           // the hard disk of the online library refuses the request with this number, 0 = none
+	dword pad_4c;
 };
-CHECK_SIZE(s_console_setup, 0x40);
+CHECK_SIZE(s_console_setup, 0x50);
 
 // ---- main.cpp
 

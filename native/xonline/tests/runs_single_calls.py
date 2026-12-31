@@ -1,12 +1,14 @@
-"""Runs of parts of the library that nothing in it starts (native/xonline/programs/single_calls.cpp)."""
+"""Runs of parts of the library that nothing in it starts, and of calls that a game seldom makes (native/xonline/programs/single_calls.cpp and
+rare_calls.cpp)."""
 import hashlib
 
-from online_world import CONTENT, TROUBLE, Runs, sound
+from consoles import Runs
+from online_world import CONTENT, sound
 from presence_server import with_presence
 from streams import Answer
 
 ANSWER = bytes(i * 7 >> 3 & 0xff for i in range(5000))
-DONE = '1500f0'
+DONE, NOT_STARTED = '1500f0', '80150005'
 run = Runs()
 
 
@@ -35,6 +37,32 @@ def single_calls(t):
              'the file is open: 0', 'XcsCreateSignatureFile: 1', 'XcsRegisterSignatureWithData: 0')
 
 
+@run
+def rare_calls(t):
+    """A message to send is read back, the library says where content is kept, and the online dashboard is started, which gets the logon."""
+    tickets, services, presence = with_presence(t)
+    t.run(200)
+    sound(tickets, services)
+    t.expect('a', 'too many bytes: 80155a08', 'the text: 0, size 12', 'the path of the file: 0, size 12', 'too little room: 80150001',
+             "place 0 with room for 256: 0, 23, 't:", 'next comes the dashboard: xonlinedash.xbe', 'it gets: 3072 bytes', 'the console begins anew')
+
+
+@run
+def next_program(t):
+    """Another program can only come from some places."""
+    t.console('a')
+    t.run(60)
+    t.expect('a', *[f'{drive}:\\other.xbe: 87' for drive in 'uyt'], 'next comes \\Device\\Harddisk0\\Partition2\\other.xbe', 'the console begins anew')
+
+
+@run
+def too_early(t):
+    """A game that calls the library before it is started hears that, from nearly every function."""
+    t.console('a')
+    t.run(60)
+    t.expect('a', *[f'{call}: {NOT_STARTED}' for call in ('XOnlineCleanup', 'XOnlineLogon', 'XOnlineMessageSend', 'XOnlineTitleUpdate')])
+
+
 # as in test_xonline.py
 FAULTS = [
     ('title_names.cpp', 'items[j].name = (wchar *)((byte *)items[j].name - size);', ';',
@@ -43,5 +71,10 @@ FAULTS = [
     ('web_request_frame.cpp', 'long left = call->time + entry->delay;', 'long left = call->time;', 'a request does not wait as long as the server wants'),
     ('folder_tasks.cpp', 'strcpy(task->path, found.name);\n\t\ttask->flags |= k_find_task_runs;', 'task->flags |= k_find_task_runs;',
      'the task for what is found does not get its name'),
+    ('message_draft.cpp', 'length = strlen(file->path) + 1;', 'length = strlen(file->path);', 'the path of a file in a message comes back without its end'),
+    ('content_folders.cpp', "k_place_u_content ? 'u'", "k_place_u_content ? 't'", 'the content of a user is looked for where that of the title is'),
+    ('title_launch.cpp', 'g_online_client->logon_save((s_logon_record *)((byte *)data + k_logon_record_offset));', ';',
+     'the online dashboard does not get the logon'),
     ('friends_requests.cpp', 'copy->parts.part_5 = reply->parts.part_5;', '', 'a part of an answer is not copied'),
+    ('content.cpp', '\tif (this == 0)\n\t\treturn k_online_not_started;\n', '', 'a question for new content before the library is started ends the program'),
 ]

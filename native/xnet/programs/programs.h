@@ -9,6 +9,7 @@
 //   channel_programs.cpp   protected channels between two consoles
 //   online.cpp             those that need the made-up online service
 //   leftovers.cpp          three programs for the few calls that no other one makes
+//   trouble_programs.cpp   those that meet servers which refuse or say nothing, and calls that have to fail
 //   calculations.cpp       the program that calls each function that only computes many times
 //   cipher_examples.cpp    the program that tries the ciphers of the console
 //   more_programs.cpp      the place for the programs of native/xonline, which has a file with the same name
@@ -29,6 +30,7 @@ dword own_place();
 dword other_place();
 s_socket_address place(dword address, word port);
 long result_of(const char *call, long result, long failure = SOCKET_ERROR);
+s_settings fixed_address(dword address, dword router, dword name_server, dword second_name_server);
 void start_with(const s_settings *settings, dword flags);
 void start_here();
 void start_network(byte flags);
@@ -88,6 +90,13 @@ void cipher_examples();
 void leftovers();
 void rare_moments();
 void lost_piece();
+// trouble_programs.cpp
+void address_from_a_server();
+void ppp_chosen();
+void calls_too_early();
+void network_without_memory();
+void full_tables();
+void probes_in_vain();
 // online.cpp
 void online();
 void online_probes();

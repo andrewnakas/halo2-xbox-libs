@@ -3,7 +3,8 @@ message in Python; what it reads is in forms that the rules of ASN.1 allow, thou
 import hashlib
 import struct
 
-from online_world import CONTENT, Runs, sound
+from consoles import Runs
+from online_world import CONTENT, sound
 from presence_server import with_presence
 from streams import Answer
 from ticket_server import message, number, record, text, value

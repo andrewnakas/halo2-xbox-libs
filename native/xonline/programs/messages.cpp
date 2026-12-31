@@ -1,6 +1,6 @@
-// The program about messages between players: it lists those that wait, writes one with a text, a file and some values, and sends it to two players, one of
-// whom is the player itself. So the message comes back like any other: a notice tells of it, its details are read, and the file is fetched. At the end the
-// player deletes a message. Begin with messages.
+// The programs about messages between players. The first one lists those that wait, writes one with a text, a file and some values, and sends it to two
+// players, one of whom is the player itself. So the message comes back like any other: a notice tells of it, its details are read, and the file is
+// fetched. At the end the player deletes a message. The second one sends messages with a greeting that was spoken. Begin with messages.
 #include "made_up_service.h"
 
 static const dword k_services[] = { k_service_messages, k_service_storage };
@@ -12,8 +12,15 @@ extern word g_online_message_keys_common[];
 static const word k_score = KEY(k_attribute_qword, 1), k_rank = KEY(k_attribute_word, 2), k_won = KEY(k_attribute_bool, 3), k_bytes = KEY(k_attribute_blob, 4),
 	k_film = KEY(k_attribute_file, 5);
 static const wchar k_greeting[] = { 'W', 'e', 'l', 'l', ' ', 'p', 'l', 'a', 'y', 'e', 'd', ' ', 0x263a, 0 };       // with a face that smiles
-static byte g_film[3000], g_buffer[4000];
+static byte g_film[3000];         // the file that goes along, see make_film; the greeting is the beginning of it
+static byte g_buffer[4000];
 static long g_last_number;        // of the message that a notice has told of last
+
+static void make_film()
+{
+	for (dword i = 0; i < sizeof(g_film); i++)
+		g_film[i] = (byte)(i * 7 >> 3);
+}
 
 // Notes the notices about messages that have come.
 static void note_notices()
@@ -120,8 +127,7 @@ static void read_message(long number)
 
 void messages()
 {
-	for (dword i = 0; i < sizeof(g_film); i++)
-		g_film[i] = (byte)(i * 7 >> 3);
+	make_film();
 	if (start_signed_in(k_services, 2))
 	{
 		note_messages();
@@ -138,6 +144,75 @@ void messages()
 		note_messages();
 		play_and_look(500);
 		note_messages();
+	}
+	stop_signed_in();
+}
+
+static const word k_greeting_form = KEY(k_attribute_word, k_id_file_word), k_greeting_length = KEY(k_attribute_dword, k_id_file_number);
+
+// A message with a greeting that the player has spoken, and with a picture.
+static s_draft *with_a_greeting(byte type)
+{
+	static const word k_form = 1;
+	static const dword k_milliseconds = 1500;
+	s_draft *draft;
+	note("XOnlineMessageCreate: %x", XOnlineMessageCreate(type, 5, 0, 0, k_message_has_file, 600, &draft));
+	note("the greeting: %x", XOnlineMessageSetProperty(draft, k_key_file, 1000, g_film, 0));
+	note("its form: %x", XOnlineMessageSetProperty(draft, k_greeting_form, sizeof(k_form), &k_form, 0));
+	note("its length: %x", XOnlineMessageSetProperty(draft, k_greeting_length, sizeof(k_milliseconds), &k_milliseconds, 0));
+	note("the picture: %x", XOnlineMessageSetProperty(draft, k_film, sizeof(g_film), g_film, 0));
+	return draft;
+}
+
+// Runs the task that sends a message to its end, then lets go of both.
+static void finish_with_a_greeting(const char *what, HRESULT started, s_draft *draft, s_message_task *task)
+{
+	finish(what, started, &task);
+	close_request(&task);
+	note("XOnlineMessageDestroy: %x", XOnlineMessageDestroy(draft));
+}
+
+// spoken_messages: the player sends such a message to itself and hears it. Then the same goes along when the player asks somebody to become a friend, and
+// invites two others. The two files are stored before the request itself goes out.
+void spoken_messages()
+{
+	const qword k_session = 0x1122334455667788LL;
+	s_user_id self[1] = { user(k_player_one) }, both[2] = { user(k_anna), user(k_boris) };
+	s_message_task *task = 0;
+	s_file_task *file = 0;
+	make_film();
+	if (start_signed_in(k_services, 2))
+	{
+		s_draft *draft = with_a_greeting(k_message_from_title);
+		HRESULT result = XOnlineMessageSend(0, draft, 1, self, g_logon_event, &task);
+		finish_with_a_greeting("XOnlineMessageSend", result, draft, task);
+		play_and_look(100);
+		finish("XOnlineMessageDetails", XOnlineMessageDetails(0, g_last_number, 0, 0, g_logon_event, &task), &task);
+		note_attribute(task, "its form", k_greeting_form);
+		note_attribute(task, "its length", k_greeting_length);
+		if (finish("XOnlineMessageDownloadAttachmentToMemory", XOnlineMessageDownloadAttachmentToMemory(task, k_key_file, g_buffer, sizeof(g_buffer),
+			g_logon_event, &file), &file) == k_online_done)
+		{
+			void *data;
+			dword size, total;
+			note("its results: %x", XOnlineMessageDownloadAttachmentToMemoryGetResults(file, &data, &size, &total));
+			note("%u of %u bytes, as it was spoken: %d", size, total, memcmp(data, g_film, 1000) == 0);
+		}
+		close_request(&file);
+		close_request(&task);
+
+		begin_friends(0);
+		draft = with_a_greeting(k_message_friend_request);
+		result = XOnlineFriendsRequestEx(0, user(k_carla), draft, g_logon_event, &task);
+		finish_with_a_greeting("XOnlineFriendsRequestEx", result, draft, task);
+		draft = with_a_greeting(k_message_game_invite);
+		result = XOnlineGameInviteSend(0, 2, both, k_session, 0, draft, g_logon_event, &task);
+		finish_with_a_greeting("XOnlineGameInviteSend", result, draft, task);
+		draft = with_a_greeting(k_message_friend_request);       // and one that the player takes back at once
+		note("XOnlineFriendsRequestEx: %x", XOnlineFriendsRequestEx(0, user(k_dora), draft, g_logon_event, &task));
+		close_request(&task);
+		note("XOnlineMessageDestroy: %x", XOnlineMessageDestroy(draft));
+		end_friends();
 	}
 	stop_signed_in();
 }

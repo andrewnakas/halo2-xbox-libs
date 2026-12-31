@@ -1,5 +1,6 @@
 """Runs about the arbitration of rounds (native/xonline/programs/rounds.cpp)."""
-from online_world import TROUBLE, Runs, sound
+from consoles import Runs
+from online_world import TROUBLE, sound
 from presence_server import with_presence
 from round_server import CHANGES, CONSOLES, GROUPS, RoundServer
 from streams import Answer

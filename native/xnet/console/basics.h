@@ -9,6 +9,12 @@ void note(const char *format, ...);                    // a line of text. %s tex
 void note_bytes(const char *what, const void *data, dword size);          // the same for bytes, in hexadecimal digits
 void stop_with(const char *why, dword value);          // the library has broken a rule: ends the console
 
+// ---- system.cpp
+
+bool memory_is_refused();                              // asked for each piece of memory: whether this is the one that the test wants to be refused
+bool disk_is_refused();                                // the same for each request to the hard disk
+dword disk_delay();                                    // how much longer than usual the hard disk takes for a transfer, in milliseconds
+
 // ---- programs.cpp
 
 #define ADDRESS(a, b, c, d) ((dword)(a) | (dword)(b) << 8 | (dword)(c) << 16 | (dword)(d) << 24)    // in network order

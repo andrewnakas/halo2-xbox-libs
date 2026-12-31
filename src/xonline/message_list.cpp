@@ -8,15 +8,6 @@
 #define k_number_sign 0x80000000               // of a message: the numbers of the server are not below 0
 #include "message_small.cpp"
 
-// the ids with a fixed meaning; the id is the low byte of a key
-#define k_id_file                      0xc1
-#define k_id_file_word                 0xc2
-#define k_id_file_number               0xc3       // not 0
-#define k_id_text                      0xc4
-#define k_id_language                  0xc5
-#define k_id_first_of_type             0x81       // of an invitation the session
-#define k_key_file                     0x9c1      // k_attribute_file and k_id_file
-
 // If set, messages are also wanted that come from other titles or have unknown types. Nothing here sets these two.
 extern long g_online_messages_of_other_titles, g_online_messages_of_unknown_types;
 

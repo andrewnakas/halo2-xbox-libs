@@ -8,9 +8,9 @@ MILLISECOND = 10000                         # times are in units of 100 ns, as i
 ENTRY = struct.Struct('<cqI')               # the head of an entry in g_outbox: kind, time, size
 
 
-def setup_record(run, role, mac, first_tick=0, noise=1, date=0, cable_in=True, chip=False):
+def setup_record(run, role, mac, first_tick=0, noise=1, date=0, cable_in=True, chip=False, memory_refused=0, disk_delay=0, disk_refused=0):
     """s_console_setup in native/xnet/console/console.h"""
-    return struct.pack('<32sqIIIHH6sH', run.encode(), date, role, first_tick, noise, cable_in, chip, mac, 0)
+    return struct.pack('<32sqIIIHH6sHIIII', run.encode(), date, role, first_tick, noise, cable_in, chip, mac, 0, memory_refused, disk_delay, disk_refused, 0)
 
 
 def read_answer(data):

@@ -1,7 +1,8 @@
 """Runs about searches, names of games, and feedback about players (native/xonline/programs/questions.cpp)."""
 import struct
 
-from online_world import TROUBLE, Runs, sound
+from consoles import Runs
+from online_world import TROUBLE, sound
 from presence_server import with_presence
 from question_server import BYTES, NUMBER, TEXT, QuestionServer
 from streams import Answer

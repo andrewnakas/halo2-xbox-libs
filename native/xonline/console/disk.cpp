@@ -1,6 +1,7 @@
 // The hard disk of the made-up console, for the files of the online library: folders and files in memory, by their paths. Capital and small letters are
 // equal. Begin with find_file. The functions have the names and the meaning of the public ones of Win32 and of the kernel, as far as the library uses
-// them. A transfer of a file that was opened with FILE_FLAG_OVERLAPPED goes on by itself for half a millisecond, as on a real disk it would.
+// them. A transfer of a file that was opened with FILE_FLAG_OVERLAPPED goes on by itself for half a millisecond, as on a real disk it would. If the test
+// wants it (disk_is_refused), one request to open, read, write, delete or look for a file fails.
 #include "disk.h"
 #include "kernel.h"
 #include "win32_values.h"
@@ -8,7 +9,8 @@
 enum { k_file_count = 96, k_open_count = 24, k_transfer_count = 16, k_search_count = 4, k_path_size = 0x104, k_disk_size = 0x600000 };
 const int64 k_transfer_time = 5000;                    // in units of 100 ns
 const dword k_folder_attribute = 0x10;                 // FILE_ATTRIBUTE_DIRECTORY
-const dword k_error_directory_not_empty = 145, k_error_end_of_file = 38, k_error_sharing_violation = 32;
+const dword k_error_directory_not_empty = 145, k_error_end_of_file = 38, k_error_sharing_violation = 32, k_error_io_device = 1117;
+const NTSTATUS STATUS_IO_DEVICE_ERROR = (NTSTATUS)0xc0000185;
 
 struct s_file                     // or a folder
 {
@@ -228,6 +230,8 @@ static HANDLE create_file(const char *path, dword disposition, bool overlapped, 
 	normalize(path, name);
 	s_file *file = find_file(name);
 	*existed = file != 0;
+	if (disk_is_refused())
+		return fail(k_error_io_device), INVALID_HANDLE_VALUE;
 	if (file != 0 && file->is_folder)
 		return fail(ERROR_ACCESS_DENIED), INVALID_HANDLE_VALUE;
 	if (file != 0 && disposition == CREATE_NEW)
@@ -257,6 +261,9 @@ static VOID NTAPI transfer_is_done(PKDPC, PVOID context, PVOID, PVOID)
 		KeSetEvent((PRKEVENT)overlapped->event, 0, 0);
 }
 
+// The error of Win32 for a transfer that has failed.
+static dword error_of(size_t status) { return status == STATUS_END_OF_FILE ? k_error_end_of_file : k_error_io_device; }
+
 // Moves bytes between a file and memory. Returns 1 if that is done, else 0 with the error.
 static int transfer(HANDLE handle, void *memory, dword size, dword *moved, s_overlapped *overlapped, bool write)
 {
@@ -266,7 +273,12 @@ static int transfer(HANDLE handle, void *memory, dword size, dword *moved, s_ove
 	dword at = (dword)position, count = size, status = 0;
 	if (position + size > k_disk_size)
 		stop_with("a place in a file that is too far away", at);
-	if (write)
+	if (disk_is_refused())
+	{
+		count = 0;
+		status = (dword)STATUS_IO_DEVICE_ERROR;
+	}
+	else if (write)
 	{
 		if (at + size > file->size)
 			set_size(file, at + size);
@@ -285,7 +297,7 @@ static int transfer(HANDLE handle, void *memory, dword size, dword *moved, s_ove
 	if (overlapped == 0)
 	{
 		open->position = at + count;                   // without an s_overlapped the end of the file is no error
-		return 1;
+		return status != (dword)STATUS_IO_DEVICE_ERROR ? 1 : fail(k_error_io_device);
 	}
 	if (!open->overlapped)
 	{
@@ -293,14 +305,14 @@ static int transfer(HANDLE handle, void *memory, dword size, dword *moved, s_ove
 		overlapped->internal_high = count;
 		if (overlapped->event != 0)
 			SetEvent(overlapped->event);
-		return status == 0 ? 1 : fail(k_error_end_of_file);
+		return status == 0 ? 1 : fail(error_of(status));
 	}
 	overlapped->internal = STATUS_PENDING;
 	for (s_running_transfer *running = g_transfers; running < g_transfers + k_transfer_count; running++)
 		if (running->overlapped == 0)
 		{
 			LARGE_INTEGER due;
-			due.QuadPart = -k_transfer_time;
+			due.QuadPart = -(k_transfer_time + (int64)disk_delay() * k_100ns_per_millisecond);
 			running->overlapped = overlapped;
 			running->status = status;
 			running->moved = count;
@@ -345,7 +357,7 @@ extern "C"
 			Sleep(1);
 		}
 		*moved = overlapped->internal_high;
-		return overlapped->internal == 0 ? 1 : fail(k_error_end_of_file);
+		return overlapped->internal == 0 ? 1 : fail(error_of(overlapped->internal));
 	}
 
 	HANDLE __stdcall CreateFileA(const char *path, dword, dword, void *, dword disposition, dword flags, HANDLE)
@@ -423,6 +435,8 @@ extern "C"
 		char name[k_path_size];
 		normalize(path, name);
 		s_file *file = find_file(name);
+		if (disk_is_refused())
+			return fail(k_error_io_device);
 		if (file == 0 || file->is_folder)
 			return fail(has_folder(name) ? ERROR_FILE_NOT_FOUND : ERROR_PATH_NOT_FOUND);
 		if (file->opened > 0)
@@ -437,6 +451,8 @@ extern "C"
 	{
 		char name[k_path_size];
 		normalize(path, name);
+		if (disk_is_refused())
+			return fail(k_error_io_device);
 		if (find_file(name) != 0 || name[1] == ':' && name[2] == 0)
 			return fail(ERROR_ALREADY_EXISTS);
 		return make_file(name, true) != 0;
@@ -458,6 +474,8 @@ extern "C"
 		char name[k_path_size];
 		normalize(path, name);
 		s_file *folder = find_file(name);
+		if (disk_is_refused())
+			return fail(k_error_io_device);
 		if (folder == 0 || !folder->is_folder)
 			return fail(ERROR_FILE_NOT_FOUND);
 		for (s_file *file = g_files; file < g_files + k_file_count; file++)
@@ -508,6 +526,8 @@ extern "C"
 	{
 		s_search *search = (s_search *)handle;
 		dword length = strlen(search->folder);
+		if (disk_is_refused())
+			return fail(k_error_io_device);
 		while (search->next < k_file_count)
 		{
 			const s_file *file = &g_files[search->next++];
@@ -545,7 +565,7 @@ extern "C"
 				fail(ERROR_PATH_NOT_FOUND);
 			else if (FindNextFileA((HANDLE)search, found))
 				return (HANDLE)search;
-			else
+			else if (GetLastError() == ERROR_NO_MORE_FILES)
 				SetLastError(ERROR_FILE_NOT_FOUND);
 			search->folder[0] = 0;
 			return INVALID_HANDLE_VALUE;
@@ -575,7 +595,8 @@ extern "C"
 		bool existed;
 		*handle = create_file(name, disposition == FILE_OPEN ? OPEN_EXISTING : disposition == FILE_CREATE ? CREATE_NEW : OPEN_ALWAYS, false, &existed);
 		if (*handle == INVALID_HANDLE_VALUE)
-			return GetLastError() == ERROR_PATH_NOT_FOUND ? STATUS_OBJECT_PATH_NOT_FOUND : STATUS_OBJECT_NAME_NOT_FOUND;
+			return GetLastError() == k_error_io_device ? STATUS_IO_DEVICE_ERROR
+				: GetLastError() == ERROR_PATH_NOT_FOUND ? STATUS_OBJECT_PATH_NOT_FOUND : STATUS_OBJECT_NAME_NOT_FOUND;
 		status->Information = existed ? FILE_OPENED : FILE_CREATED;
 		return STATUS_SUCCESS;
 	}

@@ -122,8 +122,15 @@ extern "C"
 			Sleep(1000000);
 	}
 
-	// Only the way to the dashboard comes to these.
+	// Only an update that has failed, and a newer dashboard, come to these.
 	int __stdcall XLaunchNewImageA(const char *, void *) { stop_with("there is no dashboard", 0); return 0; }
-	dword __stdcall XWriteTitleInfoAndRebootA(const char *, const char *, dword, dword, void *) { stop_with("there is no dashboard", 0); return 0; }
+	dword __stdcall XWriteTitleInfoAndRebootA(const char *path, const char *d_drive, dword type, dword title_id, void *data)
+	{
+		note("next comes the dashboard: %s on %s, of the type %u, from %x", path != 0 ? path : "the usual one", d_drive != 0 ? d_drive : "its own drive", type,
+			title_id);
+		note_digest("it gets", data, sizeof(s_launch_data));
+		HalReturnToFirmware(HalQuickRebootRoutine);
+		return 0;
+	}
 	void __stdcall XapipUpdateDashIfNecessary(void *) { stop_with("there is no dashboard", 0); }
 }

@@ -2,17 +2,18 @@
 import hashlib
 
 from compare_values import in_the_executable
-from consoles import DATE, Failed
-from online_world import TROUBLE, Runs, sound
-from presence_server import with_presence
+from consoles import DATE, Failed, Runs
+from online_world import TROUBLE, sound
+from presence_server import USERS, with_presence
 from storage_server import BLOCK, CABINET, StorageServer
 from streams import Answer, break_off
+from team_server import FOR_REQUEST, Team, TeamServer
 
 DATA = bytes((i * i >> 7) & 0xff for i in range(40000))         # as the program makes them
 OF_THE_TITLE = in_the_executable('g_online_storage_folders')[4].partition('\\')[2]       # the folder on the disk for files that belong to the title
 MAPS = {'one.map': DATA, 'two.txt': b'a text', 'more\\three.map': DATA[:777]}
 SAVE, NOTHING = ('//tuser.12345678/u:0000000000001001/12345678/' + name for name in ('save', 'nothing'))
-TITLE_FILE = '//title.12345678/t:12345678/maps'
+TITLE_FILE, TEAM_FILE = '//title.12345678/t:12345678/maps', '//tteam.12345678/u:0000000000005000/12345678/0000000000001001/plan'
 DONE, FAILED, TIMED_OUT, BROKEN_OFF, UNKNOWN_FILE, TOO_SMALL = '1500f0', '8007042a', '800705b4', '80072746', '8015c004', '8007007a'
 run = Runs()
 
@@ -51,6 +52,38 @@ def storage(t):
 
 
 @run
+def folder_and_back(t):
+    """A small folder is sent and installed, once each."""
+    tickets, services, server = with_storage(t)
+    t.run(200)
+    sound(tickets, services, server.host)
+    server.expect(('find', 'title.12345678'), ('write', TITLE_FILE, 0x1001, CABINET), ('read', TITLE_FILE, 0x1001, False), ('signature',))
+    for name, contents in ('one.map', DATA[:2000]), ('more\\two.txt', b'a text'):
+        t.expect('a', *note_of(OF_THE_TITLE + 'maps\\' + name, contents))
+
+
+@run
+def folder_and_a_slow_disk(t):
+    """The same, but the hard disk takes a second and a half longer for each transfer, so that the library has to wait for it."""
+    t.name, t.common['disk_delay'] = 'folder_and_back', 1500
+    folder_and_back(t)
+
+
+@run
+def storage_of_a_team(t):
+    """A file that a team shares is stored and read, twice each. The console asks for the teams of the player before the first request."""
+    tickets, services, server = with_storage(t)
+    teams = TeamServer(services, USERS)
+    teams.teams[0x5000] = Team(0x1001, ['the reds'], b'', b'')
+    t.left_behind = 0
+    t.run(200)
+    sound(tickets, services, server.host)
+    server.expect(('find', 'tteam.12345678'), *[('write', TEAM_FILE, 0x1001, BLOCK, DATA[:5000]), ('read', TEAM_FILE)] * 2)
+    teams.expect(FOR_REQUEST)
+    t.expect('a', TEAM_FILE, *['XOnlineStorageUploadFromMemory: 0', 'it ends: ' + DONE, '5000 of 5000 bytes, in our buffer: 1'] * 2)
+
+
+@run
 def storage_in_trouble(t):
     """Packets are lost, late or doubled. The server for names fails once, that for files refuses to store the block, and is late with the next answer; reading
     has no answer, then one that breaks off, and the folder is not to be had until the third attempt. Which server has a file is only good at that moment, so the
@@ -81,4 +114,6 @@ FAULTS = [
      'the digest of the files in a cabinet leaves out the heads of the blocks'),
     ('storage_lookup.cpp', 'task->record.expires = task->answer.expires;', '', 'which server has a file is asked each time'),
     ('storage_lookup.cpp', 'if (CompareFileTime(&task->record.expires, &now) > 0)', 'if (1)', 'which server has a file counts longer than the server has said'),
+    ('storage_names.cpp', 'request->data.size += task->size + added;', 'request->data.size += task->size;',
+     'the teams of the player do not go along with the request for a team\'s file'),
 ]

@@ -48,16 +48,27 @@ void start_network(byte flags)
 	g_client.network_set_client(&g_client);
 }
 
-// The online library leaves the tables behind that signature_file.cpp makes, with room for 32 addresses each time they grow. They are counted for themselves,
-// because their size in bytes hangs on how long an address is.
+// The online library leaves the tables behind that signature_file.cpp makes, with room for 32 addresses each time they grow, and the lists of a player whose
+// logon has failed. Their size in bytes hangs on how long an address is, so the addresses in them are counted for themselves.
 static dword g_addresses_left, g_bytes_left;
 static void note_block(const char *name, dword size)
 {
-	note("still in use: %s", name);
-	if (size % (32 * sizeof(void *)) == 0)
-		g_addresses_left += size / sizeof(void *);
+	const dword k_message_list_tag = 0x8092, k_message_list_addresses = 2;           // s_message_list begins with two
+	dword addresses = 0, tag = *(const dword *)name;
+	if (tag > 0xffff)                        // four letters; the tags of the online library are numbers
+	{
+		note("still in use: %s", name);
+		if (size % (32 * sizeof(void *)) == 0)
+			addresses = size / sizeof(void *);
+	}
 	else
-		g_bytes_left += size;
+	{
+		note("still in use: %x", tag);
+		if (tag == k_message_list_tag)
+			addresses = k_message_list_addresses;
+	}
+	g_addresses_left += addresses;
+	g_bytes_left += size - addresses * sizeof(void *);
 }
 
 // Ends the network, and notes if it has left any memory behind.
@@ -70,8 +81,8 @@ void stop_network()
 	note("stopped; blocks of memory still in use: %u", blocks);
 	g_addresses_left = g_bytes_left = 0;
 	kernel_name_blocks(note_block);
-	if (blocks != 0)
-		note("in these blocks: tables for %u addresses, and %u bytes", g_addresses_left, g_bytes_left);
+	if (blocks != 0 && g_setup.memory_refused == 0 && g_setup.disk_refused == 0)          // what is lost then are records, which are longer with 64 bits
+		note("in these blocks: %u addresses, and %u bytes", g_addresses_left, g_bytes_left);
 }
 
 // Waits until the search for an address has ended, and notes what it has found.
@@ -95,8 +106,8 @@ void start_with(const s_settings *settings, dword flags)
 	wait_for_address();
 }
 
-// Starts the network with a fixed address. `flags`: with 0 nothing is searched for.
-void start_at(dword address, dword router, dword name_server, dword second_name_server, dword flags)
+// Makes the settings of a console whose address is fixed. The second name server may be 0.
+s_settings fixed_address(dword address, dword router, dword name_server, dword second_name_server)
 {
 	s_settings settings;
 	memset(&settings, 0, sizeof(settings));
@@ -106,6 +117,13 @@ void start_at(dword address, dword router, dword name_server, dword second_name_
 	settings.router = router;
 	settings.name_servers[0] = name_server;
 	settings.name_servers[1] = second_name_server;
+	return settings;
+}
+
+// Starts the network with a fixed address. `flags`: with 0 nothing is searched for.
+void start_at(dword address, dword router, dword name_server, dword second_name_server, dword flags)
+{
+	s_settings settings = fixed_address(address, router, name_server, second_name_server);
 	start_with(&settings, flags);
 }
 
@@ -213,6 +231,12 @@ static const s_program g_programs[] = {
 	{ "leftovers", leftovers },
 	{ "rare_moments", rare_moments },
 	{ "lost_piece", lost_piece },
+	{ "address_from_a_server", address_from_a_server },
+	{ "ppp_chosen", ppp_chosen },
+	{ "calls_too_early", calls_too_early },
+	{ "network_without_memory", network_without_memory },
+	{ "full_tables", full_tables },
+	{ "probes_in_vain", probes_in_vain },
 	{ "online", online },
 	{ "online_probes", online_probes },
 	{ "direct_server", direct_server },

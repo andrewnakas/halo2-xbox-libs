@@ -23,13 +23,21 @@ class Failed(Exception):
     pass
 
 
+class Runs(dict):
+    """The runs of one file: @run puts a function into it, under its name."""
+
+    def __call__(self, function):
+        self[function.__name__] = function
+        return function
+
+
 class Run:
     """One run. make: gives a new console for a name."""
 
     def __init__(self, name, make):
         self.name, self.make, self.world = name, make, World()
         self.common = {}                    # what holds for all consoles of this run, as for console()
-        self.left_behind = 0                # so many blocks of memory the library never gives back, as the original
+        self.left_behind = 0                # so many blocks of memory the library never gives back, as the original; None: that is not looked at
 
     def console(self, name, role=0, program=None, cable=0, **setup):
         number = len(self.world.consoles) + 1
@@ -72,13 +80,13 @@ class Run:
         for name, *_ in self.world.consoles:
             self.expect(name, 'the program has ended')
             for note in self.world.notes(name):
-                if note.startswith('stopped;') and not note.endswith(f'still in use: {self.left_behind}'):
+                if self.left_behind is not None and note.startswith('stopped;') and not note.endswith(f'still in use: {self.left_behind}'):
                     raise Failed(f'{name} has left memory behind: {note}')
 
 
 def one_run(library, name, command, around=None):
     """One run, in one of several processes. command: see NativeConsole. around: from console_around_the_original(); with both the first console has the
-    original and the other one the build. Returns what has failed, or an empty text, and the log."""
+    original and the other one the build. Returns what has failed, or an empty text, the log, and whether there was more than one console."""
     def make(console):
         if around and (not command or console == 'a'):
             return importlib.import_module(importlib.import_module('test_' + library).TESTS.original).OriginalConsole(around)
@@ -92,8 +100,9 @@ def one_run(library, name, command, around=None):
         failed = str(error)
     except Exception:
         failed = traceback.format_exc()
+    has_others = len(run.world.consoles) > 1
     run.world.close()
-    return failed, run.world.log
+    return failed, run.world.log, has_others
 
 
 def first_difference(ours, theirs, devices):
@@ -122,19 +131,25 @@ class Consoles:
 
     def run(self, pool, parts, programs, has_original=True):
         """Runs these runs with each build, with the original, and with one console of each kind: `mixed` has the original and the first build, and each build
-        with 64 bits has such a pair, too. programs: the name of a build -> (its program, the command in front of it or an empty list). Yields for each run
-        its name, how many packets and notes it has, and a dictionary: the kind -> (whether it is good, what is to say)."""
+        with 64 bits has such a pair, too. A run with a single console has no such pairs. programs: the name of a build -> (its program, the command in front of
+        it or an empty list). Yields for each run its name, how many packets and notes it has, and a dictionary: the kind -> (whether it is good, what is to
+        say)."""
         kinds = {name: ([*runner, program],) for name, (program, runner) in programs.items()}
         if has_original:
             around = importlib.import_module(self.original).console_around_the_original(self.library)
             built = {f'mixed-{name}' if number else 'mixed': name for number, name in enumerate(kinds) if number == 0 or build.has_64_bits(name)}
-            kinds.update({pair: (*kinds[name], around) for pair, name in built.items()}, original=(None, around))
+            pairs = {pair: (*kinds[name], around) for pair, name in built.items()}
+            kinds['original'] = None, around
         else:
-            built = {}
+            built, pairs = {}, {}
         waiting = {name: {kind: pool.submit(one_run, self.library, name, *consoles) for kind, consoles in kinds.items()} for name in parts}
+        right = list(kinds)[-1]
         for name, by_kind in waiting.items():
-            found = {kind: result.result() for kind, result in by_kind.items()}
-            right, results = list(kinds)[-1], {}
+            if pairs and by_kind[right].result()[2]:
+                by_kind.update({kind: pool.submit(one_run, self.library, name, *consoles) for kind, consoles in pairs.items()})
+        for name, by_kind in waiting.items():
+            found = {kind: result.result()[:2] for kind, result in by_kind.items()}
+            results = {}
             for kind, (failed, log) in found.items():
                 other = found[right][1]
                 difference, remark = first_difference(log, other, self.devices), ''
@@ -152,7 +167,7 @@ class Consoles:
 
     def show(self, name, program):
         """Prints one run in words. Returns whether it is good."""
-        failed, log = one_run(self.library, name, [program])
+        failed, log, _ = one_run(self.library, name, [program])
         print('\n'.join(told(log, self.devices)))
         print(failed or 'good')
         return not failed

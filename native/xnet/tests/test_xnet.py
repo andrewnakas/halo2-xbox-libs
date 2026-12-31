@@ -4,19 +4,15 @@ import hashlib
 import struct
 
 from ciphers import cipher
-from consoles import Consoles, Failed, mac
+from consoles import Consoles, Failed, Runs, mac
 from machines import (ACK, DISCOVER, EVERYBODY, IP, NAK, OFFER, OPTIONS, REQUEST, DhcpServer, NameServer, Neighbor, Router, address as to_bytes, checksum,
                       ip_packet)
 from online_service import ALIVE, CLOSE, PASS_ON, PRESENCE, PROBE, HomeRouter, Internet, Server
 from ppp_server import PppServer
+import trouble_runs
 from world import SECOND
 
-RUNS = {}
-
-
-def run(function):
-    RUNS[function.__name__] = function
-    return function
+run = Runs()
 
 
 # ---- the address
@@ -674,7 +670,8 @@ def online_probes(t):
     """The way to a console behind two routers is measured, and that to the service."""
     behind_routers(t)
     t.run(200)
-    t.expect('b', 'XNetQosLookup: 0', '4 received, 15 bytes of data', 'XNetQosServiceLookup: 0', '24 received', 'XNetQosServiceLookup: 0', ' 0 received', 'still in use: 0')
+    t.expect('b', 'XNetQosLookup: 0', '4 received, 15 bytes of data', 'XNetQosServiceLookup: 0', '24 received', 'XNetQosServiceLookup: 0', ' 0 received',
+             'still in use: 0')
 
 
 @run
@@ -694,17 +691,17 @@ def with_chip(name):
     def run_with_chip(t):
         t.common['chip'] = True
         t.name = name
-        RUNS[name](t)
-    run_with_chip.__doc__ = f'{RUNS[name].__doc__.strip()} With the network chip.'
-    RUNS['chip_' + name] = run_with_chip
+        run[name](t)
+    run_with_chip.__doc__ = f'{run[name].__doc__.strip()} With the network chip.'
+    run['chip_' + name] = run_with_chip
 
 
-for each in ('address', 'datagrams', 'router', 'long_stream', 'secure', 'secure_stream_with_losses', 'both_choose', 'informed', 'cable', 'no_cable',
-             'rare_moments', 'shut_down'):
+for each in ('address', 'datagrams', 'router', 'long_stream', 'secure', 'both_choose', 'informed', 'cable', 'no_cable', 'rare_moments', 'shut_down'):
     with_chip(each)
 
 
-TESTS = Consoles('xnet', RUNS)
+run.update(trouble_runs.run)
+TESTS = Consoles('xnet', run)
 # source file, a text in it, what stands there instead, and what that does. Those with a processor behind them only are faults where an address has
 # 64 bits: they are built for it. Some of them go through `size_t`, or the compiler would refuse them
 FAULTS = [
@@ -729,6 +726,16 @@ FAULTS = [
      'a console that does not answer is given up one try too early'),
     ('probe_listener.cpp', 'if (flags & k_listen_set_rate)', 'if (flags & k_listen_set_data)',
      'a console answers as fast as it likes, not at the rate that the program allows'),
+    ('address.cpp', 'if (state_repeats >= parameters.reboot_tries)', 'if (state_repeats >= parameters.reboot_tries + 2)',
+     'a server that is gone is asked too often whether the lease of the last time still holds'),
+    ('ppp.cpp', 'address_failed(k_link_failed | k_ppp_session_ended);', ';', 'the console goes on after the PPP server has ended the session'),
+    ('ppp.cpp', 'link_state |= k_pppoe_other_server;\n\t\t\t\t\treturn;', 'link_state |= k_pppoe_other_server;',
+     'a PPP server with another name than that in the settings is taken'),
+    ('probes.cpp', 'target->tries < parameters.probe_tries)', 'target->tries <= parameters.probe_tries)',
+     'a console that does not answer is measured once more than the parameters allow'),
+    ('channels.cpp', 'channel = oldest;\n\t\tif (channel == 0)', 'channel = 0;\n\t\tif (channel == 0)', 'a channel that is closed keeps its place in a full table'),
+    ('socket_calls.cpp', 'k_signature_in_use ? WSAEINPROGRESS : WSAENOTSOCK;', 'k_signature_in_use ? WSAENOTSOCK : WSAEINPROGRESS;',
+     'whoever uses a closed socket hears that somebody else uses it right now'),
     ('socket_calls.cpp', 'return SHORT_ADDRESS(socket);', 'return (dword)(size_t)socket;', 'the handle of a socket is the lower half of its address', 'x86-64'),
     ('chip.cpp', 'return FROM_SHORT_ADDRESS(byte, block->address - physical_offset);', 'return (byte *)(size_t)(block->address - physical_offset);',
      'what the chip has for the address of a packet is taken for the address itself', 'x86-64'),
@@ -740,6 +747,8 @@ FAULTS = [
      'the place where a program wants to receive, here on its stack, gets a number of 32 bits', 'x86-64'),
     ('udp.cpp', 'heap_allocate(total + k_received_header_size, k_received_tag)', 'heap_allocate(total + 0x14, k_received_tag)',
      'the memory for a kept datagram is as small as with 32 bits', 'x86-64'),
+    ('ppp.cpp', 'heap_allocate(k_ppp_offers_head_size + parts_size', 'heap_allocate(sizeof(dword) + parts_size',
+     'the memory for the offer of a PPP server is as small as with 32 bits', 'x86-64'),
     # where a function gets its arguments as on Windows with 64 bits, and built for that
     ('console/threads.cpp', '__attribute__((sysv_abi)) ', '', 'who changes from one thread to another looks for the stacks in the registers of Linux',
      'x86-64-windows'),

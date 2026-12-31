@@ -10,19 +10,25 @@ s_console_setup g_setup;
 s_processor g_processor;
 
 static s_certificate g_certificate;
+static dword g_requests, g_disk_requests;                // of the online library: for memory, and to the hard disk
 s_executable g_executable;
+
+dword disk_delay() { return g_setup.disk_delay; }
+bool memory_is_refused() { return g_setup.memory_refused != 0 && ++g_requests == g_setup.memory_refused; }
+bool disk_is_refused() { return g_setup.disk_refused != 0 && ++g_disk_requests == g_setup.disk_refused; }
 
 void system_start(const s_console_setup *setup)
 {
 	g_setup = *setup;
+	g_requests = g_disk_requests = 0;
 	devices_start(setup);
 	g_certificate.title_id = 0x12345678;
 	g_certificate.version = 1;
 	for (long i = 0; i < k_key_size; i++)
 		g_certificate.lan_key[i] = (byte)(0x30 + i);
 	g_executable.certificate = &g_certificate;
-	// The disk of a console that was in use before: it has settings, though nothing is set. With an empty disk the first random numbers would also
-	// come from what happens to lie on the stack (load_settings), and no two runs would be equal.
+	// The disk of a console that was in use before: it has settings, though nothing is set. The first random numbers are made from them as well, and two
+	// runs have to be equal.
 	s_settings settings;
 	memset(&settings, 0, sizeof(settings));
 	save_settings(&settings);
@@ -165,11 +171,13 @@ extern "C" void *__stdcall LocalFree(void *memory)
 
 extern "C"
 {
-	// Turns a status into an error of Windows. The library only has such as were made of an error (0x8007....), and those of the kernel's wait.
+	// Turns a status into an error of Windows. The library only has such as were made of an error (0x8007....), and the one of a disk that refuses a request.
 	ULONG NTAPI RtlNtStatusToDosError(NTSTATUS status)
 	{
 		if ((status & 0xffff0000) == 0x80070000)
 			return status & 0xffff;
+		if (status == (NTSTATUS)0xc0000185)            // STATUS_IO_DEVICE_ERROR
+			return 1117;                               // ERROR_IO_DEVICE
 		stop_with("a status that this kernel does not know", status);
 		return 0;
 	}

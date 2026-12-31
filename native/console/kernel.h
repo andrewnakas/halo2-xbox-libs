@@ -94,7 +94,8 @@ void run_interrupts();                                 // calls the library for 
 const dword k_program_tag = 0;                         // for ExAllocatePoolWithTag: the memory is for the program, not for a library
 
 void memory_start(const s_console_memory *memory);
-extern dword g_allocations_left;                       // after so many the memory is used up: for a test
+const dword k_no_limit = 0xffffffff;
+extern dword g_allocations_left;                       // after so many the memory is used up: for a test, else k_no_limit
 extern dword g_locked_pages;                           // pages that are locked so that a chip can read them
 void kernel_count_memory(dword *blocks, dword *bytes); // blocks of the pool that a library or a program has now
 dword kernel_count_pages();                            // whole pages that were given out

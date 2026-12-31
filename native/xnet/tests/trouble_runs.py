@@ -1,0 +1,285 @@
+"""Runs of the network library with servers that say nothing, refuse, or want something else, and with a cable that is pulled out at a bad moment."""
+import struct
+
+from consoles import Failed, Runs, mac
+from machines import EVERYBODY, NAK, REQUEST, DhcpServer, Neighbor
+from ppp_server import ADDRESSES, COOKIE, DIGEST, ECHO, LINK, OPEN, REJECT, SEARCH, SERVER_NAME, SERVICE, WHO_IS_THERE, PppServer, made_of, options_of
+from world import NEVER, SECOND
+
+run = Runs()
+END, ASKS_TO_END, UNKNOWN_CODE = 0xa7, 5, 12               # code of the search that ends a session; codes of LINK
+SIZE, METHOD, MAGIC = 1, 3, 5                              # options of LINK, see PppServer.wants
+MICROSOFTS = b'\xc2\x23\x80'                               # a way to prove the password that the console does not know
+USERS = {'player': 'made up'}
+
+
+# ---- the address
+
+class LazyServer(DhcpServer):
+    """A DHCP server that does not answer some kinds of messages, and that refuses all requests from `refuses_from` on."""
+
+    def __init__(self, *settings, ignores=(), refuses_from=NEVER, **more):
+        super().__init__(mac(67), *settings, **more)
+        self.ignores, self.refuses_from, self.now = ignores, refuses_from, 0
+
+    def receive_ip(self, frame, time):
+        self.now = time
+        return super().receive_ip(frame, time)
+
+    def decide(self, kind, owner, wanted):
+        if kind in self.ignores:
+            return None, None
+        if kind == REQUEST and self.now >= self.refuses_from:
+            return NAK, bytes(4)
+        return super().decide(kind, owner, wanted)
+
+
+@run
+def nobody_lends(t):
+    """There is no DHCP server, and this console may not choose an address itself."""
+    t.console('a', program='address_from_a_server')
+    t.run(200)
+    t.expect('a', 'address 0.0.0.0,', 'still in use: 0')
+
+
+@run
+def lease_never_confirmed(t):
+    """The server offers an address, but never answers the request for it."""
+    t.world.add_machine(LazyServer(['192.0.2.1'], ignores=(REQUEST,)))
+    t.console('a', program='address_from_a_server')
+    t.console('b', program='address')
+    t.run(400)
+    t.expect('a', 'address 0.0.0.0,', 'still in use: 0')
+    t.expect('b', 'address 169.254.', 'still in use: 0')
+
+
+@run
+def lease_of_the_last_time(t):
+    """At the second start the server is gone: the console has kept its lease, asks for it in vain, and uses it."""
+    t.world.add_machine(LazyServer(['192.0.2.1'], seconds=20000, silent_from=2 * SECOND))
+    t.console('a', program='lease')
+    t.run(900)
+    t.expect('a', 'address 192.0.2.1,', 'still in use: 0', 'address 192.0.2.1,', 'address 192.0.2.1,', 'still in use: 0')
+
+
+@run
+def lease_taken_meanwhile(t):
+    """While the console was switched off another machine has taken the address of its lease."""
+    server = LazyServer(['192.0.2.1'], seconds=20000)
+    t.world.add_machine(server)
+    t.console('a', program='lease')
+    t.world.run(until=lambda world: any('still in use' in note for note in world.notes('a')))
+    t.world.add_machine(Neighbor('neighbor', mac(9), '192.0.2.1'))
+    server.lent, server.offers = {}, [bytes([192, 0, 2, 8])]
+    t.run(900)
+    t.expect('a', 'address 192.0.2.1,', 'address 192.0.2.8,', 'still in use: 0')
+
+
+@run
+def renewal_refused(t):
+    """The server lends an address for 20 minutes, and refuses to renew it after ten."""
+    t.world.add_machine(LazyServer(['192.0.2.1'], refuses_from=60 * SECOND))
+    t.console('a', program='lease_ends')
+    t.run(1500)
+    t.expect('a', 'address 192.0.2.1,', 'address ', 'still in use: 0')
+
+
+@run
+def tested_address_alone(t):
+    """The test of a fixed address, and the router that the settings name is not there."""
+    t.console('a', program='tested_address')
+    t.run(60)
+    t.expect('a', 'address 192.0.2.1,', 'still in use: 0')
+
+
+@run
+def tested_address_taken(t):
+    """The test of a fixed address that another machine has already."""
+    t.world.add_machine(Neighbor('neighbor', mac(9), '192.0.2.1'))
+    t.console('a', program='tested_address')
+    t.run(60)
+    t.expect('a', 'address 0.0.0.0,', 'still in use: 0')
+
+
+@run
+def informed_by_nobody(t):
+    """The address is fixed, and no server tells the name servers."""
+    t.console('a', program='informed')
+    t.run(60)
+    t.expect('a', 'address 192.0.2.1, mask 255.255.255.0, router 192.0.2.254, name server 0.0.0.0', 'still in use: 0')
+
+
+# ---- PPP over Ethernet
+
+def tags_of(data):
+    """The parts of a message of the search: a list of (tag, value)."""
+    found, at = [], 0
+    while at < len(data):
+        tag, size = struct.unpack_from('>HH', data, at)
+        found.append((tag, data[at + 4:at + 4 + size]))
+        at += 4 + size
+    return found
+
+
+class StubbornServer(PppServer):
+    """A PPP server that does not do at once what the console wants.
+
+    opens_from: before this time it gives no session. refuses: the options of the console that it does not know, as pairs (protocol, option). methods: how it
+    wants to have the password proved, one after the other until the console agrees; none: not at all. same_number: it first has the number for its packets
+    that the console has. says: what it says on its own once the connection stands, as (time, packet). services: what it offers; without any, what the
+    console wants."""
+
+    def __init__(self, *settings, name='ppp server', called=b'made-up', services=(), opens_from=0, refuses=(), methods=(b'\xc2\x23\x05',), same_number=False,
+                 says=(), **more):
+        super().__init__(*settings, **more)
+        self.name, self.called, self.services, self.opens_from, self.refuses, self.methods = name, called, services, opens_from, refuses, list(methods)
+        self.same_number, self.says, self.time = same_number, list(says), 0
+        self.wants = [(SIZE, struct.pack('>H', 1492)), *((METHOD, method) for method in self.methods[:1]), (MAGIC, b'\x01\x02\x03\x04')]
+
+    @property
+    def due(self):
+        return self.says[0][0] if self.says and hasattr(self, 'console') else NEVER
+
+    def wake(self, time):
+        return [(self, self.console + self.mac + self.says.pop(0)[1](self))]
+
+    def receive(self, frame, time):
+        self.time = time
+        return super().receive(frame, time) if frame[:6] in (self.mac, EVERYBODY) else []
+
+    def search(self, code, data):
+        if code == OPEN and self.time < self.opens_from:
+            return []
+        answers = super().search(code, data)
+        if code != WHO_IS_THERE:
+            return answers
+        kept = [(tag, value) for tag, value in tags_of(data) if tag not in (SERVICE, SERVER_NAME) or tag == SERVICE and not self.services]
+        made = b''.join(struct.pack('>HH', tag, len(value)) + value
+                        for tag, value in (*kept, *((SERVICE, service) for service in self.services), (SERVER_NAME, self.called), (COOKIE, b'cookie')))
+        return [answers[0][:6] + struct.pack('>H', len(made)) + made]
+
+    def options(self, protocol, code, number, data):
+        asked = options_of(data)
+        if code == 1:
+            unknown = [option for option in asked if (protocol, option[0]) in self.refuses]
+            if unknown:
+                return [self.control(protocol, REJECT, made_of(unknown), number)]
+            if protocol == LINK and self.same_number:
+                self.wants[-1] = MAGIC, dict(asked)[MAGIC]
+        elif code == 3 and protocol == LINK:                   # the console wants other values
+            changes = dict(asked)
+            self.same_number = False
+            self.wants = [(kind, changes.get(kind, value)) for kind, value in self.wants]
+            return [self.control(LINK, 1, made_of(self.wants))]
+        answers = super().options(protocol, code, number, data)
+        return [answer for answer in answers if self.methods or answer[8:10] != struct.pack('>H', DIGEST)]
+
+
+@run
+def ppp_opens_late(t):
+    """The server makes offers, but gives a session only after a while, when the console has begun to search again."""
+    t.world.add_machine(StubbornServer(mac(80), USERS, {}, opens_from=20 * SECOND))
+    t.console('a', program='ppp')
+    t.run(600)
+    t.expect('a', 'address 203.0.113.7,', 'still in use: 0')
+
+
+@run
+def ppp_bargains(t):
+    """The server does not know the options of the console, wants another way to prove the password and the same number as the console. Later it asks for a sign
+    of life, says something that the console does not know, and ends the link."""
+    says = ((100 * SECOND, lambda server: server.control(LINK, ECHO, b'\x01\x02\x03\x04made up')),
+            (101 * SECOND, lambda server: server.control(LINK, UNKNOWN_CODE, b'made up')),
+            (102 * SECOND, lambda server: server.control(LINK, ASKS_TO_END, b'')))
+    t.world.add_machine(StubbornServer(mac(80), USERS, {}, refuses=((LINK, SIZE), (LINK, MAGIC)), methods=(MICROSOFTS,), says=says))
+    t.console('a', program='ppp')
+    t.run(600)
+    t.expect('a', 'address 203.0.113.7,', 'after 1 minutes: 203.0.113.7', 'after 2 minutes: 0.0.0.0', 'still in use: 0')
+
+
+@run
+def ppp_same_number(t):
+    """The server has the same random number for its packets as the console, which asks it for another one."""
+    t.world.add_machine(StubbornServer(mac(80), USERS, {}, same_number=True))
+    t.console('a', program='ppp')
+    t.run(600)
+    t.expect('a', 'address 203.0.113.7,', 'still in use: 0')
+
+
+@run
+def ppp_without_password(t):
+    """The server wants no password, and knows no name servers."""
+    t.world.add_machine(StubbornServer(mac(80), USERS, {}, refuses=((ADDRESSES, 0x81), (ADDRESSES, 0x83)), methods=()))
+    t.console('a', program='ppp')
+    t.run(600)
+    t.expect('a', 'address 203.0.113.7, mask 0.0.0.0, router 0.0.0.0, name server 0.0.0.0', 'still in use: 0')
+
+
+@run
+def ppp_gives_no_address(t):
+    """The server gives no address."""
+    t.world.add_machine(StubbornServer(mac(80), USERS, {}, refuses=((ADDRESSES, 3),)))
+    t.console('a', program='ppp')
+    t.run(600)
+    t.expect('a', 'address 0.0.0.0,', 'still in use: 0')
+
+
+@run
+def ppp_wrong_plain_password(t):
+    """The server wants the password as it is, and refuses it."""
+    t.world.add_machine(PppServer(mac(80), {'player': 'another one'}, {}, plain=True))
+    t.console('a', program='ppp')
+    t.run(500)
+    t.expect('a', 'address 0.0.0.0,', 'still in use: 0')
+
+
+@run
+def ppp_chosen(t):
+    """Of three servers one has another service and one another name. The third one is taken, and hears first that a session of the last time has ended. After
+    40 seconds it ends the new one."""
+    ends = (40 * SECOND, lambda server: struct.pack('>HBBHH', SEARCH, 0x11, END, server.session, 0)),
+    t.world.add_machine(StubbornServer(mac(80), USERS, {}, name='other service', called=b'the right one', services=(b'films',)))
+    t.world.add_machine(StubbornServer(mac(81), USERS, {}, name='other name', called=b'somebody else', services=(b'games',)))
+    t.world.add_machine(StubbornServer(mac(82), USERS, {}, called=b'the right one', services=(b'films', b'games'), says=ends))
+    t.console('a')
+    t.run(200)
+    t.expect('a', 'address 203.0.113.7,', 'still in use: 0')
+    ended = [struct.unpack_from('>H', data, 16)[0] for _, data in t.packets('a') if data[:6] == mac(82) and data[15] == END]
+    if ended != [0x7777, 0x1234]:
+        raise Failed(f'the console has ended the sessions {ended}')
+
+
+# ---- calls that have to fail
+
+@run
+def calls_too_early(t):
+    """A program makes all calls before it starts the network, then before it starts the sockets, and then with a socket that it has closed."""
+    t.console('a')
+    t.run(100)
+    t.expect('a', 'without a network', 'XNetXnAddrToInAddr: 10093', 'sendto: -1, error 10093', 'without sockets', 'XNetXnAddrToInAddr: 0',
+             'sendto: -1, error 10093', 'with a socket that is closed', 'sendto: -1, error 10038', 'still in use: 0')
+
+
+@run
+def network_without_memory(t):
+    """The network starts and does a little of everything, again and again, each time with memory for one piece more."""
+    t.console('a')
+    t.run(600)
+    t.expect('a', '0 pieces: start 10055', 'pieces: start 0', 'sockets 0 0, sent 0 (1200)', 'a name 0, a key 0, listening 0, measuring 0')
+
+
+@run
+def full_tables(t):
+    """The tables of keys, channels and sockets are full, and a place is free again when one goes."""
+    t.console('a')
+    t.run(60)
+    t.expect('a', 'key 7: 0', 'key 8: 10102', 'the same once more: 10037', 'the console itself: 0', 'its address: 127.0.0.1', 'channel 16: 10102',
+             'now there is a place: 0, a new address: 1', 'the closed one: 10022', 'its last channel: 10022', '32 sockets, then error 10055', 'still in use: 0')
+
+
+@run
+def probes_in_vain(t):
+    """The way to several consoles is measured: one is the console itself, one does not want that, one is not there, and one has a wrong kind of key."""
+    t.two()
+    t.run(120)
+    t.expect('b', 'it is given up: 0', '0: flags', '2: flags', 'XNetQosRelease: 0', '1: flags', 'XNetQosRelease: 0', 'still in use: 0')

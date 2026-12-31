@@ -2,7 +2,8 @@
 import struct
 
 from message_server import MessageServer
-from online_world import TROUBLE, Runs, sound
+from consoles import Runs
+from online_world import TROUBLE, sound
 from presence_server import USERS, with_presence
 from round_server import RoundServer
 from streams import Answer

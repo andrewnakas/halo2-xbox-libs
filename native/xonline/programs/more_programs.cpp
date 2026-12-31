@@ -6,7 +6,9 @@
 	DO(tickets) DO(router_texts) DO(web_heads) DO(packages) DO(listed_packages) DO(signing_in) DO(changing_players) DO(changing_places) \
 	DO(guests) DO(home_router) DO(friends) DO(invitations) DO(blocked_users) DO(watched_players) DO(invited_by_message) \
 	DO(messages_of_friends) DO(matches) DO(many_sessions) DO(statistics) DO(statistics_with_a_file) DO(rounds) DO(storage) DO(messages) \
-	DO(new_content) DO(update_from_the_disk) DO(update_from_the_disc) DO(teams) DO(questions) DO(single_calls) DO(ticket_messages)
+	DO(new_content) DO(update_from_the_disk) DO(update_from_the_disc) DO(teams) DO(questions) DO(single_calls) DO(rare_calls) \
+	DO(next_program) DO(all_services) DO(ticket_messages) DO(second_player_joins) DO(spoken_messages) \
+	DO(answers_to_invitations) DO(too_early) DO(next_evening) DO(account_on_a_memory_unit) DO(folder_and_back) DO(storage_of_a_team)
 
 #define DECLARATION(name) void name();
 #define ROW(name) { #name, name },

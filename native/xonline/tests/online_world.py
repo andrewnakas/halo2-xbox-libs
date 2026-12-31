@@ -51,6 +51,7 @@ class TicketHost(Tickets):
 class ServiceHost(Server):
     """One server for all services. pages: (number of a service, path) -> a function that gets a Request and the time and returns an Answer. An answer to a
     datagram goes out at once, whatever stands in Answer.after and Answer.cut."""
+    faults = {}                             # number of a request, from 1 on -> what comes in place of its right answer, see answer_or_fault
 
     def __init__(self, tickets):
         super().__init__(())
@@ -58,10 +59,15 @@ class ServiceHost(Server):
         self.machines = []                  # keys of tickets, one for each console
         self.told = {}                      # kind of a message of the stack -> a function that gets the channel, the number of the packet and the content
         self.notices, self.out = [], []     # what the presence server has to tell, and packets of a stream, both still to be sent
+        self.deaf_to = 0                    # how many of the next tickets it does not answer
+        self.count = 0                      # of the requests so far
 
     # ---- the ticket that opens a channel
 
     def read_ticket(self, ticket, signed):
+        if self.deaf_to:
+            self.deaf_to -= 1
+            return None
         try:
             key, proof = self.tickets.shown(ticket, 11)
         except (ValueError, KeyError, IndexError) as error:
@@ -146,12 +152,13 @@ class ServiceHost(Server):
 
     def page(self, channel, service, request, time):
         self.asked.append((service, request.path))
+        self.count += 1
         page = self.pages.get((service, request.path.partition('?')[0]))
         if page is None:
             self.wrong.append(f'service {service} has no page {request.path}')
             return streams.Answer(status=404)
         try:
-            return page(request, time)
+            return streams.answer_or_fault([self.faults[self.count]], lambda: page(request, time)) if self.count in self.faults else page(request, time)
         except (ValueError, KeyError, IndexError, struct.error) as error:
             self.wrong.append(f'{request.path}: {type(error).__name__}: {error}')
             return streams.Answer(status=500)
@@ -162,7 +169,8 @@ def online(t, granted=(MATCHES, STATS, CONTENT, TEXTS, STORAGE, FILE_NAMES, MESS
     """Puts the online service on the cable, and a console. Returns the two servers. home_router: the class of the router."""
     accounts = {'player_one': (0x1001, b'key of the user!'), 'player_two': (0x1002, b'the second key!!'),
                 'console': (0x2001, b'key of the box!!'), 'otherbox': (0x2002, b'key of the other')}
-    tickets = TicketHost(accounts, {service: (0, ARBITRATION_PORTS if service == ARBITRATION else FIRST_PORT + service) for service in granted}, DATE // 10000000, errors)
+    ports = {service: (0, ARBITRATION_PORTS if service == ARBITRATION else FIRST_PORT + service) for service in granted}
+    tickets = TicketHost(accounts, ports, DATE // 10000000, errors)
     tickets.serial_numbers.update({'000000000001': (console_key(), 'console'), '000000000002': (console_key(), 'otherbox')})
     services = ServiceHost(tickets)
     internet = Internet()
@@ -179,14 +187,6 @@ def online(t, granted=(MATCHES, STATS, CONTENT, TEXTS, STORAGE, FILE_NAMES, MESS
 
 
 # ---- for the runs
-
-class Runs(dict):
-    """The runs of one file: @run puts a function into it, under its name."""
-
-    def __call__(self, function):
-        self[function.__name__] = function
-        return function
-
 
 def sound(*servers):
     """No server has found anything wrong in what it was asked."""

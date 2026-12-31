@@ -15,6 +15,7 @@ REMOVE, ACCEPT, REFUSE, BLOCK, UNBLOCK, WITHDRAW, ANSWER_INVITATION = 0x3ed, 0x3
 WATCH, STOP_WATCHING, ASK_FRIEND, INVITE = 0x412, 0x413, 0x416, 0x417
 FRIENDS, ASKED_BY_US, ASKS_US = 0, 1, 2     # what somebody in a list is
 FETCH_MESSAGES = 0x1512f1                   # a result: messages wait
+REFUSED, LOST = 0x80152001, 0x80152005      # results that end the logon: the server does not take the player, or does not know the session anymore
 CHANGES, STATES, INVITATIONS, ANSWERS, PEERS = 0, 2, 3, 4, 6         # kinds of news
 CHANGE = {ASKED_BY_US: 1, ASKS_US: 2, FRIENDS: 3, None: 4}           # in news about the list: None = no friend anymore
 
@@ -39,6 +40,7 @@ class PresenceServer:
     def __init__(self, services, users):
         self.services, self.users, self.faults, self.seen = services, users, [], []        # seen: (kind of the message, its body)
         self.with_messages = set()          # users for whom messages wait
+        self.list_results = []              # what the next requests for lists get as the result, in place of the usual one
         self.more_counters = []             # of other servers: functions that get the number of a user and return counters in the form of a notice
         for path in in_the_executable('g_online_presence_paths'):
             services.pages[PRESENCE, path] = self.page
@@ -112,7 +114,7 @@ class PresenceServer:
         friends = [] if friends_version == user.friends_version else list(user.friends.items())
         blocked = [] if blocked_version == user.blocked_version else user.blocked
         entries = b''.join(struct.pack('<QHB', who, len(self.users[who].name) + 1, kind) + self.users[who].name.encode() + b'\0' for who, kind in friends)
-        result = FETCH_MESSAGES if number in self.with_messages else 0
+        result = self.list_results.pop(0) if self.list_results else FETCH_MESSAGES if number in self.with_messages else 0
         return self.reply(head, struct.pack('<IIHIH', result, user.friends_version, len(friends), user.blocked_version, len(blocked)) + entries
                           + struct.pack(f'<{len(blocked)}Q', *blocked))
 

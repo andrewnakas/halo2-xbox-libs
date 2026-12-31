@@ -1,8 +1,8 @@
 """Runs about new content for a game and new versions of it (native/xonline/programs/updates.cpp)."""
 import struct
 
-from consoles import DATE, Failed
-from online_world import CONTENT, TROUBLE, Runs, sound
+from consoles import DATE, Failed, Runs
+from online_world import CONTENT, TROUBLE, sound
 from presence_server import with_presence
 from streams import Answer, answer_or_fault
 from world import SECOND

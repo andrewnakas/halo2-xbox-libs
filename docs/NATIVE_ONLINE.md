@@ -515,8 +515,7 @@ gcc and clang take all 77 files of the library, and the two of [src/xonlines](..
 
 - **`online_print` goes through its arguments by their addresses.** That only works where all of them lie on the stack, one after the other.
   [instead/web_request_head.cpp](../native/xonline/instead/web_request_head.cpp) has it with `va_start`.
-- **A request to a home router says a version that is not in the table.** It belongs to no service, so the original reads in front of the table,
-  where the end of a text gives 0.2573. The same file puts this number there.
+- **A request to a home router says a version of its own**, because it belongs to no service: in the original 0.2573. The same file puts this number there.
 - **`compare_exchange` is assembly** in [ticket_request.cpp](../src/xonline/ticket_request.cpp):
   [instead/ticket_request.cpp](../native/xonline/instead/ticket_request.cpp).
 - **`%I64u` in formats** is `%llu` elsewhere. The C library of Linux takes the 64 for the width of the number, and says nothing.
@@ -529,9 +528,22 @@ them there is no public call in this library, so the program of a test starts th
 `ticket_messages`, the end of `statistics_with_a_file`, and `single_calls`, which has the rest: searches through folders, answers in parts, and a few
 calls about the files in which the library keeps things.
 
+Many runs are there for evenings on which something goes wrong. The programs are mostly the same:
+
+| Runs | What goes wrong |
+| --- | --- |
+| `..._in_trouble` | Packets are lost, late or doubled, and each server refuses, is late or says nothing once |
+| `..._without_memory`, `..._on_a_bad_disk`, `folder_and_a_slow_disk` | One request for memory or one to the disk is refused, each time another one; the disk is slow |
+| `..._with_bad_services` | A service refuses one request, or answers it after 25 seconds or never, each time another one |
+| `clock_is_never_right`, `clock_is_never_right_for_the_services` | A ticket server says that the clock is wrong, however often the console sets it |
+| `saved_tickets_...`, `account_is_outdated`, `console_is_unknown`, `ticket_...`, `services_ticket_...` | Tickets of the last logon are old, over, or not taken; a ticket server refuses the player, the console or both |
+| `ticket_servers_are_not_known`, `name_server_is_silent`, `services_are_deaf`, `presence_refuses`, `connection_ends_before_the_lists`, `messages_without_presence` | One server is out of order while the others work |
+| `second_player_...`, `one_of_two_is_refused` | A second player joins, and the logon of the first one has to go on whatever happens |
+| `messages_change_unseen`, `many_messages`, `full_box`, `messages_run_out`, `invited_before` | The list of messages changes without a notice, all at once, beyond its length, or before anybody looks |
+| `too_early` | The game calls the library before it has started it |
+
 That each function runs does not mean that each of its branches does. The runs do not show, on purpose or for lack of a counterpart:
 
-- accounts on memory units: the made-up console has no such units. It would need a second disk, which can be taken out;
 - the update itself after `XOnlineTitleUpdate`: that is another program, which the console starts after it has begun anew;
-- memory that runs out, and damaged answers. Servers refuse, are late, are silent, or break off, but what they say is well-formed;
+- damaged answers. Servers refuse, are late, are silent, or break off, but what they say is well-formed;
 - a real service. Where a made-up server and the library agree only because one was written from the comments of the other, nobody notices here.

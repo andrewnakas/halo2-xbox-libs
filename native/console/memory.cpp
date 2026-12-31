@@ -192,7 +192,7 @@ void kernel_name_blocks(void (*tell)(const char *name, dword size))
 void memory_start(const s_console_memory *memory)
 {
 	g_memory = *memory;
-	g_allocations_left = 0xffffffff;
+	g_allocations_left = k_no_limit;
 	g_locked_pages = 0;
 	if (memory->pages_size / PAGE_SIZE > k_most_pages)
 		stop_with("more pages than this kernel can count", memory->pages_size / PAGE_SIZE);

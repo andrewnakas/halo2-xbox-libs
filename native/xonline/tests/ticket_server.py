@@ -126,16 +126,24 @@ class Tickets:
     title = b'Title=0x12345678 TitleVersion=3\0'
     about_users = 0, 1, 2, 3, 4, 5, 6, 7    # the results of the four users, then their flags
     status = 0                              # what the ticket for the services says about all of it: an error ends the logon
+    errors_in_full = False                  # whether an error repeats who has asked, and when, which RFC 4120 leaves to the server
+    life = None                             # for how many seconds a ticket is good, None = until END. It counts from five minutes before the server's time
 
     def __init__(self, accounts, granted, now, errors=()):
         self.accounts, self.granted, self.now, self.errors = accounts, granted, now, dict(errors)
         self.serial_numbers = {}            # of consoles that get an account: serial number -> (own key of the console, name of the account)
         self.secret = b'only servers know'  # tickets are encrypted with it
+        self.count = 0                      # of the requests so far
+        self.refuses = ()                   # (first, last, code): the answers to the requests from `first` to `last` are this error, None = there are none
         self.data_wanted, self.tickets, self.wrong = '', {}, []             # data_wanted: name of the account whose next request has to have data
 
     def answer(self, message):
         """The answer to a request, or None if something is wrong in it."""
+        self.count += 1
         try:
+            if self.refuses and self.refuses[0] <= self.count <= self.refuses[1]:
+                request = opened(message)
+                return None if self.refuses[2] is None else self.error(self.refuses[2], self.items(request, members(request[4]))[1])
             return {AS_REQ: self.first_ticket, TGS_REQ: self.services_ticket, AP_REQ: self.show_ticket}[message[0] - 0x60](message)
         except (ValueError, KeyError, IndexError, struct.error) as error:
             self.wrong.append(f'{type(error).__name__}: {error}')
@@ -151,7 +159,9 @@ class Tickets:
 
     def error(self, code, nonce, data=None):
         more = [(12, value(4, data))] if data else []
-        return message(ERROR, (0, number(5)), (1, number(ERROR)), (4, value(24, self.time())), (5, number(250000)), (6, number(code)),
+        whose = [(7, text(b'TICKETS.EXAMPLE')), (8, self.name_of(1, b'player_one'))] if self.errors_in_full else []
+        when = [(2, value(24, self.time(-1))), (3, number(125000))] if self.errors_in_full else []
+        return message(ERROR, (0, number(5)), (1, number(ERROR)), *when, (4, value(24, self.time())), (5, number(250000)), (6, number(code)), *whose,
                        (9, text(b'TICKETS.EXAMPLE')), (10, self.name_of(2, b'krbtgt')), (11, text(nonce)), *more)
 
     def name_of(self, kind, *names):
@@ -160,7 +170,8 @@ class Tickets:
     def ticket(self, realm, service, key):
         inside = encrypt(self.secret, 2, key)
         self.tickets[inside] = key
-        return value(0x61, record((0, number(5)), (1, text(realm)), (2, self.name_of(2, *service)), (3, record((0, number(23)), (1, number(3)), (2, value(4, inside))))))
+        sealed = record((0, number(23)), (1, number(3)), (2, value(4, inside)))
+        return value(0x61, record((0, number(5)), (1, text(realm)), (2, self.name_of(2, *service)), (3, sealed)))
 
     def items(self, request, body):
         """The items in front of a request, by their numbers, and the nonce of the request as four bytes, the low one first."""
@@ -179,7 +190,8 @@ class Tickets:
     def reply(self, kind, part_kind, realm, client, ticket, reply_key, nonce, key, item):
         part = message(part_kind, (0, record((0, number(23)), (1, value(4, key)))), (1, value(0x30, record((0, number(0)), (1, value(24, self.time()))))),
                        (2, number(struct.unpack('<i', nonce)[0])), (4, value(3, bytes(5))), (5, value(24, self.time())), (6, value(24, self.time(-300))),
-                       (7, value(24, END)), (9, text(b'TICKETS.EXAMPLE')), (10, self.name_of(2, b'krbtgt', b'TICKETS.EXAMPLE')))
+                       (7, value(24, END if self.life is None else self.time(self.life))), (9, text(b'TICKETS.EXAMPLE')),
+                       (10, self.name_of(2, b'krbtgt', b'TICKETS.EXAMPLE')))
         front = [(2, value(0x30, record((1, number(item[0])), (2, value(4, item[1])))))] if item else []
         return message(kind, (0, number(5)), (1, number(kind)), *front, (3, text(realm)), (4, client), (5, ticket), (6, encrypted(reply_key, 8, part)))
 
@@ -224,8 +236,9 @@ class Tickets:
         new_key = digest(self.secret, name.encode())
         item = None
         if for_console or new_account:      # the console's own account comes along, for its next logon
-            about = (0x2002, b'new name', b'its new account!') if for_console else (self.accounts[new_account][0], new_account.encode(), self.accounts[new_account][1])
-            plain = struct.pack('<Q16s20s24s16s', *about[:2], b'names.example', b'TICKETS.EXAMPLE', about[2])
+            number_of_it, its_key = (0x2002, b'its new account!') if for_console else self.accounts[new_account]
+            its_name = b'new name' if for_console else new_account.encode()
+            plain = struct.pack('<Q16s20s24s16s', number_of_it, its_name, b'names.example', b'TICKETS.EXAMPLE', its_key)
             item = 0xcb, encrypted(signature(key, 0x402, nonce), 0x4b3, plain)
         return self.reply(AS_REP, 25, realm, self.name_of(1, name.encode()), self.ticket(realm, (b'krbtgt', b'TICKETS.EXAMPLE'), new_key), key, nonce, new_key, item)
 
