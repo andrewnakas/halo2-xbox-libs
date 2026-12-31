@@ -4,7 +4,7 @@ import random
 from kernel_records import STATE
 from usb_console import (HEADPHONE, IN_PROGRESS, MEMORY_UNIT, MICROPHONE, NOT_CONNECTED, PAD, SECOND, SHARING, changes, open_pad, port_of, run,
                          set_motors, start, state_of)
-from usb_devices import TOGETHER, Device, Gamepad, Headset, Hub, MemoryUnit, configuration, endpoint, gamepad_with_sockets, interface
+from usb_devices import NEVER, REFUSED, TOGETHER, BadOrder, Device, Gamepad, Headset, Hub, MemoryUnit, configuration, endpoint, gamepad_with_sockets, interface
 
 
 @run
@@ -179,6 +179,37 @@ def pulled_out_at_any_moment(g):
     g.expect('the second one', changes(g) == (0b0010, 0))
 
 
+def bad_order_at_each_turn(name, doc, make_bad, most):
+    """Makes a run with a gamepad that has a memory unit and a headset in its sockets. It is plugged in again and again, and each time a later one of the orders
+    that these devices get goes wrong. Afterwards a good gamepad is still found."""
+    def run_with_a_bad_order(g):
+        start(g)
+        for count in range(most):
+            devices = Gamepad(), MemoryUnit(bytes(0x4000)), Headset()
+            hub = gamepad_with_sockets(*devices)
+            bad = make_bad(count, hub, devices)
+            g.hardware.plug(port_of(0), hub)
+            g.wait(700)
+            g.expect(f'order {count + 1} did not come', bad.count < 0)
+            for _ in range(2):
+                for kind in PAD, MEMORY_UNIT, MICROPHONE, HEADPHONE:
+                    changes(g, kind)
+                if g.hardware.devices[port_of(0)]:
+                    g.hardware.plug(port_of(0), None)
+                    g.wait(40)
+        g.hardware.plug(port_of(0), Gamepad())
+        g.wait(400)
+        g.expect('no other gamepad is found', changes(g) == (1, 0))
+    run_with_a_bad_order.__name__, run_with_a_bad_order.__doc__ = name, doc
+    run(run_with_a_bad_order)
+
+
+bad_order_at_each_turn('an_order_is_refused', 'A gamepad, what is in its sockets, or their hub refuses an order, each time a later one.',
+                       lambda count, hub, devices: BadOrder(count, REFUSED, hub, *devices), 40)
+bad_order_at_each_turn('an_order_gets_no_answer', 'The same with devices that never answer an order.',
+                       lambda count, hub, devices: BadOrder(count, NEVER, *devices), 13)
+
+
 @run
 def pulled_out_with_a_report(g):
     """A gamepad in use is taken out: while a report moves, while the game closes it, while it is asked for its first report, and while another thread waits."""
@@ -246,6 +277,7 @@ def what_the_game_asks_wrongly(g):
     g.expect('nothing is there', g.call('XInputOpen', g.variable(PAD), 1, 0, 0) == 0 and g.kernel.last_error == NOT_CONNECTED)
     handle = open_pad(g)
     g.expect('it is open already', g.call('XInputOpen', g.variable(PAD), 0, 0, 0) == 0 and g.kernel.last_error == SHARING)
+    g.expect('it is in the second socket of itself', g.call('XInputOpen', g.variable(PAD), 0, 1, 0) == 0 and g.kernel.last_error == NOT_CONNECTED)
     g.hardware.plug(port_of(1), pads[1])
     g.wait(300)
     g.expect('only one was wanted', g.call('XInputOpen', g.variable(PAD), 1, 0, 0) == 0)
@@ -257,6 +289,9 @@ def what_the_game_asks_wrongly(g):
     pads[0].refused.clear()
     pads[0].silent = True
     g.expect('it says nothing', g.call('XInputGetCapabilities', handle, out) != 0)
+    g.hardware.plug(port_of(0), None)
+    g.wait(100)
+    g.expect('it says something from far away', g.call('XInputGetCapabilities', handle, out) == NOT_CONNECTED)
     g.call('XInputClose', handle)
 
 

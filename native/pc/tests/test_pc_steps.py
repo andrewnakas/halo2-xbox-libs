@@ -28,12 +28,16 @@ OWN = 'pc'                                             # own_runs.py: only for t
 NOT_ON_A_PC = {
     'crt.values': 'it looks for each variable where the original has it. In a program for a PC they lie elsewhere',
     'xapilib.overlapped': 'the disk of the run takes five milliseconds for each transfer. That of the PC is done when the call comes back',
+    'xapilib.files_in_other_ways': 'the same',
     'xapilib.space': 'the run fills the disk up to its last byte',
     'xapilib.disk_full_at_start': 'the same',
     'xapilib.sections': 'a program of a PC has no sections that are loaded when they are needed',
     'xapilib.first_start': 'the pictures of the title are in such sections',
     'xapilib.disk_at_rest': 'the disk of a PC has no request that the library could wait for before a restart',
     'other.single_functions': 'it asks for functions of the physics library and of the start of the game, which this program does not have',
+    **dict.fromkeys(('xapilib.heap_without_memory', 'xapilib.saved_games_refused', 'xapilib.content_refused', 'xapilib.files_refused', 'xapilib.drives_refused',
+                     'xapilib.objects_refused', 'xapilib.launches_refused', 'xapilib.updates_refused', 'crt.files_refused'),
+                    'the kernel of the run refuses one call after the other, or has no memory at that moment. That of a PC does what it is asked for'),
 }
 FILE_TIMES = 0x01c30000, 0x02000000                    # upper halves of times since 1601: of the made-up console in 2003, and of a PC up to the year 2057
 WITHIN = 1 << 20                                       # bytes: no block of memory of a run is longer
@@ -213,7 +217,8 @@ FAULTS = [
     ('pc/clock.cpp', 'system_sleep(next - now);', 'system_sleep(2 * (next - now));', 'each pause lasts twice as long'),
     ('pc/clock.cpp', 'system_sleep(next - now);', 'system_sleep(next - kernel_time());', 'a pause that is over between two looks at the clock has no end on Windows'),
     ('pc/clock.cpp', 'g_date = time->QuadPart - kernel_time();', 'g_date = time->QuadPart;', 'a new date is wrong by the time that the console has been on'),
-    ('console/deferred_calls.cpp', '(int64)timer->DueTime.QuadPart < (int64)first', 'timer->DueTime.QuadPart < first', 'a timer for a time that is over waits for ever'),
+    ('console/deferred_calls.cpp', '(int64)timer->DueTime.QuadPart < (int64)first', 'timer->DueTime.QuadPart < first',
+     'a timer for a time that is over waits for ever'),
     ('pc/threads.cpp', '|| importance_of(thread) > importance_of(best)))', '))', 'a more important thread has to wait for its turn'),
     ('pc/threads.cpp', 'InsertHeadList(&g_turns, &g_thread->turns)', 'InsertTailList(&g_turns, &g_thread->turns)',
      'a thread that was interrupted goes on last'),

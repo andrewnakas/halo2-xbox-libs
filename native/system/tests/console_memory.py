@@ -82,6 +82,10 @@ class Memory:
         place = self.place(start)
         return self.bytes[place:place + end - start]
 
+    def raw(self, start, end):
+        """If this is equal to what it was, so are all variables between the two addresses, which lie in one region."""
+        return self.view(start, end)
+
     # With 32 bits an address of the program is the address of the console, and so is each value in a message. whole_addresses.py has these for 64 bits,
     # where they differ, and says more about each
 
@@ -164,30 +168,30 @@ class Sameness:
 
     def __init__(self, functions):
         self.functions = functions
-        self.stack = re.compile(b'(?=(..[\x00-\x7f][' + bytes([STACKS[0] >> 24, (STACKS[0] | SEEN_BY_CHIPS) >> 24]) + b']))', re.S)
-        self.code = None
-        if functions:                                  # the last two of the four bytes of such an address
-            third, fourth = (b'[' + b''.join(re.escape(bytes([byte])) for byte in sorted({address >> shift & 0xff for address in functions})) + b']'
-                             for shift in (16, 24))
-            self.code = re.compile(b'(?=(..' + third + fourth + b'))', re.S)
+        ends = {address >> 24 for address in (STACKS[0], STACKS[0] | SEEN_BY_CHIPS, *functions)}         # the last of the four bytes of such an address
+        self.ends = re.compile(b'[' + b''.join(re.escape(bytes([end])) for end in sorted(ends)) + b']')
 
     def value(self, value):
         """What stands for a dword."""
-        if STACKS[0] <= value & ~SEEN_BY_CHIPS < STACKS[0] + STACKS[1]:
-            return ON_THE_STACK
-        return self.functions.get(value, value)
+        return ON_THE_STACK if self.on_the_stack(value) else self.functions.get(value, value)
+
+    @staticmethod
+    def on_the_stack(value):
+        return STACKS[0] <= value & ~SEEN_BY_CHIPS < STACKS[0] + STACKS[1]
 
     def of(self, data):
         """The same for all addresses in some bytes: those of functions at multiples of 4, those on the stack wherever they stand, for the library has records
         whose members lie at odd places. Of two that overlap only one can be meant: a function counts more than the stack, because its address is one of few,
         and else the first one. So what a byte is can hang on the next address, and that on the one after it. NEAR bytes are enough for a long row of these."""
         found = {}                                     # place -> what stands there instead
-        for pattern in (self.code, self.stack):
-            for match in pattern.finditer(data) if pattern else ():
-                old, place = int.from_bytes(match[1], 'little'), match.start()
-                new = self.value(old)
-                if new != old and (pattern is self.stack or place % 4 == 0) and not any(near in found for near in range(place - 3, place + 4)):
-                    found[place] = new.to_bytes(4, 'little')
+        places = [match.start() - 3 for match in self.ends.finditer(data) if match.start() > 2]
+        words = [(place, int.from_bytes(data[place:place + 4], 'little')) for place in places]
+        for place, old in words:
+            if place % 4 == 0 and old in self.functions:
+                found[place] = self.functions[old].to_bytes(4, 'little')
+        for place, old in words:
+            if self.on_the_stack(old) and not any(near in found for near in range(place - 3, place + 4)):
+                found[place] = ON_THE_STACK.to_bytes(4, 'little')
         if not found:
             return data
         out = bytearray(data)

@@ -206,11 +206,23 @@ def content_in_many_languages(g):
     g.kernel.settings[LANGUAGE] = number(3)
     for more in range(0, 140, 5):
         names = '[Default]\r\nName=Maps\r\n[FR]\r\nName=' + 'x' * more + '\r\n[IT]\r\nName=Mappe\r\n[DE]\r\nName=Karten\r\n[ES]\r\nName=Mapas\r\n'
-        for offer, flags in ((OFFER, 1), (OFFER + 1, 0)):
+        for offer, flags in ((OFFER - 2, 0), (OFFER - 1, 0), (OFFER, 1), (OFFER + 1, 0)):
             data = content_file(offer, names=names.encode('utf-16'), files=b'digests of the files', flags=flags)
             g.kernel.file(f'\\??\\T:\\$C\\{offer:016X}\\ContentMeta.xbx', data)
         found = found_content(g)
         g.expect(f'with {more} letters more there is {found}', found == {'Karten': OFFER})
+
+
+@run
+def searches_that_nothing_begins(g):
+    """The record of a search begins with a mark, and XFindClose knows two marks more than this library sets. A record with the first has only itself to give
+    back; one with the second has a handle, which is closed. A record with any other mark is left alone."""
+    for mark, closes in (b'KCIN', False), (struct.pack('<I', 0xbe4bea00), True), (b'none', False):
+        search = g.call('LocalAlloc', 0, 0x114)
+        handle = g.call('CreateEventA', 0, 1, 0, 0)
+        g.memory.write(search, mark + number(0) * 2 + number(handle))
+        g.expect('it is the other way with the mark', g.call('XFindClose', search) == (mark != b'none'))
+        g.expect('it is the other way with the handle', g.call('CloseHandle', handle) == (not closes))
 
 
 @run

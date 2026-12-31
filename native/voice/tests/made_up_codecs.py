@@ -5,6 +5,7 @@ import struct
 
 LET_THE_CODEC = 0x434f4445                             # k_let_the_codec in native/voice/console/codecs.cpp
 NOTHING_LEFT, FAILED = 4, 0x80004005                   # k_wmav_nothing_left: the packet, or the whole mail, is used up; and k_wmav_fail
+OUT_OF_MEMORY = 0x8007000e
 BLOCK_SAMPLES = 1920                                   # of a mail: 240 milliseconds in each block
 CHAT = ('chat_encoder_open', 'chat_encoder_close', 'chat_decoder_open', 'chat_decoder_close', 'chat_codec_encode_16khz', 'chat_codec_decode',
         'chat_codec_make_voice_effect')
@@ -28,6 +29,8 @@ def made_up(function):
     """Marks a method that stands for a function of a codec: with the setup `real_codecs` the codec does the work itself."""
     @functools.wraps(function)
     def answer(self, *arguments):
+        if function.__name__ == self.failing:
+            return FAILED
         return LET_THE_CODEC if self.setup.get('real_codecs') else function(self, *arguments)
     return answer
 
@@ -35,6 +38,7 @@ def made_up(function):
 class Codecs:
     """Part of a kernel. All functions return 0 if nothing went wrong."""
     also = (*CHAT, *MAIL)
+    failing = ''                                       # the name of a method here that a run lets fail
 
     def prepare_codecs(self):
         """Before the first call."""
@@ -42,7 +46,9 @@ class Codecs:
         self.last_codec = 0x60000000
 
     def new_codec(self, out):
-        """`out` gets the address of a codec that holds nothing yet."""
+        """`out` gets the address of a codec that holds nothing yet, if there is memory for one."""
+        if not self.has_room():
+            return OUT_OF_MEMORY
         self.last_codec += 0x100
         self.codecs[self.last_codec] = [b'', 0]
         self.memory.write(out, struct.pack('<I', self.last_codec))

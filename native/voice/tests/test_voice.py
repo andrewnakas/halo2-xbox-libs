@@ -18,10 +18,10 @@ from native_console import NativeConsole  # noqa: E402
 
 RUNS = {}
 INACTIVE, LOOPBACK, CHAT, MAIL = 'g_inactive_mode_object', 'g_loopback_mode_object', 'g_chat_mode_object', 'g_mail_mode_object'
-E_FAIL = 0x80004005
+E_FAIL, OUT_OF_MEMORY = 0x80004005, 0x8007000e
 FIRST_BIN = 10                                         # the mix bin of the headphone at port 0; the next ones follow
 SPEAKERS, CENTER = 4, 2                                # in place of a port; the mix bin of the center speaker
-MUTE, SILENT = 0xffffffff, -10000                      # a priority with which nobody is heard; a volume, in hundredths of a decibel, that nobody hears
+MUTED, SILENT = 0xffffffff, -10000                     # a priority with which nobody is heard; a volume, in hundredths of a decibel, that nobody hears
 RING = 0x1400                                          # bytes: 80 milliseconds of 16000 samples with 32 bits
 TALK = 0.4                                             # seconds of talk, then as much silence
 PUT_IN, PULLED_OUT = ('headset', 0, 0), ('headset', 0, 1)      # what the title is told of the headset at port 0
@@ -62,8 +62,8 @@ def strength(data, hertz):
 class Player:
     """A console with headsets at some of its ports, and its voice engine. voices: what is said into each."""
 
-    def __init__(self, g, *voices):
-        self.g, self.packets, self.told = g, [], []
+    def __init__(self, g, *voices, **wishes):
+        self.g, self.packets, self.told, self.speaks = g, [], [], 0
         self.ears = [Headset(voice) for voice in voices]
         for port, ear in enumerate(self.ears):
             g.hardware.plug(port_of(port), gamepad_with_sockets(Gamepad(), ear))
@@ -77,15 +77,22 @@ class Player:
             g.memory.write32(state + 0x20, 0x7fffff)
             g.kernel.effects.append((FIRST_BIN + port, state, ring, RING))
             maps += [0, 0, state, 0x38, 0, 0, ring, RING]
-        effects = g.place([4, 0, *maps])
-        table = g.place([g.side.callback(FIRST_OF_TITLE + i) for i in range(len(TITLE_METHODS))])
+        self.effects = g.place([4, 0, *maps])
+        self.table = g.place([g.side.callback(FIRST_OF_TITLE + i) for i in range(len(TITLE_METHODS))])
         for i, name in enumerate(TITLE_METHODS):
             g.function(FIRST_OF_TITLE + i, getattr(self, name))
-        out = g.place([0])
-        g.expect('there is no engine', g.call('XHVEngineCreate', g.place([4, 4, 8, 0, effects, 0, 0, 0, 0]), out) == 0)
-        self.engine = g.memory.read32(out)
-        g.memory.holds_address(table)
-        self.call('SetCallbackInterface', g.place([table]))
+        g.memory.holds_address(self.table)
+        g.expect('there is no engine', self.make(**wishes) == 0)
+        self.call('SetCallbackInterface', g.place([self.table]))
+
+    def make(self, others=4, players=4, packets=8, effects=True, detects=False, headphones=False):
+        """Makes the engine. others: how many players elsewhere it knows at most, players: how many here; packets: how many it keeps for the title; effects:
+        whether the title has any; detects: whether the title says when somebody speaks; headphones: whether they are open in each mode. Returns the
+        result."""
+        out = self.g.place([0])
+        result = self.g.call('XHVEngineCreate', self.g.place([others, players, packets, 0, self.effects * effects, 0, 0, detects, headphones]), out)
+        self.engine = self.g.memory.read32(out)
+        return result
 
     def call(self, name, *arguments):
         return self.g.call('XHVEngine_' + name, self.engine, *arguments)
@@ -104,6 +111,7 @@ class Player:
         return 0
 
     def microphone_data(self, this, port, size, data, talking):
+        self.g.memory.write32(talking, self.speaks)
         return 0
 
     def mail_recorded(self, this, port, duration, size):
@@ -163,20 +171,18 @@ def another_console(g):
 
 
 class Cable:
-    """Between two consoles. Each packet takes its time; `lost` says which do not arrive, by their number."""
+    """Between two consoles: each packet arrives after 60 milliseconds."""
 
-    def __init__(self, delay=60, spread=0, lost=()):
-        self.delay, self.spread, self.lost, self.count, self.under_way = delay, spread, lost, 0, []
+    def __init__(self):
+        self.under_way = []
 
     def send(self, now, to, data):
-        self.count += 1
-        if self.count not in self.lost:
-            self.under_way.append((now + self.delay + self.count * 37 % (self.spread + 1), self.count, to, data))
+        self.under_way.append((now + 60, to, data))
 
     def arrivals(self, now):
-        come = sorted(packet for packet in self.under_way if packet[0] <= now)
-        self.under_way = [packet for packet in self.under_way if packet[0] > now]
-        return [(to, data) for _, _, to, data in come]
+        come = [packet for packet in self.under_way if packet[0] <= now]
+        del self.under_way[:len(come)]
+        return [(to, data) for _, to, data in come]
 
 
 class NetworkCable:
@@ -262,13 +268,6 @@ def over_the_network(g):
 
 
 @run
-def bad_cable(g):
-    """Packets are late, come in another order, and some are lost."""
-    for console in talk(g, Cable(80, 90, lost=(12, 13, 14, 40, 41, 77)), 2.4):
-        g.expect(f'the headphone plays {console.heard()}', max(console.heard()) > 200)
-
-
-@run
 def three_players(g):
     """Two players share a console, and one of them is muted for the other console after a while. One speaks with another voice. At the end one leaves, and the
     voice of the other console comes out of the center speaker."""
@@ -276,7 +275,7 @@ def three_players(g):
         if frame == 10:
             consoles[0].call('SetVoiceMask', 1, struct.pack('<4f', -1.0, 0.9, -1.0, -1.0))
         if frame == 50:
-            consoles[1].call('SetPlaybackPriority', 101, 0x9000000, 0, 0, MUTE)
+            consoles[1].call('SetPlaybackPriority', 101, 0x9000000, 0, 0, MUTED)
         if frame == 60:
             status, count, names = g.place([7, 7]), g.place([0]), g.place(bytes(48))
             consoles[0].call('GetLocalTalkerStatus', 0, status)
@@ -318,14 +317,14 @@ def nearby(g):
             expected = dict.fromkeys(volumes(frame), 0) if frame in (0, back) else volumes(frame)
             g.expect(f'the speakers have {in_speakers()}', in_speakers() == [expected])
         if frame == away:
-            listener.call('SetPlaybackPriority', *xuid, SPEAKERS, MUTE)
+            listener.call('SetPlaybackPriority', *xuid, SPEAKERS, MUTED)
             g.expect(f'it is not silent: {in_speakers()}', in_speakers() == [dict.fromkeys(volumes(frame), SILENT)])
         if frame == gone:
             speaker.call('UnregisterLocalTalker', 0)
         if frame == again:
             speaker.call('RegisterLocalTalker', 0)
             speaker.call('SetProcessingMode', 0, speaker.g.variable(CHAT))
-    talk(g, Cable(40), 2.6, ((voice_of(200),), (lambda number: 0,)), at)
+    talk(g, Cable(), 2.6, ((voice_of(200),), (lambda number: 0,)), at)
 
 
 @run
@@ -334,14 +333,14 @@ def headset_pulled_out(g):
     pads = {}
 
     def at(frame, consoles):
-        if frame == 20:
+        if frame == 15:
             pads[0] = g.hardware.devices[port_of(0)]
             g.hardware.plug(port_of(0), None)
-        if frame == 40:
+        if frame == 35:
             g.expect(f'the title is told {consoles[0].told}', consoles[0].told == [PUT_IN, PULLED_OUT])
             pads[0].reset()
             g.hardware.plug(port_of(0), pads[0])
-    first, _ = talk(g, Cable(), 3.2, at=at)
+    first, _ = talk(g, Cable(), 2, at=at)
     g.expect(f'the title is told {first.told}', first.told == [PUT_IN, PULLED_OUT, PUT_IN])
 
 
@@ -467,6 +466,258 @@ def mail(g):
     player.end()
 
 
+@run
+def without_memory(g):
+    """The engine is made and each mode made usable, again and again, each time with memory for one piece more. The codecs and the sound library, which ask for
+    some, too, have none then either. Whatever was made before goes back."""
+    player = Player(g, voice_of(200))
+    player.end()
+    before = len(g.kernel.blocks)
+
+    def make():
+        result = player.make(others=2, players=2)
+        g.expect(f'the engine says {result:x}', result in (0, OUT_OF_MEMORY) and (result == 0) == (player.engine != 0))
+        if player.engine:
+            for mode in LOOPBACK, CHAT, MAIL:
+                result = player.call('EnableProcessingMode', g.variable(mode))
+                g.expect(f'the mode {mode} says {result:x}', result in (0, OUT_OF_MEMORY))
+            player.end()
+        g.expect(f'{len(g.kernel.blocks) - before} blocks are left', len(g.kernel.blocks) == before)
+    pieces = g.run_out_of_memory(make)
+    g.expect(f'it was enough with {pieces} pieces', pieces > 80)
+
+
+@run
+def nobody_is_there(g):
+    """A title asks for players that are not there and for modes that are not usable yet, enters a player twice, and makes engines that lack something."""
+    player = Player(g, voice_of(200))
+    chat, loopback, mail = map(g.variable, (CHAT, LOOPBACK, MAIL))
+    mask, status, bins, xuid = struct.pack('<4f', -1.0, 0.9, -1.0, -1.0), g.place([7, 7]), g.place([1, g.place([CENTER, 0])]), (200, 0x9000000, 0)
+    data, count, names = packet(1, 1, 40), g.place([5]), g.place(bytes(48))
+
+    def refused():
+        """Which of the calls fail."""
+        calls = (('SetProcessingMode', 0, chat), ('SetVoiceMask', 0, mask), ('GetLocalTalkerStatus', 0, status), ('RegisterRemoteTalker', *xuid),
+                 ('SetPlaybackPriority', *xuid, 0, 0), ('SetMixBinMapping', *xuid, SPEAKERS, bins), ('SubmitIncomingVoicePacket', *xuid, data, len(data)),
+                 ('GetRemoteTalkers', count, names), ('SetMaxPlaybackStreamsCount', 2), ('UnregisterRemoteTalker', *xuid),
+                 ('VoiceMailRecord', 0, 100, 0x200, g.place(bytes(0x400))), ('VoiceMailPlay', 0, len(data), data, 0), ('VoiceMailStop', 0))
+        return [call[0] for call in calls if player.call(*call)]
+    g.expect('something can be done without anybody', len(refused()) == 13)
+    for mode in loopback, chat, mail, mail:
+        g.expect('the mode cannot be used', player.call('EnableProcessingMode', mode) == 0)
+    g.expect('there is no such player', refused() == ['SetProcessingMode', 'SetVoiceMask', 'GetLocalTalkerStatus', 'VoiceMailRecord', 'VoiceMailPlay',
+                                                      'VoiceMailStop'])
+    g.expect('nobody can be there', player.call('RegisterLocalTalker', 0) == 0)
+    g.expect('they are there twice', player.call('RegisterLocalTalker', 0) != 0)
+    g.expect('a mail can be recorded in a chat', refused() == ['VoiceMailRecord', 'VoiceMailPlay'])
+    player.end()
+    # an engine for one player here, one for nobody elsewhere, and one without the effects of the sound library; and which modes each can have
+    for wishes, usable in (({'players': 1}, [loopback, chat, mail]), ({'others': 0}, [loopback, mail]), ({'effects': False}, [])):
+        g.expect('there is no engine', player.make(**wishes) == 0)
+        g.expect('a title that is not there is told', player.call('RegisterLocalTalker', 0) != 0 and player.call('DoWork') is not None)
+        player.call('SetCallbackInterface', g.place([player.table]))
+        modes = [mode for mode in (loopback, chat, mail) if player.call('EnableProcessingMode', mode) == 0]
+        g.expect(f'{wishes}: {len(modes)} modes', modes == usable)
+        results = [player.call('RegisterLocalTalker', port) for port in range(2)]
+        g.expect(f'{wishes}: {results}', results == [0, E_FAIL if wishes.get('players') == 1 else 0])
+        g.expect('a mode comes too late', len(modes) == 3 or player.call('EnableProcessingMode', chat) != 0)
+        player.end()
+
+
+@run
+def title_says_who_speaks(g):
+    """A title that finds out itself whether somebody speaks: it gets each packet of the microphone, and only what it takes for speech is sent. The headphones
+    are open in this title before their players enter a mode."""
+    player = Player(g, voice_of(200), detects=True, headphones=True)
+    chat = g.variable(CHAT)
+    g.expect('the mode cannot be used', player.call('EnableProcessingMode', chat) == 0)
+    g.expect('nobody can be there', player.call('RegisterLocalTalker', 0) == 0)
+    for _ in range(10):
+        player.frame()
+    g.expect(f'the title is told {player.told}', player.told == [PUT_IN] and len(player.ears[0].heard) > 0)
+    g.expect('nobody can enter the mode', player.call('SetProcessingMode', 0, chat) == 0)
+    for frame in range(60):
+        player.speaks = int(20 <= frame < 40)
+        player.frame()
+    g.expect(f'{len(player.packets)} packets are sent', len(player.packets) == 20)
+    player.end()
+
+
+@run
+def more_players_than_places(g):
+    """Four players elsewhere speak in turns, and the title lets only two of them be heard at once: which two follows from their priorities, which change. A
+    fifth one finds no place. One is heard in several speakers, is muted there for a while, and then another one gets another mix bin for a headphone."""
+    player = Player(g, lambda number: 0)
+    player.enter(CHAT)
+    others = [player.know(200 + i) for i in range(4)]
+    g.expect('a fifth one has a place', player.call('RegisterRemoteTalker', 204, *others[0][1:]) == E_FAIL)
+    g.expect('one is there twice', player.call('RegisterRemoteTalker', *others[0]) == E_FAIL)
+    g.expect('nobody has left', player.call('UnregisterRemoteTalker', 204, *others[0][1:]) == E_FAIL)
+    player.call('SetMaxPlaybackStreamsCount', 2)
+
+    def priorities(*of_each):
+        for xuid, priority in zip(others, of_each):
+            g.expect('it has no priority', player.call('SetPlaybackPriority', *xuid, 0, priority) == 0)
+    for frame in range(140):
+        player.frame()
+        if frame == 40:
+            priorities(3, 1, 2, 0)
+        if frame == 60:
+            priorities(0, 1, 2, 3)
+            bins = g.place([3, g.place([CENTER, 0, 0, -600 & 0xffffffff, 1, -600 & 0xffffffff])])
+            g.expect('not in the speakers', player.call('SetMixBinMapping', *others[1], SPEAKERS, bins) == 0)
+        if frame in (70, 80):
+            g.expect('it is not muted', player.call('SetPlaybackPriority', *others[1], SPEAKERS, MUTED if frame == 70 else 5) == 0)
+        if frame == 90:
+            g.expect('no other mix bin', player.call('SetMixBinMapping', *others[2], 0, g.place([1, g.place([FIRST_BIN, -1200 & 0xffffffff])])) == 0)
+        for i, xuid in enumerate(others):
+            if (frame // 20 + i) % 4:
+                data = packet(1, frame, 20 * (i + 1))
+                g.expect('the packet is not taken', player.call('SubmitIncomingVoicePacket', *xuid, data, len(data)) == 0)
+    heard = player.heard()[-20:]
+    g.expect(f'the headphone plays {heard}', min(heard) > 0)
+    player.end()
+
+
+@run
+def packets_twice_and_late(g):
+    """In each spurt many packets come too late and some twice. So the queue waits a little longer from spurt to spurt, until they come in time. Then all come
+    at once, and it waits for less."""
+    player = Player(g, lambda number: 0)
+    player.enter(CHAT)
+    xuid, twice = player.know(200), 0
+    for frame in range(600):
+        player.frame()
+        late = 14 if frame < 360 else 0
+        for sent in {frame - late * (frame % 3 == 0), frame - (frame % 10 == 0)}:
+            if sent >= 0:
+                data = packet(sent // 30, sent, 40)
+                twice += player.call('SubmitIncomingVoicePacket', *xuid, data, len(data)) == E_FAIL
+    heard = player.heard()[-20:]
+    g.expect(f'the headphone plays {heard}', min(heard) > 0)
+    g.expect(f'{twice} packets have come twice', twice > 0)
+    player.end()
+
+
+@run
+def mails_go_wrong(g):
+    """The codec fails at each step of a voice mail that is recorded or played, and once in a chat. Some mails have little room, one is none, one is stopped
+    by the next one, and during one the headset is pulled out."""
+    player = Player(g, voice_of(200))
+    player.enter(MAIL)
+    letter = g.place(bytes(0x1000))
+
+    def go_on(frames):
+        for _ in range(frames):
+            player.frame()
+
+    def record(time, room=0x800, frames=0):
+        g.expect('it cannot be recorded', player.call('VoiceMailRecord', 0, time, room, letter) == 0)
+        go_on(frames or time // 20 + 4)
+        told, player.told = player.told, []
+        return told
+    go_on(3)
+    player.told = []
+    # mails with much room and with little
+    sizes = {room: record(1000, room)[-1][3] for room in (0x800, 200, 191, 92)}
+    g.expect(f'the mails have {sizes} bytes', sizes[0x800] > 500 and 92 <= sizes[92] <= sizes[191] <= sizes[200] < 300)
+    # the codec fails while a mail is recorded
+    for step in 'speech_encoder_create', 'set_format', 'speech_encoder_encode', 'speech_encoder_flush':
+        g.kernel.failing = step
+        told = record(500)
+        g.expect(f'with an error in {step} the title is told {told}', told[-1][0] == 'recorded')
+        g.kernel.failing = ''
+    # a second mail is recorded before the first one has ended
+    record(1000, frames=10)
+    told = record(400)
+    g.expect(f'the title is told {told}', [what for what, *_ in told] == ['recorded'] * len(told) and told)
+    size = told[-1][3]
+    # this one is played: when the codec cannot be made, when it fails for a frame, and when all is well
+    for step in 'speech_encoder_create', 'speech_decoder_get_samples', '':
+        g.kernel.failing = step
+        g.expect(f'with an error in {step} it is played', (player.call('VoiceMailPlay', 0, size, letter, 0) == 0) == (step != 'speech_encoder_create'))
+        g.kernel.failing = step if 'get' in step else ''
+        go_on(60)
+        g.kernel.failing = ''
+        g.expect(f'the title is told {player.told}', player.told == [('stopped', 0)] * (step != 'speech_encoder_create'))
+        player.told = []
+    # the headset goes while a mail is recorded, and comes back
+    record(3000, frames=10)
+    pad = g.hardware.devices[port_of(0)]
+    g.hardware.plug(port_of(0), None)
+    go_on(20)
+    pad.reset()
+    g.hardware.plug(port_of(0), pad)
+    go_on(80)
+    g.expect(f'the title is told {player.told}', player.told == [PULLED_OUT, ('stopped', 0), PUT_IN])
+    # what begins with something else is no mail
+    g.memory.write(letter, b'NONE')
+    for speakers in 0, 1:
+        g.expect('something else is played', player.call('VoiceMailPlay', 0, size, letter, speakers) == E_FAIL)
+    player.end()
+
+
+@run
+def title_is_late(g):
+    """A title is busy with something else and does not call the engine for a second, first in a chat, then while a mail is recorded. Meanwhile the headset is
+    pulled out and put in again. The title is told both, one after the other. Then the headset comes, goes and comes again before the title has time."""
+    player = Player(g, without_a_pause)
+    chat, mail = map(g.variable, (CHAT, MAIL))
+    g.expect('the mode cannot be used', player.call('EnableProcessingMode', chat) == 0)
+    player.enter(MAIL)
+    letter, pad = g.place(bytes(0x1000)), g.hardware.devices[port_of(0)]
+
+    def pull_out():
+        g.hardware.plug(port_of(0), None)
+        g.wait(100)
+
+    def put_in():
+        pad.reset()
+        g.hardware.plug(port_of(0), pad)
+        g.wait(900)
+
+    def go_on():
+        """The title has time again. Returns what it is told."""
+        player.told, player.packets = [], []
+        for _ in range(40):
+            player.frame()
+        return [what for what in player.told if what[0] == 'headset']
+    for mode in chat, mail:
+        g.expect('the player cannot go there', player.call('SetProcessingMode', 0, mode) == 0)
+        go_on()
+        g.expect(f'the title gets {len(player.packets)} packets', bool(player.packets) == (mode == chat))
+        if mode == mail:
+            g.expect('it cannot be recorded', player.call('VoiceMailRecord', 0, 5000, 0x1000, letter) == 0)
+        g.wait(300)
+        pull_out()
+        put_in()
+        told = go_on()
+        g.expect(f'the title is told {told}', told == [PULLED_OUT, PUT_IN])
+    pull_out()
+    player.call('DoWork')
+    put_in()
+    pull_out()
+    put_in()
+    told = go_on()
+    g.expect(f'the title is told {told}', told == [PUT_IN])
+    player.end()
+
+
+@run
+def chat_codec_fails(g):
+    """A player hears themselves, and the codec fails for a while. Then it refuses the mask for a voice, and takes the next one."""
+    player = Player(g, voice_of(200))
+    player.enter(LOOPBACK)
+    mask, results = struct.pack('<4f', -1.0, 0.9, -1.0, -1.0), []
+    for step in 'chat_codec_encode_16khz', 'chat_codec_decode', 'chat_codec_make_voice_effect', '':
+        g.kernel.failing = step
+        results.append(player.call('SetVoiceMask', 0, mask))
+        for _ in range(30):
+            player.frame()
+    g.expect(f'the masks: {results}', results == [0, 0, E_FAIL, 0])
+    player.end()
+
+
 @run(real_codecs=True)
 def with_the_real_codecs(g):
     """Two consoles talk with the codecs that belong to the engine. What each headphone plays has the pitch of the other voice; the voice mask that one of them
@@ -505,6 +756,17 @@ FAULTS = [
     ('packet_queue.cpp', 'if (max_out_of_range >= out_of_range)', 'if (max_out_of_range + 100 >= out_of_range)',
      'after a jump of the numbers the voice stays away for two seconds more'),
     ('chat_mode.cpp', 'result = IDirectSoundStream_SetMixBinVolumes(output, mixbins);', 'result = 0;', 'new volumes for a voice do not come to its stream'),
+    ('voice_engine.cpp', '\t\t\t\t\tfor (DWORD j = 0; j < i; j++)\n\t\t\t\t\t\tmode->release_talker(&talker_memory[j]);\n', '',
+     'when there is no memory for the second player, that of the first one is not given back'),
+    ('voice_engine.cpp', 'else if (talkers[port])\n\t\tresult = E_FAIL;', 'else if (0)\n\t\tresult = E_FAIL;', 'two players can be at one port'),
+    ('microphone_input.cpp', 'encoder->input.talking = talking;', 'encoder->input.talking = 1;', 'what the title says about who speaks counts for nothing'),
+    ('chat_mode.cpp', 'if (priority >= remotes[i - 1]->get_first_priority())', 'if (priority <= remotes[i - 1]->get_first_priority())',
+     'the player who is the least important is heard first'),
+    ('packet_queue.cpp', '\t\t\t\tadd_free(record);\n\t\t\t\treceived--;', '\t\t\t\treceived--;', 'the memory for a packet that comes twice is lost'),
+    ('local_talker.cpp', '\t\t\tg_voice_engine->title->mail_stopped(port);\n', '', 'the title is not told that a recording has ended with an error'),
+    ('local_talker.cpp', '\tif (microphone == 0)\n\t\tchange = ', '\tchange = ', 'a headset that is back before the title has time is taken for a second one'),
+    ('voice_codecs.cpp', '\t\tresult = E_FAIL;\n\t\tmemset(effect, 0, sizeof(*effect));', '\t\tresult = 0;',
+     'a title is not told that the codec has refused the mask for a voice'),
     # with 64 bits
     ('voice_engine.cpp', '*buffer = map->scratch;', '*buffer = (void *)(size_t)map->scratch.number;',
      'the engine takes the number for the ring of a headphone for its address', 'x86-64'),

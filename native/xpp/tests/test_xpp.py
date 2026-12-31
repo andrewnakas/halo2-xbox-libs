@@ -90,6 +90,10 @@ FAULTS = [
      'the packet that is under way in the second transfer does not come back when a headset is given up'),
     ('memory_unit_command.cpp', 'if (unit->status.tag != unit->transfer.command.tag)', 'if (0)',
      'the late answer to the command before counts as that to this one'),
+    ('usb_hub.cpp', '\t\tKeCancelTimer(&g_hub_timer);\n\t\t((c_node *)context)->hub_reset_done(request->status, g_hub_port_device);',
+     '\t\t((c_node *)context)->hub_reset_done(request->status, g_hub_port_device);',
+     'the timer for the reset of a port runs on when the hub has refused the order'),
+    ('input_devices.cpp', 'slot += k_slot_second_socket;', ';', 'who asks for the second socket of a port gets what is in the first one'),
     # with 64 bits
     ('memory_unit_command.cpp', 'g_unit_globals.block - (unit->transfer.buffer_to - unit->transfer.buffer_from)',
      'g_unit_globals.block + (unit->transfer.buffer_from - unit->transfer.buffer_to)',

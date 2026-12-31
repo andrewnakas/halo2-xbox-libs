@@ -97,7 +97,7 @@ def set_time(g, date):
 
 @run
 def time_zones(g):
-    """The local time in four places, in summer and in winter and around the change."""
+    """The local time in four places, in summer and in winter and around the change; when the clocks change next; and settings without summer time or none."""
     winter, summer, unknown = 1, 2, 0
     for zone, date, kind, minutes in (
             (BERLIN, (2003, 1, 15, 12), winter, 60), (BERLIN, (2003, 7, 15, 23), summer, 120), (BERLIN, (2003, 3, 30, 0, 59, 59), winter, 60),
@@ -117,6 +117,19 @@ def time_zones(g):
         time = g.place(file_time(datetime.datetime(2000, 1, 1)))
         g.call('FileTimeToLocalFileTime', time, time)
         g.expect('another time', g.memory.read(time, 8) == file_time(datetime.datetime(2000, 1, 1) + datetime.timedelta(minutes=minutes)))
+    # When the clocks change next: on a Sunday of a month, by the week in it, of which the fifth is the last; seen from a date.
+    for month, week, now in (
+            (4, 1, (2004, 4, 20)), (2, 1, (2004, 4, 20)), (10, 5, (2004, 10, 31, 23)),             # over for this year: it is that of the next one
+            (10, 5, (2004, 10, 5)), (12, 2, (2004, 4, 20)),                                        # still to come
+            (5, 7, (2004, 4, 1)), (5, 0, (2004, 4, 1))):                                           # no such week
+        cutover, result = g.place(struct.pack('<8H', 0, month, 0, week, 2, 0, 0, 0)), g.place(bytes(8))
+        found = g.call('RtlpCutoverTimeToSystemTime', cutover, result, g.place(file_time(datetime.datetime(*now))), 0)
+        g.expect(f'week {week} of month {month}: {found}', found == (1 <= week <= 5))
+    # A change that has a year comes only once: one that is over, one that is still to come, and one in a month that does not exist.
+    for year, month, comes in (2003, 5, 0), (2004, 5, 1), (2004, 13, 0):
+        cutover = g.place(struct.pack('<8H', year, month, 0, 1, 2, 0, 0, 0))
+        found = g.call('RtlpCutoverTimeToSystemTime', cutover, g.place(bytes(8)), g.place(file_time(datetime.datetime(2004, 4, 1))), 0)
+        g.expect(f'the change of {month}/{year}: {found}', found == comes)
     # the owner does not want summer time
     set_zone(g, BERLIN, summer_wanted=False)
     set_time(g, datetime.datetime(2003, 7, 15))
@@ -143,6 +156,12 @@ def texts(g):
     used = g.place([7])
     g.expect('back', g.call('WideCharToMultiByte', 0, 0, wide('abc'), -1, out, 100, 0, used) == 4 and g.memory.read(out, 4) == b'abc\0')
     g.expect('UTF-8 back', g.call('WideCharToMultiByte', 65001, 0, wide(text), -1, out, 100, 0, 0) == len(text.encode()) + 1)
+    # letters of 4 bytes become two words; forms of 5 and 6 bytes stand for no letter
+    for data in ('\U0001d11e'.encode(), b'\xf8\x88\x80\x80\x80', b'\xfc\x84\x80\x80\x80\x80', b'\xed\xa0\x80'):
+        g.call('UTF8ToUnicode', data + b'\0', -1, out, 50)
+        g.call('UTF8ToUnicode', data + b'\0', -1, out, 1)
+    g.expect('it fits', g.call('MultiByteToWideChar', 0, 0, b'abc\0', -1, out, 2) == 0 == g.call('WideCharToMultiByte', 0, 0, wide('abc'), -1, out, 2, 0, 0))
+    g.expect('no text has letters', g.call('lstrlenA', 0) == 0 == g.call('lstrlenW', 0) and g.call('WideCharToMultiByte', 0, 0, wide('abc'), -1, 0, 0, 0, 0) == 4)
     g.expect('to UTF-7', g.call('WideCharToMultiByte', 65000, 0, wide('abc'), -1, out, 100, 0, 0) == 0)
     g.expect('from UTF-7', g.call('MultiByteToWideChar', 65000, 0, 'abc', -1, out, 50) == 0)
     # a character that takes two words, and forms of five and six bytes, which stand for nothing that UTF-16 can show

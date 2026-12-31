@@ -38,7 +38,7 @@ class LibraryKernel(BaseKernel):
 # the lists of functions that run at the start, at the end, and in place of XLaunchNewImageA. Each has a last entry with _end behind its name
 LISTS = ('g_runtime_initializers', 'g_c_initializers', 'g_cpp_initializers', 'g_c_terminators', 'g_last_terminators', 'g_launch_hooks')
 
-COMMIT_FOR_HEAP = 20                                   # the number of a function of the game: it makes memory of a heap usable
+COMMIT_FOR_HEAP, LAUNCH = 20, 21                       # numbers of functions of the game: one makes memory of a heap usable, one starts another program
 
 
 class BaseConsole(Console):
@@ -48,8 +48,8 @@ class BaseConsole(Console):
     instructions = ((AT['QueryPerformanceCounter'], 'rdtsc', 'read_time_stamp', (), ('eax', 'edx')),
                     (AT['OutputDebugStringA'], 'int int3', 'debugger_prints', ('ecx',), ()))
     quiet = 'debugger_prints',
-    callbacks = {**{number: 1 for number in range(1, 20)}, COMMIT_FOR_HEAP: 3}      # the first ones are functions of threads
-    one_byte = 'RtlFreeHeap',
+    callbacks = {**{number: 1 for number in range(1, 20)}, COMMIT_FOR_HEAP: 3, LAUNCH: 4}      # the first ones are functions of threads
+    one_byte = 'RtlFreeHeap', 'RtlpCutoverTimeToSystemTime'
     without_result = ('Sleep', 'SetLastError', 'GlobalMemoryStatus', 'GetLocalTime', 'GetSystemTimeAsFileTime', 'XPhysicalProtect', 'OutputDebugStringA',
                       'XRegisterThreadNotifyRoutine', 'XCloseContentSignatures', 'RaiseException', 'XMemFreeDefault', 'XapiInitProcess', 'mainCRTStartup',
                       'XapiInitAutoPowerDown', 'XAutoPowerDownResetTimer', 'XSaveFloatingPointStateForDpc', 'XRestoreFloatingPointStateForDpc',

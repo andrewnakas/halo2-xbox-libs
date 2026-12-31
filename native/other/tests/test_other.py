@@ -288,6 +288,23 @@ def two_heaps(g):
 
 
 @run
+def heaps_with_locks(g):
+    """All that a heap can do, when it is made for several threads: each part of it claims its lock and gives it back. Two of them share a table of pages."""
+    first, second = Heap(g, 15, stack=4, locks=True, shared=True), Heap(g, 16, stack=4, locks=True, shared=True)
+    for turn in range(3):
+        for heap in first, second:
+            heap.go_on(60)
+            heap.walk()
+            heap.call('trim', 0)
+            g.expect('there is no memory that stays', heap.call('new_permanent', 100) != 0)
+    first.call('delete_all', 1)
+    first.pieces = {}
+    first.go_on(10)
+    first.end()
+    second.end()
+
+
+@run
 def two_threads(g):
     """A thread has claimed the whole heap for a while; another one, which wants a piece, waits for that."""
     heap = Heap(g, 12, stack=4, locks=True)
@@ -440,5 +457,7 @@ FAULTS = [
      'the table of blocks becomes four times as long'),
     ('heap_sharelock.cpp', 'total > maximum_shared', 'total >= maximum_shared', 'the last reader for whom there is room has to wait'),
     ('heap_failures.cpp', '"*** Software Failure: %s ***\\n"', '"*** Failure: %s ***\\n"', 'the line for the debugger is another one'),
+    ('heap_cache.cpp', 'result = multiple_delete(deleted, &actual, deleted_count);\n\t\t\t\tdeleted_count = 0;', 'result = true;\n\t\t\t\tdeleted_count = 0;',
+     'pieces that a cache has kept for the next caller are lost when it has too many'),
     ('havok_default_filter.cpp', '#define k_filter_memory_class 0x22', '#define k_filter_memory_class 0x21', 'the allocator is told the wrong use of the memory'),
 ]

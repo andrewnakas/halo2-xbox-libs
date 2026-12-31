@@ -439,22 +439,27 @@ of the kernel with their parameters, what each chip was told, the results, the m
 
 | Library | Runs | Steps |
 | --- | --- | --- |
-| [xpp](../native/xpp/tests/test_xpp.py) | 31 | 466,559 |
-| [xapilib](../native/xapilib/tests/test_xapilib.py) | 58 | 48,522 |
-| [crt](../native/crt/tests/test_crt.py), a part of libcmt | 14 | 17,784 |
-| [voice](../native/voice/tests/test_voice.py), the engine of xvoice | 13 | 542,997 |
-| [other](../native/other/tests/test_other.py) | 15 | 77,268 |
+| [xpp](../native/xpp/tests/test_xpp.py) | 33 | 497,039 |
+| [xapilib](../native/xapilib/tests/test_xapilib.py) | 70 | 129,494 |
+| [crt](../native/crt/tests/test_crt.py), a part of libcmt | 18 | 32,572 |
+| [voice](../native/voice/tests/test_voice.py), the engine of xvoice | 20 | 942,724 |
+| [other](../native/other/tests/test_other.py) | 16 | 93,799 |
 | [xonlines](../native/xonlines/tests/test_xonlines.py) | 6 | 6,874 |
 | [initializers](../native/initializers/tests/test_initializers.py) | 1 | 634 |
 
 Everything is equal. The table in [NATIVE.md](NATIVE.md) says how many functions run meanwhile. `python native/run_tests.py --faults` puts small faults
-into copies of the libraries, seven to seventeen into each of these, and each is found.
+into copies of the libraries, seven to 28 into each of these, and each is found.
+
+Some runs are there for what goes wrong: `heap_without_memory` and those whose names end with "refused" let the kernel refuse one call after the other, or
+have memory for one piece more each time (`refuse_each_in_turn` and `run_out_of_memory` in [runs.py](../native/system/tests/runs.py)); in `an_order_is_refused`
+and `an_order_gets_no_answer` a device refuses each order of USB once, or says nothing; and the voice engine has no memory, no listener, packets that come
+twice or late, and a title that calls it too seldom.
 
 **Not compared:**
 
 - what a disk, a real gamepad or a headset does. The made-up ones do what the libraries need, in an order that is the same each time;
 - two things at the same moment: the console has one processor, and threads change only where the kernel lets them;
-- what the libraries do when their own records are damaged, and most of what they do without memory;
+- what the libraries do when their own records are damaged;
 - `printf` with all its forms in the runs of `crt`: the tests of `libcmt` have the same sources, and 2,625 formats for them;
 - the voice engine together with its codecs. The tests answer for the codecs, because their rounding would hide the rest. One run has the real ones, and only
   checks on each side that the voice of the other player comes out of the headphone;

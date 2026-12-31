@@ -102,7 +102,11 @@ static void run_print(void)
 	{
 	case 'i': result = PRINT_WITH_STARS(*(int *)argument); break;
 	case 'l': result = PRINT_WITH_STARS(*(__int64 *)argument); break;
+#ifdef __i386__                 // the same eight bytes on the stack, for the reason that next_argument.h gives
+	case 'd': result = PRINT_WITH_STARS(*(long long *)argument); break;
+#else
 	case 'd': result = PRINT_WITH_STARS(*(double *)argument); break;
+#endif
 	case 's': result = PRINT_WITH_STARS((const char *)argument); break;
 	case '0': result = PRINT_WITH_STARS((const char *)0); break;
 	case 'z':

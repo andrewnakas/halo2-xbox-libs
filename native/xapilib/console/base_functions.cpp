@@ -16,6 +16,7 @@
 	X(XCalculateSignatureGetSize) X(XCalculateSignatureBegin) X(XCalculateSignatureBeginEx) X(XCalculateSignatureUpdate) X(XCalculateSignatureEnd) \
 	/* other programs */ \
 	X(XLaunchNewImageA) X(XGetLaunchInfo) X(XWriteTitleInfoNoReboot) X(XWriteTitleInfoAndRebootA) X(XapiBootToDash) X(XapipUpdateDashIfNecessary) \
+	X(XapipLaunchNewImageInternal) X(BuildUpdateFilePath) X(XapipUpdateDetectAndVerify) \
 	X(XapipUpdateRebootIfNecessary) X(section_load) X(section_free) X(XGetSectionHandleA) X(XGetSectionSize) \
 	/* memory */ \
 	X(XMemAllocDefault) X(XMemFreeDefault) X(HeapCreate) X(HeapDestroy) X(HeapFree) X(GetProcessHeap) X(LocalAlloc) X(LocalFree) X(VirtualAlloc) \
@@ -31,6 +32,7 @@
 	X(lstrlenA) X(lstrlenW) X(UTF8ToUnicode) X(UnicodeToUTF8) X(MultiByteToWideChar) X(WideCharToMultiByte) \
 	/* time and settings */ \
 	X(GetTickCount) X(FileTimeToSystemTime) X(SystemTimeToFileTime) X(CompareFileTime) X(GetTimeZoneInformation) X(GetLocalTime) \
+	X(RtlpCutoverTimeToSystemTime) \
 	X(FileTimeToLocalFileTime) X(QueryPerformanceCounter) X(QueryPerformanceFrequency) X(GetSystemTimeAsFileTime) X(XQueryValue) \
 	X(XGetParentalControlSetting) X(XGetVideoStandard) X(XGetVideoFlags) X(XGetLanguage) X(XGetAutoLogonFlag) X(XGetGameRegion)
 

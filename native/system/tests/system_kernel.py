@@ -119,12 +119,17 @@ class SystemKernel:
 
     # ---- memory
 
+    def has_room(self):
+        """Whether there still is memory for one more piece, see `rooms`. Each time counts."""
+        if self.rooms is None:
+            return True
+        self.rooms -= 1
+        return self.rooms >= 0
+
     def new_block(self, size, data=None, where='heap', alignment=FIRST, between=None):
         """Gives out the lowest free memory that is large enough, with `between` only from there: two addresses. Returns 0 if there is none."""
-        if self.rooms is not None:
-            self.rooms -= 1
-            if self.rooms < 0:
-                return 0
+        if not self.has_room():
+            return 0
         first, end = (HEAP[0], GAME) if where == 'heap' else (PHYSICAL[0] + PAGE, sum(PHYSICAL))
         if between:
             first, end = max(first, between[0]), min(end, between[1])
@@ -478,8 +483,9 @@ class SystemKernel:
         return self.handle_for(event), event
 
     def new_record(self, kind, state, size=OBJECT_SIZE):
-        """Makes the kernel's record of an object for which threads can wait."""
-        record = self.new_block(size, bytes(size))
+        """Makes the kernel's record of an object for which threads can wait. The kernel has room for its own records also when `rooms` is used up."""
+        rooms, self.rooms = self.rooms, None
+        record, self.rooms = self.new_block(size, bytes(size)), rooms
         self.memory.write(record, struct.pack('<BBBBIII', kind, 0, size // 4, 0, state & 0xffffffff, record + 8, record + 8))
         return record
 

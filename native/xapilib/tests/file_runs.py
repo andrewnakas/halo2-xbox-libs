@@ -7,6 +7,7 @@ from base_console import (BEGIN, CREATE_ALWAYS, CREATE_NEW, CURRENT, DISK_FULL, 
 from kernel_records import EXECUTABLE_FLAGS
 
 FILE_EXISTS, NEGATIVE_SEEK = 80, 131                   # errors of Win32
+DELETE_ON_CLOSE, OTHER_METHOD = 0x4000000, 3           # a flag of a file; a method that SetFilePointer does not know: it counts as CURRENT
 WANTS_DRIVE, WANTS_IT_EMPTY, CLUSTERS_OF_32_KB = 1, 2, 1 << 30      # flags in the header of a program: about drive Z:
 DATA_PARTITION = '\\device\\harddisk0\\partition1'
 
@@ -53,6 +54,11 @@ def files(g):
     for path, error in (('T:\\missing.txt', NOT_FOUND), ('T:\\no\\such\\folder.txt', NO_SUCH_PATH), ('Q:\\file.txt', NO_SUCH_PATH)):
         g.expect(f'{path} is there', open_file(g, path, READ, OPEN_EXISTING) == INVALID and last_error(g) == error)
     g.expect('a closed file is closed', g.call('CloseHandle', file) == 0)
+    # opened for overlapped work, but the drive is done at once
+    file, record = open_file(g, 'T:\\notes.txt', flags=OVERLAPPED), g.place([0] * 5)
+    g.expect('the work goes on', write(g, file, b'at once', record) == 7 and read(g, file, 7, record) == b'at once')
+    g.expect('it goes on without a place for the number', g.call('WriteFile', file, b'at once', 7, 0, record) == 1)
+    g.call('CloseHandle', file)
 
 
 @run(delay=5)
@@ -74,6 +80,34 @@ def overlapped(g):
     record = g.place([0, 0, 1000, 0, event])
     g.expect('there is something after the end', read(g, file, 10, record) is None and last_error(g) == END_OF_FILE)
     g.call('CloseHandle', file)
+
+
+@run(delay=5)
+def files_in_other_ways(g):
+    """What the ordinary use of a file has not: one that is opened for overlapped work and used without a record, so that the library waits; places far away or
+    in front of the beginning; a file that deletes itself; and a name that ends like a folder."""
+    file = open_file(g, 'T:\\big.dat', flags=OVERLAPPED)
+    g.expect('the library does not wait', write(g, file, bytes(range(100))) == 100 and read(g, file, 10) in (None, bytes(range(10))))
+    g.call('CloseHandle', file)
+    file, high = open_file(g, 'T:\\big.dat'), g.place([0])
+    for distance, method in (50, END), (-150, END), (0, OTHER_METHOD), (1 << 32, BEGIN), (-1, CURRENT), (0xffffffff, BEGIN):
+        low, more = distance & 0xffffffff, distance >> 32 & 0xffffffff
+        g.memory.write32(high, more)
+        g.call('SetFilePointer', file, low, high, method)
+        last_error(g)
+        g.call('SetFilePointerEx', file, low, more, high, method)
+        last_error(g)
+    g.call('SetFilePointerEx', file, 0, 1, 0, BEGIN)       # behind 4 GB, where SetFilePointer needs a place for the upper half
+    g.call('SetFilePointer', file, 0, 0, CURRENT)
+    last_error(g)
+    g.call('CloseHandle', file)
+    file = open_file(g, 'T:\\for a moment.dat', flags=DELETE_ON_CLOSE)
+    g.expect('it is not there', g.kernel.file('\\??\\T:\\for a moment.dat') == b'')
+    g.call('CloseHandle', file)
+    g.expect('it was not deleted', g.kernel.file('\\??\\T:\\for a moment.dat') is None)
+    g.expect('a file has the name of a folder', open_file(g, 'T:\\maps\\', READ, OPEN_EXISTING) == INVALID and last_error(g) in (NOT_FOUND, NO_SUCH_PATH))
+    g.expect('it finds nothing in particular', g.call('FindFirstFileA', 'T:\\', g.place(bytes(0x140))) == INVALID)
+    last_error(g)
 
 
 @run

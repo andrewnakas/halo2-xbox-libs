@@ -6,6 +6,7 @@ from base_console import BaseConsole, wide
 from beside import VARIABLES
 from compare_values import run_of_values
 from runs import Runs, runs_into
+from status import ACCESS_DENIED, IO_DEVICE_ERROR
 
 RUNS = {}
 READ_ONLY, WRITE_ONLY, READ_AND_WRITE, APPEND, CREATE, EMPTY, NEW, AS_TEXT, AS_BYTES = 0, 1, 2, 8, 0x100, 0x200, 0x400, 0x4000, 0x8000      # for _sopen
@@ -241,6 +242,66 @@ def what_cannot_be_opened(g):
 
 
 @run
+def other_ways_to_open(g):
+    """What else a file may be opened for: alone or together with others, for a moment only, in order or here and there; and what is no way."""
+    alone, no_writer, no_reader = 0x10, 0x20, 0x30                                  # who else may not open the file meanwhile
+    here_and_there, in_order, for_a_moment, short_lived = 0x10, 0x20, 0x40, 0x1000
+    for flags, share, attributes in (                                               # attributes: 0 makes a file that can only be read
+            (CREATE | READ_AND_WRITE, alone, 0), (CREATE | READ_AND_WRITE, no_writer, MAY_BE_WRITTEN), (READ_ONLY | in_order, no_reader, 0),
+            (READ_ONLY | here_and_there, ALL_MAY, 0), (CREATE | EMPTY | NEW | WRITE_ONLY, ALL_MAY, MAY_BE_WRITTEN), (WRITE_ONLY | EMPTY, ALL_MAY, 0),
+            (CREATE | READ_AND_WRITE | short_lived | for_a_moment, ALL_MAY, MAY_BE_WRITTEN), (CREATE | WRITE_ONLY, ALL_MAY, 0),
+            (READ_ONLY, 0x50, 0), (3, ALL_MAY, 0)):                                 # nobody else in no known way; neither for reading nor for writing
+        for name in 'T:\\one.dat', f'T:\\{flags:x}.dat':
+            file = g.call('_sopen', name, flags | AS_BYTES, share, attributes)
+            errno(g)
+            if file != FAILED:
+                g.call('_write', file, b'data', 4)
+                g.call('_close', file)
+
+
+@run
+def files_refused(g):
+    """A text is written and read by its number and by a stream, and the disk refuses a call, each time a later one."""
+    buffer = g.place(bytes(40))
+
+    def work():
+        file = g.call('_sopen', 'T:\\log.txt', CREATE | EMPTY | READ_AND_WRITE | AS_TEXT, ALL_MAY, MAY_BE_WRITTEN)
+        if file != FAILED:
+            for name, *arguments in (('_write', b'one\ntwo\n', 8), ('_commit',), ('_lseek', 0, BEGIN), ('_read', buffer, 20)):
+                if g.call(name, file, *arguments) == FAILED:
+                    errno(g)
+            g.call('_close', file)
+        for way in 'w', 'a+', 'r':
+            stream = g.call('fopen', 'T:\\notes.txt', way)
+            if stream:
+                g.call('fwrite', b'a line\n' * 3, 7, 3, stream)
+                g.call('fseek', stream, 0, BEGIN)
+                g.call('fgets', buffer, 40, stream)
+                g.call('ftell', stream)
+                g.call('fflush', stream)
+                g.call('fclose', stream)
+            errno(g)
+    g.expect('the kernel was not asked', g.refuse_each_in_turn(work, IO_DEVICE_ERROR) > 20)
+    g.refuse_each_in_turn(work, ACCESS_DENIED, 'NtReadFile', 'NtWriteFile')
+
+
+@run
+def read_piece_by_piece(g):
+    """A text is read a few bytes at a time, so that a CR is the last one that comes: then the library looks at the next one, which can be LF or not, or missing."""
+    for text in b'a\r\nb\rc\r\r\nd\r', b'\r\n\r\n', b'ab\x1acd', b'\n\r':
+        g.kernel.file('\\??\\T:\\old.txt', text)
+        for size in 1, 2, 3:
+            file, found = g.call('_sopen', 'T:\\old.txt', READ_ONLY | AS_TEXT, ALL_MAY, 0), b''
+            for _ in range(12):
+                buffer = g.place(bytes(4))
+                count = g.call('_read', file, buffer, size)
+                found += g.memory.read(buffer, count)
+            g.call('_close', file)
+            wanted = text.split(b'\x1a')[0].replace(b'\r\n', b'\n')
+            g.expect(f'{text} in pieces of {size} is {found}', found == wanted)
+
+
+@run
 def files_by_number(g):
     """The calls under the streams: a number stands for an open file."""
     file = g.call('_sopen', 'T:\\log.txt', CREATE | EMPTY | WRITE_ONLY | AS_TEXT, ALL_MAY, MAY_BE_WRITTEN)
@@ -343,4 +404,7 @@ FAULTS = [
     ('crt/from_executable.cpp', 'g_error_numbers, 90,', 'g_error_numbers, 60,', 'the last errors of the system have no errno'),
     ('crt/from_executable.cpp', 'g_locks, 36, 0x4625e0', 'g_locks, 36, 0x4625e8', 'each lock is made when the next one should be'),
     ('crt/from_executable.cpp', '"dda"', '"wda"', 'half of the number of each exception is read'),
+    ('files.cpp', 'share = 0;', 'share = FILE_SHARE_READ;', 'others may read a file that somebody has opened alone'),
+    ('stream_data.cpp', 'stream->_flag |= stream->_cnt ? _IOERR : _IOEOF;', 'stream->_flag |= _IOEOF;',
+     'a stream takes a disk that is not there for the end of the file'),
 ]

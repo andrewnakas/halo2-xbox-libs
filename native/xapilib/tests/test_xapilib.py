@@ -2,6 +2,7 @@
 and other programs are in the files whose names end with _runs."""
 import file_runs  # noqa: F401
 import memory_runs  # noqa: F401
+import refusal_runs  # noqa: F401
 import saved_game_runs  # noqa: F401
 import settings_runs  # noqa: F401
 import thread_runs  # noqa: F401
@@ -32,12 +33,28 @@ FAULTS = [
      'in some years the clocks change a day too early'),
     ('launch.cpp', '\t\t\t*LaunchDataPage = 0;\n', '',
      'a title can take what was left for it twice'),
+    ('launch.cpp', 'launch_drive = d_drive;', 'launch_drive = 0;', 'a program from a folder of the hard disk looks for the next one on the disc'),
     ('find_content.cpp', 'valid = header.flags & k_content_usable;', 'valid = header.flags | k_content_usable;',
      'content that is not ready is listed'),
     ('threads.cpp', 'priority = THREAD_PRIORITY_TIME_CRITICAL + 1;', ';', 'the most urgent thread is less urgent than the kernel allows'),
     ('signatures.cpp', '\tXMemFree(context, k_memory_attributes);\n\treturn result ? 0',
      '\tif (signature != 0)\n\t\tXMemFree(context, k_memory_attributes);\n\treturn result ? 0',
      'the memory of a signature that is given up is lost'),
+    ('disk.cpp', 'dismount:\n\tNtFsControlFile(', 'dismount:\n\tif (0)\n\t\tNtFsControlFile(', 'a volume that could not be emptied stays in use'),
+    ('saved_games.cpp', 'error = GetLastError();\n\t\t\t\tCloseHandle(file);', 'error = GetLastError();',
+     'a file stays open if a saved game cannot get its name'),
+    ('heap_segments.cpp', 'NtFreeVirtualMemory((void **)&segment, &reserved, MEM_RELEASE);', ';', 'when a heap cannot grow, the addresses for that are lost'),
+    ('kernel_objects.cpp', '\t\tstatus = NtWaitForSingleObjectEx(object, UserMode, (BOOLEAN)alertable, timeout);',
+     '\t\tstatus = NtWaitForSingleObjectEx(object, UserMode, (BOOLEAN)alertable, timeout);\n\t\tif (status == STATUS_ALERTED)\n\t\t\tbreak;',
+     'a wait ends as soon as the kernel wakes the thread for something else'),
+    ('time.cpp', '\t\t\tyear++;\n', '', 'behind the last change of the clocks in a year the next one is in the same year'),
+    ('text.cpp', 'letter -= g_utf16_pair_base;', ';', 'a letter that takes two words becomes another one'),
+    ('memory.cpp', '\t\t\tmemset(memory, 0, size);', '\t\t\t;', 'memory for the chips still has old data though the game wants it empty'),
+    ('find_content.cpp', 'handle = ((s_find_other *)find)->find;', 'handle = ((s_find_content *)find)->find;',
+     'the end of a search of the other kind closes something else'),
+    ('kernel_objects.cpp', 'status = NtCreateSemaphore(&handle, with_name, count, maximum);', 'status = NtCreateSemaphore(&handle, 0, count, maximum);',
+     'two semaphores with one name are not the same'),
+    ('file_io.cpp', '*written = overlapped->internal_high;', '*written = 0;', 'when a write is done at once the game does not hear how much was written'),
     ('xapilib/from_executable.cpp', '(g_drive_t, 0x4618e0)', '(g_drive_t, 0x4618f0)', 'the data of a title and its saved games have the same letter'),
     ('xapilib/from_executable.cpp', 'g_saved_game_metadata_name, 14,', 'g_saved_game_metadata_name, 12,', 'the name of a file has no last letter'),
     ('xapilib/from_executable.cpp', 'g_language_codes, 19, 0x416f84', 'g_language_codes, 19, 0x416f86', 'each language has the letters of the next one'),

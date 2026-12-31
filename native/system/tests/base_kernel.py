@@ -154,7 +154,7 @@ class BaseKernel(FileSystem, SystemKernel):
 
     def PsCreateSystemThreadEx(self, handle, more, stack_size, storage, number, start, context, suspended: BYTE, debug: BYTE, system):
         """Makes a thread that begins with system(start, context) and has `storage` bytes for variables of its own."""
-        if self.rooms is not None and self.rooms <= 0:
+        if not self.has_room():
             return status.NO_MEMORY
         record = self.new_record(THREAD, 0, 0x140)
         self.last_thread += 1
@@ -244,6 +244,8 @@ class BaseKernel(FileSystem, SystemKernel):
         if name and name in self.object_names:
             self.store(handle, self.handle_for(self.object_names[name]))
             return status.OBJECT_NAME_EXISTS
+        if not self.has_room():
+            return status.NO_MEMORY
         record = self.new_record(kind, state, OBJECT_SIZE + 0x10)
         self.memory.write(record + OBJECT_SIZE, more)
         if name:
@@ -379,7 +381,7 @@ class BaseKernel(FileSystem, SystemKernel):
         if found is None or end > found + self.pages[found][0]:
             return status.CONFLICTING_ADDRESSES
         if kind & COMMIT:
-            if self.rooms is not None and self.rooms <= 0:
+            if not self.has_room():
                 return status.NO_MEMORY
             for page in range(first, end, PAGE):
                 if page not in self.pages[found][2]:

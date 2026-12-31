@@ -118,6 +118,11 @@ def semaphores(g):
     g.call('WaitForSingleObject', places, 0)
     g.expect('how many were free', g.call('ReleaseSemaphore', places, 1, before) == 1 and g.memory.read32(before) == 1)
     g.expect('a semaphore for nobody', g.call('CreateSemaphoreA', 0, 1, 0, 0) == 0)
+    named = g.call('CreateSemaphoreA', 0, 1, 1, 'places')
+    g.expect('it was there', last_error(g) == 0)
+    again = g.call('CreateSemaphoreA', 0, 0, 5, 'places')
+    g.expect('it was not there', again not in (0, named) and last_error(g) == EXISTS)
+    g.expect('both handles are not one semaphore', g.call('WaitForSingleObject', again, 0) == 0 and g.call('WaitForSingleObject', named, 0) == TIMEOUT)
 
 
 @run

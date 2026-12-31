@@ -152,16 +152,17 @@ def frames_start_over(g):
     g.call('c_communicator::release', headphone)
 
 
-@run(samples=48.004)
+@run(samples=48.02, number=0x7000)
 def the_two_clocks_drift(g):
-    """The clock of the sound chip is a little fast: after some seconds the frames of USB become shorter."""
+    """The clock of the sound chip is a little fast: after some seconds the frames of USB become shorter. Meanwhile their count goes beyond 0x8000, which the
+    chip tells the driver by an interrupt of its own."""
     ear = Headset()
     g.hardware.plug(port_of(0), ear)
     start(g)
     g.wait(400)
     headphone = open_voice(g, HEADPHONE, 0, 8000)
     before = g.hardware.registers[0x34]
-    for _ in range(90):
+    for _ in range(20):
         for record, *_ in voice_packets(g, 4, 1600):
             g.call('c_communicator::add_packet', headphone, record, 0)
         g.wait(400)

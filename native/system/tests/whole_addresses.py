@@ -35,6 +35,12 @@ ADDRESS = struct.Struct('<Q')
 AN_ADDRESS = 'void *', 4, 8, [(0, 0, 4, NOTHING)]      # a type as in layouts.py
 
 
+def numbers_at(letter, size, places):
+    """A struct of numbers of `size` bytes, each with this letter, that lie at these places. What is between them it skips."""
+    ends = [0, *(place + size for place in places)]
+    return struct.Struct('<' + ''.join(f'{place - end}x{letter}' for end, place in zip(ends, places)))
+
+
 class Piece:
     """Some memory whose records are longer in the program. start, size: where it lies for the console. place, address: where it lies in the shared file, and
     for the program. kind: the type of a record, see layouts.py; there are `count` of them in a row, of which the last may be cut off."""
@@ -46,6 +52,8 @@ class Piece:
                        for i in range(count) for at, there, length, target in fields if i * one + at < size]
         self.plain = [(at, at + length, there, there + length) for at, there, length, target in self.fields if target is None]
         self.addresses = [(at, there, target) for at, there, _, target in self.fields if target is not None]
+        self.long_form = numbers_at('Q', 8, [there for _, there, _ in self.addresses])       # all addresses in it, for the program
+        self.form = numbers_at('I', 4, [at for at, _, _ in self.addresses])                  # and for the console
         self.starts, self.long_starts = [field[0] for field in self.fields], [field[1] for field in self.fields]
         self.raw = self.seen = None                    # the bytes of the program when they were looked at last, and the same as the console has them
 
@@ -84,6 +92,7 @@ class WholeAddresses(Memory):
         self.blocks, self.taken = {}, LONGER[0]        # block of memory -> its size; and from here on LONGER is free
         self.pieces, self.numbers, self.owners = {}, [], []      # start -> Piece; the starts in order; and (address, Piece) in order
         self.has_physical_pieces = False               # whether one of them lies in memory that a chip reads
+        self.layout, self.known, self.grounds = 0, {}, {}        # see changes_layout, number and raw
         self.questions = {}                            # thread -> for each question to the kernel without an answer: pieces that are lent to it, the type
                                                        # of the records for which it asks for memory or None, and whether other things follow them
         self.variables, self.functions = variables, functions
@@ -114,8 +123,13 @@ class WholeAddresses(Memory):
         at, self.taken = self.taken, self.taken + size + 0x1f & ~0xf
         return Piece(number, size, self.place(at), FAR_MEMORY + at, ('', size, size, [(0, 0, size, None)]), 1)
 
+    def changes_layout(self):
+        """Something else lies at some addresses from now on: `layout` counts how often, and `known`, the numbers of addresses that were asked for, begins anew."""
+        self.layout, self.known = self.layout + 1, {}
+
     def add(self, piece):
         """From now on this piece counts. Returns it."""
+        self.changes_layout()
         self.pieces[piece.start] = piece
         bisect.insort(self.numbers, piece.start)
         self.owners.append((piece.address, piece))
@@ -136,6 +150,7 @@ class WholeAddresses(Memory):
 
     def claim(self, address, size):
         """A new block lies at this number. What was known of the memory there holds no longer; its contents stay."""
+        self.changes_layout()
         for piece in [piece for start, piece in self.pieces.items() if start < address + size and address < start + piece.size]:
             self.forget(piece)
         for start in [start for start, length in self.blocks.items() if start < address + size and address < start + length]:
@@ -143,11 +158,14 @@ class WholeAddresses(Memory):
         self.blocks[address] = size
 
     def forget(self, piece):
-        """The memory of this piece is no longer a record; it keeps what it holds."""
+        """The memory of this piece is no longer a record; it keeps what it holds. Nothing else comes to its place in LONGER, so its address stands for the same
+        number in the whole run."""
         contents = self.contents(piece)
+        self.changes_layout()
         del self.pieces[piece.start]
         self.numbers.remove(piece.start)
-        self.owners = [owner for owner in self.owners if owner[1] is not piece]
+        if not LONGER[0] <= piece.address - FAR_MEMORY < sum(LONGER):
+            self.owners = [owner for owner in self.owners if owner[1] is not piece]
         super().write(piece.start, contents)
 
     def becomes(self, number, kind, is_said=False, is_front=False):
@@ -262,6 +280,11 @@ class WholeAddresses(Memory):
 
     def number(self, address):
         """The number for an address in the program. One that is a number itself, without being that of a chip, leads nowhere there."""
+        if address not in self.known:
+            self.known[address] = self.find_number(address)
+        return self.known[address]
+
+    def find_number(self, address):
         if address < BELOW:
             return address if address < SMALL or self.is_of_a_chip(address) else UNKNOWN
         if address >= (1 << 64) - SMALL:
@@ -390,12 +413,11 @@ class WholeAddresses(Memory):
         """What a piece holds, in the form of the console."""
         raw = self.bytes[piece.place:piece.place + piece.long_size]
         if raw != piece.raw:
-            seen = bytearray(piece.size)
+            seen, values = bytearray(piece.size), piece.long_form.unpack_from(raw)
+            piece.form.pack_into(seen, 0, *(self.number(value) if target != ADDRESS_OR_NUMBER else self.number_or_half(value)
+                                            for (_, _, target), value in zip(piece.addresses, values)))
             for at, end, there, long_end in piece.plain:
                 seen[at:end] = raw[there:long_end]
-            for at, there, target in piece.addresses:
-                value, = ADDRESS.unpack_from(raw, there)
-                struct.pack_into('<I', seen, at, self.number(value) if target != ADDRESS_OR_NUMBER else self.number_or_half(value))
             piece.raw, piece.seen = raw, bytes(seen)
         return piece.seen
 
@@ -430,8 +452,29 @@ class WholeAddresses(Memory):
         if data[left:]:
             self.write(address + left, data[left:])
 
+    def inside(self, start, end):
+        """The pieces between two numbers, the last one first."""
+        found, at = [], bisect.bisect_left(self.numbers, end)
+        while at and start < self.numbers[at - 1] + self.pieces[self.numbers[at - 1]].size:
+            at -= 1
+            found.append(self.pieces[self.numbers[at]])
+        return found
+
+    def raw(self, start, end):
+        """The bytes of the program in which the pieces between two numbers lie, and what else decides how they look for the console. All variables are pieces."""
+        layout, places = self.grounds.get(start, (None, ()))
+        if layout != self.layout:
+            places = []
+            for first, last in sorted((piece.place, piece.place + piece.long_size) for piece in self.inside(start, end)):
+                if places and first - places[-1][1] < 0x1000:
+                    places[-1][1] = max(places[-1][1], last)
+                else:
+                    places.append([first, last])
+            self.grounds[start] = self.layout, places
+        return self.layout, [self.bytes[first:last] for first, last in places]
+
     def view(self, start, end):
-        inside = [piece for first, piece in self.pieces.items() if first < end and start < first + piece.size]
+        inside = self.inside(start, end)
         if len(inside) == 1 and inside[0].start <= start and end <= inside[0].start + inside[0].size:
             return self.contents(inside[0])[start - inside[0].start:end - inside[0].start]
         found = bytearray(super().view(start, end) if super().has(start, end - start) else end - start)

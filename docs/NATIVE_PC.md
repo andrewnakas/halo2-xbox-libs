@@ -331,21 +331,23 @@ hand, which starts the thread with the functions of Windows.
 Linux the test puts an `aplay` of its own in the way, which only writes a file, and on Windows it has [another
 loudspeaker](../native/pc/tests/duet/loudspeaker_on_windows.cpp). That of Windows itself was only tried without a sound device.
 
-**The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)): the made-up console has 93 runs of the base library, the C library, the heap
-`other` and `xonlines`, which were compared with the original call by call. 86 of them are played on both kernels. After each call of the game the
+**The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)): the made-up console has 110 runs of the base library, the C library, the heap
+`other` and `xonlines`, which were compared with the original call by call. 92 of them are played on both kernels. After each call of the game the
 result has to be the same, the memory of the game, which of its functions were called, and the time that has passed. Two things are not compared: the
 times of files and how much room is free, because these are the PC's. Handles, addresses and numbers of threads may be others, but have to stand for the
 same thing each time.
 
-Seven runs cannot be played on a PC:
+Eighteen runs cannot be played on a PC:
 
 | Run | Why |
 | --- | --- |
-| `xapilib.overlapped` | The disk of the run takes five milliseconds for each transfer, and the game goes on meanwhile. Here a transfer is done when the call comes back |
+| `xapilib.overlapped`, `xapilib.files_in_other_ways` | The disk of the run takes five milliseconds for each transfer, and the game goes on meanwhile. Here a transfer is done when the call comes back |
 | `xapilib.space`, `xapilib.disk_full_at_start` | They fill the disk up to the last byte |
 | `xapilib.sections`, `xapilib.first_start` | A program of a PC has no sections that are loaded when they are needed |
 | `xapilib.disk_at_rest` | The disk of a PC has no request that the library could wait for before a restart |
 | `other.single_functions` | It asks for functions of the physics library and of the start of the game, which this program does not have |
+| `crt.values` | It looks for each variable where the original has it. In a program for a PC they lie elsewhere |
+| `xapilib.heap_without_memory`, `crt.files_refused`, and all of [refusal_runs.py](../native/xapilib/tests/refusal_runs.py): `saved_games_refused`, `content_refused`, `files_refused`, `drives_refused`, `objects_refused`, `launches_refused`, `updates_refused` | The kernel of the run refuses one call after the other, or has no memory at that moment. That of a PC does what it is asked for |
 
 Three are played, and what they demand themselves is met, but their steps come in another order: in `xapilib.thread_of_its_own` the more important of
 two threads goes first here, while the made-up kernel has all take turns; in `other.many_pages` and `other.two_heaps` the heap goes through its pages by
@@ -361,5 +363,5 @@ bits, so they stay with the x86 that has these, on Linux and on Windows. A [prog
 folders, saved games, signatures, content and its signature files, threads, locks, pages, 5,700 random steps with the two heaps, streams and texts of the C
 library and its mathematics, a tone, and the network. It says in words what comes of each step. These 6,200 lines, and all files that are left, have to be
 those of the build for an x86 with 32 bits. Among them are each packet that the network library sends, with the same key for its random numbers, and each
-sample of the tone; only that of gcc may be one step apart. One file is left out: in it the network library keeps a seed for its random numbers, made of
-whatever its memory holds at the first start.
+sample of the tone; only that of gcc may be one step apart. One file is left out: in it the network library keeps a seed for its random numbers, which is
+another one each time.

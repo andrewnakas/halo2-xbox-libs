@@ -41,6 +41,23 @@ def words_of_packet(device, address, number, way, data, mark):
     return f'packet: device {address}, endpoint {number}, DATA{mark}, {way}: {data.hex(" ")}'
 
 
+class BadOrder:
+    """One order to these devices goes wrong, the one after the first `count` of them all: it is REFUSED or NEVER answered."""
+
+    def __init__(self, count, what, *devices):
+        self.count, self.what = count, what
+        for device in devices:
+            device.bad_order = self
+
+    def comes(self):
+        """Says what goes wrong with this order, or None."""
+        self.count -= 1
+        return self.what if self.count == -1 else None
+
+
+REFUSED, NEVER = 'refused', 'never'
+
+
 class Device:
     """A device without a use. Its kinds say what they are in `descriptor`, `configuration` and `orders`, and what moves through their endpoints."""
     name, slow = 'a device', False
@@ -52,6 +69,7 @@ class Device:
         self.silent = False                            # answers nothing any more, as a broken one
         self.refused = set()                           # orders that it does not understand
         self.slow_orders = set()                       # orders to which it never has the answer ready
+        self.bad_order = self.what_is_wrong = None     # see BadOrder, and what that says of the last order
         self.reset()
 
     def reset(self):
@@ -103,7 +121,8 @@ class Device:
         if is_order:
             self.order = struct.unpack('<BBHHH', data)
             self.received = b''
-            if self.order[:2] in self.refused:
+            self.what_is_wrong = self.bad_order and self.bad_order.comes()
+            if self.order[:2] in self.refused or self.what_is_wrong == REFUSED:
                 self.answer = HALTED
             elif self.order[0] & TO_CONSOLE or not self.order[4]:
                 self.answer = self.orders(*self.order)
@@ -125,7 +144,7 @@ class Device:
             return self.checked(number | TO_CONSOLE, mark, lambda: self.give_data(number, most))
         if self.answer is HALTED:
             return HALTED
-        if self.order[:2] in self.slow_orders:
+        if self.order[:2] in self.slow_orders or self.what_is_wrong == NEVER:
             return NOTHING_YET
         if self.order[0] & TO_CONSOLE:
             data, self.answer = self.answer[:most], self.answer[most:]

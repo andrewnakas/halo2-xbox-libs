@@ -5,8 +5,8 @@ import struct
 from base_console import COMMIT_FOR_HEAP, last_error, run
 from beside import VARIABLES
 
-ZEROS, IN_PLACE = 8, 0x10                              # flags of a heap
-WITHOUT_LOCK, GROWABLE = 1, 2
+WITH_EXCEPTION, ZEROS, IN_PLACE = 4, 8, 0x10           # flags of a heap
+WITHOUT_LOCK, GROWABLE, CHECK_FREED = 1, 2, 0x40
 WITH_VALUE, WITH_FLAG = 0x100, 0x200                   # the heap keeps a number of the caller with the block, or a bit
 TAG = 5 << 18                                          # a number that groups blocks
 NOTHING_FREE = 0xc0000017                              # a status of the kernel: no memory
@@ -119,6 +119,58 @@ def heap_with_low_limits(g):
 
 
 @run
+def heap_that_gives_much_back(g):
+    """Three heaps that grow and shrink by many pages: two with low limits, and one that may take half a megabyte, with blocks that have memory of their own."""
+    use_and_destroy(g, g.call('RtlCreateHeap', GROWABLE, 0, 0x10000, 0, 0, parameters()), 123, (4000, 12000), steps=500)
+    use_and_destroy(g, g.call('RtlCreateHeap', GROWABLE, 0, 0x10000, 0, 0, parameters(direct=0x3000)), 104, (3000, 9000), steps=500)
+    use_and_destroy(g, g.call('HeapCreate', 0, 0x1000, 0x80000), 206, (60, 3000, 9000, 400000), steps=500)
+
+
+@run
+def heap_without_memory(g):
+    """The kernel has no more memory for a heap, a piece later each time: while it is made, while it grows, and while a block becomes longer. The game gets 0, or
+    an exception if it has asked for that."""
+    def work():
+        heap = g.call('RtlCreateHeap', GROWABLE, 0, 0x10000, 0, 0, parameters(direct=0x3000))
+        if heap:
+            blocks = [g.call('RtlAllocateHeap', heap, 0, size) for size in (100, 0x2800, 0x2800, 0x9000, 0x2800, 0x2800, 0x2800)]
+            for block in filter(None, blocks):
+                g.call('RtlReAllocateHeap', heap, 0, block, 0x2c00)
+            for block in 0x9000, 0x100:
+                g.call('RtlReAllocateHeap', heap, 0, blocks[0], block) if blocks[0] else None
+            g.call('RtlDestroyHeap', heap)
+    g.expect('it takes no memory', g.run_out_of_memory(work) > 5)
+    heap = g.call('HeapCreate', 0, 0x1000, 0x10000)
+    block = g.call('RtlAllocateHeap', heap, 0, 0x4000)
+    for name, *arguments in (('RtlAllocateHeap', heap, WITH_EXCEPTION, 0x20000), ('RtlReAllocateHeap', heap, WITH_EXCEPTION, block, 0x20000),
+                             ('RtlReAllocateHeap', heap, 0, block, 0x20000), ('RtlReAllocateHeap', heap, 0, 0, 100), ('RtlAllocateHeap', heap, 0, 0xfffffff8),
+                             ('RtlAllocateHeap', heap, WITH_EXCEPTION, 0xfffffff8), ('RtlFreeHeap', heap, 0, 0)):
+        g.call(name, *arguments)
+    # and there is none for the records of the holes that freed blocks leave
+    heap = g.call('RtlCreateHeap', GROWABLE, 0, 0x100000, 0, 0, parameters())
+    blocks = [g.call('RtlAllocateHeap', heap, 0, 0x2800) for _ in range(60)]
+    g.kernel.rooms = 0
+    for block in blocks[::2]:
+        g.call('RtlFreeHeap', heap, 0, block)
+    g.kernel.rooms = None
+    g.expect('it cannot be destroyed', g.call('RtlDestroyHeap', heap) == 0)
+
+
+@run
+def heap_that_keeps_all(g):
+    """A heap that gives nothing back to the kernel: its freed blocks join to more than a megabyte, which is more than one free block can be."""
+    keep = 0x1000000
+    heap = g.call('RtlCreateHeap', GROWABLE, 0, 0x300000, 0, 0, struct.pack('<12I', 0x30, 0x300000, PAGE, keep, keep, 0, 0x7f000, 0, 0, 0, 0, 0))
+    for order in (0, 1, 2, 3, 4), (4, 3, 2, 1, 0), (0, 2, 4, 1, 3):
+        blocks = [g.call('RtlAllocateHeap', heap, 0, 0x70000) for _ in order]
+        g.expect('there is no memory', all(blocks))
+        blocks[-1] = g.call('RtlReAllocateHeap', heap, 0, blocks[-1], 0x78000)
+        for i in order:
+            g.call('RtlFreeHeap', heap, 0, blocks[i])
+    g.expect('it cannot be destroyed', g.call('RtlDestroyHeap', heap) == 0)
+
+
+@run
 def heap_with_holes(g):
     """Every second block of a row is given back, and its pages go back to the kernel: more holes than a heap has records for at first. Then the holes are
     filled again."""
@@ -177,6 +229,8 @@ def heap_for_debugging(g):
     """With the two bits for debugging, which no function here sets, a heap has records for tags, and a flag that freed blocks are not to be joined."""
     g.memory.write32(VARIABLES['g_heap_debug_flags'], 0x800 | 0x200000)
     use_and_destroy(g, g.call('RtlCreateHeap', GROWABLE, 0, 0, 0, 0, 0), 10, (40, 900, 5000), (0, ZEROS, TAG))
+    # and with a flag of the heap itself freed memory is filled, and looked at before it is used again
+    use_and_destroy(g, g.call('RtlCreateHeap', GROWABLE | CHECK_FREED, 0, 0x10000, 0, 0, parameters()), 123, (4000, 12000), steps=300)
 
 
 @run
@@ -193,6 +247,8 @@ def memory(g):
         g.expect(f'there is no memory with {attributes:x}', block != 0)
         g.memory.write(block, b'\x11' * 5000)
         g.call('XMemFreeDefault', block, attributes)
+    block = g.call('XMemAllocDefault', 5000, 0xc0000000)            # memory for the chips, and all zeros
+    g.expect('something is left of the last one', g.memory.read(block, 5000) == bytes(5000))
     g.kernel.rooms = 0
     g.expect('there is memory', g.call('LocalAlloc', 0, 0x90000) == 0 and g.call('HeapCreate', 0, 0, 0) == 0 and last_error(g) == NO_MEMORY)
     g.expect('there is memory for the chips', g.call('XMemAllocDefault', 5000, 0x80000000) == 0)

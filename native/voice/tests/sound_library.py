@@ -8,6 +8,7 @@ STREAM_METHODS = ('add_reference', 'release', 'get_info', 'get_status', 'add_pac
 FIRST_METHOD = 30                                      # number of the first of them, as a function of the game
 TAKES_PACKETS, PLAYING = 1, 0x10000                    # what get_status says
 STOPPED = 0x80004004                                   # E_ABORT: the result of a packet that was not played
+OUT_OF_MEMORY = 0x8007000e
 FULL = 0x7fffff                                        # an effect lets a voice through as it is
 
 
@@ -35,7 +36,9 @@ class SoundLibrary:
     # ---- the device
 
     def DirectSoundCreate(self, unused, out, unused_2):
-        """Opens the sound device, or counts one user more."""
+        """Opens the sound device, or counts one user more. Without memory there is none."""
+        if not self.has_room():
+            return OUT_OF_MEMORY
         self.devices += 1
         self.memory.write(out, struct.pack('<I', 0x50000001))
         return 0
@@ -67,6 +70,8 @@ class SoundLibrary:
     def sound_create_stream(self, description, out):
         """Makes a stream, which plays as soon as it has a packet."""
         flags, count, wave_format, callback, context, mixbins = self.memory.record_words(description, 's_stream_description', 6)
+        if not self.has_room():
+            return OUT_OF_MEMORY
         if not self.table:
             self.table = self.console.place([self.console.side.callback(FIRST_METHOD + i) for i in range(len(STREAM_METHODS))])
             self.memory.holds_address(self.table)

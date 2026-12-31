@@ -89,11 +89,17 @@ def printing(o, r, turn):
     """One conversion with a text around it, by one of the seven functions, into buffers that are sometimes too small."""
     prepare(o)
     kind = turn % len(PRINTERS)
-    function, is_wide, has_limit, takes_list = PRINTERS[kind]
+    _, is_wide, has_limit, _ = PRINTERS[kind]
     text, stars, (letter, value) = conversion(r, is_wide)
     text = r.choice(('', 'a%%b ', '\u00a7')) + text + r.choice(('', '|%d', '%%%u.'))
-    encoded = (text + '\0').encode('utf-16-le' if is_wide else 'latin-1')
     count = 1200 if not has_limit or r.random() < 0.8 else r.randrange(1, 30)
+    return printed(o, kind, text, stars, letter, value, count)
+
+
+def printed(o, kind, text, stars, letter, value, count):
+    """The case of one conversion. kind: the number of the function; count: how many characters the buffer has room for."""
+    function, is_wide, has_limit, takes_list = PRINTERS[kind]
+    encoded = (text + '\0').encode('utf-16-le' if is_wide else 'latin-1')
     room = count * (2 if is_wide else 1) + 64
     buffer, place = o.place(b'\xcd' * room), o.place(encoded)
     argument = {'i': value, 'l': value, 'd': value, '0': bytes(4)}.get(letter)
@@ -109,6 +115,26 @@ def printing(o, r, turn):
     message = struct.pack('<4I2i', 0, kind, count, len(stars), *(stars + [0, 0])[:2]) + block(encoded) + number(ord(letter)) + block(value)
     return f'{function} {text!r} of {letter} {value!r}{f" with {stars}" if stars else ""}, room for {count}', message, [
         ('result', result), ('text', o.read(buffer, room))]
+
+
+A_NUMBER = 'i', number(12345)
+RARE_FORMS = [                                             # what printing does not hit upon, or hardly ever
+    # more digits than the function has room for, and more than any number has
+    ('%.700d', *A_NUMBER), ('%.600f', 'd', struct.pack('<d', 1.5)), ('%.600e', 'd', struct.pack('<d', -2.25)), ('%#.0f', 'd', struct.pack('<d', 3.0)),
+    ('%#.0e', 'd', struct.pack('<d', 3.0)), ('%.20f', 'd', struct.pack('<d', 9.5e-12)), ('%.3g', 'd', struct.pack('<d', 9.9996e-5)),
+    # infinite, or no number at all; and the smallest number that there is
+    ('%f', 'd', bytes.fromhex('000000000000f07f')), ('%e', 'd', bytes.fromhex('010000000000f07f')), ('%g', 'd', bytes.fromhex('000000000000f8ff')),
+    ('%.1f', 'd', bytes.fromhex('010000000000f8ff')), ('%5.2e', 'd', bytes.fromhex('0100000000000000')),
+    # no text, and a letter that is no conversion
+    ('%Z|', '0', b''), ('%wZ|', '0', b''), ('%y|%d', *A_NUMBER), ('%hc%lc', *A_NUMBER)]
+
+
+@cases(len(PRINTERS) * len(RARE_FORMS))
+def rare_printing(o, r, turn):
+    """The same seven functions with what is rare: hundreds of digits, numbers that are infinite or none, no text."""
+    prepare(o)
+    form, letter, value = RARE_FORMS[turn // len(PRINTERS)]
+    return printed(o, turn % len(PRINTERS), 'a' + form, [], letter, value, 1200)
 
 
 def reading_item(r):
@@ -152,7 +178,32 @@ def reading(o, r, turn):
         between = r.choice(('', ' ', ' ', ',', ' , ', ':'))
         form += one + between
         text += r.choice(('', '', ' ', '\t\n ')) + meant + (between if r.random() < 0.9 else r.choice((' ', ';', '')))
-    text = text[:38]
+    return read(o, form, text[:38])
+
+
+RARE_READS = [                                             # a format and its text: what reading does not hit upon, or hardly ever
+    # sizes that hardly anybody gives
+    ('%hd,%ld,%I64d', '70000,5,99999999999'), ('%I32d %Id', '77 78'), ('%hhd %Lf', '300 1.25'), ('%ws %hs', 'wide bytes'), ('%lc%hc', 'ab'),
+    ('%l[a-z]%h[0-9]', 'abc123'),
+    # letters between the conversions, which have to be in the text, too
+    ('a%db', 'a5c'), ('a%db', 'x5b'), ('%d%%%d', '5%6'), ('%d%%%d', '5&6'),
+    # a width that ends in the middle of a number, or a text that does
+    ('%3f%5f', '1234.5678'), ('%2e|%f', '1e+5'), ('%4lf', '-1.2e5'), ('%6f', '1.5e+30'), ('%i', '0x'), ('%3x%2x', '0x1ff'), ('%2o%d', '789'),
+    # nothing is stored, only a count, or nothing may be read; a list of letters with ], one that is the wrong way round, and a letter that is no conversion
+    ('%*d%n%d', '12 34'), ('%0d%d', '5 6'), ('%[^]a]', 'bc]'), ('%[z-a]', 'maz'), ('%y', '5'),
+    # no number, numbers that are too large or too small, and no text
+    ('%d', '--5'), ('%e', '1e5000'), ('%e', '1e-5000'), ('%lf', '0.' + '0' * 20 + '1'), ('%d', '99999999999'), ('%x', '1234567890abcdef0'), ('%d', '')]
+
+
+@cases(len(RARE_READS))
+def rare_reading(o, r, turn):
+    """fscanf with a format and a text of RARE_READS."""
+    prepare(o)
+    return read(o, *RARE_READS[turn])
+
+
+def read(o, form, text):
+    """The case of one text and its format."""
     data = text.encode('latin-1')
     places = o.place(b'\xcd' * PLACES * PLACE_SIZE)
     where = o.place(data + b'\0')
@@ -322,7 +373,8 @@ def control_words(o, r, turn):
         ('result', value) for value in results]
 
 
-TESTS = Calculations('libcmt', [printing, reading, whole_numbers, mathematics, exceptions, strings, products_divided, sorting, control_words, values_of('libcmt')], {
+TESTS = Calculations('libcmt', [printing, rare_printing, reading, rare_reading, whole_numbers, mathematics, exceptions, strings, products_divided, sorting,
+                                control_words, values_of('libcmt')], {
     'numbers': doubles_near(1), 'results': doubles_near(1),
     # the mathematics needs numbers with more bits than a double has. This processor has none: its last places are wrong, and what is near the largest
     # double becomes infinite, with an error
@@ -349,6 +401,9 @@ FAULTS = [
      'the coprocessor rounds down where it was to round up'),
     ('math_errors.cpp', '\t\trecord->Cause.Overflow = 1;\n\t\tcode = STATUS_FLOAT_OVERFLOW;', '\t\trecord->Cause.Overflow = 1;\n\t\tcode = STATUS_FLOAT_UNDERFLOW;',
      'a program that wants an exception for a result that is too large gets that for one that is too small'),
+    ('float_to_text.cpp', 'strcpy(out->digits, "1#IND");', 'strcpy(out->digits, "1#QNAN");', 'a number that is none is printed as another one of these'),
+    ('scan_format.cpp', 'position--;\n\t\t\tput_back(skip_space(&position, stream), stream);', 'put_back(skip_space(&position, stream), stream);',
+     'white space in a format counts as one character more'),
     ('libcmt/from_executable.cpp', 'g_format_table, 89,', 'g_format_table, 60,', 'the end of the table for printf is missing'),
     ('libcmt/from_executable.cpp', 'g_powers_of_ten, 87, 0x462a00', 'g_powers_of_ten, 87, 0x462a0c', 'each power of ten is the next one'),
     ('libcmt/from_executable.cpp', '"dt"', '"da"', 'the names of the mathematical functions are not read'),

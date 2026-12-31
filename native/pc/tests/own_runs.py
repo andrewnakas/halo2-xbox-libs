@@ -48,15 +48,15 @@ def names(g):
 @run
 def disc(g):
     """What is on the disc can be read, and nothing there can be changed."""
-    g.kernel.file('\\Device\\Cdrom0\\maps\\one.map', b'a map')
-    g.expect('it has another content', read(g, open_file(g, 'D:\\maps\\one.map', READ, OPEN_EXISTING, share=1), 100) == b'a map')
-    for path, access, how in (('D:\\maps\\one.map', READ | WRITE, OPEN_EXISTING), ('D:\\maps\\one.map', WRITE, CREATE_ALWAYS),
+    g.kernel.file('\\Device\\Cdrom0\\films\\one.bik', b'a film')
+    g.expect('it has another content', read(g, open_file(g, 'D:\\films\\one.bik', READ, OPEN_EXISTING, share=1), 100) == b'a film')
+    for path, access, how in (('D:\\films\\one.bik', READ | WRITE, OPEN_EXISTING), ('D:\\films\\one.bik', WRITE, CREATE_ALWAYS),
                               ('D:\\new.txt', WRITE, CREATE_NEW)):
         g.expect(f'{path} can be written', open_file(g, path, access, how, share=1) == INVALID and last_error(g) == ACCESS_DENIED)
-    g.expect('it can be deleted', g.call('DeleteFileA', 'D:\\maps\\one.map') == 0 and last_error(g) == ACCESS_DENIED)
-    g.expect('its attributes can be set', g.call('SetFileAttributesA', 'D:\\maps\\one.map', 1) == 0 and last_error(g) == ACCESS_DENIED)
+    g.expect('it can be deleted', g.call('DeleteFileA', 'D:\\films\\one.bik') == 0 and last_error(g) == ACCESS_DENIED)
+    g.expect('its attributes can be set', g.call('SetFileAttributesA', 'D:\\films\\one.bik', 1) == 0 and last_error(g) == ACCESS_DENIED)
     g.expect('there is a new folder', g.call('CreateDirectoryA', 'D:\\more', 0) == 0 and last_error(g) == ACCESS_DENIED)
-    g.expect('it has changed', g.kernel.file('\\Device\\Cdrom0') == ['maps'] and g.kernel.file('\\Device\\Cdrom0\\maps\\one.map') == b'a map')
+    g.expect('it has changed', g.kernel.file('\\Device\\Cdrom0') == ['films'] and g.kernel.file('\\Device\\Cdrom0\\films\\one.bik') == b'a film')
 
 
 @run

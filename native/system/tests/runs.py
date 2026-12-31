@@ -22,7 +22,10 @@ from system_kernel import BYTE, IN_CX_AND_DX, MILLISECOND, PAGE, START, TEXT, Sy
 
 MOST_VALUES = 14                                       # k_most_values of console.h: a function with more arguments does without the last ones
 MOST_EVENTS = 300_000                                  # a run with more would never end: the longest one has 48,000
+MOST_TURNS = 500                                       # the same for work that is done again and again
 PIECE, AT_ONCE = 256, 0x4000                            # bytes: memory is compared piece by piece, and first so many bytes at once
+# functions of the kernel that Game.refuse_each_in_turn leaves alone: they give something back or wait, and nobody asks whether that went well
+NEVER_REFUSED = 'NtClose', 'NtFreeVirtualMemory', 'NtYieldExecution', 'NtWaitForSingleObject', 'NtWaitForSingleObjectEx', 'NtWaitForMultipleObjectsEx'
 
 
 class Restart(Exception):
@@ -71,6 +74,26 @@ class Hardware:
         return False
 
 
+class Group:
+    """Variables that lie near each other. variables: the first address of each, and its end; seen: all bytes from the first one to the last one, when they were
+    looked at last."""
+
+    def __init__(self, variables):
+        self.variables, self.first, self.end, self.seen = variables, variables[0][0], max(end for _, end in variables), None
+
+
+def groups_of(variables, memory):
+    """Puts variables, in the order of their addresses, into groups of at most AT_ONCE bytes, each in one region of the memory."""
+    groups = []
+    for variable in variables:
+        size = variable[1] - groups[-1][0][0] if groups else 0
+        if 0 < size <= AT_ONCE and memory.has(groups[-1][0][0], size):
+            groups[-1].append(variable)
+        else:
+            groups.append([variable])
+    return [Group(group) for group in groups]
+
+
 class Console:
     """The kernel, the chips and the threads for one side, and the list of what happens. A library has a class of its own for what it calls besides."""
     kernel, hardware = SystemKernel, Hardware
@@ -104,9 +127,11 @@ class Console:
             self.side = EmulatedSide(self.hardware, names, self, map_of(reference, tuple(names), self.more_variables.items())[0])
         self.events = 0                                # how many there were, see event
         self.rests = False                             # the first thread of the game does nothing
+        self.refusal = None                            # [how many calls the kernel still answers as always, the status for the one after them, names]
         self.game = {}                                 # number -> function of the game
         self.placed = GAME
         self.seen = {}                                 # address of a piece of memory -> its bytes, and the same after Sameness
+        self.variables = groups_of(sorted((address, address + size) for address, size in self.side.variables.values()), self.side.memory)
         self.kernel = self.kernel(self, self.log.append, **setup)
         self.prepare()
         self.note_changes(quietly=True)
@@ -157,7 +182,17 @@ class Console:
                 for value, address, mark in zip(self.same(values), values, marks)]
         if name not in self.quiet:
             self.log.append(('kernel', name, tuple(told)))
+        if self.refuses(name):
+            answer, self.refusal = self.refusal[1], None
+            return answer
         return getattr(self.kernel, name)(*values)
+
+    def refuses(self, name):
+        """Whether it is the turn of this call to be refused, see Game.refuse_each_in_turn."""
+        if not self.refusal or (name not in self.refusal[2] if self.refusal[2] else not name.startswith('Nt') or name in NEVER_REFUSED):
+            return False
+        self.refusal[0] -= 1
+        return self.refusal[0] < 0
 
     def same(self, values):
         """Numbers as they are written down: addresses that differ on the two sides are replaced, see Sameness."""
@@ -279,8 +314,15 @@ class Console:
     def compared(self):
         """The memory in which changes are noted, as (first address, end): the variables of the library, what the kernel has given out, what belongs to the
         game."""
-        return [*((address, address + size) for address, size in sorted(self.side.variables.values())), (HEAP[0], self.kernel.highest['heap']),
-                (GAME, self.placed), (PHYSICAL[0] + PAGE, self.kernel.highest['physical'])]
+        return [*self.changed_variables(), (HEAP[0], self.kernel.highest['heap']), (GAME, self.placed), (PHYSICAL[0] + PAGE, self.kernel.highest['physical'])]
+
+    def changed_variables(self):
+        """The variables of the library, but for groups in which no byte has changed since they were looked at last: a call changes few of them."""
+        for group in self.variables:
+            now = self.side.memory.raw(group.first, group.end)
+            if now != group.seen:
+                group.seen = now
+                yield from group.variables
 
     def note_changes(self, quietly=False):
         """Writes down which bytes have changed there."""
@@ -311,15 +353,17 @@ class Console:
         """Writes down one entry for each row of changed words without a gap."""
         first = end = None
         for piece in range(0, len(new), PIECE):
-            if old[piece:piece + PIECE] == new[piece:piece + PIECE]:
+            before, now = old[piece:piece + PIECE], new[piece:piece + PIECE]
+            if before == now:
                 continue
-            for i in range(piece, min(piece + PIECE, len(new)), 4):
-                if old[i:i + 4] != new[i:i + 4]:
-                    if end != i:
-                        if first is not None:
-                            self.log.append(('memory', address + first, new[first:end]))
-                        first = i
-                    end = i + 4
+            count = -(-len(now) // 4)                  # the last word may be cut off
+            words = (struct.unpack(f'{count}I', data.ljust(4 * count, b'\0')) for data in (before, now))
+            for i in [piece + 4 * i for i, (a, b) in enumerate(zip(*words)) if a != b]:
+                if end != i:
+                    if first is not None:
+                        self.log.append(('memory', address + first, new[first:end]))
+                    first = i
+                end = i + 4
         if first is not None:
             self.log.append(('memory', address + first, new[first:end]))
 
@@ -376,6 +420,35 @@ class Game:
         self.log.append(('result', result))
         self.console.note_changes()
         return result
+
+    def refuse_each_in_turn(self, work, answer, *names, after=lambda: None):
+        """Does `work` again and again, and each time the kernel refuses one other call: first the first one, then the second, until each has had its turn.
+        answer: the status that the library gets for that call. names: only calls of these functions count; without any, all count that return a status, but for
+        NEVER_REFUSED. after: is done after each time, when the kernel refuses nothing. Returns how many calls were refused."""
+        for count in range(MOST_TURNS):
+            self.console.refusal = [count, answer, names]
+            work()
+            done, self.console.refusal = self.console.refusal is not None, None
+            after()
+            if done:
+                return count
+        raise Trouble('there is always one more call to refuse')
+
+    def run_out_of_memory(self, work, after=lambda: None):
+        """Does `work` again and again, first with a kernel that has no memory at all, then with memory for one piece more each time, until there is enough.
+        after: is done after each time, when there is memory again. Returns for how many pieces there was memory at last."""
+        for count in range(MOST_TURNS):
+            self.kernel.rooms = count
+            work()
+            done, self.kernel.rooms = self.kernel.rooms >= 0, None
+            after()
+            if done:
+                return count
+        raise Trouble('there is never enough memory')
+
+    def refuse_next(self, answer, *names):
+        """The kernel answers the next call of these functions with this status and does nothing else."""
+        self.console.refusal = [0, answer, names]
 
     def function(self, number, function):
         """Gives the library a function of the game to call. Returns its address."""

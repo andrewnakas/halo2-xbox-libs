@@ -1,7 +1,10 @@
 """Runs of the USB library: memory units, small disks in the sockets of a gamepad, which the kernel asks to read and write."""
+import os
 import random
+import re
 import struct
 
+import build
 import status
 from kernel_records import IRP_STATUS, STATE
 from runs import plain_bytes
@@ -11,6 +14,8 @@ from usb_devices import TOGETHER, Gamepad, MemoryUnit, gamepad_with_sockets
 READ, WRITE = 2, 3                                     # what a disk is asked
 GEOMETRY, PARTITION, VERIFY = 0x70000, 0x74004, 0x70014      # the public numbers of such questions: IOCTL_DISK_..
 SECTOR = 0x1000                                        # bytes: what the kernel reads and writes
+with open(os.path.join(build.ROOT, 'include', 'xpp_lib.h'), encoding='utf-8') as header:
+    LOST = re.search(r'#define k_corrupt_mark +"(\w+)"', header.read())[1].encode()          # begins a sector whose data was lost
 
 
 def mounted(g, port=0, socket=0):
@@ -117,7 +122,7 @@ def memory_units_with_faults(g):
 def memory_unit_reads_into_protected_memory(g):
     """A read that has to change the caller's memory although that is protected: a sector that was lost."""
     disk = unit()
-    disk.data[SECTOR:SECTOR + 33] = b'951F0EF630DC46d9_CORRUPT_SECTOR\0\0'
+    disk.data[SECTOR:SECTOR + len(LOST) + 2] = LOST + bytes(2)
     g.hardware.plug(port_of(0), gamepad_with_sockets(Gamepad(), disk))
     start(g)
     g.wait(1200)
