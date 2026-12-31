@@ -172,11 +172,12 @@ It is a start, not a copy of the real chip. Missing are:
   [mixer.h](../native/dsound/console/mixer.h), a function that gets the sums of all mix bins once in a frame. What it leaves in the mix bins 11 to 30 is what
   buffers with `k_voice_plays_return` play in the next frame. Without such a function these sums come back as they are;
 - the encoded sound for a digital receiver;
-- the two oscillators, the envelope for pitch and filter, and the equalizer (filter mode 2, and half of mode 3);
+- the two oscillators, the envelope for pitch and filter, and the equalizer (filter mode 2, and half of mode 3, which leaves sounds of two channels as they are);
 - the headroom of the mix bins: the sources do not show its unit. The level of the filters for the ears is chosen by ear, for the same reason.
 
-And these are guesses, because nothing in the sources decides them: a block of compressed samples gives 64 samples after its head; an envelope with mode 1
-begins with its delay, one with any other mode with its attack. Only mode 2 is known from the game.
+The sources do not say how many samples a compressed block has behind its head. It is 63: the head has the first of 64, and the last four bits belong to none.
+The game's own sounds show it, because with one sample more there is a click at nearly every border of two blocks. And it is a guess that an envelope with mode 1
+begins with its delay, and one with any other mode with its attack. Only mode 2 is known from the game.
 
 ## What is compared
 

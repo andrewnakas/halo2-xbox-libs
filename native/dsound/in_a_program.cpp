@@ -144,6 +144,29 @@ static s_buffer *play_into(dword mixbin, short *samples, dword returned)
 	return buffer;
 }
 
+// Plays a sound of two channels with filter mode 3 and zeros for its values, which is no filter then. A low-pass filter with these values would never stop ringing.
+static s_buffer *play_two_channels(short *samples)
+{
+	s_wave_format format = one_channel();
+	s_mixbin_volume entries[2] = { { _mixbin_front_left, 0 }, { _mixbin_front_right, 0 } };
+	s_mixbins mixbins = { 2, entries };
+	s_buffer_description description = { sizeof(description), 0, 0, &format, &mixbins, 0 };
+	const s_filter filter = { 3, 0, { 0, 0, 0, 0 } };
+	s_buffer *buffer = 0;
+	c_in_library here;
+
+	format.channels = 2;
+	format.block_size *= 2;
+	format.bytes_per_second *= 2;
+	if (FAILED(DirectSoundCreateBuffer(&description, &buffer)))
+		give_up("there is no buffer with two channels");
+	IDirectSoundBuffer_SetBufferData(buffer, samples, k_sound_length * sizeof(short));
+	IDirectSoundBuffer_SetHeadroom(buffer, 0);
+	IDirectSoundBuffer_SetFilter(buffer, &filter);
+	IDirectSoundBuffer_Play(buffer, 0, 0, k_play_looping);
+	return buffer;
+}
+
 static void release(s_buffer *buffer)
 {
 	c_in_library here;
@@ -153,7 +176,8 @@ static void release(s_buffer *buffer)
 
 // ---- a long packet
 
-// Plays one packet of compressed samples on the left, 1.3 seconds. A block of 36 bytes begins with its first sample; no bit behind that means no change.
+// Plays one packet of compressed samples on the left, 1.3 seconds. A block of 36 bytes begins with its first sample, and 63 steps of four bits lead to the
+// others; no bit set means no change. The last four bits belong to no sample: here they would change the next one.
 static void play_long_packet()
 {
 	s_wave_format format = { WAVE_FORMAT_PACKED, 1, k_rate, k_rate / k_block_samples * 36, 36, 4, 2, k_block_samples, 0 };
@@ -166,7 +190,10 @@ static void play_long_packet()
 
 	memset(blocks, 0, k_long_blocks * 36);
 	for (dword i = 0; i < k_long_blocks; i++)
+	{
 		*(short *)&blocks[i * 36] = k_level;
+		blocks[i * 36 + 35] = 0xf0;
+	}
 	{
 		c_in_library here;
 
@@ -239,6 +266,7 @@ int main()
 	s_player players[2] = { { 0, _mixbin_front_left, 1000, 0 }, { 0, _mixbin_front_right, 2000, 0 } };
 	s_device *device = 0;
 	s_buffer *sound, *returned;
+	short *samples;
 	char line[100];
 
 	round_as_the_console();
@@ -253,13 +281,18 @@ int main()
 	g_taken = g_chip.frames;                      // the start has taken some time, too
 
 	// 1. Samples in the memory of the program
-	sound = play_into(_mixbin_front_left, make_samples(k_sound_length, k_level), 0);
+	samples = make_samples(k_sound_length, k_level);
+	sound = play_into(_mixbin_front_left, samples, 0);
 	take_sound(100);
 	say("a sound");
 	release(sound);
+	sound = play_two_channels(samples);
+	take_sound(100);
+	say("two channels");
+	release(sound);
 
 	// 2. The way of a sound through the effects
-	sound = play_into(_mixbin_reverb, make_samples(k_sound_length, k_level), 0);
+	sound = play_into(_mixbin_reverb, samples, 0);
 	returned = play_into(_mixbin_front_right, 0, k_mixbin_returns);
 	take_sound(100);
 	say("its echo");

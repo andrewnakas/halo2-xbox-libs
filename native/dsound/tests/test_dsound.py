@@ -774,6 +774,7 @@ def in_a_program(o, r, turn):
     """What native/dsound/in_a_program.cpp hears, which has threads and memory of its own. The original has no part in this: the words follow from what the
     program plays, 1,000 blocks of 64 samples in the long packet. Each sample is one step below its level because the mixer cuts off what is behind the point."""
     return 'the program', b'', [('words', b'a sound: left 7999 to 7999, right 0 to 0\n'
+                                          b'two channels: left 7999 to 7999, right 7999 to 7999\n'
                                           b'its echo: left 0 to 0, right 3999 to 3999\n'
                                           b'a long packet: 64000 samples of the same level\n'
                                           b'two threads: left 999 to 999, right 1999 to 1999\n')]
@@ -939,6 +940,9 @@ FAULTS = [
     ('dsound/console/chip.c', '!(format & k_format_mixes)', '(format & 0xe000)', 'a buffer that plays what the effects return is silent'),
     ('dsound/console/mixer.c', '(bin - k_mixbin_returns) * k_chip_frame', '(bin - k_mixbin_returns + 1) * k_chip_frame',
      'each buffer that plays what the effects return hears the next mix bin'),
+    ('dsound/console/mixer.c', 'uint32_t place = start + source->channels * 4 + i / 8', 'uint32_t place = start + source->channels * 4 + (i + 1) % 64 / 8',
+     'one in eight steps of a compressed block is taken from the next eight'),
+    ('dsound/console/mixer.c', '!in_space && !stereo)', '!in_space)', 'filter mode 3 is a low-pass filter for sounds of two channels as well'),
     ('dsound/from_executable.c', 'g_head_filters, 3904, 0x385a58', 'g_head_filters, 3904, 0x385a78', 'each ear hears what the other one should'),
     ('dsound/from_executable.c', 'g_echo_times, 8,', 'g_echo_times, 6,', 'the last two echoes come at once'),
     ('dsound/from_executable.c', 'NUMBERS(uint32_t, g_default_reverb,', 'NUMBERS(uint16_t, g_default_reverb,', 'half of the values of a room is read'),

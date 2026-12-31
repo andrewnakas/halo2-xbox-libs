@@ -22,7 +22,8 @@ typedef uint8_t byte;
 #define k_format_size_shift   28
 enum { k_samples_8 = 0, k_samples_16 = 5, k_samples_packed = 10, k_samples_24 = 14 };          // there; 24 bits lie in four bytes
 #define k_filter_mode(modes)  ((modes) >> 16 & 3)
-#define k_filter_low_pass     1               // k_filter_mode: bit 0 is a low-pass filter for each channel, bit 1 the equalizer
+#define k_filter_low_pass     1               // k_filter_mode: a low-pass filter for each channel. 2 is an equalizer for each, which is missing here,
+#define k_filter_both         3               // and 3 is both for a sound of one channel, one after the other; two channels pass it unchanged
 
 // Where the samples of a voice lie, and in which form.
 typedef struct s_source
@@ -79,8 +80,8 @@ static const uint8_t *source_at(const s_source *source, uint32_t offset)
 	return chip_at(address);
 }
 
-// Unpacks a block of IMA ADPCM, a public format: for each channel a first value and a number for the size of the steps, then 4 bits for each
-// sample, 8 samples of one channel after 8 of the other.
+// Unpacks a block of IMA ADPCM, a public format: for each channel the first sample and a number for the size of the steps, then 4 bits for the step to
+// each of the other 63, 8 of one channel after 8 of the other. The last 4 bits belong to no sample.
 static void unpack_block(const s_source *source, uint32_t number, float samples[2][64])
 {
 	static const int8_t index_changes[8] = { -1, -1, -1, -1, 2, 4, 6, 8 };
@@ -100,6 +101,7 @@ static void unpack_block(const s_source *source, uint32_t number, float samples[
 			uint32_t place = start + source->channels * 4 + i / 8 * 4 * source->channels + channel * 4 + i % 8 / 2;
 			int code = *source_at(source, place) >> (i & 1) * 4 & 15, step, change;
 
+			samples[channel][i] = value / 32768.0f;
 			index = index < 0 ? 0 : index > 88 ? 88 : index;
 			step = steps[index];
 			change = step >> 3;
@@ -112,7 +114,6 @@ static void unpack_block(const s_source *source, uint32_t number, float samples[
 			value += code & 8 ? -change : change;
 			value = value < -32768 ? -32768 : value > 32767 ? 32767 : value;
 			index += index_changes[code & 7];
-			samples[channel][i] = value / 32768.0f;
 		}
 	}
 }
@@ -317,7 +318,7 @@ void mixer_voice(uint32_t number)
 	{
 		uint32_t coefficients = registers[(in_space ? 0 : i) + k_voice_filter_0];
 
-		if (k_filter_mode(modes) == k_filter_low_pass || (k_filter_mode(modes) == 3 && !in_space && i == 0))
+		if (k_filter_mode(modes) == k_filter_low_pass || (k_filter_mode(modes) == k_filter_both && !in_space && !stereo))
 			low_pass(voice->heard[i], &voice->low[i], &voice->band[i], coefficients & 0xffff, coefficients >> 16);
 		for (t = 0; t < k_chip_frame; t++)
 			voice->heard[i][t] *= voice->level + (level - voice->level) * (t + 1) / k_chip_frame;
