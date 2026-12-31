@@ -193,7 +193,8 @@ static void encoder_find_parameters(s_encoder_state *encoder, s_sample_ring *inp
 		half->pitch *= 0.5f;
 }
 
-// Changes voicing or pitch of a half frame as the effect wants. Whispering takes voicing away and leaves the pitch alone. A
+// Changes voicing or pitch of a half frame as the effect wants; the spectrum was changed before, in encoder_find_parameters. Whispering
+// takes voicing away and leaves the pitch alone. A
 // robot always has the same frequency (and a share of the real one, but that is 0 in all effects that chat_effect_settings.c makes),
 // else the frequency is multiplied. A changed one lies between 50 and 1000 Hz. `pitch` is a period in samples, before and
 // after; in between it holds the frequency.

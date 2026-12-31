@@ -400,7 +400,8 @@ HRESULT c_processor::load_effects_image(void *image, dword size, void **descript
 }
 
 // Hands the listener's reverb to the reverb effect, if it has changed and there is such an effect. That also has the processor take over
-// all other changes that were made with k_effect_deferred, see c_effects::commit. If the effect's state cannot be read nothing happens.
+// all other changes that were made with k_effect_deferred, see c_effects::commit. If the effect's state cannot be read nothing happens. In this
+// executable no function sets the listener's reverb, so this brings g_default_reverb at most, once; the title sets its rooms with XAudioSetEffectData.
 // @retail 0x37ee86
 void c_processor::update_reverb()
 {

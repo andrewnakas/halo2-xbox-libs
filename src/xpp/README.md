@@ -17,8 +17,8 @@ In USB the console asks and the devices answer. A gamepad cannot say "a button w
 
 **A gamepad is plugged in.**
 
-1. The chip notices it at one of its ports. `ohci_root_hub_changed` ([ohci_ports.cpp](ohci_ports.cpp)) finds the port. Behind a hub, the
-   driver in [usb_hub.cpp](usb_hub.cpp) does that.
+1. The chip notices it at one of its ports, which `ohci_root_hub_changed` ([ohci_ports.cpp](ohci_ports.cpp)) finds. What sits there is a hub: each gamepad has
+   one inside. Its driver ([usb_hub.cpp](usb_hub.cpp)) finds the gamepad itself at the first port. So steps 2 and 3 are done twice.
 2. `c_node::device_connected` ([usb_nodes.cpp](usb_nodes.cpp)) makes a *node*, the library's record of a device. The steps of
    [usb_enumeration.cpp](usb_enumeration.cpp) follow: the device rests for 100 ms, is reset, gets the lowest free number from 1 to 127 as
    its address (`usb_take_address`), and says what it is. All new devices answer to the address 0 at first, so only one at a time goes

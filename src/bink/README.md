@@ -45,9 +45,15 @@ packed block of a track back into samples and blends its start with the end of t
 a second helper thread calls it, and so does the player at many places.
 
 **Keeping step.** The clock leads, not the sound: the frame rate and the number of frames since the clock was started say when the next one
-is due. If a sound track plays and the next frame was due more than two frames ago, `movie_copy_part` ([movie.c](movie.c)) leaves the
-picture out. After three such pictures the next late one is copied all the same. If the sound runs dry, `movie_next_frame` turns it off,
-fills the ring of the file to nine tenths, turns the sound on again and starts the clock over.
+is due. Nothing compares the picture with the sound itself. All of this is in [movie.c](movie.c).
+
+- The disc was slow: `movie_next_frame` has waited for it, while the sound went on from what was decoded before. If the frame comes more than
+  two frames late, `movie_wait` allows the picture to stay behind (`delay`) and takes that back in steps: the next frames follow each other a
+  little faster, for about a second. For a delay of up to half a second no picture is left out.
+- Decoding is slow: if the next frame was due more than two frames ago, beyond that `delay`, `movie_copy_part` leaves the picture out. After
+  three such pictures the next late one is copied all the same.
+- The sound has run dry: `movie_next_frame` turns it off, fills the ring of the file to nine tenths, turns the sound on again and starts the
+  clock over. Meanwhile the last picture stands still.
 
 **A pause.** `movie_pause` (3e2530) stops the sound buffer of the track, and `movie_wait` returns 1 until the movie goes on. Then the clock
 starts over. In this executable only `movie_close` calls it. A call that jumps to another frame is not there at all.

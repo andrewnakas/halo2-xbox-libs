@@ -48,15 +48,15 @@ the error is `ERROR_IO_PENDING`. `GetOverlappedResult` tells later whether the d
 the kernel's status into a number of Win32 and keeps it for this thread, and `GetLastError` returns it. The library shows nothing and does
 not try again: what the player sees is up to the game.
 
-**A saved game is made.** The game gives `XCreateSaveGame` ([saved_games.cpp](saved_games.cpp)) the name that the player reads. On U: it
-makes a folder whose own name is a *hash* of that one, a number calculated from it, in 12 hexadecimal digits (`XapiSaveGameHashEncode`).
-Into a new folder it writes the file `SaveMeta.xbx` with the name. Two names can have the same hash, so in a folder that is there already it
-compares this file. The data itself the game writes, with `WriteFile`.
+**A saved game is made.** The game gives `XCreateSaveGame` ([saved_games.cpp](saved_games.cpp)) the name that the player reads. On U: it makes a folder whose
+own name is a *hash* of that one, a number calculated from it, in 12 hexadecimal digits (`XapiSaveGameHashEncode`). Into a new folder it writes the file
+`SaveMeta.xbx` with the name. Two names can have the same hash, so in a folder that is there already it compares this file. The game writes the data itself.
+To list the games `XFindFirstSaveGame` goes through the folders, in the kernel's order, and `XapiFillInSaveGameData` reads the name in each that has one.
 
-**A saved game is signed.** The library does not do that by itself, and does not check it. The game calls `XCalculateSignatureBegin`
-([signatures.cpp](signatures.cpp)), then hands over the data, gets 20 bytes and stores them with the data. When it loads the file, it
-calculates them again and compares. The bytes are an *HMAC*, a digest made with a secret key: without the key nobody can make the right one
-for changed data. One kind is good on every console, the other only on the console that made it.
+**A saved game is signed.** The library neither does nor checks that by itself. The game calls `XCalculateSignatureBegin` ([signatures.cpp](signatures.cpp)),
+hands over data and stores the 20 bytes that it gets. When it loads the file, it calculates them again and compares. They are an *HMAC*, a digest that only the
+owner of a secret key can make. They protect what the game has handed over, not the name in `SaveMeta.xbx`, and hide nothing. One kind is good on every console,
+the other only on the one that made it.
 
 ## The files
 

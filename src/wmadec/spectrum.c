@@ -164,8 +164,8 @@ __forceinline long get_old_band_end(long band, long *edges, long bands, long log
 //
 // Moves old_band on to the band in which the current line lies.
 #define FIND_OLD_BAND \
-	position = (line << log) >> k_ratio_bits; \
-	while (position >= old_edges[old_band + 1]) \
+	old_line = (line << log) >> k_ratio_bits; \
+	while (old_line >= old_edges[old_band + 1]) \
 		old_band++;
 
 // Writes the lines up to `old_band_end`: each value, with a little noise added, times the factor of old_band.
@@ -174,7 +174,9 @@ __forceinline long get_old_band_end(long band, long *edges, long bands, long log
 	for (; line < old_band_end; line++, value_index++) \
 		to[line] = (input[value_index] + get_noise(codec) * (k_noise_unit * k_noise_share)) * scale;
 
-// Moves old_band on if the line after the current one lies in the next band.
+// Leaves old_band when its lines are done; `line` is then the first line behind them. It asks for the line after that one because the end of
+// a band was rounded to the nearest line, while FIND_OLD_BAND compares without rounding: if the end was rounded down, `line` itself still lies
+// in old_band, and the loop would get no further.
 #define LOOK_AHEAD \
 	if (((line + 1) << log) >> k_ratio_bits >= old_edges[old_band + 1]) \
 		old_band++;
@@ -185,7 +187,8 @@ __forceinline long get_old_band_end(long band, long *edges, long bands, long log
 // divides by zero, so that the program stops, if a damaged stream says that a block keeps the old exponents before any block has brought
 // some; channel_read_spectrum, which takes its place in streams without noise, has a check for that. As in the original a noise band
 // whose exponent lies 72 steps below the largest one gets a weight that is 17 dB too small: exponent_weight cuts off only from 73 steps
-// on, and for 72 it reads the entry after the end of its table.
+// on, and for 72 it reads the entry after the end of its table. As in the original the last line of an older band gets the factor of the
+// next one if a band of the current block ends right in front of it, because LOOK_AHEAD then leaves the older band one line too early.
 // @retail 0x39091b
 long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *unused)
 {
@@ -199,7 +202,8 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 	float *to = channel->spectrum;
 	s_block_ratio ratio;
 	long *edges, *old_edges, *edge;
-	long old_band_end, band_end, old_blocks, count, position;
+	long old_band_end, band_end, old_blocks, count;
+	long old_line;                                // the line of the older block for the same frequency as `line`
 	double gain;
 	float scale, weight;
 
@@ -213,8 +217,8 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 	ratio.bands = codec->band_counts[old_size_index];
 	edges = codec->all_band_edges + codec->size_index * k_band_edges;
 	channel_noise_levels(codec, channel, edges, old_edges, ratio);
-	position = (0 << log) >> k_ratio_bits;                   // line 0 in the lines of the older block
-	while (position >= old_edges[old_band + 1])
+	old_line = (0 << log) >> k_ratio_bits;                   // for line 0
+	while (old_line >= old_edges[old_band + 1])
 		old_band++;
 	while (edges[band + 1] <= 0)
 		band++;
@@ -272,8 +276,8 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 	count = codec->block_samples;
 	if (line < count)
 	{
-		position = ((codec->last_line - 1) << log) >> k_ratio_bits;
-		while (position < old_edges[old_band])
+		old_line = ((codec->last_line - 1) << log) >> k_ratio_bits;
+		while (old_line < old_edges[old_band])
 			old_band--;
 		scale = channel_band_factor(codec, channel, old_band) * k_noise_share;
 		for (; line < count; line++)

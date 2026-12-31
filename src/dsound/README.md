@@ -105,6 +105,14 @@ that is only marked, until `c_device::commit_deferred_settings` ([device.cpp](de
 
 ## Good to know
 
+- **The echo of a room** is made by a program of the first signal processor, an effect in the image that the game loads (`XAudioDownloadEffectsImage` in
+  [public_entries.cpp](public_entries.cpp)). It writes the sound into 14 *delay lines*, pieces of memory, and reads it again later at several places: first
+  single reflections, then the dense late reverb, which dies away. The game describes the room by twelve numbers of the public guideline I3DL2
+  (`s_reverb_values` in [dsound_parameters.h](../../include/dsound_parameters.h)), such as volumes, delays, and the time until all is silent.
+  `XAudioSetEffectData` ([effect_parameters.cpp](effect_parameters.cpp)) has `c_reverb_converter::convert` ([reverb.cpp](reverb.cpp)) turn them into the
+  places, volumes and filters of the effect. A sound gets an echo if the game lets it play into the mix bin `_mixbin_reverb`. For a sound in space
+  `sound_3d_reverb` ([reverb.cpp](reverb.cpp)) makes that part softer and duller by the walls that the game gives with `IDirectSoundBuffer_SetI3DL2Source`.
+  `c_processor::update_reverb` ([processor.cpp](processor.cpp)) is not the way of the game's rooms: it only brings the usual values, once.
 - The game has to call `DirectSoundDoWork` again and again. What may not be done in an interrupt waits for it, such as giving packets back.
 - A buffer plays samples of the game, or allocates room for them itself. The game's must stay valid as long as the buffer has them, and
   those of a packet until the packet comes back. `c_buffer::lock` keeps no memory locked: it only says where to write.

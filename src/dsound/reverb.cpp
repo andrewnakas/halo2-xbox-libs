@@ -30,6 +30,8 @@ extern float g_diffusion_signs[k_reverb_mix_lines][2];            // with which 
 extern float g_echo_times[2][k_reverb_echo_lines];                // the two taps of each echo line, in seconds at the largest spacing
 
 // c_reverb_converter::set_echo_delays: how the spacing of the echoes, a number without a unit, becomes a factor from 0 to 1
+#define k_least_spacing     1.0f          // the limits that convert sets
+#define k_most_spacing      60.0f
 #define k_silent_factor 1e-05f            // counts as silence; its logarithm is not taken
 #define k_no_spacing        0.8f          // this one gives 0,
 #define k_largest_spacing   2.5f          // this one and all above it 1
@@ -314,11 +316,13 @@ void c_reverb_converter::convert(const s_reverb *reverb, s_reverb_program *to)
 	program = to;
 	// 1. Filters, volumes and delays, each by a function of its own
 	float diffusion = reverb->values.diffusion * 0.01f;
+	// How far apart the echoes are: further in a room that sounds longer, closer in a dense one. For set_echo_delays all from k_largest_spacing on
+	// is equal, so rooms with a decay time of 1.5 s or more get the same echoes, and the density only counts between 1.1 and 1.5 s
 	float spacing = (2.0f - reverb->values.density * 0.01f) * ((reverb->values.decay_time - 1.0f) * 5.0f);
-	if (spacing < 1.0f)
-		spacing = 1.0f;
-	if (spacing > 60.0f)
-		spacing = 60.0f;
+	if (spacing < k_least_spacing)
+		spacing = k_least_spacing;
+	if (spacing > k_most_spacing)
+		spacing = k_most_spacing;
 	prepare();
 	set_input_filter(reverb->values.room_hf, reverb->values.hf_reference);
 	set_reflections_volume(volume_to_factor(reverb->values.reflections + reverb->values.room));

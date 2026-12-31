@@ -19,6 +19,8 @@
 //   the title             the game
 //   the controller        the USB host controller, a chip that follows a public standard, OHCI (Open Host Controller Interface). What a
 //                         player holds is called a gamepad here
+//   a gamepad             is two devices in one: a hub, which is what sits in the port of the console, and behind the hub's first port the
+//                         gamepad itself. The hub's other two ports are the sockets
 //   the root hub          the part of the controller that has the console's own ports
 //   a socket              one of the two places in a gamepad for a memory unit or a headset
 //   a slot                the place of a device as one number, see k_slot_second_socket

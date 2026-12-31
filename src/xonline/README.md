@@ -21,8 +21,7 @@ results above 0 and go on.
 
 **Signing in.** The steps are the states of `c_client::logon_continue`.
 
-1. `c_client::logon_start` ([logon_start.cpp](logon_start.cpp)) looks for the network cable and completes the list of services, because some
-   need others.
+1. `c_client::logon_start` ([logon_start.cpp](logon_start.cpp)) looks for the network cable, and adds the services that others need.
 2. The task waits until the console has an address. Without a router or a name server the logon ends. From here on it has 90 seconds. If the
    network library asks for it, `c_client::router_run` ([router_task.cpp](router_task.cpp)) meanwhile asks the home router to pass a port
    on. If that fails the logon goes on.
@@ -40,6 +39,9 @@ results above 0 and go on.
    the router.
 8. Now the result is `k_online_logged_on`. The game goes on calling the task: it notices a lost connection, and fetches messages
    (`c_client::messages_step` in [message_server.cpp](message_server.cpp)).
+
+**Which server is asked what.** With nothing saved, three *ticket servers* first, by name and with single datagrams: one for the console's account, one for the ticket
+for users and console, one for that for the services, which brings all other addresses. Then through the channel: presence, signatures, the test of the router.
 
 **A logon that fails.** The step that fails puts its error into `status` of the task. The game sees many of them only as
 `k_online_cannot_log_on`: the last lines of `c_client::logon_continue` put that in their place. The request for the ticket has a proof that the

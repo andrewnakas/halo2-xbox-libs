@@ -39,6 +39,10 @@ Steps 5 and 6 do not happen, see below.
 `set_far_detail_distance` ([game_constants.cpp](game_constants.cpp)) stores the distance and `set_far_detail_fade_start` where the fading
 begins. Later `set_placement_fade_scale_table` divides one by the difference of the two.
 
+**Why there are so many.** If a header of the game defines such a constant, each source that includes it gets a copy of its own, and with it a function. The
+header with the angles of a camera is included 40 times: 120 functions for three numbers, of which the game reads six
+([field_of_view.cpp](field_of_view.cpp)). An object with a destructor has two functions, and the second one never runs.
+
 **The order counts.** `set_placement_fade_scale_table` reads the two numbers from memory, so its place in the table must be behind theirs.
 The description of a class, though, needs only the address of its parent. That is known before the program runs, so there the order does not
 matter. The order is that of the table, not that of the files here: who builds the program anew must keep it.

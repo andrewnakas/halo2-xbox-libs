@@ -26,8 +26,8 @@ example. Then it calls `XHVEngine_DoWork` (332f22) often, and hands over what ot
 3. Who speaks is queued, two players at most in one frame. `c_chat_mode::run_work` empties the queue in steps of about a millisecond, and
    what is left at the next frame or the next `XHVEngine_DoWork`.
 4. `c_chat_encoder::encode` calls the chat codec. The codec does not pack the samples. It describes the voice: pitch, loudness, how much of
-   it is voice and how much hiss, and the shape of its spectrum, that is how strong each frequency is. If the player has chosen a disguise,
-   `voice_effect_apply` ([chat_encoder.c](chat_encoder.c)) changes this description, so the other consoles never get the real voice.
+   it is voice and how much hiss, and the shape of its spectrum, that is how strong each frequency is. A disguise changes this description,
+   see below.
 5. `frame_quantize` ([chat_codes.c](chat_codes.c)) rounds the description to 15 numbers, which become 8 bytes together with two bits that are
    always 0. Two more bytes have the number of the frame and that of its *spurt*, a stretch of speech without a pause, of 30 seconds at most.
    The game gets the packet by `c_chat_mode::do_work` and sends it over the network itself.
@@ -44,6 +44,10 @@ example. Then it calls `XHVEngine_DoWork` (332f22) often, and hands over what ot
 10. `c_remote_talker::chat_packet_done` ([remote_talker.cpp](remote_talker.cpp)) gives the samples to a stream of the [sound
     library](../dsound/README.md). The sound chip mixes the voices for each headphone into a ring in memory, and
     `c_local_talker::headphone_packet_done` copies them from there to the headset.
+
+**A voice is disguised.** With `XHVEngine_SetVoiceMask` (332dad) the game sets how large the head is, how high the voice, a whisper, a robot. The change is
+in two places of [chat_encoder.c](chat_encoder.c): `encoder_find_parameters` stretches or squeezes the spectrum, which moves the resonances of mouth and
+throat; `voice_effect_apply` changes the pitch, or takes the voice away and leaves the hiss. The other consoles never get the real voice.
 
 **A headset is pulled out.** Every 20 ms `CXHVEngine::CheckDeviceChanges` ([voice_engine.cpp](voice_engine.cpp)) compares the headsets that
 are there with those of the last time. At the next `XHVEngine_DoWork` `c_local_talker::apply_device_changes` closes the one that is gone and

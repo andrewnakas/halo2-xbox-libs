@@ -41,6 +41,10 @@ how near and how far a point may be.
 then the shader's commands with constants and instructions, just as they are in its record. `d3d_remember_shader` keeps a copy of both,
 unless the game has asked for a device without copies. `d3d_set_vertex_shader` chooses between such a program and the chip's fixed rules.
 
+**A texture, from the memory of the game to the chip.** The library never sorts pixels: the file, or the game, must have put them as the chip wants them. In most
+formats they are *swizzled*: in the place of a pixel the bits of column and row take turns, the column's first, and what is left of the longer side stands above.
+`D3DDevice_SetTexture` sends the address and the format, whose number says how the pixels lie, and the chip reads them when it draws.
+
 **A picture, from the swap to the screen.**
 
 1. `D3DDevice_Swap` ([swap_and_clear.cpp](swap_and_clear.cpp)) sets a *fence*, a command that makes the chip write a number to memory. Then

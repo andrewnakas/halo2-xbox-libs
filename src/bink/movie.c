@@ -962,8 +962,9 @@ static __inline void end_showing(s_movie *movie, u32 now)
 // whole part.
 //
 // If a track plays, and the movie has a frame rate and is not paused, a picture is late when the next frame was due more than two
-// frames ago. It is left out then, unless k_movie_no_skip is set. After three late pictures the next late one is copied all the
-// same, and the count begins again. It also begins again with a picture that comes when the next frame is due, but by two frames at
+// frames ago. What movie_wait has allowed (movie->delay) does not count: so after a slow disc no picture is late at first. A late one is
+// left out, unless k_movie_no_skip is set. After three late pictures the next late one is copied all the same, and the count begins
+// again. It also begins again with a picture that comes when the next frame is due, but by two frames at
 // most; not with one that comes earlier. With k_movie_no_skip a late picture that is copied in parts counts once for each part.
 // @retail 0x3e1a10
 s32 __stdcall movie_copy_part(s_movie *movie, u8 *to, s32 pitch, u32 to_height, u32 x, u32 y, u32 from_x, u32 from_y, u32 width,
@@ -1086,8 +1087,8 @@ static void movie_end_frame(s_movie *movie, u32 time)
 //   no frame was decoded yet, and the movie is not paused  0
 //   the movie is paused, or its sound is turned off        1
 //   the movie has no frame rate                            0
-// If the frame was due more than two frames ago, the clock starts over if no track plays; if one does, the picture may stay behind the
-// clock, a little less with each frame.
+// If the frame was due more than two frames ago, the clock starts over if no track plays. If one does, the picture may stay behind the
+// clock (movie->delay), a little less with each frame: the next frames come a little faster, until it has caught up after about a second.
 // @retail 0x3e2330
 s32 __stdcall movie_wait(s_movie *movie)
 {
@@ -1131,6 +1132,8 @@ s32 __stdcall movie_wait(s_movie *movie)
 				{
 					// The picture may stay this far behind. The steps take that back in about a second; but a step is rounded
 					// down, and with 0, for a delay of fewer milliseconds than there are frames in a second, the delay stays.
+					// As in the original a delay that is still there is not in `time`, and is lost: after two stalls in a row
+					// the picture counts as late by the first one.
 					movie->delay = time;
 					movie->delay_step = multiply_divide(movie->delay, movie->frame_rate_divisor, movie->frame_rate);
 				}

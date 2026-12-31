@@ -20,8 +20,9 @@
 //                  interval, are only read by the library, at a swap
 //   software       NO_OPERATION with a value that is not 0 stops the chip and makes it interrupt the processor, which then does what the value
 //   command        says (k_command_ numbers, s_miniport::run_command)
-//   swizzled       the pixels of a texture are stored in an order that keeps neighbors close together in memory; the sizes are powers of two. The
-//                  opposite is linear: line by line.
+//   swizzled       the pixels of a texture are stored in an order that keeps neighbors close together in memory: the bits of column and row take
+//                  turns in the place of a pixel. The sizes are powers of two. The opposite is linear: line by line. The title stores them so;
+//                  the library only tells the chip, by the number of the format.
 //   texture stage  one of the chip's four units for textures: a texture with its filters, a source of coordinates, and one step of the combiners
 //   combiners      the part of the chip that calculates the color of a pixel from textures and vertex colors. A pixel shader of the title is a
 //                  program for them; without one the library makes the program from the texture stage states.

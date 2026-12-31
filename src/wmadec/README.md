@@ -38,9 +38,18 @@ the object for samples (`c_audio_file::add_packet`), one buffer after the other,
    and sum less difference.
 9. `inverse_transform` ([transform.c](transform.c)) turns the lines back into samples. The method is the MDCT, a cosine transform in which
    each block overlaps with its neighbors.
-10. `block_finish` ([output.c](output.c)) finds which samples are ready, and `codec_take_samples` writes them for the game. Where two blocks
-    overlap, the old one fades out while the new one fades in. At the beginning of the music as many samples as the first block has are
-    left out, or two frames if that block is silent (`codec_drop_first_samples`).
+10. `block_finish` ([output.c](output.c)) finds which samples are ready, and `codec_take_samples` writes them for the game. At the beginning
+    of the music as many samples as the first block has are left out, or two frames if that block is silent (`codec_drop_first_samples`).
+
+**The seam between two blocks.** One block alone does not give the right samples where it overlaps with a neighbor. Only the sum of both does,
+the old one fading out while the new one fades in; so the end of a block is heard only when the next one is there.
+
+1. `block_read_header` ([block_header.c](block_header.c)) finds how long the overlap is: as long as the smaller one of the two blocks. In the
+   larger one it lies in the middle of the half that is turned to the neighbor. What is not in it comes from one block alone.
+2. Before the next block is decoded into the same memory, `superframe_decode_block` ([decoder.c](decoder.c)) calls `channel_save_overlap`
+   ([output.c](output.c)). That multiplies the end of the block by the falling *window*, a quarter of a sine wave, and keeps it.
+3. `channel_write_samples` ([output.c](output.c)) multiplies the beginning of the next block by the rising window and adds what was kept.
+   Only this sum is cut to 16 bits. [output_fast.c](output_fast.c) does the same, 16 samples at a time.
 
 **Going to another time.** `c_audio_file::seek` calls `asf_seek` ([asf_stream.c](asf_stream.c)), which calculates the packet as if all lasted
 equally long, and returns the time that is written in it. The decoder starts anew there, so the first block is not heard. The game never does
@@ -87,7 +96,7 @@ shows how much for which size of a frame. Decoding allocates nothing.
   object ([audio_file.cpp](audio_file.cpp)). A buffer that does not get full tells the game that the music has ended.
 - The code for files on the disk and for a queue of packets is there, but the functions that would start it are not.
 - Two functions of this decoder stand in the sound library, in [audio_decoder.c](../dsound/audio_decoder.c): the one of step 7, and the
-  choice of the *window*, the curve with which a block fades in and out.
+  choice of the window for a seam.
 - One Fourier transform and one output function are assembly. [in_c/wmadec](../../in_c/wmadec) has them in C.
 - [docs/NATIVE.md](../../docs/NATIVE.md) builds the decoder for a PC of today, also with addresses of 64 bits, and says what a port has to give and what was
   compared.

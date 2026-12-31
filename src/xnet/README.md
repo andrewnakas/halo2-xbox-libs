@@ -38,25 +38,25 @@ as `socket` (3cd188), `sendto` (3cd254) and `recvfrom` (3cd22b). The [online lib
 `c_stack::receive_packet` ([output.cpp](output.cpp)) sorts by type, and `c_stack::ip_receive_packet` ([ip.cpp](ip.cpp)) drops what is
 damaged or not for us. Protected packets come to the port 3074, or to another one that was agreed with the home router:
 `c_stack::receive_protected_packet` ([channel_packets.cpp](channel_packets.cpp)) finds the channel, checks number and digest, and decrypts.
-`c_stack::udp_deliver` ([udp.cpp](udp.cpp)) hands the data to a call that waits, or keeps it for a later `recvfrom` while the socket has
-room; else it is lost.
+`c_stack::udp_deliver` ([udp.cpp](udp.cpp)) hands the data to a call that waits, or keeps it for a later `recvfrom` if the socket has room.
 
 **A console finds another one on the cable.** No call does that: the game sends a datagram to 255.255.255.255, and both sockets need `SO_BROADCAST` for it. Only
 a console with the same program can read it (`c_stack::send_protected_packet` without a channel). It comes from 0.0.0.1, where nobody can be reached: who wants to
 be found puts its address (`XNetGetTitleXnAddr`, 3cd17d) and a key (`XNetCreateKey`, 3cd0cb) into the data. With both the next step is possible.
 
-**A channel opens.** Both consoles have been given the same key (`XNetRegisterKey`, 3cd0d6). `XNetXnAddrToInAddr` (3cd0ec) returns the
-made-up address of the other one. The first packet starts `c_stack::channel_ask_console` ([channel_messages.cpp](channel_messages.cpp)).
-From the key and random numbers of both sides `c_stack::channel_derive_keys` ([keys.cpp](keys.cpp)) makes new keys, for this channel only.
-The side that has asked then sends what has waited (`c_stack::channel_opened`), the other one when the first good packet comes.
+**A channel opens.** Both consoles have been given the same key (`XNetRegisterKey`, 3cd0d6). The first packet to the made-up address of the other one
+(`XNetXnAddrToInAddr`, 3cd0ec) starts `c_stack::channel_ask_console` ([channel_messages.cpp](channel_messages.cpp)). The request does not contain the key, but
+its id, a signature made with it, and a new random number, the *nonce*; the answer brings the nonce of the other side. On the local network both also bring a
+public number for a key exchange (Diffie-Hellman). From all this `c_stack::channel_derive_keys` ([keys.cpp](keys.cpp)) makes keys for this channel only. The side
+that has asked then sends what has waited (`c_stack::channel_opened`), the other one when the first good packet comes.
 
-**Through two home routers.** A router lets a packet in only if its console has sent one out before. So if the first request through the
-internet has no answer, `c_stack::channel_ask_console` also asks the logon server to pass on an *invitation*. The other console answers it
-straight to us (`c_stack::receive_invitation`), which opens its router, and we send the request once more.
+**Through two home routers.** A router lets a packet in only if its console has sent one out before. So if the first request through the internet has no answer,
+`c_stack::channel_ask_console` also asks the logon server to pass on an *invitation*. The other console answers it straight to us
+(`c_stack::receive_invitation`), which opens its router, and we send the request once more.
 
-**A lost piece of a stream.** `c_stack::tcp_repeat` ([tcp_data.cpp](tcp_data.cpp)) sends the oldest unconfirmed packet again after a time
-that `c_stack::tcp_measure_round_trip` has worked out. `c_stack::tcp_repeat_early` does not wait for that if several confirmations in a row
-bring nothing new. After `repeat_tries` the connection breaks with `WSAETIMEDOUT`.
+**A packet is lost.** A datagram is not sent again: nobody keeps a copy, and the game has to notice. For a stream `c_stack::tcp_repeat` ([tcp_data.cpp](tcp_data.cpp))
+sends the oldest unconfirmed packet again after a time that `c_stack::tcp_measure_round_trip` has worked out, and that doubles with each try;
+`c_stack::tcp_repeat_early` does so at once if several confirmations in a row bring nothing new. After `repeat_tries` it breaks with `WSAETIMEDOUT`.
 
 ## The files
 
