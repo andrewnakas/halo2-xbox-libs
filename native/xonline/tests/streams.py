@@ -7,7 +7,7 @@ import struct
 import ciphers
 from native_console import MILLISECOND, NEVER
 
-SYN, FIN, RST, ACK = 2, 1, 4, 16
+SYN, FIN, RST, PSH, ACK = 2, 1, 4, 8, 16
 IN_STREAM, IN_DATAGRAM = 1, 4               # the codes of a packet of a stream and of a datagram, plus the bytes for each port, 0 to 2
 SHORT_PORT = 1000                           # ports from here on up to 255 more take one byte, and none if both are this one
 LARGEST = 1000                              # bytes of data in a packet of ours
@@ -91,6 +91,7 @@ class Stream:
         self.ends, self.end_confirmed, self.ended = False, False, False        # we end our side; the console knows it; it has ended its own side
         self.over = False                               # nothing goes on anymore
         self.greeted, self.due, self.window = False, NEVER, first.window
+        self.pushes = False                             # the end of what is written asks the console to read it at once (PSH)
         self.greet()
 
     def greet(self):
@@ -144,7 +145,8 @@ class Stream:
         while self.sent < min(self.whole, room):
             piece = self.waiting[self.sent:min(self.sent + LARGEST, room)]
             last = self.ends and self.sent + len(piece) == len(self.waiting)
-            self.send(Packet(self.own, self.other, self.confirmed + self.sent, self.expected, ACK | (FIN if last else 0), data=piece))
+            more = PSH if self.pushes and self.sent + len(piece) == len(self.waiting) else 0
+            self.send(Packet(self.own, self.other, self.confirmed + self.sent, self.expected, ACK | more | (FIN if last else 0), data=piece))
             self.sent, confirm = self.sent + len(piece) + last, False
         if confirm:
             self.send(Packet(self.own, self.other, self.confirmed + self.sent, self.expected, ACK))
@@ -168,7 +170,9 @@ class Request:
 
 
 class Answer:
-    """What a server says to a request. after: seconds that pass before it; cut: only so many bytes of it, then the connection ends."""
+    """What a server says to a request. after: seconds that pass before it; cut: only so many bytes of it, then the connection ends;
+    stops: behind so many bytes, each time, the server waits for half a second, and the console shall read at once what has come."""
+    stops = ()
 
     def __init__(self, body=b'', status=200, lines=(), after=0, cut=None):
         self.body, self.status, self.lines, self.after, self.cut = body, status, lines, after, cut
@@ -178,16 +182,25 @@ class Answer:
         whole = '\r\n'.join(head).encode() + b'\r\n\r\n' + self.body
         return whole[:self.cut]
 
+    def pieces(self):
+        """The text as it goes out: what comes before each stop."""
+        whole = self.text()
+        places = [0, *(place for place in self.stops if place < len(whole)), len(whole)]
+        return [whole[begin:end] for begin, end in zip(places, places[1:])]
+
 
 def answer_or_fault(faults, answer):
     """What a page says: the answer that the function `answer` makes, but the next one of `faults` in its place if there is one: another Answer, None if none
-    shall ever come, a number if the right answer comes so many seconds late, or break_off(size) if it breaks off after so many bytes."""
+    shall ever come, a number if the right answer comes so many seconds late, break_off(size) if it breaks off after so many bytes, or
+    in_pieces(places) if the server stops there."""
     fault = faults.pop(0) if faults else 0
     if fault is None or isinstance(fault, Answer):
         return fault
     right = answer()
     if isinstance(fault, break_off):
         right.cut = fault.size
+    elif isinstance(fault, in_pieces):
+        right.stops = fault.places
     else:
         right.after = fault
     return right
@@ -198,12 +211,17 @@ class break_off:
         self.size = size
 
 
+class in_pieces:
+    def __init__(self, places):
+        self.places = places
+
+
 class Web:
     """Reads requests out of one stream. answer: gets a Request and the time and returns an Answer, or None if none shall ever come."""
 
     def __init__(self, answer):
         self.answer, self.text = answer, b''
-        self.later = []                     # answers that are still to be sent: (time, Answer)
+        self.later = []                     # what is still to be sent of the answers: (time, text, whether the stream ends behind it)
         self.silent = False                 # there was a request that gets no answer: the stream stays open
 
     def read(self, stream, data, time):
@@ -214,15 +232,16 @@ class Web:
             if answer is None:
                 self.silent = True
             else:
-                self.later.append((time + int(answer.after * 1000 * MILLISECOND), answer))
+                begin, pieces, stream.pushes = time + int(answer.after * 1000 * MILLISECOND), answer.pieces(), bool(answer.stops)
+                self.later += [(begin + i * 500 * MILLISECOND, piece, answer.cut is not None and i == len(pieces) - 1) for i, piece in enumerate(pieces)]
         self.speak(stream, time)
 
     def speak(self, stream, time):
         """Sends the answers that are due. Behind the last one it ends the stream if the console has done so."""
         while self.later and self.later[0][0] <= time:
-            answer = self.later.pop(0)[1]
-            stream.write(answer.text())
-            if answer.cut is not None:
+            _, text, is_last = self.later.pop(0)
+            stream.write(text)
+            if is_last:
                 stream.end()
         if stream.ended and not self.later and not self.silent:
             stream.end()

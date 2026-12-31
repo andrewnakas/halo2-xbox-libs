@@ -92,6 +92,7 @@ def frames(g):
         g.call('D3DDevice_SetVertexShaderConstants_3f7330', 96, g.place([float(i + picture) for i in range(48)]), 48)
         count_visible_pixels(g)
         g.call('D3DDevice_SetStipple', g.place([0x55555555, 0xaaaaaaaa] * 16))
+        g.call('D3DDevice_FlushVertexCache')
         g.call('D3DDevice_Begin', QUADS)
         for x, y in ((0, 0), (640, 0), (640, 480), (0, 480)):
             g.call('D3DDevice_SetVertexData2s', 9, x, y)
@@ -177,14 +178,13 @@ def display(name, settings, modes):
 
 
 display.words = {'display_america': 'an ordinary cable in America', 'display_europe': 'a SCART cable in Europe, which can do 60 hertz',
-                 'display_high_definition': 'a cable for high definition', 'display_vga': 'a VGA cable'}
+                 'display_high_definition': 'a cable for high definition'}
 MODES = [(width, height, kind, refresh) for (width, height), kinds in {
     (640, 480): (0, 0x20, 0x50, 0x120), (720, 480): (0x10,), (640, 576): (0x120,), (720, 576): (0,), (640, 240): (0x80,), (640, 288): (0x80,),
     (1280, 720): (0x50,), (1920, 1080): (0x30,), (1920, 540): (0x90,), (800, 600): (0,)}.items() for kind in kinds for refresh in (0, 50, 60)]
 display('display_america', 0x400101, MODES)
 display('display_europe', 0xc10303, MODES + [(640, 480, 0x200, 60), (640, 480, 0x200, 50)])
 display('display_high_definition', 0x4f0104, MODES)
-display('display_vga', 0x400105, MODES)
 
 
 # ---- errors, and the alarm

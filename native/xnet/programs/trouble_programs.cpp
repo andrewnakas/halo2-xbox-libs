@@ -25,6 +25,70 @@ void lease_with_a_name()
 	stop_network();
 }
 
+// impossible_settings: the settings have something that cannot be, each time in another place. A console with a fixed address goes on as well as it can.
+void impossible_settings()
+{
+	const dword k_group = ADDRESS(224, 0, 0, 1);       // stands for many machines, so none can have it
+	const s_settings good = fixed_address(k_first_console, k_router, k_name_server, 0);
+	static const char *const k_what[] = { "the name server", "the address", "the mask", "the router", "the hardware address" };
+	start_network(k_parameters_no_settings);
+	for (dword i = 0; i < sizeof(k_what) / sizeof(k_what[0]); i++)
+	{
+		s_settings settings = good;
+		switch (i)
+		{
+		case 0: settings.name_servers[0] = k_group; break;
+		case 1: settings.address = k_group; break;
+		case 2: settings.mask = ADDRESS(255, 0, 255, 0); break;
+		case 3: settings.router = k_far_router; break;
+		case 4: settings.ways |= k_ways_own_mac; settings.mac.bytes[0] = 1; break;             // this bit stands for a group, too
+		}
+		note("%s cannot be", k_what[i]);
+		network_configure(&settings, 0);
+		wait_for_address();
+	}
+	stop_network();
+}
+
+// impossible_leases: the disk has a lease of the last time that is good, then one in which something cannot be, each time in another place.
+void impossible_leases()
+{
+	const dword k_group = ADDRESS(224, 0, 0, 1);
+	static const char *const k_what[] = { "nothing", "the date", "too short a time", "too long a time", "the address", "the mask", "the server", "a router",
+		"a name server", "its end is over" };
+	for (dword i = 0; i < sizeof(k_what) / sizeof(k_what[0]); i++)
+	{
+		s_settings settings;
+		LARGE_INTEGER now;
+		memset(&settings, 0, sizeof(settings));
+		KeQuerySystemTime(&now);
+		settings.lease_date = now.QuadPart;
+		settings.lease_time = 20000;                   // seconds
+		settings.lease_address = k_first_console;
+		settings.lease_mask = ADDRESS(255, 255, 255, 0);
+		settings.lease_server = ADDRESS(192, 0, 2, 67);
+		settings.lease_routers[0] = k_router;
+		settings.lease_name_servers[0] = k_name_server;
+		switch (i)
+		{
+		case 1: settings.lease_date = 1; break;                                // in the year 1601
+		case 2: settings.lease_time = 60; break;
+		case 3: settings.lease_time = 100 * 24 * 3600; break;
+		case 4: settings.lease_address = 0; break;
+		case 5: settings.lease_mask = ADDRESS(255, 0, 255, 0); break;
+		case 6: settings.lease_server = k_group; break;
+		case 7: settings.lease_routers[1] = k_group; break;
+		case 8: settings.lease_name_servers[1] = k_group; break;
+		case 9: settings.lease_date -= (int64)settings.lease_time * k_system_time_second; break;
+		}
+		save_settings(&settings);
+		note("a lease in which this cannot be: %s", k_what[i]);
+		start_network(0);
+		wait_for_address();
+		stop_network();
+	}
+}
+
 // ppp_chosen: connects by PPP over Ethernet to one of several servers: the settings name a service and a server. They also have the number of a session that
 // this server may still have with the console from the last time.
 void ppp_chosen()

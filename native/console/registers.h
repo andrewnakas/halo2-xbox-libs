@@ -1,5 +1,6 @@
-// How a console notices that the library reads or writes the registers of a chip, or looks at a piece of memory. On an x86 registers.cpp does it, with the help
-// of the system: registers_on_linux.cpp or registers_on_windows.cpp. On an ARM registers_on_arm.cpp does it. In the emulator the tests do this in Python.
+// How a console notices that the library reads or writes the registers of a chip, or looks at a piece of memory. registers.cpp does it, with the help of the
+// system: registers_on_linux.cpp or registers_on_windows.cpp; and registers_on_arm.cpp knows the instructions of an ARM. In the emulator the tests do this in
+// Python.
 #pragma once
 #include "xl.h"
 
@@ -13,8 +14,10 @@ void register_written(dword address, dword size, dword value);
 void memory_looked_at(size_t address);                 // the library is about to read watched memory
 
 bool page_is_watched(size_t address);                  // whether the page is closed because a part of it is watched
+bool is_register(size_t address);                      // whether map_registers has named this place
+bool is_watched(size_t address);                       // whether watch_memory has
 
-// ---- between registers.cpp and the file for the system. An ARM has the first two and open_pages in one file with the rest
+// ---- between registers.cpp and the file for the system
 
 const dword k_page = 4096;                             // bytes
 void begin_to_notice();                                // has the system call the next two functions; it may be told so more than once

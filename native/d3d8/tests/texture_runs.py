@@ -242,6 +242,9 @@ def copies(g):
             points = [r.randrange(8) for _ in range(6)]
             g.call('d3d_copy_rectangles', one, g.place(places), 3, two, g.place(points))
             g.call('d3d_copy_rectangles', one, g.place(places), 2, two, 0)
+    for form, width, height in ((A8R8G8B8, 32, 16), (P8, 32, 16), (DXT1, 32, 16), (DXT1, 2, 2)):       # so small that all of it is one line for the chip
+        one, two = (g.call('D3DTexture_GetSurfaceLevel2', make_texture(g, width, height, form), 0) for _ in range(2))
+        g.call('d3d_copy_rectangles', one, 0, 0, two, 0)
     back = g.call('D3DDevice_GetBackBuffer2', 0)
     small = g.call('D3DTexture_GetSurfaceLevel2', make_texture(g, 160, 120, LINEAR_A8R8G8B8, usage=1), 0)
     for scale in (1.0, 2.0, 4.0):
@@ -356,6 +359,12 @@ def targets(g):
         g.call('D3DDevice_Clear', 0, 0, CLEAR_COLORS, r.getrandbits(32), 1.0, 0)
         if turn % 10 == 9:
             g.call('D3DDevice_Swap', 0)
+    g.call('D3DDevice_SetRenderTarget', back, depth)
+    for scales in ((1.5, 1.25), (1.0, 1.0)):                # a picture that would be larger than the back buffer: the viewport ends at its edge
+        g.call('D3DDevice_SetBackBufferScale', *scales)
+        for viewport in ([0, 0, 640, 480, 0.0, 1.0], [100, 50, 300, 200, 0.0, 1.0], [500, 400, 640, 480, 0.0, 1.0]):
+            g.call('D3DDevice_SetViewport', g.place(viewport))
+            g.call('D3DDevice_GetViewport', g.place([0] * 6))
     for form in D16, D24S8:                                 # a depth beyond the farthest one becomes that
         g.call('D3DDevice_SetRenderTarget', g.call('D3DTexture_GetSurfaceLevel2', make_texture(g, 64, 64, R5G6B5 if form == D16 else A8R8G8B8, usage=1), 0),
                g.call('D3DTexture_GetSurfaceLevel2', make_texture(g, 64, 64, form, usage=2), 0))

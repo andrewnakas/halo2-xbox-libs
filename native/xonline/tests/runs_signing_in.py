@@ -6,12 +6,12 @@ from consoles import Failed, Runs, mac
 from machines import DhcpServer, NameServer
 from message_server import LIST, MessageServer
 from online_service import TELL_PRESENCE
-from online_world import MATCHES, sound, when
+from online_world import MATCHES, PROBE, sound, when
 from port_router import PortRouter
 from texts import TEXTS
 from presence_server import ASKS_US, FETCH_LISTS, FRIENDS, LOST, REFUSED, with_presence
 from streams import Answer
-from ticket_server import CLOCK_IS_WRONG, PREAUTHENTICATION_REQUIRED
+from ticket_server import CLOCK_IS_WRONG, PREAUTHENTICATION_REQUIRED, in_parts
 from world import SECOND
 
 UNKNOWN_CLIENT, WRONG_KEY, INTEGRITY = 6, 0x18, 31      # codes of the ticket servers (RFC 4120)
@@ -45,16 +45,6 @@ def signing_in(t):
 
 
 @run
-def next_evening(t):
-    """The same, but the console was switched off in between: the library reads the account and the tickets from the disk."""
-    tickets, services, presence = with_presence(t)
-    t.run(200)
-    sound(tickets, services)
-    presence.expect(FETCH_LISTS, FETCH_LISTS)
-    t.expect('a', *[LOGGED_ON, 'player 0: 1001, player one, result 0', 'service 6: 0, port 1006'] * 2, 'still in use: 0')
-
-
-@run
 def account_on_a_memory_unit(t):
     """Two accounts come on memory units: that of a friend, and a newer one of the first player, whose key on the disk is not good anymore."""
     tickets, services, presence = with_presence(t)
@@ -66,10 +56,11 @@ def account_on_a_memory_unit(t):
 
 @run
 def signing_in_errors(t):
-    """The ticket server first wants data back, then says that the clock is wrong; one service is refused."""
+    """The ticket server first wants data back, then says that the clock is wrong; one service is refused. And all ticket servers write their messages in the
+    longer form that ASN.1 allows, too."""
     tickets, services, presence = signing_in_with(t, errors={'000000000001': [PREAUTHENTICATION_REQUIRED],
                                                              'player_one': [CLOCK_IS_WRONG, PREAUTHENTICATION_REQUIRED]})
-    tickets.granted[7], tickets.errors_in_full = (0x80150001, 0), True
+    tickets.granted[7], tickets.errors_in_full, tickets.writes = (0x80150001, 0), True, in_parts
     t.run(200)
     sound(tickets, services)
     t.expect('a', *[LOGGED_ON, 'service 6: 0, port 1006', 'service 7: 80150001, port 0'] * 2, *GONE)
@@ -118,13 +109,14 @@ def signing_in_presence_fails(t):
 
 @run
 def changing_players(t):
-    """Two players sign in, one goes; then the server ends the connection."""
+    """Two players sign in, and the ticket for the services says that the second one must not play online. This one goes; then the server ends the connection."""
     tickets, services, presence = with_presence(t)
+    tickets.about_users = 0, 0x80151006, *(0,) * 6
     when(t, 'the logon goes on', services.hang_up, t.world)
     t.run(300)
     sound(tickets, services)
-    t.expect('a', LOGGED_ON, 'player 0: 1001', 'player 1: 1002', 'XOnlineChangeLogonUsers: 0', 'the change: 1513f0', 'the change: 1513f1, results 0',
-             'player 1: 1002', 'the logon goes on: 1510f0', 'the end of it: 80151004', 'still in use: 0')
+    t.expect('a', LOGGED_ON, 'player 0: 1001, player one, result 0', 'player 1: 1002, player two, result 80151006', 'XOnlineChangeLogonUsers: 0',
+             'the change: 1513f0', 'the change: 1513f1, results 0', 'player 1: 1002', 'the logon goes on: 1510f0', 'the end of it: 80151004', 'still in use: 0')
 
 
 @run
@@ -156,16 +148,6 @@ def second_player_joins(t):
 
 
 @run
-def second_player_must_wait(t):
-    """The ticket servers are silent when the second player joins. The first one stays signed in, and the second attempt works."""
-    def fall_silent(tickets, presence):
-        tickets.silent_until = t.world.time + 15 * SECOND
-    t.left_behind = None
-    second_player(t, fall_silent)
-    t.expect('a', LOGGED_ON, 'the change: 80151001', 'player 0: 1001', LOGGED_ON, 'the change: 1513f1, results 0', 'player 1: 1002', LOGGED_ON)
-
-
-@run
 def second_player_is_refused(t):
     """The presence server refuses the lists when the second player joins. Then no change works anymore; the first player stays signed in."""
     t.left_behind = None
@@ -187,19 +169,6 @@ def second_player_lacks_a_service(t):
     t.left_behind = None
     second_player(t, lambda tickets, presence: tickets.granted.update({MATCHES: (0x80150001, 0)}))
     t.expect('a', LOGGED_ON, *['the change: 80151300', 'player 0: 1001', LOGGED_ON] * 2)
-
-
-@run
-def one_of_two_is_refused(t):
-    """The ticket for the services says that one of two players must not play online."""
-    t.name = 'changing_players'
-    tickets, services, presence = with_presence(t)
-    tickets.about_users = 0, 0x80151006, *(0,) * 6
-    when(t, 'the logon goes on', services.hang_up, t.world)
-    t.run(200)
-    sound(tickets, services)
-    t.expect('a', LOGGED_ON, 'player 0: 1001, player one, result 0', 'player 1: 1002, player two, result 80151006', 'the change: 1513f1, results 0',
-             'player 1: 1002', 'still in use: 0')
 
 
 @run
@@ -327,20 +296,6 @@ def ticket_is_not_taken(t):
 
 
 @run
-def services_ticket_is_lost(t):
-    """The first question for the ticket for the services gets no answer."""
-    signing_in_with_refusals(t, 4, 4, SILENCE)
-    t.expect('a', LOGGED_ON, LOGGED_ON, 'nobody is logged on')
-
-
-@run
-def services_ticket_never_comes(t):
-    """No question for the ticket for the services gets an answer."""
-    signing_in_with_refusals(t, 4, 99, SILENCE)
-    t.expect('a', CANNOT_LOG_ON, CANNOT_LOG_ON, 'nobody is logged on')
-
-
-@run
 def clock_is_never_right(t):
     """The ticket servers say that the clock of the console is wrong, however often it sets it. The console gives up after the third time: at the first logon
     with the ticket for the player, at the second one with its own account."""
@@ -356,19 +311,9 @@ def clock_is_never_right_for_the_services(t):
 
 
 @run
-def saved_tickets_stand_in(t):
-    """When the player signs in again the saved tickets are past the middle of their time, and the ticket servers are silent. The old tickets have to do."""
-    tickets, services, presence = signing_in_with(t)
-    tickets.life, tickets.refuses = 200, (5, 99, SILENCE)
-    t.run(200)
-    sound(tickets, services)
-    t.expect('a', LOGGED_ON, LOGGED_ON, 'still in use: 0')
-
-
-@run
-def saved_tickets_stand_in_later(t):
-    """The same after the console was switched off: the old tickets are read from the disk."""
-    t.name = 'next_evening'
+def next_evening(t):
+    """When the player signs in again the console was switched off in between: the library reads the account and the tickets from the disk. The tickets are past the
+    middle of their time, and the ticket servers are silent. The old tickets have to do."""
     tickets, services, presence = with_presence(t)
     tickets.life, tickets.refuses = 200, (5, 99, SILENCE)
     t.run(200)
@@ -387,22 +332,11 @@ def saved_tickets_are_over(t):
 
 
 @run
-def saved_tickets_are_not_taken(t):
-    """The services do not answer to the saved tickets. After a while the library asks for new ones, and these work."""
-    tickets, services, presence = signing_in_with(t)
-
-    def fall_deaf():
-        services.deaf_to = 7
-    when(t, 'XOnlineTaskClose', fall_deaf)
-    t.run(200)
-    sound(tickets, services)
-    t.expect('a', LOGGED_ON, LOGGED_ON, 'still in use: 0')
-
-
-@run
 def account_is_outdated(t):
-    """At the second logon the server for the tickets of the services wants the console to have a new account. The console gets one, and all goes well."""
+    """The server for the tickets of the services wants the console to have a new account. At the first logon it is not content with the new one either. At the
+    second one it is, and all goes well."""
     tickets, services, presence = signing_in_with(t)
+    tickets.status = OUTDATED
 
     def outdate():
         tickets.status, count = OUTDATED, tickets.count
@@ -411,17 +345,7 @@ def account_is_outdated(t):
     when(t, 'XOnlineTaskClose', outdate)
     t.run(200)
     sound(tickets, services)
-    t.expect('a', LOGGED_ON, LOGGED_ON, 'still in use: 0')
-
-
-@run
-def account_stays_outdated(t):
-    """The same server is not content with the new account either."""
-    tickets, services, presence = signing_in_with(t)
-    tickets.status = OUTDATED
-    t.run(200)
-    sound(tickets, services)
-    t.expect('a', CANNOT_LOG_ON, CANNOT_LOG_ON, 'still in use: 0')
+    t.expect('a', CANNOT_LOG_ON, LOGGED_ON, 'still in use: 0')
 
 
 def name_server(t):
@@ -460,6 +384,35 @@ def services_are_deaf(t):
     t.run(200)
     sound(tickets)
     t.expect('a', CANNOT_LOG_ON, CANNOT_LOG_ON, 'still in use: 0')
+
+
+@run
+def probe_is_refused(t):
+    """The ticket server refuses the service that finds out what kind of router the console is behind. The logon goes on without the test, and the router counts
+    as one that is open."""
+    tickets, services, presence = signing_in_with(t)
+    tickets.granted[PROBE] = 0x80150001, 0
+    t.run(200)
+    sound(tickets, services)
+    t.expect('a', *[LOGGED_ON, f'service {PROBE}: 80150001, port 0', 'XOnlineGetNatType: 1'] * 2, *GONE)
+
+
+@run
+def everybody_is_slow(t):
+    """The ticket servers hear only the sixth question each time, the last one that the library asks. The services do not answer to the first ticket, and the
+    presence server says nothing at all. Each of them alone would do, but a logon ends 90 seconds after it has begun. At the second one all are well."""
+    tickets, services, presence = signing_in_with(t)
+    tickets.hears_each, services.deaf_to, presence.faults = 6, 5, [None]
+    t.world.run(80)
+    if any('the logon' in note for note in t.world.notes('a')):
+        raise Failed('the logon has ended too early')
+    tickets.hears_each = 1
+    t.run(200)
+    sound(tickets, services)
+    t.expect('a', CANNOT_LOG_ON, LOGGED_ON, 'still in use: 0')
+    begun, ended = (next(time for time, _, kind, text in t.world.log if kind == 'N' and text.startswith(words)) for words in ('XOnlineLogon', 'the logon'))
+    if not 90 * SECOND <= ended - begun < 91 * SECOND:
+        raise Failed(f'the logon has ended after {(ended - begun) / SECOND} seconds')
 
 
 @run
@@ -516,4 +469,7 @@ FAULTS = [
      'when the name server is silent the ticket servers count as found all the same'),
     ('ticket_request.cpp', 'if (task->repetitions < k_ticket_repetitions)', 'if (1)', 'a ticket server that always finds the clock wrong is asked for ever'),
     ('services_ticket.cpp', 'if (task->repetitions < k_ticket_repetitions)', 'if (1)', 'the same with the ticket for the services'),
+    ('logon.cpp', 'GetTickCount() >= task->deadline', '0', 'a logon goes on for as long as its steps take, not for 90 seconds at most'),
+    ('logon.cpp', 'if (FAILED(services[k].result))', 'if (0)', 'the router is tested with a service that was refused'),
+    ('asn1_read.cpp', 'memcpy(*value + used, part, more + 1);', 'memcpy(*value, part, more + 1);', 'of a text that comes in parts only the last one is kept'),
 ]

@@ -6,7 +6,7 @@ import struct
 from compare_values import in_the_executable
 from consoles import Failed
 from online_world import MATCHES
-from streams import Answer, answer_or_fault
+from streams import Answer
 
 NUMBER, TEXT, BYTES, NULL = 0, 1, 2, 15
 FIND_ONE = -1                               # in place of the number of a question: looks for one session
@@ -56,15 +56,10 @@ class Session:
 
 
 class MatchServer:
-    """faults: name of a page -> a list for its next requests, see answer_or_fault."""
-
     def __init__(self, services, title=0x12345678):
         self.title, self.sessions, self.seen = title, {}, []
-        pages = {'offer': self.offer, 'search': self.search, 'end': self.end}
-        self.faults = {name: [] for name in pages}
-        for (name, page), path in zip(pages.items(), in_the_executable('g_online_match_paths')):
-            services.pages[MATCHES, path] = lambda request, time, name=name, page=page: answer_or_fault(
-                self.faults[name], lambda: self.answer(page, request.body))
+        for page, path in zip((self.offer, self.search, self.end), in_the_executable('g_online_match_paths')):
+            services.pages[MATCHES, path] = lambda request, time, page=page: self.answer(page, request.body)
 
     def answer(self, page, body):
         size, = struct.unpack_from('<I', body)

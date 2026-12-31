@@ -16,7 +16,7 @@ graphics library, no gamepad and no window: [what is not there, and where it wou
 - [What is different from other programs](#what-is-different-from-other-programs)
 - [What is not there, and where it goes in](#what-is-not-there-and-where-it-goes-in)
 - [Another system](#another-system)
-- [How it is proven](#how-it-is-proven)
+- [NATIVE_TESTS.md](NATIVE_TESTS.md#the-kernel-for-a-pc): how it is proven
 
 ## What to type
 
@@ -299,76 +299,13 @@ Your own files go in with `--own=` as before. Who builds without `build.py` find
 ## Another system
 
 Everything that is different from system to system stands in one file for each: [system_on_linux.cpp](../native/pc/system_on_linux.cpp) and
-[system_on_windows.cpp](../native/pc/system_on_windows.cpp). [system.h](../native/pc/system.h) lists what they have, 33 functions: a clock, threads and
+[system_on_windows.cpp](../native/pc/system_on_windows.cpp). [system.h](../native/pc/system.h) lists what they have, 34 functions: a clock, threads and
 signals, memory in pages, files and folders, the cable, and random numbers. For a third system
 
 1. write a file with these functions. No other file of the folder has a `#ifdef` or a header of a system;
 2. add the system to `PROCESSORS`, `system_of`, `for_system` and `LIBRARIES_OF` in [build.py](../native/build.py), where the names of such files are chosen;
-3. see whether its C library lacks the two functions in [texts_on_linux.cpp](../native/pc/texts_on_linux.cpp), or has names that the libraries define,
-   too, as that of Windows does: [names_on_windows.h](../native/libcmt/include/names_on_windows.h).
+3. see whether its C library lacks functions of [texts_on_linux.cpp](../native/console/texts_on_linux.cpp), or has names that the libraries define, too, as
+   that of Windows does: [names_on_windows.h](../native/libcmt/include/names_on_windows.h).
 
 The processor is an x86 or an ARM, with 32 or 64 bits. Another one has to put the lowest byte of a number first, as these do.
 [parts.h](../native/pc/parts.h) says what each file is for and what they need of each other.
-
-## How it is proven
-
-```
-python native/run_tests.py pc                    # the example and the duet: about a minute
-python native/run_tests.py pc_steps              # the kernel beside the made-up one: half a minute
-python native/run_tests.py pc_runs               # each processor beside the x86 with 32 bits: some seconds
-python native/run_tests.py --faults pc pc_steps pc_runs         # 50 planted faults, and what finds each: about four minutes
-python native/run_tests.py pc pc_runs --on x86-64-windows       # both under Wine
-python native/run_tests.py pc pc_steps --on x86-32-windows
-```
-
-The first and the third need what the example needs. The others play the runs of the libraries, and need what those need: [NATIVE.md](NATIVE.md#what-to-type).
-A processor for which your PC has no compiler or no emulator is NOT RUN, with the reason. `pc` runs on the clock of your PC: if that has very much else to do, a
-program in the emulator for an ARM can come too late. Then run it once more by itself.
-
-**The example** ([test_pc.py](../native/pc/tests/test_pc.py)) runs alone, as two consoles, as two of which one is the build for an x86 with 32 bits, and
-alone while it is stopped for a tenth of a second again and again, as if the PC had much else to do. All builds take part. The test looks at the times that
-it has waited, at the saved game, at the sockets, whose ends are both at 127.0.0.1, and measures the tone in the WAV file: 440.01 Hz, and the level of
-16,384 that was asked for, but for 0.1 percent. That is so, too, if the PC holds the program up for longer than the sound chip keeps what it has played, 43
-milliseconds. At its end the program has nothing more than at its start. And the program of this page is taken from here, built, and does what the page
-says; so is the one that you have already, with the commands of its chapter, for each row of its table but the last. There only a program in C was tried, by
-hand, which starts the thread with the functions of Windows.
-
-**The duet** runs in all builds, too. What comes out of each copy has to be the notes that the other one has told. No sound leaves the PC meanwhile: on
-Linux the test puts an `aplay` of its own in the way, which only writes a file, and on Windows it has [another
-loudspeaker](../native/pc/tests/duet/loudspeaker_on_windows.cpp). That of Windows itself was only tried without a sound device.
-
-**The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)): the made-up console has 110 runs of the base library, the C library, the heap
-`other` and `xonlines`, which were compared with the original call by call. 92 of them are played on both kernels. After each call of the game the
-result has to be the same, the memory of the game, which of its functions were called, and the time that has passed. Two things are not compared: the
-times of files and how much room is free, because these are the PC's. Handles, addresses and numbers of threads may be others, but have to stand for the
-same thing each time.
-
-Eighteen runs cannot be played on a PC:
-
-| Run | Why |
-| --- | --- |
-| `xapilib.overlapped`, `xapilib.files_in_other_ways` | The disk of the run takes five milliseconds for each transfer, and the game goes on meanwhile. Here a transfer is done when the call comes back |
-| `xapilib.space`, `xapilib.disk_full_at_start` | They fill the disk up to the last byte |
-| `xapilib.sections`, `xapilib.first_start` | A program of a PC has no sections that are loaded when they are needed |
-| `xapilib.disk_at_rest` | The disk of a PC has no request that the library could wait for before a restart |
-| `other.single_functions` | It asks for functions of the physics library and of the start of the game, which this program does not have |
-| `crt.values` | It looks for each variable where the original has it. In a program for a PC they lie elsewhere |
-| `xapilib.heap_without_memory`, `crt.files_refused`, and all of [refusal_runs.py](../native/xapilib/tests/refusal_runs.py): `saved_games_refused`, `content_refused`, `files_refused`, `drives_refused`, `objects_refused`, `launches_refused`, `updates_refused` | The kernel of the run refuses one call after the other, or has no memory at that moment. That of a PC does what it is asked for |
-
-Three are played, and what they demand themselves is met, but their steps come in another order: in `xapilib.thread_of_its_own` the more important of
-two threads goes first here, while the made-up kernel has all take turns; in `other.many_pages` and `other.two_heaps` the heap goes through its pages by
-their addresses, and those are others. On Windows the runs of `other` are left out, because the test cannot call the methods of that heap there.
-
-36 more runs are only for this kernel ([own_runs.py](../native/pc/tests/own_runs.py)). Each says in a sentence what it demands. They are about names that
-would lead out of a drive, the disc, links of the owner, the rights of a file on the PC, files that two have open, when a file is deleted, what may be
-emptied, how large a partition is, a file that becomes longer than the disk, second handles and closed ones, which thread goes first, waiting for several
-objects, timers, pauses, the fast counter and the date, a PC that has much else to do, more memory than there is, blocks that become shorter, the end and what
-is left for the next program, and the log.
-
-**Each processor** ([test_pc_runs.py](../native/pc/tests/test_pc_runs.py)): the runs above share the memory of the game with the test, at addresses of 32
-bits, so they stay with the x86 that has these, on Linux and on Windows. A [program](../native/pc/tests/runs/runs.h) with 18 runs goes further: files,
-folders, saved games, signatures, content and its signature files, threads, locks, pages, 5,700 random steps with the two heaps, streams and texts of the C
-library and its mathematics, a tone, and the network. It says in words what comes of each step. These 6,200 lines, and all files that are left, have to be
-those of the build for an x86 with 32 bits. Among them are each packet that the network library sends, with the same key for its random numbers, and each
-sample of the tone; only that of gcc may be one step apart. One file is left out: in it the network library keeps a seed for its random numbers, which is
-another one each time.

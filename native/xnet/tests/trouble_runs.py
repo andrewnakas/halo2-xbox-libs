@@ -2,12 +2,15 @@
 import struct
 
 from consoles import Failed, Runs, mac
-from machines import ACK, EVERYBODY, NAK, REQUEST, DhcpServer, Neighbor, address, dhcp_options
-from ppp_server import ADDRESSES, COOKIE, DIGEST, ECHO, LINK, OPEN, REJECT, SEARCH, SERVER_NAME, SERVICE, WHO_IS_THERE, PppServer, made_of, options_of
+from machines import (ACK, DISCOVER, EVERYBODY, LEASE_TIME, MASK, MESSAGE, NAK, NAME_SERVER, OPTIONS, REQUEST, ROUTER, SERVER, DhcpServer, Neighbor, address,
+                      dhcp_options)
+from ppp_server import (ADDRESSES, COOKIE, DIGEST, ECHO, END_OF_TAGS, LINK, OF_THE_CONSOLE, OFFER, OPEN, OPENED, REJECT, RELAY, SEARCH, SERVER_NAME,
+                        SERVICE, WHO_IS_THERE, PppServer, made_of, options_of)
 from world import NEVER, SECOND
 
 run = Runs()
-HOST_NAME = 12                                             # an option of DHCP
+HOST_NAME, OVERLOAD = 12, 52                               # options of DHCP. The second one says where more options stand:
+IN_FILE, IN_NAME = 1, 2                                    # in the field for the name of a file, and in that for the name of the server
 END, ASKS_TO_END, UNKNOWN_CODE = 0xa7, 5, 12               # code of the search that ends a session; codes of LINK
 SIZE, METHOD, MAGIC = 1, 3, 5                              # options of LINK, see PppServer.wants
 MICROSOFTS = b'\xc2\x23\x80'                               # a way to prove the password that the console does not know
@@ -114,6 +117,68 @@ def lease_with_a_name(t):
     t.expect('a', 'address 192.0.2.1,', 'address 192.0.2.1,', 'still in use: 0')
 
 
+class OddServer(DhcpServer):
+    """A DHCP server that first offers what no machine can have as its address, and then puts most of its options into the two fields for a file and for its own
+    name. RFC 2131 lets it do so when they are free, and an option says that it has."""
+
+    def __init__(self):
+        super().__init__(mac(67), ['224.0.0.1', '192.0.2.1'])
+        self.kinds = []                                    # of the messages that have come
+
+    def decide(self, kind, owner, wanted):
+        self.kinds.append(kind)
+        if self.kinds.count(DISCOVER) == 2:
+            self.offers = self.offers[-1:]
+        return super().decide(kind, owner, wanted)
+
+    def answer_to(self, message, answer, given, lends):
+        options = dhcp_options(super().answer_to(message, answer, given, lends))
+        made = super().answer_to(message, answer, given, lends)[:OPTIONS]
+
+        def row(*numbers):
+            return b''.join(bytes([number, len(options[number])]) + options[number] for number in numbers) + b'\xff'
+        file, name = row(MASK, ROUTER), row(NAME_SERVER)
+        options[OVERLOAD] = bytes([IN_FILE | IN_NAME])
+        return made[:44] + name.ljust(64, b'\0') + file.ljust(128, b'\0') + made[236:] + row(MESSAGE, SERVER, *[LEASE_TIME] * lends, OVERLOAD)
+
+
+@run
+def lease_odd_offers(t):
+    """The first offer of the DHCP server has an address that cannot be: the console asks again. In all answers most options stand in other places than
+    usual."""
+    server = OddServer()
+    t.world.add_machine(server)
+    t.console('a', program='address_from_a_server')
+    t.run(200)
+    t.expect('a', 'address 192.0.2.1, mask 255.255.255.0, router 192.0.2.254, name server 192.0.2.53', 'still in use: 0')
+    if server.kinds != [DISCOVER, DISCOVER, REQUEST]:
+        raise Failed(f'the server has heard {server.kinds}')
+
+
+@run
+def impossible_settings(t):
+    """Fixed settings in which a name server, the address, the mask, the router or the hardware address cannot be."""
+    t.console('a')
+    t.run(60)
+    fixed = 'address 192.0.2.1, mask 255.255.255.0, router 192.0.2.254, name server '
+    t.expect('a', 'the name server cannot be', fixed + '0.0.0.0', 'the address cannot be', 'address 0.0.0.0', 'the mask cannot be', fixed + '192.0.2.53',
+             'the router cannot be', 'address 192.0.2.1, mask 255.255.255.0, router 0.0.0.0', 'the hardware address cannot be', fixed + '192.0.2.53',
+             'still in use: 0')
+
+
+@run
+def impossible_leases(t):
+    """The disk has a lease of the last time in which something cannot be, or that is over. The console does not ask whether it still holds, but begins anew."""
+    server = LazyServer(['192.0.2.1'], seconds=20000)
+    t.world.add_machine(server)
+    t.console('a')
+    t.run(200)
+    t.expect('a', 'a lease in which this cannot be: nothing', *['address 192.0.2.1,', 'still in use: 0'] * 10)
+    kinds = [data[42 + OPTIONS + 2] for _, data in t.packets('a', lambda frame: frame[23] == 17 and frame[36:38] == b'\0\x43')]
+    if kinds != [REQUEST] + [DISCOVER, REQUEST] * 9:
+        raise Failed(f'the console has sent {kinds}')
+
+
 @run
 def tested_address_alone(t):
     """The test of a fixed address, and the router that the settings name is not there."""
@@ -203,6 +268,43 @@ class StubbornServer(PppServer):
             return [self.control(LINK, 1, made_of(self.wants))]
         answers = super().options(protocol, code, number, data)
         return [answer for answer in answers if self.methods or answer[8:10] != struct.pack('>H', DIGEST)]
+
+
+class OddOffers(StubbornServer):
+    """Sends each kind of an offer or a session that RFC 2516 does not allow, or that lacks something, and behind them the right one. That names two services,
+    the first one without a name, has no cookie, but a tag that a relay between the two has added and wants back."""
+    def search(self, code, data):
+        ours = [(tag, value) for tag, value in tags_of(data) if tag == OF_THE_CONSOLE]
+        name, any_service = (SERVER_NAME, b'made-up'), (SERVICE, b'')
+        if code == WHO_IS_THERE:
+            kind, session, right = OFFER, 0, [*ours, any_service, (SERVICE, b'games'), name, (RELAY, b'a relay'), (END_OF_TAGS, b'')]
+            odd = [(0x99, right), (0, [any_service, name]), (0, [*ours, name]), (0, [*ours, any_service]), (0, [(OF_THE_CONSOLE, b'xx'), any_service, name]),
+                   (0, [(OF_THE_CONSOLE, b'xxxx'), any_service, name])]
+            first = [self.control(LINK, ECHO, b'\x01\x02\x03\x04')]          # of a session that the console does not have
+        elif code == OPEN:
+            kind, session, right = OPENED, self.session, [*ours, any_service]
+            if (RELAY, b'a relay') not in tags_of(data):
+                raise Failed('the tag of the relay does not come back')
+            odd, first = [(0, right), (session, [any_service])], []
+        else:
+            return []
+        packets = []
+        for number, tags in (*odd, (session, right)):
+            made = b''.join(struct.pack('>HH', tag, len(value)) + value for tag, value in tags)
+            packets.append(struct.pack('>HBBHH', SEARCH, 0x11, kind, number, len(made)) + made)
+        return first + packets
+
+
+@run
+def ppp_odd_offers(t):
+    """The console waits for an offer in which everything is right."""
+    t.world.add_machine(OddOffers(mac(80), USERS, {}))
+    t.console('a', program='ppp')
+    t.run(600)
+    t.expect('a', 'address 203.0.113.7,', 'after 1 minutes: 203.0.113.7', 'still in use: 0')
+    ended = [struct.unpack_from('>H', data, 16)[0] for _, data in t.packets('a') if data[15] == END and data[12:14] == struct.pack('>H', SEARCH)]
+    if ended[:1] != [0x1234]:
+        raise Failed(f'the console has ended the sessions {ended}')
 
 
 @run
@@ -305,6 +407,18 @@ def full_tables(t):
     t.run(60)
     t.expect('a', 'key 7: 0', 'key 8: 10102', 'the same once more: 10037', 'the console itself: 0', 'its address: 127.0.0.1', 'channel 16: 10102',
              'now there is a place: 0, a new address: 1', 'the closed one: 10022', 'its last channel: 10022', '32 sockets, then error 10055', 'still in use: 0')
+
+
+@run
+def connects_in_vain(t):
+    """Streams that cannot be: places that nobody has, a socket that listens, two streams between the same ports. A socket whose connection was refused may try
+    another place, but as in the original not the same one again: the library takes the socket itself for an old stream to there."""
+    t.two()
+    t.run(300)
+    t.expect('b', *[f'{place}: -1, error 10049' for place in ('to port 0', 'to no address', 'to everybody', 'to a group', 'to this console by another name')],
+             'with a socket that listens: -1, error 10022', 'without waiting: -1, error 10035', 'while that goes on: -1, error 10037',
+             'from the same port to the same place: -1, error 10048', 'where nobody listens: -1, error 10061', 'there again: -1, error 10048',
+             'where somebody listens: 0', 'still in use: 0')
 
 
 @run

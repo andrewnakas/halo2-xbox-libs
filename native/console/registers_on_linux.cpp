@@ -1,9 +1,9 @@
 // The part of registers.cpp that is a matter of Linux: signals tell of an access to a closed page, and of the end of a single instruction. Begin with
 // begin_to_notice.
-#if defined(__i386__) || defined(__x86_64__)
 #include "linux_functions.h"
 #include "registers.h"
 
+#if defined(__i386__) || defined(__x86_64__)
 #ifdef __i386__
 #define INSTRUCTION REG_EIP                            // the number of the register that says where the processor is
 #else
@@ -25,6 +25,10 @@ static void instruction_done(int, siginfo_t *, void *context)
 	((ucontext_t *)context)->uc_mcontext.gregs[REG_EFL] &= ~k_trace_flag;
 	instruction_is_done();
 }
+#else
+void touched(int, siginfo_t *info, void *context);              // registers_on_arm.cpp
+void instruction_done(int, siginfo_t *, void *);
+#endif
 
 // The stack for the two functions above, because the threads of a console have small ones.
 static byte g_own_stack[0x100000];
@@ -36,7 +40,7 @@ void notice_on_stack(void *stack, dword size)
 	g_stack.ss_size = size;
 }
 
-// Has Linux call `touched` for an access to a closed page, and instruction_done after an instruction with the trace flag.
+// Has Linux call `touched` for an access to a closed page, and `instruction_done` after an instruction with the trace flag, or at a breakpoint.
 void begin_to_notice()
 {
 	sigaltstack(&g_stack, 0);
@@ -59,4 +63,3 @@ bool reserve_registers(dword address, dword size)
 }
 
 void open_pages(size_t address, dword size, bool open) { mprotect((void *)address, size, open ? PROT_READ | PROT_WRITE : PROT_NONE); }
-#endif

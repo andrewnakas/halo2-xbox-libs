@@ -50,6 +50,7 @@ def start_of_the_program(g):
 
 
 TESTS = Runs('initializers', RUNS, StartConsole)
+LEFT_OUT = 'the functions that make objects of the game and records of the physics library, which are not built'
 # faults for native/run_tests.py --faults: a file, what stands there, what is put in its place, what that does
 FAULTS = [
     ('game_constants.cpp', '2.0f / 12.0f', '1.0f / 12.0f', 'a particle looks less far ahead'),

@@ -15,5 +15,4 @@ typedef unsigned long (*launch_hook)(const char *path, void *data, unsigned long
 #define LINK_IN_RUNTIME_INITIALIZER(name, function) LINK_IN(".CRT$RIU", initializer, name, function)       // runs first of all
 #define LINK_IN_C_INITIALIZER(name, function) LINK_IN(".CRT$XIU", initializer, name, function)             // starts a part of the C library
 #define LINK_IN_C_TERMINATOR(name, function) LINK_IN(".CRT$XPU", initializer, name, function)              // ends one, after the functions of atexit
-#define LINK_IN_LAST_TERMINATOR(name, function) LINK_IN(".CRT$XTU", initializer, name, function)           // runs last of all
 #define LINK_IN_LAUNCH_HOOK(name, function) LINK_IN("LAUNCH$M", launch_hook, name, function)

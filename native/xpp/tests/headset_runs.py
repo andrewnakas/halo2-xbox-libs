@@ -25,9 +25,10 @@ def open_voice(g, kind, port, hertz=16000, count=4, function=None):
     return g.memory.read32(out)
 
 
-@run
+@run(number=0xfac0)
 def headset(g):
-    """A headset in a gamepad: microphone and headphone at the same time, with packets of 20 milliseconds, one after the other and a few that wait."""
+    """A headset in a gamepad: microphone and headphone at the same time, with packets of 20 milliseconds, one after the other and a few that wait. Meanwhile
+    the 16 bits in which the chip counts its frames start over; after each pause the library has to say in which frame the next sound begins."""
     ear = Headset()
     g.hardware.plug(port_of(0), gamepad_with_sockets(Gamepad(), ear))
     start(g)
@@ -129,27 +130,6 @@ def headset_pulled_out(g):
     out = g.place([0])
     g.call('headset_open', g.variable(HEADPHONE), 0, 4, g.place(struct.pack('<HHI', 1, 1, 8000)), 0, 0, out)
     g.call('headset_open', g.variable(HEADPHONE), 0, 4, 0, 0, 0, out)
-
-
-@run(number=0xfe00)
-def frames_start_over(g):
-    """The 16 bits in which the chip counts its frames start over while a headset is in use. It plays all that it has got, and after a pause the library has to say
-    again in which frame the next sound begins."""
-    ear, spoken = Headset(), b''
-    g.hardware.plug(port_of(0), ear)
-    start(g)
-    g.wait(400)
-    headphone = open_voice(g, HEADPHONE, 0)
-    for turn in range(4):
-        packets = voice_packets(g, 2, 640, lambda i, size: plain_bytes(random.Random(f'over {turn} {i}'), size))
-        for record, data, *_ in packets:
-            g.call('c_communicator::add_packet', headphone, record, 0)
-            spoken += g.memory.read(data, 640)
-        g.wait(60)                                     # 40 milliseconds of sound, and the pause
-        for _, _, done, status in packets:
-            g.expect('a packet is not done', g.memory.words(done, 2) == (640, 0))
-    g.expect('it has heard something else', ear.heard == spoken)
-    g.call('c_communicator::release', headphone)
 
 
 @run(samples=48.02, number=0x7000)

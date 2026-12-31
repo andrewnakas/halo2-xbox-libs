@@ -484,7 +484,7 @@ static void disturb()
 
 	switch (what)
 	{
-	case _disturb_ignore_stops:                   // voices that are stopped go on, or stop again
+	case _disturb_ignore_stops:                   // voices go on that are stopped or released, or end again
 		g_chip.ignores_stops = value;
 		break;
 	case _disturb_overwrite_encoder:

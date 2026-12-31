@@ -300,12 +300,16 @@ class Sound:
             bits.code(codes[CODE_END])
 
 
-def superframes(r, form, shape, trees, frames):
-    """A sound of so many frames, as superframes of the size in the format."""
+def superframes(r, form, shape, trees, frames, is_tight=False):
+    """A sound of so many frames, as superframes of the size in the format. is_tight: without headers, that size becomes as small as the longest frame allows;
+    so the decoder comes to the next superframe while it still reads that one."""
     room = form.superframe_size * 8
     if not form.options & HEADERS:
         sound = Sound(r, form, shape, trees, 1)
-        return [to_bytes(sound.next_frame(0, room - 40, True), room) for _ in range(frames)]
+        made = [sound.next_frame(0, room - 40, True) for _ in range(frames)]
+        if is_tight:
+            form.superframe_size = max(map(len, made)) + 7 >> 3
+        return [to_bytes(frame, form.superframe_size * 8) for frame in made]
     header, longest = shape.carry_bits + FIXED_HEADER_BITS, 1 << shape.carry_bits + 3      # bits that the header has, and that can go on
     usual = int(min(room - header, longest) * r.uniform(0.2, 0.7))                         # bits of a frame
     sound = Sound(r, form, shape, trees, max(1, min(15, usual // (300 * form.channels))))
@@ -335,13 +339,28 @@ def to_bytes(bits, room):
 
 # ---- the packets
 
-def packets(r, form, pieces, preroll, frame_time):
-    """Puts the superframes into packets, which all have one size. Returns that and the packets. Each stream has one of three forms: one payload in each
-    packet, several, or compressed ones."""
+class Fields:
+    """How many bytes the fields of a packet have that need not have the same number in each file: 1, 2 or 4, or 0 for a field that is not there. The usual ones
+    are those of most encoders. A packet says in its flags what it has: 0, 1, 2 and 3 stand for 0, 1, 2 and 4 bytes. correction: whether three bytes for the
+    correction of errors stand in front; padding: 0 = the field is not there, None = one or two bytes, whatever is needed."""
+
+    def __init__(self, correction=True, length=0, sequence=0, padding=None, offset=4, payload_length=2):
+        self.correction, self.length, self.sequence, self.padding, self.offset, self.payload_length = (
+            correction, length, sequence, padding, offset, payload_length)
+
+    def __str__(self):
+        return 'fields ' + ' '.join(str(value) for value in vars(self).values())
+
+
+def packets(r, form, pieces, preroll, frame_time, fields=Fields()):
+    """Puts the superframes into packets, which all have one size. Returns that and the packets. Each stream has one of three forms: one payload in each packet,
+    several, or compressed ones. Where a packet says nothing of its padding, or has only one byte for the length of a payload, there are several small ones."""
     kind = r.choice(('one payload', 'several payloads', 'compressed payloads'))
     if kind == 'compressed payloads' and form.superframe_size > 255:
         kind = 'several payloads'
     in_payload = [1] * 40 if kind == 'compressed payloads' else [r.randrange(1, 4) for _ in range(40)]
+    if fields.padding == 0 or fields.payload_length == 1:
+        kind, in_payload = 'several payloads', [1] * 40
     in_packet = r.randrange(1, 5) if kind != 'one payload' else 1
     has_other = kind == 'several payloads' and r.random() < 0.5
     made, at = [], 0
@@ -367,23 +386,35 @@ def packets(r, form, pieces, preroll, frame_time):
                 payloads.append((OTHER_STREAM, b'\0' + struct.pack('<IB', 0, 8) + struct.pack('<II', len(data), time), data))
         made.append((time, payloads))
 
+    def field(value, size):
+        return value.to_bytes(size, 'little') if size else b''
+
     def packet(time, payloads, size):
+        code = {0: 0, 1: 1, 2: 2, 4: 3}                                       # how the flags tell the length of a field
         body = b''
         if kind == 'one payload':
-            body = bytes([payloads[0][0]]) + payloads[0][1] + payloads[0][2]
+            number, head, data = payloads[0]
+            body = bytes([number]) + with_offset(head) + data
         else:
-            body = bytes([len(payloads) | 2 << 6])
+            body = bytes([len(payloads) | code[fields.payload_length] << 6])
             for number, head, data in payloads:
-                body += bytes([number]) + head + struct.pack('<H', len(data)) + data
+                body += bytes([number]) + with_offset(head) + field(len(data), fields.payload_length) + data
         ends = struct.pack('<IH', time, int(frame_time) & 0xffff)
-        bare = 3 + 2 + len(ends) + len(body)
+        bare = 3 * fields.correction + 2 + fields.length + fields.sequence + len(ends) + len(body)
         if size is None:
             return bare + 2                                                    # with the largest field for the padding
         # every packet says how much padding it has, because the original would keep the number of the one before
         padding = size - bare - 1
-        bytes_of_it = 1 if padding < 0x100 else 2
-        padding = struct.pack('<B', padding) if bytes_of_it == 1 else struct.pack('<H', padding - 1)
-        return b'\x82\0\0' + bytes([bytes_of_it << 3 | (kind != 'one payload'), 0x5d]) + padding + ends + body
+        bytes_of_it = 0 if fields.padding == 0 else 1 if padding < 0x100 else 2
+        padding = field(padding + 1 - bytes_of_it, bytes_of_it)
+        flags = code[fields.length] << 5 | bytes_of_it << 3 | code[fields.sequence] << 1 | (kind != 'one payload')
+        # the last two bytes of the flags are for the payloads: a byte each for the stream, the object and the replicated data
+        return (b'\x82\0\0' * fields.correction + bytes([flags, 0x51 | code[fields.offset] << 2]) + field(size, fields.length) + bytes(fields.sequence)
+                + padding + ends + body)
+
+    def with_offset(head):
+        """The head of a payload behind the number of its stream, with as many bytes for the offset as these packets have."""
+        return head[:1] + field(int.from_bytes(head[1:5], 'little'), fields.offset) + head[5:]
 
     size = max(packet(*p, None) for p in made) + r.choice((0, 0, 5, 300))
     return kind, size, [packet(*p, size).ljust(size, b'\0') for p in made]

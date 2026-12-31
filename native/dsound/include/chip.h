@@ -80,7 +80,7 @@ typedef struct s_chip
 	uint32_t frames;                          // those that the chip has done since then; CHIP_FRAME_TIME is right for two weeks
 	uint32_t mixes;                           // makes sound, see mixer.h
 	uint32_t codec_is_dead;                   // for a test: the codec never gets ready
-	uint32_t ignores_stops;                   // for a test: a voice that is stopped goes on
+	uint32_t ignores_stops;                   // for a test: a voice goes on that is stopped, or whose release has ended
 	uint32_t ended[k_chip_voices];            // voices whose end is still to be reported, the oldest first
 	uint32_t ended_count;
 	uint32_t blocks_left[2];                  // bytes that the codec still plays of the block at which each of its channels is

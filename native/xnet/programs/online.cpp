@@ -49,6 +49,35 @@ static s_console_address other_console()
 	return other;
 }
 
+// Tests the router until the result is there, and notes it with how often it had to ask.
+static void test_router(const char *when, dword second)
+{
+	dword result, asked = 1;
+	for (; (result = g_client.network_test_router(second, 1)) == k_router_unknown && asked < 200; asked++)
+		Sleep(200);
+	note("%s: router %u, asked %u times", when, result, asked);
+}
+
+// router_tests: tests the router without a logon, as nothing in the game does: when it knows no server, only the first one, and both. Then once more, when the
+// result is there already, and with a port that the player has set in the router.
+void router_tests()
+{
+	for (long i = 0; i < 2; i++)
+	{
+		dword first_server, second_server;
+		start_behind_router();
+		if (i != 0)
+			network_set_forwarded_port(3080);
+		test_router("no server", 0);
+		note("network_address_for_server: %d", network_address_for_server(k_first_server, k_service_presence, &first_server));
+		test_router("one server", first_server);
+		note("network_address_for_server: %d", network_address_for_server(k_second_server, k_service_probe, &second_server));
+		test_router("two servers", second_server);
+		test_router("again", second_server);
+		stop_network();
+	}
+}
+
 static const s_block8 k_key_id = { 0x04030280, 0x08070605 };    // the kind of the key is in the first byte: for consoles that know the service
 static const byte k_key[k_key_size] = { 'm', 'a', 'd', 'e', ' ', 'u', 'p' };
 

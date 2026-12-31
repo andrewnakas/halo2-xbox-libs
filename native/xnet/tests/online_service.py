@@ -110,6 +110,7 @@ class Server:
     """A server of the online service. services: for which it has tickets. with_challenge: at the logon it asks a question first. direct_key: the program
     knows this key of the server."""
     wakes_at = NEVER                        # when it wants to do something by itself, with wake(time)
+    echoes = True                           # whether its answer to an echo gets through
 
     def __init__(self, services, with_challenge=False, direct_key=None):
         self.services, self.with_challenge, self.direct_key, self.channels = services, with_challenge, direct_key, {}
@@ -220,7 +221,7 @@ class Server:
         if kind == CLOSE:
             del self.channels[channel.index]
         elif kind == ECHO:
-            return [self.say(channel, ECHO_ANSWER)]
+            return [self.say(channel, ECHO_ANSWER)] if self.echoes else []
         elif kind == CHALLENGE_ANSWER:      # the answer is taken as it is: the first packet of the server says that the logon is done
             return [self.say(channel, ALIVE)]
         elif kind == RENEW:

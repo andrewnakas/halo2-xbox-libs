@@ -7,11 +7,12 @@
 //   deferred_calls.cpp   the interrupt level, deferred calls, timers
 //   interrupts.cpp       what a chip calls when it wants to be heard
 //   memory.cpp           memory in blocks, and memory in whole pages, which a chip can read
+//   texts.cpp            texts, dates, and the errors of Win32 for the kernel's status numbers; and texts_on_linux.cpp
 //   short_addresses.cpp  numbers of 32 bits for addresses of 64, which the chips want, and a program for its sockets
 //   far_memory_on_linux.cpp, far_memory_on_windows.cpp   with 64 bits, memory that lies far from the program
 //   without_system.cpp   what compilers ask of the C library, for the console around the original
-//   registers.cpp        notices when a library touches the registers of a chip (registers.h), with registers_on_linux.cpp or registers_on_windows.cpp; on an
-//                        ARM registers_on_arm.cpp does
+//   registers.cpp        notices when a library touches the registers of a chip (registers.h), with registers_on_linux.cpp or registers_on_windows.cpp, and
+//                        on an ARM with registers_on_arm.cpp
 //
 // A deferred call is a function that an interrupt or a timer leaves for a moment at which nothing more urgent runs; the sources of the libraries say
 // deferred procedure. The other made-up kernel is native/system: there the test is the kernel, because each call of it is compared. Of this folder it takes
@@ -19,6 +20,17 @@
 #pragma once
 #include "xl.h"
 #include <xboxkrnl/xboxkrnl.h>
+
+// Status numbers of Windows NT that include/xboxkrnl does not have, by their public names
+#define STATUS_NO_SUCH_FILE ((DWORD)0xc000000f)
+#define STATUS_CONFLICTING_ADDRESSES ((DWORD)0xc0000018)
+#define STATUS_DISK_FULL ((DWORD)0xc000007f)
+#define STATUS_MEMORY_NOT_ALLOCATED ((DWORD)0xc00000a0)
+#define STATUS_DIRECTORY_NOT_EMPTY ((DWORD)0xc0000101)
+#define STATUS_NOT_A_DIRECTORY ((DWORD)0xc0000103)
+#define STATUS_CANNOT_DELETE ((DWORD)0xc0000121)
+#define STATUS_UNRECOGNIZED_VOLUME ((DWORD)0xc000014f)
+#define STATUS_IO_DEVICE_ERROR ((DWORD)0xc0000185)
 
 const int64 k_no_time = 0x7fffffffffffffffLL;
 const dword k_100ns_per_millisecond = 10000;

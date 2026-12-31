@@ -10,7 +10,6 @@ enum { k_file_count = 96, k_open_count = 24, k_transfer_count = 16, k_search_cou
 const int64 k_transfer_time = 5000;                    // in units of 100 ns
 const dword k_folder_attribute = 0x10;                 // FILE_ATTRIBUTE_DIRECTORY
 const dword k_error_directory_not_empty = 145, k_error_end_of_file = 38, k_error_sharing_violation = 32, k_error_io_device = 1117;
-const NTSTATUS STATUS_IO_DEVICE_ERROR = (NTSTATUS)0xc0000185;
 
 struct s_file                     // or a folder
 {

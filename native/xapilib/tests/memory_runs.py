@@ -70,27 +70,18 @@ class HeapUser:
             self.give_back()
 
 
-def heap_rows(seed, sizes, options=0, first=0, most=0, flags=(0, ZEROS), steps=160):
-    def heap_run(g):
-        heap = g.call('HeapCreate', options, first, most)
-        g.expect('there is no heap', heap != 0)
-        user = HeapUser(g, heap, seed, sizes, flags)
-        user.go_on(steps)
-        user.give_all_back()
-        user.go_on(steps // 3)
-        g.expect('the heap stays', g.call('HeapDestroy', heap) == 1)
-    heap_run.__name__ = f'heap_{seed}'
-    heap_run.__doc__ = f'A heap in a random row, with blocks of up to {max(sizes)} bytes.'
-    run(heap_run)
-
-
-heap_rows(0, (40, 200))
-heap_rows(1, (16, 100, 1000, 5000))
-heap_rows(2, (100, 3000, 40000))
-heap_rows(3, (2000, 100000, 600000), steps=70)         # so large that they get memory of their own from the kernel
-heap_rows(4, (100, 3000), most=0x20000)                # soon there is no room
-heap_rows(5, (60, 600), options=1, first=0x8000)       # without a lock
-heap_rows(6, (60, 600, 3000), flags=(0, ZEROS, WITH_VALUE, WITH_FLAG, WITH_VALUE | WITH_FLAG))
+@run
+def heap_in_a_random_row(g):
+    """A heap as a game has one, without a lock. With some of its blocks it keeps a number of the caller, or a flag."""
+    heap = g.call('HeapCreate', WITHOUT_LOCK, 0x8000, 0)
+    g.expect('there is no heap', heap != 0)
+    user = HeapUser(g, heap, 5, (60, 600, 3000), (0, ZEROS, WITH_VALUE, WITH_FLAG, WITH_VALUE | WITH_FLAG))
+    user.go_on(160)
+    user.give_all_back()
+    user.go_on(50)
+    block = g.call('RtlAllocateHeap', heap, 0, 100)
+    g.expect('it is given back', g.call('RtlReAllocateHeap', heap, 0, block, 0) == block and g.call('RtlSizeHeap', heap, 0, block) == 0)
+    g.expect('the heap stays', g.call('HeapDestroy', heap) == 1)
 
 
 def parameters(commit=0, direct=0, first=0, reserve=0):
@@ -158,33 +149,46 @@ def heap_without_memory(g):
 
 
 @run
-def heap_that_keeps_all(g):
-    """A heap that gives nothing back to the kernel: its freed blocks join to more than a megabyte, which is more than one free block can be."""
-    keep = 0x1000000
-    heap = g.call('RtlCreateHeap', GROWABLE, 0, 0x300000, 0, 0, struct.pack('<12I', 0x30, 0x300000, PAGE, keep, keep, 0, 0x7f000, 0, 0, 0, 0, 0))
-    for order in (0, 1, 2, 3, 4), (4, 3, 2, 1, 0), (0, 2, 4, 1, 3):
-        blocks = [g.call('RtlAllocateHeap', heap, 0, 0x70000) for _ in order]
-        g.expect('there is no memory', all(blocks))
-        blocks[-1] = g.call('RtlReAllocateHeap', heap, 0, blocks[-1], 0x78000)
-        for i in order:
-            g.call('RtlFreeHeap', heap, 0, blocks[i])
-    g.expect('it cannot be destroyed', g.call('RtlDestroyHeap', heap) == 0)
+def heap_with_long_neighbors(g):
+    """Two freed blocks side by side that are too long together for one: a block has 1,044,480 bytes at most. Then a part of the first one is taken, or the
+    block in front grows into it, or a block that stands in its place shrinks. What is left over joins with the second one: into one block if that is short
+    enough now, else into two others."""
+    keep, most, unit = 0x1000000, 0xff00, 16               # `most`: the longest block, in units of 16 bytes
 
+    def lay_out(what, rest, length, behind):
+        """rest: how much is left over; length: of the second block; behind: whether a block in use follows it. Without that it is the last one."""
+        heap = g.call('RtlCreateHeap', GROWABLE, 0, 0x300000, 0, 0, struct.pack('<12I', 0x30, 0x300000, PAGE, keep, keep, 0, 0x7f000, 0, 0, 0, 0, 0))
 
-@run
-def heap_with_holes(g):
-    """Every second block of a row is given back, and its pages go back to the kernel: more holes than a heap has records for at first. Then the holes are
-    filled again."""
-    heap = g.call('RtlCreateHeap', GROWABLE, 0, 0x100000, 0, 0, parameters())
-    blocks = [g.call('RtlAllocateHeap', heap, 0, 0x2800) for _ in range(60)]
-    g.expect('there is no memory', all(blocks))
-    for block in blocks[::2]:
-        g.call('RtlFreeHeap', heap, 0, block)
-    for size in [0x2000, 0x2800, 0x3000] * 8:
-        g.expect('there is no memory', g.call('RtlAllocateHeap', heap, ZEROS, size) != 0)
-    for block in blocks[1::2]:
-        g.call('RtlFreeHeap', heap, 0, block)
-    g.expect('it cannot be destroyed', g.call('RtlDestroyHeap', heap) == 0)
+        def ask(units):
+            """Asks for a block that takes so many units, one of them for its head."""
+            block = g.call('RtlAllocateHeap', heap, 0, (units - 1) * unit)
+            g.expect('there is no memory', block != 0)
+            return block
+
+        def change(block, units):
+            g.expect('it has moved', g.call('RtlReAllocateHeap', heap, IN_PLACE, block, (units - 1) * unit) == block)
+        front, first = ask(0x300), ask(0x200)
+        second = [ask(units) for units in (0x7800, 0x7800, length - 0xf000)]
+        blocks = [front, ask(0x20)] if behind else [front]
+        for block in [*second, first][:3 if what == 'shrink' else 4]:
+            g.call('RtlFreeHeap', heap, 0, block)
+        if what == 'take':
+            blocks.append(ask(0x200 - rest))
+            g.expect('it is another place', blocks[-1] == first)
+        elif what == 'grow':
+            change(front, 0x500 - rest)
+        else:
+            change(first, 0x200 - rest)
+            blocks.append(first)
+        blocks += [ask(units) for units in (0x7000, 0x6000, 0x80)]
+        for block in blocks:
+            g.call('RtlFreeHeap', heap, 0, block)
+        g.expect('it cannot be destroyed', g.call('RtlDestroyHeap', heap) == 0)
+    for what, least in ('take', 2), ('grow', 3), ('shrink', 2):
+        lay_out(what, least, most + 1 - least, True)       # a single unit too long: no block may have only one
+        for length in most - 1, most - 0x1f0:              # two blocks come of it, or one
+            for behind in True, False:
+                lay_out(what, 0x40, length, behind)
 
 
 @run

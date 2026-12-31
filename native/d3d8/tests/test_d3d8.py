@@ -154,10 +154,10 @@ def films(g):
 
 # ---- everything together
 
-def rows(seed, pace, pure=False, crowded=False):
-    """Makes a run of random calls. crowded: in front of each the segment of the push buffer is filled but for a few dwords, so that it is full somewhere in the
+def random_calls(name, seed, pace=None, pure=False, crowded=False):
+    """Makes a run of random calls, which `seed` chooses. crowded: in front of each the segment of the push buffer is filled but for a few dwords, so that it is full somewhere in the
     middle of the call."""
-    def run_rows(g):
+    def run_calls(g):
         r = random.Random(f'rows {seed}')
         g.call('Direct3D_SetPushBufferSize', r.choice((512, 1024)) * 1024, r.choice((16, 32)) * 1024)
         make_device(g, buffers=r.choice((1, 2)), interval=r.choice((1, 0x80000000)), pure=pure)
@@ -200,14 +200,16 @@ def rows(seed, pace, pure=False, crowded=False):
             if crowded:
                 drawing_runs.fill_segment(g, r.randrange(1, 130))
             r.choice(choices)()
-    run_rows.__name__ = f'rows_{seed}'
-    run_rows.__doc__ = ('A row of 900 random calls' + (' on a "pure" device, which keeps no copies' if pure else '')
-                        + (', each with a push buffer that is nearly full' if crowded else '') + '.')
-    run(run_rows, pace=pace)
+    run_calls.__name__ = name
+    run_calls.__doc__ = ('A row of 900 random calls' + (' on a "pure" device, which keeps no copies' if pure else '')
+                         + (', each with a push buffer that is nearly full' if crowded else '') + '.')
+    run(run_calls, pace=pace)
 
 
-for seed, pace in enumerate((None, None, 1000, 100, 2000, None, 2000)):
-    rows(seed, pace, seed == 5, seed == 6)
+random_calls('random_calls', 0)
+random_calls('random_calls_beside_a_slow_chip', 4, pace=2000)
+random_calls('random_calls_on_a_pure_device', 5, pure=True)
+random_calls('random_calls_without_room', 6, pace=2000, crowded=True)
 
 
 run(run_of_values('d3d8'))
@@ -235,6 +237,15 @@ FAULTS = [
      'the game draws into the back buffer again while the display still shows it'),
     ('push_buffer.cpp', '\t\tdevice->miniport.flip_count = device->swap_count;\n', '\t\tdevice->miniport.flip_count = device->swap_count - 1;\n',
      'without the chip the last picture counts as not shown yet'),
+    ('push_buffer.cpp', '\t\ts_fence *fence = d3d_find_fence(time);\n\t\tif (fence != 0)', '\t\ts_fence *fence = d3d_find_fence(time);\n\t\tif (0)',
+     'while the chip is among recorded commands each fence counts as a whole round away'),
+    ('push_buffer.cpp', '\t\t\tif (get > device->put)\n', '\t\t\tif (0)\n',
+     'the library begins a new round though the chip is not done with the end of the one before'),
+    ('push_buffer.cpp', '\t\t\tif (get == put)\n', '\t\t\tif (0)\n', 'the library writes over the round that the chip is just about to begin'),
+    ('textures_and_viewport.cpp', 'if (size <= k_largest_pitch)', 'if (0)', 'a small texture that is copied whole becomes no line at all'),
+    ('textures_and_viewport.cpp', '\t\t\tif (pixels > limit)\n\t\t\t\tright =', '\t\t\tif (0)\n\t\t\t\tright =',
+     'a viewport goes on beyond the right edge of the back buffer'),
+    ('shaders_and_targets.cpp', 'if (least_log > log_width)', 'if (0)', 'a compressed texture of two pixels is copied as half a block'),
     # with addresses of 64 bits
     ('device.cpp', 'sizeof(device->reports) / sizeof(device->reports[0])', 'sizeof(device->reports) / 4',
      'the blocks of visibility tests are counted as if an address had 32 bits', 'x86-64'),

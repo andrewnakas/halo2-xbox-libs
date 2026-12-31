@@ -64,6 +64,31 @@ void new_content()
 	stop_signed_in();
 }
 
+// new_content_elsewhere: asks before anybody has signed in, and twice after that, the second time with a library that was started anew. After each logon notes
+// which country the disk has for this console.
+void new_content_elsewhere()
+{
+	start_with_accounts();
+	g_logon_event = CreateEventA(0, 0, 0, 0);
+	ask_for_content();
+	CloseHandle(g_logon_event);
+	for (long evening = 0; evening < 2; evening++)
+	{
+		if (evening > 0)
+		{
+			stop_client();
+			start_client();
+		}
+		byte sector[k_settings_sector_size];
+		if (sign_in(1, k_services, 1))
+			ask_for_content();
+		get_settings(g_online.settings, SETTINGS_FIRST(&g_online) + k_settings_machine, sector, sizeof(sector));
+		note("the country on the disk: %x", *(const dword *)(sector + sizeof(s_machine)));
+		sign_out();
+	}
+	stop_all();
+}
+
 // ---- the update
 
 static void start_update()

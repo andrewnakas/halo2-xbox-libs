@@ -5,15 +5,15 @@ small programs into the registers of that chip and into memory that both read. S
 something in place of the chip. This page is about both. The library is built from its sources as they are and runs on a chip made up for this purpose;
 the original runs on the same made-up chip in an emulator, and every write into a register is compared.
 
-| Build | Beside the original, with 29,352 calls and 366,625 writes into registers |
+| Build | Beside the original, with 30,825 calls and 384,875 writes into registers |
 | --- | --- |
 | clang, x86 and ARM with 32 bits | every write, every result and all shared memory equal |
 | gcc, x86 with 32 bits | the same; but of the numbers that the reverb gets a few are one step apart, see [Rounding](#rounding) |
 | clang, x86 and ARM with 64 bits | equal but for addresses, see [With 64 bits](#with-64-bits) |
 
-How the libraries are built, which compilers are needed and which options matter stands in [NATIVE.md](NATIVE.md). For this one `-malign-double` counts,
-too, on x86 with 32 bits, so that the records have the sizes that they have on the console. `-fno-threadsafe-statics` leaves out a lock that would need
-the library of C++.
+[NATIVE_TESTS.md](NATIVE_TESTS.md#dsound-sound) says what was compared. How the libraries are built, which compilers are needed and which options matter
+stands in [NATIVE.md](NATIVE.md). For this one `-malign-double` counts, too, on x86 with 32 bits, so that the records have the sizes that they have on the
+console. `-fno-threadsafe-statics` leaves out a lock that would need the library of C++.
 
 ## What to type
 
@@ -178,50 +178,6 @@ It is a start, not a copy of the real chip. Missing are:
 The sources do not say how many samples a compressed block has behind its head. It is 63: the head has the first of 64, and the last four bits belong to none.
 The game's own sounds show it, because with one sample more there is a click at nearly every border of two blocks. And it is a guess that an envelope with mode 1
 begins with its delay, and one with any other mode with its attack. Only mode 2 is known from the game.
-
-## What is compared
-
-[program.cpp](../native/dsound/program.cpp) makes the calls. It is built twice: with the native library, and for the emulator around the
-original, which gets the same calls from the same code and writes into the same chip. The rows of calls are random but the same each time. They have
-
-- buffers and streams of all formats, with volume, pitch, filters, oscillators, envelopes, mix bins, loops, pauses, positions, packets that come back, and
-  voices that play into a buffer;
-- a listener and sounds that move, and changes that wait for each other; effects and their parameters; groups that start together;
-- the sound of movies ([sound_output.c](../src/bink/sound_output.c)), also without a sound card;
-- what goes wrong: images of effects that are not good, no memory left, voices that do not stop, errors of the chip's processors, a console that shuts down;
-- `streams_in_space`, which calls the library as the game does for most of its sounds: a sound comes in packets and plays into a buffer in space, which has
-  the place, the walls and a filter; in each picture all places change at once; and a sound ends with the release of its envelope.
-
-They run 477 of the 492 functions of the library. Of the others eight are such as the compiler makes by itself, for deleting an object by a pointer to
-its base class; the rest belongs to things for which there is no public call: events at a position, interrupts of the codec, and a start in the middle of a
-block.
-
-After each call the tests compare:
-
-- **In order:** every write into a register of the chip or the codec, with its size. The order can be heard: `VOICE` chooses the voice for all writes
-  after it, and a voice that is started before its volume is set begins with the old one.
-- **As a state:** the memory that both share, that is the registers that the chip keeps of each voice, the page tables, the pieces of the streams, the
-  notifications and the memory of the two processors. The chip only looks at it once in a frame, so nobody hears in which order it was filled. The
-  states of the effects are compared number by number, everything else by a checksum.
-- What the call has returned, which packets came back with which status, how much memory and how many pages the library has, and the time.
-
-The tune is compared as well: played by the original it is the same WAV file, no sample more than one step of 65,536 off. For `in_a_program` there is no
-original: its threads, its samples in memory of its own and its echo have to sound as loud as the numbers in it say.
-
-If something differs, the test names the row, the call and the first other write:
-
-```
-x86-32-clang   DIFFERS: writes: 65 of 628 calls differ; speakers 0, 26 calls, call 2 (create_device), write 181 of 298:
-               the original writes VOICE_VOLUMES_0 = 0x18001800, the native library VOICE_VOLUMES_0 = 0x17cc17cc
-```
-
-**Not compared,** because the original itself has no fixed value there: the bits of register 0x3ff10 but for two, and the entries 14 to 16 of the
-encoder's table. Both get what happens to lie on the stack. The programs of the two processors are left out of the sources; numbers stand for them on
-both sides.
-
-**One difference is on purpose.** Three variables of the original share one address, as a remark at `c_hardware::init_ring_registers` says. So after a
-call of `XAudioSetEffectData` it writes another number into register 0x2008 when the encoder is started again after an error. The native library has
-three variables and always writes the right number. No row of the tests has both.
 
 ## Rounding
 

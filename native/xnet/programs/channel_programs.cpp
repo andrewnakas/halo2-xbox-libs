@@ -103,26 +103,6 @@ static s_console_address know_each_other()
 	return other;
 }
 
-// secure_at_once: both consoles know the key and each other already, and ask for the channel at the same moment.
-void secure_at_once()
-{
-	s_socket_address from;
-	dword address;
-	start_here();
-	s_console_address other = know_each_other();
-	note("XNetXnAddrToInAddr: %d", XNetXnAddrToInAddr(&other, &k_known_key_id, &address));
-	dword handle = open_socket(SOCK_DGRAM, 1000, _protected);
-	set_option(handle, SO_RCVTIMEO, 5000);
-	send_text(handle, first() ? "from the first" : "from the second", address, 1000);
-	receive_text(handle, &from);
-	note("from the same: %d, state %d", from.address == address, XNetGetConnectStatus(address));
-	send_text(handle, "once more", address, 1000);
-	receive_text(handle, &from);
-	Sleep(1000);
-	closesocket(handle);
-	stop_network();
-}
-
 // shut_down: two consoles have a channel, and the second one is switched off. Its last packet says so, and the first one need not wait until nothing has come
 // for a long time.
 void shut_down()

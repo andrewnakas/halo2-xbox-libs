@@ -229,7 +229,7 @@ static void play_voice(uint32_t number)
 	registers[k_voice_position] = position;
 	if (g_chip.mixes)
 		mixer_voice(number);
-	if (voice->phase == _envelope_ended && voice->runs && !(format & k_format_stays))
+	if (voice->phase == _envelope_ended && voice->runs && !(format & k_format_stays) && !g_chip.ignores_stops)
 		end_voice(number);
 }
 

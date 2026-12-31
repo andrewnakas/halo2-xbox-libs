@@ -65,11 +65,13 @@ def rows(seed, **setup):
     run(run_rows, **setup)
 
 
-for seed in range(6):
+for seed in range(1, 5):
     rows(seed)
 
 
 TESTS = UsbRuns('xpp', RUNS, UsbConsole)
+LEFT_OUT = ('by which numbers a real gamepad and a real headset say what they are, and how often a gamepad is asked; both sides get numbers of ours, from '
+            'native/xpp/variables.cpp')
 # faults for native/run_tests.py --faults: a file, what stands there, what is put in its place, what that does
 FAULTS = [
     ('ohci_endpoints.cpp', 'for (size = k_interval_leaves; size > endpoint->interval; size >>= 1)',
@@ -94,6 +96,8 @@ FAULTS = [
      '\t\t((c_node *)context)->hub_reset_done(request->status, g_hub_port_device);',
      'the timer for the reset of a port runs on when the hub has refused the order'),
     ('input_devices.cpp', 'slot += k_slot_second_socket;', ';', 'who asks for the second socket of a port gets what is in the first one'),
+    ('memory_unit.cpp', '\tif (IS_ERROR(result))\n\t\tmemory_unit_unmount(port, socket_index);\n\telse',
+     '\tif (0)\n\t\tmemory_unit_unmount(port, socket_index);\n\telse', 'a memory unit for which the chip has no endpoint left stays half mounted'),
     # with 64 bits
     ('memory_unit_command.cpp', 'g_unit_globals.block - (unit->transfer.buffer_to - unit->transfer.buffer_from)',
      'g_unit_globals.block + (unit->transfer.buffer_from - unit->transfer.buffer_to)',

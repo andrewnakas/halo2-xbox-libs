@@ -157,18 +157,57 @@ void one_way_stream()
 	stop_network();
 }
 
-// refused: nobody listens at the port. The first console answers with a reset only through a socket that may talk without protection.
-void refused()
+static long connect_to(const char *what, dword handle, dword address, word port)
+{
+	const s_socket_address to = place(address, port);
+	return result_of(what, connect(handle, &to, sizeof(to)));
+}
+
+// connects_in_vain: the second console connects to places that cannot be, with a socket that listens, twice at once, and a second time from the same port. Then
+// nobody listens at a port of the first console, and the same socket tries that port again, and another one.
+void connects_in_vain()
 {
 	start_here();
-	dword handle = open_socket(SOCK_STREAM, first() ? 6000 : 0, _plain);
-	if (!first())
+	if (first())
 	{
-		s_socket_address other = place(k_first_console, 6000);
-		result_of("connect", connect(handle, &other, sizeof(other)));
+		dword quiet = open_socket(SOCK_STREAM, 6001, _plain);         // it does not listen, and so whoever connects is refused at once
+		dword handle = make_stream(_plain, k_first_console);
+		if (handle != 0)
+			end_stream(handle, true);
+		closesocket(quiet);
 	}
-	Sleep(30000);
-	closesocket(handle);
+	else
+	{
+		dword handle = open_socket(SOCK_STREAM, 0, _plain), listens = open_socket(SOCK_STREAM, 7000, _plain), handles[2];
+		connect_to("to port 0", handle, k_first_console, 0);
+		connect_to("to no address", handle, 0, 6000);
+		connect_to("to everybody", handle, 0xffffffff, 6000);
+		connect_to("to a group", handle, ADDRESS(224, 0, 0, 1), 6000);
+		connect_to("to this console by another name", handle, ADDRESS(127, 0, 0, 2), 6000);
+		stream_listen(listens, 1);
+		connect_to("with a socket that listens", listens, k_first_console, 6000);
+		closesocket(listens);
+		for (long i = 0; i < 2; i++)
+		{
+			dword on = 1;
+			handles[i] = socket(AF_INET, SOCK_STREAM, 0);
+			setsockopt(handles[i], SOL_SOCKET, k_option_plain, &g_client, k_option_plain_size);
+			set_option(handles[i], SO_REUSEADDR, 1);
+			s_socket_address own = place(0, 7001);
+			result_of("bind", bind(handles[i], &own, sizeof(own)));
+			ioctlsocket(handles[i], FIONBIO, &on);
+		}
+		connect_to("without waiting", handles[0], ADDRESS(192, 0, 2, 99), 6000);
+		connect_to("while that goes on", handles[0], ADDRESS(192, 0, 2, 99), 6000);
+		connect_to("from the same port to the same place", handles[1], ADDRESS(192, 0, 2, 99), 6000);
+		closesocket(handles[0]);
+		closesocket(handles[1]);
+		connect_to("where nobody listens", handle, k_first_console, 6001);
+		connect_to("there again", handle, k_first_console, 6001);
+		if (connect_to("where somebody listens", handle, k_first_console, 6000) == 0)
+			end_stream(handle, false);
+	}
+	Sleep(90000);
 	stop_network();
 }
 

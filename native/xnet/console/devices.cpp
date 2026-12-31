@@ -51,8 +51,3 @@ void frame_comes_in(const void *data, dword size)
 	else
 		cable_driver_receives(data, size);
 }
-
-extern "C" DWORD NTAPI PhyGetLinkState(BOOLEAN)
-{
-	return g_cable ? XNET_ETHERNET_LINK_ACTIVE | XNET_ETHERNET_LINK_100MBPS | XNET_ETHERNET_LINK_FULL_DUPLEX : 0;
-}

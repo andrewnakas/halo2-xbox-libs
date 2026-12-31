@@ -208,6 +208,7 @@ def contents_of_z(g):
 def utility_drive(g):
     """The drive for temporary files keeps what is on it for as long as no other title needs the room."""
     g.expect('it is there without being asked for', open_file(g, 'Z:\\temporary.dat') == INVALID)
+    g.expect('there is a second one before the first', g.call('XMountSecondaryUtilityDrive') == 0 and g.call('XFormatUtilityDrive') == 0 and last_error(g) == NOT_FOUND)
     g.expect('no drive', g.call('XMountUtilityDrive', 0) == 1)
     file = open_file(g, 'Z:\\temporary.dat')
     write(g, file, b'from the first start')
@@ -252,9 +253,3 @@ def fewer_partitions(g):
     g.call('XapiInitProcess')
     after = g.kernel.links['\\??\\z:']
     g.expect(f'from {before} to {after}', before.endswith('5') and after.endswith('4') and contents_of_z(g) is None)
-
-
-@run
-def second_drive_too_early(g):
-    """There is no second drive for temporary files before the first one."""
-    g.expect('there is one', g.call('XMountSecondaryUtilityDrive') == 0 and g.call('XFormatUtilityDrive') == 0 and last_error(g) == NOT_FOUND)

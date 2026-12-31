@@ -1,6 +1,6 @@
 // The programs of the runs. Each uses the network as a game does, by the public functions (network_functions.h), and notes what it sees; the test looks at these
-// notes. native/xnet/tests/test_xnet.py has a function of the same name for each, which says what is on the cable around it. In a run with two consoles both have
-// the same program, and first() tells them apart.
+// notes. native/xnet/tests/test_xnet.py has a run of the same name for most of them, which says what is on the cable around it; only `voices` is for the runs of
+// the voice engine. In a run with two consoles both have the same program, and first() tells them apart.
 //
 //   programs.cpp           what they share, and the list of all. Begin there, with run_program
 //   address_programs.cpp   a console looks for its address, and for names
@@ -70,11 +70,10 @@ void stream();
 void stream_ended_by_first();
 void long_stream();
 void one_way_stream();
-void refused();
+void connects_in_vain();
 void cable();
 // channel_programs.cpp
 void secure();
-void secure_at_once();
 void voices();
 void secure_stream();
 void split();
@@ -93,6 +92,8 @@ void lost_piece();
 // trouble_programs.cpp
 void address_from_a_server();
 void lease_with_a_name();
+void impossible_settings();
+void impossible_leases();
 void ppp_chosen();
 void calls_too_early();
 void network_without_memory();
@@ -100,5 +101,6 @@ void full_tables();
 void probes_in_vain();
 // online.cpp
 void online();
+void router_tests();
 void online_probes();
 void direct_server();

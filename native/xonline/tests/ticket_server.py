@@ -8,8 +8,6 @@ import hashlib
 import hmac
 import struct
 
-from machines import Neighbor
-
 AS_REQ, AS_REP, TGS_REQ, TGS_REP, AP_REQ, AP_REP, ERROR = 10, 11, 12, 13, 14, 15, 30
 PREAUTHENTICATION_REQUIRED, CLOCK_IS_WRONG = 25, 37
 END = b'20370913024805Z'                    # as tickets for the longest time have it
@@ -53,6 +51,23 @@ def parts(data):
         found.append((tag, data[at:at + length]))
         at += length
     return found
+
+
+def in_parts(data):
+    """The same values in another form that ASN.1 allows (X.690): each string and each time in two parts, that of bits without its length, but with two zeros at
+    its end. Kerberos asks for the shortest form, but the library reads this one as well."""
+    made = b''
+    for tag, contents in parts(data):
+        half = len(contents) // 2
+        if tag & 0x20:
+            made += value(tag, in_parts(contents))
+        elif tag == 3 and half > 1:         # in front of the bits of each part stands how many of its last byte do not count
+            made += bytes([0x23, 0x80]) + value(3, b'\0' + contents[1:half]) + value(3, contents[:1] + contents[half:]) + bytes(2)
+        elif tag in (4, 24, 27) and half:
+            made += value(tag | 0x20, value(4, contents[:half]) + value(4, contents[half:]))
+        else:
+            made += value(tag, contents)
+    return made
 
 
 def members(contents):
@@ -127,6 +142,7 @@ class Tickets:
     about_users = 0, 1, 2, 3, 4, 5, 6, 7    # the results of the four users, then their flags
     status = 0                              # what the ticket for the services says about all of it: an error ends the logon
     errors_in_full = False                  # whether an error repeats who has asked, and when, which RFC 4120 leaves to the server
+    writes = staticmethod(bytes)            # the form of the messages: in_parts, or as they are
     life = None                             # for how many seconds a ticket is good, None = until END. It counts from five minutes before the server's time
 
     def __init__(self, accounts, granted, now, errors=()):
@@ -143,8 +159,8 @@ class Tickets:
         try:
             if self.refuses and self.refuses[0] <= self.count <= self.refuses[1]:
                 request = opened(message)
-                return None if self.refuses[2] is None else self.error(self.refuses[2], self.items(request, members(request[4]))[1])
-            return {AS_REQ: self.first_ticket, TGS_REQ: self.services_ticket, AP_REQ: self.show_ticket}[message[0] - 0x60](message)
+                return None if self.refuses[2] is None else self.writes(self.error(self.refuses[2], self.items(request, members(request[4]))[1]))
+            return self.writes({AS_REQ: self.first_ticket, TGS_REQ: self.services_ticket, AP_REQ: self.show_ticket}[message[0] - 0x60](message))
         except (ValueError, KeyError, IndexError, struct.error) as error:
             self.wrong.append(f'{type(error).__name__}: {error}')
             return None
@@ -193,7 +209,8 @@ class Tickets:
                        (7, value(24, END if self.life is None else self.time(self.life))), (9, text(b'TICKETS.EXAMPLE')),
                        (10, self.name_of(2, b'krbtgt', b'TICKETS.EXAMPLE')))
         front = [(2, value(0x30, record((1, number(item[0])), (2, value(4, item[1])))))] if item else []
-        return message(kind, (0, number(5)), (1, number(kind)), *front, (3, text(realm)), (4, client), (5, ticket), (6, encrypted(reply_key, 8, part)))
+        return message(kind, (0, number(5)), (1, number(kind)), *front, (3, text(realm)), (4, client), (5, ticket),
+                       (6, encrypted(reply_key, 8, self.writes(part))))
 
     # ---- the three kinds of requests
 
@@ -283,15 +300,4 @@ class Tickets:
         checksum = members(proof[3])
         self.expect('the data for the service', as_number(checksum[0]) == -131 and len(checksum[1]) == 20)
         part = message(27, (0, value(24, proof[5])), (1, value(2, proof[4])), (2, record((0, number(-131)), (1, value(4, hashlib.sha1(checksum[1]).digest())))))
-        return message(AP_REP, (0, number(5)), (1, number(AP_REP)), (2, encrypted(key, 12, part)))
-
-
-class TicketServer(Tickets, Neighbor):
-    """A server for tickets, and a service, on the network of the console."""
-
-    def __init__(self, own_mac, *known):
-        Tickets.__init__(self, *known)
-        Neighbor.__init__(self, 'ticket server', own_mac, '192.0.2.88')
-
-    def receive_udp(self, packet, time):
-        return self.answer(packet.data) if packet.target_port == 88 else None
+        return message(AP_REP, (0, number(5)), (1, number(AP_REP)), (2, encrypted(key, 12, self.writes(part))))

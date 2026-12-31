@@ -15,8 +15,8 @@ from world import World
 DATE = 130_000_000_000_000_000              # of all consoles at the start: in 2012; the library takes no date before 2002 for a good one
 
 
-def mac(last, first=0):
-    return bytes([first, 0x50, 0xf2, 0, 0, last])
+def mac(last):
+    return bytes([0, 0x50, 0xf2, 0, 0, last])
 
 
 class Failed(Exception):

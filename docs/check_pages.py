@@ -26,7 +26,7 @@ k_most_lines = 60                       # above the table of a page
 # the pages on native/, which have no table of files
 NATIVE = ['docs/NATIVE.md', 'docs/NATIVE_NETWORK.md', 'docs/NATIVE_ONLINE.md', 'docs/NATIVE_SOUND.md', 'docs/NATIVE_GRAPHICS.md', 'docs/NATIVE_SYSTEM.md',
           'docs/NATIVE_TITLE.md', 'docs/NATIVE_PC.md', 'docs/NATIVE_GAME.md', 'docs/NATIVE_WINDOWS.md', 'docs/NATIVE_64_BITS.md',
-          'native/instead/README.md']
+          'docs/NATIVE_TESTS.md', 'native/instead/README.md']
 
 
 def plain(name):

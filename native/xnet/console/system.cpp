@@ -86,13 +86,6 @@ extern "C"
 	STRING HalDiskModelNumber = { 12, 13, (PCHAR)"MADE-UP DISK" };
 	STRING HalDiskSerialNumber = { 4, 5, (PCHAR)"0001" };
 
-	VOID NTAPI RtlInitAnsiString(PANSI_STRING to, PCSZ from)
-	{
-		to->Buffer = (PCHAR)from;
-		to->Length = (USHORT)strlen(from);
-		to->MaximumLength = to->Length + 1;
-	}
-
 	NTSTATUS NTAPI NtOpenFile(PHANDLE handle, ACCESS_MASK, POBJECT_ATTRIBUTES, PIO_STATUS_BLOCK, ULONG, ULONG)
 	{
 		*handle = k_disk_handle;
@@ -167,45 +160,10 @@ extern "C" void *__stdcall LocalFree(void *memory)
 	return 0;
 }
 
-// ---- errors, texts and arithmetic
+// ---- texts
 
 extern "C"
 {
-	// Turns a status into an error of Windows. The library only has such as were made of an error (0x8007....), and the one of a disk that refuses a request.
-	ULONG NTAPI RtlNtStatusToDosError(NTSTATUS status)
-	{
-		if ((status & 0xffff0000) == 0x80070000)
-			return status & 0xffff;
-		if (status == (NTSTATUS)0xc0000185)            // STATUS_IO_DEVICE_ERROR
-			return 1117;                               // ERROR_IO_DEVICE
-		stop_with("a status that this kernel does not know", status);
-		return 0;
-	}
-
-	static int small_letter(int c) { return c >= 'A' && c <= 'Z' ? c + 'a' - 'A' : c; }
-
-	int __cdecl _strnicmp(const char *a, const char *b, size_t count)
-	{
-		for (; count > 0; count--, a++, b++)
-		{
-			int difference = small_letter((byte)*a) - small_letter((byte)*b);
-			if (difference != 0 || *a == 0)
-				return difference;
-		}
-		return 0;
-	}
-
-	int __cdecl _wcsnicmp(const wchar_t *a, const wchar_t *b, size_t count)
-	{
-		for (; count > 0; count--, a++, b++)
-		{
-			int difference = small_letter(*a) - small_letter(*b);
-			if (difference != 0 || *a == 0)
-				return difference;
-		}
-		return 0;
-	}
-
 	// From UTF-8, for characters below 0x10000. A `size` of -1 stands for a text up to its zero. With a `result_size` of 0 it only counts the characters.
 	int __stdcall MultiByteToWideChar(unsigned int, dword, const char *text, int size, wchar_t *result, int result_size)
 	{
@@ -227,14 +185,6 @@ extern "C"
 			result[count] = (wchar_t)character;
 		}
 		return count;
-	}
-
-	int __stdcall MulDiv(int a, int b, int c)
-	{
-		if (c == 0)
-			return -1;
-		int64 product = (int64)a * b;
-		return (int)((product + ((product < 0) == (c < 0) ? c / 2 : -(c / 2))) / c);
 	}
 }
 

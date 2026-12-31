@@ -15,16 +15,14 @@
 //   new.cpp               `new` and `delete`, for a program that has none from elsewhere
 //   settings.cpp          what the console knows of its owner, of itself and of the running program
 //   title_header.cpp      number and name of a program that does not say them itself
-//   texts.cpp             texts, dates and errors
 //   not_here.cpp          calls that make no sense on a PC: each says so in the log
 //   devices.cpp           the sound chip and the network cable
 //   short_addresses.cpp   with 64 bits: the numbers of 32 bits for addresses that a chip or a library has to keep in so many
 //   sound_output.cpp      where the sound goes
 //   system.h, system_on_linux.cpp, system_on_windows.cpp      what the PC's own system has to give
-//   texts_on_linux.cpp    two functions that only the C library of Windows has
 //
-// And four that the made-up console of native/console has as well: deferred_calls.cpp, with the timers, interrupts.cpp, memory.cpp, and kernel.h, which
-// declares what is in them. native/build.py names the others that belong to the library libpc.a.
+// And five that the made-up console of native/console has as well: deferred_calls.cpp, with the timers, interrupts.cpp, memory.cpp, texts.cpp, with dates
+// and errors, and kernel.h, which declares what is in them. native/build.py names the others that belong to the library libpc.a.
 //
 // The console has one processor, and the libraries count on that. So each thread of the console is a thread of the PC, but only one of them runs at a time: the
 // one that has the turn. It gives the turn away in a wait, and wherever a more important thread can go on. Nothing in this folder needs a lock therefore,
@@ -34,16 +32,6 @@
 #include "short_addresses.h"
 #include "pc.h"
 #include "system.h"
-
-// Status numbers of Windows NT that include/xboxkrnl does not have, by their public names
-#define STATUS_NO_SUCH_FILE ((DWORD)0xc000000f)
-#define STATUS_CONFLICTING_ADDRESSES ((DWORD)0xc0000018)
-#define STATUS_DISK_FULL ((DWORD)0xc000007f)
-#define STATUS_MEMORY_NOT_ALLOCATED ((DWORD)0xc00000a0)
-#define STATUS_DIRECTORY_NOT_EMPTY ((DWORD)0xc0000101)
-#define STATUS_NOT_A_DIRECTORY ((DWORD)0xc0000103)
-#define STATUS_CANNOT_DELETE ((DWORD)0xc0000121)
-#define STATUS_UNRECOGNIZED_VOLUME ((DWORD)0xc000014f)
 
 const int64 k_100ns_per_second = 1000 * k_100ns_per_millisecond;
 const int64 k_cluster = 0x4000;   // bytes: in such pieces the disk of the console gives room to files

@@ -12,7 +12,7 @@ ticket servers and of the pages come from your executable. No packet leaves your
 
 The original does all of it a second time in an emulator, with the same clock, the same cable and the same servers. Every packet, every result,
 every block of memory that the library gives back, and the files on the disk at the end are compared. They are equal.
-[NATIVE_NETWORK.md](NATIVE_NETWORK.md#what-the-comparison-shows) says how, and [NATIVE.md](NATIVE.md#what-to-type) what to type. `python
+[NATIVE_TESTS.md](NATIVE_TESTS.md#xonline-the-online-service) says how, and [NATIVE.md](NATIVE.md#what-to-type) what to type. `python
 native/run_tests.py --show signing_in` prints one run with all its packets; each run below can stand in the place of `signing_in`. That needs
 `default.xbe` from your own copy of the game, whose path is in the variable `RETAIL_XBE`: the library [takes its tables
 from it](NATIVE.md#what-comes-from-your-executable).
@@ -24,7 +24,8 @@ from it](NATIVE.md#what-comes-from-your-executable).
 - [Stored files](#stored-files), [messages](#messages), [new content and new versions](#new-content-and-new-versions),
   [packages from a list of servers](#packages-from-a-list-of-servers)
 - [Teams](#teams), [searches, names of games, feedback](#searches-names-of-games-feedback)
-- [What a port has to give](#what-a-port-has-to-give), and [what cannot run](#what-cannot-run-and-why)
+- [What a port has to give](#what-a-port-has-to-give); [NATIVE_TESTS.md](NATIVE_TESTS.md#xonline-the-online-service) has the runs in which something goes
+  wrong, and what cannot run
 
 | Folder | What it is |
 | --- | --- |
@@ -135,15 +136,16 @@ tickets are asked for again. The result of the task goes back to `0x1510f0` afte
 | Run | What happens, and what the program sees |
 | --- | --- |
 | `signing_in` | A player signs in, out, and in again. |
-| `signing_in_errors` | The ticket server first wants 18 bytes shown again, then says that the clock is wrong: the library sets it, and asks once more. One service is refused; the logon goes on without it, and `XOnlineGetServiceInfo` gives the error. |
+| `signing_in_errors` | The ticket server first wants 18 bytes shown again, then says that the clock is wrong: the library sets it, and asks once more. One service is refused; the logon goes on without it, and `XOnlineGetServiceInfo` gives the error. The servers write each text, time and byte string in two parts, which ASN.1 allows and Kerberos does not ask for. The library reads that, too, but no record whose length is left out. |
 | `signing_in_refused` | The player is unknown, or the key is wrong: `0x80151006` both times. |
 | `signing_in_late` | The ticket servers are silent for five seconds, and answers are lost, late or doubled. The question is repeated, and the logon gets through. |
 | `signing_in_silence` | No server ever answers: `0x80151001`, after the last try. |
 | `signing_in_presence_fails` | The presence server says that it cannot, or nothing: the logon fails with the same number. |
-| `changing_players` | Two players sign in, and one goes. Then the service ends the channel: `0x80151004`. |
+| `changing_players` | Two players sign in, and the ticket for the services says that the second one must not play online, `0x80151006`. This one goes. Then the service ends the channel: `0x80151004`. |
 | `changing_places` | The second of two players takes the place of the first one. The list of messages, which was on its way, comes to the new place. |
 | `guests` | The player who was here last comes first in the list of accounts. Then a guest plays along, who has no account and uses that of another player: a number in the lowest bits of `s_user::flags` tells the two apart. Without that player the guest is refused, `0x80150004`. |
-| `tickets` | Only the messages, with every kind of refusal, and the ticket with which the console is known to a service. |
+| `probe_is_refused` | The ticket server refuses the service that tests the home router. The logon goes on, and `XOnlineGetNatType` says that the router is open. |
+| `everybody_is_slow` | All servers answer late or never, but each still in time by its own rule. A logon ends 90 seconds after it has begun: `0x80151001`. |
 | `ticket_messages` | Messages that a logon could have, but none of these has: tickets that are forwarded, a request with everything in it, answers whose values come in parts. The console has to write the same bytes as Python. |
 
 ### The home router
@@ -202,8 +204,8 @@ sending to the task of the service. Before the end, `XOnlineFriendsEnumerateFini
 - `watched_players`: a game shows for its last opponents what they do now, friends or not. `XOnlinePresenceAdd` collects them,
   `XOnlinePresenceSubmit` sends the list, and the news come like those of friends. A player who hides is shown as if there were no game.
 
-Each of them has a second run `..._in_trouble`, as nearly all of the following ones: packets of the service are lost, late or doubled, the server
-refuses one request, and leaves another one without an answer.
+`friends_in_trouble` is `friends` on an evening on which things go wrong: packets of the service are lost, late or doubled, the server refuses one request,
+and leaves another one without an answer. Six of the following runs have such a second one, too.
 
 ## Invitations
 
@@ -264,8 +266,7 @@ the rows, and `XOnlineMatchSearchParse`, which reads the attributes of one into 
 The library remembers the last four sessions that this console has offered or changed, and refuses to change any other one: `many_sessions` offers
 five.
 
-In `matches_in_trouble` the server cannot make the session at first and does not answer the first search. A session that this console has not
-made gives `0x80155100` before anything is sent.
+A session that this console has not made gives `0x80155100` before anything is sent.
 
 ## Statistics
 
@@ -361,6 +362,9 @@ In `storage_in_trouble` the connection breaks off after 700 bytes of a block, an
 first byte again. Then the server for signatures fails, and the installation ends. In the end the same files are on the disk as in the run
 without trouble.
 
+A server of your own has to send the head of its answer and the record in front of a file, `s_file_head`, in one piece. The head alone may come in several. If
+the record does, the original puts it together wrongly and refuses the file, `0x8015c00e` (`storage_in_pieces`).
+
 `packages` tries out by itself how the library unpacks a cabinet that is packed by LZX.
 
 ## Messages
@@ -409,9 +413,10 @@ seconds   console                                            service
                                                     <------  yes (0x153101) or no (0x153102)
 ```
 
-**The program** calls `XOnlineOfferingIsNewContentAvailable`. That works before anybody has signed in: the library then signs the console in by
-itself. A file on the disk can hold an earlier answer, which forbids to ask before some time, or says from when on content is new. Nothing in this
-library writes such an answer, so the program `new_content` puts one there.
+**The program** calls `XOnlineOfferingIsNewContentAvailable`. That works before anybody has signed in: the library then signs the console in by itself. A file
+on the disk can hold an earlier answer, which forbids to ask before some time, or says from when on content is new. Nothing in this library writes such an
+answer, so the program `new_content` puts one there. The question names the country of the console, which decides what is new for it. A console that has none
+takes that of the first player whose ticket tells it, and keeps it on the disk (`new_content_elsewhere`).
 
 If the ticket server says at the logon that this version of the game is too old, the logon ends with its error, and the program calls
 `XOnlineTitleUpdate`. The library looks for an update on the hard disk (`update_from_the_disk`), or else starts the program on the disc that
@@ -499,7 +504,7 @@ once. The second call is done at once, and nothing goes out, also if the server 
 - **A hard disk**: files and folders with the functions of Win32 for them, also with transfers that go on by themselves (`FILE_FLAG_OVERLAPPED`),
   and a few sectors for settings, where the accounts are. [disk.cpp](../native/xonline/console/disk.cpp) keeps all of it in memory.
 - **Events, memory, dates and texts** of Win32: [stand_ins.cpp](../native/xonline/console/stand_ins.cpp). What the C library of Linux lacks is in
-  [texts_on_linux.cpp](../native/xonline/texts_on_linux.cpp) and [names_on_linux.cpp](../native/xonline/console/names_on_linux.cpp).
+  `texts_on_linux.cpp` of [native/xonline](../native/xonline/texts_on_linux.cpp) and of [native/console](../native/console/texts_on_linux.cpp).
 - **Keys.** The sources leave them out on purpose. [keys.cpp](../native/xonline/console/keys.cpp) has made-up ones.
 - **A service.** Whoever wants to write one finds each message in the comments of the sources, and read once more in the servers here.
 
@@ -519,30 +524,3 @@ gcc and clang take all 77 files of the library, and the two of [src/xonlines](..
   [instead/ticket_request.cpp](../native/xonline/instead/ticket_request.cpp).
 - **`%I64u` in formats** is `%llu` elsewhere. The C library of Linux takes the 64 for the width of the number, and says nothing.
 - **`strtok` of the C library** is used by the reader of the router's answers. That one is not for two threads at once in every system.
-
-## What cannot run, and why
-
-All 964 functions of the library and of `src/xonlines` run in the original while these tests go on (`run_tests.py --reach xonline`). For some of
-them there is no public call in this library, so the program of a test starts them: [listed_packages](#packages-from-a-list-of-servers),
-`ticket_messages`, the end of `statistics_with_a_file`, and `single_calls`, which has the rest: searches through folders, answers in parts, and a few
-calls about the files in which the library keeps things.
-
-Many runs are there for evenings on which something goes wrong. The programs are mostly the same:
-
-| Runs | What goes wrong |
-| --- | --- |
-| `..._in_trouble` | Packets are lost, late or doubled, and each server refuses, is late or says nothing once |
-| `..._without_memory`, `..._on_a_bad_disk`, `folder_and_a_slow_disk` | One request for memory or one to the disk is refused, each time another one; the disk is slow |
-| `..._with_bad_services` | A service refuses one request, or answers it after 25 seconds or never, each time another one |
-| `clock_is_never_right`, `clock_is_never_right_for_the_services` | A ticket server says that the clock is wrong, however often the console sets it |
-| `saved_tickets_...`, `account_is_outdated`, `console_is_unknown`, `ticket_...`, `services_ticket_...` | Tickets of the last logon are old, over, or not taken; a ticket server refuses the player, the console or both |
-| `ticket_servers_are_not_known`, `name_server_is_silent`, `services_are_deaf`, `presence_refuses`, `connection_ends_before_the_lists`, `messages_without_presence` | One server is out of order while the others work |
-| `second_player_...`, `one_of_two_is_refused` | A second player joins, and the logon of the first one has to go on whatever happens |
-| `messages_change_unseen`, `many_messages`, `full_box`, `messages_run_out`, `invited_before` | The list of messages changes without a notice, all at once, beyond its length, or before anybody looks |
-| `too_early` | The game calls the library before it has started it |
-
-That each function runs does not mean that each of its branches does. The runs do not show, on purpose or for lack of a counterpart:
-
-- the update itself after `XOnlineTitleUpdate`: that is another program, which the console starts after it has begun anew;
-- damaged answers. Servers refuse, are late, are silent, or break off, but what they say is well-formed;
-- a real service. Where a made-up server and the library agree only because one was written from the comments of the other, nobody notices here.

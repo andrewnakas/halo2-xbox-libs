@@ -36,12 +36,9 @@ there: `setarch -R wine` in place of `wine` keeps such places free, and the test
 **With 64 bits** all libraries run there. `crt`, xapilib, other and xonlines do so as parts of the [kernel for a PC](NATIVE_PC.md), the others and
 [the title](NATIVE_TITLE.md) by themselves.
 
-**With 32 bits** the same, but for the voice engine and the initializers; and of `other` nothing was compared [there](NATIVE_PC.md#how-it-is-proven).
+**With 32 bits** the same, but for the voice engine and the initializers; and of `other` nothing was compared [there](NATIVE_TESTS.md#the-kernel-for-a-pc).
 
 A library that is not built says why: `python native/build.py voice --for x86-32-windows`. The compiler of Microsoft was not tried.
-
-**Compared:** all runs of the libraries that are built, and of the title. In none of them the Windows program is further from the original than that for Linux
-by the same compiler, and what differs is the same: [rounding](NATIVE.md#rounding).
 
 ## What is different from Linux
 

@@ -18,7 +18,6 @@ KNOWN_FUNCTIONS(k_functions)
 // ---- what these call of the game
 
 void breakpoint() { ask("breakpoint"); }
-void havok_no_callback() {}
 extern "C" int title_atexit(void (*function)()) { return ask("atexit", function); }
 extern "C" void signature_file_reset() { ask("signature_file_reset"); }
 

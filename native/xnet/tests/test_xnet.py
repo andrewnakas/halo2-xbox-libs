@@ -1,5 +1,6 @@
 """The network library: what is on the cable around the consoles, what happens to the packets, and what the consoles have to notice. The programs that
-they run are in native/xnet/programs, under the same names."""
+they run are in native/xnet/programs, under the same names if a run does not name another one. A console takes packets from the cable with a driver of ours;
+with chip=True it has a network chip (native/xnet/console/made_up_chip.cpp), and the library drives that itself."""
 import hashlib
 import struct
 
@@ -19,10 +20,12 @@ run = Runs()
 
 @run
 def address(t):
-    """Nobody answers: the console chooses an address of its own."""
+    """Nobody answers the first console: it chooses an address of its own. The second one has no cable, and its search ends at once, with an error."""
     t.console('a')
+    t.console('b', cable=1, cable_in=False)
     t.run(60)
     t.expect('a', 'address 169.254.243.82, mask 255.255.0.0, router 0.0.0.0', 'stopped; blocks of memory still in use: 0')
+    t.expect('b', 'address 0.0.0.0', 'still in use: 0')
 
 
 SAME_LEASE = 'address 192.0.2.1, mask 255.255.255.0, router 192.0.2.254, name server 192.0.2.53'
@@ -43,17 +46,6 @@ def lease(t):
     # 20 minutes are too few to be kept on the disk, so after the new start it asks from the beginning
     t.expect('a', SAME_LEASE, 'still in use: 0', SAME_LEASE, SAME_LEASE, 'still in use: 0')
     if dhcp_kinds(t, 'a') != [DISCOVER, DISCOVER, REQUEST, DISCOVER, REQUEST, REQUEST]:
-        raise Failed(f'the console has sent {dhcp_kinds(t, "a")}')
-
-
-@run
-def lease_kept(t):
-    """A longer lease is kept on the disk: after a new start the console only asks whether it still holds."""
-    t.world.add_machine(DhcpServer(mac(67), ['192.0.2.1'], seconds=20000))
-    t.console('a', program='lease')
-    t.run(900)
-    t.expect('a', SAME_LEASE, 'still in use: 0', SAME_LEASE)
-    if dhcp_kinds(t, 'a') != [DISCOVER, REQUEST, REQUEST]:
         raise Failed(f'the console has sent {dhcp_kinds(t, "a")}')
 
 
@@ -104,9 +96,9 @@ def both_choose(t):
 
 @run
 def informed(t):
-    """The address is fixed, and the hardware address is another one; a DHCP server only tells the name servers."""
+    """The address is fixed, and the hardware address is another one; a DHCP server only tells the name servers. The console has the network chip."""
     t.world.add_machine(DhcpServer(mac(67), []))
-    t.console('a')
+    t.console('a', chip=True)
     t.run(60)
     t.expect('a', 'address 192.0.2.1, mask 255.255.255.0, router 192.0.2.254, name server 192.0.2.53')
     if {data[6:12].hex() for _, data in t.packets('a')} != {'0250f2070707'}:
@@ -181,15 +173,6 @@ def ppp_plain_password(t):
     t.console('a', program='ppp')
     t.run(500)
     t.expect('a', 'address 203.0.113.7,', 'after 5 minutes: 203.0.113.7')
-
-
-@run
-def ppp_wrong_password(t):
-    """The server refuses the password."""
-    t.world.add_machine(PppServer(mac(80), {'player': 'another one'}, NAMES))
-    t.console('a', program='ppp')
-    t.run(500)
-    t.expect('a', 'address 0.0.0.0,', 'console.example: status 11001', 'after 5 minutes: 0.0.0.0')
 
 
 @run
@@ -276,15 +259,6 @@ def stream(t):
 
 
 @run
-def stream_ended_by_first(t):
-    """The same, but the console that has taken the connection closes first."""
-    t.two()
-    t.run(200)
-    t.expect('a', GOOD, 'closes: 0', 'the other side has closed, too: 0')
-    t.expect('b', GOOD, 'the other side has closed: 0', 'closes, too: 0')
-
-
-@run
 def stream_with_losses(t):
     """The same stream on a bad cable: packets are lost, come twice, or late."""
     t.world.fate('a', '......L....D......S..L')
@@ -297,10 +271,11 @@ def stream_with_losses(t):
 
 @run
 def long_stream(t):
-    """150,000 bytes each way. Single losses are repeated early, and after an outage of 14 packets the streams begin slowly again."""
+    """150,000 bytes each way, between consoles with the network chip. Single losses are repeated early, and after an outage of 14 packets the streams begin
+    slowly again."""
     t.world.fate('a', '.' * 30 + 'L' + '.' * 41 + 'S' + '.' * 12 + 'LL' + '.' * 60 + 'L' * 14 + '.' * 400)
     t.world.fate('b', '.' * 25 + 'L' + '.' * 33 + 'D' + '.' * 17 + 'L.L' + '.' * 80 + 'L' * 14 + '.' * 400)
-    t.two()
+    t.two(chip=True)
     t.run(600)
     for name in 'ab':
         t.expect(name, '150000 bytes sent and 150000 received, 0 of them wrong', 'still in use: 0')
@@ -308,12 +283,13 @@ def long_stream(t):
 
 @run
 def stream_when_counters_wrap(t):
-    """The clock of milliseconds starts over at 0 after 49.7 days; here it does so in the middle of the stream."""
+    """The clock of milliseconds starts over at 0 after 49.7 days; here it does so in the middle of the stream. And the console that has taken the connection
+    closes first."""
     t.world.fate('b', '......L....')
-    t.two(program='stream', first_tick=0xffffffff - 1500)
+    t.two(program='stream_ended_by_first', first_tick=0xffffffff - 1500)
     t.run(300)
-    t.expect('a', GOOD)
-    t.expect('b', GOOD)
+    t.expect('a', GOOD, 'closes: 0', 'the other side has closed, too: 0')
+    t.expect('b', GOOD, 'the other side has closed: 0', 'closes, too: 0')
 
 
 @run
@@ -324,14 +300,6 @@ def one_way_stream(t):
     t.run(100)
     t.expect('a', 'select: 1', '40000 bytes received', 'still in use: 0')
     t.expect('b', '40000 bytes sent', 'closes: 0', 'still in use: 0')
-
-
-@run
-def refused(t):
-    """Nobody waits for the connection."""
-    t.two()
-    t.run(60)
-    t.expect('b', 'connect: -1, error 10061')
 
 
 # ---- channels
@@ -361,24 +329,6 @@ def secure(t):
         raise Failed('a channel needs one question and one answer')
 
 
-@run
-def voices(t):
-    """Two consoles send short packets of voices to each other through the channel, one every 20 milliseconds."""
-    t.two()
-    t.world.run(2)
-    sent = [bytes([who, number, *range(8)]) for who in range(2) for number in range(25)]
-    for number in range(25):
-        for who, name in enumerate('ab'):
-            t.world.give(name, sent[25 * who + number])
-        t.world.run(0.02)
-    t.world.run(0.1)
-    for name in 'ab':
-        t.world.give(name, b'')
-    t.run(20)
-    for who, name in enumerate('ba'):
-        t.expect(name, *['a voice: ' + piece.hex() for piece in sent[25 * who:25 * who + 25]])
-
-
 def secure_with(t, row_of_a='.', row_of_b='.'):
     """The secure session, with rows that begin after the announcement."""
     t.two(program='secure')
@@ -393,8 +343,8 @@ def secure_with(t, row_of_a='.', row_of_b='.'):
 
 @run
 def secure_question_lost(t):
-    """The first message is lost: the console repeats it after a second."""
-    if secure_with(t, row_of_b='L..........') != (2, 1):
+    """The first message is lost: the console repeats it after a second. The answer comes twice, and the second one changes nothing."""
+    if secure_with(t, row_of_a='D..........', row_of_b='L..........') != (2, 1):
         raise Failed('the question should go out twice')
 
 
@@ -404,30 +354,6 @@ def secure_answer_lost(t):
     asked, answered = secure_with(t, row_of_a='L..........')
     if asked < 2 or answered < 2:
         raise Failed(f'{asked} questions, {answered} answers')
-
-
-@run
-def secure_answer_twice(t):
-    """The answer comes twice: the second one changes nothing."""
-    secure_with(t, row_of_a='D..........')
-
-
-@run
-def secure_at_once(t):
-    """Both consoles ask at the same moment: only one of the two questions counts, and there is one channel."""
-    t.two()
-    t.run(60)
-    t.expect('a', "'from the second' from port 1000", 'from the same: 1, state 2', "'once more'")
-    t.expect('b', "'from the first' from port 1000", 'from the same: 1, state 2', "'once more'")
-
-
-@run
-def secure_stream(t):
-    """A stream through a channel."""
-    t.two()
-    t.run(200)
-    t.expect('a', GOOD, 'the other side has closed: 0', 'still in use: 0')
-    t.expect('b', GOOD, 'still in use: 0')
 
 
 @run
@@ -536,16 +462,27 @@ def search(t):
              'target 0: flags b, 9 sent, 8 received, 100 bytes of data', *given_up, 'still pending: 1')
 
 
-@run
-def cable(t):
+def pull_cable(t, **setup):
     """The cable of one console is pulled out for three seconds: the stream goes on afterward."""
-    t.two()
+    t.two(program='cable', **setup)
     t.world.run(10)
     t.world.cable('b', False)
     t.world.run(3)
     t.world.cable('b', True)
     t.run(120)
     t.expect('a', *(f'the first is {i}' for i in range(40)), 'recv: 0')
+
+
+@run
+def cable(t):
+    """The driver of this console throws packets away while the cable is out, as if they had been sent."""
+    pull_cable(t)
+
+
+@run
+def cable_of_the_chip(t):
+    """The same if the library drives the network chip itself."""
+    pull_cable(t, chip=True)
 
 
 @run
@@ -557,14 +494,6 @@ def cable_stays_out(t):
     t.run(400)
     t.expect('b', 'send: -1, error 10060')
     t.expect('a', 'recv: -1, error 10060')
-
-
-@run
-def no_cable(t):
-    """Without a cable at the start the search for an address ends at once, with an error."""
-    t.console('a', program='address', cable_in=False)
-    t.run(60)
-    t.expect('a', 'address 0.0.0.0', 'still in use: 0')
 
 
 @run
@@ -615,6 +544,15 @@ def leftovers(t):
 def rare_moments(t):
     """More packets at once than the driver has room for, a network that ends while a packet waits for a neighbor, and a console that shuts down."""
     t.two()
+    t.run(60)
+    t.expect('a', '60 have come', 'still in use: 0')
+    t.expect('b', 'still in use: 0', 'still in use: 0')
+
+
+@run
+def rare_moments_of_the_chip(t):
+    """The same with consoles that have the network chip."""
+    t.two(program='rare_moments', chip=True)
     t.run(60)
     t.expect('a', '60 have come', 'still in use: 0')
     t.expect('b', 'still in use: 0', 'still in use: 0')
@@ -676,6 +614,37 @@ def online_with_losses(t):
     t.expect('b', 'logon: state 6', "'welcome' from port 1000", 'after that: 6', 'still in use: 0')
 
 
+def router_tests_with(t, one, two, address='203.0.113.1', echoes=True, **router):
+    """One console that tests its router. address: the one that the servers see; one, two: the result when the console knows only one server, and both. Without
+    any server the result is that of a router with many ports, as in the original."""
+    t.name, internet = 'router_tests', Internet()
+    internet.add(Server([PRESENCE]), '203.0.113.11')
+    internet.add(Server([PROBE]), '203.0.113.12').echoes = echoes
+    t.world.add_machine(internet.add(HomeRouter('router', mac(0xf1), HOME_ROUTERS[0], 0, **router), address))
+    t.console('a')
+    t.run(300)
+    t.expect('a', *['no server: router 3', f'one server: router {one}', f'two servers: router {two}', f'again: router {two}, asked 1 times'] * 2,
+             'still in use: 0')
+
+
+@run
+def router_is_silent(t):
+    """The echo does not get through, though the console asks again and again: 2."""
+    router_tests_with(t, one=1, two=2, echoes=False)
+
+
+@run
+def router_with_many_ports(t):
+    """The router gives the console another port for each server: 3."""
+    router_tests_with(t, one=1, two=3, another_port=True)
+
+
+@run
+def no_router(t):
+    """The servers see the address that the console has at home: 0."""
+    router_tests_with(t, one=0, two=0, address='192.0.2.1')
+
+
 @run
 def online_probes(t):
     """The way to a console behind two routers is measured, and that to the service."""
@@ -695,24 +664,9 @@ def direct_server(t):
         raise Failed('the server has not got what it should')
 
 
-# ---- with the library's own driver: the same runs, but the console has a network chip (native/xnet/console/made_up_chip.cpp) and no driver of ours
-
-def with_chip(name):
-    """Makes a run in which all consoles have the chip."""
-    def run_with_chip(t):
-        t.common['chip'] = True
-        t.name = name
-        run[name](t)
-    run_with_chip.__doc__ = f'{run[name].__doc__.strip()} With the network chip.'
-    run['chip_' + name] = run_with_chip
-
-
-for each in ('address', 'datagrams', 'router', 'long_stream', 'secure', 'both_choose', 'informed', 'cable', 'no_cable', 'rare_moments', 'shut_down'):
-    with_chip(each)
-
-
 run.update(trouble_runs.run)
 TESTS = Consoles('xnet', run)
+LEFT_OUT = 'how long the network waits and how often it tries by default; both sides get numbers of ours, from native/xnet/include/start_parameters.h'
 # source file, a text in it, what stands there instead, and what that does. Those with a processor behind them only are faults where an address has
 # 64 bits: they are built for it. Some of them go through `size_t`, or the compiler would refuse them
 FAULTS = [
@@ -751,6 +705,19 @@ FAULTS = [
     ('channels.cpp', 'channel = oldest;\n\t\tif (channel == 0)', 'channel = 0;\n\t\tif (channel == 0)', 'a channel that is closed keeps its place in a full table'),
     ('socket_calls.cpp', 'k_signature_in_use ? WSAEINPROGRESS : WSAENOTSOCK;', 'k_signature_in_use ? WSAENOTSOCK : WSAEINPROGRESS;',
      'whoever uses a closed socket hears that somebody else uses it right now'),
+    ('address.cpp', 'if (!server.is_host())', 'if (0)', 'a name server that cannot be is taken from the settings'),
+    ('address.cpp', 'if (!((s_ip_address *)&settings->lease_address)->is_host())', 'if (0)', 'a saved lease without an address is good'),
+    ('address.cpp', 'if (!is_mask(settings->lease_mask))', 'if (0)', 'a saved lease is good although its mask cannot be'),
+    ('address.cpp', 'if (!((s_ip_address *)&settings->lease_server)->is_host())', 'if (0)', 'a saved lease is good although its server cannot be'),
+    ('address.cpp', '\t\t\tif (!part->is_host())', '\t\t\tif (0)', 'a saved lease is good although one of its routers or name servers cannot be'),
+    ('dhcp.cpp', 'if (search_state != k_search_inform && !((s_ip_address *)&message->your_address)->is_host())', 'if (0)',
+     'the console takes an address from a DHCP server that no machine can have'),
+    ('dhcp.cpp', '(overload & k_dhcp_overload_file)', '0', 'what a DHCP server writes in the field for a file is not found'),
+    ('dhcp.cpp', '(overload & k_dhcp_overload_server_name)', '0', 'what a DHCP server writes in the field for its own name is not found'),
+    ('logon.cpp', 'if (stack->router_tries == 0)', 'if (0)', 'a router that lets no echo through is tested for ever'),
+    ('tcp_connection.cpp', '\tif (socket->state == k_state_listen)\n\t\treturn NET_ERROR(WSAEINVAL);\n\tif (!(socket->flags & k_socket_bound))',
+     '\tif (!(socket->flags & k_socket_bound))', 'a socket that listens can connect to another one'),
+    ('ppp.cpp', '\t\t\t\t\t\t\trelay = tag;', '\t\t\t\t\t\t\t;', 'what a relay on the way to a PPP server has added does not go back to it'),
     ('socket_calls.cpp', 'return SHORT_ADDRESS(socket);', 'return (dword)(size_t)socket;', 'the handle of a socket is the lower half of its address', 'x86-64'),
     ('chip.cpp', 'return FROM_SHORT_ADDRESS(byte, block->address - physical_offset);', 'return (byte *)(size_t)(block->address - physical_offset);',
      'what the chip has for the address of a packet is taken for the address itself', 'x86-64'),

@@ -25,7 +25,7 @@ IN_SPACE, MIXES, MUTE_FAR, TAKES_LATE, PLAYS_RETURN, PLAYS_RETURN_ONLY, FIRST_64
     0x10, 0x2000, 0x20000, 0x40000, 0x80000, 0x100000, 0x200000, 0x400000, 0x20000000, 0x40000000)       # k_voice_ numbers of include/dsound_parameters.h
 STEREO, MONO, SURROUND, ENCODED = 0, 1, 2, 0x10000         # settings of the speakers: k_speakers_ numbers, there; ENCODED can come with each of the others
 FROM_START, LOOPING, WITH_GROUP = 2, 1, 4         # k_play_ numbers of include/dsound_device.h
-FLUSH_LATER, FLUSH_BY_RELEASE = 1, 2              # k_flush_ numbers of include/media_objects.h
+FLUSH_LATER, FLUSH_BY_RELEASE, FLUSH_AFTER_RELEASE = 1, 2, 4               # k_flush_ numbers of include/media_objects.h
 FIRST_RETURN, MIXING = 11, 31                     # mix bins: the first for the effects, and that of the buffers with MIXES; _mixbin_ numbers of dsound_parameters.h
 DEFERRED = 1                                      # a change that counts only from the next `commit` on
 BLOCKS = ('results', 'writes', 'memory', 'effects')        # of the answer to each call; each begins with the number of the call
@@ -137,7 +137,7 @@ class Row:
         self.add('samples', slot, block(r.randbytes(size)))
         return slot, size
 
-    def create_buffer(self, flags=None, channels=None):
+    def create_buffer(self, flags=None):
         """Makes a buffer, and mostly gives it samples."""
         r = self.r
         slot = len(self.buffers)
@@ -145,7 +145,7 @@ class Row:
             return
         if flags is None:
             flags = r.choice((0, 0, 0, TAKES_LATE, FIRST_64, WANTS_RESULT, MIXES, PLAYS_RETURN, PLAYS_RETURN_ONLY))
-        form = self.format(1 if flags & (IN_SPACE | FIRST_64) and r.random() < 0.8 else channels)
+        form = self.format(1 if flags & (IN_SPACE | FIRST_64) and r.random() < 0.8 else None)
         own = r.randint(1, 100) * self.block if r.random() < 0.3 and not flags & (MIXES | PLAYS_RETURN | PLAYS_RETURN_ONLY) else 0
         self.buffers[slot] = dict(flags=flags, block=self.block, size=own, reads=flags & (MIXES | PLAYS_RETURN | PLAYS_RETURN_ONLY))
         self.add('create_buffer', slot, flags, own, *form, *(self.mixbins() if r.random() < 0.4 else (NONE,)), r.randint(11, 30))
@@ -502,6 +502,54 @@ def no_memory(o, r, turn):
     row.pass_time(5)
     row.end()
     return finish(o, row, 'no memory', turn)
+
+
+@cases(12)
+def late_ends(o, r, turn):
+    """The chip keeps a stream after the release of its envelope, so the next part that was played reports the end of the release."""
+    row = Row(r)
+    row.begin()
+    row.create_stream(flags=r.choice((0, TAKES_LATE, PACKET_PER_PART)))
+    row.add('stream_envelope', 0, 1, 2, 0, 0, 0, 0, r.randrange(1, 9), 255, 0, 0)          # an s_envelope, whose release takes a tenth of a second at most
+    row.most_samples = 3000
+    for _ in range(12):
+        row.add_packet(0)
+    row.pass_time(3)
+    row.add('disturb', IGNORE_STOPS, 1)
+    row.add('stream_flush_at', 0, 0, 0, FLUSH_AFTER_RELEASE)
+    for _ in range(12):
+        row.pass_time(r.randrange(40, 200))
+        row.add('stream_status', 0)
+        row.add('work')
+    row.add('disturb', IGNORE_STOPS, 0)
+    row.add_packet(0)
+    row.add('stream_status', 0)
+    row.pass_time(10)
+    row.end()
+    return finish(o, row, 'late ends', turn)
+
+
+@cases(2)
+def too_many_pages(o, r, turn):
+    """Sounds of more bytes than the chip can see at once: the second does not play until the first has gone."""
+    row, large = Row(r), 5 << 20                  # the chip sees 8 MB
+    row.console()
+    row.add('create_device')
+    for slot in range(2):
+        row.add('create_buffer', slot, TAKES_LATE * turn, 0, PCM, 1, 22050, 2, 16, 0, PCM, NONE, 0)
+        row.add('buffer_data', slot, NONE, 0, large)
+        row.add('buffer_play', slot, 0)
+        row.add('buffer_status', slot)
+        row.add('caps')
+    row.pass_time(3)
+    row.add('buffer_release', 0)
+    row.add('work')
+    row.add('buffer_play', 1, 0)
+    row.pass_time(3)
+    row.add('buffer_status', 1)
+    row.add('buffer_release', 1)
+    row.add('release_device', 1)
+    return finish(o, row, 'too many pages', turn)
 
 
 @cases(24)
@@ -905,8 +953,9 @@ class Sounds(Calculations):
         return done.returncode == 0
 
 
-TESTS = Sounds('dsound', [short_sound, device, without_device, forced_ends, no_memory, buffers, space, streams, streams_in_space, movie_sound, movie_without_sound,
-                          effects, images, everything, tune, in_a_program, values_of('dsound')], JUDGES, alone=True, emulator=OriginalSound)
+TESTS = Sounds('dsound', [short_sound, device, without_device, forced_ends, late_ends, no_memory, too_many_pages, buffers, space, streams, streams_in_space,
+                          movie_sound, movie_without_sound, effects, images, everything, tune, in_a_program, values_of('dsound')], JUDGES, alone=True,
+                         emulator=OriginalSound)
 # source file, a text in it, what stands there instead, and what that does
 FAULTS = [
     ('hardware_voice_sound.cpp', '(values[7] >> 4 * n & 0xf) << 16', '(values[6] >> 4 * n & 0xf) << 16',
@@ -930,6 +979,9 @@ FAULTS = [
     ('effect_parameters.cpp', '\t\tdefault:\n\t\t\tresult = k_dserr_invalidcall;\n', '\t\tdefault:\n', 'nobody hears that a kind of effect does not exist'),
     ('stream.cpp', 'HRESULT __stdcall c_stream::pause(dword mode)\n{\n\tc_library_lock lock;\n\tif (g_sound_shut_down)\n\t\treturn E_FAIL;',
      'HRESULT __stdcall c_stream::pause(dword mode)\n{\n\tc_library_lock lock;', 'a stream can still be stopped after the console was shut down'),
+    ('hardware_stream.cpp', 'if ((flags & k_state_ends_after_release) && !notifier.entries[number].envelope_runs)', 'if (0)',
+     'a stream plays on although a part of it says that the release has ended'),
+    ('hardware_buffer.cpp', '\t\tif (!pages)', '\t\tif (0)', 'nobody hears that a sound has more bytes than the chip can see'),
     # where addresses have 64 bits, and built for that
     ('effects.cpp', 'dword start = SHORT_ADDRESS(entry->state)', 'dword start = (dword)(size_t)(dword *)entry->state',
      'the place of an effect in the memory of its processor is the lower half of its address', 'x86-64'),

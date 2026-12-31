@@ -137,13 +137,6 @@ extern "C"
 		return STATUS_SUCCESS;
 	}
 
-	VOID NTAPI RtlInitAnsiString(PANSI_STRING text, PCSZ from)
-	{
-		text->Buffer = (PCHAR)from;
-		text->Length = from ? (USHORT)strlen(from) : 0;
-		text->MaximumLength = from ? text->Length + 1 : 0;
-	}
-
 	// ---- the base library
 
 	void *__stdcall XMemAlloc(unsigned long size, unsigned long) { return ExAllocatePoolWithTag(size, k_program_tag); }
@@ -161,7 +154,6 @@ extern "C" void *__wrap_usb_allocate_at_start(dword size, dword tag) { return __
 extern "C"
 {
 	NTSTATUS NTAPI IoCreateDevice(PDRIVER_OBJECT, ULONG, PSTRING, DEVICE_TYPE, BOOLEAN, PDEVICE_OBJECT *) { return STATUS_NO_MEMORY; }
-	NOT_HERE(ULONG NTAPI RtlNtStatusToDosError(NTSTATUS))
 	NOT_HERE(VOID FASTCALL IofCompleteRequest(PIRP, CCHAR))
 	NOT_HERE(NTSTATUS NTAPI IoInvalidDeviceRequest(PDEVICE_OBJECT, PIRP))
 	NOT_HERE(VOID NTAPI IoMarkIrpMustComplete(PIRP))

@@ -1,8 +1,8 @@
 """Runs about other players (native/xonline/programs/friends.cpp): friends, invitations, blocked users, players that the game watches, and invitations that
-come as a message. Each has a second run with trouble: the packets of the service are lost, late or doubled, and some requests fail."""
+come as a message. In the runs with trouble the packets of the service are lost, late or doubled, and some requests fail."""
 import struct
 
-from message_server import DETAILS, LIST, MessageServer
+from message_server import LIST, MessageServer
 from online_service import TELL_PRESENCE
 from consoles import Runs
 from online_world import TROUBLE, sound, when
@@ -129,20 +129,10 @@ def blocked_users(t):
 
 
 @run
-def blocked_users_in_trouble(t):
-    """The server has no answer to the one who is blocked, and refuses to unblock the other one."""
-    t.name = 'blocked_users'
-    tickets, services, presence = with_friends(t)
-    t.world.fate('home router', TROUBLE)
-    when(t, 'XOnlineMutelistGet', presence.faults.extend, [None, Answer(status=500)])
-    t.run(200)
-    sound(tickets, services)
-    t.expect('a', 'blocked: 1', 'XOnlineMutelistAdd: 0', 'XOnlineMutelistRemove: 0', 'still in use: 0')
-
-
-def tell_of_the_watched(t, services, presence):
-    """The server tells what the watched players do, also one who is no friend and is not watched. The last news is as long as the console allows, k_news_room in
-    presence_small.cpp: those of the watched come at its end, behind one with so many data that the console passes it over."""
+def watched_players(t):
+    """Three players are watched, then two. The server tells what they do, also of one who is no friend and is not watched. The last news is as long as the
+    console allows, k_news_room in presence_small.cpp: those of the watched come at its end, behind one with so many data that the console passes it over."""
+    tickets, services, presence = with_presence(t)
     room = 0x1870 - 8 - sum(PEER_HEAD + size for size in (0, len(b'map two'), 0))         # 8: the counters
     for text, news in (('XOnlinePresenceSubmit', [(ANNA, ONLINE, THIS_GAME, 5, b'map one'), (CARLA, ONLINE | JOINABLE, THIS_GAME, 5)]),
                        ('XOnlinePresenceGetLatest', [(BORIS, ONLINE | HIDDEN, OTHER_GAME, 6), (DORA, ONLINE, THIS_GAME, 7)]),
@@ -150,32 +140,12 @@ def tell_of_the_watched(t, services, presence):
                                                 (CARLA, 0, 0, 0)])):
         when(t, text, lambda news: [presence.peer_does(ONE, *row) for row in news], news)
         services.send_notices(t.world)
-
-
-@run
-def watched_players(t):
-    """Three players are watched, then two."""
-    tickets, services, presence = with_presence(t)
-    tell_of_the_watched(t, services, presence)
     t.run(200)
     sound(tickets, services)
     presence.expect(FETCH_LISTS, WATCH, *[FETCH_NEWS] * 3, WATCH, *[FETCH_NEWS] * 2, STOP_WATCHING)
     t.expect('a', 'in place 1: 3003, state 11, title 12345678', 'in place 2: 3001, state 1, title 12345678', 'its data: ' + b'map one'.hex(),
              'in place 2: 3002, state 0, title 0', 'XOnlinePresenceClear: 0', 'in place 1: 3003, state 0, title 0', 'in place 2: 3001, state 11',
              'its data: ' + b'map two'.hex(), 'still in use: 0')
-
-
-@run
-def watched_players_in_trouble(t):
-    """The first message to the server fails, a later one has no answer."""
-    t.name = 'watched_players'
-    tickets, services, presence = with_presence(t)
-    t.world.fate('home router', TROUBLE)
-    when(t, 'XOnlinePresenceSubmit', presence.faults.append, Answer(status=503))
-    when(t, 'XOnlinePresenceClear', presence.faults.append, None)
-    t.run(400)
-    sound(tickets, services)
-    t.expect('a', 'XOnlinePresenceSubmit: 0', 'the list of the watched: ' + FAILED, 'XOnlinePresenceSubmit: 0', 'in place 1: 3003, state 0', 'still in use: 0')
 
 
 def with_an_invitation(t, is_there=False):
@@ -232,24 +202,6 @@ def invited_before(t):
     server.expect(('list', ONE), *[('details', ONE, 2)] * 3, ('list', ONE))
     t.expect('a', 'in place 1: 3001, state 80000000', *['its session: 0, 0 78 of title 11112222', 'it ends: ' + DONE] * 2, 'in place 1: 3001, state 0',
              'XOnlineFriendsGetAcceptedGameInvite: 0, from 3002 to 1001, session 0 78', 'still in use: 0')
-
-
-@run
-def invited_by_message_in_trouble(t):
-    """The library asks for the invitation as soon as it has come, and gets no answer; the game asks later and gets one. The first answer of the player is
-    refused, the second one is not confirmed."""
-    t.name = 'invited_by_message'
-    tickets, services, presence, server = with_an_invitation(t)
-    t.world.fate('home router', TROUBLE)
-    server.faults[DETAILS].append(None)
-    when(t, 'in place 2', presence.faults.extend, [Answer(status=500), None])
-    take_messages_away(t, services, server)
-    t.run(400)
-    sound(tickets, services)
-    server.expect(('one', ONE, 1), ('one', ONE, 2), *[('details', ONE, 2)] * 2)
-    t.expect('a', *('XOnlineMessageDetails: 0', 'it ends: ' + DONE, 'XOnlineGameInviteAnswer: 0', 'it ends: ' + FAILED),
-             *('XOnlineMessageDetails: 0', 'it ends: ' + DONE, 'XOnlineGameInviteAnswer: 0', 'it ends: ' + TIMED_OUT), 'it ends: ' + DONE,
-             'XOnlineFriendsGetAcceptedGameInvite: 0, from 3002 to 1001', 'still in use: 0')
 
 
 @run

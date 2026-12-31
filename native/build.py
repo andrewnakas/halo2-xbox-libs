@@ -37,7 +37,7 @@ every file. A file whose name ends in _on_linux or _on_windows is only built for
   alone/                            of libcmt: what `crt` gives otherwise, for a program without that (alone_files)
   lists.ld                          for your own program: tells the linker how to put the lists of the library together
 
-docs/NATIVE.md says what a port has to give and what was compared."""
+docs/NATIVE.md says what a port has to give, and docs/NATIVE_TESTS.md what was compared."""
 import concurrent.futures
 import dataclasses
 import functools
@@ -227,9 +227,9 @@ LIBRARIES = {
     # the console's kernel on the PC's own system, with the sound chip and the end of a cable: docs/NATIVE_PC.md. Its program is native/pc/example
     'pc': Library(options=[*EIGHTS, '-D_FILE_OFFSET_BITS=64'], header='method_pointers.h', needs=['crt', 'dsound', 'xnet'], layout=CHIP_WITH_64_MB,
                   whole_addresses=True, method_pointers=True, console=['pc/example/*.cpp'], own_is_all=True,
-                  shared=['console/deferred_calls.cpp', 'console/interrupts.cpp', 'console/memory.cpp',
-                          'dsound/console/chip.c', 'dsound/console/mixer.c', 'xnet/console/ciphers.cpp', 'xnet/console/cable_driver.cpp',
-                          'xnet/console/online_client.cpp']),
+                  shared=['console/deferred_calls.cpp', 'console/interrupts.cpp', 'console/memory.cpp', 'console/texts.cpp',
+                          'console/texts_on_linux.cpp', 'dsound/console/chip.c', 'dsound/console/mixer.c', 'xnet/console/ciphers.cpp',
+                          'xnet/console/cable_driver.cpp', 'xnet/console/online_client.cpp']),
     # that kernel under the runs of native/system: native/pc/tests/steps.cpp says which functions it answers itself
     'pc_steps': Library(options=EIGHTS, header='base_names.h', needs=['pc', 'other', 'xonlines'], layout=CHIP_WITH_64_MB, only_32_bits=True,
                         console=['pc/tests/*.cpp', *(f'system/console/{name}.cpp' for name in ('main', 'memory', 'system_on_linux', 'system_on_windows')),
@@ -376,7 +376,7 @@ def paths(library, system='linux'):
             if not files:
                 sys.exit(f'{folder}/{library}/{pattern} is not there')
             found += [f for f in map(os.path.normpath, files) if f not in found]
-    own = for_system(sorted(glob.glob(os.path.join(HERE, library, '*.c*'))), system) + [os.path.join(HERE, path) for path in LIBRARIES[library].shared]
+    own = for_system(sorted(glob.glob(os.path.join(HERE, library, '*.c*'))) + [os.path.join(HERE, path) for path in LIBRARIES[library].shared], system)
     return found + [path for path in own if os.path.splitext(os.path.basename(path))[0] not in ('program', *LIBRARIES[library].also)]
 
 

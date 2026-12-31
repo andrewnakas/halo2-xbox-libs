@@ -557,6 +557,7 @@ static void play(const s_step *steps, u32 count, u32 sound_room, u8 *surface, s3
 		case _action_helper:
 			let_helper_run(step->flags, step->x);
 			put_number(movie->io.used);
+			put_number(movie->io.most_used);
 			break;
 		case _action_open:
 			g_plays_nothing = step->x;

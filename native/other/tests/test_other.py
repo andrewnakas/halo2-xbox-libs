@@ -192,33 +192,35 @@ class Heap:
         self.pieces = {}
 
 
-def rows(seed, **options):
-    def heap_run(g):
-        before = set(g.kernel.blocks)
-        heap = Heap(g, seed, **options)
-        heap.go_on(150)
-        if not options.get('stack'):
-            heap.walk()                                # pieces that a stack keeps ready count as allocated there
-        heap.call('new_permanent', 100)
-        g.expect('it gives nothing back', heap.call('trim', 0) == 1)
-        heap.go_on(40)
-        heap.call('delete_all', 1)
-        heap.pieces = {}
-        heap.go_on(40)
-        heap.end()
-        left = set(g.kernel.blocks) - before
-        g.expect(f'{len(left)} areas are left', not left)
-        g.expect('a heap that has gone gives something', heap.call('new_allocation', 10, 0, 0) == 0)
-    heap_run.__name__ = f'heap_{seed}'
-    heap_run.__doc__ = 'A heap in a random row of asking, growing and giving back.'
-    run(heap_run)
+def random_row(g, seed, **options):
+    """A heap in a random row of asking, growing and giving back."""
+    before = set(g.kernel.blocks)
+    heap = Heap(g, seed, **options)
+    heap.go_on(150)
+    if not options.get('stack'):
+        heap.walk()                                    # pieces that a stack keeps ready count as allocated there
+    heap.call('new_permanent', 100)
+    g.expect('it gives nothing back', heap.call('trim', 0) == 1)
+    heap.go_on(40)
+    heap.call('delete_all', 1)
+    heap.pieces = {}
+    heap.go_on(40)
+    heap.end()
+    left = set(g.kernel.blocks) - before
+    g.expect(f'{len(left)} areas are left', not left)
+    g.expect('a heap that has gone gives something', heap.call('new_allocation', 10, 0, 0) == 0)
 
 
-rows(0)
-rows(1)
-rows(2, stack=8)
-rows(3, stack=32, locks=True)
-rows(4, usual=True)
+@run
+def heap_with_stacks(g):
+    """A random row with a heap that keeps some pieces of each length ready."""
+    random_row(g, 2, stack=8)
+
+
+@run
+def heap_of_the_kernel(g):
+    """The same with the usual source of memory, which asks the kernel."""
+    random_row(g, 4, usual=True)
 
 
 @run

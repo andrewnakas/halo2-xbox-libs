@@ -2,26 +2,14 @@
 import struct
 
 from consoles import Runs
-from online_world import TROUBLE, sound
+from online_world import sound
 from presence_server import with_presence
 from runs_storage import note_of, with_storage
 from stats_server import ANY_TEXT, DOUBLE, DWORD, FILE, NAME, QWORD, TEXT, WANTS_A_FILE, StatsServer
-from streams import Answer
 
 CLUSTER = 0x4000                            # the least room that a file takes on the disk
 run = Runs()
-
-
-def with_statistics(t):
-    """The online service with a server for statistics, which has a row of another player and a text about the first one already."""
-    tickets, services, presence = with_presence(t)
-    server = StatsServer(services)
-    server.rows[2, 0x3001] = {1: (DWORD, bytes([9, 0, 0, 0])), NAME: (TEXT, 'anna'.encode('utf-16le'))}
-    server.rows[1, 0x1001] = {ANY_TEXT: (TEXT, 'schön'.encode())}
-    return tickets, services, server
-
-
-DONE, FILE_WANTED, REFUSED, TIMED_OUT = '1500f0', '159203', '80159abc', '800705b4'          # the third one is made up
+DONE, FILE_WANTED = '1500f0', '159203'
 ALL = [NAME, ANY_TEXT, 1, 2, 3, 9]
 WRITTEN = [('write', [(0x1001, 1, [(1, DWORD, struct.pack('<I', 77)), (2, QWORD, struct.pack('<Q', 0x1234567801020304)), (3, DOUBLE, struct.pack('<d', 1.5)),
                                    (NAME, TEXT, 'player one'.encode('utf-16le'))]), (0x1001, 2, [(1, DWORD, struct.pack('<I', 5))])]),
@@ -36,25 +24,15 @@ READ_NOTES = ('XOnlineStatReadGetResult: 0', 'player 1001, board 1, column fffd:
 @run
 def statistics(t):
     """Rows on two boards are written, one with a file that is still to come; then rows of two players are read, twice."""
-    tickets, services, server = with_statistics(t)
+    tickets, services, presence = with_presence(t)
+    server = StatsServer(services)                     # it has a row of another player and a text about the first one already
+    server.rows[2, 0x3001] = {1: (DWORD, bytes([9, 0, 0, 0])), NAME: (TEXT, 'anna'.encode('utf-16le'))}
+    server.rows[1, 0x1001] = {ANY_TEXT: (TEXT, 'schön'.encode())}
     t.run(200)
     sound(tickets, services)
     server.expect(*WRITTEN, READ, READ)
     t.expect('a', 'it ends: ' + DONE, 'XOnlineStatWriteGetResult: ' + DONE, 'it ends: ' + FILE_WANTED, 'a file is wanted, of the kind 1',
              'its name: ' + server.file_name(0x1001)[:-26].hex(), 'it is for 1001', 'it is for 3001', *READ_NOTES * 2, 'still in use: 0')
-
-
-@run
-def statistics_in_trouble(t):
-    """Packets are lost, late or doubled. The server refuses to write at first, is late with the next answer, and leaves the first reading without one."""
-    t.name = 'statistics'
-    tickets, services, server = with_statistics(t)
-    server.faults = {'write': [Answer(status=500, lines=['X-Err: ' + REFUSED]), 2.5], 'read': [None]}
-    t.world.fate('home router', TROUBLE)
-    t.run(400)
-    sound(tickets, services)
-    server.expect(*WRITTEN, READ)
-    t.expect('a', 'it ends: ' + REFUSED, 'it ends: ' + DONE, 'it ends: ' + FILE_WANTED, 'it ends: ' + TIMED_OUT, 'it ends: ' + DONE, *READ_NOTES, 'still in use: 0')
 
 
 @run

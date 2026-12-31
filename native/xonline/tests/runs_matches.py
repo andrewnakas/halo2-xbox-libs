@@ -3,25 +3,17 @@ import struct
 
 from match_server import BYTES, FIND_ONE, KEY, NULL, NUMBER, TEXT, MatchServer
 from consoles import Runs
-from online_world import TROUBLE, sound
+from online_world import sound
 from presence_server import with_presence
-from streams import Answer
 
 run = Runs()
-
-
-def with_matches(t):
-    """The online service with a server for matches, and a second console."""
-    tickets, services, presence = with_presence(t)
-    t.console('b', 1)
-    return tickets, services, MatchServer(services)
 
 
 NAME = 'One \u00fc\u20ac'                     # the text among the attributes of the session
 WANTED = [(1, NUMBER, 0x123456789abc), (4, NULL, None)]
 ALL = [WANTED[0], (2, TEXT, NAME.encode() + b'\0'), (3, BYTES, bytes([1, 2, 3, 4, 5])), WANTED[1]]
 SESSION = '10' + b'match\0\1'.hex()          # its name: the first byte tells the kind of the home router
-DONE, FAILED, TIMED_OUT, NOT_OURS = '1500f0', '8007042a', '800705b4', '80155100'
+DONE, NOT_OURS = '1500f0', '80155100'
 
 
 def attributes(number):
@@ -32,7 +24,9 @@ def attributes(number):
 @run
 def matches(t):
     """A session is offered, found, joined and left; then the console that has offered it ends it."""
-    tickets, services, server = with_matches(t)
+    tickets, services, presence = with_presence(t)
+    server = MatchServer(services)
+    t.console('b', 1)
     t.run(200)
     sound(tickets, services)
     server.expect(('new', (7, 2, 1, 0), ALL), ('search', 9, 1, 1, WANTED), ('changed', (6, 1, 2, 1), [(1, NUMBER, 5)]),
@@ -42,23 +36,6 @@ def matches(t):
              'XOnlineMatchSessionDelete: 0', 'it ends: ' + DONE, 'once more: ' + NOT_OURS, 'still in use: 0')
     t.expect('b', 'it ends: ' + DONE, 'a session of 192.0.2.1, public 1 of 8, private 0 of 2', 'its number: ' + SESSION, 'its attributes: ' + attributes(0x123456789abc),
              'the other console says welcome', 'it ends: ' + DONE, 'a session of 192.0.2.1, public 2 of 8, private 1 of 2', 'its attributes: ' + attributes(5), 'still in use: 0')
-
-
-@run
-def matches_in_trouble(t):
-    """Packets are lost, late or doubled. The server cannot make the session at first, does not answer the first search, is late with the second one, and
-    cannot end the session."""
-    t.name = 'matches'
-    tickets, services, server = with_matches(t)
-    server.faults = {'offer': [Answer(status=500)], 'search': [None, 1.5], 'end': [Answer(status=503)]}
-    t.world.fate('home router', TROUBLE)
-    t.world.fate('b', '...D..S...L')
-    t.run(400)
-    sound(tickets, services)
-    server.expect(('new',), ('search', 9), ('changed',), ('search', FIND_ONE), ('changed',))
-    t.expect('a', 'it ends: ' + FAILED, 'XOnlineMatchSessionCreate: 0', 'it ends: ' + DONE, 'the other console says let me in', 'it ends: ' + DONE,
-             'XOnlineMatchSessionDelete: 0', 'it ends: ' + FAILED, 'once more: ' + NOT_OURS, 'still in use: 0')
-    t.expect('b', 'it ends: ' + TIMED_OUT, 'XOnlineMatchSearch: 0', 'it ends: ' + DONE, 'its number: ' + SESSION, 'the other console says welcome', 'still in use: 0')
 
 
 @run

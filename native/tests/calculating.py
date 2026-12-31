@@ -3,6 +3,7 @@ thread of its own, and judges, which say how far a result may be off."""
 import collections
 import ctypes
 import functools
+import math
 import os
 import platform
 import struct
@@ -157,7 +158,8 @@ def floats_near(limit):
                 x, y = struct.unpack(f'<{n}f', a), struct.unpack(f'<{n}f', b)
                 for i in range(n):
                     if x[i] != y[i] and not (x[i] != x[i] and y[i] != y[i]):
-                        off = abs(x[i] - y[i]) / max(abs(v) for v in x[max(0, i - 16):i + 17])
+                        largest = max(abs(v) for v in x[max(0, i - 16):i + 17])
+                        off = abs(x[i] - y[i]) / largest if largest else math.inf
                         if not off <= worst:
                             worst, where = off, f' ({name}, number {i}: {x[i]!r} and {y[i]!r})'
         return worst <= limit, f'off by {worst:.1g} of the largest number near it at most{where}'

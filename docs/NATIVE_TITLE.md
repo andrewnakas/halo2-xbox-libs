@@ -16,7 +16,7 @@ graphics chip draws nothing; it writes down what it is told.
 - [What must be there before](#what-must-be-there-before) the first call
 - [What to replace, and where](#what-to-replace-and-where)
 - [What to look out for](#what-to-look-out-for) when the libraries run together
-- [What was compared](#what-was-compared)
+- [NATIVE_TESTS.md](NATIVE_TESTS.md#the-title): what was compared
 
 ## What to type
 
@@ -205,23 +205,3 @@ linker takes those of the library, also for other libraries of your program. A p
 
 **Errors.** A result with the highest bit set is an error; `FAILED(result)` asks for that. A result of 0 from `XOnlineTaskContinue` only says that the
 request is still under way.
-
-## What was compared
-
-The title runs beside the original in each of its builds: with 32 bits by clang and by gcc, with 64 bits on an x86 and on an ARM, and on Windows with
-both. And it runs with one console of a build and one with the original's code, which works in an emulator. Each time the clock, both chips, the cable
-and the answers of the servers are the same. All that leaves the libraries is compared, with the moment at which it leaves:
-
-| What | In one run of 600 pictures, on two consoles |
-| --- | --- |
-| The graphics chip | 39,788 commands with 61,236 values, and 20,616 writes into registers |
-| The sound chip | 4,693 writes into registers, and a check sum over the 968,960 samples that the mixer makes of them |
-| The network | 254 packets |
-| The title | 42 notes: results of calls, and the memory that is still in use at the end |
-
-Everything is equal, but for one thing with 64 bits: the sound library keeps its voices and samples behind its objects, and these are longer there. So the
-addresses that it gives the sound chip are others, and the comparison leaves them out. [test_title.py](../native/title/tests/test_title.py) also says what has
-to come out, and `python native/run_tests.py --faults title` puts six faults into the four libraries, one after the other. The run finds each.
-
-**Not tried:** an ARM outside of the emulator qemu; a chip or a network card with a thread of its own; films, music and voices in the same
-program; and more than two consoles.

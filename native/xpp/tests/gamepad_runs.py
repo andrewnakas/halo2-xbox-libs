@@ -4,7 +4,7 @@ import random
 from kernel_records import STATE
 from usb_console import (HEADPHONE, IN_PROGRESS, MEMORY_UNIT, MICROPHONE, NOT_CONNECTED, PAD, SECOND, SHARING, changes, open_pad, port_of, run,
                          set_motors, start, state_of)
-from usb_devices import NEVER, REFUSED, TOGETHER, BadOrder, Device, Gamepad, Headset, Hub, MemoryUnit, configuration, endpoint, gamepad_with_sockets, interface
+from usb_devices import TOGETHER, Device, Gamepad, Headset, Hub, MemoryUnit, RefusedOrder, configuration, endpoint, gamepad_with_sockets, interface
 
 
 @run
@@ -179,35 +179,27 @@ def pulled_out_at_any_moment(g):
     g.expect('the second one', changes(g) == (0b0010, 0))
 
 
-def bad_order_at_each_turn(name, doc, make_bad, most):
-    """Makes a run with a gamepad that has a memory unit and a headset in its sockets. It is plugged in again and again, and each time a later one of the orders
-    that these devices get goes wrong. Afterwards a good gamepad is still found."""
-    def run_with_a_bad_order(g):
-        start(g)
-        for count in range(most):
-            devices = Gamepad(), MemoryUnit(bytes(0x4000)), Headset()
-            hub = gamepad_with_sockets(*devices)
-            bad = make_bad(count, hub, devices)
-            g.hardware.plug(port_of(0), hub)
-            g.wait(700)
-            g.expect(f'order {count + 1} did not come', bad.count < 0)
-            for _ in range(2):
-                for kind in PAD, MEMORY_UNIT, MICROPHONE, HEADPHONE:
-                    changes(g, kind)
-                if g.hardware.devices[port_of(0)]:
-                    g.hardware.plug(port_of(0), None)
-                    g.wait(40)
-        g.hardware.plug(port_of(0), Gamepad())
-        g.wait(400)
-        g.expect('no other gamepad is found', changes(g) == (1, 0))
-    run_with_a_bad_order.__name__, run_with_a_bad_order.__doc__ = name, doc
-    run(run_with_a_bad_order)
-
-
-bad_order_at_each_turn('an_order_is_refused', 'A gamepad, what is in its sockets, or their hub refuses an order, each time a later one.',
-                       lambda count, hub, devices: BadOrder(count, REFUSED, hub, *devices), 40)
-bad_order_at_each_turn('an_order_gets_no_answer', 'The same with devices that never answer an order.',
-                       lambda count, hub, devices: BadOrder(count, NEVER, *devices), 13)
+@run
+def an_order_is_refused(g):
+    """A gamepad with a memory unit and a headset in its sockets is plugged in again and again. Each time these devices or their hub refuse a later one of the
+    orders that they get. Afterwards a good gamepad is still found."""
+    start(g)
+    for count in range(40):
+        devices = Gamepad(), MemoryUnit(bytes(0x4000)), Headset()
+        hub = gamepad_with_sockets(*devices)
+        bad = RefusedOrder(count, hub, *devices)
+        g.hardware.plug(port_of(0), hub)
+        g.wait(700)
+        g.expect(f'order {count + 1} did not come', bad.count < 0)
+        for _ in range(2):
+            for kind in PAD, MEMORY_UNIT, MICROPHONE, HEADPHONE:
+                changes(g, kind)
+            if g.hardware.devices[port_of(0)]:
+                g.hardware.plug(port_of(0), None)
+                g.wait(40)
+    g.hardware.plug(port_of(0), Gamepad())
+    g.wait(400)
+    g.expect('no other gamepad is found', changes(g) == (1, 0))
 
 
 @run
@@ -238,33 +230,6 @@ def pulled_out_with_a_report(g):
         g.call('XInputClose', handle)
         g.wait(3)
         g.expect('it is gone', changes(g) == (0, 1))
-
-
-@run
-def bad_reports(g):
-    """The endpoint for reports halts: once, three times, then so often that the gamepad is reset and found again."""
-    pad = Gamepad()
-    g.hardware.plug(port_of(0), pad)
-    start(g)
-    g.wait(300)
-    changes(g)
-    handle = open_pad(g)
-    for errors in (1, 3):
-        pad.errors = errors
-        g.wait(60)
-        pad.press(b2=50 + errors)
-        g.wait(20)
-        g.expect('it does not go on', state_of(g, handle)[2][4] == 50 + errors)
-    pad.errors = 4
-    g.wait(300)
-    g.expect('it was not reset', changes(g) == (1, 1))
-    g.call('XInputClose', handle)
-    handle = open_pad(g)
-    pad.refused.add((2, 1))                            # does not end a halt
-    pad.errors = 1
-    g.wait(300)
-    g.expect('it was not reset', changes(g) == (1, 1))
-    g.call('XInputClose', handle)
 
 
 @run

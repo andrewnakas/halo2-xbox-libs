@@ -242,14 +242,17 @@ def play(o, data, wanted, steps, way=OF_THE_GAME, buffer_size=0, bad_read=0, is_
 TREES = None
 
 
-def made_up_file(o, r, turn):
-    """A sound file. Returns its description in words, its header, the packets, its format, and how many milliseconds it lasts."""
+def made_up_file(o, r, turn, rates=RATES, options=None, is_tight=False, has_gap=False, fields=sound_stream.Fields(), more_names=()):
+    """A sound file. rates: for each number of samples a second the bytes for a channel; options: None = any; is_tight and fields: see sound_stream.py; has_gap:
+    a superframe is missing; more_names: names with their values for the header. Returns its description in words, its header, the packets, its format, and how
+    many milliseconds it lasts."""
     global TREES
     version = r.choice((1, 2, 2, 2))
-    rate = r.choice([8000, 11025, 16000, 22050, 32000, 44100, 44100, 44100, 48000])
+    rate = r.choice([rate for rate in (8000, 11025, 16000, 22050, 32000, 44100, 44100, 44100, 48000) if rate in rates])
     channels = r.choice((1, 2, 2))
-    byte_rate = r.choice(RATES[rate]) * channels
-    options = r.choice((sound_stream.EXPONENTS, sound_stream.EXPONENTS, 0)) | r.choice((sound_stream.HEADERS, sound_stream.HEADERS, 0))
+    byte_rate = r.choice(rates[rate]) * channels
+    if options is None:
+        options = r.choice((sound_stream.EXPONENTS, sound_stream.EXPONENTS, 0)) | r.choice((sound_stream.HEADERS, sound_stream.HEADERS, 0))
     if version == 2 and options & sound_stream.HEADERS and r.random() < 0.7:         # the decoder has no bands for smaller blocks in version 1
         options |= sound_stream.BLOCK_SIZES | r.randrange(4) << sound_stream.DOUBLINGS_SHIFT
     if r.random() < 0.3:
@@ -265,12 +268,15 @@ def made_up_file(o, r, turn):
     shape = sound_stream.Shape(o, probe)
     if TREES is None:
         TREES = sound_stream.Trees(o)
-    frames = r.randrange(3, 20)
-    pieces = sound_stream.superframes(r, form, shape, TREES, frames)
+    frames = r.randrange(3, 20) + 15 * has_gap
+    pieces = sound_stream.superframes(r, form, shape, TREES, frames, is_tight)
     duration, preroll = frames * frame * 1000 // rate, r.choice((0, 1500, 3000))
-    kind, packet_size, packets = sound_stream.packets(r, form, pieces, preroll, duration / len(pieces))
+    time = duration / len(pieces)
+    if has_gap:
+        del pieces[len(pieces) // 2]
+    kind, packet_size, packets = sound_stream.packets(r, form, pieces, preroll, time, fields)
     texts = ['Lied', 'someone', '\u00a9', 'made of random numbers ' * 3, ''][:r.randrange(6)]
-    names = [('WM/Track', bytes(4))] * r.randrange(3)
+    names = [('WM/Track', bytes(4))] * r.randrange(3) + list(more_names)
     head = sound_stream.file_header(form, packet_size, len(packets), max(len(packets), duration), preroll, texts, names)
     return f'{form}, {kind}', head, packets, form, duration
 
@@ -297,6 +303,28 @@ def whole(o, r, turn):
     return run(o, name, head + b''.join(packets), wanted, steps_for(r, form, duration, wanted, (0,) if turn % 4 == 3 else ()))
 
 
+# bytes a second for a channel that are so few that the decoder takes other tables
+LOW_RATES = {32000: (1000, 1500, 2000), 44100: (1500, 2000, 2500), 48000: (2000, 3000)}
+FIELDS = (dict(length=2), dict(sequence=1), dict(sequence=2, offset=1), dict(sequence=4, offset=2), dict(correction=False), dict(padding=0),
+          dict(correction=False, length=2, sequence=1, offset=1), dict(payload_length=1))
+
+
+@cases(32)
+def odd_files(o, r, turn):
+    """Files that an encoder can make, but not that of the game: fields of other lengths in the packets, a superframe that got lost, superframes that are full
+    to the end, and very few bytes a second."""
+    prepare(o)
+    headers, fields = sound_stream.HEADERS, FIELDS[turn // 4]
+    small = {16000: (500, 750)} if fields.get('payload_length') == 1 else RATES           # a payload then has 255 bytes at most
+    odd = (dict(fields=sound_stream.Fields(**fields), rates=small), dict(options=headers | r.randrange(2), has_gap=True),
+           dict(options=r.randrange(2), is_tight=True), dict(rates=LOW_RATES))[turn % 4]
+    lyrics = ('WM/Lyrics', r.randbytes(r.randrange(0x81, 1000))), ('WM/Mood', b''), ('WM/Year', b'2004')          # the first is longer than one read
+    name, head, packets, form, duration = made_up_file(o, r, turn, more_names=lyrics, **odd)
+    wanted = 2 * form.channels * 2048
+    return run(o, name + ', ' + (str(odd['fields']) if 'fields' in odd else ('', 'a gap', 'tight', 'few bytes')[turn % 4]), head + b''.join(packets), wanted,
+               steps_for(r, form, duration, wanted))
+
+
 @cases(32)
 def ways_that_no_title_has(o, r, turn):
     """A file on the disk, a queue of buffers, and the functions that the decoder has but does not choose."""
@@ -314,6 +342,8 @@ def ways_that_no_title_has(o, r, turn):
     steps = steps_for(r, form, duration, wanted, others)
     if way == WITH_A_QUEUE:
         steps = [step if r.random() < 0.3 else OF_THE_THREAD for step in steps]
+        for at in range(2, len(steps), 5):                # a jump while the thread is at work; not each time does the thread answer
+            steps[at - 1:at + 1] = OF_THE_THREAD, r.randrange(duration + 100)
     return run(o, name, data, wanted, steps, way, buffer_size, bad_read, turn % 2)
 
 
@@ -354,7 +384,7 @@ def headers(o, r, turn):
     return f'a header with {len(more)} more objects', message, found
 
 
-TESTS = Calculations('wmadec', [whole, ways_that_no_title_has, headers, values_of('wmadec')], {'samples': samples_near(1, 0.001)})
+TESTS = Calculations('wmadec', [whole, odd_files, ways_that_no_title_has, headers, values_of('wmadec')], {'samples': samples_near(1, 0.001)})
 # source file, a text in it, what stands there instead, and what that does
 FAULTS = [
     ('block_header.c', '\t\tif (values[i] > largest)', '\t\tif (values[i] >= largest + 2)',
@@ -368,6 +398,11 @@ FAULTS = [
      'the slower writer adds the start of a block with the wrong sign'),
     ('block_header.c', '/ ((float)codec->sample_rate) + 0.5f)', '/ ((float)codec->sample_rate) + 1.5f)',
      'the noise begins one line too high'),
+    ('bit_reader.c', 'if (distance != 1 && distance + 16 != 1)', 'if (0)', 'the decoder does not see that a superframe is missing'),
+    ('decoder.c', 'if (decoder->bits.header - decoder->codec->superframe_number != 0)', 'if (0)',
+     'where superframes have no head the next one begins at the wrong place'),
+    ('codec_setup.c', 'if (codec->bits_per_sample <= 0.625f)', 'if (0)', 'at the lowest rates the noise begins at the same line as at others'),
+    ('audio_file.cpp', 'if (WaitForSingleObject(paused_event, k_pause_timeout) != 0)', 'if (0)', 'a jump does not mind that the thread goes on decoding'),
     ('wmadec/from_executable.c', 'g_levels_high, 474, 0x39bc50', 'g_levels_high, 474, 0x39bc52', 'each size of a value is that of the next code'),
     ('wmadec/from_executable.c', 'g_exponents_up, 50,', 'g_exponents_up, 40,', 'the largest weights are missing'),
     ('wmadec/from_executable.c', 'NUMBERS(float, g_line_spectrum,', 'NUMBERS(uint16_t, g_line_spectrum,', 'half of a table is read: its numbers are taken for short ones'),

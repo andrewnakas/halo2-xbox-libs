@@ -102,45 +102,6 @@ extern "C"
 
 	void __stdcall GetSystemTimeAsFileTime(void *time) { KeQuerySystemTime((LARGE_INTEGER *)time); }
 
-	// The days before each month of a year that is no leap year.
-	static const short k_days[13] = { 0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365 };
-	static long is_leap(long year) { return (year % 4 == 0 && year % 100 != 0) || year % 400 == 0; }
-	static long days_before(long year)      // from January 1, 1601 to January 1 of this year
-	{
-		long before = year - 1601;
-		return before * 365 + before / 4 - before / 100 + before / 400;
-	}
-	static long days_before_month(long year, long month) { return k_days[month - 1] + (month > 2 && is_leap(year)); }
-
-	const int64 k_day = 864000000000LL;     // in units of 100 ns
-
-	void NTAPI RtlTimeToTimeFields(PLARGE_INTEGER time, PTIME_FIELDS fields)
-	{
-		long days = (long)((int64)time->QuadPart / k_day);
-		dword milliseconds = (dword)((int64)time->QuadPart % k_day / 10000);
-		long year = 1601 + days / 366, month = 1;
-		while (days_before(year + 1) <= days)
-			year++;
-		days -= days_before(year);
-		while (month < 12 && days_before_month(year, month + 1) <= days)
-			month++;
-		fields->Year = (short)year;
-		fields->Month = (short)month;
-		fields->Day = (short)(days - days_before_month(year, month) + 1);
-		fields->Hour = (short)(milliseconds / 3600000);
-		fields->Minute = (short)(milliseconds / 60000 % 60);
-		fields->Second = (short)(milliseconds / 1000 % 60);
-		fields->Milliseconds = (short)(milliseconds % 1000);
-		fields->Weekday = (short)(((int64)time->QuadPart / k_day + 1) % 7);    // that January 1 was a Monday
-	}
-
-	BOOLEAN NTAPI RtlTimeFieldsToTime(PTIME_FIELDS fields, PLARGE_INTEGER time)
-	{
-		int64 days = days_before(fields->Year) + days_before_month(fields->Year, fields->Month) + fields->Day - 1;
-		time->QuadPart = days * k_day + ((int64)(fields->Hour * 3600 + fields->Minute * 60 + fields->Second) * 1000 + fields->Milliseconds) * 10000;
-		return TRUE;
-	}
-
 	int __stdcall CompareFileTime(const s_time *first, const s_time *second)
 	{
 		qword a = *(const qword *)first, b = *(const qword *)second;           // without a sign

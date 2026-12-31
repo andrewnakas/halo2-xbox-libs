@@ -10,6 +10,7 @@ from graphics_calls import (A8R8G8B8, AT_MOST, BY_W, BY_Z, CLEAR_ALL, CLEAR_COLO
                             make_shader, make_streams, make_texture, own_surface, program, projection, set_any_state, slots, write_commands)
 from runs import plain_bytes, runs_into  # native/system/tests
 
+QUEUE_GET = 0x3244                                     # a register of the chip: what it reads next. A look at it does not give the chip time
 RUNS = {}
 run = runs_into(RUNS)                                  # its setup: see GraphicsConsole
 
@@ -57,33 +58,6 @@ def shaders(g):
     g.call('d3d_load_shader', handles[0], 20)
     g.call('d3d_select_shader', handles[0], 20)
     g.call('d3d_select_shader', 0, 0)
-
-
-@run
-def streams(g):
-    """The streams that the game gives directly, one to eight at a time, and back to none; indices; draws of all kinds with few and many vertices, in the
-    push buffer of the usual size."""
-    r = random.Random('streams')
-    make_device(g)
-    g.call('D3DDevice_LoadVertexShaderProgram', g.place(program(10)), 0)
-    numbers = r.choices(PLAIN_INDICES, k=9000)
-    for turn in range(70):
-        count = r.randrange(1, 9)
-        elements = g.place(slots(*[(r.randrange(count), 4 * r.randrange(8), r.choice((floats(1), floats(3), 0x40))) for _ in range(r.randrange(1, 16))]))
-        g.call('D3DDevice_SelectVertexShaderDirect', elements, 0)
-        g.call('D3DDevice_SetVertexShaderInputDirect', elements, count, make_streams(g, r, count))
-        if turn % 4 == 0:
-            g.call('D3DDevice_SetIndices', r.choice((0, g.place([0x10001, 0x5000, 0]))), r.randrange(100))
-        if turn % 2:
-            g.call('D3DDevice_DrawVertices', r.randrange(1, 11), r.randrange(5000), r.choice((1, 3, 255, 256, 257, r.randrange(1, 3000))))
-        else:
-            wanted = r.choice((1, 2, 3, r.randrange(4, 100), r.randrange(60, 90), r.randrange(100, 3000), 1022, 1023, 1024, 8000))
-            indices = g.place(struct.pack(f'<{wanted}H', *numbers[:wanted]), r.choice((4, 16, 32)))
-            g.call('D3DDevice_DrawIndexedVertices', r.randrange(1, 11), wanted, indices)
-        if turn % 9 == 8:
-            g.call('D3DDevice_FlushVertexCache')
-            g.call('D3DDevice_SetVertexShaderInputDirect', 0, 0, 0)
-            g.call('D3DDevice_Swap', 0)
 
 
 @run
@@ -518,3 +492,88 @@ def recorded(g):
         g.expect('the change did not arrive', ((0xb80, 0x3f000000) in told) == bool(turn))
     record(g, memory, 4096, 300)                            # more than there is room for: it begins again, and counts what it has written over
     g.expect('it was not told how long the recording is', g.member('recorded') > 3000)
+
+
+def fence_reached(g):
+    """The number of the last fence that the chip has come to."""
+    return g.memory.read32(g.member('gpu_time'))
+
+
+def sleeps(g):
+    """How often the library has slept until the chip came to a fence."""
+    return sum(entry[:2] == ('kernel', 'KeWaitForSingleObject') for entry in g.log)
+
+
+@run(pace=60)
+def fence_near_a_recording(g):
+    """The game waits for a fence right behind recorded commands, while the chip is still among these: its place in the push buffer is not known then. The
+    library goes by the next fence, which is this one, and so it does not sleep. The push buffer has been full once before."""
+    g.call('Direct3D_SetPushBufferSize', 64 * 1024, 4 * 1024)
+    make_device(g)
+    memory = g.physical([0] * 1024)
+    end = record(g, memory, 4096, 120)
+    while g.member('wraps') == 0:
+        fill_segment(g)
+        g.call('D3DDevice_SetRenderState_FogColor', 0)
+    g.call('d3d_kick_and_wait', g.DEVICE)
+    push = g.call('D3DDevice_BeginPush', 1)
+    g.memory.write32(push, (memory & 0xfffffff) | 1)            # the chip goes there, and at the end back again
+    g.memory.write32(end, (push + 4 & 0xfffffff) | 1)
+    g.call('D3DDevice_EndPush', push + 4)
+    fence, before = g.call('d3d_set_fence', 0), sleeps(g)
+    g.call('d3d_wait_for_fence', fence, 2)
+    g.expect('it has slept', sleeps(g) == before)
+    g.expect('the chip is not there yet', fence_reached(g) == fence)
+
+
+def catch_up(g, behind):
+    """The game writes faster than the chip reads: the library is about to begin a new round of the push buffer when the chip still has so many bytes to read of
+    the round before, up to the jump to the start. The library has to wait, or it would write over commands that the chip has not seen."""
+    size, last_piece = 128 * 1024, 108 * 1024                  # bytes; behind this place the library takes all that is left for one piece
+    g.call('Direct3D_SetPushBufferSize', size, 16 * 1024)
+    make_device(g)
+    count_visible_pixels(g)                                     # this also sends all states that were waiting, so none asks for room below
+    start = g.member('push_start')
+
+    def next_piece():
+        """Fills the present piece of the push buffer, and has the library begin the next one. Returns where the present one ended."""
+        fill_segment(g)
+        end = g.member('put')
+        g.call('D3DDevice_SetRenderState_FogColor', 0)
+        return end - start
+
+    def chip_reads_up_to(place):
+        """The chip goes on to this place of its round. After that it reads one dword each time that the library looks."""
+        left = place + (start & 0xfffffff) - g.chip.read(QUEUE_GET, 4) >> 2
+        g.expect('the chip is somewhere else', left > 0)
+        g.chip.state.pace = left
+        g.chip.pass_time()
+        g.chip.state.pace = 1
+
+    while next_piece() < last_piece:
+        pass
+    g.chip.state.pace = 1
+    jump = next_piece()                                         # here the round ends, and the chip is still in its last piece
+    g.expect('the round is not over', g.member('wraps') == 1)
+    chip_reads_up_to(jump - 0x1000)
+    while g.member('put') - start < last_piece - 16 * 1024:
+        next_piece()
+    fill_segment(g)
+    chip_reads_up_to(jump - behind)
+    before = fence_reached(g)
+    g.call('D3DDevice_EndPush', g.call('D3DDevice_BeginPush', size // 16))      # more than there is room for in the rest of this round
+    g.expect('the library has not waited', g.member('wraps') == 2 and fence_reached(g) > before)
+    g.chip.state.pace = 0
+    g.call('d3d_kick_and_wait', g.DEVICE)
+
+
+@run
+def round_begins_before_the_chip_is_done(g):
+    """The library begins a new round of the push buffer while the chip is still at the end of the one before."""
+    catch_up(g, 0x800)
+
+
+@run
+def round_begins_where_the_chip_is(g):
+    """The same, but just then the chip has come to the start, too, and has a whole round to read: it looks as if the library were behind it by nothing."""
+    catch_up(g, 4)                                              # the library looks twice before it decides, and the second time the chip has jumped

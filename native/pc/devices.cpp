@@ -84,15 +84,6 @@ static void cable_work()
 		cable_driver_receives(packet, size);
 }
 
-// Tells whether the cable is connected, how fast it is, and that both ends can send at the same time. 0 = it is not connected.
-extern "C" DWORD NTAPI PhyGetLinkState(BOOLEAN)
-{
-	return cable_is_in() ? XNET_ETHERNET_LINK_ACTIVE | XNET_ETHERNET_LINK_100MBPS | XNET_ETHERNET_LINK_FULL_DUPLEX : 0;
-}
-
-// Has the chip find out how fast the cable is. Here that is known.
-extern "C" NTSTATUS NTAPI PhyInitialize(BOOLEAN, PVOID) { return STATUS_SUCCESS; }
-
 // ---- what the kernel asks of the devices
 
 void devices_work()

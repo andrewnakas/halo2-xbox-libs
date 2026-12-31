@@ -10,7 +10,7 @@ draws nothing and writes down every word that it is told. The two lists are equa
 - [The calls](#the-calls): what each one tells the chip
 - [The states](#the-states): which method each state goes to
 - [What a port gives](#what-a-port-gives), if it keeps the library and makes the chip in software
-- [What the comparison shows](#what-the-comparison-shows): rounding, the link, and what has not run
+- [NATIVE_TESTS.md](NATIVE_TESTS.md#d3d8-graphics): what was compared, rounding, the link, and what has not run
 
 [NATIVE.md](NATIVE.md) says what to type to build the library. This prints a run in words, as the examples on this page. It needs `default.xbe` from your own
 copy of the game, whose path is in the variable `RETAIL_XBE`:
@@ -385,34 +385,3 @@ this page it does so at every second look of somebody who waits.
 
 With 64 bits the port also gives `short_address` and `from_short_address`, because the chip reads addresses of 32 bits:
 [NATIVE_64_BITS.md](NATIVE_64_BITS.md#one-idea) says how they work, and what is special for this library.
-
-## What the comparison shows
-
-52 runs with made-up calls, in rows that are random but the same each time. After each call these are compared between the original and each build: the
-commands that it has written, the registers, the calls of the kernel, the result, all variables of the library, and the memory of the library and of the
-game; at the end also the memory that the chip can read. That makes 755,444 entries, and 225 of the 226 functions of the original run meanwhile. Everything is
-equal but the last digits of calculated floats.
-
-**Rounding.** [NATIVE.md](NATIVE.md#rounding) says why these differ. Here they stand in matrices, fog, points, light and highlights, and nowhere else. The
-largest difference is one part in a million of the largest number beside it, and in inverse matrices, by gcc, one part in 13,000. The limits of the tests are
-one in a million and one in 10,000.
-
-**The link.** The original was built with link-time code generation: the compiler saw all functions at once and chose for all together. One could think
-that this makes the last digits. It does not: [one_by_one.py](../native/d3d8/tests/one_by_one.py) builds the same sources with the old compiler, but each file
-by itself, and in all runs the result is that of the original, to the last bit.
-
-```
-python native/d3d8/tests/one_by_one.py           # needs the old compiler, see README.md
-python native/run_tests.py --faults d3d8         # puts 25 faults into copies of the library; the runs find each
-```
-
-**Around the original.** Some functions that the game calls have no code of their own in the executable, because the compiler put them into the game's
-functions: those of [inlined.cpp](../src/d3d8/inlined.cpp) and [palette.cpp](../src/d3d8/palette.cpp). For the comparison clang builds them, around the
-original.
-
-**Not compared:**
-
-- what the chip draws. Nothing here draws, and what a method does in the chip is known from public documents, not from this library;
-- one function, `d3d_end_mmx_and_stop`: nothing calls it, and behind the stop it has no way back to a caller;
-- a device for which the memory ends at its third piece: the original does not come to an end there. `no_device` lets the memory end at each other one;
-- real time. The chip here goes on when the library looks at it, so that each run is the same on every computer.

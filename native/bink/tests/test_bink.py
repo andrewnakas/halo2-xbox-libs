@@ -29,8 +29,8 @@ BYTES_AT_ONCE = 0x1000
 TICKS_PER_SECOND, MILLISECOND = 1000000, 1000      # as the clock of the made-up console counts
 BINS, VOLUMES = (0, 1, 4, 5, 10, 11), (0x8000, 0x8000, 0x3000, 0x3000, 0x1000, 0)            # as in play there
 MOVIE = {'frame': 0xc, 'shown': 0xb8, 'pictures': 0xbc, 'alphas': 0xc4, 'plane_width': 0xcc, 'plane_height': 0xd0, 'color_width': 0xd4,
-         'color_height': 0xd8, 'mask': 0xdc, 'mask_size': 0xe4, 'used': 0x158, 'unchanged_blocks': 0x2f8, 'playing_count': 0x300, 'dry_count': 0x304,
-         'tracks': 0x308}                          # places in s_movie
+         'color_height': 0xd8, 'mask': 0xdc, 'mask_size': 0xe4, 'used': 0x158, 'most_used': 0x150, 'unchanged_blocks': 0x2f8, 'playing_count': 0x300,
+         'dry_count': 0x304, 'tracks': 0x308}      # places in s_movie
 RAN_DRY = 0x5c                                     # s_track::ran_dry
 
 
@@ -320,6 +320,7 @@ def play(o, film, ticks_each, seed, sound_room, pitch, rows, flags, steps, setti
         elif action == HELPER:
             player.let_helper_run(*parameters)
             found.append(('bytes that were read ahead', value('used')))
+            found.append(('the most of them so far', value('most_used')))
         elif action == OPEN:
             more_flags, player.plays_nothing = parameters
             movies[1] = o.call(AT['movie_open'], name, flags | more_flags, pops=8)
@@ -360,15 +361,6 @@ def new_film(o, *settings, **more):
     return film_stream.Film(*settings, **more)
 
 
-def made_up_film(o, r, turn):
-    version = r.choice('iiihgf')
-    width, height = r.choice(((64, 48), (80, 32), (96, 64))) if r.random() < 0.6 else (r.randrange(8, 100), r.randrange(8, 80))
-    flags = (film_stream.ALPHA if r.random() < 0.4 else 0) | (film_stream.GRAY if r.random() < 0.15 else 0)
-    tracks = [film_stream.Track(r, r.choice((11025, 22050, 32000, 44100, 48000)), r.choice((1, 2)), r.random() < 0.8, r.random() < 0.5,
-                                r.choice((8000, 40000, 100000)), number) for number in range(r.choice((0, 1, 1, 2)))]
-    return new_film(o, r, version, width, height, r.randrange(2, 6), flags, tracks, r.choice(((30, 1), (2997, 100), (15, 1))))
-
-
 def steps_for(r, film, copies, waits=False):
     """Decodes all frames and one more, which is the first again. copies: flags for the copies to a surface; each picture gets the next ones."""
     steps = []
@@ -381,19 +373,17 @@ def steps_for(r, film, copies, waits=False):
     return steps
 
 
-@cases(60)
-def whole(o, r, turn):
-    """Films as an encoder makes them: pictures, transparency and sound."""
-    film = made_up_film(o, r, turn)
-    flags = film_stream.ALPHA | (IN_MEMORY if turn % 2 else NO_READER)
-    name = f'version {film.version}, {film.width}x{film.height}, {len(film.frames)} frames, {len(film.tracks)} tracks'
-    return run(o, name, film.packed(), 100, r.getrandbits(32), r.choice((0x8000, 0x3000)), 16, 1, flags, steps_for(r, film, [], turn % 3 == 0))
-
-
 @cases(120)
 def copies(o, r, turn):
-    """Pictures on surfaces: every pixel format and every size, parts of a picture, surfaces that are upside down, and pictures that come too late."""
-    film = made_up_film(o, r, turn)
+    """Films as an encoder makes them, with transparency and sound, and their pictures on surfaces: every pixel format and every size, parts of a picture,
+    surfaces that are upside down, and pictures that come too late."""
+    version = r.choice('iiihgf')
+    width, height = r.choice(((64, 48), (80, 32), (96, 64))) if r.random() < 0.6 else (r.randrange(8, 100), r.randrange(8, 80))
+    flags = (film_stream.ALPHA if r.random() < 0.4 else 0) | (film_stream.GRAY if r.random() < 0.15 else 0)
+    tracks = [film_stream.Track(r, r.choice((11025, 22050, 32000, 44100, 48000)), r.choice((1, 2)), r.random() < 0.8, r.random() < 0.5,
+                                r.choice((8000, 40000, 100000)), number) for number in range(r.choice((0, 1, 1, 2)))]
+    film = new_film(o, r, version, width, height, r.randrange(2, 6), flags, tracks, r.choice(((30, 1), (2997, 100), (15, 1))))
+    # the surface, with some room around the picture
     size = turn % 8
     wider, higher = SIZES[size]
     width, height = film.width * wider, film.height * higher
@@ -401,7 +391,7 @@ def copies(o, r, turn):
     pitch = ((width + 2 * space) * 4 + 15) // 16 * 16
     rows = height + 2 * space
     sound = bool(film.tracks)
-    choices = []
+    choices = []                                       # for each picture what is copied
     for _ in film.frames:
         now = []
         for _ in range(r.choice((1, 1, 2))):
@@ -582,7 +572,7 @@ def transforms(o, r, turn):
 
 
 # each case gets a program of its own, because the player keeps tables and choices for the next film
-TESTS = Calculations('bink', [whole, copies, to_the_end, converters, widths, two_kinds, helper_threads, openings, in_trouble, transforms, values_of('bink')],
+TESTS = Calculations('bink', [copies, to_the_end, converters, widths, two_kinds, helper_threads, openings, in_trouble, transforms, values_of('bink')],
                      {'sound': samples_near(1, 0.001), 'the transform': floats_near(1e-3)}, alone=True)
 # source file, a text in it, what stands there instead, and what that does
 FAULTS = [
@@ -610,6 +600,7 @@ FAULTS = [
     ('movie_file.c', '\t\tif (bytes < size)\n\t\t\tio->error = 1;\n', '', 'nobody notices that the last frames of a film cannot be read'),
     ('fftsg.c', 'void cftx020(double *a)\n{\n    double x0r, x0i;\n    \n    x0r = a[0] - a[2];', 'void cftx020(double *a)\n{\n    double x0r, x0i;\n    \n'
      '    x0r = a[2] - a[0];', 'the shortest transform has the wrong sign'),
+    ('movie_file.c', 'if (io->used > io->most_used)', 'if (0)', 'nobody knows how much of a film was read ahead at most'),
     ('bink/from_executable.c', 'g_codes_9, 64, 0x43bbf0', 'g_codes_9, 64, 0x43bbb0', 'one of the sixteen codes comes from the address of another one'),
     ('bink/from_executable.c', 'g_transform_factors, 16 * 64,', 'g_transform_factors, 15 * 64,', 'the factors for the last step of quality are missing'),
     ('bink/from_executable.c', 'NUMBERS(int32_t, g_transform_factors_moved,', 'NUMBERS(int16_t, g_transform_factors_moved,',

@@ -26,7 +26,7 @@ libraries that only compute and for sound, in native/system/tests/runs.py for th
 the network, the online service and the title: there `mixed` stands for one console with the original and one with the first build, and
 `mixed-x86-64-clang` for the same with another build.
 
-A build that this computer cannot make is NOT RUN, with the reason. Ends with 1 if a result differs by more than docs/NATIVE.md allows, or if the
+A build that this computer cannot make is NOT RUN, with the reason. Ends with 1 if a result differs by more than docs/NATIVE_TESTS.md allows, or if the
 original, or clang or gcc for x86 with 32 bits, was not run."""
 import collections
 import concurrent.futures
@@ -294,6 +294,8 @@ def compare(pool, chosen, builds, options):
         for library, result in waiting.items():
             lines, size, bad = result.result()
             print('\n'.join(lines), flush=True)
+            if hasattr(tests_of(library), 'LEFT_OUT'):       # values that stand only in the executable are not here
+                print(f'{library} leaves out: {tests_of(library).LEFT_OUT}.', flush=True)
             if size:
                 unit = tests_of(library).TESTS.unit
                 count[unit] = count.get(unit, 0) + size

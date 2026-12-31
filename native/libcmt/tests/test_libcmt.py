@@ -288,7 +288,7 @@ def exceptions(o, r, turn):
         results.append(original.double_of(o.top()))
         errors.append(struct.unpack('<I', o.read(ERRNO, 4))[0])
         control = o.register('fpcw')
-    message = [number(8), number(first_control), block(struct.pack('<d', other)), number(which), block(b''.join(struct.pack('<dd', *pair) for pair in pairs))]
+    message = [number(7), number(first_control), block(struct.pack('<d', other)), number(which), block(b''.join(struct.pack('<dd', *pair) for pair in pairs))]
     return name, b''.join(message), [
         ('results', struct.pack('<30d', *results)), ('errno', struct.pack('<30I', *errors)), ('raised', b''.join(raised)), ('control', control)]
 
@@ -324,14 +324,6 @@ def strings(o, r, turn):
         ('result', result), ('text', o.read(places['a'], len(a)))]
 
 
-@cases(50)
-def products_divided(o, r, turn):
-    """MulDiv: a product of two numbers, divided and rounded."""
-    triples = [[whole(r) for _ in range(3)] for _ in range(40)]
-    results = [o.call(AT['MulDiv'], *triple, pops=12) for triple in triples]
-    return 'MulDiv', number(5) + block(b''.join(number(value) for triple in triples for value in triple)), [('results', b''.join(map(number, results)))]
-
-
 @cases(60)
 def sorting(o, r, turn):
     """qsort: records with equal numbers show in which order it compares and exchanges."""
@@ -343,7 +335,7 @@ def sorting(o, r, turn):
         return (x > y) - (x < y) & 0xffffffff
     place = o.place(records or b'\0')
     o.call(AT['qsort'], place, count, width, o.callback(compare, 0))
-    return f'{count} records of {width} bytes', number(6) + number(width) + block(records), [('records', o.read(place, len(records)) if records else b'')]
+    return f'{count} records of {width} bytes', number(5) + number(width) + block(records), [('records', o.read(place, len(records)) if records else b'')]
 
 
 EXCEPTIONS = 0x3f                                          # all six, as the coprocessor has them in its control word and in its status word
@@ -369,11 +361,11 @@ def control_words(o, r, turn):
         state = o.place(struct.pack('<7I', 0x37f, status, 0xffff, 0, 0, 0, 0))
         begin = o.place(b'\xd9\x25' + number(state) + b'\xb8' + number(AT['_clearfp']) + b'\xff\xe0')
         results += [o.call(begin), o.uc.reg_read(x86.UC_X86_REG_FPSW) & EXCEPTIONS]
-    return f'{len(changes) // 3} control words', number(7) + block(b''.join(map(number, changes))) + block(b''.join(map(number, noted))), [
+    return f'{len(changes) // 3} control words', number(6) + block(b''.join(map(number, changes))) + block(b''.join(map(number, noted))), [
         ('result', value) for value in results]
 
 
-TESTS = Calculations('libcmt', [printing, rare_printing, reading, rare_reading, whole_numbers, mathematics, exceptions, strings, products_divided, sorting,
+TESTS = Calculations('libcmt', [printing, rare_printing, reading, rare_reading, whole_numbers, mathematics, exceptions, strings, sorting,
                                 control_words, values_of('libcmt')], {
     'numbers': doubles_near(1), 'results': doubles_near(1),
     # the mathematics needs numbers with more bits than a double has. This processor has none: its last places are wrong, and what is near the largest

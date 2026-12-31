@@ -6,7 +6,7 @@ from consoles import DATE, Failed, Runs
 from online_world import TROUBLE, sound
 from presence_server import USERS, with_presence
 from storage_server import BLOCK, CABINET, StorageServer
-from streams import Answer, break_off
+from streams import Answer, break_off, in_pieces
 from team_server import FOR_REQUEST, Team, TeamServer
 
 DATA = bytes((i * i >> 7) & 0xff for i in range(40000))         # as the program makes them
@@ -14,7 +14,7 @@ OF_THE_TITLE = in_the_executable('g_online_storage_folders')[4].partition('\\')[
 MAPS = {'one.map': DATA, 'two.txt': b'a text', 'more\\three.map': DATA[:777]}
 SAVE, NOTHING = ('//tuser.12345678/u:0000000000001001/12345678/' + name for name in ('save', 'nothing'))
 TITLE_FILE, TEAM_FILE = '//title.12345678/t:12345678/maps', '//tteam.12345678/u:0000000000005000/12345678/0000000000001001/plan'
-DONE, FAILED, TIMED_OUT, BROKEN_OFF, UNKNOWN_FILE, TOO_SMALL = '1500f0', '8007042a', '800705b4', '80072746', '8015c004', '8007007a'
+DONE, FAILED, TIMED_OUT, BROKEN_OFF, UNKNOWN_FILE, TOO_SMALL, WRONG_PACKING = '1500f0', '8007042a', '800705b4', '80072746', '8015c004', '8007007a', '8015c00e'
 run = Runs()
 
 
@@ -70,6 +70,23 @@ def folder_and_a_slow_disk(t):
 
 
 @run
+def storage_in_pieces(t):
+    """The same as `storage`, but the servers send some answers in pieces, half a second apart. A line of the head may go on in the next piece. The record in
+    front of a file may not: as in the original it is put together wrongly then, and the file is refused. So a server has to send both at once."""
+    t.name = 'storage'
+    tickets, services, server = with_storage(t)
+    server.faults = {'resolvename': [in_pieces((5, 20, 45))], 'writefile': [in_pieces((30,))], 'VerifySignature': [in_pieces((10, 42))],
+                     'readfile': [in_pieces((9, 20, 30)), in_pieces((20, 60, 100))]}
+    t.run(200)
+    sound(tickets, services, server.host)
+    server.expect(('find', 'tuser.12345678'), ('write', SAVE, 0x1001, BLOCK, DATA[:5000]), ('read', SAVE), ('read', SAVE), ('read', NOTHING),
+                  ('find', 'title.12345678'), ('write', TITLE_FILE, 0x1001, CABINET), ('read', TITLE_FILE, 0x1001, False), ('signature',),
+                  ('read', TITLE_FILE, 0x1001, True))
+    t.expect('a', 'it ends: ' + DONE, '5000 of 5000 bytes, in our buffer: 1', 'it ends: ' + WRONG_PACKING, 'it ends: ' + UNKNOWN_FILE,
+             *['XOnlineStorageDownload: 0', 'it ends: ' + DONE] * 2, 'still in use')
+
+
+@run
 def storage_of_a_team(t):
     """A file that a team shares is stored and read, twice each. The console asks for the teams of the player before the first request."""
     tickets, services, server = with_storage(t)
@@ -116,4 +133,6 @@ FAULTS = [
     ('storage_lookup.cpp', 'if (CompareFileTime(&task->record.expires, &now) > 0)', 'if (1)', 'which server has a file counts longer than the server has said'),
     ('storage_names.cpp', 'request->data.size += task->size + added;', 'request->data.size += task->size;',
      'the teams of the player do not go along with the request for a team\'s file'),
+    ('web_request_head.cpp', 'if (request->total >= request->reply_size)', 'if (0)',
+     'an answer counts as cut off when the record in front of a file is not there with the head'),
 ]

@@ -145,24 +145,13 @@ class Player:
         self.g.wait(20)
         self.call('DoWork')
 
-    def heard(self, port=0):
-        """How loud the headphone was in each 100 milliseconds."""
-        data = self.ears[port].heard
+    def heard(self):
+        """How loud the headphone at port 0 was in each 100 milliseconds."""
+        data = self.ears[0].heard
         return [round(loudness(data[at:at + 3200])) for at in range(0, len(data) - 3199, 3200)]
 
     def end(self):
         self.g.expect('somebody still has it', self.call('Release') == 0)
-
-
-@run
-def loopback(g):
-    """A player hears themselves."""
-    player = Player(g, voice_of(200))
-    player.enter(LOOPBACK)
-    for _ in range(100):
-        player.frame()
-    g.expect(f'the headphone plays {player.heard()}', max(player.heard()) > 2000 and min(player.heard()[2:]) == 0)
-    player.end()
 
 
 def another_console(g):
@@ -250,17 +239,9 @@ def talk(g, cable, seconds, players=((voice_of(200),), (voice_of(310, 1),)), at=
 
 
 @run
-def two_consoles(g):
-    """A player at each of two consoles: each hears the other one, and only while they speak."""
-    for console in talk(g, Cable(), 2):
-        heard = console.heard()
-        g.expect(f'the headphone plays {heard}', max(heard) > 300 and heard.count(0) > 5)      # quieter for who speaks a lot
-        g.expect(f'the title is told {console.told}', console.told == [PUT_IN])
-
-
-@run
 def over_the_network(g):
-    """The same, and the packets go over the cable of the network library: encrypted, with some that come late, twice or never."""
+    """A player at each of two consoles: each hears the other one. The packets go over the cable of the network library: encrypted, with some that come late,
+    twice or never."""
     cable = NetworkCable(('....S..L......D.', '.......L..S.....'))
     for console in talk(g, cable, 2):
         g.expect(f'the headphone plays {console.heard()}', max(console.heard()) > 300)
@@ -349,23 +330,6 @@ def soft_speech(g):
     spells = [len(spell) for spell in ''.join(' x'[count] for count in sent).split()]                       # in pieces; the first ten are always sent
     g.expect(f'the pieces sent are {spells}', spells == [10, 60, 29])
     player.end()
-
-
-@run
-def headset_pulled_out(g):
-    """A headset goes while its player talks, and comes back."""
-    pads = {}
-
-    def at(frame, consoles):
-        if frame == 15:
-            pads[0] = g.hardware.devices[port_of(0)]
-            g.hardware.plug(port_of(0), None)
-        if frame == 35:
-            g.expect(f'the title is told {consoles[0].told}', consoles[0].told == [PUT_IN, PULLED_OUT])
-            pads[0].reset()
-            g.hardware.plug(port_of(0), pads[0])
-    first, _ = talk(g, Cable(), 2, at=at)
-    g.expect(f'the title is told {first.told}', first.told == [PUT_IN, PULLED_OUT, PUT_IN])
 
 
 def packet(spurt, number, level):

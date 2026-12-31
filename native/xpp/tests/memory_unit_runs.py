@@ -8,7 +8,7 @@ import build
 import status
 from kernel_records import IRP_STATUS, STATE
 from runs import plain_bytes
-from usb_console import MEMORY_UNIT, SECOND, changes, port_of, run, start
+from usb_console import MEMORY_UNIT, PAD, SECOND, changes, open_pad, port_of, run, start
 from usb_devices import TOGETHER, Gamepad, MemoryUnit, gamepad_with_sockets
 
 READ, WRITE = 2, 3                                     # what a disk is asked
@@ -116,6 +116,26 @@ def memory_units_with_faults(g):
     disk.failures = []
     g.wait(500)
     g.call('memory_unit_unmount', 1, 1)
+
+
+@run
+def more_memory_units_than_wanted(g):
+    """The game wants five memory units, and the library has room for one more to be mounted, but not what the chip needs for it: it has counted too little (as
+    in the original, see c_needs::add_need), and the game plays with all four gamepads. So the sixth one is refused, until another one is given back."""
+    for slot in range(4):
+        g.hardware.plug(port_of(slot), gamepad_with_sockets(Gamepad(), unit(seed=2 * slot), unit(seed=2 * slot + 1)))
+    start(g, **{PAD: 4, MEMORY_UNIT: 5})
+    g.wait(3000)
+    for slot in range(4):
+        open_pad(g, slot)
+    text = g.place(struct.pack('<HHI', 0, 60, g.place(bytes(64))))
+    places = [(port, socket) for port in range(4) for socket in range(2)]
+    g.expect('five cannot be mounted', not any(g.call('memory_unit_mount', *place, text) for place in places[:5]))
+    g.expect('the sixth one is there', g.call('memory_unit_mount', *places[5], text) != 0)
+    g.call('memory_unit_unmount', *places[0])
+    g.expect('there is still no room', g.call('memory_unit_mount', *places[5], text) == 0)
+    for place in places[1:6]:
+        g.call('memory_unit_unmount', *place)
 
 
 @run(protection=2)

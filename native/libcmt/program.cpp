@@ -253,7 +253,6 @@ extern "C"
 	int crt_wcsnicmp(const wchar_t *, const wchar_t *, size_t);
 	size_t crt_wcslen(const wchar_t *);
 	int crt_iswspace(wint_t), crt_iswalnum(wint_t), crt_toupper(int);
-	int32_t crt_MulDiv(int32_t, int32_t, int32_t);
 	void crt_qsort(void *, size_t, size_t, int (*)(const void *, const void *));
 }
 
@@ -310,18 +309,6 @@ static void run_strings(void)
 	put_block(text, size);
 	free(other);
 	free(text);
-}
-
-// The message: three numbers for each of the products that are divided.
-static void run_mul_div(void)
-{
-	uint32_t size, i;
-	int32_t *numbers = (int32_t *)take_block(&size);
-
-	for (i = 0; i < size / 12; i++)
-		numbers[i] = crt_MulDiv(numbers[3 * i], numbers[3 * i + 1], numbers[3 * i + 2]);
-	put_block(numbers, size / 3);
-	free(numbers);
 }
 
 static int compare_first(const void *a, const void *b)
@@ -385,10 +372,9 @@ int main()
 		case 2: run_whole_numbers(); break;
 		case 3: run_mathematics(); break;
 		case 4: run_strings(); break;
-		case 5: run_mul_div(); break;
-		case 6: run_sort(); break;
-		case 7: run_control(); break;
-		case 8: run_exceptions(); break;
+		case 5: run_sort(); break;
+		case 6: run_control(); break;
+		case 7: run_exceptions(); break;
 		case (uint32_t)k_compare_values: compare_values(); break;
 		default: give_up("no such part");
 		}

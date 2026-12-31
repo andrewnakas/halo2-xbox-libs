@@ -125,6 +125,3 @@ void network_chip_cable_changes()
 	chip_register(k_chip_interrupts) |= k_interrupt_cable;
 	run_interrupts();
 }
-
-// The function of the kernel that only a driver for this chip asks for.
-extern "C" NTSTATUS NTAPI PhyInitialize(BOOLEAN, PVOID) { return STATUS_SUCCESS; }

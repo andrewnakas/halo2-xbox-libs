@@ -2,7 +2,7 @@
 only wait for one. When a run reaches one after all, --reach says so and ends with 1: then its name has to go from this list.
 
 A word is the name of a function as docs/RENAMES.tsv has it, or a pattern: `frame_handler.cpp/*` is all of that file, `function_375*` all with such a name.
-docs/NATIVE.md has the same list for readers, under "What no run reaches"."""
+docs/NATIVE_TESTS.md says what stands in the ways through the other functions that no run takes."""
 import fnmatch
 
 NOT_REACHED = {

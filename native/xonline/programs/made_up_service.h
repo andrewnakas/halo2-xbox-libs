@@ -25,7 +25,6 @@ static const wchar k_foreign_text[] = { 'O', 'n', 'e', ' ', 0xfc, 0x20ac, 0 };
 
 enum
 {
-	k_ticket_port = 88,           // the port of Kerberos
 	k_text_port = 7001,           // gives texts by their names, and reads heads and requests
 	k_package_port = 7003,        // gives the parts of a packed file
 };

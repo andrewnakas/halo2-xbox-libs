@@ -178,7 +178,7 @@ E_PENDING = 0x8000000a                                 # of a packet of sound: i
 
 
 def start(g, **wanted):
-    """Starts USB, by default with what the game asks for: four gamepads, eight memory units, four headsets."""
+    """Starts USB, by default for all that the ports have room for: four gamepads, eight memory units, four headsets."""
     wanted = wanted or {PAD: 4, MEMORY_UNIT: 8, MICROPHONE: 4, HEADPHONE: 4}
     g.call('XInitDevices', len(wanted), g.place([value for name, count in wanted.items() for value in (g.variable(name), count)]))
 

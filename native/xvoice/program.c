@@ -195,7 +195,7 @@ static void run_speech_encoder(void)
 // engine does it, the decoder is asked to give what it still holds when all blocks are used up.
 static void run_speech_decoder(void)
 {
-	uint32_t size, most, heard = 0, steps = 0;
+	uint32_t size, most, piece, taken = 0, heard = 0, steps = 0;       // piece: 0, or how many bytes the caller has room for in each call; taken: in the last
 	s_wmav_format *format = (s_wmav_format *)take_block(&size);
 	unsigned char *blocks;
 	short *output;
@@ -205,6 +205,7 @@ static void run_speech_decoder(void)
 	HRESULT result;
 
 	most = take_number();
+	piece = take_number();
 	blocks = take_block(&size);
 	output = (short *)calloc(most + 2048, sizeof(short));
 	put_number((uint32_t)speech_decoder_create(&decoder));
@@ -230,9 +231,10 @@ static void run_speech_decoder(void)
 				if (result == k_wmav_nothing_left || result == k_wmav_fail)
 					break;
 			}
-			else
+			else if (!taken)
 				break;
 		}
+		taken = 0;
 		do
 		{
 			result = speech_decoder_decode(decoder, blocks + at, chunk, &used, is_new, 0, &samples);
@@ -244,14 +246,24 @@ static void run_speech_decoder(void)
 			is_new = 0;
 			if (samples)
 			{
-				HRESULT copied = speech_decoder_get_samples(decoder, &samples, output + heard, (most + 2048 - heard) * 2, &written, 0);
+				uint32_t room = (most + 2048 - heard) * 2;
+				int64 time = 0;
+				HRESULT copied = speech_decoder_get_samples(decoder, &samples, output + heard, piece && piece < room ? piece : room, &written,
+					piece ? &time : 0);
 
 				heard += written / 2;
+				if (piece)
+				{
+					taken = written;
+					put_block(&time, sizeof(time));
+				}
 				if (copied != 0)
 				{
 					result = copied;
 					break;
 				}
+				if (taken)          // the caller's room is full: it comes back later, as c_mail_decoder::decode does
+					break;
 			}
 		} while (result != k_wmav_nothing_left && result != k_wmav_need_data && heard < most);
 	}

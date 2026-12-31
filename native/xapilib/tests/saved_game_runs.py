@@ -138,6 +138,12 @@ OFFER = 0x1234006400000001                             # the number of an offer:
 NAMES = ('[Default]\r\nName=Two maps\r\n[DE]\r\nName=Zwei Karten\r\n[FR]\r\nName=Deux cartes\r\n').encode('utf-16')
 
 
+def signed(content, title):
+    """Puts the signature in front of such a file: of its head, with a key that this console makes for the title."""
+    key_of_title = hmac.new(made_up_key('XboxHDKey'), struct.pack('<I', title), hashlib.sha1).digest()
+    return hmac.new(key_of_title, content[:0x88 - 20], hashlib.sha1).digest() + content
+
+
 def content_file(offer=OFFER, kinds=1, names=NAMES, files=b'', title=TITLE, flags=1, options=b''):
     """The signed file of a piece of content, as the library itself makes it for this console: a head with a signature, the names, the digests of the files,
     and what the online library puts at the end."""
@@ -145,8 +151,7 @@ def content_file(offer=OFFER, kinds=1, names=NAMES, files=b'', title=TITLE, flag
         return struct.pack('<II', place, len(data)) + hashlib.sha1(data).digest()
     head = (struct.pack('<4sIIIIQI', b'XCSF', 0x88, 1, flags | (0x80000000 if options else 0), title, offer, kinds) + section(0x88, names)
             + section(0x88 + len(names), files) + (section(0x88 + len(names + files), options) if options else bytes(0x1c)))
-    key_of_title = hmac.new(made_up_key('XboxHDKey'), struct.pack('<I', title), hashlib.sha1).digest()
-    return hmac.new(key_of_title, head, hashlib.sha1).digest() + head + names + files + options
+    return signed(head + names + files + options, title)
 
 
 def found_content(g, root='T:\\', kinds=0):

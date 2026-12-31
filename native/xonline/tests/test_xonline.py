@@ -22,31 +22,10 @@ import runs_ticket_messages
 import runs_updates
 from packed_file import ALIGNED, PLAIN, VERBATIM, Packer, PackageServer, made_up_file
 from texts import TextServer
-from ticket_server import CLOCK_IS_WRONG, PREAUTHENTICATION_REQUIRED, TicketServer
 
 SUBJECTS = (runs_signing_in, runs_friends, runs_matches, runs_statistics, runs_rounds, runs_storage, runs_packages, runs_messages, runs_updates, runs_teams,
             runs_questions, runs_single_calls, runs_ticket_messages, runs_refusals)
 run = Runs()
-
-
-@run
-def tickets(t):
-    """The tickets of a logon: for a user, for the console, for three services and for fourteen; then one is shown to a service."""
-    server = TicketServer(mac(88), {'player_one': (0x1001, b'key of the user!'), 'console': (0x2001, b'key of the box!!')},
-                          {2: (0, 3074), 0x10001: (0x80150001, 0), 6: (0, 3075), 0x10002: (0, 3076), 14: (0, 9)}, DATE // 10000000 + 3600,
-                          {'player_one': [PREAUTHENTICATION_REQUIRED, CLOCK_IS_WRONG]})
-    t.world.add_machine(server)
-    t.console('a')
-    t.run(60)
-    if server.wrong:
-        raise Failed('the server has found something wrong: ' + '; '.join(server.wrong))
-    t.expect('a', 'asks for a user: 0', 'the reply: afff0019, 18 bytes', 'asks for a user: 0', 'the reply: afff0025, 18 bytes', 'asks for a user: 0', 'the reply: 0,',
-             'for player_one, a name of kind 1, in TICKETS.EXAMPLE',
-             'asks for the console: 0', 'the reply: 0', 'for console, a name of kind 1', 'account 2002, name new name, domain names.example, realm TICKETS.EXAMPLE',
-             'asks for the services: 0', 'the reply: 0, status 0, address 192.0.2.88, limits 280400', 'service 6: 0, port 3075', 'service 2: 0, port 3074',
-             'service 10001: 80150001, port 0', 'asks for the services: 0', 'the reply: 0', 'service 1: 80150033, port 0', 'service 6: 0, port 3075',
-             'service 10001: 80150001, port 0', 'service 10002: 0, port 3076', 'shows the ticket: 0', 'the reply: 0',
-             'what the service says: ' + hashlib.sha1(bytes(i * 11 for i in range(20))).hexdigest(), 'still in use: 0')
 
 
 @run

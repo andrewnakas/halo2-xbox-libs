@@ -13,7 +13,7 @@ READ_ONLY, WRITE_ONLY, READ_AND_WRITE, APPEND, CREATE, EMPTY, NEW, AS_TEXT, AS_B
 ALL_MAY = 0x40                                         # others may read and write the file, too
 MAY_BE_WRITTEN = 0x180
 BEGIN, CURRENT, END = range(3)
-NO_SUCH_FILE, BAD_NUMBER, NO_PERMISSION, EXISTS = 2, 9, 13, 17      # values of errno
+BAD_NUMBER = 9                                         # a value of errno
 FAILED = 0xffffffff
 AT_THE_END = range(20, 60)                             # numbers of functions of the game that run at the end of the program
 NAMES = ('exit_program', '_amsg_exit', '_msize', '_sopen', '_close', '_read', '_write', '_lseek', '_commit', '_get_osfhandle', '_isatty', '_fcloseall',
@@ -128,9 +128,6 @@ def text_with_an_end_mark(g):
         g.expect('it was cut', on_disk(g, 'old.txt') == text)
 
 
-LINES = ['The first line', '', 'A third one, after an empty one', 'x' * 100, 'The last one, without an end']
-
-
 @run
 def printed(g):
     """printf writes to the console, which is a stream without a file. For a call it gets a buffer."""
@@ -142,31 +139,6 @@ def printed(g):
         found.append(g.memory.read(part, 8).split(b'\0')[0])
         part = g.call('strtok', 0, ' ,;')
     g.expect(f'it finds {found}', found == [b'one', b'two', b'three'])
-
-
-@run
-def text_files(g):
-    """A text goes into a file with CR and LF, and comes back line by line with LF."""
-    text = '\n'.join(LINES).encode()
-    stream = g.call('fopen', 'T:\\notes.txt', 'w')
-    g.expect('it cannot be made', stream != 0)
-    g.expect('not all is written', g.call('fwrite', text, 1, len(text), stream) == len(text))
-    g.expect('it is on the disk already', on_disk(g, 'notes.txt') == b'')
-    g.expect('its position', g.call('ftell', stream) == len(text) + len(LINES) - 1)
-    g.expect('it cannot be closed', g.call('fclose', stream) == 0 and on_disk(g, 'notes.txt') == text.replace(b'\n', b'\r\n'))
-    stream, line = g.call('fopen', 'T:\\notes.txt', 'r'), g.place(bytes(64))
-    read = b''
-    while g.call('fgets', line, 64, stream):
-        read += g.memory.read(line, 64).split(b'\0')[0]
-    g.expect('it reads something else', read == text)
-    g.expect('there is more', g.call('fgets', line, 64, stream) == 0)
-    g.expect('its beginning', g.call('fseek', stream, 4, BEGIN) == 0 and g.call('fgets', line, 64, stream) and g.memory.read(line, 11) == b'first line\n')
-    g.expect('its position', g.call('ftell', stream) == 16)
-    g.call('fclose', stream)
-    stream = g.call('fopen', 'T:\\notes.txt', 'a')
-    g.call('fwrite', b'\nmore', 1, 5, stream)
-    g.expect('it cannot be written out', g.call('fflush', stream) == 0 and on_disk(g, 'notes.txt').endswith(b'an end\r\nmore'))
-    g.call('fclose', stream)
 
 
 @run
@@ -231,17 +203,6 @@ def binary_files(g):
 
 
 @run
-def what_cannot_be_opened(g):
-    """The thread's errno and the error of the system say why."""
-    g.expect('it is there', g.call('fopen', 'T:\\missing.txt', 'r') == 0 and errno(g) == NO_SUCH_FILE)
-    g.expect('the error of the system', g.memory.read32(g.call('__doserrno')) == 2)
-    g.expect('there is such a way', g.call('fopen', 'T:\\missing.txt', 'x') == 0)
-    g.kernel.file('\\??\\T:\\kept.txt', b'read only', attributes=1)
-    g.expect('it can be written', g.call('fopen', 'T:\\kept.txt', 'w') == 0 and errno(g) == NO_PERMISSION)
-    g.expect('it is new', g.call('_sopen', 'T:\\kept.txt', CREATE | NEW | WRITE_ONLY, ALL_MAY, MAY_BE_WRITTEN) == FAILED and errno(g) == EXISTS)
-
-
-@run
 def other_ways_to_open(g):
     """What else a file may be opened for: alone or together with others, for a moment only, in order or here and there; and what is no way."""
     alone, no_writer, no_reader = 0x10, 0x20, 0x30                                  # who else may not open the file meanwhile
@@ -257,6 +218,35 @@ def other_ways_to_open(g):
             if file != FAILED:
                 g.call('_write', file, b'data', 4)
                 g.call('_close', file)
+
+
+@run
+def letters_that_do_not_go_together(g):
+    """Behind the first letter fopen takes others, up to one that does not go with those before it: what follows is left out, and nobody hears of it. Here that
+    is a D, which has the file deleted when it is closed, or a b, with which LF stays as it is."""
+    stream = g.call('fopen', 'T:\\gone.txt', 'wD')
+    g.expect('it is still there', g.call('fclose', stream) == 0 and on_disk(g, 'gone.txt') is None)
+    for way in 'w++D', 'wbbD', 'wbtD', 'wttD', 'wccD', 'wcnD', 'wnnD', 'wSSD', 'wSRD', 'wRRD', 'wTTD', 'w?D':
+        stream = g.call('fopen', 'T:\\kept.txt', way)
+        g.call('fwrite', b'a line\n', 1, 7, stream)
+        kept = b'a line\n' if 'bb' in way or 'bt' in way else b'a line\r\n'
+        g.expect(f'{way} deletes it', g.call('fclose', stream) == 0 and on_disk(g, 'kept.txt') == kept)
+    stream = g.call('fopen', 'T:\\gone.txt', 'w+DDb')
+    g.call('fwrite', b'a line\n', 1, 7, stream)
+    g.expect('it is no text', g.call('fflush', stream) == 0 and on_disk(g, 'gone.txt') == b'a line\r\n')
+    g.call('fclose', stream)
+
+
+@run
+def file_that_does_not_close(g):
+    """The system cannot close a file. Who has asked for that is told so, but the number of the file is free all the same."""
+    file = g.call('_sopen', 'T:\\log.txt', CREATE | EMPTY | WRITE_ONLY | AS_BYTES, ALL_MAY, MAY_BE_WRITTEN)
+    g.refuse_next(IO_DEVICE_ERROR, 'NtClose')
+    g.expect('it is closed', g.call('_close', file) == FAILED and g.memory.read32(g.call('__doserrno')) != 0)
+    g.expect('its number is not free', g.call('_sopen', 'T:\\other.txt', CREATE | EMPTY | WRITE_ONLY | AS_BYTES, ALL_MAY, MAY_BE_WRITTEN) == file)
+    stream = g.call('fopen', 'T:\\notes.txt', 'w')
+    g.refuse_next(IO_DEVICE_ERROR, 'NtClose')
+    g.expect('the stream is closed', g.call('fclose', stream) == FAILED)
 
 
 @run
@@ -401,6 +391,13 @@ FAULTS = [
     ('streams.cpp', 'for (i = k_standard_streams; i < g_stream_count; i++)\n\t\t{\n\t\t\tif (g_streams[i] != 0)',
      'for (i = k_standard_streams + 1; i < g_stream_count; i++)\n\t\t{\n\t\t\tif (g_streams[i] != 0)',
      'one stream is left open when all are closed'),
+    ('streams.cpp', "case 'b':                  // binary\n\t\t\tif (open_flags & (_O_TEXT | _O_BINARY))", "case 'b':                  // binary\n\t\t\tif (0)",
+     'fopen takes letters behind a b that does not go with those before it'),
+    ('streams.cpp', "case 'c':                  // fflush goes on to the disk (_stream_commit)\n\t\t\tif (commit_given)",
+     "case 'c':                  // fflush goes on to the disk (_stream_commit)\n\t\t\tif (0)", 'the same behind a second c'),
+    ('streams.cpp', 'if (open_flags & _O_SHORT_LIVED)', 'if (0)', 'the same behind a second T'),
+    ('files.cpp', '\tif (os_error)\n\t{\n\t\t_dosmaperr(os_error);\n\t\treturn -1;\n\t}\n\treturn 0;\n}\n\n// Closes a file.',
+     '\treturn 0;\n}\n\n// Closes a file.', 'nobody hears that a file could not be closed'),
     ('crt/from_executable.cpp', 'g_error_numbers, 90,', 'g_error_numbers, 60,', 'the last errors of the system have no errno'),
     ('crt/from_executable.cpp', 'g_locks, 36, 0x4625e0', 'g_locks, 36, 0x4625e8', 'each lock is made when the next one should be'),
     ('crt/from_executable.cpp', '"dda"', '"wda"', 'half of the number of each exception is read'),

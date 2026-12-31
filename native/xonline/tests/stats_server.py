@@ -5,7 +5,7 @@ import struct
 from compare_values import in_the_executable
 from consoles import Failed
 from online_world import STATS, STORAGE
-from streams import Answer, answer_or_fault
+from streams import Answer
 
 EMPTY, DWORD, QWORD, DOUBLE, TEXT = 0, 1, 2, 3, 4
 SIZES = {EMPTY: 0, DWORD: 4, QWORD: 8, DOUBLE: 8}
@@ -16,16 +16,13 @@ FILE = b'//stats.example/12345678/record.bin'       # its name at the server for
 
 
 class StatsServer:
-    """rows: (board, player) -> column -> (type, its bytes). faults: name of a page -> a list for its next requests, see answer_or_fault."""
+    """rows: (board, player) -> column -> (type, its bytes)."""
 
     def __init__(self, services, title=0x12345678):
         self.title, self.rows, self.seen = title, {}, []
         write, read, *_, commit = in_the_executable('g_online_stats_pages')
-        pages = {'write': (write, self.write), 'read': (read, self.read), 'commit': (commit, self.file_is_there)}
-        self.faults = {name: [] for name in pages}
-        for name, (path, page) in pages.items():
-            services.pages[STATS, path] = lambda request, time, name=name, page=page: answer_or_fault(
-                self.faults[name], lambda: page(request.body))
+        for path, page in (write, self.write), (read, self.read), (commit, self.file_is_there):
+            services.pages[STATS, path] = lambda request, time, page=page: page(request.body)
 
     def requests(self, body, read_columns):
         """The rows of a request: (player, board, what read_columns makes of each column)."""

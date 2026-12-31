@@ -1,5 +1,6 @@
 """The two voice codecs: made-up speech is encoded and decoded, with packets that are lost, doubled or altered, as the voice engine does it."""
 import math
+import random
 import struct
 
 from beside import AT, block, cases, number
@@ -166,10 +167,10 @@ def original_speech_encoder(o, rate, bytes_per_second, buffer_packets, at_once, 
     return found + [('the end', result), ('taken bytes', at), ('blocks', o.read(blocks, done)), ('output samples', o.read(output, heard))]
 
 
-def original_speech_decoder(o, form, most, blocks):
+def original_speech_decoder(o, form, most, piece, blocks):
     """As run_speech_decoder there."""
     decoder, numbers = o.place(bytes(4)), o.place(bytes(32))
-    used_at, samples_at, written_at = numbers, numbers + 8, numbers + 16
+    used_at, samples_at, written_at, time_at = (numbers + 8 * i for i in range(4))
 
     def got(at):
         return struct.unpack('<I', o.read(at, 4))[0]
@@ -178,7 +179,7 @@ def original_speech_decoder(o, form, most, blocks):
     result = o.call(AT['speech_decoder_init'], handle, o.place(form), pops=8)
     found.append(('its set-up', result))
     source, output, size = o.place(blocks), o.place(bytes(2 * most + 4096)), len(blocks)
-    at = chunk = heard = steps = is_new = 0
+    at = chunk = heard = steps = is_new = taken = 0
     is_ending = False
     if result:
         result = FAIL
@@ -187,13 +188,14 @@ def original_speech_decoder(o, form, most, blocks):
             is_new = 0
             if at < size:
                 is_new, chunk = 1, min(size - at, packet_size)
-            elif is_ending:
+            elif is_ending and not taken:
                 break
-            else:
+            elif not is_ending:
                 is_ending = True
                 result = o.call(AT['speech_decoder_begin_flush'], handle, pops=4)
                 if result in (NOTHING_LEFT, FAIL):
                     break
+        taken = 0
         while True:
             o.write(numbers, bytes(32))
             result = o.call(AT['speech_decoder_decode'], handle, source + at, chunk, used_at, is_new, 0, 0, samples_at, pops=32)
@@ -202,10 +204,17 @@ def original_speech_decoder(o, form, most, blocks):
                 break
             at, chunk, is_new = at + got(used_at), chunk - got(used_at), 0
             if got(samples_at):
-                copied = o.call(AT['speech_decoder_get_samples'], handle, samples_at, output + 2 * heard, (most + 2048 - heard) * 2, written_at, 0, pops=24)
+                room = (most + 2048 - heard) * 2
+                copied = o.call(AT['speech_decoder_get_samples'], handle, samples_at, output + 2 * heard, min(piece or room, room), written_at,
+                                time_at if piece else 0, pops=24)
                 heard += got(written_at) // 2
+                if piece:
+                    taken = got(written_at)
+                    found.append(('time', o.read(time_at, 8)))
                 if copied:
                     result = copied
+                    break
+                if taken:                                # the caller's room is full
                     break
             if result in (NOTHING_LEFT, NEED_DATA) or heard >= most:
                 break
@@ -228,13 +237,15 @@ def speech_encoder(o, r, turn):
             original_speech_encoder(o, *settings, samples))
 
 
-def decoding(o, coded, blocks, most):
+def decoding(o, coded, blocks, most, piece=0):
     """The message to the program with which it decodes these blocks, and what the original makes of them. coded: what original_speech_encoder has returned, as a
-    dictionary; most: how many samples may come out."""
+    dictionary; most: how many samples may come out; piece: how many bytes of them are taken at once, 0 = all that are ready. With pieces the program asks for
+    the time of each one, too."""
     form = bytearray(coded['its numbers'])
     struct.pack_into('<H', form, 12, WMAV_TAG)
     o.forget()
-    return number(3) + block(form) + number(most) + block(blocks), original_speech_decoder(o, bytes(form), most, bytes(blocks))
+    return (number(3) + block(form) + number(most) + number(piece) + block(blocks),
+            original_speech_decoder(o, bytes(form), most, piece, bytes(blocks)))
 
 
 def with_pauses(r, rate, samples):
@@ -242,6 +253,77 @@ def with_pauses(r, rate, samples):
     values = list(struct.unpack(f'<{len(samples) // 2}h', samples))
     part = len(values) // 6 + 1
     return struct.pack(f'<{len(values)}h', *(value if i // part % 2 else round(r.gauss(0, 2)) for i, value in enumerate(values)))
+
+
+def samples_of(values):
+    return struct.pack(f'<{len(values)}h', *(max(-32768, min(32767, int(value))) for value in values))
+
+
+def silence(r, count):
+    return [r.gauss(0, 2) for _ in range(count)]
+
+
+def clicks(r, rate):
+    """Single loud samples in silence."""
+    values = silence(r, rate // 2)
+    for _ in range(r.randint(5, 40)):
+        values[r.randrange(len(values))] += r.choice((-1, 1)) * r.uniform(2000, 32000)
+    return values
+
+
+def tones(r, rate):
+    """One tone after the other, up to the highest that the rate allows, some of them two at once."""
+    values = []
+    while len(values) < rate // 2:
+        steps, loudness = [2 * math.pi * r.uniform(60, rate * 0.49) / rate for _ in range(r.choice((1, 2)))], r.choice((300, 3000, 15000))
+        values += [loudness * sum(math.sin(step * i) for step in steps) for i in range(int(rate * r.uniform(0.05, 0.2)))]
+    return values
+
+
+def voice_with_gaps(r, rate):
+    """A voice that is interrupted about ten times a second, for 8 to 26 ms, by a hiss."""
+    gap, every, loudness = int(rate * r.uniform(0.008, 0.026)), int(rate * r.uniform(0.06, 0.12)), 10 ** r.uniform(1.5, 3.5)
+    return [r.gauss(0, loudness) if i % every < gap else value for i, value in enumerate(struct.unpack(f'<{int(rate * 0.8)}h', voice(r, rate, 0.8)))]
+
+
+def swells(r, rate):
+    """A voice that comes and goes several times a second."""
+    speed = math.pi * r.uniform(1, 6) / rate
+    return [value * (0.03 + abs(math.sin(speed * i))) for i, value in enumerate(struct.unpack(f'<{rate // 2}h', voice(r, rate, 0.5)))]
+
+
+def pops(r, rate):
+    """A voice, and then four sounds of 4 to 12 ms, each after half a second of silence."""
+    values = list(struct.unpack(f'<{int(rate * 0.4)}h', voice(r, rate, 0.4)))
+    for _ in range(4):
+        values += silence(r, int(rate * r.uniform(0.45, 0.6)))
+        length, loudness = int(rate * r.uniform(0.004, 0.012)), 10 ** r.uniform(1.2, 3.3)
+        values += [r.gauss(0, loudness) for _ in range(length)]
+    return values + silence(r, rate // 3)
+
+
+# kind -> the numbers of its sounds. They are chosen: nowhere in these sounds are two ways so nearly equal for the encoder that another rounding leads to the
+# other one; and each decision about a single gap or a single pop changes the packets of some of them
+OTHER_SOUNDS = {clicks: range(7), tones: (1, 2, 10, 16, 21, 30), swells: (1, 2, 3, 7, 8, 11, 17, 22, 24, 29),
+                voice_with_gaps: (36, 49, 50, 105, 190, 196, 233, 240, 253), pops: (15, 56, 73, 127, 162, 176, 190)}
+
+
+def other_sound(kind, number_of_it):
+    """The settings of the encoder for this sound, and its samples."""
+    r, (rate, bytes_per_second) = random.Random(f'{kind.__name__} {number_of_it}'), FORMATS[number_of_it % len(FORMATS)]
+    return (rate, bytes_per_second, number_of_it % 5 + 1, 480, 0), samples_of(kind(r, rate))
+
+
+@cases(sum(map(len, OTHER_SOUNDS.values())))
+def other_sounds(o, r, turn):
+    """What is no usual speech: here the encoder decides things that it seldom does for a voice. Each kind of sound is judged by itself, so what goes wrong with
+    one of them only is seen."""
+    prepare(o)
+    kind, number_of_it = [(kind, n) for kind, numbers in OTHER_SOUNDS.items() for n in numbers][turn]
+    settings, samples = other_sound(kind, number_of_it)
+    return (f'{kind.__name__} {number_of_it}, {settings[0]} samples and {settings[1]} bytes a second',
+            number(2) + b''.join(map(number, settings)) + block(samples),
+            [(f'blocks of {kind.__name__}' if what == 'blocks' else what, value) for what, value in original_speech_encoder(o, *settings, samples)])
 
 
 @cases(3)
@@ -270,8 +352,8 @@ def with_trouble(r, what, blocks, size):
         del blocks[lost * size:(lost + 1) * size]
     elif what == 'cut off':
         del blocks[r.randrange(len(blocks)):]
-    elif what == 'altered':
-        for _ in range(r.randint(1, 6)):
+    elif what in ('altered', 'altered very much'):
+        for _ in range(r.randint(1, 6) if what == 'altered' else len(blocks) // 8):
             blocks[r.randrange(len(blocks))] ^= 1 << r.randrange(8)
     elif what == 'music':
         kind = 4 + 1 + 6 + (size * 8).bit_length()                         # the bit behind the head of a block: 1 for speech
@@ -281,16 +363,19 @@ def with_trouble(r, what, blocks, size):
 
 @cases(len(FORMATS))
 def speech_decoder(o, r, turn):
-    """A second of speech, which the original's encoder has packed, is unpacked four times: whole, with a block that is missing, cut off, and with changed bits.
-    In the first format a fifth time: its first piece says that it is music, which the decoder of other programs knows and this one refuses."""
+    """A second of speech, which the original's encoder has packed, is unpacked six times: whole, in pieces, as the voice engine takes a mail, with a block that
+    is missing, cut off, and with a few or many changed bits. In the first format once more: its first piece says that it is music, which the decoder of other
+    programs knows and this one refuses."""
     prepare(o)
     rate, bytes_per_second = FORMATS[turn]
     samples = voice(r, rate, 1.0, 9000)
     coded = dict(original_speech_encoder(o, rate, bytes_per_second, r.randint(1, 5), 480, 0, samples))
     size, = struct.unpack_from('<H', coded['its numbers'], 10)
-    messages, found = zip(*(decoding(o, coded, with_trouble(r, what, coded['blocks'], size), len(samples) // 2 + 4000)
-                            for what in ('whole', 'a block is missing', 'cut off', 'altered', 'music')[:5 if turn == 0 else 4]))
-    return f'{rate} samples and {bytes_per_second} bytes a second', b''.join(messages), sum(found, [])
+    troubles = ('whole', 'a block is missing', 'cut off', 'altered', 'in pieces', 'altered very much', 'music')[:7 if turn == 0 else 6]
+    messages, found = zip(*(decoding(o, coded, with_trouble(r, what, coded['blocks'], size), len(samples) // 2 + 4000,
+                                     r.randrange(60, 600) if what == 'in pieces' else 0) for what in troubles))
+    found = [('samples at a low rate' if name == 'decoded samples' and rate < 16000 else name, value) for name, value in sum(found, [])]
+    return f'{rate} samples and {bytes_per_second} bytes a second', b''.join(messages), found
 
 
 def floats(values):
@@ -345,13 +430,14 @@ def bytes_equal(share):
     return judge
 
 
-TESTS = Calculations('xvoice', [chat_encoder, chat_decoder, speech_encoder, long_speech, speech_decoder, what_nothing_calls,
+TESTS = Calculations('xvoice', [chat_encoder, chat_decoder, speech_encoder, other_sounds, long_speech, speech_decoder, what_nothing_calls,
                                 values_of('xvoice')], {
-    'packets': cases_equal(0.8), 'its effect': floats_near(1e-6), 'blocks': cases_equal(0.6), 'output samples': cases_equal(0.6),
+    'packets': bytes_equal(0.98), 'its effect': floats_near(1e-6), 'blocks': bytes_equal(0.97), 'output samples': cases_equal(0.6),
     # a packet that goes another way changes a fourteenth of the samples
     'packets of long speech': bytes_equal(0.5), 'samples of long speech': samples_near(2, 0.1), 'decoded samples': samples_near(2, 0.01),
+    'samples at a low rate': samples_near(2, 0.0),                       # today's compilers decode these all the same
     'parameters': floats_near(1e-3), 'phase and offset': floats_near(1e-5), 'phases of the harmonics': floats_near(1e-5), 'scores': floats_near(1e-4),
-    'correlation': floats_near(1e-5)})
+    'correlation': floats_near(1e-5), **{f'blocks of {kind.__name__}': bytes_equal(0.995) for kind in OTHER_SOUNDS}})
 # source file, a text in it, what stands there instead, and what that does
 FAULTS = [
     ('chat_random.c', 'low += (high & 0x7fff) << 16;', 'low += (high & 0x3fff) << 16;',
@@ -368,6 +454,19 @@ FAULTS = [
      'after three seconds of a voice mail the encoder takes the pitch of what came before'),
     ('speech_window_decode.c', '\t\t\t\tdistance += 2;', '\t\t\t\tdistance += 1;', 'the two pulses can be an even distance apart'),
     ('chat_effect_settings.c', 'value = 3.5f;', 'value = 3.0f;', 'a mask beyond the highest pitch gives too low a voice'),
+    ('speech_decoder.c', 'if (*samples * decoder->sample_bytes > size)', 'if (0)', 'whoever takes speech in pieces gets more samples than there is room for'),
+    ('speech_decoder.c', '\tif (time)\n\t\t*time', '\tif (0)\n\t\t*time', 'nobody gets the time of a piece of speech'),
+    ('chat_encoder.c', '\tif (effect->is_whisper)', '\tif (0)', 'a voice that shall whisper gets another pitch and does not whisper'),
+    ('speech_input_analysis.c', 'if (encoder->samples_per_second == 16000 && encoder->frame_types[frame] > k_class_unvoiced)', 'if (0)',
+     'at 16,000 samples a second a soft hiss is taken for a voice'),
+    ('speech_input_analysis.c', 'if (energy - last_energy < 0.0f && next_energy - energy < 0.0f && third_energy - next_energy < 0.0f &&\n',
+     'if (0 && energy - last_energy < 0.0f && next_energy - energy < 0.0f && third_energy - next_energy < 0.0f &&\n',
+     'the end of a word is taken for a voice that goes on'),
+    ('speech_input_analysis.c', 'if (silent_before > 20 && type != k_class_silence)', 'if (0)', 'a short soft sound in a long silence is coded like speech'),
+    ('speech_input_analysis.c', 'if (last_type == k_class_voiced && next_type == k_class_voiced && type == k_class_unvoiced)', 'if (0)',
+     'a gap of ten milliseconds in a voice is coded as a hiss'),
+    ('speech_decode_frame.c', 'if (decoder->window_starts[1] != k_no_epoch && second_repeats == 1)', 'if (0)',
+     'a pulse at the end of the first half of a frame is not heard in the second one'),
     ('xvoice/from_executable.c', 'g_lsf_10_vectors, 3840, 0x4372c0', 'g_lsf_10_vectors, 3840, 0x4372ca', 'each vector of a code book is the next one'),
     ('xvoice/from_executable.c', 'g_noise, 1000,', 'g_noise, 500,', 'the second half of the noise is silent'),
     ('xvoice/from_executable.c', 'NUMBERS(uint32_t, g_encoder_modes', 'NUMBERS(uint16_t, g_encoder_modes', 'half of a table is read: its numbers are taken for short ones'),

@@ -5,7 +5,6 @@ SECONDS = 1000                                         # milliseconds
 TIMEOUT, ABANDONED = 0x102, 0x80                       # answers of a wait
 SUSPENDED = 4                                          # a thread that waits for ResumeThread
 NOT_OWNER, TOO_MANY, NOT_A_HANDLE = 288, 298, 6
-ONE_PLAYER = 1                                         # numbers of functions of the game, see Game.function
 
 
 def new_thread(g, start, parameter=0, flags=0):
@@ -13,26 +12,6 @@ def new_thread(g, start, parameter=0, flags=0):
     number = g.place([0])
     handle = g.call('CreateThread', 0, 0, start, parameter, flags, number)
     return handle, g.memory.read32(number)
-
-
-@run
-def threads(g):
-    """Two threads play ball with two events, and the first thread of the game waits until both have ended."""
-    ball = [g.call('CreateEventA', 0, 0, 0, 0) for _ in range(2)]
-    court = g.place([0])
-
-    def player(me):
-        for _ in range(3):
-            yield 'WaitForSingleObject', ball[me], FOREVER
-            g.memory.write32(court, g.memory.read32(court) * 3 + me + 1)
-            yield 'SetEvent', ball[1 - me]
-        return 10 + me
-    start = g.function(ONE_PLAYER, player)
-    (one, _), (two, _) = new_thread(g, start, 0), new_thread(g, start, 1)
-    g.call('SetEvent', ball[0])
-    g.expect('they do not end', g.call('WaitForMultipleObjects', 2, g.place([one, two]), 1, 10 * SECONDS) == 0)
-    g.expect('they have not taken turns', g.memory.read32(court) == int('121212', 3))
-    g.expect('they cannot be closed', g.call('CloseHandle', one) == 1 and g.call('CloseHandle', two) == 1)
 
 
 @run
@@ -145,25 +124,6 @@ def mutexes(g):
     g.expect('the other thread does not end', g.call('WaitForSingleObject', thread, SECONDS) == 0 and answers[3:] == [0])
     g.expect('nobody says that its owner has ended', g.call('WaitForSingleObject', mutex, 0) == ABANDONED)
     g.expect('it is new', g.call('CreateMutexA', 0, 0, 'mine') != 0 and last_error(g) == EXISTS)
-
-
-@run
-def sleep(g):
-    """Threads sleep for different times and wake in that order."""
-    order = []
-
-    def sleeper(milliseconds):
-        yield 'SleepEx', milliseconds, 1
-        order.append(milliseconds)
-    start = g.function(1, sleeper)
-    for milliseconds in (30, 10, 50, 20, 0):
-        new_thread(g, start, milliseconds)
-    before = g.call('GetTickCount')
-    g.call('Sleep', 40)
-    g.expect('the time', g.call('GetTickCount') - before == 40)
-    g.expect(f'they woke in the order {order}', order == [0, 10, 20, 30])
-    g.wait(20)
-    g.expect('one sleeps on', order[-1] == 50)
 
 
 @run

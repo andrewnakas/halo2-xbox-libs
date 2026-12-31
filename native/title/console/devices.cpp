@@ -45,13 +45,6 @@ bool cable_is_in() { return g_cable != 0; }
 void cable_changes(long connected) { g_cable = connected; }
 void frame_comes_in(const void *data, dword size) { cable_driver_receives(data, size); }
 
-extern "C" DWORD NTAPI PhyGetLinkState(BOOLEAN)
-{
-	return g_cable ? XNET_ETHERNET_LINK_ACTIVE | XNET_ETHERNET_LINK_100MBPS | XNET_ETHERNET_LINK_FULL_DUPLEX : 0;
-}
-
-extern "C" NTSTATUS NTAPI PhyInitialize(BOOLEAN, PVOID) { return STATUS_SUCCESS; }           // only the driver of the network chip asks for it
-
 // ---- for the test
 
 static dword g_told[0x8000];                           // the entry that is being made

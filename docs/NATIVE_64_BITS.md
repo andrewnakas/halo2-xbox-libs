@@ -170,7 +170,7 @@ python native/run_tests.py xnet.secure xnet.stream --on x86-64-clang --option=-f
 ```
 
 The second line watches each access to memory. It found the last record with a pointer in it that nobody had thought of.
-[NATIVE.md](NATIVE.md#builds-that-only-run-if-asked) has more builds of this kind, such as that of gcc with 64 bits.
+[NATIVE_TESTS.md](NATIVE_TESTS.md#builds-that-only-run-if-asked) has more builds of this kind, such as that of gcc with 64 bits.
 
 A library that runs on [native/system](../native/system/console/console.h), as the graphics library does, also needs these:
 
@@ -187,7 +187,7 @@ A library that runs on [native/system](../native/system/console/console.h), as t
 
 The base library, `crt`, the heap `other` and `xonlines` cut their memory into pieces themselves, and with 64 bits these lie at other places than on the
 console. So here they do not run beside the original. They go on the kernel of the PC instead, below a program that says in words what comes of each step, and
-the words have to be those of the build with 32 bits ([NATIVE_PC.md](NATIVE_PC.md#how-it-is-proven)):
+the words have to be those of the build with 32 bits ([NATIVE_TESTS.md](NATIVE_TESTS.md#the-kernel-for-a-pc)):
 
 ```
 python native/run_tests.py pc_runs

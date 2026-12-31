@@ -24,7 +24,7 @@ from system_kernel import Trouble
 
 LIBRARIES = 'xapilib', 'crt', 'other', 'xonlines'
 OWN = 'pc'                                             # own_runs.py: only for the kernel of a PC
-# runs that a PC cannot play, and why. docs/NATIVE_PC.md has this list, too
+# runs that a PC cannot play, and why
 NOT_ON_A_PC = {
     'crt.values': 'it looks for each variable where the original has it. In a program for a PC they lie elsewhere',
     'xapilib.overlapped': 'the disk of the run takes five milliseconds for each transfer. That of the PC is done when the call comes back',
@@ -36,7 +36,7 @@ NOT_ON_A_PC = {
     'xapilib.disk_at_rest': 'the disk of a PC has no request that the library could wait for before a restart',
     'other.single_functions': 'it asks for functions of the physics library and of the start of the game, which this program does not have',
     **dict.fromkeys(('xapilib.heap_without_memory', 'xapilib.saved_games_refused', 'xapilib.content_refused', 'xapilib.files_refused', 'xapilib.drives_refused',
-                     'xapilib.objects_refused', 'xapilib.launches_refused', 'xapilib.updates_refused', 'crt.files_refused'),
+                     'xapilib.objects_refused', 'xapilib.launches_refused', 'xapilib.updates_refused', 'crt.files_refused', 'crt.file_that_does_not_close'),
                     'the kernel of the run refuses one call after the other, or has no memory at that moment. That of a PC does what it is asked for'),
 }
 FILE_TIMES = 0x01c30000, 0x02000000                    # upper halves of times since 1601: of the made-up console in 2003, and of a PC up to the year 2057
@@ -245,7 +245,7 @@ FAULTS = [
     ('pc/memory.cpp', '\t\t\tif (is_new)\n\t\t\t\tgive_back(range);\n', '', 'a range for which there was no memory stays'),
     ('pc/memory.cpp', 'return count <= pages_left();', 'return true;', 'a program gets more memory than the console has'),
     ('pc/settings.cpp', '\t\tsetting->size = (word)size;\n', '', 'a setting that was taken away can still be read'),
-    ('pc/texts.cpp', 'fields->Weekday = (SHORT)((days + 1) % 7);', 'fields->Weekday = (SHORT)(days % 7);', 'each date is a day too early in the week'),
+    ('console/texts.cpp', 'fields->Weekday = (SHORT)((days + 1) % 7);', 'fields->Weekday = (SHORT)(days % 7);', 'each date is a day too early in the week'),
     ('pc/not_here.cpp', '\tkernel_log("not on a PC: %s", what);\n', '', 'a call that makes no sense on a PC says nothing'),
     ('pc/system_on_linux.cpp', '\t\tchmod(path, found.st_mode & ~(S_IWUSR | S_IWGRP | S_IWOTH));', '\t\t;', 'a file that can only be read can be deleted'),
     # what a program notices last

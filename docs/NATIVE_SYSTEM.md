@@ -14,7 +14,7 @@ from runs of both builds, by clang and by gcc, beside the original.
 - [Gamepads](#gamepads), and [one gamepad, packet by packet](#one-gamepad-packet-by-packet), from plugging it in to the first pressed button
 - [Voices](#voices): the engine between the headsets and the network
 - [The heap for the network code, and the cable](#the-heap-for-the-network-code-and-the-cable)
-- [What the comparison shows](#what-the-comparison-shows)
+- [NATIVE_TESTS.md](NATIVE_TESTS.md#the-base-library-the-c-library-usb-voices-the-heap): what was compared, and what was not
 
 [NATIVE.md](NATIVE.md) says what to type to build the libraries. This prints a run in words, with each call of the game and each call of the kernel. It needs
 `default.xbe` from your own copy of the game, whose path is in the variable `RETAIL_XBE`:
@@ -298,7 +298,7 @@ first one has the slot of the gamepad, what is in the second one 16 more.
 
 | Call | What the game may rely on |
 | --- | --- |
-| `XInitDevices` | starts USB, with a list of what the game wants: here 4 gamepads, 8 memory units, 4 microphones and 4 headphones. It does not wait for them: one that is there from the start is found about 140 ms later |
+| `XInitDevices` | starts USB, with a list of what the game wants: here 4 gamepads, 4 microphones and 4 headphones. It does not wait for them: one that is there from the start is found about 140 ms later |
 | `XGetDeviceChanges` | returns 1 if something has changed since the last call, with a bit for each slot: what was put in and what was taken out. A gamepad that was exchanged for another is in both. One that was put in and taken out between two calls is in none |
 | `XInputOpen` | waits until the first report has come, a few milliseconds. Without a gamepad the error is 1167, for one that is open already 32. A last parameter of 0 leaves it to the library how often the gamepad is asked: here every 4 ms, a choice of ours |
 | `XInputGetState` | never waits. Gives the newest report and a number that grows with each. If the gamepad is gone it returns 1167 and the last report, so a pressed button stays pressed until the game looks at the result |
@@ -444,38 +444,3 @@ library it is `VirtualAlloc` and `VirtualFree`. Without locks, as in the game, o
 
 `XNetGetEthernetLinkStatus` tells whether the network cable is plugged in, how fast it is, and whether both sides can send at once, as bits; 0 without a
 cable. **The port gives** `PhyGetLinkState`, and `PhyInitialize` in case that nobody has started the chip.
-
-## What the comparison shows
-
-Each run is a small game that calls the library, on a made-up console. After each step these are compared between the original and both builds: the calls
-of the kernel with their parameters, what each chip was told, the results, the memory of the library, of the game and of the kernel, and the time.
-
-| Library | Runs | Steps |
-| --- | --- | --- |
-| [xpp](../native/xpp/tests/test_xpp.py) | 33 | 497,039 |
-| [xapilib](../native/xapilib/tests/test_xapilib.py) | 70 | 129,486 |
-| [crt](../native/crt/tests/test_crt.py), a part of libcmt | 18 | 32,572 |
-| [voice](../native/voice/tests/test_voice.py), the engine of xvoice | 21 | 987,101 |
-| [other](../native/other/tests/test_other.py) | 16 | 93,799 |
-| [xonlines](../native/xonlines/tests/test_xonlines.py) | 6 | 6,874 |
-| [initializers](../native/initializers/tests/test_initializers.py) | 1 | 634 |
-
-Everything is equal. The table in [NATIVE.md](NATIVE.md) says how many functions run meanwhile. `python native/run_tests.py --faults` puts small faults
-into copies of the libraries, seven to 27 into each of these, and each is found.
-
-Some runs are there for what goes wrong: `heap_without_memory` and those whose names end with "refused" let the kernel refuse one call after the other, or
-have memory for one piece more each time (`refuse_each_in_turn` and `run_out_of_memory` in [runs.py](../native/system/tests/runs.py)); in `an_order_is_refused`
-and `an_order_gets_no_answer` a device refuses each order of USB once, or says nothing; and the voice engine has no memory, no listener, packets that come
-twice or late, and a title that calls it too seldom.
-
-**Not compared:**
-
-- what a disk, a real gamepad or a headset does. The made-up ones do what the libraries need, in an order that is the same each time;
-- two things at the same moment: the console has one processor, and threads change only where the kernel lets them;
-- what the libraries do when their own records are damaged;
-- `printf` with all its forms in the runs of `crt`: the tests of `libcmt` have the same sources, and 2,625 formats for them;
-- the voice engine together with its codecs. The tests answer for the codecs, because their rounding would hide the rest. One run has the real ones, and only
-  checks on each side that the voice of the other player comes out of the headphone;
-- the game's objects in [src/initializers](../src/initializers/README.md), whose constructors only write constants or addresses. Reading them shows as much;
-- the remote control for films, the second kind of input device of [src/xpp](../src/xpp/README.md);
-- real time.

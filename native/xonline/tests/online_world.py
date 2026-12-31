@@ -39,10 +39,15 @@ class TicketHost(Tickets):
     address = address(SERVICES)
     public_address = internet = None
     silent_until = 0
+    hears_each = 1                          # of so many questions it hears only the last one
+    heard = 0
     about_users = (0,) * 8
 
     def from_internet(self, source, source_port, target_port, data, time):
         if target_port != 88 or time < self.silent_until:
+            return []
+        self.heard += 1
+        if self.heard % self.hears_each:
             return []
         said = self.answer(data)
         return self.internet.send(self.public_address, 88, source, source_port, said, time) if said else []

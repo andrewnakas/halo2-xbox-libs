@@ -12,7 +12,7 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
 
 - [What a port has to give](#what-a-port-has-to-give): a few changes, a driver, a kernel
 - [What goes over the cable](#what-goes-over-the-cable): the runs, one after the other
-- [What the comparison shows](#what-the-comparison-shows), and what has not run
+- [NATIVE_TESTS.md](NATIVE_TESTS.md#xnet-the-network): the other runs, what was compared, and what has not run
 - [NATIVE_ONLINE.md](NATIVE_ONLINE.md): the library above this one, against a made-up service
 
 | Folder or file | What it is |
@@ -59,7 +59,7 @@ values to the original, so the times on this page are not those of the game.
 ### A driver for the network chip
 
 Every port has to write this, because no other machine has this chip. [cable_driver.cpp](../native/xnet/console/cable_driver.cpp) is a whole one in
-180 lines. It is an object with the functions of `s_driver` ([xnet.h](../include/xnet.h)), and the library finds it in `network_driver` in the
+200 lines. It is an object with the functions of `s_driver` ([xnet.h](../include/xnet.h)), and the library finds it in `network_driver` in the
 block of the processor. Then it touches no register. The first line builds a [title that runs alone](../native/title/alone/main.cpp) with a driver of your
 own, in a file with the same name, in place of that one. The title looks for an address as soon as it starts. To run it you need your executable:
 
@@ -84,9 +84,10 @@ What a driver has to do:
 - **`set_mac`** changes the hardware address, and writes the new one to `*old` as well. The library puts that into its packets, and does not
   change it itself.
 
-Who wants to keep [chip.cpp](../src/xnet/chip.cpp) can: [made_up_chip.cpp](../native/xnet/console/made_up_chip.cpp) is the chip in software,
-with its registers and its two rings of blocks, as far as the library uses it. The runs `chip_...` drive it. It shows one thing about the original: a packet
-whose memory goes over the end of a page takes two blocks of the ring. So where the memory lies can change when a packet leaves.
+Who wants to keep [chip.cpp](../src/xnet/chip.cpp) can: [made_up_chip.cpp](../native/xnet/console/made_up_chip.cpp) is the chip in software, with its
+registers and its two rings of blocks, as far as the library uses it. The runs `informed`, `long_stream`, `cable_of_the_chip` and `rare_moments_of_the_chip`
+drive it. It shows one thing about the original: a packet whose memory goes over the end of a page takes two blocks of the ring. So where the memory lies
+can change when a packet leaves.
 
 ### A kernel
 
@@ -167,9 +168,9 @@ seconds   console a                                              DHCP server
 If the server does not answer that last question, the console repeats it after half of the time that is left, but not more than once a minute, and asks
 everybody when seven eighths of the 20 minutes are over. At their end the address is gone (`lease_ends`).
 
-A lease of an hour or more is kept on the disk. After a new start the console only asks whether it still holds (`lease_kept`), and if the server
-refuses, it begins with DISCOVER again (`lease_refused`). If somebody answers the ARP question, the console gives the address back with DECLINE,
-and begins anew after ten seconds (`lease_taken`).
+A lease of an hour or more is kept on the disk. After a new start the console only asks whether it still holds (`impossible_leases` begins with that), and
+if the server refuses, it begins with DISCOVER again (`lease_refused`). If somebody answers the ARP question, the console gives the address back with
+DECLINE, and begins anew after ten seconds (`lease_taken`).
 
 **Without a server** (`address`). DISCOVER goes out five times, one every four seconds. Then the console chooses an address of its own, which begins
 with 169.254. It asks by ARP whether somebody has it, once a second: four times, then four times more, now already in the name of the new address. The
@@ -179,8 +180,8 @@ choice comes from the hardware address, so two consoles can choose the same: whe
 refuse what they do not know. The server sends a number, the console sends a digest of it with the password, and gets its address. Every 30
 seconds it asks for a sign of life; when none has come for 100 seconds, the connection is over (`ppp_server_gone`).
 
-**From the program** (`informed`). The settings can fix the address and even the hardware address. Then a DHCP server is only asked for the name
-servers (INFORM). Without a cable the search ends at once, with an error (`no_cable`).
+**From the program** (`informed`). The settings can fix the address and even the hardware address. Then a DHCP server is only asked for the name servers
+(INFORM). Without a cable the search ends at once, with an error (the second console of `address`).
 
 ### Two consoles find each other, and datagrams
 
@@ -202,10 +203,12 @@ come in the wrong order, and the library puts them together again. If a router s
 TCP makes a stream of packets that can get lost. Each byte has a number, and each packet says which byte its sender expects next. That confirms
 all bytes before it.
 
-In `stream` b connects with SYN, a agrees with SYN and ACK, and b confirms. Then ten thousand bytes go each way, in pieces of 1,100, and with them
-the confirmations. A FIN ends one direction. b has connected and closes first; a confirms the FIN and sends its own, and b confirms that. b's side
-of the stream then stays for a minute, in case that last packet was lost. In `stream_ended_by_first` it is a that closes first, and a's side that
-stays. If nobody listens at the port, the answer to the SYN is a RST, and `connect` fails at once (`refused`).
+In `stream` b connects with SYN, a agrees with SYN and ACK, and b confirms. Then ten thousand bytes go each way, in pieces of 1,100, and with them the
+confirmations. A FIN ends one direction. b has connected and closes first; a confirms the FIN and sends its own, and b confirms that. b's side of the stream
+then stays for a minute, in case that last packet was lost. In `stream_when_counters_wrap` it is a that closes first, and a's side that stays; and
+`KeTickCount` starts over at 0 in the middle of that stream, as it does after 49.7 days. If nobody listens at the port, the answer to the SYN is a RST, and
+`connect` fails at once (`connects_in_vain`). The same socket may then try another port or machine, but as in the original not the same one again: that
+gives 10048, because the library takes the socket itself for an old stream to there.
 
 In `one_way_stream` only b sends, 40,000 bytes, and the program of a begins to read three seconds later. a confirms every second full packet at once,
 and says each time how much room it still has, its *window*. When that is too small for another packet, b waits. It goes on when a's program reads.
@@ -261,15 +264,14 @@ listened (the exchange of Diffie and Hellman). That secret and both random numbe
 the digests, one for the cipher, and a start value for the encryption.
 
 - `secure`: nothing is lost, and 'hello' arrives 0.7 milliseconds after the question went out.
-- `secure_question_lost`: b asks again after the same 0.9 seconds.
-- `secure_answer_twice`: the second answer finds an open channel and changes nothing.
-- `secure_at_once`: both ask at the same moment. The question of the console with the higher hardware address counts; the other one is dropped.
-- `secure_stream`, `secure_stream_with_losses`: a stream inside of the channel. If a piece is repeated, it gets a new number in the channel and is
-  encrypted anew, so nobody who listens sees that it is the same.
+- `secure_question_lost`: b asks again after the same 0.9 seconds. Then the answer comes twice: the second one finds an open channel and changes nothing.
+- `secure_stream_with_losses`: a stream inside of the channel. If a piece is repeated, it gets a new number in the channel and is encrypted anew, so nobody
+  who listens sees that it is the same.
 - `shut_down`: b is switched off. The library sends a last packet that closes the channel, so a second later `XNetGetConnectStatus` of a says 3, no channel.
-- `match`: both ask for the state of the channel in each picture, 30 times a second, and send a datagram, as the game does; after three seconds they send
-  only once a second. At 4.0 the cable of b comes out. a goes on sending, and nothing tells it that nobody hears that: only when nothing has come for
-  `lost_time`, here a minute, does `XNetGetConnectStatus` say 3, no channel, and not 2.
+- `match`: both ask for a channel at the same moment. The question of the console with the higher hardware address counts; the other one is dropped. Then
+  both ask for the state of the channel in each picture, 30 times a second, and send a datagram, as the game does; after three seconds they send only once a
+  second. At 4.0 the cable of b comes out. a goes on sending, and nothing tells it that nobody hears that: only when nothing has come for `lost_time`, here
+  a minute, does `XNetGetConnectStatus` say 3, no channel, and not 2.
 - `nobody_answers`: the same without the other console. a asks for a channel eleven times, a second apart (`connect_tries` is 10 here), and a second
   after the last question the state is 3.
 
@@ -306,45 +308,3 @@ one that is due gets through. All that has piled up follows at once.
 
 If the cable stays out (`cable_stays_out`), `send` fails after 16 seconds, when enough tries were in vain. a only receives, so it never notices: its
 `recv` ends because the program has set a limit of a minute.
-
-### The other runs
-
-| Run | What it shows |
-| --- | --- |
-| `tested_address` | Tests the address of the settings: is it free, is the router there? Only then it answers a ping. |
-| `ppp_plain_password`, `ppp_wrong_password`, `ppp_offers` | The password as it is, with losses; a password that is refused; only the list of servers |
-| `split` | Datagrams with a part that everybody can read |
-| `voices` | Short packets of two voices through a channel, one from each side every 20 ms. The voice engine uses it for its run `over_the_network` |
-| `waits`, `options` | All ways to wait for a datagram, or not to wait; all options of a socket |
-| `probes` | Measures the way to the other console: small packets in pairs, and the time between them when they arrive |
-| `search` | Asks three targets at once, as a game does that looks for others: one that answers, an address where nobody is, and a console that does not know the key. First for their data only, then with eight pairs. The first one has answered in the next picture, with the pairs after 0.6 seconds; the others are given up when all tries were in vain, here after 5 seconds. With the data only there are no times: both are 65,535 |
-| `stream_when_counters_wrap` | `KeTickCount` starts over at 0 in the middle of the stream, as it does after 49.7 days |
-| `direct_server` | A channel to a server whose key the program has |
-| `leftovers` | Calls that no other run makes: a port that the home router passes on, two sockets with one port, `select` with three |
-| `calculations` | Calls what only computes, thousands of times with made-up inputs: names, options, checksums, digests, ciphers, keys, routes |
-| `kernel_ciphers` | The ciphers of our kernel, against published examples and Python |
-| `chip_...` | Some of the runs above once more, with the made-up chip in the place of the driver |
-| `nobody_lends`, `lease_...`, `renewal_refused`, `tested_address_...`, `informed_by_nobody` | Trouble with the address: the DHCP server is silent or refuses, or another machine has the address by now |
-| `ppp_opens_late`, `ppp_bargains`, `ppp_same_number`, `ppp_gives_no_address`, and the other runs `ppp_...` | Trouble with the PPP server: it is late, does not know what the console wants, or gives no address |
-| `network_without_memory`, `full_tables` | Trouble at home: memory for only a part of the network, one piece more each time; all sockets, keys and channels in use |
-| `calls_too_early`, `probes_in_vain` | Calls before the network is started, and consoles that do not answer |
-
-The runs with trouble are in [trouble_runs.py](../native/xnet/tests/trouble_runs.py), all others in [test_xnet.py](../native/xnet/tests/test_xnet.py).
-
-## What the comparison shows
-
-Each run happens with the original on both consoles, with each build on both, and with the original on one and a build on the other: that of clang for x86
-with 32 bits, and those with 64. The builds are those of clang and gcc for x86 with 32 bits, and of clang for x86 with 64, for ARM with 32 and with 64, and
-for Windows with 32 and with 64. All packets, results and times are equal, also those of the runs with the chip.
-In the emulator the network library is the one of the executable. Under it is the same kernel, built from the same files. So a difference is a fault of
-a C version, a fault of a source that its bytes have hidden, or a missing compiler option. What our kernel does wrong can be the same on both sides; so
-each run also looks at the results themselves, and `kernel_ciphers` at the ciphers.
-
-The runs go through 442 of the 444 functions of `src/xnet`. What they never reach:
-
-- the challenge of the logon server that brings code of its own along (`run_server_code`);
-- `s_packet_list::free_all`, which frees packets without a word to their owners. Its two callers are the end of the network and of the list of neighbors, and
-  by then all packets have been given back;
-- damaged messages: the runs lose, delay, double and reorder packets, but change none;
-- a real ARM: these programs ran in the emulator qemu;
-- a real network, and a real console on the other side.

@@ -3,7 +3,7 @@ import struct
 
 from base_console import INVALID, WRONG_PARAMETER, last_error, run
 from base_kernel import MISC, P_CONTROL_GAMES, TITLE, number
-from saved_game_runs import content_file
+from saved_game_runs import content_file, signed
 from system_kernel import DATA, DISPATCH_LEVEL, MILLISECOND
 
 NOT_FOUND = 1168                                       # an error of Win32
@@ -165,6 +165,19 @@ def update_of_the_title(g):
 
 
 @run
+def update_with_a_wrong_list(g):
+    """The signed file of an update has a list of the versions that it is for. If that is not as long as its head says, or has another digest, there is no
+    update."""
+    g.kernel.file('\\??\\T:\\$U\\default.xbe', executable(TITLE, 6))
+    good = update_file(4, 5)
+    place = next(at for at in range(len(good)) if good[at:at + 8] == struct.pack('<II', 0x88, 17 * 4))          # where the head says where the list is
+    for what, head in ('good', b''), ('the length', struct.pack('<II', 0x88, 16 * 4)), ('the digest', good[place:place + 8] + bytes(20)):
+        g.kernel.file('\\??\\T:\\$U\\contentmeta.xbx', signed(good[20:place] + head + good[place + len(head):], TITLE))
+        result = g.call('XapipUpdateDetectAndVerify', 'default.xbe', TITLE, 5, 0)
+        g.expect(f'{what}: {result:x}', (result == 0) == (what == 'good'))
+
+
+@run
 def update_of_the_dashboard(g):
     """The dashboard is older than the one on the disc: a program of the disc puts the new one in its place."""
     data = b'\x05' * LEFT_DATA
@@ -199,22 +212,19 @@ def is_off(g):
     return ('note', 'the console is switched off') in g.log
 
 
-@run(settings={MISC: number(1)})
+@run(settings={MISC: number(0)})
 def switched_off(g):
-    """After six hours without a button the console switches itself off, if the owner wants that."""
+    """After six hours without a button the console switches itself off, if the owner wants that. At first they do not."""
+    g.wait(20 * HOUR)
+    g.expect('it is off', not is_off(g))
+    g.restart(settings={MISC: number(1)})
+    g.call('XapiInitProcess')
     g.wait(5 * HOUR)
     g.call('XAutoPowerDownResetTimer')
     g.wait(5 * HOUR)
     g.expect('it is too early', not is_off(g))
     g.wait(HOUR)
     g.expect('it is still on', is_off(g))
-
-
-@run(settings={MISC: number(0)})
-def stays_on(g):
-    """The owner does not want that."""
-    g.wait(20 * HOUR)
-    g.expect('it is off', not is_off(g))
 
 
 @run
