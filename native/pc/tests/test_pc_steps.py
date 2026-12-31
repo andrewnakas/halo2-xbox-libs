@@ -210,7 +210,8 @@ TESTS = Steps()
 FAULTS = [
     ('pc/start.cpp', '\tlaunch_data_keep();\n', '', 'the next program does not get what the last one has left for it'),
     ('pc/start.cpp', '\t\tregistration->NotificationRoutine(registration);\n', '', 'nobody is told that the console restarts'),
-    ('pc/clock.cpp', 'system_sleep(next - kernel_time());', 'system_sleep(2 * (next - kernel_time()));', 'each pause lasts twice as long'),
+    ('pc/clock.cpp', 'system_sleep(next - now);', 'system_sleep(2 * (next - now));', 'each pause lasts twice as long'),
+    ('pc/clock.cpp', 'system_sleep(next - now);', 'system_sleep(next - kernel_time());', 'a pause that is over between two looks at the clock has no end on Windows'),
     ('pc/clock.cpp', 'g_date = time->QuadPart - kernel_time();', 'g_date = time->QuadPart;', 'a new date is wrong by the time that the console has been on'),
     ('console/deferred_calls.cpp', '(int64)timer->DueTime.QuadPart < (int64)first', 'timer->DueTime.QuadPart < first', 'a timer for a time that is over waits for ever'),
     ('pc/threads.cpp', '|| importance_of(thread) > importance_of(best)))', '))', 'a more important thread has to wait for its turn'),

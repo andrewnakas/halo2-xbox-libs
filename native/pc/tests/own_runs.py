@@ -343,6 +343,18 @@ def only_locks(g):
 
 
 @run
+def pauses_beside_much_else(g):
+    """Each pause has an end when time passes between any two looks at the clock, also if it is over between the look that says for how long to rest and the one
+    before it. Windows would rest forever then."""
+    g.call('set_time_of_a_look', 7)
+    for pause in range(1, 60):                         # milliseconds: some of them are over just there
+        before = g.call('GetTickCount')
+        g.call('Sleep', pause)
+        g.expect(f'a pause of {pause} ms was too short', g.call('GetTickCount') - before >= pause)
+    g.call('set_time_of_a_look', 0)
+
+
+@run
 def much_else_to_do(g):
     """The PC has so much else to do that time passes between any two looks at its clock. Whoever goes on or is called because a time is over still sees by the
     console's own clock that it is: a thread that waits for a timer, and a deferred procedure that runs while the program asks for the date."""

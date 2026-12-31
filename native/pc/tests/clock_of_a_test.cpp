@@ -2,6 +2,7 @@
 // that. native/build.py says with `asked` that the linker puts these functions in the place of those of the PC's own system (native/pc/system.h).
 #include "../system.h"
 
+void stop_with(const char *why, dword value);           // native/pc/log.cpp: ends the program, and the log says why
 const int64 k_date = 127000000000000000LL;              // when each run begins, as START in native/system/tests/system_kernel.py: in 2003
 const int64 k_second = 10000000;                        // in units of 100 ns
 static int64 g_now;
@@ -14,6 +15,8 @@ extern "C"
 	void __real_system_sleep(int64 time);
 	void __wrap_system_sleep(int64 time)
 	{
+		if (time <= 0)                                  // Windows takes a pause below 0 for one without an end
+			stop_with("the kernel wants to rest for no time, or for less", 0);
 		g_now += time;
 		if (time >= k_second)                           // so that a file that is written after a long time has another time on the disk of the PC, too
 			__real_system_sleep(k_second / 50);

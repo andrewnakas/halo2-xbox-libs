@@ -10,7 +10,7 @@ extern "C"                        // so that a test can put a clock of its own i
 {
 	int64 system_time();                                // a clock that only goes forward. Where it began does not matter
 	int64 system_date();                                // the date, since 1601, by the time of Greenwich
-	void system_sleep(int64 time);                      // the thread that calls this rests for so long, or a little longer
+	void system_sleep(int64 time);                      // the thread that calls this rests for so long, or a little longer. `time` is above 0
 	void system_call_each_millisecond(void (*function)());         // from now on, on a thread that only does this
 }
 
