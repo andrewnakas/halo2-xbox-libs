@@ -26,7 +26,7 @@ dword physical_address(const void *address) { return CHIP_PHYSICAL((dword)((cons
 
 void devices_work()
 {
-	chip_go_to((dword)kernel_time());
+	chip_go_to(kernel_time());
 	graphics_work();
 }
 

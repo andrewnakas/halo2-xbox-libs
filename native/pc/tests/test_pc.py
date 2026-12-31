@@ -150,7 +150,8 @@ def two_builds(command, folder):
 
 
 def long_sound(command, folder):
-    """The clock of the sound chip goes back every two minutes. In a copy of the program that is every eighth of a second, and nobody may hear it."""
+    """The clock of the sound chip has more than 32 bits, which last for seven minutes. In a copy of the program these are over a sixth of a second after the
+    first sound, and nobody may hear it."""
     alone(command, folder)
 
 
@@ -265,8 +266,8 @@ PARTS = {'alone': alone, 'two_consoles': two_consoles, 'two_builds': two_builds,
          'program_of_the_page': program_of_the_page, 'in_another_program': in_another_program, 'duet': duet,
          'duet_without_a_device': duet_without_a_device}
 # what is different in the copies of the program for two of them: the name of a source, a text in it, and what stands there instead
-CHANGED = {'long_sound': ('pc/devices.cpp', '3 * k_chip_sound * 1000', '3 * k_chip_sound'),
-           'held_up': ('pc/devices.cpp', '(dword)(kernel_time() - g_sound_start);', '(dword)(kernel_time() - g_sound_start) / 1500000 * 1500000;')}
+CHANGED = {'long_sound': ('pc/devices.cpp', 'g_sound_start = kernel_time();', 'g_sound_start = kernel_time() - CHIP_FRAME_TIME(g_chip.frames = g_heard = 644000);'),
+           'held_up': ('pc/devices.cpp', 'now = kernel_time() - g_sound_start;', 'now = (kernel_time() - g_sound_start) / 1500000 * 1500000;')}
 
 
 def build_changed(name, processor, compiler):

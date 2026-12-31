@@ -528,7 +528,7 @@ static void play_frame(void)
 }
 
 // While the library waits in an empty loop the chip goes on alone (chip_wait). Then it is ahead, and waits here for the others.
-void chip_go_to(uint32_t time)
+void chip_go_to(uint64_t time)
 {
 	if (time < g_chip.time)
 		return;

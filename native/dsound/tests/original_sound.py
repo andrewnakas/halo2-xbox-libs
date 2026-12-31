@@ -23,7 +23,7 @@ WINDOW, CODEC = 0xfe800000, 0xfec00000            # where the console shows the 
 WINDOW_SIZE = 0x80000                             # k_chip_window_size in chip.h
 PROCESSOR_MEMORIES = ((0x30000, 0xf000), (0x50000, 0xf000))       # in the window: memories of the signal processors, which are no registers
 CHIP = ('chip.c', 'mixer.c')                      # of native/dsound/console
-CALLED = {'chip_go_to': 1, 'chip_interrupts': 0, 'chip_reset': 0, 'chip_sum': 2}     # by the kernel and the programs: with so many arguments
+CALLED = {'chip_go_to': 2, 'chip_interrupts': 0, 'chip_reset': 0, 'chip_sum': 2}     # by the kernel and the programs: with so many arguments
 
 
 @functools.lru_cache
@@ -118,7 +118,7 @@ class OriginalSound(WithSoundChip, AroundTheOriginal, Calculator):
     def prepare():
         """Builds what all emulators need, before they start side by side."""
         chip_library()
-        for name in build.programs_of('dsound'):
+        for name in ('dsound', 'tune'):
             program_around_the_original(name)
 
     def __init__(self):

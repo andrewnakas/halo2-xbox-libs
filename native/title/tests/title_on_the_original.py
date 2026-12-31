@@ -26,7 +26,7 @@ from original_sound import WithSoundChip
 
 CHIPS = ('dsound/console/chip.c', 'dsound/console/mixer.c', 'd3d8/chip/graphics_chip.c', 'title/console/graphics_log.c')       # outside of the emulator
 # what the console asks of them: name -> how many arguments. The first one of a gpu_ function is the chip, which is ours here
-CALLED = {'chip_go_to': 1, 'chip_interrupts': 0, 'chip_reset': 0,
+CALLED = {'chip_go_to': 2, 'chip_interrupts': 0, 'chip_reset': 0,
           'gpu_start': 1, 'gpu_read': 3, 'gpu_write': 4, 'gpu_pass_time': 1, 'gpu_retrace': 1, 'gpu_go_on': 2, 'gpu_interrupts': 1,
           'graphics_log_take': 2, 'graphics_log_tell': 4, 'map_registers': 2, 'watch_memory': 3}
 STUBS = CALLBACKS + 0x800                                       # addresses for these functions, 16 bytes each

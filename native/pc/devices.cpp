@@ -44,11 +44,9 @@ dword physical_address(const void *address)
 	return CHIP_PHYSICAL(place);
 }
 
-// ---- the sound chip. Its clock lasts for seven minutes, because it counts in 32 bits. So this one goes back from time to time, by a number of frames after
-// which all that counts them comes round again: g_chip.sound and the marks of the chip itself
+// ---- the sound chip
 
 const dword k_frames_at_once = 8;                       // of 32 samples: the chip is looked after every 5 milliseconds
-const dword k_round = 3 * k_chip_sound * 1000;          // frames, two minutes: a multiple of 3 lasts a whole number of time units
 static int64 g_sound_start;                             // when the chip's clock was 0
 static dword g_heard;                                   // frames that sound_goes_out has got
 
@@ -63,7 +61,7 @@ static void sound_work()
 	}
 	// The chip keeps the last k_chip_sound frames, 43 milliseconds. If the PC has let the program wait for longer, the chip goes on in pieces of so many, and none
 	// is lost
-	const dword now = (dword)(kernel_time() - g_sound_start);
+	const qword now = kernel_time() - g_sound_start;
 	do
 	{
 		chip_go_to(MIN(now, CHIP_FRAME_TIME(g_heard + k_chip_sound)));
@@ -71,13 +69,6 @@ static void sound_work()
 			sound_goes_out(g_chip.sound[(g_heard + 1) % k_chip_sound][0], k_chip_frame);
 	}
 	while (g_chip.time < now);
-	if (g_chip.frames >= 2 * k_round)
-	{
-		g_chip.frames -= k_round;
-		g_heard -= k_round;
-		g_chip.time -= CHIP_FRAME_TIME(k_round);
-		g_sound_start += CHIP_FRAME_TIME(k_round);
-	}
 }
 
 // ---- the cable: each packet is a datagram of the PC. The driver has sent it when it hands it over

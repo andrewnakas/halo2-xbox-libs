@@ -30,7 +30,7 @@ extern "C" {
 #define CHIP_PHYSICAL(place) ((place) < k_chip_pool ? (place) : (place) ^ 0x4000)
 
 // When frame `n` is due, in units of 100 ns: a frame lasts 20000 / 3 of them.
-#define CHIP_FRAME_TIME(n) ((n) * 6666u + ((n) * 2u + 2) / 3)
+#define CHIP_FRAME_TIME(n) ((uint64_t)(n) * 6666u + ((n) * 2u + 2) / 3)
 
 #define k_envelope_full 0x10000               // the largest level of an envelope
 
@@ -72,8 +72,8 @@ typedef struct s_chip
 	uint8_t codec[k_chip_codec_size];
 	uint32_t log[k_chip_log_size][3];         // of each write into a register: the address, the size in bytes, and the value
 	uint32_t log_count;                       // of all writes, also those that found no room; who has read the log sets it to 0
-	uint32_t time;                            // since chip_reset, in units of 100 ns; it lasts for seven minutes
-	uint32_t frames;                          // those that the chip has done since then
+	uint64_t time;                            // since chip_reset, in units of 100 ns
+	uint32_t frames;                          // those that the chip has done since then; CHIP_FRAME_TIME is right for two weeks
 	uint32_t mixes;                           // makes sound, see mixer.h
 	uint32_t codec_is_dead;                   // for a test: the codec never gets ready
 	uint32_t ignores_stops;                   // for a test: a voice that is stopped goes on
@@ -94,7 +94,7 @@ extern s_chip g_chip;
 void chip_reset(void);                                                // as after the console was switched on
 uint32_t chip_read(uint32_t address, uint32_t size);                  // size: 1, 2 or 4 bytes
 void chip_write(uint32_t address, uint32_t value, uint32_t size);
-void chip_go_to(uint32_t time);                                       // does the frames that are due until then
+void chip_go_to(uint64_t time);                                       // does the frames that are due until then
 void chip_wait(void);                                                 // goes on to the next frame: for a loop that waits for the chip
 uint32_t chip_interrupts(void);                                       // a bit for each line on which it interrupts, see k_processor_interrupt
 

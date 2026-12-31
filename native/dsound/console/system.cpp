@@ -30,7 +30,7 @@ void system_start()
 
 s_stretch memory_with_numbers() { return { (const byte *)&g_chip, sizeof(g_chip), PAGE_SIZE }; }
 dword physical_address(const void *address) { return CHIP_PHYSICAL((dword)((const byte *)address - g_chip.memory)); }
-void devices_work() { chip_go_to((dword)kernel_time()); }
+void devices_work() { chip_go_to(kernel_time()); }
 int64 devices_next_time() { return CHIP_FRAME_TIME(g_chip.frames + 1); }
 dword devices_interrupt() { return chip_interrupts(); }
 
