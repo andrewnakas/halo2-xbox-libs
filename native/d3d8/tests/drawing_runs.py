@@ -6,8 +6,8 @@ from graphics_calls import (A8R8G8B8, AT_MOST, BY_W, BY_Z, CLEAR_ALL, CLEAR_COLO
                             FOG, GREATER, INLINE_ARRAY, INTERVAL, KEEP, LINEAR_A8R8G8B8, LINEAR_D24S8, LINES, NAMES, NEVER, OFFSET_AREAS, OFFSET_SLOPE,
                             OFFSET_UNITS, PLAIN_INDICES, PROGRAM_CONSTANTS, QUADS, R5G6B5, SET_BEGIN_END, SET_POLYGON_OFFSET_BIAS,
                             SET_POLYGON_OFFSET_SCALE_FACTOR, SET_POLY_OFFSET_FILL_ENABLE, SHADOW_FUNCTION, STATES, STENCIL, STENCIL_FAIL, TRIANGLES,
-                            TRIANGLE_STRIP, Z_BIAS, any_float, any_value, count_visible_pixels, floats, head, identity, make_device, make_shader,
-                            make_streams, make_texture, own_surface, program, projection, set_any_state, slots, write_commands)
+                            TRIANGLE_STRIP, Z_BIAS, any_float, any_value, count_visible_pixels, floats, head, identity, make_device, make_parameters,
+                            make_shader, make_streams, make_texture, own_surface, program, projection, set_any_state, slots, write_commands)
 from runs import plain_bytes, runs_into  # native/system/tests
 
 RUNS = {}
@@ -146,9 +146,9 @@ def full(g):
     g.expect('the library never waited', waits)
 
 
-def fill_segment(g, free=0):
-    """The game writes empty commands itself until the segment of the push buffer has room for `free` more dwords."""
-    put, limit = g.member('put'), g.member('limit') - 4 * free
+def fill_segment(g, room=0):
+    """The game writes empty commands itself until the segment of the push buffer has room for only so many dwords more."""
+    put, limit = g.member('put'), g.member('limit') - 4 * room
     words, left = [], (limit - put) // 4
     while left > 0:
         count = min(left - 1, 0x7ff)
@@ -244,7 +244,7 @@ def own_commands(g):
     count_visible_pixels(g)                            # this also sends all states that were waiting, so none asks for room below
     size = 28 * 5                                      # dwords: 28 vertices of five values each
     vertices = struct.unpack(f'<{size}I', plain_bytes(r, 4 * size))
-    fill_segment(g, free=9)
+    fill_segment(g, room=9)
     limit = g.member('limit')
     write_commands(g, head(SET_BEGIN_END, 1), QUADS, head(INLINE_ARRAY, size, True), *vertices, head(SET_BEGIN_END, 1), 0)
     g.expect('no new segment was begun', g.member('limit') != limit)
@@ -293,6 +293,37 @@ def no_room(g):
     g.call('D3DDevice_Swap', 0)
 
 
+@run
+def no_room_halfway(g):
+    """The segment of the push buffer becomes full in the middle of a call. Each function that asks more than once whether there is room is called again and
+    again, and each time the segment ends a little later. The segments are small, so that some commands are longer than half of one."""
+    r = random.Random('no room halfway')
+    g.call('Direct3D_SetPushBufferSize', 64 * 1024, 4 * 1024)
+    make_device(g, effect=3)                                # each swap draws a copy of the picture
+    surface = g.call('D3DTexture_GetSurfaceLevel2', make_texture(g, 64, 64, LINEAR_A8R8G8B8, usage=1), 0)
+    handle, elements, long = make_shader(g, r, 0x10, 1), g.place(slots((0, 0, floats(3)))), g.place(program(130))
+    indices = g.place(struct.pack('<600H', *PLAIN_INDICES[:600]))
+    few, parameters = range(1, 12), g.place(make_parameters(effect=3))
+    # in front of each function for how many dwords there is still room, one number for each call
+    calls = [((1, 60), 'D3DDevice_BeginPush', 400), ((1, 60), 'D3DDevice_DrawVertices', QUADS, 0, 60000),
+             ((1, 60), 'D3DDevice_DrawIndexedVertices', TRIANGLES, 600, indices), (range(1, 40, 3), 'D3DDevice_LoadVertexShaderProgram', long, 3),
+             (few, 'd3d_load_shader', handle, 20), (few, 'D3DDevice_SelectVertexShaderDirect', elements, 3), (few, 'd3d_set_vertex_shader', 0x142),
+             *(((room,), 'D3DDevice_SetRenderState_' + name, value) for name in ('ZEnable', 'Dxt1NoiseEnable') for room in few for value in (1, 0)),
+             (few, 'D3DDevice_SetRenderState_MultiSampleAntiAlias', 0), (few, 'D3DDevice_SetBackBufferScale', 0.5, 0.5),
+             (range(1, 60, 4), 'd3d_copy_rectangles', surface, 0, 0, surface, 0), (range(1, 130, 2), 'D3DDevice_Swap', 0),
+             (range(131, 400, 6), 'D3DDevice_Swap', 0), (range(1, 400, 25), 'D3DDevice_Reset', parameters)]
+    for rooms, name, *arguments in calls:
+        for room in rooms:
+            fill_segment(g, room)
+            g.call(name, *arguments)
+    g.call('D3DDevice_Release')
+    g.call('Direct3D_SetPushBufferSize', 32 * 1024, 2 * 1024)       # a list of indices, and a long program, want more than a whole segment
+    make_device(g)
+    for name, *arguments in (('D3DDevice_DrawIndexedVertices', TRIANGLES, 600, indices), ('D3DDevice_LoadVertexShaderProgram', long, 3)):
+        fill_segment(g, 1)
+        g.call(name, *arguments)
+
+
 @run(pace=40)
 def fences(g):
     """Fences and waiting for them, near and far away, while the chip is slow; then until it is idle."""
@@ -311,6 +342,12 @@ def fences(g):
             g.call('d3d_kick_and_wait', g.DEVICE)
     for more, back in ((150, 149), (150, 80), (300, 290)):      # one that is not among the last fences any more
         many = [g.call('d3d_set_fence', 2) for _ in range(more)] + [g.call('d3d_set_fence', 0)]
+        g.call('d3d_wait_for_fence', many[-back], 2)
+    g.call('D3DDevice_Release')
+    g.call('Direct3D_SetPushBufferSize', 128 * 1024, 4 * 1024)      # and old ones with whole segments behind them
+    make_device(g)
+    for more, back in ((600, 560), (300, 290), (900, 400)):
+        many = [g.call('d3d_set_fence', 2) for _ in range(more)]
         g.call('d3d_wait_for_fence', many[-back], 2)
 
 
@@ -350,6 +387,39 @@ def swaps(g):
             g.call('D3DDevice_SetBackBufferScale', *r.choice(((1.0, 1.0), (0.5, 0.5), (1.0, 0.75))))
         g.call('D3DDevice_SetBackBufferScale', 1.0, 721 / 960)          # an odd number of lines of samples
         g.call('D3DDevice_Release')
+
+
+@run
+def swap_while_drawing_elsewhere(g):
+    """A picture is ordered while the game draws into a texture. The chip has to wait until the old picture has left the display, but is told so only when the
+    back buffer becomes the target again, or when a scale turns the swaps into copies."""
+    make_device(g, interval=1)
+    back = g.call('D3DDevice_GetBackBuffer2', 0)
+    texture = g.call('D3DTexture_GetSurfaceLevel2', make_texture(g, 64, 64, usage=1), 0)
+    for turn, (name, *arguments) in enumerate((('D3DDevice_SetRenderTarget', back, 0), ('D3DDevice_SetRenderTargetFast', back, 0, 0),
+                                               ('D3DDevice_SetBackBufferScale', 0.5, 0.5), ('D3DDevice_SetBackBufferScale', 1.0, 1.0))):
+        g.call('D3DDevice_SetRenderTarget', texture, 0)
+        g.call('D3DDevice_Clear', 0, 0, CLEAR_COLORS, turn, 1.0, 0)
+        g.call('D3DDevice_Swap', 0)
+        g.call('D3DDevice_SetRenderTarget', 0, 0)            # keeps the texture
+        g.call(name, *arguments)
+    g.call('D3DDevice_SetRenderTarget', back, 0)
+    g.call('D3DDevice_Swap', 0)
+
+
+@run
+def stopped_after_a_kick(g):
+    """A debugger may have the library stop the chip after the first kick, to see what the processor alone does: from then on all counts as done at once."""
+    make_device(g)
+    g.write_table(0x404fd0, [1])                             # g_stop_after_kick, which only a debugger sets
+    for turn in range(4):
+        g.call('D3DDevice_Clear', 0, 0, CLEAR_ALL, turn, 1.0, 0)
+        g.call('D3DDevice_Swap', 0)
+        g.call('D3DDevice_KickPushBuffer')
+        g.call('d3d_kick_and_wait', g.DEVICE)
+        g.call('d3d_wait_for_fence', g.call('d3d_set_fence', 0), 2)
+        g.call('D3DDevice_IsBusy')
+    g.expect('the device is still held', g.call('D3DDevice_Release') == 0)
 
 
 @run
@@ -407,6 +477,7 @@ def record(g, memory, size, vertices):
         g.call('D3DDevice_SetVertexData4f', 0, float(i), float(i), 0.0, 1.0)
     g.call('D3DDevice_End')
     g.call('D3DDevice_KickPushBuffer')
+    g.call('d3d_kick_and_wait', g.DEVICE)
     end = g.member('put')
     g.set_member('put', outside)
     g.set_member('limit', limit)

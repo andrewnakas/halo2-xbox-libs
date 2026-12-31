@@ -11,6 +11,7 @@ NOTHING_LEFT, NEED_DATA, FAIL, SPEECH_ONLY = 4, 0x80040004, 0x80004005, 1       
 CPU_ASKED, CPU_FEATURES = 0x4847c0, 0x4847d8       # variables of src/xvoice/speech_cpu.c
 WMAV_TAG = 10                                     # s_wmav_format::tag
 FORMAT = 0x40                                     # bytes of an s_wmav_format
+EFFECT_VALUES = 0xc, 0x14, 0x3c, 0x40, 0x44       # of an s_voice_effect_block: factors of the pitch and of the envelope, two for the robot, one for whispering
 
 
 def voice(r, rate, seconds, loudness=9000.0):
@@ -81,7 +82,9 @@ def original_chat_encoder(o, mask, samples, is_8khz=False):
         o.write(io, io_of(source + i * size, packets + i * PACKET, PACKET))
         errors += o.call(AT['chat_codec_encode' if is_8khz else 'chat_codec_encode_16khz'], handle, io, effect)
     o.call(AT['chat_encoder_delete'], codec)
-    return [('the mask', masked & 0xffff), ('the encoder', made), ('errors of the encoder', errors), ('packets', o.read(packets, count * PACKET))]
+    values = b''.join(o.read(effect + place, 4) for place in EFFECT_VALUES)
+    return [('the mask', masked & 0xffff), ('its effect', values), ('the encoder', made), ('errors of the encoder', errors),
+            ('packets', o.read(packets, count * PACKET))]
 
 
 def some_voice(r):
@@ -95,6 +98,8 @@ def chat_encoder(o, r, turn):
     is_8khz = turn % 4 == 3
     samples = voice(r, 16000, r.choice((0.1, 0.2, 0.3)), r.choice((9000, 9000, 2000, 30000)))
     mask = None if turn % 3 else tuple(r.choice((-1.0, r.random())) for _ in range(4))
+    if turn % 12 == 6:                               # one or all of its values are beyond the highest, which is 1
+        mask = tuple(3.0 if turn == 6 or i == turn // 12 - 1 else value for i, value in enumerate(mask))
     message = number(0) + number(mask is not None) + number(is_8khz) + block(struct.pack('<4f', *(mask or (0,) * 4))) + block(samples)
     return (f'{len(samples) // 2} samples, {8000 if is_8khz else 16000} a second, {"mask " + str([round(m, 2) for m in mask]) if mask else "no mask"}', message,
             original_chat_encoder(o, mask, samples, is_8khz))
@@ -214,6 +219,7 @@ FORMATS = ((8000, 500), (8000, 625), (8000, 1000), (11025, 1250), (16000, 1500),
 
 @cases(70)
 def speech_encoder(o, r, turn):
+    """Speech that is shorter than what the encoder looks ahead: all packets come when it is told that this is the end. See long_speech."""
     prepare(o)
     rate, bytes_per_second = FORMATS[turn % len(FORMATS)]
     samples = voice(r, rate, r.randint(480, 1920) / rate, 9000)
@@ -222,30 +228,69 @@ def speech_encoder(o, r, turn):
             original_speech_encoder(o, *settings, samples))
 
 
-@cases(28)
-def speech_decoder(o, r, turn):
-    """What the original's encoder has made: whole, with blocks that are missing, cut off, and with changed bits."""
-    prepare(o)
-    rate, bytes_per_second = FORMATS[turn % len(FORMATS)]
-    samples = voice(r, rate, r.choice((0.6, 1.0)), 9000)
-    coded = dict(original_speech_encoder(o, rate, bytes_per_second, r.randint(1, 5), 480, 0, samples))
+def decoding(o, coded, blocks, most):
+    """The message to the program with which it decodes these blocks, and what the original makes of them. coded: what original_speech_encoder has returned, as a
+    dictionary; most: how many samples may come out."""
     form = bytearray(coded['its numbers'])
     struct.pack_into('<H', form, 12, WMAV_TAG)
-    blocks, size = coded['blocks'], struct.unpack_from('<H', form, 10)[0]
-    what = ('whole', 'a block is missing', 'cut off', 'altered')[turn // len(FORMATS)]
+    o.forget()
+    return number(3) + block(form) + number(most) + block(blocks), original_speech_decoder(o, bytes(form), most, bytes(blocks))
+
+
+def with_pauses(r, rate, samples):
+    """The same voice, but nearly silent in every second part of six."""
+    values = list(struct.unpack(f'<{len(samples) // 2}h', samples))
+    part = len(values) // 6 + 1
+    return struct.pack(f'<{len(values)}h', *(value if i // part % 2 else round(r.gauss(0, 2)) for i, value in enumerate(values)))
+
+
+@cases(3)
+def long_speech(o, r, turn):
+    """Speech of 4.2 seconds: two voice mails, one that is too loud and one with pauses, and one in a better format. The encoder looks 11 to 14 packets ahead:
+    only when speech is longer than three seconds does it write packets before the end, and moves all that it keeps on by one packet each time. In the loud
+    mail more ways are nearly equal, so only its packets are compared, not what the encoder itself hears of them. All are decoded again."""
+    prepare(o)
+    rate, bytes_per_second, loudness = ((8000, 625, 40000), (8000, 625, 9000), (16000, 1500, 9000))[turn]
+    samples = voice(r, rate, 4.2, loudness)
+    if loudness == 9000:
+        samples = with_pauses(r, rate, samples)
+    settings = rate, bytes_per_second, 5, r.choice((160, 480, 1000)), turn % 2
+    coded = original_speech_encoder(o, *settings, samples)
+    message, decoded = decoding(o, dict(coded), dict(coded)['blocks'], len(samples) // 2 + 4000)
+    names = {'blocks': 'packets of long speech', 'output samples': 'samples of long speech'}
+    return (f'{rate} samples and {bytes_per_second} bytes a second', number(2) + b''.join(map(number, settings)) + block(samples) + message,
+            [(names.get(what, what), value) for what, value in coded] + decoded)
+
+
+def with_trouble(r, what, blocks, size):
+    """The blocks of the speech codec, each of `size` bytes, as they may arrive."""
+    blocks = bytearray(blocks)
     if what == 'a block is missing':
         lost = r.randrange(max(1, len(blocks) // size))
-        blocks = blocks[:lost * size] + blocks[(lost + 1) * size:]
+        del blocks[lost * size:(lost + 1) * size]
     elif what == 'cut off':
-        blocks = blocks[:r.randrange(len(blocks))]
+        del blocks[r.randrange(len(blocks)):]
     elif what == 'altered':
-        blocks = bytearray(blocks)
         for _ in range(r.randint(1, 6)):
             blocks[r.randrange(len(blocks))] ^= 1 << r.randrange(8)
-    most = len(samples) // 2 + 4000
-    o.forget()
-    return (f'{rate} samples and {bytes_per_second} bytes a second, {what}', number(3) + block(form) + number(most) + block(blocks),
-            original_speech_decoder(o, bytes(form), most, bytes(blocks)))
+    elif what == 'music':
+        kind = 4 + 1 + 6 + (size * 8).bit_length()                         # the bit behind the head of a block: 1 for speech
+        blocks[kind // 8] &= ~(0x80 >> kind % 8)
+    return blocks
+
+
+@cases(len(FORMATS))
+def speech_decoder(o, r, turn):
+    """A second of speech, which the original's encoder has packed, is unpacked four times: whole, with a block that is missing, cut off, and with changed bits.
+    In the first format a fifth time: its first piece says that it is music, which the decoder of other programs knows and this one refuses."""
+    prepare(o)
+    rate, bytes_per_second = FORMATS[turn]
+    samples = voice(r, rate, 1.0, 9000)
+    coded = dict(original_speech_encoder(o, rate, bytes_per_second, r.randint(1, 5), 480, 0, samples))
+    size, = struct.unpack_from('<H', coded['its numbers'], 10)
+    messages, found = zip(*(decoding(o, coded, with_trouble(r, what, coded['blocks'], size), len(samples) // 2 + 4000)
+                            for what in ('whole', 'a block is missing', 'cut off', 'altered', 'music')[:5 if turn == 0 else 4]))
+    return f'{rate} samples and {bytes_per_second} bytes a second', b''.join(messages), sum(found, [])
 
 
 def floats(values):
@@ -291,8 +336,20 @@ def what_nothing_calls(o, r, turn):
     return f'{blocks} blocks, lags from {low} to {high}', b''.join(message) + block(struct.pack('<20I', *codes)), found
 
 
-TESTS = Calculations('xvoice', [chat_encoder, chat_decoder, speech_encoder, speech_decoder, what_nothing_calls, values_of('xvoice')], {
-    'packets': cases_equal(0.8), 'blocks': cases_equal(0.6), 'output samples': cases_equal(0.6), 'decoded samples': samples_near(2, 0.01),
+def bytes_equal(share):
+    """Long speech: where two ways are nearly equal the encoder may take the other one, but some packets later it is on the same way again. So at least this
+    share of all bytes must be equal. What is moved by a packet, or coded from the wrong place, has far fewer."""
+    def judge(pairs):
+        equal, count = sum(x == y for _, a, b in pairs for x, y in zip(a, b)), sum(max(len(a), len(b)) for _, a, b in pairs)
+        return equal >= share * count, f'{equal} of {count} bytes equal'
+    return judge
+
+
+TESTS = Calculations('xvoice', [chat_encoder, chat_decoder, speech_encoder, long_speech, speech_decoder, what_nothing_calls,
+                                values_of('xvoice')], {
+    'packets': cases_equal(0.8), 'its effect': floats_near(1e-6), 'blocks': cases_equal(0.6), 'output samples': cases_equal(0.6),
+    # a packet that goes another way changes a fourteenth of the samples
+    'packets of long speech': bytes_equal(0.5), 'samples of long speech': samples_near(2, 0.1), 'decoded samples': samples_near(2, 0.01),
     'parameters': floats_near(1e-3), 'phase and offset': floats_near(1e-5), 'phases of the harmonics': floats_near(1e-5), 'scores': floats_near(1e-4),
     'correlation': floats_near(1e-5)})
 # source file, a text in it, what stands there instead, and what that does
@@ -305,7 +362,12 @@ FAULTS = [
      'the pitch in the first half of a frame is cut off, not rounded'),
     ('chat_phases.c', 'return ((n * circle + second) * 0.5f + first) * 0.5f;', 'return (second * 0.5f + first) * 0.5f;',
      'the step from one harmonic to the next is wrong when it is more than half a circle'),
+    ('speech_decoder_packets.c', 'if (bit == k_superframe_music)', 'if (0)', 'music is taken for speech, and a noise comes out'),
+    ('speech_encoder.c', 'encoder->part_analyses[i] = encoder->part_analyses[i + size];\n\tencoder_shift_input_times(encoder);',
+     ';\n\tencoder_shift_input_times(encoder);',
+     'after three seconds of a voice mail the encoder takes the pitch of what came before'),
     ('speech_window_decode.c', '\t\t\t\tdistance += 2;', '\t\t\t\tdistance += 1;', 'the two pulses can be an even distance apart'),
+    ('chat_effect_settings.c', 'value = 3.5f;', 'value = 3.0f;', 'a mask beyond the highest pitch gives too low a voice'),
     ('xvoice/from_executable.c', 'g_lsf_10_vectors, 3840, 0x4372c0', 'g_lsf_10_vectors, 3840, 0x4372ca', 'each vector of a code book is the next one'),
     ('xvoice/from_executable.c', 'g_noise, 1000,', 'g_noise, 500,', 'the second half of the noise is silent'),
     ('xvoice/from_executable.c', 'NUMBERS(uint32_t, g_encoder_modes', 'NUMBERS(uint16_t, g_encoder_modes', 'half of a table is read: its numbers are taken for short ones'),

@@ -65,9 +65,10 @@ NOT_REACHED = {
          'ohci_stop_isochronous ohci_get_endpoint_state ohci_unlink_control_request ohci_unlink_bulk_request ohci_unlink_interrupt_request ohci_flush_endpoint'),
     ],
     'xvoice': [
-        ('music in the codec for speech. The tables of functions for it are empty in this executable',
-         'decoder_step_last_music decoder_read_last_music_bit decoder_check_music_flush decoder_step_music decoder_restart_music '
-         'encoder_blend_music_into_speech encoder_prime_post_filter encoder_prime_speech encoder_reset_last_lsf speech_music_joints.c/*'),
+        ('music in the codec for speech. The tables of functions for it are empty in this executable: so the encoder takes no format with music, and the decoder '
+         'ends with an error at the first piece of it',
+         'decoder_step_last_music decoder_check_music_flush decoder_restart_music encoder_blend_music_into_speech encoder_prime_post_filter '
+         'encoder_prime_speech encoder_reset_last_lsf speech_music_joints.c/*'),
         ('a hint for the cache, which nothing gives', 'prefetch_to_all_caches'),
     ],
 }

@@ -36,9 +36,14 @@ PLAIN_INDICES = [index for index in range(4096) if not 0x100 <= index < 0x200]
 
 # ---- what a run does again and again
 
-def make_device(g, width=640, height=480, form=A8R8G8B8, buffers=1, samples=0, effect=1, depth=D24S8, flags=1, refresh=0, interval=0x80000000, pure=False):
-    """Makes the device, by default with the parameters of the game. Returns them."""
-    parameters = [width, height, form, buffers, samples, effect, 0, 0, int(depth != 0), depth or D24S8, flags, refresh, interval, 0, 0, 0, 0]
+def make_parameters(width=640, height=480, form=A8R8G8B8, buffers=1, samples=0, effect=1, depth=D24S8, flags=1, refresh=0, interval=0x80000000):
+    """What a device is made with, by default the game's own values."""
+    return [width, height, form, buffers, samples, effect, 0, 0, int(depth != 0), depth or D24S8, flags, refresh, interval, 0, 0, 0, 0]
+
+
+def make_device(g, pure=False, **different):
+    """Makes the device. different: see make_parameters. Returns the parameters."""
+    parameters = make_parameters(**different)
     result = g.call('Direct3D_CreateDevice', 0, 1, 0, 0x10 if pure else 0x40, g.place(parameters), g.place([0]))
     g.expect('there is no device', result == 0)
     return parameters

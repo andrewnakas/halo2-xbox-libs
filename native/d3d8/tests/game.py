@@ -14,6 +14,7 @@ import struct
 import zlib
 
 import chip_words
+from beside import VARIABLES  # native/tests
 from console_memory import PHYSICAL
 from entries import first_difference
 from game_side import build_game_side
@@ -120,11 +121,18 @@ EVENT_SIZES = DEVICE + MEMBERS['retrace_event'] + 2, DEVICE + MEMBERS['fence_eve
 LONG_EVENT, EVENT = 6, 4
 
 
+# Without the chip (g_stop_after_kick) s_device::channel leads to 40h bytes before the variable that stands for two of its registers. With 64 bits no number
+# is known for that address
+CHANNEL, WITHOUT_THE_CHIP = DEVICE + MEMBERS['channel'], VARIABLES['g_stopped_channel'] - 0x40
+
+
 def with_events_of_the_console(entry):
-    """An entry in which the events have the size that they have on the console."""
+    """An entry in which the events have the size that they have on the console, and the channel that is none has its number there."""
     if entry[0] != 'memory':
         return entry
-    changed = bytearray(entry[2])
+    changed, at = bytearray(entry[2]), CHANNEL - entry[1]
+    if 0 <= at <= len(changed) - 4 and 0 < int.from_bytes(changed[at:at + 4], 'little') < Graphics.REGISTERS:
+        changed[at:at + 4] = struct.pack('<I', WITHOUT_THE_CHIP)
     for place in EVENT_SIZES:
         if entry[1] <= place < entry[1] + len(changed) and changed[place - entry[1]] == LONG_EVENT:
             changed[place - entry[1]] = EVENT

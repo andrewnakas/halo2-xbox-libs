@@ -56,6 +56,8 @@ def own_tables(g):
         g.call('D3DDevice_SetRenderStateNotInline', VERTEX_BLEND, r.choice((0, 0, 1, 3)))
         g.call('d3d_set_matrix', r.choice((0, 6, 7, 8, 9)), g.place(any_matrix(r)))
         g.write_table(0x407490, [g.memory.read32(0x407490) | changed])        # g_changes
+        if turn >= 30:                                      # and the push buffer is full somewhere in the middle of the call
+            drawing_runs.fill_segment(g, 3 * (turn - 30) + 1)
         if turn % 2:
             g.call('D3DDevice_DrawIndexedVertices', TRIANGLES, 6, indices)
         else:
@@ -152,8 +154,9 @@ def films(g):
 
 # ---- everything together
 
-def rows(seed, pace, pure=False):
-    """Makes a run of random calls."""
+def rows(seed, pace, pure=False, crowded=False):
+    """Makes a run of random calls. crowded: in front of each the segment of the push buffer is filled but for a few dwords, so that it is full somewhere in the
+    middle of the call."""
     def run_rows(g):
         r = random.Random(f'rows {seed}')
         g.call('Direct3D_SetPushBufferSize', r.choice((512, 1024)) * 1024, r.choice((16, 32)) * 1024)
@@ -194,14 +197,17 @@ def rows(seed, pace, pure=False):
             lambda: g.call('D3DDevice_SetIndices', 0, r.randrange(50)),
             lambda: g.call('D3DDevice_Swap', 0) if g.member('render_target') == surfaces[3] else None]
         for _ in range(900):
+            if crowded:
+                drawing_runs.fill_segment(g, r.randrange(1, 130))
             r.choice(choices)()
     run_rows.__name__ = f'rows_{seed}'
-    run_rows.__doc__ = 'A row of 900 random calls' + (' on a "pure" device, which keeps no copies.' if pure else '.')
+    run_rows.__doc__ = ('A row of 900 random calls' + (' on a "pure" device, which keeps no copies' if pure else '')
+                        + (', each with a push buffer that is nearly full' if crowded else '') + '.')
     run(run_rows, pace=pace)
 
 
-for seed, pace in enumerate((None, None, 1000, 100, 2000, None)):
-    rows(seed, pace, seed == 5)
+for seed, pace in enumerate((None, None, 1000, 100, 2000, None, 2000)):
+    rows(seed, pace, seed == 5, seed == 6)
 
 
 run(run_of_values('d3d8'))
@@ -220,6 +226,15 @@ FAULTS = [
     ('render_states.cpp', 'height = (height + 1) >> 1;', 'height = height >> 1;', 'with four samples for a pixel the last line of an odd number is not drawn'),
     ('textures_and_viewport.cpp', 'if (matrix[10] != matrix[11] && matrix[10] != 0.0f)', 'if (matrix[10] != matrix[11])',
      'a projection without depth gives a near plane that is no number'),
+    ('push_buffer.cpp', 'return reserve_push(count + 1);', 'return begin_push(g_current_device);',
+     'a game that asks for much room at once gets what is left of a segment'),
+    ('push_buffer.cpp', '\t\t\tif (!(parent->common & k_resource_held))\n\t\t\t\td3d_destroy_resource(parent);\n', '',
+     'a texture stays in memory if a level of it was the last to ask for it'),
+    ('render_states.cpp', '\t\tg_device.close();\n', '', 'when there is no memory for the device, what it has already is lost'),
+    ('shaders_and_targets.cpp', 'if ((device->flags & k_device_stall_later) && target == device->back_buffer)', 'if (0)',
+     'the game draws into the back buffer again while the display still shows it'),
+    ('push_buffer.cpp', '\t\tdevice->miniport.flip_count = device->swap_count;\n', '\t\tdevice->miniport.flip_count = device->swap_count - 1;\n',
+     'without the chip the last picture counts as not shown yet'),
     # with addresses of 64 bits
     ('device.cpp', 'sizeof(device->reports) / sizeof(device->reports[0])', 'sizeof(device->reports) / 4',
      'the blocks of visibility tests are counted as if an address had 32 bits', 'x86-64'),

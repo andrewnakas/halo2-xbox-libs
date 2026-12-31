@@ -30,7 +30,7 @@ typedef struct s_settings
 {
 	u32 start;                 // the film begins so many bytes after the start of the file, which the game has opened then
 	u32 refusals;              // so often the file cannot be opened
-	u32 memory;                // 0 = enough; 1: the game has none for each third block, so malloc is asked; 2 + n: after n blocks nobody has any
+	u32 memory;                // 0 = enough; 1 = the game has none for each third block, so malloc is asked; 2 + n = after n blocks nobody has any
 	u32 has_no_counter;        // the processor has no counter for the clock
 	u32 wants_feeder;          // the sound output wants the helper thread for sound
 	u32 others;                // 0 = nobody else has a mutex when the player looks; else the first of the numbers that decide it
@@ -431,6 +431,10 @@ static open_track output_system(void *parameter)
 	return g_settings.ring_time ? ring_open : output_open;
 }
 
+// Two others: one that can open tracks as well, and one that cannot.
+static open_track other_system(void *parameter) { (void)parameter; return output_open; }
+static open_track silent_system(void *parameter) { (void)parameter; return 0; }
+
 // ---- a case
 
 // What the test wants to be done, one after the other.
@@ -438,15 +442,20 @@ enum
 {
 	_action_decode, _action_copy, _action_next, _action_wait, _action_copy_whole, _action_pause, _action_turn_sound_on, _action_set_bins,
 	_action_set_volumes, _action_runs_dry, _action_helper, _action_open, _action_choose, _action_close,
-	// for a film that is played in time
-	_action_work,                  // `x` ticks go by, as if the computer had something else to do
-	_action_until_due              // waits for the next picture
+	_action_work,                  // time goes by, as if the computer had something else to do
+	_action_until_due,             // waits for the next picture
+	_action_disc,                  // from now on less of the file can be read
+	_action_sound_system
 };
 typedef struct s_step
 {
 	u32 action;
-	u32 flags, x, y, from_x, from_y, width, height;       // the parameters of movie_copy_part; `flags` and `x` are those of the other actions.
-	                                                      // _action_open: more flags for the second film, and whether it has no sound
+	// For _action_copy the parameters of movie_copy_part. The other actions have one or two numbers, in `flags` and `x`:
+	// _action_open: more flags for the second film, and whether it has no sound
+	// _action_work: ticks that go by
+	// _action_disc: how many bytes of the file can still be read from now on
+	// _action_sound_system: one of `systems` below
+	u32 flags, x, y, from_x, from_y, width, height;
 } s_step;
 
 // The films that are open. The second one is the same film once more.
@@ -496,6 +505,7 @@ static void play(const s_step *steps, u32 count, u32 sound_room, u8 *surface, s3
 {
 	static const u32 bins[] = { 0, 1, 4, 5, 10, 11 };                          // front left and right, back left and right, and two more
 	static const s32 volumes[] = { 0x8000, 0x8000, 0x3000, 0x3000, 0x1000, 0 };         // 0x8000 is full
+	static const sound_system systems[] = { 0, output_system, other_system, silent_system };
 	s_movie *movie = g_movies[0];
 	u32 i;
 
@@ -562,10 +572,16 @@ static void play(const s_step *steps, u32 count, u32 sound_room, u8 *surface, s3
 			g_movies[step->flags] = 0;
 			break;
 		case _action_work:
-			g_ticks += step->x;
+			g_ticks += step->flags;
 			break;
 		case _action_until_due:
 			wait_until_due(movie);
+			break;
+		case _action_disc:
+			g_file_size = step->flags;
+			break;
+		case _action_sound_system:
+			put_number(movie_set_sound_system(systems[step->flags], 0));
 			break;
 		}
 		put_sound();

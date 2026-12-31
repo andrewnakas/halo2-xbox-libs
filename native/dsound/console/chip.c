@@ -444,7 +444,7 @@ void chip_write(uint32_t address, uint32_t value, uint32_t size)
 {
 	uint32_t offset = address - APU_BASE;
 
-	if (offset == APU_UNKNOWN_SWITCHES)        // the library sets bits 0 and 3; the others are whatever lay on its stack
+	if (offset == APU_UNKNOWN_SWITCHES)        // only bits 0 and 3 mean something
 		value &= 9;
 	if (g_chip.log_count < k_chip_log_size)
 	{

@@ -15,7 +15,8 @@ from original_sound import CODEC, WINDOW, OriginalSound
 
 SOURCE = open(os.path.join(ROOT, 'native', 'dsound', 'program.cpp'), encoding='utf-8').read()
 CALLS = re.findall(r'\b_call_(\w+)', re.search(r'enum e_call\n\{(.*?)\};', SOURCE, re.S)[1])
-IGNORE_STOPS, OVERWRITE_ENCODER, FAIL_ENCODER, USE_UP_MEMORY = range(4)      # e_disturbance in program.cpp
+IGNORE_STOPS, OVERWRITE_ENCODER, FAIL_ENCODER, USE_UP_MEMORY, FILE = range(5)        # e_disturbance in program.cpp
+FILE_IS_WELL, FILE_IS_MISSING, FILE_IS_EMPTY, FILE_CANNOT_BE_READ = range(4)         # e_file_trouble in console/system.h
 NONE = 0xffffffff
 FRAME = 6667                                      # a frame of the chip, in units of 100 ns
 
@@ -319,11 +320,12 @@ class Row:
     def movie_call(self):
         r = self.r
         second = self.movie_rate * self.movie_channels * self.movie_bits // 8
-        bins = [r.randrange(31) for _ in range(8)]
+        bins = [r.randrange(31) for _ in range(9)]            # one more than a track can have
         call, arguments = r.choices((('movie_feed', lambda: (block(r.randbytes(r.randint(1, second // 4) * 4)),)),
                                      ('movie_volume', lambda: (r.choice((0, 32767, 40000, r.randrange(32768))),)),
-                                     ('movie_pan', lambda: (r.randrange(70000),)), ('movie_mixbins', lambda: (*bins, r.randrange(9))),
-                                     ('movie_mixbin_volumes', lambda: (*bins, *(r.randrange(40000) for _ in bins), r.randrange(9))),
+                                     ('movie_pan', lambda: (r.choice((70000, r.randrange(70000))),)),
+                                     ('movie_mixbins', lambda: (*bins, r.choice((9, r.randrange(9))))),
+                                     ('movie_mixbin_volumes', lambda: (*bins, *(r.randrange(40000) for _ in bins), r.choice((9, r.randrange(9))))),
                                      ('movie_turn_on', lambda: (r.randrange(2),)), ('movie_pause', lambda: (r.randrange(2),))),
                                     (24, 2, 2, 2, 2, 3, 1))[0]
         self.add(call, *arguments())
@@ -345,9 +347,10 @@ class Row:
 
     # ---- effects
 
-    def load_effects(self):
+    def load_effects(self, from_section=None):
         """Makes up an image: a head, code, the states of the effects, and the encrypted table of them (src/dsound/effects.cpp). The first effect has the
-        state of a reverb: the ends of its delay lines are there, which the library asks for."""
+        state of a reverb: the ends of its delay lines are there, which the library asks for. from_section: whether the image comes from a section of the
+        program, not from a file; None = by chance."""
         r = self.r
         count = r.randint(1, 4)
         states = [0x220] + [r.randrange(16, 200) * 4 for _ in range(count - 1)]
@@ -364,7 +367,7 @@ class Row:
         image = (r.randbytes(0x800) + struct.pack('<6I', 0, len(code) // 4, 0x818, len(data) // 4, 0, 0) + code + data
                  + struct.pack('<II', count, scratch) + table + r.randbytes(8 * count))
         self.has_effects, self.states = count, states
-        self.add('load_effects', r.randrange(2), r.choice((0, 0, NONE)), block(image))
+        self.add('load_effects', r.randrange(2) if from_section is None else from_section, r.choice((0, 0, NONE)), block(image))
 
     def effect_call(self):
         r = self.r
@@ -519,9 +522,13 @@ def device(o, r, turn):
         row.pass_time(10)
         row.add('caps')
         if turn % 4 == 3:
+            row.create_stream()
             row.add('shut_down')
-            for _ in range(5):
-                row.buffer_call()
+            for _ in range(60):                       # each of them fails, or does nothing
+                r.choice((row.buffer_call, row.buffer_call, row.stream_call, row.stream_call, row.listener_call, row.effect_call))()
+            for call in 'start_group', 'speakers':
+                row.add(call)
+            row.create_buffer_only()
             row.add('caps')
             row.add('work')
         row.end()
@@ -627,6 +634,24 @@ def streams_in_space(o, r, turn):
     return finish(o, row, 'streams in space', turn)
 
 
+@cases(4)
+def movie_without_sound(o, r, turn):
+    """There is no memory for the device or for the buffer of a movie, which then plays without sound. The next one has some again."""
+    row, own_device = Row(r), turn % 2 == 0
+    row.console()
+    if not own_device:
+        row.add('create_device')
+    row.add('disturb', USE_UP_MEMORY, 0 if own_device else 1)          # 1: for the ring
+    row.movie_open(own_device)
+    row.add('disturb', USE_UP_MEMORY, NONE)
+    row.movie_open(own_device)
+    for _ in range(12):
+        row.movie_call()
+        row.pass_time(20)
+    row.add('movie_close')
+    return finish(o, row, 'its own device' if own_device else 'the device of the game', turn)
+
+
 @cases(30)
 def effects(o, r, turn):
     """Loading effects and changing them, one of them as the listener's reverb, which hears sounds in space."""
@@ -647,6 +672,29 @@ def effects(o, r, turn):
     row.add('commit')
     row.end()
     return finish(o, row, 'effects', turn)
+
+
+@cases(6)
+def images(o, r, turn):
+    """The file with the effects, or the section of the program, is missing, empty or cannot be read, or there is no memory for it, or no device yet. After each
+    trouble an image without trouble is loaded. Then an effect gets values of a kind that does not exist."""
+    row = Row(r)
+    row.console()
+    row.load_effects(turn % 2)
+    row.add('set_effect_units', 0, 1, block(struct.pack('<I', 10) + row.units(10)))
+    row.add('create_device')
+    for trouble in r.sample((FILE_IS_MISSING, FILE_IS_EMPTY, FILE_CANNOT_BE_READ), 3):
+        row.add('disturb', FILE, trouble)
+        row.load_effects(turn % 2)
+        row.add('disturb', FILE, FILE_IS_WELL)
+        row.load_effects(turn % 2)
+    row.add('disturb', USE_UP_MEMORY, 1)              # one block is left, which the program takes for the file: the library gets none
+    row.load_effects(turn % 2)
+    row.add('disturb', USE_UP_MEMORY, NONE)
+    row.load_effects(turn % 2)
+    row.add('set_effect_units', 0, 1, block(struct.pack('<I', 7) + row.units(10)))
+    row.end()
+    return finish(o, row, 'from a section' if turn % 2 else 'from a file', turn)
 
 
 @cases(30)
@@ -846,8 +894,9 @@ class Sounds(Calculations):
         return done.returncode == 0
 
 
-TESTS = Sounds('dsound', [values_of('dsound'), short_sound, device, without_device, forced_ends, no_memory, buffers, space, streams, streams_in_space, movie_sound, effects,
-                          everything, tune], JUDGES, alone=True, emulator=OriginalSound)
+TESTS = Sounds('dsound', [short_sound, device, without_device, forced_ends, no_memory, buffers, space, streams, streams_in_space, movie_sound, movie_without_sound,
+                          effects, images, everything, tune, values_of('dsound')], JUDGES, alone=True, emulator=OriginalSound)
+# source file, a text in it, what stands there instead, and what that does
 FAULTS = [
     ('hardware_voice_sound.cpp', '(values[7] >> 4 * n & 0xf) << 16', '(values[6] >> 4 * n & 0xf) << 16',
      'the eighth mix bin of a voice is as loud as the seventh'),
@@ -864,6 +913,12 @@ FAULTS = [
     ('hardware_stream.cpp', 'if (flush_flags & (k_flush_by_release | k_flush_after_release))',
      'if (flush_flags & k_flush_after_release || flush_flags == k_flush_by_release)',
      'a stream that shall give its packets back later stops at once, without the release of its envelope'),
+    ('device.cpp', 'result = HRESULT_FROM_POINTER(device);', 'result = 0;', 'without memory for the device the library goes on as if there were one'),
+    ('public_entries.cpp', 'if (!ReadFile(handle, image, size, &size, 0))', 'if (!ReadFile(handle, image, size, &size, 0) && 0)',
+     'effects that could not be read from their file are loaded all the same'),
+    ('effect_parameters.cpp', '\t\tdefault:\n\t\t\tresult = k_dserr_invalidcall;\n', '\t\tdefault:\n', 'nobody hears that a kind of effect does not exist'),
+    ('stream.cpp', 'HRESULT __stdcall c_stream::pause(dword mode)\n{\n\tc_library_lock lock;\n\tif (g_sound_shut_down)\n\t\treturn E_FAIL;',
+     'HRESULT __stdcall c_stream::pause(dword mode)\n{\n\tc_library_lock lock;', 'a stream can still be stopped after the console was shut down'),
     # where addresses have 64 bits, and built for that
     ('effects.cpp', 'dword start = SHORT_ADDRESS(entry->state)', 'dword start = (dword)(size_t)(dword *)entry->state',
      'the place of an effect in the memory of its processor is the lower half of its address', 'x86-64'),

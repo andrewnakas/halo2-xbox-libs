@@ -350,7 +350,8 @@ static void load_effects()
 	g_table = g_states + data_count * 4;
 	g_table_size = 8 + ((const s_effects_layout *)(g_system.file + g_table))->count * sizeof(s_effect_entry);
 	// nothing shall be left of an older image, whose table lay at another place
-	memset((byte *)g_shared_memory[_shared_effects].address + k_program_code, 0, g_shared_memory[_shared_effects].size - k_program_code);
+	if (g_shared_memory[_shared_effects].address != 0)
+		memset((byte *)g_shared_memory[_shared_effects].address + k_program_code, 0, g_shared_memory[_shared_effects].size - k_program_code);
 	result(XAudioDownloadEffectsImage("effects", &map, flags, (void **)&description));
 	result(description != 0);
 	if (description)
@@ -436,9 +437,11 @@ static void put_track()
 	result(output->last_time);
 }
 
-static void open_movie()
+// Returns whether the track is there.
+static bool open_movie()
 {
 	static bink::s_movie movie;
+	bool is_open = false;
 	uint32_t own_device = take_number(), rate = take_number(), bits = take_number(), channels = take_number();
 	bink::open_track open = bink::sound_output_system(own_device ? 0 : g_device);
 
@@ -447,8 +450,10 @@ static void open_movie()
 	movie.frame_count = take_number();
 	result(open != 0);
 	if (open)
-		result(open(&g_track, rate, bits, channels, 0, &movie));
+		is_open = open(&g_track, rate, bits, channels, 0, &movie) != 0;
+	result(is_open);
 	result(g_track.wanted_size);
+	return is_open;
 }
 
 // Hands samples over as movie.c does: as long as the track takes some and there are any.
@@ -470,7 +475,7 @@ static void feed_movie()
 	result(at);
 }
 
-enum e_disturbance { _disturb_ignore_stops, _disturb_overwrite_encoder, _disturb_fail_encoder, _disturb_use_up_memory };
+enum e_disturbance { _disturb_ignore_stops, _disturb_overwrite_encoder, _disturb_fail_encoder, _disturb_use_up_memory, _disturb_file };
 
 // Has the console do what a game cannot ask for.
 static void disturb()
@@ -491,6 +496,9 @@ static void disturb()
 		break;
 	case _disturb_use_up_memory:                  // after so many more allocations; k_none = never
 		g_allocations_left = value;
+		break;
+	case _disturb_file:                           // the file with the effects has this trouble, an e_file_trouble
+		g_system.file_trouble = value;
 		break;
 	}
 }
@@ -841,17 +849,18 @@ static bool call_stream(uint32_t call)
 }
 
 // The sound of a movie.
+#define k_movie_bins 9                            // one more than a track can have
 static bool call_movie(uint32_t call)
 {
-	bink::u32 bins[8];
-	bink::s32 bin_volumes[8];
+	bink::u32 bins[k_movie_bins];
+	bink::s32 bin_volumes[k_movie_bins];
 	uint32_t i;
 
 	switch (call)
 	{
 	case _call_movie_open:
-		open_movie();
-		put_track();
+		if (open_movie())
+			put_track();
 		break;
 	case _call_movie_feed:
 		feed_movie();
@@ -864,10 +873,10 @@ static bool call_movie(uint32_t call)
 		g_track.set_pan(&g_track, (long)take_number());
 		break;
 	case _call_movie_mixbins:
-	case _call_movie_mixbin_volumes:              // eight mix bins, and for the second call their volumes; then how many of them count
-		for (i = 0; i < 8; i++)
+	case _call_movie_mixbin_volumes:              // k_movie_bins mix bins, and for the second call their volumes; then how many of them count
+		for (i = 0; i < k_movie_bins; i++)
 			bins[i] = take_number();
-		for (i = 0; i < 8 && call == _call_movie_mixbin_volumes; i++)
+		for (i = 0; i < k_movie_bins && call == _call_movie_mixbin_volumes; i++)
 			bin_volumes[i] = (long)take_number();
 		if (call == _call_movie_mixbins)
 			g_track.set_mixbins(&g_track, bins, take_number());

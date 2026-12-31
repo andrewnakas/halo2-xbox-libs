@@ -163,13 +163,17 @@ samples after its head; an envelope with mode 1 begins with its delay, one with 
 ## What is compared
 
 [program.cpp](../native/dsound/program.cpp) makes the calls. It is built twice: with the native library, and for the emulator around the
-original, which gets the same calls from the same code and writes into the same chip. The rows of calls are random but the same each time: buffers and
-streams of all formats, volume, pitch, filters, oscillators, envelopes, mix bins, loops, pauses, positions, packets that come back, voices that play
-into a buffer, a listener and sounds that move, deferred changes, effects and their parameters, groups that start together, the sound of movies
-([sound_output.c](../src/bink/sound_output.c)); no memory left, voices that do not stop, errors of the chip's processors, a console that shuts down.
-One group, `streams_in_space`, calls the library as the game does for most of its sounds: a sound comes in packets and plays into a buffer in space,
-which has the place, the walls and a filter; in each picture all places change at once; and a sound ends with the release of its envelope. All rows
-together run 477 of the 492 functions of the library. Of the others eight are such as the compiler makes by itself, for deleting an object by a pointer to
+original, which gets the same calls from the same code and writes into the same chip. The rows of calls are random but the same each time. They have
+
+- buffers and streams of all formats, with volume, pitch, filters, oscillators, envelopes, mix bins, loops, pauses, positions, packets that come back, and
+  voices that play into a buffer;
+- a listener and sounds that move, and changes that wait for each other; effects and their parameters; groups that start together;
+- the sound of movies ([sound_output.c](../src/bink/sound_output.c)), also without a sound card;
+- what goes wrong: images of effects that are not good, no memory left, voices that do not stop, errors of the chip's processors, a console that shuts down;
+- `streams_in_space`, which calls the library as the game does for most of its sounds: a sound comes in packets and plays into a buffer in space, which has
+  the place, the walls and a filter; in each picture all places change at once; and a sound ends with the release of its envelope.
+
+They run 477 of the 492 functions of the library. Of the others eight are such as the compiler makes by itself, for deleting an object by a pointer to
 its base class; the rest belongs to things for which there is no public call: events at a position, interrupts of the codec, and a start in the middle of a
 block.
 

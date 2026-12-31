@@ -10,10 +10,10 @@ from runs import Console, Hardware
 from system_kernel import TEXT, SystemKernel
 
 DEVICE = SHARED['g_device']
-# members of s_device (include/d3d8_lib.h) that the tests look at or set, by their distance from its beginning. The last five are in its part for the driver
+# members of s_device (include/d3d8_lib.h) that the tests look at or set, by their distance from its beginning. Those from `flips` on are in its part for the driver
 MEMBERS = {'put': 0, 'limit': 4, 'flags': 8, 'push_start': 0x24, 'push_end': 0x28, 'gpu_time': 0x30, 'wraps': 0x40, 'patches_waiting': 0x50, 'patches': 0x264,
            'recording': 0x764, 'recorded': 0x768, 'outside_put': 0x770, 'lights': 0x7ac, 'light_kinds': 0x7cc, 'tool_command': 0x8d4, 'tool_data': 0x8dc,
-           'materials': 0xf00, 'callback': 0x19fc, 'render_target': 0x1a04, 'flips': 0x1d9c, 'swap_callback': 0x1db4,
+           'materials': 0xf00, 'callback': 0x19fc, 'render_target': 0x1a04, 'channel': 0x1c20, 'flips': 0x1d9c, 'swap_callback': 0x1db4,
            'alarm_callback': 0x2470, 'retrace_event': 0x1dbc, 'fence_event': 0x1dcc}
 DRIVER = 0x1c28                                        # s_device::miniport
 RECORDING = 4                                          # a bit of `flags`: the commands go into a resource

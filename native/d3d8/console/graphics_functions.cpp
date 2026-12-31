@@ -79,7 +79,8 @@ static const s_function k_functions[] = {
 	FUNCTION(d3d_wait_for_fence), FUNCTION(d3d_kick_and_wait), FUNCTION(LazySetState), FUNCTION(d3d_send_changes_and_streams),
 	// resources
 	FUNCTION(D3DDevice_CreateTexture2), FUNCTION(D3DDevice_CreatePalette2), FUNCTION(D3DResource_Register), FUNCTION(D3DResource_Release),
-	FUNCTION(d3d_add_reference), FUNCTION(D3DResource_IsBusy), FUNCTION(D3DResource_BlockUntilNotBusy), FUNCTION(D3DTexture_GetSurfaceLevel2),
+	FUNCTION(d3d_add_reference), FUNCTION(D3DResource_IsBusy), FUNCTION(d3d_wait_for_resource), FUNCTION(D3DResource_BlockUntilNotBusy),
+	FUNCTION(D3DTexture_GetSurfaceLevel2),
 	FUNCTION(D3DSurface_GetDesc), FUNCTION(D3DSurface_LockRect), FUNCTION(D3DTexture_LockRect), FUNCTION(D3DCubeTexture_LockRect),
 	FUNCTION(D3DVolumeTexture_LockBox), FUNCTION(D3DPalette_Lock2), FUNCTION(XGSetPaletteHeader), FUNCTION(d3d_copy_rectangles),
 	FUNCTION(d3d_draw_scaled_copy),

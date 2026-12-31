@@ -55,6 +55,14 @@ void window_two_pulses(short code, short size, float *out);
 #define k_packet 8                        // bytes of a frame of the chat codec
 #define k_most_parameters 25
 
+// Answers with the numbers of an effect that a mask can change; EFFECT_VALUES in tests/test_xvoice.py has their places.
+static void put_effect(const s_voice_effect_block *effect)
+{
+	const float values[] = { effect->pitch_factor, effect->envelope_scale, effect->robot_frequency, effect->robot_factor, effect->whisper_voicing };
+
+	put_block(values, sizeof(values));
+}
+
 // The message: whether there is a voice mask, whether a frame has only the 160 samples that the codec itself works with, the four numbers of the mask
 // (floats), and the samples.
 static void run_chat_encoder(void)
@@ -70,6 +78,7 @@ static void run_chat_encoder(void)
 	packets = (unsigned char *)calloc(count + 1, k_packet);
 	memset(&effect, 0, sizeof(effect));
 	put_number(has_mask ? voice_effect_from_mask(&effect, (const s_voice_mask *)mask) : 0);
+	put_effect(&effect);
 	put_number((uint32_t)chat_encoder_create(&codec, 1));
 	for (i = 0; i < count; i++)
 	{

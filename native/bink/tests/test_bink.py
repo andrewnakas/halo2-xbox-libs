@@ -12,7 +12,8 @@ from compare_values import values_of
 from calculating import Calculations, floats_near, instructions, samples_near
 
 # the steps of native/bink/program.c
-(DECODE, COPY, NEXT, WAIT, COPY_WHOLE, PAUSE, TURN_SOUND_ON, SET_BINS, SET_VOLUMES, RUNS_DRY, HELPER, OPEN, CHOOSE, CLOSE, WORK, UNTIL_DUE) = range(16)
+(DECODE, COPY, NEXT, WAIT, COPY_WHOLE, PAUSE, TURN_SOUND_ON, SET_BINS, SET_VOLUMES, RUNS_DRY, HELPER, OPEN, CHOOSE, CLOSE, WORK, UNTIL_DUE, DISC,
+ SOUND_SYSTEM) = range(18)
 READER, FEEDER = 1, 0                              # the numbers of the helper threads: the feeder is made first. In a film without sound the reader is number 0
 # what the player asks for, as the program there writes it down
 (ASKED_THREAD, ASKED_PRIORITY, ASKED_RESUME, ASKED_MUTEX, ASKED_RELEASE, ASKED_EVENT, ASKED_SET, ASKED_WAIT, ASKED_WAIT_FOR_TWO, ASKED_SLEEP, ASKED_CLOSE,
@@ -21,11 +22,11 @@ FIRST_HANDLE, FILE = 0x200, 0x100
 INVALID_HANDLE = 0xffffffff
 WAIT_TIMEOUT = 0x102
 IN_MEMORY, NO_READER, COPY_ALL, NO_SKIP, SHOW_ALPHA = 0x4000000, 0x8000000, 0x80000000, 0x80000, 0x800       # k_movie_
-PRELOAD, NO_FILL, IS_OPEN = 0x2000, 0x200000, 0x800000              # the same; the last one is k_movie_name_is_handle
+PRELOAD, NO_FILL, SWAP_RED_BLUE, IS_OPEN = 0x2000, 0x200000, 0x10000, 0x800000              # the same; the last one is k_movie_name_is_handle
 SURFACES = 3, 5, 7, 8, 9, 10, 11, 12, 13          # k_surface_
 SIZES = ((1, 1), (1, 2), (1, 2), (2, 1), (2, 2), (2, 2), (1, 1), (1, 1))      # for each k_movie_size: how much wider and higher the picture is
 BYTES_AT_ONCE = 0x1000
-TICKS_PER_SECOND = 1000000
+TICKS_PER_SECOND, MILLISECOND = 1000000, 1000      # as the clock of the made-up console counts
 BINS, VOLUMES = (0, 1, 4, 5, 10, 11), (0x8000, 0x8000, 0x3000, 0x3000, 0x1000, 0)            # as in play there
 MOVIE = {'frame': 0xc, 'shown': 0xb8, 'pictures': 0xbc, 'alphas': 0xc4, 'plane_width': 0xcc, 'plane_height': 0xd0, 'color_width': 0xd4,
          'color_height': 0xd8, 'mask': 0xdc, 'mask_size': 0xe4, 'used': 0x158, 'unchanged_blocks': 0x2f8, 'playing_count': 0x300, 'dry_count': 0x304,
@@ -68,7 +69,8 @@ class Player:
             (self.ready, 4), (self.lock, 12), (self.unlock, 8), (lambda a: 0, 8), (lambda a: 0, 8), (self.pause, 8), (self.turn_on, 8), (lambda a: 0, 4),
             (self.set_bins, 12), (self.set_volumes, 16))]
         self.open_track_address = o.callback(self.open_track, 24)
-        o.call(AT['movie_set_sound_system'], o.callback(lambda a: self.open_track_address, 4), 0, pops=8)
+        self.sound_systems = [0, *(o.callback(lambda a, opens=opens: self.open_track_address * opens, 4) for opens in (1, 1, 0))]
+        self.set_sound_system(1)
 
     # the clock
     def frequency(self, a):
@@ -191,6 +193,10 @@ class Player:
             self.o.call(threads[which]['start'], threads[which]['parameter'], pops=4)
 
     # the sound output
+    def set_sound_system(self, which):
+        """The player gets no sound system, this one, another one, or one that cannot open tracks."""
+        return self.o.call(AT['movie_set_sound_system'], self.sound_systems[which], 0, pops=8)
+
     def open_track(self, a):
         if self.plays_nothing:
             return 0
@@ -325,12 +331,16 @@ def play(o, film, ticks_each, seed, sound_room, pitch, rows, flags, steps, setti
             o.call(AT['movie_close'], movies[parameters[0]], pops=4)
             movies[parameters[0]] = 0
         elif action == WORK:
-            player.ticks += parameters[1]
+            player.ticks += parameters[0]
         elif action == UNTIL_DUE:
             looks = 1
             while o.call(AT['movie_wait'], movie, pops=4):
                 looks += 1
-            found += [('looks at the clock', looks), ('time', player.ticks // 1000), ('times that the sound ran dry', value('dry_count'))]
+            found += [('looks at the clock', looks), ('time', player.ticks // MILLISECOND), ('times that the sound ran dry', value('dry_count'))]
+        elif action == DISC:
+            player.data = film[:parameters[0]]
+        elif action == SOUND_SYSTEM:
+            found.append(('whether it can open tracks', player.set_sound_system(*parameters)))
         found += player.take_sound()
     for movie in movies:
         o.call(AT['movie_close'], movie, pops=4)
@@ -427,7 +437,7 @@ def to_the_end(o, r, turn):
         if i:
             steps.append((UNTIL_DUE,))
         slow = trouble == 'too slow' or trouble == 'slow for some pictures' and r.random() < 0.2
-        steps += (DECODE,), (WORK, 0, period * r.randrange(3, 7) if slow else r.randrange(period // 2)), (NEXT,), (COPY_WHOLE, SURFACES[0] | COPY_ALL, 0, 0)
+        steps += (DECODE,), (WORK, period * r.randrange(3, 7) if slow else r.randrange(period // 2)), (NEXT,), (COPY_WHOLE, SURFACES[0] | COPY_ALL, 0, 0)
     steps.append((UNTIL_DUE,))
     name = f'version {film.version}, {len(film.frames)} frames, rate {track.rate}, {track.channels} channels, trouble: {trouble}'
     return run(o, name, film.packed(), r.randrange(300, 1500), r.getrandbits(32), 0, 48 * 4, 32, NO_READER, steps,
@@ -440,7 +450,8 @@ def converters(o, r, turn):
     two ways is quicker, now the other."""
     surface, size, gray, still = SURFACES[turn % 9], (0, 3, 1, 4)[turn // 9 % 4], turn // 36 % 2, turn // 72
     wider, higher = SIZES[size]
-    film = new_film(o, r, 'i', 48, 32, 3, film_stream.ALPHA | film_stream.GRAY * gray, [], still=still)
+    rows = 160 if higher == 2 and not still else 32         # so many that within one picture one of two ways to double the height wins, see choose_height
+    film = new_film(o, r, 'i', 48, rows, 3, film_stream.ALPHA | film_stream.GRAY * gray, [], still=still)
     width, height = film.width * wider, film.height * higher
     flags = surface | COPY_ALL * (turn % 2)
     # whole pictures, and a part that begins and ends inside of a block, for which the player needs the slow converters
@@ -449,6 +460,27 @@ def converters(o, r, turn):
     return run(o, f'format {surface}, size {size}' + ', gray' * gray + ', little changes' * still, film.packed(), 100, r.getrandbits(32), 0,
                ((width + 2) * 4 + 15) // 16 * 16, height + 2, film_stream.ALPHA | size << 28 | IN_MEMORY, steps_for(r, film, copies),
                Settings(stamps=(turn // 36 + turn) % 3))
+
+
+WIDTHS = 8, 24, 160, 320, 640, 1280, 1920, 2560
+
+
+@cases(len(WIDTHS))
+def widths(o, r, turn):
+    """Films from one block of pixels to the widest pictures of their time. The wider a picture, the more bits have the numbers that say how much of each kind of
+    data a row of blocks has."""
+    film = new_film(o, r, 'i', WIDTHS[turn], 16, 3, film_stream.ALPHA, [])
+    return run(o, f'{WIDTHS[turn]} pixels', film.packed(), 100, r.getrandbits(32), 0, 16, 1, film_stream.ALPHA | IN_MEMORY, steps_for(r, film, []))
+
+
+@cases(len(SURFACES))
+def two_kinds(o, r, turn):
+    """Two films are open at the same time, and one of them has red and blue in each other's places. Pictures of both go to a surface in turns, whole
+    and in parts."""
+    film = new_film(o, r, 'i', 48, 32, 4, 0, [])
+    copy = (COPY_WHOLE, SURFACES[turn] | COPY_ALL, 0, 0), (COPY, SURFACES[turn] | COPY_ALL, 1, 1, 3, 3, 41, 25)
+    steps = [(DECODE,), *copy, (OPEN, SWAP_RED_BLUE, 0), (CHOOSE, 1), (DECODE,), *copy, (CHOOSE, 0), (NEXT,), (DECODE,), *copy, (CHOOSE, 1), *copy]
+    return run(o, f'format {SURFACES[turn]}', film.packed(), 100, r.getrandbits(32), 0, 48 * 4, 32, IN_MEMORY, steps)
 
 
 @cases(24)
@@ -501,6 +533,41 @@ def openings(o, r, turn):
     return run(o, what, bytes(settings.start) + data, 100, r.getrandbits(32), 0, 16, 1, flags, steps, settings)
 
 
+# What goes wrong in bad_evenings, and the width, the height and the frames of the film. A short film is in memory as a whole; of a longer one only the next
+# second is, in a ring of parts that are read ahead.
+EVENINGS = (('a late game', 64, 48, 6), ('many minutes', 64, 48, 6), ('a bad disc', 80, 64, 18), ('another sound system', 64, 48, 6),
+            ('no sound for a moment', 128, 96, 45))
+
+
+@cases(30)
+def bad_evenings(o, r, turn):
+    """The game or the drive is late: seconds go by between two frames, or minutes before a film begins again. The drive gives less than the player wants from
+    some place on, or the game changes the sound system while a film is open. Parts of the picture that are copied go over its edges."""
+    kind, has_sound = turn % 5, turn // 5 % 2 == 0
+    what, *picture = EVENINGS[kind]
+    tracks = [film_stream.Track(r, r.choice((11025, 22050)), 1, True, True, 40000, 0)] * has_sound
+    frames_a_second = 30 if what == 'no sound for a moment' else (10, 30, 3)[turn // 10]
+    film = new_film(o, r, 'i', *picture, 0, tracks, (frames_a_second, 1))
+    size, steps = len(film.packed()), []
+    for frame in range(20):
+        if what == 'a late game':                      # once, or now and then
+            steps += [(WORK, MILLISECOND * ((400 if frame == 2 else 110) if turn == 0 else r.choice((0, 30, 90, 90, 400, 2000))))]
+        elif what == 'many minutes':                   # so many that the sound begins again with the film
+            steps += [(WORK, 60 * TICKS_PER_SECOND)]
+        elif what == 'a bad disc' and frame == 3:      # the end of the file cannot be read any more, or half of it
+            steps += [(DISC, size - 100 if has_sound else r.randrange(size // 2, size))]
+        elif what == 'another sound system' and frame in (1, 5):
+            steps += [(SOUND_SYSTEM, which) for which in (0, 3, 1, 2)]
+        elif what == 'no sound for a moment' and frame > 2:
+            steps += [(RUNS_DRY,)]
+        steps += [(DECODE,), (WAIT,), (COPY, 3 | COPY_ALL * (frame % 2), 0, 0, 0, 0, 64, 48)]
+        if frame % 4 == 1:
+            steps += [(COPY, 3, 0, 0, 80, 0, 16, 16), (COPY, 3, 0, 0, 0, 50, 16, 16), (COPY, 3, 0, 0, 32, 32, 64, 48), (WAIT,)]
+        steps += [(NEXT,)]
+    settings = Settings(wants_feeder=int(turn % 2), others=r.getrandbits(32) | 1 if turn // 10 == 1 else 0)
+    return run(o, f'{what}, {len(tracks)} tracks', film.packed(), 100, r.getrandbits(32), 0x1000, 512, 96, 0, steps, settings)
+
+
 TRANSFORM = 0x371d60                               # rdft of Ooura's package, which the decoder of the sound calls
 
 
@@ -515,7 +582,7 @@ def transforms(o, r, turn):
 
 
 # each case gets a program of its own, because the player keeps tables and choices for the next film
-TESTS = Calculations('bink', [whole, copies, to_the_end, converters, helper_threads, openings, transforms, values_of('bink')],
+TESTS = Calculations('bink', [whole, copies, to_the_end, converters, widths, two_kinds, helper_threads, openings, bad_evenings, transforms, values_of('bink')],
                      {'sound': samples_near(1, 0.001), 'the transform': floats_near(1e-3)}, alone=True)
 # source file, a text in it, what stands there instead, and what that does
 FAULTS = [
@@ -533,6 +600,14 @@ FAULTS = [
     ('worker.c', 'else if (urgency >= sorted->urgency)', 'else if (urgency <= sorted->urgency)', 'the least urgent job of a helper thread comes first'),
     ('movie_file.c', 'add_to(&io->used, got);', 'add_to(&io->used, got - 4);', 'four bytes that were read ahead do not count'),
     ('movie_file.c', 'FILE_SHARE_READ | FILE_SHARE_WRITE', 'FILE_SHARE_READ', 'a film that somebody still writes cannot be opened'),
+    ('convert.c', '\t\tg_red_blue_swapped = 0;\n\t\tSWAP_SLOW_TABLES\n', '\t\tg_red_blue_swapped = 0;\n',
+     'after a film with red and blue exchanged the ends of rows have wrong colors in the next one'),
+    ('plane_decoder.c', 'start_list(&patterns, width, 8, 8, 0, lists[_list_patterns]);', 'start_list(&patterns, width, 4, 8, 0, lists[_list_patterns]);',
+     'in a wide film the length of a list is read with a bit too few'),
+    ('movie.c', 'if (time - movie->begin_time > k_sound_restart_time)', 'if (0)', 'the sound does not begin again with a film that has run for minutes'),
+    ('movie.c', 'movie->sync_time = now;\n\t\t\t\t\tmovie->sync_frame = movie->decoded_count - 1;',
+     'movie->sync_time = now;\n\t\t\t\t\tmovie->sync_frame = movie->decoded_count;', 'after a long pause of the game the next frame comes too late'),
+    ('movie_file.c', '\t\tif (bytes < size)\n\t\t\tio->error = 1;\n', '', 'nobody notices that the last frames of a film cannot be read'),
     ('fftsg.c', 'void cftx020(double *a)\n{\n    double x0r, x0i;\n    \n    x0r = a[0] - a[2];', 'void cftx020(double *a)\n{\n    double x0r, x0i;\n    \n'
      '    x0r = a[2] - a[0];', 'the shortest transform has the wrong sign'),
     ('bink/from_executable.c', 'g_codes_9, 64, 0x43bbf0', 'g_codes_9, 64, 0x43bbb0', 'one of the sixteen codes comes from the address of another one'),

@@ -4,8 +4,8 @@ import struct
 
 from graphics_calls import (A8R8G8B8, CLEAR_ALL, CLEAR_COLORS, CUBE, D16, D24S8, DXT1, DXT5, F16, F24S8, LINEAR, LINEAR_A8R8G8B8, LINEAR_D16,
                             LINEAR_D24S8, LINEAR_F16, LINEAR_F24S8, LINEAR_L8, LINEAR_R5G6B5, NAMES, P8, POINT_SCALE, POINT_SIZE, POINT_SIZE_MOST,
-                            POINT_SPRITE, R5G6B5, SPECULAR, STAGE_STATES, STATES, STENCIL, SWIZZLED, TARGETS, TEXTURE, VOLUME, any_argument,
-                            any_value, make_device, make_texture, set_any_state)
+                            POINT_SPRITE, R5G6B5, SPECULAR, STAGE_STATES, STATES, STENCIL, SWIZZLED, TARGETS, TEXTURE, TRIANGLES, VOLUME, any_argument,
+                            any_value, floats, make_device, make_parameters, make_texture, set_any_state, slots)
 from runs import runs_into  # native/system/tests
 
 RUNS = {}
@@ -246,6 +246,79 @@ def copies(g):
         g.call('d3d_draw_scaled_copy', small, back, scale)
 
 
+@run(pace=60)
+def last_owner(g):
+    """The game gives textures, levels, palettes and buffers back while the device still holds them, so the device is the last owner: it frees each when another
+    one is set, a level together with its texture. At the end the device itself goes, with a chip that is far behind, and frees all but the streams, see
+    s_device::close."""
+    def buffer():
+        """A buffer of vertices in memory that belongs to it."""
+        return g.kernel.new_block(12, struct.pack('<3I', 1, g.physical([0.5] * 64) & 0xfffffff, 0))
+
+    def level(width=64, height=64, form=A8R8G8B8, usage=1):
+        """The first level of a new texture, for which only this level asks."""
+        texture = make_texture(g, width, height, form, usage=usage)
+        surface = g.call('D3DTexture_GetSurfaceLevel2', texture, 0)
+        g.call('D3DResource_Release', texture)
+        return surface
+    make_device(g, effect=3)
+    back, out, elements = g.call('D3DDevice_GetBackBuffer2', 0), g.place([0]), g.place(slots((0, 0, floats(3)), (1, 0, floats(2))))
+    kept = g.place([buffer(), 12, 0, buffer(), 12, 0])
+    before = dict(g.kernel.blocks)
+    for turn in range(3):
+        target, depth, buffers = level(), level(form=D24S8, usage=2), [buffer(), buffer()]
+        texture, palette = make_texture(g, 32, 32, P8), g.call('D3DDevice_CreatePalette2', 3)
+        g.call('D3DDevice_SetRenderTarget', target, depth)
+        g.call('D3DDevice_SetVertexShaderInputDirect', elements, 2, g.place([buffers[0], 12, 0, buffers[1], 12, 0]))
+        g.call('D3DDevice_SetTexture', turn, texture)
+        g.call('D3DDevice_SetPalette', turn, palette)
+        for resource in target, depth, texture, palette, *buffers:
+            g.call('D3DResource_Release', resource)
+        g.call('D3DResource_IsBusy', target)
+        g.call('d3d_wait_for_resource', target)
+        g.call('d3d_add_reference', target)                   # the game asks for both once more
+        g.call('D3DResource_Release', target)
+        g.call('D3DDevice_GetDepthStencilSurface', out)
+        g.call('D3DResource_Release', g.memory.read32(out))
+        g.call('D3DDevice_DrawVertices', TRIANGLES, 0, 3)
+        if turn == 0:
+            g.call('D3DDevice_Swap', 0)                      # draws a copy, and holds the targets meanwhile
+        if turn < 2:
+            g.call('D3DDevice_SetRenderTarget', back, 0)
+            g.call('D3DDevice_SetVertexShaderInputDirect', elements, 2, kept)
+            g.call('D3DDevice_SetTexture', turn, 0)
+            g.call('D3DDevice_SetPalette', turn, 0)
+            g.expect('something was not freed', g.kernel.blocks == before)
+    colors = [level(640, 480, LINEAR_A8R8G8B8) for _ in range(2)]
+    parameters = [640, 480, A8R8G8B8, 1, 0, 1, 0, 0, 0, D24S8, 1, 0, 1, *colors, 0, 0]
+    g.expect('the device was not changed', g.call('D3DDevice_Reset', g.place(parameters)) == 0)
+    for color in colors:
+        g.call('D3DResource_Release', color)
+    for _ in range(300):
+        g.call('D3DDevice_SetRenderState_FogColor', 0)
+    g.expect('the device is still held', g.call('D3DDevice_Release') == 0)
+    left = [block for block in g.kernel.blocks if block not in before]
+    g.expect('not only the two streams were kept', sorted(left) == sorted([*buffers, *(g.memory.read32(one + 4) | 0x80000000 for one in buffers)]))
+
+
+@run
+def no_device(g):
+    """The memory runs out while the device is made, a little later each time: the game is told and gets nothing, and what was there already is given back. Then
+    the same when the device is changed."""
+    parameters, out = g.place(make_parameters(buffers=2)), g.place([0])
+    before = dict(g.kernel.blocks)
+    for pieces in 0, 1, 3, 4:                               # with 2 the original does not come to an end
+        g.kernel.rooms = pieces
+        if g.call('Direct3D_CreateDevice', 0, 1, 0, 0x40, parameters, out) != 0:
+            g.expect(f'memory was lost after {pieces} pieces', g.kernel.blocks == before)
+        else:
+            g.call('D3DDevice_Release')
+    g.kernel.rooms = None
+    make_device(g)
+    g.kernel.rooms = 0
+    g.expect('a device without buffers', g.call('D3DDevice_Reset', parameters) != 0)
+
+
 # ---- targets, viewport, clears
 
 @run
@@ -281,6 +354,11 @@ def targets(g):
         g.call('D3DDevice_Clear', 0, 0, CLEAR_COLORS, r.getrandbits(32), 1.0, 0)
         if turn % 10 == 9:
             g.call('D3DDevice_Swap', 0)
+    for form in D16, D24S8:                                 # a depth beyond the farthest one becomes that
+        g.call('D3DDevice_SetRenderTarget', g.call('D3DTexture_GetSurfaceLevel2', make_texture(g, 64, 64, R5G6B5 if form == D16 else A8R8G8B8, usage=1), 0),
+               g.call('D3DTexture_GetSurfaceLevel2', make_texture(g, 64, 64, form, usage=2), 0))
+        g.call('D3DDevice_Clear', 0, 0, CLEAR_ALL, 0, 1.5, 0)
+    g.call('D3DSurface_GetDesc', back, g.place([0] * 8))
     two = [g.call('D3DTexture_GetSurfaceLevel2', make_texture(g, 64, 64, usage=1), 0) for _ in range(2)]
     g.call('D3DDevice_SetRenderTarget', two[0], 0)
     g.call('D3DDevice_SetRenderTargetFast', two[1], 0, 0)
