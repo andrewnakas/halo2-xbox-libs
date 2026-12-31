@@ -61,7 +61,7 @@ os.environ['RETAIL_XBE'] = EXECUTABLE           # the native programs take the v
 
 
 @functools.lru_cache(None)
-def misfit():
+def wrong_executable():
     """What is wrong with the file that should be the executable of the game, in the sentence that the programs say (native/values/executable_check.c), or an
     empty string: also where no compiler can build that program."""
     if build.missing('x86-32', 'clang') and build.missing('x86-32', 'gcc'):
@@ -81,8 +81,8 @@ def lacking(library):
     if not os.path.exists(EXECUTABLE):
         return (f'there is no file {NAMED}, which the variable RETAIL_XBE names' if NAMED
                 else 'the executable of the game is not there: set the variable RETAIL_XBE of the environment to the path of default.xbe from your own copy')
-    if misfit():
-        return misfit()
+    if wrong_executable():
+        return wrong_executable()
     # clang builds what helps the emulator: with floating point numbers, with chips, and a console around the original. zlib needs nothing of that
     for tool in [build.compiler_name('clang')] * (library != 'zlib') + ['lld-link', 'nm'] * bool(build.consoles(library)):
         if not shutil.which(tool):
@@ -122,8 +122,9 @@ def what_stops(flags, chosen, words):
     """Why the runs that were asked for cannot begin, or an empty string. What only the original lacks stops nothing here: run_library tells of it."""
     for word in words:
         if not chosen_parts([word]):
-            return (f'"{word}" is no library and no run that can be read here; those of {len(unread())} libraries cannot, because {lacking(unread()[0])}'
-                    if unread() else f'No library and no run has "{word}" in its name.')
+            return f'No library and no run has "{word}" in its name' + (
+                f', as far as this computer can tell. It does not know the runs of {len(unread())} libraries, because {lacking(unread()[0])}'
+                if unread() else '.')
     if flags & {'--show', '--faults'} and build.missing('x86-32', 'clang'):
         return build.missing('x86-32', 'clang')
     for library in chosen:
@@ -282,7 +283,7 @@ def show_rounding(pool, chosen):
 def compare(pool, chosen, builds, options):
     """Builds and runs all that was chosen, and prints what each part comes to. Returns how much was compared, by its unit, and what is not good."""
     count, failed = {}, []
-    misfit()                                          # it is asked here first, because the threads below ask at the same time
+    wrong_executable()                                # it is asked here first, because the threads below ask at the same time
     left_out = [] if builds else [name for name in WINDOWS if build.missing(*BUILDS[name])]
     for name in left_out:
         print(f'Nothing runs for {name} here: {build.missing(*BUILDS[name])}.', flush=True)

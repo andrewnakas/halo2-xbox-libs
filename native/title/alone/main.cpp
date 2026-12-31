@@ -48,7 +48,7 @@ int main()
 	const int64 k_longest_pause = 100000;              // 10 milliseconds
 	s_console_setup setup = {};
 
-	values_read_or_end();                                     // the libraries take numbers from your own copy of the game
+	values_read_or_end();                              // the libraries take numbers from your own copy of the game
 	setup.date = 130000000000000000LL;                 // in 2012; the network takes no date before 2002 for a good one
 	setup.noise = 1;
 	setup.mac[1] = 0x50;                               // the hardware address 00:50:f2:00:00:01, which stands for this console on the network

@@ -41,6 +41,9 @@ def words_of_packet(device, address, number, way, data, mark):
     return f'packet: device {address}, endpoint {number}, DATA{mark}, {way}: {data.hex(" ")}'
 
 
+REFUSED, NEVER = 'refused', 'never'                     # what happens to a bad order
+
+
 class BadOrder:
     """One order to these devices goes wrong, the one after the first `count` of them all: it is REFUSED or NEVER answered."""
 
@@ -53,9 +56,6 @@ class BadOrder:
         """Says what goes wrong with this order, or None."""
         self.count -= 1
         return self.what if self.count == -1 else None
-
-
-REFUSED, NEVER = 'refused', 'never'
 
 
 class Device:

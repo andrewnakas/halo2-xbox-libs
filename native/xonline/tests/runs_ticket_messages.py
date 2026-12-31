@@ -102,7 +102,7 @@ READ = ('type 46: 0', 'the part of an answer: f8, nonce 77, realm TICKETS.EXAMPL
         'an extension: of the type 2', 'its bytes: c0000201', 'an extension: of the type 2', 'its bytes: c0000202')
 
 
-# ---- the packed rules
+# ---- the packed encoding rules of ASN.1 (PER), which count in bits
 
 DATE = f'{9:05b}{11:04b}{2004:012b}'.ljust(24, '0')
 

@@ -431,7 +431,7 @@ static open_track output_system(void *parameter)
 	return g_settings.ring_time ? ring_open : output_open;
 }
 
-// Two others: one that can open tracks as well, and one that cannot.
+// Two other sound systems: one that can open tracks as well, and one that cannot.
 static open_track other_system(void *parameter) { (void)parameter; return output_open; }
 static open_track silent_system(void *parameter) { (void)parameter; return 0; }
 

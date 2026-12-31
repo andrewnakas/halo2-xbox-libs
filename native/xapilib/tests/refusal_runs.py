@@ -12,7 +12,7 @@ from title_runs import LEFT_DATA, OTHER_TITLE, executable, next_program, update_
 
 USER_APC, ALERTED = 0xc0, 0x101                        # why a wait has ended before its time
 FROM_DRIVE_Y = 2                                       # a flag of XapipLaunchNewImageInternal
-OTHER_DISC = '\\Device\\Harddisk0\\Partition1\\games'   # a folder with programs
+GAMES_FOLDER = '\\Device\\Harddisk0\\Partition1\\games'   # a folder with programs
 
 
 def delete(g, folder):
@@ -158,11 +158,11 @@ def objects_refused(g):
 @run
 def launches_refused(g):
     """A program for which drive D: is a folder of the hard disk starts another one from there. If the kernel does not say where the drive leads, the library
-    takes the disc drive. And programs from other places: of an update, from the drive of the dashboard, and where no program may be. At last a library that has
-    put itself into the list for that starts one."""
+    takes the disc drive. Then come programs from other places: that of an update, the drive of the dashboard, and one where no program may be. At the end a
+    function in the list g_launch_hooks takes the start of a program over."""
     data, seen = bytes(LEFT_DATA), []
-    for refused, place in (False, OTHER_DISC), (True, '\\Device\\Cdrom0'):
-        g.kernel.links['\\??\\d:'] = OTHER_DISC
+    for refused, place in (False, GAMES_FOLDER), (True, '\\Device\\Cdrom0'):
+        g.kernel.links['\\??\\d:'] = GAMES_FOLDER
         if refused:
             g.refuse_next(status.IO_DEVICE_ERROR, 'NtOpenSymbolicLinkObject')
         g.call('XapipLaunchNewImageInternal', 'D:\\second.xbe', data, 0, 0)

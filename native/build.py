@@ -157,8 +157,8 @@ ONLY_DESCRIBED = '-Dk_only_described'
 # why some libraries are not built for Windows. As parts of native/pc all of them run there
 C_NAMES = {'x86-32-windows': 'it has functions of the C library, and Windows has these itself, with the same names'}
 LIBRARIES = {
-    # what fills variables in from your executable: each library with a list of them, from_executable.c, needs it, and so do the programs on the made-up consoles
-    # The option lets a program with 32 bits open a file of more than 2 gigabytes, such as the image of a disc, to say what is wrong with it
+    # what fills variables in from your executable. Each library with a list of them, from_executable.c, needs it, and so do the programs on the made-up
+    # consoles. The option lets a program with 32 bits open a file of more than 2 gigabytes, such as the image of a disc, to say what is wrong with it
     'values': Library(options=['-D_FILE_OFFSET_BITS=64'], also=['executable_check']),
     # zlib is made for a `long` of any size, and its types have to be the same for whoever calls it
     'zlib': Library(['one_call.cpp', *(f'orig/{name}.c' for name in ('deflate', 'inflate', 'trees', 'zutil', 'adler32', 'infblock', 'inftrees', 'infcodes',

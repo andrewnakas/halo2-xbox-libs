@@ -110,8 +110,8 @@ def what_is_there(folder):
 
 
 def ask(command, named, folder, wanted, good):
-    """Runs a program with this value of RETAIL_XBE. It has to say `good` and end with 0, or if something else is wanted to end with 1 and say one line with that. Returns what is wrong,
-    or an empty text."""
+    """Runs a program with `named` as the value of RETAIL_XBE. If `wanted` is None it has to say `good` and end with 0; else it has to say one line with
+    `wanted` in it and end with 1. Returns what is wrong, or an empty text."""
     done = subprocess.run(command, cwd=folder, env={**os.environ, 'RETAIL_XBE': named}, capture_output=True, encoding='utf-8', timeout=TIME_LIMIT)
     said = done.stdout.strip() or done.stderr.strip()
     if wanted is None:
@@ -158,7 +158,7 @@ class Values:
                                            else [threads.submit(play, command, check, *one) for one in PARTS[part]])
             for part in parts:
                 wrong = {name: next(filter(None, (one.result() for one in waiting[part, name])), '') for name in programs}
-                yield part, len(PARTS.get(part, 'x')), {name: (not text, text) for name, text in wrong.items()}
+                yield part, len(PARTS[part]) if part in PARTS else 1, {name: (not text, text) for name, text in wrong.items()}
 
 
 TESTS = Values()

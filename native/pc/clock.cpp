@@ -57,7 +57,9 @@ void kernel_idle()
 
 	if (next == k_no_time)
 		stop_with("all threads wait for something that never comes", threads_count());
-	const int64 now = kernel_time();                    // one look for both: time passes between two, and nobody can rest for less than nothing
+	// One look at the clock for the question and for the length of the pause: between two looks the time could pass `next`, and Windows takes a pause
+	// below 0 for one without an end
+	const int64 now = kernel_time();
 	if (next > now)
 		system_sleep(next - now);
 	do_due_work();

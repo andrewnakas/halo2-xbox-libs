@@ -136,8 +136,9 @@ def heap_without_memory(g):
             blocks = [g.call('RtlAllocateHeap', heap, 0, size) for size in (100, 0x2800, 0x2800, 0x9000, 0x2800, 0x2800, 0x2800)]
             for block in filter(None, blocks):
                 g.call('RtlReAllocateHeap', heap, 0, block, 0x2c00)
-            for block in 0x9000, 0x100:
-                g.call('RtlReAllocateHeap', heap, 0, blocks[0], block) if blocks[0] else None
+            if blocks[0]:
+                for size in 0x9000, 0x100:
+                    g.call('RtlReAllocateHeap', heap, 0, blocks[0], size)
             g.call('RtlDestroyHeap', heap)
     g.expect('it takes no memory', g.run_out_of_memory(work) > 5)
     heap = g.call('HeapCreate', 0, 0x1000, 0x10000)

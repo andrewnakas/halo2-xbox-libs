@@ -45,8 +45,8 @@ static inline int same_value(const s_value *value, const unsigned char *theirs, 
 	return theirs == end;
 }
 
-// Reads what the original has, a number of variables, each as its name and its bytes. Answers with how many are other than here or missing here, and how many
-// this program has besides.
+// Compares the variables of this program with those of the original, which it reads: their number, then the name and the bytes of each. Answers with two
+// numbers: how many of them this program lacks or has with other bytes, and how many it has that the original did not send.
 static inline void compare_values(void)
 {
 	uint32_t count = take_number(), wrong = 0, others = 0;

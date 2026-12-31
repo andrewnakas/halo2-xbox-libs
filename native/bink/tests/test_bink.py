@@ -467,8 +467,8 @@ WIDTHS = 8, 24, 160, 320, 640, 1280, 1920, 2560
 
 @cases(len(WIDTHS))
 def widths(o, r, turn):
-    """Films from one block of pixels to the widest pictures of their time. The wider a picture, the more bits have the numbers that say how much of each kind of
-    data a row of blocks has."""
+    """Films from one block of pixels to the widest pictures of their time. A film says how much of each kind of data a row of blocks has, and
+    these numbers have more bits the wider its picture is."""
     film = new_film(o, r, 'i', WIDTHS[turn], 16, 3, film_stream.ALPHA, [])
     return run(o, f'{WIDTHS[turn]} pixels', film.packed(), 100, r.getrandbits(32), 0, 16, 1, film_stream.ALPHA | IN_MEMORY, steps_for(r, film, []))
 
@@ -533,18 +533,18 @@ def openings(o, r, turn):
     return run(o, what, bytes(settings.start) + data, 100, r.getrandbits(32), 0, 16, 1, flags, steps, settings)
 
 
-# What goes wrong in bad_evenings, and the width, the height and the frames of the film. A short film is in memory as a whole; of a longer one only the next
+# What goes wrong in the run in_trouble, the width, the height and the frames of the film. A short film is in memory as a whole; of a longer one only the next
 # second is, in a ring of parts that are read ahead.
-EVENINGS = (('a late game', 64, 48, 6), ('many minutes', 64, 48, 6), ('a bad disc', 80, 64, 18), ('another sound system', 64, 48, 6),
+TROUBLES = (('a late game', 64, 48, 6), ('many minutes', 64, 48, 6), ('a bad disc', 80, 64, 18), ('another sound system', 64, 48, 6),
             ('no sound for a moment', 128, 96, 45))
 
 
 @cases(30)
-def bad_evenings(o, r, turn):
+def in_trouble(o, r, turn):
     """The game or the drive is late: seconds go by between two frames, or minutes before a film begins again. The drive gives less than the player wants from
     some place on, or the game changes the sound system while a film is open. Parts of the picture that are copied go over its edges."""
     kind, has_sound = turn % 5, turn // 5 % 2 == 0
-    what, *picture = EVENINGS[kind]
+    what, *picture = TROUBLES[kind]
     tracks = [film_stream.Track(r, r.choice((11025, 22050)), 1, True, True, 40000, 0)] * has_sound
     frames_a_second = 30 if what == 'no sound for a moment' else (10, 30, 3)[turn // 10]
     film = new_film(o, r, 'i', *picture, 0, tracks, (frames_a_second, 1))
@@ -582,7 +582,7 @@ def transforms(o, r, turn):
 
 
 # each case gets a program of its own, because the player keeps tables and choices for the next film
-TESTS = Calculations('bink', [whole, copies, to_the_end, converters, widths, two_kinds, helper_threads, openings, bad_evenings, transforms, values_of('bink')],
+TESTS = Calculations('bink', [whole, copies, to_the_end, converters, widths, two_kinds, helper_threads, openings, in_trouble, transforms, values_of('bink')],
                      {'sound': samples_near(1, 0.001), 'the transform': floats_near(1e-3)}, alone=True)
 # source file, a text in it, what stands there instead, and what that does
 FAULTS = [
@@ -612,6 +612,7 @@ FAULTS = [
      '    x0r = a[2] - a[0];', 'the shortest transform has the wrong sign'),
     ('bink/from_executable.c', 'g_codes_9, 64, 0x43bbf0', 'g_codes_9, 64, 0x43bbb0', 'one of the sixteen codes comes from the address of another one'),
     ('bink/from_executable.c', 'g_transform_factors, 16 * 64,', 'g_transform_factors, 15 * 64,', 'the factors for the last step of quality are missing'),
-    ('bink/from_executable.c', 'NUMBERS(int32_t, g_transform_factors_moved,', 'NUMBERS(int16_t, g_transform_factors_moved,', 'half of a table is read: its numbers are taken for short ones'),
+    ('bink/from_executable.c', 'NUMBERS(int32_t, g_transform_factors_moved,', 'NUMBERS(int16_t, g_transform_factors_moved,',
+     'half of a table is read: its numbers are taken for short ones'),
     ('bink/variables.c', 'writable_g_second_color_masks_wide, 2);', 'writable_g_second_color_masks_wide, 1);', 'two pixels of two colors have a mask for one'),
 ]
