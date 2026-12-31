@@ -22,6 +22,7 @@ python native/run_tests.py                       # all, in seven minutes, the fi
 python native/run_tests.py zlib secure           # one library, and the runs of the network with this word in their names. Several such
                                                  # calls can run side by side
 python native/run_tests.py bink --on x86-32-gcc  # one build
+python native/run_tests.py --asked               # the builds that only run if somebody asks: see below
 python native/run_tests.py --faults zlib         # puts faults into copies of the library, one after the other, and says which tests find each
 python native/run_tests.py --reach zlib          # says how many functions of the original have run meanwhile, and names the others
 ```
@@ -30,9 +31,10 @@ After a change to a function run its library, then all of them, because some fil
 stands only in the executable says so in one line after its runs.
 
 For the ARM builds the tests need clang with `lld`, `qemu-user`, and the libraries of C and C++ for ARM (`libstdc++-13-dev-armhf-cross`,
-`libstdc++-13-dev-arm64-cross`, where 13 is the version of gcc). A build that your PC cannot make is NOT RUN, with the reason.
-[Windows](NATIVE_WINDOWS.md) needs clang, MinGW and Wine; without them one sentence for 64 bits and one for 32 say so, and the rest goes on.
-The tests end with 1 if a result differs by more than this page allows, or if the original or one of the two builds for x86 with 32 bits was not run.
+`libstdc++-13-dev-arm64-cross`, where 13 is the version of gcc). A build that your PC cannot make is NOT RUN, with the reason. [Windows](NATIVE_WINDOWS.md)
+needs clang, MinGW and Wine; without them one sentence for 64 bits and one for 32 say so, and the rest goes on. The tests end with 1 if a result differs by
+more than this page allows, if a check of clang names a place that is [not known](#builds-that-only-run-if-asked), or if the original or one of the two builds
+for x86 with 32 bits was not run.
 
 ## A run of your own
 
@@ -44,32 +46,36 @@ The tests end with 1 if a result differs by more than this page allows, or if th
 
 ## Builds that only run if asked
 
-These find faults of other kinds than the usual builds, and take longer. In each of them all runs named here are as near to the original as in the usual
-build:
+```
+python native/run_tests.py --asked               # all of them: a quarter of an hour, the first time up to twice as long
+python native/run_tests.py --asked xvoice bink   # for some libraries
+```
 
-| Type behind `python native/run_tests.py` | What it is | What runs |
-| --- | --- | --- |
-| `--on x86-64-gcc` | gcc with 64 bits. It gives other code than clang, and is as strict about types | all libraries that run with 64 bits, and the title |
-| `--on x86-64-windows-gcc` | the gcc of MinGW, for Windows with 64 bits | all that clang builds for it |
-| `d3d8 initializers xpp voice title --on arm32-clang` | an ARM with 32 bits, where a float and a number of 64 bits take another way into a function than the console's | these five. The addresses of the console go beyond 3 gigabytes, so it takes the emulator or a Linux with 64 bits |
-| `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits: everything is equal |
-| `--on x86-64-clang --option=-fsanitize=undefined --option=-fno-sanitize=alignment,function,nonnull-attribute` | clang looks at each calculation. The last option leaves out what the sources do on purpose and the [options](NATIVE.md#how-it-is-built) allow | all that run with 64 bits; with `--on x86-32-clang` all. What it names stands [below](#what-the-check-of-each-calculation-names) and does no harm |
-| `--on x86-64-clang --option=-fsanitize=address --option=-fsanitize-recover=address` | clang looks at each access to memory | all that run with 64 bits. What it names changes no result. USB, the voice engine, the title and `pc_runs` need `--option=-mllvm --option=-asan-globals=0` besides: otherwise there are gaps in the lists that the linker puts together, and functions stay that nobody calls. Three runs of the online library with invitations show two players in another order, because this check brings a `qsort` of its own |
+These find faults of other kinds than the usual builds, and take longer. The command says first how long, then a line for each library and each row of this
+table, and last in one line whether all is well. In all of them the results are as near to the original as in the usual builds.
 
-The last two say at the end what they have found. The address sanitizer gives a place as a number, for which `addr2line -e` with the name of the program tells
-the line. It sees variables and the stack, and not whether a library stays inside of a block that the console has given it: for that the consoles have
-[guards](../native/console/memory.cpp) of their own.
-
-### What the check of each calculation names
-
-All that it names is as in the original. Most of it is this:
-
-| Where | What it is |
+| Row | What it is good for |
 | --- | --- |
-| the entries of the network library, [heap_find.cpp](../src/other/heap_find.cpp), [heap_page.cpp](../src/other/heap_page.cpp) | a method is called although there is no object. It asks for that itself, or needs nothing of the object; that is why the libraries are built with [an option](NATIVE.md#how-it-is-built) for it |
-| [memory_unit_command.cpp](../src/xpp/memory_unit_command.cpp) | a pointer that begins in front of its block, because the first step leads into it |
-| [speech_search_state.c](../src/xvoice/speech_search_state.c), [service_tasks.cpp](../src/xonline/service_tasks.cpp) | the distance of a member from the front of its record; a record of which only the front is there and is used |
-| [block_reader.c](../src/bink/block_reader.c), [speech_decoder_packets.c](../src/xvoice/speech_decoder_packets.c) | a shift by -1 or by 32, once with a result that nobody uses, once of the number 0 |
+| other builds: `x86-64-gcc`, `x86-64-windows-gcc` | gcc with 64 bits, for Linux and that of MinGW for Windows. It gives other code than clang, and is as strict about types |
+| other builds: `arm32-clang` for d3d8, initializers, xpp, voice and title | an ARM with 32 bits, where a float and a number of 64 bits take another way into a function than the console's. The addresses of the console go beyond 3 gigabytes, so it takes the emulator or a Linux with 64 bits |
+| `-O0` and `-O3` | without optimization and with the most of it, by clang and gcc for x86 with 32 and with 64 bits: whoever counts on what a compiler does by chance shows here |
+| each calculation | clang looks at each calculation (`-fsanitize=undefined`) with 32 bits, also in the libraries that only run with 32 bits |
+| both checks | clang looks at each calculation and at each access to memory (`-fsanitize=address`), with 64 bits |
+
+A single one runs with `--on` and `--option`, such as `python native/run_tests.py xnet --on x86-64-gcc`, or with `--option=-O3` for all usual builds.
+
+**The checks of clang** are also part of the usual run for bink, libcmt, xpp and xvoice, where they have found what no other build shows and take a few
+seconds. What they name counts as a failure, with the function and the line, unless it stands in [known_findings.py](../native/tests/known_findings.py) with
+the reason why it stays. Those are three places of the original, and a comment in the source says what comes of each. Two things these checks do not see:
+
+- What the sources do on purpose and the [options](NATIVE.md#how-it-is-built) allow is left out. `UNDEFINED` in [run_tests.py](../native/run_tests.py) names it.
+  Most of it are methods that are called without an object: they ask for that themselves.
+- They watch variables and the stack, and not whether a library stays inside of a block that the console has given it: for that the consoles have
+  [guards](../native/console/memory.cpp) of their own.
+
+**What a source has to do for its bytes, and must not do for a compiler of today:** in six places the original shifts by -1 or by 32, or reads behind the end
+of a variable. The language gives that no meaning, and the bytes ask for it. The copies of the sources have a line with a meaning there:
+[instead](../native/instead/README.md) names them.
 
 ## Two made-up consoles
 
