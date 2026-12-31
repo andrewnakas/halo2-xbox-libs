@@ -6,7 +6,7 @@ from consoles import Failed, Runs, mac
 from machines import DhcpServer, NameServer
 from message_server import LIST, MessageServer
 from online_service import TELL_PRESENCE
-from online_world import sound, when
+from online_world import MATCHES, sound, when
 from port_router import PortRouter
 from texts import TEXTS
 from presence_server import ASKS_US, FETCH_LISTS, FRIENDS, LOST, REFUSED, with_presence
@@ -182,6 +182,14 @@ def second_player_and_a_lost_session(t):
 
 
 @run
+def second_player_lacks_a_service(t):
+    """The ticket server refuses the service for matches when the second player joins. The first player has it, so the change fails, and this one plays on."""
+    t.left_behind = None
+    second_player(t, lambda tickets, presence: tickets.granted.update({MATCHES: (0x80150001, 0)}))
+    t.expect('a', LOGGED_ON, *['the change: 80151300', 'player 0: 1001', LOGGED_ON] * 2)
+
+
+@run
 def one_of_two_is_refused(t):
     """The ticket for the services says that one of two players must not play online."""
     t.name = 'changing_players'
@@ -306,16 +314,16 @@ def signing_in_with_refusals(t, first, last, code):
 
 @run
 def console_is_unknown(t):
-    """The ticket server knows the player, but not the console."""
+    """The ticket server knows the player, but not the console. At the second logon it does not know the player either."""
     signing_in_with_refusals(t, 3, 99, UNKNOWN_CLIENT)
-    t.expect('a', 'the logon: 8015100', 'nobody is logged on')
+    t.expect('a', CANNOT_LOG_ON, UNKNOWN, 'nobody is logged on')
 
 
 @run
 def ticket_is_not_taken(t):
     """The server that gives the ticket for the services does not take the one for the player and the console, not even a new one."""
     signing_in_with_refusals(t, 4, 99, INTEGRITY)
-    t.expect('a', 'the logon: 8015100', 'nobody is logged on')
+    t.expect('a', CANNOT_LOG_ON, CANNOT_LOG_ON, 'nobody is logged on')
 
 
 @run
@@ -329,7 +337,7 @@ def services_ticket_is_lost(t):
 def services_ticket_never_comes(t):
     """No question for the ticket for the services gets an answer."""
     signing_in_with_refusals(t, 4, 99, SILENCE)
-    t.expect('a', 'the logon: 8015100', 'nobody is logged on')
+    t.expect('a', CANNOT_LOG_ON, CANNOT_LOG_ON, 'nobody is logged on')
 
 
 @run
@@ -337,14 +345,14 @@ def clock_is_never_right(t):
     """The ticket servers say that the clock of the console is wrong, however often it sets it. The console gives up after the third time: at the first logon
     with the ticket for the player, at the second one with its own account."""
     signing_in_with_refusals(t, 3, 99, CLOCK_IS_WRONG)
-    t.expect('a', 'the logon: 8015100', 'nobody is logged on')
+    t.expect('a', CANNOT_LOG_ON, CANNOT_LOG_ON, 'nobody is logged on')
 
 
 @run
 def clock_is_never_right_for_the_services(t):
     """The same, but only for the ticket for the services."""
     signing_in_with_refusals(t, 4, 99, CLOCK_IS_WRONG)
-    t.expect('a', 'the logon: 8015100', 'nobody is logged on')
+    t.expect('a', CANNOT_LOG_ON, CANNOT_LOG_ON, 'nobody is logged on')
 
 
 @run
@@ -485,6 +493,8 @@ FAULTS = [
     ('message_tasks.cpp', '\ttask->user = user;\n}', '}', 'the messages of a player who changes places arrive at the old place'),
     ('console_account.cpp', '\tif (use_saved)\n', '\tif (!use_saved)\n', 'the console asks for a new account although one is saved'),
     ('kerberos_requests.cpp', '\tkerberos_set_clock(time);\n', '', 'the clock stays wrong when the ticket server says what time it is'),
+    ('logon.cpp', 'if (SUCCEEDED(services[i].result) && FAILED(task->services[i].result))', 'if (0)',
+     'a service that the new players may not use is gone for those who had it'),
     ('logon.cpp', 'services[i].ticket = task->services[i].ticket;', ';', 'the services keep the tickets of the players before the change'),
     ('router_task.cpp', 'router_choose_port(task);', ';', 'a port that another device has is wanted again and again'),
     ('accounts.cpp', 'if (last_used[i] < record.last_used)', 'if (0)', 'the accounts come in the order of their places on the disk'),

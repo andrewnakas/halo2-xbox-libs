@@ -232,6 +232,7 @@ static const s_program g_programs[] = {
 	{ "rare_moments", rare_moments },
 	{ "lost_piece", lost_piece },
 	{ "address_from_a_server", address_from_a_server },
+	{ "lease_with_a_name", lease_with_a_name },
 	{ "ppp_chosen", ppp_chosen },
 	{ "calls_too_early", calls_too_early },
 	{ "network_without_memory", network_without_memory },

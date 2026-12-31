@@ -2,11 +2,12 @@
 import struct
 
 from consoles import Failed, Runs, mac
-from machines import EVERYBODY, NAK, REQUEST, DhcpServer, Neighbor
+from machines import ACK, EVERYBODY, NAK, REQUEST, DhcpServer, Neighbor, address, dhcp_options
 from ppp_server import ADDRESSES, COOKIE, DIGEST, ECHO, LINK, OPEN, REJECT, SEARCH, SERVER_NAME, SERVICE, WHO_IS_THERE, PppServer, made_of, options_of
 from world import NEVER, SECOND
 
 run = Runs()
+HOST_NAME = 12                                             # an option of DHCP
 END, ASKS_TO_END, UNKNOWN_CODE = 0xa7, 5, 12               # code of the search that ends a session; codes of LINK
 SIZE, METHOD, MAGIC = 1, 3, 5                              # options of LINK, see PppServer.wants
 MICROSOFTS = b'\xc2\x23\x80'                               # a way to prove the password that the console does not know
@@ -77,11 +78,40 @@ def lease_taken_meanwhile(t):
 
 @run
 def renewal_refused(t):
-    """The server lends an address for 20 minutes, and refuses to renew it after ten."""
+    """The server lends an address for 20 minutes, and refuses to renew it after ten. The console keeps the address, but no longer counts it as one that a
+    server has given: the kind, k_own_..., has the bit k_own_other in place of k_own_dhcp."""
     t.world.add_machine(LazyServer(['192.0.2.1'], refuses_from=60 * SECOND))
     t.console('a', program='lease_ends')
     t.run(1500)
-    t.expect('a', 'address 192.0.2.1,', 'address ', 'still in use: 0')
+    kept = 'address 192.0.2.1, mask 255.255.255.0, router 192.0.2.254, name server 192.0.2.53, kind '
+    t.expect('a', kept + '68', kept + '62', 'still in use: 0')
+
+
+class ForgetfulServer(DhcpServer):
+    """A DHCP server that confirms another address when it is asked for more time the first time. names: what the console has called itself in each message."""
+
+    def __init__(self):
+        super().__init__(mac(67), ['192.0.2.1'])
+        self.names, self.answers = [], ['192.0.2.1', '192.0.2.2']
+
+    def answer_to(self, message, answer, given, lends):
+        self.names.append(dhcp_options(message).get(HOST_NAME))
+        if answer == ACK and self.answers:
+            given = address(self.answers.pop(0))
+        return super().answer_to(message, answer, given, lends)
+
+
+@run
+def lease_with_a_name(t):
+    """The console tells the DHCP server its name. After half of the lease the server confirms an address that the console has not asked for. The console does
+    not take it: it asks once more, and goes on with its own."""
+    server = ForgetfulServer()
+    t.world.add_machine(server)
+    t.console('a')
+    t.run(1200)
+    if server.names != [b'living-room'] * 4:               # one search, and three requests
+        raise Failed(f'the server has heard the names {server.names}')
+    t.expect('a', 'address 192.0.2.1,', 'address 192.0.2.1,', 'still in use: 0')
 
 
 @run

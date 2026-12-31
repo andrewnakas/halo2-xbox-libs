@@ -12,6 +12,19 @@ void address_from_a_server()
 	stop_network();
 }
 
+// lease_with_a_name: the settings have a name for this console, which it tells the DHCP server. Goes on for longer than half of the lease, when it asks for
+// more time.
+void lease_with_a_name()
+{
+	s_settings settings;
+	memset(&settings, 0, sizeof(settings));
+	memcpy(settings.host_name, "living-room", 11);
+	start_with(&settings, 0);
+	Sleep(1000000);
+	wait_for_address();
+	stop_network();
+}
+
 // ppp_chosen: connects by PPP over Ethernet to one of several servers: the settings name a service and a server. They also have the number of a session that
 // this server may still have with the console from the last time.
 void ppp_chosen()
@@ -257,6 +270,7 @@ void probes_in_vain()
 {
 	static const s_block8 k_ids[2] = { { 0x04030201, 0x08070605 }, { 0x04030240, 0x08070605 } };     // the second one is a key for servers, see KEY_KIND
 	static const byte k_key[k_key_size] = { 'm', 'a', 'd', 'e', ' ', 'u', 'p' };
+	static const dword k_answers[] = { 3, 0 };         // how many are wanted from each console: with 0 only its data
 	s_console_address own, other;
 	start_here();
 	XNetGetTitleXnAddr(&own);
@@ -277,7 +291,7 @@ void probes_in_vain()
 		missing.address = ADDRESS(192, 0, 2, 9);
 		missing.mac.bytes[5] = 9;
 		Sleep(500);
-		for (dword answers = 3; answers != (dword)-3; answers -= 3)
+		for (dword answers : k_answers)
 		{
 			note("XNetQosLookup: %d", XNetQosLookup(4, consoles, ids, keys, 0, 0, 0, answers, 0, answers != 0 ? k_probe_large_packets : 0, event, &results));
 			if (answers != 0)

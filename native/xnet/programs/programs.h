@@ -92,6 +92,7 @@ void rare_moments();
 void lost_piece();
 // trouble_programs.cpp
 void address_from_a_server();
+void lease_with_a_name();
 void ppp_chosen();
 void calls_too_early();
 void network_without_memory();
