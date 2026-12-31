@@ -583,12 +583,50 @@ void lag_search_candidates(const float *target, const float *excitation, const f
 		} \
 	}
 
-// Searches the lags that are `less` (a half, three quarters or a quarter) below the whole ones from lowest to highest. `row` is the filter that
-// moves the excitation by that.
-#define SEARCH_FRACTION(row, less) \
+// Searches the lags that are `less` (a half, three quarters or a quarter) below a whole one, from lowest_lag to highest_lag and up to `limit`: counts
+// the whole ones that they lie below, moves the excitation by that, with the filter `row`, and compares. `up` is less + 0.8, which rounds the lower
+// end up when it is cut off.
+#define SEARCH_FRACTION(row, less, up, limit) \
+	{ \
+		lowest = (int)(lowest_lag + up); \
+		highest = (int)(highest_lag + less); \
+		highest = (int)MIN((float)highest, limit); \
+		excitation_interpolate(current, &phases[row][k_most_history], length, lowest, highest, row); \
+		if (lag_search_range(target, &phases[row][k_most_history], filter, length, lowest, highest, &score, &best)) \
+			best_lag = best - less; \
+	}
+
+// For the search through all lags: the same for the lags from `lowest` to `highest`, once for each candidate, which finds nothing new after the first
+// time.
+#define SEARCH_FRACTION_BY_CANDIDATE(row, less) \
 	excitation_interpolate(current, &phases[row][k_most_history], length, lowest, highest, row); \
-	if (lag_search_range(target, &phases[row][k_most_history], filter, length, lowest, highest, &score, &best)) \
-		best_lag = best - less;
+	for (i = 0; i < k_candidates; i++) \
+	{ \
+		if (candidates[i] <= limits[2] \
+			&& lag_search_range(target, &phases[row][k_most_history], filter, length, lowest, highest, &score, &best)) \
+			best_lag = best - less; \
+	}
+
+// Returns the filter that has moved the excitation to a lag, by how far the lag is below a whole one.
+__forceinline int find_phase(float lag)
+{
+	float whole = (float)(int)(lag + 0.8f);
+
+	if (whole - 0.6f > lag)
+		return k_three_quarters_less;
+	else if (whole - 0.4f > lag)
+		return k_half_less;
+	else if (lag < whole - 0.2f)
+		return k_quarter_less;
+	else
+		return k_whole_lag;
+}
+
+// In lag_search the codes lie in the variables of the lags, only for the compiler: see docs/STEERED.md.
+#define guessed_code best
+#define lowest_code lowest
+#define highest_code highest
+#define best_code best
 
 // Finds the pitch lag of a part that fits the target best, in steps of a quarter, a half or a whole sample; `limits` as in lag_from_code. It
 // gives the lag, its code (`index`) and the pitch part (`out`). `filter` is the impulse response that the part goes through before it is
@@ -608,7 +646,7 @@ HRESULT lag_search(const float *target, const float *excitation, const float *fi
 	float candidates[k_candidates];
 	float score;
 	float best_lag, lowest_lag, highest_lag;
-	int best, lowest, highest;                                 // codes in step 1, whole lags everywhere else
+	int best, lowest, highest;                                 // whole lags; in step 1 and at the end the codes named above
 	int i, quarters, halves, wholes, half_range, phase, first_whole;
 	int length;
 	const float *current = excitation + k_most_history;
@@ -622,33 +660,14 @@ HRESULT lag_search(const float *target, const float *excitation, const float *fi
 		FIND_CANDIDATE_RANGE(limits[2])
 		if (lowest <= highest)
 		{
-			// Halves. The same range is searched for each candidate, which finds nothing new after the first
-			excitation_interpolate(current, &phases[k_half_less][k_most_history], length, lowest, highest, k_half_less);
-			for (i = 0; i < k_candidates; i++)
-			{
-				if (candidates[i] <= limits[2]
-					&& lag_search_range(target, &phases[k_half_less][k_most_history], filter, length, lowest, highest, &score, &best))
-					best_lag = best - 0.5f;
-			}
+			SEARCH_FRACTION_BY_CANDIDATE(k_half_less, 0.5f)
 		}
 		FIND_CANDIDATE_RANGE(limits[1])
 		if (lowest <= highest)
 		{
-			// Quarters. The tests below ask for limits[2], though the range was made with limits[1]
-			excitation_interpolate(current, &phases[k_three_quarters_less][k_most_history], length, lowest, highest, k_three_quarters_less);
-			for (i = 0; i < k_candidates; i++)
-			{
-				if (candidates[i] <= limits[2]
-					&& lag_search_range(target, &phases[k_three_quarters_less][k_most_history], filter, length, lowest, highest, &score, &best))
-					best_lag = best - 0.75f;
-			}
-			excitation_interpolate(current, &phases[k_quarter_less][k_most_history], length, lowest, highest, k_quarter_less);
-			for (i = 0; i < k_candidates; i++)
-			{
-				if (candidates[i] <= limits[2]
-					&& lag_search_range(target, &phases[k_quarter_less][k_most_history], filter, length, lowest, highest, &score, &best))
-					best_lag = best - 0.25f;
-			}
+			// as in the original the candidates are compared with limits[2] here too, though the range was made with limits[1]
+			SEARCH_FRACTION_BY_CANDIDATE(k_three_quarters_less, 0.75f)
+			SEARCH_FRACTION_BY_CANDIDATE(k_quarter_less, 0.25f)
 		}
 	}
 	else
@@ -660,59 +679,36 @@ HRESULT lag_search(const float *target, const float *excitation, const float *fi
 		if (*lag < limits[0] || *lag > limits[3])
 			return k_wmav_fail;
 		// 1. The range as codes, and from them its first and its last lag
-		lag_to_code(*lag, limits, &best);
-		lowest = best - half_range;
-		if (lowest <= 0)
-			lowest = 0;
-		LAG_OF_CODE(lowest_lag, lowest)
-		highest = best + half_range - 1;
-		if (highest >= wholes + halves + quarters)
-			highest = wholes + halves + quarters;
-		LAG_OF_CODE(highest_lag, highest)
-		// 2. The whole lags in it, then halves and quarters where the limits allow them; the best of all stays in best_lag. A search for a
-		// fraction counts whole lags too, those of the moved excitation: the limits plus 0.5, 0.75 or 0.25, the lower one rounded up (0.8 more
-		// and cut off)
-		first_whole = (int)(lowest_lag + 0.800000012f);
+		lag_to_code(*lag, limits, &guessed_code);
+		lowest_code = guessed_code - half_range;
+		if (lowest_code <= 0)
+			lowest_code = 0;
+		LAG_OF_CODE(lowest_lag, lowest_code)
+		highest_code = guessed_code + half_range - 1;
+		if (highest_code >= wholes + halves + quarters)
+			highest_code = wholes + halves + quarters;
+		LAG_OF_CODE(highest_lag, highest_code)
+		// 2. The whole lags in it, then halves and quarters where the limits allow them; the best of all stays in best_lag
+		first_whole = (int)(lowest_lag + 0.8f);
 		length = count;
 		score = -1.0f;
 		best = first_whole;
 		lag_search_range(target, current, filter, length, first_whole, (int)highest_lag, &score, &best);
 		best_lag = (float)best;
-		if (limits[2] - 0.5f + 0.200000003f > lowest_lag)
+		if (limits[2] - 0.5f + 0.2f > lowest_lag)
 		{
-			lowest = (int)(lowest_lag + 1.29999995f);
-			highest = (int)(highest_lag + 0.5f);
-			highest = (int)MIN((float)highest, limits[2]);
-			SEARCH_FRACTION(k_half_less, 0.5f)
-			if (limits[1] - 0.600000024f > lowest_lag)
-			{
-				lowest = (int)(lowest_lag + 1.54999995f);
-				highest = (int)(highest_lag + 0.75f);
-				highest = (int)MIN((float)highest, limits[1]);
-				SEARCH_FRACTION(k_three_quarters_less, 0.75f)
-			}
+			SEARCH_FRACTION(k_half_less, 0.5f, 1.3f, limits[2])
+			if (limits[1] - 0.6f > lowest_lag)
+				SEARCH_FRACTION(k_three_quarters_less, 0.75f, 1.55f, limits[1])
 			if (lowest_lag < limits[1])
-			{
-				lowest = (int)(lowest_lag + 1.04999995f);
-				highest = (int)(highest_lag + 0.25f);
-				highest = (int)MIN((float)highest, limits[1]);
-				SEARCH_FRACTION(k_quarter_less, 0.25f)
-			}
+				SEARCH_FRACTION(k_quarter_less, 0.25f, 1.05f, limits[1])
 		}
 	}
+	// 3. Which fraction it is, and the pitch part from the excitation moved by it
 	{
-		// 3. Which fraction it is, and the pitch part from the excitation moved by it
-		float whole = (float)(int)(best_lag + 0.800000012f);
 		const float *history;
 
-		if (whole - 0.600000024f > best_lag)
-			phase = k_three_quarters_less;
-		else if (whole - 0.400000006f > best_lag)
-			phase = k_half_less;
-		else if (best_lag < whole - 0.200000003f)
-			phase = k_quarter_less;
-		else
-			phase = k_whole_lag;
+		phase = find_phase(best_lag);
 		if (phase == k_whole_lag)
 			history = current;
 		else
@@ -720,7 +716,7 @@ HRESULT lag_search(const float *target, const float *excitation, const float *fi
 		adaptive_code_store(history, out, (float *)current, best_lag, length, phase);
 	}
 	*lag = best_lag;
-	lag_to_code(best_lag, limits, &best);
-	*index = (short)best;
+	lag_to_code(best_lag, limits, &best_code);
+	*index = (short)best_code;
 	return k_wmav_ok;
 }

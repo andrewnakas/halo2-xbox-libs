@@ -22,7 +22,7 @@
 	spectrum[i] = (float)(g_log10_of_2 * log2(fabs(spectrum[2 * i])) * g_decibels_of_amplitude);
 //== formant_filter_response, piece 2
 	for (i = 0; i < k_spectrum_values; i++)
-		spectrum[i] = (float)exp2(exponent * log2(((double)spectrum[i] - least) * range + g_tenth));
+		spectrum[i] = (float)exp2(exponent * log2(((double)spectrum[i] - least) * one_by_range + g_tenth));
 //== formant_filter_response, piece 3
 	for (i = 0; i < k_spectrum_values; i++)
 		spectrum[i] = (float)exp2((double)spectrum[i] * to_power_of_10 * log2(g_ten));

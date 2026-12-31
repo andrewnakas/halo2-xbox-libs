@@ -419,7 +419,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `410f0c` `headset_create` ([headset.cpp](../src/xpp/headset.cpp)): As in the original a rate that is not in the table or not allowed becomes k_rate_none, which is sent to the headset like any other: if the headset does not refuse it, open_stream reads past the end of g_voice_rates. The count of open directions can be wrong, as in the original: it stays one too high after two rates that differ, and a wide microphone, which is not counted when it is opened, lowers it when it is closed or when its rate or its stream cannot be set up.
 - `41136f` `memory_unit_read_header` ([memory_unit_header.cpp](../src/xpp/memory_unit_header.cpp)): The size of the memory unit. As in the original it is compared even if the request for it has failed.
 
-## xvoice (96)
+## xvoice (97)
 
 - the whole file ([fft_tables.asm](../src/xvoice/fft_tables.asm)): As in the original fft_make_swap_table and fft_make_order_table take four times the memory that their tables need, because the count goes to ippsMalloc_32u times 4 already.
 - the whole file ([fft_real.asm](../src/xvoice/fft_real.asm)): As in the original ippsFFTFwd_RToCCS_32f asks after the steps for a longer vector once more whether n is 1 (one_long), though n is 16 at least there, so that this jump is never taken.
@@ -516,6 +516,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `359e04` `window_search` ([speech_window_search.c](../src/xvoice/speech_window_search.c)): As in the original `sign` only moves on for places inside the half frame: if the window begins before it and the pitch is longer than its 80 samples, as with voices below 100 Hz, some of the first places are outside, those after them get the signs of places before them, and the search may keep pulses that fit worse.
 - `35b0af` `lag_search_range` ([speech_adaptive_code.c](../src/xvoice/speech_adaptive_code.c)): As in the original no later lag can win if the filtered excitation at `low` is all 0, whatever it has, because the comparison multiplies with the energy of that one.
 - `35b4ec` `lag_search` ([speech_adaptive_code.c](../src/xvoice/speech_adaptive_code.c)): As in the original that cannot work: `score` has room for one of the four scores that lag_search_candidates writes, and the others go over the variables next to it, among them `current`, the pointer to the old excitation; but no caller asks for it.
+- `35b4ec` `lag_search` ([speech_adaptive_code.c](../src/xvoice/speech_adaptive_code.c)): As in the original the candidates are compared with limits[2] here too, though the range was made with limits[1].
 - `369d4b` `tracks_search` ([speech_pulse_search.c](../src/xvoice/speech_pulse_search.c)): As in the original nothing checks that SSE needs 8 samples or more: with 4 it would read and write in front of its arrays; all callers have 20 or more.
 
 ## zlib (1)

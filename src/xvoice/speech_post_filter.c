@@ -249,7 +249,8 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 {
 	float spectrum[2 * k_spectrum_values];
 	float phase[2 * k_spectrum_values];
-	float most, least, range, divisor = 1.47f, exponent = 0.25f, to_power_of_10;
+	float most, least, range, one_by_range, divisor = 1.47f, exponent = 0.25f;
+	float squeezed_range, to_power_of_10, to_power_of_e;          // see step 3
 	float *phases, *amplitudes;
 	short i;
 	HRESULT result;
@@ -268,7 +269,8 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 	result = forward(spectrum, k_transform_width);
 	if (result != k_wmav_ok)
 		return result;
-	// 2. In decibels, upside down: what the synthesis filter gives at each frequency
+	// 2. In decibels, upside down: what the synthesis filter gives at each frequency, -10 * log10(real^2 + imaginary^2). The first and the last value are
+	// real, the 63 between them complex.
 	__asm
 	{
 		lea esi, spectrum
@@ -279,7 +281,7 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 		fyl2x
 		fmul g_decibels_of_amplitude
 		add esi, 8
-		mov ecx, 63
+		mov ecx, k_spectrum_values - 2
 		fstp dword ptr [edi]
 	next_log:
 		fld g_log10_of_2
@@ -302,7 +304,7 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 		fmul g_decibels_of_amplitude
 		fstp dword ptr [edi + 4]
 	}
-	// 3. Squeezed: each value is brought into 0.1 to 1.1 and raised to the power of `exponent`
+	// 3. Squeezed: each value is brought into 0.1 to 1.1, ((value - least) / range + 0.1), and raised to the power of `exponent`
 	most = -15.0f;
 	least = 15.0f;
 	for (i = 0; i < k_spectrum_values; i++)
@@ -313,35 +315,35 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 			least = spectrum[i];
 	}
 	range = most - least;
-	// `divisor` becomes the new range in decibels, and below the factor from the squeezed value to the natural logarithm of the amplitude;
-	// to_power_of_10 is the factor from it to the common logarithm
-	divisor = range / divisor;
+	// The peaks and valleys that were `range` decibels apart come `squeezed_range` decibels apart. A squeezed value times this, divided by 20, is the
+	// amplitude's logarithm to the base 10: to_power_of_10 is both numbers in one, and to_power_of_e the same for the natural logarithm.
+	squeezed_range = range / divisor;
 	if (most == least)
 		return k_wmav_fail;
-	range = (float)(1.0 / range);
-	to_power_of_10 = divisor * 0.05f;
-	divisor = (float)((log(10.0) * 0.05) * divisor);
+	one_by_range = (float)(1.0 / range);
+	to_power_of_10 = squeezed_range * 0.05f;
+	to_power_of_e = (float)((log(10.0) * 0.05) * squeezed_range);
 	// the power is 2 to exponent * log2(value): the processor scales by the whole part (fscale) and calculates the rest (f2xm1)
 	__asm
 	{
 		lea esi, spectrum
-		mov ecx, 65
+		mov ecx, k_spectrum_values
 	next_power:
 		fld exponent
 		fld dword ptr [esi]
 		fsub least
-		fmul range
+		fmul one_by_range
 		fadd g_tenth
 		EXP2_OF_PRODUCT
 		jne next_power
 	}
 	for (i = 0; i < k_spectrum_values; i++)
-		phase[i] = divisor * spectrum[i];
-	// 4. The amplitudes: 10 to the power of the decibels / 20, calculated in the same way
+		phase[i] = to_power_of_e * spectrum[i];
+	// 4. The amplitudes: 10 to the power of squeezed value * to_power_of_10, calculated in the same way
 	__asm
 	{
 		lea esi, spectrum
-		mov ecx, 65
+		mov ecx, k_spectrum_values
 	next_exp:
 		fld dword ptr [esi]
 		fmul to_power_of_10
@@ -357,7 +359,7 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 	amplitudes = spectrum;
 	__asm
 	{
-		mov ecx, 65
+		mov ecx, k_spectrum_values
 		mov esi, amplitudes
 		mov edi, response
 		mov ebx, phases
@@ -378,6 +380,38 @@ static HRESULT formant_filter_response(const float *filter, float *response, sho
 	}
 	return response_finish(response, count, take_tilt_out, forward, inverse);
 }
+
+// The high-pass filter of post_filter_block: the next output from this input and the last two, and from the last two outputs.
+#define HIGH_PASS(in, in_1, in_2, out_1, out_2) \
+	(b0 * in) + (b1 * in_1) + (b0 * in_2) - (a1 * out_1) - (a2 * out_2)
+
+// For post_filter_block: how strong the pitch is at the best lag, 0 to 1: the product of the residual with itself a lag ago, divided by the energy there.
+// The product cannot be below 0, because the search for the lag begins at 0, though that is tested here.
+__forceinline float find_pitch_gain(const float *residual, int best_lag, float best_product, short count)
+{
+	float energy = dot_product(residual - best_lag, residual - best_lag, count);
+
+	if (best_product * energy == 0.0f)
+		return 0.0f;
+	else if (best_product < 0.0f)
+		return 0.0f;
+	else if (best_product > energy)
+		return 1.0f;
+	else
+		return best_product / energy;
+}
+
+// Loops over the values of a block; `i` counts them. ADD_VALUES adds two rows from their beginning on. The other two work on the places from `first` on up
+// to `end`: COPY_VALUES copies them, and CLEAR_VALUES sets them to 0.
+#define ADD_VALUES(i, end, to, a, b) \
+	for (i = 0; i < end; i++) \
+		to[i] = a[i] + b[i];
+#define COPY_VALUES(i, first, end, to, from) \
+	for (i = first; i < end; i++) \
+		to[i] = from[i];
+#define CLEAR_VALUES(i, first, end, to) \
+	for (i = first; i < end; i++) \
+		to[i] = 0.0f;
 
 // Runs the post filter over a block of decoded speech, 16 to 80 samples (up to 160 in mode k_post_filter_silence), a multiple
 // of 4. It raises the harmonics of the pitch in mode k_post_filter_pitch and the formants in all modes but
@@ -401,11 +435,11 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	float mixed[k_most_frame_samples];
 	float shaped[k_most_order + 1];
 	short tail_count;
-	float tilt, pitch_gain, normalize, best_product, product, energy;
+	float tilt, pitch_gain, normalize, best_product, product;
 	int i, j, k, m, n;
 	int best_lag;
 	short left;
-	// the high-pass filter: out[n] = b0 * in[n] + b1 * in[n - 1] + b0 * in[n - 2] - a1 * out[n - 1] - a2 * out[n - 2]
+	// the numbers of HIGH_PASS
 	float b0 = 0.939805806f, b1 = -1.879583359f, a1 = -1.933073521f, a2 = 0.935891986f;
 	float *synthesis, *out_history, *residual, *overlap;
 	int history_size;
@@ -426,7 +460,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	memset(work, 0, sizeof(work));
 	if (state == 0 || input == 0 || out == 0 || filter == 0)
 		return k_wmav_bad_argument;
-	// 1. The residual, and in it the lag that fits best
+	// 1. The residual, and in it the lag that fits best. `m` is the lag that is tried
 	out_history = state + k_most_order;
 	residual = out_history + k_new_residual;
 	if (prediction_filter(residual, input, filter, state, count, order))
@@ -440,7 +474,6 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	{
 		best_product = 0.0f;
 		best_lag = lag;
-		// m is the lag that is tried
 		for (m = (short)MAX(min_lag, lag - k_lag_range); m <= (short)MIN(max_lag, lag + k_lag_range); m++)
 		{
 			product = dot_product(residual, residual - m, count);
@@ -450,15 +483,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 				best_lag = m;
 			}
 		}
-		energy = dot_product(residual - best_lag, residual - best_lag, count);
-		if (best_product * energy == 0.0f)
-			pitch_gain = 0.0f;
-		else if (best_product < 0.0f)           // never true: the search begins at 0
-			pitch_gain = 0.0f;
-		else if (best_product > energy)
-			pitch_gain = 1.0f;
-		else
-			pitch_gain = best_product / energy;
+		pitch_gain = find_pitch_gain(residual, best_lag, best_product, count);
 	}
 	// 2. The harmonics: a share of the residual a lag ago, and back to speech
 	normalize = (float)(1.0 / (k_harmonics_share * pitch_gain + 1.0));
@@ -467,8 +492,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	history_size = order;
 	synthesis_filter(&work[history_size], mixed, filter, out_history, count, order, 1, 1);
 	// 3. The prediction filter with a filter against its tilt, which makes the order one higher
-	for (i = 0; i < order; i++)
-		shaped[i] = filter[i];
+	COPY_VALUES(i, 0, order, shaped, filter)
 	if (filter_tilt(shaped, order, &tilt) != k_wmav_ok)
 		goto done;
 	tilt = (float)(tilt * -0.7);
@@ -487,29 +511,22 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 		{
 			if (left <= count)
 			{
-				for (i = 0; i < *overlap_left; i++)
-					mixed[i] = synthesis[i] + overlap[i];
-				for (n = left; n < count; n++)
-					mixed[n] = synthesis[n];
+				ADD_VALUES(i, *overlap_left, mixed, synthesis, overlap)
+				COPY_VALUES(n, left, count, mixed, synthesis)
 				*overlap_left = 0;
-				for (i = 0; i < k_most_frame_samples; i++)
-					overlap[i] = 0.0f;
+				CLEAR_VALUES(i, 0, k_most_frame_samples, overlap)
 			}
 			else
 			{
-				for (k = 0; k < count; k++)
-					mixed[k] = synthesis[k] + overlap[k];
+				ADD_VALUES(k, count, mixed, synthesis, overlap)
 				*overlap_left -= count;
-				for (k = 0; k < *overlap_left; k++)
-					overlap[k] = overlap[count + k];
-				for (j = *overlap_left; j < k_most_frame_samples; j++)
-					overlap[j] = 0.0f;
+				COPY_VALUES(k, 0, *overlap_left, overlap, (overlap + count))
+				CLEAR_VALUES(j, *overlap_left, k_most_frame_samples, overlap)
 			}
 		}
 		else
 		{
-			for (j = 0; j < count; j++)
-				mixed[j] = synthesis[j];
+			COPY_VALUES(j, 0, count, mixed, synthesis)
 		}
 	}
 	else
@@ -518,8 +535,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 		if (formant_filter_response(shaped, response, tail_count, shape, take_tilt_out, forward, inverse, order + 1, mode) != k_wmav_ok)
 			goto done;
 		float_copy(synthesis, spectrum, count);
-		for (i = count; i < 2 * k_transform_size; i++)
-			spectrum[i] = 0.0f;
+		CLEAR_VALUES(i, count, 2 * k_transform_size, spectrum)
 		if (forward(spectrum, k_transform_width) != 0)
 			goto done;
 		spectrum_multiply(spectrum, response);
@@ -527,44 +543,35 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 		spectrum[k_transform_size + 1] = 0.0f;
 		if (inverse(spectrum, k_transform_width) != 0)
 			goto done;
-		for (i = k_transform_size; i < 2 * k_transform_size; i++)
-			spectrum[i] = 0.0f;
+		CLEAR_VALUES(i, k_transform_size, 2 * k_transform_size, spectrum)
 		// The first values get the overlap added; what lies after the block becomes the new overlap. If the old one reaches beyond the block too,
-		// both are added where they meet, and the rest of the longer one follows. `left` is first the length of the old overlap, then that of the
-		// part where both meet, and at last that of the new one
-		left = *overlap_left;
+		// both are added where they meet, and the rest of the longer one follows.
+		// (`left` holds three lengths one after the other only for the compiler, see docs/STEERED.md)
+		left = *overlap_left;                                   // of the old overlap
 		if (left <= count)
 		{
-			for (k = 0; k < *overlap_left; k++)
-				mixed[k] = overlap[k] + spectrum[k];
-			for (j = left; j < count; j++)
-				mixed[j] = spectrum[j];
-			for (m = 0; m < tail_count; m++)
-				overlap[m] = spectrum[count + m];
-			for (k = tail_count; k < k_most_frame_samples; k++)
-				overlap[k] = 0.0f;
+			ADD_VALUES(k, *overlap_left, mixed, overlap, spectrum)
+			COPY_VALUES(j, left, count, mixed, spectrum)
+			COPY_VALUES(m, 0, tail_count, overlap, (spectrum + count))
+			CLEAR_VALUES(k, tail_count, k_most_frame_samples, overlap)
 			*overlap_left = tail_count;
 		}
 		else
 		{
-			for (n = 0; n < count; n++)
-				mixed[n] = overlap[n] + spectrum[n];
-			left = MIN(left - count, tail_count);
+			ADD_VALUES(n, count, mixed, overlap, spectrum)
+			left = MIN(left - count, tail_count);               // now of the part where both meet
 			for (j = 0; j < left; j++)
 				overlap[j] = overlap[count + j] + spectrum[count + j];
 			if (left == *overlap_left - count)
 			{
-				for (k = left; k < tail_count; k++)
-					overlap[k] = spectrum[count + k];
+				COPY_VALUES(k, left, tail_count, overlap, (spectrum + count))
 			}
 			else
 			{
-				for (n = left; n < *overlap_left - count; n++)
-					overlap[n] = overlap[count + n];
+				COPY_VALUES(n, left, *overlap_left - count, overlap, (overlap + count))
 			}
-			left = MAX(*overlap_left - count, tail_count);
-			for (i = left; i < k_most_frame_samples; i++)
-				overlap[i] = 0.0f;
+			left = MAX(*overlap_left - count, tail_count);      // and at last of the new overlap
+			CLEAR_VALUES(i, left, k_most_frame_samples, overlap)
 			*overlap_left = left;
 		}
 	}
@@ -572,18 +579,14 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	keep_loudness(input, mixed, &residual[k_gain], count);
 	if (high_pass <= 8)
 	{
-		for (k = 0; k < count; k++)
-			out[k] = mixed[k];
+		COPY_VALUES(k, 0, count, out, mixed)
 	}
 	else
 	{
-		out[0] = (b0 * mixed[0]) + (b1 * residual[k_in_1]) + (b0 * residual[k_in_2]) - (a1 * residual[k_out_1])
-			- (a2 * residual[k_out_2]);
-		out[1] = (b0 * mixed[1]) + (b1 * mixed[0]) + (b0 * residual[k_in_1]) - (a1 * out[0])
-			- (a2 * residual[k_out_1]);
+		out[0] = HIGH_PASS(mixed[0], residual[k_in_1], residual[k_in_2], residual[k_out_1], residual[k_out_2]);
+		out[1] = HIGH_PASS(mixed[1], mixed[0], residual[k_in_1], out[0], residual[k_out_1]);
 		for (i = 2; i < count; i++)
-			out[i] = (b0 * mixed[i]) + (b1 * mixed[i - 1]) + (b0 * mixed[i - 2]) - (a1 * out[i - 1])
-				- (a2 * out[i - 2]);
+			out[i] = HIGH_PASS(mixed[i], mixed[i - 1], mixed[i - 2], out[i - 1], out[i - 2]);
 		residual[k_in_1] = mixed[count - 1];
 		residual[k_in_2] = mixed[count - 2];
 		residual[k_out_1] = out[count - 1];

@@ -20,7 +20,7 @@ Words:
   machine code. The link with the whole game is made by `tools/gamelink.py`.
 - *Plausible* marks a wording that a programmer could well have chosen; the others look like nobody's code.
 
-**108 entries** in groups A to F, which name 186 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
+**109 entries** in groups A to F, which name 187 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
 
 Where an entry gives a number of rows, so many differ with the plain wording. *Tried* names other ordinary wordings that do not give retail's
 bytes either, with the rows that then differ. The entries were found by a search of the comments, casts, pragmas and flags, and by scripts that
@@ -87,7 +87,7 @@ here the plain form gives other code.
 - 401030, 400a20 `d3d8/state_changes.cpp`, 3f9fc0 `d3d8/swap_and_clear.cpp`: inline functions that write commands move the caller's `push` on through a reference, and `clear_rectangle` changes the edges, `depth_for_buffer` the depth of its caller. Plausible. Why: with a result or by value 29 rows of the first and 46 to 107 of the last differ.
 - 3a88e3 `xonline/message_draft.cpp`, 3a680e `xonline/message_requests.cpp`, 33e37f `xvoice/speech_pitch.c`, 34260a `xvoice/speech_filters.c`: equal cases of a `switch`, each written out. Why: with one body for the first three types of messages 46 rows differ, with one for the two about competitions 11, with one for the two replies 15; with one for 8000 Hz and the default 13 in each of the two filters.
 
-## E. Spellings chosen by trial (68)
+## E. Spellings chosen by trial (69)
 
 Each of these is harmless C, too, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -157,9 +157,10 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3459f0 `xvoice/speech_decode_frame.c`: the arrays `window_counts` and `window_starts` as one list, `window_numbers`, for the first half of the frame, while the second half names its array; and the pitch of the second half is set inside of the condition of its loop. Why: retail does not share the pitch that the last test has loaded, and the loop is entered by a jump (9 rows with a pointer to `window_starts`, 14 to 28 with the arrays by name, in 350 forms of the two loops).
 - 34685d `xvoice/speech_decode_frame.c`: `short codes[9]`, a size chosen to fit the frame (with 5 to 10 elements 26 to 118 rows differ); `gain_factor = 1.0f` set before `gain = 0.0f` (6 rows), and `(float)(gain * gain_factor)` (122). Why: place of slots, order of a product. Tried: parentheses in place of the cast, which match but say no more.
 - 347bf0 `xvoice/chat_spectrum_codes.c`: `residual[i] = spectrum[i] - (double)mean[i]`. Why: shifts the numbers by which factors are sorted. Tried: a plain difference, parentheses, a cast to `float`, a name: 6 rows stay; in two steps more than 100; an inline function or a macro for the four loops over a vector, about 350 mixtures: 5 or 6.
-- 34ccbf `xvoice/speech_post_filter.c`: `m` is the pitch lag that is tried, and later the index of a sample. Plausible. Why: 36 rows with a variable for the lag.
+- 34ccbf `xvoice/speech_post_filter.c`: `m` is the pitch lag that is tried, and later the index of a value; `left` holds three lengths one after the other. Plausible. Why: 36 rows with a variable for the lag, 35 with one for either of the later lengths. The two parts that add the overlap stay in the function: as inline functions they shift the numbers of the temporaries, and in three loops base and index change places (22 rows at best, in about 700 mixtures).
 - 34b8bf `xvoice/speech_residual_pieces.c`, 357440 `xvoice/chat_pitch_refine.c`: a `MAX` and a `MIN` that ask `(a) < (b)` and `(a) > (b)`, the other way round than those of the headers. Plausible. Why: with the usual ones 10 and 8 rows differ.
-- 35b4ec `xvoice/speech_adaptive_code.c`: `best`, `lowest` and `highest` hold the codes of pitch lags first, then the lags. Plausible. Why: 64 to 103 rows with variables for the codes.
+- 35b4ec `xvoice/speech_adaptive_code.c`: `best`, `lowest` and `highest` hold the codes of pitch lags first, then the lags; macros give the codes names of their own. Plausible. Why: 64 to 103 rows with variables for the codes, 97 with step 1 as an inline function.
+- 34434a `xvoice/speech_input_analysis.c`: `value` is the correlation of a pitch first, and in step 6 how far one pitch is from being a multiple of another. Plausible. Why: one place on the stack (49 rows with a variable of its own, or with step 6 as an inline function, in 13 forms).
 
 ## F. Stand-ins, flags and compiler hints (4)
 
@@ -207,7 +208,7 @@ which functions the compiler can see in the same file, in which order they stand
 - 350490 `xvoice/speech_lsf_quantizer.c`, 35159d, 3518d8 `xvoice/speech_lsf_reader.c`: several names for one address (`g_lsf_16_low_stages` and `g_lsf_16_middle_stages` for 42d4d8, ..). Explained as constants with equal contents that the linker folded; the compiler must not know that they are the same. An inference.
 - 38467b, 37e9ab, 37ba6f `dsound/hardware.cpp`, `processor.cpp`, `effect_parameters.cpp`: a number that is known when the program is compiled stands in a static that an inline function sets at the first call. Retail does so, and it has one address (385768) for the three statics, though each has a bit of its own that says whether it was set. Presumably the linker has folded three constants that were all 0 in the file.
 - 37daca, 3808a8 `dsound/memory.cpp`, `dsound/shared_heap.cpp`, with `dsound_lib.h`: a file-scope object whose constructor calls an inline function that returns 0 and otherwise prints an invented text. An explanation for start-up code that sets references; the original is unknown.
-- 342966 `xvoice/speech_filters.c`: the names of the arrays for the SSE part, `m0` to `m15`, decide the places of these arrays on the stack, because all are used equally often. No numbering by the coefficient that an array holds gives the places of retail (12 rows at best, with 1,110 pairs of names).
+- 342966 `xvoice/speech_filters.c`: the names of the arrays for the SSE part, `m0` to `m15`, decide the places of these arrays on the stack, because all are used equally often. Macros such as `ORDER_16_FILTER_9` say which coefficient each holds. No numbering by the coefficient that an array holds gives the places of retail (12 rows at best, with 1,110 pairs of names).
 
 ## Functions counted as assembly
 

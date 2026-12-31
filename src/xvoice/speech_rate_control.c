@@ -485,9 +485,9 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 	int first = encoder->superframes[superframe].input_position / encoder->frame_samples * encoder->frame_parts;
 	s_wmav_part *first_part = &encoder->part_analyses[first];
 	const s_wmav_bits *mode_bits = encoder->mode_bits;
-	// for each frame the mode at its level and at most_levels; from step 3 on the sums of the bits from each frame on
-	dword modes[k_most_superframe_frames], most_modes[k_most_superframe_frames];
-	int i, j, type, all_silent, base, expected, limit;
+	dword modes[k_most_superframe_frames], most_modes[k_most_superframe_frames];             // of each frame: at its level, and at most_levels
+	dword bits_from[k_most_superframe_frames], most_bits_from[k_most_superframe_frames];     // of this frame and all after it
+	int i, j, type, all_silent, part, base, expected, most_expected, limit;
 
 	// 1. The modes at both levels, and their bits
 	for (i = 0; i < encoder->superframe_frames; i++)
@@ -519,16 +519,16 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 				// as in the original the part whose loudness counts at 500 bytes a second is looked up from the start of the
 				// packet, not of the superframe, so it always belongs to the first superframe; it does no harm, because
 				// encoder_list_modes makes a new list of modes for these frames
-				first = encoder->frame_parts * i;
+				part = encoder->frame_parts * i;
 				if (encoder->bytes_per_second == 625)
 				{
 					RAISE_FROM_BITS(_mode_8k_line_4x7)
 				}
-				else if (encoder->part_analyses[first].energy > (encoder->pitch_analysis.noise_level * 0.2) + encoder->pitch_analysis.speech_level * 0.8)
+				else if (encoder->part_analyses[part].energy > (encoder->pitch_analysis.noise_level * 0.2) + encoder->pitch_analysis.speech_level * 0.8)
 				{
 					RAISE_FROM_BITS(_mode_8k_line_4x7)
 				}
-				else if (encoder->part_analyses[first].energy > (encoder->pitch_analysis.noise_level * 0.4) + encoder->pitch_analysis.speech_level * 0.6)
+				else if (encoder->part_analyses[part].energy > (encoder->pitch_analysis.noise_level * 0.4) + encoder->pitch_analysis.speech_level * 0.6)
 				{
 					RAISE_FROM_BITS(_mode_8k_line_2x10)
 				}
@@ -591,26 +591,26 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 	}
 	else
 		return k_wmav_unexpected;
-	// 3. The bits of each frame together with those after it, from here on in `modes` and `most_modes`
+	// 3. The bits of each frame together with those after it
 	for (i = encoder->superframe_frames - 1; i >= 0; i--)
 	{
-		modes[i] = encoder->frame_bits[i];
-		most_modes[i] = encoder->most_frame_bits[i];
+		bits_from[i] = encoder->frame_bits[i];
+		most_bits_from[i] = encoder->most_frame_bits[i];
 		if (i < encoder->superframe_frames - 1)
 		{
-			modes[i] += modes[i + 1];
-			most_modes[i] += most_modes[i + 1];
+			bits_from[i] += bits_from[i + 1];
+			most_bits_from[i] += most_bits_from[i + 1];
 		}
 	}
 	// 4. The limits: this superframe may also use the difference between the most that the superframes after it could take and what they
 	// should take
 	base = encoder->left_bits + encoder->buffer_bits;
 	expected = rate_control_expected_bits(encoder, control->levels, superframe + 1, encoder->ready_superframes, 0) + base;
-	limit = rate_control_expected_bits(encoder, control->most_levels, superframe + 1, encoder->ready_superframes, 0) + base;
-	limit = most_modes[0] - expected + limit;
+	most_expected = rate_control_expected_bits(encoder, control->most_levels, superframe + 1, encoder->ready_superframes, 0) + base;
+	limit = most_bits_from[0] - expected + most_expected;
 	encoder->frame_bit_limits[encoder->superframe_frames - 1] = limit;
 	for (i = encoder->superframe_frames - 2; i >= 0; i--)
-		encoder->frame_bit_limits[i] = limit - modes[i + 1];
+		encoder->frame_bit_limits[i] = limit - bits_from[i + 1];
 	return k_wmav_ok;
 }
 

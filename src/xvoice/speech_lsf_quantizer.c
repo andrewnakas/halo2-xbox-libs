@@ -197,9 +197,9 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 	__asm fstp st(0) \
 	__asm fstp st(0)
 
-// The beginning of vector_quantize_stages for orders 6 and 10: puts gain, offset and 0 on the stack of floats, adds the first term of the
-// distance there, and computes the terms 2 to 5 with SSE into xmm2.
-#define FIRST_TERM_AND_FOUR \
+// The beginning of vector_quantize_stages for orders 5, 6 and 10: puts gain, offset and 0 on the stack of floats, adds the first term of the
+// distance there, and computes four terms with SSE into xmm2. `first` is the first of these in bytes: 4 for coefficient 1, 8 for coefficient 2.
+#define FIRST_TERM_AND_FOUR(first) \
 	__asm mov esi, gain \
 	__asm movss xmm0, [esi] \
 	__asm fld dword ptr [esi] \
@@ -214,25 +214,70 @@ void lsf_weights(const float *lsf, const float *lpc, float *weights, word order)
 	__asm mov edx, sum \
 	__asm fld dword ptr [edx] \
 	__asm fadd st, st(2) \
-	__asm movups xmm2, xmmword ptr [edx + 8] \
+	__asm movups xmm2, xmmword ptr [edx + first] \
 	__asm addps xmm2, xmm1 \
 	__asm fld dword ptr [edi] \
 	__asm fmul st, st(4) \
-	__asm movups xmm3, xmmword ptr [edi + 8] \
+	__asm movups xmm3, xmmword ptr [edi + first] \
 	__asm mulps xmm3, xmm0 \
 	__asm faddp st(1), st \
 	__asm addps xmm2, xmm3 \
 	__asm fsub dword ptr [ebx] \
 	__asm fmul st, st(0) \
-	__asm movups xmm3, xmmword ptr [ebx + 8] \
+	__asm movups xmm3, xmmword ptr [ebx + first] \
 	__asm subps xmm2, xmm3 \
 	__asm mulps xmm2, xmm2 \
 	__asm fmul dword ptr [esi] \
-	__asm movups xmm4, xmmword ptr [esi + 8] \
+	__asm movups xmm4, xmmword ptr [esi + first] \
 	__asm mulps xmm2, xmm4 \
-	__asm faddp st(1), st \
-	__asm fld dword ptr [edx + 4] \
-	__asm fadd st, st(2)
+	__asm faddp st(1), st
+
+// Adds the four floats of an SSE register into its lowest one.
+#define ADD_TOGETHER(four) \
+	__asm movaps xmm0, four \
+	__asm shufps xmm0, xmm0, 0xe \
+	__asm addps four, xmm0 \
+	__asm movaps xmm0, four \
+	__asm shufps xmm0, xmm0, 1 \
+	__asm addps four, xmm0
+
+// The distance: what SSE has added up, in xmm2, plus the terms on the stack of floats, which is empty afterward.
+#define DISTANCE_FROM_BOTH \
+	__asm movss distance, xmm2 \
+	__asm fadd distance \
+	__asm fstp distance \
+	__asm fstp st(0) \
+	__asm fstp st(0)
+
+// ---- pieces of the second block of assembly in vector_quantize_stages, the sorted list
+//
+// edi and ebx begin at the last place of the list and go up by a place with each one that moves down: edi for best_distances, of which edi + 0x1c is the
+// place itself and edi + 0x18 the one above, ebx for `paths`, where a place is a row of 0x10 bytes, ebx + 0x70 the row itself and ebx + 0x60
+// the one above. `n` is the stage whose entry is meant. esi and edx lead to the old path that the new one goes on from.
+#define LAST_PLACE \
+	__asm lea edi, best_distances \
+	__asm lea ebx, paths
+#define DISTANCE_MOVES_DOWN \
+	__asm fld dword ptr [edi + 0x18] \
+	__asm fstp dword ptr [edi + 0x1c] \
+	__asm sub edi, 4
+#define ENTRY_MOVES_DOWN(n) \
+	__asm mov eax, [ebx + 0x60 + n * 4] \
+	__asm mov [ebx + 0x70 + n * 4], eax
+#define FIND_OLD_PATH \
+	__asm mov eax, path \
+	__asm mov edx, 4 \
+	__asm mul edx \
+	__asm mov edx, eax \
+	__asm lea esi, old_paths
+#define ENTRY_FROM_OLD_PATH(n) \
+	__asm mov eax, [esi + edx*4 + n * 4] \
+	__asm mov [ebx + 0x70 + n * 4], eax
+#define NEW_ENTRY(n) \
+	__asm mov eax, entry_index \
+	__asm mov [ebx + 0x70 + n * 4], eax
+
+// ----
 
 // Codes a vector in stages and keeps the best eight paths from stage to stage. In each stage every path so far is tried with every entry: a first
 // block of assembly computes the distance from the target, a second one puts it into the sorted list of the best eight; then the sums of these
@@ -285,7 +330,8 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 			{
 				// The distance: the sum of weight * (sum so far + offset + gain * entry - target)^2. SSE takes four coefficients at a time: all of
 				// them if the order is a multiple of 4; for order 5, 6 and 10 the first 1 or 2 go through the processor's stack of floats. Other
-				// orders use only that, and so does a processor without SSE
+				// orders use only that, and so does a processor without SSE. edi leads to the entry, edx to the sum so far, ebx to the target, esi to
+				// the weights; xmm0 has the gain four times, xmm1 the offset
 				__asm
 				{
 					mov eax, sse
@@ -295,53 +341,16 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					mov ecx, order
 					cmp ecx, 5          // five: one with the stack of floats, four with SSE
 					jne not_five
-					mov esi, gain
-					movss xmm0, [esi]
-					fld dword ptr [esi]
-					shufps xmm0, xmm0, 0
-					mov esi, stage_offset
-					movss xmm1, [esi]
-					fld dword ptr [esi]
-					shufps xmm1, xmm1, 0
-					fldz
-					mov esi, weights
-					mov ebx, target
-					mov edx, sum
-					fld dword ptr [edx]
-					fadd st, st(2)
-					movups xmm2, xmmword ptr [edx + 4]
-					addps xmm2, xmm1
-					fld dword ptr [edi]
-					fmul st, st(4)
-					movups xmm3, xmmword ptr [edi + 4]
-					mulps xmm3, xmm0
-					faddp st(1), st
-					addps xmm2, xmm3
-					fsub dword ptr [ebx]
-					fmul st, st(0)
-					movups xmm3, xmmword ptr [ebx + 4]
-					subps xmm2, xmm3
-					mulps xmm2, xmm2
-					fmul dword ptr [esi]
-					movups xmm4, xmmword ptr [esi + 4]
-					mulps xmm2, xmm4
-					faddp st(1), st
-					movaps xmm0, xmm2
-					shufps xmm0, xmm0, 0xe
-					addps xmm2, xmm0
-					movaps xmm0, xmm2
-					shufps xmm0, xmm0, 1
-					addps xmm2, xmm0
-					movss distance, xmm2
-					fadd distance
-					fstp distance
-					fstp st(0)
-					fstp st(0)
+					FIRST_TERM_AND_FOUR(4)
+					ADD_TOGETHER(xmm2)
+					DISTANCE_FROM_BOTH
 					jmp measured
 				not_five:
-					cmp ecx, 6          // six: two and four
+					cmp ecx, 6          // six: two and four, whose sum is made in between
 					jne not_six
-					FIRST_TERM_AND_FOUR
+					FIRST_TERM_AND_FOUR(8)
+					fld dword ptr [edx + 4]
+					fadd st, st(2)
 					movaps xmm0, xmm2
 					fld dword ptr [edi + 4]
 					fmul st, st(4)
@@ -355,16 +364,14 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					fmul dword ptr [esi + 4]
 					addps xmm2, xmm0
 					faddp st(1), st
-					movss distance, xmm2
-					fadd distance
-					fstp distance
-					fstp st(0)
-					fstp st(0)
+					DISTANCE_FROM_BOTH
 					jmp measured
 				not_six:
 					cmp ecx, 0xa        // ten: two and twice four
 					jne not_ten
-					FIRST_TERM_AND_FOUR
+					FIRST_TERM_AND_FOUR(8)
+					fld dword ptr [edx + 4]
+					fadd st, st(2)
 					movups xmm3, xmmword ptr [edx + 0x18]
 					addps xmm3, xmm1
 					fld dword ptr [edi + 4]
@@ -383,17 +390,8 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					mulps xmm3, xmm4
 					faddp st(1), st
 					addps xmm2, xmm3
-					movaps xmm0, xmm2
-					shufps xmm0, xmm0, 0xe
-					addps xmm2, xmm0
-					movaps xmm0, xmm2
-					shufps xmm0, xmm0, 1
-					addps xmm2, xmm0
-					movss distance, xmm2
-					fadd distance
-					fstp distance
-					fstp st(0)
-					fstp st(0)
+					ADD_TOGETHER(xmm2)
+					DISTANCE_FROM_BOTH
 					jmp measured
 				not_ten:                // a multiple of four: all with SSE
 					mov eax, ecx
@@ -430,12 +428,7 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					dec ecx
 					addps xmm7, xmm2
 					jne next_four
-					movaps xmm0, xmm7
-					shufps xmm0, xmm0, 0xe
-					addps xmm7, xmm0
-					movaps xmm0, xmm7
-					shufps xmm0, xmm0, 1
-					addps xmm7, xmm0
+					ADD_TOGETHER(xmm7)
 					movss distance, xmm7
 					jmp measured
 				any_order:              // one after the other, from the last to the first
@@ -497,16 +490,13 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					je second_stage
 					cmp eax, 2
 					je third_stage
-					lea edi, best_distances
-					lea ebx, paths
+					LAST_PLACE          // the fourth stage: all four entries, moved and copied by loops
 					dec ecx
 					je place_free
 				move_down:
-					fld dword ptr [edi + 0x18]
-					fstp dword ptr [edi + 0x1c]
-					sub edi, 4
+					DISTANCE_MOVES_DOWN
 					mov edx, 4
-				move_index:
+				move_index:             // from the last entry of a row to the first; so ebx goes back by a row
 					mov eax, [ebx + 0x6c]
 					mov [ebx + 0x7c], eax
 					sub ebx, 4
@@ -516,103 +506,68 @@ HRESULT vector_quantize_stages(const float *target, const float *weights, float 
 					jne move_down
 				place_free:
 					fstp dword ptr [edi + 0x1c]
-					mov eax, path
-					mov edx, 4
-					mul edx
-					mov edx, eax
-					lea esi, old_paths
+					FIND_OLD_PATH
 					mov ecx, stage
 					dec ecx
 					jl store_last
 				copy_index:
-					mov eax, [esi + edx*4]
-					mov [ebx + 0x70], eax
+					ENTRY_FROM_OLD_PATH(0)
 					add esi, 4
 					add ebx, 4
 					dec ecx
 					jge copy_index
 				store_last:
-					mov eax, entry_index
-					mov [ebx + 0x70], eax
+					NEW_ENTRY(0)
 					jmp inserted
 				first_stage:            // a path has one entry
-					lea edi, best_distances
-					lea ebx, paths
+					LAST_PLACE
 					dec ecx
 					je place_free_1
 				move_down_1:
-					fld dword ptr [edi + 0x18]
-					fstp dword ptr [edi + 0x1c]
-					sub edi, 4
-					mov eax, [ebx + 0x60]
-					mov [ebx + 0x70], eax
+					DISTANCE_MOVES_DOWN
+					ENTRY_MOVES_DOWN(0)
 					sub ebx, 0x10
 					dec ecx
 					jne move_down_1
 				place_free_1:
 					fstp dword ptr [edi + 0x1c]
-					mov eax, entry_index
-					mov [ebx + 0x70], eax
+					NEW_ENTRY(0)
 					jmp inserted
 				second_stage:           // two entries: the first one from the old path
-					lea edi, best_distances
-					lea ebx, paths
+					LAST_PLACE
 					dec ecx
 					je place_free_2
 				move_down_2:
-					fld dword ptr [edi + 0x18]
-					fstp dword ptr [edi + 0x1c]
-					sub edi, 4
-					mov eax, [ebx + 0x60]
-					mov [ebx + 0x70], eax
-					mov eax, [ebx + 0x64]
-					mov [ebx + 0x74], eax
+					DISTANCE_MOVES_DOWN
+					ENTRY_MOVES_DOWN(0)
+					ENTRY_MOVES_DOWN(1)
 					sub ebx, 0x10
 					dec ecx
 					jne move_down_2
 				place_free_2:
 					fstp dword ptr [edi + 0x1c]
-					mov eax, path
-					mov edx, 4
-					mul edx
-					mov edx, eax
-					lea esi, old_paths
-					mov eax, [esi + edx*4]
-					mov [ebx + 0x70], eax
-					mov eax, entry_index
-					mov [ebx + 0x74], eax
+					FIND_OLD_PATH
+					ENTRY_FROM_OLD_PATH(0)
+					NEW_ENTRY(1)
 					jmp inserted
 				third_stage:            // three entries
-					lea edi, best_distances
-					lea ebx, paths
+					LAST_PLACE
 					dec ecx
 					je place_free_3
 				move_down_3:
-					fld dword ptr [edi + 0x18]
-					fstp dword ptr [edi + 0x1c]
-					sub edi, 4
-					mov eax, [ebx + 0x60]
-					mov [ebx + 0x70], eax
-					mov eax, [ebx + 0x64]
-					mov [ebx + 0x74], eax
-					mov eax, [ebx + 0x68]
-					mov [ebx + 0x78], eax
+					DISTANCE_MOVES_DOWN
+					ENTRY_MOVES_DOWN(0)
+					ENTRY_MOVES_DOWN(1)
+					ENTRY_MOVES_DOWN(2)
 					sub ebx, 0x10
 					dec ecx
 					jne move_down_3
 				place_free_3:
 					fstp dword ptr [edi + 0x1c]
-					mov eax, path
-					mov edx, 4
-					mul edx
-					mov edx, eax
-					lea esi, old_paths
-					mov eax, [esi + edx*4]
-					mov [ebx + 0x70], eax
-					mov eax, [esi + edx*4 + 4]
-					mov [ebx + 0x74], eax
-					mov eax, entry_index
-					mov [ebx + 0x78], eax
+					FIND_OLD_PATH
+					ENTRY_FROM_OLD_PATH(0)
+					ENTRY_FROM_OLD_PATH(1)
+					NEW_ENTRY(2)
 					jmp inserted
 				too_far:
 					fstp st(0)

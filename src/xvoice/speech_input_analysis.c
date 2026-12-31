@@ -331,13 +331,141 @@ void part_smooth_class(s_wmav_encoder *encoder, s_wmav_part *part)
 	encoder->silence_count = silent_before;
 }
 
-// The two choices of part_smooth_pitch: a candidate becomes the pitch, or the second opinion.
+// For step 1 of part_smooth_pitch: the best two candidates of a part whose next one has a pitch, by the way on. First each candidate of the next part gets
+// its costs, with the way to the one after it if that has a pitch too; then each candidate of this part, with the way to the next one.
+__forceinline void find_next_best(s_wmav_part *part, int third_type, int *next_best, int *next_second)
+{
+	int i, k;
+
+	if (IS_VOICED(third_type))
+	{
+		for (i = 0; i < k_pitch_candidates; i++)
+		{
+			k = pitch_nearest_candidate(part[1].candidates[i], &part[2]);
+			part[1].costs[i] = CORRELATION_COST(part[1], i);
+			part[1].costs[i] += (float)absolute(part[1].candidates[i] - part[2].candidates[k]);
+			part[1].costs[i] += CORRELATION_COST(part[2], k);
+		}
+	}
+	else
+	{
+		for (i = 0; i < k_pitch_candidates; i++)
+			part[1].costs[i] = CORRELATION_COST(part[1], i);
+	}
+	for (i = 0; i < k_pitch_candidates; i++)
+	{
+		k = pitch_nearest_candidate(part[0].candidates[i], &part[1]);
+		part[0].costs[i] = CORRELATION_COST(part[0], i);
+		part[0].costs[i] += (float)absolute(part[0].candidates[i] - part[1].candidates[k]);
+		part[0].costs[i] += part[1].costs[k];
+	}
+	find_two_lowest(part[0].costs, k_pitch_candidates, next_best, next_second);
+}
+
+// Step 2 of part_smooth_pitch. Speech begins if fewer than two parts with pitch come just before this one; if the energy goes up in each of the three steps
+// from the part before to the second one after, and by more than 8 dB in two of them that follow each other; or if one of the last two steps
+// alone goes up by more than 12 dB. If it does not begin, it ends if one of the next two parts has no pitch, or if the energy goes down in
+// three such steps.
+__forceinline int find_trend(int pitched_before, int next_type, int third_type, float last_energy, float energy, float next_energy, float third_energy)
+{
+	int trend;
+
+	trend = _trend_steady;
+	if (pitched_before == 0 || pitched_before == 1 || (energy - last_energy > 0.0f && next_energy - energy > 0.0f && third_energy - next_energy > 0.0f &&
+		(next_energy - last_energy > 8.0f || third_energy - energy > 8.0f)) || next_energy - energy > 12.0f || third_energy - next_energy > 12.0f)
+		trend = _trend_beginning;
+	else if (!IS_VOICED(next_type) || !IS_VOICED(third_type) || (energy - last_energy < 0.0f && next_energy - energy < 0.0f &&
+		third_energy - next_energy < 0.0f && (next_energy - last_energy < -8.0f || third_energy - energy < -8.0f)))
+		trend = _trend_ending;
+	return trend;
+}
+
+// Step 7 of part_smooth_pitch, for a voiced part: a clear pitch takes the place of the oldest of the last four; one that is not clear moves them slowly to 40
+// samples. Entry 0 becomes their average.
+__forceinline void update_average_pitches(s_wmav_encoder *encoder, const s_wmav_part *part)
+{
+	float value;
+	int i;
+
+	if (part[0].correlation >= 0.8f)
+	{
+		for (i = 1; i < 4; i++)
+			encoder->average_pitches[i] = encoder->average_pitches[i + 1];
+		encoder->average_pitches[4] = part[0].pitch;
+	}
+	else
+	{
+		for (i = 1; i < 5; i++)
+			encoder->average_pitches[i] = encoder->average_pitches[i] * 0.95f + 2.0f;
+	}
+	value = encoder->average_pitches[1];
+	for (i = 2; i < 5; i++)
+		value += encoder->average_pitches[i];
+	encoder->average_pitches[0] = value * 0.25f;
+}
+
+// Step 6 of part_smooth_pitch: a candidate becomes single_pitch if it correlates nearly as well as the best one so far: `share` tells how nearly.
+#define TAKE_SINGLE_PITCH(candidate, share) \
+	if (part[0].candidate_values[candidate] > best_value * share) \
+	{ \
+		best_value = part[0].candidate_values[candidate]; \
+		part[0].single_pitch = part[0].candidates[candidate]; \
+	}
+
+// The choices of part_smooth_pitch: a candidate becomes the pitch, or the second opinion; or that is the pitch itself, so that there is none.
 #define TAKE_PITCH(candidate) \
-	pitch = part[0].candidates[candidate]; \
-	value = part[0].candidate_values[candidate];
+	{ \
+		pitch = part[0].candidates[candidate]; \
+		value = part[0].candidate_values[candidate]; \
+	}
 #define TAKE_OTHER(candidate) \
-	other_pitch = part[0].candidates[candidate]; \
-	other_value = part[0].candidate_values[candidate];
+	{ \
+		other_pitch = part[0].candidates[candidate]; \
+		other_value = part[0].candidate_values[candidate]; \
+	}
+#define TAKE_PITCH_AS_OTHER \
+	{ \
+		other_pitch = pitch; \
+		other_value = value; \
+	}
+
+// Steps 3a and 3b of part_smooth_pitch, for the two ways to look at a part: from the last pitch, and on through the next parts. `leader` is the best
+// candidate of the way that counts more here and becomes the pitch, `leader_second` its second best, `follower` the best candidate of the other
+// way; -1 stands for none, and then `best` steps in. The second opinion is the first of these that is not the leader itself: `best`, the
+// follower, `leader_second`. If `leader_second` is much worse, by more than `much`, `second` takes its place, or if that is as bad there is
+// no second opinion.
+#define LET_LEAD(leader, leader_second, follower, much) \
+	if (leader < 0) \
+	{ \
+		TAKE_PITCH(best) \
+		if (follower < 0) \
+		{ \
+			TAKE_OTHER(second) \
+			goto chosen; \
+		} \
+		TAKE_OTHER(follower) \
+		goto chosen; \
+	} \
+	TAKE_PITCH(leader) \
+	if (best != leader) \
+	{ \
+		TAKE_OTHER(best) \
+		goto chosen; \
+	} \
+	if (follower >= 0) \
+	{ \
+		TAKE_OTHER(follower) \
+		goto chosen; \
+	} \
+	TAKE_OTHER(leader_second) \
+	if (part[0].candidate_values[leader] - part[0].candidate_values[leader_second] > much) \
+	{ \
+		if (part[0].candidate_values[leader] - part[0].candidate_values[second] < much) \
+			TAKE_OTHER(second) \
+		else \
+			TAKE_PITCH_AS_OTHER \
+	} \
+	goto chosen;
 
 // Sets the two pitches of a part, part[0], both as lags in samples. `pitch` runs evenly from the part before to the two
 // after it: one of the part's candidates, or at the end of speech the last pitch. single_pitch looks at this part and the
@@ -392,126 +520,24 @@ void part_smooth_pitch(s_wmav_encoder *encoder, s_wmav_part *part)
 	// -1 if the next part has no pitch
 	next_best = next_second = -1;
 	if (IS_VOICED(next_type))
-	{
-		if (IS_VOICED(third_type))
-		{
-			for (i = 0; i < k_pitch_candidates; i++)
-			{
-				k = pitch_nearest_candidate(part[1].candidates[i], &part[2]);
-				part[1].costs[i] = CORRELATION_COST(part[1], i);
-				part[1].costs[i] += (float)absolute(part[1].candidates[i] - part[2].candidates[k]);
-				part[1].costs[i] += CORRELATION_COST(part[2], k);
-			}
-		}
-		else
-		{
-			for (i = 0; i < k_pitch_candidates; i++)
-				part[1].costs[i] = CORRELATION_COST(part[1], i);
-		}
-		for (i = 0; i < k_pitch_candidates; i++)
-		{
-			k = pitch_nearest_candidate(part[0].candidates[i], &part[1]);
-			part[0].costs[i] = CORRELATION_COST(part[0], i);
-			part[0].costs[i] += (float)absolute(part[0].candidates[i] - part[1].candidates[k]);
-			part[0].costs[i] += part[1].costs[k];
-		}
-		find_two_lowest(part[0].costs, k_pitch_candidates, &next_best, &next_second);
-	}
-	// 2. Does speech begin or end here? It begins if fewer than two parts with pitch come just before this one; if the energy goes up in each of
-	// the three steps from the part before to the second one after, and by more than 8 dB in two of them that follow each other; or if one of
-	// the last two steps alone goes up by more than 12 dB. If it does not begin, it ends if one of the next two parts has no pitch, or if the
-	// energy goes down in three such steps
-	trend = _trend_steady;
-	if (pitched_before == 0 || pitched_before == 1 || (energy - last_energy > 0.0f && next_energy - energy > 0.0f && third_energy - next_energy > 0.0f &&
-		(next_energy - last_energy > 8.0f || third_energy - energy > 8.0f)) || next_energy - energy > 12.0f || third_energy - next_energy > 12.0f)
-		trend = _trend_beginning;
-	else if (!IS_VOICED(next_type) || !IS_VOICED(third_type) || (energy - last_energy < 0.0f && next_energy - energy < 0.0f &&
-		third_energy - next_energy < 0.0f && (next_energy - last_energy < -8.0f || third_energy - energy < -8.0f)))
-		trend = _trend_ending;
+		find_next_best(part, third_type, &next_best, &next_second);
+	// 2. Does speech begin or end here?
+	trend = find_trend(pitched_before, next_type, third_type, last_energy, energy, next_energy, third_energy);
 	// 3. Two candidates to choose from: `pitch` with the correlation `value`, and `other_pitch` as a second opinion, which step 4 takes if the
-	// first one may be a multiple of it.
-	// 3a. Where speech begins, next_best leads: the way on counts most
+	// first one may be a multiple of it. They begin as the best two, but each of the steps 3a, 3b and 3c sets both anew, and one of these always
+	// comes to its turn.
 	TAKE_PITCH(best)
 	TAKE_OTHER(second)
+	// 3a. Where speech begins, next_best leads: the way on counts most
 	if (trend == _trend_beginning)
 	{
-		if (next_best < 0)
-		{
-			TAKE_PITCH(best)
-			if (last_best < 0)
-			{
-				TAKE_OTHER(second)
-				goto chosen;
-			}
-			TAKE_OTHER(last_best)
-			goto chosen;
-		}
-		TAKE_PITCH(next_best)
-		if (best != next_best)
-		{
-			TAKE_OTHER(best)
-			goto chosen;
-		}
-		if (last_best >= 0)
-		{
-			TAKE_OTHER(last_best)
-			goto chosen;
-		}
-		TAKE_OTHER(next_second)
-		if (part[0].candidate_values[next_best] - part[0].candidate_values[next_second] > 0.35f)
-		{
-			if (part[0].candidate_values[next_best] - part[0].candidate_values[second] < 0.35f)
-			{
-				TAKE_OTHER(second)
-			}
-			else
-			{
-				other_pitch = pitch;
-				other_value = value;
-			}
-		}
-		goto chosen;
+		LET_LEAD(next_best, next_second, last_best, 0.35f)
 	}
 	// 3b. Where speech ends, last_best leads: the way from the last pitch counts most. As in the original this step and the next one ask whether
 	// there is a last_best. There always is: without a pitch before, speech begins
 	if (trend == _trend_ending)
 	{
-		if (last_best < 0)
-		{
-			TAKE_PITCH(best)
-			if (next_best < 0)
-			{
-				TAKE_OTHER(second)
-				goto chosen;
-			}
-			TAKE_OTHER(next_best)
-			goto chosen;
-		}
-		TAKE_PITCH(last_best)
-		if (best != last_best)
-		{
-			TAKE_OTHER(best)
-			goto chosen;
-		}
-		if (next_best >= 0)
-		{
-			TAKE_OTHER(next_best)
-			goto chosen;
-		}
-		TAKE_OTHER(last_second)
-		if (part[0].candidate_values[last_best] - part[0].candidate_values[last_second] > 0.35)
-		{
-			if (part[0].candidate_values[last_best] - part[0].candidate_values[second] < 0.35)
-			{
-				TAKE_OTHER(second)
-			}
-			else
-			{
-				other_pitch = pitch;
-				other_value = value;
-			}
-		}
-		goto chosen;
+		LET_LEAD(last_best, last_second, next_best, 0.35)
 	}
 	// 3c. In between last_best leads too, if next_best, next_second or one of the two best correlations is the same candidate; else next_best, if it
 	// has the best correlation; and if no two agree, last_best again
@@ -521,14 +547,9 @@ void part_smooth_pitch(s_wmav_encoder *encoder, s_wmav_part *part)
 		{
 			TAKE_PITCH(last_best)
 			if (best != last_best)
-			{
 				TAKE_OTHER(best)
-			}
 			else
-			{
-				other_pitch = pitch;
-				other_value = value;
-			}
+				TAKE_PITCH_AS_OTHER
 		}
 		else if (last_best == best)
 		{
@@ -538,38 +559,24 @@ void part_smooth_pitch(s_wmav_encoder *encoder, s_wmav_part *part)
 				TAKE_OTHER(next_best)
 				if (part[0].candidate_values[last_best] - part[0].candidate_values[next_best] > 0.35 &&
 					part[0].candidate_values[last_best] - part[0].candidate_values[last_second] < 0.35)
-				{
 					TAKE_OTHER(last_second)
-				}
 			}
 			else if (part[0].candidate_values[last_second] > part[0].candidate_values[second])
-			{
 				TAKE_OTHER(last_second)
-			}
 			else
-			{
 				TAKE_OTHER(second)
-			}
 		}
 		else if (last_best == second)
 		{
 			TAKE_PITCH(last_best)
 			if (next_best == best)
-			{
 				TAKE_OTHER(next_best)
-			}
 			else if (next_best == last_second)
-			{
 				TAKE_OTHER(next_best)
-			}
 			else if (next_best == second)       // as in the original: never true, because last_best is `second` here, and next_best is not last_best
-			{
 				TAKE_OTHER(next_best)
-			}
 			else
-			{
 				TAKE_OTHER(best)
-			}
 		}
 		else if (last_best == next_second)
 		{
@@ -634,7 +641,8 @@ chosen:
 	encoder->pitched_count = pitched_before;
 	part[0].pitch = result;
 	// 6. single_pitch: the candidate with the best correlation, unless it is a multiple of another one that is nearly as good. A candidate
-	// near the average pitch needs less, and the best one need not be a multiple of it
+	// near the average pitch needs less, and the best one need not be a multiple of it. From here on `value` is how far the best pitch is
+	// from being the `k`-fold of a candidate, as a part of itself; with a variable of its own the places on the stack change (docs/STEERED.md)
 	part[0].single_pitch = part[0].candidates[0];
 	best_value = part[0].candidate_values[0];
 	for (i = 1; i < k_pitch_candidates; i++)
@@ -654,11 +662,7 @@ chosen:
 			if (value < 0.2f)
 			{
 				factor = part[0].single_pitch > k_long_pitch ? 0.8f : 0.85f;
-				if (part[0].candidate_values[i] > best_value * factor)
-				{
-					best_value = part[0].candidate_values[i];
-					part[0].single_pitch = part[0].candidates[i];
-				}
+				TAKE_SINGLE_PITCH(i, factor)
 			}
 			distance = (float)absolute(part[0].candidates[i] - encoder->average_pitches[0]);
 			if (distance / part[0].candidates[i] < 0.2f)
@@ -667,33 +671,13 @@ chosen:
 					factor = value < 0.2f ? 0.5f : 0.7f;
 				else
 					factor = value < 0.2f ? 0.55f : 0.75f;
-				if (part[0].candidate_values[i] > best_value * factor)
-				{
-					best_value = part[0].candidate_values[i];
-					part[0].single_pitch = part[0].candidates[i];
-				}
+				TAKE_SINGLE_PITCH(i, factor)
 			}
 		}
 	}
-	// 7. The average of the last four clear pitches; a part with a pitch that is not clear moves them slowly to 40 samples
+	// 7. The average of the last pitches, which stands in for one that is not clear at all
 	if (part[0].type == k_class_voiced)
-	{
-		if (part[0].correlation >= 0.8f)
-		{
-			for (i = 1; i < 4; i++)
-				encoder->average_pitches[i] = encoder->average_pitches[i + 1];
-			encoder->average_pitches[4] = part[0].pitch;
-		}
-		else
-		{
-			for (i = 1; i < 5; i++)
-				encoder->average_pitches[i] = encoder->average_pitches[i] * 0.95f + 2.0f;
-		}
-		value = encoder->average_pitches[1];
-		for (i = 2; i < 5; i++)
-			value += encoder->average_pitches[i];
-		encoder->average_pitches[0] = value * 0.25f;
-	}
+		update_average_pitches(encoder, part);
 	if (part[0].correlation < 0.5f)
 		part[0].single_pitch = encoder->average_pitches[0];
 }
