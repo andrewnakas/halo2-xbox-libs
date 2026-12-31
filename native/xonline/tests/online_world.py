@@ -1,6 +1,6 @@
 """The made-up online service around the whole library: a name server, a home router, the servers for tickets, and one server for all services, which reads
-the ticket that opens a channel, and answers web requests through it. No name, address, account or key in here is a real one, but for the names of the
-ticket servers, which stand in the sources of the library.
+the ticket that opens a channel, and answers web requests through it. No name, address, account or key in here is a real one, but for the names of the ticket
+servers, for which the library asks: they come from the user's executable, and lead to a made-up server.
 
     console 192.0.2.1 --- home router 192.0.2.254 | 203.0.113.1 --- tickets 203.0.113.21, services 203.0.113.11, second address for the test of the router .12"""
 import hashlib
@@ -8,6 +8,7 @@ import struct
 
 import ciphers
 import streams
+from compare_values import in_the_executable
 from consoles import DATE, Failed, mac
 from machines import NameServer, address
 from native_console import NEVER
@@ -16,8 +17,9 @@ from world import SECOND
 from ticket_server import Tickets, digest, encrypted, rc4, members, message, number, record, value, AP_REP
 
 TICKETS, SERVICES = '203.0.113.21', '203.0.113.11'
-PRESENCE, TEXTS, _, CONTENT, _, MATCHES, STATS, FEEDBACK = range(1, 9)                                              # k_service_... in
-SIGNATURES, SEARCHES, FILE_NAMES, STORAGE, ARBITRATION, _, MESSAGES, TEAMS, PROBE = range(12, 21)                  # include/network_values.h
+# k_service_... in include/network_values.h
+PRESENCE, TEXTS, _, CONTENT, _, MATCHES, STATS, FEEDBACK = range(1, 9)
+SIGNATURES, SEARCHES, FILE_NAMES, STORAGE, ARBITRATION, _, MESSAGES, TEAMS, PROBE = range(12, 21)
 FIRST_PORT = 1000                           # a service has the port 1000 plus its number,
 ARBITRATION_PORTS = 2000                    # but that for rounds has a row of ports, of which the number of a session picks one
 TROUBLE = '.D.S..L.DS'                      # what becomes of the packets of the service in a run with trouble, see world.py
@@ -168,7 +170,9 @@ def online(t, granted=(MATCHES, STATS, CONTENT, TEXTS, STORAGE, FILE_NAMES, MESS
     internet.add(router, '203.0.113.1')
     internet.add(tickets, TICKETS)
     internet.add(services, SERVICES)
-    t.world.add_machine(NameServer(mac(53), {f'{name}.xboxlive.com': [TICKETS] for name in ('macs', 'as', 'tgs')}))
+    # the library prints a point and the domain of the console into each name, and this console has none
+    names = [(name % ('', '')).lower() for name in in_the_executable('g_online_ticket_server_names')]
+    t.world.add_machine(NameServer(mac(53), dict.fromkeys(names, [TICKETS])))
     t.world.add_machine(router)
     t.console('a')
     return tickets, services

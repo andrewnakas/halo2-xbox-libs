@@ -15,7 +15,7 @@
 
 #ifndef k_around_the_original
 #include <stdio.h>
-#include "values.h"
+#include "compare_values.h"
 extern "C" void exit(int);    // stdlib.h also declares the `select` of the system, which has the name of one of ours
 #endif
 
@@ -163,9 +163,13 @@ static void take_orders()
 	}
 }
 
-int main()
+// With the word `values` behind its name the program takes no orders, and compares the tables that its libraries have read instead: compare_values.h.
+int main(int count, char **arguments)
 {
 	values_read_or_end();
-	take_orders();
+	if (count > 1 && strcmp(arguments[1], "values") == 0)
+		compare_values();
+	else
+		take_orders();
 }
 #endif

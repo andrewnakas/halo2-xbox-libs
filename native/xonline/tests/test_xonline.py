@@ -5,6 +5,7 @@ import datetime
 import hashlib
 import struct
 
+from compare_values import compare_in
 from consoles import DATE, Consoles, Failed, mac
 import runs_friends
 import runs_matches
@@ -99,12 +100,39 @@ def packages(t):
 
 for subject in SUBJECTS:
     run.update(subject.run)
-TESTS = Consoles('xonline', run)
+
+
+class OnlineConsoles(Consoles):
+    """The runs, and before them `values`: all variables that come from the executable, one by one. A run only shows those that a packet or a result depends on."""
+
+    def __init__(self, library, runs):
+        super().__init__(library, runs)
+        self.parts = ['values', *self.parts]
+
+    def run(self, pool, parts, programs, has_original=True):
+        if 'values' in parts:
+            waiting = {kind: pool.submit(compare_in, [*runner, program], self.library) for kind, (program, runner) in programs.items()}
+            wrong = {kind: result.result() for kind, result in waiting.items()}
+            yield 'values', 0, {kind: (not said, said) for kind, said in wrong.items()}
+        parts = [part for part in parts if part != 'values']
+        if parts:
+            yield from super().run(pool, parts, programs, has_original)
+
+    def show(self, name, program):
+        if name != 'values':
+            return super().show(name, program)
+        wrong = compare_in([program], self.library)
+        print(wrong or 'all variables have what the original has')
+        return not wrong
+
+
+TESTS = OnlineConsoles('xonline', run)
 # source file, a text in it, what stands there instead, and what that does. Those with a processor behind them only are faults where an address has 64 bits
 FAULTS = [
     ('xonline/records_from_executable.cpp', 'g_online_match_paths, 3, 0x465500', 'g_online_match_paths, 3, 0x465504', 'each request for a match goes to the page of the next one'),
     ('xonline/from_executable.c', 'g_online_ticket_timeouts, 6, 0x4653d4', 'g_online_ticket_timeouts, 6, 0x4653d0', 'the first answer with a ticket is waited for only a few milliseconds'),
     ('xonline/records_from_executable.cpp', '"pdt"', '"dt"', 'the reader leaves gaps in packed records and refuses the list', 'x86-64'),
+    ('xonline/from_executable.c', 'g_asn1_largest_message, 1, 0x466d5c', 'g_asn1_largest_message, 1, 0x466d58', 'a limit that no message comes near is that of something else'),
     ('kerberos_requests.cpp', 'for (j = 0; j < k_long_list_count; j++)', 'for (j = 0; j < k_long_list_count - 1; j++)',
      'the last of the services with long numbers is not looked for in the answer'),
     ('lzx_start.cpp', '} while (covered < size);', '} while (covered <= size);', 'the unpacker counts on more kinds of distances than the packer'),
