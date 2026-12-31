@@ -12,7 +12,7 @@ extern s_service_name g_online_query_service;      // no other part uses this se
 #define k_tag_query_task  0x8055
 
 #define k_least_reply_size 0x200           // bytes
-#define k_query_head_room 300               // bytes, for the head of the answer
+#define k_query_head_room 300              // bytes, for the head of the answer
 #define k_reply_head (3 * sizeof(dword))   // bytes of an s_search_reply in front of its rows
 #define k_value_head (2 * sizeof(dword))   // bytes of a value in a message in front of its contents: number and length
 

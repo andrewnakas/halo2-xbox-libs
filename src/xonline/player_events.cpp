@@ -265,8 +265,8 @@ long c_events::events_get_notice(long player, s_notice *out, dword *flags)
 	return players[player].get_notice(out, flags);
 }
 
-// Does the same for a player as c_player_events::get_message_news: how many messages came in and were removed, and the numbers of the newest.
-// True if there are any.
+// Tells how many messages came in and were removed for a player, and the numbers of the newest. True if there are any.
+// c_player_events::get_message_news does it.
 // @retail 0x3bbd14
 long c_events::events_get_message_news(long player, long make_notices, s_message_news *added, s_message_news *removed)
 {

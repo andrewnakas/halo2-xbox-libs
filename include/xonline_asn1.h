@@ -478,8 +478,8 @@ extern "C"
 #define KRB_AP_REP 15                      // the answer of the service,
 #define KRB_CRED 22                        // forwarded tickets,
 #define KRB_ERROR 30                       // and an error in place of an answer
-#define k_application_ticket 1               // tags of what is no message by itself, for APPLICATION(..): a ticket,
-#define k_application_authenticator 2        // the proof that goes with it,
+#define k_application_ticket 1             // tags of what is no message by itself, for APPLICATION(..): a ticket,
+#define k_application_authenticator 2      // the proof that goes with it,
 #define k_application_as_rep_part 25         // and what is encrypted in each of these answers
 #define k_application_tgs_rep_part 26
 #define k_application_ap_rep_part 27

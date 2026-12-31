@@ -330,7 +330,7 @@ void c_client::message_task_set_user(s_message_task *task, long old_user, long u
 	task->user = user;
 }
 
-// Does the same as message_task_close, for the requests to other services (message_requests.cpp).
+// Closes a message task whose request goes to another service (message_requests.cpp), in the same way as message_task_close.
 // @retail 0x3a9e2f
 void c_client::message_task_close_carrier(s_message_task *task)
 {

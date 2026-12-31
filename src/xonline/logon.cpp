@@ -221,14 +221,15 @@ HRESULT c_client::service_check_reply(dword id, const int64 *times, dword count,
 	return STATUS_UNSUCCESSFUL;
 }
 
-// Does the same as service_get_session, for the network when it connects to a service.
+// Returns the key and the numbers that go with the ticket of a service, for the network library, which connects to it; 0 if there is no
+// ticket for it.
 // @retail 0x3a3a09
 s_service_session *c_client::network_get_session(dword service_id)
 {
 	return service_get_session(service_id);
 }
 
-// Does the same as service_make_request, for the network. Returns true if that has made one.
+// Makes the ticket request for a service, for the network library. Returns true if service_make_request has made one.
 // @retail 0x3a3a0e
 long c_client::network_make_request(dword service_id, void *time, void *digest, dword digest_size, void *ticket, dword *ticket_size)
 {

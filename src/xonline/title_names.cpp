@@ -229,6 +229,8 @@ HRESULT c_title_names::get_name(dword title_id, word language, dword size, wchar
 	return result;
 }
 
+// ---- the steps of run_names_task
+
 // Writes the request for the service: the language of the first name that is missing, and up to four titles whose name is missing in it.
 __forceinline void write_request(c_title_names *names)
 {
@@ -252,6 +254,43 @@ __forceinline void write_request(c_title_names *names)
 		}
 	}
 }
+
+// Looks for the name of entry `i` in the file. If it is there, query.found is set. `record` is the question, and later gets the answer.
+static __forceinline HRESULT find_name(c_title_names *names, dword i)
+{
+	memset(&names->record, 0, sizeof(names->record));
+	names->record.title_id = names->items[i].title_id;
+	names->record.language = names->items[i].language;
+	memset(&names->query, 0, sizeof(names->query));
+	names->query.key = &names->record;
+	names->query.data = &names->record;
+	names->query.data_size = sizeof(names->record);
+	return names->client->cache_find((c_cache *)names->file, &names->query);
+}
+
+// Reads the next name of the answer, `length` bytes of UTF-8, into `record`, with the title that was asked for at this place, and moves past both.
+static __forceinline void read_name(c_title_names *names, const word *length)
+{
+	memset(&names->record, 0, sizeof(names->record));
+	names->record.title_id = *names->next_title_id;
+	names->record.language = names->request_body->language;
+	names->record.name[MultiByteToWideChar(CP_UTF8, 0, (char *)names->answer_buffer + names->answer_position, *length, names->record.name, k_most_title_name)] = 0;
+	names->answer_position += *length;
+	names->next_title_id++;
+}
+
+// True if there is an entry whose name is still wanted.
+static __forceinline bool is_name_missing(const c_title_names *names)
+{
+	for (dword i = 0; i < names->count; i++)
+	{
+		if (names->items[i].name == 0)
+			return true;
+	}
+	return false;
+}
+
+// ----
 
 // Looks for the missing names in the file, asks the service for texts for the rest, four of one language at a time, and keeps those in the file
 // (run function of the task). Returns k_online_news when a new name has come, else 0: the task never ends by itself, and an error is not
@@ -289,14 +328,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		{
 			if (items[i].name == 0)
 			{
-				memset(&record, 0, sizeof(record));
-				record.title_id = items[i].title_id;
-				record.language = items[i].language;
-				memset(&query, 0, sizeof(query));
-				query.key = &record;
-				query.data = &record;
-				query.data_size = sizeof(record);
-				result = client->cache_find((c_cache *)file, &query);
+				result = find_name(this, i);
 				if (FAILED(result))
 					goto failed;
 				// a name that is found always has to be read: this file keeps no latest entry, so that `pending` is never 0 then
@@ -413,12 +445,7 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 			answer_position += sizeof(word);
 			if (answer_size - answer_position >= *length && (byte *)next_title_id < (byte *)request_body + request_size)
 			{
-				memset(&record, 0, sizeof(record));
-				record.title_id = *next_title_id;
-				record.language = request_body->language;
-				record.name[MultiByteToWideChar(CP_UTF8, 0, (char *)answer_buffer + answer_position, *length, record.name, k_most_title_name)] = 0;
-				answer_position += *length;
-				next_title_id++;
+				read_name(this, length);
 				result = store_name(record.title_id, record.language, record.name);
 				if (FAILED(result))
 					goto failed;
@@ -452,14 +479,10 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 		// falls through to the next case
 	case k_title_names_idle:
 		// starts over if a name is missing
-		for (i = 0; i < count; i++)
+		if (is_name_missing(this))
 		{
-			if (items[i].name == 0)
-			{
-				state = k_title_names_open;
-				SetEvent(task->event);
-				break;
-			}
+			state = k_title_names_open;
+			SetEvent(task->event);
 		}
 		break;
 	default:

@@ -235,9 +235,9 @@ done:
 	return result;
 }
 
-// Starts the download of a file of such a message into a buffer of `size` bytes. Of `key` only the id counts. Returns the same errors as
-// messages_get_attribute, k_online_wrong_type if the attribute is no file or a file that was sent as a folder, and k_online_unexpected if its name
-// is empty or too long.
+// Starts the download of a file that is an attribute of a message, whose details have come, into a buffer of `size` bytes. Of `key` only
+// the id counts. Returns the same errors as messages_get_attribute, k_online_wrong_type if the attribute is no file or a file that was sent
+// as a folder, and k_online_unexpected if its name is empty or too long.
 // @retail 0x3a87b3
 HRESULT c_client::messages_download_file(s_message_task *task, word key, void *buffer, dword size, void *event, s_file_task **out)
 {

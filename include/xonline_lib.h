@@ -166,8 +166,8 @@ extern "C" int __cdecl atoi(const char *);
 #define k_friends_not_started   0x8015200c  // the task for friends or for blocked users does not run
 
 // results: teams, check of texts
-#define k_teams_not_recruited 0x8015210b  // there is no recruiting message of this team
-#define k_check_refused       1           // a success of the check: the server has answered and refuses at least one of the texts
+#define k_teams_not_recruited 0x8015210b    // there is no recruiting message of this team
+#define k_check_refused       1             // a success of the check: the server has answered and refuses at least one of the texts
 
 // results: matches
 #define k_match_no_such_session 0x80155100  // not one of this console's sessions
@@ -758,15 +758,15 @@ extern "C" int __cdecl atoi(const char *);
 #define k_services_task_tag   0x2019
 #define k_client_tag          0x8001
 #define k_logon_task_tag      0x801a
-#define k_router_task_tag         0x8043
-#define k_friends_task_tag 0x1f
-#define k_friends_body_tag 0x20
-#define k_message_task_tag 0x91
-#define k_friends_list_tag 0x2033
-#define k_block_list_tag   0x2034
-#define k_open_request_tag 0x8021
-#define k_message_list_tag 0x8092
-#define k_team_tag         0x80a6
+#define k_router_task_tag     0x8043
+#define k_friends_task_tag    0x1f
+#define k_friends_body_tag    0x20
+#define k_message_task_tag    0x91
+#define k_friends_list_tag    0x2033
+#define k_block_list_tag      0x2034
+#define k_open_request_tag    0x8021
+#define k_message_list_tag    0x8092
+#define k_team_tag            0x80a6
 
 // sizes and limits
 #define k_most_listeners 8       // to messages, see s_listener
@@ -863,9 +863,9 @@ union s_large { struct { dword low; dword high; }; qword value; };
 struct s_sha { dword state[k_sha1_context_size / 4]; };
 struct s_digest { byte hash[k_digest_size]; dword nonce[2]; };    // of a part of a cabinet
 
-struct s_file_attributes { dword attributes; s_time created; s_time accessed; s_time written; dword size_high; dword size; };
+struct s_file_attributes { dword attributes; s_time created; s_time accessed; s_time written; dword size_high; dword size; };   // of GetFileAttributesEx
 
-struct s_find_data                // 0x140 bytes: a file that was found in a folder
+struct s_find_data                // 0x140 bytes: a file that was found in a folder (WIN32_FIND_DATA)
 {
 	dword attributes;
 	s_time created;               // 0x4
@@ -874,7 +874,7 @@ struct s_find_data                // 0x140 bytes: a file that was found in a fol
 	dword size_high;              // 0x1c
 	dword size;                   // 0x20
 	dword reserved[2];
-	char name[0x104];             // 0x2c
+	char name[MAX_PATH];          // 0x2c
 	char short_name[14];          // 0x130
 };
 
@@ -968,9 +968,9 @@ struct s_download_calls           // who is asked and told about the progress of
 	download_step more;            // 0xc: 1 while something is to be received
 	download_notify notify;        // 0x10
 	download_step close;           // 0x14: is called at the end
-	s_task *before;               // 0x18: these three are tasks to wait for: before the start, before each block, at the end
-	s_task *block;                // 0x1c
-	s_task *after;                // 0x20
+	s_task *before;                // 0x18: these three are tasks to wait for: before the start, before each block, at the end
+	s_task *block;                 // 0x1c
+	s_task *after;                 // 0x20
 };
 
 struct s_web_request              // 0x140 bytes
@@ -1153,7 +1153,7 @@ struct s_ticket                   // 0x568 bytes: for the console and its users
 	char server_realm[24];        // 0x108: whose ticket service was asked for
 	byte unknown_120[0x20];       // nothing uses it
 	byte key[k_key_size];         // 0x140: goes with the ticket; ciphered in the file
-	byte digest[k_digest_size];     // 0x150: of the plain key
+	byte digest[k_digest_size];   // 0x150: of the plain key
 	dword ticket_size;            // 0x164
 	byte ticket[k_ticket_capacity]; // 0x168: coded
 };
@@ -1194,7 +1194,7 @@ struct s_services_ticket          // 0x6e0 bytes: for the services of a logon
 	char client_realm[24];        // 0x288
 	byte server_realm[24];        // 0x2a0
 	byte key[k_key_size];         // 0x2b8: goes with the ticket; ciphered in the file
-	byte digest[k_digest_size];     // 0x2c8: of the plain key
+	byte digest[k_digest_size];   // 0x2c8: of the plain key
 	dword ticket_size;            // 0x2dc
 	byte ticket[k_ticket_capacity]; // 0x2e0: coded
 };
@@ -1216,7 +1216,7 @@ struct s_ticket_task              // 0x670 bytes: asks for a ticket
 	void (c_client::*cleanup)(s_ticket_task *);
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc
-	dword state;                  // 0x10
+	dword state;                  // 0x10: k_ticket_..
 	dword repetitions;            // 0x14: how often it was sent again after an error in the answer
 	dword attempt;                // 0x18: how often it was sent again because no answer came
 	dword deadline;               // 0x1c: until when to wait for the answer
@@ -1238,10 +1238,10 @@ struct s_machine_task             // 0x668 bytes: asks for the console's account
 	void (c_client::*cleanup)(s_machine_task *);
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc
-	dword state;                  // 0x10
+	dword state;                  // 0x10: k_ticket_..
 	dword repetitions;            // 0x14: how often it was sent again after an error in the answer
-	dword attempt;                // 0x18
-	dword deadline;               // 0x1c
+	dword attempt;                // 0x18: how often it was sent again because no answer came
+	dword deadline;               // 0x1c: until when to wait for the answer
 	s_event_timer timer;          // 0x20
 	s_lookup lookup;              // 0x34
 	s_lookup_result *addresses;   // 0x4c
@@ -1258,7 +1258,7 @@ struct s_console_task             // 0xb4 bytes: gets the ticket for the users a
 	void (c_client::*cleanup)(s_console_task *);
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc
-	dword state;                  // 0x10
+	dword state;                  // 0x10: k_ticket_..
 	s_machine machine;            // 0x14
 	dword unknown_80;             // nothing uses it
 	dword user;                   // 0x84: whose turn it is; user_count = the console, one more = the console's request runs or is done
@@ -1277,10 +1277,10 @@ struct s_services_task            // 0x698 bytes: gets the tickets for the servi
 	void (c_client::*cleanup)(s_services_task *);
 	void *event;                  // 0x8
 	HRESULT result;               // 0xc
-	dword state;                  // 0x10
+	dword state;                  // 0x10: k_ticket_..
 	dword repetitions;            // 0x14: how often it was sent again after an error in the answer
-	dword attempt;                // 0x18
-	dword deadline;               // 0x1c
+	dword attempt;                // 0x18: how often it was sent again because no answer came
+	dword deadline;               // 0x1c: until when to wait for the answer
 	s_event_timer timer;          // 0x20
 	s_ticket *console_ticket;     // 0x34
 	s_lookup lookup;              // 0x38
@@ -1429,7 +1429,7 @@ struct s_message_file             // 0x10c bytes: a file sent with an attribute
 	word pad_06;
 	union
 	{
-		char path[0x104];         // 0x8
+		char path[MAX_PATH];      // 0x8
 		const void *data;
 	};
 };
@@ -1790,12 +1790,8 @@ struct s_friends_task             // 0x64 bytes
 	void *title_names_task;       // 0x60
 };
 
-struct s_leave_body               // 0x28 bytes: tells the server that a user is gone
+struct s_leave_body : s_message_head   // 0x28 bytes: tells the server that a user is gone
 {
-	dword message;
-	dword size;                   // 0x4
-	dword sequence;               // 0x8
-	byte online_id[k_online_id_size];    // 0xc
 	qword user_id;                // 0x20
 };
 
@@ -1899,7 +1895,7 @@ struct c_peer_list
 {
 	HRESULT (c_client::*run)(c_peer_list *);
 	void (c_client::*cleanup)(c_peer_list *);
-	dword unknown_08;                 // 0x8: where other tasks have their event; nothing uses it
+	dword unknown_08;             // 0x8: where other tasks have their event; nothing uses it
 	s_title_names_task *titles_task;  // 0xc: looks up the names of titles
 	s_peer_task *watch_task;      // 0x10
 	s_peer_task *stop_task;       // 0x14
@@ -2120,7 +2116,7 @@ struct s_upload_head              // 0x90 bytes: what the server gets in front o
 	byte user_country;            // 0x8: from the user's flags
 	byte field_9;                 // 0x9: always 0; s_file_head.field_19 seems to be the same value
 	dword packing;                // 0xa: k_packing_..
-	byte hash[k_digest_size];       // 0xe: of a cabinet the SHA-1 of its signature, of a block the signature
+	byte hash[k_digest_size];     // 0xe: of a cabinet the SHA-1 of its signature, of a block the signature
 	byte field_22[100];           // 0x22: always 0
 	dword disk_size;              // 0x86: bytes that it takes on the disk; of a block its size
 	word field_8a;                // 0x8a: always 0
@@ -2175,7 +2171,7 @@ struct s_cabinet                  // the head of a cabinet with its reserved par
 	s_digest files_digest;        // 0x44: of the list of files
 };
 
-#define k_packing_none 0             // s_cabinet_folder.method: nothing is compressed; package.cpp has the others
+#define k_packing_none 0          // s_cabinet_folder.method: nothing is compressed; package.cpp has the others
 
 struct s_cabinet_folder           // 0x24 bytes
 {
@@ -2202,7 +2198,7 @@ struct s_hash                     // 0x1a0 bytes: a running hash over a part of 
 	dword flags;                  // 0x8: k_hash_..
 	const byte *key;              // 0xc
 	dword key_size;               // 0x10
-	byte digest[k_digest_size];     // 0x14: what the hash has to be
+	byte digest[k_digest_size];   // 0x14: what the hash has to be
 	byte context[k_sha1_context_size]; // 0x28
 	byte cipher[k_rc4_state_size]; // 0x9c
 };
@@ -2699,7 +2695,7 @@ struct s_asn_module              // the messages that the ASN.1 coder knows: for
 	dword rules;                  // 0x4: k_rules_..
 	dword flags;                  // 0x8: new coders begin with them
 	dword count;                  // 0xc: of the types
-	const release_type *release;   // 0x10
+	const release_type *release;  // 0x10
 	const dword *sizes;           // 0x14
 	const void *const *write;     // 0x18
 	const void *const *read;      // 0x1c

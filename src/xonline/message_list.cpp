@@ -395,7 +395,7 @@ extern "C" HRESULT __stdcall XOnlineMessageDetailsGetResultsProperty(s_message_t
 	return g_online_client->messages_get_attribute(task, key, size, value, value_size, value_flags);
 }
 
-// Starts the download of a file of such a message into memory (public entry).
+// Starts the download of a file that is attached to a message, whose details have come, into memory (public entry).
 // @retail 0x3a9d74
 extern "C" HRESULT __stdcall XOnlineMessageDownloadAttachmentToMemory(s_message_task *task, word key, void *buffer, dword size,
 	void *event, s_file_task **out)
@@ -403,7 +403,7 @@ extern "C" HRESULT __stdcall XOnlineMessageDownloadAttachmentToMemory(s_message_
 	return g_online_client->messages_download_file(task, key, buffer, size, event, out);
 }
 
-// Gives address and size of what such a download has brought, and the size of the whole file (public entry).
+// Gives address and size of what the download of an attached file has brought into memory, and the size of the whole file (public entry).
 // @retail 0x3a9d83
 extern "C" HRESULT __stdcall XOnlineMessageDownloadAttachmentToMemoryGetResults(s_file_task *task, void **data, dword *size, dword *total)
 {

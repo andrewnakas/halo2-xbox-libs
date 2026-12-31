@@ -7,15 +7,15 @@
 #include "layout_checks.h"
 #pragma intrinsic(_rotr)
 
-struct s_date;
+struct s_system_time;
 extern "C"
 {
 	long __cdecl atol(const char *);
 	int64 __cdecl _atoi64(const char *);
 	int __cdecl _vsnprintf(char *, size_t, const char *, va_list);
 	unsigned int __cdecl _rotr(unsigned int, int);
-	int __stdcall FileTimeToSystemTime(const s_time *, s_date *);
-	int __stdcall SystemTimeToFileTime(const s_date *, s_time *);
+	int __stdcall FileTimeToSystemTime(const s_time *, s_system_time *);
+	int __stdcall SystemTimeToFileTime(const s_system_time *, s_time *);
 }
 
 #define k_build 5849                 // of the library; the servers get it as the last part of the version
@@ -27,24 +27,24 @@ extern "C"
 #define k_head_reserve 100           // when a head did not fit although its length was calculated, this much more is asked for
 
 #pragma pack(push, 4)
-struct s_date                     // the parts of a time, as the system calls give them
+struct s_system_time              // the parts of a time, as the system calls give them (SYSTEMTIME)
 {
 	word year;
 	word month;                   // 0x2
-	word weekday;                 // 0x4
+	word day_of_week;             // 0x4
 	word day;                     // 0x6
 	word hour;                    // 0x8
 	word minute;                  // 0xa
 	word second;                  // 0xc
 	word milliseconds;            // 0xe
 };
-CHECK_SIZE(s_date, 0x10);
+CHECK_SIZE(s_system_time, 0x10);
 
 struct s_library_version { word low; word high; };   // the two numbers in front of BUILD, the high one first
 CHECK_SIZE(s_library_version, 0x4);
 #pragma pack(pop)
 
-extern const char g_online_month_names[13][4];         // from 1 on, as in s_date
+extern const char g_online_month_names[13][4];         // from 1 on, as in s_system_time
 extern const char g_online_day_names[7][4];            // Sunday is 0
 // Which version of a service this library speaks with, by the number of the service and one more. [0] is for a home router, which is no
 // service (k_no_service). It has no version: as in the original the router is told the end of the text that lies in front of the versions.
@@ -77,14 +77,14 @@ int __cdecl online_print(char *out, dword size, const char *format, ...)
 // @retail 0x3c115b
 HRESULT c_client::web_request_print_date(char *out, dword *size, const s_time *time)
 {
-	s_date date;
+	s_system_time date;
 	if (*size < k_date_room)
 	{
 		*size = k_date_room;
 		return k_e_insufficient_buffer;
 	}
 	FileTimeToSystemTime(time, &date);
-	int length = online_print(out, *size, "%s, %02d %s %4d %02d:%02d:%02d GMT", g_online_day_names[date.weekday], date.day,
+	int length = online_print(out, *size, "%s, %02d %s %4d %02d:%02d:%02d GMT", g_online_day_names[date.day_of_week], date.day,
 		g_online_month_names[date.month], date.year, date.hour, date.minute, date.second);
 	if (length < 0)
 	{
@@ -96,13 +96,13 @@ HRESULT c_client::web_request_print_date(char *out, dword *size, const s_time *t
 }
 
 // Reads an HTTP date such as "Sun, 06 Nov 1994 08:49:37 GMT". Returns 1 for a date the system accepts, or 0 on failure and leaves *out unset. The
-// weekday must be a known name but need not match the date.
-// The separator after the day of the month is unchecked. The numeric fields need not contain only digits.
+// day of the week must be a known name but need not match the date. The separator after the day of the month is unchecked. The numeric fields
+// need not contain only digits.
 // @retail 0x3c11d3
 int c_client::web_request_read_date(const char *text, s_time *out)
 {
 	char copy[32];
-	s_date date;
+	s_system_time date;
 	if (strlen(text) != k_date_length)
 		return 0;
 	lstrcpynA(copy, text, k_date_length + 1);
@@ -122,7 +122,7 @@ int c_client::web_request_read_date(const char *text, s_time *out)
 			break;
 	if (i == 7)
 		return 0;
-	date.weekday = i;
+	date.day_of_week = i;
 	date.day = (word)atol(copy + 5);
 	if (date.day == 0)
 		return 0;
@@ -476,6 +476,55 @@ long c_client::web_request_read_line(char *line, s_web_request *request)
 	return 0;
 }
 
+// Goes on with a reply whose beginning came with an earlier part of the answer: takes what is still missing of it, or all that is there, out of
+// the `left` bytes at `text`. The rest is content and moves to the front of the buffer. *head_ended becomes 1 when the reply is whole.
+static __forceinline void go_on_with_reply(s_web_request *request, const byte *text, dword left, long *head_ended)
+{
+	dword part = left;
+	if (part > request->reply_size - request->reply_used)
+		part = request->reply_size - request->reply_used;
+	memcpy(request->reply + request->reply_used, text, part);
+	request->reply_used += part;
+	request->total -= part;
+	left -= part;
+	memcpy(request->buffer, text + part, left);
+	request->used = left;
+	if (request->reply_size == request->reply_used)
+	{
+		request->head &= ~k_head_reply;
+		*head_ended = 1;
+	}
+}
+
+// Begins the reply with the first bytes behind the head, of which `left` are there: moves `text` and `left` past them. If it is whole at once,
+// *head_ended becomes 1, else k_head_reply is set. Returns false if the whole content is smaller than the reply; then server_result has the error.
+static __forceinline bool begin_reply(s_web_request *request, byte *&text, dword &left, long *head_ended)
+{
+	dword part = left;
+	if (part < request->reply_size)
+	{
+		if (request->total >= request->reply_size)
+			request->head |= k_head_reply;
+		else
+		{
+			if (request->server_result >= 0)
+				request->server_result = k_e_invalid_data;
+			return false;
+		}
+	}
+	else
+	{
+		part = request->reply_size;
+		*head_ended = 1;
+	}
+	memcpy(request->reply, text, part);
+	request->total -= part;
+	request->reply_used = part;
+	left -= part;
+	text += part;
+	return true;
+}
+
 // Takes the lines of the head out of the buffer and moves the content to its front. Has to be called for each part of an answer that comes in;
 // `size` is how many bytes have come. An unfinished line at the end stays for the next call. With k_request_fills_reply the first reply_size
 // bytes of the content go to request->reply, and request->total does not count them. *head_ended is 1 only once, in the call that finishes the
@@ -497,20 +546,7 @@ HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long
 		// the head was read before, but a part of the reply is still missing
 		if (request->head & k_head_reply)
 		{
-			size = left;
-			if (size > request->reply_size - request->reply_used)
-				size = request->reply_size - request->reply_used;
-			memcpy(request->reply + request->reply_used, text, size);
-			request->reply_used += size;
-			request->total -= size;
-			left -= size;
-			memcpy(request->buffer, text + size, left);
-			request->used = left;
-			if (request->reply_size == request->reply_used)
-			{
-				request->head &= ~k_head_reply;
-				*head_ended = 1;
-			}
+			go_on_with_reply(request, text, left, head_ended);
 			goto done;
 		}
 
@@ -524,33 +560,15 @@ HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long
 				left -= 2;
 				if (web_request_read_line((char *)line, request) != 0)
 				{
-					// the end of the head. With k_request_fills_reply the first bytes after it belong to the reply; what is left is content
+					// the end of the head. With k_request_fills_reply the reply comes first; what is left is content
 					request->head &= ~k_head_reading;
 					if (request->flags & k_request_fills_reply)
 					{
-						size = left;
-						if (size < request->reply_size)
+						if (!begin_reply(request, text, left, head_ended))
 						{
-							if (request->total >= request->reply_size)
-								request->head |= k_head_reply;
-							else
-							{
-								if (request->server_result >= 0)
-									request->server_result = k_e_invalid_data;
-								result = request->server_result;
-								goto done;
-							}
+							result = request->server_result;
+							goto done;
 						}
-						else
-						{
-							size = request->reply_size;
-							*head_ended = 1;
-						}
-						memcpy(request->reply, text, size);
-						request->total -= size;
-						request->reply_used = size;
-						left -= size;
-						text += size;
 					}
 					else
 						*head_ended = 1;
@@ -570,10 +588,9 @@ HRESULT c_client::web_request_read_head(s_web_request *request, dword size, long
 		// the unfinished line goes to the front; if only the rest of the reply is missing, that is the empty line with all that came after it
 		if (request->head & k_head_open)
 		{
-			byte *rest_end = text + left;
-			size = rest_end - line;
-			request->used = size;
-			memmove(request->buffer, line, size);
+			dword rest = text + left - line;
+			request->used = rest;
+			memmove(request->buffer, line, rest);
 		}
 	}
 done:

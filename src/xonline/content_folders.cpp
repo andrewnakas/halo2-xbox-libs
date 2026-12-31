@@ -130,9 +130,9 @@ done:
 	return 0;
 }
 
-// Writes the path of a file in such a folder. With k_place_given `folder` has to end with a backslash. *size is the room in bytes and becomes the
-// length of the whole path without its zero, also if there is too little room (it can be one more then, as above). An unknown place gives
-// k_e_insufficient_buffer, and then *size says nothing.
+// Writes the path of a file in the folder of a package or of an update, found as online_content_get_folder does. With k_place_given
+// `folder` has to end with a backslash. *size is the room in bytes and becomes the length of the whole path without its zero, also if there
+// is too little room (it can be one more then, as above). An unknown place gives k_e_insufficient_buffer, and then *size says nothing.
 // @retail 0x3c7ef2
 HRESULT __stdcall online_content_get_path(dword title_id, qword id, const char *folder, const char *name, dword place, dword *size, char *out)
 {
@@ -185,7 +185,7 @@ dword __stdcall online_content_count_clusters(const char *path, dword cluster_si
 HRESULT __stdcall online_content_check_space(dword title_id, qword id, dword needed, dword *missing)
 {
 	HRESULT result = 0;
-	char path[0x104];
+	char path[MAX_PATH];
 	s_file_attributes attributes;
 	if (!XGetContentInstallLocationFromIDs(title_id, id, path))
 		return LAST_ERROR();

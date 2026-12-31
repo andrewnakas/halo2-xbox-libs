@@ -10,7 +10,7 @@
 #include "layout_checks.h"
 
 #define k_limited_folders 20               // the most folders of k_facility_limited
-#define k_storage_head_room 500               // bytes, for the head of a request or an answer
+#define k_storage_head_room 500            // bytes, for the head of a request or an answer
 #define k_check_method 1                   // of k_service_signatures: checks a signature
 #define k_check_timeout 10000              // ms, for this check
 #define k_check_reply_size 0x817d          // bytes asked for; whether s_package.check_reply has that much room is not tested here

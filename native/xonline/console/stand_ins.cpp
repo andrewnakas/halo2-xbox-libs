@@ -109,15 +109,15 @@ extern "C"
 	}
 
 	// The same for Win32, which has the parts in another order.
-	struct s_date { word year, month, weekday, day, hour, minute, second, milliseconds; };
+	struct s_system_time { word year, month, day_of_week, day, hour, minute, second, milliseconds; };
 
-	int __stdcall FileTimeToSystemTime(const s_time *time, s_date *date)
+	int __stdcall FileTimeToSystemTime(const s_time *time, s_system_time *date)
 	{
 		TIME_FIELDS fields;
 		RtlTimeToTimeFields((LARGE_INTEGER *)time, &fields);
 		date->year = fields.Year;
 		date->month = fields.Month;
-		date->weekday = fields.Weekday;
+		date->day_of_week = fields.Weekday;
 		date->day = fields.Day;
 		date->hour = fields.Hour;
 		date->minute = fields.Minute;
@@ -126,7 +126,7 @@ extern "C"
 		return 1;
 	}
 
-	int __stdcall SystemTimeToFileTime(const s_date *date, s_time *time)
+	int __stdcall SystemTimeToFileTime(const s_system_time *date, s_time *time)
 	{
 		TIME_FIELDS fields = { (short)date->year, (short)date->month, (short)date->day, (short)date->hour, (short)date->minute, (short)date->second,
 			(short)date->milliseconds, 0 };

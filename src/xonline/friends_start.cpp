@@ -36,12 +36,8 @@ struct s_reply_friend             // one friend in the reply of the server
 };                                // the name follows
 CHECK_SIZE(s_reply_friend, 0xb);
 
-struct s_lists_body               // asks for the lists of a user; the name follows
+struct s_lists_body : s_message_head   // asks for the lists of a user; the name follows
 {
-	dword message;
-	dword size;                   // 0x4
-	dword sequence;               // 0x8
-	byte online_id[k_online_id_size];    // 0xc
 	qword user_id;                // 0x20
 	word name_size;               // 0x28
 	s_console_address own_address;    // 0x2a
@@ -56,12 +52,8 @@ struct s_lists_body               // asks for the lists of a user; the name foll
 };
 CHECK_SIZE(s_lists_body, 0x98);
 
-struct s_lists_reply              // the lists of one user
+struct s_lists_reply : s_message_head   // the lists of one user
 {
-	dword message;
-	dword size;                   // 0x4: of the part after the online id
-	dword sequence;               // 0x8
-	byte online_id[k_online_id_size];    // 0xc: as in the request; nothing here reads it in an answer
 	HRESULT result;               // 0x20
 	dword friends_version;        // 0x24
 	word friend_count;            // 0x28
@@ -187,7 +179,7 @@ __forceinline s_lists_body *write_question(c_client *client, const s_friends_tas
 {
 	dword length = strlen(task->users[i].name) + 1;
 	memset(body, 0, length + sizeof(s_lists_body));
-	body->message = k_presence_fetch_lists;
+	body->type = k_presence_fetch_lists;
 	body->size = length + sizeof(s_lists_body) - k_message_head;
 	body->sequence = client->sequence++;
 	client->network_poll_logon(body->online_id, 0);
@@ -629,7 +621,7 @@ HRESULT c_client::friends_change_players(const s_user *unused_old_users, s_user 
 			}
 			s_leave_body *body;
 			body = &task->body[task->count];
-			body->message = k_presence_leave;
+			body->type = k_presence_leave;
 			body->size = sizeof(s_leave_body) - k_message_head;
 			body->sequence = sequence++;
 			network_poll_logon(body->online_id, 0);

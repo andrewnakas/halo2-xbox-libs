@@ -3,6 +3,8 @@
 // change the code. Include this after xboxkrnl.h, which has some of them itself.
 #pragma once
 
+#define MAX_PATH 260                            // characters of a path, with the 0 at the end
+
 // ---- results of functions (HRESULT)
 #define E_NOTIMPL 0x80004001
 #define E_ABORT 0x80004004
