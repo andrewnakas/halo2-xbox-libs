@@ -1,7 +1,39 @@
 # The libraries on a PC of today
 
-Clang and gcc build the libraries of the game from the sources in `src/`, for Linux on an x86 or an ARM and for Windows, with 32 and with 64 bits. What you can
-do with them today:
+**What it is.** `native/` builds the libraries of `src/` with the clang and gcc of today, for x86 and ARM, Linux and Windows, with 32 and with 64 bits.
+What the libraries need of the console is made up: a small kernel, chips, servers, gamepads.
+
+**What it proves.** Each library gets the same calls as the original, whose code is read from your `default.xbe` and runs in an emulator. All that comes out
+has to be the same: results, files, each packet with its time, each word for a chip. 4,672 of the 5,057 functions run so. Where the last digits of a
+calculation differ, [a table](#what-runs) says by how much. The comparison is tested, too: 485 mistakes are put into copies of the libraries, one at a time, and
+each is found.
+
+**What it does not prove:**
+
+- what [no run reaches](NATIVE_TESTS.md#what-no-run-reaches): 385 functions, most of them constructors of the game or for exceptions of C++, and
+  70,000 of the 921,000 bytes of code;
+- that the made-up chips and servers are like the real ones. Nothing here has talked to a real console or service, and nothing draws a picture;
+- that it works on a real ARM or on Windows itself: the emulator qemu and Wine stood in for them.
+
+**Try it in five minutes,** on Linux with Python 3.9 and [clang](#what-to-type). The first two lines need no copy of the game:
+
+```
+python3 native/build.py zlib                     # builds a library, in seconds
+python3 native/run_tests.py --show stream        # two consoles on a made-up cable, packet by packet
+pip install -r requirements.txt                  # for the comparison; most systems want a venv for it
+export RETAIL_XBE=/path/to/default.xbe
+python3 native/run_tests.py zlib bink            # 888 cases beside the original, in a minute or two; without names all, in seven
+python3 native/run_tests.py --faults zlib        # four mistakes, and what finds each
+```
+
+**How it comes in.** `native/`, `in_c/` and their pages are new. `./xl` and the sources do not use them, and they change no file outside of `build/`. What
+`src/` and `include/` got for them, such as types that hold an address of 64 bits, changes no byte of a function: `./xl all` says `lost 0`.
+
+**If you want to read some of it:** `LIBRARIES` in [build.py](../native/build.py), then one test from end to end,
+[test_zlib.py](../native/zlib/tests/test_zlib.py) with [program.cpp](../native/zlib/program.cpp). Skip the made-up servers and chips: the original and the
+library get the same ones, so a mistake there hides no difference between the two.
+
+## What you can do with them
 
 - **Use a library in a program of your own.** One command builds it, and [a small program](#what-to-type) shows how to link it. You do not need the old
   compiler. Most libraries read their tables from [your own copy of the game](#what-comes-from-your-executable) when your program starts.
