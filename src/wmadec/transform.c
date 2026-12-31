@@ -387,23 +387,27 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 	long half = count / 2;
 	long bits, i;
 	const float *table;
-	double gain;
-	float *first, *last;
+	double gain;                                  // `scale` once more
+	float *first, *last;                          // go from both ends to the middle
 	float *saved_odd;                             // where a line from the front waits for the second loop
-	float a, b, c, d, cosine, sine, old_cosine, old_sine, twice, next_cosine, next_sine;
+	float cosine, sine, old_cosine, old_sine, twice, next_cosine, next_sine;
 	float old_cosine_2, old_sine_2;               // for the second turn
+	float imaginary;                              // of number i, in the last loop of the number at the back (docs/STEERED.md)
 
 	GET_LOG(bits, count);
 	gain = scale;
-	cosine = (float)gain;
+	cosine = (float)gain;                         // `scale` itself for the moment
 	first = values;
 	last = &values[count - 1];
-	saved_odd = &values[count - 1];
+	saved_odd = last;
+	// The start values of ADVANCE_ANGLE. A step is -pi / count, and `twice` is 2 * the sine of that. For the first turn: sine and cosine of the
+	// first angle, -pi / 4 / count, and of the one a step before it, times `scale`; for the second turn only those a step before its first
+	// angle, which is 0. A table has them for blocks of 64 to 2,048 lines.
 	if (count >= 64 && count <= 2048)
 	{
 		table = g_sines_by_size[count >> 7];
 		scale = cosine;
-		cosine *= table[_cos_1];
+		cosine = scale * table[_cos_1];
 		sine = (float)(-scale * table[_sin_1]);
 		old_cosine = (float)(scale * table[_cos_3]);
 		old_sine = (float)(scale * table[_sin_3]);
@@ -413,7 +417,7 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 	}
 	else
 	{
-		float size = (float)count, *where = &size;
+		float size = (float)count, *where = &size;          // read through a pointer only for the compiler
 		double period = 1.0f / *where;
 		double angle = (float)(period * (-k_pi / 4));
 
@@ -427,48 +431,57 @@ long __stdcall inverse_transform(s_codec *codec, float *values, float scale, lon
 		old_cosine_2 = (float)cos(angle);
 		old_sine_2 = (float)(twice * -0.5f);
 	}
-	// The first turn. Complex number i is made of the lines 2i and count - 1 - 2i and turned by an angle that grows with i. The sines and
-	// cosines are already multiplied by `scale`. The first loop does the front half. To make room for number i it moves line 2i + 1 to the
-	// place where line count - 1 - 2i has just been read. The second loop finds it there, right beside the other line that it needs.
+	// The first turn. Line 2i is the real part and line count - 1 - 2i the imaginary part of the complex number i, which is turned by the angle
+	// -pi / count * (i + 1/4) and stored in the lines 2i and 2i + 1. The sines and cosines are already multiplied by `scale`. The first loop
+	// does the front half. To save line 2i + 1 from being written over, it moves it to the place where line count - 1 - 2i has just been read.
+	// The second loop finds it there, right beside the other line that it needs.
 	for (i = 0; i < half / 2; i++)
 	{
-		b = *last;
+		float real;
+
+		imaginary = *last;
 		*saved_odd = first[1];
-		a = first[0];
+		real = first[0];
 		saved_odd -= 2;
 		last -= 2;
-		first[0] = (float)(a * cosine) - (float)(b * sine);
-		first[1] = (float)(a * sine) + (float)(b * cosine);
+		first[0] = (float)(real * cosine) - (float)(imaginary * sine);
+		first[1] = (float)(real * sine) + (float)(imaginary * cosine);
 		first += 2;
 		ADVANCE_ANGLE(old_cosine, old_sine)
 	}
 	for (i = 0; i < half / 2; i++)
 	{
-		a = first[0];
-		b = first[1];
-		first[0] = (float)(a * cosine) - (float)(b * sine);
-		first[1] = (float)(b * cosine) + a * sine;
+		float real;
+
+		real = first[0];
+		imaginary = first[1];
+		first[0] = (float)(real * cosine) - (float)(imaginary * sine);
+		first[1] = (float)(imaginary * cosine) + real * sine;
 		first += 2;
 		ADVANCE_ANGLE(old_cosine, old_sine)
 	}
 	codec->fourier_transform(values, bits - 1);
-	// The second turn, which also puts the results in order, from both ends to the middle. The number at the front has the parts a and c, the
-	// one at the back d and b, the real part first.
+	// The second turn, of number i by the angle -pi / count * i, which also puts the results in order: the real part goes to place 2i, the
+	// imaginary part, with the opposite sign, to place count - 1 - 2i. Each round does number i and its partner at the back, half - 1 - i, whose
+	// parts go to the places of each other. The angles of the partner and of number i + 1 add up to a right angle, so the sine and the cosine of
+	// one serve the other in exchanged roles.
 	cosine = 1.0f;
 	sine = 0.0f;
 	first = values;
 	last = &values[count - 2];
 	for (i = 0; i < half / 2; i++)
 	{
-		a = first[0];
-		c = first[1];
-		d = last[0];
-		b = last[1];
-		first[0] = (float)(a * cosine) - (float)(c * sine);
-		last[1] = (float)((float)(-sine) * a) - (float)(c * cosine);
+		float front_real, front_imaginary, back_real;
+
+		front_real = first[0];
+		front_imaginary = first[1];
+		back_real = last[0];
+		imaginary = last[1];
+		first[0] = (float)(front_real * cosine) - (float)(front_imaginary * sine);
+		last[1] = (float)((float)(-sine) * front_real) - (float)(front_imaginary * cosine);
 		ADVANCE_ANGLE(old_cosine_2, old_sine_2)
-		first[1] = (float)(d * cosine) + (float)(b * sine);
-		last[0] = (float)((float)(-sine) * d) + (float)(b * cosine);
+		first[1] = (float)(back_real * cosine) + (float)(imaginary * sine);
+		last[0] = (float)((float)(-sine) * back_real) + (float)(imaginary * cosine);
 		first += 2;
 		last -= 2;
 	}
