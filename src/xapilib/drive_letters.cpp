@@ -78,7 +78,7 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 	OBJECT_ATTRIBUTES attributes;
 	IO_STATUS_BLOCK io;
 	OBJECT_STRING path_string;
-	char path[k_path_size];
+	char path[MAX_PATH];
 	NTSTATUS status;
 
 	// the folder of all titles

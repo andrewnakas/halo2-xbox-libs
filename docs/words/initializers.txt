@@ -1,7 +1,7 @@
 # Start-up and exit code of the game's file-scope objects and constants (3762e0..379c4a). The names of the globals are those of
 # halo2-decompiled where it has one that fits; "ours" stands at the others. The sources are written with these names; the list was not applied.
 # --- functions
-3762e0 construct_unknown_object_1 | Registers the empty destructor above.
+3762e0 construct_unknown_object_1 | Registers destroy_unknown_object_1, which does nothing.
 3762f0 construct_shader_cache | Constructs the renderer's cache of vertex programs and vertex streams.
 376300 construct_transparent_plane_table | Registers the function that frees the table of the planes by which transparent parts of a level are sorted.
 376310 set_visibility_slot_byte_scale | Sets the factor that turns a visibility kept in a byte, 0 to 255, into a fraction from 0 to 1.
@@ -12,8 +12,8 @@
 3763b0 set_view_default_horizontal_fov | Sets copy 1 of the default field of view: the one for a view that has no camera.
 3763d0 set_minimum_fov_1 | Sets copy 1 of the smallest field of view.
 3763f0 set_maximum_fov_1 | Sets copy 1 of the largest field of view.
-376410 construct_unknown_object_2 | Registers the empty destructor above.
-376420 construct_unknown_object_3 | Registers the empty destructor above.
+376410 construct_unknown_object_2 | Registers destroy_unknown_object_2, which does nothing.
+376420 construct_unknown_object_3 | Registers destroy_unknown_object_3, which does nothing.
 376430 set_numbered_records | Gives four records the numbers 250 to 253. Nothing else in the executable refers to them.
 376460 set_octree_leaf_radius_2 | Sets copy 2 of half the edge of a leaf.
 376480 set_octree_leaf_scale_2 | Sets copy 2 of one over the edge of a leaf.
@@ -112,8 +112,8 @@
 3770d0 set_maximum_fov_9 | Sets copy 9 of the largest field of view.
 3770f0 set_unused_two_thirds | Sets a constant that nothing reads. In memory it is in front of the distance of the fog.
 377110 set_fog_default_blend_distance | Sets the distance over which fog fades, in world units, where the fog or the sky of a place gives none. A place without fog uses it too.
-377130 construct_unknown_object_4 | Registers the empty destructor above.
-377140 construct_unknown_object_5 | Registers the empty destructor above.
+377130 construct_unknown_object_4 | Registers destroy_unknown_object_4, which does nothing.
+377140 construct_unknown_object_5 | Registers destroy_unknown_object_5, which does nothing.
 377150 set_octree_leaf_radius_8 | Sets copy 8 of half the edge of a leaf.
 377170 set_octree_leaf_scale_8 | Sets copy 8 of one over the edge of a leaf.
 377190 set_octree_leaf_half_face_diagonal_8 | Sets copy 8 of half the diagonal of a leaf's face.
@@ -322,7 +322,7 @@
 378640 set_unused_idle_look_angle_1 | Sets an angle among those of the idle looks. Nothing reads it.
 378660 set_unused_idle_look_angle_2 | Sets a second angle among those of the idle looks. Nothing reads it.
 378680 set_actor_idle_look_yaw_range | Sets how far to each side the glance of an idle actor may stray from the direction in which it aims.
-3786a0 set_actor_idle_look_pitch_range | Sets how far up and down such a glance may stray.
+3786a0 set_actor_idle_look_pitch_range | Sets how far up and down the glance of an idle actor may stray from the direction in which it aims.
 3786c0 set_default_fov_38 | Sets copy 38 of the default field of view.
 3786e0 set_minimum_fov_38 | Sets copy 38 of the smallest field of view.
 378700 set_maximum_fov_38 | Sets copy 38 of the largest field of view.

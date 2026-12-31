@@ -309,7 +309,7 @@ enum                              // the low 5 bits of the code in a protected p
 enum { k_short_port = 1000 };
 
 #define PACKET_PADDING(flags) (((flags) >> 4) & 7)              // bytes that fill the secret part up to a multiple of 8
-#define PACKET_SECRET_SIZE(flags) (((flags) >> 5) & 0x7f8)       // size of the secret part, which is encrypted
+#define PACKET_SECRET_SIZE(flags) (((flags) >> 5) & 0x7f8)      // size of the secret part, which is encrypted
 #define PACKET_PORT_SIZE(flags) (((flags) >> 16) & 3)           // bytes for each port, see port_size
 #define PACKET_OPTIONS_SIZE(flags) (((flags) >> 18) & 0x3c)     // size of the options in the IP header
 #define PACKET_SET_PADDING(size) ((size) << 4)                  // the other way round, as the next ones: puts a size into the flags
@@ -1600,7 +1600,7 @@ struct s_probe_set                // measures the way to several consoles or ser
 	LIST_ENTRY waiting;           // 0x1c: targets that have sent, sorted by time
 	s_timer timer;                // 0x24
 	dword bits_per_second;        // 0x34
-	dword next_send_milliseconds;    // 0x38: when the rate allows the next packet, in milliseconds as KeTickCount
+	dword next_send_milliseconds; // 0x38: when the rate allows the next packet, in milliseconds as KeTickCount
 	s_packet *server_packet;      // 0x3c: for invitations
 	s_packet *packet;             // 0x40: for the probes
 	s_packet *second_packet;      // 0x44
@@ -1664,7 +1664,7 @@ struct s_listener                 // answers the probes for a key
 	LIST_ENTRY waiting;           // 0x10: consoles that wait for their answer
 	s_timer timer;                // 0x18
 	dword bits_per_second;        // 0x28
-	dword next_send_milliseconds;    // 0x2c: when the rate allows the next answer, in milliseconds as KeTickCount
+	dword next_send_milliseconds; // 0x2c: when the rate allows the next answer, in milliseconds as KeTickCount
 	dword data_size;              // 0x30: of what the program wants to tell with the answers
 	byte *data;                   // 0x34
 	dword reply_count;            // 0x38
@@ -1847,7 +1847,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	KTIMER timer;                 // 0x1a8
 	LIST_ENTRY timers;            // 0x1d0
 	dword time;                   // 0x1d8: in ticks
-	dword last_tick_milliseconds;    // 0x1dc: KeTickCount when the last tick began
+	dword last_tick_milliseconds; // 0x1dc: KeTickCount when the last tick began
 	s_mac mac;                    // 0x1e0
 	s_mac own_mac;                // 0x1e6: what the console came with
 	KDPC chip_dpc;                // 0x1ec
@@ -1971,7 +1971,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	dword close_reason;           // 0xd0c: why the server of the logon has closed the channel
 	dword send_rate;              // 0xd10: bits per second through online channels, 0 = no limit
 	dword send_ahead;             // 0xd14: milliseconds: a packet that would not be through at that rate before this time is dropped
-	dword send_done_milliseconds;    // 0xd18: when the last packet will be through at that rate, in milliseconds as KeTickCount
+	dword send_done_milliseconds; // 0xd18: when the last packet will be through at that rate, in milliseconds as KeTickCount
 	s_challenge *challenge;       // 0xd1c
 	dword router_state;           // 0xd20: k_router_...
 	dword router_time;            // 0xd24: when the second server was asked

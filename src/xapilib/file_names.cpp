@@ -75,11 +75,11 @@ BOOL WINAPI RemoveDirectoryA(const char *path)
 extern "C" void WINAPI XapiDirectoryInformationToFindData(const FILE_DIRECTORY_INFORMATION *information, s_find_data *data)
 {
 	data->attributes = information->FileAttributes;
-	data->creation = *(s_file_time *)&information->CreationTime;
-	data->access = *(s_file_time *)&information->LastAccessTime;
-	data->write = *(s_file_time *)&information->LastWriteTime;
+	data->created = *(s_time *)&information->CreationTime;
+	data->accessed = *(s_time *)&information->LastAccessTime;
+	data->written = *(s_time *)&information->LastWriteTime;
 	data->size_high = information->EndOfFile.HighPart;
-	data->size_low = information->EndOfFile.LowPart;
+	data->size = information->EndOfFile.LowPart;
 	memcpy(data->name, information->FileName, information->FileNameLength);
 	data->name[information->FileNameLength] = 0;
 	data->short_name[0] = 0;
@@ -261,7 +261,7 @@ extern "C" DWORD WINAPI GetFileAttributesA(const char *path)
 
 // Reads the attributes, times and size of a file or folder. `level` is ignored. Returns FALSE on failure.
 // @retail 0x2d6ae9
-extern "C" BOOL WINAPI GetFileAttributesExA(const char *path, int level, s_file_attribute_data *data)
+extern "C" BOOL WINAPI GetFileAttributesExA(const char *path, int level, s_file_attributes *data)
 {
 	FILE_NETWORK_OPEN_INFORMATION information;
 	OBJECT_ATTRIBUTES attributes;
@@ -273,11 +273,11 @@ extern "C" BOOL WINAPI GetFileAttributesExA(const char *path, int level, s_file_
 	if (NT_SUCCESS(status))
 	{
 		data->attributes = information.FileAttributes;
-		data->creation = *(s_file_time *)&information.CreationTime;
-		data->access = *(s_file_time *)&information.LastAccessTime;
-		data->write = *(s_file_time *)&information.LastWriteTime;
+		data->created = *(s_time *)&information.CreationTime;
+		data->accessed = *(s_time *)&information.LastAccessTime;
+		data->written = *(s_time *)&information.LastWriteTime;
 		data->size_high = information.EndOfFile.HighPart;
-		data->size_low = information.EndOfFile.LowPart;
+		data->size = information.EndOfFile.LowPart;
 		return TRUE;
 	}
 	XapiSetLastNTError(status);

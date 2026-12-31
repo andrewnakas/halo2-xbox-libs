@@ -126,7 +126,7 @@ enum e_encoder_mode
 #define k_set_modes 12                                    // places of a list of modes, s_wmav_mode_set
 #define k_no_mode (-1)                                    // in a list of modes
 
-#define k_silent_part_energy 30.0                          // dB; with silence_at_music_level a silent frame below it in all parts gets the cheapest mode
+#define k_silent_part_energy 30.0                         // dB; with silence_at_music_level a silent frame below it in all parts gets the cheapest mode
 #define k_pitch_candidates 5                              // pitch lags that the encoder looks at for each part
 
 #define k_work_speech 0                                   // s_wmav_search::work: where its areas begin. This one and the next have the

@@ -114,7 +114,7 @@ extern s_table g_signature_file_unnumbered;            // s_signature that were 
 extern dword g_signature_file_given_count;             // how many given signatures there are
 extern dword g_signature_file_given_end;               // the numbers below this one are for given signatures
 extern dword g_signature_file_first_hash;              // the first number for hashes, also if there are none; or k_first_hash_unknown
-extern char g_signature_file_folder[k_path_size];      // where files are opened that come without their data; nothing sets it
+extern char g_signature_file_folder[MAX_PATH];         // where files are opened that come without their data; nothing sets it
 extern dword g_signature_file_unused_1;                // these two are only set to 0
 extern dword g_signature_file_unused_2;
 
@@ -409,7 +409,7 @@ extern "C" int __stdcall XcsRegisterSignatureWithData(long number, dword flags, 
 		// the file: in the memory of the caller, or opened here
 		if (data == 0)
 		{
-			char path[k_path_size];
+			char path[MAX_PATH];
 			sprintf(path, "%s\\%s", g_signature_file_folder, name);
 			handle = CreateFileA(path, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
 			if (handle == INVALID_HANDLE_VALUE)

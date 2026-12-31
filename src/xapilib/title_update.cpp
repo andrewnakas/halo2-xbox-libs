@@ -142,7 +142,7 @@ BOOL WINAPI XoUpdateGetSavedDataFromLaunchPage(char **d_drive, DWORD *type, void
 HRESULT WINAPI XapipUpdateDetectAndVerify(const char *name, DWORD title_id, DWORD version, DWORD)
 {
 	HRESULT result;
-	char path[k_path_size];
+	char path[MAX_PATH];
 	s_content_header header;
 	struct { DWORD count; DWORD versions[k_update_versions]; } known;   // the versions of the title that the update is for
 	BYTE digest[k_digest_size];

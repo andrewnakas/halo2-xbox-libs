@@ -281,7 +281,7 @@ CHECK_SIZE(s_effect_map, 0x8);
 #define WAVE_FORMAT_PACKED     0x69           // the console's compressed format: ADPCM, four bits a sample in blocks of 64
 #define k_packed_block_samples   64
 
-struct s_wave_format              // the public wave format header
+struct s_wave_format              // the public wave format (WAVEFORMATEX), and the first two that WAVEFORMATEXTENSIBLE adds
 {
 	word tag;
 	word channels;
@@ -438,7 +438,7 @@ public:
 	long headroom;                // 0x20: how far the voice always stays below its volume, in hundredths of a decibel
 	dword mixbin_count;           // 0x24
 	byte mixbins[k_mixbins_per_voice];   // 0x28
-	long volumes[k_mixbin_count];   // 0x30
+	long volumes[k_mixbin_count]; // 0x30
 	c_buffer *output;             // 0xb0, the buffer that it plays into
 	s_voice_space *voice_3d;      // 0xb4
 	s_voice_3d_result *result_3d; // 0xb8

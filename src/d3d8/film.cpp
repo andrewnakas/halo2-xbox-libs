@@ -1,7 +1,7 @@
 // Makes pictures and films of the game for a tool on another computer. Begin with d3d_film_after_swap. The tool is not known; what it does shows only
 // here. It writes a command into `tool_command` of the device and an address into `tool_data`; the library looks there whenever a swap finishes and
 // answers in `tool_command`. A frame is the front buffer, whole or made smaller, after a header of 64 bytes. It goes to the tool, which fetches it
-// from memory, or into a file on the hard disk (k_film_file_name), which can be played back to the tool afterward.
+// from memory, or into a file on the hard disk (g_film_file_name), which can be played back to the tool afterward.
 // @flags /O2 /Ob1 /Gz
 #include "d3d8_lib.h"
 #include <xboxkrnl/xboxkrnl.h>
@@ -49,7 +49,7 @@ extern "C" int __cdecl sprintf(char *text, const char *format, ...);            
 
 #define ROUND_TO_SECTORS(bytes) ((bytes) + 0x1ff & ~0x1ff)      // to a multiple of 512 bytes: files are read and written in such units
 #define k_file_wait_milliseconds 1000           // how long the file may take for a frame
-#define WAIT_TIMEOUT 0x102                    // of WaitForSingleObject
+#define WAIT_TIMEOUT 0x102                      // of WaitForSingleObject
 #define k_no_interval 0xffffffff                // g_film_saved_interval: the title has its own interval
 #define k_largest_file 0x40000000               // bytes that are set aside for a film
 

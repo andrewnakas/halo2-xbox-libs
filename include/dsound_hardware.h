@@ -41,7 +41,7 @@ enum                                           // the numbers of the 16 blocks
 extern s_shared_memory g_shared_memory[k_shared_count];
 
 // sizes in bytes, if nothing else is said
-#define SCRATCH_SIZE          0x2000          // _shared_scratch
+#define SCRATCH_SIZE          0x2000            // _shared_scratch
 #define k_effects_memory_size   0xc000          // _shared_effects
 #define k_max_scratch_pages     0x200           // pages of c_signal_processor::scratch that the effects of the title can have
 #define k_encoder_input_pages   3               // the last pages of _shared_encoder: the effects write there what the encoder reads
@@ -277,7 +277,7 @@ CHECK_SIZE(s_pages, 0x14);
 #define k_notifications_per_voice 4             // see s_notification
 #define k_first_voice_notification 2            // the ones before it belong to no voice
 #define k_parts_per_voice 2                     // see c_hardware_stream
-#define OTHER_PART(part) ((part) - 1 & 1)     // the number of the other one of the two
+#define OTHER_PART(part) ((part) - 1 & 1)       // the number of the other one of the two
 #define k_pieces_per_part 16
 #define k_head_filters_per_voice 2              // places for them, see c_hardware_voice::update_head_filter
 struct s_piece { dword address; dword format; };        // a piece in _shared_pieces, as APU_PIECE_ADDRESS and APU_PIECE_FORMAT

@@ -1186,7 +1186,7 @@ struct s_input                    // an open input device, as the title has it
 	dword packet_number;          // 0x8: counts the reports, but not the first one, which input_open_at asks for
 	void *in_endpoint;            // 0xc: 0 = not open
 	void *out_endpoint;           // 0x10
-	byte data[k_input_data_most];    // 0x14: the newest data
+	byte data[k_input_data_most]; // 0x14: the newest data
 	byte report_header[k_input_header_size];    // 0x32: here a report arrives, with its data in the next field
 	byte report_data[k_input_data_most];        // 0x34
 	s_request request;            // 0x52

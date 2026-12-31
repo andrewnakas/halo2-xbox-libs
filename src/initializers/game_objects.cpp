@@ -128,7 +128,7 @@ void destroy_unknown_object_1()
 {
 }
 
-// Registers the empty destructor above.
+// Registers destroy_unknown_object_1, which does nothing.
 // @retail 0x3762e0
 void construct_unknown_object_1()
 {
@@ -141,7 +141,7 @@ void destroy_unknown_object_2()
 {
 }
 
-// Registers the empty destructor above.
+// Registers destroy_unknown_object_2, which does nothing.
 // @retail 0x376410
 void construct_unknown_object_2()
 {
@@ -154,7 +154,7 @@ void destroy_unknown_object_3()
 {
 }
 
-// Registers the empty destructor above.
+// Registers destroy_unknown_object_3, which does nothing.
 // @retail 0x376420
 void construct_unknown_object_3()
 {
@@ -167,7 +167,7 @@ void destroy_unknown_object_4()
 {
 }
 
-// Registers the empty destructor above.
+// Registers destroy_unknown_object_4, which does nothing.
 // @retail 0x377130
 void construct_unknown_object_4()
 {
@@ -180,7 +180,7 @@ void destroy_unknown_object_5()
 {
 }
 
-// Registers the empty destructor above.
+// Registers destroy_unknown_object_5, which does nothing.
 // @retail 0x377140
 void construct_unknown_object_5()
 {

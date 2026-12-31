@@ -49,7 +49,7 @@
 3cd71d __WSAFDIsSet | Returns true if the socket is in the set.
 3ce01e inet_addr | Reads an address in text form and gives it in network order. It has one to four numbers, decimal, octal (0..) or hexadecimal (0x..); the last number fills all bytes that are left, and each other one is a byte. Bits that have no room are lost. Between two numbers can be a dot, spaces or nothing: "08" is a 0 and an 8. An empty text gives 0. Returns INADDR_NONE if it is no address.
 3ce17b htonl | Turns a number of four bytes from the console's order into that of the network, or back.
-3ce184 htons | Does the same as htonl for a number of two bytes.
+3ce184 htons | Turns a number of two bytes from the console's order into that of the network, or back.
 # --- the public entries behind a check
 3ccfe0 call_make_key | Makes a new random key for the local network, with its id.
 3ccff1 call_add_key | Adds a key to the table.

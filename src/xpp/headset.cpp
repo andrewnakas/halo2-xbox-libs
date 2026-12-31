@@ -536,17 +536,16 @@ void __stdcall headset_voice_transfer_done(void *transfer_result, void *context)
 			{
 				if (status & k_packet_bytes)
 				{
-					// it came short: the last sample again and again
+					// it came short: the last sample again for each one that is missing. `got` has the bytes that came
 					dword got = result->status[i];
 					got &= k_packet_bytes;
-					size -= got;
-					size = (dword)size >> 1;      // from here on in samples
+					dword missing = (size - got) / k_sample_bytes;
 					data += got - k_sample_bytes;
 					word sample = *(word *)data;
 					data += k_sample_bytes;
-					for (dword j = 0; j != size; j++)
+					for (dword j = 0; j != missing; j++)
 					{
-						*(word *)data = (word)sample;
+						*(word *)data = sample;
 						data += k_sample_bytes;
 					}
 				}

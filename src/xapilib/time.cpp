@@ -90,7 +90,7 @@ extern "C" DWORD WINAPI GetTickCount(void)
 
 // Turns a time into a date. Always returns TRUE.
 // @retail 0x3314b8
-BOOL WINAPI FileTimeToSystemTime(const s_file_time *file_time, s_system_time *system_time)
+BOOL WINAPI FileTimeToSystemTime(const s_time *file_time, s_system_time *system_time)
 {
 	LARGE_INTEGER time;
 	TIME_FIELDS fields;
@@ -110,7 +110,7 @@ BOOL WINAPI FileTimeToSystemTime(const s_file_time *file_time, s_system_time *sy
 
 // Turns a date into a time. Returns FALSE if there is no such date. The day of the week is not looked at.
 // @retail 0x331523
-BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_file_time *file_time)
+BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_time *file_time)
 {
 	LARGE_INTEGER time;
 	TIME_FIELDS fields;
@@ -133,7 +133,7 @@ BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_file_time *
 
 // Compares two times. Returns -1 if the first is earlier, 1 if it is later, 0 if both are equal.
 // @retail 0x331598
-extern "C" LONG WINAPI CompareFileTime(const s_file_time *a, const s_file_time *b)
+extern "C" LONG WINAPI CompareFileTime(const s_time *a, const s_time *b)
 {
 	ULARGE_INTEGER first, second;
 	first.LowPart = a->low;
@@ -228,10 +228,10 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 	BOOLEAN same_month;
 	BOOLEAN ok;
 
-	FileTimeToSystemTime((const s_file_time *)now, &today);
+	FileTimeToSystemTime((const s_time *)now, &today);
 	if (cutover->year != 0)
 	{
-		if (!SystemTimeToFileTime(cutover, (s_file_time *)result))
+		if (!SystemTimeToFileTime(cutover, (s_time *)result))
 			return FALSE;
 		if (result->QuadPart < now->QuadPart)
 			return FALSE;
@@ -369,14 +369,14 @@ extern "C" void WINAPI GetLocalTime(s_system_time *local)
 
 // Turns a time into local time. It takes the difference that holds now, not the one at that time. Always returns TRUE.
 // @retail 0x331a0a
-extern "C" BOOL WINAPI FileTimeToLocalFileTime(const s_file_time *file_time, s_file_time *local)
+extern "C" BOOL WINAPI FileTimeToLocalFileTime(const s_time *file_time, s_time *local)
 {
 	LARGE_INTEGER bias, time;
 	XapipGetTimeZoneBias(&bias);
 	time.LowPart = file_time->low;
 	time.HighPart = file_time->high;
 	time.QuadPart = time.QuadPart - bias.QuadPart;
-	*local = *(s_file_time *)&time;
+	*local = *(s_time *)&time;
 	return TRUE;
 }
 
@@ -405,7 +405,7 @@ extern "C" BOOL WINAPI QueryPerformanceFrequency(LARGE_INTEGER *frequency)
 
 // Gives the time now, by the console's clock. It is the world's time (UTC), not the local one.
 // @retail 0x3303f3
-extern "C" void WINAPI GetSystemTimeAsFileTime(s_file_time *file_time)
+extern "C" void WINAPI GetSystemTimeAsFileTime(s_time *file_time)
 {
 	KeQuerySystemTime((LARGE_INTEGER *)file_time);
 }

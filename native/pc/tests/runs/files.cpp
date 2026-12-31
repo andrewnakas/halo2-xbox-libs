@@ -91,7 +91,7 @@ static void search(const char *pattern)
 
 	say("search for %s:\n", pattern);
 	for (BOOL more = find != INVALID_HANDLE_VALUE; more; more = FindNextFileA(find, &found))
-		say("  %s, attributes %x, %u bytes\n", found.name, (unsigned)found.attributes, (unsigned)found.size_low);
+		say("  %s, attributes %x, %u bytes\n", found.name, (unsigned)found.attributes, (unsigned)found.size);
 	say("  error %u\n", (unsigned)GetLastError());
 	if (find != INVALID_HANDLE_VALUE)
 		CloseHandle(find);
@@ -122,7 +122,7 @@ void folders()
 void saved_games()
 {
 	static const WCHAR *const k_names[] = { L"Chapter 1", L"The third room", L"\x00fc\x20ac" };
-	char path[k_path_size];
+	char path[MAX_PATH];
 	s_find_save_data found;
 	BYTE signature[32];
 

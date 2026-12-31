@@ -6,7 +6,7 @@
 
 extern "C"
 {
-	void WINAPI do_nothing_22d82c(PIDE_CHANNEL_OBJECT, PIRP);   // an empty function of the title
+	void WINAPI do_nothing_22d82c(PIDE_CHANNEL_OBJECT, PIRP); // an empty function of the title
 
 	extern KEVENT g_disk_idle_event;                          // set when the disk channel has come to rest
 	extern KDPC g_power_down_dpc;                             // runs XapiAutoPowerDownTimeout

@@ -247,7 +247,7 @@ dword __stdcall htonl(dword number)
 	return _byteswap_ulong(number);
 }
 
-// Does the same as htonl for a number of two bytes.
+// Turns a number of two bytes from the console's order into that of the network, or back.
 // @retail 0x3ce184
 word __stdcall htons(word number)
 {

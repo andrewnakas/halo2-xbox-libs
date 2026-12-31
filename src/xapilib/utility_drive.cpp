@@ -146,7 +146,7 @@ NTSTATUS WINAPI XapiSelectCachePartition(BOOL temporary, DWORD *result, BOOL *fo
 // @retail 0x2d5b77
 extern "C" BOOL WINAPI XMountUtilityDrive(BOOL format)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	ULONG cluster_size;
 	NTSTATUS status;
 	BOOL result;
@@ -194,7 +194,7 @@ done:
 // @retail 0x2d5c7c
 extern "C" BOOL WINAPI XFormatUtilityDrive(void)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING target;
 	ULONG length;
@@ -289,7 +289,7 @@ extern "C" BOOL WINAPI XMountSecondaryUtilityDrive(void)
 	// formats the partition, checks it, and connects the drive with it
 	if (partition != 0)
 	{
-		char path[k_path_size];
+		char path[MAX_PATH];
 		OBJECT_STRING root, volume;
 		ULONG cluster_size = CLUSTER_SIZE;
 		_snprintf(path, sizeof(path), k_partition_path, partition);

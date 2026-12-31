@@ -11,7 +11,7 @@ s_content_header g_signature_file_head;
 s_content_options g_signature_file_options;            // has to stand here: signature_file_write_section clears it with the head
 s_table g_signature_file_files, g_signature_file_signatures, g_signature_file_unnumbered;
 dword g_signature_file_given_count, g_signature_file_given_end;
-char g_signature_file_folder[k_path_size];
+char g_signature_file_folder[MAX_PATH];
 dword g_signature_file_unused_1, g_signature_file_unused_2;
 
 // ---- what signature_file_reset gives them, too

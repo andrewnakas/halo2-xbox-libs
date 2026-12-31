@@ -133,7 +133,7 @@ enum                              // what a handler returns
 enum                              // what a debugger is told that a jump out of a block leads to (g_unwind_notice)
 {
 	_notice_except = 1,           // the handler of a __try
-	_notice_after_catch = 2,     // where the function goes on after a catch block
+	_notice_after_catch = 2,      // where the function goes on after a catch block
 	_notice_catch = 0x100,
 	_notice_finally = 0x101,
 	_notice_unwind = 0x103        // the call of a destructor

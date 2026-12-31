@@ -13,11 +13,11 @@ extern "C"
 {
 	void WINAPI _cinit(void);
 	void WINAPI _rtinit(void);
-	int __cdecl main(int, char **, char **);                 // the title's; nobody looks at what it returns
+	int __cdecl main(int, char **, char **);                  // the title's; nobody looks at what it returns
 
 	extern OBJECT_STRING g_cdrom_device;                      // "\\Device\\CdRom0": the disc drive
 	extern OBJECT_STRING g_data_partition;                    // "\\Device\\Harddisk0\\partition1\\": the data of all titles
-	extern HAL_SHUTDOWN_REGISTRATION g_shutdown_registration;  // makes the kernel call XapiShutdownNotification
+	extern HAL_SHUTDOWN_REGISTRATION g_shutdown_registration; // makes the kernel call XapiShutdownNotification
 	extern initializer g_floating_point_initializer;          // optional start of the floating point library
 	extern initializer g_runtime_initializers[];              // functions that _rtinit calls, first of all
 	extern initializer g_runtime_initializers_end[];          // the end of g_runtime_initializers

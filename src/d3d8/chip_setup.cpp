@@ -504,9 +504,9 @@ void s_miniport::fill_graphics_context()
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x440
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x450
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x460
-	NEXT(0); NEXT(0); NEXT(0); NEXT(0x101);      // 0x470
+	NEXT(0); NEXT(0); NEXT(0); NEXT(0x101);  // 0x470
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x480
-	NEXT(0x111); NEXT(0); NEXT(0); NEXT(0);      // 0x490
+	NEXT(0x111); NEXT(0); NEXT(0); NEXT(0);  // 0x490
 	NEXT(0); NEXT(0); NEXT(0x44400000); NEXT(0);      // 0x4a0
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x4b0
 	NEXT(0); NEXT(0); NEXT(0); NEXT(0);      // 0x4c0
@@ -552,7 +552,7 @@ void s_miniport::fill_graphics_context()
 	NEXT_TIMES(104, 0);      // 0x2f1c
 	NEXT_TIMES(208, 0);      // 0x30bc
 	dword block_33fc = next;
-	NEXT_TIMES(4, 0);      // 0x33fc
+	NEXT_TIMES(4, 0);       // 0x33fc
 	dword block_340c = next;
 	NEXT_TIMES(20, 0);      // 0x340c
 	NEXT_TIMES(15, 0);      // 0x345c
@@ -594,7 +594,7 @@ void s_miniport::fill_graphics_context()
 	SET_WORD(block_340c + 7, 0x1c527c);      // 0x3428
 	SET_WORD(block_340c + 8, 0x1c527c);      // 0x342c
 	SET_WORD(block_340c + 9, 0x1c527c);      // 0x3430
-	SET_WORD(block_340c + 10, 0x1c527c);      // 0x3434
-	SET_WORD(block_340c + 11, 0x1c527c);      // 0x3438
+	SET_WORD(block_340c + 10, 0x1c527c);     // 0x3434
+	SET_WORD(block_340c + 11, 0x1c527c);     // 0x3438
 }
 

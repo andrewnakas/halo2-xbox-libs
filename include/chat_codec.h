@@ -634,7 +634,7 @@ int random_next(int *seed);
 // tables
 extern const float g_gains[64];                       // for the gain of a frame
 extern const float g_voicings[8];
-extern const float g_pitches[k_pitch_count];            // samples, from short to long
+extern const float g_pitches[k_pitch_count];          // samples, from short to long
 extern const short g_frame_code_bits[k_frame_code_count]; // how many bits each number of s_frame_codes has
 extern int g_frame_steps[];                           // the usual s_codec_setup::steps
 extern const float *const g_sine_table;               // 256 values for a circle

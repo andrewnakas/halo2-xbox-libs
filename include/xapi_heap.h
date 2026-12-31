@@ -169,7 +169,7 @@ struct s_heap                                // 0x590 bytes
 	WORD field_170;                          // set to 0xffff; nothing reads it
 	WORD unknown_172[5];                     // nothing uses them
 	void *tag_records;                       // 0x17c: 0 without k_heap_debug_tags
-	LIST_ENTRY free_lists[k_free_lists];       // 0x180
+	LIST_ENTRY free_lists[k_free_lists];     // 0x180
 	RTL_CRITICAL_SECTION *lock;              // 0x580: 0 with HEAP_NO_SERIALIZE
 	NTSTATUS (__stdcall *commit)(s_heap *heap, void **address, SIZE_T *size);   // 0x584: the caller's way to commit memory, or 0
 	DWORD unknown_588[2];                    // nothing uses them

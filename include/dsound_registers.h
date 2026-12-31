@@ -81,10 +81,10 @@
 #define APU_HEAD_FILTER             0x20160   // the head filter that APU_HEAD_FILTER_VALUES stand for
 #define APU_PIECE                   0x20190   // the first of the 64 pieces that APU_PIECE_ADDRESS and APU_PIECE_FORMAT stand for:
 #define k_piece_window_mask           0x3fffc0  // these bits of a piece's number,
-#define k_piece_slot_mask             0x3f      // and the bits that choose one of the 64
+#define k_piece_slot_mask             0x3f    // and the bits that choose one of the 64
 #define APU_MIXBIN_HEADROOM         0x20200   // 32 registers
 #define APU_HEADROOM_32             0x20280
-#define k_headroom_mask               7         // the bits that count in these 33
+#define k_headroom_mask               7       // the bits that count in these 33
 #define APU_SPACE_MIXBINS           0x202c0   // the four mix bins of voices in space, a byte each
 #define APU_VOICE                   0x202f8   // the voice that the registers below stand for
 #define APU_VOICE_LOCK              0x202fc   // 1 = the processor leaves the voice alone while its registers are changed

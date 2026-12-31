@@ -91,7 +91,7 @@ typedef volatile dword push_dword;   // writes to the push buffer keep their ord
 #define k_report_memory 0xa1800000
 #define k_physical_memory_freed 0xa1800000      // for all of the physical ones
 
-#define k_physical_bits 0xfffffff            // the bits of an address that the chip wants
+#define k_physical_bits 0xfffffff               // the bits of an address that the chip wants
 #define k_cached_address 0x80000000             // physical memory as the processor sees it
 #define k_uncached_address 0xf0000000           // the same without its cache, for writing
 #define k_highest_address 0x7ffffff             // the last byte of 128 MB, the most memory that there can be
@@ -284,7 +284,7 @@ CHECK_SIZE(s_stream_source, 0xc);
 struct s_parameters          // how the device is to be set up; the public D3DPRESENT_PARAMETERS
 {
 	dword width, height, format;
-	dword back_buffer_count;     // 0 counts as 1. There is room for two, but more are not refused
+	dword back_buffer_count; // 0 counts as 1. There is room for two, but more are not refused
 	dword multisample;       // k_multisample_ bits
 	dword swap_effect;
 	dword window, windowed;  // not used here
@@ -1094,7 +1094,7 @@ enum e_element { _element_position, _element_weights, _element_normal, _element_
 #define k_occlude_by_stencil 2
 #define k_execute_fixed 4                                       // NV097_SET_TRANSFORM_EXECUTION_MODE: the fixed pipeline ..
 #define k_execute_program 6                                     // .. or a program
-#define NV097_SET_ANTI_ALIASING_CONTROL_ENABLE 1              // the use of alpha in the next three bits, the mask in the high half
+#define NV097_SET_ANTI_ALIASING_CONTROL_ENABLE 1                // the use of alpha in the next three bits, the mask in the high half
 
 #define k_other_stage_input_before 0x210000                     // NV097_SET_SHADER_OTHER_STAGE_INPUT: stage 2 may use stage 1, stage 3 stage 2
 

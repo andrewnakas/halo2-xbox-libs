@@ -20,9 +20,9 @@
 #define NV_PMC_INTR_EN_0 0x140
 #define NV_PMC_ENABLE 0x200
 // The chip's PCI configuration space, whose layout is that of the PCI standard, is seen from register 0x1800 on
-#define NV_PBUS_PCI_NV_0 0x1800               // manufacturer and device
-#define NV_PBUS_PCI_NV_1 0x1804               // command and status
-#define NV_PBUS_PCI_NV_2 0x1808               // revision
+#define NV_PBUS_PCI_NV_0 0x1800                 // manufacturer and device
+#define NV_PBUS_PCI_NV_1 0x1804                 // command and status
+#define NV_PBUS_PCI_NV_2 0x1808                 // revision
 #define k_pbus_pci_latency 0x180c               // in its second byte how long the chip may keep the bus ..
 #define k_longest_pci_latency 0xf800            // .. the highest value there: 248 clocks of the bus
 #define k_pbus_pci_rom 0x1830                   // address of the chip's ROM, 0 = none
@@ -231,7 +231,7 @@
 #define k_last_of_memory (k_highest_address - k_instance_memory_size)     // the last byte in front of them, of 128 MB
 #define k_channel_state_size 0x37f0             // the state of a channel in the graphics engine
 #define k_kelvin_object_size 0x330              // the 3-D object, all others have 16 bytes
-#define INSTANCE(bytes) ((bytes) >> 4)        // instance memory is counted in 16 bytes
+#define INSTANCE(bytes) ((bytes) >> 4)          // instance memory is counted in 16 bytes
 #define k_engine_memory 0                       // `engine` of an object: it describes memory ..
 #define k_engine_graphics 1                     // .. or belongs to the graphics engine
 #define k_handle_entry_size 8                   // bytes of an entry in the table of handles

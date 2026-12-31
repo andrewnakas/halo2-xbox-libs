@@ -240,7 +240,7 @@ void set_actor_idle_look_yaw_range()
 	g_actor_idle_look_yaw_range = DEGREES(10.0f);
 }
 
-// Sets how far up and down such a glance may stray.
+// Sets how far up and down the glance of an idle actor may stray from the direction in which it aims.
 // @retail 0x3786a0
 void set_actor_idle_look_pitch_range()
 {

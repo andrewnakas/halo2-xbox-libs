@@ -178,7 +178,7 @@ failed:
 // @retail 0x2d2bbf
 extern "C" DWORD WINAPI XapipGetAlternateTitleID(void)
 {
-	char target[k_path_size];
+	char target[MAX_PATH];
 	OBJECT_ATTRIBUTES attributes;
 	OBJECT_STRING link;
 	ULONG length;
@@ -346,7 +346,7 @@ leave:
 // @retail 0x2d2ef9
 extern "C" BOOL WINAPI XInstallContentSignaturesEx(DWORD title_id, const char *source_path, const char *directory, DWORD flags)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	XapiComputeContentMetadataFileName(directory, path);
 	return XInstallContentSignaturesWithFileName(title_id, source_path, path, flags);
 }
@@ -356,7 +356,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesEx(DWORD title_id, const char *s
 // @retail 0x2d2f2a
 extern "C" BOOL WINAPI XRemoveContent(const char *directory)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	XapiComputeContentMetadataFileName(directory, path);
 	DeleteFileA(path);
 	return win32_result(XapiNukeDirectory(directory, ObDosDevicesDirectory()));
@@ -430,7 +430,7 @@ release:
 // @retail 0x2d30d5
 extern "C" s_loaded_content *WINAPI XLoadContentSignaturesEx(DWORD title_id, const char *directory)
 {
-	char path[k_path_size];
+	char path[MAX_PATH];
 	XapiComputeContentMetadataFileName(directory, path);
 	return XLoadContentSignaturesWithFileName(title_id, path);
 }

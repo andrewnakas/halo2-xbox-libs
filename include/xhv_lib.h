@@ -189,7 +189,7 @@ struct _XHV_RUNTIME_PARAMS      // 0x24 bytes
 CHECK_SIZE(_XHV_RUNTIME_PARAMS, 0x24);
 
 #pragma pack(push, 1)
-struct s_wave_format            // 0x12 bytes
+struct s_wave_format            // 0x12 bytes: the public wave format (WAVEFORMATEX)
 {
 	word tag, channels;
 	DWORD rate;                  // samples per second
@@ -748,7 +748,7 @@ public:
 	DWORD min_delay_packets;     // shortest delay, the one of losses[0]
 	DWORD in_use;                // 0x54  packets that wait, from `first` to `last`
 	BOOL started;                // 0x58  a packet has come since the queue was made or emptied
-	double *losses;               // 0x5c: for each delay the share of packets that came too late with it, 1 = all; untried: wanted_loss
+	double *losses;              // 0x5c: for each delay the share of packets that came too late with it, 1 = all; untried: wanted_loss
 	DWORD loss_count;            // 0x60
 	DWORD pad_64;
 	double wanted_loss;          // the delay is chosen so that this share comes too late
@@ -832,7 +832,7 @@ public:
 	DWORD priorities[k_port_count + 1]; // 0x28  for each headphone and for the speakers
 	s_mixbin_volume *mixbin_volumes; // 0x3c
 	_DSMIXBINS mixbins;          // 0x40  the outputs, `mixbin_volumes`: in the chat mode the four headphones, then the speakers; else one headphone
-	BOOL packet_was_due;           // since `reset` it was time for a packet at least once; nothing reads it
+	BOOL packet_was_due;         // since `reset` it was time for a packet at least once; nothing reads it
 	volatile BOOL talking;       // 0x4c
 	DWORD index;                 // 0x50  k_not_used, or the place in c_chat_mode::remote_memory
 	c_mail_decoder *mail_decoder; // 0x54
@@ -1061,7 +1061,7 @@ public:
 	c_local_talker *talkers[k_port_count]; // 0x28  by port
 	c_local_talker *talker_memory; // 0x38
 	DWORD talker_count;          // 0x3c
-	c_mode *modes[k_mode_count];   // 0x40  by mode id
+	c_mode *modes[k_mode_count]; // 0x40  by mode id
 	DWORD microphones;           // 0x54  bits by port
 	DWORD headphones;            // 0x58
 	DWORD last_microphones;      // 0x5c  these two: what the check before the last one found

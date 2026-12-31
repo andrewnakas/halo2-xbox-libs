@@ -59,7 +59,6 @@ __forceinline ETHREAD *current_thread() { __asm mov eax, fs:[0x28] }
 #define WINAPI __stdcall
 #define INVALID_FILE_SIZE 0xffffffff
 #define k_any_address 0xffffffff               // for XPhysicalAlloc: the memory may be anywhere
-#define k_path_size 260                        // characters of a path, with the 0 at the end
 #define k_unicode_mark 0xfeff                  // is in front of a text in UTF-16
 
 #define ERROR_CANNOT_MAKE 82
@@ -124,7 +123,7 @@ CHECK_SIZE(s_content_section, 0x1c);
 
 struct s_content_header                      // 0x88 bytes
 {
-	BYTE signature[k_digest_size];             // of all that follows, up to header_size
+	BYTE signature[k_digest_size];           // of all that follows, up to header_size
 	DWORD magic;                             // 0x14: k_content_file_magic
 	DWORD header_size;                       // 0x18: in the file; it may be shorter or longer than this record
 	DWORD content_type;                      // 0x1c: 1 in the files that the libraries write; none of them reads it
@@ -166,7 +165,7 @@ struct s_loaded_content                      // the block that holds the signatu
 	BYTE *tree_again;                        // 0x8: the same address; no library reads either of the two
 	s_content_files *files;                  // 0xc: files_data
 	s_content_options *options;              // 0x10: options_data, also if the file has no options; `size` in them is 0 then
-	BYTE digest[k_digest_size];                // 0x14: of the file's head from the title id on, and the first 12 bytes of the options.
+	BYTE digest[k_digest_size];              // 0x14: of the file's head from the title id on, and the first 12 bytes of the options.
 	                                         // Without options only its first four bytes have a value, 0
 	s_content_options options_data;          // 0x28
 	BYTE files_data[1];                      // 0x98
@@ -372,16 +371,16 @@ struct s_cache_table                         // 0x200 bytes
 };
 CHECK_SIZE(s_cache_table, 0x200);
 
-struct s_file_time { DWORD low, high; };     // a time as two halves, 4-byte aligned
-CHECK_SIZE(s_file_time, 0x8);
+struct s_time { DWORD low, high; };          // a time in two halves, so that it may begin at any multiple of 4 (FILETIME)
+CHECK_SIZE(s_time, 0x8);
 
-struct s_file_attribute_data                 // 0x24 bytes
+struct s_file_attributes                     // 0x24 bytes: what GetFileAttributesEx tells of a file (WIN32_FILE_ATTRIBUTE_DATA)
 {
 	DWORD attributes;
-	s_file_time creation, access, write;     // 0x4
-	DWORD size_high, size_low;               // 0x1c
+	s_time created, accessed, written;       // 0x4
+	DWORD size_high, size;                   // 0x1c
 };
-CHECK_SIZE(s_file_attribute_data, 0x24);
+CHECK_SIZE(s_file_attributes, 0x24);
 
 extern "C"
 {
@@ -404,7 +403,7 @@ extern "C"
 #define k_name_key L"Name"                     // the files with names are texts with lines "Name=value"
 #define k_line_end L"\r\n"
 
-struct s_system_time
+struct s_system_time                         // the parts of a time (SYSTEMTIME)
 {
 	WORD year, month, day_of_week, day, hour, minute, second, milliseconds;
 };
@@ -422,13 +421,13 @@ struct s_time_zone                           // 0xac bytes
 };
 CHECK_SIZE(s_time_zone, 0xac);
 
-struct s_find_data                           // 0x140 bytes
+struct s_find_data                           // 0x140 bytes: a file that was found in a folder (WIN32_FIND_DATA)
 {
 	DWORD attributes;
-	s_file_time creation, access, write;     // 0x4
-	DWORD size_high, size_low;               // 0x1c
+	s_time created, accessed, written;       // 0x4
+	DWORD size_high, size;                   // 0x1c
 	DWORD reserved[2];
-	char name[k_path_size];                    // 0x2c
+	char name[MAX_PATH];                     // 0x2c
 	char short_name[14];                     // 0x130
 };
 CHECK_SIZE(s_find_data, 0x140);
@@ -440,7 +439,7 @@ struct s_find_content_data
 	s_find_data file;
 	DWORD offering_low, offering_high;       // 0x140
 	DWORD kind_bits;                         // 0x148
-	char directory[k_path_size];               // 0x14c: its path, without a backslash at the end
+	char directory[MAX_PATH];               // 0x14c: its path, without a backslash at the end
 	WCHAR display_name[k_display_name_size];   // 0x250
 };
 CHECK_SIZE(s_find_content_data, 0x350);
@@ -448,7 +447,7 @@ CHECK_SIZE(s_find_content_data, 0x350);
 struct s_find_save_data
 {
 	s_find_data file;
-	char directory[k_path_size];               // 0x140: its path, with a backslash at the end
+	char directory[MAX_PATH];               // 0x140: its path, with a backslash at the end
 	WCHAR display_name[k_display_name_size];   // 0x244
 };
 CHECK_SIZE(s_find_save_data, 0x344);
@@ -462,8 +461,8 @@ extern "C"
 	HANDLE WINAPI FindFirstFileA(const char *path, s_find_data *data);
 	BOOL WINAPI FindNextFileA(HANDLE find, s_find_data *data);
 	DWORD WINAPI XapipQueryTimeZoneInformation(s_time_zone *zone, BOOL *daylight);
-	BOOL WINAPI FileTimeToSystemTime(const s_file_time *file_time, s_system_time *system_time);
-	BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_file_time *file_time);
+	BOOL WINAPI FileTimeToSystemTime(const s_time *file_time, s_system_time *system_time);
+	BOOL WINAPI SystemTimeToFileTime(const s_system_time *system_time, s_time *file_time);
 	BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_INTEGER *result, const LARGE_INTEGER *now, BOOLEAN this_year);
 	DWORD WINAPI video_cable_kind(void);     // src/dsound/video_cable.cpp
 
