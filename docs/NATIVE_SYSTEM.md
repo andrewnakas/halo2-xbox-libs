@@ -99,6 +99,19 @@ page of all memory. On Linux `mmap` gives it with `MAP_FIXED_NOREPLACE`. With 64
 [variables.cpp](../native/xpp/variables.cpp) of the library has made-up ones, `k_our_gamepad_kind` and `k_our_headset_class`. For a chip of your own any will
 do, as long as your devices say the same; for real devices put theirs there.
 
+**With a port that is there already.** [native/gamepads](../native/gamepads/program.cpp) is such a program: one with threads and a clock of its own that knows
+what the players do, such as a port of a game, and gives the library a console for four gamepads. `python native/build.py gamepads` builds it, for each
+processor, and it says in words what a game sees when a gamepad is put in, used, pulled out and put back. To copy are these parts:
+
+| Part | What it is |
+| --- | --- |
+| [usb_chip.c and usb_gamepads.c](../native/xpp/chip/usb_chip.h) | the USB chip in C with a gamepad at each port: the program says what the player does, and reads how fast the motors shall run |
+| [usb_console.cpp](../native/gamepads/console/usb_console.cpp) | the kernel around it, from [native/console](../native/console/kernel.h). `g_start_page_left = 0` does without the page at 0x80000000 |
+| `c_in_library` in [program.cpp](../native/gamepads/program.cpp) | the lock that lets one thread at a time into the library |
+
+`XInputOpen` and `XInputClose` wait until the gamepad has answered, and only a thread of the console can wait: `gamepads_wait_for` has one do it. A program
+that calls them from a thread of its own ends with *somebody waits who must not*.
+
 ### What holds for all calls
 
 - **Errors.** A function that fails puts a number of Win32 where `GetLastError` finds it. The library does not choose these numbers: the kernel's

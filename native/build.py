@@ -16,9 +16,9 @@ The libraries: values, which reads what the others need from your executable; zl
 sound; bink, films; wmadec, music; xvoice, the two codecs for voices, and voice, the engine around them; libcmt, the mathematics, printing and texts of the C
 library, and crt, what of it needs the system: files, memory and threads; xapilib, what a game calls instead of Windows; xpp, gamepads and other devices of
 USB; other, the heap for the network code of the game; xonlines, signature files; and initializers, constants that are calculated before the game starts.
-title is no library, but a small program that uses four of them at the same time, see docs/NATIVE_TITLE.md. The result is in build/native/x86-32-clang, or as
-the processor and the compiler are called: libzlib.a for your own program, and zlib, the program that the tests run. It prints the names. A second run
-compiles only what has changed.
+Two are no libraries. title is a small program that uses four of them at the same time, see docs/NATIVE_TITLE.md. gamepads is xpp with a console for a program
+that has gamepads of its own to offer, see docs/NATIVE_GAME.md. The result is in build/native/x86-32-clang, or as the processor and the compiler are called:
+libzlib.a for your own program, and zlib, the program that the tests run. It prints the names. A second run compiles only what has changed.
 
 The sources of src/ are built as they are, but for their assembly: .asm files and functions that are assembly have C versions in in_c/, and for each
 other piece of assembly the folders `instead` have C, which assembly.py puts in its place in a copy of the source (prepare). native/port.h is read in front of
@@ -211,6 +211,9 @@ LIBRARIES = {
     # USB with gamepads, memory units and headsets. native/xpp/variables.cpp has its drivers, and native/xpp/lists.ld puts the list of them together
     'xpp': Library(['*.cpp'], options=EIGHTS, header='sections.h', needs=['values'], whole_addresses=True, fixed_places=True, on_system=True, whole=True,
                    asked=['usb_allocate_at_start']),       # see usb_functions.cpp
+    # USB inside a program that has gamepads of its own to offer: a port. Its console has the USB controller in C, and no test looks at its steps
+    'gamepads': Library(options=EIGHTS, header='sections.h', needs=['xpp'], layout=['-Dk_for_a_program'], whole_addresses=True,
+                        console=['console/*.cpp', 'gamepads/console/*.cpp', 'xpp/chip/*.c']),
     # the voice engine around the codecs, which carries voices between headsets and the network
     'voice': Library([name + '.cpp' for name in ('voice_engine', 'voice_modes', 'voice_codecs', 'voice_memory', 'chat_mode', 'mail_mode', 'local_talker',
                                                  'remote_talker', 'microphone_input', 'packet_queue', 'queue_start', 'codec_stack',
