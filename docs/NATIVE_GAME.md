@@ -10,7 +10,7 @@ pages on the [system](NATIVE_SYSTEM.md), [graphics](NATIVE_GRAPHICS.md), [sound]
 - [What a player notices first](#what-a-player-notices-first)
 - [Sound](#sound), [music](#music), [films](#films), [voices](#voices)
 - [Gamepads](#gamepads), [the base library](#the-base-library), [the C library](#the-c-library)
-- [The network](#the-network)
+- [The network](#the-network) and [an evening of System Link](#an-evening-of-system-link)
 - [Graphics](#graphics): the [states](#states) and the [other calls](#other-calls)
 - [What the game did not ask](#what-the-game-did-not-ask)
 - [The libraries in the game](#the-libraries-in-the-game): how to put them in the place of a port's own layer, and
@@ -32,9 +32,9 @@ calls are those of the game itself, compiled from its source.
   for calls that are only made when something is set up.
 
 The runs that came of this are in the usual tests: `shadows`, `own_commands`, `streams_in_space`, `to_the_end`, `nearby`, `match`, `search`,
-`nobody_answers`, `soft_speech`, `signatures_at_once`, `printing` and `control_words`. Nothing of the game's data is here: no text, no sound, no picture, no
-name of a file. What stands only in a table of the executable is left out, too: how the filters for the two ears sound, when the first echoes come, and how
-long the network waits if a program does not say it.
+`nobody_answers`, `back_again`, `soft_speech`, `signatures_at_once`, `printing` and `control_words`. Nothing of the game's data is here: no text, no sound,
+no picture, no name of a file. What stands only in a table of the executable is left out, too: how the filters for the two ears sound, when the first echoes
+come, and how long the network waits if a program does not say it.
 
 ## What a player notices first
 
@@ -164,6 +164,37 @@ are 0: the defaults of the library.
 | `XNetQosListen` | once | at first without data, then with, then with a rate; stopped at the end | who asks before there are data is told so, and that ends its question | |
 | `XNetQosLookup` | once for a list | 8 pairs with 16,384 or 65,536 bits a second, or data only with 4,096; many targets at once | who does not answer is given up after several tries. A target asked for its data only has 65,535 for both times | 2 s in all: an answer that comes later is lost |
 | the rates in its answer | | the game shows them | measured by the time between the two packets of a pair; at most the rate of the own line, 10,000,000 | the rate that the game has asked with |
+
+## An evening of System Link
+
+System Link is the game's word for a match between consoles on one local network. Two to twelve copies of the game played whole evenings on one PC: the search, a
+lobby, a match, the lobby again, a second match. A program between them was their switch: it pulled out cables, lost packets, held them up or sent them twice.
+Each evening ran twice, once with this library under every copy and once with a port's own network, and every machine wrote down once a second what its player saw.
+As long as nothing went wrong nobody could tell the two apart: a session was found at the first question, and all saw the same players with the same points at the
+same places, 0.34 of the game's units apart at most.
+
+What makes an evening good or bad is how soon the others learn that somebody is gone. There are three ways:
+
+- **The machine says so.** The library closes its channels with a last message, and in the next picture `XNetGetConnectStatus` gives 3 on the other machines. It
+  does so when a player leaves, and also when the console is switched off by its button: the kernel tells the library (`HalRegisterShutdownNotification`).
+- **It begins anew.** A console that lost its power and is on again asks for a channel, and the other one closes the old channel at that moment: the run
+  [`back_again`](NATIVE_NETWORK.md#the-secure-session).
+- **It says nothing.** Then the game decides by a clock of its own, long before the library gives the channel up. After 10 s of silence it closes the connection
+  and tries to open it again, and after 22 s the player is gone. If it was the host, the world stands still for the others from the tenth second on, and one of them
+  takes over after 40 s.
+
+| What happens | With the library | What goes wrong |
+| --- | --- | --- |
+| a player leaves by the menu | the others know in 0.1 s. If it was the host, another one leads after 0.1 s in the lobby and 0.5 s in a match | |
+| a console is switched off | a guest is gone after 0.1 s. Without the host the world stands still at once, and another one leads after 28.5 s | a program that is ended by the system says nothing: its player stands there for 22 s, and a new host leads after 41 s |
+| its power goes, or the program falls over | gone after 22 s; a match that is just loading waits as long | |
+| it is on again before that | the others let the old player go when it asks for a channel. Its first tries to join fail with a dialog, one to four of them, then it is in | nobody closes the old channel: the first join waits in vain, and only the second one holds |
+| its cable is out, if only for 2 s | `XNetGetEthernetLinkStatus` gives 0, and the game stops the library at once. In a match a dialog says that the game is lost; in the lobby the player is alone in one after a while. The others see the old player for 22 s | nothing, and that is better: a port that looks at its network cards once in a while does not notice, and the match goes on. It should give up later than the others do, who wait for 22 s |
+| nothing comes through, but the cable is in: a switch without power, a bad wireless link | up to 20 s the player only stands still for the others, then all goes on | |
+
+A poor wire, on the other hand, goes almost unnoticed. With 40 of 100 packets lost, or with 250 ms on the way, everybody stayed in the match. Only the way into a
+lobby took longer, and a try to join failed now and then. The voices of four machines came through whole, 0.2 to 0.5 s late in the lobby and 0.25 s in a match.
+Without a router the game can be host only some time after the start, when the library has [chosen an address](NATIVE_NETWORK.md#the-address).
 
 ## Graphics
 

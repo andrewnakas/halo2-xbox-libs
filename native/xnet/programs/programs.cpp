@@ -214,6 +214,7 @@ static const s_program g_programs[] = {
 	{ "split", split },
 	{ "shut_down", shut_down },
 	{ "match", match },
+	{ "back_again", back_again },
 	{ "names", names },
 	{ "ppp", ppp },
 	{ "ppp_offers", ppp_offers },

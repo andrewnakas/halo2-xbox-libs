@@ -408,6 +408,20 @@ def nobody_answers(t):
         t.expect(name, 'XNetConnect: 0', 'state: 1 in picture 0, 0 datagrams', 'state: 3 in picture 334, 0 datagrams')
 
 
+@run
+def back_again(t):
+    """The power of one console of a match goes, and ten seconds later the console is on again and asks for a channel. The other one still has the old
+    channel, and gives it up as soon as the question comes: its program need not wait until lost_time is over to see that this is a new beginning."""
+    t.two(program='match')
+    t.console('b again', 1, mac=mac(2))
+    t.world.run(4)
+    t.world.switch_off('b')
+    t.run(200)
+    t.expect('a', 'state: 2 in picture 1', 'state: 3 in picture 425, 91 datagrams')
+    # the program of a ends there, as in every match, and says so
+    t.expect('b again', 'XNetConnect: 0', 'state: 1 in picture 0, 0 datagrams', 'state: 3 in picture 1')
+
+
 # ---- names, waiting, probes, the cable
 
 @run
@@ -674,6 +688,8 @@ FAULTS = [
      'a packet of a channel that comes twice counts twice'),
     ('channels.cpp', 'if (channel->receive_time <= now - channel->lost_delay)', 'if (channel->send_time <= now - channel->lost_delay)',
      'a channel stays open as long as this console sends, though nothing comes back'),
+    ('channel_messages.cpp', '\t\t\t\tchannel_close(channel, k_close_by_stack);\n', '',
+     'a console that was off and is on again goes on in its old channel, and the program of the other one does not learn it'),
     ('channels.cpp', '\tchannel->tries--;\n', '', 'a console that does not answer is asked for ever'),
     ('lookup.cpp', 'after = in + 1;', 'after = in;', 'what follows a shortened name in the answer of a name server is read one byte too early'),
     ('tcp_data.cpp', 'socket->congestion_window = socket->send_segment_size;', 'socket->congestion_window = socket->send_segment_size * 2;',

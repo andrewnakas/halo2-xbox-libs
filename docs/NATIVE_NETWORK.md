@@ -274,6 +274,10 @@ the digests, one for the cipher, and a start value for the encryption.
   a minute, does `XNetGetConnectStatus` say 3, no channel, and not 2.
 - `nobody_answers`: the same without the other console. a asks for a channel eleven times, a second apart (`connect_tries` is 10 here), and a second
   after the last question the state is 3.
+- `back_again`: the power of b goes, so nothing tells a that it has left, and ten seconds later b is on again and asks for a channel. a still has the old
+  one. It answers, and closes the old channel in the same moment: `XNetGetConnectStatus` of a says 3 in the next picture, not after `lost_time`. A question
+  with a new random number is how the library sees that the other console has begun anew (`c_stack::receive_console_message` in
+  [channel_messages.cpp](../src/xnet/channel_messages.cpp)).
 
 **Through two home routers** (`online`). A home router gives all of its machines one address on the internet, and lets a packet in only if one has
 gone out before to where it comes from. A made-up online service helps. Both consoles have a channel to it.

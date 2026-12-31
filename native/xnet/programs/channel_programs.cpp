@@ -248,6 +248,14 @@ void match()
 	stop_network();
 }
 
+// back_again: a console that was in a match, lost its power without a word, and is on again after a while. It knows nothing of the channel that the other
+// console still has, and begins from the start.
+void back_again()
+{
+	Sleep(14000);
+	match();
+}
+
 // probes: the second console measures the way to the first one, which also tells something about itself; then once more, with fewer bits a second.
 void probes()
 {

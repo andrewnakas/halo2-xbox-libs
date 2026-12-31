@@ -5,7 +5,7 @@ What the libraries need of the console is made up: a small kernel, chips, server
 
 **What it proves.** Each library gets the same calls as the original, whose code is read from your `default.xbe` and runs in an emulator. All that comes out
 has to be the same: results, files, each packet with its time, each word for a chip. 4,672 of the 5,057 functions run so. Where the last digits of a
-calculation differ, [a table](#what-runs) says by how much. The comparison is tested, too: 485 mistakes are put into copies of the libraries, one at a time, and
+calculation differ, [a table](#what-runs) says by how much. The comparison is tested, too: 486 mistakes are put into copies of the libraries, one at a time, and
 each is found.
 
 **What it does not prove:**
