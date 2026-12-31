@@ -328,6 +328,30 @@ def nearby(g):
 
 
 @run
+def soft_speech(g):
+    """A player speaks softly, loudly and softly again, softly once more after a pause, and after another one below what counts as speech. A piece of 20
+    milliseconds is loud with a sample above 600, or above 800 right after a loud one, and it counts as speech until 200 milliseconds after the last loud one.
+    So soft speech between the two limits is sent as a whole: every second piece of it is loud."""
+    parts = (0.5, 0.9, 700), (0.9, 1.1, 4000), (1.1, 1.5, 700), (2.0, 2.4, 700), (2.9, 3.3, 550)            # from, to, the loudest sample
+    begin = [math.inf]
+
+    def voice(number):
+        second = (number - begin[0]) / 16000
+        level = next((level for start, end, level in parts if start <= second < end), 0)
+        return level and int(level * math.sin(2 * math.pi * 200 * second)) & ~3 | 2
+    player = Player(g, voice)
+    player.enter(CHAT)
+    begin[0], sent = player.ears[0].spoken, []
+    for _ in range(190):
+        player.frame()
+        sent.append(len(player.packets))
+        player.packets.clear()
+    spells = [len(spell) for spell in ''.join(' x'[count] for count in sent).split()]                       # in pieces; the first ten are always sent
+    g.expect(f'the pieces sent are {spells}', spells == [10, 60, 29])
+    player.end()
+
+
+@run
 def headset_pulled_out(g):
     """A headset goes while its player talks, and comes back."""
     pads = {}
@@ -751,6 +775,7 @@ FAULTS = [
     ('packet_queue.cpp', 'if (low > index || index >= expected)', 'if (index >= expected)',
      'when the numbers of the packets start over, those that come early are thrown away'),
     ('voice_codecs.cpp', ' || input.spurt_time > k_max_spurt_time)', ')', 'who speaks for longer than 30 seconds has one spurt all the time'),
+    ('voice_codecs.cpp', '\t\tthreshold = k_loud_after_silence;\n', '', 'who has spoken loudly once is no longer heard when they speak softly'),
     ('chat_mode.cpp', '\t\t\tremotes[index] = remotes[index + 1];\n', '\t\t\t;\n',
      'when the first of two players elsewhere leaves, the other one is gone, too'),
     ('packet_queue.cpp', 'if (max_out_of_range >= out_of_range)', 'if (max_out_of_range + 100 >= out_of_range)',

@@ -270,6 +270,8 @@ the digests, one for the cipher, and a start value for the encryption.
 - `match`: both ask for the state of the channel in each picture, 30 times a second, and send a datagram, as the game does; after three seconds they send
   only once a second. At 4.0 the cable of b comes out. a goes on sending, and nothing tells it that nobody hears that: only when nothing has come for
   `lost_time`, here a minute, does `XNetGetConnectStatus` say 3, no channel, and not 2.
+- `nobody_answers`: the same without the other console. a asks for a channel eleven times, a second apart (`connect_tries` is 10 here), and a second
+  after the last question the state is 3.
 
 **Through two home routers** (`online`). A home router gives all of its machines one address on the internet, and lets a packet in only if one has
 gone out before to where it comes from. A made-up online service helps. Both consoles have a channel to it.

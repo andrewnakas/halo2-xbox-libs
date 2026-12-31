@@ -471,6 +471,17 @@ def match(t):
         t.expect(name, 'XNetConnect: 0', 'state: 1 in picture 0, 0 datagrams', 'state: 2 in picture 1', 'state: 3 in picture 1976, 91 datagrams')
 
 
+@run
+def nobody_answers(t):
+    """The other console of a match is not there. The library asks for it, and ten times more, one second apart (connect_tries and connect_seconds in
+    start_parameters.h). Then the channel counts as closed: far sooner than one that has been open."""
+    t.two(program='match')
+    t.world.cable('b', False)
+    t.run(200)
+    for name in 'ab':
+        t.expect(name, 'XNetConnect: 0', 'state: 1 in picture 0, 0 datagrams', 'state: 3 in picture 334, 0 datagrams')
+
+
 # ---- names, waiting, probes, the cable
 
 @run
@@ -709,6 +720,7 @@ FAULTS = [
      'a packet of a channel that comes twice counts twice'),
     ('channels.cpp', 'if (channel->receive_time <= now - channel->lost_delay)', 'if (channel->send_time <= now - channel->lost_delay)',
      'a channel stays open as long as this console sends, though nothing comes back'),
+    ('channels.cpp', '\tchannel->tries--;\n', '', 'a console that does not answer is asked for ever'),
     ('lookup.cpp', 'after = in + 1;', 'after = in;', 'what follows a shortened name in the answer of a name server is read one byte too early'),
     ('tcp_data.cpp', 'socket->congestion_window = socket->send_segment_size;', 'socket->congestion_window = socket->send_segment_size * 2;',
      'after a loss a stream sends two packets at once, not one'),

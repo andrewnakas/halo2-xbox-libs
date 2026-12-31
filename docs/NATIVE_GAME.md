@@ -30,8 +30,9 @@ calls are those of the game itself, compiled from its source.
   for calls that are only made when something is set up.
 
 The runs that came of this are in the usual tests: `shadows`, `own_commands`, `streams_in_space`, `to_the_end`, `nearby`, `match`, `search`,
-`signatures_at_once`, `printing` and `control_words`. Nothing of the game's data is here: no text, no sound, no picture, no name of a file. What stands only in a table of the
-executable is left out, too: how the filters for the two ears sound, when the first echoes come, and how long the network waits if a program does not say it.
+`nobody_answers`, `soft_speech`, `signatures_at_once`, `printing` and `control_words`. Nothing of the game's data is here: no text, no sound, no picture, no
+name of a file. What stands only in a table of the executable is left out, too: how the filters for the two ears sound, when the first echoes come, and how
+long the network waits if a program does not say it.
 
 ## What a player notices first
 
@@ -52,7 +53,7 @@ adds all sounds up.
 | --- | ---: | --- | --- | --- |
 | `DirectSoundUseLightHRTF4Channel` | once | | height does not count from now on: the direction comes from the two axes on the ground alone, in steps of 3 degrees | who divides by the whole distance hears a sound that is as far up as to the right half way to the right. One place of 13 was more than 20 degrees up or down |
 | `IDirectSoundBuffer_SetPosition` | 4,016 | relative to the player, for the end of the picture | with two speakers both sides get the full volume, each through a filter for that ear, and the ear that is turned away hears it later | a volume for each side: silence on the far one, and no difference between ahead and behind. A quarter of all places were near 90 degrees |
-| the same with rear speakers | | | all of it to the front up to 45 degrees from ahead, all to the rear from 135 on, in between a straight line for the power. Nearer than half a meter both come closer to one half. Left and right as with two speakers | a smooth curve over the whole circle: at 45 degrees something is in the rear already |
+| the same with rear speakers | | | all of it to the front up to 45 degrees from ahead, all to the rear from 135 on, in between a straight line for the power. That ends with a jump half a meter from the listener, measured on the ground: nearer than that no pair gets more than 5/8 of the power, and a sound above or below the listener is half in front and half in the rear. Left and right as with two speakers, and both pairs get the filters of the same angle; a sound behind has those of its mirror image ahead | a smooth curve over the whole circle: at 45 degrees something is in the rear already. The distance with the height in it, so that a sound at the listener's own feet comes from one pair only |
 | `IDirectSound_SetPosition`, `IDirectSound_SetOrientation` | once | | the listener never moves; the game turns the places | |
 | `.._SetMinDistance`, `.._SetMaxDistance`, `.._SetRolloffFactor`, `.._SetDopplerFactor` | once | the largest float for both distances, 0 for both factors | distance and speed change nothing: the game calculates both itself, and sends them as volume and pitch | \* a distance that makes a sound softer a second time |
 | `IDirectSoundBuffer_SetI3DL2Source` | 1,508 | walls between the player and the sound | less volume, and less of the high tones, by the share that the game gives | above 5 kHz too dull: 2.5 dB at 12 kHz behind a wall of 9 dB |
@@ -60,8 +61,8 @@ adds all sounds up.
 | `.._SetVolume` | 6,919 | hundredths of a decibel, 0 or below | cut to 1/64 of a decibel | |
 | `IDirectSoundStream_SetPitch` | 1,861 | 4,096 for an octave, 0 is 48,000 samples a second: a sound of 22,050 has -4,597, of 44,100 -501 | as it is | |
 | `IDirectSoundStream_SetEG` | 621 | full volume, a release of 0.1 s | a unit is 512 samples at 48,000 a second, 1/94 s, so the release lasts about 9 of them | |
-| `IDirectSoundStream_SetLFO`, `.._SetFilter` | 1,241; 2,129 | an oscillator's speed is 43.69 for each hertz | higher bits than the chip has are lost | |
-| `c_stream::add_packet`, `c_stream::get_status` | 1,087; 26,525 | fewer than two packets for a sound; the state is asked all the time | the game gets a packet back in `DirectSoundDoWork`. A stream that has had no packet is not *paused*, even after `IDirectSoundStream_Pause` | |
+| `IDirectSoundStream_SetLFO`, `.._SetFilter` | 1,241; 2,129 | an oscillator's speed is 43.69 for each hertz | higher bits than the chip has are lost: a delay keeps 15 of them, so it is 21.8 s at most, and a depth of 128 for the volume is the same as -128 | |
+| `c_stream::add_packet`, `c_stream::get_status` | 1,087; 26,525 | fewer than two packets for a sound; the state is asked all the time | the game gets a packet back in `DirectSoundDoWork`. A stream that has had no packet is not *paused*, even after `IDirectSoundStream_Pause`; one that has run dry before its end is, until the next packet | |
 | `IDirectSoundStream_FlushEx` | 120 | time 0, both flags | the sound fades by its release, and its packets come back after that. Those that were given up have the status 0x80004004 | \* the sound stops with a click |
 | `IDirectSoundStream_Pause`, `IDirectSound_SynchPlayback` | 622; 2 | 0, 1, and 2 for sounds that belong together | with 2 they wait, and all start in the same frame of the chip | \* the parts of one sound drift |
 | `.._SetHeadroom` | once | 0 | taken off the volume, in hundredths of a decibel. **Without this call it is 600** for a sound without a place | each unit taken for a halving |
@@ -72,7 +73,7 @@ adds all sounds up.
 
 | Call | A minute | Values of the game | What the library makes of them | What goes wrong |
 | --- | ---: | --- | --- | --- |
-| `WmaCreateInMemoryDecoderEx` | once for a piece | a function that brings the file piece by piece | an object that decodes when it is asked for samples. It leaves out what the first block gives, because that only fades in: 2,048 samples of each channel in a file whose blocks all have that size | a decoder of today leaves out twice as many: the piece starts 0.046 s too late in itself, is that much shorter, and what follows it starts early |
+| `WmaCreateInMemoryDecoderEx` | once for a piece | a function that brings the file piece by piece | an object that decodes when it is asked for samples. It leaves out what the first block gives, because that only fades in: 2,048 samples of each channel in a file whose blocks all have that size, and in one with blocks of several sizes 1,024 and half of the first block | a decoder of today leaves out twice as many: the piece starts 0.046 s too late in itself, is that much shorter, and what follows it starts early |
 
 ## Films
 
@@ -94,7 +95,7 @@ The game says who is there, how loud each is, and who wants to be disguised. All
 | --- | --- | --- | --- |
 | `XHVEngineCreate` | 15 players elsewhere, 4 here, `max_out_of_range` 32 | of the players here two at most are packed in the same 20 ms | |
 | `XHVEngine_SetVoiceMask` | off, or one disguise with resonances, pitch and whisper, without a robot | each value goes from 0 to 1, and below 0 it is off. A pitch p multiplies the frequency by 0.5 + 3p, resonances v are read at 0.65 + 0.85v times the frequency. *Whisper* is the share of the voice that is **left**, 0 a pure whisper, and while it is on the pitch stays | pitch taken for the factor, whisper for the share of breath: a voice of 120 Hz comes out at 60, twice as loud |
-| what is sent | | speech begins with a sample above 600 of 32,767, after a loud one above 800, and lasts 200 ms longer | who sends what stands out of the noise also sends what the original does not |
+| what is sent | | each piece of 20 ms is judged by itself: it is loud with a sample above 600 of 32,767, or above 800 if the piece just before it was loud. What follows is sent for 200 ms after the last loud piece. So speech between the two limits is sent as a whole | who sends what stands out of the noise also sends what the original does not. Who asks for 800 from the first loud piece on cuts soft speech off after each loud word |
 | `XHVEngine_IsTalking` | 1,425 a minute m | true while the last 20 ms were decoded | true until some time after the last packet: the sign beside the name stays on in pauses |
 | while a player speaks | | the others get softer in this player's headphone, 1/8 at first and 1/32 after 340 ms, and come back as slowly | nothing of that |
 | `XHVEngine_SetMixBinMapping`, `XHVEngine_SetPlaybackPriority` | three speakers by direction and distance, then the priority; at a distance the priority that mutes | a new voice is silent until it has a priority. The first one after a silence sets the full volume, so a voice that comes near is loud until the volumes are set again | all hear a new player at once |
@@ -129,6 +130,7 @@ The game says who is there, how loud each is, and who wants to be disguised. All
 | `_vsnprintf` | 31,684 | a limit of one less than the room, and the game puts the 0 there | without room for the end there is none, and the result is below 0 | \* `vsnprintf` of today always ends the text, and returns the length that it would have had |
 | `_vsnwprintf` | 6,371; 29,457 m | the same with 16 bits for a character | the same. `%s` is a wide text here | \* with 32 bits for a character, or `%s` for bytes |
 | both | | 26 forms of format in the game's source | -0.0 has no sign: `%.2f` gives `0.00`. `%.0f` of 0.5 is 1. An exponent has three digits | `-0.00` on the screen. \* 0 for one half |
+| `iswalnum`, `iswspace` | not in these runs | each character of a name that the player types | letters and digits up to 255 only, among them ¹, ² and ³. 160 is a space | letters from 256 on count as well: a name of these alone is taken |
 | `_control87`, `_clearfp` | 5,563; 1,939 | 0x9001f: 53 bits, to the nearest, no exceptions. Before and after the physics | | \* other bits in the last place, and two consoles that calculate the same match drift apart |
 
 ## The network
@@ -139,7 +141,7 @@ are 0: the defaults of the library.
 | Call | A minute | Values of the game | What the library makes of them | What goes wrong |
 | --- | ---: | --- | --- | --- |
 | `sendto`, `recvfrom` | 1,599 m; 8,859 m | one datagram in most pictures; it takes until there are no more | the last call fails with 10035 (`WSAEWOULDBLOCK`), which the game asks for each time | |
-| `XNetGetConnectStatus` | 3,590 m | before the match, too | 0 before anything was sent, 1 while the other is asked, 2 when it has answered, 3 as soon as it has closed the channel or nothing has come for a long time | always 2: the game never learns that the other is gone |
+| `XNetGetConnectStatus` | 3,590 m | before the match, too | 0 before anything was sent, 1 while the other is asked, 2 when it has answered, 3 as soon as it has closed the channel or nothing has come for a long time. If it never answers, 3 comes much sooner: after the last of several questions | always 2: the game never learns that the other is gone |
 | `XNetGetEthernetLinkStatus` | 1,748 | in each picture | whether a cable is there | |
 | `XNetQosListen` | once | at first without data, then with, then with a rate; stopped at the end | who asks before there are data is told so, and that ends its question | |
 | `XNetQosLookup` | once for a list | 8 pairs with 16,384 or 65,536 bits a second, or data only with 4,096; many targets at once | who does not answer is given up after several tries. A target asked for its data only has 65,535 for both times | 2 s in all: an answer that comes later is lost |
@@ -171,7 +173,7 @@ are 0: the defaults of the library.
 | 150, 158, 159 | 765,000 | 0 | off. 159 is noise for packed colors | |
 | 154 samples | 45,000 | 0, 2 (four) | only for the back buffer itself. The game sets it while its map of shadows is the target, so nothing happens | \* four samples where the console has one |
 | 156 shadow function | 48,000 | 200, 204 | the value - 200 | |
-| 157 line width | | rain only | eighths of a pixel, 63.875 at most | the width as it is |
+| 157 line width | | rain only | the nearest eighth of a pixel, 63.875 at most, and 0 below a sixteenth | the width as it is |
 | 10 to 25, 43, 44 constants of the pixel program | 4.9 M | colors | as they are | |
 | stage 0 to 2 | 7.6 M | repeat, last pixel, border | as it is | |
 | stage 3, 4, 5, 8 filters | 10.5 M | point, linear; anisotropic with 4 | if one of 3 and 4 is anisotropic both are, and with a number of 0 both become point | only one of the two |
