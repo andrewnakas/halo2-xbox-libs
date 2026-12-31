@@ -501,38 +501,7 @@ void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 			goto found;
 		}
 		else if (units <= heap->direct_threshold)
-		{
-large:
-			// the large blocks, the shortest first: is the last one long enough, and which is the first that is?
-			list = &heap->free_lists[0];
-			entry = list->Blink;
-			if (list != entry)
-			{
-				block = CONTAINING_RECORD(entry, s_heap_block, free);
-				if (block->size >= units)
-				{
-					entry = list->Flink;
-					while (list != entry)
-					{
-						block = CONTAINING_RECORD(entry, s_heap_block, free);
-						if (block->size >= units)
-						{
-							RemoveEntryList(&block->free)
-							goto found;
-						}
-						entry = entry->Flink;
-					}
-				}
-			}
-			// more memory for the heap
-			block = RtlpExtendHeap(heap, bytes);
-			if (block != 0)
-			{
-				RemoveEntryList(&block->free)
-				goto found;
-			}
-			status = STATUS_NO_MEMORY;
-		}
+			goto large;
 		else if (heap->flags & HEAP_GROWABLE)
 		{
 			// longer than direct_threshold: gets memory of its own straight from the kernel
@@ -549,10 +518,42 @@ large:
 		}
 		else
 			status = STATUS_BUFFER_TOO_SMALL;
+failed:
 		if (flags & HEAP_GENERATE_EXCEPTIONS)
 			RAISE_NO_MEMORY(record, bytes)
 		result = 0;
 		goto done;
+large:
+		// the large blocks, the shortest first: is the last one long enough, and which is the first that is?
+		list = &heap->free_lists[0];
+		entry = list->Blink;
+		if (list != entry)
+		{
+			block = CONTAINING_RECORD(entry, s_heap_block, free);
+			if (block->size >= units)
+			{
+				entry = list->Flink;
+				while (list != entry)
+				{
+					block = CONTAINING_RECORD(entry, s_heap_block, free);
+					if (block->size >= units)
+					{
+						RemoveEntryList(&block->free)
+						goto found;
+					}
+					entry = entry->Flink;
+				}
+			}
+		}
+		// more memory for the heap
+		block = RtlpExtendHeap(heap, bytes);
+		if (block != 0)
+		{
+			RemoveEntryList(&block->free)
+			goto found;
+		}
+		status = STATUS_NO_MEMORY;
+		goto failed;
 found:
 		// A block that is long enough, already out of its list. What is left over after it becomes a free block. A single unit stays with
 		// the block.

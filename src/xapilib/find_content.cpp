@@ -115,52 +115,53 @@ extern "C" BOOL WINAPI XapiGetLocalizedMetadataValue(HANDLE file, DWORD *left, D
 		*left -= read;
 		fill += read / 2;
 		if (read != 0)
-			next = buffer;
-		else
 		{
-			at_end = TRUE;                   // what is left is the last line
-			next = fill;
+			next = buffer;
+			goto next_line;
+		}
+		at_end = TRUE;                       // what is left is the last line
+		next = fill;
 process:
-			// One line, from `line` to `next`, where its end is. The search below jumps here for each line that has ended, and after the
-			// last read the code comes here with what is left.
-			*next = 0;
-			length = next - line;
-			next += 2;
-			if (cut)
-				cut = FALSE;
-			else if (*line == '[')
+		// One line, from `line` to `next`, where its end is. The search below jumps here for each line that has ended, and after the
+		// last read the code comes here with what is left.
+		*next = 0;
+		length = next - line;
+		next += 2;
+		if (cut)
+			cut = FALSE;
+		else if (*line == '[')
+		{
+			if ((seen & (k_seen_default | k_seen_language)) == (k_seen_default | k_seen_language))
+				return FALSE;
+			in_wanted_section = FALSE;
+			if (_wcsicmp(line, L"[Default]") == 0)
 			{
-				if ((seen & (k_seen_default | k_seen_language)) == (k_seen_default | k_seen_language))
-					return FALSE;
-				in_wanted_section = FALSE;
-				if (_wcsicmp(line, L"[Default]") == 0)
-				{
-					seen |= k_seen_default;
-					in_wanted_section = TRUE;
-				}
-				else if (_wcsicmp(line, section) == 0 || (other_section != 0 && _wcsicmp(line, other_section) == 0))
-				{
-					seen |= k_seen_language;
-					in_wanted_section = TRUE;
-				}
+				seen |= k_seen_default;
+				in_wanted_section = TRUE;
 			}
-			else if (in_wanted_section && _wcsnicmp(line, name, name_length) == 0)
+			else if (_wcsicmp(line, section) == 0 || (other_section != 0 && _wcsicmp(line, other_section) == 0))
 			{
-				line += name_length;
-				if (*line == '=')
-				{
-					text = line + 1;
-					length += -1 - name_length;
-					if (length > count - 1)
-						length = count - 1;
-					memcpy(value, text, length * 2);
-					value[length] = 0;
-					if (seen & k_seen_language)
-						return TRUE;
-					seen |= k_has_default_value;
-				}
+				seen |= k_seen_language;
+				in_wanted_section = TRUE;
 			}
 		}
+		else if (in_wanted_section && _wcsnicmp(line, name, name_length) == 0)
+		{
+			line += name_length;
+			if (*line == '=')
+			{
+				text = line + 1;
+				length += -1 - name_length;
+				if (length > count - 1)
+					length = count - 1;
+				memcpy(value, text, length * 2);
+				value[length] = 0;
+				if (seen & k_seen_language)
+					return TRUE;
+				seen |= k_has_default_value;
+			}
+		}
+next_line:
 		if (at_end)
 			return (seen & k_has_default_value) != 0;
 		// looks for the end of the next line, from after the one before

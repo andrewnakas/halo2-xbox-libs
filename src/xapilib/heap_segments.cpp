@@ -90,6 +90,7 @@ void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR addres
 	{
 		if (range->address > address)
 		{
+			// the new one belongs in front of this range, or becomes its beginning
 			if (address + size == range->address)
 			{
 				range->address = address;
@@ -102,6 +103,7 @@ void WINAPI RtlpInsertUnCommittedPages(s_heap_segment *segment, ULONG_PTR addres
 		}
 		else if (range->address + range->size == address)
 		{
+			// this range ends where the new one begins: its record goes, and the search goes on with both as one
 			address = range->address;
 			size += range->size;
 			*link = range->next;

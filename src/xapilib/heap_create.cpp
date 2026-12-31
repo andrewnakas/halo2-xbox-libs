@@ -145,6 +145,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 			if (information.State == MEM_FREE)
 				return 0;
 			committed = information.BaseAddress;
+			// committed memory at the start, and behind it perhaps some that is only reserved; or all of it is only reserved
 			if (information.State == MEM_COMMIT)
 			{
 				memset(committed, 0, PAGE_SIZE);
@@ -175,6 +176,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 			commit = PAGE_SIZE;
 		uncommitted = committed = heap;
 	}
+	// nothing is committed yet: the first part
 	if (committed == uncommitted)
 	{
 		if (!NT_SUCCESS(NtAllocateVirtualMemory(&committed, 0, &commit, MEM_COMMIT, PAGE_READWRITE)))

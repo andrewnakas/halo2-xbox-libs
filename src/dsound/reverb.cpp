@@ -57,7 +57,9 @@ float __stdcall volume_to_factor(long volume)
 	float one = 1.0f;
 	float whole;
 	float result;
-	float rest;
+	float unused;
+	// 10 ^ exponent is 2 ^ (base * exponent). The processor calculates powers of two only for exponents from -1 to 1, so this one is split:
+	// result = 2 ^ whole * 2 ^ (base * exponent - whole), where `whole` is base * exponent rounded
 	__asm
 	{
 		fld base
@@ -66,13 +68,13 @@ float __stdcall volume_to_factor(long volume)
 		fst whole
 		fwait
 		fld1
-		fscale
+		fscale              // 2 ^ whole
 		fxch st(1)
-		fstp rest
+		fstp unused
 		fld base
 		fmul exponent
 		fsub whole
-		f2xm1
+		f2xm1               // 2 ^ that, minus 1
 		fadd one
 		fmulp st(1), st
 		fstp result

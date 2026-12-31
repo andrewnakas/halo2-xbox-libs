@@ -253,6 +253,7 @@ void c_processor::restart_signal_processors()
 	output.channels[_output_digital]->reset();
 	output.channels[_output_analog]->reset();
 	set_run_mode(_run_stop);
+	// the processor of the effects, then that of the encoder, with the values that init_effects and init_encoder give the same registers
 	APU(EFFECTS_RESET) = k_signal_processor_halted;
 	APU_AT(0x3ff10) = 1;
 	APU_AT(0x3ff14) = 0xff;
@@ -262,6 +263,7 @@ void c_processor::restart_signal_processors()
 	APU_AT(0x5ff10) = 1;
 	APU_AT(0x5ff14) = 0xffffffff;
 	APU(ENCODER_RESET) = k_signal_processor_runs;
+	// the output rings: some of the registers that init_ring_registers sets
 	static dword size = ring_samples();       // a static that shares its address with others, see c_hardware::init_ring_registers
 	APU_AT(0x2008) = size;
 	APU_AT(0x200c) = 0;

@@ -139,7 +139,7 @@ void __fastcall ohci_link_interval(s_host *host, dword address, byte index)
 // @retail 0x40ed27
 long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 {
-	byte index, last, end, i;
+	byte index, first, last, end, i;
 	word best;
 	// The place, and the load of the fullest one of its frames: its own endpoints, those above it, and the fuller branch below.
 	if (endpoint->type == k_endpoint_interrupt)
@@ -168,30 +168,30 @@ long __fastcall ohci_link_periodic_endpoint(s_host *host, s_endpoint *endpoint)
 	}
 	if (endpoint->bandwidth + best > host->frame_limits.periodic)
 		return k_usb_no_bandwidth;
-	// The bandwidth: added here, and to `above` of all places below, row by row of the tree, each from i to last.
+	// The bandwidth: added here, and to `above` of all places below, row by row of the tree, each from `first` to `last`.
 	s_interval *interval = &host->intervals[index];
 	endpoint->interval_index = index;
 	interval->own += endpoint->bandwidth;
-	FIRST_ROW_BELOW(index, i, last)
+	FIRST_ROW_BELOW(index, first, last)
 	while (last <= k_interval_count)
 	{
-		for (byte j = i; j <= last; j++)
+		for (byte j = first; j <= last; j++)
 			host->intervals[j].above += endpoint->bandwidth;
-		NEXT_ROW(i, last)
+		NEXT_ROW(first, last)
 	}
 	// also to `below` of the places above, as long as this branch is the fuller one of the two
-	i = index;
+	byte at = index;
 	s_interval *tree = host->intervals;
-	while (i > 1)
+	while (at > 1)
 	{
-		byte beside = i ^ 1;
-		if (LOAD(tree[i]) <= LOAD(tree[beside]))
+		byte beside = at ^ 1;
+		if (LOAD(tree[at]) <= LOAD(tree[beside]))
 			break;
-		byte parent = i >> 1;
-		tree[parent].below = (word)LOAD(tree[i]);
-		i = parent;
+		byte parent = at >> 1;
+		tree[parent].below = (word)LOAD(tree[at]);
+		at = parent;
 	}
-	if (i == 1)
+	if (at == 1)
 		host->intervals[0].below = LOAD(host->intervals[1]);
 	// The lists. The first endpoint of a place gets the link to the next list above; a further one goes in front of the others.
 	if (interval->first == 0)
@@ -273,15 +273,15 @@ void __fastcall ohci_unlink_periodic_endpoint(s_host *host, s_endpoint *endpoint
 	while (index > 1)
 	{
 		byte beside = index ^ 1;
-		first = index >> 1;               // the place above
+		byte parent = index >> 1;
 		if (LOAD(tree[index]) <= LOAD(tree[beside]))
 		{
-			if (LOAD(tree[beside]) == tree[first].below)
+			if (LOAD(tree[beside]) == tree[parent].below)
 				break;
 			index = beside;
 		}
-		tree[first].below = (word)LOAD(tree[index]);
-		index = first;
+		tree[parent].below = (word)LOAD(tree[index]);
+		index = parent;
 	}
 	if (index == 1)
 		host->intervals[0].below = LOAD(host->intervals[1]);

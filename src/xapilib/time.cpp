@@ -226,7 +226,6 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 	SHORT wanted_week;                       // counted from 1
 	WORD weekday, month, year;
 	BOOLEAN same_month;
-	BOOLEAN ok;
 
 	FileTimeToSystemTime((const s_time *)now, &today);
 	if (cutover->year != 0)
@@ -235,8 +234,7 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 			return FALSE;
 		if (result->QuadPart < now->QuadPart)
 			return FALSE;
-		ok = TRUE;                           // this and the jump are there only for the compiler
-		goto done;
+		goto done;                           // the jump is there only for the compiler
 	}
 	wanted_week = cutover->day;
 	if (wanted_week > k_last_week || wanted_week == 0)
@@ -264,7 +262,7 @@ BOOLEAN WINAPI RtlpCutoverTimeToSystemTime(const s_system_time *cutover, LARGE_I
 	}
 	return FALSE;
 done:
-	return ok;
+	return TRUE;
 }
 
 // Reads the time zone and says whether it is summer time now. Returns TIME_ZONE_ID_DAYLIGHT if so and TIME_ZONE_ID_STANDARD if

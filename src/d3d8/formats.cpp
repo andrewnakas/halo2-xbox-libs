@@ -377,6 +377,7 @@ dword __stdcall d3d_make_format(dword width, dword height, dword depth, dword le
 		dword w = log_width;
 		dword h = log_height;
 		dword d = log_depth;
+		// a level has width * height * depth pixels, of a compressed one at least 4 in a row and in a column
 		for (dword i = levels; i != 0; i--)
 		{
 			bytes += (1 << (MAX(w, least_log) + MAX(h, least_log) + d)) * bits >> 3;

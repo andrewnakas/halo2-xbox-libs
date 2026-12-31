@@ -55,6 +55,7 @@ void s_miniport::claim_instance_memory()
 	fifo_contexts = address;
 	address += k_fifo_channels * k_fifo_context_size;
 	fifo_contexts_2 = address;
+	// both tables in one register: from bit 2 on the first one's address / 1024, from bit 17 on that of the second one, and bit 16
 	WRITE(registers, NV_PFIFO_RAMFC, (address & 0x1fc00 | 0x200) << 7 | fifo_contexts >> 8 & 0x1fc);
 	next_instance = INSTANCE(address + k_fifo_contexts_2_size - NV_PRAMIN);
 	// a register of the memory controller without a public name
@@ -424,6 +425,7 @@ void s_miniport::open_fifo_channel(dword requests, dword trigger, dword size, s_
 	size = (size >> 5) - 1;
 	if (requests > 15)
 		requests = 15;
+	// from bit 3 on the trigger, from bit 13 on the size, from bit 16 on the number of requests
 	dword control = (((requests & 0x1f) << 3 | size & 7) << 10 | trigger & 0x1f) << 3;
 	context->fetch = control;
 	// it becomes the current one of the queue, with nothing to read yet; then the queue begins to work

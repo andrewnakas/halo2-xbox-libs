@@ -162,8 +162,9 @@ ASSEMBLY void __stdcall d3d_transform_vector(float *result, const float *vector,
 // @retail 0x3fd080
 ASSEMBLY void __stdcall d3d_multiply_matrices(float *result, const float *a, const float *b)
 {
-	// A row of the result: each of the four elements in the same row of `a` times its row of `b`, and the four products added up. The rows are made in
-	// xmm2, xmm3, xmm4 and xmm5, and stored at the end; the code for one begins before the one in front of it is done
+	// result[row][column] = the sum of a[row][k] * b[k][column] for k from 0 to 3. A row is made at once: each of the four elements in the same row of
+	// `a` times its row of `b`, and the four products added up. The rows are made in xmm2, xmm3, xmm4 and xmm5, and stored at the end; the code for one
+	// begins before the one in front of it is done
 	__asm
 	{
 		mov eax, [esp + 8]
@@ -376,7 +377,9 @@ extern const float g_specular_offsets[k_specular_entries], g_specular_slopes[k_s
 #define k_logarithm_of_64 4.158883095f          // to the base e
 
 // Finds the two numbers that stand for a specular power in the chip: from tables, between whose entries it interpolates, or for a power
-// below 1 by a formula. The tables end at a power of about 1,290, which is not checked.
+// below 1 by a formula. With them (x + offset) / (slope * x + offset + 1 - slope), or 0 where that is negative, is about x ^ power for x from
+// 0 to 1: for powers from 1.5 to 1,000 the difference is at most 0.04, for others it can be larger. The tables end at a power of about
+// 1,290, which is not checked.
 // @retail 0x3fd6b0
 void __stdcall d3d_specular_factors(float power, float *offset, float *slope)
 {

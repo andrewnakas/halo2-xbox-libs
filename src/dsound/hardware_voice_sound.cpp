@@ -285,7 +285,7 @@ HRESULT c_hardware_voice::set_envelope(const s_envelope *values)
 	}
 	if (flags & k_state_has_voices)
 	{
-		wait_for_room(voice_count * 9);
+		wait_for_room(voice_count * 9);      // as many writes for each voice
 		for (dword i = 0; i < voice_count; i++)
 		{
 			APU(VOICE) = voices[i];

@@ -425,6 +425,7 @@ push_dword *__stdcall d3d_push_specular(push_dword *push)
 	dword sides = g_render_states[_rs_two_sided];
 	float offset, slope, half_offset, half_slope;
 	float power = device->materials[0].power;
+	// three numbers for the power, then for half of it: the third is the constant below the line in the fraction of d3d_specular_factors
 	push[0] = METHOD(6, NV097_SET_SPECULAR_PARAMS);
 	d3d_specular_factors(power, &offset, &slope);
 	d3d_specular_factors(power * 0.5f, &half_offset, &half_slope);

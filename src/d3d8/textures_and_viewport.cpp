@@ -201,6 +201,8 @@ void __stdcall d3d_set_matrix(dword index, const float *matrix)
 	g_changes |= g_changes_of_matrices[index];
 	if (index == k_matrix_projection)
 	{
+		// For a point at z the matrix gives the depth z * matrix[10] + matrix[14] and w = z * matrix[11] + matrix[15]. The depth is 0 at the near
+		// plane, and as large as w at the far one: that gives z for both, and with it w
 		if (matrix[10] != matrix[11] && matrix[10] != 0.0f)
 		{
 			device->near_w = matrix[15] - matrix[14] / matrix[10] * matrix[11];

@@ -163,7 +163,7 @@ HRESULT __stdcall shared_memory_allocate(s_shared_memory *memory, dword alignmen
 	return result;
 }
 
-// Brings the processor's registers to their first values. Never fails.
+// Brings the processor's registers to their first values. Nothing here shows what those registers do that have only an address. Never fails.
 // @retail 0x3847e9
 HRESULT c_hardware::init_registers()
 {

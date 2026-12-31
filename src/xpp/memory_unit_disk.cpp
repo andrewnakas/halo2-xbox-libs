@@ -552,10 +552,10 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 	{
 		// The parts at the two ends are noted. From here on offset, buffer and length are those of the whole erase blocks between them.
 		unit->flags &= ~k_unit_parts;
-		dword part = offset % unit->erase_block_bytes;
-		if (part != 0)
+		dword into_block = offset % unit->erase_block_bytes;
+		if (into_block != 0)
 		{
-			unit->first_part = unit->erase_block_bytes - part;
+			unit->first_part = unit->erase_block_bytes - into_block;
 			if (unit->first_part > length)
 			{
 				unit->flags |= k_unit_part_inside;
@@ -568,7 +568,7 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 			length -= unit->first_part;
 			unit->flags |= k_unit_part_first;
 		}
-		part = length % unit->erase_block_bytes;
+		dword part = length % unit->erase_block_bytes;
 		if (part != 0)
 		{
 			length -= part;

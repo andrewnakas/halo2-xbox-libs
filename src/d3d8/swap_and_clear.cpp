@@ -593,7 +593,7 @@ void __stdcall D3DDevice_Clear(dword count, const s_rectangle *rectangles, dword
 	}
 	if (flags & k_clear_color)      // the color in the form of the target
 	{
-		switch (target->format_code())      // from 32 to 16 bits
+		switch (target->format_code())      // from 32 to 16 bits: the highest 5 bits of each part, of green 6 in the first format, side by side
 		{
 		case k_format_r5g6b5:
 		case k_format_linear_r5g6b5:
