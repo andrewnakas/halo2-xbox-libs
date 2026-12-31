@@ -45,7 +45,7 @@ Who looks for a certain file finds the way to it [further down](#what-is-where-i
 | [libcmt](#libcmt-printing-reading-mathematics) | printing, reading, texts, sorting and mathematics of the C library | 316 of 395, with `crt` | all | every byte equal; on ARM the last places of the mathematics are not |
 | [bink](#bink-films) | films: pictures and their sound | 285 of 286 | all | every byte of the pictures equal, the sound at most 1 of 65,536 steps off |
 | [wmadec](#wmadec-music) | music | 136 of 136 | all | with gcc at most 1 step off, with clang a few samples up to 5 |
-| [xvoice](#xvoice-voices), the codecs | pack voices and unpack them | 846 of 862, with `voice` | all | the same but for rounding, which can change what an encoder chooses |
+| [xvoice](#xvoice-voices), the codecs | pack voices and unpack them | 848 of 862, with `voice` | all | the same but for rounding, which can change what an encoder chooses |
 | [initializers](#initializers-what-runs-before-the-game), a part | constants and tables that are calculated before the game runs | 309 of 497: all that calculate | 64 | everything equal |
 | [d3d8](NATIVE_GRAPHICS.md) | graphics: a made-up chip notes what it is told, and draws nothing | 225 of 226 | 64 | every word equal, but for the last digits of calculated floats |
 | [dsound](NATIVE_SOUND.md) | sound: buffers, streams, sounds in space, on a made-up sound chip with a small mixer | 477 of 492 | all | everything equal that it tells the chip; with gcc a few numbers of the reverb one step off |
@@ -70,7 +70,7 @@ the emulator qemu, or on a Windows itself: the programs for Windows ran on Linux
 
 ### What no run reaches
 
-Of the 5,057 functions in these folders 4,670 have run beside the original. No run reaches the other 387, for these reasons:
+Of the 5,057 functions in these folders 4,672 have run beside the original. No run reaches the other 385, for these reasons:
 
 | Library | Functions | Why |
 | --- | --- | --- |
@@ -78,7 +78,7 @@ Of the 5,057 functions in these folders 4,670 have run beside the original. No r
 | libcmt | 56 | How the old compiler throws and catches such an exception. Only `operator new` throws one here, and each compiler has its own way |
 | libcmt | 11 | Nothing calls them, or only for errors that this program cannot have, such as a virtual function without a body |
 | libcmt | 3 | They are for a program with a language of its own, a file that becomes longer, or a function `matherr` of its own. This one has none of these |
-| xvoice | 15 | Music in the codec for speech. The tables of functions for it are empty in this executable |
+| xvoice | 13 | Music in the codec for speech. The tables of functions for it are empty in this executable: the encoder takes no format with music, and the decoder ends with an error at the first piece of it |
 | xvoice, d3d8 | 2 | A hint for the cache, and a stop in the debugger. Nothing calls them |
 | dsound, other | 12 | They delete an object by a pointer to its base class, or at the end of the program. Each compiler makes its own |
 | dsound | 2 | Events at places of a buffer: no function here can set them |
@@ -93,7 +93,23 @@ Of the 5,057 functions in these folders 4,670 have run beside the original. No r
 [not_reached.py](../native/tests/not_reached.py) names them all. `--reach` tells these from a function that only waits for a run, and ends with 1 if one of
 them has run after all.
 
-That a function has run does not mean that each of its branches has: most of what is left are answers to wrong arguments and to a lack of memory.
+That a function has run does not mean that each way through it has. Of the 921,000 bytes of machine code 73,000 lie in ways that no run takes, 1,500 of them in
+the functions that the game calls itself. This is what stands in them:
+
+| Library | Bytes | What no run takes |
+| --- | --- | --- |
+| xvoice | 17,900 | In the codec for speech, a third is music and the functions of the table above. The rest are many short ways: for kinds of sound that the made-up speech does not have, of which longer, louder and noisier speech reaches some 700 bytes; for settings that none of the seven formats has; and for a processor without SSE |
+| xonline | 15,000 | The same request fails at one more step, as when a packet cannot even be sent; what ticket servers and home routers may leave out or say in another form; a program for test servers; a task that ends while a file is at work |
+| libcmt | 8,800 | Half are the functions of the table above. The others are for a program with a language of its own, for streams that this one never opens in that way, and for settings of the coprocessor that nobody makes |
+| xnet | 5,200 | Forms of messages that the standards for PPP and DHCP allow and a usual server does not send; the code that a logon server brings along; a second lack of memory behind the first |
+| other | 3,700 | Settings of the heap that neither the game nor the network code uses, and stops for a caller that breaks its rules |
+| wmadec | 3,200 | Files with other lengths of the fields in their packets, very long names, or a table for low rates; and a pause while a thread decodes |
+| dsound | 2,500 | What no public call can set: events at positions, a curve for the distance, a cone, the speed of sound; and a new format for a voice that plays |
+| d3d8 | 2,500 | A second channel of the chip, which this program does not have; errors in the list of commands; tiles that the game does not ask for; numbers from 2^31 on |
+| bink | 2,400 | Settings for the next film that no function here makes, such as a file of the caller's own or a rate; lengths of the transform that no film has; ways of two threads that meet at the same moment |
+| xapilib | 2,200 | Two free blocks side by side, which the heap always joins at once; corrections for two old versions of the kernel; a content file with a longer head than any |
+| xpp | 2,800 | The functions of the table above; keyboards and mice, which this program does not ask for; faults of a hub in the middle of another fault |
+| initializers, zlib, xonlines, imports | 6,800 | Mostly functions of the table above; and in zlib a dictionary that both sides have beforehand, one kind of a break in the packed data, and answers to data that are not good |
 
 ## What comes from your executable
 
@@ -211,9 +227,9 @@ These find faults of other kinds than the usual builds, and take longer. In each
 | `--on x86-64-gcc` | gcc with 64 bits. It gives other code than clang, and is as strict about types | all libraries that run with 64 bits, and the title |
 | `--on x86-64-windows-gcc` | the gcc of MinGW, for Windows with 64 bits | all that clang builds for it |
 | `d3d8 initializers xpp voice title --on arm32-clang` | an ARM with 32 bits, where a float and a number of 64 bits take another way into a function than the console's | these five. The addresses of the console go beyond 3 gigabytes, so it takes the emulator or a Linux with 64 bits |
-| `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits. One number is another with `-O0` and gcc: the voice engine makes a headphone louder or softer by 1 of 8,388,607 steps, because gcc rounds a `float` there that the original does not |
+| `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits: everything is equal |
 | `--on x86-64-clang --option=-fsanitize=undefined --option=-fno-sanitize=alignment,function,nonnull-attribute` | clang looks at each calculation. The last option leaves out what the sources do on purpose and the [options](#how-it-is-built) allow | all that run with 64 bits; with `--on x86-32-clang` all. What it names stands [below](#what-the-check-of-each-calculation-names) and does no harm |
-| `--on x86-64-clang --option=-fsanitize=address --option=-fsanitize-recover=address` | clang looks at each access to memory | the graphics library, the constants, the network with its chip, zlib, the music, the sound, the films, `libcmt`, `pc_runs` and the title. It names two things that the original does as well, and that do no harm: the film player keeps some memory if there is none for the whole file, and [print_format.cpp](../src/libcmt/print_format.cpp) looks at the byte behind a number without digits, and does not use it. The title and `pc_runs` need `--option=-mllvm --option=-asan-globals=0` besides: otherwise functions stay that nobody calls, and they want others that are not there |
+| `--on x86-64-clang --option=-fsanitize=address --option=-fsanitize-recover=address` | clang looks at each access to memory | all that run with 64 bits. What it names changes no result. USB, the voice engine, the title and `pc_runs` need `--option=-mllvm --option=-asan-globals=0` besides: otherwise there are gaps in the lists that the linker puts together, and functions stay that nobody calls. Three runs of the online library with invitations show two players in another order, because this check brings a `qsort` of its own |
 
 The last two say at the end what they have found. The address sanitizer gives a place as a number, for which `addr2line -e` with the name of the program tells
 the line. It sees variables and the stack, and not whether a library stays inside of a block that the console has given it: for that the consoles have
@@ -221,13 +237,12 @@ the line. It sees variables and the stack, and not whether a library stays insid
 
 ### What the check of each calculation names
 
-All of these are as in the original. In the source a remark says so at each place, but not at the many entries of the network library.
+All that it names is as in the original. Most of it is this:
 
 | Where | What it is |
 | --- | --- |
 | the entries of the network library, [heap_find.cpp](../src/other/heap_find.cpp), [heap_page.cpp](../src/other/heap_page.cpp) | a method is called although there is no object. It asks for that itself, or needs nothing of the object; that is why the libraries are built with [an option](#how-it-is-built) for it |
-| [web_request_head.cpp](../src/xonline/web_request_head.cpp), [memory_unit_command.cpp](../src/xpp/memory_unit_command.cpp) | a pointer that begins in front of its table or block, because the first step leads into it |
-| [chat_encoder.c](../src/xvoice/chat_encoder.c), [speech_encoder.c](../src/xvoice/speech_encoder.c) | a value from beside a list, which the next lines replace or which nobody uses |
+| [memory_unit_command.cpp](../src/xpp/memory_unit_command.cpp) | a pointer that begins in front of its block, because the first step leads into it |
 | [speech_search_state.c](../src/xvoice/speech_search_state.c), [service_tasks.cpp](../src/xonline/service_tasks.cpp) | the distance of a member from the front of its record; a record of which only the front is there and is used |
 | [block_reader.c](../src/bink/block_reader.c), [speech_decoder_packets.c](../src/xvoice/speech_decoder_packets.c) | a shift by -1 or by 32, once with a result that nobody uses, once of the number 0 |
 
@@ -341,14 +356,16 @@ entries never ask for. Every byte and every result is equal in all builds.
 - threads, mutexes and events, but only for the two helper threads. None is made if the output sets `no_feeder`, and the film is in memory or opened
   with `k_movie_no_reader`.
 
-**Compared:** all variables that come from the executable or are calculated, and 424 cases. 204 of them have films that
+**Compared:** all variables that come from the executable or are calculated, and 471 cases. 204 of them have films that
 [film_stream.py](../native/bink/tests/film_stream.py) makes up: versions f to i of the format, all types of blocks, transparency, sound of both kinds; copied
 to surfaces of all nine pixel formats in all sizes, in parts, upside down, and with a clock that is late. In 24 of these the film is played to its end as a
 game does it: the sound begins when the output is full, each picture waits until it is due, and the last one stays as long as the others. In some the sound
 runs dry, because it comes too late or the computer is too slow. 144 cases go through all converters, one after the other. In 24 the helper threads read the
 film ahead and hand over its sound: a turn of a thread is a call of its function there, so the two sides take the same turns. 30 open films in other ways,
-such as from a file that is open already or with little memory, and 22 run the transform of the sound for each length. All pictures, masks, surfaces and times
-are equal. No sample of the sound is off by more than 1 of 65,536 steps. The first 150 frames of three films of the game gave the same result.
+such as from a file that is open already or with little memory, and 22 run the transform of the sound for each length. In 30 the game or the drive is late by
+seconds or minutes, the drive gives less than the player wants from some place on, or the game changes the sound system meanwhile. 8 go from the narrowest
+film to the widest, and in 9 two kinds of films are open at the same time. All pictures, masks, surfaces and times are equal. No sample of the sound is off
+by more than 1 of 65,536 steps. The first 150 frames of three films of the game gave the same result.
 
 **Not compared:** copies with `k_movie_no_mmx`, for which the original chooses no converter.
 
@@ -380,15 +397,18 @@ because it needs the headset, the sound chip and timers of the console: [NATIVE_
 
 **A port gives** memory: `XMemAlloc` and `XMemFree`.
 
-**Compared:** all variables that come from the executable or are calculated, and 218 cases with made-up speech: encoded with and without a disguise, in all
-formats, and decoded with packets that are lost, doubled, cut off or altered. 20 more call functions that the codecs have, but do not use with the settings of
-the voice engine. All results are the same but for [rounding](#rounding):
+**Compared:** all variables that come from the executable or are calculated, and 200 cases with made-up speech: encoded with and without a disguise, also one
+beyond its highest values, in all formats, and decoded with packets that are lost, doubled, cut off or altered; the decoder also refuses a packet with music.
+Three of the pieces last 4.2 seconds. 20 more cases call functions that the codecs have, but do not use with the settings of the voice engine. All results are
+the same but for [rounding](#rounding):
 
-- The decoders: with gcc no sample is off by more than 2 of 65,536 steps. With clang 1,590 of 500,890 are, in ten of the 68 pieces, each time in a
-  stretch of some hundred samples: one value was rounded another way there, and the voice is built upon it. The loudest sample is off by 889. After
-  the stretch the two agree again.
+- The decoders: with gcc no sample is off by more than 2 of 65,536 steps. With clang 2,169 of 718,775 are, in 12 of the 71 pieces, in one to five
+  stretches of at most 411 samples: one value was rounded another way there, and the voice is built upon it. The largest difference is 281. After each
+  stretch the two agree again.
 - The encoders search for the best of many ways to pack a sound, and where two are nearly equal the last bit of a sum decides. So the chat encoder
   packs 77 of 80 short pieces (gcc: 70) into the very bytes of the original, and the speech encoder 51 of 70 (gcc: 57).
+- The speech encoder looks more than three seconds ahead, so only with the three long pieces, as with a longer voice mail, it writes packets while speech
+  still comes in. Of their 15,317 bytes 12,402 are equal (gcc: 12,183): some packets after another choice it is on the same way again.
 
 ## libcmt: printing, reading, mathematics
 
@@ -441,13 +461,13 @@ for a program that has no `crt`: `_errno`, and [empty functions](../native/libcm
 in memory. This archive has to be the last one: the linker takes from it only what nobody else has. `install_float_conversions` has to run once before the
 first floating point number. An error of the mathematics is in `*_errno()`, not in the `errno` of the host; on Windows that name is `*crt_errno()`.
 
-**Compared:** all variables that come from the executable or are calculated, and 5,745 cases. 2,625 conversions of `printf` with random flags, widths,
+**Compared:** all variables that come from the executable or are calculated, and 5,886 cases. 2,625 conversions of `printf` with random flags, widths,
 precisions, sizes and arguments, into buffers that are sometimes too small, by seven functions: three of them take a list of arguments, as the game prints
-nearly all of its texts; 1,500 texts read with one to four conversions of `scanf`; whole numbers; 1,200 rows of calls of the functions for strings; 60 arrays
-that are sorted, with every question that `qsort` asks; 600 changes of the control word, which says how the coprocessor rounds; and 7,200 results of the
-mathematics with their errors. The texts and what is read are equal everywhere, and the mathematics on x86. On ARM with 64 bits 24 of the 7,200 results differ
-in their last place. On ARM with 32 bits a `long double` has no more bits than a `double`: a quarter of the results differ, by up to 482 in the last place,
-and what is above 8.9e307 becomes infinite.
+nearly all of its texts; 1,500 texts read with one to four conversions of `scanf`; 141 cases with forms of both that are rare; whole numbers; 1,200 rows of
+calls of the functions for strings; 60 arrays that are sorted, with every question that `qsort` asks; 600 changes of the control word, which says how the
+coprocessor rounds; and 7,200 results of the mathematics with their errors. The texts and what is read are equal everywhere, and the mathematics on x86. On
+ARM with 64 bits 24 of the 7,200 results differ in their last place. On ARM with 32 bits a `long double` has no more bits than a `double`: a quarter of the
+results differ, by up to 482 in the last place, and what is above 8.9e307 becomes infinite.
 
 A program can ask that an error of the mathematics raises an exception, and 60 cases do. There is one difference, on purpose: if a program wants an
 exception for each result that is merely *inexact*, that is, rounded, `sinh`, `cosh`, `tanh`, `exp` and `pow` raise none here. In the original they are assembly

@@ -102,7 +102,7 @@ registers of the chip and the memory of the game. What the library keeps for its
 | The source declares a function of the C library with 32 bits for a size | `operator new(unsigned int)`; [presence_peers.cpp](../src/xonline/presence_peers.cpp) with `qsort`, [xonline_lib.h](../include/xonline_lib.h) with `_strnicmp` | `size_t` |
 | One source declares a function with a number of 32 bits, and in its own source it takes a size or an address | [text.cpp](../src/xapilib/text.cpp) with `wcslen` | the types that the function has. The upper half would be whatever the register holds, and no compiler tells of it |
 | The values behind a text such as `"%d"` are found by the address of the text's parameter | `d3d_debug_print` in [patches.cpp](../src/d3d8/patches.cpp) | `va_list` and `va_start`: they give the same code |
-| A table is read at the place -1, and the place is a `dword` | the version for a home router in [web_request_head.cpp](../src/xonline/web_request_head.cpp) | `(long)` in the brackets. With 32 bits such a place starts over at 0, with 64 it lies far behind the table |
+| A number that can be -1 is a `dword`, and an address is calculated with it | the number of a service in [web_request_head.cpp](../src/xonline/web_request_head.cpp) | `(long)` in front of it. With 32 bits such a sum starts over at 0, with 64 it does not |
 | A difference is added to an address, and it can be below zero, but is a `dword` | the end of an erase block in [memory_unit_command.cpp](../src/xpp/memory_unit_command.cpp) | the difference is taken the other way round, so that it is above zero, and is taken off |
 
 **What looks like one and needs no rule.**
@@ -215,10 +215,9 @@ python native/run_tests.py --faults xnet xonline dsound d3d8 xpp voice pc_runs i
   graphics library gave back twice as many blocks as it has.
 - **A test that counts bytes of a record.** The program for the network added up a whole `s_channel`, with the pointers in it. It leaves these out now. And
   what the online library leaves behind are tables of addresses, which are counted for themselves.
-- **One function for two records, and a table at the place -1.** Nothing about them is wrong for the compiler. The first showed as one wrong number in a
-  packet, the second as a crash.
-- **A right result by an unexpected way.** When a new USB device has told who it is, the library closes its endpoint, and reads for this a number that a request
-  before has left in the same bytes. With 64 bits that was half an address, until the forms of `s_request` had their pointers in the same places.
+- **One function for two records, and a -1 in a `dword`.** Nothing about them is wrong for the compiler.
+- **Two forms of one record.** The library fills in `s_request` in one form and reads it in another. With 64 bits a number came out as half an address, until
+  all forms had their pointers in the same places.
 - **Memory that is just enough.** Whether it is long enough shows only when it is full: some runs send the longest description of a home router and the longest
   news of players that there can be, and keep datagrams of all small lengths side by side. No run comes near the end of the memory for a ticket, neither with 32
   bits nor with 64. That it is counted in addresses is there for a ticket that no test has.
