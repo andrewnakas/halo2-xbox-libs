@@ -130,7 +130,19 @@ void lsf_to_lpc(const float *lsf, float *filter, int order)
 }
 
 // Computes the value of one of the two polynomials of lpc_to_lsf at an angle a, whose cosine is `x`: cos(n * a) + polynomial[0] * cos((n - 1) * a)
-// + ... + polynomial[n - 1], where n is half the order. The cosines come one from another by the recurrence of Chebyshev's polynomials.
+// + ... + polynomial[n - 1], where n is half the order. The cosines come one from another by the recurrence of Chebyshev's polynomials. In C:
+//
+//	sum = polynomial[n - 1];
+//	before = 1;                         // cos(0)
+//	cosine = x;                         // cos(a)
+//	for (i = n - 2; i >= 0; i--)
+//	{
+//		sum += cosine * polynomial[i];
+//		next = 2 * x * cosine - before;
+//		before = cosine;
+//		cosine = next;
+//	}
+//	return sum + cosine;
 // @asm 0x34f788
 // @retail 0x34f788
 float chebyshev_value(float x, const float *polynomial, int order)
@@ -145,21 +157,21 @@ float chebyshev_value(float x, const float *polynomial, int order)
 		fld dword ptr [ebx]
 		sub ebx, 4
 		fld1
-		fld x
+		fld x                   // on the stack of floats now, the top first: cosine, before, sum
 	next:
 		fld st(0)
 		fmul dword ptr [ebx]
 		sub ebx, 4
 		dec ecx
-		faddp st(3), st
+		faddp st(3), st         // sum += cosine * polynomial[i]
 		fxch st(1)
 		fld x
 		fmul st, st(2)
 		fadd st, st(0)
 		fsubp st(1), st
-		fchs
+		fchs                    // the top is 2 * x * cosine - before, and cosine is the second
 		jne next
-		faddp st(2), st
+		faddp st(2), st         // sum += cosine; the rest goes, and the sum is the result
 		fstp st(0)
 	}
 }

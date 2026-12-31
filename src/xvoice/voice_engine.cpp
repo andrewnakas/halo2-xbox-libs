@@ -373,7 +373,7 @@ HRESULT CXHVEngine::VoiceMailStop(DWORD port)
 	return E_FAIL;
 }
 
-// Calls EnableProcessingMode for the title.
+// Makes a mode usable (public entry). EnableProcessingMode says when it fails.
 // @retail 0x332d8f
 extern "C" HRESULT __stdcall XHVEngine_EnableProcessingMode(CXHVEngine *engine, void *mode)
 {
@@ -388,56 +388,57 @@ extern "C" HRESULT __stdcall XHVEngine_SetCallbackInterface(CXHVEngine *engine, 
 	return 0;
 }
 
-// Calls RegisterLocalTalker for the title.
+// Gives a port one of the local talkers (public entry). RegisterLocalTalker says when it fails.
 // @retail 0x332da3
 extern "C" HRESULT __stdcall XHVEngine_RegisterLocalTalker(CXHVEngine *engine, DWORD port)
 {
 	return engine->RegisterLocalTalker(port);
 }
 
-// Calls SetProcessingMode for the title.
+// Puts the local talker of a port into a mode (public entry). SetProcessingMode says when it fails.
 // @retail 0x332da8
 extern "C" HRESULT __stdcall XHVEngine_SetProcessingMode(CXHVEngine *engine, DWORD port, void *mode)
 {
 	return engine->SetProcessingMode(port, mode);
 }
 
-// Calls SetVoiceMask for the title.
+// Changes the voice of a local talker (public entry). SetVoiceMask says when it fails.
 // @retail 0x332dad
 extern "C" HRESULT __stdcall XHVEngine_SetVoiceMask(CXHVEngine *engine, DWORD port, const _XHV_VOICE_MASK *mask)
 {
 	return engine->SetVoiceMask(port, mask);
 }
 
-// Calls GetLocalTalkerStatus for the title.
+// Gets whether a port has a headset and whether somebody speaks into it (public entry). Returns E_FAIL if nobody is registered at the port.
 // @retail 0x332db2
 extern "C" HRESULT __stdcall XHVEngine_GetLocalTalkerStatus(CXHVEngine *engine, DWORD port, _XHV_LOCAL_TALKER_STATUS *status)
 {
 	return engine->GetLocalTalkerStatus(port, status);
 }
 
-// Calls RegisterRemoteTalker for the title.
+// Adds a remote talker (public entry). Returns E_FAIL without the chat mode, or the error of c_chat_mode::register_remote.
 // @retail 0x332db7
 extern "C" HRESULT __stdcall XHVEngine_RegisterRemoteTalker(CXHVEngine *engine, _XUID xuid)
 {
 	return engine->RegisterRemoteTalker(xuid);
 }
 
-// Calls UnregisterRemoteTalker for the title.
+// Removes a remote talker (public entry). Returns E_FAIL without the chat mode, or the error of c_chat_mode::unregister_remote.
 // @retail 0x332dd3
 extern "C" HRESULT __stdcall XHVEngine_UnregisterRemoteTalker(CXHVEngine *engine, _XUID xuid)
 {
 	return engine->UnregisterRemoteTalker(xuid);
 }
 
-// Calls GetRemoteTalkers for the title.
+// Copies the user ids of all remote talkers to `xuids` and their number to *count (public entry). Returns E_FAIL without the chat mode.
 // @retail 0x332def
 extern "C" HRESULT __stdcall XHVEngine_GetRemoteTalkers(CXHVEngine *engine, DWORD *count, _XUID *xuids)
 {
 	return engine->GetRemoteTalkers(count, xuids);
 }
 
-// Calls SubmitIncomingVoicePacket for the title.
+// Takes chat packets that came from the network (public entry). Returns E_FAIL without the chat mode; c_chat_mode::submit_packets has the
+// rest.
 // @retail 0x332df4
 extern "C" HRESULT __stdcall XHVEngine_SubmitIncomingVoicePacket(CXHVEngine *engine, _XUID xuid, void *data, DWORD size)
 {
@@ -451,42 +452,43 @@ extern "C" BOOL __stdcall XHVEngine_IsTalking(CXHVEngine *engine, _XUID xuid)
 	return engine->IsTalking(xuid);
 }
 
-// Calls SetMixBinMapping for the title.
+// Chooses the mix bins of a remote talker for a port or the speakers (public entry). SetMixBinMapping says when it fails.
 // @retail 0x332e34
 extern "C" HRESULT __stdcall XHVEngine_SetMixBinMapping(CXHVEngine *engine, _XUID xuid, DWORD port, const _DSMIXBINS *mixbins)
 {
 	return engine->SetMixBinMapping(xuid, port, mixbins);
 }
 
-// Calls SetPlaybackPriority for the title.
+// Sets how important a remote talker is for a port (public entry). SetPlaybackPriority says when it fails.
 // @retail 0x332e58
 extern "C" HRESULT __stdcall XHVEngine_SetPlaybackPriority(CXHVEngine *engine, _XUID xuid, DWORD port, DWORD priority)
 {
 	return engine->SetPlaybackPriority(xuid, port, priority);
 }
 
-// Calls SetMaxPlaybackStreamsCount for the title.
+// Sets how many remote talkers are decoded in each frame at most (public entry). Returns E_FAIL without the chat mode.
 // @retail 0x332e7c
 extern "C" HRESULT __stdcall XHVEngine_SetMaxPlaybackStreamsCount(CXHVEngine *engine, DWORD count)
 {
 	return engine->SetMaxPlaybackStreamsCount(count);
 }
 
-// Calls VoiceMailRecord for the title.
+// Begins to record a voice mail of `duration` ms into `buffer` of `size` bytes (public entry). VoiceMailRecord says when it fails.
 // @retail 0x332e81
 extern "C" HRESULT __stdcall XHVEngine_VoiceMailRecord(CXHVEngine *engine, DWORD port, DWORD duration, DWORD size, byte *buffer)
 {
 	return engine->VoiceMailRecord(port, duration, size, buffer);
 }
 
-// Calls VoiceMailPlay for the title.
+// Begins to play a voice mail, `data` of `size` bytes, in the headphone or in the center speaker (public entry). VoiceMailPlay says when it
+// fails.
 // @retail 0x332e8a
 extern "C" HRESULT __stdcall XHVEngine_VoiceMailPlay(CXHVEngine *engine, DWORD port, DWORD size, const byte *data, BOOL speakers)
 {
 	return engine->VoiceMailPlay(port, size, data, speakers);
 }
 
-// Calls VoiceMailStop for the title.
+// Ends recording or playing a voice mail (public entry). VoiceMailStop says when it fails and what the title is told.
 // @retail 0x332e93
 extern "C" HRESULT __stdcall XHVEngine_VoiceMailStop(CXHVEngine *engine, DWORD port)
 {
@@ -531,14 +533,14 @@ HRESULT CXHVEngine::DoDPCWork()
 	return 0;
 }
 
-// Calls DoWork for the title.
+// Does the part of the work that the title must call for, often (public entry). Returns 0.
 // @retail 0x332f22
 extern "C" HRESULT __stdcall XHVEngine_DoWork(CXHVEngine *engine)
 {
 	return engine->DoWork();
 }
 
-// Calls UnregisterLocalTalker for the title.
+// Takes the local talker away from a port (public entry). Returns E_FAIL if there is none.
 // @retail 0x332f27
 extern "C" HRESULT __stdcall XHVEngine_UnregisterLocalTalker(CXHVEngine *engine, DWORD port)
 {
@@ -626,7 +628,7 @@ ULONG CXHVEngine::Release()
 	return count;
 }
 
-// Calls Release for the title.
+// Gives back a reference to the engine; the last one deletes it (public entry). Returns how many are left.
 // @retail 0x3330f8
 extern "C" ULONG __stdcall XHVEngine_Release(CXHVEngine *engine)
 {

@@ -224,14 +224,17 @@ dword __stdcall asf_read_file_properties(s_stream *stream, dword size, dword loa
 		return k_asf_read_failed;
 	if (READ_HEADER(stream->packet, k_file_properties_size) != k_file_properties_size)
 		return k_asf_read_failed;
-	data += 0x20;                                 // the file's GUID, its size, its date
+	// READ_HEADER has set `data` to the object. It has, by offset: 0x0 the file's GUID, 0x10 its size, 0x18 its date, 0x20 the number of
+	// packets, 0x28 the time for playing, which counts the preroll, 0x30 the time for sending, 0x38 the preroll in ms, 0x40 flags, 0x44 and
+	// 0x48 the sizes of the smallest and the largest packet, 0x4c the most bits in a second
+	data += 0x20;
 	packets = *(s_qword_halves *)data;
-	data += 0x10;                                 // the packets, and the time for playing, which counts the preroll
-	duration = *(s_qword_halves *)data;                   // the time for sending
+	data += 0x10;
+	duration = *(s_qword_halves *)data;           // the time for sending
 	data += 8;
-	preroll = *(s_qword_halves *)data;                    // ms
-	data += 0xc;                                  // the preroll, and flags
-	GET_DWORD(smallest);                          // packet
+	preroll = *(s_qword_halves *)data;
+	data += 0xc;
+	GET_DWORD(smallest);
 	largest = *(dword *)data;
 	data += 8;
 	if (smallest != largest || (packets.low == 0 && packets.high == 0))

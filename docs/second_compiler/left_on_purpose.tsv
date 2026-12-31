@@ -19,7 +19,7 @@ cast-function-type-strict	*	*	27	tables and records of functions for several kin
 cast-qual	*	volatile qualifier	105	mostly the push buffer: it is volatile, but floats go into it by plain stores, as the order in the original needs it
 cast-qual	*	*	106	mostly functions and records of the system that only read, but are declared without `const`
 implicit-int-conversion	*	*	79	C has one rule for them, and the bytes show that the original cuts off the same bits; where a size may be too large the function says so
-sign-compare	*	*	143	C has one rule for them, and the bytes show that the original does the same. Mostly codes of errors, which are written as unsigned numbers
+sign-compare	*	*	142	C has one rule for them, and the bytes show that the original does the same. Mostly codes of errors, which are written as unsigned numbers
 format	src/xapilib/content.cpp	%08X	1	`long` and `int` have the same size here; the text is that of the original
 format	src/xpp/memory_unit.cpp	%x	1	`long` and `int` have the same size here; the text is that of the original
 writable-strings	*	*	6	records with `char *` for texts that nobody changes

@@ -2,7 +2,7 @@
 // @flags /O2 /QIf
 #include "chat_codec.h"
 
-typedef struct s_processor             // 0x2c bytes
+typedef struct s_processor_features    // 0x2c bytes
 {
 	int family;                        // 0x0
 	int stepping;                      // 0x4
@@ -15,14 +15,14 @@ typedef struct s_processor             // 0x2c bytes
 	int unknown_20;                    // nothing sets or reads it
 	int sse;                           // 0x24
 	int sse2;                          // 0x28
-} s_processor;
-CHECK_SIZE(s_processor, 0x2c);
+} s_processor_features;
+CHECK_SIZE(s_processor_features, 0x2c);
 
 // Fills in what cpuid says about the processor. Needs a processor that has cpuid. As in the original `type` is always 0, because
 // its bits were cut off already for `family`; nothing reads it.
 // @asm 0x348810
 // @retail 0x348810
-void processor_identify(s_processor *processor)
+void processor_identify(s_processor_features *processor)
 {
 	__asm
 	{
@@ -77,7 +77,7 @@ void processor_identify(s_processor *processor)
 // @retail 0x348890
 int processor_check(void)
 {
-	s_processor processor;
+	s_processor_features processor;
 
 	processor_identify(&processor);
 	if (processor.family == 6 && processor.sse)

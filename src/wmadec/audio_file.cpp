@@ -80,7 +80,7 @@ struct s_output_packet            // 0x18 bytes
 };
 CHECK_SIZE(s_output_packet, 0x18);
 
-struct s_wave_format
+struct s_wave_format              // the public wave format (WAVEFORMATEX)
 {
 	word tag;                     // WAVE_FORMAT_PCM
 	word channels;

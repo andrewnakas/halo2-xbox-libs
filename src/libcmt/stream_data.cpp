@@ -307,7 +307,8 @@ extern "C" int __cdecl _flsbuf(int c, FILE *stream)
 	return c & 0xff;
 }
 
-// Does the same as _flsbuf for a wide character. Returns the character as a number from 0 to 65535, or WEOF on failure.
+// Writes a wide character when the buffer of the stream has no room for it, in the same way as _flsbuf. Returns the character as a number
+// from 0 to 65535, or WEOF on failure.
 // @retail 0x326391
 extern "C" int __cdecl _flswbuf(int c, FILE *stream)
 {

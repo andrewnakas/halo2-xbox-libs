@@ -158,8 +158,8 @@
 3213f0 selection_sort | Sorts a few elements; `low` is the first one and `high` the last one. Moves the largest one to the end, then does the same with the rest.
 321460 qsort | Sorts an array of `count` elements of `width` bytes. `compare` returns less than 0, 0 or more than 0, as its first element belongs in front of the second, equals it or belongs after it. Elements that are equal may change their order.  A range of more than eight elements is divided by one of them, that which lies between the other two among the first, the middle and the last: in the front part none is larger than it, in the back part none is smaller. The larger part waits on the stack of ranges, the smaller one is sorted next. A shorter range goes to selection_sort.
 3216e3 atol | Returns the decimal number at the start of a text, or 0 if there is none; white space and one sign may be in front of it. A number that is too large is not noticed: only its lowest 32 bits come back.
-32173b atoi | Does the same as atol: an int is as large as a long here.
-321740 _atoi64 | Does the same as atol for a number of 64 bits.
+32173b atoi | Returns the decimal number at the start of a text, or 0 if there is none, just like atol: an int is as large as a long here.
+321740 _atoi64 | Returns the decimal number of 64 bits at the start of a text, or 0 if there is none; the rules are those of atol.
 3217c0 strstr | Returns the address of the first place where part stands in text, or null if there is none. An empty part is found at the start.
 321846 towlower | Returns the small letter of A..Z, any other character as it is. As in the original this holds only for the locale "C": in any other every character comes back as it is, so that _wcsicmp and _wcsnicmp tell capitals from small letters. Nothing in this program sets another locale.
 32188d tolower | Returns the small letter of a capital letter, any other character as it is. `c` is EOF or 0 to 255: it is a place in a table.
@@ -167,7 +167,7 @@
 3219e0 strchr_and_exit | Returns the address of the first c in a text, or null if there is none; with 0 for c it finds the end. It looks at single bytes until the text is aligned, then at four at a time. One of its exits, found_byte, stands in front of the entry. strstr comes in after the first two instructions, at _strchr_loaded, with c in eax and with the return address and the text on the stack.
 3218f0 strspn | Returns how many characters at the start of `text` belong to `set`, a string. On the stack the set gets a bit for each of the 256 characters.
 321940 strpbrk | Returns the address of the first character of `text` that belongs to `set`, or null if there is none. It makes the same bits as strspn.
-321980 _vsnprintf | Does the same as _snprintf with a list of arguments.
+321980 _vsnprintf | Prints into a buffer of `count` characters, with the values in an argument list. Everything else is as in _snprintf.
 321aae time | Returns the seconds since the start of 1970, universal time, and stores them in *result too unless `result` is null.
 321ae6 _fsopen | Opens a file as a stream. `mode` is a text like "rb", see _openfile; `sharing` (_SH_..) says what others may do with the file meanwhile. Returns null on failure; errno is EMFILE if no stream is free.
 321b42 fopen | Opens a file as a stream; others may read and write it too. Returns null on failure.
@@ -182,7 +182,7 @@
 321e15 iswspace | Tells whether a wide character is white space.
 321e23 iswalnum | Tells whether a wide character is a letter or a digit.
 321e34 _putwc_lk | Writes a wide character to a stream that the caller has locked. Into a text file it goes as the bytes that wctomb makes of it, which is one here; elsewhere as it is, 16 bits. Returns the character, or WEOF on failure (errno EILSEQ in a text file for a character above 255).
-321ef9 _vsnwprintf | Does the same as _snwprintf with a list of arguments.
+321ef9 _vsnwprintf | Prints into a buffer of `count` wide characters, with the values in an argument list. Everything else is as in _snwprintf.
 321f68 srand | Sets from where the random numbers of this thread go on. The same seed gives the same numbers again.
 321f75 rand | Returns the next random number of this thread, from 0 to RAND_MAX, which is 32767: the bits 16 to 30 of the new seed.
 321fa0 strrchr | Returns the address of the last `c` in the text, or null if there is none. With 0 for `c` it finds the end. It looks for the end first and goes backward from there.
@@ -215,7 +215,7 @@
 322ac0 install_float_conversions | Sets the pointers through which printf and scanf reach the conversions of floating point numbers. By this way a program that needs no such numbers can do without the conversions.
 322af8 _fpmath | Prepares floating point at the start of the program: installs the conversions, sets the precision to 53 bits if `set_precision` is not 0, and clears old exceptions. As in the original its caller, _cinit in src/xapilib/startup.cpp, passes nothing for `set_precision`: at its place on the stack is the return address of _cinit, and because that is not 0, the precision is always set.
 322b0c _ftol2 | Returns the number in st as a whole number of 64 bits in edx:eax, rounded toward zero. fistp rounds as the control word says, usually to the nearest number; if that went away from zero, the result is taken back by one. The compiler calls this for (int)x.
-322b81 vsprintf | Does the same as sprintf with a list of arguments.
+322b81 vsprintf | Prints into a buffer whose size is not checked, with the values in an argument list. Everything else is as in sprintf.
 322bd8 _CIacos | acos for calls from compiled code: takes the argument from st and returns the result there.
 322bec acos | Returns the angle whose cosine is x, in radians: atan2(sqrt((1 + x) * (1 - x)), x). An x below -1 or above 1 is a domain error.
 322ca3 unwind_array | Destroys the `count` elements in front of `element`, the last one first, because an exception has interrupted the work on an array. If a destructor throws a C++ exception, the program ends. `size` is that of an element, in bytes.
@@ -296,7 +296,7 @@
 326289 mbtowc | Turns the first character of a text into a wide character, which it stores in *to unless `to` is null. Returns how many bytes the character has: 1; or 0 at the end of the text, for a null text and for `count` 0.
 3262c0 _ungetc_lk | Puts a character back into a stream that the caller has locked, so that it is read next. Returns the character as a number from 0 to 255. Returns EOF if `c` is EOF, if there is no room in the buffer, if the stream is not for reading, or if the stream has no file and the character that is there is another one.
 32632c _ioinit | Makes the first block of file handles at the start of the program. 0, 1 and 2 are open and belong to the console, but have no handle of the system. Returns 0, or -1 if there is no memory.
-326391 _flswbuf | Does the same as _flsbuf for a wide character. Returns the character as a number from 0 to 65535, or WEOF on failure.
+326391 _flswbuf | Writes a wide character when the buffer of the stream has no room for it, in the same way as _flsbuf. Returns the character as a number from 0 to 65535, or WEOF on failure.
 3264b9 wctomb | Turns a wide character into the bytes of a character, which it stores in *to. Returns how many bytes these are: 1; -1 for a character above 255 (errno EILSEQ); or 0 if `to` is null.
 3264e4 _getbuf | Gives a stream a buffer of 4096 bytes, or the two bytes inside of the stream if there is no memory.
 326528 _set_osfhnd | Connects a file handle with one of the system. Returns 0, or -1 if there is no file handle of this number or if it has one of the system already (errno EBADF).

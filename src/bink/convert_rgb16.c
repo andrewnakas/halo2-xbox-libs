@@ -183,8 +183,8 @@ void __stdcall movie_copy_picture_rgb16(PICTURE_PARAMETERS)
 	COPY_PICTURE(g_rgb16_converter)
 }
 
-// Copies the blocks that changed in a part of a picture to such a surface, and the edges that whole blocks do not cover, see
-// convert_blocks.
+// Copies the blocks that changed in a part of a picture to a surface with 16 bits for each pixel, and the edges that whole blocks do not
+// cover, see convert_blocks. movie_copy_picture_rgb16 says which formats that are.
 // @retail 0x3f0280
 void __stdcall movie_copy_blocks_rgb16(BLOCKS_PARAMETERS)
 {

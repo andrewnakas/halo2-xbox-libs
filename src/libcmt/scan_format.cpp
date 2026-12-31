@@ -384,7 +384,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 	unsigned long number;
 	unsigned __int64 number_64;
 	unsigned char previous;
-	int digits_seen;                   // not 0: a digit was found; a 0 at the start of a %x number counts twice, unless it is that of 0x
+	int digits_seen;               // not 0: a digit was found; a 0 at the start of a %x number counts twice, unless it is that of 0x
 	int width_given, width, is_64;
 	char inverted;                 // -1: [^...], all characters but these
 	char negative;

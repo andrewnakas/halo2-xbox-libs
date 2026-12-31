@@ -28,9 +28,11 @@ void envelope_interpolate(float spacing, float *envelope, int count)
 	number = (int)(last / spacing) + 1;
 	if (number > k_max_points)
 		number = k_max_points;
-	// `work` has three arrays: the levels, the exact places, and these as whole numbers
+	// `work` has three arrays of number + 1 entries, each with three more than it needs: first the logarithms, then the places as they are, then these
+	// as whole numbers
 	positions = work + number + 4;
 	indices = (int *)(work + number * 2 + 8);
+	// the points: the multiples of `spacing`, and the end
 	position = 0.0f;
 	for (i = 0; i < number; i++)
 	{
@@ -43,6 +45,7 @@ void envelope_interpolate(float spacing, float *envelope, int count)
 	work[number] = log2_fast(envelope[count - 1]);
 	indices[number] = count;
 	positions[number] = last;
+	// a straight line from each point to the next
 	for (i = 1; i < number + 1; i++)
 	{
 		slope = (work[i] - work[i - 1]) / (positions[i] - positions[i - 1]);

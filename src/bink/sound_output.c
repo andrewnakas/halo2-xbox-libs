@@ -13,7 +13,7 @@ void *__cdecl memcpy(void *, const void *, unsigned int);
 void *__cdecl memset(void *, int, unsigned int);
 
 // Public structures of DirectSound.
-typedef struct s_wave_format
+typedef struct s_wave_format       // WAVEFORMATEX
 {
 	u16 tag;                       // 0x0: WAVE_FORMAT_PCM
 	u16 channels;                  // 0x2

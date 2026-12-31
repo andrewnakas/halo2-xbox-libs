@@ -28,33 +28,33 @@
 332ce1 CXHVEngine::VoiceMailRecord | Begins to record a voice mail of `duration` ms into `buffer` of `size` bytes; see c_local_talker::start_mail for how the duration is rounded and what room the codec needs. Returns E_FAIL if nobody is registered at the port, if the mail mode is not enabled or if the talker is not in it.
 332d1e CXHVEngine::VoiceMailPlay | Begins to play a voice mail in the headphone or, with `speakers`, in the center speaker, see c_mail_mode::play_mail. `data` must stay until the end. Returns E_FAIL if nobody is registered at the port, if the mail mode is not enabled, or if it is not a mail or another one is still open; E_OUTOFMEMORY, or the error of the sound library.
 332d5b CXHVEngine::VoiceMailStop | Ends recording or playing. The title is told in the next call of DoWork, also if nothing was going on, but not if the work queue is full; with one free place the title is told, but a recording is not finished. Returns E_FAIL if nobody is registered at the port or the mail mode is not enabled.
-332d8f XHVEngine_EnableProcessingMode | Calls EnableProcessingMode for the title.
+332d8f XHVEngine_EnableProcessingMode | Makes a mode usable (public entry). EnableProcessingMode says when it fails.
 332d94 XHVEngine_SetCallbackInterface | Sets the object of the title that is told about packets, headsets and mails (public entry). Returns 0.
-332da3 XHVEngine_RegisterLocalTalker | Calls RegisterLocalTalker for the title.
-332da8 XHVEngine_SetProcessingMode | Calls SetProcessingMode for the title.
-332dad XHVEngine_SetVoiceMask | Calls SetVoiceMask for the title.
-332db2 XHVEngine_GetLocalTalkerStatus | Calls GetLocalTalkerStatus for the title.
-332db7 XHVEngine_RegisterRemoteTalker | Calls RegisterRemoteTalker for the title.
-332dd3 XHVEngine_UnregisterRemoteTalker | Calls UnregisterRemoteTalker for the title.
-332def XHVEngine_GetRemoteTalkers | Calls GetRemoteTalkers for the title.
-332df4 XHVEngine_SubmitIncomingVoicePacket | Calls SubmitIncomingVoicePacket for the title.
+332da3 XHVEngine_RegisterLocalTalker | Gives a port one of the local talkers (public entry). RegisterLocalTalker says when it fails.
+332da8 XHVEngine_SetProcessingMode | Puts the local talker of a port into a mode (public entry). SetProcessingMode says when it fails.
+332dad XHVEngine_SetVoiceMask | Changes the voice of a local talker (public entry). SetVoiceMask says when it fails.
+332db2 XHVEngine_GetLocalTalkerStatus | Gets whether a port has a headset and whether somebody speaks into it (public entry). Returns E_FAIL if nobody is registered at the port.
+332db7 XHVEngine_RegisterRemoteTalker | Adds a remote talker (public entry). Returns E_FAIL without the chat mode, or the error of c_chat_mode::register_remote.
+332dd3 XHVEngine_UnregisterRemoteTalker | Removes a remote talker (public entry). Returns E_FAIL without the chat mode, or the error of c_chat_mode::unregister_remote.
+332def XHVEngine_GetRemoteTalkers | Copies the user ids of all remote talkers to `xuids` and their number to *count (public entry). Returns E_FAIL without the chat mode.
+332df4 XHVEngine_SubmitIncomingVoicePacket | Takes chat packets that came from the network (public entry). Returns E_FAIL without the chat mode; c_chat_mode::submit_packets has the rest.
 332e18 XHVEngine_IsTalking | Returns true while a remote talker speaks, see CXHVEngine::IsTalking.
-332e34 XHVEngine_SetMixBinMapping | Calls SetMixBinMapping for the title.
-332e58 XHVEngine_SetPlaybackPriority | Calls SetPlaybackPriority for the title.
-332e7c XHVEngine_SetMaxPlaybackStreamsCount | Calls SetMaxPlaybackStreamsCount for the title.
-332e81 XHVEngine_VoiceMailRecord | Calls VoiceMailRecord for the title.
-332e8a XHVEngine_VoiceMailPlay | Calls VoiceMailPlay for the title.
-332e93 XHVEngine_VoiceMailStop | Calls VoiceMailStop for the title.
+332e34 XHVEngine_SetMixBinMapping | Chooses the mix bins of a remote talker for a port or the speakers (public entry). SetMixBinMapping says when it fails.
+332e58 XHVEngine_SetPlaybackPriority | Sets how important a remote talker is for a port (public entry). SetPlaybackPriority says when it fails.
+332e7c XHVEngine_SetMaxPlaybackStreamsCount | Sets how many remote talkers are decoded in each frame at most (public entry). Returns E_FAIL without the chat mode.
+332e81 XHVEngine_VoiceMailRecord | Begins to record a voice mail of `duration` ms into `buffer` of `size` bytes (public entry). VoiceMailRecord says when it fails.
+332e8a XHVEngine_VoiceMailPlay | Begins to play a voice mail, `data` of `size` bytes, in the headphone or in the center speaker (public entry). VoiceMailPlay says when it fails.
+332e93 XHVEngine_VoiceMailStop | Ends recording or playing a voice mail (public entry). VoiceMailStop says when it fails and what the title is told.
 332e98 CXHVEngine::DoWork | Does the part of the work that the title must call for, often: opens and closes headsets that came or went, then does what each mode has for the title. Returns 0.
 332ec4 CXHVEngine::UnregisterLocalTalker | Takes the local talker away from a port, see DisableLocalTalker. Returns E_FAIL if there is none.
 332ee8 CXHVEngine::DoDPCWork | Does the part of the work that the timer calls for every 20 ms: looks for headsets that came or went, then has each mode process a frame. Returns 0.
-332f22 XHVEngine_DoWork | Calls DoWork for the title.
-332f27 XHVEngine_UnregisterLocalTalker | Calls UnregisterLocalTalker for the title.
+332f22 XHVEngine_DoWork | Does the part of the work that the title must call for, often (public entry). Returns 0.
+332f27 XHVEngine_UnregisterLocalTalker | Takes the local talker away from a port (public entry). Returns E_FAIL if there is none.
 332f4c voice_engine_timer_expired | Sets the timer for the next frame and does the work of this one (deferred procedure of the timer).
 332f67 CXHVEngine::InitEngine | Takes over the title's parameters, makes the codecs' stack and the local talkers, enables the inactive mode and starts the timer. Fails with E_OUTOFMEMORY or the error of the mode; the caller then deletes the engine.
 333055 XHVEngineCreate | Makes the engine, of which there is one (public entry). `*out` is null after a failure, which is E_OUTOFMEMORY or the error of InitEngine.
 3330c5 CXHVEngine::Release | Gives back a reference; the last one deletes the engine. Returns the references that are left.
-3330f8 XHVEngine_Release | Calls Release for the title.
+3330f8 XHVEngine_Release | Gives back a reference to the engine; the last one deletes it (public entry). Returns how many are left.
 # --- the modes
 3330fd c_mode::register_remote | Fails with E_FAIL: only the chat mode has remote talkers.
 333105 c_mode::reset_talker | Does nothing when a local talker leaves the mode: only loopback and mail have something to forget then, in functions of their own. c_chat_mode::remove_talker silences the headphone itself.
@@ -439,7 +439,7 @@
 357d50 frequency_warp | Returns where spectrum_warp has put a frequency, about. Both are places in a spectrum of 256 values up to 4000 Hz.
 357d90 peaks_pick | Finds the places of the values that are larger than their right neighbor and not smaller than their left one, between `from` and `to`, at most `limit`. `count` gets their number.
 366890 pitch_rate | Gives a pitch a score: how well its harmonics, 512 / pitch places apart, meet the peaks of the spectrum. Each harmonic below place `count` looks at the peaks up to half way to its neighbors: a peak counts with its level times 1 plus a cosine, which is 2 at the harmonic and 0 half way to the next, and the best one is taken. With p for that and m for the level at the harmonic itself, the score is the sum of p * m / 2 - m * m * 3 / 8 over all harmonics, times `scale`. Places are fixed-point numbers: `position` and `distance` of the harmonics (esi) in 1/4096, those of the peaks (edx) times pitch * 64, so that 2^15 is the distance of two harmonics. A window takes the peaks from its lower edge on, but not one on its upper edge, which belongs to the next. k_no_peak has to stand behind the last peak: there the search ends. `peak_count` is not used.
-3669a0 pitch_rate_all | Gives all 89 pitches of the table a score, from the last to the first, as pitch_rate does.
+3669a0 pitch_rate_all | Gives all 89 pitches of the table a score: how well their harmonics meet the peaks of the spectrum. The score is that of pitch_rate; here pitch * 64 and the distance of the harmonics come from tables. It goes from the last pitch, the longest period, to the first.
 366ac0 filter_widen | Multiplies coefficient i of a filter with `factor`^i, which makes its resonances wider.
 366ff0 pitch_search | Tries all pitches from `low` to `high`, `step` samples apart, and keeps the one whose harmonics meet the peaks best, if it is better than `best`; then `best` and `pitch` change. `frequencies` are the places of the `count` peaks in the spectrum, times k_peak_scale. The score of a pitch is `total`, the sum of all heights, and for each peak its height times a cosine, which is 1 at a harmonic and -1 half way between two: twice `total` at most. A peak and a pitch whose product is 512 give a whole turn of the cosine; with both scales that is 2^32, so the upper 8 bits, rounded, are the place in the table.
 367150 root4_fast | Estimates the fourth root of `value` plus 0.0000001 for inputs between 0 and 1. The estimate is within 4 percent of the root of that sum. The addition gives a small positive result for 0.

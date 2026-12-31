@@ -168,7 +168,7 @@ float float_max_allow_empty(const float *values, short count, short *index)
 	return most;
 }
 
-// Does the same as float_max_allow_empty, but there must be at least one value: it is read in any case.
+// Finds the largest value and its place, the last one of equals. There must be at least one value: it is read in any case.
 // @retail 0x342413
 float float_max(const float *values, short count, short *index)
 {
@@ -215,7 +215,7 @@ void float_muladd(const float *a, float factor, const float *b, float *out, word
 	ADD_MULTIPLE(0.0)
 }
 
-// Does the same as float_muladd.
+// Adds a multiple of a vector to another one: out = factor * a + b. float_muladd does the same.
 // @retail 0x3424db
 void speech_muladd(const float *a, float factor, const float *b, float *out, word count)
 {
@@ -247,7 +247,7 @@ void mean_magnitude(const float *values, float *mean, word size)
 		*mean = 1.0f;
 }
 
-// Does the same as float_dot_product.
+// Returns the sum of the products of two vectors. float_dot_product does the same.
 // @retail 0x3425b3
 float speech_dot_product(const float *a, const float *b, word count)
 {
@@ -262,7 +262,7 @@ void float_mul(const float *a, float factor, float *out, word count)
 		*out++ = factor * *a++;
 }
 
-// The same under a second name: the linker of the original has made one function of both.
+// Multiplies a vector by a number. float_mul does the same: the linker of the original has made one function of both.
 void speech_mul(const float *a, float factor, float *out, word count)
 {
 	while (count--)

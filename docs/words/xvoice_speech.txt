@@ -119,13 +119,13 @@
 3423b6 speech_convolve | Gives the first `count` values of the convolution of `a` and `b`, see convolve_start.
 3423bb float_sum | Adds up some values.
 3423db float_max_allow_empty | Finds the largest value and its place, the last one of equals. Without values it gives k_lowest_float and place 0.
-342413 float_max | Does the same as float_max_allow_empty, but there must be at least one value: it is read in any case.
+342413 float_max | Finds the largest value and its place, the last one of equals. There must be at least one value: it is read in any case.
 34244c float_sub | Subtracts one vector from another.
 342479 float_muladd | Adds a multiple of a vector to another one: out = factor * a + b.
-3424db speech_muladd | Does the same as float_muladd.
+3424db speech_muladd | Adds a multiple of a vector to another one: out = factor * a + b. float_muladd does the same.
 34253d short_copy | Copies 16-bit values.
 342562 mean_magnitude | Gives the mean of the magnitudes of `size` values in `mean`, or 1 if it is less. `size` must not be 0.
-3425b3 speech_dot_product | Does the same as float_dot_product.
+3425b3 speech_dot_product | Returns the sum of the products of two vectors. float_dot_product does the same.
 3425b8 float_mul | Multiplies a vector by a number.
 3425de float_clear | Sets values to 0.
 3425f6 float_magnitude | Returns the magnitude of a number.
@@ -248,7 +248,7 @@
 34f706 search_find_epoch | Finds the first pulse of a frame, for the modes that place windows by it. A frame without pitch only sets next_epoch to k_no_epoch. In the next one with pitch nothing lets one expect a pulse: epoch_find_next looks for it at the start of the frame, half a window from there on, and a new pulse, however weak it is, is preferred if it is more than 4 samples from that one.
 
 # encoder: spectrum
-34f788 chebyshev_value | Computes the value of one of the two polynomials of lpc_to_lsf at an angle a, whose cosine is `x`: cos(n * a) + polynomial[0] * cos((n - 1) * a) + ... + polynomial[n - 1], where n is half the order. The cosines come one from another by the recurrence of Chebyshev's polynomials.
+34f788 chebyshev_value | Computes the value of one of the two polynomials of lpc_to_lsf at an angle a, whose cosine is `x`: cos(n * a) + polynomial[0] * cos((n - 1) * a) + ... + polynomial[n - 1], where n is half the order. The cosines come one from another by the recurrence of Chebyshev's polynomials. In C:  sum = polynomial[n - 1]; before = 1;                         // cos(0) cosine = x;                         // cos(a) for (i = n - 2; i >= 0; i--) { sum += cosine * polynomial[i]; next = 2 * x * cosine - before; before = cosine; cosine = next; } return sum + cosine;
 34f7c2 lpc_to_lsf | Turns a prediction filter into its line spectral frequencies, as fractions of the sample rate. They are the angles at which one of two polynomials is 0, taken in turn; the search goes over a table of cosines in small steps. If not all of them are found, `lsf` gets the ones of the call before (`previous`), which the caller must have set before the first call; else `previous` becomes the new ones. Returns 0 in both cases, and k_wmav_unexpected for an order that is neither 10 nor 16.
 34fc71 lsf_weights | Tells how much an error in each line spectral frequency would be heard: the gain of the synthesis filter there, 1 / |A|^2, to the power of 0.3, or 4000 where A is almost 0. The two highest frequencies count less.
 34fdb6 vector_quantize_stages | Codes a vector in stages and keeps the best eight paths from stage to stage. In each stage every path so far is tried with every entry: a first block of assembly computes the distance from the target, a second one puts it into the sorted list of the best eight; then the sums of these paths are made for the next stage. `out` receives the vector of the best path and `indices` its entries, one for each stage. If `all` is 1, which no caller asks for, they receive the vectors and the entries of all eight, one path after the other. Each stage has a gain and an offset for its entries. `order` is the length of the vectors, at most 32, `stages` at most 4. Always returns k_wmav_ok.

@@ -777,9 +777,21 @@ void __cdecl convert_blocks(u8 *to, u32 x, u32 y, s32 pitch, u8 *mask, u32 mask_
 	u32 width, u32 height, u32 plane_width, u32 plane_height, u32 flags, void *alpha, s_converter *converter)
 {
 	s_convert_place saved;
-	u32 mode, given_height, given_plane_width, given_plane_height, mask_below, width_factor, edge_width, block_bytes, marked, i;
+	u32 mode;                                       // k_size_.., out of `flags`
+	u32 given_height, given_plane_width, given_plane_height;
+	u32 mask_below;                                 // bytes from a row of the mask to the next one that belongs to the same blocks, or 0
+	u32 width_factor;                               // pixels of the surface for one of the picture, in a row
+	u32 edge_width;                                 // pixels at the right that whole blocks do not cover
+	u32 block_bytes, marked, i;
 	u32 mask_step, whole_width, rows;
-	s32 given_pitch, rest_16, rest_32, pitch_16, color_step_16, color_step_32, row_step, color_row_step, to_step, last_x, last_y;
+	s32 given_pitch;
+	// for one block (_16) and for two at once (_32): from the end of a row inside of them to the next row, on the surface (rest) and in the two
+	// planes of color (color_step)
+	s32 rest_16, rest_32;
+	s32 pitch_16;                                   // `pitch` for one block; `pitch` itself is that for two
+	s32 color_step_16, color_step_32;
+	s32 row_step, color_row_step, to_step;          // from the end of a row of blocks to the next one: in the picture, in its colors, on the surface
+	s32 last_x, last_y;                             // the last pixel of the part
 	s32 at_x, at_y;
 	u8 *swapped, *block_mask;
 

@@ -20,7 +20,7 @@ Words:
   machine code. The link with the whole game is made by `tools/gamelink.py`.
 - *Plausible* marks a wording that a programmer could well have chosen; the others look like nobody's code.
 
-**111 entries** in groups A to F, which name 189 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
+**113 entries** in groups A to F, which name 191 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
 
 Where an entry gives a number of rows, so many differ with the plain wording. *Tried* names other ordinary wordings that do not give retail's
 bytes either, with the rows that then differ. The entries were found by a search of the comments, casts, pragmas and flags, and by scripts that
@@ -87,7 +87,7 @@ here the plain form gives other code.
 - 401030, 400a20 `d3d8/state_changes.cpp`, 3f9fc0 `d3d8/swap_and_clear.cpp`: inline functions that write commands move the caller's `push` on through a reference, and `clear_rectangle` changes the edges, `depth_for_buffer` the depth of its caller. Plausible. Why: with a result or by value 29 rows of the first and 46 to 107 of the last differ.
 - 3a88e3 `xonline/message_draft.cpp`, 3a680e `xonline/message_requests.cpp`, 33e37f `xvoice/speech_pitch.c`, 34260a `xvoice/speech_filters.c`: equal cases of a `switch`, each written out. Why: with one body for the first three types of messages 46 rows differ, with one for the two about competitions 11, with one for the two replies 15; with one for 8000 Hz and the default 13 in each of the two filters.
 
-## E. Spellings chosen by trial (71)
+## E. Spellings chosen by trial (73)
 
 Each of these is harmless C, too, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -107,6 +107,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 400900 `d3d8/state_changes.cpp`: `push += 7;` in the middle of a group of stores and the rest at `[-3]`, `[-2]`, `[-1]`; the group above it in the same function is written plainly. Why: the step stands between the stores in retail (8 rows written plainly). Tried: five forms of the loop, an inline function for the values (8), two groups with a step after each (13), other orders and a function for a whole side (9 to 77).
 - 332368 `dsound/audio_decoder.c`: `if (a) do { .. } while (a);` where a `while` would say the same. Why: 51 rows.
 - 346417 `xvoice/speech_music_joints.c`: the body of `synthesis_history` written out where a call of it would do. Plausible. Why: with the call 50 rows differ.
+- 3461b2 `xvoice/speech_music_joints.c`: `(float *)((byte *)decoder->output - (decoder->history_samples << 2))`, a distance in bytes. Why: `output - history_samples` multiplies in a register of its own (4 rows).
 - 359873 `xvoice/speech_pulse_code.c`: an `else` in one of three like lines that would do without it, and the case of 5 pulses beside the macro for 7 and 10. Plausible. Why: with one macro for all three 29 rows differ.
 - 37f407 `dsound/hardware_voice_helpers.cpp`: a `switch` with two equal cases for one comparison. Plausible. Why: 8 rows with the comparison.
 - 37c0e9 `dsound/voice.cpp`: nine assignments for `values = *reverb`. Plausible. Why: with a copy of the record 43 rows differ.
@@ -116,6 +117,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 323158 `libcmt/print_format.cpp`: `char bytes[MB_LEN_MAX + 1]`, one byte more than `wctomb` needs. Plausible. Why: the places on the stack (11 rows).
 - 324411 `libcmt/math_errors.cpp`: `note_cause` and `note_unit_state` take the caller's pointer to the record by reference. Why: `_raise_exc` gives away the address of that pointer, so retail loads it again for each use; by value 19 and 75 rows differ.
 - 32750c `libcmt/files.cpp`: `next`, which only `decide_last_cr` needs, is a variable of `_read_lk` and goes there by reference. Why: its place on the stack; as a variable of the inline function 16 rows differ.
+- 329a30 `libcmt/float_to_text.cpp`: the last of four branches for numbers such as 1#INF leaves by a `goto done;` of its own, though the end comes anyway. Plausible. Why: it decides which copy of the equal ends of the four stays (20 rows).
 - 328d85 `libcmt/text_to_float.cpp`: the state `_after_zero` repeats the cases of `after_digits`. Why: with a call of it, as in `_in_number` and `_in_decimals`, 13 rows are wrong; with the 0 as a case of `after_digits` 144, with a test for it in front 24.
 - 38a2d3 `wmadec/codec_create.c`: five floats set to 0 as integers (`*(dword *)&channel->fade.sine = 0;`). Why: written plainly 116 rows are wrong; with `memset` or a loop over the five 91, with a copy of an empty record 171, with an inline function 112. Retail does store these five as integers, while `divisor` a few lines below goes through the x87 stack; so they had another type here, or were cleared by something that is not known.
 - 390ef1 `wmadec/transform.c`: `TIMES` and `MINUS` on most but not all terms (the first difference of the first loop is written plainly), `*p = (*p + *q)` once against `*p += *q` elsewhere. Why: parentheses move the numbers of temporaries, by which operands are sorted. Tried: no macros (3 rows, 17 without `TIMES` alone), both on every term (2), one for sums, too (13 or more), about 15,000 random mixtures: about 1 in 300 fits, and none that follows the parts of the function.

@@ -47,14 +47,14 @@ extern "C" int __cdecl sprintf(char *buffer, const char *format, ...)
 	return print_into(buffer, k_unlimited, format, arguments);
 }
 
-// Does the same as _snprintf with a list of arguments.
+// Prints into a buffer of `count` characters, with the values in an argument list. Everything else is as in _snprintf.
 // @retail 0x321980
 extern "C" int __cdecl _vsnprintf(char *buffer, size_t count, const char *format, va_list arguments)
 {
 	return print_into(buffer, count, format, arguments);
 }
 
-// Does the same as sprintf with a list of arguments.
+// Prints into a buffer whose size is not checked, with the values in an argument list. Everything else is as in sprintf.
 // @retail 0x322b81
 extern "C" int __cdecl vsprintf(char *buffer, const char *format, va_list arguments)
 {
@@ -99,7 +99,7 @@ extern "C" int __cdecl swprintf(wchar_t *buffer, const wchar_t *format, ...)
 	return print_wide_into(buffer, k_unlimited, format, arguments);
 }
 
-// Does the same as _snwprintf with a list of arguments.
+// Prints into a buffer of `count` wide characters, with the values in an argument list. Everything else is as in _snwprintf.
 // @retail 0x321ef9
 extern "C" int __cdecl _vsnwprintf(wchar_t *buffer, size_t count, const wchar_t *format, va_list arguments)
 {
