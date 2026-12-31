@@ -50,7 +50,9 @@ e_answer system_file_open(const char *path, bool to_write, s_system_file **file)
 void system_file_close(s_system_file *file);
 e_answer system_file_read(s_system_file *file, int64 place, void *data, dword size, dword *moved);         // `moved` is less than `size` only at the end
 e_answer system_file_write(s_system_file *file, int64 place, const void *data, dword size);
-e_answer system_file_set_size(s_system_file *file, int64 size);          // cuts it off, or puts zeros behind its end
+int64 system_file_size(s_system_file *file);
+// Cuts a file off, or puts zeros behind its end. The disk keeps the room for these if it can.
+e_answer system_file_set_size(s_system_file *file, int64 size);
 e_answer system_file_flush(s_system_file *file);
 e_answer system_folder_make(const char *path);
 e_answer system_delete(const char *path, bool is_folder);                // a folder has to be empty

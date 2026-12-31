@@ -211,6 +211,13 @@ e_answer system_file_write(s_system_file *file, int64 place, const void *data, d
 	return answer_of(WriteFile(file->handle, data, size, &moved, &at));
 }
 
+int64 system_file_size(s_system_file *file)
+{
+	LARGE_INTEGER size = {};
+	GetFileSizeEx(file->handle, &size);
+	return size.QuadPart;
+}
+
 e_answer system_file_set_size(s_system_file *file, int64 size)
 {
 	LARGE_INTEGER end;
@@ -288,7 +295,15 @@ void system_find_name(const char *, char *) {}          // for Windows both are 
 void system_room(const char *path, int64 *total, int64 *left)
 {
 	ULARGE_INTEGER all = {}, free = {};
-	GetDiskFreeSpaceExA(path, &free, &all, 0);
+	char folder[MAX_PATH];
+
+	// Windows answers for a folder, but not for a file
+	snprintf(folder, sizeof(folder), "%s", path);
+	const DWORD attributes = GetFileAttributesA(folder);
+	char *name = strrchr(folder, '/');
+	if (name != 0 && attributes != INVALID_FILE_ATTRIBUTES && !(attributes & FILE_ATTRIBUTE_DIRECTORY))
+		name[1] = 0;
+	GetDiskFreeSpaceExA(folder, &free, &all, 0);
 	*total = all.QuadPart;
 	*left = free.QuadPart;
 }

@@ -265,6 +265,9 @@ Your own files go in with `--own=` as before. Who builds without `build.py` find
   | `T:`, `U:` | `partition1/TDATA/number`, `partition1/UDATA/number` | what your title keeps, and its saved games |
   | `Z:` | `partition3` to `partition5` | temporary files, after `XMountUtilityDrive`. It is emptied when another title needs the room |
 
+  A file that becomes longer (`SetEndOfFile`) has its room on the disk from then on, as on the console, or the call fails with 112, the disk is full. Not under
+  Wine, where such a file has a hole until something is written there.
+
   A name such as `..` or one with a `/` is an error (123), so no path leads out of that folder. The exception is a link that you put there yourself. The
   program follows it, and what it deletes behind it is gone; only when `Z:` is emptied does the link go alone. A path that has 260 characters or more on the
   PC, with the one of your folder in front, gives the same error: keep that one short.
@@ -289,7 +292,7 @@ Your own files go in with `--own=` as before. Who builds without `build.py` find
 | --- | --- |
 | **A sound device** | `sound_goes_out` in [pc.h](../native/pc/include/pc.h) gets what the sound chip has played: 32 samples for each of two speakers, 1,500 times a second. A function of your own with this name takes the place of the empty one: [the duet](#sound-and-network-together) has one for Linux and one for Windows, and `tone.cpp` one that keeps the sound for a file. Many sound devices ask for sound from a thread of their own: put the samples into a ring in memory, and let that thread take them from there. |
 | **A picture** | The graphics library writes to registers and memory at fixed addresses. [NATIVE_GRAPHICS.md](NATIVE_GRAPHICS.md#what-a-port-gives) says what has to be there, and [the page on the title](NATIVE_TITLE.md#what-to-replace-and-where) where a function that draws belongs. Its chip then stands beside the sound chip in [devices.cpp](../native/pc/devices.cpp): `devices_work` lets it go on, `devices_interrupt` says when it wants something, and `devices_next_time` when it has to be looked after. |
-| **A gamepad** | The shortest way leaves out the USB library: write the seven functions that [a game calls](NATIVE_SYSTEM.md#gamepads) with what your system has for gamepads. Who keeps the library puts a USB chip into `devices.cpp`. |
+| **A gamepad** | The shortest way leaves out the USB library: write the seven functions that [a game calls](NATIVE_SYSTEM.md#gamepads) with what your system has for gamepads. Who keeps the library puts a USB chip into `devices.cpp`; [there is one in C](NATIVE_SYSTEM.md#a-program-of-your-own-with-gamepads-or-voices). |
 | **Another PC on the cable** | `system_cable_open`, `system_cable_send` and `system_cable_take` in [system.h](../native/pc/system.h) carry whole Ethernet packets. They lead to 127.0.0.1 on purpose: the keys in `settings.cpp` stand in public, so what goes over this cable is no secret. |
 | **The other libraries** | `needs` of `pc` in the table of [build.py](../native/build.py) names the libraries that go in. Those that only calculate, such as `zlib`, can be linked besides, from the archive that `python native/build.py zlib` makes. The online library was not tried here; it needs servers, too. |
 
@@ -356,10 +359,11 @@ Three are played, and what they demand themselves is met, but their steps come i
 two threads goes first here, while the made-up kernel has all take turns; in `other.many_pages` and `other.two_heaps` the heap goes through its pages by
 their addresses, and those are others. On Windows the runs of `other` are left out, because the test cannot call the methods of that heap there.
 
-35 more runs are only for this kernel ([own_runs.py](../native/pc/tests/own_runs.py)). Each says in a sentence what it demands. They are about names that
+36 more runs are only for this kernel ([own_runs.py](../native/pc/tests/own_runs.py)). Each says in a sentence what it demands. They are about names that
 would lead out of a drive, the disc, links of the owner, the rights of a file on the PC, files that two have open, when a file is deleted, what may be
-emptied, how large a partition is, second handles and closed ones, which thread goes first, waiting for several objects, timers, pauses, the fast counter and the
-date, a PC that has much else to do, more memory than there is, blocks that become shorter, the end and what is left for the next program, and the log.
+emptied, how large a partition is, a file that becomes longer than the disk, second handles and closed ones, which thread goes first, waiting for several
+objects, timers, pauses, the fast counter and the date, a PC that has much else to do, more memory than there is, blocks that become shorter, the end and what
+is left for the next program, and the log.
 
 **Each processor** ([test_pc_runs.py](../native/pc/tests/test_pc_runs.py)): the runs above share the memory of the game with the test, at addresses of 32
 bits, so they stay with the x86 that has these, on Linux and on Windows. A [program](../native/pc/tests/runs/runs.h) with 18 runs goes further: files,

@@ -215,7 +215,23 @@ e_answer system_file_write(s_system_file *file, int64 place, const void *data, d
 	return _answer_good;
 }
 
-e_answer system_file_set_size(s_system_file *file, int64 size) { return answer_of(ftruncate(file->number, size) == 0); }
+int64 system_file_size(s_system_file *file) { return lseek(file->number, 0, SEEK_END); }          // nobody else uses this position
+
+e_answer system_file_set_size(s_system_file *file, int64 size)
+{
+	const int64 old_size = system_file_size(file);
+	const bool grows = size > old_size;
+
+	if (grows && fallocate(file->number, 0, old_size, size - old_size) == 0)
+		return _answer_good;
+	const e_answer answer = answer_of(false);
+	if (grows && answer == _answer_disk_full)
+	{
+		(void)!ftruncate(file->number, old_size);      // there may have been room for some of it
+		return answer;
+	}
+	return answer_of(ftruncate(file->number, size) == 0);         // it gets shorter, or this disk cannot keep room for a file
+}
 e_answer system_file_flush(s_system_file *file) { return answer_of(fsync(file->number) == 0); }
 e_answer system_folder_make(const char *path) { return answer_of(mkdir(path, 0777) == 0); }
 e_answer system_delete(const char *path, bool is_folder) { return answer_of((is_folder ? rmdir(path) : unlink(path)) == 0); }

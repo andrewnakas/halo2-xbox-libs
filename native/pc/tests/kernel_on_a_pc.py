@@ -156,6 +156,7 @@ def on_a_pc(made_up):
             self.console, self.tell, self.setup, self.folder = console, tell, setup, setup['folder']
             program = next(word for word in console.side.process.args if os.path.basename(word).startswith(PROGRAM))
             self.symbols = symbols_of(program)
+            self.keeps_room = not program.endswith('.exe')           # for a file that becomes longer: Wine makes a hole in it instead
             self.memory = console.side.memory = WholeMemory(console, self.symbols)
             self.threads, self.running, self.last_time = {}, Thread(0, 0), 0      # threads: address of the record -> Thread
             self.rooms_left, self.blocks, self.highest = None, {}, {'heap': 0}

@@ -3,7 +3,7 @@ beside nothing: what has to come out stands in each run."""
 import os
 import struct
 
-from base_console import (ACCESS_DENIED, BaseConsole, CREATE_ALWAYS, CREATE_NEW, FOREVER, HIDDEN, INVALID, NORMAL, OPEN_ALWAYS, OPEN_EXISTING, OVERLAPPED,
+from base_console import (ACCESS_DENIED, BaseConsole, CREATE_ALWAYS, CREATE_NEW, DISK_FULL, FOREVER, HIDDEN, INVALID, NORMAL, OPEN_ALWAYS, OPEN_EXISTING, OVERLAPPED,
                           READ, READ_ONLY, WRITE, last_error, open_file, read, text_at, wide, write)  # native/xapilib/tests
 from file_runs import search
 from memory_runs import COMMIT, DECOMMIT, PAGE, READ_AND_WRITE, RELEASE, RESERVE
@@ -140,6 +140,29 @@ def size_of_a_partition(g):
         g.expect('it has no size', g.call('NtDeviceIoControlFile', g.memory.read32(handle), 0, 0, 0, io, PARTITION_INFORMATION, 0, 0, answer, 32) == 0)
         g.expect(f'partition {number} has another size', struct.unpack('<Q', g.memory.read(answer + 8, 8))[0] == size)
         g.call('NtClose', g.memory.read32(handle))
+
+
+@run
+def longer_than_the_disk(g):
+    """A file that becomes longer has its room from then on. If there is not enough left the call says so, and the file stays as it was."""
+    file, results = open_file(g, 'T:\\long.dat'), [g.place(bytes(8)) for _ in range(3)]
+    write(g, file, b'the first bytes')
+    g.expect('the room is not known', g.call('GetDiskFreeSpaceExA', 'T:\\', *results) == 1)
+    total = struct.unpack('<Q', g.memory.read(results[1], 8))[0]
+    high = g.place([total >> 32])
+    g.call('SetFilePointer', file, total & 0x7fffffff, high, 0)
+    g.expect('it can be longer than the disk', g.call('SetEndOfFile', file) == 0 and last_error(g) == DISK_FULL)
+    g.expect('something can be written there', write(g, file, b'far behind') is None and last_error(g) == DISK_FULL)
+    g.expect('it has another size', g.call('GetFileSize', file, 0) == 15)
+    g.call('SetFilePointer', file, 0x100000, 0, 0)
+    g.expect('it cannot have a megabyte', g.call('SetEndOfFile', file) == 1 and g.call('GetFileSize', file, 0) == 0x100000)
+    blocks = os.stat(g.kernel.path_on_pc('\\??\\T:\\long.dat')).st_blocks                       # of 512 bytes, whatever the disk has
+    g.expect('it has no room for that', not g.kernel.keeps_room or blocks * 512 >= 0x100000)
+    g.call('SetFilePointer', file, 0x200000, 0, 0)
+    g.expect('it cannot be written behind the end', write(g, file, b'far behind') == 10)
+    g.expect('it does not end behind that', g.call('GetFileSize', file, 0) == 0x20000a)
+    blocks = os.stat(g.kernel.path_on_pc('\\??\\T:\\long.dat')).st_blocks
+    g.expect('there is no room for what lies between', not g.kernel.keeps_room or blocks * 512 >= 0x20000a)
 
 
 @run

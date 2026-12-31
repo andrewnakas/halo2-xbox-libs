@@ -218,6 +218,20 @@ extern "C" NTSTATUS NTAPI NtReadFile(HANDLE handle, HANDLE event, PIO_APC_ROUTIN
 	return finish_transfer(file, event, io, place, status, moved);
 }
 
+// Sets where a file ends. The disk of the console knows no holes in a file: one that becomes longer has its room from then on, or there is not enough left and
+// it stays as it was. A program that has made its file long enough counts on being able to fill it.
+static NTSTATUS set_end(const s_file *file, int64 end)
+{
+	int64 total, left;
+
+	if (file->file == 0)
+		return STATUS_INVALID_PARAMETER;
+	system_room(file->place.path, &total, &left);
+	if (end - system_file_size(file->file) > left)
+		return STATUS_DISK_FULL;
+	return status_of(system_file_set_size(file->file, end));
+}
+
 // Writes to a file, as NtReadFile reads.
 extern "C" NTSTATUS NTAPI NtWriteFile(HANDLE handle, HANDLE event, PIO_APC_ROUTINE, PVOID, PIO_STATUS_BLOCK io, PVOID buffer, ULONG size,
 	PLARGE_INTEGER offset)
@@ -229,7 +243,9 @@ extern "C" NTSTATUS NTAPI NtWriteFile(HANDLE handle, HANDLE event, PIO_APC_ROUTI
 	if (!(file->access & k_write))
 		return STATUS_ACCESS_DENIED;
 	const int64 place = offset != 0 ? offset->QuadPart : file->position;
-	const NTSTATUS status = status_of(system_file_write(file->file, place, buffer, size));
+	NTSTATUS status = place > system_file_size(file->file) ? set_end(file, place) : STATUS_SUCCESS;         // what lies between belongs to the file, too
+	if (NT_SUCCESS(status))
+		status = status_of(system_file_write(file->file, place, buffer, size));
 	return finish_transfer(file, event, io, place, status, size);
 }
 
@@ -343,8 +359,7 @@ extern "C" NTSTATUS NTAPI NtSetInformationFile(HANDLE handle, PIO_STATUS_BLOCK i
 		file->position = ((const FILE_POSITION_INFORMATION *)information)->CurrentByteOffset.QuadPart;
 		break;
 	case FileEndOfFileInformation:
-		status = file->file == 0 ? (NTSTATUS)STATUS_INVALID_PARAMETER
-			: status_of(system_file_set_size(file->file, ((const FILE_END_OF_FILE_INFORMATION *)information)->EndOfFile.QuadPart));
+		status = set_end(file, ((const FILE_END_OF_FILE_INFORMATION *)information)->EndOfFile.QuadPart);
 		break;
 	case FileAllocationInformation:
 		break;
