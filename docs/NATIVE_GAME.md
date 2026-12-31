@@ -13,7 +13,8 @@ pages on the [system](NATIVE_SYSTEM.md), [graphics](NATIVE_GRAPHICS.md), [sound]
 - [The network](#the-network)
 - [Graphics](#graphics): the [states](#states) and the [other calls](#other-calls)
 - [What the game did not ask](#what-the-game-did-not-ask)
-- [The libraries in the game](#the-libraries-in-the-game): how to put them in the place of a port's own layer
+- [The libraries in the game](#the-libraries-in-the-game): how to put them in the place of a port's own layer, and
+  [graphics beside a port](#graphics-beside-a-port)
 
 ## How it was measured
 
@@ -54,7 +55,7 @@ adds all sounds up.
 | Call | A minute | Values of the game | What the library makes of them | What goes wrong |
 | --- | ---: | --- | --- | --- |
 | `DirectSoundUseLightHRTF4Channel` | once | | height does not count from now on: the direction comes from the two axes on the ground alone, in steps of 3 degrees | who divides by the whole distance hears a sound that is as far up as to the right half way to the right. One place of 13 was more than 20 degrees up or down |
-| `IDirectSoundBuffer_SetPosition` | 4,016 | relative to the player, for the end of the picture | with two speakers both sides get the full volume, each through a filter for that ear, and the ear that is turned away hears it later | a volume for each side: silence on the far one, and no difference between ahead and behind. A quarter of all places were near 90 degrees. Or the volume of a sound in the middle, 0.71 for each side: 3 dB too soft in all directions |
+| `IDirectSoundBuffer_SetPosition` | 4,016 | relative to the player, for the end of the picture | with two speakers both sides get the full volume, each through [a filter for that ear](#the-two-ears), and the ear that is turned away hears it later | a volume for each side: silence on the far one, and no difference between ahead and behind. A quarter of all places were near 90 degrees. Or the volume of a sound in the middle, 0.71 for each side: 3 dB too soft in all directions |
 | the same with rear speakers | | | all of it to the front up to 45 degrees from ahead, all to the rear from 135 on, in between a straight line for the power. That ends with a jump half a meter from the listener, measured on the ground: nearer than that no pair gets more than 5/8 of the power, and a sound above or below the listener is half in front and half in the rear. Left and right as with two speakers, and both pairs get the filters of the same angle; a sound behind has those of its mirror image ahead | a smooth curve over the whole circle: at 45 degrees something is in the rear already. The distance with the height in it, so that a sound at the listener's own feet comes from one pair only |
 | `IDirectSound_SetPosition`, `IDirectSound_SetOrientation` | once | | the listener never moves; the game turns the places | |
 | `.._SetMinDistance`, `.._SetMaxDistance`, `.._SetRolloffFactor`, `.._SetDopplerFactor` | once | the largest float for both distances, 0 for both factors | distance and speed change nothing: the game calculates both itself, and sends them as volume and pitch | \* a distance that makes a sound softer a second time |
@@ -70,6 +71,21 @@ adds all sounds up.
 | `.._SetHeadroom` | once | 0 | taken off the volume, in hundredths of a decibel. **Without this call it is 600** for a sound without a place | each unit taken for a halving |
 | `XAudioSetEffectData` | 166 | rooms and speech by radio, in hertz, decibels and seconds | the echo runs at 24,000 samples a second, so nothing above 12 kHz comes back. The first echoes come at four fixed parts of the way to the late one. A filter is sinh(1 / (2 x quality)) wide | the textbook's 1 / (2 x quality): at a quality of 0.5 a filter lets up to 2.6 dB too much through |
 | `IDirectSound_CommitDeferredSettings`, `DirectSoundDoWork` | 1,749 | once a picture | only now do the places count, all at once | |
+
+### The two ears
+
+What each ear hears of a sound at an angle is not only softer or louder than the same sound without a place, but another tone, and it comes later to the ear that
+is turned away. How much that is in each octave stands only in a table of the executable, so it is left out here: `g_head_filters` in
+[flat_3d.cpp](../src/dsound/flat_3d.cpp). It can be measured with your own copy: play noise through the [made-up mixer](NATIVE_SOUND.md#the-mixer), once with a
+place and once without. Then measure it a third time with a sound that goes to its place and straight to the speakers at once, as speech does in the scenes of the
+game. There the two add up wave by wave, and a filter that only has the right loudness gives another tone. The mixer adds both in the same frame.
+
+The library itself takes a straight line for the arc tangent in each eighth of the circle, so its own angle is up to 4 degrees off, and exact only at each
+multiple of 45: a sound at 15 degrees gets the filters for 12, one at 60 those for 63.
+
+Straight ahead is no copy of the sound either, and of a sound right at the side the nearer ear hears a part of the high tones much softer. A port that keeps a
+filter for every 30 degrees only and blends the two next to an angle is clearly off halfway between them. A shorter filter made to fit the original has to fit
+above 12,000 Hz as well: one that was fitted without these tones let too much of them through, and sounds clicked.
 
 ## Music
 
@@ -109,7 +125,7 @@ The game says who is there, how loud each is, and who wants to be disguised. All
 
 | Call | A minute | Values of the game | What the library makes of them | What goes wrong |
 | --- | ---: | --- | --- | --- |
-| `XInitDevices`, `XInputOpen` | once | 4 gamepads, 8 memory units, 4 microphones, 4 headphones | a gamepad that is put in later is told of after 0.1 to 0.3 s | |
+| `XInitDevices`, `XInputOpen` | once | 4 gamepads, 4 microphones, 4 headphones | a gamepad that is put in later is told of after 0.1 to 0.3 s | |
 | `XInputGetState` | 1,748 | each gamepad in each picture | never waits. After it was pulled out: 1167, and the last report once more | \* a pressed button that stays, or a report of zeros where the game expects the old one |
 | `XInputSetState` | 1,748 | the speeds of both motors, 0 while the game pauses | the record is busy until its first field is no longer 997. Only then does the game send the next order | \* a field that is never set back: the motors run on |
 
@@ -172,10 +188,11 @@ are 0: the defaults of the library.
 | 139 fill, 141 two-sided | 39,000; 2,700 | areas; 0, 1 | the backs get the same fill mode | |
 | 143 depth test | 920,000 | 0, by z, by w | off in the chip while there is no depth buffer. By w also changes the range that is cut | \* z compared where the game wants w |
 | 146, 147 front, cull | 1.7 M | 900, 901; 0, 900, 901 | the game names a direction, the chip a side: 147 is turned into front or back by 146, and sent again when that changes | \* the wrong side after 146 has changed |
-| 150, 158, 159 | 765,000 | 0 | off. 159 is noise for packed colors | |
+| 116 to 123 points | | weather only: a texture on each point, a size by distance with the factors 0, 0 and 1.0 | eight numbers from the factors, the limits and the height of the viewport | nothing: the program for the vertices gives each point its size |
+| 150, 158, 159 | 765,000 | 0; 158 also 110 | off. 159 is noise for packed colors. 158 lets alpha choose the samples of a pixel, and without the switch for several samples nothing comes of it | |
 | 154 samples | 45,000 | 0, 2 (four) | only for the back buffer itself. The game sets it while its map of shadows is the target, so nothing happens | \* four samples where the console has one |
 | 156 shadow function | 48,000 | 200, 204 | the value - 200 | |
-| 157 line width | | rain only | the nearest eighth of a pixel, 63.875 at most, and 0 below a sixteenth | the width as it is |
+| 157 line width | | weather only | the nearest eighth of a pixel, 63.875 at most, and 0 below a sixteenth | the width as it is |
 | 10 to 25, 43, 44 constants of the pixel program | 4.9 M | colors | as they are | |
 | stage 0 to 2 | 7.6 M | repeat, last pixel, border | as it is | |
 | stage 3, 4, 5, 8 filters | 10.5 M | point, linear; anisotropic with 4 | if one of 3 and 4 is anisotropic both are, and with a number of 0 both become point | only one of the two |
@@ -198,14 +215,15 @@ are 0: the defaults of the library.
 
 ## What the game did not ask
 
-In the runs that were counted there was no rain and no snow, nobody had a headset, no gamepad was pulled out, and zlib was not called. Of the 93 functions of
-the online library the game called three, because no service answers it: [NATIVE_ONLINE.md](NATIVE_ONLINE.md) shows the others against made-up servers.
+In the runs that were counted nobody had a headset, no gamepad was pulled out, and zlib was not called. Of the 93 functions of the online library the game
+called three, because no service answers it: [NATIVE_ONLINE.md](NATIVE_ONLINE.md) shows the others against made-up servers.
 
 ## The libraries in the game
 
-The libraries have also played in the game itself: in a copy of the port they took the place of its own layer, one after the other and at last all together.
-The game went through its menus, ten minutes of its campaign, seven more for two players in split screen, a match in split screen and one of two copies on one
-PC, with sound, music, films, voices and the network from here. It never stopped or waited because of a library.
+The libraries have also played in the game itself: in a copy of the port they took the place of its own layer, first one at a time. Then the game went through
+its menus, ten minutes of its campaign, seven more for two players in split screen and a match in split screen with sound, music and films from here, and through
+a match of two copies on one PC with voices and the network as well. Gamepads and files had runs of their own. Then came every level of the campaign and every
+map for matches, with sound and music from here. The game never stopped or waited because of a library.
 
 | Library | takes the place of these files of the port | stands on |
 | --- | --- | --- |
@@ -214,8 +232,11 @@ PC, with sound, music, films, voices and the network from here. It never stopped
 | `bink`, films | port/library/movie.c | files, threads, mutexes and events of the PC, and a buffer of the sound library |
 | `voice` and `xvoice`, voices | voice_engine.cpp, voice_codec.c and voice_headset.c in `port/online` | the sound library, two functions for headsets, and one effect |
 | `xnet`, the network | online_sockets.cpp, online_machines.cpp and online_probes.cpp there | the made-up console, and [cable_driver.cpp](../native/xnet/console/cable_driver.cpp) with a pair of UDP ports as its cable |
+| `xpp`, gamepads | the seven functions for gamepads in port/runtime/input.c | the console of [native/gamepads](../native/gamepads/console/usb_console.h) with a [USB chip in C](../native/xpp/chip/usb_chip.h) |
+| `xapilib`, files and saved games | files.c, file_search.c, save_folders.c, save_search.c and save_signatures.c there, but for the disc, drive `D:` | the kernel of [native/pc](NATIVE_PC.md) |
 
-Graphics, gamepads and files stayed the port's. This is what one has to write oneself:
+The pictures stayed the port's, because there is no chip here that draws. The graphics library ran [beside the port](#graphics-beside-a-port) instead. This is
+what one has to write oneself:
 
 1. **One object for each library.** A port has functions with the same names as the libraries, and each made-up console has a kernel with the same names as
    the next. So all objects of a library and its console become one, in which only the names that the game calls can be seen:
@@ -253,28 +274,84 @@ Graphics, gamepads and files stayed the port's. This is what one has to write on
    The engine sets that to 1/8 as long as the player is silent. That this is meant to be the full volume is a guess; the program of the effect is not here.
 9. **The network.** Without a DHCP server the console has an address of its own only when nobody has lent it one for a while
    ([NATIVE_NETWORK.md](NATIVE_NETWORK.md)). Until then nobody can send anything to it.
+10. **Gamepads.** [program.cpp](../native/gamepads/program.cpp) shows the whole of it. In a port the state that it has read from a gamepad of the PC goes to
+    `gamepad_press` at each `XInputGetState`, and `gamepad_plug` tells the chip when one comes or goes. The library fetches a report a few milliseconds later,
+    so the game gets it with the next picture; a thread that hands the state over more often saves that. On Linux the library reaches its chip through a
+    signal for memory that is not there ([registers_on_linux.cpp](../native/console/registers_on_linux.cpp)). A port with a handler of its own for `SIGSEGV`
+    or `SIGTRAP` calls that one for each address that is no register.
+11. **Files.** The kernel of `native/pc` only lets threads of its own in, and a game reads files from several. So one thread of the console waits for work: a
+    thread of the game leaves the function and its arguments, waits, and gets the result and the last error, which the port then sets for it. Drive `Z:` has
+    to be connected with `XMountUtilityDrive` before the first call: for the game its executable does that, by a flag in its head. A search for files ends
+    with `CloseHandle`, one for saved games with `XFindClose`.
 
 What came of it beside the port's own layer, with the same calls or the same script:
 
 | What | Result |
 | --- | --- |
-| Sound without a place, speech, music | level and beginning equal: at most 0.1 dB and 0.5 ms apart. A stream with the pitch -501 plays 44,098 samples a second, not 44,100 |
-| Sounds with a place | the library's were 3 dB louder, and different in tone straight ahead, because its filters for the two ears work there, too. In fights that is nearly all one hears |
+| Sound without a place | level and beginning equal: at most 0.1 dB and 0.5 ms apart. A stream with the pitch -501 plays 44,098 samples a second, not 44,100 |
+| Sounds with a place | the library's were 3 dB louder, and different in tone straight ahead: [the two ears](#the-two-ears). The whole mix was 1.4 to 2.8 dB louder |
+| Every level and every map, two speakers | once the port has filters for the two ears as well: at most 1.1 dB apart in each run. Of 11,157 half seconds 119 were more than 4 dB apart: 113 with speech by radio, two with other sounds that have the equalizer, three that were nearly silent, and one after the player had been put somewhere else |
 | Music | samples equal but for one step, once both leave out the same beginning |
 | A film | 556 pictures in 18.5 s with both; its sound differs by less than -50 dB, its pictures by 3 steps of 255 at most |
 | Speech in a match | the same loudness, if the 1/8 is the full volume; the word comes 0.3 s later than in the port |
-| The network | the second player is there 0.6 s later, and the match is the same |
+| The network | the second player is there 0.7 s later, and the match is the same |
+| Gamepads | the same states and speeds of the motors, but that the library makes 0 of a button or trigger pressed by less than 32 of 255. A gamepad that is put in is there 0.3 s later than in the port, one that is pulled out is gone in the same picture. The game closes it at once, so it never reads the 1167 and the old report |
+| Files | the same calls, and the same saved files with the same sizes. Different are the names of the folders and of the file with the name of a save, the time in a profile, the signatures, which need the key of the console, and three errors: no such saved game is 3 and not 2, a search that finds nothing ends with 18 and not 2, and a file that `OPEN_ALWAYS` finds leaves 183 and not 0 |
+| A full disk | both send the player to the page of the console where room is made, with the same number of blocks. If there is a profile, but no room for its campaign, the original says so before the level begins: its file is written from far behind its end, and a disk of the console has no holes |
 
 The six speakers were compared as well, each for itself: what is true of two is true of them. Speech by radio was 5 dB louder with the library, but only because
 the made-up mixer has no [equalizer](NATIVE_SOUND.md#the-mixer), through which the game sends it.
 
 And what no recording of calls had shown, because it depends on what the chip plays:
 
-| | campaign, 10 min | campaign for two, 7 min | match in split screen, 4 min | match of two copies, one of them, 3 min |
-| --- | ---: | ---: | ---: | ---: |
-| places that the game set | 53,751 | 54,140 | 27,651 | 14,694 |
-| nearer than half a meter, on the ground | 120 | 367 | 92 | 32 |
-| voices of the chip at once, at most and on average | 133, 47 | 125, 48 | 91, 41 | 77, 39 |
-| changes of a room, of the radio | 18, 539 | 13, 542 | 7, 0 | 7, 0 |
+| | campaign, 10 min | match in split screen, 4 min |
+| --- | ---: | ---: |
+| places that the game set | 53,751 | 27,651 |
+| nearer than half a meter, on the ground | 120 | 92 |
+| voices of the chip at once, at most and on average | 133, 47 | 91, 41 |
+| changes of a room, of the radio | 18, 539 | 7, 0 |
 
-A console has 256 voices. The oscillators were set 15,268 times in ten minutes and always to nothing, and the equalizer (filter mode 2) six times.
+A console has 256 voices. The oscillators were always set to nothing in these runs, and six times a sound had two filters at once: that is speech by radio,
+through the low-pass filter and the equalizer (filter mode 3 of the chip). In some levels and maps an oscillator does work: one moves the pitch, another the
+volume. A few sounds there go through the equalizer alone (mode 2).
+
+### Graphics beside a port
+
+Whether a port draws with the states that the console would have cannot be seen from its own tables. So the library ran in a second program, with the [made-up
+chip](NATIVE_GRAPHICS.md) that notes what it is told. The port sent it each call of the game through a ring in shared memory, and with each draw a record of what
+its own renderer took for it. The second program gave the call to the library, let the chip read the commands, and compared: the states for blending, depth,
+stencil, fog, offsets, scissors and colors, the target, the four textures with format, size, levels and filters, the program for the vertices with all constants
+that it reads and all of its inputs, the program for the pixels, and the sum of the indices. For this one has to know:
+
+- the chip waits at each swap until the television has shown the last picture, so it needs a retrace (`gpu_retrace`) or it is out of step from then on;
+- a program can reach its constants through an address. Such a program counts as one that may read all of them;
+- the library clears buffers and sets states of its own when the device is made. These come before the first call of the game;
+- what the game writes into the push buffer itself has to go over the ring as well, word by word.
+
+| | menus, 65 s | campaign, 10 min | match for two in split screen, 110 s | for three, 100 s | every level and every map, 100 min |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| pictures | 907 | 10,757 | 3,526 | 2,082 | 123,442 |
+| draws | 421,510 | 5,256,599 | 1,393,763 | 968,096 | 42,586,552 |
+
+Each draw of the one side had its partner on the other, and all that was compared was equal but for this:
+
+| State | Console | Port | Draws |
+| --- | --- | --- | --- |
+| offset of the map of shadows | 0, because a later bias of 0 has turned it off | 550 with a slope of 2, on purpose: without it the shadows have stripes | one in a picture with such a map, 92 in the campaign |
+| the most reads for a texture at a flat angle (state 8 with 4) | 3 in the two bits of the chip. By public descriptions of its sisters that stands for 8 reads; the library's own number for it is 4 | 4 | 2,274,210 of the 14,621,263 textures in the campaign: the ground and the walls |
+| the last step of a program for pixels that has none | the library gives the chip its own, which mixes the fog in | zeros | only the squares with which the visible pixels are counted, which write nothing |
+| samples chosen by alpha (state 158) | 110, in four levels and one map | not looked at | 15,137, and nothing comes of it, because the switch for several samples is off |
+| constants -36 to -34 of the programs for vertices | set by the library at the start, from a table of the executable | 0 | no program names them |
+
+Some things came up in a few levels and maps only, and were equal, too: weather, drawn as points, as lines 3 pixels wide, and as strips of quads; water, where
+the waves in the texture of stage 0 move the coordinates of the three others, with a stencil that is written where its test fails; and blending by the alpha
+that the target has already (states 62 and 63 with 305 and 304). A port that was only tried in one level may lack all three.
+
+One thing cannot be compared here. For the marks on the ground the program for the vertices reads its input 2, for which there is no stream any more. What a real
+chip keeps of the last stream the made-up one does not know, and the port keeps something else than the library has set. It does not matter: one instruction reads
+that input, for the coordinates of texture 1, and only stage 0 has a texture then.
+
+**Waits.** The library lets a game be two pictures ahead of the chip at most: each swap waits for the end of the picture before the last one. In 110 seconds
+of a match the game asked 268,000 times whether a texture or some vertices are still in use, and 113,000 of these had been drawn with in this picture or the last
+one. A port that finishes its work first and always says no changes nothing for the game, because its caches keep what is less than two pictures old anyway. The
+game asks for the visible pixels two pictures after the count at the earliest, so the console has them by then, too.
