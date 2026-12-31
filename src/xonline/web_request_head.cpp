@@ -380,17 +380,14 @@ HRESULT c_client::hex_to_number(const char *text, dword length, qword *out)
 			else if (digit >= 'A' && digit <= 'F')
 				digit -= 'A' - 10;
 			else
-				goto bad;
+				return k_e_invalid_data;
 			value |= digit << (i * 4);
 		}
 		*out = value;
 		result = 0;
 	}
 	else
-	{
-bad:
 		result = k_e_invalid_data;
-	}
 	return result;
 }
 

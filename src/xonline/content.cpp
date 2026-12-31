@@ -253,11 +253,12 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 			memset(users, 0, sizeof(users));
 			result = logon_start(users, &service, 1, task->event, (s_logon_task **)&task->logon);
 			if (FAILED(result))
-				goto failed;
+				goto opened;
 		}
 	}
 	// the file with the last answer
 	result = cache_open(k_cache_kind_content, 0, event, k_from_title, &task->file, &task->file_task);
+opened:
 	if (SUCCEEDED(result))
 	{
 		task->file_state = k_cache_opening;
@@ -266,7 +267,6 @@ HRESULT c_client::content_start(dword flags, void *event, s_content_task **out)
 	}
 	else
 	{
-failed:
 		content_end(task);
 		*out = 0;
 	}

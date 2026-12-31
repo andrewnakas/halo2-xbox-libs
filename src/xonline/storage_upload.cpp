@@ -1048,12 +1048,11 @@ HRESULT c_client::storage_upload_start_cabinet(s_files_task *task)
 	XcSHAInit_2d6f90(&task->files_sha);
 	result = ::cabinet_write_file_entry(task, 0, k_signature_file, task->signature_size, 0, 0);
 	if (FAILED(result))
-	{
+		goto failed;
+	task->step = _step_start_signatures;
+	goto done;
 failed:
-		CloseHandle(file);
-	}
-	else
-		task->step = _step_start_signatures;
+	CloseHandle(file);
 done:
 	return result;
 }

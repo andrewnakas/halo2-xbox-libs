@@ -756,6 +756,98 @@ __forceinline void finish_logon_step(c_client *client, s_logon_task *task)
 
 // ----
 
+// Takes what the ticket of the services says: the results of the services, and the session with its users. Then puts it to the others that are done.
+// False if the numbers of the session cannot be calculated.
+__forceinline bool take_services_ticket(c_client *client, s_logon_task *task, dword &i, dword &j)
+{
+	take_service_results(task, i);
+
+	// the session that goes with the ticket
+	s_service_session *session = &task->services_ticket->session;
+	if (!set_session_numbers(client, task, session, i))
+		return false;
+	set_session_users(task, session, i, j);
+	// the ticket is done; the next one is for the services that are left
+	task->tickets[task->ticket_count] = task->services_ticket;
+	task->services_ticket = 0;
+	task->ticket_count++;
+	return true;
+}
+
+// Goes back to the first step after the address: account and tickets are asked for, and nothing that was saved is used.
+__forceinline void begin_with_new_account(s_logon_task *task, long &again)
+{
+	task->saved_machine = 0;
+	task->saved_ticket = 0;
+	task->saved_services = 0;
+	task->state = k_logon_start_account;
+	again = 1;
+}
+
+// Goes back to `state`, an earlier step: from there on no ticket that was saved is used.
+__forceinline void ask_for_new_tickets(s_logon_task *task, dword state, long &again)
+{
+	task->saved_ticket = 0;
+	task->saved_services = 0;
+	task->state = state;
+	again = 1;
+}
+
+// Has messages_step read each player's list of messages again, if the presence server has answered so.
+__forceinline void mark_message_lists(c_client *client, s_service_info &info, dword &i)
+{
+	if (client->service_get_info(k_service_presence, &info) == k_service_error_1101)
+		for (i = 0; i < k_most_users; i++)
+			if (client->players[i].messages != 0)
+				client->players[i].flags |= k_player_read_messages;
+}
+
+// Wakes a change of the users that waits until the logon has its connection.
+__forceinline void wake_change(c_client *client, s_logon_task *task)
+{
+	if (task->change_waits == 1)
+	{
+		task->change_waits = 0;
+		if (client->change != 0 && client->change->event != task->event)
+			SetEvent(client->change->event);
+	}
+}
+
+// Starts the search for the home router and its port, if the settings want one. It goes on beside the logon; k_logon_take_services waits for it.
+// False if it cannot begin.
+__forceinline bool start_router_task(c_client *client, s_logon_task *task)
+{
+	s_network_state status;
+	network_get_state(&status);
+	if (status.port_is_wanted != 0)
+	{
+		if (FAILED(client->router_start(status.routers[0], status.port, task->event, task->router_task_memory)))
+			return false;
+		task->router_task = task->router_task_memory;
+	}
+	return true;
+}
+
+// For a change of the users: the client keeps its services and gets the new tickets for them, and the network the new users. False if the network
+// does not take them.
+__forceinline bool change_users(c_client *client, s_logon_task *task, dword &i)
+{
+	give_new_tickets(client, task, i);
+	TAKE_TICKETS(client, task);
+	LIST_NETWORK_IDS(ids)
+	for (i = 0; i < k_most_users; i++)
+		client->feedback_forget_sent(i);
+	if (!client->network_change_users(ids))
+		return false;
+	task->result = k_online_users_changing;
+	ADD_MESSAGE_EVENTS(client, client->logon->event)
+	client->events.events_change_players(client->kept_users, task->users);
+	task->connection_state = k_logon_step_running;
+	task->state = k_logon_connection;
+	client->logon->change_waits = 1;
+	return true;
+}
+
 // Lets a logon, or a change of its users, do its next step; afterward the logon watches the connection.
 //
 // In front is the work that goes on beside the states: for the logon itself the files with tickets and the search for the home router,
@@ -821,19 +913,12 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 				}
 				if (logon == task)
 				{
-					s_network_state status;
-					network_get_state(&status);
-					if (status.port_is_wanted != 0)
+					if (!start_router_task(this, task))
 					{
-						// goes on beside the logon; k_logon_take_services waits for it
-						if (FAILED(router_start(status.routers[0], status.port, task->event, task->router_task_memory)))
-						{
-							task->status = k_router_error_no_network;
-							memory_free(task->router_task_memory, k_router_task_tag);
-							task->router_task_memory = 0;
-							goto done;
-						}
-						task->router_task = task->router_task_memory;
+						task->status = k_router_error_no_network;
+						memory_free(task->router_task_memory, k_router_task_tag);
+						task->router_task_memory = 0;
+						goto done;
 					}
 				}
 				task->deadline = GetTickCount() + k_logon_time;
@@ -896,11 +981,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						if (task->saved_machine)
 						{
 							// perhaps the saved account is of no use anymore: once more with a new one
-							task->saved_machine = 0;
-							task->saved_ticket = 0;
-							task->saved_services = 0;
-							task->state = k_logon_start_account;
-							again = 1;
+							begin_with_new_account(task, again);
 						}
 						else
 							END_WITH(k_logon_ticket_failed)
@@ -909,10 +990,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					{
 						// now from the server
 						CLOSE_TASK(console_task)
-						task->saved_ticket = 0;
-						task->saved_services = 0;
-						task->state = k_logon_start_account;
-						again = 1;
+						ask_for_new_tickets(task, k_logon_start_account, again);
 					}
 					else
 						END_WITH(result)
@@ -941,17 +1019,8 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					services_ticket_get_result(task->services_task, &task->services_ticket, &value);
 					CLOSE_TASK(services_task)
 					task->wanted_count = 0;
-					take_service_results(task, i);
-
-					// the session that goes with the ticket
-					s_service_session *session = &task->services_ticket->session;
-					if (!set_session_numbers(this, task, session, i))
+					if (!take_services_ticket(this, task, i, j))
 						END_WITH(k_online_unexpected)
-					set_session_users(task, session, i, j);
-					// the ticket is done; the next one is for the services that are left
-					task->tickets[task->ticket_count] = task->services_ticket;
-					task->services_ticket = 0;
-					task->ticket_count++;
 					if (task->wanted_count > 0)
 					{
 						START_SERVICES_TICKET()
@@ -972,11 +1041,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						{
 							// once more with a new account
 							logon_drop_tickets(task);
-							task->saved_machine = 0;
-							task->saved_ticket = 0;
-							task->saved_services = 0;
-							task->state = k_logon_start_account;
-							again = 1;
+							begin_with_new_account(task, again);
 							break;
 						}
 						else
@@ -1002,10 +1067,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						{
 							// once more with a new ticket for users and console
 							logon_drop_tickets(task);
-							task->saved_ticket = 0;
-							task->saved_services = 0;
-							task->state = k_logon_start_ticket;
-							again = 1;
+							ask_for_new_tickets(task, k_logon_start_ticket, again);
 							break;
 						}
 						else
@@ -1030,19 +1092,8 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					// the client keeps its services, and gets the new tickets for them
 					if (!services_fit(this, task, i))
 						END_WITH(k_online_change_failed)
-					give_new_tickets(this, task, i);
-					TAKE_TICKETS(this, task);
-					LIST_NETWORK_IDS(ids)
-					for (i = 0; i < k_most_users; i++)
-						feedback_forget_sent(i);
-					if (!network_change_users(ids))
+					if (!change_users(this, task, i))
 						END_WITH(k_online_change_failed)
-					task->result = k_online_users_changing;
-					ADD_MESSAGE_EVENTS(this, logon->event)
-					events.events_change_players(kept_users, task->users);
-					task->connection_state = k_logon_step_running;
-					task->state = k_logon_connection;
-					logon->change_waits = 1;
 				}
 				else
 				{
@@ -1054,10 +1105,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 					connect_logon(this, task, info, i, again);
 				}
 				// This presence result marks each player's message list for messages_step to read again.
-				if (service_get_info(k_service_presence, &info) == k_service_error_1101)
-					for (i = 0; i < k_most_users; i++)
-						if (players[i].messages != 0)
-							players[i].flags |= k_player_read_messages;
+				mark_message_lists(this, info, i);
 				break;
 			}
 			case k_logon_connection:
@@ -1148,12 +1196,7 @@ HRESULT c_client::logon_continue(s_logon_task *task)
 						connection_is_lost(this, task, reason);
 						goto done;
 					case k_connection_on:
-						if (task->change_waits == 1)
-						{
-							task->change_waits = 0;
-							if (change != 0 && change->event != task->event)
-								SetEvent(change->event);
-						}
+						wake_change(this, task);
 						if (change == 0 || change->state == k_logon_over)
 							messages_step(task);
 						break;

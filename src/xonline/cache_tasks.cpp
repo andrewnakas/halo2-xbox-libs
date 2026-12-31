@@ -426,13 +426,13 @@ HRESULT c_cache_task::run_read()
 						goto bad;
 					error = cache->unpack_data(query);
 					if (FAILED(error))
-					{
-bad:
-						cache->remove_entry();
-					}
-					else
-						cache->set_latest(query->key, query->data);
+						goto bad;
+					cache->set_latest(query->key, query->data);
 				}
+				goto noted;
+bad:
+				cache->remove_entry();
+noted:
 				if (FAILED(error))
 				{
 					result = error;
@@ -523,7 +523,7 @@ HRESULT c_cache_task::start_open()
 {
 	HRESULT result = cache->open_file();
 	if (FAILED(result))
-		goto failed;
+		goto done;
 	if (GetLastError() == ERROR_ALREADY_EXISTS)
 	{
 		// the file was there: reads its head
@@ -538,13 +538,12 @@ HRESULT c_cache_task::start_open()
 	// it is new, or cannot be read
 	result = cache->set_file_size();
 	if (FAILED(result))
-		goto failed;
+		goto done;
 	prepare(k_task_format, 0, 0, 0, k_save_now);
 	result = start_format();
 done:
 	if (FAILED(result))
 	{
-failed:
 		state = k_state_done;
 		this->result = result;
 	}

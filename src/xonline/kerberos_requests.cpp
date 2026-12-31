@@ -207,9 +207,7 @@ long __stdcall kerberos_encode(s_ticket_memory *arena, const void *value, dword 
 				*size = 0;
 				*data = 0;
 				result = k_not_built;
-failed:
-				drop_section(arena);
-				goto done;
+				goto failed;
 			}
 		}
 		else
@@ -228,6 +226,9 @@ failed:
 		close_section(arena);
 		restore(arena, &kept);
 	}
+	goto done;
+failed:
+	drop_section(arena);
 done:
 	return result;
 }
@@ -274,13 +275,13 @@ template <class t_ticket> __forceinline long decrypt_item(s_ticket_memory *arena
 			}
 		}
 		if (i == ticket->request_count)
-		{
-bad:
-			result = k_not_accepted;
-		}
-		else
-			result = 0;
+			goto bad;
+		result = 0;
 	}
+	goto close;
+bad:
+	result = k_not_accepted;
+close:
 	close_section(arena);
 	return result;
 }
@@ -440,15 +441,14 @@ long __stdcall kerberos_add_wanted_services(s_ticket_memory *arena, const s_type
 			goto failed;
 		// and add it to the list as an item
 		if (kerberos_encode(arena, &sealed, k_type_encrypted, &entry->value.data.length, &entry->value.data.data) != 0)
-		{
-failed:
-			result = k_not_built;
-drop:
-			drop_section(arena);
-			goto done;
-		}
+			goto failed;
 		FINISH_ITEM(arena, entry, k_item_wanted_services, list);
 	}
+	goto done;
+failed:
+	result = k_not_built;
+drop:
+	drop_section(arena);
 done:
 	return result;
 }
@@ -685,13 +685,7 @@ long c_client::ticket_decode_reply(const byte *data, dword size, s_ticket *ticke
 		ticket->ticket_size = 0;
 		coded = 0;
 		if (kerberos_encode(&arena, &reply->ticket, k_type_ticket, &ticket->ticket_size, &coded) != 0)
-		{
-not_built:
-			result = k_not_built;
-failed:
-			close_section(&arena);
-			goto done;
-		}
+			goto not_built;
 		if (ticket->ticket_size > sizeof(ticket->ticket))
 		{
 			close_section(&arena);
@@ -703,6 +697,11 @@ failed:
 		// what is for us: key, name and times
 		TAKE_REPLY_PART(k_type_as_rep_part, i)
 	}
+	goto done;
+not_built:
+	result = k_not_built;
+failed:
+	close_section(&arena);
 done:
 	return result;
 }
@@ -916,11 +915,7 @@ long __stdcall kerberos_encode_ticket_use(s_ticket_memory *arena, const char *na
 		goto failed;
 	result = kerberos_encode(arena, &message, k_type_ap_req, size, data);
 	if (result != 0)
-	{
-failed:
-		drop_section(arena);
-		goto done;
-	}
+		goto failed;
 	if (no_data)
 	{
 		dword bytes = *size;
@@ -932,6 +927,9 @@ failed:
 	}
 	close_section(arena);
 	restore(arena, &kept);
+	goto done;
+failed:
+	drop_section(arena);
 done:
 	return result;
 }
@@ -988,13 +986,7 @@ long c_client::services_ticket_encode_request(s_ticket *console_ticket, byte *ou
 	if (kerberos_encode_ticket_use(&arena, console_ticket->client_name, console_ticket->client_realm, &key, message.body.nonce,
 		&ticket->request_times[ticket->request_count], local.decoded, 0, &checksum, 1, &local.item.value.data.length,
 		&local.item.value.data.data) != 0)
-	{
-not_built:
-		result = k_not_built;
-close:
-		close_section(&arena);
-		goto done;
-	}
+		goto not_built;
 	// KEEP, written out only for the compiler (docs/STEERED.md)
 	s_kept kept;
 	byte *copy;
@@ -1031,15 +1023,19 @@ close:
 	message.version = k_kerberos_version;
 	message.type = KRB_TGS_REQ;
 	if (kerberos_encode(&arena, &message, k_type_tgs_req, &local.size, &local.data) != 0)
-	{
-failed:
-		result = k_not_built;
-		goto done;
-	}
+		goto failed;
 	*size = local.size;
 	ticket->nonces[ticket->request_count] = message.body.nonce;
 	ticket->request_count++;
 	result = 0;
+	goto done;
+failed:
+	result = k_not_built;
+	goto done;
+not_built:
+	result = k_not_built;
+close:
+	close_section(&arena);
 done:
 	return result;
 }

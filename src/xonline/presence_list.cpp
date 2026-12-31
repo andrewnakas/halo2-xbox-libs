@@ -595,9 +595,12 @@ HRESULT c_client::presence_step(c_peer_list *list)
 	{
 		status = list->prepare_news_request();
 		if (FAILED(status))
-failed:
-			result = status;
+			goto failed;
 	}
+	goto done;
+failed:
+	result = status;
+done:
 	return result;
 }
 

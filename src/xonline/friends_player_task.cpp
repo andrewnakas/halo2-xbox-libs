@@ -414,11 +414,10 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 		result = 0;
 		goto finish;
 	}
-	goto ready;
+	result = 0;
 finish:
 	if (SUCCEEDED(result))
 	{
-ready:
 		// the title gets one report for all changes since the last time
 		if ((players[task->player].flags & k_player_friends_changed) && (players[task->player].flags & k_player_news_fetched)
 			&& task->state == k_friends_state_running)

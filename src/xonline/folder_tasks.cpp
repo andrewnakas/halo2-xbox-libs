@@ -376,19 +376,7 @@ HRESULT c_client::folder_find_step(s_folder_task *task)
 		{
 			error = GetLastError();
 			if (error == ERROR_NO_MORE_FILES)
-			{
-no_more:
-				if (task->last_task != 0)
-				{
-					result = task_continue(task->last_task);
-					if (result == 0)
-						goto done;
-					if (FAILED(result))
-						goto done;
-				}
-				result = k_online_done;
-				goto done;
-			}
+				goto no_more;
 			result = HRESULT_FROM_WIN32(error);
 			goto done;
 		}
@@ -417,6 +405,17 @@ no_more:
 		if (result == k_online_done)
 			result = 0;
 	}
+	goto done;
+no_more:
+	if (task->last_task != 0)
+	{
+		result = task_continue(task->last_task);
+		if (result == 0)
+			goto done;
+		if (FAILED(result))
+			goto done;
+	}
+	result = k_online_done;
 done:
 	return result;
 }
@@ -573,19 +572,7 @@ HRESULT c_client::folder_walk_next(s_walk_task *task)
 		{
 			CloseHandle(*find);
 			*find = INVALID_HANDLE_VALUE;
-up:
-			if (depth == 0)
-			{
-				task->state = k_walk_end;
-				return 0;
-			}
-			task->depth = depth - 1;
-			LEAVE_FOLDER(task->path, task->length);
-			if (task->target != 0)
-			{
-				LEAVE_FOLDER(task->target, task->target_length);
-			}
-			return 0;
+			goto up;
 		}
 		result = HRESULT_FROM_WIN32(GetLastError());
 		goto failed;
@@ -612,6 +599,19 @@ up:
 failed:
 	task->result = result;
 	return result;
+up:
+	if (depth == 0)
+	{
+		task->state = k_walk_end;
+		return 0;
+	}
+	task->depth = depth - 1;
+	LEAVE_FOLDER(task->path, task->length);
+	if (task->target != 0)
+	{
+		LEAVE_FOLDER(task->target, task->target_length);
+	}
+	return 0;
 }
 
 // Step 1: runs the caller's task for a folder, whose path is complete now.

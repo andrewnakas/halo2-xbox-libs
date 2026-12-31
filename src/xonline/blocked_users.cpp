@@ -187,7 +187,7 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 				task->player = i;
 				task->state = k_friends_state_find;
 				SetEvent(task->event);
-				goto done;
+				goto finish;
 			}
 		result = blocked_file_close(task);
 		if (FAILED(result))
@@ -276,7 +276,6 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 finish:
 	if (SUCCEEDED(result))
 	{
-done:
 		result = 0;
 		if ((task->requests == 0 && task->state == k_friends_state_idle) || task->state == k_friends_state_done)
 			result = k_online_idle;

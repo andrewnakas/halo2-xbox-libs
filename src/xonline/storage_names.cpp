@@ -79,12 +79,12 @@ HRESULT __stdcall online_storage_check_name(const byte *name, dword *size)
 	if (length > *size)
 		goto bad;
 	if (length != *size)
-	{
+		goto bad;
+	result = 0;
+	goto done;
 bad:
-		result = k_storage_bad_name;
-	}
-	else
-		result = 0;
+	result = k_storage_bad_name;
+done:
 	*size = length;
 	return result;
 }
@@ -469,18 +469,21 @@ HRESULT c_client::storage_add_teams(long facility, dword user, char *out, dword 
 		else if (*size > space)
 		{
 			result = k_e_insufficient_buffer;
-failed:
-			if (*task != 0)
-			{
-				task_close(*task);
-				*task = 0;
-			}
+			goto failed;
 		}
 		else
 			result = 0;
 	}
 	else
 		*size = 0;
+	goto done;
+failed:
+	if (*task != 0)
+	{
+		task_close(*task);
+		*task = 0;
+	}
+done:
 	return result;
 }
 
@@ -617,12 +620,13 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 	request->size = size;
 	result = web_request_start(url, 0, 0, name_body, name_size, request);
 	if (FAILED(result))
-	{
+		goto failed;
+	goto done;
 failed:
-		if (file_request->name_task != 0)
-			task_close(file_request->name_task);
-		if (file_request->teams_task != 0)
-			task_close(file_request->teams_task);
-	}
+	if (file_request->name_task != 0)
+		task_close(file_request->name_task);
+	if (file_request->teams_task != 0)
+		task_close(file_request->teams_task);
+done:
 	return result;
 }

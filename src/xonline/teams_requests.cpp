@@ -484,11 +484,7 @@ HRESULT c_client::teams_list_start(long user, s_user_id owner, void *event, s_se
 		task->body_size = BODY_UP_TO(owners[1]);
 		task->body = (s_team_body *)memory_allocate_cleared(task->body_size, k_tag_team_body);
 		if (task->body == 0)
-		{
-no_memory:
-			result = E_OUTOFMEMORY;
-			goto done;
-		}
+			goto no_memory;
 		service_task_init(task, &g_online_teams_service, event);
 		task->run = &c_client::service_task_run_with_result;
 		task->close = &c_client::teams_request_free_body;
@@ -509,6 +505,9 @@ no_memory:
 		task->reply = &task->reply_data;
 		task->reply_size = sizeof(task->reply_data);
 		*out = task;
+	goto done;
+no_memory:
+	result = E_OUTOFMEMORY;
 done:
 		if (FAILED(result) && task != 0)
 			teams_request_free_body(task);

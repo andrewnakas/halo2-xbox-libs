@@ -177,7 +177,10 @@ HRESULT c_client::storage_download(long facility, dword user, const wchar *name,
 		char *path = names->path;
 		length = WideCharToMultiByte(0, 0, name, wcslen(name) + 1, names->name, sizeof(names->name), 0, 0);
 		if (length == 0)
-			goto bad_name;
+		{
+			result = k_storage_bad_text;
+			goto failed;
+		}
 		task->package.id = (long)LOWER_HALF(names->name);    // as in the original, though nothing asks for the id where the folder is given
 		if (folder != 0)
 			length = strlen(folder);
@@ -185,7 +188,6 @@ HRESULT c_client::storage_download(long facility, dword user, const wchar *name,
 			length = 0;
 		if (length >= sizeof(names->path))
 		{
-bad_name:
 			result = k_storage_bad_text;
 			goto failed;
 		}
@@ -291,17 +293,17 @@ HRESULT c_client::storage_download_to_memory(long facility, dword user, const wc
 		char *body = (char *)buffer + size;
 		result = service_get_info(k_service_storage, (s_service_info *)&task->request.address);
 		if (FAILED(result))
-			goto failed;
+			goto started;
 		length = WideCharToMultiByte(0, 0, name, wcslen(name) + 1, text, sizeof(text), 0, 0);
 		if (length == 0)
 		{
 			result = k_storage_bad_text;
-			goto failed;
+			goto started;
 		}
 		length = k_storage_name_most;
 		result = storage_write_name(facility, k_action_read, user, text, 0, 0, 0, 0, 0, 0, (byte *)body, &length);
 		if (FAILED(result))
-			goto failed;
+			goto started;
 		dword space;
 		space = k_storage_name_most;
 		if (team)
@@ -313,11 +315,9 @@ HRESULT c_client::storage_download_to_memory(long facility, dword user, const wc
 			0, 0,                                                         // no data of a file to send
 			flags, k_long_timeout, event, file_request,
 			&c_client::storage_file_request_run, &c_client::storage_block_close, &c_client::storage_check_block_head);
+started:
 		if (FAILED(result))
-		{
-failed:
 			memory_free_untagged(task);
-		}
 		else
 			*out = task;
 	}

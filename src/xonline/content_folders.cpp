@@ -309,14 +309,13 @@ HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dw
 				}
 			}
 		}
-		if (found)
-			result = 0;
-		else
-		{
-bad:
-			result = k_e_invalid_data;
-		}
+		if (!found)
+			goto bad;
+		result = 0;
 	}
+	goto done;
+bad:
+	result = k_e_invalid_data;
 done:
 	return result;
 }

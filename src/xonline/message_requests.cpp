@@ -209,11 +209,7 @@ HRESULT c_client::message_request_step(s_message_task *task)
 		{
 			result = task_continue(players[user].task);
 			if (FAILED(result))
-			{
-store_result:
-				info->result = result;
-				goto done;
-			}
+				goto store_result;
 			if (result == k_online_news)
 				players[user].flags |= k_player_friends_changed;
 		}
@@ -230,6 +226,9 @@ store_result:
 		else
 			result = info->result;
 	}
+	goto done;
+store_result:
+	info->result = result;
 done:
 	return result;
 }

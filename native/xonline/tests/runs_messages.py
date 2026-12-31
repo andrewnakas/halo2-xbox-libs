@@ -159,7 +159,7 @@ FAULTS = [
     ('message_tasks.cpp', 'players[task->user].flags |= k_player_read_messages;', ';',
      'a message that the server does not delete is gone from the list all the same'),
     ('message_list.cpp', 'if (flags & k_wanted_by_any_title)', 'if (0)', 'an invitation to another game is no news'),
-    ('logon.cpp', '\t\t\t\t\t\t\tplayers[i].flags |= k_player_read_messages;', '\t\t\t\t\t\t\t;',
+    ('logon.cpp', '\t\t\t\tclient->players[i].flags |= k_player_read_messages;', '\t\t\t\t;',
      'without the presence service the console does not find the messages'),
     ('message_server.cpp', 'if (is_new[i] && messages_is_for_us(entry, &listed))', 'if (messages_is_for_us(entry, &listed))',
      'a message that was known counts as new when the list is read again'),

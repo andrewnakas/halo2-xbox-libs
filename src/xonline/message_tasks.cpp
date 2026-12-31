@@ -260,8 +260,8 @@ bad:
 					START_UPLOAD(result, task->user, task->draft, file, info, 1 << k_storage_from_own_heap, task->event);
 					if (FAILED(result))
 						goto finished;
-					goto running;
 				}
+				else
 				{
 					// all files are stored: the request itself, for the message service or, from s_post, for another one
 					long service, method;
@@ -294,21 +294,11 @@ bad:
 					result = web_request_init(service, method, url, reply, reply_size, 0, 0, body, body_size, k_request_timeout, task->event,
 						&task->request, 0, 0);
 					if (FAILED(result))
-					{
-finished:                                                      // the end in all cases, well or not
-						release_draft(task);
-						task->request.result = result;
-						task->state = k_task_finished;
-						return result;
-					}
-					else
-					{
-						task->request_open = 1;
-						task->state = k_task_sent;
-running:
-						result = 0;
-					}
+						goto finished;
+					task->request_open = 1;
+					task->state = k_task_sent;
 				}
+				result = 0;
 			}
 			break;
 		}
@@ -317,6 +307,11 @@ running:
 		break;
 	}
 done:
+	return result;
+finished:                                                      // the end in all cases, well or not
+	release_draft(task);
+	task->request.result = result;
+	task->state = k_task_finished;
 	return result;
 }
 
