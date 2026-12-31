@@ -106,8 +106,5 @@ TEXTS(g_online_router_error_path, 5, 0x466d34)
 TEXTS(g_online_router_ip_headers, 1, 0x466d48)
 TEXTS(g_online_router_ppp_headers, 1, 0x466d4c)
 
-// Two numbers for each service. A request to a home router belongs to no service, and has -1 in the place of the number. So the original tells the router what
-// it finds in front of this table, which is the end of a text. No router looks at it. Here it is read together with the table, whose name stands one place
-// further on.
+// Two numbers for each service, and in front of them the end of a text, which the original tells a home router in their place. No router looks at it.
 NUMBERS(uint32_t, g_online_versions_from_one_before, 22, 0x56bd64)
-__asm__(".globl " SYMBOL(g_online_service_versions) "\n.set " SYMBOL(g_online_service_versions) ", " SYMBOL(g_online_versions_from_one_before) " + 4\n");

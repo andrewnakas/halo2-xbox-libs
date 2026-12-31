@@ -301,11 +301,9 @@ HRESULT c_client::datagram_run(s_datagram *task)
 			}
 			else
 			{
-				// Only to read the head with. As in the original it is taken for an s_request, which is longer; that does no harm, because
-				// only what an s_web_request has is used.
-				byte space[sizeof(s_web_request)];
+				byte space[sizeof(s_web_request)];     // only to read the head with
 				long head_ended;
-				s_request *request = (s_request *)space;
+				s_web_request *request = (s_web_request *)space;
 				memset(space, 0, sizeof(space));
 				request->buffer = buffers->data;
 				request->address.service = task->service;

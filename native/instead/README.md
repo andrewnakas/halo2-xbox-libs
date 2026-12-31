@@ -22,5 +22,12 @@ A few macros without assembly are replaced, too, because their words mean someth
 of the old compiler; `BLUE_16` gives 0 for the darkest values, as in the original; and `APU_AT` and `CODEC` are places in memory at
 which only the console has a sound chip ([chip_registers.h](../dsound/include/chip_registers.h)).
 
+And six lines of plain C are replaced: a shift by -1 and one by 32, three reads behind the end of a variable, whose results nobody uses, and a loop that goes
+through two lists as if they were one. The original does so, and its bytes ask for it, but the language gives such a step no meaning, and a compiler of today
+may draw any conclusion from it. Each line says so where it stands, in [block_reader.c](../bink/instead/block_reader.c),
+[chat_encoder.c](../xvoice/instead/chat_encoder.c), [speech_decoder_packets.c](../xvoice/instead/speech_decoder_packets.c),
+[print_format.cpp](../libcmt/instead/print_format.cpp), [channel_messages.cpp](../xnet/instead/channel_messages.cpp) and
+[services_ticket.cpp](../xonline/instead/services_ticket.cpp).
+
 What the assembly calculates on the processor's stack of floats has the 53 bits of a `double`, the console's setting; what it calculates with SSE
 is rounded to a `float` after each step ([four_floats.h](../xvoice/include/four_floats.h)). So the results have the same bits.

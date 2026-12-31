@@ -212,7 +212,7 @@ void __fastcall memory_unit_transfer_next_piece(s_request *request, s_unit *unit
 		else if (unit->bytes_started < unit->transfer.buffer_to)
 			buffer = unit->transfer.buffer - unit->transfer.buffer_from + unit->bytes_started;
 		else
-			buffer = g_unit_globals.block - (unit->transfer.buffer_to - unit->transfer.buffer_from) + unit->bytes_started;
+			buffer = g_unit_globals.block + unit->transfer.buffer_from + (unit->bytes_started - unit->transfer.buffer_to);
 	}
 	else
 		buffer = unit->transfer.buffer + unit->bytes_started;

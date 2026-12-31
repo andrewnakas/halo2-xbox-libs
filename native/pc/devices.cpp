@@ -38,10 +38,10 @@ s_stretch memory_with_numbers() { return memory_of_devices(); }
 
 dword physical_address(const void *address)
 {
-	const dword place = (const byte *)address - g_chip.memory;
+	const size_t place = (const byte *)address - g_chip.memory;
 	if (place >= k_chip_memory_size)
 		stop_with("a chip cannot see this memory; it has to come from XPhysicalAlloc, or from XMemAlloc with k_attribute_physical", LOWER_HALF(address));
-	return CHIP_PHYSICAL(place);
+	return CHIP_PHYSICAL((dword)place);
 }
 
 // ---- the sound chip

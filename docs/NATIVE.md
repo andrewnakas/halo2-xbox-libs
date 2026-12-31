@@ -5,7 +5,7 @@ What the libraries need of the console is made up: a small kernel, chips, server
 
 **What it proves.** Each library gets the same calls as the original, whose code is read from your `default.xbe` and runs in an emulator. All that comes out
 has to be the same: results, files, each packet with its time, each word for a chip. 4,672 of the 5,057 functions in `src/` run so. Where the last digits of a
-calculation differ, [a table](#what-runs) says by how much. The comparison is tested, too: 486 mistakes are put into copies of the libraries, one at a time, and
+calculation differ, [a table](#what-runs) says by how much. The comparison is tested, too: 487 mistakes are put into copies of the libraries, one at a time, and
 each is found.
 
 **What it does not prove:**
@@ -247,6 +247,7 @@ If you build a library in your own way, take these options along. Without them t
 | Option | Why |
 | --- | --- |
 | `-fshort-wchar` | a wide character has 16 bits |
+| `-std=gnu99` (zlib) | its functions are written in the oldest form of C, which the newest one does not have any more. All other sources go through with C23 and C++23, too |
 | `-fsigned-char` | `char` has a sign; on ARM it would have none |
 | `-fno-strict-aliasing` | the same memory is read as more than one type, such as a float and a number |
 | `-fwrapv` | numbers with a sign start over when they grow too large |
@@ -478,14 +479,12 @@ variable. gcc uses the coprocessor itself, also for variables, and comes closer.
 ## With 64 bits
 
 [NATIVE_64_BITS.md](NATIVE_64_BITS.md) says how the libraries came to run with 64 bits, what that asks of a port, and how to bring the next one there. These
-places of the others keep an address in 32 bits, or rely on that in another way. Those in the upper half of the table do no harm:
+places of the others keep an address in 32 bits:
 
 | Place | What happens |
 | --- | --- |
-| `search_copy` in [speech_search_state.c](../src/xvoice/speech_search_state.c) | the number is the distance of a field from the beginning of its record |
-| `asf_read_stream_properties` in [asf_header.c](../src/wmadec/asf_header.c) | nothing uses the number |
-| **To be changed by a port:** | |
-| `%p` in [print_format.cpp](../src/libcmt/print_format.cpp), [print_format_wide.cpp](../src/libcmt/print_format_wide.cpp) and [scan_format.cpp](../src/libcmt/scan_format.cpp) | prints and stores the lower half of an address |
+| `asf_read_stream_properties` in [asf_header.c](../src/wmadec/asf_header.c) | nothing uses the number, so it does no harm |
+| `%p` in [print_format.cpp](../src/libcmt/print_format.cpp), [print_format_wide.cpp](../src/libcmt/print_format_wide.cpp) and [scan_format.cpp](../src/libcmt/scan_format.cpp) | prints and stores the lower half of an address. A port has to change it |
 
 Records with pointers are longer with 64 bits. In the libraries that [NATIVE_64_BITS.md](NATIVE_64_BITS.md) names the compiler stops at each record that is
 longer and must not be. In the others their sizes are only checked with 32.

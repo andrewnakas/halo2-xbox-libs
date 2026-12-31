@@ -303,8 +303,8 @@ def pops(r, rate):
 
 
 # kind -> the numbers of its sounds. They are chosen: nowhere in these sounds are two ways so nearly equal for the encoder that another rounding leads to the
-# other one; and each decision about a single gap or a single pop changes the packets of some of them
-OTHER_SOUNDS = {clicks: range(7), tones: (1, 2, 10, 16, 21, 30), swells: (1, 2, 3, 7, 8, 11, 17, 22, 24, 29),
+# other one, not even that of gcc with 32 bits and -O0 or -O3; and each decision about a single gap or a single pop changes the packets of some of them
+OTHER_SOUNDS = {clicks: range(7), tones: (2, 16, 21, 30, 38, 57), swells: (1, 2, 3, 7, 8, 11, 17, 24, 29, 92),
                 voice_with_gaps: (36, 49, 50, 105, 190, 196, 233, 240, 253), pops: (15, 56, 73, 127, 162, 176, 190)}
 
 

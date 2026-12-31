@@ -401,7 +401,7 @@ program; and more than two consoles.
 python native/run_tests.py pc                    # the example and the duet: about a minute
 python native/run_tests.py pc_steps              # the kernel beside the made-up one: half a minute
 python native/run_tests.py pc_runs               # each processor beside the x86 with 32 bits: some seconds
-python native/run_tests.py --faults pc pc_steps pc_runs         # 52 planted faults, and what finds each: about four minutes
+python native/run_tests.py --faults pc pc_steps pc_runs         # 53 planted faults, and what finds each: about four minutes
 python native/run_tests.py pc pc_runs --on x86-64-windows       # both under Wine
 python native/run_tests.py pc pc_steps --on x86-32-windows
 ```

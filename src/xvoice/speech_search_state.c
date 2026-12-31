@@ -55,15 +55,14 @@ void search_memory_init(s_wmav_memory *memory, short order)
 }
 
 // Copies a search up to the end of its old excitation; what is after it is made for each mode. Returns k_wmav_fail if
-// one of the two is null. As in the original the length up to there is the address of the member in a record at 0, which does no harm:
-// nothing is read there.
+// one of the two is null.
 // @retail 0x340efa
 HRESULT search_copy(const s_wmav_search *from, s_wmav_search *to)
 {
 	if (from == 0 || to == 0)
 		return k_wmav_fail;
 	if (to != from)
-		memcpy(to, from, from->history_samples * sizeof(float) + (int)&((s_wmav_search *)0)->excitation);
+		memcpy(to, from, from->history_samples * sizeof(float) + offsetof(s_wmav_search, excitation));
 	return k_wmav_ok;
 }
 

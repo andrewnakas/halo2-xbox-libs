@@ -733,8 +733,15 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int left_size;                          // 0x6c  bytes of left_buffer
 	byte *left_buffer;                      // 0x70  where they wait for the next packet
 	int left_samples;                       // 0x74  samples of the superframe that they belong to; nothing reads it
-	int superframe_bits[k_wmav_most_superframes]; // 0x78  first bit of each superframe in the buffer, -1 none
-	int superframe_samples[k_wmav_most_superframes]; // 0x1978  samples that count in each of them
+	union
+	{
+		struct
+		{
+			int superframe_bits[k_wmav_most_superframes]; // 0x78  first bit of each superframe in the buffer, -1 none
+			int superframe_samples[k_wmav_most_superframes]; // 0x1978  samples that count in each of them
+		};
+		int superframe_bits_and_samples[2 * k_wmav_most_superframes]; // the two lists as one
+	};
 	int superframe_count;                   // 0x3278  superframes in the buffer, without the newest
 	int coded_bits;                         // 0x327c  bits of `coded`
 	s_wmav_packet coded;                    // 0x3280  the superframe just coded; `read` stays 0
@@ -871,9 +878,16 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	void *forward_fft;                      // 0x9254  fourier_transform_real
 	void *inverse_fft;                      // 0x9258  fourier_inverse_real
 	s_wmav_time_stamp *time_stamps;         // 0x925c  times that the caller gave for its input; [-1] is the last one before the packet
-	word time_stamp_count;                  // 0x9260  entries in use
-	byte pad_9262[6];
-	int64 superframe_times[k_wmav_most_superframes]; // 0x9268  time of each superframe in the buffer, in units of 100 ns
+	union
+	{
+		struct
+		{
+			word time_stamp_count;          // 0x9260  entries in use
+			byte pad_9262[6];
+			int64 superframe_times[k_wmav_most_superframes]; // 0x9268  time of each superframe in the buffer, in units of 100 ns
+		};
+		int64 superframe_times_from_1[1 + k_wmav_most_superframes]; // the same, counted from 1; [0] is time_stamp_count with its gap
+	};
 } s_wmav_encoder;
 CHECK_SIZE(s_wmav_encoder, 0xc468);
 

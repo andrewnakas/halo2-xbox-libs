@@ -959,7 +959,7 @@
 56bab0 online_cache_kinds | for each cache file: number of entries, whether the latest is kept apart, sizes of key and data
 56bb98 online_month_names | from 1 on
 56bbcc online_day_names | from Sunday on
-56bd68 online_service_versions | version of each service for the line User-Agent
+56bd64 online_versions_from_one_before | version of each service for the line User-Agent, from the second entry on
 466c4c online_service_methods | for each service its methods, with the last calls and the time between two calls
 466ca0 online_known_encryptions | list of the kinds of encryption for a request; the only one is 23
 466ca8 online_end_of_time | a request asks for tickets that hold until then

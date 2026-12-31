@@ -38,7 +38,7 @@ s_stretch memory_with_numbers()
 #if __SIZEOF_POINTER__ == 4
 	return { 0, 0xffffffff, 0 };
 #else
-	return { g_memory - 0x40000000, 0x80000000, PAGE_SIZE };
+	return { (const byte *)((size_t)g_memory - 0x40000000), 0x80000000, PAGE_SIZE };
 #endif
 }
 dword physical_address(const void *address) { return SHORT_ADDRESS(address); }

@@ -72,6 +72,7 @@ void object_release(void *object);                      // one less; without any
 NTSTATUS give_handle(void *object, HANDLE *handle);     // makes a handle, to which the caller hands over its hold. Without a free one it fails and releases the
                                                         // object
 void *object_behind(HANDLE handle, e_kind kind);        // returns 0 if the handle stands for nothing, or for something of another kind
+extern size_t g_first_handle;                           // all handles lie behind this number, which is 0. A test puts them above 4 gigabytes
 void mutexes_abandon(s_thread *owner);                  // the owner ends
 void objects_count(dword *handles, dword *objects);
 

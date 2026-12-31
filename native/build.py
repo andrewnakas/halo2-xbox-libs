@@ -142,8 +142,9 @@ class Library:
 # The old compiler puts numbers of 64 bits at multiples of 8, these two on Linux with 32 bits at multiples of 4. Records of the network, of the sound
 # library and of the graphics library count on it. For another processor nobody needs the option.
 EIGHTS = ['-malign-double']
-# For fixed_places: each variable gets a section of its own, by whose name the linker finds it, and gcc does not count on it to lie at a multiple of 32
-FIXED_PLACES = {'clang': ['-fdata-sections'], 'gcc': ['-fdata-sections', '-malign-data=abi']}
+# For fixed_places: each variable gets a section of its own, by whose name the linker finds it. For an ARM clang does not put several into one with -O3, and gcc
+# does not count on a variable to lie at a multiple of 32
+FIXED_PLACES = {'clang': ['-fdata-sections', '-mno-global-merge'], 'gcc': ['-fdata-sections', '-malign-data=abi']}
 # The sound chip shares all 64 MB of a console, and the last 16 of them are the kernel's pool: native/dsound/include/chip.h
 CHIP_WITH_64_MB = ['-Dk_chip_memory_size=0x4000000', '-Dk_chip_pool=0x3000000']
 # of native/console: native/system takes these files, too
@@ -164,8 +165,10 @@ LIBRARIES = {
     'zlib': Library(['one_call.cpp', *(f'orig/{name}.c' for name in ('deflate', 'inflate', 'trees', 'zutil', 'adler32', 'infblock', 'inftrees', 'infcodes',
                                                                      'infutil', 'inffast'))], options=['-Dk_long_as_it_is']),
     'xnet': Library(['*.cpp'], ['*.c'], EIGHTS, header='method_pointers.h', needs=['values'], whole_addresses=True, method_pointers=True),
-    # with the files for signatures, and with the sorting of the C library, because the order of equal entries shows
-    'xonline': Library(['*.cpp', '../xonlines/*.cpp', '../xapilib/signatures.cpp', '../xapilib/content.cpp', '../libcmt/sort.cpp'], options=EIGHTS,
+    # with the files for signatures, and with the sorting of the C library, because the order of equal entries shows. That has the name which it has in libcmt,
+    # so that no other `qsort` takes its place, such as that of the system
+    'xonline': Library(['*.cpp', '../xonlines/*.cpp', '../xapilib/signatures.cpp', '../xapilib/content.cpp', '../libcmt/sort.cpp'],
+                       options=[*EIGHTS, '-Dqsort=crt_qsort'],
                        header='method_pointers.h', needs=['xnet'], whole_addresses=True, method_pointers=True, programs=['xnet'],
                        shared=['xonlines/variables.cpp']),
     # without sound_output.c, which plays through the sound library and is built with it. The other files that are not here are included by these. The

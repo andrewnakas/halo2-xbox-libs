@@ -38,9 +38,9 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
   library depends on that; `-Wsign-compare` shows a place where a new line would.
 - **Records in packets lie at odd addresses.** An x86 does not mind. For an ARM clang takes care of it with
   `-fmax-type-align=1`; with another compiler these places need `memcpy` or packed records, and
-  `python native/run_tests.py xnet --on x86-32-clang --option=-fsanitize=undefined` names them while the runs go.
+  `python native/run_tests.py xnet --on x86-32-clang --option=-fsanitize=alignment` names them while the runs go.
 - **One line reads two bytes too many**: `(word)(dword &)port` in [channel_messages.cpp](../src/xnet/channel_messages.cpp) is so for the bytes
-  of the original ([STEERED.md](STEERED.md)). Write `port`. With that change the address sanitizer of gcc finds nothing in any run.
+  of the original ([STEERED.md](STEERED.md)). Write `port`, as native/ does in its copy ([instead](../native/instead/README.md)).
 
 ### With 64 bits
 

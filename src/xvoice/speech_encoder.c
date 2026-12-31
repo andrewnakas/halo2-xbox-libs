@@ -282,14 +282,14 @@ HRESULT encoder_write_packet(s_wmav_encoder *encoder, byte *packet, dword size, 
 	}
 	// 6. The list of superframes moves on too. As in the original, if no superframe is left in the list, the time of the next
 	// packet (the end of this one) is worked out from the last superframe that began in this one, even if none did: then it comes
-	// from what lies in front of the lists and makes no sense; but the caller sees it only if yet another packet has nothing but
-	// the rest of a superframe
+	// from the last entry of superframe_bits and from time_stamp_count, which lie in front of the two lists, and makes no sense;
+	// but the caller sees it only if yet another packet has nothing but the rest of a superframe
 	if (next_superframe == -1)
 	{
 		for (i = 0; i < k_wmav_most_superframes; i++)
 			encoder->superframe_bits[i] = -1;
-		encoder->superframe_times[0] = (int64)(dword)encoder->superframe_samples[begin_count - 1] * k_time_units_per_second / encoder->samples_per_second
-			+ encoder->superframe_times[begin_count - 1];
+		encoder->superframe_times[0] = (int64)(dword)encoder->superframe_bits_and_samples[k_wmav_most_superframes + begin_count - 1]
+			* k_time_units_per_second / encoder->samples_per_second + encoder->superframe_times_from_1[begin_count];
 	}
 	else
 	{

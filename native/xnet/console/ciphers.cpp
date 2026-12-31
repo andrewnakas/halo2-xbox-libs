@@ -143,7 +143,7 @@ extern "C" void __stdcall XcRC4Key_36d1ee(void *state, dword key_size, const voi
 		exchange(&rc4->s[i], &rc4->s[j]);
 	}
 	rc4->i = rc4->j = 0;
-	rc4->gives_random_numbers = (dword)((byte *)state - (byte *)g_network_stack) < sizeof(c_stack);
+	rc4->gives_random_numbers = (size_t)((byte *)state - (byte *)g_network_stack) < sizeof(c_stack);
 }
 
 extern "C" void __stdcall XcRC4Crypt_36d1e8(void *state, dword size, void *data)

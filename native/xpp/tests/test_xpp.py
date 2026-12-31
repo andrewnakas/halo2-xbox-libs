@@ -99,8 +99,8 @@ FAULTS = [
     ('memory_unit.cpp', '\tif (IS_ERROR(result))\n\t\tmemory_unit_unmount(port, socket_index);\n\telse',
      '\tif (0)\n\t\tmemory_unit_unmount(port, socket_index);\n\telse', 'a memory unit for which the chip has no endpoint left stays half mounted'),
     # with 64 bits
-    ('memory_unit_command.cpp', 'g_unit_globals.block - (unit->transfer.buffer_to - unit->transfer.buffer_from)',
-     'g_unit_globals.block + (unit->transfer.buffer_from - unit->transfer.buffer_to)',
+    ('memory_unit_command.cpp', 'unit->transfer.buffer_from + (unit->bytes_started - unit->transfer.buffer_to)',
+     '(unit->transfer.buffer_from - unit->transfer.buffer_to) + unit->bytes_started',
      'a difference below zero is added to the address of the shared block, and leads far behind it', 'x86-64'),
     ('usb_nodes.cpp', 'result = FROM_SHORT_ADDRESS(void, k_start_page_end - g_start_page_left);',
      'result = (void *)(size_t)(k_start_page_end - g_start_page_left);',

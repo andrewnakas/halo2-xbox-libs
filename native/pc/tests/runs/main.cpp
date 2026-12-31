@@ -14,6 +14,7 @@ static const struct { const char *name; void (*run)(); } k_runs[] = {
 	{ "threads", threads }, { "mutexes", mutexes }, { "pages", pages }, { "heap", heap }, { "streams", streams }, { "texts", texts }, { "memory_of_c", memory_of_c },
 	{ "mathematics", mathematics }, { "network_heap", network_heap }, { "cable", cable }, { "sound", sound } };
 static const char *g_name;
+extern size_t g_first_handle;           // native/pc/parts.h
 static dword g_random = 1;
 
 void say(const char *format, ...)
@@ -65,6 +66,7 @@ int main(int count, char **arguments)
 	if (count < 3)
 		return 2;
 	g_name = arguments[2];
+	g_first_handle = (size_t)0x5a000000000ull;           // so a handle that was cut to 32 bits stands for nothing. With 32 bits this is 0
 	kernel_start_here(arguments[1], strcmp(g_name, "cable") == 0);       // only there the console has one
 	program_starts();
 }

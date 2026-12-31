@@ -77,6 +77,7 @@ FAULTS = [
      'x86-64'),
     ('xapilib/heap_blocks.cpp', 'k_unit + (k_unit - 1)) & ~(k_unit - 1);', '16 + 15) & ~15;', 'a block of the heap has 16 bytes for the record in front of it', 'x86-64'),
     ('crt/thread_data.cpp', 'void *stack[3]; ', 'void *stack[2]; ', 'the C library finds no thread that has variables of its own', 'x86-64'),
+    ('crt/files.cpp', '\tintptr_t handle;\n\tint file;', '\tlong handle;\n\tint file;', 'the C library keeps the lower half of the handle of a file', 'x86-64'),
     ('xapilib/file_io.cpp', '*transferred = overlapped->internal_high;', '*transferred = ((dword *)overlapped)[1];',
      'the size of an overlapped transfer is looked for where it stands with 32 bits', 'arm64'),
     ('pc/system_on_windows.cpp', 'return VirtualAlloc(address, size, MEM_COMMIT',

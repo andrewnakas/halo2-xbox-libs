@@ -99,7 +99,7 @@ __forceinline bool cut_text_end(int file)
 static int __cdecl open_file(int *locked, int *result, const char *name, int flags, int sharing, int mode)
 {
 	unsigned long access, share, creation, attributes;
-	long handle;
+	intptr_t handle;
 	int file;
 	unsigned char handle_flags = 0;
 	if (!(flags & _O_BINARY))
@@ -552,7 +552,7 @@ extern "C" long __cdecl _lseek_lk(int file, long offset, int origin)
 {
 	long position;
 	unsigned long error;
-	long handle = _get_osfhandle(file);
+	intptr_t handle = _get_osfhandle(file);
 	if (handle == -1)
 	{
 		*_errno() = EBADF;
@@ -586,7 +586,7 @@ extern "C" __int64 __cdecl _lseeki64_lk(int file, __int64 offset, int origin)
 {
 	union { __int64 all; struct { unsigned long low; long high; } part; } position;
 	unsigned long error;
-	long handle;
+	intptr_t handle;
 	position.all = offset;
 	if ((handle = _get_osfhandle(file)) == -1)
 	{

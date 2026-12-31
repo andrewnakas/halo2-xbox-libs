@@ -18,7 +18,10 @@ import build
 CUT, MADE, OFFSET, LONGER, DECLARED, OTHER = ('an address goes into 32 bits', '32 bits become an address', 'the offset of a member, no harm',
                                               'this record is longer', 'a function is declared with other lengths', 'the compiler does not take it')
 KINDS = {'pointer-to-int-cast': CUT, 'void-pointer-to-int-cast': CUT, 'int-to-pointer-cast': MADE, 'int-to-void-pointer-cast': MADE}
-OPTIONS = ['-Wno-everything', '-Wpointer-to-int-cast', '-Wint-to-pointer-cast', '-DIS_LONGER(type)=0', '-ferror-limit=0', '-fsyntax-only']
+# A number as long as an address, such as the handle of a file, that goes into a shorter variable. Of the other types with 64 bits clang says the same, but
+# those are lengths, and distances within a record
+PASSES_THROUGH = re.compile(r"loses integer precision: 'u?intptr_t'")
+OPTIONS = ['-Wno-everything', '-Wpointer-to-int-cast', '-Wint-to-pointer-cast', '-Wshorten-64-to-32', '-DIS_LONGER(type)=0', '-ferror-limit=0', '-fsyntax-only']
 FUNCTIONS = ['-w', '-O0', '-S', '-emit-llvm', '-o', '-']
 
 
@@ -59,7 +62,10 @@ def places_in(library, path):
     said = read(library, path, OPTIONS)[1]
     found = []
     for file, line, message, text in re.findall(r'^(\S[^:\n]*):(\d+):\d+: (?:warning|error): (.*)\n\s*\d* \|(.*)', said, re.M):
-        kind = KINDS.get((re.findall(r'\[-W([\w-]+)\]$', message) or [''])[0], OTHER)
+        word = (re.findall(r'\[-W([\w-]+)\]$', message) or [''])[0]
+        if word == 'shorten-64-to-32' and not PASSES_THROUGH.search(message):
+            continue
+        kind = CUT if word == 'shorten-64-to-32' else KINDS.get(word, OTHER)
         if kind == CUT and re.search(r'\)0\)->|OFFSET|_UP_TO\(|AROUND|OF_LINK', text):
             kind = OFFSET
         file = re.sub(r'^.*/sources/\w+/', '', os.path.relpath(file, build.ROOT) if file.startswith(build.ROOT) else file)

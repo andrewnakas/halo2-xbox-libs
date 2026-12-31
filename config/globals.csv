@@ -1510,7 +1510,7 @@ address,name,what it holds
 56bab0,g_online_cache_kinds,for each cache file: number of entries; whether the latest is kept apart; sizes of key and data
 56bb98,g_online_month_names,from 1 on
 56bbcc,g_online_day_names,from Sunday on
-56bd68,g_online_service_versions,version of each service for the line User-Agent
+56bd64,g_online_versions_from_one_before,version of each service for the line User-Agent, from the second entry on
 56bde0,g_online_library_version,1.0.5849.12
 56c570,g_online_storage_folders,folders on the disk by kind of storage: none; $y; messages; team; title; user
 56c6fc,g_online_storage_lookup_headers,more lines for the head of the request for a server; none

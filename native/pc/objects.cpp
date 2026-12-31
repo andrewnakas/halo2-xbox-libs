@@ -16,6 +16,7 @@ struct s_object                   // in front of what others get to see of it
 static LIST_ENTRY g_objects = { &g_objects, &g_objects };
 static void *g_handles[k_most_handles];                 // the objects
 static dword g_next_handle;                             // the search for a free one begins here, so that a closed handle is not used again soon
+size_t g_first_handle;
 
 static s_object *head_of(void *object) { return (s_object *)((byte *)object - offsetof(s_object, body)); }
 
@@ -69,7 +70,7 @@ NTSTATUS give_handle(void *object, HANDLE *handle)
 			continue;
 		g_handles[place] = object;
 		g_next_handle = place + 1;
-		*handle = (HANDLE)(size_t)(4 * (place + 1));
+		*handle = (HANDLE)(g_first_handle + 4 * (place + 1));
 		return STATUS_SUCCESS;
 	}
 	object_release(object);
@@ -79,7 +80,7 @@ NTSTATUS give_handle(void *object, HANDLE *handle)
 // Where g_handles has the object of a handle, or 0 if the handle stands for none.
 static void **place_of(HANDLE handle)
 {
-	size_t place = (size_t)handle / 4 - 1;
+	const size_t place = ((size_t)handle - g_first_handle) / 4 - 1;
 	return place < k_most_handles && g_handles[place] != 0 ? &g_handles[place] : 0;
 }
 
