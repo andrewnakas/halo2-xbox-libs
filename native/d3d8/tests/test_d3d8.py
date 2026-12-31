@@ -228,6 +228,8 @@ FAULTS = [
      'a projection without depth gives a near plane that is no number'),
     ('push_buffer.cpp', '\t\t\tif (!(parent->common & k_resource_held))\n\t\t\t\td3d_destroy_resource(parent);\n', '',
      'a texture stays in memory if a level of it was the last to ask for it'),
+    ('push_buffer.cpp', '\t\tresource = parent;\n\t}\n\tdword lock_time', '\t}\n\tdword lock_time',
+     'a wait for a level of a texture ends while the chip still reads the texture'),
     ('render_states.cpp', '\t\tg_device.close();\n', '', 'when there is no memory for the device, what it has already is lost'),
     ('shaders_and_targets.cpp', 'if ((device->flags & k_device_stall_later) && target == device->back_buffer)', 'if (0)',
      'the game draws into the back buffer again while the display still shows it'),

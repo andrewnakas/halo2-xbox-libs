@@ -193,14 +193,16 @@ def busy(g):
             g.call('D3DResource_IsBusy', texture)
         g.call('D3DTexture_LockRect', texture, 0, out, 0, r.choice((0, 0, 0x20, 0x10)))
         g.call('D3DPalette_Lock2', r.choice(palettes), r.choice((0, 0, 0x20)))
-    # a level of a texture asks for the texture: while it is set, while the chip still reads it, and when that is done
+    # a level of a texture stands for the texture when the game asks or waits: while it is set, while the chip still reads it, and after the wait
+    for stage in range(4):
+        g.call('D3DDevice_SetTexture', stage, 0)
     for texture in textures:
         level = g.call('D3DTexture_GetSurfaceLevel2', texture, 0)
         g.call('D3DDevice_SetTexture', 1, texture)
         g.call('D3DResource_IsBusy', level)
         g.call('D3DDevice_SetTexture', 1, 0)
         g.call('D3DResource_IsBusy', level)
-        g.call('d3d_wait_for_fence', g.call('d3d_set_fence', 0), 2)
+        g.call('d3d_wait_for_resource', level)
         g.call('D3DResource_IsBusy', level)
 
 

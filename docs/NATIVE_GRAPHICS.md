@@ -390,7 +390,7 @@ With 64 bits the port also gives `short_address` and `from_short_address`, becau
 
 52 runs with made-up calls, in rows that are random but the same each time. After each call these are compared between the original and each build: the
 commands that it has written, the registers, the calls of the kernel, the result, all variables of the library, and the memory of the library and of the
-game; at the end also the memory that the chip can read. That makes 755,362 entries, and 225 of the 226 functions of the original run meanwhile. Everything is
+game; at the end also the memory that the chip can read. That makes 755,444 entries, and 225 of the 226 functions of the original run meanwhile. Everything is
 equal but the last digits of calculated floats.
 
 **Rounding.** [NATIVE.md](NATIVE.md#rounding) says why these differ. Here they stand in matrices, fog, points, light and highlights, and nowhere else. The
@@ -403,7 +403,7 @@ by itself, and in all runs the result is that of the original, to the last bit.
 
 ```
 python native/d3d8/tests/one_by_one.py           # needs the old compiler, see README.md
-python native/run_tests.py --faults d3d8         # puts 24 faults into copies of the library; the runs find each
+python native/run_tests.py --faults d3d8         # puts 25 faults into copies of the library; the runs find each
 ```
 
 **Around the original.** Some functions that the game calls have no code of their own in the executable, because the compiler put them into the game's
