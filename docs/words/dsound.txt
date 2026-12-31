@@ -66,7 +66,7 @@
 379da1 sound_3d_angles | Calls the chosen function for the direction in which the listener hears a voice.
 379dca sound_3d_distance_volume | Calls the chosen function for the volume that is left at a distance.
 379e01 sound_3d_cone_volume | Calls the chosen function for the volume that is left at an angle to a voice's cone.
-379e21 sound_3d_pan | Calls the chosen function that shares a voice between the front and the rear speakers.
+379e21 sound_3d_front_and_rear | Calls the chosen function that shares a voice between the front and the rear speakers.
 379e55 sound_3d_center | Calls the chosen function that shares the front between the center speaker and the two beside it.
 379e77 sound_3d_doppler | Calls the chosen function for the Doppler effect: the change of the pitch when voice and listener come closer or move apart.
 3808c2 sound_3d_head_filters | Calls the chosen function for the two head filters of a direction.
@@ -359,7 +359,7 @@ s_sample_block.field_4_31 interrupts | raises an interrupt when it has been play
 381e0e c_hardware_voice::wait_for_stop | Waits until a voice that was stopped has left the processor's list, at most half a second: then check_stop takes it out.
 381e2a c_hardware_voice::apply_3d | Sends to the processor what the 3-D result marks as changed: volumes, pitch, head filters, and the low-pass filters. Then the marks are cleared.
 381ef8 c_hardware_voice::stop_voice | Stops the voice, and the buffer into which it plays if nothing else plays into that. The processor lets go of the voice a little later; with `wait` the function returns only then, else check_stop looks after it.
-382032 c_hardware_voice::update_3d | Calculates the 3-D sound of the voice again and sends what has changed to the processor. Does nothing before the voice is started; its own changes stay marked until then. A voice that pauses is started.
+382032 c_hardware_voice::update_3d | Calculates the 3-D sound of the voice again and sends what has changed to the processor. Does nothing before the voice is started; its own changes stay marked until then. A voice that is paused counts as started.
 3820b7 c_hardware_voice::connect_output | Lets the voice play into the buffer that the settings name as its output. That buffer must be there and must have its hardware side: the function goes on even if it finds none. If the voice plays it is stopped before. Always returns 0.
 3821c4 c_hardware_voice::disconnect_output | Takes the voice out of the inputs of the buffer into which it plays; if it plays it is stopped before. Does nothing without such a buffer. As in the original the settings still name the buffer when the registers are written: mix bins, volumes and pitch are those for that buffer again, and its pitch stays in that of the voice until that is set the next time. Always returns 0.
 382303 c_hardware_voice::start | Starts the voice: puts its processor voices into the right list of the processor. If the voice has a reason for a pause they wait there. If it plays into a buffer it also starts that. Does nothing if it has been started already. The processor voices must have been taken before (take_voices).

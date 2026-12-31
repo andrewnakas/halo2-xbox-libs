@@ -41,6 +41,10 @@ damaged or not for us. Protected packets come to the port 3074, or to another on
 `c_stack::udp_deliver` ([udp.cpp](udp.cpp)) hands the data to a call that waits, or keeps it for a later `recvfrom` while the socket has
 room; else it is lost.
 
+**A console finds another one on the cable.** No call does that: the game sends a datagram to 255.255.255.255, and both sockets need `SO_BROADCAST` for it. Only
+a console with the same program can read it (`c_stack::send_protected_packet` without a channel). It comes from 0.0.0.1, where nobody can be reached: who wants to
+be found puts its address (`XNetGetTitleXnAddr`, 3cd17d) and a key (`XNetCreateKey`, 3cd0cb) into the data. With both the next step is possible.
+
 **A channel opens.** Both consoles have been given the same key (`XNetRegisterKey`, 3cd0d6). `XNetXnAddrToInAddr` (3cd0ec) returns the
 made-up address of the other one. The first packet starts `c_stack::channel_ask_console` ([channel_messages.cpp](channel_messages.cpp)).
 From the key and random numbers of both sides `c_stack::channel_derive_keys` ([keys.cpp](keys.cpp)) makes new keys, for this channel only.

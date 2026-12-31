@@ -54,7 +54,7 @@ CHECK_SIZE(s_vector, 0xc);
 // s_voice_3d_result::dirty
 #define k_result_distance_volume        0x01
 #define k_result_cone_volume            0x02
-#define k_result_pan                    0x04
+#define k_result_front_and_rear         0x04
 #define k_result_center                 0x08
 #define k_result_reverb                 0x10
 #define k_result_volumes                0x1f            // all of these

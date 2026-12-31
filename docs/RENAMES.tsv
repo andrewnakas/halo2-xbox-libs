@@ -2321,7 +2321,7 @@ address	name	file	former file
 0x379da1	sound_3d_angles	dsound/sound_3d.cpp	dsound/379c60.cpp
 0x379dca	sound_3d_distance_volume	dsound/sound_3d.cpp	dsound/379c60.cpp
 0x379e01	sound_3d_cone_volume	dsound/sound_3d.cpp	dsound/379c60.cpp
-0x379e21	sound_3d_pan	dsound/sound_3d.cpp	dsound/379c60.cpp
+0x379e21	sound_3d_front_and_rear	dsound/sound_3d.cpp	dsound/379c60.cpp
 0x379e55	sound_3d_center	dsound/sound_3d.cpp	dsound/379c60.cpp
 0x379e77	sound_3d_doppler	dsound/sound_3d.cpp	dsound/379c60.cpp
 0x379e9e	sound_take_lock	dsound/objects.cpp	dsound/379c60.cpp

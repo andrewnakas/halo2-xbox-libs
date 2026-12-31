@@ -170,7 +170,8 @@ BOOL WINAPI ReadFile(HANDLE file, void *buffer, DWORD size, DWORD *read, s_overl
 
 // Writes `size` bytes to a file, with `overlapped` at the position that it names. Returns FALSE on failure, and with
 // ERROR_IO_PENDING if an overlapped write is still running. A warning of the kernel counts as a success for an overlapped write
-// and as a failure for an ordinary one. `written` gets the number of bytes and may be 0 only with `overlapped`.
+// and as a failure for an ordinary one. `written` gets the number of bytes and may be 0 only with `overlapped`. After a success the
+// kernel has the data, but may still keep it in memory: FlushFileBuffers brings it to the disk.
 // @retail 0x2d232e
 BOOL WINAPI WriteFile(HANDLE file, const void *buffer, DWORD size, DWORD *written, s_overlapped *overlapped)
 {

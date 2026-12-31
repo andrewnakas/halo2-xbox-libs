@@ -4,7 +4,7 @@
 What the libraries need of the console is made up: a small kernel, chips, servers, gamepads.
 
 **What it proves.** Each library gets the same calls as the original, whose code is read from your `default.xbe` and runs in an emulator. All that comes out
-has to be the same: results, files, each packet with its time, each word for a chip. 4,672 of the 5,057 functions run so. Where the last digits of a
+has to be the same: results, files, each packet with its time, each word for a chip. 4,672 of the 5,057 functions in `src/` run so. Where the last digits of a
 calculation differ, [a table](#what-runs) says by how much. The comparison is tested, too: 486 mistakes are put into copies of the libraries, one at a time, and
 each is found.
 
@@ -183,7 +183,8 @@ build/hello                                      # 0: 47 bytes became 23
 
 A program that also reads headers of `include/` takes the copies that `build.py` has made for the compilers of today, and what these compilers do not
 know by themselves: `-fshort-wchar -fms-extensions -include native/port.h -I build/native/sources/<library>/include`, and `-malign-double` for the
-libraries that [the table of options](#how-it-is-built) names. As long as something is missing that your program has to give, the linker names it.
+libraries that [the table of options](#how-it-is-built) names. [The voices](#xvoice-voices) have such a program. A library that calculates needs `-lm` at the
+end of the command. As long as something is missing that your program has to give, the linker names it.
 
 And this shows, packet by packet, how a console is lent an address. [NATIVE_NETWORK.md](NATIVE_NETWORK.md) names more such runs:
 
@@ -366,7 +367,45 @@ because it needs the headset, the sound chip and timers of the console: [NATIVE_
 `chat_encoder_create`, `chat_codec_encode_16khz`, `chat_decoder_create`, `chat_codec_decode`, and for the other codec the functions
 `speech_encoder_...` and `speech_decoder_...`, as [program.c](../native/xvoice/program.c) does.
 
-**A port gives** memory: `XMemAlloc` and `XMemFree`.
+**A port gives** memory: `XMemAlloc` and `XMemFree`. This program sends 20 ms of a tone through the chat codec:
+
+```c
+// build/voice.c
+#include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include "chat_codec.h"
+
+void values_read_or_end(void);                    // reads the tables of the codec from your executable
+void *XMemAlloc(unsigned long size, unsigned long attributes) { (void)attributes; return malloc(size); }
+void XMemFree(void *block, unsigned long attributes) { (void)attributes; free(block); }
+
+int main(void)
+{
+	s_chat_codec *encoder, *decoder;
+	s_voice_effect_block effect = { 0 };          // no disguise
+	short said[320], heard[160];                  // 20 ms, with 16,000 samples a second, and with 8,000
+	byte packet[9] = { 0 };                       // 8 bytes. The decoder takes them for a ring, in which one byte has to stay free
+	s_chat_codec_io in = { said, 320, packet, 8 }, out = { heard, 0, packet, 9, 0, 0, 0, 8 };
+	int i, error;
+
+	for (i = 0; i < 320; i++)
+		said[i] = (short)(8000 * sin(i * 0.08));
+	values_read_or_end();
+	error = chat_encoder_create(&encoder, 1) || chat_decoder_create(&decoder, 0) || chat_codec_encode_16khz(encoder, &in, &effect)
+		|| chat_codec_decode(decoder, &out, 0);
+	printf("%d: %d bytes became 8, and %d samples again\n", error, (int)sizeof(said), (int)out.sample_count);
+	return error;
+}
+```
+
+```
+python native/build.py xvoice
+clang -m32 -fshort-wchar -fms-extensions -include native/port.h -I build/native/sources/xvoice/include build/voice.c \
+      build/native/x86-32-clang/libxvoice.a build/native/x86-32-clang/libvalues.a -lm -o build/voice
+export RETAIL_XBE=/path/to/default.xbe
+build/voice                                      # 0: 640 bytes became 8, and 160 samples again
+```
 
 ## libcmt: printing, reading, mathematics
 

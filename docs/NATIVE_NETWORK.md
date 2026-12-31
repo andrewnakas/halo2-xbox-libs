@@ -192,7 +192,8 @@ question. Datagrams are not confirmed. If one is lost, nobody notices; if two ch
 one a second.
 
 **To everybody** (`broadcast`). An ordinary socket sends a protected packet: any console with the same program can read it, others cannot. In front of
-it stands, for all to read, which program it is from. A plain socket sends an ordinary datagram to 255.255.255.255.
+it stands, for all to read, which program it is from. The receiver gets 0.0.0.1 as the sender's address, to which nobody can answer: a program that wants to be
+found puts its own address into the data (`XNetGetTitleXnAddr`). A plain socket sends an ordinary datagram to 255.255.255.255.
 
 **Through a router** (`router`). The second console is in another network, so ARP asks for the router. That one cuts large packets into pieces. They
 come in the wrong order, and the library puts them together again. If a router says that another one is better, the next packets go there

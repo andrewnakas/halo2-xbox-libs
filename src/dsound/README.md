@@ -42,21 +42,21 @@ Then it makes buffers for short sounds with `IDirectSound_CreateSoundBuffer` (37
 **A long sound.** A stream gets its samples in packets, one after the other.
 
 1. `c_hardware_stream::add_packet` ([hardware_stream.cpp](hardware_stream.cpp)) puts a packet into the list of those that wait.
-2. Each voice of a stream has two *parts*, lists of pieces that the chip plays in turn. `c_hardware_stream::fill_part` fills an empty part,
-   and the first one that is filled starts the stream. `c_hardware_stream::add_to_part` cuts the packets where their memory is not
-   contiguous for the chip.
+2. Each voice of a stream has two *parts*, lists of pieces that the chip plays in turn. `c_hardware_stream::fill_part` fills an empty part, and the first
+   one that is filled starts the stream. `c_hardware_stream::add_to_part` cuts the packets where their memory is not contiguous for the chip.
 3. When a part was played, `c_hardware_stream::poll` fills it again. If both are empty and no packet waits, the stream pauses until the next
    one comes, or stops if the game has said that this was the end.
 4. `DirectSoundDoWork` (37b844) gives the played packets back to the game. With `k_voice_packets_at_once` a stream does it by itself.
 
-**A sound in space.** The game says where the sound is (`IDirectSoundBuffer_SetPosition`, 37c668), and where the player is and looks.
+**A sound in space.** The game says where the sound is (`IDirectSoundBuffer_SetPosition`, 37c668), and where the player is and looks. With `k_ds3d_deferred`
+that is only marked, until `c_device::commit_deferred_settings` ([device.cpp](device.cpp)) lets all sounds move at once; without it step 1 follows immediately.
 
-1. `c_hardware_voice::update_3d` ([hardware_voice_sound.cpp](hardware_voice_sound.cpp)) calls `sound_3d_locate`
-   ([sound_3d.cpp](sound_3d.cpp)) for direction, distance and speed, and `sound_3d_compute` for what they do to the sound. The formulas are
-   in [flat_3d.cpp](flat_3d.cpp).
+1. `c_hardware_voice::update_3d` ([hardware_voice_sound.cpp](hardware_voice_sound.cpp)) calls `sound_3d_locate` ([sound_3d.cpp](sound_3d.cpp)) for direction,
+   distance and speed, and `sound_3d_compute` for what they do to the sound. The formulas are in [flat_3d.cpp](flat_3d.cpp).
 2. `flat_3d_front_and_rear` shares the volume between front and rear. Left and right are not volumes: `flat_3d_head_filters` chooses a filter for each
    ear by the direction, and the ear on the far side also hears the sound later.
 3. `flat_3d_doppler` changes the pitch, by an octave at most when the sound comes closer. But nothing here sets a speed other than 0.
+4. `c_hardware_voice::apply_3d` tells the chip only what has changed by that: volumes, pitch, the filters for the ears, and the low-pass filters.
 
 ## The files
 

@@ -32,7 +32,7 @@ void __stdcall sound_3d_cone_volume(dword inside, dword outside, long outside_vo
 
 // Calls the chosen function that shares a voice between the front and the rear speakers.
 // @retail 0x379e21
-void __stdcall sound_3d_pan(float distance_factor, float distance, float azimuth, float elevation, dword surround, long *front, long *rear)
+void __stdcall sound_3d_front_and_rear(float distance_factor, float distance, float azimuth, float elevation, dword surround, long *front, long *rear)
 {
 	g_front_and_rear_function(distance_factor, distance, azimuth, elevation, surround, front, rear);
 }
@@ -214,7 +214,7 @@ void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *vo
 	if (changed & (k_changed_angles | k_changed_distance | k_changed_distance_factor | k_changed_all_distance_factors | k_changed_speakers))
 	{
 		if (voice->values.mode != DS3DMODE_DISABLE)
-			sound_3d_pan(listener->values.distance_factor * voice->values.distance_factor, voice->distance, voice->azimuth, voice->elevation,
+			sound_3d_front_and_rear(listener->values.distance_factor * voice->values.distance_factor, voice->distance, voice->azimuth, voice->elevation,
 				voice->flags & k_space_rear_speakers, &now.front_volume, &now.rear_volume);
 		else
 		{
@@ -223,7 +223,7 @@ void __stdcall sound_3d_compute(const s_listener *listener, const s_voice_3d *vo
 		}
 		if (now.front_volume != out->front_volume || now.rear_volume != out->rear_volume)
 		{
-			out->dirty |= k_result_pan;
+			out->dirty |= k_result_front_and_rear;
 			out->front_volume = now.front_volume;
 			out->rear_volume = now.rear_volume;
 		}

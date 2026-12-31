@@ -18,6 +18,10 @@ codec.
 
 To see in one file how the source reads, take [src/xpp/usb_hub.cpp](../src/xpp/usb_hub.cpp), the driver of USB hubs.
 
+`src/` has 5,057 functions. The 5,687 of the [README](../README.md) are those that `./xl all` counts: 649 of them are compiled from the sources of
+[halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled), and 19 of `src/` are missing in it, because that project counts them as its own: 11 of
+zlib, and 8 in `register_objects.cpp`.
+
 308 functions are assembly in `src/`. For reading and for ports 268 of them stand a second time in plain C in `in_c/`; the other 40 do what C cannot
 say, such as a jump to the kernel: [IN_C.md](IN_C.md). The libraries also run on a PC of today, from the sources as they are: [NATIVE.md](NATIVE.md).
 [NATIVE_TITLE.md](NATIVE_TITLE.md) shows a program that uses four of them.

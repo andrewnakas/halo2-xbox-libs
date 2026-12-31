@@ -458,7 +458,7 @@ HRESULT c_hardware_voice::get_levels(s_voice_levels *levels)
 }
 
 // Calculates the 3-D sound of the voice again and sends what has changed to the processor. Does nothing before the voice is started;
-// its own changes stay marked until then. A voice that pauses is started.
+// its own changes stay marked until then. A voice that is paused counts as started.
 // @retail 0x382032
 void c_hardware_voice::update_3d()
 {

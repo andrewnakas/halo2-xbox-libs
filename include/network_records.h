@@ -47,8 +47,8 @@ struct s_mac { byte bytes[6]; };          // a hardware address
 
 struct s_console_address          // 0x24 bytes: how to reach another console
 {
-	dword address;
-	dword online_address;         // 0x4
+	dword address;                // in the network to which it is connected; 0 while it has none
+	dword online_address;         // 0x4: under which the online service sees it; 0 without a logon
 	word online_port;             // 0x8
 	s_mac mac;                    // 0xa
 	byte online_id[k_online_id_size];    // 0x10: by which the online service knows it

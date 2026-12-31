@@ -55,7 +55,9 @@ void c_stack::udp_check_packet(s_packet *packet, s_ip_header *ip, s_udp_header *
 
 // Gives a datagram, plain or decrypted, to the socket that it is for, or to every socket that wants it if it went to everybody.
 // A plain one is dropped if the socket has not allowed that (k_socket_plain), unless it was sent by this console to itself; a plain one to
-// everybody needs that in any case. `clear`: the clear part of a split datagram.
+// everybody needs that in any case. A protected one to everybody has the sender's address k_address_no_ip (0.0.0.1), to which nobody can
+// answer: whoever wants an answer has to put an address of its own into the data (XNetGetTitleXnAddr). `clear`: the clear part of a split
+// datagram.
 // @retail 0x3df8d3
 void c_stack::udp_receive_packet(s_packet *packet, s_ip_header *ip, s_port source, s_port destination, const void *data, dword size,
 	const void *clear, dword clear_size)

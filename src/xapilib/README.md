@@ -40,6 +40,10 @@ path up among its drive letters and returns a handle, which `ReadFile` passes on
 in the file. If the file was opened with `FILE_FLAG_OVERLAPPED`, `ReadFile` can come back before the data is there: it returns FALSE, and
 the error is `ERROR_IO_PENDING`. `GetOverlappedResult` tells later whether the data has come, and waits for it if the caller wants that.
 
+**A file is written.** `CreateFileA` makes it, with `CREATE_NEW` or `CREATE_ALWAYS`. T: in its path is a link to a folder on the hard disk, which
+`XapiMapLetterToDirectory` ([drive_letters.cpp](drive_letters.cpp)) made when the program started. `WriteFile` hands the data to `NtWriteFile`, and there
+`src/` ends: the file system and the driver of the disk are in the kernel. What that still keeps in memory goes to the disk with `FlushFileBuffers`.
+
 **A read fails**, because the disc is dirty, for example. `ReadFile` returns FALSE. `XapiSetLastNTError` ([errors.cpp](errors.cpp)) turns
 the kernel's status into a number of Win32 and keeps it for this thread, and `GetLastError` returns it. The library shows nothing and does
 not try again: what the player sees is up to the game.
