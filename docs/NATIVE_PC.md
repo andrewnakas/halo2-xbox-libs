@@ -5,8 +5,8 @@ The other pages on `native/` run the libraries on a made-up console, where time 
 libraries is [native/pc](../native/pc/parts.h): it has the functions of the console's *kernel*, the small system that each game stands on, and does what
 they ask for with what Linux or Windows has.
 
-You get the base library (files, saved games, threads, events), the C library, sound, and the network between two programs on the same PC. There is no
-picture, no gamepad and no window: [what is not there, and where it would go in](#what-is-not-there-and-where-it-goes-in).
+You get the base library (files, saved games, threads, events), the C library, sound, films, and the network between two programs on the same PC. There is no
+graphics library, no gamepad and no window: [what is not there, and where it would go in](#what-is-not-there-and-where-it-goes-in).
 
 - [What to type](#what-to-type), and what the example does
 - [Sound and network together](#sound-and-network-together): a small program to copy
@@ -141,6 +141,8 @@ games, [NATIVE_SOUND.md](NATIVE_SOUND.md) for sound and [NATIVE_NETWORK.md](NATI
 | locks (`RtlEnterCriticalSection`), timers (`KeSetTimer`) | `xboxkrnl/xboxkrnl.h`: a game asks the kernel for these directly |
 | `XMemAlloc`, `XMemFree` | `title_memory.h` |
 | sound | `dsound_entries.h` |
+| films | `bink_lib.h`, without the calls: [an example](NATIVE.md#bink-films) declares them, and says which memory a film needs |
+| the C library | the headers of your system. Only `sprintf`, `strchr` and the functions for wide characters are not declared by them here: declare what you need, or take `snprintf`, or those of the console, [whose names begin with `crt_`](NATIVE.md#libcmt-printing-reading-mathematics) |
 | the network | `xnet.h`, `network_functions.h`, `start_parameters.h`. They do not go together with the one for sound: a file for each |
 
 Three things in the library give way if you have your own: the function `sound_goes_out`, which gets the sound; the variable `g_own_title`; and `main`, for
@@ -317,7 +319,8 @@ python native/run_tests.py pc pc_steps --on x86-32-windows
 ```
 
 The first and the third need what the example needs. The others play the runs of the libraries, and need what those need: [NATIVE.md](NATIVE.md#what-to-type).
-A processor for which your PC has no compiler or no emulator is NOT RUN, with the reason.
+A processor for which your PC has no compiler or no emulator is NOT RUN, with the reason. `pc` runs on the clock of your PC: if that has very much else to do, a
+program in the emulator for an ARM can come too late. Then run it once more by itself.
 
 **The example** ([test_pc.py](../native/pc/tests/test_pc.py)) runs alone, as two consoles, as two of which one is the build for an x86 with 32 bits, and
 alone while it is stopped for a tenth of a second again and again, as if the PC had much else to do. All builds take part. The test looks at the times that

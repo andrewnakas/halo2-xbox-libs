@@ -15,12 +15,17 @@ You need Linux, Python 3.9 and clang ([in full](#what-to-type), also for gcc), a
 Begin with these lines:
 
 ```
+python3 -m venv build/python                     # a place for the packages that the tests need; most systems want one
+. build/python/bin/activate                      # in each new shell: from here on there is `python`, too
+pip install -r requirements.txt
 python native/build.py zlib values               # two small libraries. It says where they are
 export RETAIL_XBE=/path/to/default.xbe
 build/native/x86-32-clang/executable_check       # tells whether that is the right file
-pip install -r requirements.txt                  # what the tests need
 python native/run_tests.py zlib bink             # the packer and the film library beside the original, in one or two minutes
 ```
+
+**Without the executable** you can build all libraries, use `zlib` and the network library in a program of your own, and watch two consoles on a cable:
+`python native/run_tests.py --show stream`. Whatever needs it says so in one sentence.
 
 There is no picture yet and no real gamepad or headset: the chips and the devices are made up. No library has talked to a real console or a real service.
 
@@ -151,8 +156,8 @@ them a folder, the image of a disc, another edition and a part of the file: `pyt
 ## What to type
 
 You need Linux with Python 3.9 and clang or gcc; 18.1.3 and 13.3 were used, and `CLANG` and `GCC` can name others. For x86 with 32 bits, which stands
-for the console, the compilers need their 32-bit part: on Debian or Ubuntu that is `gcc-multilib` and `g++-multilib`. The executable of the game and
-the old compiler are not needed to build a library; which ones need the executable when they run says [the table above](#what-comes-from-your-executable):
+for the console, the compilers need their 32-bit part: on Debian or Ubuntu that is `g++-multilib`. Which libraries need the executable of the game when
+they run says [the table above](#what-comes-from-your-executable); to build one you do not need it.
 
 ```
 python native/build.py zlib                      # with clang, for x86 with 32 bits
@@ -185,26 +190,29 @@ clang -m32 build/hello.cpp build/native/x86-32-clang/libzlib.a -o build/hello
 build/hello                                      # 0: 47 bytes became 23
 ```
 
+A program that also reads headers of `include/` takes the copies that `build.py` has made for the compilers of today, and what these compilers do not
+know by themselves: `-fshort-wchar -fms-extensions -include native/port.h -I build/native/sources/<library>/include`, and `-malign-double` for the
+libraries that [the table of options](#how-it-is-built) names. As long as something is missing that your program has to give, the linker names it.
+
 And this shows, packet by packet, how a console is lent an address. [NATIVE_NETWORK.md](NATIVE_NETWORK.md) names more such runs:
 
 ```
 python native/run_tests.py --show lease
 ```
 
-Those of the other libraries, and the comparison, need the executable of the game, as `./xl` does, two packages of Python, `pip install -r
-requirements.txt`, and for all libraries that need an x86 with 32 bits `lld-link` and `nm`. Then these show how a gamepad is found, and word by word, what
-the graphics chip is told for one triangle. [The page on the title](NATIVE_TITLE.md) shows four libraries at once:
+Those of the other libraries, and the comparison, need the executable, the packages of Python in requirements.txt, and `lld`. These show how a gamepad is
+found, and word by word, what the graphics chip is told for one triangle. [The page on the title](NATIVE_TITLE.md) shows four libraries at once:
 
 ```
-export RETAIL_XBE=/path/to/default.xbe
 python native/run_tests.py --show one_pad
 python native/run_tests.py --show triangle
+python native/run_tests.py --show xnet           # no name of a run, so it lists those that there are
 ```
 
 And this is the comparison:
 
 ```
-python native/run_tests.py                       # all, in five to seven minutes, the first time with building; for Windows, too, if Wine is there
+python native/run_tests.py                       # all, in seven minutes, the first time in nine, with building; for Windows, too, if Wine is there
 python native/run_tests.py zlib secure           # one library, and the runs of the network with this word in their names. Several such
                                                  # calls can run side by side
 python native/run_tests.py bink --on x86-32-gcc  # one build
@@ -212,11 +220,13 @@ python native/run_tests.py --faults zlib         # puts faults into copies of th
 python native/run_tests.py --reach zlib          # says how many functions of the original have run meanwhile, and names the others
 ```
 
+After a change to a function run its library, then all of them, because some files belong to more than one.
+
 The original's code is read in place from your executable and runs in the emulator Unicorn; the native library runs as a program of its own. For the
-ARM builds the tests need clang with `lld`, `qemu-user`, and the C libraries for ARM (`libc6-dev-armhf-cross`, `libc6-dev-arm64-cross`,
-`libgcc-13-dev-armhf-cross`, `libgcc-13-dev-arm64-cross`). A build that your PC cannot make is NOT RUN, with the reason. [Windows](NATIVE_WINDOWS.md) needs
-clang, MinGW and Wine; without them one sentence for 64 bits and one for 32 say so, and the rest goes on. The tests end with 1 if a result differs by more
-than this page allows, or if the original or one of the two builds for x86 with 32 bits was not run.
+ARM builds the tests need clang with `lld`, `qemu-user`, and the libraries of C and C++ for ARM (`libstdc++-13-dev-armhf-cross`,
+`libstdc++-13-dev-arm64-cross`, where 13 is the version of gcc). A build that your PC cannot make is NOT RUN, with the reason.
+[Windows](NATIVE_WINDOWS.md) needs clang, MinGW and Wine; without them one sentence for 64 bits and one for 32 say so, and the rest goes on.
+The tests end with 1 if a result differs by more than this page allows, or if the original or one of the two builds for x86 with 32 bits was not run.
 
 ### Builds that only run if asked
 
@@ -227,7 +237,7 @@ These find faults of other kinds than the usual builds, and take longer. In each
 | `--on x86-64-gcc` | gcc with 64 bits. It gives other code than clang, and is as strict about types | all libraries that run with 64 bits, and the title |
 | `--on x86-64-windows-gcc` | the gcc of MinGW, for Windows with 64 bits | all that clang builds for it |
 | `d3d8 initializers xpp voice title --on arm32-clang` | an ARM with 32 bits, where a float and a number of 64 bits take another way into a function than the console's | these five. The addresses of the console go beyond 3 gigabytes, so it takes the emulator or a Linux with 64 bits |
-| `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits: everything is equal |
+| `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits: everything is equal. Only in the emulator for an ARM code that is not optimized can be too slow for `pc.stands_still`, a run on the clock of the PC |
 | `--on x86-64-clang --option=-fsanitize=undefined --option=-fno-sanitize=alignment,function,nonnull-attribute` | clang looks at each calculation. The last option leaves out what the sources do on purpose and the [options](#how-it-is-built) allow | all that run with 64 bits; with `--on x86-32-clang` all. What it names stands [below](#what-the-check-of-each-calculation-names) and does no harm |
 | `--on x86-64-clang --option=-fsanitize=address --option=-fsanitize-recover=address` | clang looks at each access to memory | all that run with 64 bits. What it names changes no result. USB, the voice engine, the title and `pc_runs` need `--option=-mllvm --option=-asan-globals=0` besides: otherwise there are gaps in the lists that the linker puts together, and functions stay that nobody calls. Three runs of the online library with invitations show two players in another order, because this check brings a `qsort` of its own |
 
@@ -253,8 +263,9 @@ All that it names is as in the original. Most of it is this:
 | what a library takes from your executable | `native/<library>/from_executable.c` or `.cpp`; [native/values](../native/values/values.h) reads it |
 | how a library is built | its row in `LIBRARIES` of [build.py](../native/build.py); `class Library` in front of them says what each word of a row means |
 | how a library is compared | `test_<library>.py` in `native/<library>/tests`. [run_tests.py](../native/run_tests.py) runs it, and what several tests need is in [native/tests](../native/tests/beside.py) |
+| how to add a case or a run | the first lines of [beside.py](../native/tests/beside.py) for a library that only calculates and for the sound, of [runs.py](../native/system/tests/runs.py) for one on `native/system`, of [consoles.py](../native/xnet/tests/consoles.py) for the network. Then `python native/run_tests.py zlib.name` runs it alone |
 | a program that calls a library as a game does | `native/<library>/program.c`, or the folder `programs` there |
-| what a port has to write | `native/<library>/console` for one library. The functions of the kernel stand in a list in [kernel.cpp](../native/system/console/kernel.cpp) of `native/system` |
+| what a port has to write | `native/<library>/console` for one library. `build.py dsound --own=my/chip.c` builds with your file in the place of the one there that has its name. The functions of the kernel stand in a list in [kernel.cpp](../native/system/console/kernel.cpp) of `native/system` |
 | the console on which whole programs run | [native/console](../native/console/kernel.h) |
 | the console that compares each step | [native/system](../native/system/console/console.h), and the side of the test in [runs.py](../native/system/tests/runs.py) there |
 | the kernel on the PC's own files, threads and clock | [native/pc](../native/pc/parts.h) |
@@ -355,6 +366,66 @@ entries never ask for. Every byte and every result is equal in all builds.
   `output_open` does there. `sound_output_system`, which the player takes otherwise, may return 0, or comes from `libdsound.a`;
 - threads, mutexes and events, but only for the two helper threads. None is made if the output sets `no_feeder`, and the film is in memory or opened
   with `k_movie_no_reader`.
+
+Or the [kernel for a PC](NATIVE_PC.md) gives all of it, with a clock that runs, and the film has its sound. This program writes the first picture of a film
+into a file:
+
+```cpp
+// my/film.cpp
+#include <stdio.h>
+#include "pc.h"
+#include "bink_lib.h"
+#include "title_memory.h"
+
+extern "C"
+{
+	void movie_set_memory_functions(allocate_block allocate, free_block release);
+	s_movie *movie_open(const char *name, u32 flags);
+	s32 movie_decode_frame(s_movie *movie);
+	s32 movie_copy(s_movie *movie, u8 *to, s32 pitch, u32 to_height, u32 x, u32 y, u32 flags);
+}
+
+s_own_title g_own_title = { 0x12340002, "Film" };
+
+// The sound chip reads the sound of the film where the player has put it, and it only sees memory of this kind.
+static void *take(u32 size) { return XMemAlloc(size, k_attribute_physical); }
+static void give_back(void *block) { XMemFree(block, k_attribute_physical); }
+
+int title_main(int, char **, char **)
+{
+	movie_set_memory_functions(take, give_back);
+	s_movie *movie = movie_open("D:\\film.bik", 0);
+	FILE *file = fopen("build/film.ppm", "wb");                    // a form that most image programs open
+	if (movie == 0 || file == 0)
+	{
+		puts("D:\\film.bik is no film, or build/film.ppm cannot be written");
+		program_ends(1);
+	}
+
+	const u32 count = movie->width * movie->height;
+	u8 *pixels = new u8[count * 4];                                // blue, green, red, and a byte that is not used
+	movie_decode_frame(movie);                                     // the picture, and its sound
+	movie_copy(movie, pixels, movie->width * 4, movie->height, 0, 0, k_surface_32 | k_movie_copy_all);
+	fprintf(file, "P6 %d %d 255\n", (int)movie->width, (int)movie->height);
+	for (u32 i = 0; i < count * 4; i += 4)
+		fprintf(file, "%c%c%c", pixels[i + 2], pixels[i + 1], pixels[i]);
+	fclose(file);
+	program_ends(0);
+	return 0;
+}
+```
+
+```
+export RETAIL_XBE=/path/to/default.xbe
+python native/build.py pc --own=my/film.cpp
+mkdir -p build/drives/cdrom0 && cp /path/to/a/film.bik build/drives/cdrom0/film.bik          # the folder is the drive D:
+build/native/x86-32-clang-own/pc build/drives                                                # writes build/film.ppm
+```
+
+To go on, a program calls `movie_next_frame`, waits with `Sleep(1)` as long as `movie_wait` returns 1, and begins again with `movie_decode_frame`, until it
+has shown `movie->frame_count` pictures; `movie_close` ends the film. [The page of the library](../src/bink/README.md) says what happens meanwhile. No
+test repeats this. By hand three films were tried: their first pictures are the same in eight builds, and three seconds of each keep the time on an x86, but not
+in the emulator for an ARM, which is too slow.
 
 **Compared:** all variables that come from the executable or are calculated, and 471 cases. 204 of them have films that
 [film_stream.py](../native/bink/tests/film_stream.py) makes up: versions f to i of the format, all types of blocks, transparency, sound of both kinds; copied

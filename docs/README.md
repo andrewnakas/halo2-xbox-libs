@@ -1,7 +1,8 @@
 # Where is the answer?
 
 These pages explain the source of the libraries inside the Xbox game Halo 2: Direct3D, sound, the network and the others. What the project is,
-and how far it is, says its [README](../README.md).
+and how far it is, says its [README](../README.md). The libraries also run on a PC of today: who wants to use one, to port a game or to see one at work
+begins with [NATIVE.md](NATIVE.md).
 
 Nearly every folder of `src/` has a page: what the library does for the game, where to begin, how a few things go from end to end, and what
 each file is for. The page of xapilib also has the one file of `src/imports`, that of xonline the two of `src/xonlines`. This index begins
@@ -105,8 +106,6 @@ with questions. Beside each stands the function that decides the matter, and the
 ## More than one library
 
 - [READING_THE_SOURCE.md](READING_THE_SOURCE.md) says where things are and what the names mean, [IN_C.md](IN_C.md) what `in_c/` is.
-- [NATIVE.md](NATIVE.md) builds the libraries for a PC of today and compares them with the original. Its first table says which of the pages `NATIVE_...`
-  is for whom: for a program of your own, for a port of the game, for the graphics, the sound, the network or the online library.
 - [RENAMES.tsv](RENAMES.tsv) has the address, the name and the file of each function: with it one finds a function of which only the address
   is known.
 - [AS_IN_THE_ORIGINAL.md](AS_IN_THE_ORIGINAL.md) lists what a reader would not expect, probably mistakes of the original.

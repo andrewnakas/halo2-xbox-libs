@@ -60,7 +60,15 @@ values to the original, so the times on this page are not those of the game.
 
 Every port has to write this, because no other machine has this chip. [cable_driver.cpp](../native/xnet/console/cable_driver.cpp) is a whole one in
 180 lines. It is an object with the functions of `s_driver` ([xnet.h](../include/xnet.h)), and the library finds it in `network_driver` in the
-block of the processor. Then it touches no register. What it has to do:
+block of the processor. Then it touches no register. This puts one of your own with the same name in its place, in a program that looks for an address with
+it. The program needs your executable:
+
+```
+python native/build.py title --own=native/title/alone/main.cpp --own=my/cable_driver.cpp
+build/native/x86-32-clang-own/title
+```
+
+What a driver has to do:
 
 - **`start`** writes the hardware address of the console to `mac`, says in `connected` whether a cable is there, and returns 0. `run` brings the
   object of the library whose functions the driver calls: `packet_received`, `packet_sent` and `has_room`.
@@ -89,7 +97,7 @@ ciphers. [native/console](../native/console), on which the sound library runs, t
 | What | Names | What the library counts on |
 | --- | --- | --- |
 | The clock | `KeTickCount`, `KeQuerySystemTime`, `KeQueryPerformanceCounter`, `KeQueryPerformanceFrequency` | `KeTickCount` counts milliseconds and may start over. The date tells whether a kept lease still holds; one before 2002 does not count. The counter times the probes, and gives each stream its first number. |
-| The interrupt level | `KeRaiseIrqlToDpcLevel`, `KfLowerIrql`, `current_irql` | At `DISPATCH_LEVEL` nothing else runs that touches the network: no thread, no deferred call. When the level goes down, the queued calls run before the thread goes on. |
+| The interrupt level | `KeRaiseIrqlToDpcLevel`, `KfLowerIrql` | At `DISPATCH_LEVEL` nothing else runs that touches the network: no thread, no deferred call. When the level goes down, the queued calls run before the thread goes on. |
 | Deferred calls | `KeInitializeDpc`, `KeInsertQueueDpc`, `KeRemoveQueueDpc` | One after the other, in their order, at `DISPATCH_LEVEL`. A call that is in the queue is not queued twice. |
 | Timers | `KeInitializeTimerEx`, `KeSetTimerEx`, `KeCancelTimer` | One timer every 200 milliseconds is the heart of the library: repeating, renewing, and ending what is silent. |
 | Waiting | `KeSetEvent`, `KeWaitForSingleObject`, `KeWaitForMultipleObjects`, `WaitForSingleObject`, `Sleep`, `ObReferenceObjectByHandle`, `ObfDereferenceObject`, `ExEventObjectType` | Only events, and only until any one of several is set. The library makes and clears the events in its own records itself, by the fields of `KEVENT`. |
@@ -100,7 +108,7 @@ ciphers. [native/console](../native/console), on which the sound library runs, t
 | Settings | `ExQueryNonVolatileSetting_2d6f9c`, `NtOpenFile`, `NtReadFile`, `NtWriteFile`, `NtClose`, `RtlInitAnsiString` | The first gives the hardware address, if there is no driver. The others reach the sectors 8 to 31 of the hard disk: address, names, passwords, and the last lease. |
 | Noise for the random numbers | `MmQueryStatistics`, `GetDiskFreeSpaceExA`, `HalDiskModelNumber`, `HalDiskSerialNumber` | See below. |
 | The cable | `PhyGetLinkState` | With a driver, too: the search for an address asks it at the start. |
-| The program | `EXECUTABLE`, `current_processor` | The header of the program has its number, its version, and a key that goes into the one for packets to everybody. The block of the processor has the driver. |
+| The program | `g_executable`, `g_processor`: two records of [console_records.h](../include/console_records.h) | The header of the program has its number, its version, and a key that goes into the one for packets to everybody. The block of the processor has the driver. |
 | Texts and arithmetic | `MulDiv`, `MultiByteToWideChar`, `_strnicmp`, `_wcsnicmp`, `memcpy`, `memset`, `strlen` | As everywhere. |
 | When the console is switched off | `HalRegisterShutdownNotification` | It may do nothing. |
 | Only the chip | `HalGetInterruptVector`, `KeInitializeInterrupt`, `KeConnectInterrupt`, `KeDisconnectInterrupt`, `KeStallExecutionProcessor`, `MmAllocateContiguousMemoryEx`, `MmFreeContiguousMemory`, `MmGetPhysicalAddress`, `MmLockUnlockBufferPages`, `PhyInitialize` | With a driver nobody calls them. |

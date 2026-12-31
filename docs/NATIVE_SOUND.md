@@ -51,17 +51,27 @@ has a title that uses the library beside those for graphics and the network.
   memory meanwhile; without this call such a loop never ends. `native/build.py` puts the call into the copies of the sources. A port with a thread for
   the sound can let the thread that waits sleep there.
 
+`python native/build.py dsound --own=my/chip.c` builds the tune with a file of yours in the place of the made-up chip.c. It also needs what the made-up
+console calls: `g_chip`, `chip_reset`, `chip_go_to`, which counts the frames, `chip_interrupts` and `chip_sum`. A chip that does no more than that, always
+has room for commands and always has a codec that is ready, brings the tune to its end in silence. It takes 20 lines.
+
 **In place of the kernel** what [native/console](../native/console), [system.cpp](../native/dsound/console/system.cpp) and
 [one_file.cpp](../native/dsound/console/one_file.cpp) have:
 
-- Memory. Everything that the chip reads needs a physical address of 32 bits (`MmGetPhysicalAddress`), also the samples that the game hands over. A
-  mixer of your own can take any number for it from which it finds the memory again.
-- An interrupt. When `chip_interrupts` says so the routine that the library has connected has to run, and soon afterward its *deferred call*, the
-  part that may take longer; the sources say deferred procedure. While the library has raised the interrupt level (`KfRaiseIrql`), no deferred call may run.
-- A timer and the time of day in units of 100 nanoseconds. The library asks for the time in loops, so it has to go on. A program can also wait without
+- Memory: `ExAllocatePoolWithTag`, `ExQueryPoolBlockSize`, `ExFreePool`, `MmAllocateContiguousMemoryEx`, `MmQueryAllocationSize`,
+  `MmFreeContiguousMemory`, `MmLockUnlockBufferPages`. Everything that the chip reads needs a physical address of 32 bits (`MmGetPhysicalAddress`), also the
+  samples that the game hands over. A mixer of your own can take any number for it from which it finds the memory again.
+- An interrupt: `KeInitializeInterrupt`, `KeConnectInterrupt`, `KeSynchronizeExecution`, `KeDisconnectInterrupt`, `HalGetInterruptVector`. When
+  `chip_interrupts` says so the routine that the library has connected has to run, and soon afterward its *deferred call*, the part that may take longer; the
+  sources say deferred procedure (`KeInitializeDpc`, `KeInsertQueueDpc`, `KeRemoveQueueDpc`). While the library has raised the interrupt level
+  (`KfRaiseIrql`, `KfLowerIrql`), no deferred call may run. It reads two variables itself: `g_interrupt_level` and `g_in_deferred_call`.
+- A timer and the time of day in units of 100 nanoseconds (`KeInitializeTimerEx`, `KeSetTimer`, `KeCancelTimer`, `KeQuerySystemTime`,
+  `KeStallExecutionProcessor`). The library asks for the time in loops, so it has to go on. A program can also wait without
   looking at the clock: `sound_output_turn_on` of the player of movies asks for the status of a buffer until it has stopped. If the chip has no thread
   of its own, some time has to pass there, too; here that happens after 100 such questions (`look_at_clock`).
-- Locks, events, the sound setting of the console, and a file or a section of the executable with effects.
+- Locks (`RtlEnterCriticalSection`, `RtlLeaveCriticalSection`), events (`NtSetEvent`), the sound setting of the console (`ExQueryNonVolatileSetting`,
+  `HalBootSMCVideoMode`), and a file or a section of the executable with effects (`CreateFileA` and `XGetSectionHandleA`, with those that go with them).
+- Three that may do nothing but return 0: `HalRegisterShutdownNotification`, `KeSaveFloatingPointState`, `KeRestoreFloatingPointState`.
 
 Here all of that runs in one thread, one after the other. A port whose sound has a thread of its own must make sure that the library's interrupt routine
 and the game's calls do not change the same lists at the same time: this was not tried.
