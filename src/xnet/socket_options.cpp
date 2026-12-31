@@ -77,9 +77,7 @@ long c_stack::call_getsockopt(dword handle, long level, long option, char *value
 		switch (option)
 		{
 		default:
-unsupported:
-			error = WSAENOPROTOOPT;
-			goto done;
+			goto unsupported;
 		case TCP_NODELAY:
 			result = HAS_FLAG(socket->flags, k_socket_no_delay);
 			break;
@@ -98,8 +96,11 @@ store:
 		*(long *)value = result;
 		*size = sizeof(dword);
 	}
+	goto done;
+unsupported:
+	error = WSAENOPROTOOPT;
 done:
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -215,16 +216,18 @@ invalid:
 		switch (option)
 		{
 		default:
-bad_option:
-			error = WSAENOPROTOOPT;
-			break;
+			goto bad_option;
 		case TCP_NODELAY:
 			socket->change(k_socket_no_delay, number ? k_socket_no_delay : 0);
 			break;
 		}
 		break;
 	}
-	socket->signature = k_signature_free;
+	goto done;
+bad_option:
+	error = WSAENOPROTOOPT;
+done:
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -273,7 +276,7 @@ long c_stack::call_ioctlsocket(dword handle, long command, dword *argument)
 		socket->change(k_socket_non_blocking, *argument ? k_socket_non_blocking : 0);
 		break;
 	}
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;

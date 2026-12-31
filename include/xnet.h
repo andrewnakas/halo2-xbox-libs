@@ -2471,6 +2471,12 @@ long __stdcall save_settings(s_settings *settings);
 long __stdcall load_settings(s_settings *settings);
 // socket_calls.cpp
 s_socket *__stdcall acquire_socket(dword handle);
+
+// Lets go of a socket that acquire_socket has given, so that another call can use it.
+__forceinline void let_go(s_socket *socket)
+{
+	socket->signature = k_signature_free;
+}
 // sockets.cpp
 dword __stdcall buffers_size(const s_buffer *buffers, dword count);
 void __stdcall buffers_read(const s_buffer *buffers, dword count, dword offset, byte *destination, dword size);

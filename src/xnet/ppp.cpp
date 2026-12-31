@@ -416,13 +416,19 @@ void c_stack::pppoe_receive(s_packet *packet, dword type)
 			{
 				const char *content;
 				if (!read_tag(tag, left, tag_size, content))
-					goto bad;
+				{
+					link_state |= k_pppoe_bad_message;
+					return;
+				}
 				if (tag->type == k_tag_end)
 					break;
 				if (tag->type == k_tag_number)
 				{
 					if (tag_size != sizeof(transaction))
-						goto bad;
+					{
+						link_state |= k_pppoe_bad_message;
+						return;
+					}
 					if (number == 0)
 						number = tag;
 				}
@@ -455,9 +461,6 @@ void c_stack::pppoe_receive(s_packet *packet, dword type)
 			if (number == 0)
 			{
 				link_state |= k_pppoe_no_number;
-				return;
-bad:
-				link_state |= k_pppoe_bad_message;
 				return;
 			}
 			if (*(dword *)(number + 1) != transaction)
@@ -1064,17 +1067,17 @@ void c_stack::ppp_receive_password(s_packet *packet, word protocol)
 	else
 	{
 		if (message->code == k_pap_ack)
-		{
-accepted:
-			if (search_state == k_search_ppp_password)
-				ppp_next_state(k_search_ppp_address);
-		}
+			goto accepted;
 		else if (message->code == k_pap_nak)
-		{
-refused:
-			address_failed(k_link_failed | k_ppp_password_refused);
-		}
+			goto refused;
 	}
+	return;
+accepted:
+	if (search_state == k_search_ppp_password)
+		ppp_next_state(k_search_ppp_address);
+	return;
+refused:
+	address_failed(k_link_failed | k_ppp_password_refused);
 }
 
 // Asks a silent server whether it is still there, and ends the connection if it stays silent too long. Called with every tick.

@@ -211,20 +211,19 @@ void c_stack::listener_receive_probe(s_packet *packet, s_ip_address address, wor
 		if (reply->state == k_reply_pair)
 			LINK_TAKE_OUT(&reply->link);
 		reply->state = k_reply_data;
+		goto ready;
+	}
+	if (reply->state > k_reply_first)
+		LINK_TAKE_OUT(&reply->link);
+	reply->state = k_reply_first;
+	reply->first_time = now;
+	return;
 ready:
-		reply->address = address;
-		reply->port = port;
-		reply->mac = ((s_ethernet_header *)packet->ethernet_header())->source;
-		LINK_INSERT_LAST(&listener->waiting, &reply->link);
-		listener_answer_next(listener);
-	}
-	else
-	{
-		if (reply->state > k_reply_first)
-			LINK_TAKE_OUT(&reply->link);
-		reply->state = k_reply_first;
-		reply->first_time = now;
-	}
+	reply->address = address;
+	reply->port = port;
+	reply->mac = ((s_ethernet_header *)packet->ethernet_header())->source;
+	LINK_INSERT_LAST(&listener->waiting, &reply->link);
+	listener_answer_next(listener);
 }
 
 // Sends the first answer of the queue, if the two packets are free and the rate allows it; else the timer or listener_packet_sent

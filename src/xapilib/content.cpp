@@ -97,7 +97,6 @@ BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL veri
 	IO_STATUS_BLOCK io;
 	NTSTATUS status;
 	DWORD size;
-	BOOL result;
 
 	offset.QuadPart = 0;
 	status = NtReadFile(file, 0, 0, 0, &io, header, k_first_read, &offset);
@@ -113,18 +112,11 @@ BOOL WINAPI XapiLoadContentMetadataHeader(HANDLE file, DWORD title_id, BOOL veri
 	if (!NT_SUCCESS(status))
 		goto failed;
 	if (io.Information != size - k_first_read)
-	{
-bad:
-		status = STATUS_INVALID_DEVICE_REQUEST;
-failed:
-		XapiSetLastNTError(status);
-		return FALSE;
-	}
+		goto bad;
 	if (header->magic != k_content_file_magic)
 	{
 		SetLastError(ERROR_INVALID_DATA);
-		result = FALSE;
-		goto done;
+		return FALSE;
 	}
 	if (size < sizeof(*header))
 		memset((BYTE *)header + size, 0, sizeof(*header) - size);
@@ -138,9 +130,12 @@ failed:
 			return FALSE;
 		}
 	}
-	result = TRUE;
-done:
-	return result;
+	return TRUE;
+bad:
+	status = STATUS_INVALID_DEVICE_REQUEST;
+failed:
+	XapiSetLastNTError(status);
+	return FALSE;
 }
 
 // Reads the options of content, if it has any, and calculates `content->digest`: over the head from the title id on and the first

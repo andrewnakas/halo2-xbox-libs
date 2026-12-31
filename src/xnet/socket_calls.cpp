@@ -254,9 +254,8 @@ word __stdcall htons(word number)
 	return _byteswap_ushort(number);
 }
 
-// Marks a socket as used by a call and returns it. At the end the caller has to put k_signature_free back, unless it has closed
-// the socket, whose memory may be gone then. Returns 0 if the handle is no socket or another call uses it; the thread gets the
-// error.
+// Marks a socket as used by a call and returns it. At the end the caller has to let it go with let_go, unless it has closed the socket, whose memory
+// may be gone then. Returns 0 if the handle is no socket or another call uses it; the thread gets the error.
 // @retail 0x3cd748
 s_socket *__stdcall acquire_socket(dword handle)
 {
@@ -354,13 +353,12 @@ dword c_stack::call_socket(long family, long type, long protocol)
 	if ((type == SOCK_STREAM) != (protocol == k_protocol_tcp))
 	{
 		error = WSAEPROTONOSUPPORT;
-failed:
-		SetLastError(error);
-		return INVALID_SOCKET;
+		goto failed;
 	}
 	s_irql irql;
 	irql.raise();
-	s_socket *socket = socket_allocate(type == SOCK_STREAM, 0);
+	s_socket *socket;
+	socket = socket_allocate(type == SOCK_STREAM, 0);
 	if (socket != 0)
 	{
 		socket->set(k_socket_held);
@@ -372,6 +370,9 @@ failed:
 	}
 	irql.lower();
 	SetLastError(WSAENOBUFS);
+	return INVALID_SOCKET;
+failed:
+	SetLastError(error);
 	return INVALID_SOCKET;
 }
 
@@ -435,7 +436,7 @@ long c_stack::call_shutdown(dword handle, long how)
 	}
 	error = error_of(status);
 done:
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -458,7 +459,7 @@ long c_stack::call_bind(dword handle, const s_socket_address *address, long)
 		error = WSAEADDRNOTAVAIL;
 	else
 		error = error_of(socket_bind(socket, address->port));
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -504,7 +505,7 @@ long c_stack::call_connect(dword handle, const s_socket_address *address, long)
 		}
 		error = error_of(status);
 	}
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -528,7 +529,7 @@ long c_stack::call_recv(dword handle, char *data, dword size, dword flags)
 	request.bytes = &result;
 	request.overlapped = 0;
 	long error = error_of(socket_receive(socket, &request));
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return result;
@@ -546,7 +547,7 @@ long c_stack::call_wsa_recv(dword handle, s_buffer *buffers, dword, dword *bytes
 	s_receive_request request;
 	set_receive_request(&request, buffers, bytes, *flags, overlapped, 0);
 	long error = receive_with(this, socket, &request, flags);
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -584,7 +585,7 @@ long c_stack::call_wsa_recv_from(dword handle, s_buffer *buffers, dword, dword *
 		address->family = AF_INET;
 	}
 	long error = receive_with(this, socket, &request, flags);
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -609,7 +610,7 @@ long c_stack::call_send(dword handle, const char *data, dword size, dword)
 	request.size = size;
 	request.address = 0;
 	long error = error_of(socket_send(socket, &request));
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return request.size;
@@ -629,7 +630,7 @@ long c_stack::call_wsa_send(dword handle, s_buffer *buffers, dword count, dword 
 	set_send_request(&request, buffers, count, overlapped);
 	request.address = 0;
 	long error = send_with(this, socket, &request, bytes);
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -692,7 +693,7 @@ long c_stack::call_wsa_send_to(dword handle, s_buffer *buffers, dword count, dwo
 		request.address = 0;
 	error = send_with(this, socket, &request, bytes);
 done:
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
 	return 0;
@@ -726,7 +727,7 @@ long c_stack::call_get_overlapped_result(dword handle, s_overlapped *overlapped,
 		*flags = overlapped->flags;
 	}
 	long error = status == k_status_pending ? WSA_IO_INCOMPLETE : error_of(status);
-	socket->signature = k_signature_free;
+	let_go(socket);
 	if (report_error(error))
 		return 0;
 	return 1;
@@ -746,6 +747,6 @@ long c_stack::call_cancel_requests(dword handle)
 	socket_finish_request(socket, socket->receive, NET_ERROR(WSAECANCELLED));
 	socket_finish_request(socket, socket->send, NET_ERROR(WSAECANCELLED));
 	irql.lower();
-	socket->signature = k_signature_free;
+	let_go(socket);
 	return 0;
 }

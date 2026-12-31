@@ -553,10 +553,7 @@ void c_stack::address_timed_out(s_timer *timer)
 		if (state_repeats >= parameters.request_tries)
 			discover_anew(this);
 		else
-		{
-again:
-			address_set_state(search_state, 1);
-		}
+			goto again;
 		break;
 	case k_search_saved_check:
 		if (!(state_flags & k_search_is_test) || state_repeats >= parameters.ask_tries)
@@ -656,6 +653,9 @@ again:
 		address_set_state(k_search_choose_probe, 0);
 		break;
 	}
+	return;
+again:
+	address_set_state(search_state, 1);
 }
 
 // Puts to use what the search has found: the address, the mask, the routers and the name servers; if it has ended without an address

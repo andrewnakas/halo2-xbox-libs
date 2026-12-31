@@ -82,13 +82,13 @@ HRESULT WINAPI XoUpdateLoadXBEInfo(const char *path, s_certificate *certificate)
 	// is read from the wrong place
 	if (!SetFilePointer(file, size, 0, FILE_BEGIN) || !ReadFile(file, certificate, k_certificate_read, &size, 0))
 		goto error;
-	if (size != k_certificate_read)
-	{
+	if (size == k_certificate_read)
+		goto close;
 bad:
-		SetLastError(ERROR_INVALID_DATA);
+	SetLastError(ERROR_INVALID_DATA);
 error:
-		result = HRESULT_FROM_WIN32(GetLastError());
-	}
+	result = HRESULT_FROM_WIN32(GetLastError());
+close:
 	if (file != INVALID_HANDLE_VALUE)
 		CloseHandle(file);
 	return result;
@@ -190,11 +190,11 @@ HRESULT WINAPI XapipUpdateDetectAndVerify(const char *name, DWORD title_id, DWOR
 		goto bad;
 	}
 	result = XoUpdateLoadXBEInfo(path, &certificate);
-	if (FAILED(result) || certificate.title_id != title_id)
-	{
+	if (SUCCEEDED(result) && certificate.title_id == title_id)
+		goto close;
 bad:
-		result = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
-	}
+	result = HRESULT_FROM_WIN32(ERROR_INVALID_DATA);
+close:
 	if (file != INVALID_HANDLE_VALUE)
 		CloseHandle(file);
 	return result;

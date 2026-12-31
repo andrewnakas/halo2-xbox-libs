@@ -115,18 +115,16 @@ extern "C" HANDLE WINAPI XapipCalculateSaveGameSignatureBegin(DWORD kind, DWORD 
 		// as in the original this test is never true, because it compares with the 64 bytes of the list and not with its 16 titles: if the
 		// list is full, any other title is not refused, but gets a key from past the end of the table
 		if (i >= sizeof(certificate->alternate_title_ids))
-		{
-denied:
-			SetLastError(ERROR_ACCESS_DENIED);                 // as in the original the context is not freed
-			result = INVALID_HANDLE_VALUE;
-			goto done;
-		}
+			goto denied;
 		context->key = XboxAlternateSignatureKeys[i];
 	}
 	else
 		context->key = XboxSignatureKey;
 	XShaHmacInitialize(context->key, k_key_size, context->sha);
 	return context;
+denied:
+	SetLastError(ERROR_ACCESS_DENIED);                 // as in the original the context is not freed
+	result = INVALID_HANDLE_VALUE;
 done:
 	return result;
 }

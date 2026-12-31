@@ -327,7 +327,9 @@ long c_stack::probe_online_service(long, HANDLE event, s_probe_results **out)
 	dword addresses[1];
 	addresses[0] = address;
 	if (address != 0)
-		error = start_probe(0, 0, 0, 0, 1, (const s_ip_address *)addresses, &service, k_online_probe_answers, 0, k_probe_large_packets, event, out);
+		error = start_probe(0, 0, 0, 0,                                     // no consoles, so no ids and keys either
+			1, (const s_ip_address *)addresses, &service,                   // one server
+			k_online_probe_answers, 0, k_probe_large_packets, event, out);  // 0: the usual rate
 	return error;
 }
 

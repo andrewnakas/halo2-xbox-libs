@@ -363,17 +363,16 @@ long c_stack::connect_channel(dword address)
 		if (channel->state == k_channel_closed)
 		{
 			if (!channel->is_server)
-			{
-invalid:
-				result = WSAEINVAL;
-				goto done;
-			}
+				goto invalid;
 			channel->state = k_channel_new;
 		}
 		if (channel->state == k_channel_new)
 			channel_connect(channel);
 	}
 	result = 0;
+	goto done;
+invalid:
+	result = WSAEINVAL;
 done:
 	KfLowerIrql(irql);
 	return result;

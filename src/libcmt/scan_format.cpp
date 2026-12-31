@@ -128,13 +128,9 @@ __forceinline void collect_float(int &c, char *&text, int &digits_seen, int widt
 {
 	// sign, digits, point, digits
 	if (c == '-')
-	{
 		*text++ = '-';
-		goto after_sign_f;
-	}
-	if (c == '+')
+	if (c == '-' || c == '+')
 	{
-after_sign_f:
 		width--;
 		c = NEXT();
 	}

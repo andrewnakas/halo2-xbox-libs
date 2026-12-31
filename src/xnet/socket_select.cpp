@@ -175,7 +175,7 @@ done:
 			if (socket != 0 && entries[i].all_events != 0)
 			{
 				socket->clear(k_events);
-				socket->signature = k_signature_free;
+				let_go(socket);
 			}
 		}
 	}
