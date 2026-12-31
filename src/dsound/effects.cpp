@@ -4,7 +4,7 @@
 #include "dsound_lib.h"
 #include "layout_checks.h"
 
-extern byte g_default_effects_image[];      // an encrypted program for the first signal processor
+extern byte g_default_effects_image[];      // left out on purpose: an encrypted program for the first signal processor
 enum { k_default_image_size = 0x5cc };
 
 struct s_effect_program           // the head of the program, from 0x800 of the processor's memory on

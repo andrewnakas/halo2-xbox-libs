@@ -3653,7 +3653,7 @@ struct s_method_table { dword count; s_method *methods; };
 extern dword g_online_ticket_tries, g_online_account_tries;
 extern dword g_online_ticket_timeouts[6], g_online_account_timeouts[6];      // milliseconds that the answer may take, for each try
 extern s_service_name g_online_message_services[3];      // by k_presence_server and so on
-extern const qword g_online_user_cipher_start;      // the start value of a cipher
+extern const qword g_online_user_cipher_start;      // left out on purpose: the start value of a cipher
 extern const byte g_online_no_session[k_session_size];
 extern const char *const g_online_presence_paths[2];      // by k_presence_server and k_notification_server
 extern const dword g_online_stats_type_sizes[k_column_type_count];   // bytes of the types of columns; of a text those of a name with its length

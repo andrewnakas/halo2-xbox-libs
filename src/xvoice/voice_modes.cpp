@@ -3,6 +3,10 @@
 // talkers in a mode, then the two functions process_frame. The first functions of c_mode are for modes that cannot do what is
 // asked; the modes that can have their own.
 // @flags /O1 /Oi
+// @symbol ??_7c_inactive_mode@@6B@ 0x417378
+// @symbol ??_7c_loopback_mode@@6B@ 0x4173e8
+// @symbol ??_7c_chat_mode@@6B@ 0x417460
+// @symbol ??_7c_mail_mode@@6B@ 0x4174d8
 // Of functions with the same code the linker of the original kept only one, so these methods have the address of another one. They stand
 // behind the methods of c_mode:
 // @symbol ?unregister_remote@c_mode@@UAEJU_XUID@@@Z 0x3330fd

@@ -282,6 +282,8 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *unused_data, dword u
 		goto done;
 	if (stream.bit_count + decoder->stream.bit_count <= 32)
 	{
+		// As in the original these shifts are by 32 if no bits come before the next whole byte, and the result of that is not defined; that
+		// does no harm, because stream_skip_to has set `bits` to 0 then, and 0 stays 0 on any processor.
 		decoder->stream.bits = decoder->stream.bits << stream.bit_count | stream.bits << (32 - stream.bit_count) >> (32 - stream.bit_count);
 		decoder->stream.bit_count += stream.bit_count;
 		decoder->stream.read = stream.read;

@@ -8,7 +8,10 @@
 #include "xonline_lib.h"
 #include "layout_checks.h"
 
-extern const byte g_online_cipher_key_tail[16], g_online_cipher_key_head[16], g_online_disk_cipher_start[8], g_online_ticket_digest_key[16];
+extern const byte g_online_cipher_key_tail[16];                   // left out on purpose: a key
+extern const byte g_online_cipher_key_head[16];                   // left out on purpose: a key
+extern const byte g_online_disk_cipher_start[8];                  // left out on purpose: the start value of a cipher
+extern const byte g_online_ticket_digest_key[16];                 // left out on purpose: a key
 
 #define k_ticket_data_size 0x4b8     // bytes of an s_ticket from client_name to the end: the data of its record; the key ends before request_count
 

@@ -16,8 +16,9 @@ extern "C"
 	__declspec(dllimport) extern struct { dword flags; dword revision; } XboxHardwareInfo;
 }
 
-extern const byte g_online_console_key_secret[k_key_size], g_online_test_console_key[k_key_size];
-extern const byte g_online_empty_disk_key[k_key_size];      // a value to compare a key with
+extern const byte g_online_console_key_secret[k_key_size];        // left out on purpose: a key
+extern const byte g_online_test_console_key[k_key_size];          // left out on purpose: a key
+extern const byte g_online_empty_disk_key[k_key_size];            // left out on purpose: a value to compare a key with
 
 // Asks for the account with the console's serial number and its own key, and sets the time until when to wait for the answer. Each try goes
 // to the next address of the server, a repetition after an error in the answer to the same one. Fails with k_logon_console_refused if the

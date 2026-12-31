@@ -208,7 +208,8 @@ bool c_find::next_allocation(bool *allocated, void **address, c_cache *top_cache
 	}
 	else
 	{
-		// the first one of all: the step begins at the top cache, without a page
+		// The first one of all: the step begins at the top cache, without a page. As in the original the method is called on a null pointer;
+		// that does no harm, because it does not use `this`.
 		page = 0;
 		remember = false;
 		allocation.address = 0;

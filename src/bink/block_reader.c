@@ -146,7 +146,8 @@ void __stdcall block_read_coefficients(s16 *block, s_bits *stream)
 	start[3] = ENTRY(1, k_one);
 	start[4] = ENTRY(2, k_one);
 	start[5] = ENTRY(3, k_one);
-	// pass by pass, from the highest bit of the coefficients down to the lowest
+	// Pass by pass, from the highest bit of the coefficients down to the lowest. As in the original a `total` of 0 makes a shift by -1, whose
+	// result is not defined; that does no harm, because then there is no pass and nothing looks at `high`.
 	high = (s16)(1 << ((s8)total - 1));
 	count = total;
 	while (count > 1)

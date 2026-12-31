@@ -147,7 +147,7 @@ enum { k_frame_offset = 12 };       // from an EHRegistrationNode to ebp of its 
 
 extern "C"
 {
-	extern unsigned long g_security_cookie;        // a secret number, by which a frame shows that nothing has overwritten it
+	extern unsigned long g_security_cookie;        // left out on purpose: a secret number, by which a frame shows that nothing has overwritten it
 
 	void *__cdecl _exception_info();
 	int __cdecl __InternalCxxFrameHandler(EHExceptionRecord *, EHRegistrationNode *, void *context, void *dispatcher,

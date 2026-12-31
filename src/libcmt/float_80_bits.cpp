@@ -252,7 +252,9 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 // @retail 0x3299ba
 extern "C" void __cdecl __multtenpow12(u_long_double *number, int power, unsigned int keep_extra)
 {
-	u_long_double *table = g_powers_of_ten - 8;         // so that table + digit is right after the first step
+	// Eight places in front, so that table + digit is right after the first step. As in the original the pointer lies outside of the table
+	// until then, here and below; that does no harm, because nothing is read there.
+	u_long_double *table = g_powers_of_ten - 8;
 	u_long_double rounded;
 	if (power == 0)
 		return;

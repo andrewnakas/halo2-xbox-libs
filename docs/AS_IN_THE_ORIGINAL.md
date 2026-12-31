@@ -9,7 +9,7 @@ hardly happen, for example because the game never passes such a value.
 Made by `python tools/oddities.py write` from the comments; correct an entry there, not here. The number is the function's address.
 
 
-## bink (28)
+## bink (29)
 
 - the whole file ([convert_rgb16.c](../src/bink/convert_rgb16.c)): As in the original nothing fills g_light_16, so that the slow converters with colors take the brightness of every pixel as 0: the edges of a picture that they write are black but for what the colors add.
 - the whole file ([convert_rgba32.c](../src/bink/convert_rgba32.c)): In the slow converters `x` is the place in the row and `count` the number of pixels; the fast ones take the number of groups of four pixels, `fours`. convert_body.h has their common parts.  Not all of them bring the transparency along, as in the original: the fast converters without colors and those that double the width are shared with rgb32.
@@ -37,6 +37,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `3ea0f0` `convert_blocks` ([convert.c](../src/bink/convert.c)): As in the original the edges at the right and at the bottom come from a wrong row with k_size_half_rows if from_y is not 0: it is halved here, and once more in convert_picture.
 - `3eab30` `convert_set_surface` ([convert_tables.c](../src/bink/convert_tables.c)): As in the original the slow converters for 32 bits make all but white about a sixth darker than the MMX converters do: the edges of a picture whose place or size is no multiple of 4 pixels are darker than the rest. The table of gray 16-bit pixels is, as in the original, only filled the first time, for the format of that time, even if that has 32 bits, so that it is wrong for each one that has its colors in other places; and its entries for white are 255, which is all of the blue and some or all of the green in 16 bits, but no red.
 - `3eb3a0` `transform_block` ([transform.c](../src/bink/transform.c)): As in the original a result outside of 0..255 is not limited: its lowest 8 bits are written, so that a little more than white becomes black.
+- `3ebe60` `block_read_coefficients` ([block_reader.c](../src/bink/block_reader.c)): As in the original a `total` of 0 makes a shift by -1, whose result is not defined; that does no harm, because then there is no pass and nothing looks at `high`.
 - `3ec770` `block_read_differences` ([block_reader.c](../src/bink/block_reader.c)): As in the original 8 passes, the most that the data can ask for, give wrong differences: `high` has a sign and begins at -128 then, stays negative, and mixes the signs up.
 - `3f2f30` `rgba5551_odd_mmx` ([convert_rgba5551.c](../src/bink/convert_rgba5551.c)): As in the original the second row does not take its own transparency: it goes on reading where the first row has stopped.
 
@@ -91,7 +92,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 
 - `378170` `set_impact_matching_normal_cosine` ([game_constants.cpp](../src/initializers/game_constants.cpp)): As in the original the number is 45, which was probably meant as degrees, but cos takes radians: the result is 0.525, so that the normals may be about 58.3 degrees apart.
 
-## libcmt (35)
+## libcmt (36)
 
 - the whole file ([mul_div.cpp](../src/libcmt/mul_div.cpp)): As in the original MulDiv takes a result of -2147483648 as one that does not fit, although it does; and as c this number spoils the rounding, because its half comes out wrong: MulDiv(0, 1, -2147483648) is -1 and not 0.
 - the whole file ([unwind_notice.asm](../src/libcmt/unwind_notice.asm)): As in the original __NLG_Notify does not note that code but [ebp + 8], the first argument of the function that the frame belongs to: a debugger would be told a wrong code.
@@ -128,8 +129,9 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `328d85` `__strgtold12` ([text_to_float.cpp](../src/libcmt/text_to_float.cpp)): As in the original the last digit that stays decides, not the one that is dropped: of more than 24 digits, the 24th can come out one too high.
 - `329249` `_fptostr` ([float_to_text.cpp](../src/libcmt/float_to_text.cpp)): As in the original the text of an infinite number is rounded like digits, since nothing looks at is_number: "%.2f" makes 1.#J of 1#INF.
 - `3292c8` `__dtold` ([float_to_text.cpp](../src/libcmt/float_to_text.cpp)): No bit of the fraction is lost. As in the original -0.0 becomes 0, so that printf shows it without a minus.
+- `3299ba` `__multtenpow12` ([float_80_bits.cpp](../src/libcmt/float_80_bits.cpp)): As in the original the pointer lies outside of the table until then, here and below; that does no harm, because nothing is read there.
 
-## other (16)
+## other (17)
 
 - `329d30` `c_area_source::delete_area` ([heap_areas.cpp](../src/other/heap_areas.cpp)): As in the original ~c_front_end does not name the beginning of the area with its parts but a place 0x24 bytes behind it (`caches`, not thread_safe), so that a source has to round the address down; the one of the game does.
 - `329d80` `c_area_source::new_area` ([heap_areas.cpp](../src/other/heap_areas.cpp)): As in the original it never returns if there are free addresses, but no memory for them: each round then reserves an area, gives it back, and cannot get the aligned part; the game's heap does not come here, because it has a source of its own.
@@ -142,6 +144,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `32c380` `c_heap::next_allocation` ([heap.cpp](../src/other/heap.cpp)): As in the original this tests the pointer `allocated`, which the front end always gives, where the other functions test `active`; nothing comes of it, because the front end only calls while the heap is alive.
 - `32cb20` `c_heap::multiple_new` ([heap.cpp](../src/other/heap.cpp)): As in the original `zero` is forgotten for allocations longer than maximum_size, so that these keep what was in the memory before; new_allocation does not forget it.
 - `32cff0` `c_find::delete_page` ([heap_find.cpp](../src/other/heap_find.cpp)): As in the original an address further on in an allocation, in another of the smallest pages than its beginning, stays in the table of recent addresses if somebody has looked it up: who asks for it later gets the header of the page that has gone, which can stand for another page by then.
+- `32d3f0` `c_find::next_allocation` ([heap_find.cpp](../src/other/heap_find.cpp)): As in the original the method is called on a null pointer; that does no harm, because it does not use `this`.
 - `32e0f0` `c_cache::create_stacks` ([heap_cache.cpp](../src/other/heap_cache.cpp)): As in the original stack_size is a short, although the constructor takes sizes up to 0x1fffe: one from 0x8000 on loses its upper bits, so that the stacks get fewer places than were asked for, or are never made; the caches of the game's heap have no stacks.
 - `32ec50` `c_thread_safe::claim_global` ([heap_lock.cpp](../src/other/heap_lock.cpp)): As in the original the result of the waiting is not looked at: if it fails, which without a time limit only a broken semaphore can cause, the thread counts as the owner all the same, and two threads can work in the heap at once.
 - `32f900` `c_bucket::chunk_index_by_shift` ([heap_bucket.cpp](../src/other/heap_bucket.cpp)): As in the original the first byte of the gap after a chunk counts as the start of the first allocation in the next chunk, so that freeing this address frees that allocation: 60, for allocations of 12 bytes in chunks of 64, as the game's heap has them, although that allocation begins at 64.
@@ -236,7 +239,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `3de6a1` `c_stack::tcp_receive_ack` ([tcp_data.cpp](../src/xnet/tcp_data.cpp)): As in the original a packet with data counts here, too, which only repeats the last confirmation: so in a stream with data both ways packets go out twice that were not lost.
 - `3df8d3` `c_stack::udp_receive_packet` ([udp.cpp](../src/xnet/udp.cpp)): At `long found = 0;`: noted, but as in the original nothing depends on it: the test below ends a function that ends there anyway.
 
-## xonline (133)
+## xonline (134)
 
 - the whole file ([teams_requests.cpp](../src/xonline/teams_requests.cpp)): As in the original a start that fails after the service task was made, as it does without a connection to the service, frees only the body and not the task, though nothing else has its address: the title loses 712 bytes or more each time.
 - the whole file ([logon_start.cpp](../src/xonline/logon_start.cpp)): At `#define k_router_task_block_size (sizeof(s_router_task) + 4)`: bytes; as in the original 4 more than the task has.
@@ -343,6 +346,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `3c52c1` `c_client::router_skip_prefix` ([router_text.cpp](../src/xonline/router_text.cpp)): As in the original the colon is not needed: a name that only begins with the letters of a prefix loses them, too, so that an element may not be found if there are two prefixes like s and soap, of which one begins with the other.
 - `3c59c7` `c_client::router_read_xml` ([router_text.cpp](../src/xonline/router_text.cpp)): As in the original a child that ends itself, <name/>, gets what stands after its name in place of the name: nothing, or its attributes, so that nobody finds it.
 - `3c5ef6` `c_client::router_run` ([router_task.cpp](../src/xonline/router_task.cpp)): At `if (FAILED(result))`: as in the original this is never true: router_read_search_answer has no other error.
+- `3c690d` `c_client::datagram_run` ([service_tasks.cpp](../src/xonline/service_tasks.cpp)): As in the original it is taken for an s_request, which is longer; that does no harm, because only what an s_web_request has is used.
 - `3c6b6f` `online_storage_get_folder_time` ([storage_download.cpp](../src/xonline/storage_download.cpp)): As in the original the limit for the path is one too high: 256 characters are let through, one more than `copy` can hold with its zero.
 - `3c6c13` `c_client::storage_download` ([storage_download.cpp](../src/xonline/storage_download.cpp)): As in the original the clean-up after an error does not test whether there is a task: without memory for it, the four bytes at 0x29fb0, which are code of the game, are taken for task->file_request, a task that has to be ended. As in the original an error between package_init and web_download_start frees the task without package_clean_up, and the event that package_init has made for a caller without one stays open. As in the original a folder of 511 characters without a backslash at its end is one too long for `path`: what follows it overwrites the zero at its end.
 - `3c6c13` `c_client::storage_download` ([storage_download.cpp](../src/xonline/storage_download.cpp)): As in the original only what is left of the buffer, though storage_file_request_run takes the size of the name off once more; there is room enough anyway.
@@ -413,7 +417,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `410f0c` `headset_create` ([headset.cpp](../src/xpp/headset.cpp)): As in the original a rate that is not in the table or not allowed becomes k_rate_none, which is sent to the headset like any other: if the headset does not refuse it, open_stream reads past the end of g_voice_rates. The count of open directions can be wrong, as in the original: it stays one too high after two rates that differ, and a wide microphone, which is not counted when it is opened, lowers it when it is closed or when its rate or its stream cannot be set up.
 - `41136f` `memory_unit_read_header` ([memory_unit_header.cpp](../src/xpp/memory_unit_header.cpp)): The size of the memory unit. As in the original it is compared even if the request for it has failed.
 
-## xvoice (94)
+## xvoice (96)
 
 - the whole file ([fft_tables.asm](../src/xvoice/fft_tables.asm)): As in the original fft_make_swap_table and fft_make_order_table take four times the memory that their tables need, because the count goes to ippsMalloc_32u times 4 already.
 - the whole file ([fft_real.asm](../src/xvoice/fft_real.asm)): As in the original ippsFFTFwd_RToCCS_32f asks after the steps for a longer vector once more whether n is 1 (one_long), though n is 16 at least there, so that this jump is never taken.
@@ -462,6 +466,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `33aa44` `stream_skip_to` ([speech_decoder_packets.c](../src/xvoice/speech_decoder_packets.c)): As in the original a position within the first byte past the end of the packet gives k_wmav_fail only after that byte was read; no caller asks for one.
 - `33ac36` `speech_decoder_set_up` ([speech_decoder_setup.c](../src/xvoice/speech_decoder_setup.c)): As in the original `ready` is set before the last buffer, the one for music, is allocated: if that fails, every further try gets k_wmav_fail, until speech_decoder_delete frees the decoder.
 - `33b3e8` `decoder_begin_packet` ([speech_decoder_packets.c](../src/xvoice/speech_decoder_packets.c)): As in the original a packet that is too short for its head still adds superframes, as many as began in the packet before, so from then on the decoder waits for superframes that do not exist.
+- `33b3e8` `decoder_begin_packet` ([speech_decoder_packets.c](../src/xvoice/speech_decoder_packets.c)): As in the original these shifts are by 32 if no bits come before the next whole byte, and the result of that is not defined; that does no harm, because stream_skip_to has set `bits` to 0 then, and 0 stays 0 on any processor.
 - `33bd5f` `speech_decoder_decode` ([speech_decoder.c](../src/xvoice/speech_decoder.c)): As in the original the rest of a superframe whose start was lost is passed over at the very start of the packet, where the head is, and decoder_begin_packet counts the same distance from there once more: so after a lost packet, if the superframe that was cut off goes on beyond the whole next one, the head of the packet after that is read from a wrong place.
 - `33bf10` `voice_effect_from_mask` ([chat_effect_settings.c](../src/xvoice/chat_effect_settings.c)): As in the original gain_change and the unset values get whatever the stack holds; that does no harm, because the encoder finds gain_change itself and does not use the others.
 - `33c190` `encoder_state_create` ([chat_encoder.c](../src/xvoice/chat_encoder.c)): As in the original it is not noticed if the memory for pitch_state, creak or onset is missing: the encoder counts as made, and stops the program at its first frame, where it reads through null.
@@ -477,6 +482,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `33f910` `rate_control_superframe_bits` ([speech_rate_control.c](../src/xvoice/speech_rate_control.c)): As in the original: `part->energy` is the energy of the first part each time, not that of part[i]; this build never gets here, because only a stream with music sets silence_at_music_level.
 - `33fab3` `rate_control_adjust_levels` ([speech_rate_control.c](../src/xvoice/speech_rate_control.c)): As in the original the search for the richest mode has no comparison here, so `mode_to_lower` becomes the mode of the last class, transition; it does no harm, because in the tables of all bit rates the transitions have the richest mode anyway.
 - `33ffbb` `rate_control_choose_modes` ([speech_rate_control.c](../src/xvoice/speech_rate_control.c)): As in the original the part whose loudness counts at 500 bytes a second is looked up from the start of the packet, not of the superframe, so it always belongs to the first superframe; it does no harm, because encoder_list_modes makes a new list of modes for these frames.
+- `340efa` `search_copy` ([speech_search_state.c](../src/xvoice/speech_search_state.c)): As in the original the length up to there is the address of the member in a record at 0, which does no harm: nothing is read there.
 - `342966` `synthesis_filter` ([speech_filters.c](../src/xvoice/speech_filters.c)): As in the original `count` is not compared with 0, and the jump looks at the order again: a count of 0 would not end here, the loops below would run on through memory; no caller has it.
 - `342d86` `prediction_filter` ([speech_filters.c](../src/xvoice/speech_filters.c)): As in the original this is wrong: with an order other than 10 or 16 each group of four samples gets only one of the coefficients; no caller has such an order.
 - `34434a` `part_smooth_pitch` ([speech_input_analysis.c](../src/xvoice/speech_input_analysis.c)): Where speech ends, last_best leads: the way from the last pitch counts most. As in the original this step and the next one ask whether there is a last_best.

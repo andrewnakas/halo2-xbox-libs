@@ -54,6 +54,7 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 
 extern const float g_lsf_means[4][16];
 extern const short g_epochs[];       // places of the first window
+
 // The codes of the modes, for bits_get_tree_code: two bits choose one of four entries, a mode or the way to the next four.
 extern const word g_mode_code_tree[];
 extern const s_wmav_decoder_mode g_decoder_modes[k_tree_modes];

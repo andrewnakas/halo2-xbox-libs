@@ -3,10 +3,15 @@
 // @flags /O1 /Oi /Ob1
 #include "dsound_lib.h"
 
-extern const dword g_encoder_start[];       // the start of the memory of the second signal processor, with its program
-extern const dword g_encoder_program[];     // a program for it; the next six are the parts of that program
-extern const dword g_encoder_part_0[], g_encoder_part_1[], g_encoder_part_2[], g_encoder_part_3[], g_encoder_part_4[], g_encoder_part_5[];
-extern const dword g_encoder_settings[];    // numbers for that program; what they mean does not show
+extern const dword g_encoder_start[];       // left out on purpose: the start of the memory of the second signal processor, with its program
+extern const dword g_encoder_program[];     // left out on purpose: a program for the second signal processor
+extern const dword g_encoder_part_0[];      // left out on purpose: a part of that program
+extern const dword g_encoder_part_1[];      // left out on purpose: a part of that program
+extern const dword g_encoder_part_2[];      // left out on purpose: a part of that program
+extern const dword g_encoder_part_3[];      // left out on purpose: a part of that program
+extern const dword g_encoder_part_4[];      // left out on purpose: a part of that program
+extern const dword g_encoder_part_5[];      // left out on purpose: a part of that program
+extern const dword g_encoder_settings[];    // left out on purpose: numbers for that program; what they mean does not show, one may be a key
 
 // The memory of the encoder, one after the other: g_encoder_start, a table that tells the program where all is,
 // g_encoder_program, the six parts of the program, the settings, and memory that is free for the program. The input lies at the
