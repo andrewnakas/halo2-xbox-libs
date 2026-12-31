@@ -12,11 +12,11 @@
   python native/build.py pc --own=my/hello.cpp      your program on the kernel of native/pc, in place of the whole example: docs/NATIVE_PC.md. A folder stands
                                                     for its .c and .cpp files, without those for another system
 
-The libraries: zlib; xnet, the network; libcmt, strings and sorting of the C library; xapilib, what a game calls instead of Windows: files, waiting, memory
-and time; other, the heap for the network code of the game; xonline, the unpacking of downloads; xonlines, signature files; initializers, constants that are
-calculated before the game starts; voice, the engine that carries voices; and pc, the kernel of the console on the system of a PC, see docs/NATIVE_PC.md. The
-result is in build/native/x86-32-clang, or as the processor and the compiler are called: libzlib.a for your own program, and zlib, the program that the tests
-run. It prints the names. A second run compiles only what has changed.
+The libraries: values, which reads what others need from your executable; zlib; xnet, the network; libcmt, strings and sorting of the C library; xapilib,
+what a game calls instead of Windows: files, waiting, memory and time; other, the heap for the network code of the game; xonline, the unpacking of downloads;
+xonlines, signature files; initializers, constants that are calculated before the game starts; voice, the engine that carries voices; and pc, the kernel of
+the console on the system of a PC, see docs/NATIVE_PC.md. The result is in build/native/x86-32-clang, or as the processor and the compiler are called:
+libzlib.a for your own program, and zlib, the program that the tests run. It prints the names. A second run compiles only what has changed.
 
 The sources of src/ are built as they are, but for their assembly: .asm files and functions that are assembly have C versions in in_c/, and for each
 other piece of assembly the folders `instead` have C, which assembly.py puts in its place in a copy of the source (prepare). native/port.h is read in front of
@@ -135,6 +135,8 @@ ONLY_DESCRIBED = '-Dk_only_described'
 # why some libraries are not built for Windows with 32 bits. As parts of native/pc all of them run there
 C_NAMES = {'x86-32-windows': 'it has functions of the C library, and Windows has these itself, with the same names'}
 LIBRARIES = {
+    # what fills variables in from your executable: each library with a list of them, from_executable.c, needs it
+    'values': Library(),
     # zlib is made for a `long` of any size, and its types have to be the same for whoever calls it
     'zlib': Library(['one_call.cpp', *(f'orig/{name}.c' for name in ('deflate', 'inflate', 'trees', 'zutil', 'adler32', 'infblock', 'inftrees', 'infcodes',
                                                                      'infutil', 'inffast'))], options=['-Dk_long_as_it_is']),
@@ -636,7 +638,8 @@ def command_for(path, library, include, processor, compiler, options, is_program
                *LANGUAGE[os.path.splitext(path)[1]]]
     if not os.path.relpath(path, ROOT).startswith('in_c'):
         header = LIBRARIES[library].header
-        command += [*([] if is_program else WITH_53_BITS[compiler]), '-I', include, '-I', os.path.join(HERE, 'tests'), '-include', os.path.join(HERE, 'port.h')]
+        command += [*([] if is_program else WITH_53_BITS[compiler]), '-I', include, '-I', os.path.join(HERE, 'values'), '-I', os.path.join(HERE, 'tests'),
+                    '-include', os.path.join(HERE, 'port.h')]
         if header and (path.endswith('.cpp') if LIBRARIES[library].method_pointers else not is_program):         # that one is C++
             command += ['-include', os.path.join(include, header)]
         beside = consoles(library) if is_program else dict.fromkeys(os.path.join(HERE, os.path.dirname(name)) for name in LIBRARIES[library].shared)
