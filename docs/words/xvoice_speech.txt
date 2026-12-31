@@ -97,7 +97,7 @@
 
 # encoder: speech frames
 340de2 search_memory_init | Sets the start values of what the search keeps from superframe to superframe.
-340efa search_copy | Copies a search up to the end of its old excitation; what is after it is made for each mode. Returns k_wmav_fail if one of the two is null.
+340efa search_copy | Copies a search up to the end of its old excitation; what is after it is made for each mode. Returns k_wmav_fail if one of the two is null. As in the original the length up to there is the address of the member in a record at 0, which does no harm: nothing is read there.
 340f34 search_hand_on | Hands on what the next frame of the superframe needs: from the search that won to the one of the frame.
 341050 search_save_memory | Saves what the next superframe needs, after the last frame of a superframe.
 3411e9 search_load_memory | Loads what the last superframe left, before the first frame of a superframe. output_history is not copied but shared. The line spectral frequencies are not loaded here, search_begin_frame points to them; post_filter_mode is not loaded at all.

@@ -15,11 +15,11 @@ Lines that begin with `//==` say which piece the lines below them stand for:
 | `//== s_miniport::read_processor_clock` | the same for a function of a class: its name is written as in the source |
 | `//== #define k_executable_base` | the macro |
 | `//== in front` | nothing: they come before the first line of the source |
-| `//== line: int g_tries = 3;` | the line with exactly this text, which stands outside of a function |
+| `//== line: int g_tries = 3;` | the line with exactly this text, which stands once in the source |
 | `//== in struct c_sizes` | nothing: they come before the first member of the struct |
 
 A few macros without assembly are replaced, too, because their words mean something else today: `ROUNDED` is a cast, which rounds only with an option
-of the old compiler; `BLUE_16` can look in front of its table, where only the original has zeros; and `APU_AT` and `CODEC` are places in memory at
+of the old compiler; `BLUE_16` gives 0 for the darkest values, as in the original; and `APU_AT` and `CODEC` are places in memory at
 which only the console has a sound chip ([chip_registers.h](../dsound/include/chip_registers.h)).
 
 What the assembly calculates on the processor's stack of floats has the 53 bits of a `double`, the console's setting; what it calculates with SSE

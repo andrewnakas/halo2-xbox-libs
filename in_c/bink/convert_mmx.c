@@ -10,11 +10,17 @@ u32 level_of(u8 brightness, u32 scale, u32 point)
 }
 
 // Adds what the colors give to a level, and limits the sum to 0..255.
-static u32 part_of(u32 level, s32 difference)
+static u32 part_of(u32 level, s32 more)
 {
-	s32 part = (s32)level + difference;
+	s32 part = (s32)level + more;
 
 	return part < 0 ? 0 : part > k_highest_level ? k_highest_level : (u32)part;
+}
+
+// Returns what a value of U or V adds, from one of the tables.
+static s32 difference(u32 table, u8 value)
+{
+	return (int16_t)g_difference_tables[table][value];
 }
 
 // Calculates a pixel. Only the sum of the level and the colors is limited, not the level itself.
@@ -23,9 +29,9 @@ static s_parts color_parts(u8 brightness, u8 u, u8 v)
 	u32 level = level_of(brightness, k_scale, k_scale_point);
 	s_parts parts;
 
-	parts.blue = part_of(level, g_difference_tables[_table_u_blue][u]);
-	parts.green = part_of(level, g_difference_tables[_table_u_green][u] + g_difference_tables[_table_v_green][v]);
-	parts.red = part_of(level, g_difference_tables[_table_v_red][v]);
+	parts.blue = part_of(level, difference(_table_mmx_u_blue, u));
+	parts.green = part_of(level, difference(_table_mmx_u_green, u) + difference(_table_mmx_v_green, v));
+	parts.red = part_of(level, difference(_table_mmx_v_red, v));
 	return parts;
 }
 

@@ -190,7 +190,7 @@ long c_stack::configure(const s_settings *settings, dword start_flags)
 			state_flags |= k_search_answers_echo;
 		if (start_flags & k_configure_collect_servers)
 		{
-			ppp_offers = (s_ppp_offers *)heap_allocate_zero(parameters.max_ppp_offers * sizeof(s_ppp_offer) + sizeof(ppp_offers->count), k_ppp_offers_tag);
+			ppp_offers = (s_ppp_offers *)heap_allocate_zero(parameters.max_ppp_offers * sizeof(s_ppp_offer) + k_ppp_offers_head_size, k_ppp_offers_tag);
 			if (ppp_offers == 0)
 			{
 				address_set_state(k_search_off, 0);

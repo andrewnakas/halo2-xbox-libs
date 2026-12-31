@@ -1759,6 +1759,7 @@ struct s_ppp_offers
 		byte parts[1];
 	};
 };
+#define k_ppp_offers_head_size OFFSET_OF(s_ppp_offers, parts)      // in front of the parts: 4 bytes, or 8 where an address has 64 bits
 
 #define BLOCK_OF_LINK(entry) AROUND(s_heap_block, link, entry)
 #define PACKET_OF_LINK(entry) AROUND(s_packet, link, entry)
@@ -1985,7 +1986,7 @@ struct c_stack                    // 0xd50 bytes, one object: g_network_stack
 	HANDLE disk;                  // 0xd48
 	dword pad_d4c;
 
-	void *operator new(size_t size);
+	void *operator new(size_t size) throw();     // null if there is no memory: throw() says so, or a compiler may leave out the test for that
 	c_stack();
 	bool sockets_started() { return this != 0 && socket_user_count > 0; }
 	__forceinline long socket_start_error() { return this == 0 || socket_user_count <= 0 ? WSANOTINITIALISED : 0; }

@@ -33,15 +33,17 @@ typedef struct s_convert_place
 
 extern s_convert_place g_place;
 
-// What a value of U or V adds to a part of a pixel (convert_set_surface in src/bink/convert_tables.c fills them): 2.02 * (U - 128) to blue,
-// -0.39 * (U - 128) - 0.81 * (V - 128) to green, 1.59 * (V - 128) to red. The other four tables have the same numbers in the form that MMX wants.
+// Tables of what a value of U or V adds to a part of a pixel: 2.02 * (U - 128) to blue, -0.39 * (U - 128) - 0.81 * (V - 128) to green, 1.59 * (V - 128) to
+// red. The first four of them, with whole numbers, are for the slow converters. The four that are named here are for MMX: they have the same numbers with 16
+// bits, once in each half of an entry. convert_set_surface in src/bink/convert_tables.c fills all eight. After a film with red and blue exchanged it puts only
+// the first four right again.
 enum e_difference_table
 {
-	_table_u_blue,
-	_table_v_green,
-	_table_u_green,
-	_table_v_red,
-	k_difference_table_count = 8
+	_table_mmx_u_blue = 4,
+	_table_mmx_v_green,
+	_table_mmx_u_green,
+	_table_mmx_v_red,
+	k_difference_table_count
 };
 extern s32 g_difference_tables[k_difference_table_count][256];
 

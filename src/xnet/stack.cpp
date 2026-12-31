@@ -3,8 +3,8 @@
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 
-// Allocates the memory of the stack, all zeros; so the constructor has nothing to set.
-__forceinline void *c_stack::operator new(size_t size)
+// Allocates the memory of the stack, all zeros; so the constructor has nothing to set. Returns null if there is none.
+__forceinline void *c_stack::operator new(size_t size) throw()
 {
 	return allocate_zero(size, k_stack_tag);
 }

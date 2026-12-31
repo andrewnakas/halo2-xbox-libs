@@ -217,7 +217,8 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 }
 
 // Waits until the chip has done all its work, frees everything that belongs to the device and stops the chip. Also cleans up after a start that
-// failed half way, except in the cases that d3d_open_device and d3d_create_buffers tell of.
+// failed half way, except in the cases that d3d_open_device and d3d_create_buffers tell of. As in the original the buffers of streams that were set
+// directly (d3d_set_direct_streams) are not given back: the title has to go back to the usual sources first.
 // @retail 0x3fc530
 void s_device::close()
 {

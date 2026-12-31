@@ -31,10 +31,8 @@ static int32_t take_overlap(s_channel *channel)
 // were written: it stops where the overlap with the next block begins. Returns 0.
 // In the first half of the block the output is read upward, then downward. Up to rise_end the block overlaps the one before: there its output is
 // multiplied by a window that rises, and the end of that block, which was multiplied by one that falls, is added.
-// Stands for stereo_write_samples_16 (0x38ea85). That one does the overlap in groups of 16 samples. If the number that is wanted of one half of an
-// overlap is no multiple of 16, it hands over to another function for the rest of the stream; and if it is less than 16, it first runs on past the
-// end of the buffer until the program crashes. The comments in src/wmadec/output_fast.c say more; the game only asks for multiples of 16. This one
-// takes any number.
+// Stands for stereo_write_samples_16 (0x38ea85). That one does the overlap in groups of 16 samples, and wants multiples of 16; the game only asks for
+// these. This one takes any number.
 int stereo_write_samples_16(s_codec *codec, int16_t *to, int16_t *count)
 {
 	int position = codec->channels[0].position, first = position, end = position + *count, i;

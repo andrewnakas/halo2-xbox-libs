@@ -357,7 +357,8 @@ HRESULT c_chat_mode::submit_packets(_XUID xuid, void *data, DWORD size)
 // @retail 0x333aa6
 HRESULT c_chat_mode::set_headphone_gain(DWORD port, float gain)
 {
-	LONG value = (LONG)(gain * k_effect_one);
+	double exact = gain * k_effect_one;       // the original does not round the product to a float, which would make it 1 more at times
+	LONG value = (LONG)exact;
 	s_device *device = this->device;
 	DWORD first = g_voice_engine->params.first_effect;
 	return IDirectSound_SetEffectData(device, first + port, k_effect_gain, &value, sizeof(value), 0);

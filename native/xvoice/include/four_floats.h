@@ -72,7 +72,7 @@ static inline void filter_next(float *now, const float *last, const float *filte
 	*cross = four_sum(products);
 }
 
-// The sums of the products of `values` with themselves, for four lags from `lag` on, over `count` samples; three more floats are read behind them.
+// The sums of the products of `values` with themselves, for four lags from `lag` on, over `count` samples. `values` has three floats more than that.
 static inline four correlate_four_lags(const float *values, int lag, int count)
 {
 	four sum = four_times(0.0f);

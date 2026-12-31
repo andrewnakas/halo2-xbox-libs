@@ -149,7 +149,7 @@ __forceinline bool keep_parts(c_stack *stack, const s_tag *service, const s_tag 
 	dword relay_size = relay != 0 ? _byteswap_ushort(relay->size) + sizeof(s_tag) : 0;
 	dword parts_size = service_size + cookie_size + relay_size;
 	stack->heap_free(stack->ppp_offers);
-	stack->ppp_offers = (s_ppp_offers *)stack->heap_allocate(sizeof(stack->ppp_offers->count) + parts_size, k_ppp_offers_tag);
+	stack->ppp_offers = (s_ppp_offers *)stack->heap_allocate(k_ppp_offers_head_size + parts_size, k_ppp_offers_tag);
 	if (stack->ppp_offers == 0)
 		return false;
 	stack->ppp_offers->count = parts_size;

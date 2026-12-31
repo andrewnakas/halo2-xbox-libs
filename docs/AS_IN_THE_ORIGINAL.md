@@ -41,7 +41,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `3ec770` `block_read_differences` ([block_reader.c](../src/bink/block_reader.c)): As in the original 8 passes, the most that the data can ask for, give wrong differences: `high` has a sign and begins at -128 then, stays negative, and mixes the signs up.
 - `3f2f30` `rgba5551_odd_mmx` ([convert_rgba5551.c](../src/bink/convert_rgba5551.c)): As in the original the second row does not take its own transparency: it goes on reading where the first row has stopped.
 
-## d3d8 (23)
+## d3d8 (24)
 
 - `3f7600` `d3d_surface_pitch` ([shaders_and_targets.cpp](../src/d3d8/shaders_and_targets.cpp)): As in the original a compressed texture that is only 1 or 2 pixels wide gets less than the 8 or 16 bytes of the block that its line takes.
 - `3f7870` `D3DDevice_SetRenderTarget` ([shaders_and_targets.cpp](../src/d3d8/shaders_and_targets.cpp)): At `for (dword i = 0; i < 2; i++)`: pitch and addresses are sent twice, as in the original; the reason is not known.
@@ -53,6 +53,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `3faed0` `D3DDevice_DrawVertices` ([push_buffer.cpp](../src/d3d8/push_buffer.cpp)): As in the original a `count` of 0 is not sorted out: the function then asks for the room of 16,777,216 batches and writes one, of 256 vertices, under a header that has no count.
 - `3fbc10` `d3d_open_device` ([device.cpp](../src/d3d8/device.cpp)): As in the original the result of s_miniport::start is not looked at: if the driver could not be started, the chip is used all the same.
 - `3fbc10` `d3d_open_device` ([device.cpp](../src/d3d8/device.cpp)): As in the original these two reach one byte further than their memory, because the last number is the size - 1.
+- `3fc530` `s_device::close` ([device.cpp](../src/d3d8/device.cpp)): As in the original the buffers of streams that were set directly (d3d_set_direct_streams) are not given back: the title has to go back to the usual sources first.
 - `3fc930` `d3d_create_buffers` ([device.cpp](../src/d3d8/device.cpp)): As in the original that goes wrong if there is memory for the back buffer but not for the rest: each buffer has only the one reference it was made with then, because a second one, for the title, is added at the end.
 - `3fc930` `d3d_create_buffers` ([device.cpp](../src/d3d8/device.cpp)): At `if (full_width != k_width_without_tiles)`: as in the original buffers of just this width, 1920, get no tiles; the reason is not known.
 - `3fcf10` `d3d_exponential` ([math.cpp](../src/d3d8/math.cpp)): The sign in `ch` is always 0. As in the original an infinite `value` gives a NaN, not infinity or 0.
