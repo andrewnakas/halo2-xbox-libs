@@ -1,10 +1,12 @@
-"""What the original has where the lists of native/values say, for native/tests/compare_values.h. The addresses come from config/globals.csv or from the sources, not
-from the lists, so that a wrong one there shows. The numbers go to the program through a pipe, and only counts come back."""
+"""Compares the variables that a library has read from the executable, or calculated, with those of the original, together with native/tests/compare_values.h. The
+addresses come from config/globals.csv or from the sources, not from the lists of native/values, so that a wrong one there shows. The numbers go to the program
+through a pipe, and only counts come back."""
 import functools
 import glob
 import os
 import re
 import struct
+import subprocess
 
 import build
 from beside import block, cases, number, original
@@ -14,8 +16,8 @@ MEMBERS = {'b': 1, 'w': 2, 'd': 4, 'a': 4, 't': 4}
 NAME, COUNT, ADDRESS = r'(\w+)', r'([^,()]+)', r'(0x[0-9a-f]+)'
 
 
-class IMAGE:
-    """The executable, read like the memory of a console."""
+class Executable:
+    """The user's executable. It is read in the same way as the memory of the original while that runs, because the functions below take either."""
     read = staticmethod(original.image.rd)
 
 
@@ -29,6 +31,7 @@ def known_addresses():
     return {**found, **build.addresses_of_variables('d3d8')}
 
 
+@functools.lru_cache(None)
 def lines_of(folder):
     """The lines in the files of a folder of native/: a list of (name, how many, bytes of a number or None, form, the address that the line says). The macros of a
     file that make several lines are written out."""
@@ -43,7 +46,7 @@ def lines_of(folder):
                 made = body
                 for name, value in zip(names, values):
                     made = re.sub(rf'(?:##)?\b{name}\b(?:##)?', lambda _, value=value: value, made)
-                text += '\n' + re.sub(r';\s|(?<=\))\s+(?=RECORDS|FILLED)', ';\n', made)
+                text += '\n' + re.sub(r';\s|(?<=\))\s+(?=RECORDS|WRITABLE)', ';\n', made)
         text = re.sub(r'^#define.*', '', text, flags=re.M)
         found += [(name, eval(count), SIZES[kind], '', int(address, 16)) for kind, name, count, address
                   in re.findall(rf'^\s*NUMBERS\((\w+), {NAME}, {COUNT}, {ADDRESS}\)', text, re.M)]
@@ -80,17 +83,17 @@ def bytes_of(o, address, count, size, form):
     return found
 
 
-def in_the_original(name):
+def in_the_executable(name):
     """What the executable has in a variable of the lists, for a test whose made-up files and servers need the same: the bytes of its numbers, or its texts."""
     for folder in build.LIBRARIES:
         for line, count, size, form, address in lines_of(folder):
             if line == name:
                 address = known_addresses().get(name, address)
                 if size:
-                    return IMAGE.read(address, count * size)
+                    return Executable.read(address, count * size)
                 record = sum(MEMBERS[kind] for kind in form.lstrip('p'))                # none with a text has a gap
                 at = sum(MEMBERS[kind] for kind in form.lstrip('p').partition('t')[0])
-                return [text_at(IMAGE, *struct.unpack('<I', IMAGE.read(address + record * i + at, 4)))[:-1].decode('latin-1') for i in range(count)]
+                return [text_at(Executable, *struct.unpack('<I', Executable.read(address + record * i + at, 4)))[:-1].decode('latin-1') for i in range(count)]
     raise KeyError(name)
 
 
@@ -106,6 +109,17 @@ def values_of(*folders):
     return values
 
 
+def compare_in(command, *folders):
+    """The same for a program that takes no such messages in between, as the consoles of the network: started with the word `values` it only does this. Returns what
+    is wrong, or an empty text."""
+    _, message, answer = values_of(*folders)(Executable, None, 0)
+    done = subprocess.run([*command, 'values'], input=message[len(number(-1)):], capture_output=True)
+    if len(done.stdout) != 4 * len(answer):
+        return f'it ends with {done.returncode}: {done.stderr.decode(errors="replace").strip()}'
+    found = zip((what for what, _ in answer), struct.unpack(f'<{len(answer)}I', done.stdout))
+    return ', '.join(f'{count} {what}' for what, count in found if count)
+
+
 def run_of_values(*folders):
     """A run for a library on native/system (runs.py there): each variable of these folders has to be on both sides what the executable says. Whoever has another one
     is named, but not what it holds. A record with addresses is another one with 64 bits, and is left out there."""
@@ -115,6 +129,6 @@ def run_of_values(*folders):
             if size:
                 same = g.side.read(place, count * size) == original.image.rd(place, count * size)
             else:
-                same = g.side.is_whole or bytes_of(g.side, place, count, size, form) == bytes_of(IMAGE, place, count, size, form)
+                same = g.side.is_whole or bytes_of(g.side, place, count, size, form) == bytes_of(Executable, place, count, size, form)
             g.expect(f'{name} is not that of the original', same)
     return values

@@ -459,7 +459,7 @@ int main()
 	uint32_t size;
 
 	round_as_the_console();
-	values_need();
+	values_read_or_end();
 	while (read_number(&size))
 	{
 		if (size == (uint32_t)k_compare_values)

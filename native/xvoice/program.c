@@ -322,7 +322,7 @@ int main(void)
 	uint32_t part;
 
 	round_as_the_console();
-	values_need();
+	values_read_or_end();
 	while (read_number(&part))
 	{
 		if (part == (uint32_t)k_compare_values)

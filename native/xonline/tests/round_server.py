@@ -2,7 +2,7 @@
 src/xonline/arbitration.cpp and stats_changes.cpp."""
 import struct
 
-from compare_values import in_the_original
+from compare_values import in_the_executable
 from consoles import Failed
 from online_world import ARBITRATION
 from streams import Answer, answer_or_fault
@@ -42,7 +42,7 @@ class RoundServer:
         pages = {'register': self.register, 'extend': self.extend, 'report': self.report}
         self.faults = {name: [] for name in pages}
         for name, page in pages.items():
-            services.pages[ARBITRATION, in_the_original(f'g_online_arbitration_{name}_path')[0]] = lambda request, time, name=name, page=page: answer_or_fault(
+            services.pages[ARBITRATION, in_the_executable(f'g_online_arbitration_{name}_path')[0]] = lambda request, time, name=name, page=page: answer_or_fault(
                 self.faults[name], lambda: Answer(page(Reader(request.body))))
 
     def head(self, body):

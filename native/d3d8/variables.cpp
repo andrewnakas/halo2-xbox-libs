@@ -34,5 +34,5 @@ LARGE_INTEGER g_film_position;
 
 // ---- math.cpp: the matrix that changes nothing
 
-float filled_identity_matrix[16] LINKED_AS(g_identity_matrix) = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
-CALCULATED(float, g_identity_matrix, filled_identity_matrix, 16, 0x403a98)
+extern const float g_identity_matrix[16] = { 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1 };
+CALCULATED(float, g_identity_matrix, ((float *)g_identity_matrix), 16, 0x403a98)

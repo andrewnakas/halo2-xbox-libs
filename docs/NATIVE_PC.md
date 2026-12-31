@@ -311,7 +311,7 @@ The processor is an x86 or an ARM, with 32 or 64 bits. Another one has to put th
 python native/run_tests.py pc                    # the example and the duet: about a minute
 python native/run_tests.py pc_steps              # the kernel beside the made-up one: half a minute
 python native/run_tests.py pc_runs               # each processor beside the x86 with 32 bits: some seconds
-python native/run_tests.py --faults pc pc_steps pc_runs         # 49 planted faults, and what finds each: about four minutes
+python native/run_tests.py --faults pc pc_steps pc_runs         # 50 planted faults, and what finds each: about four minutes
 python native/run_tests.py pc pc_runs --on x86-64-windows       # both under Wine
 python native/run_tests.py pc pc_steps --on x86-32-windows
 ```
@@ -351,9 +351,9 @@ Three are played, and what they demand themselves is met, but their steps come i
 two threads goes first here, while the made-up kernel has all take turns; in `other.many_pages` and `other.two_heaps` the heap goes through its pages by
 their addresses, and those are others. On Windows the runs of `other` are left out, because the test cannot call the methods of that heap there.
 
-34 more runs are only for this kernel ([own_runs.py](../native/pc/tests/own_runs.py)). Each says in a sentence what it demands. They are about names that
+35 more runs are only for this kernel ([own_runs.py](../native/pc/tests/own_runs.py)). Each says in a sentence what it demands. They are about names that
 would lead out of a drive, the disc, links of the owner, the rights of a file on the PC, files that two have open, when a file is deleted, what may be
-emptied, how large a partition is, second handles and closed ones, which thread goes first, waiting for several objects, timers, the fast counter and the
+emptied, how large a partition is, second handles and closed ones, which thread goes first, waiting for several objects, timers, pauses, the fast counter and the
 date, a PC that has much else to do, more memory than there is, blocks that become shorter, the end and what is left for the next program, and the log.
 
 **Each processor** ([test_pc_runs.py](../native/pc/tests/test_pc_runs.py)): the runs above share the memory of the game with the test, at addresses of 32

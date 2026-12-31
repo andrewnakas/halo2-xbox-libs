@@ -5,7 +5,7 @@
 
 // A name with its length, as the kernel takes it
 #define NAME_FOR_THE_KERNEL(name, address) \
-	FILLED(OBJECT_STRING, name, 1); \
+	WRITABLE(OBJECT_STRING, name, 1); \
 	RECORDS(name, 1, address, "wwt")
 
 extern "C"
@@ -17,7 +17,7 @@ extern "C"
 	NAME_FOR_THE_KERNEL(g_data_partition, 0x4618d8)
 	NAME_FOR_THE_KERNEL(g_drive_d, 0x4618c8)
 	NAME_FOR_THE_KERNEL(g_drive_y, 0x4618c0)
-	FILLED(HAL_SHUTDOWN_REGISTRATION, g_shutdown_registration, 1) = { { (PHAL_SHUTDOWN_NOTIFICATION)XapiShutdownNotification } };
+	WRITABLE(HAL_SHUTDOWN_REGISTRATION, g_shutdown_registration, 1) = { { (PHAL_SHUTDOWN_NOTIFICATION)XapiShutdownNotification } };
 	RECORDS(g_shutdown_registration, 1, 0x461d88, "adaa")
 
 	// drive_letters.cpp and content.cpp
@@ -52,6 +52,6 @@ extern "C"
 
 	// threads.cpp: the record of the variables that each thread has for itself. On the console compiled code finds them by _tls_index
 	DWORD _tls_index;
-	FILLED(s_tls_directory, g_tls_directory, 1) = { { 0, 0, &_tls_index } };
+	WRITABLE(s_tls_directory, g_tls_directory, 1) = { { 0, 0, &_tls_index } };
 	RECORDS(g_tls_directory, 1, 0x411a30, "aaaadd")
 }

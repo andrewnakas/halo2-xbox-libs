@@ -17,16 +17,18 @@ u32 g_blue_16_table[768 + 4], g_green_16_table[768 + 4], g_red_16_table[768];
 s_convert_place g_place;
 s32 g_difference_tables[k_difference_table_count][256];
 
-// ---- what is calculated. The sources declare these as constants, so they have other names here, and those for the linker
+// ---- what is calculated
 
-u32 filled_first_masks[16] LINKED_AS(g_first_color_masks), filled_second_masks[16] LINKED_AS(g_second_color_masks);
-u32 filled_first_masks_wide[4] LINKED_AS(g_first_color_masks_wide), filled_second_masks_wide[4] LINKED_AS(g_second_color_masks_wide);
+WRITABLE(u32, g_first_color_masks, 16);
+WRITABLE(u32, g_second_color_masks, 16);
+WRITABLE(u32, g_first_color_masks_wide, 4);
+WRITABLE(u32, g_second_color_masks_wide, 4);
 float g_band_levels[256];
 
-CALCULATED(uint32_t, g_first_color_masks, filled_first_masks, 16, 0x43bed0)
-CALCULATED(uint32_t, g_second_color_masks, filled_second_masks, 16, 0x43be90)
-CALCULATED(uint32_t, g_first_color_masks_wide, filled_first_masks_wide, 4, 0x43bf20)
-CALCULATED(uint32_t, g_second_color_masks_wide, filled_second_masks_wide, 4, 0x43bf10)
+CALCULATED(uint32_t, g_first_color_masks, writable_g_first_color_masks, 16, 0x43bed0)
+CALCULATED(uint32_t, g_second_color_masks, writable_g_second_color_masks, 16, 0x43be90)
+CALCULATED(uint32_t, g_first_color_masks_wide, writable_g_first_color_masks_wide, 4, 0x43bf20)
+CALCULATED(uint32_t, g_second_color_masks_wide, writable_g_second_color_masks_wide, 4, 0x43bf10)
 CALCULATED(float, g_band_levels, g_band_levels, 256, 0x570a90)
 
 // Makes the masks for `count` pixels of two colors: bit n of an index says whether pixel n has the second color, and its bits are set in that color's mask.
@@ -47,10 +49,10 @@ static void make_masks(u32 *first, u32 *second, int count)
 
 // Every bit is that of the original on any computer: a double has 29 bits more than a float, and no level is so near to the middle between two floats that
 // the last places of `pow` could decide.
-AT_THE_START(calculate_tables)
+BEFORE_MAIN(calculate_tables)
 {
-	make_masks(filled_first_masks, filled_second_masks, 4);
-	make_masks(filled_first_masks_wide, filled_second_masks_wide, 2);
+	make_masks(writable_g_first_color_masks, writable_g_second_color_masks, 4);
+	make_masks(writable_g_first_color_masks_wide, writable_g_second_color_masks_wide, 2);
 	for (int i = 0; i < 256; i++)
 		g_band_levels[i] = (float)pow(10.0, 0.0664 * i);
 }

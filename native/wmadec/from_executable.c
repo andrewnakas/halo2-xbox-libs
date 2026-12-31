@@ -43,6 +43,7 @@ NUMBERS(float, g_exponents_down, 72, 0x39b248)
 NUMBERS(float, g_exponents_up, 50, 0x39b368)
 NUMBERS(float, g_gain_fractions, 128, 0x39b430)
 
-NUMBERS(uint16_t, g_critical_bands, 25, 0x39b67c)            // codec_setup.c
-NUMBERS(float, g_line_spectrum, 160, 0x3a0308)           // filter.c
-NUMBERS(uint32_t, g_silence_after_seek, 1, 0x3a05d8)        // audio_file.cpp
+// codec_setup.c, filter.c and audio_file.cpp
+NUMBERS(uint16_t, g_critical_bands, 25, 0x39b67c)
+NUMBERS(float, g_line_spectrum, 160, 0x3a0308)
+NUMBERS(uint32_t, g_silence_after_seek, 1, 0x3a05d8)

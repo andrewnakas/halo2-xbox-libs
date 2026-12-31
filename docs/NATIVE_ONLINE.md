@@ -13,7 +13,9 @@ ticket servers and of the pages come from your executable. No packet leaves your
 The original does all of it a second time in an emulator, with the same clock, the same cable and the same servers. Every packet, every result,
 every block of memory that the library gives back, and the files on the disk at the end are compared. They are equal.
 [NATIVE_NETWORK.md](NATIVE_NETWORK.md#what-the-comparison-shows) says how, and [NATIVE.md](NATIVE.md#what-to-type) what to type. `python
-native/run_tests.py --show signing_in` prints one run with all its packets; each run below can stand in the place of `signing_in`.
+native/run_tests.py --show signing_in` prints one run with all its packets; each run below can stand in the place of `signing_in`. That needs
+`default.xbe` from your own copy of the game, whose path is in the variable `RETAIL_XBE`: the library [takes its tables
+from it](NATIVE.md#what-comes-from-your-executable).
 
 - [How a program uses the library](#how-a-program-uses-the-library), and [how a request travels](#how-a-request-travels)
 - [Signing in](#signing-in), and [the home router](#the-home-router)

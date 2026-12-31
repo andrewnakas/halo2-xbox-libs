@@ -16,7 +16,8 @@ from runs of both builds, by clang and by gcc, beside the original.
 - [The heap for the network code, and the cable](#the-heap-for-the-network-code-and-the-cable)
 - [What the comparison shows](#what-the-comparison-shows)
 
-[NATIVE.md](NATIVE.md) says what to type to build the libraries. This prints a run in words, with each call of the game and each call of the kernel:
+[NATIVE.md](NATIVE.md) says what to type to build the libraries. This prints a run in words, with each call of the game and each call of the kernel. It needs
+`default.xbe` from your own copy of the game, whose path is in the variable `RETAIL_XBE`:
 
 ```
 python native/run_tests.py --show one_pad                # any run of the tests below

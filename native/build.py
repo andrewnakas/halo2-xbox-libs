@@ -31,7 +31,9 @@ every file. A file whose name ends in _on_linux or _on_windows is only built for
   instead/                          C in place of its assembly. A library that has some sources of another one (`folder`) takes what that one has here, too
   include/                          headers in place of those of the console or of the old compiler, and those that it needs besides
   tests/                            what native/run_tests.py runs
-  other .c and .cpp files           belong to the library: what no source gives that is built here
+  from_executable.c or .cpp         the list of what the library takes from your executable: values/values.h says how
+  variables.c or .cpp               the other variables that no source defines: what begins empty, points to others or is calculated
+  other .c and .cpp files           belong to the library, too: what no source gives that is built here
   alone/                            of libcmt: what `crt` gives otherwise, for a program without that (alone_files)
   lists.ld                          for your own program: tells the linker how to put the lists of the library together
 
@@ -150,7 +152,8 @@ ONLY_DESCRIBED = '-Dk_only_described'
 C_NAMES = {'x86-32-windows': 'it has functions of the C library, and Windows has these itself, with the same names'}
 LIBRARIES = {
     # what fills variables in from your executable: each library with a list of them, from_executable.c, needs it, and so do the programs on the made-up consoles
-    'values': Library(),
+    # The option lets a program with 32 bits open a file of more than 2 gigabytes, such as the image of a disc, to say what is wrong with it
+    'values': Library(options=['-D_FILE_OFFSET_BITS=64'], also=['executable_check']),
     # zlib is made for a `long` of any size, and its types have to be the same for whoever calls it
     'zlib': Library(['one_call.cpp', *(f'orig/{name}.c' for name in ('deflate', 'inflate', 'trees', 'zutil', 'adler32', 'infblock', 'inftrees', 'infcodes',
                                                                      'infutil', 'inffast'))], options=['-Dk_long_as_it_is']),

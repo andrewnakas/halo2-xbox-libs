@@ -200,7 +200,7 @@ int main(int count, char **arguments)
 		fprintf(stderr, "native/run_tests.py starts this program\n");
 		return 2;
 	}
-	values_need();
+	values_read_or_end();
 	free_addresses(arguments);
 	open_shared_memory(arguments[1]);
 	map_memory(count - 2, arguments + 2);

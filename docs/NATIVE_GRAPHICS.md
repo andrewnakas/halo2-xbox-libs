@@ -12,7 +12,8 @@ draws nothing and writes down every word that it is told. The two lists are equa
 - [What a port gives](#what-a-port-gives), if it keeps the library and makes the chip in software
 - [What the comparison shows](#what-the-comparison-shows): rounding, the link, and what has not run
 
-[NATIVE.md](NATIVE.md) says what to type to build the library. This prints a run in words, as the examples on this page:
+[NATIVE.md](NATIVE.md) says what to type to build the library. This prints a run in words, as the examples on this page. It needs `default.xbe` from your own
+copy of the game, whose path is in the variable `RETAIL_XBE`:
 
 ```
 python native/run_tests.py --show triangle       # any run of native/d3d8/tests

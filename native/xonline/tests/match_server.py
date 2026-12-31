@@ -3,7 +3,7 @@ is that of the comments in src/xonline/match.cpp: a size, a head, a table of off
 20 on. The head of a row is this server's own (s_found_session in native/xonline/programs/matches.cpp)."""
 import struct
 
-from compare_values import in_the_original
+from compare_values import in_the_executable
 from consoles import Failed
 from online_world import MATCHES
 from streams import Answer, answer_or_fault
@@ -62,7 +62,7 @@ class MatchServer:
         self.title, self.sessions, self.seen = title, {}, []
         pages = {'offer': self.offer, 'search': self.search, 'end': self.end}
         self.faults = {name: [] for name in pages}
-        for (name, page), path in zip(pages.items(), in_the_original('g_online_match_paths')):
+        for (name, page), path in zip(pages.items(), in_the_executable('g_online_match_paths')):
             services.pages[MATCHES, path] = lambda request, time, name=name, page=page: answer_or_fault(
                 self.faults[name], lambda: self.answer(page, request.body))
 

@@ -22,7 +22,7 @@ DEPTH_FUNCTION, OFFSET_SLOPE, OFFSET_UNITS, OFFSET_AREAS, DEPTH_CLIP, FOG, DEPTH
     57, 77, 78, 81, 82, 92, 143, 145, 149, 156)
 # and some of their values: how two numbers are compared, by the numbers of OpenGL; what DEPTH_TEST goes by; and that a stencil stays as it is
 NEVER, EQUAL, AT_MOST, GREATER = 0x200, 0x202, 0x203, 0x204
-FILLINGS = 0x1b00, 0x1b01, 0x1b02                       # numbers of OpenGL: only the corners, only the edges, the whole figure
+POLYGON_MODES = 0x1b00, 0x1b01, 0x1b02                  # numbers of OpenGL: only the corners of a figure, only its edges, all of it
 BY_Z, BY_W = 1, 2
 KEEP = 0x1e00
 # methods of the chip's object for drawing, by their public names, see chip_words.py
@@ -129,7 +129,7 @@ STATES = {57: range(0x200, 0x208), 58: range(0x200, 0x208), 59: (0, 1), 60: (0, 
           114: lambda r: r.getrandbits(32), 115: lambda r: r.getrandbits(32), 116: lambda r: r.uniform(0.5, 80), 117: lambda r: r.uniform(0, 1), 118: (0, 1),
           119: (0, 1), 120: lambda r: r.random(), 121: lambda r: r.random(), 122: lambda r: r.random(), 123: lambda r: r.uniform(8, 100), 126: (1, 2, 4, 5),
           127: (0, 1, 2, 4, 0x80000000), 136: lambda r: sum(r.choice((0, 1, 2, 3)) << 5 * i for i in range(4)), 137: (0, 1, 2, 3, 4, 5, 6),
-          138: lambda r: r.getrandbits(32), 139: FILLINGS, 140: FILLINGS, 141: (0, 1), 142: (0, 1), 143: (0, 1, 2),
+          138: lambda r: r.getrandbits(32), 139: POLYGON_MODES, 140: POLYGON_MODES, 141: (0, 1), 142: (0, 1), 143: (0, 1, 2),
           144: (0, 1), 145: (0x1e00, 0x1e01, 0x150a), 146: (0x900, 0x901), 147: (0, 0x900, 0x901), 148: lambda r: r.getrandbits(32), 149: range(17),
           150: (0, *range(0x1500, 0x1510)), 151: (0, 1), 152: (0, 1), 153: lambda r: r.getrandbits(16), 154: (0, 1, 2), 155: (0, 1, 2),
           156: range(0x200, 0x208), 157: lambda r: r.uniform(0.5, 70), 158: (0, 0x10, 0x100), 159: (0, 1), 160: (0, 1), 161: (0, 1), 162: (0, 1), 163: (0, 1),

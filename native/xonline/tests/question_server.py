@@ -2,7 +2,7 @@
 src/xonline/query.cpp, title_names.cpp and feedback.cpp."""
 import struct
 
-from compare_values import in_the_original
+from compare_values import in_the_executable
 from consoles import Failed
 from online_world import FEEDBACK, SEARCHES, TEXTS
 from streams import Answer, answer_or_fault
@@ -16,7 +16,7 @@ class QuestionServer:
 
     def __init__(self, services, rows, names, title=0x12345678):
         self.rows, self.names, self.title, self.seen = rows, names, title, []
-        pages = {'search': (SEARCHES, in_the_original('g_online_query_service')[0], self.search), 'names': (TEXTS, '/msgserver/msgserver.ashx', self.give_names),
+        pages = {'search': (SEARCHES, in_the_executable('g_online_query_service')[0], self.search), 'names': (TEXTS, '/msgserver/msgserver.ashx', self.give_names),
                  'feedback': (FEEDBACK, '/fbserver/fbserver.ashx', self.feedback)}
         self.faults = {name: [] for name in pages}
         for name, (service, path, page) in pages.items():

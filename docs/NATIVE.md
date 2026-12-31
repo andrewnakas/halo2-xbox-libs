@@ -8,9 +8,19 @@ do with them today:
 - **Run a program of your own** on the files, the threads, the clock and the network of your PC, as a title runs on the console:
   [NATIVE_PC.md](NATIVE_PC.md) says how, and has [a small program](NATIVE_PC.md#sound-and-network-together) to copy that uses the sound and the network
   library together.
-- **Watch a library at work.** One command prints in words what a library says over the network, to a server, to a chip or to a gamepad. For the last two you
-  need the executable of the game.
-- **See that it is right.** With the executable the tests run each library beside the original, and compare all that comes out.
+- **Watch a library at work.** One command prints in words what a library says over the network, to a server, to a chip or to a gamepad.
+- **See that it is right.** The tests run each library beside the original, and compare all that comes out.
+
+You need Linux, Python 3.9 and clang ([in full](#what-to-type), also for gcc), and for most of it `default.xbe`, the executable from your own copy of the game.
+Begin with these lines:
+
+```
+python native/build.py zlib values               # two small libraries. It says where they are
+export RETAIL_XBE=/path/to/default.xbe
+build/native/x86-32-clang/executable_check       # tells whether that is the right file
+pip install -r requirements.txt                  # what the tests need
+python native/run_tests.py zlib bink             # the packer and the film library beside the original, in one or two minutes
+```
 
 There is no picture yet and no real gamepad or headset: the chips and the devices are made up. No library has talked to a real console or a real service.
 
@@ -102,24 +112,25 @@ extern "C" const char *values_read(const char *path);         // native/values/v
 
 const char *wrong = values_read("/path/to/default.xbe");      // 0 for the path: RETAIL_XBE says where it is
 if (wrong)
-	puts(wrong);                                              // a sentence, such as that the file is another edition of the game
+	puts(wrong);                                              // a sentence that tells the user what to do, such as that the path is that of a folder
 ```
 
-It knows the right edition by the addresses in the header of the file, and refuses any other. A program that cannot do without calls `values_need()`, which prints
-the sentence and ends with 2.
+It knows the right edition by the addresses in the header of the file. It refuses any other, and a file that is not complete. A program that cannot do without
+calls `values_read_or_end()`, which prints the sentence and ends with 2. `executable_check`, which `python native/build.py values` makes, only looks at the
+file.
 
 - **What is read** stands in `native/<library>/from_executable.c` (or `.cpp`): the name of each variable, how many numbers it has, of which kind, and at which
   address. [values.h](../native/values/values.h) explains the form.
 - **What is calculated** stands in `native/<library>/variables.c`: windows, sines, masks and the classes of characters follow from a formula, and come out as in
-  the original to the last bit. So do variables that begin empty and tables of functions, which have no number in them.
+  the original to the last bit. Beside them stand the variables that begin empty, the tables of functions, and numbers of public standards, such as those of UTF-8.
 - **What is a choice of ours**: how long the network waits and how often it tries ([start_parameters.h](../native/xnet/include/start_parameters.h)), how often a
   gamepad is asked, and by which numbers a gamepad and a headset say what they are ([variables.cpp](../native/xpp/variables.cpp) of xpp). The tests give the
   original the same numbers.
 - **What nobody gets** are keys, the start values of ciphers, a secret number of the C library, and the programs of the two processors in the sound chip. The sources
   leave these out on purpose, and no list has them. Where a library asks for one, the made-up consoles have something else in its place.
 
-The tests compare each variable of these lists with the original (`values` among the runs of a library); those of the online library show in what it sends and
-understands. The reader itself is tried out with files that are made up: `python native/run_tests.py values`.
+The tests compare each variable of these lists with the original: `values` among the runs of a library. The reader itself is tried out with made-up files, among
+them a folder, the image of a disc, another edition and a part of the file: `python native/run_tests.py values`.
 
 ## What to type
 
@@ -158,8 +169,7 @@ clang -m32 build/hello.cpp build/native/x86-32-clang/libzlib.a -o build/hello
 build/hello                                      # 0: 47 bytes became 23
 ```
 
-And this shows, packet by packet, how a console is lent an address. [NATIVE_NETWORK.md](NATIVE_NETWORK.md) and [NATIVE_ONLINE.md](NATIVE_ONLINE.md) name more
-such runs:
+And this shows, packet by packet, how a console is lent an address. [NATIVE_NETWORK.md](NATIVE_NETWORK.md) names more such runs:
 
 ```
 python native/run_tests.py --show lease
@@ -395,14 +405,14 @@ digits in the exponent. Their names begin with `crt_`, as [crt_names.h](../nativ
 #include <stdio.h>
 extern "C" int crt_sprintf(char *text, const char *format, ...);
 extern "C" double crt_pow(double x, double y);
-extern "C" void values_need(void);                // reads the tables of the library from your executable
+extern "C" void values_read_or_end(void);         // reads the tables of the library from your executable
 void install_float_conversions();                 // once, before the first floating point number is printed or read
 
 int main()
 {
 	char text[100];
 
-	values_need();
+	values_read_or_end();
 	install_float_conversions();
 	crt_sprintf(text, "%.4e and %I64d", crt_pow(2.0, 0.5), 1234567890123LL);
 	return puts(text) < 0;                        // 1.4142e+000 and 1234567890123

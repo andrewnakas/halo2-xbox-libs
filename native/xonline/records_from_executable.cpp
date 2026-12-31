@@ -7,7 +7,7 @@
 
 // Texts, each through its address
 #define TEXTS(name, count, address) \
-	FILLED(const char *, name, count); \
+	WRITABLE(const char *, name, count); \
 	RECORDS(name, count, address, "t")
 
 // ---- the pages of the servers
@@ -22,23 +22,23 @@ TEXTS(g_online_text_check_path, 1, 0x465404)
 #pragma pack(push, 4)
 struct s_stats_page { dword service; const char *path; };      // the same as in stats_tasks.cpp, which has it for itself
 #pragma pack(pop)
-FILLED(s_stats_page, g_online_stats_pages, 8);
+WRITABLE(s_stats_page, g_online_stats_pages, 8);
 RECORDS(g_online_stats_pages, 8, 0x56b658, "pdt")
 
-FILLED(s_service_name, g_online_message_services, 3);
+WRITABLE(s_service_name, g_online_message_services, 3);
 RECORDS(g_online_message_services, 3, 0x56af2c, "pddtad")
-FILLED(s_service_name, g_online_teams_service, 1);
+WRITABLE(s_service_name, g_online_teams_service, 1);
 RECORDS(g_online_teams_service, 1, 0x56b1f0, "pddtad")
-FILLED(s_service_name, g_online_query_service, 1);
+WRITABLE(s_service_name, g_online_query_service, 1);
 RECORDS(g_online_query_service, 1, 0x56b2dc, "pddtad")
 
 // ---- how often the methods of each service may be called (web_request_frame.cpp). Service 20 has none. An s_method is three numbers and then eight
 // calls, each with two numbers and an address
 
 #define METHODS(service, address, count, methods_address) \
-	FILLED(s_method, g_online_##service##_methods, count); \
+	WRITABLE(s_method, g_online_##service##_methods, count); \
 	RECORDS(g_online_##service##_methods, count, methods_address, "pdddddaddaddaddaddaddaddadda") \
-	FILLED(s_method_table, g_online_##service##_table, 1) = { { 0, filled_g_online_##service##_methods } }; \
+	WRITABLE(s_method_table, g_online_##service##_table, 1) = { { 0, writable_g_online_##service##_methods } }; \
 	RECORDS(g_online_##service##_table, 1, address, "pda")
 METHODS(presence, 0x46574c, 5, 0x465530)
 METHODS(texts, 0x465830, 2, 0x465758)
@@ -60,19 +60,19 @@ METHODS(service_17, 0x466864, 1, 0x4667f8)
 METHODS(messages, 0x4669b4, 3, 0x466870)
 METHODS(teams, 0x466c48, 6, 0x4669c0)
 s_method_table g_online_probe_table;
-s_method_table *filled_service_methods[k_service_count - 1] LINKED_AS(g_online_service_methods) =
+extern s_method_table *const g_online_service_methods[k_service_count - 1] =
 {
-	filled_g_online_presence_table, filled_g_online_texts_table, filled_g_online_service_3_table, filled_g_online_content_table,
-	filled_g_online_service_5_table, filled_g_online_matches_table, filled_g_online_stats_table, filled_g_online_feedback_table,
-	filled_g_online_service_9_table, filled_g_online_service_10_table, filled_g_online_service_11_table, filled_g_online_signatures_table,
-	filled_g_online_service_13_table, filled_g_online_file_names_table, filled_g_online_storage_table, filled_g_online_arbitration_table,
-	filled_g_online_service_17_table, filled_g_online_messages_table, filled_g_online_teams_table, &g_online_probe_table,
+	writable_g_online_presence_table, writable_g_online_texts_table, writable_g_online_service_3_table, writable_g_online_content_table,
+	writable_g_online_service_5_table, writable_g_online_matches_table, writable_g_online_stats_table, writable_g_online_feedback_table,
+	writable_g_online_service_9_table, writable_g_online_service_10_table, writable_g_online_service_11_table, writable_g_online_signatures_table,
+	writable_g_online_service_13_table, writable_g_online_file_names_table, writable_g_online_storage_table, writable_g_online_arbitration_table,
+	writable_g_online_service_17_table, writable_g_online_messages_table, writable_g_online_teams_table, &g_online_probe_table,
 };
 
 // ---- signing in: the servers, and the kinds of encryption that the console knows
 
 TEXTS(g_online_ticket_server_names, 3, 0x4653c0)
-FILLED(s_int_list, g_online_known_encryptions, 1);
+WRITABLE(s_int_list, g_online_known_encryptions, 1);
 RECORDS(g_online_known_encryptions, 1, 0x466ca0, "pad")
 
 // ---- messages (message_draft.cpp): which attributes with a fixed meaning each type has
@@ -82,7 +82,7 @@ struct s_attribute_keys { word count; word *keys; };           // the same as in
 #pragma pack(pop)
 extern "C" word g_online_message_keys_common[], g_online_message_keys_invite[], g_online_message_keys_recruit[], g_online_message_keys_reminder[],
 	g_online_message_keys_type_7[];
-FILLED(s_attribute_keys, g_online_message_keys, 8) =
+WRITABLE(s_attribute_keys, g_online_message_keys, 8) =
 {
 	{ 0, g_online_message_keys_common }, { 0, 0 }, { 0, 0 }, { 0, g_online_message_keys_invite },
 	{ 0, g_online_message_keys_recruit }, { 0, g_online_message_keys_reminder }, { 0, 0 }, { 0, g_online_message_keys_type_7 },
@@ -94,7 +94,7 @@ RECORDS(g_online_message_keys, 8, 0x465448, "pwa")
 TEXTS(g_online_storage_folders, 6, 0x56c570)
 
 // src/xapilib/content.cpp, which is built into this library as well
-FILLED(OBJECT_STRING, g_drive_w, 1);
+WRITABLE(OBJECT_STRING, g_drive_w, 1);
 RECORDS(g_drive_w, 1, 0x461924, "wwt")
 
 // ---- the heads of requests, and what a home router says

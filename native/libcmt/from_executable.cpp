@@ -16,6 +16,6 @@ extern "C"
 	NUMBERS(uint32_t, g_negative_powers_of_ten, 87, 0x462b60)
 
 	// math_errors.cpp
-	FILLED(s_function_name, g_function_names, 29);
+	WRITABLE(s_function_name, g_function_names, 29);
 	RECORDS(g_function_names, 29, 0x461fd0, "dt")
 }

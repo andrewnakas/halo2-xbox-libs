@@ -1,6 +1,6 @@
 // The variables that src/xonline only declares: those that begin empty, and those that point to functions or to other variables. The texts and numbers come
-// from the executable, see from_executable.cpp. The keys and the start values of the ciphers, which the sources leave out on purpose, are not in this library:
-// native/xonline/console/keys.cpp has made-up ones for the tests.
+// from the executable, see from_executable.c and records_from_executable.cpp. The keys and the start values of the ciphers, which the sources leave out on
+// purpose, are not in this library: native/xonline/console/keys.cpp has made-up ones for the tests.
 #include "xonline_lib.h"
 #include "xonline_asn1.h"
 #include "start_lists.h"

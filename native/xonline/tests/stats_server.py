@@ -2,7 +2,7 @@
 src/xonline/stats_tasks.cpp and stats_results.cpp."""
 import struct
 
-from compare_values import in_the_original
+from compare_values import in_the_executable
 from consoles import Failed
 from online_world import STATS, STORAGE
 from streams import Answer, answer_or_fault
@@ -20,7 +20,7 @@ class StatsServer:
 
     def __init__(self, services, title=0x12345678):
         self.title, self.rows, self.seen = title, {}, []
-        write, read, *_, commit = in_the_original('g_online_stats_pages')
+        write, read, *_, commit = in_the_executable('g_online_stats_pages')
         pages = {'write': (write, self.write), 'read': (read, self.read), 'commit': (commit, self.file_is_there)}
         self.faults = {name: [] for name in pages}
         for name, (path, page) in pages.items():

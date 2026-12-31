@@ -538,5 +538,5 @@ FAULTS = [
     ('bink/from_executable.c', 'g_codes_9, 64, 0x43bbf0', 'g_codes_9, 64, 0x43bbb0', 'one of the sixteen codes comes from the address of another one'),
     ('bink/from_executable.c', 'g_transform_factors, 16 * 64,', 'g_transform_factors, 15 * 64,', 'the factors for the last step of quality are missing'),
     ('bink/from_executable.c', 'NUMBERS(int32_t, g_transform_factors_moved,', 'NUMBERS(int16_t, g_transform_factors_moved,', 'half of a table is read: its numbers are taken for short ones'),
-    ('bink/variables.c', 'filled_second_masks_wide, 2);', 'filled_second_masks_wide, 1);', 'two pixels of two colors have a mask for one'),
+    ('bink/variables.c', 'writable_g_second_color_masks_wide, 2);', 'writable_g_second_color_masks_wide, 1);', 'two pixels of two colors have a mask for one'),
 ]

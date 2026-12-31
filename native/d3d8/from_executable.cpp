@@ -46,5 +46,5 @@ NUMBERS(uint32_t, g_video_modes, 555, 0x4043e0)
 NUMBERS(char, g_text_error_details, 67, 0x404338)
 NUMBERS(char, g_text_chip_error, 91, 0x404380)
 NUMBERS(char, g_text_new_line, 2, 0x4536c4)
-FILLED(OBJECT_STRING, g_film_file_name, 1);
+WRITABLE(OBJECT_STRING, g_film_file_name, 1);
 RECORDS(g_film_file_name, 1, 0x475d78, "wwt")

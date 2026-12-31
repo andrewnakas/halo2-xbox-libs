@@ -1,7 +1,7 @@
 """Runs in which files go to a server and come back (native/xonline/programs/storage.cpp)."""
 import hashlib
 
-from compare_values import in_the_original
+from compare_values import in_the_executable
 from consoles import DATE, Failed
 from online_world import TROUBLE, Runs, sound
 from presence_server import with_presence
@@ -9,7 +9,7 @@ from storage_server import BLOCK, CABINET, StorageServer
 from streams import Answer, break_off
 
 DATA = bytes((i * i >> 7) & 0xff for i in range(40000))         # as the program makes them
-OF_THE_TITLE = in_the_original('g_online_storage_folders')[4].partition('\\')[2]       # the folder on the disk for files that belong to the title
+OF_THE_TITLE = in_the_executable('g_online_storage_folders')[4].partition('\\')[2]       # the folder on the disk for files that belong to the title
 MAPS = {'one.map': DATA, 'two.txt': b'a text', 'more\\three.map': DATA[:777]}
 SAVE, NOTHING = ('//tuser.12345678/u:0000000000001001/12345678/' + name for name in ('save', 'nothing'))
 TITLE_FILE = '//title.12345678/t:12345678/maps'

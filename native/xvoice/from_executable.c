@@ -73,7 +73,7 @@ NUMBERS(float, g_cosines_10, 1000, 0x431180)
 NUMBERS(float, g_cosines_16, 2560, 0x432120)
 NUMBERS(float, g_sine, 769, 0x434928)
 
-// ---- speech_format.c: the formats, the bit rates (their numbers are at the end of variables.c), the post filters, and the lengths of the codes of the
+// ---- speech_format.c: the formats, the bit rates (variables.c lists their records), the post filters, and the lengths of the codes of the
 // modes
 NUMBERS(uint32_t, g_layout_8k, 4, 0x4189b8)
 NUMBERS(uint32_t, g_analysis_8k, 4, 0x4189f8)

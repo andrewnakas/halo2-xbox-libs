@@ -10,9 +10,9 @@ import math
 import struct
 
 from beside import VARIABLES
-from compare_values import in_the_original
+from compare_values import in_the_executable
 
-GUIDS = {name: in_the_original(variable) for name, variable in {
+GUIDS = {name: in_the_executable(variable) for name, variable in {
     'header': 'g_asf_header', 'file properties': 'g_asf_file_properties', 'stream properties': 'g_asf_stream_properties',
     'content description': 'g_asf_content_description', 'content encryption': 'g_asf_content_encryption', 'extended description': 'g_asf_extended_description',
     'audio': 'g_asf_audio_media', 'audio spread': 'g_asf_audio_spread', 'other stream properties': 'g_asf_other_stream_properties',

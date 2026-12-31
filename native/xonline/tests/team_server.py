@@ -2,7 +2,7 @@
 src/xonline/teams_*.cpp, message_requests.cpp and text_check.cpp."""
 import struct
 
-from compare_values import in_the_original
+from compare_values import in_the_executable
 from consoles import DATE, Failed
 from online_world import TEAMS, TEXTS
 from streams import Answer, answer_or_fault
@@ -29,8 +29,8 @@ class TeamServer:
                       RECRUIT: self.recruit, ANSWER: self.answer, FOR_REQUEST: self.for_request}
         self.faults = {kind: [] for kind in self.pages}
         self.text_faults, self.forbidden = [], 'forbidden'
-        services.pages[TEAMS, in_the_original('g_online_teams_service')[0]] = self.page
-        services.pages[TEXTS, in_the_original('g_online_text_check_path')[0]] = lambda request, time: answer_or_fault(self.text_faults, lambda: self.check(request.body))
+        services.pages[TEAMS, in_the_executable('g_online_teams_service')[0]] = self.page
+        services.pages[TEXTS, in_the_executable('g_online_text_check_path')[0]] = lambda request, time: answer_or_fault(self.text_faults, lambda: self.check(request.body))
 
     def page(self, request, time):
         """All requests have a kind, a size, the place of the user, the number of the console, the number of the user, and the title. An answer has a head of

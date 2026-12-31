@@ -16,12 +16,13 @@ static inline int same_bytes(const unsigned char **theirs, const unsigned char *
 	return same;
 }
 
-// Tells whether a variable has the numbers and texts of the original: `theirs` has them one behind the other, without gaps and addresses.
+// Tells whether a variable has the numbers and texts of the original: `theirs` has them one behind the other, without gaps and addresses. It goes through the
+// form of the records by itself, and not with a function of values.c, which is what it judges.
 static inline int same_value(const s_value *value, const unsigned char *theirs, uint32_t size)
 {
 	const unsigned char *end = theirs + size, *record = (const unsigned char *)value->variable;
 
-	if (value->form == NULL || *value->form == 0)
+	if (value->form == NULL)
 		return same_bytes(&theirs, end, record, value->count * value->size) && theirs == end;
 	for (uint32_t i = 0; i < value->count; i++, record += value->size)
 	{

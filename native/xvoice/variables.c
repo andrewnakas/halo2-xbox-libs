@@ -16,16 +16,16 @@ int g_fft_users;
 int g_frame_steps[] = { k_chat_codec_frame_bytes, k_chat_codec_frame_bytes, 0 };        // a list with the sizes of one packet
 
 enum { k_circle = 256, k_turns = 1024, k_harmonics = 128 };
-float filled_circle[k_circle / 4 + k_circle + 1] LINKED_AS(g_circle);                    // a sine from 0 on; a quarter further on it is the cosine
-const float *const g_sine_table = filled_circle;
-const float *const g_cosine_table = filled_circle + k_circle / 4;
-float filled_fourier_turns[2 * (k_turns / 4 + 1)] LINKED_AS(g_fourier_turns);            // the cosine and the sine of each angle of a quarter
-float filled_cycle_correction[k_harmonics] LINKED_AS(g_cycle_correction);
+WRITABLE(float, g_circle, k_circle / 4 + k_circle + 1);                       // a sine from 0 on; a quarter further on it is the cosine
+const float *const g_sine_table = writable_g_circle;
+const float *const g_cosine_table = writable_g_circle + k_circle / 4;
+WRITABLE(float, g_fourier_turns, 2 * (k_turns / 4 + 1));                      // the cosine and the sine of each angle of a quarter
+WRITABLE(float, g_cycle_correction, k_harmonics);                             // how much stronger each harmonic is made
 
 CALCULATED(int, g_frame_steps, g_frame_steps, 3, 0x4188a8)
-CALCULATED(float, g_circle, filled_circle, 321, 0x43aaf8)
-CALCULATED(float, g_fourier_turns, filled_fourier_turns, 514, 0x42cc88)
-CALCULATED(float, g_cycle_correction, filled_cycle_correction, 128, 0x43b008)
+CALCULATED(float, g_circle, writable_g_circle, 321, 0x43aaf8)
+CALCULATED(float, g_fourier_turns, writable_g_fourier_turns, 514, 0x42cc88)
+CALCULATED(float, g_cycle_correction, writable_g_cycle_correction, 128, 0x43b008)
 
 static const double k_pi = 3.14159265358979323846;
 
@@ -40,20 +40,20 @@ static double sine(int place, int circle)
 
 // Every bit is that of the original on any computer: a double has 29 bits more than a float, and none of these numbers is so near to the middle between two
 // floats that the last places of `sin` could decide.
-AT_THE_START(calculate_tables)
+BEFORE_MAIN(calculate_tables)
 {
 	for (int i = 0; i <= k_circle + k_circle / 4; i++)
-		filled_circle[i] = (float)sine(i, k_circle);
+		writable_g_circle[i] = (float)sine(i, k_circle);
 	for (int i = 0; i <= k_turns / 4; i++)
 	{
-		filled_fourier_turns[2 * i] = (float)sine(k_turns / 4 - i, k_turns);
-		filled_fourier_turns[2 * i + 1] = (float)sine(i, k_turns);
+		writable_g_fourier_turns[2 * i] = (float)sine(k_turns / 4 - i, k_turns);
+		writable_g_fourier_turns[2 * i + 1] = (float)sine(i, k_turns);
 	}
 	// The spline between the samples of a period makes high harmonics weaker, so they are made stronger before: chat_cycle.c
 	for (int i = 0; i < k_harmonics; i++)
 	{
 		double angle = k_pi * (i + 1) / 256, weaker = sin(angle) / angle;
-		filled_cycle_correction[i] = (float)(0.5 / (weaker * weaker * weaker * weaker));
+		writable_g_cycle_correction[i] = (float)(0.5 / (weaker * weaker * weaker * weaker));
 	}
 }
 
@@ -70,7 +70,7 @@ const float *const g_unvoiced_predictors[6] =
 #define TWO_STAGES(book, address) \
 	ARRAYS(float, book##_pairs[], book##_turns[], book##_second[], book##_second_special[]) \
 	ARRAYS(int, book##_special[]) \
-	FILLED(s_pair_code_book, book, 1) = { { 0, book##_pairs, book##_turns, 0, book##_second, book##_second_special, 0, book##_special } }; \
+	WRITABLE(s_pair_code_book, book, 1) = { { 0, book##_pairs, book##_turns, 0, book##_second, book##_second_special, 0, book##_special } }; \
 	RECORDS(book, 1, address, "daadaada")
 TWO_STAGES(g_voiced_code_book, 0x42bb2c)
 TWO_STAGES(g_unvoiced_code_book, 0x42bf7c)
@@ -79,11 +79,11 @@ TWO_STAGES(g_code_book_3, 0x42c5ac)
 TWO_STAGES(g_code_book_4, 0x42c840)
 
 ARRAYS(float, g_code_book_5_pairs[], g_code_book_6_pairs[])
-FILLED(s_small_code_book, g_code_book_5, 1) = { { 0, g_code_book_5_pairs } };
-FILLED(s_small_code_book, g_code_book_6, 1) = { { 0, g_code_book_6_pairs } };
+WRITABLE(s_small_code_book, g_code_book_5, 1) = { { 0, g_code_book_5_pairs } };
+WRITABLE(s_small_code_book, g_code_book_6, 1) = { { 0, g_code_book_6_pairs } };
 RECORDS(g_code_book_5, 1, 0x42ca60, "da")
 RECORDS(g_code_book_6, 1, 0x42ca68, "da")
-const s_small_code_book *const g_small_code_books[2] = { filled_g_code_book_5, filled_g_code_book_6 };
+const s_small_code_book *const g_small_code_books[2] = { writable_g_code_book_5, writable_g_code_book_6 };
 
 // ---- the bit rates of the speech codec: each has the layout and the analysis of its sample rate
 
@@ -91,14 +91,14 @@ const s_small_code_book *const g_small_code_books[2] = { filled_g_code_book_5, f
 #define RATES(khz, count, address, ...) \
 	extern const s_wmav_layout g_layout_##khz; \
 	extern const s_wmav_analysis g_analysis_##khz; \
-	FILLED(s_wmav_rate, g_rates_##khz, count) = { __VA_ARGS__ }; \
+	WRITABLE(s_wmav_rate, g_rates_##khz, count) = { __VA_ARGS__ }; \
 	RECORDS(g_rates_##khz, count, address, "dwwdwdwaa")
 RATES(8k, 3, 0x418a38, RATE(8k), RATE(8k), RATE(8k))
 RATES(11k, 1, 0x418a98, RATE(11k))
 RATES(16k, 2, 0x418ab8, RATE(16k), RATE(16k))
 RATES(22k, 1, 0x418af8, RATE(22k))
-FILLED(s_wmav_rates, g_speech_rates, 4) =
-	{ { .rates = filled_g_rates_8k }, { .rates = filled_g_rates_11k }, { .rates = filled_g_rates_16k }, { .rates = filled_g_rates_22k } };
+WRITABLE(s_wmav_rates, g_speech_rates, 4) =
+	{ { .rates = writable_g_rates_8k }, { .rates = writable_g_rates_11k }, { .rates = writable_g_rates_16k }, { .rates = writable_g_rates_22k } };
 RECORDS(g_speech_rates, 4, 0x418ff8, "dwwa")
 
 // ---- the code books of the speech codec's encoder, which finds each table through a pointer for the sample rate. The two higher rates share theirs, and so do

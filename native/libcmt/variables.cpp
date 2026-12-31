@@ -90,7 +90,7 @@ static unsigned short latin_1_classes(int c)
 }
 
 // Both tables follow from ASCII and Latin-1. Only wide characters have a class from 0x80 on, and only there is the tab a blank.
-AT_THE_START(calculate_classes)
+BEFORE_MAIN(calculate_classes)
 {
 	for (int c = 0; c < 256; c++)
 	{

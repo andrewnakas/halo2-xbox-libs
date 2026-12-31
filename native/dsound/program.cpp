@@ -902,7 +902,7 @@ int main()
 	uint32_t call;
 
 	round_as_the_console();
-	values_need();
+	values_read_or_end();
 	system_start();
 	for (int i = 1; i < k_events; i++)
 		g_events[i] = kernel_make_event(NotificationEvent);

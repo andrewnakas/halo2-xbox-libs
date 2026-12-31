@@ -55,7 +55,7 @@ CALCULATED(double, g_two_pi, (&g_two_pi), 1, 0x385760)
 
 #define MIXBINS(name, volumes, address) \
 	extern "C" s_mixbin_volume volumes[]; \
-	FILLED(s_mixbins, name, 1) = { { 0, volumes } }; \
+	WRITABLE(s_mixbins, name, 1) = { { 0, volumes } }; \
 	RECORDS(name, 1, address, "da")
 MIXBINS(g_space_voice_mixbins, g_space_voice_mixbin_volumes, 0x38589c)
 MIXBINS(g_space_mixbins, g_space_mixbin_volumes, 0x3858a4)
@@ -64,4 +64,4 @@ MIXBINS(g_four_channel_mixbins, g_four_channel_volumes, 0x3858b4)
 MIXBINS(g_two_channel_mixbins, g_two_channel_volumes, 0x3858bc)
 
 s_mixbins *g_usual_mixbins[4] =
-	{ filled_g_two_channel_mixbins, filled_g_two_channel_mixbins, filled_g_four_channel_mixbins, filled_g_six_channel_mixbins };
+	{ writable_g_two_channel_mixbins, writable_g_two_channel_mixbins, writable_g_four_channel_mixbins, writable_g_six_channel_mixbins };

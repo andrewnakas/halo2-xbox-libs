@@ -26,7 +26,7 @@ python native/run_tests.py --on x86-64-windows   # only these; without the two w
 For 32 bits the two names are `x86-32-windows` and `i686-w64-mingw32`. For 64 bits the gcc of MinGW can build, too: `--with gcc`.
 
 A program that [needs your executable](NATIVE.md#what-comes-from-your-executable) takes the variable `RETAIL_XBE` from the shell in which Wine is called, with
-the path as Linux writes it.
+the path as Linux writes it, in the letters of any language.
 
 Wine makes itself a folder at the first call, `~/.wine`. If a program ends with "the memory at f0000000 is not free", Linux has put a library of Wine
 there: `setarch -R wine` in place of `wine` keeps such places free, and the tests call it so.

@@ -177,7 +177,7 @@ int main()
 	c_media_object *soft;
 
 	round_as_the_console();
-	values_need();
+	values_read_or_end();
 	system_start();
 	g_chip.mixes = 1;
 	DirectSoundUseLightHRTF4Channel();

@@ -59,6 +59,17 @@ EXECUTABLE = os.environ.get('RETAIL_XBE') or os.path.join(os.path.dirname(ROOT),
 os.environ['RETAIL_XBE'] = EXECUTABLE           # the native programs take the values from it that the sources do not have: native/values/values.h
 
 
+@functools.lru_cache(None)
+def misfit():
+    """What is wrong with the file that should be the executable of the game, in the sentence that the programs say (native/values/executable_check.c), or an
+    empty string: also where no compiler can build that program."""
+    if build.missing('x86-32', 'clang') and build.missing('x86-32', 'gcc'):
+        return ''
+    check = os.path.join(os.path.dirname(build.build_to_compare_with('values')), 'executable_check')
+    done = subprocess.run([check, EXECUTABLE], capture_output=True, encoding='utf-8', errors='replace')
+    return done.stdout.strip() if done.returncode else ''
+
+
 def lacking(library):
     """What this computer lacks for the original, or an empty string: also for what is compared with nothing of it."""
     if library in ('values', 'pc', 'pc_runs'):
@@ -68,6 +79,8 @@ def lacking(library):
             return f'the Python package {package} is not installed (pip install unicorn capstone)'
     if not os.path.exists(EXECUTABLE):
         return 'the executable of the game is not there; RETAIL_XBE says where it is, see README.md'
+    if misfit():
+        return misfit()
     # clang builds what helps the emulator: with floating point numbers, with chips, and a console around the original. zlib needs nothing of that
     for tool in [build.compiler_name('clang')] * (library != 'zlib') + ['lld-link', 'nm'] * bool(build.consoles(library)):
         if not shutil.which(tool):
@@ -80,7 +93,7 @@ def tests_of(library):
     """The test of a library, or None if it cannot be read without what this computer lacks: the emulator or the executable."""
     try:
         return importlib.import_module('test_' + library)
-    except (ModuleNotFoundError, FileNotFoundError):
+    except Exception:                                # another file in the place of the executable can bring any of them
         if lacking(library):
             return None
         raise
@@ -267,6 +280,7 @@ def show_rounding(pool, chosen):
 def compare(pool, chosen, builds, options):
     """Builds and runs all that was chosen, and prints what each part comes to. Returns how much was compared, by its unit, and what is not good."""
     count, failed = {}, []
+    misfit()                                          # it is asked here first, because the threads below ask at the same time
     left_out = [] if builds else [name for name in WINDOWS if build.missing(*BUILDS[name])]
     for name in left_out:
         print(f'Nothing runs for {name} here: {build.missing(*BUILDS[name])}.', flush=True)

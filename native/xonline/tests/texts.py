@@ -2,13 +2,13 @@
 and the readers of what these two get. The addresses in them are those of the made-up network; nothing is taken from a real router."""
 import xml.etree.ElementTree as xml
 
-from compare_values import in_the_original
+from compare_values import in_the_executable
 from machines import Neighbor
 
 # names of the public description of UPnP, as the library looks for them: what lies in what, from the outside in
-_, _, DEVICES, _, _, _, SERVICES, _ = in_the_original('g_online_router_service_path')
-ENVELOPE, _, ADDED = in_the_original('g_online_router_reply_path')
-ERROR = in_the_original('g_online_router_error_path')[-1]
+_, _, DEVICES, _, _, _, SERVICES, _ = in_the_executable('g_online_router_service_path')
+ENVELOPE, _, ADDED = in_the_executable('g_online_router_reply_path')
+ERROR = in_the_executable('g_online_router_error_path')[-1]
 
 SERVICE = 'urn:schemas-upnp-org:service:WAN{}Connection:1'
 HEAD = ('HTTP/1.1 200 OK\r\nCache-Control: max-age=120\r\nEXT:\r\nServer: made-up/1.0 UPnP/1.0\r\n  goes on here\r\nST: ' + SERVICE.format('IP')

@@ -597,7 +597,7 @@ int main(void)
 	u32 ticks;
 
 	round_as_the_console();
-	values_need();
+	values_read_or_end();
 	movie_set_memory_functions(allocate, release);
 	while (read_number((uint32_t *)&ticks))
 	{

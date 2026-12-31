@@ -4,7 +4,7 @@ player has done is not told in the answer, which only says that the message has 
 news. The kinds and layouts are those of the comments in src/xonline/friends_*.cpp, blocked_users.cpp, message_requests.cpp and presence_*.cpp."""
 import struct
 
-from compare_values import in_the_original
+from compare_values import in_the_executable
 from consoles import Failed
 from online_service import NOTICES, TELL_PRESENCE
 from online_world import PRESENCE, SIGNATURES, online
@@ -40,7 +40,7 @@ class PresenceServer:
         self.services, self.users, self.faults, self.seen = services, users, [], []        # seen: (kind of the message, its body)
         self.with_messages = set()          # users for whom messages wait
         self.more_counters = []             # of other servers: functions that get the number of a user and return counters in the form of a notice
-        for path in in_the_original('g_online_presence_paths'):
+        for path in in_the_executable('g_online_presence_paths'):
             services.pages[PRESENCE, path] = self.page
         services.told[TELL_PRESENCE] = self.state_told
 

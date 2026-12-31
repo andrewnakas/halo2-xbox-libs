@@ -3,7 +3,7 @@ display, errors and the alarm."""
 import random
 import struct
 
-from compare_values import in_the_original
+from compare_values import in_the_executable
 from graphics_calls import (A8R8G8B8, CLEAR_ALL, CLEAR_COLORS, D16, D24S8, F16, F24S8, LINEAR_A8R8G8B8, LINEAR_D24S8, P8, PROGRAM_CONSTANTS, QUADS,
                             R5G6B5, SET_BEGIN_END, TRIANGLES, X1R5G5B5, X8R8G8B8, count_visible_pixels, floats, head, identity, make_device,
                             make_texture, program, slots, write_commands)
@@ -207,7 +207,7 @@ def errors(g):
     g.call('D3DDevice_Swap', 0)
     g.call('D3DDevice_Swap', 0)
     g.expect('the chip did not go on', g.chip.flips == 2)
-    message = in_the_original('g_text_chip_error').split(b'\n')[0].decode()
+    message = in_the_executable('g_text_chip_error').split(b'\n')[0].decode()
     printed = [entry for entry in g.log if entry[:2] == ('kernel', 'DbgPrint') and entry[2][0].startswith(message)]
     g.expect(f'{len(printed)} errors were printed', len(printed) == 3)
     g.call('s_miniport::save_graphics_channel', g.DEVICE + DRIVER, 0)       # the library calls it only for a second channel, which it never opens

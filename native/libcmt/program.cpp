@@ -370,7 +370,7 @@ int main()
 {
 	uint32_t part;
 
-	values_need();
+	values_read_or_end();
 	install_float_conversions();
 	while (read_number(&part))
 	{

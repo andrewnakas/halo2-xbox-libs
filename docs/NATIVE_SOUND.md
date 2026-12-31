@@ -18,14 +18,15 @@ the library of C++.
 ## What to type
 
 ```
+export RETAIL_XBE=/path/to/default.xbe                        # your own copy of the game: the library takes its tables from it
 python native/build.py dsound                                 # with clang, for x86 with 32 bits; --with gcc, --for arm64 ..
 build/native/x86-32-clang/tune > build/tune.wav               # a made-up tune of seven seconds, as a WAV file
 python native/run_tests.py --show short_sound                 # what the chip is told for one short sound, write by write
 python native/run_tests.py dsound                             # beside the original, in less than a minute
 ```
 
-The first line gives you `libdsound.a`, the library alone, and two programs. The last line needs the executable of the game, and the last two the
-Python packages that [NATIVE.md](NATIVE.md#what-to-type) names. To start a port, read [tune.cpp](../native/dsound/tune.cpp): it makes the device, a
+`build.py` gives you `libdsound.a`, the library alone, and two programs. The last two lines need the Python packages that
+[NATIVE.md](NATIVE.md#what-to-type) names. To start a port, read [tune.cpp](../native/dsound/tune.cpp): it makes the device, a
 buffer, a stream and a sound in space, as a game does, and shows what has to happen below the library meanwhile. [NATIVE_TITLE.md](NATIVE_TITLE.md)
 has a title that uses the library beside those for graphics and the network.
 

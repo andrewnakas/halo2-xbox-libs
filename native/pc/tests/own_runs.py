@@ -327,7 +327,7 @@ def timer_for_yesterday(g):
 
 
 @run
-def only_locks(g):
+def timer_between_locks(g):
     """A timer runs out for a program that does nothing but take a lock and give it back. The kernel looks at its clock once in a millisecond then."""
     timer, lock = g.place(bytes(0x28)), g.place(bytes(0x1c))                # KTIMER, RTL_CRITICAL_SECTION
     g.call('RtlInitializeCriticalSection', lock)

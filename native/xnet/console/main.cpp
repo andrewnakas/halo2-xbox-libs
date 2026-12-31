@@ -165,7 +165,7 @@ static void take_orders()
 
 int main()
 {
-	values_need();
+	values_read_or_end();
 	take_orders();
 }
 #endif
