@@ -20,7 +20,7 @@ Words:
   machine code. The link with the whole game is made by `tools/gamelink.py`.
 - *Plausible* marks a wording that a programmer could well have chosen; the others look like nobody's code.
 
-**107 entries** in groups A to F, which name 185 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
+**108 entries** in groups A to F, which name 186 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
 
 Where an entry gives a number of rows, so many differ with the plain wording. *Tried* names other ordinary wordings that do not give retail's
 bytes either, with the rows that then differ. The entries were found by a search of the comments, casts, pragmas and flags, and by scripts that
@@ -87,7 +87,7 @@ here the plain form gives other code.
 - 401030, 400a20 `d3d8/state_changes.cpp`, 3f9fc0 `d3d8/swap_and_clear.cpp`: inline functions that write commands move the caller's `push` on through a reference, and `clear_rectangle` changes the edges, `depth_for_buffer` the depth of its caller. Plausible. Why: with a result or by value 29 rows of the first and 46 to 107 of the last differ.
 - 3a88e3 `xonline/message_draft.cpp`, 3a680e `xonline/message_requests.cpp`, 33e37f `xvoice/speech_pitch.c`, 34260a `xvoice/speech_filters.c`: equal cases of a `switch`, each written out. Why: with one body for the first three types of messages 46 rows differ, with one for the two about competitions 11, with one for the two replies 15; with one for 8000 Hz and the default 13 in each of the two filters.
 
-## E. Spellings chosen by trial (67)
+## E. Spellings chosen by trial (68)
 
 Each of these is harmless C, too, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -131,6 +131,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 2d2ce1 `xapilib/content.cpp`: the flag for the deletion is a variable of the whole function, `remove`, where file_names.cpp has the inline function `mark_deleted`. Plausible. Why: with a call of that 47 rows differ, in 64 forms.
 - 2d57b5 `xapilib/sections.cpp`: `if (!win32_result(status)) return FALSE; return TRUE;` for `return win32_result(status);`. Plausible. Why: 7 rows, in four forms.
 - 331d50 `xapilib/text.cpp`: `return count;` twice in a row, behind the test for the room and after it. Plausible. Why: with one return 9 rows differ.
+- 2d4fff, 2d4690 `xapilib/heap_blocks.cpp`: of the inline functions for the steps of these two, `note_new_size`, `give_pages_back`, `copy_to_new_block`, `begin_direct_block` and `split_new_block` get variables of the caller by reference, while `split_shorter_block` has its own. Why: with variables of their own 84, 50, 86, 156 and 12 rows differ; with those of the caller 5 in the last one.
 - 3d0130 `xnet/stack_base.cpp`: `size` counts bytes at first and units of 32 bytes later, and `asked` keeps the bytes. Plausible. Why: with a variable of its own for the units the compiler does not make the copy (6 rows, 8 to 79 with other types and places for it, in about 25 forms).
 - 3d03ea `xnet/packets.cpp`: `HAS_FLAG(flags, k_packet_ppp) << 3` for `* k_ppp_head_size`. Why: retail has the shift by itself. Tried: a product, with parentheses or without, a bit field, a pointer to the header, an inline function for the size of the head, raw_size (8 rows), `?:` (4), about 25 forms. raw_size in `xnet.h` matches only with the product.
 - 3cfd9b `xnet/packets.cpp`: `fields_size <<= 1` for `fields_size *= 2`. Plausible. Why: other registers (28 rows).
@@ -141,7 +142,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3dbf00, 3db524 `xnet/ppp.cpp`: the inline functions for the steps of these two get the variables of their loops from the caller, by reference: `keep_offer`, `check_options`, `accept_options`, `refuse_options`, `change_options`, `take_options_answer`. Why: with variables of their own the two values have other places (50 rows in 3dbf00, 3 to 113 in 3db524).
 - 3aaa12, 3ab2b5 `xonline/message_server.cpp`, 3c59c7 `xonline/router_text.cpp`, 3ac130, 3ac2d0 `xonline/storage_upload.cpp`: the same with `compare_with_list`, `tell_gone`, `take_removed`, `ask_for_next`, `look_for_path`, `keep_child`, `copy_signature_file` and `sign_cabinet_head`. Why: with variables of their own 33 to 57 rows in 3aaa12, 7 and 46 in 3ab2b5, 85 to 141 in 3c59c7, 97 in 3ac130 and 22 in 3ac2d0.
 - 3d6e80 `xnet/lookup.cpp`: `part - end == 0` for `part == end`. Why: retail subtracts, in this order (2 rows). Tried: `end - part`, the inline function `bytes_left`, `<` or `<=`, a named number, other sizes and comparisons, about 90 forms: 2 rows or more.
-- 3a3a80 `xonline/logon.cpp`: one variable, `value`, holds a port, then whether a ticket is a saved one, then a truth value. Plausible: in retail the three lie in one place on the stack that a variable for each would not share (5 to 30 rows, in 20 mixtures).
+- 3a3a80 `xonline/logon.cpp`: one variable, `value`, serves `take_router_port` and `complete_logon` and between them says whether a ticket is a saved one. Plausible: in retail the three lie in one place on the stack that a variable for each would not share (5 to 30 rows, in 20 mixtures). For the same reason the inline functions for its steps get `i`, `j`, `result`, `info` and `record` by reference; with an index of their own 32 to 170 rows differ in each. And they leave it to their caller to note an error and jump to the end: where they note it themselves, 7 to 27 rows.
 - 3aa83a `xonline/message_server.cpp`: `if (draft != 0) carried = draft;`, a second name for the parameter without a value on the other path. Plausible. Why: retail keeps both (28 to 31 rows with `draft` itself, or with the name set at its declaration or in the block that uses it, 19 if it is 0 otherwise).
 - 3b094c `xonline/accounts.cpp`: `k = j - i; users[i + k] = users[i + k - 1];` for `users[j] = users[j - 1]`. Why: retail counts the entries after the place (44 rows plainly, 21 with a loop over `k` alone, 21 to 117 in 20 forms; 0 with an inline function for one entry that gets the place and the distance, which only hides the same).
 - 3c4ad8 `xonline/kerberos_requests.cpp`: the macro `KEEP` written out, and five locals in one record. Why: the size is loaded after the test for the spare block (2 rows with the macro); the order on the stack (8 to 51 rows with any of the five by itself).

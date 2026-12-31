@@ -24,7 +24,7 @@ format	src/xapilib/content.cpp	%08X	1	`long` and `int` have the same size here; 
 format	src/xpp/memory_unit.cpp	%x	1	`long` and `int` have the same size here; the text is that of the original
 writable-strings	*	*	6	records with `char *` for texts that nobody changes
 shadow	*	a field of	224	a local copy of a member, or a parameter for it, has the name of the member
-shadow	*	a local variable	16	a macro or an inner block with variables of its own
+shadow	*	a local variable	13	a macro or an inner block with variables of its own
 implicit-fallthrough	*	*	93	a comment at the place or above the `switch` says so
 bitwise-op-parentheses	*	*	55	flags are written `x & ~old | new` everywhere here
 logical-op-parentheses	*	*	9	`a && b || c && d`, one case on each side

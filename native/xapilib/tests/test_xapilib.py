@@ -14,7 +14,7 @@ TESTS = Runs('xapilib', RUNS, BaseConsole)
 # faults for native/run_tests.py --faults: a file, what stands there, what is put in its place, what that does
 FAULTS = [
     ('heap_blocks.cpp', 'if ((units) <= other->size)', 'if ((units) < other->size)', 'of two free blocks that are equally long the heap takes the other one'),
-    ('heap_blocks.cpp', '\t\t\t\t\t\t\t\tdirect->committed -= free_size;', '\t\t\t\t\t\t\t\t;',
+    ('heap_blocks.cpp', '\t\tdirect->committed -= free_size;', '\t\t;',
      'a block from the kernel that has become shorter still has its old size'),
     ('heap_create.cpp', 'heap->decommit_total_threshold = settings.decommit_total_threshold / k_unit;',
      'heap->decommit_total_threshold = settings.decommit_total_threshold;', 'a heap keeps free memory that the kernel should get back'),
