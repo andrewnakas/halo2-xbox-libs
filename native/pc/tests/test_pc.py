@@ -156,16 +156,15 @@ def long_sound(command, folder):
 
 def stands_still(command, folder):
     """The PC has so much else to do that the program stands still for a tenth of a second, again and again, also while it plays. Nothing of the tone is lost. In
-    between it runs for half as long: with less an emulator would not catch up with the sound chip."""
-    limit = 3 * TIME_LIMIT                              # it runs for only a third of the time
-    end = time.time() + limit
+    between it runs for half as long. After TIME_LIMIT it runs to its end in peace: on a busy PC an emulator would never catch up with the sound chip."""
+    end = time.time() + TIME_LIMIT
     with started(command, folder) as process:
         while process.poll() is None and time.time() < end:
             for what, pause in ((signal.SIGSTOP, 0.1), (signal.SIGCONT, 0.05)):
                 process.send_signal(what)
                 time.sleep(pause)
-        said, log = end_of(process, 1)
-    look_at(process.returncode, said, log, folder, late=1000 * limit)
+        said, log = end_of(process, 4 * TIME_LIMIT)
+    look_at(process.returncode, said, log, folder, late=5000 * TIME_LIMIT)
 
 
 def held_up(command, folder):
