@@ -13,6 +13,7 @@ pages on the [system](NATIVE_SYSTEM.md), [graphics](NATIVE_GRAPHICS.md), [sound]
 - [The network](#the-network)
 - [Graphics](#graphics): the [states](#states) and the [other calls](#other-calls)
 - [What the game did not ask](#what-the-game-did-not-ask)
+- [The libraries in the game](#the-libraries-in-the-game): how to put them in the place of a port's own layer
 
 ## How it was measured
 
@@ -37,11 +38,12 @@ long the network waits if a program does not say it.
 ## What a player notices first
 
 1. A sound from the side is silent in the other headphone, and one from behind sounds like one from ahead: [places](#sound).
-2. Each piece of music begins a twentieth of a second too late in itself, and what follows it starts too early: [music](#music).
-3. The disguise of a voice makes it too low, too loud and too clear: [voices](#voices).
-4. When a player speaks, the others do not get softer for them: [voices](#voices).
-5. A film loses the end of its sound, and its last picture is gone at once: [films](#films).
-6. Shadows have no stripes where the console has some, and marks on the ground lie wrong at a flat angle: [states](#states).
+2. A sound with a place is 3 dB softer beside music and speech than on the console: [places](#sound).
+3. Each piece of music begins a twentieth of a second too early or too late in itself: [music](#music).
+4. The disguise of a voice makes it too low, too loud and too clear: [voices](#voices).
+5. When a player speaks, the others do not get softer for them: [voices](#voices).
+6. A film loses the end of its sound, and its last picture is gone at once: [films](#films).
+7. Shadows have no stripes where the console has some, and marks on the ground lie wrong at a flat angle: [states](#states).
 
 ## Sound
 
@@ -52,7 +54,7 @@ adds all sounds up.
 | Call | A minute | Values of the game | What the library makes of them | What goes wrong |
 | --- | ---: | --- | --- | --- |
 | `DirectSoundUseLightHRTF4Channel` | once | | height does not count from now on: the direction comes from the two axes on the ground alone, in steps of 3 degrees | who divides by the whole distance hears a sound that is as far up as to the right half way to the right. One place of 13 was more than 20 degrees up or down |
-| `IDirectSoundBuffer_SetPosition` | 4,016 | relative to the player, for the end of the picture | with two speakers both sides get the full volume, each through a filter for that ear, and the ear that is turned away hears it later | a volume for each side: silence on the far one, and no difference between ahead and behind. A quarter of all places were near 90 degrees |
+| `IDirectSoundBuffer_SetPosition` | 4,016 | relative to the player, for the end of the picture | with two speakers both sides get the full volume, each through a filter for that ear, and the ear that is turned away hears it later | a volume for each side: silence on the far one, and no difference between ahead and behind. A quarter of all places were near 90 degrees. Or the volume of a sound in the middle, 0.71 for each side: 3 dB too soft in all directions |
 | the same with rear speakers | | | all of it to the front up to 45 degrees from ahead, all to the rear from 135 on, in between a straight line for the power. That ends with a jump half a meter from the listener, measured on the ground: nearer than that no pair gets more than 5/8 of the power, and a sound above or below the listener is half in front and half in the rear. Left and right as with two speakers, and both pairs get the filters of the same angle; a sound behind has those of its mirror image ahead | a smooth curve over the whole circle: at 45 degrees something is in the rear already. The distance with the height in it, so that a sound at the listener's own feet comes from one pair only |
 | `IDirectSound_SetPosition`, `IDirectSound_SetOrientation` | once | | the listener never moves; the game turns the places | |
 | `.._SetMinDistance`, `.._SetMaxDistance`, `.._SetRolloffFactor`, `.._SetDopplerFactor` | once | the largest float for both distances, 0 for both factors | distance and speed change nothing: the game calculates both itself, and sends them as volume and pitch | \* a distance that makes a sound softer a second time |
@@ -73,7 +75,7 @@ adds all sounds up.
 
 | Call | A minute | Values of the game | What the library makes of them | What goes wrong |
 | --- | ---: | --- | --- | --- |
-| `WmaCreateInMemoryDecoderEx` | once for a piece | a function that brings the file piece by piece | an object that decodes when it is asked for samples. It leaves out what the first block gives, because that only fades in: 2,048 samples of each channel in a file whose blocks all have that size, and in one with blocks of several sizes 1,024 and half of the first block | a decoder of today leaves out twice as many: the piece starts 0.046 s too late in itself, is that much shorter, and what follows it starts early |
+| `WmaCreateInMemoryDecoderEx` | once for a piece | a function that brings the file piece by piece | an object that decodes when it is asked for samples. It leaves out what the first block gives, because that only fades in: 2,048 samples of each channel in a file whose blocks all have that size, and in one with blocks of several sizes 1,024 and half of the first block. **If the first block has only zeros it leaves out two frames, 4,096 samples,** and all pieces of the game that were compared begin so | who always leaves out the same number: the piece starts 0.046 s too early or too late in itself, and what follows it comes at another time |
 
 ## Films
 
@@ -97,9 +99,9 @@ The game says who is there, how loud each is, and who wants to be disguised. All
 | `XHVEngine_SetVoiceMask` | off, or one disguise with resonances, pitch and whisper, without a robot | each value goes from 0 to 1, and below 0 it is off. A pitch p multiplies the frequency by 0.5 + 3p, resonances v are read at 0.65 + 0.85v times the frequency. *Whisper* is the share of the voice that is **left**, 0 a pure whisper, and while it is on the pitch stays | pitch taken for the factor, whisper for the share of breath: a voice of 120 Hz comes out at 60, twice as loud |
 | what is sent | | each piece of 20 ms is judged by itself: it is loud with a sample above 600 of 32,767, or above 800 if the piece just before it was loud. What follows is sent for 200 ms after the last loud piece. So speech between the two limits is sent as a whole | who sends what stands out of the noise also sends what the original does not. Who asks for 800 from the first loud piece on cuts soft speech off after each loud word |
 | `XHVEngine_IsTalking` | 1,425 a minute m | true while the last 20 ms were decoded | true until some time after the last packet: the sign beside the name stays on in pauses |
-| while a player speaks | | the others get softer in this player's headphone, 1/8 at first and 1/32 after 340 ms, and come back as slowly | nothing of that |
+| while a player speaks | | the others get softer in this player's headphone, by 12 dB after 340 ms, and come back as slowly. What the engine sets for the effect that plays them is 1/8 as long as the player is silent, and at last 1/32 | nothing of that. \* The 1/8 taken for a volume: all voices are 18 dB softer |
 | `XHVEngine_SetMixBinMapping`, `XHVEngine_SetPlaybackPriority` | three speakers by direction and distance, then the priority; at a distance the priority that mutes | a new voice is silent until it has a priority. The first one after a silence sets the full volume, so a voice that comes near is loud until the volumes are set again | all hear a new player at once |
-| packets that are late | | kept for 240 ms at first, 80 to 500 later, changed by the losses and only between two pieces of speech | a smaller store: speech comes 0.3 s sooner than on the console |
+| packets that are late | | kept for 240 ms at first, 80 to 500 later, changed by the losses and only between two pieces of speech. In a match of two copies on one PC a word took 0.37 to 0.52 s from the microphone to the other headphone | a smaller store: speech comes 0.3 s sooner than on the console |
 | packets that are lost | | for one the last one is played again, then silence | the voice goes on and fades |
 | packets with a wrong number | 32 | more than 500 ms from the expected one it is dropped; after more than 32 of them in a row the engine begins anew | a distance of 32 counts as a new beginning: a jump |
 
@@ -196,5 +198,83 @@ are 0: the defaults of the library.
 
 ## What the game did not ask
 
-In these runs there was no rain and no snow, nobody had a headset, no gamepad was pulled out, and zlib was not called. Of the 93 functions of the online
-library the game called three, because no service answers it: [NATIVE_ONLINE.md](NATIVE_ONLINE.md) shows the others against made-up servers.
+In the runs that were counted there was no rain and no snow, nobody had a headset, no gamepad was pulled out, and zlib was not called. Of the 93 functions of
+the online library the game called three, because no service answers it: [NATIVE_ONLINE.md](NATIVE_ONLINE.md) shows the others against made-up servers.
+
+## The libraries in the game
+
+The libraries have also played in the game itself: in a copy of the port they took the place of its own layer, one after the other and at last all together.
+The game went through its menus, ten minutes of its campaign, seven more for two players in split screen, a match in split screen and one of two copies on one
+PC, with sound, music, films, voices and the network from here. It never stopped or waited because of a library.
+
+| Library | takes the place of these files of the port | stands on |
+| --- | --- | --- |
+| `dsound`, sound | all of `port/sound` that has to do with a device, buffers, streams, places, walls, filters and mixing. What opens the sound card stays, and so do the rooms and the radio (reverb.c, distortion.c), as effects | the made-up console: [native/console](../native/console), [chip.c and mixer.c](NATIVE_SOUND.md#the-parts) |
+| `wmadec`, music | music.c and music_linux.c there | memory |
+| `bink`, films | port/library/movie.c | files, threads, mutexes and events of the PC, and a buffer of the sound library |
+| `voice` and `xvoice`, voices | voice_engine.cpp, voice_codec.c and voice_headset.c in `port/online` | the sound library, two functions for headsets, and one effect |
+| `xnet`, the network | online_sockets.cpp, online_machines.cpp and online_probes.cpp there | the made-up console, and [cable_driver.cpp](../native/xnet/console/cable_driver.cpp) with a pair of UDP ports as its cable |
+
+Graphics, gamepads and files stayed the port's. This is what one has to write oneself:
+
+1. **One object for each library.** A port has functions with the same names as the libraries, and each made-up console has a kernel with the same names as
+   the next. So all objects of a library and its console become one, in which only the names that the game calls can be seen:
+
+   ```
+   ld -m elf_i386 -r -d -o all.o *.o                                              # one object of all
+   objcopy --redefine-sym=DirectSoundCreate=library_DirectSoundCreate all.o       # for each name that both have
+   objcopy -w '--keep-global-symbol=library_*' all.o sound.o                      # the rest is seen by nobody else
+   ```
+
+2. **The way in which arguments are passed.** A game that is compiled with `__stdcall` takes them off the stack in the function that was called.
+   [port.h](../native/port.h) leaves the word out on Linux, so in a library the caller does that, and also when the library calls a function of the game. The
+   port declares the library's functions as plain ones and hands over a plain function of its own for each callback. With the word on one side only, the stack
+   is off by the arguments of every call, and the game falls over much later. And a game that is compiled as for the console keeps its stack at a multiple of
+   4, where a compiler of today counts on 16: the libraries are built with `--option=-mstackrealign`. The voice engine falls over at once without it.
+3. **Objects with methods.** Streams, music, headsets and what the voice engine tells the game are called through a table of methods, with the convention of
+   the side that calls. The game gets an object of the port's own with the seven methods of `c_media_object` ([media_objects.h](../include/media_objects.h)),
+   each of which calls the one of the library.
+4. **A lock and a clock.** One thread at a time is in a library, and its console's clock follows that of the PC: at the beginning of each call of the game,
+   and in the thread that feeds the sound card. [in_a_program.cpp](../native/dsound/in_a_program.cpp) has both. The network needs a third place, a thread that
+   lets the clock go on every millisecond, because it answers others while the game does something else.
+5. **Memory for samples.** With 32 bits the chip can read any memory of the game, so its samples stay where they are. A packet of compressed ones must look
+   to the chip like one piece without gaps, see [what a port has to give](NATIVE_SOUND.md#what-a-port-has-to-give): otherwise the sound breaks off in the
+   middle, and only long ones do.
+6. **The effects.** The game loads an image with the programs of its effects, which only the console's chip can run. The library gets a made-up image with as
+   many effects, and `g_mixer_effects` leads to functions of the port: the rooms take mix bin 10 and give their echo to the bins from 15 on, the radio works
+   on bin 13. What `XAudioSetEffectData` sets goes to these functions. Bins 23 to 25 are for speech and special sounds, and three buffers of the game play
+   them on; without [write_returns](../native/dsound/console/mixer.c) in the mixer they would be silent.
+7. **Films.** The game does not call `DirectSoundDoWork` during a film. The library's player does not mind, but one of the port's own that plays through a
+   stream of the sound library gets no packet back until it makes that stream with `k_voice_packets_at_once`.
+8. **Voices.** The engine and the sound library belong into the same object, because the engine hands its packets to streams and is called from their
+   interrupt. The game knows the four modes of the engine only by a table that is empty when it is built from source: `g_inactive_mode`, `g_loopback_mode`,
+   `g_chat_mode` and `g_mail_mode` in this order. `input_get_devices` says who has a headset, `headset_open` gives a microphone or a headphone, which hands a
+   packet back every 20 ms. The effect writes what is in a headphone's mix bin into a ring of 16,000 samples a second, as loud as `s_effect_state::gain` says.
+   The engine sets that to 1/8 as long as the player is silent. That this is meant to be the full volume is a guess; the program of the effect is not here.
+9. **The network.** Without a DHCP server the console has an address of its own only when nobody has lent it one for a while
+   ([NATIVE_NETWORK.md](NATIVE_NETWORK.md)). Until then nobody can send anything to it.
+
+What came of it beside the port's own layer, with the same calls or the same script:
+
+| What | Result |
+| --- | --- |
+| Sound without a place, speech, music | level and beginning equal: at most 0.1 dB and 0.5 ms apart. A stream with the pitch -501 plays 44,098 samples a second, not 44,100 |
+| Sounds with a place | the library's were 3 dB louder, and different in tone straight ahead, because its filters for the two ears work there, too. In fights that is nearly all one hears |
+| Music | samples equal but for one step, once both leave out the same beginning |
+| A film | 556 pictures in 18.5 s with both; its sound differs by less than -50 dB, its pictures by 3 steps of 255 at most |
+| Speech in a match | the same loudness, if the 1/8 is the full volume; the word comes 0.3 s later than in the port |
+| The network | the second player is there 0.6 s later, and the match is the same |
+
+The six speakers were compared as well, each for itself: what is true of two is true of them. Speech by radio was 5 dB louder with the library, but only because
+the made-up mixer has no [equalizer](NATIVE_SOUND.md#the-mixer), through which the game sends it.
+
+And what no recording of calls had shown, because it depends on what the chip plays:
+
+| | campaign, 10 min | campaign for two, 7 min | match in split screen, 4 min | match of two copies, one of them, 3 min |
+| --- | ---: | ---: | ---: | ---: |
+| places that the game set | 53,751 | 54,140 | 27,651 | 14,694 |
+| nearer than half a meter, on the ground | 120 | 367 | 92 | 32 |
+| voices of the chip at once, at most and on average | 133, 47 | 125, 48 | 91, 41 | 77, 39 |
+| changes of a room, of the radio | 18, 539 | 13, 542 | 7, 0 | 7, 0 |
+
+A console has 256 voices. The oscillators were set 15,268 times in ten minutes and always to nothing, and the equalizer (filter mode 2) six times.
