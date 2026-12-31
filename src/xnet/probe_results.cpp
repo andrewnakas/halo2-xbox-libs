@@ -404,7 +404,9 @@ dword c_stack::median(const dword *numbers, dword count)
 	return (middle[-1] + middle[0]) / 2;
 }
 
-// Sorts numbers, the smallest first (shell sort).
+// Sorts numbers, the smallest first: a shell sort, which first sorts numbers that lie `gap` places apart, in the last pass all. As in the
+// original a pass with a larger gap only takes the numbers at its multiples and leaves those between them where they are; the last one, with a
+// gap of 1, puts everything right.
 // @retail 0x3d726d
 void c_stack::sort(dword *numbers, long count)
 {

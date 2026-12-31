@@ -642,6 +642,7 @@ bool __stdcall lzx_make_table(s_unpacker *, dword count, const byte *lengths, by
 		counts[i] = 1 << (k_most_code_bits - i);
 		i++;
 	}
+	// behind the places of the short codes come those of the long ones: 0, no node yet
 	i = starts[bits + 1] >> unused_bits;
 	if (i != k_all_codes)         // as in the original: always true, because i is at most 1 << bits, the size of the table
 		memset(table + i, 0, ((1 << bits) - i) * 2);
@@ -667,7 +668,7 @@ bool __stdcall lzx_make_table(s_unpacker *, dword count, const byte *lengths, by
 			starts[length] = next;
 			short *place = &table[code >> unused_bits];
 			byte left = length - bits;
-			code <<= bits;
+			code <<= bits;                // its next bit is the highest one of 16 now
 			do
 			{
 				if (*place == 0)

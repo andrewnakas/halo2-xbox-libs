@@ -225,7 +225,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `330df2` `XCreateSaveGame` ([saved_games.cpp](../src/xapilib/saved_games.cpp)): At `RemoveDirectoryA(path);`: as in the original this cannot work: the file is still in the folder, so the unfinished saved game stays.
 - `331d50` `UTF8ToUnicode` ([text.cpp](../src/xapilib/text.cpp)): As in the original one that lacks only its last byte is not left out: it is made with the byte that is after the text.
 
-## xnet (13)
+## xnet (14)
 
 - `3cd370` `start_stack` ([stack.cpp](../src/xnet/stack.cpp)): At `*stack_pointer = 0;`: as in the original its memory, 0xd50 bytes, is not freed: each start that fails here loses it.
 - `3d0d3c` `c_stack::security_start` ([channels.cpp](../src/xnet/channels.cpp)): As in the original, if there is no memory for the keys, the channels or the challenge, the bare error code WSAENOBUFS comes back, a number above 0 that start() takes for a good status: the network then starts without what is missing, and its first tick divides by scan_delay, which is still 0 (channels_scan).
@@ -233,6 +233,7 @@ Made by `python tools/oddities.py write` from the comments; correct an entry the
 - `3d137b` `c_stack::channel_find_console` ([channels.cpp](../src/xnet/channels.cpp)): As in the original a channel to a server whose key the program knows is not sorted out, see console_for_address.
 - `3d192c` `c_stack::check_users_changed` ([logon.cpp](../src/xnet/logon.cpp)): As in the original channel_close does not call this for a channel that was still being connected, so that the change does not end if that was the last one.
 - `3d2010` `c_stack::console_for_address` ([channels.cpp](../src/xnet/channels.cpp)): As in the original a channel to a server whose key the program knows (k_channel_direct) is not sorted out, though its record has no console and no key at these places: `console` gets other numbers, and for `id` the number of the service is taken for the address of a key.
+- `3d726d` `c_stack::sort` ([probe_results.cpp](../src/xnet/probe_results.cpp)): As in the original a pass with a larger gap only takes the numbers at its multiples and leaves those between them where they are; the last one, with a gap of 1, puts everything right.
 - `3d72ec` `c_stack::probe_rate` ([probe_results.cpp](../src/xnet/probe_results.cpp)): As in the original it is not checked whether any pair has such a time: if the other side reports a gap of 0 for all of them, the rate is made of a number that is left in `sort_room` and the one in front of it.
 - `3d85b8` `c_stack::probe_send_next` ([probes.cpp](../src/xnet/probes.cpp)): As in the original the extra bytes of k_probe_large_packets are left out of that, so that with them more is sent in a second than the title has allowed.
 - `3d9596` `c_stack::same_name_first_half` ([address.cpp](../src/xnet/address.cpp)): As in the original this is all that is compared of the names of PPPoE servers and services, because the number of letters is halved once too often: "north-1" and "north-2" are the same for it.

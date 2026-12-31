@@ -676,6 +676,7 @@ long c_stack::ppp_handle_option(const byte *option, word protocol, byte code, by
 			dword magic = *(dword *)(option + k_option_head_size);
 			if (code == k_ppp_configure_request)
 			{
+				// if the number is ours, it may be our own message that has come back: the answer then asks for another number
 				if (magic != ppp_magic)
 				{
 					if (apply && out == 0)
@@ -695,6 +696,7 @@ long c_stack::ppp_handle_option(const byte *option, word protocol, byte code, by
 			}
 			else if (apply && code != k_ppp_configure_ack)
 			{
+				// the other side does not know the option, or wants another number from us
 				if (code == k_ppp_configure_reject)
 					ppp_option_flags |= k_ppp_without_magic;
 				else

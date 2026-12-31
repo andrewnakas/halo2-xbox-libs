@@ -458,7 +458,7 @@
 3d7dae probe_fill_quality | Fills in the result of a target from what was measured so far: the shortest and the middle time there and back, in milliseconds, and the rates in both directions. Without a complete pair the times are k_time_unknown and the rates stay 0.
 3d72ec probe_rate | Gives the rate to a target, or with `down` the rate back, in bits per second. Each pair of packets gives a value: the size of the second one over the time between the arrivals of the two. Of one or two values the median counts. More of them are put into groups of values that lie close together, and the group counts whose mean is nearest to all the others. As in the original it is not checked whether any pair has such a time: if the other side reports a gap of 0 for all of them, the rate is made of a number that is left in `sort_room` and the one in front of it.
 3d724b median | Gives the median of sorted numbers: the one in the middle, for an even count the mean of the two in the middle. There must be at least one.
-3d726d sort | Sorts numbers, the smallest first (shell sort).
+3d726d sort | Sorts numbers, the smallest first: a shell sort, which first sorts numbers that lie `gap` places apart, in the last pass all. As in the original a pass with a larger gap only takes the numbers at its multiples and leaves those between them where they are; the last one, with a gap of 1, puts everything right.
 3d8f3e probe_timer_due | Sends what is next in a set when its timer is due.
 3d8f4e probe_packet_sent | Marks a packet of a set as free, now that it has left the console, and sends what is next.
 # --- the other side: answering probes

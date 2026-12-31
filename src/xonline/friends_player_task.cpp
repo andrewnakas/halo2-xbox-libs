@@ -428,9 +428,10 @@ finish:
 		else
 			result = 0;
 		players[task->player].busy = task->state != k_friends_state_running;
+		goto over;
 	}
-	else
 clean_up:
-		friends_task_clean_up(task);
+	friends_task_clean_up(task);
+over:
 	return result;
 }

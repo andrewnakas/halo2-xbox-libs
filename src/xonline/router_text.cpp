@@ -116,6 +116,7 @@ void __stdcall online_router_read_headers(char *text, s_headers *headers)
 	char *line;
 	for (;;)
 	{
+		// a line, without its end
 		line = start;
 		for (; *at != '\n'; at++)
 			if (*at == 0)
@@ -129,11 +130,13 @@ void __stdcall online_router_read_headers(char *text, s_headers *headers)
 		}
 		else
 			*at = 0;
+		// one that goes on with the line before: blanks take the place of the end between them, so that both are one text again
 		if ((*line == ' ' || *line == '\t') && line >= text + 2 && line[-2] == 0 && line[-1] == '\n')
 		{
 			line[-2] = ' ';
 			line[-1] = ' ';
 		}
+		// the name in front of the colon, the value behind it
 		char *colon = strchr(line, ':');
 		if (colon != 0)
 		{

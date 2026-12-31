@@ -465,7 +465,10 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 						long listed;
 						word *count = &reply->count;     // as in the original: only tested against the size of the answer, not against k_most_messages
 						if (size < *count * sizeof(s_message) + k_list_reply_head)
-							goto bad;
+						{
+							result = k_online_bad_reply;
+							goto finished;
+						}
 						memset(known, 0, sizeof(known));
 						memset(is_new, 0, sizeof(is_new));
 						GetSystemTimeAsFileTime(&now);
@@ -477,7 +480,10 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 
 						// which messages of the reply are new, and which of the old list are still there
 						if (!compare_with_list(this, list, message, count, now, known, is_new, entry, i, j))
-							goto bad;
+						{
+							result = k_online_bad_reply;
+							goto finished;
+						}
 
 						// the ones that are gone
 						tell_gone(this, task, list, known, entry, i, listed);
@@ -520,10 +526,10 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 					}
 				}
 				else
-bad:
 					result = k_online_bad_reply;
 			}
 		}
+finished:
 		task->request.result = result;
 		task->state = k_task_finished;
 		break;
@@ -565,7 +571,10 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 					{
 						s_message *message = &reply->message;
 						if (!messages_is_valid(message))
-							goto bad;
+						{
+							result = k_online_bad_reply;
+							goto finished;
+						}
 						// the message goes into the list; perhaps a listener wants its details
 						if (messages_add(task->user, message))
 						{
@@ -584,10 +593,10 @@ HRESULT c_client::messages_fetch_step(s_message_task *task)
 					}
 				}
 				else
-bad:
 					result = k_online_bad_reply;
 			}
 		}
+finished:
 		task->request.result = result;
 		task->state = k_task_finished;
 		break;

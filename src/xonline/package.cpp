@@ -161,10 +161,11 @@ HRESULT c_client::package_take_folders(s_install *task, const byte *data)
 		goto done;
 	task->package.size = task->package.folders[0].offset;
 	if (task->package.size < task->package.head.files_offset)
+		goto bad;
+	result = 0;
+	goto done;
 bad:
-		result = k_e_invalid_data;
-	else
-		result = 0;
+	result = k_e_invalid_data;
 done:
 	return result;
 }

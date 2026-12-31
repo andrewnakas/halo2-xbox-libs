@@ -55,6 +55,7 @@ HRESULT __stdcall online_storage_check_name(const byte *name, dword *size)
 	length = ((s_storage_name *)name)->length + sizeof(s_storage_name);
 	if (length > *size)
 		goto bad;
+	// the wish is behind the text, and says how many bytes come after it
 	dword extra;
 	switch (((s_storage_name *)name)->action)
 	{

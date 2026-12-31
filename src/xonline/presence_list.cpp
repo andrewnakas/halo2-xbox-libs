@@ -403,9 +403,11 @@ HRESULT c_peer_list::read_news()
 				update_peer(entry, entry->data);
 		}
 		if (next != end)
-bad:
-			result = k_online_wrong_size;
+			goto bad;
 	}
+	goto done;
+bad:
+	result = k_online_wrong_size;
 done:
 	return result;
 }

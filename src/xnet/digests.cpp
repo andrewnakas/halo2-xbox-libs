@@ -176,6 +176,7 @@ long __stdcall md5_add(s_md5 *md5, const void *data, dword size)
 	dword *part;
 	if (md5->magic != k_md5_magic)
 		return 0;
+	// the number of bits so far, in two halves
 	md5->bits_low += bits;
 	md5->bits_high += (md5->bits_low < bits) + (left >> 29);
 	dword shift = position % k_dword_bits;
@@ -190,6 +191,7 @@ long __stdcall md5_add(s_md5 *md5, const void *data, dword size)
 			shift = position % k_dword_bits;
 		}
 	}
+	// whole dwords, whose first byte is the lowest one; each full block goes into the digest
 	do
 	{
 		dword index = position / k_dword_bits;
@@ -212,6 +214,7 @@ long __stdcall md5_add(s_md5 *md5, const void *data, dword size)
 		}
 	}
 	while (left >= 4);
+	// up to three bytes are left: they begin the next dword
 	while (left != 0)
 	{
 		dword value = *in++ << (position % k_dword_bits);

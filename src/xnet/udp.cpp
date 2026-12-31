@@ -338,6 +338,7 @@ void c_stack::udp_packet_sent(s_packet *packet)
 // @retail 0x3df61c
 long c_stack::udp_connect(s_socket *socket, dword address, s_port port)
 {
+	// not one of the two without the other, no group, and of the network 127 only the one address
 	if ((address != 0 || port.value != 0) && (address == 0 || port.value == 0))
 		return NET_ERROR(WSAEADDRNOTAVAIL);
 	if (s_ip_address(address).multicast() && address != k_address_everybody)

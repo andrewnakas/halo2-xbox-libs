@@ -205,10 +205,10 @@ HRESULT __stdcall online_content_check_space(dword title_id, qword id, dword nee
 		{
 			total.high = attributes.size_high;
 			total.low = attributes.size;
-			total.value = (total.value + k_cluster_mask) >> k_cluster_shift;
+			total.value = (total.value + k_cluster_mask) >> k_cluster_shift;      // from here on in clusters
 			used -= total.low;
 		}
-		used--;
+		used--;                       // the folder
 	}
 	else
 		needed += k_new_folder_clusters;

@@ -280,8 +280,8 @@ dword c_client::match_packed_size(long changed_only, dword count, const s_query_
 	return size;
 }
 
-// Packs attributes at `out` and notes the offset of each from `base`; if wanted, only those that have changed. Texts go out as UTF-8 with their
-// zero.
+// Packs attributes at `out` and notes the offset of each from `base`; if wanted, only those that have changed. Each is its id and then its value,
+// which k_query_null does not have; before bytes and texts stands their size, a word. Texts go out as UTF-8 with their zero.
 // @retail 0x3b33ce
 void c_client::match_pack_attributes(long changed_only, const void *base, dword count, const s_query_attribute *attributes, dword *offsets, byte *out)
 {

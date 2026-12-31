@@ -157,10 +157,13 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 	}
 finish:
 	if (SUCCEEDED(result) && !done)
+	{
 		result = 0;
-	else
+		goto over;
+	}
 clean_up:
-		friends_task_clean_up(task);
+	friends_task_clean_up(task);
+over:
 	return result;
 }
 
@@ -279,9 +282,10 @@ finish:
 		result = 0;
 		if ((task->requests == 0 && task->state == k_friends_state_idle) || task->state == k_friends_state_done)
 			result = k_online_idle;
+		goto over;
 	}
-	else
 clean_up:
-		friends_task_clean_up(task);
+	friends_task_clean_up(task);
+over:
 	return result;
 }

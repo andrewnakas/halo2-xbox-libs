@@ -149,6 +149,7 @@ HRESULT c_client::storage_lookup_run(s_lookup_task *task)
 				task->state = k_lookup_failed;
 				goto done;
 			}
+			// of all names that fit, the longest one that is still valid
 			while (task->query.found)
 			{
 				if (CompareFileTime(&task->record.expires, &now) > 0)
