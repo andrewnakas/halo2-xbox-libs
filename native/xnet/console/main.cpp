@@ -9,11 +9,13 @@
 //   C  dword connected            the cable is pulled out (0) or put in (1)
 //   D  dword size, bytes          something for the program that runs, see take_from_test
 // The answer is a dword with the size of the rest, then the int64 time at which the console wants to go on, and the entries of g_outbox: each
-// a letter, an int64 time, a dword size, and the bytes. F is a packet that goes out, N a note, X the reason why the console has stopped.
+// a letter, an int64 time, a dword size, and the bytes. F is a packet that goes out, N a note, X the reason why the console has stopped; G and S are what
+// the graphics chip and the sound chip of a title were told (native/title/console/devices.cpp).
 #include "console.h"
 
 #ifndef k_around_the_original
 #include <stdio.h>
+#include "values.h"
 extern "C" void exit(int);    // stdlib.h also declares the `select` of the system, which has the name of one of ours
 #endif
 
@@ -161,5 +163,9 @@ static void take_orders()
 	}
 }
 
-int main() { take_orders(); }
+int main()
+{
+	values_need();
+	take_orders();
+}
 #endif

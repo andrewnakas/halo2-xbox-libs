@@ -184,6 +184,10 @@ void online_probes()
 		note_quality(results, probe_event);
 		note("XNetQosServiceLookup: %d", XNetQosServiceLookup(0, probe_event, &results));
 		note_quality(results, probe_event);
+		// once more, and the player signs out before the first answer: the channel to the server closes, and that ends the measurement
+		note("XNetQosServiceLookup: %d", XNetQosServiceLookup(0, probe_event, &results));
+		g_client.network_log_off();
+		note_quality(results, probe_event);
 	}
 	g_client.network_log_off();
 	NtClose(event);

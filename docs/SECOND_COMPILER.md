@@ -24,7 +24,7 @@ program ends with 1 if it finds one place more or less than the list says. Then 
   convention, whether something comes back. `docs/wholelink.py` links the libraries, and lists the names that are asked for in one form and
   defined in another.
 - **That the code works elsewhere.** clang reads it as code for the same processor and the same old system. Addresses are kept in numbers of
-  32 bits, and there is inline assembly; [IN_C.md](IN_C.md) has that part in C. [NATIVE.md](NATIVE.md) builds nine libraries, whole or in part, and
+  32 bits, and there is inline assembly; [IN_C.md](IN_C.md) has that part in C. [NATIVE.md](NATIVE.md) builds all libraries, most of them whole, and
   compares them with the original while they run.
 
 It leaves out the folders `orig/` (zlib and an FFT, as their authors wrote them), the `.asm` files, and `in_c/`, whose tests have compilers of

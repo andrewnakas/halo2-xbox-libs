@@ -1,5 +1,6 @@
-// The program for calls that no other run makes: the port that a router passes on, two sockets with one port, requests to send that have to wait, and the
-// ring that keeps the last packets. Begin with leftovers.
+// Three programs for calls that no other run makes. Begin with leftovers: the port that a router passes on, two sockets with one port, requests to send that have
+// to wait, and the ring that keeps the last packets. rare_moments has more packets at once than the driver takes, a network that ends in the middle of
+// something, and a console that shuts down; lost_piece has a datagram of which a part never comes.
 #include "programs.h"
 #include "win32_values.h"
 
@@ -158,5 +159,74 @@ void leftovers()
 	for (dword part : memory.data)
 		sum = sum * 31 + part;
 	note("the ring: from %u to %u, %u free, sum %x", (dword)(ring->first - (byte *)memory.data), (dword)(ring->end - (byte *)memory.data), ring->free, sum);
+	stop_network();
+}
+
+// The first console counts what comes. The second one sends so many datagrams at once that the driver has no room for the last ones. The first time its network
+// ends before they have left. The second time they leave, and one more, for a neighbor who does not exist, still waits for his hardware address when the console
+// shuts down.
+void rare_moments()
+{
+	for (long i = 0; i < (first() ? 1 : 2); i++)
+	{
+		start_here();
+		dword state, address;
+		s_mac mac;
+		if (cable_driver_asks_address(&state, &address, &mac))
+			note("the driver is told: %x, address %x, hardware address ending with %x", state, htonl(address), mac.bytes[5]);
+		dword handle = open_socket(SOCK_DGRAM, 5000, _plain);
+		if (first())
+		{
+			s_socket_address from;
+			long count = 0;
+			set_option(handle, SO_RCVBUF, 60000);
+			set_option(handle, SO_RCVTIMEO, 3000);
+			while (receive_text(handle, &from) != SOCKET_ERROR)
+				count++;
+			note("%d have come", count);
+		}
+		else
+		{
+			Sleep(1000);
+			for (long count = 0; count < 60; count++)
+				send_text(handle, "one of many", ADDRESS(192, 0, 2, 1), 5000);
+			if (i == 1)
+			{
+				Sleep(1000);
+				send_text(handle, "nobody", ADDRESS(192, 0, 2, 77), 5000);
+				kernel_shut_down();
+			}
+		}
+		closesocket(handle);
+		stop_network();
+	}
+}
+
+// The first console waits for a datagram so large that a router cuts it into pieces. One of them is lost, so the others are given up after a minute.
+void lost_piece()
+{
+	if (first())
+	{
+		s_socket_address from;
+		start_at(ADDRESS(192, 0, 2, 1), ADDRESS(192, 0, 2, 254), ADDRESS(192, 0, 2, 53), 0);
+		dword handle = open_socket(SOCK_DGRAM, 5000, _plain);
+		set_option(handle, SO_RCVTIMEO, 30000);
+		for (long i = 0; i < 3; i++)
+		{
+			receive_text(handle, &from);
+			note("datagrams of which a piece is missing: %d", g_network_stack->reassembly_count);
+		}
+		closesocket(handle);
+	}
+	else
+	{
+		static char data[1300];
+		s_socket_address to = { AF_INET, htons(5000), ADDRESS(192, 0, 2, 1) };
+		start_at(ADDRESS(198, 51, 100, 2), ADDRESS(198, 51, 100, 254), ADDRESS(192, 0, 2, 53), 0);
+		dword handle = open_socket(SOCK_DGRAM, 5000, _plain);
+		note("sendto: %d", sendto(handle, data, sizeof(data), 0, &to, sizeof(to)));
+		Sleep(1000);
+		closesocket(handle);
+	}
 	stop_network();
 }

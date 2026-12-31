@@ -7,20 +7,26 @@
                                                and others
   python native/run_tests.py --on x86-32-gcc   only one build, here or x86-32-clang, x86-64-clang, arm32-clang, arm64-clang, x86-32-windows or
                                                x86-64-windows; several are possible. Only in this way run x86-64-gcc and x86-64-windows-gcc, and with
-                                               arm32-clang initializers, xpp and voice
+                                               arm32-clang d3d8, initializers, xpp, voice and title
   python native/run_tests.py --option=-O3      with one more option for the compilers; several are possible. With -fsanitize=.. the last lines say what that
                                                check has found
-  python native/run_tests.py --show lease      one run in words: of the network with what goes over the cable, of a library that asks the kernel with what
-                                               each call comes to, such as `files`
+  python native/run_tests.py --show lease      one run in words: of the network with what goes over the cable, of a library that drives a chip or asks the
+                                               kernel with what each call comes to, such as `triangle`, `short_sound` or `one_pad`; and `title`, a small
+                                               title that uses four libraries at the same time, or `alone`, the same on the clock of this computer
   python native/run_tests.py --faults zlib     puts faults into copies of the library, one after the other, and says which parts find each
-  python native/run_tests.py --reach xnet      the usual tests, and then which functions of the original have run while they went on, and which not
+  python native/run_tests.py --rounding xvoice runs only the original, and once more with a coprocessor that rounds to 24 bits instead of 53: where that
+                                               changes a result, a native library may differ, too
+  python native/run_tests.py --reach xonline   the usual tests and those of in_c, and then how many functions of the original have run while they went on, how
+                                               many are on the list of those that no run reaches (native/tests/not_reached.py), and the names of the others.
+                                               Ends with 1 if a function of that list has run after all
 
 The original's code is read in place from your executable (RETAIL_XBE, see README.md) and runs in the emulator Unicorn; the native library runs as a
 program of its own, for another processor in the emulator qemu, for Windows under Wine. How the two are compared stands in native/tests/beside.py for the
-libraries that only compute, in native/system/tests/runs.py for those of which each step is compared, and in native/xnet/tests/consoles.py for the network:
-there `mixed` stands for one console with the original and one with the first build, and `mixed-x86-64-clang` for the same with another build.
+libraries that only compute and for sound, in native/system/tests/runs.py for those of which each step is compared, and in native/xnet/tests/consoles.py for
+the network, the online service and the title: there `mixed` stands for one console with the original and one with the first build, and
+`mixed-x86-64-clang` for the same with another build.
 
-A build that this computer cannot make is NOT RUN, with the reason. Ends with 1 if a result differs, or if the
+A build that this computer cannot make is NOT RUN, with the reason. Ends with 1 if a result differs by more than docs/NATIVE.md allows, or if the
 original, or clang or gcc for x86 with 32 bits, was not run."""
 import collections
 import concurrent.futures
@@ -30,6 +36,7 @@ import importlib.util
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import time
@@ -49,6 +56,7 @@ NEEDED = list(BUILDS)[:2]
 WORKERS = min(12, os.cpu_count() or 1)
 FAULTS_AT_ONCE = 4                               # libraries with a fault that run at the same time
 EXECUTABLE = os.environ.get('RETAIL_XBE') or os.path.join(os.path.dirname(ROOT), 'default.xbe')        # as in tools/image.py
+os.environ['RETAIL_XBE'] = EXECUTABLE           # the native programs take the values from it that the sources do not have: native/values/values.h
 
 
 def lacking(library):
@@ -60,8 +68,8 @@ def lacking(library):
             return f'the Python package {package} is not installed (pip install unicorn capstone)'
     if not os.path.exists(EXECUTABLE):
         return 'the executable of the game is not there; RETAIL_XBE says where it is, see README.md'
-    # clang builds the console around the original
-    for tool in [build.compiler_name('clang'), 'lld-link', 'nm'] * bool(build.consoles(library)):
+    # clang builds what helps the emulator: with floating point numbers, with chips, and a console around the original. zlib needs nothing of that
+    for tool in [build.compiler_name('clang')] * (library != 'zlib') + ['lld-link', 'nm'] * bool(build.consoles(library)):
         if not shutil.which(tool):
             return f'{tool} is not installed'
     return ''
@@ -104,7 +112,7 @@ def what_stops(flags, chosen, words):
     if flags & {'--show', '--faults'} and build.missing('x86-32', 'clang'):
         return build.missing('x86-32', 'clang')
     for library in chosen:
-        if flags & {'--show', '--faults'} and not tests_of(library) or '--reach' in flags and lacking(library):
+        if flags & {'--show', '--faults'} and not tests_of(library) or flags & {'--rounding', '--reach'} and lacking(library):
             return f'{library}: {lacking(library)}'
     return ''
 
@@ -118,9 +126,10 @@ def told(library, part, count, results):
 
 
 def is_extra(library, name):
-    """Whether this build only runs if --on asks for it, so that the usual run stays as fast as it is: those of gcc with 64 bits, and on an ARM with 32
-    the libraries that run on native/system."""
-    return name in ('x86-64-gcc', 'x86-64-windows-gcc') or name == 'arm32-clang' and any(build.LIBRARIES[part].on_system for part in build.with_needs(library))
+    """Whether this build only runs if --on asks for it, so that the usual run stays as fast as it is: those of gcc with 64 bits, and on an ARM with 32 what has
+    its memory at the addresses of the console, the libraries that run on native/system and the title."""
+    row = build.LIBRARIES[library]
+    return name in ('x86-64-gcc', 'x86-64-windows-gcc') or name == 'arm32-clang' and bool(row.on_system or row.symbols)
 
 
 def builds_of(library, wanted, left_out=()):
@@ -160,9 +169,10 @@ def run_library(pool, compilers, library, parts, builds, options):
 
 def listen_to_checks(folder):
     """Has the checks of the compilers (-fsanitize) write what they find into files in this folder: the tests do not show what a program prints. They must not
-    start a program of their own for the names of functions, because the threads of a console have too little room for that."""
+    start a program of their own for the names of functions, because the threads of a console have too little room for that. And the program goes on afterwards,
+    as far as it was built for that (-fsanitize-recover)."""
     for variable in ('UBSAN_OPTIONS', 'ASAN_OPTIONS'):
-        os.environ[variable] = f'{os.environ.get(variable, "")}:symbolize=0:log_path={folder}/found'.strip(':')
+        os.environ[variable] = f'{os.environ.get(variable, "")}:symbolize=0:halt_on_error=0:exitcode=0:log_path={folder}/found'.strip(':')
 
 
 def what_checks_found(folder):
@@ -174,6 +184,18 @@ def what_checks_found(folder):
         count.update({re.sub(r'0x[0-9a-f]+', '..', line) for line in lines if 'runtime error:' in line})
         count.update({line for line in lines if 'SUMMARY: Address' in line})
     return [f'{programs:5} programs: {line}' for line, programs in sorted(count.items(), key=lambda item: (-item[1], item[0]))]
+
+
+def set_aside(program, library, number):
+    """Copies what was built with a fault into a folder of its own, because the next one is built at the same place. Returns the path of the program there."""
+    place, name = os.path.split(program)
+    folder, ending = os.path.join(place, str(number)), os.path.splitext(name)[1]
+    os.makedirs(folder, exist_ok=True)
+    # besides the program what describes its records, for a library of native/system with 64 bits, and the other programs of the library
+    for file in (name, name + '.layouts', *(other + ending for other in build.LIBRARIES[library].also)):
+        if os.path.exists(os.path.join(place, file)):
+            shutil.copy2(os.path.join(place, file), os.path.join(folder, file))
+    return os.path.join(folder, name)
 
 
 def search_faults(pool, chosen):
@@ -196,12 +218,8 @@ def search_faults(pool, chosen):
                     print(f'{library}, {file}: {meaning}\n    NOT RUN, {why}', flush=True)
                     not_run += 1
                     continue
-                program = build.build(library, *processor, fault=(file, right, wrong))
-                own = f'.{number}'.join(os.path.splitext(program))             # the next build goes into the same folder
-                for suffix in ('', '.layouts'):        # the second is there for a library of native/system with 64 bits
-                    if os.path.exists(program + suffix):
-                        shutil.copy2(program + suffix, own + suffix)
-                waiting.append((f'{library}, {file}: {meaning}', threads.submit(finders, library, parts, own, processor)))
+                program = set_aside(build.build(library, *processor, fault=(file, right, wrong)), library, number)
+                waiting.append((f'{library}, {file}: {meaning}', threads.submit(finders, library, parts, program, processor)))
         for what, result in waiting:
             found = result.result()
             print(f'{what}\n    ' + (f'found by {", ".join(found)}' if found else 'NOT FOUND'), flush=True)
@@ -210,19 +228,40 @@ def search_faults(pool, chosen):
     return 1 if missed else 0
 
 
+def compare_in_c():
+    """Runs the tests of in_c, which call functions of the original one by one, for --reach. Returns what is not good."""
+    done = subprocess.run([sys.executable, os.path.join(ROOT, 'in_c', 'run_tests.py')], capture_output=True, text=True)
+    print(f'in_c/run_tests.py: {(done.stdout.strip() or done.stderr.strip()).splitlines()[-1]}', flush=True)
+    return ['in_c/run_tests.py'] if done.returncode else []
+
+
 def show_reach(chosen, marks):
-    """Says for each folder of src/ that these libraries come from how many of its functions have run in the original, and names the others.
-    marks: what the emulators have written, see note_reach in in_c/tests/original.py."""
+    """Says for each folder of src/ that these libraries come from how many of its functions have run in the original, how many are listed as not reached, and
+    names the others. marks: what the emulators have written, see Reach in in_c/tests/original.py. Returns those that are listed and have run."""
+    import not_reached
     import original
-    for library in dict.fromkeys(build.LIBRARIES[library].folder or library for library in chosen):
+    wrong, folders = [], dict.fromkeys(build.LIBRARIES[library].folder or library for library in chosen if build.LIBRARIES[library].sources)
+    for library in [*folders, 'imports'] if len(chosen) == len(build.LIBRARIES) else folders:
         functions = {address: (name, file) for address, (name, folder, file) in original.library_functions().items() if folder == library}
-        others = {}
+        listed, others = not_reached.listed(library, functions), {}
         for address, (name, file) in functions.items():
-            if not marks[address]:
+            if marks[address] and address in listed:
+                wrong.append(f'{library}: {name} ({address:x}) has run, so it does not belong into native/tests/not_reached.py anymore')
+            elif not marks[address] and address not in listed:
                 others.setdefault(file, []).append(f'{name} ({address:x})')
-        print(f'\n{library}: {len(functions) - sum(map(len, others.values()))} of {len(functions)} functions of the original have run')
+        print(f'\n{library}: {sum(marks[address] != 0 for address in functions)} of {len(functions)} functions of the original have run'
+              + (f'; on the list of those that no run reaches: {len(listed)}' if listed else '') + ('. Without a reason these have not:' if others else ''))
         for file, names in sorted(others.items()):
             print(f'    {file}: ' + ', '.join(names))
+    return wrong
+
+
+def show_rounding(pool, chosen):
+    for library, parts in chosen.items():
+        if hasattr(tests_of(library).TESTS, 'round_to_floats'):
+            for part, size, said in tests_of(library).TESTS.round_to_floats(pool, parts):
+                print(f'{library + "." + part:36} {size:5} cases              {said}', flush=True)
+    return 0
 
 
 def compare(pool, chosen, builds, options):
@@ -252,7 +291,7 @@ def main(words):
     flags = {word for word in words if word.startswith('--')}
     words = [word for word in words if word not in flags]
     chosen = chosen_parts(words)
-    if set(builds) - set(BUILDS) or flags - {'--on', '--show', '--faults', '--reach'}:
+    if set(builds) - set(BUILDS) or flags - {'--on', '--show', '--faults', '--rounding', '--reach'}:
         sys.exit(__doc__)
     if what_stops(flags, chosen, words):
         sys.exit(what_stops(flags, chosen, words))
@@ -276,14 +315,18 @@ def main(words):
         pool.submit(int).result()                     # the processes begin here, before there are threads
         if '--faults' in flags:
             return search_faults(pool, chosen)
+        if '--rounding' in flags:
+            return show_rounding(pool, chosen)
         count, failed = compare(pool, chosen, builds, options)
+    if '--reach' in flags:
+        failed += compare_in_c()
+        with open(reach.name, 'rb') as file:
+            failed += show_reach(chosen, file.read())
     total = ' and '.join(f'{size} {unit}' for unit, size in count.items())
     print(f'\n{total or "nothing was compared"} in {time.time() - start:.0f} s, {len(failed)} failures')
     print('\n'.join(failed), end='\n' if failed else '')
     if checks:
         print('\n'.join(what_checks_found(checks.name)) or 'the checks of the compiler have found nothing')
-    if '--reach' in flags:
-        show_reach(chosen, reach.read())
     return 1 if failed else 0
 
 

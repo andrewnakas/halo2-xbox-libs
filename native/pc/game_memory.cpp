@@ -20,3 +20,7 @@ extern "C"
 		XMemFreeDefault(memory, attributes);
 	}
 }
+
+// `operator new` of the C library (src/libcmt/heap.cpp) calls this when there is no memory. That of the console
+// throws an exception, which nobody could catch here.
+namespace std { void __cdecl _Nomemory() { stop_with("there is no memory for a new object", 0); } }

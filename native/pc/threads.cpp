@@ -281,7 +281,7 @@ extern "C" VOID NTAPI RtlLeaveCriticalSection(PRTL_CRITICAL_SECTION section)
 		if (section->LockCount >= 0)
 			KeSetEvent((PRKEVENT)&section->Synchronization, 0, FALSE);
 	}
-	// a program can wait with such calls alone: it takes a lock again and again, and looks whether what that guards has changed
+	// a program can wait with such calls alone, by asking the sound library again and again whether a sound has ended
 	do_due_work_now_and_then();
 }
 

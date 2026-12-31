@@ -1,6 +1,241 @@
-// Calls the C library: works with strings, divides products and sorts. A case begins with a number that says which part runs.
+// Calls the C library: prints into memory, reads texts, calculates, works with strings, sorts, and sets the control word of the coprocessor. A case begins
+// with a number that says which part runs.
+#include <stdarg.h>
 #include "message.h"
-#include "crt_names.h"
+#include "crt_names.h"            // from here on FILE and stdin are those of the library
+#include "crt_files.h"
+#include "crt_format.h"
+#include "crt_math.h"
+#include "fpieee.h"
+#include "compare_values.h"
+
+void install_float_conversions();
+
+extern "C"
+{
+	int crt_snprintf(char *buffer, size_t count, const char *format, ...);
+	int crt_sprintf(char *buffer, const char *format, ...);
+	int crt_snwprintf(wchar_t *buffer, size_t count, const wchar_t *format, ...);
+	int crt_swprintf(wchar_t *buffer, const wchar_t *format, ...);
+	int crt_vsnprintf(char *buffer, size_t count, const char *format, va_list arguments);
+	int crt_vsprintf(char *buffer, const char *format, va_list arguments);
+	int crt_vsnwprintf(wchar_t *buffer, size_t count, const wchar_t *format, va_list arguments);
+	int crt_fscanf(FILE *stream, const char *format, ...);
+	long crt_atol(const char *text);
+	__int64 crt_atoi64(const char *text);
+	double crt_sinh(double), crt_cosh(double), crt_tanh(double), crt_exp(double), crt_asin(double), crt_acos(double);
+	double crt_fmod(double, double), crt_pow(double, double);
+	double crt_ceil(double), crt_floor(double);
+}
+
+// ---- printing
+
+enum { _print_bytes, _print_bytes_unlimited, _print_bytes_list, _print_bytes_list_unlimited, _print_wide, _print_wide_unlimited, _print_wide_list };
+
+// Calls _vsnprintf, which takes its arguments as a list.
+static int print_list(char *buffer, size_t count, const char *format, ...)
+{
+	va_list arguments;
+	int length;
+
+	va_start(arguments, format);
+	length = crt_vsnprintf(buffer, count, format, arguments);
+	va_end(arguments);
+	return length;
+}
+
+// The same for vsprintf.
+static int print_list_unlimited(char *buffer, const char *format, ...)
+{
+	va_list arguments;
+	int length;
+
+	va_start(arguments, format);
+	length = crt_vsprintf(buffer, format, arguments);
+	va_end(arguments);
+	return length;
+}
+
+// The same for _vsnwprintf.
+static int print_wide_list(wchar_t *buffer, size_t count, const wchar_t *format, ...)
+{
+	va_list arguments;
+	int length;
+
+	va_start(arguments, format);
+	length = crt_vsnwprintf(buffer, count, format, arguments);
+	va_end(arguments);
+	return length;
+}
+
+// Calls one of the seven functions with the arguments after the format, whose types only the caller knows.
+#define PRINT(...) \
+	(kind == _print_bytes ? crt_snprintf((char *)buffer, count, (const char *)format, __VA_ARGS__) \
+	: kind == _print_bytes_unlimited ? crt_sprintf((char *)buffer, (const char *)format, __VA_ARGS__) \
+	: kind == _print_bytes_list ? print_list((char *)buffer, count, (const char *)format, __VA_ARGS__) \
+	: kind == _print_bytes_list_unlimited ? print_list_unlimited((char *)buffer, (const char *)format, __VA_ARGS__) \
+	: kind == _print_wide ? crt_snwprintf((wchar_t *)buffer, count, (const wchar_t *)format, __VA_ARGS__) \
+	: kind == _print_wide_unlimited ? crt_swprintf((wchar_t *)buffer, (const wchar_t *)format, __VA_ARGS__) \
+	: print_wide_list((wchar_t *)buffer, count, (const wchar_t *)format, __VA_ARGS__))
+
+// The conversion can take its width and its precision from the arguments; `stars` says how many of these two come first.
+#define PRINT_WITH_STARS(value) \
+	(stars == 0 ? PRINT(value, 77) : stars == 1 ? PRINT(star[0], value, 77) : PRINT(star[0], star[1], value, 77))
+
+// The message: the function, the characters that the buffer has room for, the numbers for the stars, the format, and the argument: its type as a
+// letter, and its bytes. After it always comes the number 77.
+static void run_print(void)
+{
+	uint32_t kind = take_number(), count = take_number(), stars = take_number(), size, letter;
+	int star[2], result = 0;
+	unsigned char *format, *argument, *buffer;
+	uint32_t room = count * (kind >= _print_wide ? 2 : 1) + 64;
+
+	star[0] = take_number();
+	star[1] = take_number();
+	format = take_block(&size);
+	letter = take_number();
+	argument = take_block(&size);
+	buffer = (unsigned char *)malloc(room);
+	memset(buffer, 0xcd, room);
+	switch (letter)
+	{
+	case 'i': result = PRINT_WITH_STARS(*(int *)argument); break;
+	case 'l': result = PRINT_WITH_STARS(*(__int64 *)argument); break;
+	case 'd': result = PRINT_WITH_STARS(*(double *)argument); break;
+	case 's': result = PRINT_WITH_STARS((const char *)argument); break;
+	case '0': result = PRINT_WITH_STARS((const char *)0); break;
+	case 'z':
+	{
+		s_counted_string text = { (short)size, (short)size, (char *)argument };
+
+		result = PRINT_WITH_STARS(&text);
+		break;
+	}
+	default: give_up("an argument of an unknown type");
+	}
+	put_number(result);
+	put_block(buffer, room);
+	free(buffer);
+	free(argument);
+	free(format);
+}
+
+// ---- reading
+
+#define k_places 4
+#define k_place_size 80
+
+// The message: the text and the format. Four places wait for values; the answer is how many were stored, the places, and how much of the text is left.
+static void run_scan(void)
+{
+	uint32_t size, format_size;
+	unsigned char *text = take_block(&size), *format = take_block(&format_size);
+	unsigned char places[k_places][k_place_size];
+	FILE stream;
+
+	memset(places, 0xcd, sizeof(places));
+	memset(&stream, 0, sizeof(stream));
+	stream._flag = _IOREAD | _IOSTRG;
+	stream._ptr = stream._base = (char *)text;
+	stream._cnt = size;
+	put_number(crt_fscanf(&stream, (const char *)format, places[0], places[1], places[2], places[3]));
+	put_block(places, sizeof(places));
+	put_number(stream._cnt);
+	free(text);
+	free(format);
+}
+
+// The message: a text. The answer: the whole number at its beginning, with 32 and with 64 bits.
+static void run_whole_numbers(void)
+{
+	uint32_t size;
+	unsigned char *text = take_block(&size);
+	__int64 number = crt_atoi64((const char *)text);
+
+	put_number(crt_atol((const char *)text));
+	put_block(&number, sizeof(number));
+	free(text);
+}
+
+// ---- mathematics
+
+static double drop_second(double (*function)(double), double x) { return function(x); }
+
+// The message: which function, and pairs of numbers; functions of one argument take the first. The answer: the results, and errno after each.
+static void run_mathematics(void)
+{
+	static double (*const functions[])(double) = { crt_sinh, crt_cosh, crt_tanh, crt_exp, crt_asin, crt_acos, crt_ceil, crt_floor };
+	static double (*const functions_of_two[])(double, double) = { crt_fmod, crt_pow };
+	uint32_t which = take_number(), size, count, i;
+	double *numbers = (double *)take_block(&size);
+	double *results = (double *)malloc(size);
+	uint32_t *errors = (uint32_t *)malloc(size);
+
+	count = size / (2 * sizeof(double));
+	for (i = 0; i < count; i++)
+	{
+		double x = numbers[2 * i], y = numbers[2 * i + 1];
+
+		*_errno() = 0;
+		results[i] = which < 8 ? drop_second(functions[which], x) : functions_of_two[which - 8](x, y);
+		errors[i] = *_errno();
+	}
+	put_block(results, count * sizeof(double));
+	put_block(errors, count * sizeof(uint32_t));
+	free(errors);
+	free(results);
+	free(numbers);
+}
+
+// The control word and the status word of the coprocessor.
+extern "C" unsigned short crt_control_word, crt_status_word;          // two variables that stand for them, see native/libcmt/instead/float_control.cpp
+static double g_other_result;
+static struct s_raised { uint32_t code, flags, count, operation, cause, enabled, has_second, pad; double first, second, result; } g_raised[100];
+static uint32_t g_raised_count;
+
+// What a program does that has asked for an exception in place of a wrong result: it notes the error, and gives the function another result.
+extern "C" void RaiseException(unsigned long code, unsigned long flags, unsigned long count, const void *arguments)
+{
+	_FPIEEE_RECORD *record = *(_FPIEEE_RECORD *const *)arguments;
+	s_raised *raised = &g_raised[g_raised_count++ % 100];
+
+	memset(raised, 0, sizeof(*raised));
+	raised->code = code;
+	raised->flags = flags;
+	raised->count = count;
+	raised->operation = record->Operation;
+	raised->cause = *(uint32_t *)&record->Cause;
+	raised->enabled = *(uint32_t *)&record->Enable;
+	raised->first = record->Operand1.Value.Fp64Value;
+	raised->has_second = record->Operand2.OperandValid;
+	if (raised->has_second)
+		raised->second = record->Operand2.Value.Fp64Value;
+	raised->result = record->Result.Value.Fp64Value;
+	if (raised->result != raised->result)
+		raised->result = __builtin_nan("");            // which NaN it is does not matter
+	record->Result.Value.Fp64Value = g_other_result;
+}
+
+// The message: the control word, which says what raises an exception, the other result, and then the same as for run_mathematics. The answer: as there, then
+// what was raised, and the control word after all.
+static void run_exceptions(void)
+{
+	uint32_t size;
+	double *other;
+
+	crt_control_word = (unsigned short)take_number();
+	other = (double *)take_block(&size);
+	g_other_result = *other;
+	free(other);
+	g_raised_count = 0;
+	run_mathematics();
+	put_block(g_raised, g_raised_count * sizeof(g_raised[0]));
+	put_number(crt_control_word);
+	crt_control_word = k_x87_usual;
+}
+
+// ---- strings, whole numbers, sorting
 
 extern "C"
 {
@@ -13,6 +248,7 @@ extern "C"
 	int crt_wcscmp(const wchar_t *, const wchar_t *), crt_wcsicmp(const wchar_t *, const wchar_t *), crt_wcsncmp(const wchar_t *, const wchar_t *, size_t);
 	int crt_wcsnicmp(const wchar_t *, const wchar_t *, size_t);
 	size_t crt_wcslen(const wchar_t *);
+	int crt_iswspace(wint_t), crt_iswalnum(wint_t), crt_toupper(int);
 	int32_t crt_MulDiv(int32_t, int32_t, int32_t);
 	void crt_qsort(void *, size_t, size_t, int (*)(const void *, const void *));
 }
@@ -38,18 +274,22 @@ static uint32_t call_string(uint32_t which, void *text, const void *other, uint3
 	case 5: return crt_stricmp(a, b);
 	case 6: return crt_strnicmp(a, b, count);
 	case 7: return offset_in(a, crt_strstr(a, b));
-	case 8: return offset_in(a, crt_wcscat(wide_a, wide_b));
-	case 9: return offset_in(a, crt_wcschr(wide_a, count));
-	case 10: return crt_wcscmp(wide_a, wide_b);
-	case 11: return offset_in(a, crt_wcscpy(wide_a, wide_b));
-	case 12: return crt_wcsicmp(wide_a, wide_b);
-	case 13: return crt_wcslen(wide_a);
-	case 14: return offset_in(a, crt_wcsncat(wide_a, wide_b, count));
-	case 15: return crt_wcsncmp(wide_a, wide_b, count);
-	case 16: return offset_in(a, crt_wcsncpy(wide_a, wide_b, count));
-	case 17: return crt_wcsnicmp(wide_a, wide_b, count);
-	case 18: return offset_in(a, crt_wcsstr(wide_a, wide_b));
-	case 19: return crt_towlower(count);
+	case 8: return crt_tolower(count);
+	case 9: return crt_toupper(count);
+	case 10: return offset_in(a, crt_wcscat(wide_a, wide_b));
+	case 11: return offset_in(a, crt_wcschr(wide_a, count));
+	case 12: return crt_wcscmp(wide_a, wide_b);
+	case 13: return offset_in(a, crt_wcscpy(wide_a, wide_b));
+	case 14: return crt_wcsicmp(wide_a, wide_b);
+	case 15: return crt_wcslen(wide_a);
+	case 16: return offset_in(a, crt_wcsncat(wide_a, wide_b, count));
+	case 17: return crt_wcsncmp(wide_a, wide_b, count);
+	case 18: return offset_in(a, crt_wcsncpy(wide_a, wide_b, count));
+	case 19: return crt_wcsnicmp(wide_a, wide_b, count);
+	case 20: return offset_in(a, crt_wcsstr(wide_a, wide_b));
+	case 21: return crt_towlower(count);
+	case 22: return crt_iswspace(count);
+	case 23: return crt_iswalnum(count);
 	default: give_up("no such string function");
 	}
 	return 0;
@@ -96,17 +336,56 @@ static void run_sort(void)
 	free(records);
 }
 
+// ---- the control word and the status word of the coprocessor
+
+extern "C" unsigned int _control87(unsigned int value, unsigned int mask), _clearfp();
+
+// Changes the control word with _control87, and takes the status word with _clearfp, each many times. The message: the changes, each with the control word
+// before it and the two arguments, and then status words. The answer: for each change what _control87 returns and the control word after it; for each status
+// word what _clearfp returns and the status word after it.
+static void run_control(void)
+{
+	struct s_change { uint32_t control_word, value, mask; };
+	uint32_t size, i;
+	s_change *changes = (s_change *)take_block(&size);
+
+	for (i = 0; i < size / sizeof(s_change); i++)
+	{
+		crt_control_word = (unsigned short)changes[i].control_word;
+		put_number(_control87(changes[i].value, changes[i].mask));
+		put_number(crt_control_word);
+	}
+	free(changes);
+	uint32_t *status_words = (uint32_t *)take_block(&size);
+	for (i = 0; i < size / sizeof(uint32_t); i++)
+	{
+		crt_status_word = (unsigned short)status_words[i];
+		put_number(_clearfp());
+		put_number(crt_status_word);
+	}
+	free(status_words);
+}
+
 int main()
 {
 	uint32_t part;
 
+	values_need();
+	install_float_conversions();
 	while (read_number(&part))
 	{
 		switch (part)
 		{
-		case 0: run_strings(); break;
-		case 1: run_mul_div(); break;
-		case 2: run_sort(); break;
+		case 0: run_print(); break;
+		case 1: run_scan(); break;
+		case 2: run_whole_numbers(); break;
+		case 3: run_mathematics(); break;
+		case 4: run_strings(); break;
+		case 5: run_mul_div(); break;
+		case 6: run_sort(); break;
+		case 7: run_control(); break;
+		case 8: run_exceptions(); break;
+		case (uint32_t)k_compare_values: compare_values(); break;
 		default: give_up("no such part");
 		}
 	}

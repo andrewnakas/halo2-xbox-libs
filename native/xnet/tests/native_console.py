@@ -32,8 +32,11 @@ class NativeConsole:
         self.process = subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE)
 
     def order(self, letter, data):
-        self.process.stdin.write(letter + data)
-        self.process.stdin.flush()
+        try:
+            self.process.stdin.write(letter + data)
+            self.process.stdin.flush()
+        except BrokenPipeError:                        # it has ended already, and has no answer either
+            pass
         head = self.process.stdout.read(4)
         if len(head) < 4:
             raise RuntimeError(f'the console has ended with {self.process.wait()}')
@@ -56,6 +59,9 @@ class NativeConsole:
         return self.order(b'D', struct.pack('<I', len(piece)) + piece)
 
     def close(self):
-        self.process.stdin.close()
+        try:
+            self.process.stdin.close()
+        except BrokenPipeError:                        # what it never read goes with it
+            pass
         self.process.wait()
         self.process.stdout.close()

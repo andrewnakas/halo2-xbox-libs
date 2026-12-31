@@ -5,11 +5,15 @@ The file is packed in blocks of the cabinet with 32 KB; each begins at a new 16 
 import heapq
 import struct
 
+from machines import Neighbor
+
 FRAME = 0x8000
+WINDOW = 0x10000
 VERBATIM, ALIGNED, PLAIN = 1, 2, 3
 EXTRA = [0, 0, 0, 0] + [bits for bits in range(1, 17) for _ in range(2)]        # bits after each slot of distances
+SLOTS = next(count for count in range(5, 40) if 4 + sum(1 << EXTRA[i] for i in range(4, count)) >= WINDOW)
 FIRST = [-2, -1, 0]                         # the first distance of each slot
-for _slot in range(3, len(EXTRA) + 1):
+for _slot in range(3, SLOTS + 1):
     FIRST.append(FIRST[-1] + (1 << EXTRA[_slot - 1]))
 
 
@@ -100,14 +104,13 @@ def put_lengths(bits, new, old):
 
 
 class Packer:
-    """data: the file. blocks: a list of (kind, how many bytes). calls: whether the calls of x86 code are packed as places. window: how far a match may reach
-    back, a power of 2. `frames` has the packed blocks of the cabinet."""
+    """blocks: a list of (kind, how many bytes)."""
 
-    def __init__(self, data, blocks, calls, window):
-        self.data, self.window = self.absolute_calls(data) if calls else data, window
-        self.slots = next(count for count in range(5, len(EXTRA) + 1) if FIRST[count] + 2 >= window)
+    def __init__(self, data, blocks, calls):
+        self.plain, self.calls = data, calls
+        self.data = self.absolute_calls(data) if calls else data
         self.last, self.seen, self.at = [1, 1, 1], {}, 0
-        self.main, self.long = [0] * (256 + 8 * self.slots), [0] * 249
+        self.main, self.long = [0] * (256 + 8 * SLOTS), [0] * 249
         self.bits, self.frames, self.begin = Bits(), [], 0
         self.used = set()                   # the ways in which a distance was written
         self.bits.put(1 if calls else 0, 1)
@@ -145,7 +148,7 @@ class Packer:
         most, best = min(257, end - self.at, FRAME - self.at % FRAME), None
         places = self.seen.get(self.data[self.at:self.at + 3], [])[-16:]
         for distance in [*self.last, *(self.at - place for place in reversed(places))]:
-            if not 0 < distance <= min(self.at, self.window - 3):
+            if not 0 < distance <= min(self.at, WINDOW - 3):
                 continue
             length = 0
             while length < most and self.data[self.at + length] == self.data[self.at - distance + length]:
@@ -165,7 +168,7 @@ class Packer:
             self.last[0], self.last[slot] = self.last[slot], self.last[0]
             return slot, 0
         self.last = [distance, *self.last[:2]]
-        slot = next(s for s in range(3, self.slots) if FIRST[s] <= distance < FIRST[s] + (1 << EXTRA[s]))
+        slot = next(s for s in range(3, SLOTS) if FIRST[s] <= distance < FIRST[s] + (1 << EXTRA[s]))
         return slot, distance - FIRST[slot]
 
     def block(self, kind, size):
@@ -243,10 +246,25 @@ class Packer:
                 self.bits.put(rest, EXTRA[slot])
 
 
-def made_up_file(size, edge):
-    """Words, code with calls, and bytes without any order, so that everything in the packer has something to do. The bytes `edge` stand at both ends: a match
-    for the last ones reaches back over nearly the whole file."""
-    out, n = bytearray(edge), 1
+class PackageServer(Neighbor):
+    """Gives the packed blocks piece by piece: a question is the number of a block and where in it to begin."""
+
+    def __init__(self, own_mac, packer):
+        super().__init__('package server', own_mac, '192.0.2.88')
+        self.frames, self.size = packer.frames, len(packer.data)
+
+    def receive_udp(self, packet, time):
+        if packet.target_port != 7003:
+            return None
+        block, offset = struct.unpack('<II', packet.data)
+        if block == 0xffffffff:
+            return b''.join(struct.pack('<II', min(FRAME, self.size - i * FRAME), len(frame)) for i, frame in enumerate(self.frames))
+        return self.frames[block][offset:offset + 1200]
+
+
+def made_up_file(size):
+    """Words, code with calls, and bytes without any order, so that everything in the packer has something to do."""
+    out, n = bytearray(), 1
     words = [b'packet ', b'console ', b'cable ', b'router ', b'the ', b'answer ', b'waits ', b'\r\n']
     while len(out) < size:
         n = n * 1103515245 + 12345 & 0x7fffffff
@@ -261,4 +279,4 @@ def made_up_file(size, edge):
             out += bytes((n >> 3) * i >> 7 & 0xff for i in range(1, 40))
         else:
             out += bytes([n >> 9 & 0xff]) * (300 + kind)
-    return bytes(out[:size - len(edge)]) + edge
+    return bytes(out[:size])

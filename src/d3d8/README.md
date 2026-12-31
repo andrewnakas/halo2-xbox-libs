@@ -100,6 +100,8 @@ unless the game has asked for a device without copies. `d3d_set_vertex_shader` c
   gets from `D3DDevice_BeginPush` ([push_buffer.cpp](push_buffer.cpp)) or `D3D::MakeRequestedSpace` ([inlined.cpp](inlined.cpp)). What a new
   library has to offer are the functions that the game calls: those with public names, such as `D3DDevice_Swap`, and the few at the end of
   [inlined.cpp](inlined.cpp).
+- [NATIVE_GRAPHICS.md](../../docs/NATIVE_GRAPHICS.md) follows one triangle from the calls to the words that the chip reads, and lists what each
+  call and each state tells it.
 - The library was compiled in one link with the game, so the order of files and functions is part of the result. Do not move any.
 - Four functions that write constants, the one for simple states, and most of [math.cpp](math.cpp) are assembly in the original.
   [in_c/d3d8](../../in_c/d3d8) has them in C.

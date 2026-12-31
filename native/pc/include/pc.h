@@ -36,3 +36,10 @@ s_left what_is_left();
 // ---- log.cpp
 
 void kernel_log(const char *format, ...);               // writes a line, as printf does, to the standard error output, with the time in front
+
+// ---- sound_output.cpp
+
+// Gets what the sound chip has played, 32 samples for each speaker, 1,500 times a second and always in the middle of a wait: 16 bits, left and right in
+// turn, 48,000 a second. It goes on until the program ends, also when no sound is left. The one in the library does nothing; a program that has a function with
+// this name replaces it. Here a sound device goes in: native/pc/duet has one for Linux and one for Windows.
+void sound_goes_out(const short *samples, dword count);

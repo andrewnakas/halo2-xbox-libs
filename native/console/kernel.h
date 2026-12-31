@@ -1,6 +1,5 @@
-// The kernel of a made-up console on which whole programs run: here those that try out the network library. Each function does what the one of the
-// console's kernel with the same public name does, as far as the libraries use it, and stops the console if one of them breaks a rule. A few functions are
-// there for other libraries: the locks, and what tells about blocks and pages of memory.
+// The kernel of the made-up consoles on which whole programs run: around the network, the online library and the sound library. Each function does what
+// the one of the console's kernel with the same public name does, as far as these libraries use it, and stops the console if a library breaks a rule.
 // include/xboxkrnl/xboxkrnl.h declares those functions; here is what a console and the programs on it need besides. Begin with kernel_run.
 //
 //   kernel.cpp           the clock, and what happens while it goes on; looking at it; what a program calls at the start and the end of the console

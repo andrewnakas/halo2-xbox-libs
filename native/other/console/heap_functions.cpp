@@ -19,7 +19,13 @@
 	X(delete_all, "_ZN11c_front_end10delete_allEb") \
 	X(trim, "_ZN11c_front_end4trimEl") \
 	X(lock_all, "_ZN11c_front_end8lock_allEv") \
-	X(unlock_all, "_ZN11c_front_end10unlock_allEv")
+	X(unlock_all, "_ZN11c_front_end10unlock_allEv") \
+	X(source_end, "_ZN13c_area_sourceD1Ev") \
+	X(sharelock_make, "_ZN11c_sharelockC1Ell") \
+	X(sharelock_end, "_ZN11c_sharelockD1Ev") \
+	X(sharelock_wake, "_ZN11c_sharelock4wakeEv") \
+	X(sharelock_wait_shared, "_ZN11c_sharelock11wait_sharedEl") \
+	X(sharelock_wait_exclusive, "_ZN11c_sharelock14wait_exclusiveEl")
 
 #define DECLARE(name, symbol) void method_##name() __asm__(symbol);
 extern "C" { EACH_METHOD(DECLARE) }

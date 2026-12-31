@@ -10,6 +10,7 @@
 #include "console.h"
 #include "registers.h"
 #include "rounding.h"
+#include "values.h"
 
 enum { k_most_own = 256 };                     // bytes of the variables of which each thread has its own
 
@@ -199,6 +200,7 @@ int main(int count, char **arguments)
 		fprintf(stderr, "native/run_tests.py starts this program\n");
 		return 2;
 	}
+	values_need();
 	free_addresses(arguments);
 	open_shared_memory(arguments[1]);
 	map_memory(count - 2, arguments + 2);

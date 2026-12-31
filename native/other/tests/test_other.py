@@ -1,9 +1,11 @@
 """The heap for the network code, with a source of memory like that of the game and with the usual one, which asks the kernel. After each call the whole memory
-of the heap is compared, with all its tables."""
+of the heap is compared, with all its tables. The last runs are for what else stands in the folder: the default filter of the physics library, and functions
+that only hand over."""
 import random
+import struct
 
-from base_console import BaseConsole, LibraryKernel, begin
-from beside import AT
+from base_console import BaseConsole, LibraryKernel
+from beside import AT, VARIABLES
 from runs import Runs, runs_into
 
 RUNS = {}
@@ -11,16 +13,40 @@ PAGE = 0x1000                                          # bytes of a page of the 
 METHODS = {'heap_make': 0x32a850, 'heap_end': 0x32ac90, 'source_make': 0x329d20,
            **{name: AT['c_front_end::' + name] for name in (
                'new_allocation', 'delete_allocation', 'resize', 'multiple_new', 'multiple_delete', 'new_permanent', 'get_allocation_size', 'is_allocated',
-               'contains', 'next_allocation', 'delete_all', 'trim', 'lock_all', 'unlock_all')}}
+               'contains', 'next_allocation', 'delete_all', 'trim', 'lock_all', 'unlock_all')},
+           'source_end': 0x329e10, 'sharelock_make': 0x32fea0, 'sharelock_end': 0x3300d0,
+           **{'sharelock_' + name: AT['c_sharelock::' + name] for name in ('wake', 'wait_shared', 'wait_exclusive')}}
 DELETE_AREA, PAGE_SIZE, NEW_AREA = 30, 31, 32          # numbers of the methods of the game's source of memory
+NEW_BLOCK = 33                                         # of a method of the physics library's allocator
 
 
 class HeapKernel(LibraryKernel):
-    also = (*LibraryKernel.also, 'atexit')
+    also = (*LibraryKernel.also, 'atexit', 'breakpoint', 'signature_file_reset', 'filter_settings_construct', 'accepts_two', 'accepts_child', 'accepts_ray_child')
     caller_takes_off = (*LibraryKernel.caller_takes_off, 'atexit')
 
     def atexit(self, function):
-        """What is to be done when the program ends, which it never does here. Only the original asks: today's compilers have functions of their own for it."""
+        """What is to be done when the program ends, which it never does here. For most objects only the original asks: today's compilers have functions of their
+        own for it."""
+
+    # ---- functions of the game: that they are called is all
+
+    def breakpoint(self):
+        """Stops in the debugger."""
+
+    def signature_file_reset(self):
+        """Gives up what was entered for a signature file."""
+
+    def filter_settings_construct(self, this):
+        """Makes a record of settings that has none."""
+
+    def accepts_two(self):
+        """The default filter: may two bodies touch each other, or a ray and a body?"""
+
+    def accepts_child(self):
+        """The same for a body and a part of a shape."""
+
+    def accepts_ray_child(self):
+        """The same for a ray and a part of a shape."""
 
 
 class HeapConsole(BaseConsole):
@@ -28,59 +54,61 @@ class HeapConsole(BaseConsole):
     addresses = METHODS
     first = 0x379610,                                  # the constructor of the lock for the shared table of pages
     places = {name: 'ecx' + ' stack' * 13 for name in METHODS}         # the object comes in ecx; of the rest each call takes as many as it has
-    others = {**BaseConsole.others, 'atexit': AT['atexit']}
+    others = {**BaseConsole.others, 'atexit': AT['atexit'], 'breakpoint': 0x1edf40, 'signature_file_reset': AT['signature_file_reset'],
+              'filter_settings_construct': 0x31bc70, 'accepts_two': 0x30d220, 'accepts_child': 0x30d200, 'accepts_ray_child': 0x30d210}
+    in_registers = {'filter_settings_construct': ('ecx',)}
     quiet = (*BaseConsole.quiet, 'atexit')
-    callbacks = {**BaseConsole.callbacks, DELETE_AREA: 4, PAGE_SIZE: 1, NEW_AREA: 4}
+    callbacks = {**BaseConsole.callbacks, DELETE_AREA: 4, PAGE_SIZE: 1, NEW_AREA: 4, NEW_BLOCK: 3}
+    leaves_arguments = (*BaseConsole.leaves_arguments, 'havok_construct_default_filter_settings')
     callback_bytes = {DELETE_AREA: [3], NEW_AREA: [3]}
-    methods = DELETE_AREA, PAGE_SIZE, NEW_AREA
-    without_result = (*BaseConsole.without_result, 'heap_make', 'heap_end', 'source_make', 'delete_all', 'lock_all', 'unlock_all')
+    methods = DELETE_AREA, PAGE_SIZE, NEW_AREA, NEW_BLOCK
+    without_result = (*BaseConsole.without_result, 'heap_make', 'heap_end', 'source_make', 'delete_all', 'lock_all', 'unlock_all', 'source_end',
+                      'sharelock_make', 'sharelock_end', 'sharelock_wake', 'havok_construct_default_filter_settings', 'construct_heap_area_source',
+                      'destroy_heap_area_source', 'stop_in_debugger')
     one_byte = (*BaseConsole.one_byte, 'delete_allocation', 'multiple_new', 'multiple_delete', 'get_allocation_size', 'is_allocated', 'contains',
-                'next_allocation', 'trim')
+                'next_allocation', 'trim', 'sharelock_wait_shared', 'sharelock_wait_exclusive')
 
 
 def start(g):
-    """Gives the game's source of memory its methods, and does what the start of a program does."""
+    """Gives the game's source of memory its methods, and starts the base library."""
     g.console.game.update({DELETE_AREA: lambda this, address, size, for_page: g.kernel.free(address & -PAGE),
                            PAGE_SIZE: lambda this: PAGE,
                            NEW_AREA: lambda this, mask, size, for_page: g.kernel.new_block(size, alignment=mask + 1)})
-    begin(g)
+    g.call('XapiInitProcess')
 
 
 run = runs_into(RUNS, begin=start)
 
 
-# The caches of the heap: the lengths of their pieces, which each program can choose as it likes. The last one is for all that is longer than the one before,
-# whose pages have the most that the usual source can give at a multiple of their length, 64 KB
-SMALL = (*range(16, 257, 16), *range(320, 961, 64))
-LARGE = 0x800, 0x1000, 0x1800, 0x2800, 0x4000, 0x8000, 0x10000, 0x10000
-CHUNKS = {16: 0x400, 48: 0x100, 96: 0x140}             # how much of a page is used at once, else all of it; the last two leave a gap behind their pieces
-
-
-def table(lengths, stack=0):
-    """The descriptions of caches: each has the length of its pieces, how many it keeps ready, the length of its chunks, see CHUNKS, and that of its pages. A page
-    is a piece of a cache with longer pieces, whose length is a power of 2; it has room for 40 of the shortest pieces, or for 8 longer ones if it can."""
+def table(lengths, stack=0, chunk=0):
+    """The descriptions of caches: each has the length of its pieces, how many it keeps ready, and the lengths of its chunks and pages. A page is a piece of
+    a cache with longer pieces. chunk: the length of all chunks, if it is not the usual one."""
     rows = []
     for length in lengths:
-        wanted = length * (40 if length <= 64 else 8)
-        page = next((page for page in (*SMALL, *LARGE) if page & page - 1 == 0 and page >= wanted), LARGE[-1])
-        rows += [length, stack if length < 0x2000 else 0, CHUNKS.get(length, page), page]
+        page = next(page for most, page in ((56, 0x200), (112, 0x400), (224, 0x800), (960, 0x1000), (0xc00, 0x2000), (0x10000, 0x10000)) if length <= most)
+        rows += [length, stack if length < 0x2000 else 0, chunk or (0x40 if length < 0x18 else page), page]
     return rows + [0] * 4
 
 
-class Heap:
-    """A heap, and what the game has in it. stack: how many pieces each cache keeps ready. usual: with the usual source of memory."""
+SMALL = (4, 8, 12, 16, 20, 24, 28, 32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384, 448, 512, 640, 768, 896, 960)
+# the last one is for all that is longer
+LARGE = (0x400, 0x800, 0xc00, 0x1000, 0x1400, 0x1800, 0x1c00, 0x2000, 0x2800, 0x3000, 0x4000, 0x5400, 0x8000, 0x10000, 0x10000)
 
-    def __init__(self, g, seed=0, stack=0, usual=False, shared=False, locks=False):
+
+class Heap:
+    """A heap, and what the game has in it. stack: how many pieces each cache keeps ready. usual: with the usual source of memory. small: the descriptions of
+    the caches for short pieces, if they are not the usual ones. words: for how many pieces the header of a page has room."""
+
+    def __init__(self, g, seed=0, stack=0, usual=False, shared=False, locks=False, small=None, words=(1, 4, 16, 64)):
         self.g, self.random, self.pieces = g, random.Random(seed), {}
         self.object = g.place(bytes(0x34))
         methods = [g.side.callback(number) for number in (DELETE_AREA, PAGE_SIZE, NEW_AREA)]
         source = g.place([g.place(methods)])
         if usual:
             g.call('source_make', source)
-        small, large, vectors = g.place(table(SMALL, stack)), g.place(table(LARGE, stack)), g.place([1, 2, 4, 8, 0])
-        # the smallest tables that the heap takes: 0x80 recent addresses, looked at from the first call on, and 0x400 lists of pages. 0x60000 bytes stay in
-        # empty pages. The lengths are multiples of 16 and of 0x800
-        g.call('heap_make', self.object, small, large, 0x80, 0, 0x400, 0x60000, vectors, source, int(stack > 0), int(shared), 16, 0x800, int(locks))
+        small, large, vectors = g.place(small or table(SMALL, stack)), g.place(table(LARGE, stack)), g.place([*words, 0])
+        # 0x80 recent addresses, looked at from the first call on, 0x400 lists in the table of pages, 256 KB stay in empty pages
+        g.call('heap_make', self.object, small, large, 0x80, 0, 0x400, 0x40000, vectors, source, int(stack > 0), int(shared), 4, 0x400, int(locks))
         self.out = g.place(bytes(8))
 
     def call(self, name, *arguments):
@@ -195,16 +223,16 @@ rows(4, usual=True)
 
 @run
 def many_pages(g):
-    """So many pieces, eight to a page, that the table of pages has to grow. They go back in another order."""
+    """So many short pieces that the table of pages has to grow. They go back in another order."""
     heap, count, all_of_them = Heap(g), 700, []
     for _ in range(12):
         addresses = g.place(bytes(4 * count))
-        g.expect('not all were made', heap.call('multiple_new', 0, addresses, count, 500, heap.out, 0) == 1)
+        g.expect('not all were made', heap.call('multiple_new', 0, addresses, count, 56, heap.out, 0) == 1)
         all_of_them += g.memory.words(addresses, count)
     g.expect('one was given away twice', len(set(all_of_them)) == 12 * count)
     heap.random.shuffle(all_of_them)
     for i in range(0, len(all_of_them), count):
-        g.expect('not all were freed', heap.call('multiple_delete', count, g.place(all_of_them[i:i + count]), 500) == 1)
+        g.expect('not all were freed', heap.call('multiple_delete', count, g.place(all_of_them[i:i + count]), 56) == 1)
     heap.walk()
     heap.end()
 
@@ -220,7 +248,7 @@ def small_things(g):
     piece = heap.call('new_allocation', 128, heap.out, 0)
     g.expect('it has moved', heap.call('resize', piece, 64, 65, heap.out, 0, 0) == piece)
     g.expect('it has not moved', heap.call('resize', piece, 64, 64, heap.out, 0, 0) not in (0, piece))
-    g.expect('a piece without a length', heap.call('new_allocation', 0, heap.out, 0) != 0 and g.memory.read32(heap.out) == SMALL[0])
+    g.expect('a piece without a length', heap.call('new_allocation', 0, heap.out, 0) != 0 and g.memory.read32(heap.out) == 4)
     g.expect('nothing', heap.call('is_allocated', 0, heap.out) == 1 and heap.call('is_allocated', piece + 4, 0) == 0)
     g.expect('none', heap.call('multiple_delete', 0, heap.out, 0) == 0 and heap.call('new_permanent', PAGE) == 0)
     heap.end()
@@ -284,6 +312,119 @@ def two_threads(g):
     heap.end()
 
 
+@run
+def chunks_of_odd_lengths(g):
+    """Chunks whose length is no power of two, with a rest that is too short for a piece. So the place of a piece is calculated with a multiplication and a
+    division, not with shifts."""
+    heap = Heap(g, 14, small=table((20,), chunk=0x68)[:4] + table(SMALL[5:]))
+    pieces = [heap.call('new_allocation', 20, heap.out, 0) for _ in range(60)]
+    g.expect('no chunk has a rest', {20, 24} <= {b - a for a, b in zip(pieces, pieces[1:])})
+    for piece in pieces[::2]:
+        g.expect('it is not found', heap.call('is_allocated', piece, 0) == 1 and heap.call('is_allocated', piece + 4, 0) == 0)
+        g.expect('it cannot be freed', heap.call('delete_allocation', piece, 0) == 1)
+    heap.call('delete_all', 0)
+    heap.go_on(30)
+    heap.end()
+
+
+@run
+def long_headers(g):
+    """The header of each page fills a block. So the table of blocks is full after some thousand pieces, and the heap needs a longer one."""
+    heap, count = Heap(g, words=(200,)), 800
+    for _ in range(12):
+        g.expect('not all were made', heap.call('multiple_new', 0, g.place(bytes(4 * count)), count, 56, heap.out, 0) == 1)
+    heap.end()
+
+
+READERS, WRITERS, TOTAL, WAITING_READERS, WAITING_WRITERS = 4, 8, 0xc, 0x14, 0x1c        # places in c_sharelock
+
+
+@run
+def readers_and_writers(g):
+    """The lock for many readers or one writer: threads that find it taken sleep, each until somebody wakes it or until it has waited long enough."""
+    lock, got = g.place(bytes(0x20)), []
+
+    def holds(writers, total):
+        g.memory.write(lock + WRITERS, struct.pack('<2I', writers, total))
+
+    def waits(name, milliseconds):
+        def other(parameter):
+            holds(1 + (name == 'exclusive'), 2)        # as the lock counts who comes before it sleeps
+            got.append((name, (yield 'sharelock_wait_' + name, lock, milliseconds)))
+        g.call('CreateThread', 0, 0, g.function(len(g.console.game) % 19 + 1, other), 0, 0, 0)
+
+    def free():
+        holds(0, 0)
+        g.call('sharelock_wake', lock)
+        g.wait(3)
+
+    g.call('sharelock_make', lock, 10, 2)
+    # nobody waits long: at once, or after 5 milliseconds
+    for name in ('shared', 'exclusive'):
+        holds(1 + (name == 'exclusive'), 2)
+        g.expect('it has not given up at once', g.call('sharelock_wait_' + name, lock, 0) == 0)
+        waits(name, 5)
+        g.wait(10)
+        g.expect('it has not given up', got.pop() == (name, 0))
+    # whoever has given up is still counted, so the next one who wakes the others wakes nobody
+    free()
+    free()
+    g.expect('somebody is counted', g.memory.words(lock + WAITING_READERS, 1) == g.memory.words(lock + WAITING_WRITERS, 1) == (0,))
+    g.call('sharelock_end', lock)
+    # a writer comes before two readers, and each call wakes one of them
+    g.call('sharelock_make', lock, 10, 2)
+    for name in ('shared', 'shared', 'exclusive'):
+        waits(name, 0xffffffff)
+        g.wait(3)
+    g.expect('they do not sleep', not got)
+    for i in range(3):
+        free()
+    g.expect(f'they have come in as {got}', got == [('exclusive', 1), ('shared', 1), ('shared', 1)])
+    # more were woken than slept
+    g.memory.write32(lock + WAITING_READERS, 0xffffffff)
+    g.memory.write32(lock + WAITING_WRITERS, 0xffffffff)
+    free()
+    # it is free already: nobody has to sleep. And too many readers count as one who writes
+    holds(0, 1)
+    g.expect('a free lock', g.call('sharelock_wait_shared', lock, 5) == 1 and g.call('sharelock_wait_exclusive', lock, 5) == 1)
+    holds(0, 2)
+    g.expect('there is no room for the last reader', g.call('sharelock_wait_shared', lock, 0) == 1)
+    holds(0, 3)
+    g.expect('it is full', g.call('sharelock_wait_shared', lock, 0) == 0)
+    g.call('sharelock_end', lock)
+
+
+@run
+def reports(g):
+    """What the heap says of a number that cannot be: a line for the debugger, and an exception, which nobody catches here."""
+    for spins, readers in ((0, 1), (1, 0), (1, 0x101), (0, 0)):
+        g.call('sharelock_make', g.place(bytes(0x20)), spins, readers)
+
+
+@run
+def single_functions(g):
+    """An object of the heap library that the start of the program constructs, a filter of the physics library that lets everything touch, and two functions that
+    only hand over."""
+    g.call('construct_heap_area_source')
+    g.call('destroy_heap_area_source')
+    source = g.place([0])
+    g.call('source_make', source)
+    g.call('source_end', source)
+    # the memory for the filter: what lies there is looked at here, because each compiler has its own tables of virtual functions
+    place = 0x83000000
+    g.console.game[NEW_BLOCK] = lambda this, size, kind: place
+    g.memory.write32(g.variable('g_havok_allocator'), g.place([g.place([*[0] * 4, g.side.callback(NEW_BLOCK), 0])]))
+    g.expect('it lies elsewhere', g.call('havok_create_default_filter') == place)
+    g.log.append(('result', g.memory.read32(place + 4)))
+    for interface in range(8, 0x18, 4):
+        methods = g.memory.read32(place + interface)
+        g.console.call(struct.unpack('<I', g.side.read(methods, 4))[0], ())
+    g.expect('another class', g.call('havok_get_default_filter_type') == VARIABLES['g_havok_default_filter_type'])
+    g.call('havok_construct_default_filter_settings', g.place(bytes(4)))
+    g.call('stop_in_debugger')
+    g.call('signature_file_give_up')
+
+
 TESTS = Runs('other', RUNS, HeapConsole)
 # faults for native/run_tests.py --faults: a file, what stands there, what is put in its place, what that does
 FAULTS = [
@@ -293,4 +434,11 @@ FAULTS = [
     ('heap_bucket.cpp', 'if (address < last->address)', 'if (address < first_page()->address)', 'a page is put in the list where its address does not belong'),
     ('heap_lock.cpp', '\t\t\tif (recursion <= 0)\n', '\t\t\tif (recursion <= 1)\n',
      'a heap that was claimed twice is free after it was given back once'),
+    ('heap_bucket.cpp', 'long chunk = offset / chunk_size;', 'long chunk = offset / (chunk_size + 1);',
+     'a piece in a chunk of an odd length counts as another one'),
+    ('heap_new_pages.cpp', '(table_size > 0 ? table_size : page_size) * 2', '(table_size > 0 ? table_size : page_size) * 4',
+     'the table of blocks becomes four times as long'),
+    ('heap_sharelock.cpp', 'total > maximum_shared', 'total >= maximum_shared', 'the last reader for whom there is room has to wait'),
+    ('heap_failures.cpp', '"*** Software Failure: %s ***\\n"', '"*** Failure: %s ***\\n"', 'the line for the debugger is another one'),
+    ('havok_default_filter.cpp', '#define k_filter_memory_class 0x22', '#define k_filter_memory_class 0x21', 'the allocator is told the wrong use of the memory'),
 ]

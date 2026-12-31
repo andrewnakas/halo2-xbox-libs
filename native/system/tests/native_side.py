@@ -2,7 +2,8 @@
 emulated_side.py and has the same methods.
 
 A side runs one thread of the console at a time, up to the next event: a function that the test has called comes back, or the library asks for a function
-of the kernel. Who answers, and which thread goes on then, is the matter of runs.py."""
+of the kernel. Who answers, and which thread goes on then, is the matter of runs.py. Registers of a chip are read and written in between, without an
+event."""
 import functools
 import os
 import re
@@ -144,25 +145,30 @@ class Side:
             found += self.read(address + len(found), min(64, self.memory.room_from(address + len(found))))
         return found[:found.index(b'\0')]
 
+    def wide_text(self, address):
+        found = b''
+        while found[-2:] != b'\0\0' or len(found) % 2:
+            found += self.read(address + len(found), 2)
+        return found[:-2].decode('utf-16-le')
+
+
 class NativeSide(Side):
     """command: the program of a build, and in front of it what runs it. reference: a program for Linux, which says where the variables are: one for Windows
-    does not know how long each is. hardware: the chips, see Hardware in runs.py. kernel: the names of its functions. records_for: see Console there.
-    values_of_the_game: the variables that the program only uses, because the game has them, begin with what they hold in the executable. Without this they
-    begin empty, so that a run which needs such a value differs from the original.
+    does not know how long each is. hardware: the chips, see Hardware in runs.py. kernel, more: as for map_of. records_for: see Console there.
 
     With 64 bits the program knows other addresses than the test, and `memory` turns one kind into the other: see whole_addresses.py. This class has only
     those of the test, but for the values in a message."""
 
-    def __init__(self, command, reference, hardware, kernel, values_of_the_game=False, records_for=None):
+    def __init__(self, command, reference, hardware, kernel, more=(), records_for=None):
         self.hardware = hardware
-        self.variables, _, foreign = map_of(reference, kernel)
+        self.variables, _, foreign = map_of(reference, kernel, more)
         self.is_whole = has_long_addresses(command[-1])
         self.message = LONG_MESSAGE if self.is_whole else MESSAGE
         if self.is_whole:
-            variables, self.functions, pages, callbacks = map_of_whole(command[-1], reference, kernel)
+            variables, self.functions, pages, callbacks = map_of_whole(command[-1], reference, kernel, more)
         else:
             self.functions, pages = {}, pages_of(self.variables.values())
-        self.sameness = Sameness({} if self.is_whole else map_of(command[-1], kernel)[1])
+        self.sameness = Sameness({} if self.is_whole else map_of(command[-1], kernel, more)[1])
         self.called, self.asked = {}, {}               # thread -> the functions of the library that it runs, and those of the kernel that it waits for
         kinds = [('variables', pages), ('records', [LONGER] if self.is_whole else []), ('memory', hardware.memory_at), ('registers', hardware.registers_at),
                  ('mirror', [(address, PHYSICAL[1]) for address in hardware.mirrors_at])]
@@ -183,7 +189,7 @@ class NativeSide(Side):
             self.send(COPY, 0, start + callbacks, 8 * 64)
             self.take(self.message.size)
             self.memory.begin(start, struct.unpack('<64Q', self.take(8 * 64)))
-        for name in foreign if values_of_the_game else ():
+        for name in foreign:                           # they begin with what they have in the original
             self.memory.write(self.variables[name][0], initial_bytes(*self.variables[name]))
 
     def send(self, kind, thread, *values, name=''):

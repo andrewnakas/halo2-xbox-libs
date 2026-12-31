@@ -1,76 +1,36 @@
 # What the game asks of the console
 
 The game has no Windows below it. What it calls for files, threads, memory, gamepads and headsets are libraries of its own executable, and below these is
-only a small kernel. Many functions have the names of Windows and do nearly the same; this page says what is different. It has the libraries that run on a PC
-of today without any value of the executable. What it says comes from the sources and from runs of the libraries beside the original.
+only a small kernel. Many functions have the names of Windows and do nearly the same; this page says what is different, for each function that the game
+calls: 65 of the base library, 7 for the gamepads, 21 of the voice engine and 46 of the C library. The list comes from the calls that
+[halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled) names for each function of the game. What the page says comes from the sources and
+from runs of both builds, by clang and by gcc, beside the original.
 
-- [What runs, and what does not](#what-runs-and-what-does-not)
-- [Two ways to port](#two-ways-to-port), [a program of your own with gamepads or voices](#a-program-of-your-own-with-gamepads-or-voices), and what comes
-  [before the game runs](#before-the-game-runs)
-- [Files and folders](#files-and-folders), [threads and waiting](#threads-and-waiting), [memory](#memory), [time and settings](#time-and-settings),
-  [signatures and sections](#signatures-and-sections), [strings and sorting](#strings-and-sorting): each call, and what the port gives for it
+- [Two ways to port](#two-ways-to-port), and [a program of your own with gamepads or voices](#a-program-of-your-own-with-gamepads-or-voices)
+- [Before the game runs](#before-the-game-runs): the heap, the drives, the first thread
+- [Files and folders](#files-and-folders), [threads and waiting](#threads-and-waiting), [memory](#memory), [time and settings](#time-and-settings), [saved
+  games, content, signatures](#saved-games-content-signatures), [programs and their parts](#programs-and-their-parts), [the C library](#the-c-library):
+  each call, and what the port gives for it
 - [Gamepads](#gamepads), and [one gamepad, packet by packet](#one-gamepad-packet-by-packet), from plugging it in to the first pressed button
 - [Voices](#voices): the engine between the headsets and the network
 - [The heap for the network code, and the cable](#the-heap-for-the-network-code-and-the-cable)
-- [Downloads](#downloads): how they are unpacked, and the files with their signatures
-- [What is not compared](#what-is-not-compared)
+- [What the comparison shows](#what-the-comparison-shows)
 
 [NATIVE.md](NATIVE.md) says what to type to build the libraries. This prints a run in words, with each call of the game and each call of the kernel:
 
 ```
-python native/run_tests.py --show files                  # any run of the tests below
-python native/run_tests.py --show one_pad
+python native/run_tests.py --show one_pad                # any run of the tests below
+python native/run_tests.py --show saved_games_made
 ```
-
-## What runs, and what does not
-
-Each run is a small game that calls the library, on a made-up console. After each step these are compared between the original and each build: the calls
-of the kernel with their parameters, what the USB chip was told, the results, the memory of the library, of the game and of the kernel, and the time.
-Everything is equal. [NATIVE.md](NATIVE.md) says on which processors each library runs.
-
-| Library | What of it | Runs | Steps | Functions reached |
-| --- | --- | --- | --- | --- |
-| [xapilib](../native/xapilib/tests/test_xapilib.py) | files, threads, memory, time, settings, signatures, sections | 34 | 20,096 | 144 of 151 |
-| [xpp](../native/xpp/tests/test_xpp.py) | USB, with gamepads, memory units and headsets | 31 | 466,559 | 256 of 263 |
-| [voice](../native/voice/tests/test_voice.py), in src/xvoice | the voice engine, without its codecs, on the headsets of xpp | 10 | 507,001 | 282 of 291 |
-| [other](../native/other/tests/test_other.py) | the heap for the network code | 10 | 59,218 | 99 of 106 |
-| [xonlines](../native/xonlines/tests/test_xonlines.py) | signature files, the state of the network cable | 5 | 5,953 | 19 of 19 |
-| [initializers](../native/initializers/tests/test_initializers.py) | constants that are calculated before the game starts | 1 | 634 | 307 of 307 |
-| [xonline](../native/xonline/tests/test_xonline.py) | the unpacking of downloads | 48 files | | 21 of 21 |
-| [libcmt](../native/libcmt/tests/test_libcmt.py) | strings, sorting, `MulDiv` | 1,310 cases | | 21 of 26 |
-
-`python native/run_tests.py --faults` puts small faults into copies of the libraries, three to thirteen into each of these, and each is found.
-
-**No value of the executable is here.** The variables that a library needs stand in its `variables.cpp`: most begin empty, some are numbers of public
-standards, such as those of UTF-8 and the classes of USB, some are lists of the functions in `src/`, and some are a choice of ours, such as how much a heap
-reserves and which number a gamepad has. The test gives the original the same choice. All others are empty in the native library, so a run that needed one
-would differ from the original. Only `initializers` gets more: 81 of its functions read variables
-of the game, mostly the number of a behavior to make a mask of it ([behavior_masks.cpp](../src/initializers/behavior_masks.cpp)), and the test reads these
-in place from your executable.
-
-**What stays out** needs tables or texts that only the executable has:
-
-- the graphics (`src/d3d8`): each of the runs that there are for it reads at least 14 tables, such as the first values of its render states;
-- the sound (`src/dsound`): at least 10, such as the formats and the registers of its lists;
-- the service for online players (`src/xonline`) but for the unpacking: at least 10, such as the readers and writers of its tickets;
-- of USB (`src/xpp`) the second kind of input device, the remote control, whose descriptor is a table, and the numbers by which a real gamepad and a real
-  headset say what they are;
-- the codecs of the voices (`src/xvoice`), the music (`src/wmadec`) and the films (`src/bink`): the tables that they calculate with;
-- of the base library the start of a program, the drive for temporary files, saved games, content, and the start of another program: names of files and disks;
-- of the C library printing, reading, mathematics and the classes of characters: tables again; and its files, streams and threads: lists of locks, of error
-  numbers and of messages.
-
-The made-up console, and where to look for what:
 
 | Folder or file | What it is |
 | --- | --- |
-| [system_kernel.py](../native/system/tests/system_kernel.py), [base_kernel.py](../native/system/tests/base_kernel.py) | The made-up kernel: threads, waiting, timers and memory; settings, keys, sections. Each function says what it does |
-| [whole_addresses.py](../native/system/tests/whole_addresses.py) | With 64 bits: turns the memory and the messages of the library into the form that they have on the console |
+| [system_kernel.py](../native/system/tests/system_kernel.py), [base_kernel.py](../native/system/tests/base_kernel.py) | The made-up kernel: threads, waiting, timers and memory; settings, keys, sections, restarts. Each function says what it does |
 | [status.py](../native/system/tests/status.py), [kernel_records.py](../native/system/tests/kernel_records.py) | The kernel's status numbers with the errors of Win32 for them, and where the members of its records lie |
-| [file_system.py](../native/system/tests/file_system.py) | Its files and folders, all in memory |
+| [file_system.py](../native/system/tests/file_system.py) | Its files, folders, links and disks, all in memory |
 | [usb_chip.py](../native/xpp/tests/usb_chip.py), [usb_devices.py](../native/xpp/tests/usb_devices.py) | The made-up USB chip, and what is plugged into it |
-| [kernel.cpp](../native/system/console/kernel.cpp) | The list of all functions of the kernel that these libraries call |
-| [others.cpp](../native/xapilib/console/others.cpp), [others.cpp](../native/xpp/console/others.cpp), [sound_library.cpp](../native/voice/console/sound_library.cpp), [codecs.cpp](../native/voice/console/codecs.cpp) | What the libraries call of each other and of the game |
+| [kernel.cpp](../native/system/console/kernel.cpp) | The list of all functions of the kernel that the libraries call |
+| [others.cpp](../native/xapilib/console/others.cpp), [others.cpp](../native/xpp/console/others.cpp), [sound_library.cpp](../native/voice/console/sound_library.cpp) | What the libraries call of each other and of the game |
 
 ## Two ways to port
 
@@ -79,13 +39,13 @@ function of the same name in Windows. This is the way for most ports.
 
 **The library stays**, built as [NATIVE.md](NATIVE.md) says, and the port gives what is below it: the functions in the right column. They are functions of
 the kernel, and most have public descriptions, because the kernel of Windows NT has them too. The made-up kernel shows how little each has to do, and
-[NATIVE_PC.md](NATIVE_PC.md) has one that does it with the files, threads and clock of a PC, also [with 64 bits and on an
-ARM](NATIVE_PC.md#with-64-bits-and-for-an-arm). The libraries for gamepads and voices are not part of it, but run with 64 bits, too
-([NATIVE_64_BITS.md](NATIVE_64_BITS.md)). [Below](#a-program-of-your-own-with-gamepads-or-voices) stands how a program links them.
+[NATIVE_PC.md](NATIVE_PC.md) has one that does it with the files, threads and clock of a PC, for the base library, the C library, the heap for the network code
+and `xonlines` also [with 64 bits and on an ARM](NATIVE_PC.md#with-64-bits-and-for-an-arm). The libraries for gamepads and voices run with 64 bits,
+too ([NATIVE_64_BITS.md](NATIVE_64_BITS.md)). [Below](#a-program-of-your-own-with-gamepads-or-voices) stands how a program links them.
 
-Besides the kernel the base library asks for a few functions more: `XMemAlloc` and `XMemFree`, see [memory](#memory); `video_cable_kind`, a number for the
-cable to the television; `read_time_stamp`, a fast counter of the processor; and two that may do nothing, `debugger_prints` and `do_nothing_22d82c`, an empty
-function of the game that the disk gets in place of its own while the console shuts down.
+Besides the kernel the base library asks for a few functions more: `title_main`, the game's own function; `XMemAlloc` and `XMemFree`, see [memory](#memory);
+`video_cable_kind`, a number for the cable to the television; `read_time_stamp`, a fast counter of the processor; and two that may do nothing, `debugger_prints`
+and `do_nothing_22d82c`, an empty function of the game that the disk gets in place of its own while the console shuts down.
 
 ### A program of your own with gamepads or voices
 
@@ -118,15 +78,15 @@ clang -c -m32 -malign-double -fshort-wchar -fms-extensions -w -include native/po
 ```
 
 With this program you link, in the order of the table, the file with your port and the libraries. As long as something is missing the linker names it: about
-fifty functions for the USB library, and some forty more for the voice engine, half of them its codecs. They are those in *The port gives* under
-[Gamepads](#gamepads) and [Voices](#voices).
+fifty functions for the USB library, and some twenty more for the voice engine. They are those in *The port gives* under [Gamepads](#gamepads) and
+[Voices](#voices).
 
 | Behind `clang -m32 build/pads.o` | Why |
 | --- | --- |
-| `build/native/x86-32-clang/libvoice.a` | only for voices: the engine, from `python native/build.py voice`. The headers are then in `build/native/sources/voice/include`, and the engine's is `xhv_lib.h` |
+| `build/native/x86-32-clang/libvoice.a build/native/x86-32-clang/libxvoice.a build/native/x86-32-clang/libvalues.a` | only for voices: the engine and its codecs, from `python native/build.py voice xvoice`, and what [reads their tables from your executable](NATIVE.md#what-comes-from-your-executable). The headers are then in `build/native/sources/voice/include`, and the engine's is `xhv_lib.h` |
 | `-Wl,--whole-archive build/native/x86-32-clang/libxpp.a -Wl,--no-whole-archive` | the linker takes all files of the USB library, because its drivers are named only in a list |
-| `-Wl,-T,native/xpp/lists.ld` | [puts that list together](../native/xpp/lists.ld), which the old linker did by itself |
-| `-lstdc++ -o build/pads` | `delete` |
+| `-Wl,-T,native/xpp/lists.ld` | [puts that list together](../native/xpp/lists.ld), which the old linker did by itself. The base library has one, too: [native/xapilib](../native/xapilib/lists.ld) |
+| `-lstdc++ -lm -o build/pads` | `delete`, and the mathematics of the codecs |
 
 With 64 bits `-m32 -malign-double` goes, and the folder is `x86-64-clang`. The port then has two functions more, for
 [short addresses](NATIVE_64_BITS.md#one-idea).
@@ -141,23 +101,29 @@ do, as long as your devices say the same; for real devices put theirs there.
 ### What holds for all calls
 
 - **Errors.** A function that fails puts a number of Win32 where `GetLastError` finds it. The library does not choose these numbers: the kernel's
-  `RtlNtStatusToDosError` turns its status into one. The running thread and the interrupt level stand in the record of the processor: `g_processor`,
-  `g_interrupt_level` and `g_running_thread` in [kernel.cpp](../native/system/console/kernel.cpp).
+  `RtlNtStatusToDosError` turns its status into one. The last error, as all variables that a thread has for itself, lies at the end of the thread's stack,
+  and the library finds it through the record of the processor: `g_processor`, `g_interrupt_level` and `g_running_thread` in
+  [kernel.cpp](../native/system/console/kernel.cpp).
 - **Rights.** Each parameter `security` is ignored. There are no users.
 
 ## Before the game runs
 
-On the console `mainCRTStartup` in [startup.cpp](../src/xapilib/startup.cpp) prepares all that the calls below need. A port that takes the library from here
-does three things in its place, as `begin` in [base_console.py](../native/xapilib/tests/base_console.py) does:
+`mainCRTStartup` in [startup.cpp](../src/xapilib/startup.cpp) is the entry of the program. Before it calls the game the library has done this, and a port
+that leaves the library out has to do as much:
 
-1. It connects the drive letters with folders: `D:` is the disc, `T:` a folder on the hard disk that belongs to this title, and `U:` one for its saved games.
-2. It makes the heap of the process with `HeapCreate` and writes it to `g_process_heap`.
-3. It makes the lock `g_thread_notify_lock` with `RtlInitializeCriticalSection`, before the first thread.
+1. The first thread runs. The variables that each thread has for itself have their first values.
+2. There is a heap for the process. How much of it is reserved and how much is used at once, the executable says.
+3. The drive letters are connected. `D:` is the disc. `T:` is a folder on the hard disk that belongs to this title, and `U:` one for its saved games; both
+   are made if they are missing, and `U:` gets a file with the title's name, and its pictures if the executable has some. `Z:` is a whole partition for
+   temporary files, if the executable asks for it. Its content stays from one start to the next only while no other title needs the room.
+4. If an update of the title lies on `T:`, the console restarts into it. If the disk cannot be used, or the owner does not allow titles for players of
+   this age, it restarts into its own menu, the *dashboard*, with the reason.
+5. The C library starts, then the constructors of the game's global objects run. They stand in [src/initializers](../src/initializers/README.md).
+6. The game's own function is called: `title_main` in the sources. It is not meant to return. If it does, the console restarts into the dashboard.
 
-The [kernel for a PC](NATIVE_PC.md) does the same for a program: [program_start.cpp](../native/pc/program_start.cpp).
-
-If the console is to switch itself off after six hours without use, it also calls `XapiInitAutoPowerDown`, and `XAutoPowerDownResetTimer` whenever somebody
-plays.
+**The port gives** for the first three: `PsCreateSystemThreadEx`, `HalRegisterShutdownNotification`, `NtAllocateVirtualMemory`,
+`RtlInitializeCriticalSection`, `IoCreateSymbolicLink`, the functions for files below, the settings (`ExQueryNonVolatileSetting`), and the timer that
+switches a console off after six hours without use (`KeInitializeTimerEx`, `KeSetTimer`, `HalInitiateShutdown`).
 
 ## Files and folders
 
@@ -180,6 +146,7 @@ A path always begins with a drive letter. The library hands it to the kernel as 
 | `FindFirstFileA`, `FindNextFileA` | the path needs a backslash and a name behind it, else the error is `ERROR_INVALID_PARAMETER`. A folder that is missing gives `ERROR_FILE_NOT_FOUND`, in Windows `ERROR_PATH_NOT_FOUND`. The short name stays empty. `*.*` also finds names without a dot, as in Windows | `NtOpenFile`, `NtQueryDirectoryFile` |
 | `GetDiskFreeSpaceExA` | what is free and what the caller may use is the same | `NtOpenFile`, `NtQueryVolumeInformationFile` |
 | `XGetDiskClusterSizeA` | not in Windows. Returns the bytes of a cluster, the unit in which the disk gives room to files; with it the game calculates how much a saved game takes | the same two |
+| `XMountSecondaryUtilityDrive` | not in Windows. Connects `N:` with a second partition for temporary files, which is emptied each time. It needs a `Z:` | the files of the whole disk, `IoCreateSymbolicLink`, `HalDiskCachePartitionCount` |
 
 This is how a new file goes through the library, from the run `files`. The kernel gets the path below `\??`, the folder with the drive letters:
 
@@ -252,27 +219,63 @@ A time is a number of units of 100 ns since 1601, as in Windows.
 | `XGetVideoFlags` | what the owner allows for the picture. The three bits of high definition (0xe) only count with the cable for it, and never on a console for PAL | with `XC_VIDEO`, and `video_cable_kind` of the sound library |
 | `XGetAutoLogonFlag` | 1 if the owner wants to be logged on without a question, else 2 | with `XC_MISC` |
 
-## Signatures and sections
+## Saved games, content, signatures
+
+A saved game is a folder on `U:`. Its name is made of 12 hexadecimal digits, calculated from the name that the player reads. That name stands in the
+folder, in the file `SaveMeta.xbx`. What else is in the folder is up to the game.
 
 | Call | What it does | The port gives |
 | --- | --- | --- |
-| `XCalculateSignatureBegin`, `XCalculateSignatureUpdate`, `XCalculateSignatureEnd` | calculate a signature over data that comes in pieces, 20 bytes long. Kind 0 is good on every console, kind 1 only on this one, and 2 is a mere digest (SHA-1), without a key. 8 is for the online service, and the online library makes it. The library only calculates; what follows if two are not the same is up to the game | `XcSHAInit`, `XcSHAUpdate`, `XcSHAFinal`, and three keys: `XboxSignatureKey`, `XboxAlternateSignatureKeys`, `XboxHDKey` |
+| `XCreateSaveGame` | makes the folder, or opens the one that belongs to the name, and gives back its path. `CREATE_NEW` and a game that is there: `ERROR_ALREADY_EXISTS`. `OPEN_EXISTING` and none: `ERROR_PATH_NOT_FOUND`. A folder that belongs to another name: 1169 with `OPEN_EXISTING`, else 82. Without `OPEN_EXISTING` a folder that is there counts as changed now | the functions for files, `KeQuerySystemTime` |
+| `XDeleteSaveGame` | deletes the folder with all that is in it, files that can only be read as well. An open file in it stops that | the same |
+| `XFindFirstSaveGame`, `XFindNextSaveGame`, `XFindClose` | list the folders with their names. What is no saved game is passed over. At the end the last error is `ERROR_NO_MORE_FILES` | the same |
+| `XFindFirstContent`, `XFindNextContent` | list what the owner has loaded for this title, such as levels, with its name in the owner's language, or else the usual one. The game says which kinds it wants. `XFindClose` ends this search, too | the same, `XGetLanguage` |
+| `XCalculateSignatureBegin`, `XCalculateSignatureUpdate`, `XCalculateSignatureEnd` | calculate a signature over data that comes in pieces, 20 bytes long. Kind 0 is good on every console, kind 1 only on this one, and 2 is a mere digest (SHA-1), without a key. 8 is for the online service, and the online library makes it. The library only calculates; what follows if two are not the same is up to the game | `XcSHAInit`, `XcSHAUpdate`, `XcSHAFinal`, `XcHMAC`, and three keys: `XboxSignatureKey`, `XboxAlternateSignatureKeys`, `XboxHDKey` |
+
+The keys belong to the console and are not in this project. The tests use made-up ones.
+
+From the run `saved_games_made`, a saved game with the name "Chapter 1":
+
+```
+XCreateSaveGame('U:\', 'Chapter 1', OPEN_ALWAYS, 0, path, 260)
+    opens \??\U:\A952A1093F22, make
+    opens \??\U:\A952A1093F22\SaveMeta.xbx, open or make
+    \Device\Harddisk0\partition1\UDATA\12340064\A952A1093F22\SaveMeta.xbx gets 34 bytes: Name=Chapter 1
+    returns 0, and the path is U:\A952A1093F22\
+```
+
+The 34 bytes are wide characters with their mark in front and a line end behind. `12340064` is the number of the made-up title.
+
+## Programs and their parts
+
+| Call | What it does | The port gives |
+| --- | --- | --- |
+| `XLaunchNewImageA` | ends the title and starts another program of the disc, or without a path the dashboard. The console restarts for that, so the call does not come back, unless it fails. 3,072 bytes of `data` go along in a page of memory that outlives the restart | `HalReturnToFirmware`, `MmAllocateContiguousMemory`, `MmPersistContiguousMemory`, the variable `LaunchDataPage` |
+| `XGetLaunchInfo` | takes these 3,072 bytes and their kind in the program that was started. Only the first call finds them; without any it returns `ERROR_NOT_FOUND` | `LaunchDataPage`, `MmFreeContiguousMemory` |
 | `section_load`, `section_free` | load a part of the executable by its name when it is needed, and give it up. Each load counts, and after as many calls of the second the part is gone | `XeLoadSection`, `XeUnloadSection` |
 
-The keys belong to the console and are not in this project. The tests use made-up ones. The game loads the programs for the sound chip as sections; a port
-without sections reads a file.
+The game loads the programs for the sound chip in this way. A port without sections reads a file.
 
-## Strings and sorting
+## The C library
 
-The functions of [src/libcmt](../src/libcmt/README.md) for strings are those of the standard, and any library serves. Three things are different:
+The game calls 46 functions of the C library. `strncpy`, `strstr`, `wcsncpy`, `qsort`, `atoi`, `ceil` and most others are those of the standard, and any
+library serves. These are different, or are not in the standard:
 
-| Call | What to know |
-| --- | --- |
-| `towlower`, `_wcsicmp` | only A to Z have small letters |
-| `wcscmp` | returns -1, 0 or 1; `wcsncmp` and `_wcsicmp` the difference of the two characters |
-| `qsort` | equal elements may change places. The order in which they come out is always the same, but another library has another one |
+| Call | What to know | The port gives |
+| --- | --- | --- |
+| `rand` | each thread has its own row. The first thread begins as after `srand(0)`: 38, 7719, 21238. All others begin with 1. The largest number is 32,767 | the thread's variables |
+| `_vsnprintf`, `_vsnwprintf` | return a negative number if the text does not fit, and then there is no 0 at its end | nothing |
+| `sprintf` | an exponent has three digits: `1.4142e+000` | nothing |
+| `towlower`, `_wcsicmp` | only A to Z have small letters | nothing |
+| `wcscmp` | returns -1, 0 or 1; `wcsncmp` and `_wcsicmp` the difference of the two characters | nothing |
+| `qsort` | equal elements may change places. The order in which they come out is always the same, but another library has another one | nothing |
+| `fopen`, `fscanf`, `fgets`, `fclose` | one place of the game reads a file with them. In a text file a line may end with two characters, of which the program sees one | the base library |
+| `time` | seconds since 1970, by the console's clock | `GetSystemTimeAsFileTime` |
+| `operator new`, `operator delete` | memory of the process heap, in sizes that are multiples of 16. Without memory `operator new` throws `std::bad_alloc`. In the native library they are `crt_new` and `crt_delete`, so that a program keeps its own | the base library |
+| `_control87`, `_clearfp` | set and read how the coprocessor rounds and which errors it reports. [NATIVE.md](NATIVE.md#rounding) says how the libraries round | nothing |
+| `_ftol2`, `_chkstk`, `_allmul` and other helpers | the old compiler calls them by itself, another compiler has its own | nothing |
 
-In the library the names begin with `crt_`, so that both can be in one program.
+The first three streams have no file: what a program prints with `printf` appears nowhere.
 
 ## Gamepads
 
@@ -413,8 +416,8 @@ secure channel of [the network library](NATIVE_NETWORK.md); each packet, its tim
 **The port gives**, if it keeps the engine: the USB library with the headsets; the timer and the deferred calls of the kernel, and a stack of its own for
 the codecs (`MmCreateKernelStack`); `QueryPerformanceCounter`; the codecs, which are in the same folder; and ten functions of the sound library, such as
 `sound_create_stream`. The sound chip brings what is played to the 16,000 samples a second of the headset, with a program that the game loads, and the
-engine takes it from a ring in memory. The tests have the last two made up: [sound_library.py](../native/voice/tests/sound_library.py) and
-[made_up_codecs.py](../native/voice/tests/made_up_codecs.py).
+engine takes it from a ring in memory. A port that writes this part anew keeps the codecs if it wants to talk to consoles:
+[NATIVE.md](NATIVE.md#xvoice-voices).
 
 ## The heap for the network code, and the cable
 
@@ -428,23 +431,32 @@ library it is `VirtualAlloc` and `VirtualFree`. Without locks, as in the game, o
 `XNetGetEthernetLinkStatus` tells whether the network cable is plugged in, how fast it is, and whether both sides can send at once, as bits; 0 without a
 cable. **The port gives** `PhyGetLinkState`, and `PhyInitialize` in case that nobody has started the chip.
 
-## Downloads
+## What the comparison shows
 
-A download is a cabinet file, packed by LZX, for which there is a public description. `lzx_init` gives the unpacker a window, `lzx_unpack` unpacks one block
-of at most 32 KB after the other ([lzx_start.cpp](../src/xonline/lzx_start.cpp)); [program.cpp](../native/xonline/program.cpp) shows both. **The port
-gives** the memory, and nothing else. The runs pack files of up to 256 KB themselves ([packed_file.py](../native/xonline/tests/packed_file.py)), with each
-kind of block and with four sizes of the window.
+Each run is a small game that calls the library, on a made-up console. After each step these are compared between the original and both builds: the calls
+of the kernel with their parameters, what each chip was told, the results, the memory of the library, of the game and of the kernel, and the time.
 
-What a title gets in addition to its disc has a file that says which bytes belong to it. `XcsCreateSignatureFile` begins one, `XcsRegisterSignatureWithData`
-takes each file or a part of one, and `XcsWriteSignatureFile` writes it ([signature_file.cpp](../src/xonlines/signature_file.cpp)). **The port gives** the
-functions for files, the heap, and the digests `XcSHAInit`, `XcSHAUpdate` and `XcSHAFinal`.
+| Library | Runs | Steps |
+| --- | --- | --- |
+| [xpp](../native/xpp/tests/test_xpp.py) | 31 | 466,559 |
+| [xapilib](../native/xapilib/tests/test_xapilib.py) | 58 | 48,522 |
+| [crt](../native/crt/tests/test_crt.py), a part of libcmt | 14 | 17,784 |
+| [voice](../native/voice/tests/test_voice.py), the engine of xvoice | 13 | 542,997 |
+| [other](../native/other/tests/test_other.py) | 15 | 77,268 |
+| [xonlines](../native/xonlines/tests/test_xonlines.py) | 6 | 6,874 |
+| [initializers](../native/initializers/tests/test_initializers.py) | 1 | 634 |
 
-## What is not compared
+Everything is equal. The table in [NATIVE.md](NATIVE.md) says how many functions run meanwhile. `python native/run_tests.py --faults` puts small faults
+into copies of the libraries, seven to seventeen into each of these, and each is found.
 
-- What a disk, a real gamepad or a headset does. The made-up ones do what the libraries need, in an order that is the same each time.
-- Two things at the same moment: the console has one processor, and threads change only where the kernel lets them.
-- What the libraries do when their own records are damaged, and most of what they do without memory.
-- The constructors of the game's objects in [src/initializers](../src/initializers/README.md) that only write constants or addresses. Reading them shows as
-  much.
-- The voice engine together with its codecs. The tests answer for the codecs.
-- Real time.
+**Not compared:**
+
+- what a disk, a real gamepad or a headset does. The made-up ones do what the libraries need, in an order that is the same each time;
+- two things at the same moment: the console has one processor, and threads change only where the kernel lets them;
+- what the libraries do when their own records are damaged, and most of what they do without memory;
+- `printf` with all its forms in the runs of `crt`: the tests of `libcmt` have the same sources, and 2,625 formats for them;
+- the voice engine together with its codecs. The tests answer for the codecs, because their rounding would hide the rest. One run has the real ones, and only
+  checks on each side that the voice of the other player comes out of the headphone;
+- the game's objects in [src/initializers](../src/initializers/README.md), whose constructors only write constants or addresses. Reading them shows as much;
+- the remote control for films, the second kind of input device of [src/xpp](../src/xpp/README.md);
+- real time.

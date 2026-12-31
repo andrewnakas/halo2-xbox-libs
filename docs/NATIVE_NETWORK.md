@@ -13,6 +13,7 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
 - [What a port has to give](#what-a-port-has-to-give): a few changes, a driver, a kernel
 - [What goes over the cable](#what-goes-over-the-cable): the runs, one after the other
 - [What the comparison shows](#what-the-comparison-shows), and what has not run
+- [NATIVE_ONLINE.md](NATIVE_ONLINE.md): the library above this one, against a made-up service
 
 | Folder or file | What it is |
 | --- | --- |
@@ -20,6 +21,7 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
 | [programs/](../native/xnet/programs) | The programs that use the network as a game does. [programs.h](../native/xnet/programs/programs.h) says what is where. |
 | [include/](../native/xnet/include) | A pointer to a method that is as long as an address, the parameters with which the programs start the network, and the list of records that are longer with 64 bits |
 | [rest.cpp](../native/xnet/rest.cpp) | Three functions that the original only finds by their addresses |
+| [native/xonline](../native/xonline) | The same for the [online library](NATIVE_ONLINE.md) |
 | [tests/](../native/xnet/tests) | The cable, the servers, and the runs, in Python: [world.py](../native/xnet/tests/world.py), [machines.py](../native/xnet/tests/machines.py), [test_xnet.py](../native/xnet/tests/test_xnet.py) |
 
 ## What a port has to give
@@ -32,8 +34,8 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
 - **The names of the sockets are taken.** The library defines `socket`, `send`, `recv`, `select`, `bind`, `connect` and `shutdown`, and so does
   your system. If one program is to have both, rename those of the library.
 - **Numbers written `5i64`** are `5LL` elsewhere. `build.py` changes them.
-- **An enum with the constant `0x80000000`** has a sign for the old compiler, and none for those of today. Nothing in the network library
-  depends on that; `-Wsign-compare` shows a place where a new line would.
+- **An enum with the constant `0x80000000`** has a sign for the old compiler, and none for those of today. Nothing in the network and the online
+  library depends on that; `-Wsign-compare` shows a place where a new line would.
 - **Records in packets lie at odd addresses.** An x86 does not mind. For an ARM clang takes care of it with
   `-fmax-type-align=1`; with another compiler these places need `memcpy` or packed records, and
   `python native/run_tests.py xnet --on x86-32-clang --option=-fsanitize=undefined` names them while the runs go.
@@ -81,7 +83,7 @@ whose memory goes over the end of a page takes two blocks of the ring. So where 
 ### A kernel
 
 The library asks for the functions and variables below. Each has the name and the meaning of the public ones of Windows NT and Win32, but for the
-ciphers. [native/console](../native/console), [system.cpp](../native/xnet/console/system.cpp),
+ciphers. [native/console](../native/console), on which the sound library runs, too, [system.cpp](../native/xnet/console/system.cpp),
 [devices.cpp](../native/xnet/console/devices.cpp) and [ciphers.cpp](../native/xnet/console/ciphers.cpp) have them all, 2,000 lines together.
 
 | What | Names | What the library counts on |
@@ -93,7 +95,7 @@ ciphers. [native/console](../native/console), [system.cpp](../native/xnet/consol
 | Waiting | `KeSetEvent`, `KeWaitForSingleObject`, `KeWaitForMultipleObjects`, `WaitForSingleObject`, `Sleep`, `ObReferenceObjectByHandle`, `ObfDereferenceObject`, `ExEventObjectType` | Only events, and only until any one of several is set. The library makes and clears the events in its own records itself, by the fields of `KEVENT`. |
 | Memory | `ExAllocatePoolWithTag`, `ExFreePool`, `LocalAlloc`, `LocalFree` | Also asked for in deferred calls. After the stop all of it has come back; each run looks at that. |
 | Errors | `GetLastError`, `SetLastError`, `RtlNtStatusToDosError` | Each thread has its own last error. |
-| Ciphers | `XcSHAInit_2d6f90`, `XcSHAUpdate_2d6f8a`, `XcSHAFinal_2d6f84`, `XcHMAC_2d6f96`, `XcRC4Key_36d1ee`, `XcRC4Crypt_36d1e8`, `XcDESKeyParity_36d200`, `XcKeyTable_36d1fa`, `XcBlockCryptCBC_36d1f4`, `XcModExp_36d206`, `XcVerifyPKCS1Signature_36d20c` | SHA-1, its HMAC, RC4, DES and triple DES in blocks that depend on each other, and powers modulo a number of 768 bits, the lowest dword first. The last one checks a signature of the maker; here it takes none. |
+| Ciphers | `XcSHAInit_2d6f90`, `XcSHAUpdate_2d6f8a`, `XcSHAFinal_2d6f84`, `XcHMAC_2d6f96`, `XcRC4Key_36d1ee`, `XcRC4Crypt_36d1e8`, `XcDESKeyParity_36d200`, `XcKeyTable_36d1fa`, `XcBlockCryptCBC_36d1f4`, `XcModExp_36d206`, `XcVerifyPKCS1Signature_36d20c` | SHA-1, its HMAC, RC4, DES and triple DES in blocks that depend on each other, and powers modulo a number of 768 bits, the lowest dword first. The last one checks a signature of the maker of the console; nobody else can make one, so here a made-up digest counts as good. |
 | Keys | `XboxLANKey`, `XboxHDKey`, `XePublicKeyData` | The first goes into the key for packets to everybody, so all consoles that are to hear each other need the same. The second signs the settings on this disk. |
 | Settings | `ExQueryNonVolatileSetting_2d6f9c`, `NtOpenFile`, `NtReadFile`, `NtWriteFile`, `NtClose`, `RtlInitAnsiString` | The first gives the hardware address, if there is no driver. The others reach the sectors 8 to 31 of the hard disk: address, names, passwords, and the last lease. |
 | Noise for the random numbers | `MmQueryStatistics`, `GetDiskFreeSpaceExA`, `HalDiskModelNumber`, `HalDiskSerialNumber` | See below. |
@@ -322,9 +324,11 @@ In the emulator the network library is the one of the executable. Under it is th
 a C version, a fault of a source that its bytes have hidden, or a missing compiler option. What our kernel does wrong can be the same on both sides; so
 each run also looks at the results themselves, and `kernel_ciphers` at the ciphers.
 
-The runs go through 434 of the 444 functions of `src/xnet` (`python native/run_tests.py --reach xnet` names the others). What they never reach:
+The runs go through 442 of the 444 functions of `src/xnet`. What they never reach:
 
 - the challenge of the logon server that brings code of its own along (`run_server_code`);
+- `s_packet_list::free_all`, which frees packets without a word to their owners. Its two callers are the end of the network and of the list of neighbors, and
+  by then all packets have been given back;
 - memory that runs out, and damaged messages: the runs lose, delay, double and reorder packets, but change none;
 - a real ARM: these programs ran in the emulator qemu;
 - a real network, and a real console on the other side.

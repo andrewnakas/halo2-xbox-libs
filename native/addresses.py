@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Lists the places of a library that count on addresses with 32 bits, for whoever wants to bring it to 64: docs/NATIVE_64_BITS.md has a rule for each kind.
 
-  python native/addresses.py libcmt            each place on a line of its own, with the line of the source, and at the end how many there are of each kind
+  python native/addresses.py wmadec            each place on a line of its own, with the line of the source, and at the end how many there are of each kind
 
 Nothing is built. clang reads the sources of the library for x86-64, as native/build.py prepares them, and says what it finds. It does not see a size that
 is written as a number, such as `byte place_for_a_timer[0x10]`; the records that have grown lead to those. One kind no compiler tells of, because it lies

@@ -93,12 +93,12 @@ extern "C"
 		return STATUS_SUCCESS;
 	}
 
-	// Closes the disk, or an event of kernel_make_event.
+	// Closes the disk, a file of the online library, or an event of kernel_make_event.
 	NTSTATUS NTAPI NtClose(HANDLE handle)
 	{
 		if (handle == 0)
 			return STATUS_INVALID_HANDLE;
-		if (handle != k_disk_handle)
+		if (handle != k_disk_handle && !close_file(handle))
 			ObfDereferenceObject(handle);
 		return STATUS_SUCCESS;
 	}
@@ -112,14 +112,18 @@ extern "C"
 
 	NTSTATUS NTAPI NtReadFile(HANDLE disk, HANDLE, PIO_APC_ROUTINE, PVOID, PIO_STATUS_BLOCK status, PVOID data, ULONG size, PLARGE_INTEGER offset)
 	{
-		memcpy(data, disk_place(disk, size, offset), size);
-		status->Information = size;
-		return STATUS_SUCCESS;
+		dword moved;
+		if (!transfer_file(disk, data, size, (int64 *)offset, false, &moved))
+			memcpy(data, disk_place(disk, size, offset), moved = size);
+		status->Information = moved;
+		return moved == 0 && size != 0 ? STATUS_END_OF_FILE : STATUS_SUCCESS;
 	}
 
 	NTSTATUS NTAPI NtWriteFile(HANDLE disk, HANDLE, PIO_APC_ROUTINE, PVOID, PIO_STATUS_BLOCK, PVOID data, ULONG size, PLARGE_INTEGER offset)
 	{
-		memcpy(disk_place(disk, size, offset), data, size);
+		dword moved;
+		if (!transfer_file(disk, data, size, (int64 *)offset, true, &moved))
+			memcpy(disk_place(disk, size, offset), data, size);
 		return STATUS_SUCCESS;
 	}
 }

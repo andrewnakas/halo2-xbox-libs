@@ -116,4 +116,10 @@ starts over. In this executable only `movie_close` calls it. A call that jumps t
 - A port finds the ties to the console in five files: the file in [movie_file.c](movie_file.c), threads and locks in [worker.c](worker.c),
   the fast counter in [clock.c](clock.c), the memory in [memory.c](memory.c), and the sound buffer in [sound_output.c](sound_output.c).
   For the last two the game can give functions of its own: `movie_set_memory_functions` and `movie_set_sound_system`. The rest is
-  calculation, some of it in assembly for this processor.
+  calculation, some of it in assembly for this processor. [docs/NATIVE.md](../../docs/NATIVE.md) builds all but the sound buffer for a PC of
+  today, and says what was compared with the original.
+- A port also has to know: a film in memory must be followed by four bytes that can be read, because the reader of the lists looks at the next
+  word before it knows whether it needs it. And where the place of a picture on the surface is no multiple of four pixels, the cycle counter
+  decides how many pixels the converters in C write at its left edge. These make them darker than the MMX converters do, so two runs of one
+  film can differ there.
+- [sound_output.c](sound_output.c) plays through the sound library; [NATIVE_SOUND.md](../../docs/NATIVE_SOUND.md) says how both run on a PC of today.

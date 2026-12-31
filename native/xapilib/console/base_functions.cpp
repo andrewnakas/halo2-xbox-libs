@@ -2,22 +2,25 @@
 #include "console.h"
 
 #define EACH_FUNCTION(X) \
-	/* switching the console off */ \
-	X(XapiInitAutoPowerDown) X(XAutoPowerDownResetTimer) \
+	/* the start */ \
+	X(XapiInitProcess) X(XapiInitAutoPowerDown) X(XAutoPowerDownResetTimer) X(XapiShutdownNotification) \
 	/* files */ \
 	X(CreateFileA) X(ReadFile) X(WriteFile) X(SetEndOfFile) X(SetFilePointer) X(SetFilePointerEx) X(GetFileTime) X(FlushFileBuffers) X(GetFileSizeEx) \
 	X(GetFileSize) X(GetOverlappedResult) X(CreateDirectoryA) X(RemoveDirectoryA) X(FindFirstFileA) X(FindNextFileA) X(SetFileAttributesA) \
 	X(GetFileAttributesA) X(GetFileAttributesExA) X(DeleteFileA) X(XapiNukeDirectory) \
 	/* disks */ \
-	X(GetDiskFreeSpaceExA) X(XGetDiskClusterSizeA) \
-	/* signatures */ \
+	X(GetDiskFreeSpaceExA) X(XGetDiskClusterSizeA) X(XMountUtilityDrive) X(XFormatUtilityDrive) X(XMountSecondaryUtilityDrive) \
+	/* saved games, added content, signatures */ \
+	X(XCreateSaveGame) X(XDeleteSaveGame) X(XFindFirstSaveGame) X(XFindNextSaveGame) X(XFindClose) X(XFindFirstContent) X(XFindNextContent) \
+	X(XGetContentInstallLocationFromIDs) X(XInstallContentSignaturesEx) X(XRemoveContent) X(XLoadContentSignaturesEx) X(XCloseContentSignatures) \
 	X(XCalculateSignatureGetSize) X(XCalculateSignatureBegin) X(XCalculateSignatureBeginEx) X(XCalculateSignatureUpdate) X(XCalculateSignatureEnd) \
-	/* parts of the program's file */ \
-	X(section_load) X(section_free) X(XGetSectionHandleA) X(XGetSectionSize) \
+	/* other programs */ \
+	X(XLaunchNewImageA) X(XGetLaunchInfo) X(XWriteTitleInfoNoReboot) X(XWriteTitleInfoAndRebootA) X(XapiBootToDash) X(XapipUpdateDashIfNecessary) \
+	X(XapipUpdateRebootIfNecessary) X(section_load) X(section_free) X(XGetSectionHandleA) X(XGetSectionSize) \
 	/* memory */ \
 	X(XMemAllocDefault) X(XMemFreeDefault) X(HeapCreate) X(HeapDestroy) X(HeapFree) X(GetProcessHeap) X(LocalAlloc) X(LocalFree) X(VirtualAlloc) \
 	X(VirtualFree) X(GlobalMemoryStatus) X(IsBadReadPtr) X(IsBadWritePtr) X(IsBadCodePtr) X(XPhysicalAlloc) X(XPhysicalAllocEx) X(XPhysicalProtect) \
-	X(RtlAllocateHeap) X(RtlReAllocateHeap) X(RtlFreeHeap) X(RtlSizeHeap) \
+	X(RtlAllocateHeap) X(RtlReAllocateHeap) X(RtlFreeHeap) X(RtlSizeHeap) X(RtlCreateHeap) X(RtlDestroyHeap) \
 	/* threads and what they wait for */ \
 	X(CreateThread) X(ResumeThread) X(SetThreadPriority) X(SwitchToThread) X(GetCurrentThreadId) X(XRegisterThreadNotifyRoutine) \
 	X(XSaveFloatingPointStateForDpc) X(XRestoreFloatingPointStateForDpc) X(CloseHandle) X(DuplicateHandle) X(CreateEventA) X(SetEvent) \
@@ -33,7 +36,8 @@
 
 #define DECLARE(name) void name();
 extern "C" { EACH_FUNCTION(DECLARE) }
+void mainCRTStartup();
 
 #define ENTRY(name) FUNCTION(name),
-static const s_function k_functions[] = { EACH_FUNCTION(ENTRY) };
+static const s_function k_functions[] = { FUNCTION(mainCRTStartup), EACH_FUNCTION(ENTRY) };
 KNOWN_FUNCTIONS(k_functions)

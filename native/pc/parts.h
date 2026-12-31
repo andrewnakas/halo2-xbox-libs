@@ -2,8 +2,7 @@
 // name; include/xboxkrnl/xboxkrnl.h declares it.
 //
 //   main.cpp              the PC's main function
-//   start.cpp             switches the console on, and ends a program
-//   program_start.cpp     what a program has when it begins: its drives and its heap
+//   start.cpp             starts and ends a program
 //   log.cpp               the log
 //   clock.cpp             the time, and what happens while it goes on. Begin with kernel_idle
 //   threads.cpp           threads, whose turn it is, and waiting. Begin with give_turn
@@ -13,12 +12,14 @@
 //   partitions.cpp        the parts of the disk: how large they are, and how one is emptied
 //   memory.cpp            memory in pages, and for the chips
 //   game_memory.cpp       the two functions of a game from which all libraries take their memory
+//   new.cpp               `new` and `delete`, for a program that has none from elsewhere
 //   settings.cpp          what the console knows of its owner, of itself and of the running program
 //   title_header.cpp      number and name of a program that does not say them itself
 //   texts.cpp             texts, dates and errors
 //   not_here.cpp          calls that make no sense on a PC: each says so in the log
-//   devices.cpp           the memory of the console, and the network cable
+//   devices.cpp           the sound chip and the network cable
 //   short_addresses.cpp   with 64 bits: the numbers of 32 bits for addresses that a chip or a library has to keep in so many
+//   sound_output.cpp      where the sound goes
 //   system.h, system_on_linux.cpp, system_on_windows.cpp      what the PC's own system has to give
 //   texts_on_linux.cpp    two functions that only the C library of Windows has
 //
@@ -27,7 +28,7 @@
 //
 // The console has one processor, and the libraries count on that. So each thread of the console is a thread of the PC, but only one of them runs at a time: the
 // one that has the turn. It gives the turn away in a wait, and wherever a more important thread can go on. Nothing in this folder needs a lock therefore,
-// and none of it may be called from a thread that the PC has started for something else.
+// and none of it may be called from a thread that the PC has started for something else, such as the output of sound.
 #pragma once
 #include "kernel.h"
 #include "short_addresses.h"
@@ -112,7 +113,7 @@ extern dword g_most_pages;                              // so many the program m
 dword pages_left();
 bool pages_are_left(dword count);                       // whether there are so many
 dword ranges_count();
-s_stretch memory_of_ranges();                           // all addresses that ranges can have: with 64 bits each has a short address, see short_addresses.cpp
+s_stretch memory_of_ranges();                           // all addresses that ranges can have: of these and of those of the devices each has a short address
 extern dword g_game_blocks;                             // game_memory.cpp: blocks of XMemAlloc that are in use
 
 // ---- settings.cpp
@@ -123,4 +124,6 @@ void launch_data_keep();
 
 // ---- devices.cpp
 
-void devices_start();                                   // the memory of the console is memory_with_numbers of kernel.h
+s_stretch memory_of_devices();                          // what the chips can see, and their registers
+
+void devices_start();

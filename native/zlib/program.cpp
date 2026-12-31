@@ -1,8 +1,10 @@
 // Packs or unpacks what the test sends, with the two entries of src/zlib/one_call.cpp. A case: 1 to pack or 0 to unpack, the level, the room for the
 // result in bytes, whether the library gets functions for its memory (else it calls calloc and free), and the data. The answer: the result, what
-// the library has left in the place for the length, and all of the room.
+// the library has left in the place for the length, and all of the room. A case that begins with 2 goes piece by piece, see run_pieces.
 #include "message.h"
+#define NO_DUMMY_DECL                     // zlib.h leaves it to deflate.h to say what is in the state
 #include "one_call.h"
+#include "../../src/zlib/orig/deflate.h"
 
 // The two functions for memory. Fresh memory is full of the byte cd, as the test has it for the original: so both see the same if they read what they
 // have not written.
@@ -20,12 +22,100 @@ static void release(voidpf, voidpf block)
 	free(block);
 }
 
+// Gives the stream the next piece: so many bytes of `data`, of which `taken` have been used, but no more than there are, and room for so many bytes at `to`.
+static void give_piece(z_stream *stream, unsigned char *data, uint32_t size, uint32_t taken, uint32_t count, unsigned char *to, uint32_t room)
+{
+	stream->next_in = data + taken;
+	stream->avail_in = count < size - taken ? count : size - taken;
+	stream->next_out = to;
+	stream->avail_out = room;
+}
+
+// Packs data piece by piece with the functions of zlib itself, and unpacks the result piece by piece. The message: the level, the bits of the window
+// (negative: without header and checksum), how much memory the state gets, the strategy, whether zlib is to find out what kind of data it is, the data, for
+// each step of packing the bytes of input, the flush and the room for output, and for each step of unpacking the input and the room. After the last step the
+// rest comes with much room.
+static void run_pieces(void)
+{
+	int level = (int)take_number(), window_bits = (int)take_number(), memory_level = (int)take_number(), strategy = (int)take_number();
+	uint32_t is_unknown = take_number(), size, step_count, unpack_count, room, packed_size, i;
+	unsigned char *data = take_block(&size), *packed, *unpacked;
+	uint32_t *steps = (uint32_t *)take_block(&step_count), *unpack_steps = (uint32_t *)take_block(&unpack_count);
+	z_stream stream;
+	int result;
+
+	step_count /= 3 * sizeof(uint32_t);
+	unpack_count /= 2 * sizeof(uint32_t);
+	room = 2 * size + 1000 + 20 * step_count;
+	packed = (unsigned char *)calloc(room, 1);
+	unpacked = (unsigned char *)calloc(size + 1, 1);
+	memset(&stream, 0, sizeof(stream));
+	stream.zalloc = allocate;
+	stream.zfree = release;
+	// packing
+	result = deflateInit2_(&stream, level, Z_DEFLATED, window_bits, memory_level, strategy, ZLIB_VERSION, sizeof(stream));
+	put_number(result);
+	if (result == Z_OK)
+	{
+		if (is_unknown)
+			((deflate_state *)stream.state)->data_type = Z_UNKNOWN;
+		for (i = 0; result != Z_STREAM_END && i < step_count + 5; i++)
+		{
+			uint32_t left = room - stream.total_out;
+
+			if (i < step_count)
+				give_piece(&stream, data, size, stream.total_in, steps[3 * i], packed + stream.total_out, steps[3 * i + 2] < left ? steps[3 * i + 2] : left);
+			else
+				give_piece(&stream, data, size, stream.total_in, size, packed + stream.total_out, left);
+			result = deflate(&stream, i < step_count ? (int)steps[3 * i + 1] : Z_FINISH);
+			put_number(result);
+			put_number(stream.avail_in);
+			put_number(stream.avail_out);
+		}
+		put_number(((deflate_state *)stream.state)->data_type);
+		packed_size = stream.total_out;
+		put_number(deflateEnd(&stream));
+		put_block(packed, packed_size);
+
+		// unpacking
+		put_number(result = inflateInit2_(&stream, window_bits, ZLIB_VERSION, sizeof(stream)));
+		for (i = 0; result >= 0 && result != Z_STREAM_END && i < unpack_count + 5; i++)
+		{
+			uint32_t left = size + 1 - stream.total_out;
+
+			if (i < unpack_count)
+				give_piece(&stream, packed, packed_size, stream.total_in, unpack_steps[2 * i], unpacked + stream.total_out,
+					unpack_steps[2 * i + 1] < left ? unpack_steps[2 * i + 1] : left);
+			else
+				give_piece(&stream, packed, packed_size, stream.total_in, packed_size, unpacked + stream.total_out, left);
+			result = inflate(&stream, i < unpack_count ? Z_SYNC_FLUSH : Z_FINISH);
+			if (result == Z_BUF_ERROR)
+				result = Z_OK;                // no more input or no more room than before: the next step brings some
+			put_number(result);
+			put_number(stream.avail_in);
+			put_number(stream.avail_out);
+		}
+		put_block(unpacked, stream.total_out);
+		put_number(inflateEnd(&stream));
+	}
+	free(data);
+	free(steps);
+	free(unpack_steps);
+	free(packed);
+	free(unpacked);
+}
+
 int main()
 {
 	uint32_t pack;
 
 	while (read_number(&pack))
 	{
+		if (pack == 2)
+		{
+			run_pieces();
+			continue;
+		}
 		int level = (int)take_number();
 		uint32_t room = take_number();
 		int own_memory = (int)take_number();

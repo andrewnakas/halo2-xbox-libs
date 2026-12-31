@@ -113,6 +113,8 @@ Then it makes buffers for short sounds with `IDirectSound_CreateSoundBuffer` (37
 - The game gives volumes in hundredths of a decibel, 0 or below. A pitch 4096 higher is an octave higher.
 - `c_buffer::stop` ends a sound at once, also one that repeats. `IDirectSoundBuffer_StopEx` (37b71b) can let it leave its loop and fade out.
   Its time is in units of 100 nanoseconds: 0 is now, and a negative time counts from now.
+- The library runs on a PC of today, on a made-up chip with a small mixer: [NATIVE_SOUND.md](../../docs/NATIVE_SOUND.md) says how, and shows what the
+  chip is told when a sound begins.
 - A port without this chip finds the border at `c_processor`, `c_hardware_voice`, and the classes for a buffer and for a stream that are made
   from it, all in [dsound_hardware.h](../../include/dsound_hardware.h). What lies above them never touches a register: the calls of the game,
   the settings, the 3-D sound. `compute_volumes` and `compute_pitch` ([hardware_voice_sound.cpp](hardware_voice_sound.cpp)) say how loud a

@@ -4,6 +4,14 @@ import struct
 from beside import Cases, block, cases, number
 
 PACK, UNPACK = 0x2cb510, 0x2cb5b0
+# functions of zlib itself, which these two call; src/zlib/one_call.cpp lists them
+BEGIN_PACKING, PACK_PIECE, END_PACKING, BEGIN_UNPACKING, UNPACK_PIECE, END_UNPACKING = 0x2cb640, 0x2cb960, 0x2cbbf0, 0x2cc8d0, 0x2cc9d0, 0x2cc890
+VERSION_TEXT = 0x45d934
+NO_FLUSH, PARTIAL_FLUSH, SYNC_FLUSH, FULL_FLUSH, FINISH = range(5)
+STREAM_END, BUFFER_ERROR, UNKNOWN = 1, -5, 2
+STREAM_SIZE = 0x38                  # bytes of a z_stream, and the places in it
+NEXT_IN, AVAIL_IN, TOTAL_IN, NEXT_OUT, AVAIL_OUT, TOTAL_OUT, STATE = 0, 4, 8, 0xc, 0x10, 0x14, 0x1c
+DATA_TYPE = 0x1c                    # in the state for packing
 WORDS = ('the', 'signal', 'of', 'a', 'packet', 'is', 'lost', 'and', 'nobody', 'waits', 'for', 'it', 'any', 'longer', 'than', 'one', 'second')
 
 
@@ -100,7 +108,98 @@ def unpacking(o, r, turn):
     return run(o, f'{len(packed)} packed bytes, {what}', 0, 0, room, r.randrange(2), bytes(packed))
 
 
-TESTS = Cases('zlib', [packing, unpacking])
+class Stream:
+    """A z_stream of the original."""
+
+    def __init__(self, o):
+        self.o = o
+        give, take_back = o.callback(lambda a: o.allocate(a(1) * a(2)), 12), o.callback(lambda a: 0, 8)
+        self.at = o.place(struct.pack('<8I', 0, 0, 0, 0, 0, 0, 0, 0) + struct.pack('<2I', give, take_back) + bytes(STREAM_SIZE - 40))
+
+    def number(self, place):
+        return struct.unpack('<I', self.o.read(self.at + place, 4))[0]
+
+    def give(self, data, size, count, to, room):
+        """The next piece of input, after what has been used, and the room for the output."""
+        used, written = self.number(TOTAL_IN), self.number(TOTAL_OUT)
+        self.o.write(self.at + NEXT_IN, struct.pack('<2I', data + used, min(count, size - used)))
+        self.o.write(self.at + NEXT_OUT, struct.pack('<2I', to + written, room))
+
+    def left(self):
+        return [('input left', self.number(AVAIL_IN)), ('room left', self.number(AVAIL_OUT))]
+
+
+def signed(number):
+    return number - (1 << 32) if number >> 31 else number
+
+
+def in_pieces(o, level, window_bits, memory_level, strategy, is_unknown, data, steps, unpack_steps):
+    """run_pieces of native/zlib/program.cpp, with the original."""
+    stream, size = Stream(o), len(data)
+    result = signed(o.call(BEGIN_PACKING, level, 8, memory_level, strategy, STREAM_SIZE, pops=20,
+                           registers={'eax': VERSION_TEXT, 'ecx': window_bits, 'edx': stream.at}))
+    found = [('beginning to pack', result & 0xffffffff)]
+    if result:
+        return found
+    source, room = o.place(data), 2 * size + 1000 + 20 * len(steps)
+    packed, unpacked, state = o.place(bytes(room)), o.place(bytes(size + 1)), stream.number(STATE)
+    if is_unknown:
+        o.write(state + DATA_TYPE, bytes([UNKNOWN]))
+    for count, flush, piece in steps + [(size, FINISH, room)] * 5:
+        stream.give(source, size, count, packed, min(piece, room - stream.number(TOTAL_OUT)))
+        result = signed(o.call(PACK_PIECE, flush, pops=4, registers={'ebx': stream.at}))
+        found += [('packing', result & 0xffffffff), *stream.left()]
+        if result == STREAM_END:
+            break
+    length = stream.number(TOTAL_OUT)
+    found += [('kind of data', o.read(state + DATA_TYPE, 1)[0]), ('end of packing', o.call(END_PACKING, registers={'esi': stream.at})),
+              ('packed', o.read(packed, length))]
+    result = signed(o.call(BEGIN_UNPACKING, STREAM_SIZE, pops=4, registers={'eax': VERSION_TEXT, 'ecx': window_bits, 'esi': stream.at}))
+    found.append(('beginning to unpack', result & 0xffffffff))
+    for turn, (count, piece) in enumerate(unpack_steps + [(length, size + 1)] * 5):
+        if result < 0 or result == STREAM_END:
+            break
+        stream.give(packed, length, count, unpacked, min(piece, size + 1 - stream.number(TOTAL_OUT)))
+        result = signed(o.call(UNPACK_PIECE, registers={'eax': stream.at, 'edx': SYNC_FLUSH if turn < len(unpack_steps) else FINISH}))
+        result = 0 if result == BUFFER_ERROR else result
+        found += [('unpacking', result & 0xffffffff), *stream.left()]
+    back = o.read(unpacked, stream.number(TOTAL_OUT))
+    if back != data:
+        raise ValueError('the original does not give the data back')
+    return found + [('unpacked', back), ('end of unpacking', o.call(END_UNPACKING, registers={'eax': stream.at}))]
+
+
+@cases(80)
+def pieces(o, r, turn):
+    """Packing and unpacking piece by piece, with all kinds of flushes, windows, sizes of the state and strategies, which one_call.cpp never asks for. After a
+    flush that is not finished the next steps ask for the same one, as zlib.h wants it."""
+    kind, level, window_bits = KINDS[turn % 5], r.randrange(-1, 10), r.choice((9, 10, 12, 15))
+    data = sample(r, kind, r.choice((0, 10, 700, 5000, 20000)))
+    if turn % 3 == 0:
+        window_bits = -window_bits
+    is_unknown = turn % 2
+    if is_unknown:                  # zlib finds out whether it is text: so some of the bytes become such as no text has, more or fewer
+        share = r.choice((0, 0.05, 0.1, 0.15, 0.3))
+        data = bytes(r.randrange(128, 256) if r.random() < share else one for one in data)
+    settings = level, window_bits, r.randrange(1, 10), r.randrange(3), is_unknown
+    refused = (level, 16, 8, 0, 0), (level, 15, 10, 0, 0), (level, 15, 8, 3, 0), (10, 15, 8, 0, 0)          # no such window, memory, strategy, level
+    is_refused = turn >= 80 - len(refused)
+    if is_refused:
+        settings = refused[turn - 80]
+    steps, unpack_steps = [], []
+    while not is_refused and len(steps) < 60:
+        flush = r.choice((NO_FLUSH, NO_FLUSH, PARTIAL_FLUSH, SYNC_FLUSH, FULL_FLUSH))
+        steps.append((r.choice((0, 1, 50, 1000, 4000)), flush, r.choice((1, 7, 300, 3000))))
+        if flush != NO_FLUSH:
+            steps.append((0, flush, 40000))
+    for _ in range(r.randrange(60)):
+        unpack_steps.append((r.choice((1, 2, 3, 20, 500)), r.choice((0, 1, 100, 3000))))
+    message = number(2) + b''.join(number(n) for n in settings) + block(data)
+    message += block(b''.join(map(number, sum(steps, ())))) + block(b''.join(map(number, sum(unpack_steps, ()))))
+    return f'{len(data)} bytes of {kind}, level {level}, window {window_bits}', message, in_pieces(o, *settings, data, steps, unpack_steps)
+
+
+TESTS = Cases('zlib', [packing, unpacking, pieces])
 # source file, a text in it, what stands there instead, and what that does
 FAULTS = [
     ('adler32.c', '#define BASE 65521L', '#define BASE 65519L',
@@ -109,4 +208,5 @@ FAULTS = [
      'a match of three bytes that lies 4,096 bytes back is not taken'),
     ('trees.c', 'if (static_lenb <= opt_lenb) opt_lenb', 'if (static_lenb <= opt_lenb + 8) opt_lenb',
      "the fixed codes are taken although codes of the block's own are shorter"),
+    ('trees.c', 'if (1 + s->last_eob_len + 10 - s->bi_valid < 9) {', 'if (0) {', 'after a partial flush the other side sometimes waits for the last bytes'),
 ]

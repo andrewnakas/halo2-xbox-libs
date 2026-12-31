@@ -3,8 +3,8 @@
 This page is for whoever ports the game that these libraries come from, or another one of its time. Such a port keeps the libraries, or puts something of
 its own in their place. Then the question is not what a library can do, but what the game wants of it: which calls it makes, how often, with which values,
 and what the library makes of them. This page answers that with what was measured, a table for each library. How each call works in full stands in the
-pages on the [system](NATIVE_SYSTEM.md) and the [network](NATIVE_NETWORK.md), and for the others in the sources: [graphics](../src/d3d8/README.md),
-[sound](../src/dsound/README.md), [music](../src/wmadec/README.md), [films](../src/bink/README.md).
+pages on the [system](NATIVE_SYSTEM.md), [graphics](NATIVE_GRAPHICS.md), [sound](NATIVE_SOUND.md), the [network](NATIVE_NETWORK.md) and the
+[online service](NATIVE_ONLINE.md).
 
 - [How it was measured](#how-it-was-measured)
 - [What a player notices first](#what-a-player-notices-first)
@@ -23,16 +23,15 @@ calls are those of the game itself, compiled from its source.
 
 - **What a library makes of a call** was found by giving the noted calls to the original in the emulator and to the library built from `src/`, as the
   [tests](NATIVE.md#what-is-where-in-native) do. The two were equal each time: 91,630 calls for sound, 1,200 for gamepads, 211,000 for graphics. Where the notes
-  were no help, made-up input took their place: texts and numbers for printing, music, films, speech, packets that get lost. For sound, graphics, music,
-  films and printing this took sources with the values of their tables, [which are not here](NATIVE_SYSTEM.md#what-runs-and-what-does-not).
+  were no help, made-up input took their place: texts and numbers for printing, music, films, speech, packets that get lost.
 - **What goes wrong** is what the port made of the same values before anybody compared. An entry with a star was not seen there: it only follows from the
   values.
 - **A minute** is the number of calls in a minute of play. An *m* stands behind it if it was counted in a match, an *s* for the start and its menus, *once*
   for calls that are only made when something is set up.
 
-Four runs that came of this are in the usual tests: `match` and `search` of the network, `nearby` of the voice engine and `signatures_at_once` of the base
-library. Nothing of the game's data is here: no text, no sound, no picture, no name of a file. What stands only in a table of the executable is left out,
-too: how the filters for the two ears sound, when the first echoes come, and how long the network waits if a program does not say it.
+The runs that came of this are in the usual tests: `shadows`, `own_commands`, `streams_in_space`, `to_the_end`, `nearby`, `match`, `search`,
+`signatures_at_once`, `printing` and `control_words`. Nothing of the game's data is here: no text, no sound, no picture, no name of a file. What stands only in a table of the
+executable is left out, too: how the filters for the two ears sound, when the first echoes come, and how long the network waits if a program does not say it.
 
 ## What a player notices first
 
@@ -150,7 +149,7 @@ are 0: the defaults of the library.
 
 112 million calls and 9.4 million draws in eleven minutes. Two thirds of the calls set a state. The numbers of the states are those of `_rs_` and `_ts_` in
 [d3d8_lib.h](../include/d3d8_lib.h). Values such as 203 and 8001 are the numbers of OpenGL, in hexadecimal. *As it is*: the value goes to the chip unchanged.
-[render_states.cpp](../src/d3d8/render_states.cpp) says what each state tells the chip.
+[NATIVE_GRAPHICS.md](NATIVE_GRAPHICS.md#the-states) says what each state tells the chip.
 
 ### States
 
@@ -196,4 +195,4 @@ are 0: the defaults of the library.
 ## What the game did not ask
 
 In these runs there was no rain and no snow, nobody had a headset, no gamepad was pulled out, and zlib was not called. Of the 93 functions of the online
-library the game called three, because no service answers it.
+library the game called three, because no service answers it: [NATIVE_ONLINE.md](NATIVE_ONLINE.md) shows the others against made-up servers.

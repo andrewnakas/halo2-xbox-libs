@@ -2,19 +2,21 @@
 digests. Each method that begins with a capital letter stands for the function of the kernel with its name, as in SystemKernel."""
 import datetime
 import hashlib
+import hmac
 import struct
 
 import status
 from console_memory import EXECUTABLE, PHYSICAL, STACK_SIZE, STACKS
 from file_system import FileSystem
-from kernel_records import (CERTIFICATE_OTHER_TITLES, CERTIFICATE_SIZE, EXECUTABLE_CERTIFICATE, EXECUTABLE_SECTION_COUNT, EXECUTABLE_SECTIONS,
-                            EXECUTABLE_STACK, MUTANT_ABANDONED, MUTANT_OWNER, SECTION_ADDRESS, SECTION_NAME, SECTION_SIZE, SECTION_USERS, SEMAPHORE_MOST,
-                            STATE, THREAD_NUMBER, THREAD_PRIORITY, THREAD_RESULT, THREAD_STACK, THREAD_VARIABLES)
+from kernel_records import (CERTIFICATE_OTHER_TITLES, CERTIFICATE_RATING, CERTIFICATE_REGION, CERTIFICATE_SIZE, CERTIFICATE_VERSION, EXECUTABLE_BASE,
+                            EXECUTABLE_CERTIFICATE, EXECUTABLE_FLAGS, EXECUTABLE_HEADERS, EXECUTABLE_HEAP_COMMIT, EXECUTABLE_HEAP_RESERVE, EXECUTABLE_IMAGE,
+                            EXECUTABLE_SECTION_COUNT, EXECUTABLE_SECTIONS, EXECUTABLE_STACK, MUTANT_ABANDONED, MUTANT_OWNER, SECTION_ADDRESS, SECTION_NAME,
+                            SECTION_SIZE, SECTION_USERS, SEMAPHORE_MOST, STATE, THREAD_NUMBER, THREAD_PRIORITY, THREAD_RESULT, THREAD_STACK, THREAD_VARIABLES)
+from runs import Restart
 from system_kernel import BYTE, DATA, MUTANT, OBJECT_SIZE, PAGE, SEMAPHORE, SYNCHRONIZATION_EVENT, SystemKernel, Thread
 
 THREAD = 6                                             # kind of the record of a thread
 COMMIT, RESERVE, DECOMMIT, RELEASE = 0x1000, 0x2000, 0x4000, 0x8000      # what is done with memory in pages
-OWN_VARIABLES = 0x94                                   # bytes for the variables of which each thread has its own, as the start of a program calculates them
 UNIT = 0x10000                                         # bytes: a range that is reserved begins at a multiple of this
 EMPTY = 0xdd                                           # what stands in pages that nobody may use
 TITLE, OTHER_TITLES = 0x12340064, (0x12340065, 0x12340066)      # the number of the made-up title, and of two whose saved games it may read
@@ -42,8 +44,9 @@ def made_up_key(name, size=16):
 
 
 class BaseKernel(FileSystem, SystemKernel):
-    """setup, besides that of FileSystem: `settings`: some that differ from SETTINGS, None for one that cannot be read; `sections`: name -> bytes of the parts
-    of the program's file that are loaded on demand."""
+    """setup, besides that of the two others: `settings`: some that differ from SETTINGS, None for one that cannot be read; `sections`: name -> bytes of the
+    parts of the program's file that are loaded on demand; `title`: the number of the running title; `image`: the path of its program; `executable`: members of
+    its header that differ from those in make_executable; `storage`: bytes for the variables of a thread; `disks` and `page`: see outlives."""
 
     def __init__(self, console, tell, **setup):
         super().__init__(console, tell, **setup)
@@ -52,10 +55,11 @@ class BaseKernel(FileSystem, SystemKernel):
         self.last_thread = 0                           # the number of the newest one
         self.pages = {}                                # address of a range -> (bytes, protection, the pages in it that may be used)
         self.make_executable()
-        for name, size in (('XboxHDKey', 16), ('XboxSignatureKey', 16), ('XboxAlternateSignatureKeys', 256)):
-            self.memory.write(DATA[name], made_up_key(name, size))
+        self.make_variables()
         self.prepare_files()
-        self.running.storage = OWN_VARIABLES
+        if setup.get('page'):
+            self.memory.write32(DATA['LaunchDataPage'], self.new_block(PAGE, setup['page'], 'physical', PAGE))
+        self.running.storage = setup.get('storage', 0x94)      # as mainCRTStartup calculates it
         self.give_storage(self.running)
         self.change_to(self.running)
         self.things[self.running.record] = self.running
@@ -66,18 +70,32 @@ class BaseKernel(FileSystem, SystemKernel):
         """Makes up the header of the running program, with its certificate and the records of its sections."""
         first, sections = EXECUTABLE[0], self.setup.get('sections', {})
         certificate, records, text = first + 0x200, first + 0x400, first + 0x800      # where the parts lie, and the names of the sections
-        header = {EXECUTABLE_CERTIFICATE: certificate, EXECUTABLE_SECTION_COUNT: len(sections), EXECUTABLE_SECTIONS: records, EXECUTABLE_STACK: 0x10000}
+        header = {EXECUTABLE_BASE: first, EXECUTABLE_HEADERS: 0x1000, EXECUTABLE_IMAGE: 0x100000, EXECUTABLE_CERTIFICATE: certificate,
+                  EXECUTABLE_SECTION_COUNT: len(sections), EXECUTABLE_SECTIONS: records, EXECUTABLE_FLAGS: 0, EXECUTABLE_STACK: 0x10000,
+                  EXECUTABLE_HEAP_RESERVE: 0x100000, EXECUTABLE_HEAP_COMMIT: 0x1000, **self.setup.get('executable', {})}
         self.memory.write(first, bytes(0x1000))
         for place, value in header.items():
             self.memory.write32(first + place, value)
         name = 'Made-up title'.encode('utf-16-le')
-        self.memory.write(certificate, struct.pack('<III', CERTIFICATE_SIZE, 0x40000000, TITLE) + name)      # size, date, number
+        self.memory.write(certificate, struct.pack('<III', CERTIFICATE_SIZE, 0x40000000, self.setup.get('title', TITLE)) + name)      # size, date, number
         for i, title in enumerate(OTHER_TITLES):
             self.memory.write32(certificate + CERTIFICATE_OTHER_TITLES + 4 * i, title)
+        for place, value in ((CERTIFICATE_REGION, 7), (CERTIFICATE_RATING, 3), (CERTIFICATE_VERSION, 5)):
+            self.memory.write32(certificate + place, value)
         for i, (name, data) in enumerate(sections.items()):
             self.memory.write(records + SECTION_SIZE * i, struct.pack('<IIIIIII', 0, 0, len(data), 0, len(data), text, 0))
             self.memory.write(text, name.encode() + b'\0')
             text += len(name) + 1
+
+    def make_variables(self):
+        """Gives the variables of the kernel their values, see DATA."""
+        self.memory.write32(DATA['HalDiskCachePartitionCount'], self.setup.get('cache_partitions', 3))
+        self.memory.write(DATA['XboxKrnlVersion'], struct.pack('<4H', 1, 0, 1, 0))
+        path = self.setup.get('image', '\\Device\\Cdrom0\\default.xbe').encode()
+        self.memory.write(DATA['XeImageFileName'] + 0x200, path)
+        self.memory.write(DATA['XeImageFileName'], struct.pack('<HHI', len(path), len(path) + 1, DATA['XeImageFileName'] + 0x200))
+        for name, size in (('XboxHDKey', 16), ('XboxSignatureKey', 16), ('XboxAlternateSignatureKeys', 256)):
+            self.memory.write(DATA[name], made_up_key(name, size))
 
     def XeLoadSection(self, section):
         """Loads a section of the program's file, or counts one user more."""
@@ -101,6 +119,23 @@ class BaseKernel(FileSystem, SystemKernel):
         if count == 1:
             self.free(self.memory.read32(section + SECTION_ADDRESS))
         return status.SUCCESS
+
+    def HalReturnToFirmware(self, reason):
+        """Restarts the console, or switches it off. Memory of MmPersistContiguousMemory outlives that. Who has asked for it is told before."""
+        for record in self.shutdown:
+            self.console.invoke(self.memory.read32(record), record)
+        self.tell(('note', f'the console restarts ({reason})'))
+        raise Restart
+
+    def KeBugCheck(self, code):
+        """Stops the console for good: with a number that says why."""
+        self.tell(('note', f'the console stops ({code:x})'))
+        raise Restart
+
+    def outlives(self):
+        """What is still there after a restart: the disks, and the page for the next program."""
+        page = self.memory.read32(DATA['LaunchDataPage'])
+        return {'disks': (self.volumes, self.partitions), 'page': self.memory.read(page, PAGE) if page else None}
 
     def HalInitiateShutdown(self):
         """Switches the console off."""
@@ -188,8 +223,7 @@ class BaseKernel(FileSystem, SystemKernel):
     # ---- objects behind handles
 
     def ObReferenceObjectByHandle(self, handle, kind, thing):
-        """The object behind a handle, which stays as long as somebody holds it. Fails if the handle is none, or if the object is of another kind: a thread for
-        something else, or the other way round."""
+        """The same as in SystemKernel, and fails also if the object is of another kind: a thread for something else, or the other way round."""
         record = self.handles.get(handle, 0)
         if record and (self.memory.read8(record) == THREAD) != (kind == DATA['PsThreadObjectType']):
             record = 0
@@ -310,7 +344,7 @@ class BaseKernel(FileSystem, SystemKernel):
         return self.wait_for(records, self.deadline(limit), finish, all_of_them)
 
     def NtWaitForSingleObject(self, handle, alertable: BYTE, limit):
-        """Waits for an object. `limit` points to the longest time, in 100 ns as for KeSetTimer, 0 = no limit."""
+        """Waits for an object, as KeWaitForSingleObject does."""
         return self.wait_for_handles([handle], False, limit)
 
     def NtWaitForSingleObjectEx(self, handle, mode: BYTE, alertable: BYTE, limit):
@@ -360,7 +394,7 @@ class BaseKernel(FileSystem, SystemKernel):
         return next((first for first, (length, _, _) in self.pages.items() if first <= address < first + length), None)
 
     def NtFreeVirtualMemory(self, address, size, kind):
-        """Makes pages unusable again (4000), or gives a whole range back (8000)."""
+        """Makes pages unusable again (4000), or gives a range back (8000): all of it, or only its end."""
         first, length = self.memory.read32(address) & ~(PAGE - 1), self.memory.read32(size)
         found = self.range_of(first)
         if found is None:
@@ -370,7 +404,9 @@ class BaseKernel(FileSystem, SystemKernel):
             if page in self.pages[found][2]:
                 self.pages[found][2].discard(page)
                 self.memory.write(page, bytes([EMPTY]) * PAGE)
-        if kind & RELEASE:
+        if kind & RELEASE and first > found:
+            self.pages[found] = first - found, *self.pages[found][1:]
+        elif kind & RELEASE:
             del self.pages[found]
             self.free(found)
         self.store_words(address, first)
@@ -398,6 +434,17 @@ class BaseKernel(FileSystem, SystemKernel):
 
     def MmFreeContiguousMemory(self, address):
         """Gives such memory back."""
+        self.free(address)
+
+    def MmPersistContiguousMemory(self, address, size, persist: BYTE):
+        """Whether this memory keeps its contents over a restart."""
+
+    def MmAllocateSystemMemory(self, size, protection):
+        """Whole pages for the system."""
+        return self.new_block((size + PAGE - 1) // PAGE * PAGE, alignment=PAGE)
+
+    def MmFreeSystemMemory(self, address, size):
+        """Gives them back."""
         self.free(address)
 
     def MmQueryStatistics(self, statistics):
@@ -498,6 +545,13 @@ class BaseKernel(FileSystem, SystemKernel):
         for i in range(0, len(rest), 64):
             state = sha1_block(state, rest[i:i + 64])
         self.memory.write(digest, struct.pack('>5I', *state))
+
+    def XcHMAC(self, key, key_size, first, first_size, second, second_size, digest):
+        """A digest with a key (RFC 2104) over two pieces of data, one after the other."""
+        read = self.console.side.read
+        data = (read(first, first_size) if first_size else b'') + (read(second, second_size) if second_size else b'')
+        self.memory.write(digest, hmac.new(read(key, key_size), data, hashlib.sha1).digest())
+
 
 def sha1_block(state, block):
     """The step of SHA-1 for 64 bytes (FIPS 180)."""

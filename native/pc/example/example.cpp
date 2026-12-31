@@ -1,33 +1,36 @@
-// The program: writes and reads a file, starts a thread, waits for an event and for a timer, talks with a second copy of itself if it has a cable, and looks
-// whether it has given everything back. Begin with title_main.
+// The program: writes and reads a saved game, starts a thread, waits for an event and for a timer, plays a tone, talks with a second copy of itself if it has a
+// cable, and looks whether it has given everything back. Begin with title_main.
 #include "example.h"
 #include "win32_functions.h"
 #include "win32_values.h"
-#include "title_memory.h"
 #include <xboxkrnl/xboxkrnl.h>
 
-s_own_title g_own_title = { 0x50430002, "Example" };    // names the folders of its drives T: and U:, see docs/NATIVE_PC.md
+s_own_title g_own_title = { 0x50430002, "Example" };    // drive T: is the folder partition1/TDATA/50430002 of this program, and U: is in UDATA
 
-// a function of the base library that no shared header declares: src/xapilib/threads.cpp
-extern "C" void *__stdcall CreateThread(void *security, dword stack_size, dword (*start)(void *), void *parameter, dword flags, dword *number);
+extern "C"                        // two functions of the base library that no shared header declares: src/xapilib/saved_games.cpp, threads.cpp
+{
+	dword __stdcall XCreateSaveGame(const char *drive, const wchar_t *name, dword how, dword flags, char *path, unsigned int path_size);
+	void *__stdcall CreateThread(void *security, dword stack_size, dword (*start)(void *), void *parameter, dword flags, dword *number);
+}
 
-// Writes a file and reads it back, into memory from the function from which the libraries take theirs, too.
+// Writes a saved game and reads it back.
 static bool save_and_load()
 {
 	static const char k_text[] = "The hero is in the third room.";
-	static const char k_path[] = "U:\\hero.sav";
-	char *back = (char *)XMemAlloc(sizeof(k_text), 0);
+	char path[260], back[sizeof(k_text)] = "";
 	dword moved = 0;
 
-	void *file = CreateFileA(k_path, GENERIC_READ | GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
-	if (back == 0 || file == INVALID_HANDLE_VALUE)
+	if (XCreateSaveGame("U:\\", L"Chapter 1", OPEN_ALWAYS, 0, path, sizeof(path)) != 0)
 		return false;
-	bool good = WriteFile(file, k_text, sizeof(k_text), &moved, 0) && SetFilePointer(file, 0, 0, FILE_BEGIN) == 0
-		&& ReadFile(file, back, sizeof(k_text), &moved, 0) && memcmp(back, k_text, sizeof(k_text)) == 0;
+	strcat(path, "hero.sav");
+	void *file = CreateFileA(path, GENERIC_READ | GENERIC_WRITE, 0, 0, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, 0);
+	if (file == INVALID_HANDLE_VALUE)
+		return false;
+	const bool good = WriteFile(file, k_text, sizeof(k_text), &moved, 0) && SetFilePointer(file, 0, 0, FILE_BEGIN) == 0
+		&& ReadFile(file, back, sizeof(back), &moved, 0);
 	CloseHandle(file);
-	printf("%s has %u bytes: %.*s\n", k_path, (unsigned int)moved, (int)moved, back);
-	XMemFree(back, 0);
-	return good;
+	printf("the saved game %s has %u bytes: %s\n", path, (unsigned int)moved, back);
+	return good && memcmp(back, k_text, sizeof(k_text)) == 0;
 }
 
 // Calculates for 50 ms and sets the event. Nobody else runs meanwhile, but the clock goes on.
@@ -85,6 +88,7 @@ int title_main(int, char **, char **)
 
 	good = wait_for_thread() && good;
 	good = wait_for_timer() && good;
+	good = play_tone("T:\\tone.wav") && good;
 	if (g_console_number != 0)
 		good = talk() && good;
 	good = nothing_is_left(&before) && good;

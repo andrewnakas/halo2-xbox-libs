@@ -2,17 +2,19 @@
 import struct
 
 from beside import AT
-from console_memory import STACK_SIZE, STACKS
+from console_memory import PHYSICAL, STACK_SIZE, STACKS
 from made_up_codecs import CHAT, MAIL, Codecs
 from sound_library import FIRST_METHOD, STREAM_METHODS, SoundLibrary
+from system_kernel import FREE
 from usb_chip import UsbChip
 from usb_console import SIZES, UsbConsole, UsbKernel, UsbRuns
 
 TITLE_METHODS = ('packet_ready', 'device_changed', 'unknown_08', 'microphone_data', 'mail_recorded', 'mail_stopped')
 FIRST_OF_TITLE = 20                                    # number of the first of them, as a function of the game
 FREQUENCY = 733333333                                  # of the processor's counter
-ENGINE = 0x218a                                        # the upper half of the attributes with which the engine asks for memory
-# the lower half of these, and what the engine puts there: the tags of include/xhv_lib.h. Everything else are bytes
+UNUSED_THREAD = 30                                     # no run has so many threads
+CODECS, ENGINE = 0x2189, 0x218a                        # the upper half of the attributes with which the codecs and the engine ask for memory
+# the lower half of those of the engine, and what it puts there: the tags of include/xhv_lib.h. Everything else are bytes
 RECORDS = {0x22: 'void *', 0x23: 'void *', 0x8016: 'c_chat_encoder', 0x8017: 'c_chat_decoder', 0x8019: 'c_local_talker', 0x801a: 'CXHVEngine',
            0x801b: 'c_microphone_input', 0x801c: 'c_remote_talker', 0x8024: 'c_packet_queue', 0x8025: 's_queued_packet', 0x8028: 'c_mail_encoder',
            0x8029: 'c_mail_decoder'}
@@ -21,8 +23,9 @@ CHAT_ENCODER, SPURT_TIME = 0x8016, 8                   # the encoders, one for e
 
 class VoiceKernel(SoundLibrary, Codecs, UsbKernel):
     """The kernel for USB with a sound library, codecs, and what else the engine calls."""
-    also = (*UsbKernel.also, *SoundLibrary.also, *Codecs.also, 'QueryPerformanceCounter', 'QueryPerformanceFrequency')
-    caller_takes_off = 'chat_codec_encode_16khz', 'chat_codec_decode'
+    also = (*UsbKernel.also, *SoundLibrary.also, *Codecs.also, 'QueryPerformanceCounter', 'QueryPerformanceFrequency', 'malloc', 'free_block')
+    caller_takes_off = 'malloc', 'free_block', 'chat_codec_encode_16khz', 'chat_codec_decode'
+    taken = codec_memory = 0                           # bytes that `malloc` and XMemAlloc have given to the codecs
 
     def __init__(self, console, tell, **setup):
         super().__init__(console, tell, **setup)
@@ -49,12 +52,33 @@ class VoiceKernel(SoundLibrary, Codecs, UsbKernel):
         return 0
 
     def XMemAlloc(self, size, attributes):
-        """Memory for a library. The engine says with each request whom it is for."""
-        address = super().XMemAlloc(size, attributes)
-        if attributes >> 16 == ENGINE and attributes & 0xffff in RECORDS:
-            self.memory.holds_records(address, size, RECORDS[attributes & 0xffff])
-            self.blocks_of_engine.setdefault(attributes & 0xffff, []).append(address)
+        """Memory for a library. That of the two codecs is not compared: what they calculate in it on the way differs from what the original leaves there (the
+        tests of xvoice compare what comes out). It lies where the note of changes does not look, behind all other memory for the chips."""
+        if attributes >> 16 != CODECS:
+            address = super().XMemAlloc(size, attributes)
+            if attributes >> 16 == ENGINE and attributes & 0xffff in RECORDS:
+                self.memory.holds_records(address, size, RECORDS[attributes & 0xffff])
+                self.blocks_of_engine.setdefault(attributes & 0xffff, []).append(address)
+            return address
+        address = PHYSICAL[0] + PHYSICAL[1] // 2 + self.codec_memory
+        self.codec_memory += size + 31 & ~31
+        self.memory.write(address, bytes([FREE]) * size)
         return address
+
+    def XMemFree(self, address, attributes):
+        """Gives it back. That of the codecs is not used again."""
+        if attributes >> 16 != CODECS:
+            super().XMemFree(address, attributes)
+
+    def malloc(self, size):
+        """Memory from the heap of the C library, which the tables of the codec's transform have. The C version of these gives them another order; so they lie
+        on the stack of a thread that is not there, where nothing is compared."""
+        address = STACKS[0] + UNUSED_THREAD * STACK_SIZE + self.taken
+        self.taken += size + 15 & ~15
+        return address
+
+    def free_block(self, address):
+        """Gives it back."""
 
     def MmCreateKernelStack(self, size, debug):
         """Memory for a stack. Returns its upper end. It is that of the last thread, which nobody uses here: what is on it is not compared."""
@@ -73,11 +97,26 @@ class VoiceChip(UsbChip):
             self.console.kernel.play_millisecond()
 
 
+# methods of a mode, by the names of native/voice/console/voice_functions.cpp
+MODE_METHODS = {'mode_register_remote': 0x3330fd, 'mode_get_remotes': 0x333128, 'mode_submit_packets': 0x333110, 'mode_is_talking': 0x33310b,
+                'mode_set_mixbin_volumes': 0x333120, 'mode_unknown_40': 0x333118, 'chat_mode_set_mixbin_volumes': 0x333b3e}
+
+
 class VoiceConsole(UsbConsole):
     kernel, hardware = VoiceKernel, VoiceChip
-    others = {**UsbConsole.others, **{name: AT[name] for name in (*SoundLibrary.also, *CHAT, *MAIL, 'QueryPerformanceCounter', 'QueryPerformanceFrequency')}}
+    addresses = {**UsbConsole.addresses, **MODE_METHODS}
+    places = {**UsbConsole.places, **{name: 'ecx' + ' stack' * 6 for name in MODE_METHODS}}
+    others = {**UsbConsole.others, 'malloc': AT['malloc'], 'free_block': AT['free'],
+              **{name: AT[name] for name in (*SoundLibrary.also, 'QueryPerformanceCounter', 'QueryPerformanceFrequency')}}
+    quiet = *UsbConsole.quiet, 'malloc', 'free_block'
+
     callbacks = {**UsbConsole.callbacks, **dict(zip(range(FIRST_METHOD, FIRST_METHOD + len(STREAM_METHODS)), (1, 1, 2, 2, 3, 1, 1))),
                  **dict(zip(range(FIRST_OF_TITLE, FIRST_OF_TITLE + len(TITLE_METHODS)), (4, 3, 4, 5, 4, 2)))}
+
+    def __init__(self, program, reference, log=None, **setup):
+        if not setup.get('real_codecs'):               # else the original has its own
+            self.others = {**self.others, **{name: AT[name] for name in (*CHAT, *MAIL)}}
+        super().__init__(program, reference, log, **setup)
 
     def prepare(self):
         """The methods of a stream are functions of the game, for the library."""

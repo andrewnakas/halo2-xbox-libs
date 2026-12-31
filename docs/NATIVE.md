@@ -1,63 +1,131 @@
 # The libraries on a PC of today
 
-Clang and gcc build these libraries of the console from the sources in `src/`, for Linux on an x86 or an ARM and for Windows, with 32 and with 64 bits. What
-you can do with them today:
+Clang and gcc build the libraries of the game from the sources in `src/`, for Linux on an x86 or an ARM and for Windows, with 32 and with 64 bits. What you can
+do with them today:
 
-- **Use a library in a program of your own.** One command builds it, and [a small program](#what-to-type) shows how to link it. You need neither the game nor
-  the old compiler.
+- **Use a library in a program of your own.** One command builds it, and [a small program](#what-to-type) shows how to link it. You do not need the old
+  compiler. Most libraries read their tables from [your own copy of the game](#what-comes-from-your-executable) when your program starts.
 - **Run a program of your own** on the files, the threads, the clock and the network of your PC, as a title runs on the console:
-  [NATIVE_PC.md](NATIVE_PC.md).
-- **Watch a library at work.** One command prints in words what a library says over the network or to the kernel. For the kernel you need the executable of
-  the game.
+  [NATIVE_PC.md](NATIVE_PC.md) says how, and has [a small program](NATIVE_PC.md#sound-and-network-together) to copy that uses the sound and the network
+  library together.
+- **Watch a library at work.** One command prints in words what a library says over the network, to a server, to a chip or to a gamepad. For the last two you
+  need the executable of the game.
 - **See that it is right.** With the executable the tests run each library beside the original, and compare all that comes out.
 
-There is no picture, no sound device and no real gamepad or headset: what a library needs of these is made up. No library has talked to a real console. The
-other libraries of the game, and the missing parts of some of these, need tables that `src/` only declares;
-[NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#what-runs-and-what-does-not) says which.
+There is no picture yet and no real gamepad or headset: the chips and the devices are made up. No library has talked to a real console or a real service.
 
 | Page | For whom |
 | --- | --- |
-| this one | who wants to use a library elsewhere: what to type, [what runs where](#what-runs), and [how it is built](#how-it-is-built) |
+| this one | who wants to use a library elsewhere: what to type, [what runs where](#what-runs), [how it is built](#how-it-is-built), and for the smaller libraries what your program has to give, what was compared, and what does not work |
 | [NATIVE_PC.md](NATIVE_PC.md) | who writes a program of their own for a PC |
+| [NATIVE_TITLE.md](NATIVE_TITLE.md) | who writes one that uses the graphics, the sound, the network and the online library together |
 | [NATIVE_WINDOWS.md](NATIVE_WINDOWS.md) | who wants programs for Windows |
 | [NATIVE_GAME.md](NATIVE_GAME.md) | who ports a game: which calls this one makes, how often and with which values, what the libraries make of them, and what goes wrong in a port that guesses |
-| [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md) | who ports a game: what it asks of the console in place of Windows, and what each library needs for that |
-| [NATIVE_NETWORK.md](NATIVE_NETWORK.md) | who writes the network anew, or a driver below it: what goes over the cable |
+| [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md) | who ports a game: what it asks of the console in place of Windows, from files and threads to gamepads and voices |
+| [NATIVE_GRAPHICS.md](NATIVE_GRAPHICS.md), [NATIVE_SOUND.md](NATIVE_SOUND.md), [NATIVE_NETWORK.md](NATIVE_NETWORK.md), [NATIVE_ONLINE.md](NATIVE_ONLINE.md) | who writes one of these layers anew, or something below it: what the library tells the chip, the cable or the servers, call by call |
 | [NATIVE_64_BITS.md](NATIVE_64_BITS.md) | who brings one more library to 64 bits |
 
 Who looks for a certain file finds the way to it [further down](#what-is-where-in-native).
 
 ## What runs
 
-| Library | What it does | What it takes to run it | Functions that run | On |
+| Library | What it does | Functions that run | On | Beside the original |
 | --- | --- | --- | --- | --- |
-| [zlib](#zlib) | packs and unpacks data | nothing | 48 of 51 | all |
-| [xnet](NATIVE_NETWORK.md) | the network, from the chip up to the sockets: two consoles talk on a made-up cable | a clock, random numbers, a few functions of the kernel, and the network chip or a cable of your own | 433 of 444 | all |
-| [xapilib](NATIVE_SYSTEM.md), a part | what the game calls instead of Windows: files, threads, memory, time, settings | the kernel | 144 of 213 | 32; on a PC's kernel all |
-| [libcmt](NATIVE_SYSTEM.md#strings-and-sorting), a part | strings and sorting of the C library | nothing | 42 of 395 | all |
-| [xpp](NATIVE_SYSTEM.md#gamepads) | USB: gamepads, memory units, headsets | a USB chip, the kernel | 256 of 263 | 64 |
-| [xvoice](NATIVE_SYSTEM.md#voices), the engine: `voice` | carries voices between headsets and the network, records mail | xpp, codecs, a sound library, the kernel | 302 of 862 | 64 |
-| [other](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | a heap for the game's network code | xapilib, or another source of memory and semaphores | 134 of 213; 44 of the others clean up after an exception | 32; on a PC's kernel all |
-| [xonline](NATIVE_SYSTEM.md#downloads), a part | unpacks downloads | nothing | 25 of 945 | all |
-| [xonlines](NATIVE_SYSTEM.md#downloads) | files with signatures, the state of the network cable | xapilib, digests, the network chip | 19 of 19 | 32; on a PC's kernel all |
-| [initializers](NATIVE_SYSTEM.md#what-runs-and-what-does-not), a part | constants and tables that are calculated before the game runs | the game's variables | 307 of 497: all that calculate | 64 |
+| [zlib](#zlib) | packs and unpacks data | 51 of 51 | all | every byte equal |
+| [libcmt](#libcmt-printing-reading-mathematics) | printing, reading, texts, sorting and mathematics of the C library | 316 of 395, with `crt` | all | every byte equal; on ARM the last places of the mathematics are not |
+| [bink](#bink-films) | films: pictures and their sound | 285 of 286 | all | every byte of the pictures equal, the sound at most 1 of 65,536 steps off |
+| [wmadec](#wmadec-music) | music | 136 of 136 | all | with gcc at most 1 step off, with clang a few samples up to 5 |
+| [xvoice](#xvoice-voices), the codecs | pack voices and unpack them | 846 of 862, with `voice` | all | the same but for rounding, which can change what an encoder chooses |
+| [initializers](#initializers-what-runs-before-the-game), a part | constants and tables that are calculated before the game runs | 309 of 497: all that calculate | 64 | everything equal |
+| [d3d8](NATIVE_GRAPHICS.md) | graphics: a made-up chip notes what it is told, and draws nothing | 225 of 226 | 64 | every word equal, but for the last digits of calculated floats |
+| [dsound](NATIVE_SOUND.md) | sound: buffers, streams, sounds in space, on a made-up sound chip with a small mixer | 477 of 492 | all | everything equal that it tells the chip; with gcc a few numbers of the reverb one step off |
+| [xnet](NATIVE_NETWORK.md) | the network, from the chip up to the sockets: two consoles talk on a made-up cable | 442 of 444 | all | every packet equal, and its time |
+| [xonline](NATIVE_ONLINE.md) | the online service: signing in, friends, matches, statistics, files, messages, teams, against made-up servers | 945 of 945 | all | every packet, result and file equal |
+| [xapilib](NATIVE_SYSTEM.md) | what the game calls instead of Windows: files, threads, memory, time, settings, saved games | 210 of 213 | 32; on a PC's kernel all | everything equal |
+| [libcmt](NATIVE_SYSTEM.md#the-c-library), the rest: `crt` | files and streams, the heap, the data of each thread, the start and the end of a program | counted with `libcmt` | 32; on a PC's kernel all | everything equal |
+| [xpp](NATIVE_SYSTEM.md#gamepads) | gamepads, memory units and headsets on USB | 256 of 263 | 64 | everything equal; with 64 bits all that it says to the game, the devices and the kernel |
+| [xvoice](NATIVE_SYSTEM.md#voices), the engine: `voice` | carries voices between headsets and the network, records mail | counted with the codecs | 64 | everything equal; with 64 bits all that it says to the game, the devices, the codecs and the kernel |
+| [other](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | a heap for the game's network code | 147 of 213 | 32; on a PC's kernel all | everything equal |
+| [xonlines](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | the state of the network cable; files with signatures | 19 of 19 | 32; on a PC's kernel all | everything equal |
 
 - **Functions that run**: how many functions of the library the original has gone through while all tests went on, of all that it has. `python
-  native/run_tests.py --reach` counts them, and names the others. The native library runs the same rows of calls.
+  native/run_tests.py --reach` counts them. The native library runs the same rows of calls. Why the others do not run stands [below](#what-no-run-reaches).
 - **On**: every library runs on x86 with 32 bits, built by clang and by gcc. *all* runs besides on x86 with 64 bits and on ARM with 32 and with 64, built by
-  clang; *64* on the same but for the ARM with 32, where these run [if asked](#builds-that-only-run-if-asked). *32; on a PC's kernel all* are those
-  whose test beside the original needs 32 bits; on the [kernel for a PC](NATIVE_PC.md#with-64-bits-and-for-an-arm) they run everywhere. [With 64
-  bits](#with-64-bits) says more. All this is Linux; which of them run on Windows says [a page of its own](NATIVE_WINDOWS.md).
+  clang; *64* on the same, but on the ARM with 32 only [if asked](#builds-that-only-run-if-asked). *32; on a PC's kernel all* are those whose test beside the
+  original needs 32 bits; on the [kernel for a PC](NATIVE_PC.md#with-64-bits-and-for-an-arm) they run everywhere. [With 64 bits](#with-64-bits) says more. All
+  this is Linux; which of them run on Windows says [a page of its own](NATIVE_WINDOWS.md).
 
-Everything is equal: each byte, and in the network each packet with its time.
+One folder of `src/` is not in the table: [src/imports](../src/imports) has nothing but 15 jumps to the kernel. Nothing was tried on a Mac, on an ARM outside of
+the emulator qemu, or on a Windows itself: the programs for Windows ran on Linux under Wine.
 
-Nothing was tried on a Mac, on an ARM outside of the emulator qemu, or on a Windows itself: the programs for Windows ran on Linux under Wine.
+### What no run reaches
+
+Of the 5,057 functions in these folders 4,670 have run beside the original. No run reaches the other 387, for these reasons:
+
+| Library | Functions | Why |
+| --- | --- | --- |
+| other, libcmt, xapilib | 73 | They clean up when an exception of C++ passes through a function, or give a lock back then. Each compiler makes its own |
+| libcmt | 56 | How the old compiler throws and catches such an exception. Only `operator new` throws one here, and each compiler has its own way |
+| libcmt | 11 | Nothing calls them, or only for errors that this program cannot have, such as a virtual function without a body |
+| libcmt | 3 | They are for a program with a language of its own, a file that becomes longer, or a function `matherr` of its own. This one has none of these |
+| xvoice | 15 | Music in the codec for speech. The tables of functions for it are empty in this executable |
+| xvoice, d3d8 | 2 | A hint for the cache, and a stop in the debugger. Nothing calls them |
+| dsound, other | 12 | They delete an object by a pointer to its base class, or at the end of the program. Each compiler makes its own |
+| dsound | 2 | Events at places of a buffer: no function here can set them |
+| dsound | 5 | The deferred procedure of the output, and a start in the middle of a block: the library lets the interrupt do the work, and starts at the beginning |
+| initializers | 188 | They make objects of the game and records of the physics library. A port that builds the game gets those from its own compiler |
+| xpp | 7 | For the remote control for films, for a sound that breaks off, and for requests that no driver here sends |
+| src/imports | 9 | Jumps into the kernel, for which the test answers |
+| bink | 1 | Imitates a slower drive. Nothing sets a rate for it |
+| xapilib | 1 | Changes a table of the processor, which only the kernel may do |
+| xnet | 2 | Runs machine code that a real server sends; and frees a list of packets that is always empty by then |
+
+[not_reached.py](../native/tests/not_reached.py) names them all. `--reach` tells these from a function that only waits for a run, and ends with 1 if one of
+them has run after all.
+
+That a function has run does not mean that each of its branches has: most of what is left are answers to wrong arguments and to a lack of memory.
+
+## What comes from your executable
+
+The sources of these libraries say what each table and each first value is, but not its numbers: these are in the executable of the game, which whoever uses this
+work has anyway. So a program with such a library opens your `default.xbe` when it starts, reads the numbers straight into their variables, and closes the file
+again. It writes nothing, and prints no number. The variable `RETAIL_XBE` of the environment says where the file is, as for `./xl`.
+
+| When it runs, it needs the executable | It does without |
+| --- | --- |
+| bink, wmadec, xvoice and voice, d3d8, dsound, xonline, crt; xapilib for the names of drives and folders, and with it other and xonlines; of libcmt what prints, reads and calculates; the title, and [a program on the kernel for a PC](NATIVE_PC.md) | zlib, xnet, xpp, initializers; of libcmt the functions for strings and `qsort` |
+
+In a program of your own call this before the first function of a library:
+
+```cpp
+extern "C" const char *values_read(const char *path);         // native/values/values.h
+
+const char *wrong = values_read("/path/to/default.xbe");      // 0 for the path: RETAIL_XBE says where it is
+if (wrong)
+	puts(wrong);                                              // a sentence, such as that the file is another edition of the game
+```
+
+It knows the right edition by the addresses in the header of the file, and refuses any other. A program that cannot do without calls `values_need()`, which prints
+the sentence and ends with 2.
+
+- **What is read** stands in `native/<library>/from_executable.c` (or `.cpp`): the name of each variable, how many numbers it has, of which kind, and at which
+  address. [values.h](../native/values/values.h) explains the form.
+- **What is calculated** stands in `native/<library>/variables.c`: windows, sines, masks and the classes of characters follow from a formula, and come out as in
+  the original to the last bit. So do variables that begin empty and tables of functions, which have no number in them.
+- **What is a choice of ours**: how long the network waits and how often it tries ([start_parameters.h](../native/xnet/include/start_parameters.h)), how often a
+  gamepad is asked, and by which numbers a gamepad and a headset say what they are ([variables.cpp](../native/xpp/variables.cpp) of xpp). The tests give the
+  original the same numbers.
+- **What nobody gets** are keys, the start values of ciphers, a secret number of the C library, and the programs of the two processors in the sound chip. The sources
+  leave these out on purpose, and no list has them. Where a library asks for one, the made-up consoles have something else in its place.
+
+The tests compare each variable of these lists with the original (`values` among the runs of a library); those of the online library show in what it sends and
+understands. The reader itself is tried out with files that are made up: `python native/run_tests.py values`.
 
 ## What to type
 
 You need Linux with Python 3.9 and clang or gcc; 18.1.3 and 13.3 were used, and `CLANG` and `GCC` can name others. For x86 with 32 bits, which stands
 for the console, the compilers need their 32-bit part: on Debian or Ubuntu that is `gcc-multilib` and `g++-multilib`. The executable of the game and
-the old compiler are not needed to build a library:
+the old compiler are not needed to build a library; which ones need the executable when they run says [the table above](#what-comes-from-your-executable):
 
 ```
 python native/build.py zlib                      # with clang, for x86 with 32 bits
@@ -66,7 +134,7 @@ python native/build.py zlib --for x86-64         # or arm32, arm64, x86-64-windo
 ```
 
 Each call says where the result is: `build/native/x86-32-clang/libzlib.a` is the library for your own program, and `zlib` beside it a small program
-that the tests run. This one packs a text:
+that the tests run. For a library that reads its tables `libvalues.a` is there, too, and goes behind it in your command. This one packs a text:
 
 ```cpp
 // build/hello.cpp
@@ -90,60 +158,74 @@ clang -m32 build/hello.cpp build/native/x86-32-clang/libzlib.a -o build/hello
 build/hello                                      # 0: 47 bytes became 23
 ```
 
-And this shows, packet by packet, how a console is lent an address. [NATIVE_NETWORK.md](NATIVE_NETWORK.md) names more such runs:
+And this shows, packet by packet, how a console is lent an address. [NATIVE_NETWORK.md](NATIVE_NETWORK.md) and [NATIVE_ONLINE.md](NATIVE_ONLINE.md) name more
+such runs:
 
 ```
 python native/run_tests.py --show lease
 ```
 
 Those of the other libraries, and the comparison, need the executable of the game, as `./xl` does, two packages of Python, `pip install -r
-requirements.txt`, and for all libraries that run on a made-up console `lld-link` and `nm`. Then these show, call by call, how a file is made and read, and
-how a gamepad is found:
+requirements.txt`, and for all libraries that need an x86 with 32 bits `lld-link` and `nm`. Then these show how a gamepad is found, and word by word, what
+the graphics chip is told for one triangle. [The page on the title](NATIVE_TITLE.md) shows four libraries at once:
 
 ```
 export RETAIL_XBE=/path/to/default.xbe
-python native/run_tests.py --show files
 python native/run_tests.py --show one_pad
+python native/run_tests.py --show triangle
 ```
 
 And this is the comparison:
 
 ```
-python native/run_tests.py                       # all, in about two minutes, with building; for Windows, too, if Wine is there
+python native/run_tests.py                       # all, in five to seven minutes, the first time with building; for Windows, too, if Wine is there
 python native/run_tests.py zlib secure           # one library, and the runs of the network with this word in their names. Several such
                                                  # calls can run side by side
-python native/run_tests.py zlib --on x86-32-gcc  # one build
+python native/run_tests.py bink --on x86-32-gcc  # one build
 python native/run_tests.py --faults zlib         # puts faults into copies of the library, one after the other, and says which tests find each
-python native/run_tests.py --reach zlib          # says which functions of the original have run meanwhile
+python native/run_tests.py --reach zlib          # says how many functions of the original have run meanwhile, and names the others
 ```
 
 The original's code is read in place from your executable and runs in the emulator Unicorn; the native library runs as a program of its own. For the
 ARM builds the tests need clang with `lld`, `qemu-user`, and the C libraries for ARM (`libc6-dev-armhf-cross`, `libc6-dev-arm64-cross`,
 `libgcc-13-dev-armhf-cross`, `libgcc-13-dev-arm64-cross`). A build that your PC cannot make is NOT RUN, with the reason. [Windows](NATIVE_WINDOWS.md) needs
-clang, MinGW and Wine; without them one sentence for 64 bits and one for 32 say so, and the rest goes on. The tests end with 1 if a result differs, or if
-the original or one of the two builds for x86 with 32 bits was not run.
+clang, MinGW and Wine; without them one sentence for 64 bits and one for 32 say so, and the rest goes on. The tests end with 1 if a result differs by more
+than this page allows, or if the original or one of the two builds for x86 with 32 bits was not run.
 
 ### Builds that only run if asked
 
-These find faults of other kinds than the usual builds, and take longer:
+These find faults of other kinds than the usual builds, and take longer. In each of them all runs named here are as near to the original as in the usual build:
 
 | Type behind `python native/run_tests.py` | What it is | What runs |
 | --- | --- | --- |
-| `--on x86-64-gcc` | gcc with 64 bits. It gives other code than clang, and is as strict about types | all libraries that run with 64 bits |
+| `--on x86-64-gcc` | gcc with 64 bits. It gives other code than clang, and is as strict about types | all libraries that run with 64 bits, and the title |
 | `--on x86-64-windows-gcc` | the gcc of MinGW, for Windows with 64 bits | all that clang builds for it |
-| `initializers xpp voice --on arm32-clang` | an ARM with 32 bits. The addresses of the console go beyond 3 gigabytes, so it takes the emulator or a Linux with 64 bits | the constants, USB and the voice engine |
-| `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits. One number is another with `-O0` and gcc for 32 bits: the voice engine makes a headphone louder or softer by 1 of 8,388,607 steps, because gcc rounds a `float` there that the original does not |
-| `--on x86-64-clang --option=-fsanitize=undefined --option=-fno-sanitize=alignment,function,nonnull-attribute` | clang looks at each calculation. The last option leaves out what the sources do on purpose and the [options](#how-it-is-built) allow | all libraries that run with 64 bits; with `--on x86-32-clang` all. It names only methods that are called without an object, which ask for that themselves or need none, and one sum in the USB library that leaves its block of memory on the way and ends in it, as in the original |
-| `--on x86-64-clang --option=-fsanitize=address` | clang looks at each access to memory | the same: nothing found. `pc_runs`, `xpp` and `voice` need `--option=-mllvm --option=-asan-globals=0` besides, because a list that the linker puts together is many variables for this check |
+| `d3d8 initializers xpp voice title --on arm32-clang` | an ARM with 32 bits, where a float and a number of 64 bits take another way into a function than the console's | these five. The addresses of the console go beyond 3 gigabytes, so it takes the emulator or a Linux with 64 bits |
+| `--option=-O0` and `--option=-O3` | without optimization and with the most of it: whoever counts on what a compiler does by chance shows here | all, with 32 and with 64 bits. One number is another with `-O0` and gcc: the voice engine makes a headphone louder or softer by 1 of 8,388,607 steps, because gcc rounds a `float` there that the original does not |
+| `--on x86-64-clang --option=-fsanitize=undefined --option=-fno-sanitize=alignment,function,nonnull-attribute` | clang looks at each calculation. The last option leaves out what the sources do on purpose and the [options](#how-it-is-built) allow | all that run with 64 bits; with `--on x86-32-clang` all. What it names stands [below](#what-the-check-of-each-calculation-names) and does no harm |
+| `--on x86-64-clang --option=-fsanitize=address --option=-fsanitize-recover=address` | clang looks at each access to memory | the graphics library, the constants, the network with its chip, zlib, the music, the sound, the films, `libcmt`, `pc_runs` and the title. It names two things that the original does as well, and that do no harm: the film player keeps some memory if there is none for the whole file, and [print_format.cpp](../src/libcmt/print_format.cpp) looks at the byte behind a number without digits, and does not use it. The title and `pc_runs` need `--option=-mllvm --option=-asan-globals=0` besides: otherwise functions stay that nobody calls, and they want others that are not there |
 
 The last two say at the end what they have found. The address sanitizer gives a place as a number, for which `addr2line -e` with the name of the program tells
 the line. It sees variables and the stack, and not whether a library stays inside of a block that the console has given it: for that the consoles have
 [guards](../native/console/memory.cpp) of their own.
 
+### What the check of each calculation names
+
+All of these are as in the original. In the source a remark says so at each place, but not at the many entries of the network library.
+
+| Where | What it is |
+| --- | --- |
+| the entries of the network library, [heap_find.cpp](../src/other/heap_find.cpp), [heap_page.cpp](../src/other/heap_page.cpp) | a method is called although there is no object. It asks for that itself, or needs nothing of the object; that is why the libraries are built with [an option](#how-it-is-built) for it |
+| [web_request_head.cpp](../src/xonline/web_request_head.cpp), [memory_unit_command.cpp](../src/xpp/memory_unit_command.cpp) | a pointer that begins in front of its table or block, because the first step leads into it |
+| [chat_encoder.c](../src/xvoice/chat_encoder.c), [speech_encoder.c](../src/xvoice/speech_encoder.c) | a value from beside a list, which the next lines replace or which nobody uses |
+| [speech_search_state.c](../src/xvoice/speech_search_state.c), [service_tasks.cpp](../src/xonline/service_tasks.cpp) | the distance of a member from the front of its record; a record of which only the front is there and is used |
+| [block_reader.c](../src/bink/block_reader.c), [speech_decoder_packets.c](../src/xvoice/speech_decoder_packets.c) | a shift by -1 or by 32, once with a result that nobody uses, once of the number 0 |
+
 ## What is where in native/
 
 | You look for | Go to |
 | --- | --- |
+| what a library takes from your executable | `native/<library>/from_executable.c` or `.cpp`; [native/values](../native/values/values.h) reads it |
 | how a library is built | its row in `LIBRARIES` of [build.py](../native/build.py); `class Library` in front of them says what each word of a row means |
 | how a library is compared | `test_<library>.py` in `native/<library>/tests`. [run_tests.py](../native/run_tests.py) runs it, and what several tests need is in [native/tests](../native/tests/beside.py) |
 | a program that calls a library as a game does | `native/<library>/program.c`, or the folder `programs` there |
@@ -151,6 +233,8 @@ the line. It sees variables and the stack, and not whether a library stays insid
 | the console on which whole programs run | [native/console](../native/console/kernel.h) |
 | the console that compares each step | [native/system](../native/system/console/console.h), and the side of the test in [runs.py](../native/system/tests/runs.py) there |
 | the kernel on the PC's own files, threads and clock | [native/pc](../native/pc/parts.h) |
+| a small program on it, to copy | [native/pc/duet](../native/pc/duet/duet.h) |
+| the program that uses four libraries at once | [native/title](../native/title/programs/title.h) |
 | what stands for assembly, and for a header of the console | [native/instead](../native/instead/README.md), [native/include](../native/include), and the folders with these names in `native/<library>` |
 | how a library comes to 64 bits | [NATIVE_64_BITS.md](NATIVE_64_BITS.md): [addresses.py](../native/addresses.py) lists the places in its sources, and [layouts.py](../native/layouts.py) asks the compiler where the members of a record lie |
 
@@ -161,10 +245,11 @@ Where a row leads to a header, its first lines say what each of the files beside
 A library that needs more than memory and data is tried out on a made-up console, and there are two of these:
 
 - **[native/console](../native/console/kernel.h) is for running programs.** Its kernel is C++ and part of the program, so whole programs work on it, and a
-  port can begin with it. The network library uses it. Compared is what comes out: each packet, and what the programs say about their results.
-- **[native/system](../native/system/console/console.h) is for comparing each step.** There the test, in Python, is the kernel, for the library and for the
-  original alike. It sees every call of the kernel with its arguments, and every byte of memory that changes, so it finds more. But no program runs on it
-  without the test. The base library, the heap, USB, the voice engine, the signature files and the constructors use it.
+  port can begin with it. The network, the online library and the sound library use it, and so does [a small title](NATIVE_TITLE.md) that calls these three
+  and the graphics library at the same time. Compared is what comes out: packets, results, files, and what the chips are told.
+- **[native/system](../native/system/console/console.h) is for comparing each step.** There the test, in Python, is the kernel and the chips, for the library
+  and for the original alike. It sees every call of the kernel with its arguments, every register and every byte of memory that changes, so it finds more. But
+  no program runs on it without the test. The graphics library, USB, the base library and what is built on that use it.
 
 In both the threads take turns, and the clock only goes on when it is told to, so that each run is the same again.
 
@@ -184,16 +269,14 @@ The sources stay as they are. `native/build.py` copies a library to `build/nativ
 | In `native/<library>/` | What it is |
 | --- | --- |
 | `include/`, `instead/` | headers in place of those of the console or of the old compiler; C in place of assembly |
-| `variables.cpp` | the variables that `src/` only declares |
+| `variables.c`, `from_executable.c` | the variables that the sources only declare: what begins empty or is calculated, and what [your executable](#what-comes-from-your-executable) has |
 | other `.c` and `.cpp` files, such as `rest.cpp` | what no source gives: they are built into the library |
-| `lists.ld` | tells the linker how to put together the lists of a library that are spread over its files |
+| `alone/`, only of libcmt | what it asks of `crt`, for a program without that: an [archive of its own](#libcmt-printing-reading-mathematics) |
 | `console/` | what the library needs of the console besides the kernel: the chip, the disk, the settings, functions of other libraries. This is what a port replaces |
-| `program.cpp`, or the folder `programs/` | programs that call the library as a game does: the best example of how that is done |
+| `program.c`, or the folder `programs/` | programs that call the library as a game does: the best example of how that is done. For sound begin with `tune.cpp`, for the graphics library with the runs in [device_runs.py](../native/d3d8/tests/device_runs.py) |
 | `tests/` | what `run_tests.py` runs |
 
 A file whose name ends in `_on_linux` or `_on_windows` is only built for that system.
-
-What the tests have in common is in [native/tests](../native/tests).
 
 If you build a library in your own way, take these options along. Without them the code is wrong, not only slower:
 
@@ -201,18 +284,26 @@ If you build a library in your own way, take these options along. Without them t
 | --- | --- |
 | `-fshort-wchar` | a wide character has 16 bits |
 | `-fsigned-char` | `char` has a sign; on ARM it would have none |
-| `-fno-strict-aliasing` | the same memory is read as more than one type |
+| `-fno-strict-aliasing` | the same memory is read as more than one type, such as a float and a number |
 | `-fwrapv` | numbers with a sign start over when they grow too large |
 | `-fno-delete-null-pointer-checks` | `if (this == 0)` is a real question: many functions of the network ask so whether it is started, and crash without this |
 | `-fno-lifetime-dse` (gcc) | the network's `operator new` gives memory full of zeros, and the constructor counts on them; for gcc a new object has no value before its constructor |
-| `-malign-double` (all but zlib and libcmt) | the old compiler puts numbers of 64 bits at multiples of 8, these two on Linux with 32 bits at multiples of 4; `CHECK_SIZE` finds the records that change |
+| `-malign-double` (dsound, xnet, and all with *32* or *64* in the table above) | the old compiler puts numbers of 64 bits at multiples of 8, these two on Linux with 32 bits at multiples of 4; `CHECK_SIZE` finds the records that change |
 | `-U_FORTIFY_SOURCE` | some records end with an array of one element that stands for any number. With this macro, which some Linux systems set by themselves, the program stops when a function writes behind the first |
+| `-ffp-contract=off` | no multiplication and addition in one step, which leaves out a rounding |
 | `-fmax-type-align=1` (clang) | on ARM numbers may stand at any address |
 | `-fc++-abi=itanium` (clang, for an ARM with 32 bits) | in front of an array of objects with a destructor stands only its length. The rules of this processor want the size of an object there as well, and then each object lies further back than on the console |
-| `-ffp-contract=off` | no multiplication and addition in one step, which leaves out a rounding |
-| `-ffp-eval-method=double` (clang), `-mfpmath=387 -fno-tree-pre` (gcc) | for `src/`: expressions with floats keep 53 bits between their steps, as on the console. With gcc each thread also has to set the coprocessor to 53 bits: `round_as_the_console` in [rounding.h](../native/include/rounding.h) |
+| `-ffp-eval-method=double` (clang), `-mfpmath=387 -fno-tree-pre -fno-tree-vectorize` (gcc) | for `src/`, not for `in_c/`: expressions keep 53 bits, see [Rounding](#rounding). In a loop that works on several numbers at once gcc keeps only 24, and with `-O3` the speech codec then has other voices |
 
-`long` has 32 bits in the sources but those of zlib. Where it has 64, port.h makes it an `int`.
+`long` has 32 bits in all sources. Where it has 64, port.h makes it an `int`. On an x86 every thread that calculates calls `round_as_the_console` of
+[rounding.h](../native/include/rounding.h) first: it tells the coprocessor how many bits a result has. For gcc these are 53, and for clang all 64, because
+clang only takes it for the mathematics of the C library.
+
+Two rules of the compilers of today are not those of the old one, and no option changes them. The copies of the sources have something else there:
+
+- An array of objects with a destructor has its length in front. The old compiler takes 4 bytes for it, clang and gcc 8 if the objects hold numbers of
+  64 bits.
+- A base class without members takes no room. The old compiler gives it a byte, and what comes after it lies further back.
 
 ## zlib
 
@@ -221,10 +312,179 @@ of zlib itself: [one_call.h](../native/zlib/one_call.h) declares them.
 
 **A port gives** two functions for memory, or none: then zlib takes `calloc` and `free`.
 
-**Compared:** 396 cases: texts, numbers and noise up to 70 KB, packed at each level, with too little room, too; and packed data unpacked, whole, cut
-off and altered. Every byte and every result is equal in all builds.
+**Compared:** 476 cases: texts, numbers and noise up to 70 KB, packed at each level, with too little room, too; and packed data unpacked, whole, cut
+off and altered. In 80 of them the functions of zlib itself pack and unpack piece by piece, with all flushes, windows and strategies, which these two
+entries never ask for. Every byte and every result is equal in all builds.
+
+## bink: films
+
+**Built:** all of [src/bink](../src/bink/README.md) but `sound_output.c`, which plays through the sound library of the console and is
+[built with that one](NATIVE_SOUND.md).
+
+**A port gives**, see [program.c](../native/bink/program.c):
+
+- the file: `CreateFileA`, `ReadFile`, `SetFilePointer`, `CloseHandle`; or the film is in memory, with four bytes after it that can be read;
+- the clock: `QueryPerformanceFrequency`, `QueryPerformanceCounter`, `GetTickCount`; and `read_time_stamp`, any fast counter, with which the player
+  finds out which of two ways to convert is faster;
+- a place for the sound: a function for `movie_set_sound_system`, which gives one that fills in the functions and a few numbers of an `s_track`, as
+  `output_open` does there. `sound_output_system`, which the player takes otherwise, may return 0, or comes from `libdsound.a`;
+- threads, mutexes and events, but only for the two helper threads. None is made if the output sets `no_feeder`, and the film is in memory or opened
+  with `k_movie_no_reader`.
+
+**Compared:** all variables that come from the executable or are calculated, and 424 cases. 204 of them have films that
+[film_stream.py](../native/bink/tests/film_stream.py) makes up: versions f to i of the format, all types of blocks, transparency, sound of both kinds; copied
+to surfaces of all nine pixel formats in all sizes, in parts, upside down, and with a clock that is late. In 24 of these the film is played to its end as a
+game does it: the sound begins when the output is full, each picture waits until it is due, and the last one stays as long as the others. In some the sound
+runs dry, because it comes too late or the computer is too slow. 144 cases go through all converters, one after the other. In 24 the helper threads read the
+film ahead and hand over its sound: a turn of a thread is a call of its function there, so the two sides take the same turns. 30 open films in other ways,
+such as from a file that is open already or with little memory, and 22 run the transform of the sound for each length. All pictures, masks, surfaces and times
+are equal. No sample of the sound is off by more than 1 of 65,536 steps. The first 150 frames of three films of the game gave the same result.
+
+**Not compared:** copies with `k_movie_no_mmx`, for which the original chooses no converter.
+
+## wmadec: music
+
+**Built:** all of [src/wmadec](../src/wmadec/README.md), and [audio_decoder.c](../src/dsound/audio_decoder.c) of the sound library, which has two of
+its functions.
+
+**A port gives**, see [program.cpp](../native/wmadec/program.cpp): the function that brings the file piece by piece, which has to set its pointer in
+any case; memory, `XMemAlloc` and `XMemFree`; the locks `RtlInitializeCriticalSection`, `RtlEnterCriticalSection` and `RtlLeaveCriticalSection`; and
+`SwitchToThread`. The functions for files and events are never called: nothing makes an object that would need them.
+
+**Compared:** all variables that come from the executable or are calculated, and 108 cases. 60 are files that
+[sound_stream.py](../native/wmadec/tests/sound_stream.py) makes up: versions 1 and 2, one and two channels, 8,000 to 48,000 samples a second, weights from
+exponents and from filters, noise, frames of one to fifteen blocks, one or several or compressed payloads in a packet, jumps to another time. The texts, the
+format and the number of samples are equal. Of 1.8 million samples gcc has none that is off by more than 1 of 65,536 steps, and clang 267, by 5 at most:
+[rounding](#rounding).
+
+The other cases run what no title can reach. 32 change an object that is open: it reads from the disk, or queues the buffers for a thread, or has any number
+of samples written, not only a multiple of 16. gcc and clang have a few samples there that are 2 steps off. And 16 read a header with protection from a
+ring in memory: what the parser keeps of it is equal.
+
+## xvoice: voices
+
+**Built:** the chat codec and the speech codec of [src/xvoice](../src/xvoice/README.md). The engine around them is a library of its own here, `voice`,
+because it needs the headset, the sound chip and timers of the console: [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#voices). For the codecs alone call
+`chat_encoder_create`, `chat_codec_encode_16khz`, `chat_decoder_create`, `chat_codec_decode`, and for the other codec the functions
+`speech_encoder_...` and `speech_decoder_...`, as [program.c](../native/xvoice/program.c) does.
+
+**A port gives** memory: `XMemAlloc` and `XMemFree`.
+
+**Compared:** all variables that come from the executable or are calculated, and 218 cases with made-up speech: encoded with and without a disguise, in all
+formats, and decoded with packets that are lost, doubled, cut off or altered. 20 more call functions that the codecs have, but do not use with the settings of
+the voice engine. All results are the same but for [rounding](#rounding):
+
+- The decoders: with gcc no sample is off by more than 2 of 65,536 steps. With clang 1,590 of 500,890 are, in ten of the 68 pieces, each time in a
+  stretch of some hundred samples: one value was rounded another way there, and the voice is built upon it. The loudest sample is off by 889. After
+  the stretch the two agree again.
+- The encoders search for the best of many ways to pack a sound, and where two are nearly equal the last bit of a sum decides. So the chat encoder
+  packs 77 of 80 short pieces (gcc: 70) into the very bytes of the original, and the speech encoder 51 of 70 (gcc: 57).
+
+## libcmt: printing, reading, mathematics
+
+**Built:** of [src/libcmt](../src/libcmt/README.md) the `printf` family for bytes and wide characters, `fscanf`, `atoi` and its relatives, the
+conversions between numbers and texts behind them, the functions for strings, `qsort`, and `sinh`, `cosh`, `tanh`, `exp`, `asin`, `acos`, `pow`,
+`fmod`, `ceil` and `floor`. What needs the system is a library of its own, `crt`: files and streams, `malloc`, `rand`, `time`, `atexit`, the data of
+each thread. It stands on `xapilib`, see [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md#the-c-library). The machinery of exceptions is in neither: a compiler has
+its own. Your program has a C library already; these are for texts and numbers that shall be those of the console, such as `1.4142e+000` with three
+digits in the exponent. Their names begin with `crt_`, as [crt_names.h](../native/libcmt/include/crt_names.h) lists them: `_snprintf` is
+`crt_snprintf` here.
+
+```cpp
+// build/power.cpp
+#include <stdio.h>
+extern "C" int crt_sprintf(char *text, const char *format, ...);
+extern "C" double crt_pow(double x, double y);
+extern "C" void values_need(void);                // reads the tables of the library from your executable
+void install_float_conversions();                 // once, before the first floating point number is printed or read
+
+int main()
+{
+	char text[100];
+
+	values_need();
+	install_float_conversions();
+	crt_sprintf(text, "%.4e and %I64d", crt_pow(2.0, 0.5), 1234567890123LL);
+	return puts(text) < 0;                        // 1.4142e+000 and 1234567890123
+}
+```
+
+```
+python native/build.py libcmt
+clang -m32 build/power.cpp build/native/x86-32-clang/liblibcmt.a build/native/x86-32-clang/libvalues.a \
+      build/native/x86-32-clang/liblibcmt_alone.a -lm -o build/power
+export RETAIL_XBE=/path/to/default.xbe
+build/power
+```
+
+And for [Windows](NATIVE_WINDOWS.md):
+
+```
+python native/build.py libcmt --for x86-64-windows
+clang --target=x86_64-w64-mingw32 -static build/power.cpp build/native/x86-64-windows-clang/liblibcmt.a \
+      build/native/x86-64-windows-clang/libvalues.a build/native/x86-64-windows-clang/liblibcmt_alone.a -o build/power.exe
+wine build/power.exe
+```
+
+**A port gives** your executable, but for the functions for strings and sorting. What the library asks of `crt` is in the second archive, `liblibcmt_alone.a`,
+for a program that has no `crt`: `_errno`, and [empty functions](../native/libcmt/alone/without_files.cpp) for files and locks. So a stream is always a text
+in memory. This archive has to be the last one: the linker takes from it only what nobody else has. `install_float_conversions` has to run once before the
+first floating point number. An error of the mathematics is in `*_errno()`, not in the `errno` of the host; on Windows that name is `*crt_errno()`.
+
+**Compared:** all variables that come from the executable or are calculated, and 5,745 cases. 2,625 conversions of `printf` with random flags, widths,
+precisions, sizes and arguments, into buffers that are sometimes too small, by seven functions: three of them take a list of arguments, as the game prints
+nearly all of its texts; 1,500 texts read with one to four conversions of `scanf`; whole numbers; 1,200 rows of calls of the functions for strings; 60 arrays
+that are sorted, with every question that `qsort` asks; 600 changes of the control word, which says how the coprocessor rounds; and 7,200 results of the
+mathematics with their errors. The texts and what is read are equal everywhere, and the mathematics on x86. On ARM with 64 bits 24 of the 7,200 results differ
+in their last place. On ARM with 32 bits a `long double` has no more bits than a `double`: a quarter of the results differ, by up to 482 in the last place,
+and what is above 8.9e307 becomes infinite.
+
+A program can ask that an error of the mathematics raises an exception, and 60 cases do. There is one difference, on purpose: if a program wants an
+exception for each result that is merely *inexact*, that is, rounded, `sinh`, `cosh`, `tanh`, `exp` and `pow` raise none here. In the original they are assembly
+and look at the coprocessor; [math_exits.c](../in_c/libcmt/math_exits.c) says why their C versions cannot. The game never asks for it.
+
+## initializers: what runs before the game
+
+**Built:** of [src/initializers](../src/initializers/README.md) the five files that calculate: 307 functions for constants, angles, masks and tables. The others make
+objects of the game and records of the physics library; a port that builds the game gets those from its own compiler. One of these files,
+`library_objects.cpp`, is built with the library `other`, whose classes it uses.
+
+**A port gives** the variables that they fill, and those of the game that 81 of them read, mostly the number of a behavior to make a mask of it
+([behavior_masks.cpp](../src/initializers/behavior_masks.cpp)). It calls the functions before the game runs, in the order of the original's own list, as
+[test_initializers.py](../native/initializers/tests/test_initializers.py) does. The test reads the variables of the game in place from your executable.
+
+**Compared:** each function and each byte that it writes. gcc calculates constants of the kind `float`
+with fewer bits than the original, which matters in one of them, `k_sound_delay_per_unit`:
+[header_constants.cpp](../native/initializers/instead/header_constants.cpp) says how it is written instead.
+
+## Rounding
+
+The original calculates on the coprocessor of the x86, which rounds each step to 53 bits, the digits of a `double`, also where the source says
+`float`. Now and then it writes a number to memory, and there it gets the 24 bits of a `float`. When that happens the old compiler decided, and no
+option makes another compiler decide the same. With `-ffp-eval-method=double` clang keeps 53 bits inside of an expression and rounds what goes into a
+variable. gcc uses the coprocessor itself, also for variables, and comes closer. All clang builds give the same bits, on x86 and on ARM.
+
+So a native library can have another last bit. That a difference is that and no fault shows the original itself: `--rounding` runs its code once more
+with a coprocessor that rounds to 24 bits, and compares the two.
+
+```
+python native/run_tests.py --rounding xvoice wmadec
+```
+
+It changes the same kinds of results, in part the very same byte of the same packet. Where it changes nothing, as in the pictures of the films, the
+native libraries differ nowhere.
 
 ## With 64 bits
 
-[NATIVE_64_BITS.md](NATIVE_64_BITS.md) says how the libraries came to run with 64 bits, what that asks of a port, and how to bring the next one there. Records
-with pointers are longer then. The compiler stops at each record that is longer and must not be.
+[NATIVE_64_BITS.md](NATIVE_64_BITS.md) says how the libraries came to run with 64 bits, what that asks of a port, and how to bring the next one there. These
+places of the others keep an address in 32 bits, or rely on that in another way. Those in the upper half of the table do no harm:
+
+| Place | What happens |
+| --- | --- |
+| `search_copy` in [speech_search_state.c](../src/xvoice/speech_search_state.c) | the number is the distance of a field from the beginning of its record |
+| `asf_read_stream_properties` in [asf_header.c](../src/wmadec/asf_header.c) | nothing uses the number |
+| **To be changed by a port:** | |
+| `%p` in [print_format.cpp](../src/libcmt/print_format.cpp), [print_format_wide.cpp](../src/libcmt/print_format_wide.cpp) and [scan_format.cpp](../src/libcmt/scan_format.cpp) | prints and stores the lower half of an address |
+
+Records with pointers are longer with 64 bits. In the libraries that [NATIVE_64_BITS.md](NATIVE_64_BITS.md) names the compiler stops at each record that is
+longer and must not be. In the others their sizes are only checked with 32.

@@ -364,8 +364,11 @@ extern "C" long __stdcall XcModExp_36d206(void *result, const void *base, const 
 	return 1;
 }
 
-// Signatures of the maker of the console: there is no key for them here, so none is good.
-extern "C" bool __stdcall XcVerifyPKCS1Signature_36d20c(const void *, const void *, const void *)
+// Signatures of the maker of the console: there is no private key for them here, so no real one can be made. What counts as good is a keyed digest with the
+// first 16 bytes of the public key, which only the made-up servers of the tests make (native/xonline/tests/package_server.py).
+extern "C" bool __stdcall XcVerifyPKCS1Signature_36d20c(const void *signature, const void *key, const void *digest)
 {
-	return false;
+	byte good[k_digest_size];
+	XcHMAC_2d6f96(key, 16, digest, sizeof(good), 0, 0, good);
+	return memcmp(signature, good, sizeof(good)) == 0;
 }

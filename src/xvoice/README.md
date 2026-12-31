@@ -184,5 +184,8 @@ three frames, and `speech_decoder_get_samples` turns them into sound.
   mix for each headphone, which the sound chip writes into a ring: `CXHVEngine::GetSRCInfo` ([voice_engine.cpp](voice_engine.cpp)). Timers
   and deferred procedures of the kernel: [voice_engine.cpp](voice_engine.cpp) and [chat_mode.cpp](chat_mode.cpp). The game gives an object
   with six functions, `ITitleXHV` in [xhv_lib.h](../../include/xhv_lib.h), of which one gets each packet for the network. The codecs only
-  calculate and ask for memory, some of it in assembly for this processor.
+  calculate and ask for memory, some of it in assembly for this processor. [docs/NATIVE.md](../../docs/NATIVE.md) builds them for a PC of today, also
+  with addresses of 64 bits, and says what was compared with the original.
+- `processor_check` ([chat_processor.c](chat_processor.c)) takes only a processor of family 6, as the console's is. Many of today have another number,
+  and the chat codec would refuse them: a port leaves the question out.
 - Intel's functions are assembly, some by hand and some from Intel's compiler. [in_c/xvoice](../../in_c/xvoice) has nearly all in C.

@@ -1,16 +1,10 @@
-// Read after port.h in front of the sources of the base library, and of those that are built with it. Texts are compared by the C library of the console,
-// whose names begin with crt_ here.
+// Read after port.h in front of the sources of the base library. Its texts are printed and compared by the C library of the console, whose names begin
+// with crt_ here. And the game's own function, which starts when the library is ready, is called title_main, because a program for a PC has a main already.
 #pragma once
+#include "sections.h"
 #include "crt_names.h"
 
-// Variables of which each thread has its own: the sources say so with __declspec(thread). Other words in these parentheses are left out.
-#undef __declspec
-#define __declspec(what) declspec_##what
-#define declspec_thread __thread
-#define declspec_dllimport
-#define declspec_noinline
-#define declspec_noreturn
-
+#define main title_main
 #define _exception_code crt_exception_code
 #define _exception_info crt_exception_info
 

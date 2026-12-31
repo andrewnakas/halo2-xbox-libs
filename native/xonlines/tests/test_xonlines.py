@@ -3,12 +3,13 @@ import hashlib
 import random
 import struct
 
-from base_console import INVALID, BaseConsole, LibraryKernel, begin as start
+from base_console import INVALID, BaseConsole, LibraryKernel
 from beside import VARIABLES
 from runs import Runs, runs_into
+from saved_game_runs import found_content
 
 RUNS = {}
-CONTENT, FOLDER, FILE = 'T:\\content', 'T:\\content\\five', 'T:\\content\\five\\signatures.dat'      # where the file is made, see begin
+FOLDER = 'T:\\$C\\1234006400000005'
 OFFER = 0x1234006400000005
 OF_PART, MADE_HERE, NUMBER_LATER = 1, 2, 0xffffffff    # flags of a signature; the file says later which number it gets
 HAS_OPTIONS = 0x80000000
@@ -34,13 +35,13 @@ class OnlineConsole(BaseConsole):
     callbacks = {**BaseConsole.callbacks, BEGIN: 1, ADD: 3, END: 2}
 
 
-run = runs_into(RUNS, begin=start)
+run = runs_into(RUNS, begin=lambda g: g.call('XapiInitProcess'))
 
 
 def begin(g, flags=0, description=b''):
-    g.call('CreateDirectoryA', CONTENT, 0)
+    g.call('CreateDirectoryA', 'T:\\$C', 0)
     g.call('CreateDirectoryA', FOLDER, 0)
-    g.expect('it cannot be begun', g.call('XcsCreateSignatureFile', FILE, FOLDER) == 1)
+    g.expect('it cannot be begun', g.call('XcsCreateSignatureFile', FOLDER + '\\ContentMeta.xbx', FOLDER) == 1)
     done = g.call('XcsSetSignatureFileInformationEx', 0x12340064, OFFER & 0xffffffff, OFFER >> 32, 1, flags, description, len(description))
     g.expect('the head', done == 1)
 
@@ -48,7 +49,7 @@ def begin(g, flags=0, description=b''):
 def end(g):
     """Writes the file. Returns its bytes."""
     g.expect('it cannot be written', g.call('XcsWriteSignatureFile') == 1)
-    return g.kernel.file('\\??\\' + FILE)
+    return g.kernel.file(f'\\??\\{FOLDER}\\ContentMeta.xbx')
 
 
 def signature_of(file, name, offset=0):
@@ -94,7 +95,7 @@ def given(g):
         found = signature_of(file, name)
         g.expect(f'{name}: {found}', found == (len(data), len(data), hashlib.sha1(data).digest()))
     g.expect('there is another file', signature_of(file, 'gamma.txt') is None)
-    g.expect('it can be written twice', g.call('CreateFileA', FILE, 0x80000000, 0, 0, 3, 0x80, 0) != INVALID)
+    g.expect('it can be written twice', g.call('CreateFileA', FOLDER + '\\ContentMeta.xbx', 0x80000000, 0, 0, 3, 0x80, 0) != INVALID)
 
 
 @run
@@ -158,6 +159,24 @@ def with_logon(g):
     g.expect('it is not in the file', size == 0x70 and file[place + 12:place + 0x70] == LOGON_SIGNATURE)
     g.expect('something else was signed', b''.join(signed) == file[0x24:0x88] + file[place:place + 12])
     g.expect('the description', file[slice(*[struct.unpack_from('<I', file, 0x34)[0] + i for i in (0, 26)])] == b'what the content is called')
+
+
+@run
+def content_of_ones_own(g):
+    """The title makes content by itself: writes the files and their signatures, signs that for this console, and finds and loads it again."""
+    names = '[Default]\r\nName=Made here\r\n'.encode('utf-16')
+    begin(g, description=names)
+    g.call('XcsRegisterSignatureWithData', NUMBER_LATER, OF_PART | MADE_HERE, 0, 0, 'a.map', 0, 5, b'maps!', 5)
+    g.kernel.file(f'\\??\\{FOLDER}\\a.map', b'maps!')
+    end(g)
+    g.expect('it is ready already', found_content(g) == {})
+    g.expect('it cannot be signed', g.call('XInstallContentSignaturesEx', 0, 0, FOLDER, 3) == 1)
+    g.expect('it is not found', found_content(g) == {'Made here': OFFER})
+    loaded = g.call('XLoadContentSignaturesEx', 0, FOLDER)
+    g.expect('it is not good', loaded != 0)
+    files = g.memory.read32(loaded + 0xc)
+    g.expect('another digest', g.memory.read(files + 12, 20) == hashlib.sha1(b'maps!').digest())
+    g.call('XCloseContentSignatures', loaded)
 
 
 @run

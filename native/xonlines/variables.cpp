@@ -1,8 +1,5 @@
-// What src/xonlines refers to and nobody here has, for whoever uses it outside of the console: its variables as they are before the first signature file is
-// begun, and a function of the C library. One more it only looks at: g_network_stack, which the network library sets. A program without that library has such a
-// variable itself, and it stays 0.
-#include <stdarg.h>
-#include <stdio.h>
+// The variables that src/xonlines only declares, as they are before the first signature file is begun. One more it only looks at: g_network_stack, which the network
+// library sets. A program without that library has such a variable itself, and it stays 0.
 #include "xapi_lib.h"
 #include "network_functions.h"
 
@@ -36,15 +33,3 @@ extern const byte g_signature_file_upper_case[256] =
 	SIXTEEN(0xc0),
 	FOUR(0xd0), 0xd4, 0xd5, 0xd6, 0xf7, FOUR(0xd8), 0xdc, 0xdd, 0xde, 0xff,
 };
-
-// ---- the path of a file is put together by the C library of your compiler; that of the console needs tables of the executable for it
-
-#undef vsprintf                                         // native/libcmt/include/crt_names.h gives the name to the function of the console
-extern "C" int crt_sprintf(char *text, const char *format, ...)
-{
-	va_list arguments;
-	va_start(arguments, format);
-	int length = vsprintf(text, format, arguments);
-	va_end(arguments);
-	return length;
-}

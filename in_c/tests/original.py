@@ -54,24 +54,39 @@ def library_functions():
     return found
 
 
-def note_reach(uc):
-    """If somebody wants to know it, has an emulator mark each address to which a call or a jump leads, in the file that REACH names (reach_hook.c). Returns
-    what has to be kept as long as the emulator is there."""
-    if not os.environ.get(REACH):
-        return None
-    with open(os.environ[REACH], 'r+b') as file:
-        marks = mmap.mmap(file.fileno(), IMAGE_END)
-    library, emulator, handle = ctypes.CDLL(host_library('reach_hook')), unicorn.unicorn_py3.unicorn.uclib, ctypes.c_size_t()
-    status = emulator.uc_hook_add(uc._uch, ctypes.byref(handle), unicorn.UC_HOOK_BLOCK, library.mark_block, ctypes.byref(ctypes.c_char.from_buffer(marks)),
-                                  ctypes.c_uint64(min(library_functions())), ctypes.c_uint64(IMAGE_END - 1))
-    if status:
-        raise unicorn.UcError(status)
-    return library, marks
+class Reach:
+    """Marks each address to which a call or a jump leads in one emulator, in the file that REACH names (reach_hook.c). Without that it does nothing."""
+
+    def __init__(self, uc):
+        self.left_out = None
+        if not os.environ.get(REACH):
+            return
+        with open(os.environ[REACH], 'r+b') as file:
+            self.marks = mmap.mmap(file.fileno(), IMAGE_END)
+        self.left_out = bytearray(IMAGE_END)
+        self.library, emulator, handle = ctypes.CDLL(host_library('reach_hook')), unicorn.unicorn_py3.unicorn.uclib, ctypes.c_size_t()
+        self.both = (ctypes.c_void_p * 2)(*(ctypes.addressof(ctypes.c_char.from_buffer(places)) for places in (self.marks, self.left_out)))
+        status = emulator.uc_hook_add(uc._uch, ctypes.byref(handle), unicorn.UC_HOOK_BLOCK, self.library.mark_block, ctypes.byref(self.both),
+                                      ctypes.c_uint64(min(library_functions())), ctypes.c_uint64(IMAGE_END - 1))
+        if status:
+            raise unicorn.UcError(status)
+
+    def leave_out(self, address):
+        """The test stands in for the function at this address, so the original's does not run."""
+        if self.left_out and address < IMAGE_END:
+            self.left_out[address] = 1
 
 
 class Fault(Exception):
     """The original function did not come back as it should: it stopped, took another number of arguments off, or changed a register that it has to
     keep."""
+
+
+class Instead:
+    """What a function of Original.replace returns so that a function of the original goes on in its place. It takes its arguments off itself."""
+
+    def __init__(self, address, *arguments):
+        self.address, self.arguments = address, arguments
 
 
 class Original:
@@ -90,7 +105,7 @@ class Original:
         self.set_segments()
         self.replaced = {}
         self.forget()
-        self.marks = note_reach(uc)
+        self.reach = Reach(uc)
 
     def set_segments(self):
         """All segments begin at 0, but fs begins at THREAD, where the exception frames of a thread hang."""
@@ -176,17 +191,24 @@ class Original:
 
     def replace(self, address, function, pops=0):
         """Has a Python function answer for the one at `address`, which takes `pops` bytes of arguments off: it gets a reader of the arguments and
-        returns eax."""
+        returns eax; or an Instead, if a function of the original is to give the answer."""
         def hook(uc, at, size, _):
             esp = uc.reg_read(x86.UC_X86_REG_ESP)
             back = struct.unpack('<I', uc.mem_read(esp, 4))[0]
             result = function(lambda n: struct.unpack('<I', uc.mem_read(esp + 4 + 4 * n, 4))[0])
+            if isinstance(result, Instead):            # its arguments lie where the last ones of the other lay, so it takes off as much
+                esp += pops - 4 * len(result.arguments)
+                uc.mem_write(esp, struct.pack(f'<{len(result.arguments) + 1}I', back, *result.arguments))
+                uc.reg_write(x86.UC_X86_REG_ESP, esp)
+                uc.reg_write(x86.UC_X86_REG_EIP, result.address)
+                return
             uc.reg_write(x86.UC_X86_REG_EAX, (result or 0) & 0xffffffff)
             uc.reg_write(x86.UC_X86_REG_ESP, esp + 4 + pops)
             uc.reg_write(x86.UC_X86_REG_EIP, back)
         if address in self.replaced:
             self.uc.hook_del(self.replaced[address])
         self.replaced[address] = self.uc.hook_add(unicorn.UC_HOOK_CODE, hook, None, address, address)
+        self.reach.leave_out(address)
 
     def call(self, address, *arguments, pops=0, registers=None, coprocessor=(), control=CONTROL_WORD, limit=0):
         """Calls a function. Arguments are 32-bit integers, or bytes that are put on the stack as they are. `pops`: the bytes of arguments

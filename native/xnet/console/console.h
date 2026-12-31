@@ -65,6 +65,8 @@ enum { k_des, k_triple_des };                          // how the kernel numbers
 const dword k_bits_per_100ns = 10;                     // 100 megabits a second
 s_driver *cable_driver();
 void cable_driver_receives(const void *data, dword size);
+// What the library tells a driver that asks for the addresses of the console. Returns false if there is a chip instead of the driver.
+bool cable_driver_asks_address(dword *state, dword *address, s_mac *mac);
 
 // ---- made_up_chip.cpp
 

@@ -1,12 +1,21 @@
-// Runs with files, folders, and signatures of what is in a file.
+// Runs with files, folders, saved games, and what one program leaves for the next.
 #include "runs.h"
 
 extern "C"                        // functions of the base library that no header declares
 {
+	DWORD WINAPI XCreateSaveGame(const char *root, const WCHAR *name, DWORD disposition, DWORD flags, char *result, UINT result_size);
+	DWORD WINAPI XDeleteSaveGame(const char *root, const WCHAR *name);
+	HANDLE WINAPI XFindFirstSaveGame(const char *root, s_find_save_data *data);
+	BOOL WINAPI XFindNextSaveGame(HANDLE find, s_find_save_data *data);
+	BOOL WINAPI XFindClose(void *find);
 	DWORD WINAPI XCalculateSignatureGetSize(DWORD kind);
 	HANDLE WINAPI XCalculateSignatureBegin(DWORD kind);
 	DWORD WINAPI XCalculateSignatureUpdate(HANDLE context, const void *data, DWORD size);
 	DWORD WINAPI XCalculateSignatureEnd(HANDLE context, BYTE *signature);
+	BOOL WINAPI XFormatUtilityDrive(void);
+	DWORD WINAPI XGetLaunchInfo(DWORD *type, void *data);
+	HRESULT WINAPI XoUpdateLoadXBEInfo(const char *path, s_certificate *certificate);
+	NTSTATUS WINAPI XWriteTitleInfoNoReboot(const char *path, const char *d_drive, BOOL with_d_drive, DWORD type, DWORD title_id, void *data);
 	DWORD WINAPI GetFileAttributesA(const char *path);
 	BOOL WINAPI SetFileAttributesA(const char *path, DWORD attributes);
 }
@@ -103,13 +112,39 @@ void folders()
 	step("deleted", DeleteFileA("T:\\maps\\one.map"));
 	step("the folder is deleted", RemoveDirectoryA("T:\\maps"));
 	say("attributes: %x\n", (unsigned)GetFileAttributesA("T:\\maps\\one.map"));
+	// the drive for temporary files, which is emptied
+	say("drive Z: %d\n", XMountUtilityDrive(TRUE));
+	make("Z:\\temporary.dat", "for now");
+	say("emptied: %d\n", XFormatUtilityDrive());
+	search("Z:\\*");
 }
 
-// Signatures of the base library, by which a game sees that nobody has changed what it has saved.
-void signatures()
+void saved_games()
 {
+	static const WCHAR *const k_names[] = { L"Chapter 1", L"The third room", L"\x00fc\x20ac" };
+	char path[k_path_size];
+	s_find_save_data found;
 	BYTE signature[32];
 
+	for (const WCHAR *name : k_names)
+	{
+		say("a saved game: %u", (unsigned)XCreateSaveGame("U:\\", name, CREATE_NEW, 0, path, sizeof(path)));
+		say(", %s\n", path);
+		strcat(path, "hero.sav");
+		make(path, "the hero");
+	}
+	say("made twice: %u\n", (unsigned)XCreateSaveGame("U:\\", k_names[0], CREATE_NEW, 0, path, sizeof(path)));
+	say("deleted: %u\n", (unsigned)XDeleteSaveGame("U:\\", k_names[1]));
+	HANDLE find = XFindFirstSaveGame("U:\\", &found);
+	for (BOOL more = find != INVALID_HANDLE_VALUE; more; more = XFindNextSaveGame(find, &found))
+	{
+		say("found %s:", found.directory);
+		for (dword i = 0; found.display_name[i] != 0; i++)
+			say(" %x", (unsigned)found.display_name[i]);
+		say("\n");
+	}
+	step("the search ends", XFindClose(find));
+	// a signature, by which a game sees that nobody has changed what it has saved
 	for (DWORD kind = 0; kind < 3; kind++)
 	{
 		HANDLE context = XCalculateSignatureBegin(kind);
@@ -122,4 +157,36 @@ void signatures()
 			say(" %02x", signature[i]);
 		say("\n");
 	}
+}
+
+// The library reads the certificate of another program, by the header of its file: there an address is a number with 32 bits.
+void program_on_the_disc()
+{
+	const DWORD k_base = 0x10000, k_certificate_at = 0x178, k_certificate = k_base + k_certificate_at;
+	BYTE file[k_certificate_at + sizeof(s_certificate)] = "XBEH";
+	s_certificate certificate = {};
+	DWORD written;
+
+	memcpy(file + 0x104, &k_base, sizeof(k_base));      // the places of s_executable::base and certificate on the console
+	memcpy(file + 0x118, &k_certificate, sizeof(k_certificate));
+	file[k_certificate_at + 8] = 0x64;                  // the first byte of s_certificate::title_id
+	HANDLE handle = open_file("T:\\new.xbe", CREATE_ALWAYS);
+	WriteFile(handle, file, sizeof(file), &written, 0);
+	CloseHandle(handle);
+	say("read: %x", (unsigned)XoUpdateLoadXBEInfo("T:\\new.xbe", &certificate));
+	say(", title %x\n", (unsigned)certificate.title_id);
+}
+
+void next_program()
+{
+	static BYTE data[0xc00];                            // as long as the page has room
+	DWORD type = 77;
+
+	step("nothing was left before", XGetLaunchInfo(&type, data));
+	say("%u\n", (unsigned)type);
+	for (dword i = 0; i < sizeof(data); i++)
+		data[i] = (BYTE)(i * 7);
+	say("written: %x\n", (unsigned)XWriteTitleInfoNoReboot("D:\\next.xbe", 0, FALSE, LDT_TITLE, 0x12340064, data));
+	say("%s\n", (*LaunchDataPage)->Header.szLaunchPath);
+	HalReturnToFirmware(HalQuickRebootRoutine);     // the page is a file then, which the test compares
 }

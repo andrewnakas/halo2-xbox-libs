@@ -1,7 +1,9 @@
 """The files of the made-up kernel: volumes in memory, and the functions of the kernel for them. Like SystemKernel, of which this is a part, each method that
 begins with a capital letter stands for the function with its name.
 
-A path of the kernel begins with \\Device\\ or with \\??\\. Behind \\??\\ stand the drive letters: each is a link to another path."""
+Names. A path of the kernel begins with \\Device\\ or with \\??\\. Behind \\??\\ stand the drive letters: each is a link to another path. With a
+backslash after the name of a partition the path leads to the root folder of its file system, without one to the partition itself, whose bytes can be read and
+written."""
 import fnmatch
 import struct
 import zlib
@@ -17,6 +19,7 @@ READ_ONLY, DIRECTORY, NORMAL = 1, 0x10, 0x80           # attributes of files
 READS, WRITES, DELETES = 0x80000000 | 0x10000000 | 1, 0x40000000 | 0x10000000 | 2 | 4, 0x10000      # rights to read, to write and to delete
 # numbers of NtQueryInformationFile and NtSetInformationFile
 BASIC, DISPOSITION, POSITION, ALLOCATION, END, NETWORK_OPEN = 4, 13, 14, 19, 20, 34
+GEOMETRY, PARTITION = 0x70000, 0x74004                 # numbers of NtDeviceIoControlFile
 SECTOR = 512
 
 
@@ -28,7 +31,7 @@ class Node:
         self.created = self.used = self.written = now
         self.children = {} if data is None else None   # of a folder: small letters of the name -> node
         self.data = data                               # of a file
-        self.parent, self.opened, self.deleted = None, [], False
+        self.parent, self.opened = None, []
 
     def add(self, node):
         """Puts a file or a folder into this folder. Returns it."""
@@ -60,11 +63,25 @@ class Volume:
         return 1 + sum(self.used(child) for child in node.children.values())
 
 
+class Partition:
+    """The bytes of a partition or of a whole disk: only those that were written, and zeros elsewhere."""
+
+    def __init__(self, size):
+        self.size, self.sectors = size, {}
+
+    def read(self, place, size):
+        return b''.join(self.sectors.get(sector, bytes(SECTOR)) for sector in range(place // SECTOR, (place + size) // SECTOR))
+
+    def write(self, place, data):
+        for i in range(0, len(data), SECTOR):
+            self.sectors[(place + i) // SECTOR] = bytes(data[i:i + SECTOR])
+
+
 class Opened:
     """What a handle for a file stands for."""
 
-    def __init__(self, path, node, volume, access, share, options):
-        self.path, self.node, self.volume = path, node, volume
+    def __init__(self, path, node, volume, partition, access, share, options):
+        self.path, self.node, self.volume, self.partition = path, node, volume, partition
         self.access, self.share, self.options = access, share, options
         self.position, self.delete = 0, bool(options & DELETE_ON_CLOSE)
         self.pattern, self.names = None, None          # of a search in a folder: what is looked for, and what is left of that
@@ -80,28 +97,31 @@ class FileSystem:
     """Part of a kernel. setup: `delay`: milliseconds that an overlapped read or write takes, 0 = none."""
 
     def prepare_files(self):
-        """Makes the disks of a new console: a hard disk with the data of the titles, and the disc. On the console they have other names."""
+        """Makes the disks of a new console: the data of the titles, the system, the disc, and three partitions for temporary files. After a restart the disks
+        are those from before."""
         self.links = {}                                # small letters of a name -> path
-        self.volumes = {'\\device\\disk': Volume(10000, 0x4000, self.now),      # small letters of a name -> Volume
-                        '\\device\\disc': Volume(100000, 0x800, self.now, read_only=True)}
+        if self.setup.get('disks'):
+            self.volumes, self.partitions = self.setup['disks']
+            return
+        self.volumes = {}                              # small letters of the name of a partition -> Volume
+        self.partitions = {}                           # the same -> Partition
+        data = self.volumes['\\device\\harddisk0\\partition1'] = Volume(10000, 0x4000, self.now)
+        for name in ('TDATA', 'UDATA'):
+            data.root.add(Node(name, DIRECTORY, self.now))
+        self.volumes['\\device\\harddisk0\\partition2'] = Volume(1000, 0x4000, self.now)
+        self.volumes['\\device\\cdrom0'] = Volume(100000, 0x800, self.now, read_only=True)
+        self.partitions['\\device\\harddisk0\\partition0'] = Partition(1 << 33)
+        for number in (3, 4, 5):
+            self.partitions[f'\\device\\harddisk0\\partition{number}'] = Partition(0x2ee00000)
 
     # ---- for the runs
 
-    def way(self, node, names):
-        """The folder to which these names lead from another one. Those that are missing are made."""
-        for name in names:
-            node = node.children.get(name.lower()) or node.add(Node(name, DIRECTORY, self.now))
-        return node
-
-    def folder(self, path):
-        """The folder at a path. It is made if it is not there, with those on the way to it."""
-        volume, names, _ = self.find_volume(path)
-        return self.way(volume.root, names)
-
     def file(self, path, data=None, attributes=NORMAL):
         """A file by its path: its bytes, or None if there is none. With `data` it is made, and the folders on the way to it."""
-        volume, names, _ = self.find_volume(path)
-        node = self.way(volume.root, names[:-1])
+        volume, _, names, _ = self.find_volume(path)
+        node = volume.root
+        for name in names[:-1]:
+            node = node.children.get(name.lower()) or node.add(Node(name, DIRECTORY, self.now))
         if data is not None:
             node.add(Node(names[-1], attributes, self.now, bytearray(data)))
             return data
@@ -131,38 +151,54 @@ class FileSystem:
         return path
 
     def find_volume(self, path):
-        """Returns the volume, None if there is none, the names behind it, and the path without links."""
+        """Returns the volume, the partition if only that is meant, the names behind it, and the path without links."""
         path = self.follow_links(path)
         small = path.lower()
         for name, volume in self.volumes.items():
             if small.startswith(name + '\\') or small == name:
-                return volume, [part for part in path[len(name):].split('\\') if part], path
-        return None, [], path
+                return volume, self.partitions.get(name), [part for part in path[len(name):].split('\\') if part], path
+        for name, partition in self.partitions.items():
+            if small == name:
+                return None, partition, [], path
+            if small.startswith(name + '\\'):
+                volume = self.recognize(name)
+                return volume, None if volume else partition, [part for part in path[len(name):].split('\\') if part], path
+        return None, None, [], path
+
+    def recognize(self, name):
+        """Looks whether a partition has been formatted, and has a volume for it from then on."""
+        partition = self.partitions[name]
+        magic, _, sectors = struct.unpack_from('<4sII', partition.read(0, SECTOR))
+        if magic != b'FATX':
+            return None
+        self.volumes[name] = Volume(partition.size // (sectors * SECTOR), sectors * SECTOR, self.now)
+        return self.volumes[name]
 
     def open_path(self, path):
-        """Finds a path. Returns the status, the volume, the folder in which the last name stands, that name, the node if it is there, and the path without
-        links."""
-        volume, names, path = self.find_volume(path)
+        """Finds a path. Returns the status, the volume, the partition, the folder in which the last name stands, that name, and the node if it is there."""
+        volume, partition, names, path = self.find_volume(path)
+        if partition and not names and not path.endswith('\\'):
+            return status.SUCCESS, None, partition, None, '', None, path
         if volume is None:
-            return status.OBJECT_PATH_NOT_FOUND, None, None, '', None, path
+            return (status.UNRECOGNIZED_VOLUME if partition else status.OBJECT_PATH_NOT_FOUND), None, None, None, '', None, path
         node = volume.root
         for name in names[:-1]:
             node = node.children.get(name.lower())
             if node is None or node.children is None:
-                return status.OBJECT_PATH_NOT_FOUND, volume, None, '', None, path
+                return status.OBJECT_PATH_NOT_FOUND, volume, None, None, '', None, path
         if not names:
-            return status.SUCCESS, volume, None, '', volume.root, path
-        return status.SUCCESS, volume, node, names[-1], node.children.get(names[-1].lower()), path
+            return status.SUCCESS, volume, None, None, '', volume.root, path
+        return status.SUCCESS, volume, None, node, names[-1], node.children.get(names[-1].lower()), path
 
     # ---- opening and closing
 
     def NtCreateFile(self, handle, access, attributes, io, allocation, file_attributes, share, disposition, options):
         """Opens a file or a folder, or makes it. `handle` gets its number, `io` the status and what was done."""
         path = self.full_path(attributes)
-        result, volume, folder, name, node, full = self.open_path(path)
+        result, volume, partition, folder, name, node, full = self.open_path(path)
         self.tell(('note', f'opens {path}, ' + ('open', 'open', 'make', 'open or make', 'empty', 'empty or make')[disposition]))
         done = OPENED
-        if result == status.SUCCESS:
+        if result == status.SUCCESS and partition is None:
             if node:
                 result = self.why_not_open(node, access, share, disposition, options)
                 if result == status.SUCCESS and disposition in (SUPERSEDE, OVERWRITE, OVERWRITE_IF):
@@ -174,8 +210,9 @@ class FileSystem:
                     node, done = self.make_node(folder, name, file_attributes, options & FOLDER), CREATED
         if result != status.SUCCESS:
             return result
-        opened = Opened(full, node, volume, access, share, options)
-        node.opened.append(opened)
+        opened = Opened(full, node, volume, partition, access, share, options)
+        if node:
+            node.opened.append(opened)
         self.store(handle, self.new_handle(opened))
         self.store_words(io, status.SUCCESS, done)
         return status.SUCCESS
@@ -219,11 +256,12 @@ class FileSystem:
     def close_file(self, opened):
         """The last handle for an opened file is closed. If it is to be deleted that happens when nobody else has it open."""
         node = opened.node
-        node.opened.remove(opened)
-        node.deleted = node.deleted or opened.delete
-        if node.deleted and not node.opened and node.parent:
-            node.parent.children.pop(node.name.lower(), None)
-            self.tell(('note', f'{opened.path} is deleted'))
+        if node:
+            node.opened.remove(opened)
+            node.deleted = getattr(node, 'deleted', False) or opened.delete
+            if node.deleted and not node.opened and node.parent:
+                node.parent.children.pop(node.name.lower(), None)
+                self.tell(('note', f'{opened.path} is deleted'))
 
     def opened(self, handle):
         """What a handle stands for, or None if it is none for a file."""
@@ -270,7 +308,10 @@ class FileSystem:
         return result
 
     def read_bytes(self, opened, place, buffer, size):
-        """Reads from a file. Returns the status and how many bytes."""
+        """Reads from a file or a partition. Returns the status and how many bytes."""
+        if opened.partition:
+            self.memory.write(buffer, opened.partition.read(place, size))
+            return status.SUCCESS, size
         data = opened.node.data
         if place >= len(data) and size:
             return status.END_OF_FILE, 0
@@ -279,14 +320,18 @@ class FileSystem:
         return status.SUCCESS, min(size, len(data) - place)
 
     def write_bytes(self, opened, place, buffer, size):
-        """Writes to a file. Returns the status and how many bytes."""
-        new, data, volume = self.console.side.read(buffer, size), opened.node.data, opened.volume
-        grows = volume.clusters_for(max(place + size, len(data))) - volume.clusters_for(len(data))
-        if volume.used() + grows > volume.clusters:
-            return status.DISK_FULL, 0
-        data.extend(bytes(max(place - len(data), 0)))
-        data[place:place + size] = new
-        opened.node.written = self.now
+        """Writes to a file or a partition. Returns the status and how many bytes."""
+        new = self.console.side.read(buffer, size)
+        if opened.partition:
+            opened.partition.write(place, new)
+        else:
+            data, volume = opened.node.data, opened.volume
+            grows = volume.clusters_for(max(place + size, len(data))) - volume.clusters_for(len(data))
+            if volume.used() + grows > volume.clusters:
+                return status.DISK_FULL, 0
+            data.extend(bytes(max(place - len(data), 0)))
+            data[place:place + size] = new
+            opened.node.written = self.now
         self.tell_bytes(opened, place, new)
         return status.SUCCESS, size
 
@@ -362,7 +407,7 @@ class FileSystem:
 
     def NtQueryFullAttributesFile(self, attributes, information):
         """Tells times, size and attributes of a file by its name."""
-        result, volume, _, _, node, _ = self.open_path(self.full_path(attributes))
+        result, volume, _, _, _, node, _ = self.open_path(self.full_path(attributes))
         if result == status.SUCCESS and node is None:
             result = status.OBJECT_NAME_NOT_FOUND
         if result == status.SUCCESS:
@@ -391,7 +436,7 @@ class FileSystem:
                 return status.SUCCESS
         return status.NO_SUCH_FILE if first else status.NO_MORE_FILES
 
-    # ---- volumes
+    # ---- volumes and partitions
 
     def NtQueryVolumeInformationFile(self, handle, io, information, size, kind):
         """Tells (3) how many clusters a volume has, how many are free, how many sectors a cluster has, and how many bytes a sector."""
@@ -401,4 +446,62 @@ class FileSystem:
         volume = opened.volume
         self.memory.write(information, struct.pack('<QQII', volume.clusters, volume.clusters - volume.used(), volume.cluster_size // SECTOR, SECTOR))
         self.store_words(io, status.SUCCESS, 24)
+        return status.SUCCESS
+
+    def NtDeviceIoControlFile(self, handle, event, routine, context, io, code, source, source_size, target, target_size):
+        """Asks the driver of a disk something: the geometry, or how large a partition is."""
+        opened = self.opened(handle)
+        if opened is None or not opened.partition:
+            return status.INVALID_HANDLE
+        size = opened.partition.size
+        if code == GEOMETRY:
+            self.memory.write(target, struct.pack('<QIIII', size // (SECTOR * 63 * 255), 12, 255, 63, SECTOR))
+        elif code == PARTITION:
+            self.memory.write(target, struct.pack('<QQIIBBBB', 0, size, 0, 3, 0, 0, 1, 0))
+        else:
+            return status.INVALID_DEVICE_REQUEST
+        self.store_words(io, status.SUCCESS, target_size)
+        return status.SUCCESS
+
+    def NtFsControlFile(self, handle, event, routine, context, io, code, source, source_size, target, target_size):
+        """Asks a file system something: to forget what it knows of a volume (90020), because that was formatted."""
+        opened = self.opened(handle)
+        self.volumes.pop(opened.path.lower(), None)
+        return status.SUCCESS
+
+    # ---- links
+
+    def IoCreateSymbolicLink(self, name, target):
+        """Makes a name, such as \\??\\T:, stand for a path. Fails if it stands for one already."""
+        link, path = self.string(name).decode('latin-1'), self.string(target).decode('latin-1')
+        self.tell(('note', f'{link} stands for {path}'))
+        if link.lower() in self.links:
+            return status.OBJECT_NAME_COLLISION
+        self.links[link.lower()] = path.rstrip('\\')
+        return status.SUCCESS
+
+    def IoDeleteSymbolicLink(self, name):
+        """Forgets such a name."""
+        link = self.string(name).decode('latin-1')
+        self.tell(('note', f'{link} stands for nothing any more'))
+        return status.SUCCESS if self.links.pop(link.lower(), None) else status.OBJECT_NAME_NOT_FOUND
+
+    def NtOpenSymbolicLinkObject(self, handle, attributes):
+        """Opens such a name, to ask what it stands for."""
+        path = self.full_path(attributes).lower()
+        if path not in self.links:
+            return status.OBJECT_NAME_NOT_FOUND
+        self.store(handle, self.new_handle(('link', path)))
+        return status.SUCCESS
+
+    def NtQuerySymbolicLinkObject(self, handle, string, length):
+        """Tells what it stands for. Fails if there is not enough room."""
+        target = self.links[self.things[self.handles[handle]][1]].encode('latin-1')
+        _, room, buffer = struct.unpack('<HHI', self.console.side.read(string, 8))
+        if len(target) > room:
+            return status.BUFFER_TOO_SMALL
+        self.memory.write(buffer, target)
+        self.memory.write16(string, len(target))
+        if length:
+            self.store(length, len(target))
         return status.SUCCESS

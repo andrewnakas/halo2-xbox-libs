@@ -104,8 +104,13 @@ def words(frame):
 FATES = {'.': '', 'L': '   LOST', 'D': '   arrives twice', 'S': '   arrives late'}
 
 
-def told(log):
-    """A log of world.py as texts, one for each entry."""
+def told(log, devices):
+    """A log of world.py as texts, one for each entry. devices: for a console with more devices, a kind of entry -> (a name, a function that makes lines of
+    the entry); such a text has several lines."""
     for time, name, kind, data in log:
-        text = words(data) + FATES[kind[1]] if kind[0] == 'F' else {'N': f'  "{data}"', 'C': f'  the cable is {data}', 'X': f'  STOPPED: {data}'}[kind]
+        if kind in devices:
+            device, lines = devices[kind]
+            text = '\n        '.join([f'  {device}:', *lines(data)])
+        else:
+            text = words(data) + FATES[kind[1]] if kind[0] == 'F' else {'N': f'  "{data}"', 'C': f'  the cable is {data}', 'X': f'  STOPPED: {data}'}[kind]
         yield f'{time / 1e7:10.4f}  {name:12} {text}'

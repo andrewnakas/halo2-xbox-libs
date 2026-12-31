@@ -1,0 +1,346 @@
+"""The part of the C library that needs the system, on a made-up kernel: files and streams, the heap, the data of each thread, the start and the end of the
+program."""
+import random
+
+from base_console import BaseConsole, wide
+from beside import VARIABLES
+from compare_values import run_of_values
+from runs import Runs, runs_into
+
+RUNS = {}
+READ_ONLY, WRITE_ONLY, READ_AND_WRITE, APPEND, CREATE, EMPTY, NEW, AS_TEXT, AS_BYTES = 0, 1, 2, 8, 0x100, 0x200, 0x400, 0x4000, 0x8000      # for _sopen
+ALL_MAY = 0x40                                         # others may read and write the file, too
+MAY_BE_WRITTEN = 0x180
+BEGIN, CURRENT, END = range(3)
+NO_SUCH_FILE, BAD_NUMBER, NO_PERMISSION, EXISTS = 2, 9, 13, 17      # values of errno
+FAILED = 0xffffffff
+AT_THE_END = range(20, 60)                             # numbers of functions of the game that run at the end of the program
+NAMES = ('exit_program', '_amsg_exit', '_msize', '_sopen', '_close', '_read', '_write', '_lseek', '_commit', '_get_osfhandle', '_isatty', '_fcloseall',
+         '_flushall', '_errno', '__doserrno', 'malloc', 'free', 'realloc', 'calloc', 'fopen', 'fclose', 'fseek', 'ftell', 'fflush', 'atexit', 'rand', 'srand',
+         'time', 'fread', 'fwrite', 'fgets', 'fscanf', 'printf', 'strtok')
+
+
+class CConsole(BaseConsole):
+    leaves_arguments = (*NAMES, 'new', 'delete')
+    addresses = {'new': 0x3202bb, 'delete': 0x321379}
+    callbacks = {**BaseConsole.callbacks, **{number: 0 for number in AT_THE_END}}
+    without_result = (*BaseConsole.without_result, '_rtinit', '_cinit', 'free', 'delete', 'srand', 'exit_program', '_lock', '_unlock', '_amsg_exit')
+
+
+def start(g):
+    """Starts the base library and the C library."""
+    for name in ('XapiInitProcess', '_rtinit', '_cinit'):
+        g.call(name)
+
+
+run = runs_into(RUNS, begin=start)
+
+
+def errno(g):
+    return g.memory.read32(g.call('_errno'))
+
+
+def on_disk(g, name):
+    return g.kernel.file('\\??\\T:\\' + name)
+
+
+@run
+def heap(g):
+    """Memory is asked for, made longer and shorter, and given back, in a random row."""
+    r, blocks = random.Random(5), {}
+    for _ in range(150):
+        what, size = r.random(), r.randrange(r.choice((20, 200, 3000, 30000)))
+        if what < 0.35:
+            zeros = r.random() < 0.4
+            address = g.call('calloc', 4, size) if zeros else g.call('malloc', size)
+            size = 4 * size if zeros else size
+            g.expect('it is not empty', not zeros or g.memory.read(address, size) == bytes(size))
+        elif what < 0.5 and blocks:
+            old = r.choice(list(blocks))
+            address, kept = g.call('realloc', old, size), blocks.pop(old)[:size]
+            if not size:
+                g.expect('a block without a length', address == 0)
+                continue
+            g.expect('its content is lost', g.memory.read(address, len(kept)) == kept)
+        elif blocks:
+            address = r.choice(list(blocks))
+            g.expect('its length', g.call('_msize', address) >= len(blocks.pop(address)))
+            g.call('free', address)
+            continue
+        else:
+            continue
+        g.expect('there is no memory', address != 0)
+        blocks[address] = bytes([r.randrange(1, 100)]) * size
+        g.memory.write(address, blocks[address])
+    g.call('free', 0)
+    g.kernel.rooms = 0
+    g.expect('there is memory', g.call('malloc', 0x90000) == 0 == g.call('realloc', 0, 0x90000))
+
+
+@run
+def new_handler(g):
+    """Memory for objects. When there is none, the function of the program that is set for that case can free some, or give up."""
+    first = g.call('new', 100)
+    g.expect('it has no memory', first != 0)
+    answers = []
+
+    def handler():
+        """The first two times it can do nothing, but asks for another try."""
+        answers.append(len(answers) < 3)
+        g.kernel.rooms = 0 if len(answers) < 3 else None
+        return int(answers[-1])
+    g.memory.write32(VARIABLES['g_new_handler'], g.function(AT_THE_END[0], handler))
+    g.kernel.rooms = 0
+    second = g.call('new', 0x90000)
+    g.expect('nobody was asked', second != 0 and answers == [True] * 3)
+    g.call('delete', second)
+    g.call('delete', first)
+    g.call('delete', 0)
+    # malloc asks the function only if the program wants that; and when it gives up, there is none
+    block = g.call('malloc', 100)
+    g.kernel.rooms = 0
+    g.expect('malloc has asked', g.call('malloc', 0x90000) == 0 and len(answers) == 3)
+    g.memory.write32(VARIABLES['g_malloc_calls_new_handler'], 1)
+    for name, *arguments in (('malloc', 0x90000), ('realloc', 0, 0x90000), ('realloc', block, 0x90000), ('calloc', 1, 0x90000)):
+        g.kernel.rooms, asked = 0, len(answers)
+        g.expect(f'{name} has not asked', g.call(name, *arguments) == 0 and len(answers) == asked + 1)
+
+
+@run
+def text_with_an_end_mark(g):
+    """A text of an older system ends with the character 26. Whoever goes on with it writes in its place."""
+    file = g.call('_sopen', 'T:\\old.txt', CREATE | EMPTY | WRITE_ONLY | AS_BYTES, ALL_MAY, MAY_BE_WRITTEN)
+    g.call('_write', file, b'one\r\n\x1a', 6)
+    g.call('_close', file)
+    file = g.call('_sopen', 'T:\\old.txt', READ_AND_WRITE | AS_TEXT, ALL_MAY, 0)
+    g.expect('the mark is there', file != FAILED and on_disk(g, 'old.txt') == b'one\r\n')
+    g.call('_lseek', file, 0, END)
+    g.call('_write', file, b'two\n', 4)
+    g.call('_close', file)
+    g.expect('another text', on_disk(g, 'old.txt') == b'one\r\ntwo\r\n')
+    # one without a mark stays as it is, and so does an empty one
+    for text in (b'x', b''):
+        file = g.call('_sopen', 'T:\\old.txt', CREATE | EMPTY | WRITE_ONLY | AS_BYTES, ALL_MAY, MAY_BE_WRITTEN)
+        g.call('_write', file, text, len(text))
+        g.call('_close', file)
+        g.call('_close', g.call('_sopen', 'T:\\old.txt', READ_AND_WRITE | AS_TEXT, ALL_MAY, 0))
+        g.expect('it was cut', on_disk(g, 'old.txt') == text)
+
+
+LINES = ['The first line', '', 'A third one, after an empty one', 'x' * 100, 'The last one, without an end']
+
+
+@run
+def printed(g):
+    """printf writes to the console, which is a stream without a file. For a call it gets a buffer."""
+    g.expect('how many letters', g.call('printf', 'number %d, %s, %ls and %5.2f\n', 5, 'a text', wide('wide'), 0, 0x40098000) == 33)
+    # strtok divides a text, and remembers for each thread where it is
+    text, found = g.place(b'one, two;three\0'), []
+    part = g.call('strtok', text, ' ,;')
+    while part:
+        found.append(g.memory.read(part, 8).split(b'\0')[0])
+        part = g.call('strtok', 0, ' ,;')
+    g.expect(f'it finds {found}', found == [b'one', b'two', b'three'])
+
+
+@run
+def text_files(g):
+    """A text goes into a file with CR and LF, and comes back line by line with LF."""
+    text = '\n'.join(LINES).encode()
+    stream = g.call('fopen', 'T:\\notes.txt', 'w')
+    g.expect('it cannot be made', stream != 0)
+    g.expect('not all is written', g.call('fwrite', text, 1, len(text), stream) == len(text))
+    g.expect('it is on the disk already', on_disk(g, 'notes.txt') == b'')
+    g.expect('its position', g.call('ftell', stream) == len(text) + len(LINES) - 1)
+    g.expect('it cannot be closed', g.call('fclose', stream) == 0 and on_disk(g, 'notes.txt') == text.replace(b'\n', b'\r\n'))
+    stream, line = g.call('fopen', 'T:\\notes.txt', 'r'), g.place(bytes(64))
+    read = b''
+    while g.call('fgets', line, 64, stream):
+        read += g.memory.read(line, 64).split(b'\0')[0]
+    g.expect('it reads something else', read == text)
+    g.expect('there is more', g.call('fgets', line, 64, stream) == 0)
+    g.expect('its beginning', g.call('fseek', stream, 4, BEGIN) == 0 and g.call('fgets', line, 64, stream) and g.memory.read(line, 11) == b'first line\n')
+    g.expect('its position', g.call('ftell', stream) == 16)
+    g.call('fclose', stream)
+    stream = g.call('fopen', 'T:\\notes.txt', 'a')
+    g.call('fwrite', b'\nmore', 1, 5, stream)
+    g.expect('it cannot be written out', g.call('fflush', stream) == 0 and on_disk(g, 'notes.txt').endswith(b'an end\r\nmore'))
+    g.call('fclose', stream)
+
+
+@run
+def position_in_a_long_text(g):
+    """The position in a text that does not fit into the buffer of its stream: after each line, and after jumps to lines anywhere."""
+    r = random.Random(7)
+    lines = [bytes(r.randrange(97, 123) for _ in range(r.randrange(80))) for _ in range(400)]
+    starts = [0]
+    for line in lines:
+        starts.append(starts[-1] + len(line) + 2)
+    g.kernel.file('\\??\\T:\\long.txt', b''.join(line + b'\r\n' for line in lines))
+    stream, room = g.call('fopen', 'T:\\long.txt', 'r'), g.place(bytes(100))
+
+    def read_line(number):
+        g.expect('there is no line', g.call('fgets', room, 100, stream) != 0)
+        g.expect(f'the line {number}', g.memory.read(room, len(lines[number]) + 2) == lines[number] + b'\n\0')
+        found = g.call('ftell', stream)
+        g.expect(f'after the line {number} it is at {found}, not at {starts[number + 1]}', found == starts[number + 1])
+    for number in range(250):
+        read_line(number)
+    for _ in range(30):
+        number = r.randrange(398)
+        way = r.choice((BEGIN, CURRENT, END))
+        distance = starts[number] - {BEGIN: 0, CURRENT: g.call('ftell', stream), END: starts[-1]}[way]
+        g.expect('it cannot go there', g.call('fseek', stream, distance, way) == 0)
+        read_line(number)
+        read_line(number + 1)
+    g.call('fclose', stream)
+
+
+@run
+def binary_files(g):
+    """Records are written and read as they are, in small and in large pieces, and one is changed in its place."""
+    r = random.Random(6)
+    data = bytes(r.randrange(128) for _ in range(20000))
+    stream = g.call('fopen', 'T:\\saved.dat', 'w+b')
+    at = 0
+    for size in (4, 100, 1, 9000, 3000, 7895):
+        g.expect('not all is written', g.call('fwrite', data[at:at + size], size, 1, stream) == 1)
+        at += size
+    g.call('fseek', stream, 5000, BEGIN)
+    g.call('fwrite', b'changed!', 8, 1, stream)
+    data = data[:5000] + b'changed!' + data[5008:]
+    g.call('fseek', stream, 0, BEGIN)
+    buffer = g.place(bytes(20010))
+    at = 0
+    for size in (10, 5000, 1, 14989):
+        g.expect('not all is read', g.call('fread', buffer + at, 1, size, stream) == size)
+        at += size
+    g.expect('it reads something else', g.memory.read(buffer, 20000) == data)
+    g.expect('there is more', g.call('fread', buffer, 1, 10, stream) == 0)
+    g.expect('how many whole records', g.call('fseek', stream, -10, END) == 0 and g.call('fread', buffer, 4, 5, stream) == 2)
+    g.expect('the last bytes', g.memory.read(buffer, 10) == data[-10:])
+    g.call('fclose', stream)
+    g.expect('the disk has something else', on_disk(g, 'saved.dat') == data)
+    # numbers out of a text
+    g.kernel.file('\\??\\T:\\numbers.txt', b'12 34\r\n 0x10 five')
+    stream, numbers, word = g.call('fopen', 'T:\\numbers.txt', 'rt'), g.place([0, 0, 0]), g.place(bytes(20))
+    g.expect('how many', g.call('fscanf', stream, '%d %d %x %s', numbers, numbers + 4, numbers + 8, word) == 4)
+    g.expect('which', g.memory.words(numbers, 3) == (12, 34, 16) and g.memory.read(word, 5) == b'five\0')
+    g.call('fclose', stream)
+
+
+@run
+def what_cannot_be_opened(g):
+    """The thread's errno and the error of the system say why."""
+    g.expect('it is there', g.call('fopen', 'T:\\missing.txt', 'r') == 0 and errno(g) == NO_SUCH_FILE)
+    g.expect('the error of the system', g.memory.read32(g.call('__doserrno')) == 2)
+    g.expect('there is such a way', g.call('fopen', 'T:\\missing.txt', 'x') == 0)
+    g.kernel.file('\\??\\T:\\kept.txt', b'read only', attributes=1)
+    g.expect('it can be written', g.call('fopen', 'T:\\kept.txt', 'w') == 0 and errno(g) == NO_PERMISSION)
+    g.expect('it is new', g.call('_sopen', 'T:\\kept.txt', CREATE | NEW | WRITE_ONLY, ALL_MAY, MAY_BE_WRITTEN) == FAILED and errno(g) == EXISTS)
+
+
+@run
+def files_by_number(g):
+    """The calls under the streams: a number stands for an open file."""
+    file = g.call('_sopen', 'T:\\log.txt', CREATE | EMPTY | WRITE_ONLY | AS_TEXT, ALL_MAY, MAY_BE_WRITTEN)
+    g.expect('its number', file == 3 and g.call('_get_osfhandle', file) not in (0, FAILED))
+    g.expect('it is the console', g.call('_isatty', file) == 0 and g.call('_isatty', 1) != 0)
+    g.expect('how many', g.call('_write', file, b'one\ntwo\n', 8) == 8 and g.call('_commit', file) == 0 and on_disk(g, 'log.txt') == b'one\r\ntwo\r\n')
+    g.expect('where it is', g.call('_lseek', file, 0, CURRENT) == 10 and g.call('_close', file) == 0)
+    file = g.call('_sopen', 'T:\\log.txt', APPEND | WRITE_ONLY | AS_BYTES, ALL_MAY, 0)
+    g.expect('it is not at the end', g.call('_write', file, b'three\n', 6) == 6 and on_disk(g, 'log.txt') == b'one\r\ntwo\r\nthree\n')
+    g.call('_close', file)
+    file, buffer = g.call('_sopen', 'T:\\log.txt', READ_ONLY | AS_TEXT, ALL_MAY, 0), g.place(bytes(20))
+    g.expect('it reads something else', g.call('_read', file, buffer, 20) == 14 and g.memory.read(buffer, 14) == b'one\ntwo\nthree\n')
+    g.expect('it can be written', g.call('_write', file, b'no', 2) == FAILED and errno(g) == BAD_NUMBER)
+    g.call('_close', file)
+    for name, *arguments in (('_read', buffer, 1), ('_write', buffer, 1), ('_lseek', 0, BEGIN), ('_close',)):
+        g.expect(f'{name} takes a closed file', g.call(name, file, *arguments) == FAILED and errno(g) == BAD_NUMBER)
+
+
+@run
+def many_streams(g):
+    """More streams than the first table has room for, and all closed with one call."""
+    streams = [g.call('fopen', f'T:\\{number}.txt', 'w') for number in range(40)]
+    g.expect('one is missing', 0 not in streams and len(set(streams)) == 40)
+    for number, stream in enumerate(streams):
+        g.call('fwrite', str(number).encode(), 1, len(str(number)), stream)
+    g.expect('how many are written out', g.call('_flushall') >= 40 and on_disk(g, '39.txt') == b'39')
+    g.call('fclose', streams.pop(7))
+    g.expect('the free place is not taken', g.call('fopen', 'T:\\again.txt', 'w') != 0)
+    g.expect('how many were closed', g.call('_fcloseall') == 40)
+
+
+@run
+def threads(g):
+    """Each thread has an errno and random numbers of its own, and what it had goes when it ends. The first thread begins as if srand(0) had been called, all
+    others as if with 1."""
+    numbers = {}
+
+    def work(me):
+        if me > 1:
+            yield 'srand', me
+        mine = numbers[me] = []
+        for _ in range(3):
+            mine.append((yield 'rand',))
+            yield 'Sleep', me
+        yield '_close', 1000
+        mine.append(g.memory.read32((yield '_errno',)))
+    start = g.function(1, work)
+    first = [g.call('rand') for _ in range(3)]
+    for me in (1, 2):
+        g.call('CreateThread', 0, 0, start, me, 0, 0)
+    g.wait(50)
+    g.expect(f'the numbers are {first}', first == [38, 7719, 21238])
+    g.expect(f'the threads have {numbers}', numbers[1] == [41, 18467, 6334, BAD_NUMBER] and numbers[2] == [45, 29216, 24198, BAD_NUMBER])
+    g.expect('the errno of another thread', errno(g) == 0 and g.call('rand') == 2437)
+
+
+@run
+def clock(g):
+    """The seconds since 1970, by the clock of the console."""
+    out = g.place([0])
+    g.wait(2000)
+    g.expect('the time', g.call('time', out) == g.memory.read32(out) == (g.kernel.now - 116444736000000000) // 10000000)
+
+
+@run
+def end(g):
+    """The end of the program: functions that were registered for it run, the last one first, and what the streams still hold goes to the disk."""
+    order = []
+    for number in AT_THE_END:
+        g.expect('it is not taken', g.call('atexit', g.function(number, lambda number=number: order.append(number))) == 0)
+    g.call('fwrite', b'not yet on the disk', 1, 19, g.call('fopen', 'T:\\last.txt', 'w'))
+    g.call('exit_program', 0, 1)                       # 1: comes back, instead of stopping the console
+    g.expect(f'the order is {order}', order == list(AT_THE_END)[::-1])
+    g.expect('it is lost', on_disk(g, 'last.txt') == b'not yet on the disk')
+
+
+@run
+def fatal_error(g):
+    """The library cannot go on: it tells the debugger why, and the console stops."""
+    g.call('_amsg_exit', 18)
+    g.expect('it goes on', g.restarts)
+
+
+run(run_of_values('crt', 'libcmt', 'xapilib'), start=False)
+TESTS = Runs('crt', RUNS, CConsole)
+# faults for native/run_tests.py --faults: a file, what stands there, what is put in its place, what that does
+FAULTS = [
+    ('heap.cpp', 'if (g_new_handler == 0 || g_new_handler(size) == 0)', 'if (g_new_handler == 0 || g_new_handler(size) != 0)',
+     'there is no other try for memory when the handler asks for one'),
+    ('files.cpp', '\t\t_lseek_lk(file, size, SEEK_SET);', '\t\t_lseek_lk(file, size + 1, SEEK_SET);', 'the end mark of an old text stays'),
+    ('random_numbers.cpp', 'k_random_step = 2531011', 'k_random_step = 2531013', 'the random numbers are others'),
+    ('stream_position.cpp', 'position -= buffered;', 'position -= buffered + 1;', 'a text that is read stands one character further in front than it says'),
+    ('program_end.cpp', 'while (--g_exit_functions_end >= g_exit_functions)', 'while (--g_exit_functions_end > g_exit_functions)',
+     'the function that was registered first does not run'),
+    ('stream_position.cpp', '\t\t\t\t\t\tbuffered = stream->_bufsiz;', '\t\t\t\t\t\tbuffered = stream->_cnt;',
+     'in the middle of a long text a stream stands further behind than it says'),
+    ('streams.cpp', 'for (i = k_standard_streams; i < g_stream_count; i++)\n\t\t{\n\t\t\tif (g_streams[i] != 0)',
+     'for (i = k_standard_streams + 1; i < g_stream_count; i++)\n\t\t{\n\t\t\tif (g_streams[i] != 0)',
+     'one stream is left open when all are closed'),
+    ('crt/from_executable.cpp', 'g_error_numbers, 90,', 'g_error_numbers, 60,', 'the last errors of the system have no errno'),
+    ('crt/from_executable.cpp', 'g_locks, 36, 0x4625e0', 'g_locks, 36, 0x4625e8', 'each lock is made when the next one should be'),
+    ('crt/from_executable.cpp', '"dda"', '"wda"', 'half of the number of each exception is read'),
+]

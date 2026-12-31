@@ -31,11 +31,13 @@ extern "C"
 		ask("kernel_log", (dword)text);
 	}
 
-	// ---- other libraries, which the test answers for
+	// ---- the game and other libraries, which the test answers for
 
+	int title_main(int, char **, char **) { return ask("title_main", 0, 0, 0); }
 	dword video_cable_kind() { return ask("video_cable_kind"); }
 	dword PhyGetLinkState(BOOLEAN again) { return ask("PhyGetLinkState", again); }
 	NTSTATUS PhyInitialize(BOOLEAN force, PVOID more) { return ask("PhyInitialize", force, (dword)more); }
+	struct c_stack *g_network_stack;                    // the network library does not run
 
 	// ---- what the test calls besides the library
 
@@ -57,10 +59,9 @@ static const s_function k_functions[] = { FUNCTION(rest_for), FUNCTION(write_mem
 	FUNCTION(KeQuerySystemTime),
 	FUNCTION(NtSetSystemTime), FUNCTION(ExSaveNonVolatileSetting), FUNCTION(IoCreateSymbolicLink), FUNCTION(IoDeleteSymbolicLink),
 	FUNCTION(NtOpenSymbolicLinkObject), FUNCTION(NtQuerySymbolicLinkObject), FUNCTION(NtOpenFile), FUNCTION(NtDeviceIoControlFile),
-	FUNCTION(NtClose), FUNCTION(XeLoadSection), FUNCTION(NtSetInformationFile), FUNCTION(RtlInitializeCriticalSection),
-	FUNCTION(RtlEnterCriticalSection), FUNCTION(RtlLeaveCriticalSection), FUNCTION(HalRegisterShutdownNotification), FUNCTION(HalReturnToFirmware),
-	FUNCTION(XapiFormatFATVolumeEx), FUNCTION(KeInitializeTimerEx), FUNCTION(KeInitializeDpc), FUNCTION(KeSetTimerEx), FUNCTION(KeWaitForSingleObject),
-	FUNCTION(KeCancelTimer) };
+	FUNCTION(NtClose), FUNCTION(XeLoadSection), FUNCTION(RtlInitializeCriticalSection), FUNCTION(RtlEnterCriticalSection), FUNCTION(RtlLeaveCriticalSection),
+	FUNCTION(HalRegisterShutdownNotification), FUNCTION(HalReturnToFirmware), FUNCTION(XapiFormatFATVolumeEx),
+	FUNCTION(KeInitializeTimerEx), FUNCTION(KeInitializeDpc), FUNCTION(KeSetTimerEx), FUNCTION(KeWaitForSingleObject), FUNCTION(KeCancelTimer) };
 KNOWN_FUNCTIONS(k_functions)
 
 // ---- the devices: only memory for the chips, at the address that it has on the console

@@ -1,6 +1,7 @@
 """Puts the made-up console of a library around the original. The console and its programs are built a second time, with the calling conventions of the old
 compiler, so that they can call the original and be called by it. The result is a file of Windows that is only loaded into the memory of the emulator:
-build_console() makes it, and AroundTheOriginal loads it into an emulator."""
+build_console() makes it, and AroundTheOriginal is what the emulators of the network and of the sound library have in common. Around the graphics library no
+console is built, but what the game has of that library in its own functions (native/d3d8/tests/game_side.py): link() and load() serve both."""
 import concurrent.futures
 import functools
 import os
@@ -15,7 +16,7 @@ from beside import BEHIND_FS, MEMORY_OF_THE_GAME, original, ported
 PLACE = 0x10000000                              # where that console lies in memory, far behind the original
 OPTIONS = ['--target=i686-pc-windows-msvc', '-fms-extensions', '-std=c++14', '-fno-rtti', '-fno-threadsafe-statics', '-O2', '-fno-builtin',
            '-fno-strict-aliasing', '-w', '-nostdlibinc', '-Xclang', '-fno-wchar', '-isystem', os.path.join(build.ROOT, 'docs', 'second_compiler'),
-           '-I', os.path.join(build.ROOT, 'include'), '-I', os.path.join(build.HERE, 'tests'),
+           '-I', os.path.join(build.ROOT, 'include'), '-I', os.path.join(build.HERE, 'tests'), '-I', os.path.join(build.HERE, 'values'),
            '-include', os.path.join(build.HERE, 'console', 'for_the_original.h')]
 
 
@@ -49,14 +50,30 @@ def find_name(symbol, known):
     return next((name for name in ([f'{method[2]}::{method[1]}'] if method else []) + [bare_name(symbol)] if name in known), None)
 
 
-def is_newer(path, parts):
-    """Whether a file is there and none of those that it is made of is newer."""
-    return os.path.exists(path) and all(os.path.getmtime(part) <= os.path.getmtime(path) for part in parts)
+def bridge(symbol, places, address):
+    """Assembly for a function that our code calls in the way that its declaration says, and that hands over to one of the original which wants its
+    arguments in other places. places: for each argument, in the order of the source, a register, `stack`, or `-` for one that is not passed. The four
+    registers that a function has to keep are put back afterwards."""
+    count = len(places)
+    comes_in = ['ecx'] if re.match(r'\?\w+@s_\w+@@', symbol) else ['ecx', 'edx'][:count] if symbol.startswith('@') else []
+    lines = [f'"{symbol}":', *(f'mov dword ptr [bridge_{register}], {register}' for register in comes_in), 'push ebp', 'push ebx', 'push esi', 'push edi']
+    pushed = 0
+
+    def source(i):
+        return f'dword ptr [bridge_{comes_in[i]}]' if i < len(comes_in) else f'dword ptr [esp + {20 + 4 * (i - len(comes_in) + pushed)}]'
+    for i in reversed(range(count)):
+        if places[i] == 'stack':
+            lines.append('push ' + source(i))
+            pushed += 1
+    lines += [f'mov {place}, {source(i)}' for i, place in enumerate(places) if place not in ('stack', '-')]
+    return lines + [f'mov dword ptr [bridge_target], {address:#x}', 'call dword ptr [bridge_target]', 'pop edi', 'pop esi', 'pop ebx', 'pop ebp',
+                    f'ret {4 * (count - len(comes_in))}']
 
 
-def link(folder, name, objects, known):
-    """Links objects for Windows into a program for the emulator, which lies at the address PLACE. What they ask for and do not have is the original's: known
-    has its address by its name. Returns the path of the program and the addresses of the names that the objects define."""
+def link(folder, name, objects, known, place=PLACE, places=None):
+    """Links objects for Windows into a program for the emulator, which lies at the address `place`. What they ask for and do not have is the original's:
+    known has its address by its name. places: for functions of the original that do not get their arguments as the declaration says, see bridge(). Returns
+    the path of the program and the addresses of the names that the objects define."""
     asked, defined = set(), set()
     for line in subprocess.run(['nm', *objects], capture_output=True, text=True, check=True).stdout.split('\n'):
         words = line.split()
@@ -67,19 +84,18 @@ def link(folder, name, objects, known):
     names = {symbol: find_name(symbol, known) for symbol in sorted(asked - defined)}
     if None in names.values():
         raise RuntimeError(f'{name} asks for what the original does not have: ' + ', '.join(symbol for symbol, found in names.items() if not found))
-    # an object that says where the functions of the original are
-    lines = ['.text', '.globl _nothing', '_nothing:', 'ret']
+    # an object that says where the functions of the original are, and has the bridges to some of them
+    lines = ['.intel_syntax noprefix', *(f'.lcomm bridge_{own}, 4' for own in ('target', 'ecx', 'edx')), '.text', '.globl _nothing', '_nothing:', 'ret']
     for symbol, found in names.items():
-        lines += [f'.globl "{symbol}"', f'"{symbol}" = {known[found]:#x}']
-    source, addresses_there = os.path.join(folder, f'{name}.places.s'), os.path.join(folder, f'{name}.places.o')
+        lines += [f'.globl "{symbol}"', *(bridge(symbol, places[found], known[found]) if found in (places or ()) else [f'"{symbol}" = {known[found]:#x}'])]
+    source, bridges = os.path.join(folder, f'{name}.places.s'), os.path.join(folder, f'{name}.places.o')
     build.write_if_new(source, '\n'.join(lines) + '\n')
-    if not is_newer(addresses_there, [source]):
-        build.make([build.compiler_name('clang'), '--target=i686-pc-windows-msvc', '-c', source, '-o', addresses_there], addresses_there,
-                   'the addresses in the original')
+    if not build.is_newer(bridges, [source]):
+        build.make([build.compiler_name('clang'), '--target=i686-pc-windows-msvc', '-c', source, '-o', bridges], bridges, 'the bridges to the original')
     program, listing = os.path.join(folder, f'{name}.exe'), os.path.join(folder, f'{name}.map')
-    if not is_newer(program, [*objects, addresses_there, __file__]):
-        build.make(['lld-link', '/nodefaultlib', '/entry:nothing', '/subsystem:native', '/fixed', f'/base:{PLACE:#x}', '/safeseh:no', '/opt:noref',
-                    '/opt:noicf', f'/map:{listing}', f'/out:{program}', *objects, addresses_there], program, f'{name} does not link around the original')
+    if not build.is_newer(program, [*objects, bridges, __file__]):
+        build.make(['lld-link', '/nodefaultlib', '/entry:nothing', '/subsystem:native', '/fixed', f'/base:{place:#x}', '/safeseh:no', '/opt:noref',
+                    '/opt:noicf', f'/map:{listing}', f'/out:{program}', *objects, bridges], program, f'{name} does not link around the original')
     where = {}
     for symbol, address in re.findall(r'^ [0-9a-f]{4}:[0-9a-f]{8}\s+(\S+)\s+([0-9a-f]+)', open(listing).read(), re.M):
         if symbol in defined:
@@ -90,20 +106,21 @@ def link(folder, name, objects, known):
 def compile_for_the_original(library, paths, folder):
     """Compiles files with the calling conventions of the old compiler. Returns the objects."""
     headers = [*build.consoles(library), *(os.path.join(own, 'include') for own in build.folders(library))]
-    command = [build.compiler_name('clang'), *OPTIONS, *(word for folder in headers for word in ('-I', folder))]
+    chosen = [option for option in (*build.LIBRARIES[library].options, *build.LIBRARIES[library].layout) if option.startswith('-D')]
+    command = [build.compiler_name('clang'), *OPTIONS, *chosen, *(word for folder in headers for word in ('-I', folder))]
     with concurrent.futures.ThreadPoolExecutor(build.COMPILERS) as pool:
         return list(pool.map(lambda path: build.compile_one(path, command, folder), paths))
 
 
-def build_console(library, known, paths):
-    """Builds a console. known: where the functions of the original are, by name, and whatever else lies outside of the console; paths: its files. Returns
-    the path of the program and the addresses of the names in it."""
+def build_console(library, known, paths, name='console', places=None):
+    """Builds a console. known: where the functions of the original are, by name, and whatever else lies outside of the console; paths: its files; places: see
+    link(). Returns the path of the program and the addresses of the names in it."""
     folder = os.path.join(build.OUT, f'original-{library}')
     known = {**MEMORY_OF_THE_GAME, **known, **{variable: original.THREAD + place for variable, place in BEHIND_FS.items()}}
-    return link(folder, 'console', compile_for_the_original(library, paths, folder), known)
+    return link(folder, name, compile_for_the_original(library, paths, folder), known, places=places)
 
 
-def load(emulator, program):
+def load(emulator, program, place=PLACE):
     """Puts the sections of a program into the memory of an emulator. Returns how much memory it takes. The numbers are places in the heads of a program for
     Windows, a public format (PE)."""
     data = open(program, 'rb').read()
@@ -111,10 +128,10 @@ def load(emulator, program):
     count, = struct.unpack_from('<H', data, head + 6)
     optional, = struct.unpack_from('<H', data, head + 20)
     size = struct.unpack_from('<I', data, head + 24 + 56)[0] + 0xfff & ~0xfff
-    emulator.add_memory(PLACE, size)
+    emulator.add_memory(place, size)
     for i in range(count):
         _, address, stored, start = struct.unpack_from('<IIII', data, head + 24 + optional + 40 * i + 8)
-        emulator.uc.mem_write(PLACE + address, data[start:start + stored])
+        emulator.uc.mem_write(place + address, data[start:start + stored])
     return size
 
 
@@ -153,3 +170,4 @@ class AroundTheOriginal:
             place = known.get(find_name(symbol, known))
             if place in theirs and address >= PLACE:
                 self.write(place, b'\xe9' + struct.pack('<i', address - place - 5))
+                self.reach.leave_out(place)

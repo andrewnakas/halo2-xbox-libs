@@ -39,7 +39,8 @@ class World:
         self.number = 0
         self.fates = {}                     # name of a sender -> its row
         self.sent = {}                      # how many packets it has sent
-        self.log = []                       # (time, name, what, bytes or text): what is F, a packet, with its fate; N, a note; C, the cable
+        self.log = []                       # (time, name, what, bytes or text): what is F, a packet, with its fate; N, a note; C, the cable; and for a
+                                            # title G and S, what its graphics chip and its sound chip were told
         self.stopped = None
 
     # ---- what a test sets up

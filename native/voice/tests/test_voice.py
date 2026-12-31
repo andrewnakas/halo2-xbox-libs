@@ -1,5 +1,6 @@
 """The voice engine with headsets on the made-up USB chip: players hear themselves, two consoles talk with each other, and voice mails are recorded and
 played."""
+import cmath
 import math
 import os
 import struct
@@ -16,7 +17,8 @@ from consoles import Run  # noqa: E402
 from native_console import NativeConsole  # noqa: E402
 
 RUNS = {}
-LOOPBACK, CHAT, MAIL = 'g_loopback_mode_object', 'g_chat_mode_object', 'g_mail_mode_object'
+INACTIVE, LOOPBACK, CHAT, MAIL = 'g_inactive_mode_object', 'g_loopback_mode_object', 'g_chat_mode_object', 'g_mail_mode_object'
+E_FAIL = 0x80004005
 FIRST_BIN = 10                                         # the mix bin of the headphone at port 0; the next ones follow
 SPEAKERS, CENTER = 4, 2                                # in place of a port; the mix bin of the center speaker
 MUTE, SILENT = 0xffffffff, -10000                      # a priority with which nobody is heard; a volume, in hundredths of a decibel, that nobody hears
@@ -25,7 +27,7 @@ TALK = 0.4                                             # seconds of talk, then a
 PUT_IN, PULLED_OUT = ('headset', 0, 0), ('headset', 0, 1)      # what the title is told of the headset at port 0
 
 
-run = runs_into(RUNS)                                  # its setup: see UsbChip and SystemKernel
+run = runs_into(RUNS)                                  # its setup: see UsbChip, SystemKernel, and `real_codecs` in made_up_codecs.py
 
 
 def voice_of(pitch, starts=0):
@@ -48,6 +50,13 @@ def loudness(data):
     """The mean of the samples without their signs."""
     samples = struct.unpack(f'<{len(data) // 2}h', data[:len(data) // 2 * 2])
     return sum(map(abs, samples)) / max(len(samples), 1)
+
+
+def strength(data, hertz):
+    """How strong a tone of this pitch is in what a headphone has played."""
+    samples = struct.unpack(f'<{len(data) // 2}h', data[:len(data) // 2 * 2])
+    turn = 2j * math.pi * hertz / 16000
+    return abs(sum(value * cmath.exp(turn * i) for i, value in enumerate(samples))) / len(samples)
 
 
 class Player:
@@ -363,6 +372,46 @@ def numbers_start_over(g):
 
 
 @run
+def numbers_jump(g):
+    """The packets of a player elsewhere suddenly have numbers that are far from those before, as if packets of a whole minute had been lost. The first ones are
+    dropped, and then the queue starts over with the new numbers."""
+    player = Player(g, lambda number: 0)
+    player.enter(CHAT)
+    xuid = player.know(200)
+    for frame in range(120):
+        player.frame()
+        data = packet(1, frame + (3000 if frame >= 50 else 0), 40)
+        g.expect(f'the packet {frame} is not taken', player.call('SubmitIncomingVoicePacket', *xuid, data, len(data)) == 0)
+    heard = player.heard()[-20:]
+    g.expect(f'the headphone plays {heard}', 0 in heard[5:15] and min(heard[-5:]) > 0)
+    player.end()
+
+
+@run
+def what_modes_cannot_do(g):
+    """Each mode is asked for what only another one can do, which it refuses. Then the chat mode sets the volumes of a player's voice, for which the engine
+    itself has no function, and a player goes into the inactive mode."""
+    player = Player(g, voice_of(200))
+    player.enter(CHAT)
+    xuid = player.know(200)
+    loopback, mail, inactive, chat = map(g.variable, (LOOPBACK, MAIL, INACTIVE, CHAT))
+    bins, data, count = g.place([1, g.place([CENTER, 0])]), packet(1, 1, 40), g.place([5])
+    for mode in (inactive, loopback, mail):
+        for name, arguments in (('register_remote', xuid), ('get_remotes', (count, 0)), ('submit_packets', (*xuid, data, len(data))),
+                                ('set_mixbin_volumes', (*xuid, bins)), ('unknown_40', (1,))):
+            g.expect(f'a mode can {name}', g.call('mode_' + name, mode, *arguments) == E_FAIL)
+        g.expect('somebody talks', g.call('mode_is_talking', mode, *xuid) == 0)
+    for number in (200, 201):
+        result = g.call('chat_mode_set_mixbin_volumes', chat, number, *xuid[1:], bins)
+        g.expect(f'the volumes of player {number}: {result:x}', result == (0 if number == 200 else E_FAIL))
+    for mode in (inactive, chat):
+        for _ in range(5):
+            player.frame()
+        g.expect('the player cannot go there', player.call('SetProcessingMode', 0, mode) == 0)
+    player.end()
+
+
+@run
 def long_speech(g):
     """Who speaks without a pause begins a new spurt after 30 seconds. The run does not wait that long: it writes into the encoder that nearly all of this time
     is over."""
@@ -418,6 +467,21 @@ def mail(g):
     player.end()
 
 
+@run(real_codecs=True)
+def with_the_real_codecs(g):
+    """Two consoles talk with the codecs that belong to the engine. What each headphone plays has the pitch of the other voice; the voice mask that one of them
+    puts on changes nothing. The two sides are not compared here: what the codecs calculate is equal only within limits."""
+    def at(frame, consoles):
+        if frame == 10:
+            consoles[0].call('SetVoiceMask', 0, struct.pack('<4f', -1.0, -1.0, -1.0, -1.0))
+    first, second = talk(g, Cable(), 1.6, at=at)
+    g.log[:] = [('note', 'this run is judged by what is heard')]
+    for console, own, other in ((first, 200, 310), (second, 310, 200)):
+        heard = console.ears[0].heard
+        g.expect(f'the headphone plays {console.heard()}', max(console.heard()) > 200)
+        g.expect('it has another pitch', strength(heard, other) > 5 * max(strength(heard, own), strength(heard, other * 1.2)))
+
+
 TESTS = VoiceRuns('voice', RUNS, VoiceConsole)
 TESTS.beside = 'xnet',                                 # native/run_tests.py builds this library, too
 # faults for native/run_tests.py --faults: a file, what stands there, what is put in its place, what that does
@@ -438,6 +502,9 @@ FAULTS = [
     ('voice_codecs.cpp', ' || input.spurt_time > k_max_spurt_time)', ')', 'who speaks for longer than 30 seconds has one spurt all the time'),
     ('chat_mode.cpp', '\t\t\tremotes[index] = remotes[index + 1];\n', '\t\t\t;\n',
      'when the first of two players elsewhere leaves, the other one is gone, too'),
+    ('packet_queue.cpp', 'if (max_out_of_range >= out_of_range)', 'if (max_out_of_range + 100 >= out_of_range)',
+     'after a jump of the numbers the voice stays away for two seconds more'),
+    ('chat_mode.cpp', 'result = IDirectSoundStream_SetMixBinVolumes(output, mixbins);', 'result = 0;', 'new volumes for a voice do not come to its stream'),
     # with 64 bits
     ('voice_engine.cpp', '*buffer = map->scratch;', '*buffer = (void *)(size_t)map->scratch.number;',
      'the engine takes the number for the ring of a headphone for its address', 'x86-64'),

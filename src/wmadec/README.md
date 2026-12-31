@@ -89,3 +89,5 @@ shows how much for which size of a frame. Decoding allocates nothing.
 - Two functions of this decoder stand in the sound library, in [audio_decoder.c](../dsound/audio_decoder.c): the one of step 7, and the
   choice of the *window*, the curve with which a block fades in and out.
 - One Fourier transform and one output function are assembly. [in_c/wmadec](../../in_c/wmadec) has them in C.
+- [docs/NATIVE.md](../../docs/NATIVE.md) builds the decoder for a PC of today, also with addresses of 64 bits, and says what a port has to give and what was
+  compared.

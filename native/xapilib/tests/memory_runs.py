@@ -2,10 +2,14 @@
 import random
 import struct
 
-from base_console import last_error, run
+from base_console import COMMIT_FOR_HEAP, last_error, run
+from beside import VARIABLES
 
 ZEROS, IN_PLACE = 8, 0x10                              # flags of a heap
+WITHOUT_LOCK, GROWABLE = 1, 2
 WITH_VALUE, WITH_FLAG = 0x100, 0x200                   # the heap keeps a number of the caller with the block, or a bit
+TAG = 5 << 18                                          # a number that groups blocks
+NOTHING_FREE = 0xc0000017                              # a status of the kernel: no memory
 NO_MEMORY, WRONG_ADDRESS = 8, 487                      # errors
 COMMIT, RESERVE, DECOMMIT, RELEASE, ANY = 0x1000, 0x2000, 0x4000, 0x8000, 0xffffffff
 READ_AND_WRITE = 4                                     # a protection
@@ -87,6 +91,92 @@ heap_rows(3, (2000, 100000, 600000), steps=70)         # so large that they get 
 heap_rows(4, (100, 3000), most=0x20000)                # soon there is no room
 heap_rows(5, (60, 600), options=1, first=0x8000)       # without a lock
 heap_rows(6, (60, 600, 3000), flags=(0, ZEROS, WITH_VALUE, WITH_FLAG, WITH_VALUE | WITH_FLAG))
+
+
+def parameters(commit=0, direct=0, first=0, reserve=0):
+    """Settings for RtlCreateHeap (s_heap_parameters). All limits are low: a new segment has 128 KB, of which a page is usable at once, and every free page
+    goes back to the kernel. commit: the caller's function that makes memory usable; direct: longer blocks come straight from the kernel; first and
+    reserve: what of the caller's memory is usable at once, and how much there is."""
+    return struct.pack('<12I', 0x30, 0x20000, PAGE, PAGE, PAGE, 0, direct, first, reserve, commit, 0, 0)
+
+
+def use_and_destroy(g, heap, seed, sizes, flags=(0, ZEROS), steps=120):
+    """A game uses a heap in a random row, and gives it back with some blocks still in it."""
+    g.expect('there is no heap', heap != 0)
+    user = HeapUser(g, heap, seed, sizes, flags)
+    user.go_on(steps)
+    user.give_all_back()
+    user.go_on(steps // 4)
+    g.expect('it cannot be destroyed', g.call('RtlDestroyHeap', heap) == 0)
+
+
+@run
+def heap_with_low_limits(g):
+    """A heap that gets memory from the kernel and gives it back all the time. Blocks above 12 KB come straight from the kernel, with a record in which the
+    caller can keep a number and a tag."""
+    heap = g.call('RtlCreateHeap', GROWABLE, 0, 0x10000, 0, 0, parameters(direct=0x3000))
+    use_and_destroy(g, heap, 7, (200, 5000, 12000, 40000), (0, ZEROS, WITH_VALUE, WITH_FLAG | ZEROS, TAG, WITH_VALUE | TAG), 300)
+
+
+@run
+def heap_with_holes(g):
+    """Every second block of a row is given back, and its pages go back to the kernel: more holes than a heap has records for at first. Then the holes are
+    filled again."""
+    heap = g.call('RtlCreateHeap', GROWABLE, 0, 0x100000, 0, 0, parameters())
+    blocks = [g.call('RtlAllocateHeap', heap, 0, 0x2800) for _ in range(60)]
+    g.expect('there is no memory', all(blocks))
+    for block in blocks[::2]:
+        g.call('RtlFreeHeap', heap, 0, block)
+    for size in [0x2000, 0x2800, 0x3000] * 8:
+        g.expect('there is no memory', g.call('RtlAllocateHeap', heap, ZEROS, size) != 0)
+    for block in blocks[1::2]:
+        g.call('RtlFreeHeap', heap, 0, block)
+    g.expect('it cannot be destroyed', g.call('RtlDestroyHeap', heap) == 0)
+
+
+@run
+def heap_in_memory_of_the_game(g):
+    """Heaps in memory that the game brings: a part of it usable already, with a lock of the game; only reserved; and with a function of the game that makes
+    more of it usable."""
+    lock = g.place(bytes(0x1c))
+    g.kernel.RtlInitializeCriticalSection(lock)
+    for first, lock in ((0x8000, lock), (0, 0)):
+        base = g.call('VirtualAlloc', 0, 0x40000, RESERVE, READ_AND_WRITE)
+        if first:
+            g.call('VirtualAlloc', base, first, COMMIT, READ_AND_WRITE)
+        use_and_destroy(g, g.call('RtlCreateHeap', 0, base, 0x40000, 0, lock, 0), 8, (100, 3000, 30000), steps=80)
+        g.expect('the memory is not there anymore', g.call('VirtualFree', base, 0, RELEASE) == 1)
+    base, asked = g.call('VirtualAlloc', 0, 0x20000, RESERVE | COMMIT, READ_AND_WRITE), []
+
+    def commit(heap, address, size):
+        asked.append(g.memory.read32(size))
+        return NOTHING_FREE if g.memory.read32(address) + asked[-1] > base + 0x18000 else 0
+    settings = parameters(commit=g.function(COMMIT_FOR_HEAP, commit), first=0x4000, reserve=0x20000)
+    use_and_destroy(g, g.call('RtlCreateHeap', 0, base, 0, 0, 0, settings), 9, (100, 3000, 30000), steps=80)
+    g.expect(f'the heap has asked for {asked}', len(asked) > 5)
+
+
+@run
+def heaps_that_are_refused(g):
+    """What RtlCreateHeap does not take: a lock for a heap without locks, the caller's function without the caller's memory or with sizes that cannot be, memory
+    that does not begin with a page, and memory that nobody has reserved. A record of another length counts as none."""
+    base, commit = g.call('VirtualAlloc', 0, 0x10000, RESERVE | COMMIT, READ_AND_WRITE), g.function(COMMIT_FOR_HEAP, lambda heap, address, size: 0)
+    lock = g.place(bytes(0x1c))
+    for flags, place, use_lock, settings in (
+            (WITHOUT_LOCK, 0, lock, 0), (0, 0, 0, parameters(commit=commit, first=0x1000, reserve=0x2000)),
+            (0, base, 0, parameters(commit=commit, reserve=0x2000)), (0, base, 0, parameters(commit=commit, first=0x2000)),
+            (0, base, 0, parameters(commit=commit, first=0x2000, reserve=0x1000)),
+            (GROWABLE, base, 0, parameters(commit=commit, first=0x1000, reserve=0x2000)), (0, base + 0x100, 0, 0), (0, 0x100000, 0, 0)):
+        g.expect(f'there is a heap at {place:x} with flags {flags:x}', g.call('RtlCreateHeap', flags, place, 0x10000, 0, use_lock, settings) == 0)
+    g.expect('there is no heap', g.call('RtlCreateHeap', 0, 0, 0, 0x3000, 0, struct.pack('<12I', 0x2c, *[1] * 11)) != 0)
+    g.expect('no heap is destroyed', g.call('RtlDestroyHeap', 0) == 0)
+
+
+@run
+def heap_for_debugging(g):
+    """With the two bits for debugging, which no function here sets, a heap has records for tags, and a flag that freed blocks are not to be joined."""
+    g.memory.write32(VARIABLES['g_heap_debug_flags'], 0x800 | 0x200000)
+    use_and_destroy(g, g.call('RtlCreateHeap', GROWABLE, 0, 0, 0, 0, 0), 10, (40, 900, 5000), (0, ZEROS, TAG))
 
 
 @run

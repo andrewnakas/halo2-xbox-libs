@@ -9,8 +9,10 @@
 s_own_title g_own_title = { 0x12340064, "Runs" };
 
 static const struct { const char *name; void (*run)(); } k_runs[] = {
-	{ "files", files }, { "folders", folders }, { "signatures", signatures }, { "signature_files", signature_files }, { "threads", threads },
-	{ "mutexes", mutexes }, { "pages", pages }, { "heap", heap }, { "network_heap", network_heap }, { "cable", cable } };
+	{ "files", files }, { "folders", folders }, { "saved_games", saved_games }, { "next_program", next_program }, { "program_on_the_disc", program_on_the_disc },
+	{ "signature_files", signature_files }, { "content", content },
+	{ "threads", threads }, { "mutexes", mutexes }, { "pages", pages }, { "heap", heap }, { "streams", streams }, { "texts", texts }, { "memory_of_c", memory_of_c },
+	{ "mathematics", mathematics }, { "network_heap", network_heap }, { "cable", cable }, { "sound", sound } };
 static const char *g_name;
 static dword g_random = 1;
 
@@ -57,6 +59,7 @@ int title_main(int, char **, char **)
 	return 0;
 }
 
+#undef main                       // base_names.h has another name for that of a game
 int main(int count, char **arguments)
 {
 	if (count < 3)

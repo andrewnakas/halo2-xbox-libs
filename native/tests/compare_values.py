@@ -42,8 +42,8 @@ def lines_of(folder):
                 values = [value.strip() for value in call.split(',')]
                 made = body
                 for name, value in zip(names, values):
-                    made = re.sub(rf'##{name}\b|\b{name}##|\b{name}\b', lambda _, value=value: value, made)
-                text += '\n' + made.replace(';', ';\n').replace(') RECORDS', ')\nRECORDS')
+                    made = re.sub(rf'(?:##)?\b{name}\b(?:##)?', lambda _, value=value: value, made)
+                text += '\n' + re.sub(r';\s|(?<=\))\s+(?=RECORDS|FILLED)', ';\n', made)
         text = re.sub(r'^#define.*', '', text, flags=re.M)
         found += [(name, eval(count), SIZES[kind], '', int(address, 16)) for kind, name, count, address
                   in re.findall(rf'^\s*NUMBERS\((\w+), {NAME}, {COUNT}, {ADDRESS}\)', text, re.M)]

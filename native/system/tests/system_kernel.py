@@ -28,9 +28,14 @@ DATA = {'XboxHardwareInfo': PROCESSOR[0] + 0x400,      # flags of the hardware, 
         'ExEventObjectType': PROCESSOR[0] + 0x410,     # only its address counts: it stands for events in ObReferenceObjectByHandle
         'PsThreadObjectType': PROCESSOR[0] + 0x420,    # the same for threads
         'KeTickCount': PROCESSOR[0] + 0x430,           # milliseconds since the start
+        'HalDiskCachePartitionCount': PROCESSOR[0] + 0x434,      # how many partitions the disk has for temporary files
+        'LaunchDataPage': PROCESSOR[0] + 0x438,        # address of the page that outlives a restart, or 0
+        'XboxKrnlVersion': PROCESSOR[0] + 0x440,       # four numbers of 16 bits; the third one is the build
+        'XeImageFileName': PROCESSOR[0] + 0x450,       # a counted string: the path of the running program
         'XboxHDKey': PROCESSOR[0] + 0x460,             # three keys, made up here: of this console's disk,
         'XboxSignatureKey': PROCESSOR[0] + 0x470,      # of the title for what it signs,
         'XboxAlternateSignatureKeys': PROCESSOR[0] + 0x500,      # and of 16 other titles whose data it may use
+        'IdexChannelObject': PROCESSOR[0] + 0x600,     # the kernel's record of the disk's channel
         'g_processor': PROCESSOR[0] + 0xc00}           # not a variable of the kernel but its block for the processor, which fs:[0x20] leads to
 IN_CX_AND_DX = {'KfRaiseIrql', 'KfLowerIrql', 'ObfDereferenceObject', 'IofCompleteRequest'}      # get their arguments in ecx and edx
 

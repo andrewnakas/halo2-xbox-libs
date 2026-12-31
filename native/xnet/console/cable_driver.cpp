@@ -182,3 +182,14 @@ void s_driver::send(s_packet *, void *, dword) {}
 long s_driver::send_ready() { return 0; }
 void s_driver::set_mac(const s_mac *, const s_mac *) {}
 void s_driver::flush() {}
+
+bool cable_driver_asks_address(dword *state, dword *address, s_mac *mac)
+{
+	struct { word nothing; s_mac mac; dword address; } own;             // as s_adapter_address in src/xnet/chip.cpp
+	if (g_driver.adapter == 0)
+		return false;
+	*state = g_driver.adapter->get_address(&own);
+	*address = own.address;
+	*mac = own.mac;
+	return true;
+}

@@ -236,9 +236,8 @@ def datagrams_out_of_order(t):
     t.expect('b', "'two' from port 5000", "'two' from port 5000")
 
 
-@run
-def router(t):
-    """The second console is in another network. The router passes the packets on, and cuts the large ones into pieces, which come in the wrong order."""
+def two_networks(t):
+    """Two consoles, each behind a router of its own."""
     near = Router('router', mac(0xfe), '192.0.2.254', 0)
     far = Router('far router', mac(0xfd), '198.51.100.254', 1)
     near.other_side, far.other_side = far, near
@@ -246,6 +245,12 @@ def router(t):
     t.world.add_machine(far)
     t.console('a', 0)
     t.console('b', 1, cable=1)
+
+
+@run
+def router(t):
+    """The second console is in another network. The router passes the packets on, and cuts the large ones into pieces, which come in the wrong order."""
+    two_networks(t)
     t.run(60)
     t.expect('a', '1300 bytes from 198.51.100.2')
     t.expect('b', '1300 bytes come back from 192.0.2.1, equal: 1')
@@ -599,6 +604,24 @@ def leftovers(t):
     t.expect('b', 'WSASendTo: 0', 'WSASendTo: -1, error 997', 'WSASendTo: -1, error 10035', 'sent: 1, 1000 bytes', 'sent: 1, 1000 bytes', 'still in use: 0')
 
 
+@run
+def rare_moments(t):
+    """More packets at once than the driver has room for, a network that ends while a packet waits for a neighbor, and a console that shuts down."""
+    t.two()
+    t.run(60)
+    t.expect('a', '60 have come', 'still in use: 0')
+    t.expect('b', 'still in use: 0', 'still in use: 0')
+
+
+@run
+def lost_piece(t):
+    """The second console is in another network, and of its large datagram a piece is lost on the way: what has come of it is given up after a minute."""
+    two_networks(t)
+    t.world.fate('router', '.L................')
+    t.run(120)
+    t.expect('a', 'missing: 1', 'missing: 0', 'still in use: 0')
+
+
 # ---- the online service
 
 HOME_ROUTERS = '192.0.2.254', '198.51.100.254'          # their addresses at home
@@ -651,7 +674,7 @@ def online_probes(t):
     """The way to a console behind two routers is measured, and that to the service."""
     behind_routers(t)
     t.run(200)
-    t.expect('b', 'XNetQosLookup: 0', '4 received, 15 bytes of data', 'XNetQosServiceLookup: 0', '24 received', 'still in use: 0')
+    t.expect('b', 'XNetQosLookup: 0', '4 received, 15 bytes of data', 'XNetQosServiceLookup: 0', '24 received', 'XNetQosServiceLookup: 0', ' 0 received', 'still in use: 0')
 
 
 @run
@@ -677,7 +700,7 @@ def with_chip(name):
 
 
 for each in ('address', 'datagrams', 'router', 'long_stream', 'secure', 'secure_stream_with_losses', 'both_choose', 'informed', 'cable', 'no_cable',
-             'shut_down'):
+             'rare_moments', 'shut_down'):
     with_chip(each)
 
 
@@ -692,7 +715,10 @@ FAULTS = [
     ('lookup.cpp', 'after = in + 1;', 'after = in;', 'what follows a shortened name in the answer of a name server is read one byte too early'),
     ('tcp_data.cpp', 'socket->congestion_window = socket->send_segment_size;', 'socket->congestion_window = socket->send_segment_size * 2;',
      'after a loss a stream sends two packets at once, not one'),
+    ('chip.cpp', '\tout->address = console.address;\n', '', 'a driver that asks for the address of the console gets none'),
     ('chip.cpp', '\tstack->output_run();\n\tstack->chip_flush();', '\tstack->chip_flush();', 'a console that is switched off does not tell the others'),
+    ('ip.cpp', 'SECONDS(parameters.reassembly_seconds)', 'SECONDS(parameters.reassembly_seconds * 2)', 'the pieces of a datagram are kept for two minutes'),
+    ('probes.cpp', 'if (target->state != k_target_done)', 'if (target->state == k_target_done)', 'a measurement goes on though its channel has closed'),
     ('channel_packets.cpp', 'sequence = ++channel->sent_count;', 'sequence = channel->sent_count += 2;', 'the packets of a channel have every second number'),
     ('address.cpp', 'dword half = (end - when) / 2;', 'dword half = (end - when) / 3;', 'a lease that nobody renews is asked for again too early'),
     ('tcp_connection.cpp', 'socket->unconfirmed < socket->receive_segment_size * 2', 'socket->unconfirmed < socket->receive_segment_size * 3',

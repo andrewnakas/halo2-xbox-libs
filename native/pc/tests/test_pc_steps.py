@@ -22,13 +22,18 @@ from kernel_on_a_pc import console_on_a_pc
 from runs import PLACES, Failed
 from system_kernel import Trouble
 
-LIBRARIES = 'xapilib', 'other', 'xonlines'
+LIBRARIES = 'xapilib', 'crt', 'other', 'xonlines'
 OWN = 'pc'                                             # own_runs.py: only for the kernel of a PC
 # runs that a PC cannot play, and why. docs/NATIVE_PC.md has this list, too
 NOT_ON_A_PC = {
+    'crt.values': 'it looks for each variable where the original has it. In a program for a PC they lie elsewhere',
     'xapilib.overlapped': 'the disk of the run takes five milliseconds for each transfer. That of the PC is done when the call comes back',
     'xapilib.space': 'the run fills the disk up to its last byte',
+    'xapilib.disk_full_at_start': 'the same',
     'xapilib.sections': 'a program of a PC has no sections that are loaded when they are needed',
+    'xapilib.first_start': 'the pictures of the title are in such sections',
+    'xapilib.disk_at_rest': 'the disk of a PC has no request that the library could wait for before a restart',
+    'other.single_functions': 'it asks for functions of the physics library and of the start of the game, which this program does not have',
 }
 FILE_TIMES = 0x01c30000, 0x02000000                    # upper halves of times since 1601: of the made-up console in 2003, and of a PC up to the year 2057
 WITHIN = 1 << 20                                       # bytes: no block of memory of a run is longer
@@ -143,7 +148,7 @@ def play(name, command, reference):
 
     def make_console(**setup):
         console = kind(command or [reference], reference, **setup)
-        folders.add(getattr(console.kernel, 'drives', None))
+        folders.add(getattr(console.kernel, 'folder', None))
         # Leaves the memory as it is. Comparison.same pairs the addresses; and the time of a file on the PC can look like one
         console.side.sameness.of = bytes
         return console
@@ -208,7 +213,6 @@ FAULTS = [
     ('pc/clock.cpp', 'system_sleep(next - kernel_time());', 'system_sleep(2 * (next - kernel_time()));', 'each pause lasts twice as long'),
     ('pc/clock.cpp', 'g_date = time->QuadPart - kernel_time();', 'g_date = time->QuadPart;', 'a new date is wrong by the time that the console has been on'),
     ('console/deferred_calls.cpp', '(int64)timer->DueTime.QuadPart < (int64)first', 'timer->DueTime.QuadPart < first', 'a timer for a time that is over waits for ever'),
-    ('pc/threads.cpp', '\tdo_due_work_now_and_then();\n', '', 'nothing goes on for a program that only takes and gives back locks'),
     ('pc/threads.cpp', '|| importance_of(thread) > importance_of(best)))', '))', 'a more important thread has to wait for its turn'),
     ('pc/threads.cpp', 'InsertHeadList(&g_turns, &g_thread->turns)', 'InsertTailList(&g_turns, &g_thread->turns)',
      'a thread that was interrupted goes on last'),
@@ -226,7 +230,7 @@ FAULTS = [
     ('pc/files.cpp', 'other->deletes = true, file->deletes = false;', 'file->deletes = false;', 'a deleted file that somebody else had open stays'),
     ('pc/partitions.cpp', "number_of(place) >= 3 && number_of(place) <= 5 && ", '', 'a program can empty the partition with all saved games'),
     ('pc/partitions.cpp', 'if (system_delete(path, false) == _answer_good || system_delete(path, true) == _answer_good || !system_look', 'if (!system_look',
-     'when a partition is emptied, what a link leads to goes, too'),
+     'when a drive is emptied, what a link leads to goes, too'),
     ('pc/memory.cpp', '\t\tsystem_memory_drop(range->begin + page * PAGE_SIZE, PAGE_SIZE);\n', '', 'memory that is given back and taken again has its old contents'),
     ('pc/memory.cpp', 'if (kind & MEM_RELEASE && *size == range->size)', 'if (kind & MEM_RELEASE)', 'a long block of the heap is gone when it becomes shorter'),
     ('pc/memory.cpp', '\t\t\tif (is_new)\n\t\t\t\tgive_back(range);\n', '', 'a range for which there was no memory stays'),

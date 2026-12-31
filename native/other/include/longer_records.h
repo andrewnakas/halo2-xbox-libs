@@ -26,3 +26,13 @@ LONGER(s_deleted);
 LONGER(c_spinlock);
 LONGER(c_sharelock);
 LONGER(c_thread_safe);
+// the default filter of the physics library: objects with a table of functions, one with five
+LONGER(c_allocator);
+LONGER(c_referenced);
+LONGER(c_body_pair_filter);
+LONGER(c_child_filter);
+LONGER(c_ray_child_filter);
+LONGER(c_ray_filter);
+LONGER(c_default_filter);
+// from initializers_lib.h, for the one object that the start of the game makes
+LONGER(s_virtual_object);

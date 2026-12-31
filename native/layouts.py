@@ -57,7 +57,9 @@ class Description:
             whole = self.entries.get(entry.number('specification'), entry)
             name = whole.says.get('name')
             if entry.tag == 'variable' and name and 'type' in whole.says:
-                self.variables.setdefault(name, whole)
+                # its definition counts more than a declaration in a header, which does not say how long an array is
+                if name not in self.variables or 'declaration' in self.variables[name].says and 'declaration' not in whole.says:
+                    self.variables[name] = whole
             elif entry.tag == 'subprogram' and name and not any(part.says.get('artificial') for part in entry.parts if part.tag == 'formal_parameter'):
                 # a function, and no method. How the library declares one counts more than how the console around it defines it: that one takes any value
                 if name not in self.functions or 'declaration' in whole.says:

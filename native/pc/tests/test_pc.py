@@ -1,12 +1,15 @@
-"""The example of native/pc, as its user sees it: on the clock, the disk and the threads of this PC, so there is nothing to compare it with. Each part starts
-the program, and looks at what it prints and at its files."""
+"""The two examples of native/pc, as their user sees them: on the clock, the disk and the threads of this PC, so there is nothing to compare them with. Each part
+starts a program, and looks at what it prints, at its files, and at the sound. None of that sound leaves the PC: see SILENT and duet."""
 import concurrent.futures
 import contextlib
+import functools
+import math
 import os
 import re
 import shutil
 import signal
 import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -14,13 +17,17 @@ import time
 import build
 
 TIME_LIMIT = 15                                        # seconds for one run, which takes one to two
+HERTZ, LEVEL = 440, 16384                              # of the tone: k_tone_hertz in example.h, and the height of the wave in tone.cpp
+CLOSE_ENOUGH = 0.002                                   # the chip knows a frequency in steps of 1/4096 octave, 0.02 percent; a level is a little lower
 AT_ONCE = 4                                            # programs that run at the same time. Those with a cable come one after the other, see the_cable
 LATE = 250                                             # milliseconds: a PC that is busy with other things may be so late
-DATA = 'partition1/data of titles', 'partition1/saved games'      # the folders for the drives T: and U: of all programs
+SAVED = 'partition1/UDATA/50430002/A952A1093F22'       # the folder of the saved game "Chapter 1": the same name as in the run saved_games_made of xapilib
 LOCAL = '0100007F'                                     # 127.0.0.1 in /proc/net/udp
 PORTS = 47001, 47002                                   # of the two ends of the cable: k_first_port in devices.cpp
 PORT_OF_THE_LOCK = 47000                               # who has this one may use the other two
+SILENT = {'WINEDLLOVERRIDES': 'winepulse.drv=;winealsa.drv=;wineoss.drv='}             # so Wine finds no sound device
 OF_THE_PAGE = os.path.join(build.OUT, 'of_the_page')   # the programs that stand in docs/NATIVE_PC.md
+MELODIES = (262, 330, 392, 523), (440, 349, 294, 220)  # k_melodies in duet.cpp: what each console tells the other one
 
 
 class Wrong(Exception):
@@ -33,32 +40,67 @@ def expect(wrong, good):
 
 
 @contextlib.contextmanager
-def started(command, *arguments):
-    """A program that runs. At the end it is stopped if it has not ended, so that none goes on that waits for ever."""
-    with subprocess.Popen([*command, *arguments], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) as process:
-        try:
-            yield process
-        finally:
-            process.kill()
+def started(command, *arguments, **variables):
+    """A program that runs, with these variables in its environment. At the end it is stopped if it has not ended, so that none goes on that waits for ever.
+    What it says goes into two files, see end_of, and not through pipes: Wine starts a helper for a program with sound, which holds the pipes of that program
+    open until no other program uses Wine any more."""
+    environment = {**os.environ, **SILENT, **variables}
+    with tempfile.TemporaryFile('w+') as printed, tempfile.TemporaryFile('w+') as log:
+        with subprocess.Popen([*command, *arguments], stdout=printed, stderr=log, env=environment) as process:
+            process.files = printed, log
+            try:
+                yield process
+            finally:
+                process.kill()
+
+
+def end_of(process, limit=TIME_LIMIT):
+    """Waits until a program of `started` has ended. Returns what it has printed, and its log."""
+    process.wait(limit)
+    for file in process.files:
+        file.seek(0)
+    return [file.read() for file in process.files]
 
 
 def played(command, *arguments):
     """Runs a program to its end. Returns its exit code, what it has printed, and its log."""
     with started(command, *arguments) as process:
-        printed, log = process.communicate(timeout=TIME_LIMIT)
+        printed, log = end_of(process)
         return process.returncode, printed, log
 
 
-def look_at(code, said, log, folder, heard=None):
-    """Looks at what a program that has ended has said and done. code, said, log: as `played` returns them."""
+def wave_of(samples):
+    """How often a wave comes in a second, and how high it is, from where it goes up through 0 and from its power."""
+    ups = [i - samples[i] / (samples[i + 1] - samples[i]) for i in range(len(samples) - 1) if samples[i] < 0 <= samples[i + 1]]
+    expect('there is no tone', len(ups) > 10)
+    return (len(ups) - 1) / (ups[-1] - ups[0]), math.sqrt(2 * sum(sample * sample for sample in samples) / len(samples))
+
+
+def look_at_tone(folder):
+    """The WAV file has the tone that the example asks for, on both sides."""
+    with open(os.path.join(folder, 'partition1/TDATA/50430002/tone.wav'), 'rb') as file:
+        data = file.read()
+    channels, rate = struct.unpack_from('<HI', data, 22)
+    expect(f'the file has {channels} channels, {rate} samples a second and {len(data)} bytes', (channels, rate, len(data)) == (2, 48000, 44 + 4 * 24000))
+    samples = struct.unpack(f'<{(len(data) - 44) // 2}h', data[44:])
+    for side in (0, 1):
+        in_a_sample, level = wave_of(samples[side::2])
+        hertz = in_a_sample * rate
+        expect(f'the tone has {hertz:.2f} hertz and the level {level:.0f}', abs(hertz / HERTZ - 1) < CLOSE_ENOUGH and abs(level / LEVEL - 1) < CLOSE_ENOUGH)
+
+
+def look_at(code, said, log, folder, heard=None, late=LATE):
+    """Looks at what a program that has ended has said and done. code, said, log: as `played` returns them. late: by how many milliseconds it may be late."""
     expect(f'it ends with {code}: {(said + log).strip()}', code == 0 and said.endswith('all is well\n'))
     waited = [int(number) for number in re.findall(r'after (\d+) ms', said)]
-    expect(f'it has waited {waited} ms', len(waited) == 2 and all(0 <= found - wanted < LATE for found, wanted in zip(waited, (50, 100))))
+    expect(f'it has waited {waited} ms', len(waited) == 2 and all(0 <= found - wanted < late for found, wanted in zip(waited, (50, 100))))
     left = re.search(r'left: (.*)', said)[1]
     expect(f'something is left: {left}', re.findall(r'-?\d+', left) == ['0'] * 7)
     expect('it has heard something else', re.findall(r'heard: (.*)', said) == ([heard] if heard else []))
-    with open(os.path.join(folder, DATA[1], '50430002', 'hero.sav'), 'rb') as file:
-        expect('the file has another content', file.read() == b'The hero is in the third room.\0')
+    with open(os.path.join(folder, SAVED, 'hero.sav'), 'rb') as file, open(os.path.join(folder, SAVED, 'SaveMeta.xbx'), 'rb') as name:
+        expect('the saved game has another content', file.read() == b'The hero is in the third room.\0')
+        expect('the saved game has another name', name.read().decode('utf-16') == 'Name=Chapter 1\r\n')
+    look_at_tone(folder)
 
 
 @contextlib.contextmanager
@@ -95,7 +137,7 @@ def two_consoles(command, folder, second=None):
                     if int(own.split(':')[1], 16) in PORTS and not other.startswith('00000000'):       # else it is not connected yet
                         sockets[own] = other
             time.sleep(0.01)
-        said = [console.communicate(timeout=max(end - time.time(), 0.1)) for console in consoles]
+        said = [end_of(console, max(end - time.time(), 0.1)) for console in consoles]
     for i, console in enumerate(consoles):
         look_at(console.returncode, *said[i], folders[i], f'hello from console {2 - i}')
     ends = [f'{LOCAL}:{port:04X}' for port in PORTS]
@@ -107,10 +149,35 @@ def two_builds(command, folder):
     two_consoles(command, folder, [build.build_to_compare_with('pc')])
 
 
+def long_sound(command, folder):
+    """The clock of the sound chip goes back every two minutes. In a copy of the program that is every eighth of a second, and nobody may hear it."""
+    alone(command, folder)
+
+
+def stands_still(command, folder):
+    """The PC has so much else to do that the program stands still for a tenth of a second, again and again, also while it plays. Nothing of the tone is lost. In
+    between it runs for half as long: with less an emulator would not catch up with the sound chip."""
+    limit = 3 * TIME_LIMIT                              # it runs for only a third of the time
+    end = time.time() + limit
+    with started(command, folder) as process:
+        while process.poll() is None and time.time() < end:
+            for what, pause in ((signal.SIGSTOP, 0.1), (signal.SIGCONT, 0.05)):
+                process.send_signal(what)
+                time.sleep(pause)
+        said, log = end_of(process, 1)
+    look_at(process.returncode, said, log, folder, late=1000 * limit)
+
+
+def held_up(command, folder):
+    """The PC can be busy with something else for longer than the sound chip keeps its sound. In a copy of the program the time of the chip goes on only every 150
+    milliseconds, and nobody may hear it."""
+    alone(command, folder)
+
+
 def end_of_the_cable_is_taken(command, folder):
     """A second program that wants to be the same console says so and stops."""
     with the_cable(), started(command, folder, '1') as first:
-        while not os.path.exists(os.path.join(folder, DATA[1], '50430002')) and first.poll() is None:
+        while not os.path.exists(os.path.join(folder, 'partition1/UDATA/50430002')) and first.poll() is None:
             time.sleep(0.01)                           # when it is there the first one has its end of the cable
         code, _, log = played(command, folder, '1')
     expect(f'it ends with {code}: {log}', code == 1 and 'STOPPED: another program has the end of the cable of this console, number, 1' in log)
@@ -135,20 +202,80 @@ def no_folder(command, folder):
 def program_of_the_page(command, folder):
     """The program that stands in docs/NATIVE_PC.md, in place of the example, does what the page says."""
     code, said, log = played(command, folder)
-    with open(os.path.join(folder, DATA[0], '12340001', 'hello.txt'), encoding='ascii') as file:
+    with open(os.path.join(folder, 'partition1/TDATA/12340001/hello.txt'), encoding='ascii') as file:
         expect(f'it says {said + log}', (code, said, file.read()) == (0, '17 bytes\n', 'Hello from a PC.\n'))
 
 
 def in_another_program(command, folder):
     """The same program in one that is there already, as the page says. That one goes on with its own memory and its own thread meanwhile."""
     code, said, log = played(command)                  # it has the name of the folder in it
-    with open(os.path.join(os.path.dirname(command[-1]), 'drives', DATA[0], '12340001', 'hello.txt'), encoding='ascii') as file:
+    with open(os.path.join(os.path.dirname(command[-1]), 'drives/partition1/TDATA/12340001/hello.txt'), encoding='ascii') as file:
         expect(f'it says {said + log}', (code, said, file.read()) == (0, '17 bytes\n', 'Hello from a PC.\n'))
 
 
+def look_at_duet(number, sound):
+    """What came out of this console are at least three notes in a row of those that the other one has told. sound: 16 bits, left and right in turn."""
+    left, melody, heard = struct.unpack(f'<{len(sound) // 2}h', sound)[::2], MELODIES[2 - number], []
+    for start in range(0, len(left) - 4800, 4800):     # 100 milliseconds
+        piece = left[start:start + 4800]
+        if min(max(piece[:1200]), max(piece[-1200:])) > 1000:                  # the sound is there from the beginning to the end
+            hertz = wave_of(piece)[0] * 48000
+            heard += [note for note in melody if abs(hertz / note - 1) < 0.01]
+    notes = [note for i, note in enumerate(heard) if i == 0 or heard[i - 1] != note]
+    expect(f'console {number} plays {notes} for {len(heard) * 100} ms', len(heard) >= 10 and len(notes) >= 3 and str(notes)[1:-1] in str(melody))
+
+
+def play_duet(command, folder, path=None, to_files=False):
+    """Two copies of the second example at the same time. path: where Linux looks for `aplay`."""
+    if path:
+        command = [shutil.which(command[0]), *command[1:]]
+    sounds = [os.path.join(folder, f'{number}.raw') for number in (1, 2)]
+    more = [{'SOUND_OF_THE_TEST': sound, **({'PATH': path} if path else {})} for sound in sounds]
+    with the_cable(), started(command, os.path.join(folder, 'one'), '1', **more[0]) as one, started(command, os.path.join(folder, 'two'), '2', **more[1]) as two:
+        said = [end_of(console) for console in (one, two)]
+    for number, console in enumerate((one, two), 1):
+        printed, log = said[number - 1]
+        expect(f'it ends with {console.returncode}: {printed + log}',
+               (console.returncode, printed) == (0, f'console {number} has played what the other one told\n'))
+        if to_files:
+            with open(sounds[number - 1], 'rb') as file:
+                look_at_duet(number, file.read())
+
+
+def duet(command, folder):
+    """The second example: what each console plays is what the other one tells it. On Linux the program finds an `aplay` that writes its input into a file, on
+    Windows it has another loudspeaker."""
+    if command[-1].endswith('.exe'):
+        play_duet(command, folder, to_files=True)
+        return
+    player = os.path.join(folder, 'bin', 'aplay')
+    os.mkdir(os.path.dirname(player))
+    with open(player, 'w', encoding='ascii') as file:
+        file.write('#!/bin/sh\nexec /bin/cat > "$SOUND_OF_THE_TEST"\n')
+    os.chmod(player, 0o700)
+    play_duet(command, folder, os.path.dirname(player), to_files=True)
+
+
+def duet_without_a_device(command, folder):
+    """The same example as it is, on a PC without `aplay` or without a sound device: nothing is heard, and all else goes on."""
+    play_duet(command, folder, None if command[-1].endswith('.exe') else folder)
+
+
 PARTS = {'alone': alone, 'two_consoles': two_consoles, 'two_builds': two_builds, 'end_of_the_cable_is_taken': end_of_the_cable_is_taken,
-         'usage': usage, 'no_folder': no_folder, 'program_of_the_page': program_of_the_page,
-         'in_another_program': in_another_program}
+         'long_sound': long_sound, 'held_up': held_up, 'stands_still': stands_still, 'usage': usage, 'no_folder': no_folder,
+         'program_of_the_page': program_of_the_page, 'in_another_program': in_another_program, 'duet': duet,
+         'duet_without_a_device': duet_without_a_device}
+# what is different in the copies of the program for two of them: the name of a source, a text in it, and what stands there instead
+CHANGED = {'long_sound': ('pc/devices.cpp', '3 * k_chip_sound * 1000', '3 * k_chip_sound'),
+           'held_up': ('pc/devices.cpp', '(dword)(kernel_time() - g_sound_start);', '(dword)(kernel_time() - g_sound_start) / 1500000 * 1500000;')}
+
+
+def build_changed(name, processor, compiler):
+    """Builds the copy for one of these parts. It gets a name of its own, because the next one is built in the same folder."""
+    program = build.build('pc', processor, compiler, fault=CHANGED[name])
+    own = os.path.join(os.path.dirname(program), f'{name}_{os.path.basename(program)}')
+    shutil.copy2(program, own)
+    return own
 
 
 def write_programs_of_the_page(folder=OF_THE_PAGE, changes=()):
@@ -192,17 +319,28 @@ def build_in_another_program(processor, compiler):
     return os.path.join(folder, 'old' + build.suffix(processor))
 
 
+def build_duet(processor, compiler, with_device=False):
+    files = build.sources_of(os.path.join(build.HERE, 'pc', 'duet'), build.system_of(processor))
+    if not with_device:                                # the loudspeaker of a test, which there is only for Windows, comes in place of that with the same name
+        others = {os.path.basename(path): path for path in build.sources_of(os.path.join(build.HERE, 'pc', 'tests', 'duet'), build.system_of(processor))}
+        files = [others.get(os.path.basename(path), path) for path in files]
+    return build.build('pc', processor, compiler, [f'-DOF_THE_DUET={int(with_device)}'], own_files=files)          # nobody reads that word either
+
+
 # parts for which another program is built
-BUILT_FOR = {'program_of_the_page': build_program_of_the_page, 'in_another_program': build_in_another_program}
+BUILT_FOR = {**{name: functools.partial(build_changed, name) for name in CHANGED}, 'program_of_the_page': build_program_of_the_page,
+             'in_another_program': build_in_another_program, 'duet': build_duet, 'duet_without_a_device': functools.partial(build_duet, with_device=True)}
 
 
 def builds_for(name, kinds):
-    """The builds for which such a part is played. For the program of the page one is enough, because it is a matter of the source. For the one that is there
-    already the page has commands for each build; those for Windows with 32 bits need a package that nothing else here needs. In a search for faults there are
-    none: the fault is in the program of the other parts."""
+    """The builds for which such a part is played: mostly one is enough, because it is a matter of the source. But the duet runs everywhere, and each system has
+    a loudspeaker of its own; and the page has commands for each build. Those for Windows with 32 bits need a package that nothing else here needs. In a search
+    for faults there are none: the fault is in the program of the other parts."""
     if 'right' in kinds:                               # so run_tests.py names the program without the fault
         return []
-    return [kind for kind in kinds if kind != 'x86-32-windows'] if name == 'in_another_program' else kinds[:1]
+    if name == 'in_another_program':
+        return [kind for kind in kinds if kind != 'x86-32-windows']
+    return [kind for i, kind in enumerate(kinds) if name == 'duet' or i == 0 or name == 'duet_without_a_device' and 'windows' in kind]
 
 
 def play(name, command):
@@ -248,6 +386,9 @@ FAULTS = [
     ('pc/objects.cpp', '\t\t*place = 0;\n\t\tobject_release(object);', '\t\t*place = 0;', 'what a closed handle stood for is still there'),
     ('pc/game_memory.cpp', 'g_game_blocks -= memory != 0;', '', 'memory of the game that was given back still counts'),
     ('pc/settings.cpp', 'g_certificate.title_id = g_own_title.number;', 'g_certificate.title_id = 1;', 'the program gets the drives of another one'),
+    ('pc/devices.cpp', 'g_heard < g_chip.frames; g_heard++)', 'g_heard < g_chip.frames; g_heard += 2)', 'every second piece of the sound is lost'),
+    ('pc/devices.cpp', 'MIN(now, CHIP_FRAME_TIME(g_heard + k_chip_sound))', 'now', 'a program that the PC lets wait for long loses a piece of its sound'),
     ('pc/devices.cpp', 'k_first_port = 47000;', 'k_first_port = 47010;', 'two consoles meet at other ports'),
     ('pc/clock.cpp', '\tsystem_call_each_millisecond(tick);\n', '', 'the clock stands still for a program that only looks at it'),
+    ('pc/threads.cpp', '\tdo_due_work_now_and_then();\n', '', 'nothing goes on for a program that only takes and gives back locks'),
 ]

@@ -25,6 +25,10 @@ MOST_EVENTS = 300_000                                  # a run with more would n
 PIECE, AT_ONCE = 256, 0x4000                            # bytes: memory is compared piece by piece, and first so many bytes at once
 
 
+class Restart(Exception):
+    """The console restarts: whoever has asked for that does not go on."""
+
+
 class Failed(Exception):
     """The run has not seen what it has to see."""
 
@@ -75,27 +79,29 @@ class Console:
     callback_bytes = {}                                # number of such a function -> the places of the arguments of which only the lowest byte counts
     methods = ()                                       # numbers of those that are methods: the first argument is the object, which the original has in ecx
     places = {}                                        # functions of the library that get arguments in registers: name -> where each one goes
+    in_registers = {}                                  # those of `others` that get their first arguments in registers: name -> these registers
+    leaves_arguments = ()                              # functions of the library whose caller takes the arguments off the stack: __cdecl
     addresses = {}                                     # and those whose address docs/words does not have
     first = ()                                         # functions of the executable that run before all others
     without_result = ()                                # functions that return nothing: what they leave in eax means nothing
     one_byte = ()                                      # functions whose result is a byte: the rest of eax means nothing
     instructions = ()                                  # of the original that the test carries out: (address of the function, name of the first such one, name
                                                        # of the function in the kernel, registers with its arguments, registers for its result)
-    values_of_the_game = False                         # the library calculates with values that the game has, see NativeSide
+    more_variables = {}                                # of the library, by name, which config/globals.csv does not have
     quiet = ()                                         # functions of the kernel that only one side calls: they are not written down
 
-    def __init__(self, command, reference, **setup):
+    def __init__(self, command, reference, log=None, **setup):
         """command: the program of a build, and in front of it what runs it, or None for the original. reference: the program of a build for Linux, which says
-        which variables are to be compared."""
-        self.log, self.setup, self.is_original = [], setup, not command
+        which variables are to be compared. log: to go on with the list of another console."""
+        self.log, self.setup, self.is_original = [] if log is None else log, setup, not command
         self.functions, self.marks = self.kernel.names_and_counts(), self.kernel.marks()
         names = sorted(self.functions)
         self.hardware = self.hardware(self)
         if command:
-            self.side = NativeSide(command, reference, self.hardware, tuple(names), self.values_of_the_game, self.records_for)
+            self.side = NativeSide(command, reference, self.hardware, tuple(names), self.more_variables.items(), self.records_for)
         else:
             from emulated_side import EmulatedSide
-            self.side = EmulatedSide(self.hardware, names, self, map_of(reference, tuple(names))[0])
+            self.side = EmulatedSide(self.hardware, names, self, map_of(reference, tuple(names), self.more_variables.items())[0])
         self.events = 0                                # how many there were, see event
         self.rests = False                             # the first thread of the game does nothing
         self.game = {}                                 # number -> function of the game
@@ -121,8 +127,10 @@ class Console:
         return self.addresses.get(name), places.split()[:count] if places else ['stack'] * count
 
     def of_kernel(self, name):
-        """How a function that the test answers for gets its arguments, see `convention` in EmulatedSide."""
-        return self.functions.get(name, 0), name in IN_CX_AND_DX, name in self.kernel.caller_takes_off
+        """How a function that the test answers for gets its arguments, see `convention` in EmulatedSide: how many there are, the registers of the first
+        ones, and whether the caller takes the others off the stack."""
+        registers = ('ecx', 'edx') if name in IN_CX_AND_DX else self.in_registers.get(name, ())
+        return self.functions.get(name, 0), registers, name in self.kernel.caller_takes_off
 
     # ---- events
 
@@ -321,23 +329,43 @@ class Game:
 
     def __init__(self, name, make_console, **setup):
         self.name, self.make_console, self.setup = name, make_console, setup
-        self.console = console = make_console(**setup)
+        self.use(make_console(**setup))
+
+    def use(self, console):
+        """Goes on with this console."""
+        self.console, self.restarts = console, False      # restarts: the console was told to, and this program runs no longer
         self.place = console.place
         self.log, self.side, self.kernel, self.hardware = console.log, console.side, console.kernel, console.hardware
         self.memory = self.side.memory
 
+    def restart(self, **setup):
+        """The next program runs on the console, after a restart. setup: what is different then. What was to outlive the restart is still there, if the
+        kernel has a method for that (outlives)."""
+        kept = self.kernel.outlives()
+        self.side.close()
+        self.log.append(('call', 'the next program', ()))
+        self.use(self.make_console(log=self.log, **{**self.setup, **setup, **kept}))
+
     def call(self, name, *arguments):
-        """Calls a function of the library and writes down everything that comes of it. Returns what the function returns. arguments: numbers, floats, texts
-        or bytes."""
+        """Calls a function of the library and writes down everything that comes of it. Returns what the function returns, or None if the console restarts.
+        arguments: numbers, floats, texts or bytes."""
         numbers = self.console.numbers(arguments)
         self.log.append(('call', name, tuple(given if isinstance(given, float) else same for given, same in zip(arguments, self.console.same(numbers)))))
-        result = self.console.result_of(name, self.console.call(name, numbers))
+        try:
+            result = self.console.result_of(name, self.console.call(name, numbers))
+        except Restart:
+            self.console.note_changes()
+            self.restarts = True
+            return None
         self.console.note_changes()
         return result
 
     def wait(self, milliseconds):
         """The game does nothing for a while; its other threads go on."""
-        self.console.pass_time(milliseconds)
+        try:
+            self.console.pass_time(milliseconds)
+        except Restart:
+            self.restarts = True
         self.console.note_changes()
         self.log.append(('time', (self.kernel.now - START) // MILLISECOND))
 
@@ -369,13 +397,13 @@ class Game:
 
 def runs_into(found, begin=None):
     """Makes the @run of a test, which puts a function into the dictionary `found` as a run with its name. begin: what is done with the Game before each run,
-    such as to start the library. A word in the parentheses is a setup of the console: @run(delay=5)."""
-    def run(function=None, **setup):
+    such as to start the library; @run(start=False) leaves that out. Any other word in the parentheses is a setup of the console: @run(delay=5)."""
+    def run(function=None, start=True, **setup):
         if function is None:
-            return lambda f: run(f, **setup)
+            return lambda f: run(f, start, **setup)
 
         def whole(g):
-            if begin:
+            if begin and start:
                 begin(g)
             function(g)
         whole.setup, whole.__doc__ = setup, function.__doc__

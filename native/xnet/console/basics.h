@@ -1,4 +1,5 @@
-// What every program may use.
+// What every program may use. Those of native/xonline read this and not console.h, because the headers of the two libraries do not go together: both
+// have a class c_client.
 #pragma once
 #include "xl.h"
 
@@ -15,3 +16,14 @@ void start_at(dword address, dword router, dword name_server, dword second_name_
 void start_with_a_lease();                             // the same with an address that a DHCP server lends
 void stop_network();
 bool first();                                          // whether this is the first console of its run
+
+struct s_program
+{
+	const char *name;             // of the run
+	void (*function)();
+};
+extern const s_program g_more_programs[];              // those of native/xonline, with a row of zeros at the end
+
+// Only the online library has files (native/xonline/console/disk.cpp). Both return false if the handle is not that of one.
+bool close_file(void *handle);
+bool transfer_file(void *handle, void *data, dword size, const int64 *offset, bool write, dword *moved);     // without an offset at the present place

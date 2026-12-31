@@ -1,5 +1,6 @@
 // The memory of the network console, its cable, and the chip or the driver at the end of it: what the kernel (native/console/kernel.h) and the network library
-// want to know of the devices of a console. Begin with devices_start.
+// want to know of the devices of a console. A console with more chips has a file of its own with this name (native/title/console). Begin with
+// devices_start.
 #include "console.h"
 #include "registers.h"
 

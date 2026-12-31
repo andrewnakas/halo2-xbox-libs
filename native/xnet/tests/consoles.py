@@ -1,5 +1,5 @@
-"""Tests of the network: consoles on a made-up cable (world.py) run a program of native/xnet/programs, and everything that they send and notice is compared,
-byte for byte and with its time.
+"""Tests of the network: consoles on a made-up cable (world.py) run a program of native/xnet/programs or native/xonline/programs, and everything
+that they send and notice is compared, byte for byte and with its time. xonline takes all of this from here.
 
 A run is a function that gets a Run. It puts machines and consoles on the cable, says what happens to the packets, lets the time pass, and says what
 the consoles have to notice; so it is a test even without the original. At the end of a test stands TESTS = Consoles(name of the library, its runs), which
@@ -81,7 +81,7 @@ def one_run(library, name, command, around=None):
     original and the other one the build. Returns what has failed, or an empty text, and the log."""
     def make(console):
         if around and (not command or console == 'a'):
-            return importlib.import_module('original_console').OriginalConsole(around)
+            return importlib.import_module(importlib.import_module('test_' + library).TESTS.original).OriginalConsole(around)
         return NativeConsole(command)
     run = Run(name, make)
     try:
@@ -96,12 +96,15 @@ def one_run(library, name, command, around=None):
     return failed, run.world.log
 
 
-def first_difference(ours, theirs):
-    """Where two logs differ first, in words, for a packet with the first byte that is not the same."""
+def first_difference(ours, theirs, devices):
+    """Where two logs differ first, in words. For a packet with the first byte that is not the same, for another device with the first line. devices: see
+    told() in packet_words.py."""
     for place in range(max(len(ours), len(theirs))):
         a, b = (log[place] if place < len(log) else None for log in (ours, theirs))
         if a != b:
-            lines = [f'entry {place + 1}:'] + ['    ' + next(told([entry]) if entry else iter(['nothing more'])) for entry in (a, b)]
+            texts = [next(told([entry], devices)).split('\n') if entry else ['nothing more'] for entry in (a, b)]
+            line = next((i for i, (x, y) in enumerate(zip(*texts)) if i and x != y), min(map(len, texts)))
+            lines = [f'entry {place + 1}:'] + ['    ' + '\n    '.join([text[0], *text[line:line + 1]]) for text in texts]
             if a and b and a[2][0] == b[2][0] == 'F' and a[3] != b[3]:
                 at = next((i for i, (x, y) in enumerate(zip(a[3], b[3])) if x != y), min(len(a[3]), len(b[3])))
                 lines.append(f'    the packets differ from byte {at} on: {a[3][at:at + 8].hex(" ")} and {b[3][at:at + 8].hex(" ")}')
@@ -110,11 +113,12 @@ def first_difference(ours, theirs):
 
 
 class Consoles:
-    """The tests of one library. runs: name -> function."""
+    """The tests of one library. runs: name -> function. original: the module with the console that has the original in it: its class OriginalConsole and
+    the function console_around_the_original. devices: see told() in packet_words.py."""
     unit = 'packets and notes'
 
-    def __init__(self, library, runs):
-        self.library, self.runs, self.parts = library, runs, list(runs)
+    def __init__(self, library, runs, original='original_console', devices=()):
+        self.library, self.runs, self.parts, self.original, self.devices = library, runs, list(runs), original, dict(devices)
 
     def run(self, pool, parts, programs, has_original=True):
         """Runs these runs with each build, with the original, and with one console of each kind: `mixed` has the original and the first build, and each build
@@ -122,19 +126,24 @@ class Consoles:
         its name, how many packets and notes it has, and a dictionary: the kind -> (whether it is good, what is to say)."""
         kinds = {name: ([*runner, program],) for name, (program, runner) in programs.items()}
         if has_original:
-            around = importlib.import_module('original_console').console_around_the_original(self.library)
+            around = importlib.import_module(self.original).console_around_the_original(self.library)
             built = {f'mixed-{name}' if number else 'mixed': name for number, name in enumerate(kinds) if number == 0 or build.has_64_bits(name)}
             kinds.update({pair: (*kinds[name], around) for pair, name in built.items()}, original=(None, around))
+        else:
+            built = {}
         waiting = {name: {kind: pool.submit(one_run, self.library, name, *consoles) for kind, consoles in kinds.items()} for name in parts}
         for name, by_kind in waiting.items():
             found = {kind: result.result() for kind, result in by_kind.items()}
             right, results = list(kinds)[-1], {}
             for kind, (failed, log) in found.items():
-                difference = first_difference(log, found[right][1])
+                other = found[right][1]
+                difference, remark = first_difference(log, other, self.devices), ''
+                if difference and build.has_64_bits(built.get(kind, kind)):
+                    difference, remark = first_difference(self.without_addresses(log), self.without_addresses(other), self.devices), 'equal but for addresses'
                 said = [failed] if failed else []
                 if difference:
                     said.append(f'differs from {right} at {difference}')
-                results[kind] = not said, '; '.join(said)
+                results[kind] = not said, '; '.join(said) or remark
             yield name, len(found[right][1]), results
 
     def without_addresses(self, log):
@@ -144,6 +153,6 @@ class Consoles:
     def show(self, name, program):
         """Prints one run in words. Returns whether it is good."""
         failed, log = one_run(self.library, name, [program])
-        print('\n'.join(told(log)))
+        print('\n'.join(told(log, self.devices)))
         print(failed or 'good')
         return not failed

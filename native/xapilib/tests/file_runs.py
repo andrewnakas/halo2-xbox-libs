@@ -4,9 +4,11 @@ import struct
 from base_console import (BEGIN, CREATE_ALWAYS, CREATE_NEW, CURRENT, DISK_FULL, END, END_OF_FILE, EXISTS, FAILED, FOLDER, FOLDER_NOT_EMPTY, HIDDEN, IN_USE,
                           INCOMPLETE, INVALID, NO_MORE_FILES, NO_SUCH_PATH, NOT_FOUND, OPEN_EXISTING, OVERLAPPED, PENDING, READ, READ_ONLY, TRUNCATE_EXISTING,
                           WITH_FOLDERS, WRITE, WRONG_PARAMETER, ACCESS_DENIED, last_error, open_file, read, run, text_at, write)
+from kernel_records import EXECUTABLE_FLAGS
 
 FILE_EXISTS, NEGATIVE_SEEK = 80, 131                   # errors of Win32
-DISK = '\\device\\disk'
+WANTS_DRIVE, WANTS_IT_EMPTY, CLUSTERS_OF_32_KB = 1, 2, 1 << 30      # flags in the header of a program: about drive Z:
+DATA_PARTITION = '\\device\\harddisk0\\partition1'
 
 
 @run
@@ -149,7 +151,7 @@ def searches(g):
 @run
 def space(g):
     """The room on a disk, until it is full."""
-    volume = g.kernel.volumes[DISK]
+    volume = g.kernel.volumes[DATA_PARTITION]
     results = [g.place(bytes(8)) for _ in range(3)]
     g.expect('the room is not known', g.call('GetDiskFreeSpaceExA', 'T:\\', *results) == 1)
     total, free = (struct.unpack('<Q', g.memory.read(address, 8))[0] for address in results[1:])
@@ -162,3 +164,63 @@ def space(g):
     g.expect('the other part fits', write(g, file, bytes(0x1000)) is None and last_error(g) == DISK_FULL)
     g.expect('it has another size', g.call('GetFileSize', file, 0) == 0x8000)
     g.expect('a folder still fits', g.call('CreateDirectoryA', 'T:\\more', 0) == 0 and last_error(g) == DISK_FULL)
+
+
+def contents_of_z(g):
+    return g.kernel.file('\\??\\Z:\\temporary.dat')
+
+
+@run
+def utility_drive(g):
+    """The drive for temporary files keeps what is on it for as long as no other title needs the room."""
+    g.expect('it is there without being asked for', open_file(g, 'Z:\\temporary.dat') == INVALID)
+    g.expect('no drive', g.call('XMountUtilityDrive', 0) == 1)
+    file = open_file(g, 'Z:\\temporary.dat')
+    write(g, file, b'from the first start')
+    g.call('CloseHandle', file)
+    g.restart(executable={EXECUTABLE_FLAGS: WANTS_DRIVE})      # this time the program's header asks for the drive
+    g.call('XapiInitProcess')
+    g.expect('it was emptied', contents_of_z(g) == b'from the first start')
+    g.expect('it cannot be formatted', g.call('XFormatUtilityDrive') == 1 and contents_of_z(g) is None)
+    g.expect('no second drive', g.call('XMountSecondaryUtilityDrive') == 1)
+    first, second = (g.kernel.links[f'\\??\\{letter}:'] for letter in 'zn')
+    g.expect('both are one', first != second)
+    # three other titles come, for three partitions
+    for number in range(3):
+        g.restart(title=0x12340100 + number)
+        g.call('XapiInitProcess')
+        g.expect('no drive', g.call('XMountUtilityDrive', 0) == 1)
+        file = open_file(g, 'Z:\\temporary.dat')
+        write(g, file, b'of another title')
+        g.call('CloseHandle', file)
+    g.restart()
+    g.call('XapiInitProcess')
+    g.expect('the content is still there', g.call('XMountUtilityDrive', 0) == 1 and contents_of_z(g) is None)
+
+
+@run(cache_partitions=2, executable={EXECUTABLE_FLAGS: WANTS_DRIVE | WANTS_IT_EMPTY | CLUSTERS_OF_32_KB})
+def utility_drive_formatted(g):
+    """A title wants the drive emptied at each start, with clusters twice as large."""
+    g.expect('the clusters', g.call('XGetDiskClusterSizeA', 'Z:\\') == 0x8000)
+    write(g, open_file(g, 'Z:\\temporary.dat'), b'gone soon')
+    g.expect('no second drive', g.call('XMountSecondaryUtilityDrive') == 1 and g.call('XGetDiskClusterSizeA', 'N:\\') == 0x8000)
+    g.restart()
+    g.call('XapiInitProcess')
+    g.expect('it was kept', contents_of_z(g) is None)
+
+
+@run(executable={EXECUTABLE_FLAGS: WANTS_DRIVE})
+def fewer_partitions(g):
+    """The list on the disk gives a title a partition that the disk no longer has: it gets the last one, and does not find what it had."""
+    write(g, open_file(g, 'Z:\\temporary.dat'), b'on the third one')
+    before = g.kernel.links['\\??\\z:']
+    g.restart(cache_partitions=2)
+    g.call('XapiInitProcess')
+    after = g.kernel.links['\\??\\z:']
+    g.expect(f'from {before} to {after}', before.endswith('5') and after.endswith('4') and contents_of_z(g) is None)
+
+
+@run
+def second_drive_too_early(g):
+    """There is no second drive for temporary files before the first one."""
+    g.expect('there is one', g.call('XMountSecondaryUtilityDrive') == 0 and g.call('XFormatUtilityDrive') == 0 and last_error(g) == NOT_FOUND)

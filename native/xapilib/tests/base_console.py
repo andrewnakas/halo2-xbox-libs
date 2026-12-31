@@ -1,22 +1,22 @@
 """The console for the runs of the base library, and of libraries that are built with it: the whole made-up kernel, and what the base library calls of the game
-and of the sound library.
-
-On the console the start of a program gives the drives their names and makes the heap. That part of the library needs texts of the executable, so here
-`begin` does the same without it."""
-import struct
-
-from base_kernel import OWN_VARIABLES, TITLE, BaseKernel
+and of the sound library."""
+from base_kernel import BaseKernel
 from beside import AT, MEMORY_OF_THE_GAME, VARIABLES
 from runs import Console, runs_into
 
-# numbers of which each program can have others. The original gets the same as native/xapilib/variables.cpp has
-OUR_CHOICE = {'g_heap_segment_reserve': [0x40000], 'g_heap_segment_commit': [0x4000], 'g_heap_decommit_total_threshold': [0x8000],
-              'g_heap_decommit_block_threshold': [0x3000], 'g_physical_protections': [2, 4, 4, 4]}
+STORAGE = 0x94                                         # bytes for the variables of a thread, as mainCRTStartup calculates them
 
 
 class LibraryKernel(BaseKernel):
     """The whole kernel, and what else the base library calls."""
-    also = 'video_cable_kind', 'debugger_prints', 'read_time_stamp'
+    also = 'title_main', 'video_cable_kind', 'debugger_prints', 'read_time_stamp'
+    caller_takes_off = 'title_main',
+
+    # ---- the game
+
+    def title_main(self, count, arguments, environment):
+        """The game's own function, which starts when the library is ready."""
+        return self.console.game['main']()
 
     # ---- the sound library
 
@@ -35,27 +35,39 @@ class LibraryKernel(BaseKernel):
         return (self.now * 73 + 12345) & 0xffffffff
 
 
+# the lists of functions that run at the start, at the end, and in place of XLaunchNewImageA. Each has a last entry with _end behind its name
+LISTS = ('g_runtime_initializers', 'g_c_initializers', 'g_cpp_initializers', 'g_c_terminators', 'g_last_terminators', 'g_launch_hooks')
+
+COMMIT_FOR_HEAP = 20                                   # the number of a function of the game: it makes memory of a heap usable
+
+
 class BaseConsole(Console):
     kernel = LibraryKernel
-    others = {**MEMORY_OF_THE_GAME, 'video_cable_kind': AT['video_cable_kind']}
+    others = {**MEMORY_OF_THE_GAME, 'title_main': 0x12190,                # the game's own function
+              'video_cable_kind': AT['video_cable_kind']}
     instructions = ((AT['QueryPerformanceCounter'], 'rdtsc', 'read_time_stamp', (), ('eax', 'edx')),
                     (AT['OutputDebugStringA'], 'int int3', 'debugger_prints', ('ecx',), ()))
     quiet = 'debugger_prints',
-    callbacks = {number: 1 for number in range(1, 20)}                   # functions of threads
+    callbacks = {**{number: 1 for number in range(1, 20)}, COMMIT_FOR_HEAP: 3}      # the first ones are functions of threads
     one_byte = 'RtlFreeHeap',
     without_result = ('Sleep', 'SetLastError', 'GlobalMemoryStatus', 'GetLocalTime', 'GetSystemTimeAsFileTime', 'XPhysicalProtect', 'OutputDebugStringA',
-                      'XRegisterThreadNotifyRoutine', 'RaiseException', 'XMemFreeDefault', 'XapiInitAutoPowerDown', 'XAutoPowerDownResetTimer',
-                      'XSaveFloatingPointStateForDpc', 'XRestoreFloatingPointStateForDpc')
+                      'XRegisterThreadNotifyRoutine', 'XCloseContentSignatures', 'RaiseException', 'XMemFreeDefault', 'XapiInitProcess', 'mainCRTStartup',
+                      'XapiInitAutoPowerDown', 'XAutoPowerDownResetTimer', 'XSaveFloatingPointStateForDpc', 'XRestoreFloatingPointStateForDpc',
+                      'XapiShutdownNotification', 'XapipUpdateDashIfNecessary')
 
     def prepare(self):
-        """Gives the variables of the library their values: how many bytes the variables of a thread take and where compiled code finds them, and OUR_CHOICE."""
-        memory = self.side.memory
-        memory.write32(VARIABLES['g_thread_storage_size'], OWN_VARIABLES)
-        memory.write32(VARIABLES['_tls_index'], -OWN_VARIABLES // 4)
-        self.kernel.RtlInitializeCriticalSection(VARIABLES['g_thread_notify_lock'])
+        """How many bytes the variables of a thread take and where compiled code finds them: mainCRTStartup sets this. And in the lists of the original there
+        are functions of the game and of other libraries: only those stay that the build has, too."""
+        memory, here = self.side.memory, {address for address, _ in self.side.variables.values()}
+        memory.write32(VARIABLES['g_thread_storage_size'], STORAGE)
+        memory.write32(VARIABLES['_tls_index'], -STORAGE // 4)
         if self.is_original:
-            for name, values in OUR_CHOICE.items():
-                memory.write(VARIABLES[name], struct.pack(f'<{len(values)}I', *values))
+            for name in LISTS:
+                for address in range(VARIABLES[name] + 4, VARIABLES[name + '_end'], 4):
+                    if address not in here:
+                        memory.write32(address, 0)
+            if VARIABLES['g_floating_point_initializer'] not in here:
+                memory.write32(VARIABLES['g_floating_point_initializer'], 0)
 
 
 # ---- for the runs
@@ -70,17 +82,7 @@ FOREVER = INVALID = FAILED = 0xffffffff
  PENDING) = 2, 3, 5, 18, 32, 38, 87, 112, 145, 183, 996, 997      # errors of Win32
 
 
-def begin(g):
-    """Does what the start of a program does on the console: gives the drives D:, T: and U: their names, makes the folders of the title, and its heap."""
-    g.kernel.links['\\??\\d:'] = '\\device\\disc'
-    for drive, folder in (('t', 'data of titles'), ('u', 'saved games')):
-        path = f'\\device\\disk\\{folder}\\{TITLE:08x}'
-        g.kernel.folder(path)
-        g.kernel.links[f'\\??\\{drive}:'] = path
-    g.memory.write32(VARIABLES['g_process_heap'], g.call('HeapCreate', 0, 0x1000, 0))
-
-
-run = runs_into(RUNS, begin=begin)                     # its setup: see BaseKernel, FileSystem and SystemKernel
+run = runs_into(RUNS, begin=lambda g: g.call('XapiInitProcess'))      # its setup: see BaseKernel, FileSystem and SystemKernel
 
 
 def wide(text):

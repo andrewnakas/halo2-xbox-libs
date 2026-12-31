@@ -15,6 +15,7 @@ with questions. Beside each stands the function that decides the matter, and the
 | How loud is a sound in the end, with all settings together? | `c_hardware_voice::compute_volumes` ([hardware_voice_sound.cpp](../src/dsound/hardware_voice_sound.cpp)) |
 | A sound comes from the left. How does the ear notice it? | `flat_3d_head_filters` ([flat_3d.cpp](../src/dsound/flat_3d.cpp)) |
 | When does a sound change after the player has moved, if the game collects such changes? | `c_device::commit_deferred_settings` ([device.cpp](../src/dsound/device.cpp)) |
+| What is the sound chip told when a sound begins? | [NATIVE_SOUND.md](NATIVE_SOUND.md#what-the-chip-is-told-when-a-sound-begins) shows it write by write: `c_hardware_voice::take_voices` and `start` ([hardware_voice.cpp](../src/dsound/hardware_voice.cpp)) |
 | What happens to a long sound when its next piece is not there yet? | `c_hardware_stream::poll` ([hardware_stream.cpp](../src/dsound/hardware_stream.cpp)) |
 | **[bink](../src/bink/README.md), movies** | |
 | How is the sound of a film kept in step with its pictures? | `movie_wait` says when a picture is due, `movie_copy_part` leaves out one that comes too late ([movie.c](../src/bink/movie.c)) |
@@ -104,8 +105,8 @@ with questions. Beside each stands the function that decides the matter, and the
 ## More than one library
 
 - [READING_THE_SOURCE.md](READING_THE_SOURCE.md) says where things are and what the names mean, [IN_C.md](IN_C.md) what `in_c/` is.
-- [NATIVE.md](NATIVE.md) builds libraries for a PC of today and compares them with the original. Its first table says which of the pages `NATIVE_...` is for
-  whom: for a program of your own, for a port of the game, for the network.
+- [NATIVE.md](NATIVE.md) builds the libraries for a PC of today and compares them with the original. Its first table says which of the pages `NATIVE_...`
+  is for whom: for a program of your own, for a port of the game, for the graphics, the sound, the network or the online library.
 - [RENAMES.tsv](RENAMES.tsv) has the address, the name and the file of each function: with it one finds a function of which only the address
   is known.
 - [AS_IN_THE_ORIGINAL.md](AS_IN_THE_ORIGINAL.md) lists what a reader would not expect, probably mistakes of the original.
@@ -113,6 +114,7 @@ with questions. Beside each stands the function that decides the matter, and the
   of [one_call.cpp](../src/zlib/one_call.cpp) has the others. `docs/files/` has the subject of each file.
 - What the game does with an answer is not here. The code of the game is in
   [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled).
-- Many tables are only declared here, and what is in them is in the executable. [globals.csv](../config/globals.csv) says where.
+- Many tables are only declared here, and what is in them is in the executable. [globals.csv](../config/globals.csv) says where. A native program
+  [reads them there](NATIVE.md#what-comes-from-your-executable) when it starts.
 - `python docs/check_pages.py` tells whether files, names, addresses and links of these pages still fit the source. Whether a sentence is
   right only a reader can tell.

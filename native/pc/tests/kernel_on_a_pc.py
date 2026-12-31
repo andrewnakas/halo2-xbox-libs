@@ -9,24 +9,24 @@ import tempfile
 import types
 
 import build
-from base_kernel import OTHER_TITLES, OWN_VARIABLES, SETTINGS, TITLE, made_up_key  # native/system/tests
+from base_console import STORAGE  # native/xapilib/tests
+from base_kernel import OTHER_TITLES, SETTINGS, TITLE, made_up_key  # native/system/tests
 from beside import VARIABLES  # native/tests
 from console_memory import GAME, Memory
-from kernel_records import CERTIFICATE_OTHER_TITLES, EXECUTABLE_CERTIFICATE
+from kernel_records import CERTIFICATE_OTHER_TITLES, CERTIFICATE_RATING, CERTIFICATE_REGION, CERTIFICATE_VERSION, EXECUTABLE_CERTIFICATE
+from runs import Restart
 from system_kernel import PAGE, Thread
 
 PROGRAM = 'pc_steps'
-DISKS = {'\\device\\disk': '\\Device\\Harddisk0\\partition1', '\\device\\disc': '\\Device\\CdRom0'}      # names of the made-up kernel, and those here
 CERTIFICATE_TITLE = 8                                  # s_certificate::title_id, and behind it the name
 READ_ONLY = 1
 # In front of what belongs to the game is memory that the made-up kernel would give out: here nobody else uses it, so the test puts there what it hands to the
 # program besides, a page for each purpose
-RECORD, NAME, BYTES = (GAME - (i + 1) * PAGE for i in range(3))
+RECORD, NAME, IMAGE, BYTES = (GAME - (i + 1) * PAGE for i in range(4))
 # variables of the library that a run reads or writes itself, at the address that they have in the original
-NAMED_BY_RUNS = ('g_process_heap', 'g_network_stack', 'g_signature_file_folder', 'g_online_signature_begin_call', 'g_online_signature_add_call',
-                 'g_online_signature_end_call')
+NAMED_BY_RUNS = ('g_signature_file_folder', 'g_online_signature_begin_call', 'g_online_signature_add_call', 'g_online_signature_end_call', 'g_network_stack',
+                 'g_heap_debug_flags', 'g_new_handler', 'g_malloc_calls_new_handler')
 ALL_MEMORY = 0x4000                                    # pages: k_console_pages in parts.h
-PAGE_FOR_THE_NEXT = 'launch_data.bytes'                # the file with what a program leaves for the next one
 RESTARTS = 3                                           # the exit code k_exit_restarts in start.cpp
 GIVES_UP = 'STOPPED: the program cannot go on (KeBugCheck)'           # the last line of the log of a program that ends by itself
 
@@ -36,16 +36,6 @@ def symbols_of(program):
     found = subprocess.run(['nm', program], capture_output=True, text=True, check=True).stdout
     line = '_' if program.endswith('.exe') else ''
     return {name: int(address, 16) for address, name in re.findall(rf'^([0-9a-f]+) \w {line}(\S+)$', found, re.M)}
-
-
-class Ended(Exception):
-    """The program has ended by itself."""
-
-
-def here(path):
-    """The path that the PC's kernel has for one of the made-up kernel."""
-    disk = next((disk for disk in DISKS if path.lower().startswith(disk)), '')
-    return DISKS.get(disk, '') + path[len(disk):]
 
 
 class WholeMemory(Memory):
@@ -118,7 +108,7 @@ class Links:
         return self.memory.read(room, self.memory.read16(target)).decode('latin-1')
 
     def __setitem__(self, name, target):
-        self.call('IoCreateSymbolicLink', self.string(NAME, name), self.string(RECORD, here(target)))
+        self.call('IoCreateSymbolicLink', self.string(NAME, name), self.string(RECORD, target))
 
     def __delitem__(self, name):
         self.call('IoDeleteSymbolicLink', self.string(NAME, name))
@@ -142,6 +132,19 @@ class Settings(dict):
             self[index] = value
 
 
+class Volumes(dict):
+    """The partitions. Those of a PC have only one thing that a run can change: whether they are there."""
+
+    def __init__(self, folder):
+        self.folder = folder
+
+    def __getitem__(self, name):
+        return types.SimpleNamespace()
+
+    def __delitem__(self, name):
+        shutil.rmtree(os.path.join(self.folder, name.lower().split('\\')[-1]))
+
+
 def on_a_pc(made_up):
     """Stands for the class `made_up`, a kernel in Python, where the program has a real one. What that class answers for besides the kernel, such as the
     game's own function, it answers for here, too."""
@@ -150,24 +153,31 @@ def on_a_pc(made_up):
         also = (*made_up.also, 'kernel_log')
 
         def __init__(self, console, tell, **setup):
-            self.console, self.tell, self.setup, self.drives = console, tell, setup, setup['drives']      # drives: the folder of the PC that has them
+            self.console, self.tell, self.setup, self.folder = console, tell, setup, setup['folder']
             program = next(word for word in console.side.process.args if os.path.basename(word).startswith(PROGRAM))
             self.symbols = symbols_of(program)
             self.memory = console.side.memory = WholeMemory(console, self.symbols)
             self.threads, self.running, self.last_time = {}, Thread(0, 0), 0      # threads: address of the record -> Thread
             self.rooms_left, self.blocks, self.highest = None, {}, {'heap': 0}
-            self.links = Links(self)
+            self.links, self.volumes = Links(self), Volumes(self.folder)
             self.settings = Settings(self, {**SETTINGS, **setup.get('settings', {})})
             self.set_up(setup)
 
         def set_up(self, setup):
             """Makes the console and the header of the program what the run wants, as BaseKernel.make_executable and make_variables do."""
             write, write32, symbols = self.memory.write, self.memory.write32, self.symbols
+            for place, value in setup.get('executable', {}).items():
+                write32(symbols['g_executable'] + place, value)
             certificate = self.memory.read32(symbols['g_executable'] + EXECUTABLE_CERTIFICATE)
-            write(certificate + CERTIFICATE_TITLE, struct.pack('<I', TITLE) + 'Made-up title\0'.encode('utf-16-le'))
+            write(certificate + CERTIFICATE_TITLE, struct.pack('<I', setup.get('title', TITLE)) + 'Made-up title\0'.encode('utf-16-le'))
             write(certificate + CERTIFICATE_OTHER_TITLES, struct.pack('<2I', *OTHER_TITLES))
-            write32(symbols['g_thread_storage_size'], OWN_VARIABLES)
-            self.console.quietly('RtlInitializeCriticalSection', symbols['g_thread_notify_lock'])
+            for place, value in ((CERTIFICATE_REGION, 7), (CERTIFICATE_RATING, 3), (CERTIFICATE_VERSION, 5)):
+                write32(certificate + place, value)
+            write32(symbols['HalDiskCachePartitionCount'], setup.get('cache_partitions', 3))
+            path = setup.get('image', '\\Device\\Cdrom0\\default.xbe').encode()
+            write(IMAGE, path + b'\0')
+            write(symbols['XeImageFileName'], struct.pack('<HHI', len(path), len(path) + 1, IMAGE))
+            write32(symbols['g_thread_storage_size'], STORAGE)
             for name, size in (('XboxHDKey', 16), ('XboxSignatureKey', 16), ('XboxAlternateSignatureKeys', 256)):
                 write(symbols[name], made_up_key(name, size))
 
@@ -208,19 +218,24 @@ def on_a_pc(made_up):
             self.memory.write(RECORD, struct.pack('<Q', value))
             self.console.quietly('NtSetSystemTime', RECORD, 0)
 
+        def outlives(self):
+            """What a restart leaves: the folder with the drives, and the page for the next program, which is a file there when the program has ended."""
+            page = os.path.join(self.folder, 'launch_data.bytes')
+            if self.console.runs():
+                address = self.memory.read32(self.symbols['LaunchDataPage'])
+                return {'folder': self.folder, 'page': self.memory.read(address, PAGE) if address else None}
+            return {'folder': self.folder, 'page': open(page, 'rb').read() if os.path.exists(page) else None}
+
         def path_on_pc(self, path):
             """The path of the PC for one of the console, whose names may have other capital letters there."""
-            path = self.links[path[:6]] + path[6:] if path.startswith('\\??\\') else here(path)
+            if path.startswith('\\??\\'):
+                path = self.links[path[:6]] + path[6:]
             names = [name for name in path.split('\\') if name and name.lower() not in ('device', 'harddisk0')]
-            found = os.path.join(self.drives, names[0].lower())
+            found = os.path.join(self.folder, names[0].lower())
             for name in names[1:]:
                 same = [other for other in (os.listdir(found) if os.path.isdir(found) else ()) if other.lower() == name.lower()]
                 found = os.path.join(found, *(same or [name]))
             return found
-
-        def folder(self, path):
-            """Makes a folder, and those on the way to it."""
-            os.makedirs(self.path_on_pc(path), exist_ok=True)
 
         def file(self, path, data=None, attributes=0):
             """As FileSystem.file: what is in a file or a folder, or None if nothing is there. With `data` a new file."""
@@ -245,14 +260,11 @@ def console_on_a_pc(made_up):
     class ConsoleOnAPC(made_up):
         kernel = on_a_pc(made_up.kernel)
 
-        def __init__(self, command, reference, page=b'', **setup):
-            """page: what the program before has left for this one. The rest is as in Console. The name of the folder has that of a partition in it, which must not
-            matter."""
-            folder = tempfile.mkdtemp(prefix='of_partition0_and_others-', dir=build.OUT)
-            if page:
-                with open(os.path.join(folder, PAGE_FOR_THE_NEXT), 'wb') as file:
-                    file.write(page)
-            super().__init__(['env', 'FOLDER_OF_THE_CONSOLE=' + folder, *command], reference, drives=folder, **setup)
+        def __init__(self, command, reference, log=None, folder=None, **setup):
+            """folder: with the drives of the console before a restart. The rest is as in Console. The name of a new one has that of a partition in it, which must
+            not matter."""
+            folder = folder or tempfile.mkdtemp(prefix='of_partition0_and_others-', dir=build.OUT)
+            super().__init__(['env', 'FOLDER_OF_THE_CONSOLE=' + folder, *command], reference, log, folder=folder, **setup)
 
         def prepare(self):
             """Nothing is left to do: see KernelOnAPC.set_up."""
@@ -275,7 +287,7 @@ def console_on_a_pc(made_up):
                 event = super().event()
             except RuntimeError as error:              # the program has ended
                 if f'ended with {RESTARTS}' in str(error) or GIVES_UP in str(error):
-                    raise Ended from error
+                    raise Restart from error
                 raise
             self.kernel.note_thread()
             return event

@@ -3,22 +3,22 @@ beside nothing: what has to come out stands in each run."""
 import os
 import struct
 
-from base_console import (ACCESS_DENIED, BaseConsole, CREATE_ALWAYS, CREATE_NEW, FOREVER, HIDDEN, INVALID, NORMAL, OPEN_EXISTING, OVERLAPPED, READ,
-                          READ_ONLY, WRITE, begin, last_error, open_file, read, wide, write)  # native/xapilib/tests
+from base_console import (ACCESS_DENIED, BaseConsole, CREATE_ALWAYS, CREATE_NEW, FOREVER, HIDDEN, INVALID, NORMAL, OPEN_ALWAYS, OPEN_EXISTING, OVERLAPPED,
+                          READ, READ_ONLY, WRITE, last_error, open_file, read, text_at, wide, write)  # native/xapilib/tests
 from file_runs import search
 from memory_runs import COMMIT, DECOMMIT, PAGE, READ_AND_WRITE, RELEASE, RESERVE
+from kernel_on_a_pc import ALL_MEMORY, NAME
 from kernel_records import STATE
-from kernel_on_a_pc import ALL_MEMORY, NAME, PAGE_FOR_THE_NEXT, Ended
-from runs import Runs, runs_into
+from runs import Restart, Runs, runs_into
 from system_kernel import MILLISECOND  # native/system/tests
 from thread_runs import ABANDONED, NOT_A_HANDLE, NOT_OWNER, SUSPENDED, TIMEOUT, new_thread
+from title_runs import LEFT_DATA, left_data
 
 RUNS = {}
-run = runs_into(RUNS, begin=begin)
+run = runs_into(RUNS, begin=lambda g: g.call('XapiInitProcess'))
 INVALID_NAME = 123                                     # an error of Win32
 NO_SUCH_REQUEST = 0xc0000010                           # STATUS_INVALID_DEVICE_REQUEST
 OF_THE_OWNER = 'the owner has this'
-BASIC_INFORMATION = 4                                  # number of FILE_BASIC_INFORMATION
 DELETE_ON_CLOSE = 0x4000000                            # FILE_FLAG_DELETE_ON_CLOSE
 PARTITION_INFORMATION = 0x74004                        # IOCTL_DISK_GET_PARTITION_INFO
 TIMER_FOR_ALL, TIMER_FOR_ONE = 0, 1                    # NotificationTimer, SynchronizationTimer
@@ -28,7 +28,7 @@ CLOSE_THE_FIRST, SAME_ACCESS = 1, 2                    # DUPLICATE_CLOSE_SOURCE,
 @run
 def names(g):
     """No name leads out of a drive. In the folder of all drives lies a file that belongs to nobody on the console."""
-    outside = os.path.join(g.kernel.drives, 'outside.txt')
+    outside = os.path.join(g.kernel.folder, 'outside.txt')
     with open(outside, 'w', encoding='ascii') as file:
         file.write(OF_THE_OWNER)
     g.expect('there is no folder', g.call('CreateDirectoryA', 'T:\\maps', 0) == 1)
@@ -42,7 +42,7 @@ def names(g):
     g.expect('a folder is not alone in its drive', set(search(g, 'T:\\*')) == {'maps'})
     with open(outside, encoding='ascii') as file:
         g.expect('the file outside has changed', file.read() == OF_THE_OWNER)
-    g.expect('something new is outside', sorted(os.listdir(g.kernel.drives)) == ['cdrom0', 'outside.txt', *(f'partition{i}' for i in range(1, 6))])
+    g.expect('something new is outside', sorted(os.listdir(g.kernel.folder)) == ['cdrom0', 'outside.txt', *(f'partition{i}' for i in range(1, 6))])
 
 
 @run
@@ -61,22 +61,20 @@ def disc(g):
 
 @run
 def link_of_the_owner(g):
-    """The owner of the PC has put a link into a partition for temporary files. The program can use what it leads to. When it formats the partition only the
-    link goes, or it stays under Wine, which cannot delete it."""
-    outside = os.path.join(g.kernel.drives, 'outside')
+    """The owner of the PC has put a link into the drive for temporary files. The program can use what it leads to. When the drive is emptied only the link
+    goes, or it stays under Wine, which cannot delete it."""
+    outside = os.path.join(g.kernel.folder, 'outside')
     os.mkdir(outside)
     with open(os.path.join(outside, 'a.txt'), 'w', encoding='ascii') as file:
         file.write(OF_THE_OWNER)
-    partition = '\\Device\\Harddisk0\\partition3'
-    g.kernel.links['\\??\\Z:'] = partition
+    g.expect('no drive', g.call('XMountUtilityDrive', 1) == 1)
     os.symlink(outside, g.kernel.path_on_pc('\\??\\Z:\\linked'), target_is_directory=True)
     file = open_file(g, 'Z:\\linked\\a.txt', READ, OPEN_EXISTING)
     g.expect('it does not lead there', read(g, file, 100) == OF_THE_OWNER.encode() and g.call('CloseHandle', file) == 1)
     file = open_file(g, 'Z:\\temporary.dat')
     write(g, file, b'of the program')
     g.call('CloseHandle', file)
-    g.expect('it cannot be formatted', g.call('XapiFormatFATVolumeEx', g.kernel.links.string(NAME, partition), 0x4000) == 1)
-    g.expect('it is not empty', g.kernel.file('\\??\\Z:') in ([], ['linked']))
+    g.expect('it cannot be emptied', g.call('XFormatUtilityDrive') == 1 and g.kernel.file('\\??\\Z:') in ([], ['linked']))
     g.expect('something of the owner is gone', os.listdir(outside) == ['a.txt'])
 
 
@@ -145,14 +143,14 @@ def size_of_a_partition(g):
 
 
 @run
-def time_of_a_file(g):
-    """A program says when a file was written, and the PC keeps that."""
-    file, date = open_file(g, 'U:\\hero.sav'), 128000000000000000            # in 2006
-    times = g.place(struct.pack('<4QII', 0, 0, date, 0, 0, 0))              # FILE_BASIC_INFORMATION: 0 stands for what is to stay as it is
-    g.expect('it cannot be set', g.call('NtSetInformationFile', file, g.place(bytes(8)), times, 40, BASIC_INFORMATION) == 0)
-    g.call('CloseHandle', file)
+def time_of_a_saved_game(g):
+    """A saved game that is opened again gets the date of the console, and the PC keeps it."""
+    path, date = g.place(bytes(260)), 128000000000000000                    # in 2006
+    g.expect('it cannot be made', g.call('XCreateSaveGame', 'U:\\', wide('One'), CREATE_NEW, 0, path, 260) == 0)
+    g.kernel.now = date
+    g.expect('it cannot be opened', g.call('XCreateSaveGame', 'U:\\', wide('One'), OPEN_ALWAYS, 0, path, 260) == 0)
     since_1970 = date // 10 ** 7 - 11644473600                              # seconds, and those from 1601 to 1970
-    g.expect('it has another time', os.stat(g.kernel.path_on_pc('\\??\\U:\\hero.sav')).st_mtime == since_1970)
+    g.expect('it has another time', os.stat(g.kernel.path_on_pc('\\??\\' + text_at(g, path))).st_mtime == since_1970)
 
 
 @run
@@ -179,7 +177,7 @@ def letter_for_a_root(g):
     """A drive letter for a path with a backslash at its end leads there as any other."""
     g.kernel.links['\\??\\X:'] = '\\Device\\Harddisk0\\partition1\\'
     g.expect('it has the backslash still', g.kernel.links['\\??\\X:'] == '\\Device\\Harddisk0\\partition1')
-    g.expect('it leads elsewhere', set(search(g, 'X:\\*')) == {'data of titles', 'saved games'})
+    g.expect('it leads elsewhere', set(search(g, 'X:\\*')) == {'TDATA', 'UDATA'})
 
 
 @run
@@ -330,15 +328,18 @@ def timer_for_yesterday(g):
 
 @run
 def only_locks(g):
-    """A timer runs out for a program that does nothing but take a lock and give it back."""
+    """A timer runs out for a program that does nothing but take a lock and give it back. The kernel looks at its clock once in a millisecond then."""
     timer, lock = g.place(bytes(0x28)), g.place(bytes(0x1c))                # KTIMER, RTL_CRITICAL_SECTION
     g.call('RtlInitializeCriticalSection', lock)
     g.call('KeInitializeTimerEx', timer, 0)
     g.wait(10)
     g.call('KeSetTimerEx', timer, 1, 0, 0, 0)                               # for a date that is over
-    g.call('RtlEnterCriticalSection', lock)
-    g.call('RtlLeaveCriticalSection', lock)
-    g.expect('it has not run out', g.memory.read32(timer + STATE) == 1)
+    for _ in range(1000):
+        g.call('RtlEnterCriticalSection', lock)
+        g.call('RtlLeaveCriticalSection', lock)
+        if g.memory.read32(timer + STATE) == 1:
+            return
+    g.expect('it has not run out', False)
 
 
 @run
@@ -452,6 +453,17 @@ def shorter_block(g):
 
 
 @run
+def page_for_one_program(g):
+    """What a program leaves for the next one is there for that one, and no longer for the one after it."""
+    g.call('XLaunchNewImageA', 'D:\\second.xbe', g.place(bytes(LEFT_DATA)))
+    g.expect('the console does not restart', g.restarts)
+    for number, is_there in (('second', True), ('third', False)):
+        g.restart()
+        g.call('XapiInitProcess')
+        g.expect(f'the page for the {number} program is another matter', (left_data(g) is not None) == is_there)
+
+
+@run
 def told_of_the_end(g):
     """Who has asked for it is told that the console restarts, and who has taken that back is not."""
     told = []
@@ -461,25 +473,9 @@ def told_of_the_end(g):
     g.call('HalRegisterShutdownNotification', record, 0)
     try:
         g.call('HalReturnToFirmware', 2)
-    except Ended:
+    except Restart:
         pass
     g.expect(f'told were {told}', told == [2])
-
-
-@run(page=b'for you'.ljust(PAGE, b'\0'))
-def page_for_the_next_program(g):
-    """A page that one program leaves is there for the next one, which can leave another one in the same place."""
-    place = g.memory.read32(g.kernel.symbols['LaunchDataPage'])
-    g.expect('there is none', place and g.memory.read(place, 7) == b'for you')
-    path = os.path.join(g.kernel.drives, PAGE_FOR_THE_NEXT)
-    g.expect('the one after it gets it, too', not os.path.exists(path))
-    g.memory.write(place, b'for him')
-    try:
-        g.call('HalReturnToFirmware', 2)
-    except Ended:
-        pass
-    with open(path, 'rb') as file:
-        g.expect('it leaves something else', file.read() == b'for him'.ljust(PAGE, b'\0'))
 
 
 @run

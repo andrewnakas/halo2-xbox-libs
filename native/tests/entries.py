@@ -8,9 +8,10 @@ side, compare the two, and print one with `native/run_tests.py --show`. An entry
     ('memory', address, bytes)         memory that has changed: the variables of the library, what it was given, what belongs to the program
     ('thread', number)                 another thread goes on
     ('time', milliseconds)             so much time has passed since the start
-    ('note', text)                     what the kernel, a chip or a device has done
+    ('note', text)                     what a chip or a device has seen
 
-What the consoles on a cable send has a list of its own, because there the time counts: native/xnet/tests/world.py."""
+A test can have more kinds, for which it has the words itself, as native/d3d8/tests/game.py. What the consoles on a cable send has a list of its own, because
+there the time counts: native/xnet/tests/world.py."""
 import bisect
 import zlib
 
@@ -45,9 +46,9 @@ class Places:
         return self.names[first] + (f' + {address - first:#x}' if address != first else '')
 
 
-def words_of(entry, places=None):
-    """The line for an entry: what the program calls stands at the edge, what comes of it below. places: the variables of the executable, which lie below
-    the memory that is given out."""
+def words_of(entry, registers=(), places=None):
+    """The line for an entry: what the program calls stands at the edge, what comes of it below. registers: the names of registers by their places; places: the
+    variables of the executable, which lie below the memory that is given out."""
     kind, *rest = entry
     if kind == 'call':
         return call_of(*rest)
@@ -58,7 +59,8 @@ def words_of(entry, places=None):
     if kind == 'kernel':
         return ('    asks for ' if rest[1] or rest[0].isidentifier() else '    calls ') + call_of(*rest)
     if kind == 'register':
-        return f'    register {rest[0]:08x} = {rest[1]:#x}'
+        name = dict(registers).get(rest[0])
+        return f'    register {rest[0]:06x}{" " + name if name else ""} = {rest[1]:#x}'
     if kind == 'result':
         return f'    returns {value_of(rest[0])}'
     if kind == 'memory':
@@ -69,11 +71,12 @@ def words_of(entry, places=None):
     return f'    {rest[0]}'
 
 
-def first_difference(ours, theirs, words):
-    """Where two lists differ first, in words, or an empty text. words: gives the lines for an entry."""
+def first_difference(ours, theirs, words, pair=None):
+    """Where two lists differ first, in words, or an empty text. words: gives the lines for an entry. pair: the two entries that count as the first ones,
+    if an earlier difference is allowed."""
     for at in range(max(len(ours), len(theirs))):
         a, b = (entries[at] if at < len(entries) else None for entries in (ours, theirs))
-        if a == b:
+        if a == b or pair and (a, b) != pair:
             continue
         if a and b and a[:2] == b[:2] and a[0] == 'memory':              # only what differs
             same = next((i for i in range(0, min(len(a[2]), len(b[2])), 4) if a[2][i:i + 4] != b[2][i:i + 4]), 0)

@@ -1,4 +1,4 @@
-// A pointer to a method that is as long as an address, for the network library and for the unpacking of downloads; read after port.h in front of their sources.
+// A pointer to a method that is as long as an address, for the network and the online library; read after port.h in front of their sources.
 //
 // gcc and clang make two addresses of such a pointer, the old compiler one, and the records of packets count on that. So build.py puts this one in the
 // place of each: `void (c_stack::*name)(s_timer *)` becomes `s_method_pointer<c_stack, void(s_timer *)> name`. It keeps the address of the function; that

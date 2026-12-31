@@ -119,3 +119,8 @@ but they calculate with instructions of that unit too.
 - Some functions ask for a second heap, for small blocks. There is none here: everything goes to the heap of the base library.
 - Much of the mathematics and the frames of exceptions were written by hand in assembly. [in_c/libcmt](../../in_c/libcmt) has nearly all of
   it in C.
+- A port has a C library already. It takes from here what shall come out as on the console: the mathematics, the printing and the reading of
+  numbers and texts. [docs/NATIVE.md](../../docs/NATIVE.md) builds these for a PC of today, and says what was compared with the original and
+  what keeps only half of an address of 64 bits.
+- The two interpreters of `printf` take a `double` as two whole numbers from the arguments (`s_double_bits`). That is right only where all
+  arguments are on the stack.

@@ -19,8 +19,8 @@ codec.
 To see in one file how the source reads, take [src/xpp/usb_hub.cpp](../src/xpp/usb_hub.cpp), the driver of USB hubs.
 
 308 functions are assembly in `src/`. For reading and for ports 268 of them stand a second time in plain C in `in_c/`; the other 40 do what C cannot
-say, such as a jump to the kernel: [IN_C.md](IN_C.md). Nine libraries, some of them in part, also run on a PC of today,
-from the sources as they are: [NATIVE.md](NATIVE.md).
+say, such as a jump to the kernel: [IN_C.md](IN_C.md). The libraries also run on a PC of today, from the sources as they are: [NATIVE.md](NATIVE.md).
+[NATIVE_TITLE.md](NATIVE_TITLE.md) shows a program that uses four of them.
 
 ### What a game sees of the console
 
@@ -85,6 +85,7 @@ from the sources as they are: [NATIVE.md](NATIVE.md).
 | `console_records.h` | the header of the running program, and the kernel's record of the processor |
 | `title_memory.h` | the functions of the game from which the libraries take their memory |
 | `device_types.h` | the kinds of USB devices, as a title names them |
+| `critical_sections.h` | a lock that is free from the start of the program |
 | `guid.h` | the number by which Windows and its files name a kind of thing, for the sound library, the audio decoder and the online library |
 | `voice_modes.h` | the modes of the voice engine, for the voice library and the game |
 | `speech_codec_values.h` | what the speech codec says to the voice engine, which keeps voice mails with it |
@@ -97,7 +98,11 @@ from the sources as they are: [NATIVE.md](NATIVE.md).
 
 ### Where the values of the tables are
 
-Most tables and first values are only declared: the source says what they hold, the values are in the executable.
+Most tables and first values are only declared: the source says what they hold, the values are in the executable. A native program takes them from there
+when it starts, or calculates them where a formula gives every bit: [NATIVE.md](NATIVE.md#what-comes-from-your-executable).
+`native/<library>/from_executable.c` lists the names, addresses and sizes of those that it reads. Keys, the first values of ciphers, a secret number of the C
+runtime and the programs for the two signal processors of the audio chip are on no list: the source declares them and says `left out on purpose`.
+
 `config/globals.csv` has the address of each variable, but for some that only one function sees: a line `// @symbol` in the source has these.
 
 ### Finding one thing

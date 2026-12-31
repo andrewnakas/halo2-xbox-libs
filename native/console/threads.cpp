@@ -1,5 +1,6 @@
 // The threads of a made-up console, and what they wait for: events, locks, the time. The threads take turns: one runs until it waits, then the next one that
-// need not wait anymore. A program can also run without a thread; then it must not wait here. Begin with run_threads.
+// need not wait anymore. A program can also run without a thread, as the one for the sound library does; then it must not wait here. Begin with
+// run_threads.
 #include "kernel.h"
 #include "layout_checks.h"
 

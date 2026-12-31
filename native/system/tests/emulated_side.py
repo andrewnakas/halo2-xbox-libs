@@ -29,7 +29,7 @@ ROOM = 0x400                                            # bytes that are left fr
 LONGEST = 0x1000                                        # bytes of a function in which an instruction is looked for
 FULL = ('eax', 'ebx', 'ecx', 'edx', 'esi', 'edi', 'ebp')
 REGISTERS = {name: getattr(x86, 'UC_X86_REG_' + name.upper()) for name in (*FULL, 'al', 'dx')}
-ESP, EIP, EAX, ECX, EDX = x86.UC_X86_REG_ESP, x86.UC_X86_REG_EIP, x86.UC_X86_REG_EAX, x86.UC_X86_REG_ECX, x86.UC_X86_REG_EDX
+ESP, EIP, EAX, ECX = x86.UC_X86_REG_ESP, x86.UC_X86_REG_EIP, x86.UC_X86_REG_EAX, x86.UC_X86_REG_ECX
 
 
 class EmulatedSide(Side):
@@ -46,7 +46,7 @@ class EmulatedSide(Side):
         self.instructions = {}                         # address of one that the test carries out -> its length, registers with its arguments, for its result
         self.watched = {}                              # address of memory of which the chips are told -> its size
         self.hooks = {}                                # (emulator, such an address) -> what it needs to stop that
-        self.marks = []                                # see note_reach
+        self.reaches = []                              # for each emulator what marks where it has been, see Reach in original.py
         self.trouble = None                            # what went wrong while the emulator had called a chip
         self.thread = 0
         self.contexts = {}                             # thread -> its registers while another one runs
@@ -88,7 +88,9 @@ class EmulatedSide(Side):
             uc.reg_write(getattr(x86, 'UC_X86_REG_' + name), selector)
         for address, size in self.watched.items():
             self.watch_in(uc, address, size)
-        self.marks.append(original.note_reach(uc))
+        self.reaches.append(original.Reach(uc))
+        for address in self.asked:
+            self.reaches[-1].leave_out(address)
         return uc
 
     def add_memory(self, address, size):
@@ -129,6 +131,7 @@ class EmulatedSide(Side):
         for name, address in others.items():
             self.asked[address] = name, None
             self.memory.write(address, HALT)
+            self.reaches[0].leave_out(address)
         for function, words, name, places, results in instructions:
             address, length = self.find_instructions(function, words.split())
             self.asked[address] = name, None
@@ -190,7 +193,7 @@ class EmulatedSide(Side):
         if not isinstance(target, str):
             return target, ['stack'] * count, 4 * count
         address, places = self.convention.of_library(target, count)
-        return address or beside.AT[target], places, 4 * places.count('stack')
+        return address or beside.AT[target], places, 0 if target in self.convention.leaves_arguments else 4 * places.count('stack')
 
     def answer(self, thread, value):
         """The same."""
@@ -231,17 +234,15 @@ class EmulatedSide(Side):
             length, places, results = self.instructions[at]
             self.pending.setdefault(thread, []).append((at + length, results))
             return 'ask', thread, name, [uc.reg_read(REGISTERS[place]) for place in places]
-        count, in_registers, caller_takes_off = self.convention.of_kernel(name)
-        if number is not None:                         # a function of the game: its number comes first
+        count, registers, caller_takes_off = self.convention.of_kernel(name)
+        if number is not None:                         # a function of the game: its number comes first. front: the arguments that are not on the stack
             count = self.convention.callbacks[number]
-            this = [uc.reg_read(ECX)] if number in self.convention.methods else []
-            count -= len(this)
-            values = [number, *this, *self.memory.words(esp + 4, count)]
-        elif in_registers:
-            values = [uc.reg_read(register) for register in (ECX, EDX)[:count]]
+            front = [uc.reg_read(ECX)] if number in self.convention.methods else []
         else:
-            values = self.memory.words(esp + 4, count)
-        self.pending.setdefault(thread, []).append(0 if in_registers or caller_takes_off else 4 * count)
+            front = [uc.reg_read(REGISTERS[register]) for register in registers[:count]]
+        count -= len(front)
+        values = [*([] if number is None else [number]), *front, *self.memory.words(esp + 4, count)]
+        self.pending.setdefault(thread, []).append(0 if caller_takes_off else 4 * count)
         return 'ask', thread, name, values
 
     def read(self, address, size):

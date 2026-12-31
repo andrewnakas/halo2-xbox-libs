@@ -1,5 +1,6 @@
 // Starts the kernel for a program, and ends both. Begin with kernel_start_here.
 #include "parts.h"
+#include "values.h"
 
 const int k_exit_restarts = 3;                          // the exit code when the console would restart
 
@@ -7,6 +8,10 @@ dword g_console_number;
 
 void kernel_start_here(const char *folder, dword console_number)
 {
+	const char *wrong = values_read(0);                 // nothing to do if the program has done it already, with a path of its own
+
+	if (wrong != 0)
+		stop_with(wrong, 0);
 	g_console_number = console_number;
 	clock_start();
 	if (!drives_start(folder))
@@ -21,6 +26,14 @@ void kernel_start_here(const char *folder, dword console_number)
 	devices_start();                                    // with them comes the memory
 	launch_data_start();
 	threads_start();
+}
+
+void mainCRTStartup();            // the entry of a program of the console, src/xapilib/startup.cpp: starts a thread that calls title_main
+
+void program_starts()
+{
+	mainCRTStartup();
+	PsTerminateSystemThread(0);                         // this thread has nothing more to do, and the program would end if it came back
 }
 
 s_left what_is_left()

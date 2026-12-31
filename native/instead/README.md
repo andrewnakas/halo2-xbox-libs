@@ -18,5 +18,9 @@ Lines that begin with `//==` say which piece the lines below them stand for:
 | `//== line: int g_tries = 3;` | the line with exactly this text, which stands outside of a function |
 | `//== in struct c_sizes` | nothing: they come before the first member of the struct |
 
-A macro without assembly can be replaced, too: `XHV_HEAP` of the voice engine is, because today's compilers take more memory in front of an array than
-the old one.
+A few macros without assembly are replaced, too, because their words mean something else today: `ROUNDED` is a cast, which rounds only with an option
+of the old compiler; `BLUE_16` can look in front of its table, where only the original has zeros; and `APU_AT` and `CODEC` are places in memory at
+which only the console has a sound chip ([chip_registers.h](../dsound/include/chip_registers.h)).
+
+What the assembly calculates on the processor's stack of floats has the 53 bits of a `double`, the console's setting; what it calculates with SSE
+is rounded to a `float` after each step ([four_floats.h](../xvoice/include/four_floats.h)). So the results have the same bits.

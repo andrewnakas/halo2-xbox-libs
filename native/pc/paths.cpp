@@ -1,14 +1,13 @@
 // Which path of the PC a path of the console stands for. Begin with find_place.
 //
-// A path of the console begins with a partition, `\Device\Harddisk0\partition1\data of titles\12340064\notes.txt`, or with a drive letter, `\??\T:\notes.txt`.
-// A drive letter is a link: a name that stands for another path, here for `\Device\Harddisk0\partition1\data of titles\12340064`, with the number of the
-// program at its end (program_start.cpp). On the PC each partition has a folder in the one that the program was started with:
+// A path of the console begins with a partition, `\Device\Harddisk0\partition1\TDATA\12340064\notes.txt`, or with a drive letter, `\??\T:\notes.txt`. A drive
+// letter is a link: a name that stands for another path, here for `\Device\Harddisk0\partition1\TDATA\12340064`, with the number of the program at its end.
+// On the PC each partition has a folder in the one that the program was started with:
 //
 //   cdrom0        \Device\CdRom0, the disc: drive D:. Nothing can be written there
-//   partition1    \Device\Harddisk0\partition1, what titles keep: `data of titles\number` is drive T:, `saved games\number` drive U:. On the console these two
-//                 folders have other names
+//   partition1    \Device\Harddisk0\partition1, what titles keep: TDATA\number is drive T:, UDATA\number drive U: with the saved games
 //   partition2    what belongs to the console itself, such as its menu
-//   partition3    and two more: for temporary files
+//   partition3    and two more: for temporary files, drive Z: and N:
 //
 // Without anything behind its name a partition is not its root folder but its bytes. These are in files such as `partition0.bytes`; partition 0 is the whole
 // disk, where the settings of the network are.
@@ -242,7 +241,7 @@ NTSTATUS find_place(const OBJECT_ATTRIBUTES *attributes, s_place *place)
 // Makes the folders that are missing, as they are on a new console.
 bool drives_start(const char *folder)
 {
-	static const char *const k_folders[] = { "", "/cdrom0", "/partition1", "/partition1/data of titles", "/partition1/saved games", "/partition2", "/partition3", "/partition4",
+	static const char *const k_folders[] = { "", "/cdrom0", "/partition1", "/partition1/TDATA", "/partition1/UDATA", "/partition2", "/partition3", "/partition4",
 		"/partition5" };
 	s_entry entry;
 

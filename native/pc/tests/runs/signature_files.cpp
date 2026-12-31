@@ -1,22 +1,31 @@
-// Runs with signature files (src/xonlines): such a file says what the bytes of the other files in its folder have to be.
+// Runs with signature files (src/xonlines): such a file says what the bytes of the other files in its folder have to be. The base library finds content by it.
 // The test compares each file that is written here, byte by byte.
 #include "runs.h"
 #include "signatures.h"
 
-extern "C" dword __stdcall XNetGetEthernetLinkStatus();      // the state of the network cable, src/xonlines, too
+extern "C"                        // functions of the base library that no header declares
+{
+	HANDLE WINAPI XFindFirstContent(const char *root, DWORD kinds, s_find_content_data *data);
+	BOOL WINAPI XFindNextContent(HANDLE find, s_find_content_data *data);
+	BOOL WINAPI XFindClose(void *find);
+	BOOL WINAPI XInstallContentSignaturesEx(DWORD title_id, const char *source_path, const char *directory, DWORD flags);
+	s_loaded_content *WINAPI XLoadContentSignaturesEx(DWORD title_id, const char *directory);
+	void WINAPI XCloseContentSignatures(s_loaded_content *content);
+	dword __stdcall XNetGetEthernetLinkStatus();
+}
 extern char g_signature_file_folder[];                  // src/xonlines/signature_file.cpp: where files are that come without their bytes
 
 static BYTE g_bytes[0x8000];                            // what is in the files
 
-// Begins the signature file of the folder T:\packs\ and the number `offer`.
+// Begins the signature file of the folder T:\$C\1234006400000000 + `offer`.
 static void begin(dword offer, DWORD flags, const void *description, DWORD size)
 {
 	char path[64];
 
-	CreateDirectoryA("T:\\packs", 0);
-	sprintf(g_signature_file_folder, "T:\\packs\\%u", (unsigned)offer);
+	CreateDirectoryA("T:\\$C", 0);
+	sprintf(g_signature_file_folder, "T:\\$C\\%016llX", 0x1234006400000000ll + offer);
 	step(g_signature_file_folder, CreateDirectoryA(g_signature_file_folder, 0));
-	sprintf(path, "%s\\signatures", g_signature_file_folder);
+	sprintf(path, "%s\\ContentMeta.xbx", g_signature_file_folder);
 	say("begun: %d\n", XcsCreateSignatureFile(path, g_signature_file_folder));
 	say("the head: %d\n", XcsSetSignatureFileInformationEx(0x12340064, offer, 0x12340064, 1, flags, description, size));
 }
@@ -106,4 +115,44 @@ void signature_files()
 	with_computed_signatures();
 	with_logon();
 	say("the cable: %x\n", (unsigned)XNetGetEthernetLinkStatus());
+}
+
+static void say_content()
+{
+	s_find_content_data found;
+	HANDLE find = XFindFirstContent("T:\\", 0, &found);
+
+	for (BOOL more = find != INVALID_HANDLE_VALUE; more; more = XFindNextContent(find, &found))
+	{
+		say("found %s, offer %x %x:", found.directory, (unsigned)found.offering_high, (unsigned)found.offering_low);
+		for (dword i = 0; found.display_name[i] != 0; i++)
+			say(" %x", (unsigned)found.display_name[i]);
+		say("\n");
+	}
+	say("no more: %u\n", (unsigned)GetLastError());
+	if (find != INVALID_HANDLE_VALUE)
+		XFindClose(find);
+}
+
+// The program makes content by itself: writes the signature file, has it signed for this console, finds the content and loads its signatures.
+void content()
+{
+	static const WCHAR k_description[] = L"[Default]\r\nName=Made here\r\n";
+	const DWORD k_unchecked_and_usable = 3;
+
+	begin(5, 0, k_description, sizeof(k_description) - sizeof(WCHAR));
+	XcsRegisterSignatureWithData(k_number_later, k_signature_of_part | k_signature_made_here, 0, 0, "a.map", 0, 5, (const BYTE *)"maps!", 5);
+	say("written: %d\n", XcsWriteSignatureFile());
+	say_content();
+	step("signed", XInstallContentSignaturesEx(0, 0, g_signature_file_folder, k_unchecked_and_usable));
+	say_content();
+	s_loaded_content *loaded = XLoadContentSignaturesEx(0, g_signature_file_folder);
+	step("loaded", loaded != 0);
+	if (loaded != 0)
+	{
+		for (dword i = 0; i < k_digest_size; i++)
+			say("%02x ", loaded->files_data[12 + i]);       // the one signature: it follows three numbers
+		say("\n");
+		XCloseContentSignatures(loaded);
+	}
 }

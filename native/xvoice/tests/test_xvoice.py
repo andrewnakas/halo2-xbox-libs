@@ -1,0 +1,314 @@
+"""The two voice codecs: made-up speech is encoded and decoded, with packets that are lost, doubled or altered, as the voice engine does it."""
+import math
+import struct
+
+from beside import AT, block, cases, number
+from compare_values import values_of
+from calculating import Calculations, cases_equal, floats_near, samples_near
+
+FRAME, PACKET, PARAMETERS = 160, 8, 25
+NOTHING_LEFT, NEED_DATA, FAIL, SPEECH_ONLY = 4, 0x80040004, 0x80004005, 1         # include/speech_codec_values.h
+CPU_ASKED, CPU_FEATURES = 0x4847c0, 0x4847d8       # variables of src/xvoice/speech_cpu.c
+WMAV_TAG = 10                                     # s_wmav_format::tag
+FORMAT = 0x40                                     # bytes of an s_wmav_format
+
+
+def voice(r, rate, seconds, loudness=9000.0):
+    """Samples of something like speech: pulses at a pitch that glides, through three resonances, with hiss, silence and sudden starts between."""
+    samples, resonances, phase = [], [], 0.0
+    while len(samples) < rate * seconds:
+        kind = r.choice(('voice', 'voice', 'voice', 'hiss', 'silence', 'both'))
+        length = int(rate * r.uniform(0.04, 0.35))
+        pitch, glide = r.uniform(70, 320), r.uniform(-0.3, 0.3)
+        formants = [(r.uniform(low, high), r.uniform(60, 180)) for low, high in ((250, 850), (900, 2300), (2300, 3500))]
+        state = [[0.0, 0.0] for _ in formants]
+        loud = loudness * r.choice((1.0, 1.0, 0.4, 0.1, 3.0))
+        for i in range(length):
+            phase += pitch * (1 + glide * i / length) / rate
+            pulse = 0.0
+            if phase >= 1.0:
+                phase -= 1.0
+                pulse = 1.0
+            source = {'voice': pulse, 'hiss': r.gauss(0, 0.12), 'silence': r.gauss(0, 0.0002), 'both': pulse + r.gauss(0, 0.05)}[kind]
+            value = 0.0
+            for (frequency, width), old in zip(formants, state):
+                radius = math.exp(-math.pi * width / rate)
+                new = source + 2 * radius * math.cos(2 * math.pi * frequency / rate) * old[0] - radius * radius * old[1]
+                old[1], old[0] = old[0], new
+                value += new
+            edge = min(1.0, i / 40, (length - i) / 40)
+            samples.append(max(-32768, min(32767, int(value * loud * 0.3 * edge))))
+    return struct.pack(f'<{int(rate * seconds)}h', *samples[:int(rate * seconds)])
+
+
+def io_of(samples, bits, size, write_byte=0):
+    """An s_chat_codec_io."""
+    return struct.pack('<IIIHHBxHB3x', samples, 0, bits, size, 0, 0, write_byte, 0)
+
+
+def prepare(o):
+    """The console's processor: family 6, with SSE. The codecs have asked it already."""
+    o.replace(AT['processor_check'], lambda a: 0)
+    o.write(CPU_ASKED, struct.pack('<I', 1))
+    o.write(CPU_FEATURES, struct.pack('<I', 1 << 25))
+
+
+def original_chat_decoder(o, packets, want_parameters):
+    count = len(packets) // PACKET
+    codec = o.place(bytes(4))
+    made = o.call(AT['chat_decoder_create'], codec, want_parameters)
+    handle = struct.unpack('<I', o.read(codec, 4))[0]
+    samples, parameters = o.place(bytes(count * FRAME * 2 + 64)), o.place(bytes(count * PARAMETERS * 4 + 64))
+    ring, io, errors = o.place(bytes(16)), o.place(bytes(24)), 0
+    for i in range(count):
+        o.write(ring, packets[i * PACKET:(i + 1) * PACKET] + b'\0')
+        o.write(io, io_of(samples + i * FRAME * 2, ring, PACKET + 1, PACKET))
+        errors += o.call(AT['chat_codec_decode'], handle, io, parameters + i * PARAMETERS * 4)
+    o.call(AT['chat_decoder_delete'], codec)
+    found = [('the decoder', made), ('errors of the decoder', errors), ('decoded samples', o.read(samples, count * FRAME * 2))]
+    return found + ([('parameters', o.read(parameters, count * PARAMETERS * 4))] if want_parameters else [])
+
+
+def original_chat_encoder(o, mask, samples, is_8khz=False):
+    size = (2 if is_8khz else 4) * FRAME                                     # bytes of the samples that become a packet
+    count = len(samples) // size
+    effect, codec, io = o.place(bytes(0x48)), o.place(bytes(4)), o.place(bytes(24))
+    masked = o.call(AT['voice_effect_from_mask'], effect, o.place(struct.pack('<4f', *mask))) if mask else 0
+    made = o.call(AT['chat_encoder_create'], codec, 1)
+    handle = struct.unpack('<I', o.read(codec, 4))[0]
+    source, packets, errors = o.place(samples), o.place(bytes(count * PACKET + 64)), 0
+    for i in range(count):
+        o.write(io, io_of(source + i * size, packets + i * PACKET, PACKET))
+        errors += o.call(AT['chat_codec_encode' if is_8khz else 'chat_codec_encode_16khz'], handle, io, effect)
+    o.call(AT['chat_encoder_delete'], codec)
+    return [('the mask', masked & 0xffff), ('the encoder', made), ('errors of the encoder', errors), ('packets', o.read(packets, count * PACKET))]
+
+
+def some_voice(r):
+    return voice(r, 16000, r.choice((0.5, 1.0, 1.6)), r.choice((9000, 9000, 2000, 30000)))
+
+
+@cases(80)
+def chat_encoder(o, r, turn):
+    """Every fourth case has samples as the codec itself wants them, 8000 a second; the voice engine has twice as many."""
+    prepare(o)
+    is_8khz = turn % 4 == 3
+    samples = voice(r, 16000, r.choice((0.1, 0.2, 0.3)), r.choice((9000, 9000, 2000, 30000)))
+    mask = None if turn % 3 else tuple(r.choice((-1.0, r.random())) for _ in range(4))
+    message = number(0) + number(mask is not None) + number(is_8khz) + block(struct.pack('<4f', *(mask or (0,) * 4))) + block(samples)
+    return (f'{len(samples) // 2} samples, {8000 if is_8khz else 16000} a second, {"mask " + str([round(m, 2) for m in mask]) if mask else "no mask"}', message,
+            original_chat_encoder(o, mask, samples, is_8khz))
+
+
+@cases(40)
+def chat_decoder(o, r, turn):
+    """What the original's encoder has made, with packets that are lost or come in another order, and packets that no encoder has made: all bits are
+    possible there."""
+    prepare(o)
+    if turn == 0:
+        what, packets = 'zeros', bytes(PACKET * 40)
+    elif turn == 1:
+        what, packets = 'frames without an end', (b'\xff' * PACKET + r.randbytes(7) + b'\0') * 5
+    elif turn < 16:
+        what, packets = 'any bits', b''.join(r.randbytes(7) + bytes([r.randrange(128)]) for _ in range(r.randint(1, 60)))
+    else:
+        coded = dict(original_chat_encoder(o, None, some_voice(r)))['packets']
+        order = list(range(len(coded) // PACKET))
+        what = 'whole' if turn % 3 else 'packets lost or in another order'
+        for _ in range(0 if turn % 3 else len(order) // 6):
+            at = r.randrange(1, len(order))
+            order[at] = r.choice((order[at - 1], r.randrange(len(order))))      # the engine plays the one before a lost packet twice
+        packets = b''.join(coded[n * PACKET:(n + 1) * PACKET] for n in order)
+    return f'{len(packets) // PACKET} packets, {what}', number(1) + number(turn % 2) + block(packets), original_chat_decoder(o, packets, turn % 2)
+
+
+def failed(result):
+    return result >> 31
+
+
+def original_speech_encoder(o, rate, bytes_per_second, buffer_packets, at_once, want_output, samples):
+    """As run_speech_encoder in native/xvoice/program.c."""
+    form, encoder, numbers = o.place(bytes(FORMAT)), o.place(bytes(4)), o.place(bytes(32))
+    used_at, written_at, output_written_at = numbers, numbers + 8, numbers + 16
+
+    def got(at):
+        return struct.unpack('<I', o.read(at, 4))[0]
+    found = [('the format', o.call(AT['speech_encoder_init_format'], form, rate, 1, bytes_per_second, buffer_packets, SPEECH_ONLY, pops=24)),
+             ('its numbers', o.read(form, FORMAT)), ('the encoder', o.call(AT['speech_encoder_create'], encoder, pops=4))]
+    handle = got(encoder)
+    result = o.call(AT['speech_encoder_set_up'], handle, form, pops=8)
+    found.append(('its set-up', result))
+    packet_size = struct.unpack('<H', o.read(form + 10, 2))[0]
+    size = len(samples)
+    room = size + 64 * (packet_size + 1)
+    source, blocks, output = o.place(samples), o.place(bytes(room)), o.place(bytes(size + 65536))
+    at = done = heard = 0
+    while not failed(result) and at < size:
+        o.write(numbers, bytes(32))
+        result = o.call(AT['speech_encoder_encode'], handle, source + at, min(size - at, at_once * 2), used_at, 0, 0, blocks + done, packet_size, written_at,
+                        0, 0, output + heard if want_output else 0, 32000, output_written_at, 0, pops=60)
+        if failed(result) or not got(used_at) and not got(written_at):
+            break
+        at, done, heard = at + got(used_at), done + got(written_at), heard + got(output_written_at)
+    while not failed(result) and done + packet_size <= room:
+        o.write(numbers, bytes(32))
+        result = o.call(AT['speech_encoder_flush'], handle, blocks + done, packet_size, written_at, 0, 0, output + heard if want_output else 0, 32000,
+                        output_written_at, 0, pops=40)
+        done, heard = done + got(written_at), heard + got(output_written_at)
+        if not got(written_at):
+            break
+    o.call(AT['speech_encoder_delete'], handle, pops=4)
+    return found + [('the end', result), ('taken bytes', at), ('blocks', o.read(blocks, done)), ('output samples', o.read(output, heard))]
+
+
+def original_speech_decoder(o, form, most, blocks):
+    """As run_speech_decoder there."""
+    decoder, numbers = o.place(bytes(4)), o.place(bytes(32))
+    used_at, samples_at, written_at = numbers, numbers + 8, numbers + 16
+
+    def got(at):
+        return struct.unpack('<I', o.read(at, 4))[0]
+    found = [('the decoder', o.call(AT['speech_decoder_create'], decoder, pops=4))]
+    handle, packet_size = got(decoder), struct.unpack_from('<H', form, 10)[0]
+    result = o.call(AT['speech_decoder_init'], handle, o.place(form), pops=8)
+    found.append(('its set-up', result))
+    source, output, size = o.place(blocks), o.place(bytes(2 * most + 4096)), len(blocks)
+    at = chunk = heard = steps = is_new = 0
+    is_ending = False
+    if result:
+        result = FAIL
+    while result != FAIL and heard < most:
+        if not chunk:
+            is_new = 0
+            if at < size:
+                is_new, chunk = 1, min(size - at, packet_size)
+            elif is_ending:
+                break
+            else:
+                is_ending = True
+                result = o.call(AT['speech_decoder_begin_flush'], handle, pops=4)
+                if result in (NOTHING_LEFT, FAIL):
+                    break
+        while True:
+            o.write(numbers, bytes(32))
+            result = o.call(AT['speech_decoder_decode'], handle, source + at, chunk, used_at, is_new, 0, 0, samples_at, pops=32)
+            steps += 1
+            if result == FAIL:
+                break
+            at, chunk, is_new = at + got(used_at), chunk - got(used_at), 0
+            if got(samples_at):
+                copied = o.call(AT['speech_decoder_get_samples'], handle, samples_at, output + 2 * heard, (most + 2048 - heard) * 2, written_at, 0, pops=24)
+                heard += got(written_at) // 2
+                if copied:
+                    result = copied
+                    break
+            if result in (NOTHING_LEFT, NEED_DATA) or heard >= most:
+                break
+    o.call(AT['speech_decoder_delete'], handle, pops=4)
+    return found + [('the end', result), ('steps', steps), ('decoded samples', o.read(output, 2 * heard))]
+
+
+# samples and bytes per second of all formats that the speech codec has (src/xvoice/speech_format.c)
+FORMATS = ((8000, 500), (8000, 625), (8000, 1000), (11025, 1250), (16000, 1500), (16000, 2000), (22050, 2500))
+
+
+@cases(70)
+def speech_encoder(o, r, turn):
+    prepare(o)
+    rate, bytes_per_second = FORMATS[turn % len(FORMATS)]
+    samples = voice(r, rate, r.randint(480, 1920) / rate, 9000)
+    settings = rate, bytes_per_second, r.randint(1, 5), r.choice((160, 480, 1000)), turn % 2
+    return (f'{rate} samples and {bytes_per_second} bytes a second', number(2) + b''.join(map(number, settings)) + block(samples),
+            original_speech_encoder(o, *settings, samples))
+
+
+@cases(28)
+def speech_decoder(o, r, turn):
+    """What the original's encoder has made: whole, with blocks that are missing, cut off, and with changed bits."""
+    prepare(o)
+    rate, bytes_per_second = FORMATS[turn % len(FORMATS)]
+    samples = voice(r, rate, r.choice((0.6, 1.0)), 9000)
+    coded = dict(original_speech_encoder(o, rate, bytes_per_second, r.randint(1, 5), 480, 0, samples))
+    form = bytearray(coded['its numbers'])
+    struct.pack_into('<H', form, 12, WMAV_TAG)
+    blocks, size = coded['blocks'], struct.unpack_from('<H', form, 10)[0]
+    what = ('whole', 'a block is missing', 'cut off', 'altered')[turn // len(FORMATS)]
+    if what == 'a block is missing':
+        lost = r.randrange(max(1, len(blocks) // size))
+        blocks = blocks[:lost * size] + blocks[(lost + 1) * size:]
+    elif what == 'cut off':
+        blocks = blocks[:r.randrange(len(blocks))]
+    elif what == 'altered':
+        blocks = bytearray(blocks)
+        for _ in range(r.randint(1, 6)):
+            blocks[r.randrange(len(blocks))] ^= 1 << r.randrange(8)
+    most = len(samples) // 2 + 4000
+    o.forget()
+    return (f'{rate} samples and {bytes_per_second} bytes a second, {what}', number(3) + block(form) + number(most) + block(blocks),
+            original_speech_decoder(o, bytes(form), most, bytes(blocks)))
+
+
+def floats(values):
+    return struct.pack(f'<{len(values)}f', *values)
+
+
+@cases(20)
+def what_nothing_calls(o, r, turn):
+    """Functions that the codecs have, but never call with the settings of the voice engine: the chat codec's words about itself, the phases of a voice whose
+    phases are sent, the search through all pitch lags, a correlation without SSE, and a code of two pulses. As run_what_nothing_calls in program.c."""
+    prepare(o)
+    numbers = r.randrange(5000), r.choice((8000, 16000, 22050)), r.randrange(4000, 20000)
+    blocks, count = r.randrange(1, 5), r.choice((40, 80))
+    message, info = [number(4), *map(number, numbers), number(blocks)], o.place(bytes(0x4c))
+    found = [('its words', o.call(AT['chat_codec_get_info'], info)), ('about itself', o.read(info, 0x4c)),
+             ('bits', o.call(AT['speech_samples_to_bits'], *numbers))]
+    state, out = o.place(floats([0, 0, 0, 0, 5])), o.place(bytes(8))
+    for i in range(blocks):
+        harmonics, spacing, restart = r.randrange(3, 40), floats([r.uniform(5, 60)]), r.randrange(2)
+        own, levels, offsets = (floats([r.uniform(-3, 3) for _ in range(harmonics)]) for _ in range(3))
+        message += [number(harmonics), spacing, number(restart), block(own), block(levels), block(offsets)]
+        place = o.place(own)
+        o.call(AT['harmonics_make_phases'], state, place, spacing, o.place(levels), o.place(offsets), harmonics, out, out + 4, 0, FRAME // 2, restart)
+        found += [('phase and offset', o.read(out, 8)), ('phases of the harmonics', o.read(place, len(own)))]
+    low, wanted = r.randrange(20, 60), r.randrange(1, 9)
+    high = low + r.randrange(1, 90)
+    excitation = [1000 * math.sin(i * 2 * math.pi / low) + r.uniform(-300, 300) for i in range(high + count)]
+    target, response = [r.uniform(-1000, 1000) for _ in range(count)], [r.uniform(-1, 1) * 0.8 ** i for i in range(count)]
+    if turn % 5 == 0:
+        excitation = [0] * len(excitation)                           # silence before: no lag has any energy
+    message += [*map(number, (count, low, high, wanted)), block(floats(target)), block(floats(excitation)), block(floats(response))]
+    target, excitation, response = o.place(floats(target)), o.place(floats(excitation)), o.place(floats(response))
+    lags, scores = o.place(bytes(4 * wanted)), o.place(bytes(4 * wanted))
+    o.call(AT['lag_search_candidates'], target, excitation + 4 * high, response, count, low, high, lags, wanted, scores)
+    found += [('lags', o.read(lags, 4 * wanted)), ('scores', o.read(scores, 4 * wanted))]
+    out = o.place(bytes(4 * count))
+    o.call(AT['correlate_with_response'], out, target, response, count)
+    found.append(('correlation', o.read(out, 4 * count)))
+    codes = [r.randrange(1024) for _ in range(20)]
+    for code in codes:
+        o.call(AT['window_two_pulses'], code, count, out)
+        found.append(('two pulses', o.read(out, 4 * count)))
+    return f'{blocks} blocks, lags from {low} to {high}', b''.join(message) + block(struct.pack('<20I', *codes)), found
+
+
+TESTS = Calculations('xvoice', [chat_encoder, chat_decoder, speech_encoder, speech_decoder, what_nothing_calls, values_of('xvoice')], {
+    'packets': cases_equal(0.8), 'blocks': cases_equal(0.6), 'output samples': cases_equal(0.6), 'decoded samples': samples_near(2, 0.01),
+    'parameters': floats_near(1e-3), 'phase and offset': floats_near(1e-5), 'phases of the harmonics': floats_near(1e-5), 'scores': floats_near(1e-4),
+    'correlation': floats_near(1e-5)})
+# source file, a text in it, what stands there instead, and what that does
+FAULTS = [
+    ('chat_random.c', 'low += (high & 0x7fff) << 16;', 'low += (high & 0x3fff) << 16;',
+     'other random numbers for what is not voiced'),
+    ('chat_pitch.c', 'return (previous_pitch + pitch) * 0.5f;', 'return (previous_pitch + pitch) * 0.45f;',
+     'the voice is too high between two frames'),
+    ('speech_decode_frame.c', '(pitch * 0.25f + last * 0.75f + 0.5f)', '(pitch * 0.25f + last * 0.75f)',
+     'the pitch in the first half of a frame is cut off, not rounded'),
+    ('chat_phases.c', 'return ((n * circle + second) * 0.5f + first) * 0.5f;', 'return (second * 0.5f + first) * 0.5f;',
+     'the step from one harmonic to the next is wrong when it is more than half a circle'),
+    ('speech_window_decode.c', '\t\t\t\tdistance += 2;', '\t\t\t\tdistance += 1;', 'the two pulses can be an even distance apart'),
+    ('xvoice/from_executable.c', 'g_lsf_10_vectors, 3840, 0x4372c0', 'g_lsf_10_vectors, 3840, 0x4372ca', 'each vector of a code book is the next one'),
+    ('xvoice/from_executable.c', 'g_noise, 1000,', 'g_noise, 500,', 'the second half of the noise is silent'),
+    ('xvoice/from_executable.c', 'NUMBERS(uint32_t, g_encoder_modes', 'NUMBERS(uint16_t, g_encoder_modes', 'half of a table is read: its numbers are taken for short ones'),
+    ('xvoice/variables.c', '"dwwdwdwaa"', '"wwwdwdwaa"', 'the numbers of a bit rate go into the wrong members'),
+    ('xvoice/variables.c', '(k_turns / 4 - i, k_turns)', '(k_turns / 4 + i + 1, k_turns)', 'the cosines of a transform are one step off'),
+]

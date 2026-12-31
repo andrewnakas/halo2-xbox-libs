@@ -40,6 +40,7 @@ class OriginalConsole(AroundTheOriginal, original.Original):
         self.write(HEADER + CERTIFICATE, struct.pack('<I', self.by_name['g_certificate']))
         # fs:[20] is the block of the processor
         self.write(self.THREAD + 0x20, struct.pack('<I', self.by_name['g_processor']))
+        self.put_values()
         self.use_python()
         self.uc.mmio_map(REGISTERS, 0x1000, self.read_register, None, self.write_register, None)
 
@@ -57,6 +58,18 @@ class OriginalConsole(AroundTheOriginal, original.Original):
                     self.write(self.by_name[place], bytes(4))
             value |= STOPPED if value & STOP else 0
         self.write(self.by_name['g_chip_registers'] + offset, struct.pack('<I', value))
+
+    def put_values(self):
+        """Puts the made-up keys of our console in the places of the original's own (native/xonline/console/keys.cpp). Each row of the table has the
+        address of a name, that of the value, and its size."""
+        row = self.by_name.get('g_made_up_values')
+        while row:
+            name, value, size = struct.unpack('<III', self.read(row, 12))
+            if not size:
+                break
+            text = self.read(name, 64).split(b'\0')[0].decode()
+            self.write(addresses('xnet')[text], self.read(value, size))
+            row += 12
 
     def use_python(self):
         """Lets Python do what would take long here: digests and powers. That also compares ciphers.cpp with other versions of the same."""

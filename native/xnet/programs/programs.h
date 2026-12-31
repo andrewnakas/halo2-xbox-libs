@@ -8,9 +8,10 @@
 //   stream_programs.cpp    streams
 //   channel_programs.cpp   protected channels between two consoles
 //   online.cpp             those that need the made-up online service
-//   leftovers.cpp          a program for the few calls that no other one makes
+//   leftovers.cpp          three programs for the few calls that no other one makes
 //   calculations.cpp       the program that calls each function that only computes many times
 //   cipher_examples.cpp    the program that tries the ciphers of the console
+//   more_programs.cpp      the place for the programs of native/xonline, which has a file with the same name
 #pragma once
 #include "console.h"
 
@@ -85,6 +86,8 @@ void calculations();
 void cipher_examples();
 // leftovers.cpp
 void leftovers();
+void rare_moments();
+void lost_piece();
 // online.cpp
 void online();
 void online_probes();

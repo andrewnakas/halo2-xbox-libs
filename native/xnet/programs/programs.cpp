@@ -48,7 +48,17 @@ void start_network(byte flags)
 	g_client.network_set_client(&g_client);
 }
 
-static void note_block(const char *name, dword size) { note("still in use: %u bytes, %s", size, name); }
+// The online library leaves the tables behind that signature_file.cpp makes, with room for 32 addresses each time they grow. They are counted for themselves,
+// because their size in bytes hangs on how long an address is.
+static dword g_addresses_left, g_bytes_left;
+static void note_block(const char *name, dword size)
+{
+	note("still in use: %s", name);
+	if (size % (32 * sizeof(void *)) == 0)
+		g_addresses_left += size / sizeof(void *);
+	else
+		g_bytes_left += size;
+}
 
 // Ends the network, and notes if it has left any memory behind.
 void stop_network()
@@ -58,7 +68,10 @@ void stop_network()
 		note("the network does not stop");
 	kernel_count_memory(&blocks, &bytes);
 	note("stopped; blocks of memory still in use: %u", blocks);
+	g_addresses_left = g_bytes_left = 0;
 	kernel_name_blocks(note_block);
+	if (blocks != 0)
+		note("in these blocks: tables for %u addresses, and %u bytes", g_addresses_left, g_bytes_left);
 }
 
 // Waits until the search for an address has ended, and notes what it has found.
@@ -165,7 +178,7 @@ static void calculations_with_network()
 	stop_network();
 }
 
-static const struct s_program { const char *name; void (*function)(); } g_programs[] = {      // the name is that of the run
+static const s_program g_programs[] = {
 	{ "address", address },
 	{ "lease", lease },
 	{ "lease_ends", lease_ends },
@@ -198,6 +211,8 @@ static const struct s_program { const char *name; void (*function)(); } g_progra
 	{ "calculations", calculations_with_network },
 	{ "kernel_ciphers", cipher_examples },
 	{ "leftovers", leftovers },
+	{ "rare_moments", rare_moments },
+	{ "lost_piece", lost_piece },
 	{ "online", online },
 	{ "online_probes", online_probes },
 	{ "direct_server", direct_server },
@@ -207,12 +222,14 @@ static const struct s_program { const char *name; void (*function)(); } g_progra
 // Runs the program that has the name of the run. This is the thread of the game; it ends with the program.
 void run_program(void *)
 {
-	for (const s_program *program = g_programs; program->name != 0; program++)
-		if (_strnicmp(program->name, g_setup.run, sizeof(g_setup.run)) == 0)
-		{
-			program->function();
-			note("the program has ended");
-			return;
-		}
+	const s_program *const lists[] = { g_programs, g_more_programs };
+	for (long i = 0; i < 2; i++)
+		for (const s_program *program = lists[i]; program->name != 0; program++)
+			if (_strnicmp(program->name, g_setup.run, sizeof(g_setup.run)) == 0)
+			{
+				program->function();
+				note("the program has ended");
+				return;
+			}
 	stop_with("there is no such program", 0);
 }

@@ -156,3 +156,5 @@ zero.
 - Closing the task of the logon signs out.
 - The *event* of a task is set when another step may achieve something. The game can sleep until then.
 - Only `XOnlineStartup` and `XOnlineCleanup` take a lock. Nothing keeps two threads from calling the same task at the same time.
+- The library also runs outside of the console, against made-up servers: [NATIVE_ONLINE.md](../../docs/NATIVE_ONLINE.md) shows for each subject who
+  says what, and what a game has to call.

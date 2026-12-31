@@ -1,7 +1,8 @@
-// The functions of the voice engine that the test can name: those of its public interface.
+// The functions of the voice engine that the test can name: those of its public interface, and the methods of a mode, for a run that asks modes for what they
+// cannot do.
 #include "xhv_lib.h"
 #include "console.h"
-using XHVNamespace::CXHVEngine;
+using namespace XHVNamespace;
 
 extern "C"
 {
@@ -26,6 +27,14 @@ extern "C"
 	HRESULT __stdcall XHVEngine_VoiceMailRecord(CXHVEngine *engine, DWORD port, DWORD duration, DWORD size, byte *buffer);
 	HRESULT __stdcall XHVEngine_VoiceMailPlay(CXHVEngine *engine, DWORD port, DWORD size, const byte *data, BOOL speakers);
 	HRESULT __stdcall XHVEngine_VoiceMailStop(CXHVEngine *engine, DWORD port);
+
+	HRESULT mode_register_remote(c_mode *mode, _XUID xuid) { return mode->register_remote(xuid); }
+	HRESULT mode_get_remotes(c_mode *mode, DWORD *count, _XUID *xuids) { return mode->get_remotes(count, xuids); }
+	HRESULT mode_submit_packets(c_mode *mode, _XUID xuid, void *data, DWORD size) { return mode->submit_packets(xuid, data, size); }
+	BOOL mode_is_talking(c_mode *mode, _XUID xuid) { return mode->is_talking(xuid); }
+	HRESULT mode_set_mixbin_volumes(c_mode *mode, _XUID xuid, const _DSMIXBINS *mixbins) { return mode->set_mixbin_volumes(xuid, mixbins); }
+	HRESULT mode_unknown_40(c_mode *mode, DWORD number) { return mode->unknown_40(number); }
+	HRESULT chat_mode_set_mixbin_volumes(c_chat_mode *mode, _XUID xuid, const _DSMIXBINS *mixbins) { return mode->set_mixbin_volumes(xuid, mixbins); }
 }
 
 static const s_function k_functions[] = {
@@ -35,6 +44,8 @@ static const s_function k_functions[] = {
 	FUNCTION(XHVEngine_RegisterRemoteTalker), FUNCTION(XHVEngine_UnregisterRemoteTalker), FUNCTION(XHVEngine_GetRemoteTalkers),
 	FUNCTION(XHVEngine_SubmitIncomingVoicePacket), FUNCTION(XHVEngine_IsTalking), FUNCTION(XHVEngine_SetMixBinMapping),
 	FUNCTION(XHVEngine_SetPlaybackPriority), FUNCTION(XHVEngine_SetMaxPlaybackStreamsCount), FUNCTION(XHVEngine_VoiceMailRecord),
-	FUNCTION(XHVEngine_VoiceMailPlay), FUNCTION(XHVEngine_VoiceMailStop),
+	FUNCTION(XHVEngine_VoiceMailPlay), FUNCTION(XHVEngine_VoiceMailStop), FUNCTION(mode_register_remote), FUNCTION(mode_get_remotes),
+	FUNCTION(mode_submit_packets), FUNCTION(mode_is_talking), FUNCTION(mode_set_mixbin_volumes), FUNCTION(mode_unknown_40),
+	FUNCTION(chat_mode_set_mixbin_volumes),
 };
 KNOWN_FUNCTIONS(k_functions)

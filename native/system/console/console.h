@@ -1,5 +1,5 @@
-// The console on which every step of a library is compared: native/xapilib, native/voice and others run on it. It knows nothing of any of them. The
-// test, in Python, is the kernel, the chips and the game; this program only stands between them and the library:
+// The console on which every step of a library is compared: native/d3d8, native/xapilib, native/xpp and others run on it. It knows nothing of any of
+// them. The test, in Python, is the kernel, the chips and the game; this program only stands between them and the library:
 //
 //   main.cpp       talks with the test: calls the functions that the test names, passes on what the library asks for meanwhile, and changes from one
 //                  thread of the console to another when the test says so
@@ -8,7 +8,7 @@
 //   short_addresses.cpp   the numbers for real addresses that a library has to keep in 32 bits
 //   system_on_linux.cpp, system_on_windows.cpp   what main.cpp and memory.cpp ask of the system
 //
-// A library has a folder `console` of its own with the rest: a file with the functions that the test can name, such as voice_functions.cpp, and what it
+// A library has a folder `console` of its own with the rest: a file with the functions that the test can name, such as usb_functions.cpp, and what it
 // calls of the game and of libraries that are not built with it, mostly in others.cpp.
 //
 // Both sides speak in messages of one form, s_message, over the standard input and output. All memory of the console is shared with the test: what the
@@ -131,6 +131,18 @@ size_t program_start();                        // the address from which the pag
 // The functions that stand for those of the game, by their numbers from 0 on. With 32 bits their addresses say everything.
 void *callback_at(dword which);
 bool find_callback(const volatile void *function, dword *which);      // false for any other function
+
+// ---- short_addresses.cpp
+
+// Says that something of this program has a number, though it is not in the memory of the console: `size` bytes from `start` on. There are few such things,
+// and only with 64 bits they need this.
+struct c_known_numbers
+{
+	const byte *start;
+	dword size, number;
+	const c_known_numbers *next;
+	c_known_numbers(const void *start, dword size, dword number);
+};
 
 // ---- system_on_linux.cpp, system_on_windows.cpp
 
