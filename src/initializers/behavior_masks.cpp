@@ -1,6 +1,7 @@
 // Sets in which states an actor, a character that the game controls, may take 78 of its behaviors. Each function copies a mask of
 // states from a global, g_actor_behavior_..._mask, into the record of the behavior. The compiler has filled in the masks.
 // Begin with s_actor_behavior_header and the first function: the others do the same for other behaviors.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, see initializers_lib.h.
 //
 // Bits 0 to 9 of a mask stand for the levels of alertness 0 to 9, bit 10 for an actor on foot, bit 11 for a driver, bit 12 for a
 // passenger. An actor may take the behavior if the bit of its level and the bit of its way of moving are both set. Three masks serve two

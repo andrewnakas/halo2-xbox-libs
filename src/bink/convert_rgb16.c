@@ -1,5 +1,6 @@
 // The converters of the movie player for surfaces with 16 bits for each pixel, without transparency. Which bits are red, green and
 // blue is in the tables and numbers that convert_set_surface has filled for the format of the surface.
+// movie_copy_part (movie.c) calls the last two functions here, also for a surface with transparency if the movie has none.
 //
 // The slow ones look up the brightness. As in the original nothing fills g_light_16, so that the slow converters with colors take
 // the brightness of every pixel as 0: the edges of a picture that they write are black but for what the colors add. Those without

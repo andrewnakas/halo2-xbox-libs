@@ -1,6 +1,7 @@
 // Sets constants of the game that only one of its sources defines, by subject: what is seen, how far away placements are drawn, how things
 // move, how actors and the player look around, cosines, whole numbers. Begin with the placements: there single numbers are made into
 // tables. Each of the others stands for itself, and its comment says what the game does with it.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, see initializers_lib.h.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "win32_functions.h"

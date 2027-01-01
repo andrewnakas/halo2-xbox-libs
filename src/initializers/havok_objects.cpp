@@ -1,6 +1,7 @@
 // Constructs the objects of Havok, the physics library, other than its type descriptors (havok_classes.cpp): puts the records of its
 // services into a list, prepares the allocator that the game gives it, and constructs five single objects that all bodies or pairs of
 // shapes share. Begin with register_service.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, but not the destroy_ ones, see initializers_lib.h.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"

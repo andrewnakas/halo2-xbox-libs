@@ -1,4 +1,5 @@
 // The converters of the movie player for surfaces with one bit of transparency and 5 for each of red, green and blue.
+// movie_copy_part (movie.c) calls the last two functions here if the surface has this format and the movie has transparency.
 //
 // Not all of them bring the transparency along, as in the original: the fast converters without colors and those that double the
 // width are shared with rgb16. They write 0 for the transparency, which is fully transparent, and leave the pointers to it where

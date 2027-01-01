@@ -3,6 +3,7 @@
 // The game reads only six of them, and these have names of their own: the default of copy 1, for a view that has no camera; all three
 // of copy 17, for the cameras in general; and the two limits of copy 32, for the camera of the first person. The others have a number.
 // Begin with the three values below, then read set_camera_default_fov and the two functions after it: they set copy 17.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, see initializers_lib.h.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 

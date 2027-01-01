@@ -1,6 +1,7 @@
 // Fills tables and records of the game with constants: empty bounds, the input axes of the cameras, the engines of the multiplayer games,
 // the modes of the headsets, the voice channels, four records whose purpose is unknown, and what a projectile does by default when it hits
 // something. Each function stands for itself; begin with set_game_engine_table.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, see initializers_lib.h.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"

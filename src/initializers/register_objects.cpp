@@ -7,6 +7,7 @@
 // checker finds that their code differs from the original and calls them "near": that is as it should be. Only the seven functions after
 // them have to match. The stand-ins must stay in one file with their callers. (See docs/STEERED.md. With @nopin the functions here may
 // get their arguments in registers.)
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, but not the destroy_ ones, see initializers_lib.h.
 // @flags /O2 /Ob1 /arch:SSE
 // @ltcg
 // @nopin

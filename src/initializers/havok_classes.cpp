@@ -7,6 +7,7 @@
 // ours and say what the class is for. The comment above each function gives the settings that the class adds to those of its parent, or the
 // first ones of many.
 // Other objects of Havok are in havok_objects.cpp.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, but not the destroy_ ones, see initializers_lib.h.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"

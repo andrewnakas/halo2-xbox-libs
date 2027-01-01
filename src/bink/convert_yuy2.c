@@ -1,7 +1,7 @@
 // The converters of the movie player for surfaces of the kind YUY2: two pixels share four bytes, the brightness of the first, U,
 // the brightness of the second, V. No color is computed: the bytes of the picture are put into this order, and U and V are 128 for
 // gray. A pair cannot be divided: movie_copy_picture_yuy2, at the end, makes all columns and widths even; movie_copy_blocks_yuy2
-// leaves that to the caller.
+// leaves that to the caller, movie_copy_part (movie.c), which calls these two if the surface has this format.
 // @flags /O2
 #define PIXEL u32                  // two pixels
 #include "convert_body.h"

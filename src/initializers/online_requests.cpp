@@ -1,6 +1,7 @@
 // Constructs the four requests with which the game loads files from its online service. The constructor only marks a request as
 // initialized; the destructor does nothing, but is registered anyway. All pairs of functions are alike. In the original these were
 // compiled for size.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, but not the destroy_ ones, see initializers_lib.h.
 // @flags /O1
 #include "initializers_lib.h"
 #include "layout_checks.h"

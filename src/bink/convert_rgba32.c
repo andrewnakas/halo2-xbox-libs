@@ -1,6 +1,7 @@
 // The converters of the movie player for surfaces with 32 bits for each pixel, with transparency in the upper 8. Those "without
 // colors" make a gray picture from the brightness alone. In the slow converters `x` is the place in the row and `count` the
 // number of pixels; the fast ones take the number of groups of four pixels, `fours`. convert_body.h has their common parts.
+// movie_copy_part (movie.c) calls the last two functions here if the surface has this format and the movie has transparency.
 //
 // Not all of them bring the transparency along, as in the original: the fast converters without colors and those that double the
 // width are shared with rgb32. They write 0 for the transparency, which is fully transparent, and leave the pointers to it where

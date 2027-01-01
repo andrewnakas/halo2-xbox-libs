@@ -4,6 +4,7 @@
 // A copy that the game reads has a name that says what for. The other copies have a number, and nothing outside of this file reads them;
 // nor does anything read the quarter of a turn and the corners of the icosahedron.
 // Begin with set_placement_octree_leaf_radius: in the octree the game reads two constants of copy 3.
+// _cinit (src/xapilib/startup.cpp) calls these functions before the game starts, see initializers_lib.h.
 // @flags /O2 /arch:SSE
 #include "initializers_lib.h"
 #include "layout_checks.h"

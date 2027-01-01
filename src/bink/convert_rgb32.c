@@ -1,5 +1,6 @@
 // The converters of the movie player for surfaces with 32 bits for each pixel, without transparency: red, green and blue have 8
 // bits each, the upper 8 are 0. convert_body.h explains the two kinds of converters, slow and fast, and has their common parts.
+// movie_copy_part (movie.c) calls the last two functions here, also for a surface with transparency if the movie has none.
 // @flags /O2
 #define PIXEL u32
 #define GRAY(from, alpha) g_gray_32[*from++]
