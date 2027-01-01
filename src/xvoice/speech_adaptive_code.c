@@ -15,7 +15,8 @@
 #define k_quarter_less 2
 #define k_whole_lag 3
 
-extern const float g_excitation_filters_8[8][17];  // interpolation filters, an eighth of a sample apart
+// Interpolation filters, an eighth of a sample apart: row 4 is for the middle sample itself, row 0 for the place half a sample before it
+extern const float g_excitation_filters_8[8][17];
 extern const float g_excitation_filters_4[3][k_filter_taps];      // the same, a quarter apart
 
 // The loop of adaptive_code_decode and adaptive_code_store for SSE: each round makes one sample and writes it to both places. xmm0 to xmm3

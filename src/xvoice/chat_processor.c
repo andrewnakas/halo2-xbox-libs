@@ -31,40 +31,40 @@ void processor_identify(s_processor_features *processor)
 		push ecx
 		push esi
 		push edi
-		mov eax, 1
+		mov eax, 1              // cpuid 1: eax gets the version of the processor, edx a bit for each feature
 		cpuid
 		mov esi, processor
 		mov ecx, eax
 		and eax, 0fh
-		mov [esi + 4], eax
+		mov [esi + 4], eax      // stepping: bits 0 to 3
 		mov eax, ecx
 		shr eax, 4
 		and eax, 0fh
-		mov [esi + 8], eax
+		mov [esi + 8], eax      // model: bits 4 to 7
 		mov eax, ecx
 		shr eax, 8
 		and eax, 0fh
-		mov [esi], eax
+		mov [esi], eax          // family: bits 8 to 11
 		shr eax, 11
 		and eax, 3
-		mov [esi + 0ch], eax
-		mov [esi + 10h], edx
+		mov [esi + 0ch], eax    // type: bits 12 and 13, which are gone by now
+		mov [esi + 10h], edx    // features
 		xor eax, eax
 		test edx, 800000h       // bit 23: MMX
 		setne al
-		mov [esi + 1ch], eax
+		mov [esi + 1ch], eax    // mmx
 		xor eax, eax
 		test edx, 2000000h      // bit 25: SSE
 		setne al
-		mov [esi + 24h], eax
+		mov [esi + 24h], eax    // sse
 		xor eax, eax
 		test edx, 4000000h      // bit 26: SSE2
 		setne al
-		mov [esi + 28h], eax
-		mov eax, 2
+		mov [esi + 28h], eax    // sse2
+		mov eax, 2              // cpuid 2: codes of the caches
 		cpuid
-		mov [esi + 14h], eax
-		mov [esi + 18h], edx
+		mov [esi + 14h], eax    // cache_a
+		mov [esi + 18h], edx    // cache_d
 		pop edi
 		pop esi
 		pop ecx

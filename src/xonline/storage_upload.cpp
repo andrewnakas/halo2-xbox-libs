@@ -539,7 +539,7 @@ HRESULT c_client::storage_upload_add_signatures(s_files_task *task)
 	task->step = _step_end_cabinet;
 	result = 0;
 done:
-close:
+close:                              // two labels only for the compiler
 	if (file != INVALID_HANDLE_VALUE)
 		CloseHandle(file);
 	return result;

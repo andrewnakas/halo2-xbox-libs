@@ -422,7 +422,8 @@ HRESULT c_client::package_unpack(s_install *task)
 	HRESULT result = 0;
 	s_package *package = &task->package;
 	dword size;
-	dword folder;                    // also takes the number of the entry, which is not needed, and at the end the size of the window
+	// Only for the compiler it also takes the number of the entry, which is not needed, and at the end the size of the window
+	dword folder;
 	const byte *data;
 	char path[k_path_room];
 

@@ -292,8 +292,7 @@ extern "C" int WINAPI WideCharToMultiByte(UINT code_page, DWORD flags, const WCH
 	if (code_page == CP_UTF7)
 	{
 		SetLastError(ERROR_INVALID_PARAMETER);
-		count = 0;
-		goto done;
+		goto failed;
 	}
 	if (code_page == CP_UTF8)
 		return UnicodeToUTF8(text, size, result, result_size);
@@ -326,6 +325,6 @@ extern "C" int WINAPI WideCharToMultiByte(UINT code_page, DWORD flags, const WCH
 		return count;
 	SetLastError(RtlNtStatusToDosError(status));     // as in MultiByteToWideChar
 	return 0;
-done:
-	return count;
+failed:                                          // a 0 of its own only for the compiler
+	return 0;
 }

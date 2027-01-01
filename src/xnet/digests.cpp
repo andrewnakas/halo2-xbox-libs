@@ -97,7 +97,7 @@ long __stdcall md5_block(s_md5 *md5)
 		parts[i + 16] = part;
 		parts[i] = part;
 	}
-	// the four rounds of 16 steps
+	// The four rounds of 16 steps. Step k of a round, counted from 0, takes part k, 5k + 1, 3k + 5 or 7k of the block, modulo 16
 	i = -16;
 	do
 	{

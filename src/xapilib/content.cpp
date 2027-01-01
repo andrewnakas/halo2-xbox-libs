@@ -295,7 +295,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 	}
 	// the new head: title, flag and signature
 	if (!XapiLoadContentMetadataHeader(target, 0, ~flags & k_install_unchecked, &header))
-		goto remove;
+		goto close_target;
 	header.title_id = title_id != 0 ? title_id : EXECUTABLE->certificate->title_id;
 	if (flags & k_install_usable)
 		header.flags |= k_content_usable;
@@ -315,7 +315,7 @@ extern "C" BOOL WINAPI XInstallContentSignaturesWithFileName(DWORD title_id, con
 		if (!NT_SUCCESS(status))
 		{
 			XapiSetLastNTError(status);
-			goto remove;
+			goto close_target;
 		}
 	}
 	NtClose(target);
@@ -327,7 +327,7 @@ done:
 		CloseHandle(source);
 	if (buffer != 0)
 		MmFreeSystemMemory(buffer, k_copy_at_once);
-remove:
+close_target:
 	if (target != INVALID_HANDLE_VALUE)
 	{
 		if (source_path != 0)                // only a copy is deleted; whether that works is not looked at

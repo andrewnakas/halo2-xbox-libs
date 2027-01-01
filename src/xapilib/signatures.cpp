@@ -92,15 +92,13 @@ extern "C" HANDLE WINAPI XapipCalculateSaveGameSignatureBegin(DWORD kind, DWORD 
 {
 	s_certificate *certificate = EXECUTABLE->certificate;
 	s_signature_context *context;
-	HANDLE result;
 	DWORD i;
 
 	context = (s_signature_context *)XMemAlloc(sizeof(*context), k_memory_attributes);
 	if (context == 0)
 	{
 		SetLastError(ERROR_NOT_ENOUGH_MEMORY);
-		result = INVALID_HANDLE_VALUE;
-		goto done;
+		goto failed;
 	}
 	context->kind = kind;
 	if (certificate->title_id != title_id)
@@ -124,9 +122,8 @@ extern "C" HANDLE WINAPI XapipCalculateSaveGameSignatureBegin(DWORD kind, DWORD 
 	return context;
 denied:
 	SetLastError(ERROR_ACCESS_DENIED);                 // as in the original the context is not freed
-	result = INVALID_HANDLE_VALUE;
-done:
-	return result;
+failed:
+	return INVALID_HANDLE_VALUE;
 }
 
 // Ends the signature of a saved game and frees the context. With `signature` 0 it only frees. Returns 0, because nothing here fails.

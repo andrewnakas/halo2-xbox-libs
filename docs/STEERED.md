@@ -20,7 +20,7 @@ Words:
   machine code. The link with the whole game is made by `tools/gamelink.py`.
 - *Plausible* marks a wording that a programmer could well have chosen; the others look like nobody's code.
 
-**115 entries** in groups A to F, which name 193 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
+**117 entries** in groups A to F, which name 195 different functions (a few entries are about whole files or libraries); 20 more entries on matches that are fragile for other reasons (G).
 
 Where an entry gives a number of rows, so many differ with the plain wording. *Tried* names other ordinary wordings that do not give retail's
 bytes either, with the rows that then differ. The entries were found by a search of the comments, casts, pragmas and flags, and by scripts that
@@ -87,7 +87,7 @@ here the plain form gives other code.
 - 401030, 400a20 `d3d8/state_changes.cpp`, 3f9fc0 `d3d8/swap_and_clear.cpp`: inline functions that write commands move the caller's `push` on through a reference, and `clear_rectangle` changes the edges, `depth_for_buffer` the depth of its caller. Plausible. Why: with a result or by value 29 rows of the first and 46 to 107 of the last differ.
 - 3a88e3 `xonline/message_draft.cpp`, 3a680e `xonline/message_requests.cpp`, 33e37f `xvoice/speech_pitch.c`, 34260a `xvoice/speech_filters.c`: equal cases of a `switch`, each written out. Why: with one body for the first three types of messages 46 rows differ, with one for the two about competitions 11, with one for the two replies 15; with one for 8000 Hz and the default 13 in each of the two filters.
 
-## E. Spellings chosen by trial (75)
+## E. Spellings chosen by trial (77)
 
 Each of these is harmless C, too, and something like it may have stood in the original. But which variant stands here was found by trying, and
 IDIOMS.md records that the choice matters far away from the place, or only through the count of temporaries or scheduler nodes.
@@ -133,6 +133,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 2d2ce1 `xapilib/content.cpp`: the flag for the deletion is a variable of the whole function, `remove`, where file_names.cpp has the inline function `mark_deleted`. Plausible. Why: with a call of that 47 rows differ, in 64 forms.
 - 2d57b5 `xapilib/sections.cpp`: `if (!win32_result(status)) return FALSE; return TRUE;` for `return win32_result(status);`. Plausible. Why: 7 rows, in four forms.
 - 331d50 `xapilib/text.cpp`: `return count;` twice in a row, behind the test for the room and after it. Plausible. Why: with one return 9 rows differ.
+- 332019 `xapilib/text.cpp`: `failed: return 0;` right behind another `return 0;`. Plausible. Why: 13 rows with one of them, 10 if the first refusal returns by itself.
 - 2d4fff, 2d4690 `xapilib/heap_blocks.cpp`: of the inline functions for the steps of these two, `note_new_size`, `give_pages_back`, `copy_to_new_block`, `begin_direct_block` and `split_new_block` get variables of the caller by reference, while `split_shorter_block` has its own. Why: with variables of their own 84, 50, 86, 156 and 12 rows differ; with those of the caller 5 in the last one.
 - 3d0130 `xnet/stack_base.cpp`: `size` counts bytes at first and units of 32 bytes later, and `asked` keeps the bytes. Plausible. Why: with a variable of its own for the units the compiler does not make the copy (6 rows, 8 to 79 with other types and places for it, in about 25 forms).
 - 3d03ea `xnet/packets.cpp`: `HAS_FLAG(flags, k_packet_ppp) << 3` for `* k_ppp_head_size`. Why: retail has the shift by itself. Tried: a product, with parentheses or without, a bit field, a pointer to the header, an inline function for the size of the head, raw_size (8 rows), `?:` (4), about 25 forms. raw_size in `xnet.h` matches only with the product.
@@ -151,8 +152,9 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3cbdf9 `xonline/asn1_write.cpp`: the body of `write_piece` written out in the loop, while the function uses it above. Why: 7 rows differ with the call, 6 to 9 in 21 forms of the function and the loop, 39 with a call of `asn1_write_bytes`.
 - 3b987b `xonline/web_request.cpp`: the macro `BEGIN_AFTER` written out in the branch without a request. Why: 9 rows with the macro there.
 - 3c5d34 `xonline/router_text.cpp`: the two bytes of a port exchanged by shifts, while the lines after it use `_byteswap_ushort`. Why: 11 rows with that.
+- 3b17f6 `xonline/package.cpp`: `folder` also takes the number of a file's entry, which nobody needs, and later the size of the window. Why: 45 rows with a variable for the number, 11 with one for the size or without any.
 - 3c6f4d `xonline/storage_download.cpp`: `length` holds three sizes one after the other, and `buffer` and `size` are used again for other things. Why: 21 to 29 rows with names of their own.
-- 3c8d6f `xonline/folder_tasks.cpp`: two labels, `done` and `out`, at one place. Why: with one label the compiler merges other ends of the branches (7 rows).
+- 3c8d6f `xonline/folder_tasks.cpp`: two labels, `done` and `out`, at one place; 3ac130 `xonline/storage_upload.cpp`: `done` and `close`. Why: with one label the compiler merges other ends of the branches (7 and 27 rows).
 - 3cc057 `xonline/lzx.cpp`: at the last use `end` is made a number and an address again before `k_call_tail` is taken off. Why: retail works the same difference out twice (5 rows with the plain `end - k_call_tail` that stands above, also as another type of pointer or with an index).
 - 40bc9e `xpp/memory_unit_disk.cpp`: in its three steps the length is reached through `unit->transfer`, all else through the local pointer `transfer`. Why: 10 rows with `transfer->length` in any of them. Tried: all mixtures of `unit` and `transfer` here and in the callers (with `unit` throughout 2 rows of each are left), one pointer for all steps (48 rows). The step in the middle fits without the pointer, too; the first needs it only for `buffer`, the last for `direction`, `buffer_from` and one of the other two.
 - 33c400 `xvoice/chat_encoder.c`: `*out = envelope[(short)(i * scale)];` though `from` has this index already. Why: 4 rows with `from`. Tried: the index written out at every place, `from` as an int, a name for the value (4 to 7 rows). That a value is stored here at all, and again in the next lines, is the original's doing.

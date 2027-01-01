@@ -146,6 +146,8 @@ void __stdcall flat_3d_cone_angle(const s_vector *cone_axis, const s_vector *lis
 	v.y = listener_to_voice->y + cone_axis->y;
 	v.z = listener_to_voice->z + cone_axis->z;
 	float sum = vector_length(&v);
+	// If a is the angle between the axis and the way from the voice to the listener, `sum` is 2 sin(a / 2) and `difference` 2 cos(a / 2). So
+	// the full angle, 2a, is 4 times the arc tangent of sum / difference
 	if (sum < difference)
 		*angle = 4.0f * (sum / difference * 45.0f);
 	else

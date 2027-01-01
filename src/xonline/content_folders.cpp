@@ -117,17 +117,16 @@ HRESULT __stdcall online_content_get_folder(dword title_id, qword id, const char
 	case k_place_given:
 		length = strlen(given);
 		if (length >= *size)
-		{
-too_small:
-			*size = length;
-			return k_e_insufficient_buffer;
-		}
+			goto too_small;
 		strcpy(out, given);
 		*size = length;
 		break;
 	}
 done:
 	return 0;
+too_small:
+	*size = length;
+	return k_e_insufficient_buffer;
 }
 
 // Writes the path of a file in the folder of a package or of an update, found as online_content_get_folder does. With k_place_given

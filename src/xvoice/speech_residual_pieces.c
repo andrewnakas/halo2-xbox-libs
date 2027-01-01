@@ -24,7 +24,8 @@ int abs(int);
 #define k_large_shift_correlation 0.3f
 #define k_most_shift_correlation 0.5f
 
-extern const float g_warp_filters[8][7];   // interpolation filters, an eighth of a sample apart
+// Interpolation filters, an eighth of a sample apart: row 4 is for the middle sample itself, row 0 for the place half a sample before it
+extern const float g_warp_filters[8][7];
 
 // Measures the energy around each sample, over half_window samples to either side. It is 0 at both ends and from sample 320
 // on.
