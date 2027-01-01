@@ -3,8 +3,8 @@
 // The C version of the assembly in src/xnet/settings_disk.cpp.
 #include "sums.h"
 
-// Returns the sum of all numbers of 32 bits in the data, the lowest byte first, with the carries added again. What is left of `byte_count` beyond a
-// multiple of 4 does not count. The checksum of a sector is the complement of this sum, made while its place in the sector is 0.
+// Sums complete little-endian 32-bit words and adds the carries back in. Ignore any trailing bytes.
+// For a sector checksum, zero the checksum field and complement the result.
 // Stands for sum_dwords (0x3cf9ac).
 uint32_t sum_dwords(const void *data, uint32_t byte_count)
 {
@@ -16,6 +16,7 @@ uint32_t sum_dwords(const void *data, uint32_t byte_count)
 	{
 		sum += bytes[0] | (uint32_t)bytes[1] << 8 | (uint32_t)bytes[2] << 16 | (uint32_t)bytes[3] << 24;
 	}
+	// Fold the high word into the low word, then add the carry from the fold.
 	sum = (sum & 0xffffffff) + (sum >> 32);
 	return (uint32_t)(sum + (sum >> 32));
 }

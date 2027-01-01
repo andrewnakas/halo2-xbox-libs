@@ -1,8 +1,8 @@
 // Online library: the tasks that do the work of all requests that have to do with messages: making and freeing them, storing the files, sending, the
 // answer. A new task is in the state k_task_finished. When it is started, one that carries a message (task->draft) with files goes through
-// k_task_uploading, once for each file, then k_task_sent, then k_task_finished; one without files begins with k_task_sent.
+// k_task_uploading for all the files, then k_task_sent, then k_task_finished. One without files begins with k_task_sent.
 //   message_task_send    starts a task of message_requests.cpp; messages_send (message_server.cpp) starts its own
-//   messages_send_step   goes on with both: it is the run of a task of messages_send, and message_request_step calls it for the others
+//   messages_send_step   goes on with both: it is the run of a task of messages_send, and message_task_step_carrier calls it for the others
 //   message_task_close   the end
 // @flags /O1 /Oi
 #include "xonline_lib.h"
@@ -13,7 +13,7 @@
 struct s_send_reply
 {
 	dword type;
-	byte unknown_04[0x20 - 4];    // 0x4: where a request has the rest of its s_message_head; nothing here looks at it
+	byte header_tail[0x20 - 4];   // 0x4: the bytes between type and result. The client skips them.
 	HRESULT result;               // 0x20
 	word count;                   // 0x24
 	struct { qword id; HRESULT result; } users[1]; // 0x26: for each receiver

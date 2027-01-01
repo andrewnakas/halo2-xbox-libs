@@ -28,7 +28,9 @@ BAD_DISK = {'signing_in': (7, 13), 'invitations': (41, 43), 'answers_to_invitati
 # And for each program what the services say to requests with these numbers in place of the right answer, see answer_or_fault
 REFUSED, LATE, SILENT = Answer(status=500, lines=['X-Err: 8015C003']), 25, None        # LATE: seconds
 BAD_SERVICES = {'friends': ({13: LATE},), 'answers_to_invitations': ({8: REFUSED},), 'messages': ({2: SILENT}, {6: SILENT}),
-                'watched_players': ({2: LATE}, dict.fromkeys(range(4, 100), REFUSED)), 'questions': ({8: LATE}, {8: REFUSED, 9: REFUSED})}
+                'watched_players': ({2: LATE}, dict.fromkeys(range(4, 100), REFUSED)), 'questions': ({8: LATE}, {8: REFUSED, 9: REFUSED}),
+                'teams': tuple({number: REFUSED} for number in (3, 5, 7, 9)), 'matches': ({2: REFUSED}, {4: REFUSED}), 'rounds': ({2: REFUSED}, {3: REFUSED}),
+                'statistics': tuple({number: REFUSED} for number in (2, 3, 5)), 'storage': tuple({number: REFUSED} for number in (2, 3, 4, 6))}
 SUBJECTS = (runs_signing_in, runs_friends, runs_matches, runs_messages, runs_teams, runs_storage, runs_single_calls, runs_statistics, runs_questions,
             runs_updates)
 OTHER_RUNS = {name: own for subject in SUBJECTS for name, own in subject.run.items()}

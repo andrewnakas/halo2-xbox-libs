@@ -1,3 +1,4 @@
+README.md: | Files, threads, memory and saved games in the base library.
 startup.cpp: 2d0a7a 2d0aee 2d1cbd 2d1d15 2d1e10 2d1e74 2d1b4e | The start of a title, and what the library changes in the running kernel. Begin with mainCRTStartup, the entry of the executable, then mainXapiStartup, which runs as the first thread, and XapiInitProcess, which makes the heap, connects the drives and may restart the console into the title's update. In the middle are XapiApplyKernelPatches and XapiRestrictCodeSelectorLimit, which change the kernel.
 drive_letters.cpp: 2d1668 2d174f 2d1a83 | The drives T: and U: of a title: begin with XapiSetupPerTitleDriveLetters, which start-up calls. A drive letter is a symbolic link of the kernel, that is, a name that stands for a folder of the disk.
 launch.cpp: 2d07f2-2d0979 2d0e12 2d0ea4 2d111e 2d1ad8 | Starting another title or the dashboard. The console restarts for this. A page of memory that outlives the restart (the launch data page, LaunchDataPage) says what comes next and carries data for it. Begin with XLaunchNewImageA and XapipLaunchNewImageInternal. XapiBootToDash is for errors.
@@ -23,7 +24,7 @@ settings.cpp: 2d6f62 2d5813 330310 330339 33039a 3303c7 331385 | The settings of
 sections.cpp: 2d572d-2d5809 | The sections of the executable, parts of the title's file that are loaded only when they are wanted. Begin with XGetSectionHandleA and XLoadSectionByHandle. The handle of a section is the address of its record in the header of the executable.
 time.cpp: 3303f3 3313ad-331a0a 331d2b 331d3c | Time: the time zone and summer time, dates, local time, and the two counters. Begin with GetLocalTime and GetTimeZoneInformation. A time is a number of units of 100 ns since the year 1601. A bias is a number of minutes, which must be taken from the world's time to get the local time.
 text.cpp: 2d1404 2d1469 2d6f28 331d50-332019 | Texts: copying and measuring them, and turning them from one code page into another. Begin with MultiByteToWideChar and WideCharToMultiByte.
-# code_selector.asm: 2d6434 XapiChangeCodeSelectorLimit. Assembly, so the tool does not see it.
+code_selector.asm: 2d6434 | Replaces the kernel code segment descriptor and returns the old one.
 # heap_blocks.cpp: RtlReAllocateHeap matches only with the body of RtlpGetExtraStuffPointer in front of it.
 # settings.cpp: XQueryValue must not be seen by the functions of other files that call it.
 # threads.cpp, title_update.cpp and the others were cut by subject; how the original was cut is not known.

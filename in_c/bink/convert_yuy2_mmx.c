@@ -1,6 +1,4 @@
-// The fast converters for surfaces of the kind YUY2. Such a surface takes brightness and colors as the movie has them, so nothing is
-// calculated: two pixels side by side are four bytes, the first brightness, U, the second brightness, V.
-//
+// Packs two rows into YUY2. Each pair of pixels occupies four bytes in order Y0, U, Y1, V.
 // The C version of src/bink/convert_yuy2_mmx.asm.
 #include "convert_mmx.h"
 
@@ -16,8 +14,7 @@ static u8 *put_pair(u8 *to, u8 first, u8 second, u8 u, u8 v)
 	return to + 4;
 }
 
-// Converts one row of `count` pixels, in pairs, and moves its pointers on. colors: 0 leaves them out. wide: 1 doubles the width, so that each pixel
-// becomes a pair.
+// Writes `count` input pixels in pairs. Gray pairs use neutral U and V. In wide mode each input pixel fills a pair.
 static void yuy2_row(u8 **to, u8 **from, u32 count, int colors, int wide)
 {
 	u32 i;

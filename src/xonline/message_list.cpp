@@ -1,7 +1,7 @@
 // Online library: the list of messages of a user: listeners, checks of what the server sends, new and removed messages; the public entries
 // for attributes. message_server.cpp works with it: messages_add puts a new message into the list, messages_details_step waits for the
-// attributes of one, messages_tell_removed says that one is gone. A listener (messages_add_listener) is called for all that; the lists of
-// friends and of watched players are listeners.
+// attributes of one, messages_tell_removed says that one is gone. The friends list listens for removals. The list of watched players also
+// asks for invitation details (messages_add_listener).
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 

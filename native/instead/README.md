@@ -29,5 +29,8 @@ may draw any conclusion from it. Each line says so where it stands, in [block_re
 [print_format.cpp](../libcmt/instead/print_format.cpp), [channel_messages.cpp](../xnet/instead/channel_messages.cpp) and
 [services_ticket.cpp](../xonline/instead/services_ticket.cpp).
 
+The old compiler runs `__finally` on return from `__try`. The native macros skip it on return, so
+[locks.cpp](../crt/instead/locks.cpp) releases the lock explicitly.
+
 What the assembly calculates on the processor's stack of floats has the 53 bits of a `double`, the console's setting; what it calculates with SSE
 is rounded to a `float` after each step ([four_floats.h](../xvoice/include/four_floats.h)). So the results have the same bits.

@@ -292,7 +292,7 @@ static u32 yuy2_color_rows_high(u32 count, u32 x)
 	COLOR_PAIR_ROWS(PUT_HIGH)
 }
 
-// Converts one row without colors.
+// Converts a grayscale row to YUY2 pixel pairs.
 // @retail 0x3f3b00
 static void yuy2_gray_row(u32 x, u32 count)
 {
@@ -306,14 +306,14 @@ static u32 yuy2_gray_rows(u32 count, u32 x)
 	GRAY_PAIR_ROWS(PUT)
 }
 
-// Converts one row with colors.
+// Converts one color row to YUY2 pixel pairs.
 // @retail 0x3f3be0
 static void yuy2_color_row(u32 x, u32 count)
 {
 	COLOR_PAIR_ROW(PUT)
 }
 
-// Converts two rows with colors.
+// Converts two color rows to YUY2 pixel pairs.
 // @retail 0x3f3c50
 static u32 yuy2_color_rows(u32 count, u32 x)
 {
@@ -356,8 +356,8 @@ static s_converter g_yuy2_converter =
 };
 #pragma data_seg()
 
-// Copies a part of a picture to a surface of this format. Only whole pairs of pixels are copied: a first column that is odd, on the
-// surface or in the picture, moves on by one, and the width becomes even.
+// Copies a rectangle to YUY2 in pixel pairs. Each odd starting
+// column advances by one. The width rounds down to an even number.
 // @retail 0x3f3d10
 void __stdcall movie_copy_picture_yuy2(PICTURE_PARAMETERS)
 {
@@ -384,8 +384,8 @@ void __stdcall movie_copy_picture_yuy2(PICTURE_PARAMETERS)
 	COPY_PICTURE(g_yuy2_converter)
 }
 
-// Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover,
-// see convert_blocks. Nothing here makes the columns and the width even: the caller must give even ones.
+// Converts changed blocks and uncovered edges to YUY2.
+// Both starting columns and the width must be even.
 // @retail 0x3f3d90
 void __stdcall movie_copy_blocks_yuy2(BLOCKS_PARAMETERS)
 {

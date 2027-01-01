@@ -29,7 +29,7 @@ extern "C" wchar_t *__cdecl wcscat(wchar_t *to, const wchar_t *from)
 	return to;
 }
 
-// Copies a string. Returns `to`.
+// Copies a wide string including the final zero and returns `to`.
 // @retail 0x320854
 extern "C" wchar_t *__cdecl wcscpy(wchar_t *to, const wchar_t *from)
 {

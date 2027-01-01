@@ -3,11 +3,11 @@ import math
 import random
 import struct
 
-from beside import AT, MEMORY_OF_THE_GAME, block, cases, number
+from beside import AT, MEMORY_OF_THE_GAME, block, cases, number, original
 from single_calls import NUMBER, single_call
 from compare_values import values_of
 from calculating import Calculations, cases_equal, doubles_near, floats_near, off_by_one, samples_near, words_near
-from single_functions import functions_of_the_chat_codec, functions_of_the_speech_codec, functions_with_records
+from single_functions import functions_of_the_chat_codec, functions_of_the_speech_codec, functions_with_records, searches_of_the_speech_codec
 
 FRAME, PACKET, PARAMETERS = 160, 8, 25
 NOTHING_LEFT, NEED_DATA, FAIL, SPEECH_ONLY = 4, 0x80040004, 0x80004005, 1         # include/speech_codec_values.h
@@ -135,7 +135,25 @@ def failed(result):
     return result >> 31
 
 
-def original_speech_encoder(o, rate, bytes_per_second, buffer_packets, at_once, want_output, samples):
+class Kept:
+    """The memory that a codec has in the original, as put_kept in native/xvoice/program.c tells it."""
+
+    def __init__(self, o):
+        self.o, self.blocks = o, {}                    # address -> size, in the order in which they were asked for
+        o.replace(MEMORY_OF_THE_GAME['XMemAlloc'], self.give, pops=8)
+        o.replace(MEMORY_OF_THE_GAME['XMemFree'], lambda a: self.blocks.pop(a(0), 0) * 0, pops=8)
+
+    def give(self, a):
+        address = self.o.allocate(a(0))
+        self.blocks[address] = a(0)
+        return address
+
+    def told(self):
+        return [('what it keeps', b''.join([number(len(self.blocks)), *(number(n) for pair in self.blocks.items() for n in pair),
+                                            *(self.o.read(*pair) for pair in self.blocks.items())]))]
+
+
+def original_speech_encoder(o, rate, bytes_per_second, buffer_packets, at_once, want_output, samples, kept=None):
     """As run_speech_encoder in native/xvoice/program.c."""
     form, encoder, numbers = o.place(bytes(FORMAT)), o.place(bytes(4)), o.place(bytes(32))
     used_at, written_at, output_written_at = numbers, numbers + 8, numbers + 16
@@ -159,6 +177,7 @@ def original_speech_encoder(o, rate, bytes_per_second, buffer_packets, at_once, 
         if failed(result) or not got(used_at) and not got(written_at):
             break
         at, done, heard = at + got(used_at), done + got(written_at), heard + got(output_written_at)
+    found += kept.told() if kept else []
     while not failed(result) and done + packet_size <= room:
         o.write(numbers, bytes(32))
         result = o.call(AT['speech_encoder_flush'], handle, blocks + done, packet_size, written_at, 0, 0, output + heard if want_output else 0, 32000,
@@ -170,15 +189,25 @@ def original_speech_encoder(o, rate, bytes_per_second, buffer_packets, at_once, 
     return found + [('the end', result), ('taken bytes', at), ('blocks', o.read(blocks, done)), ('output samples', o.read(output, heard))]
 
 
-def original_speech_decoder(o, form, most, piece, blocks):
+def original_speech_decoder(o, form, most, piece, blocks, kept=None):
     """As run_speech_decoder there."""
-    decoder, numbers = o.place(bytes(4)), o.place(bytes(32))
+    decoder = o.place(bytes(4))
+    found = [('the decoder', o.call(AT['speech_decoder_create'], decoder, pops=4))]
+    handle, = struct.unpack('<I', o.read(decoder, 4))
+    for _ in range(2 if kept else 1):
+        found += decoded_blocks(o, handle, form, most, piece, blocks) + (kept.told() if kept else [])
+    o.call(AT['speech_decoder_delete'], handle, pops=4)
+    return found
+
+
+def decoded_blocks(o, handle, form, most, piece, blocks):
+    """As decode_blocks there."""
+    found, numbers = [], o.place(bytes(32))
     used_at, samples_at, written_at, time_at = (numbers + 8 * i for i in range(4))
 
     def got(at):
         return struct.unpack('<I', o.read(at, 4))[0]
-    found = [('the decoder', o.call(AT['speech_decoder_create'], decoder, pops=4))]
-    handle, packet_size = got(decoder), struct.unpack_from('<H', form, 10)[0]
+    packet_size, = struct.unpack_from('<H', form, 10)
     result = o.call(AT['speech_decoder_init'], handle, o.place(form), pops=8)
     found.append(('its set-up', result))
     source, output, size = o.place(blocks), o.place(bytes(2 * most + 4096)), len(blocks)
@@ -221,7 +250,6 @@ def original_speech_decoder(o, form, most, piece, blocks):
                     break
             if result in (NOTHING_LEFT, NEED_DATA) or heard >= most:
                 break
-    o.call(AT['speech_decoder_delete'], handle, pops=4)
     return found + [('the end', result), ('steps', steps), ('decoded samples', o.read(output, 2 * heard))]
 
 
@@ -240,15 +268,15 @@ def speech_encoder(o, r, turn):
             original_speech_encoder(o, *settings, samples))
 
 
-def decoding(o, coded, blocks, most, piece=0):
+def decoding(o, coded, blocks, most, piece=0, kept=False):
     """The message to the program with which it decodes these blocks, and what the original makes of them. coded: what original_speech_encoder has returned, as a
     dictionary; most: how many samples may come out; piece: how many bytes of them are taken at once, 0 = all that are ready. With pieces the program asks for
-    the time of each one, too."""
+    the time of each one, too. kept: also tells what the decoder keeps."""
     form = bytearray(coded['its numbers'])
     struct.pack_into('<H', form, 12, WMAV_TAG)
     o.forget()
     return (number(3) + block(form) + number(most) + number(piece) + block(blocks),
-            original_speech_decoder(o, bytes(form), most, piece, bytes(blocks)))
+            original_speech_decoder(o, bytes(form), most, piece, bytes(blocks), Kept(o) if kept else None))
 
 
 def with_pauses(r, rate, samples):
@@ -310,6 +338,8 @@ def pops(r, rate):
 OTHER_SOUNDS = {clicks: range(7), tones: (2, 16, 21, 30, 38, 57), swells: (1, 2, 3, 7, 8, 11, 17, 24, 29, 92),
                 voice_with_gaps: (36, 49, 50, 105, 190, 196, 233, 240, 253), pops: (15, 56, 73, 127, 162, 176, 190)}
 
+ALL_SOUNDS = [(kind, n) for kind, numbers in OTHER_SOUNDS.items() for n in numbers]
+
 
 def other_sound(kind, number_of_it):
     """The settings of the encoder for this sound, and its samples."""
@@ -317,12 +347,12 @@ def other_sound(kind, number_of_it):
     return (rate, bytes_per_second, number_of_it % 5 + 1, 480, 0), samples_of(kind(r, rate))
 
 
-@cases(sum(map(len, OTHER_SOUNDS.values())))
+@cases(len(ALL_SOUNDS))
 def other_sounds(o, r, turn):
     """What is no usual speech: here the encoder decides things that it seldom does for a voice. Each kind of sound is judged by itself, so what goes wrong with
     one of them only is seen."""
     prepare(o)
-    kind, number_of_it = [(kind, n) for kind, numbers in OTHER_SOUNDS.items() for n in numbers][turn]
+    kind, number_of_it = ALL_SOUNDS[turn]
     settings, samples = other_sound(kind, number_of_it)
     return (f'{kind.__name__} {number_of_it}, {settings[0]} samples and {settings[1]} bytes a second',
             number(2) + b''.join(map(number, settings)) + block(samples),
@@ -379,6 +409,19 @@ def speech_decoder(o, r, turn):
                                      r.randrange(60, 600) if what == 'in pieces' else 0) for what in troubles))
     found = [('samples at a low rate' if name == 'decoded samples' and rate < 16000 else name, value) for name, value in sum(found, [])]
     return f'{rate} samples and {bytes_per_second} bytes a second', b''.join(messages), found
+
+
+@cases(len(ALL_SOUNDS) // 3, not_with_64_bits='the records of the codecs are longer there')
+def what_the_speech_codec_keeps(o, r, turn):
+    """A sound is encoded and decoded, and all memory that the codecs have is compared: that of the encoder before it is told that this is the end, for after that
+    it chooses a pitch for the silence behind the sound, where all are equally good; that of the decoder at its end. The decoder is then set up again and does the
+    same once more: now the memory is not fresh, and what it does not clear is not 0."""
+    prepare(o)
+    settings, samples = other_sound(*ALL_SOUNDS[3 * turn])
+    coded = original_speech_encoder(o, *settings, samples, Kept(o))
+    message, decoded = decoding(o, dict(coded), dict(coded)['blocks'], len(samples) // 2 + 4000, kept=True)
+    return (f'{settings[0]} samples and {settings[1]} bytes a second',
+            number(8) + number(1) + number(2) + b''.join(map(number, settings)) + block(samples) + message + number(8) + number(0), coded + decoded)
 
 
 def floats(values):
@@ -534,11 +577,66 @@ def bytes_equal(share):
     return judge
 
 
-TESTS = Calculations('xvoice', [chat_encoder, chat_decoder, speech_encoder, other_sounds, long_speech, speech_decoder, what_nothing_calls,
-                                functions_of_the_chat_codec, functions_of_the_speech_codec, functions_with_records, without_memory, refusals, formats, values_of('xvoice')], {
+def words_kept(data):
+    """What put_kept has told: the blocks as a list of (address, size), and the words in them."""
+    count, = struct.unpack_from('<I', data)
+    numbers = struct.unpack_from(f'<{2 * count}I', data, 4)
+    blocks, at, words = list(zip(numbers[::2], numbers[1::2])), 4 + 8 * count, []
+    for _, size in blocks:
+        words += struct.unpack(f'<{-(-size // 4)}I', data[at:at + size] + bytes(-size % 4))
+        at += size
+    return blocks, words
+
+
+# where the addresses lead to that are none of the codec's own memory: its functions and tables, and the packets of whoever calls it
+NOT_OF_THE_CODEC = (original.IMAGE_FIRST, original.IMAGE_END), (original.DATA, original.DATA + 0x1000000)
+
+
+def places_in(blocks, address):
+    """In which blocks an address lies, and how far behind their beginnings. Where one block ends another can begin, so there can be two."""
+    return {(i, address - first) for i, (first, size) in enumerate(blocks) if first <= address <= first + size}
+
+
+def floats_of(words):
+    return struct.unpack(f'<{len(words)}f', struct.pack(f'<{len(words)}I', *words))
+
+
+def other_words(a, b):
+    """Compares what put_kept has told of the original and of a build: the numbers of the words that are others, or None if the blocks are others. Addresses have to lead
+    to the same place. Floats may be off by a fiftieth of the largest number near them, and samples by two steps."""
+    (ours, x), (theirs, y) = words_kept(a), words_kept(b)
+    if [size for _, size in ours] != [size for _, size in theirs]:
+        return None
+    found = []
+    for i in [i for i, (one, two) in enumerate(zip(x, y)) if one != two]:
+        places = places_in(ours, x[i])
+        elsewhere = any(first <= x[i] < end for first, end in NOT_OF_THE_CODEC) and y[i] >= original.IMAGE_FIRST
+        if places & places_in(theirs, y[i]) or not places and elsewhere:
+            continue
+        near = floats_of(x[max(i - 16, 0):i + 17])
+        one, two = floats_of([x[i], y[i]])
+        largest = max((abs(value) for value in near if abs(value) < 1e9), default=0)
+        is_number = all(value == 0 or 1e-12 < abs(value) < 1e9 for value in (one, two))
+        pairs = zip(*(struct.unpack('<2h', struct.pack('<I', word)) for word in (x[i], y[i])))
+        if not (is_number and abs(one - two) <= largest / 50 or not is_number and all(abs(m - n) <= 2 for m, n in pairs)):
+            found.append(i)
+    return found
+
+
+def kept_alike(pairs):
+    """All memory of a codec, see other_words."""
+    for name, a, b in pairs:
+        other = other_words(a, b)
+        if other is None or other:
+            return False, f'{name}: ' + ('other blocks' if other is None else f'{len(other)} words are others, the first is {other[0]}')
+    return True, 'the same but for rounding'
+
+
+TESTS = Calculations('xvoice', [chat_encoder, chat_decoder, speech_encoder, other_sounds, long_speech, speech_decoder, what_the_speech_codec_keeps, what_nothing_calls,
+                                functions_of_the_chat_codec, functions_of_the_speech_codec, searches_of_the_speech_codec, functions_with_records, without_memory, refusals, formats, values_of('xvoice')], {
     'floats of single functions': floats_near(1e-4), 'records of single functions': words_near(1e-4), 'rounded results of single functions': off_by_one(0.1),
     'doubles of single functions': doubles_near(2),
-    'packets': bytes_equal(0.98), 'its effect': floats_near(1e-6), 'blocks': bytes_equal(0.97), 'output samples': cases_equal(0.6),
+    'what it keeps': kept_alike, 'packets': bytes_equal(0.98), 'its effect': floats_near(1e-6), 'blocks': bytes_equal(0.97), 'output samples': cases_equal(0.6),
     # a packet that goes another way changes a fourteenth of the samples
     'packets of long speech': bytes_equal(0.5), 'samples of long speech': samples_near(2, 0.1), 'decoded samples': samples_near(2, 0.01),
     'samples at a low rate': samples_near(2, 0.0),                       # today's compilers decode these all the same

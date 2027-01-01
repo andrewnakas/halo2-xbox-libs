@@ -2,7 +2,7 @@
 //   folder_task_init   prepares a task that makes the folders that lead to a file, deletes a tree, or finds the files and folders that fit a
 //                      pattern; folder_task_run does one step
 //   folder_walk_init   prepares one that goes through a tree and runs other tasks for what it finds; folder_walk_run does one step
-// Each step makes, deletes or finds one thing, so that the caller is never held up for long. The paths belong to the caller and are changed
+// A step may also run a task for a file or folder and wait for a later call to continue. The paths belong to the caller and are changed
 // while the task runs.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
@@ -685,12 +685,12 @@ void c_client::folder_walk_close(s_walk_task *task)
 }
 
 // Fills in a task that goes through a tree of folders and runs other tasks for its files and folders; both may be 0. `path` ends with a
-// backslash and has `capacity` bytes. `target` is 0 or a second path like it, which gets the same names. `field_28` is only kept. Always
+// backslash and has `capacity` bytes. `target` is 0 or a second path like it, which gets the same names. Always
 // returns 0. Closing the task frees its memory; for one that is part of another record see folder_task_init. As in the original two limits are
 // not tested, neither here nor by the walk: the depth of the tree, for which there is k_most_folder_depth, and whether a path has room for both
 // the backslash and the zero after the name of a folder.
 // @retail 0x3c95f7
-HRESULT c_client::folder_walk_init(char *path, char *target, dword capacity, dword field_28, void *folder_task, void *file_task, void *event, s_walk_task *task)
+HRESULT c_client::folder_walk_init(char *path, char *target, dword capacity, dword unused_walk_argument, void *folder_task, void *file_task, void *event, s_walk_task *task)
 {
 	memset(task, 0, sizeof(*task));
 	task->length = strlen(path);
@@ -703,7 +703,7 @@ HRESULT c_client::folder_walk_init(char *path, char *target, dword capacity, dwo
 	task->result = 0;
 	task->state = k_walk_next;
 	task->capacity = capacity;
-	task->field_28 = field_28;
+	task->unused_walk_argument = unused_walk_argument;
 	task->folder_task = folder_task;
 	task->file_task = file_task;
 	for (dword i = 0; i < k_most_folder_depth; i++)

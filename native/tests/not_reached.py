@@ -30,7 +30,7 @@ NOT_REACHED = {
          '_FindAndUnlinkFrame _CallCatchBlock2'),
         ('the letters VC20XC00 in front of a handler, and one more mark: code that never runs', 'handler_signature function_322035'),
         ('the end of a `__finally` for an exception that passes through: gives a lock back. The usual way leads into the middle of it',
-         'function_32668c function_324408 function_324cde function_3213d4 function_32439c function_321c1a function_321cb7 function_325280 function_3261b8'),
+         'function_32668c function_324cde function_3213d4 function_32439c function_321c1a function_321cb7 function_325280 function_3261b8'),
         ('entries for functions of the mathematics that the program does not have',
          'math_drop_under_invalid __rtnospopde math_one_of_two __check_overflow_exit math_overflow_of_two'),
         ('when a virtual function has no body, printing has no floating point numbers, or the kernel has no memory for a lock at the start',

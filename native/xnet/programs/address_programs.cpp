@@ -98,6 +98,8 @@ void ppp_offers()
 		const s_ppp_offer *offer = &state.offers[i];
 		const char *service = offer->services[0];
 		note("%s: %u services, '%s'", offer->name, offer->service_count, service);
+		for (dword j = 1; j < offer->service_count; j++)
+			note("and '%s'", offer->services[j]);
 	}
 	stop_network();
 }

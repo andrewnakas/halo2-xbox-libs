@@ -114,8 +114,8 @@ void __fastcall ohci_follow_sound_clock(s_host *host)
 		host->clock_frame = frame;
 		return;
 	}
-	// How much more it is behind than when it was measured, in whole frames. As in the original a number below 0 is rounded toward 0 twice:
-	// the sound clock counts as one frame ahead only when it is 95 samples ahead, not 48.
+	// As in the original the sound clock must gain 95 samples on the earlier measurement to count as one frame ahead.
+	// For a negative change the code adds 47 before dividing by 48 and truncating toward zero.
 	long drift = offset - before;
 	if (drift < 0)
 		drift += k_samples_per_frame - 1;

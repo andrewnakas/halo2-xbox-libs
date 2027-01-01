@@ -13,7 +13,7 @@ import tempfile
 
 import build
 
-OPTIONS = ['-fprofile-instr-generate', '-fcoverage-mapping', '-Wl,--wrap=_exit', '-Wl,--wrap=__llvm_write_binary_ids']
+OPTIONS = ['-Dk_write_counts', '-fprofile-instr-generate', '-fcoverage-mapping', '-Wl,--wrap=_exit', '-Wl,--wrap=__llvm_write_binary_ids']
 END = os.path.join(build.HERE, 'tests', 'write_counts.c')
 CODE = 0                                               # the kind of a region with code; the other kinds are for gaps and for what a macro stands for
 

@@ -93,7 +93,7 @@ long __stdcall decoder_take_samples(s_decoder_handle *handle, word *count, short
 	return superframe_take_samples(handle->decoder, count, to, size);
 }
 
-// Frees the decoder and its codec.
+// Reports the release, frees the codec and then frees the decoder.
 // @retail 0x38a1f6
 void __stdcall decoder_free(s_decoder *decoder)
 {
@@ -254,7 +254,7 @@ long __stdcall superframe_begin(s_decoder *decoder)
 		if (codec->overlap_memory != 0)
 			memset(codec->overlap_memory, 0, signs_size + size);
 		codec->drops_next_block = 1;
-		codec->field_4c = 1;
+		codec->single_block_drop = 1;
 	}
 	return 0;
 }
@@ -622,9 +622,9 @@ long __stdcall decoder_frame_samples(long sample_rate, dword bit_rate, long chan
 // Prepares a decoder for a stream: the codec with its memory, the reader of bits, the code tree of the first channel, and the choice of
 // functions that decode. Leaves a decoder that is prepared already and has not finished a block as it is, and returns 0. superframe_samples
 // is not used; `out`, which may be null, gets 0 only when all of this is done. Returns 0, k_decoder_unsupported for more than two channels
-// or if `must_be_zero` is not 0, or E_OUTOFMEMORY. As in the original nothing checks whether decoder_frame_samples returns 0, as it does
-// without a bit rate, for more than 48,000 samples a second, and for a version above 2: codec_set_up then divides by zero, so that such a
-// stream, or a file without any audio stream, stops the program instead of being refused.
+// or if `must_be_zero` is not 0, or E_OUTOFMEMORY. As in the original decoder_set_up passes the result of
+// decoder_frame_samples straight to codec_set_up. The caller must supply a format that gives a valid frame size.
+// The frame size counts samples in one channel.
 // @retail 0x38ae77
 long __stdcall decoder_set_up(s_decoder *decoder, dword version, dword superframe_samples, dword sample_rate, word channels,
 	dword byte_rate, dword superframe_size, word options, dword must_be_zero, data_callback read, void *context, dword *out)

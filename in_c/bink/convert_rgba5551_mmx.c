@@ -18,8 +18,8 @@ void rgba5551_mmx(u32 fours)
 	convert_color_rows(&k_format, fours, 0);
 }
 
-// Converts two rows that begin with an odd column. As in the original the second row does not take the transparency at alpha_2 but goes on with
-// that of the first row; `alpha` then stays where it was, and alpha_2 becomes the place after both rows.
+// Converts two rows starting at an odd column. As in the original, read both rows of alpha consecutively from `alpha`.
+// Leave `alpha` in place and point `alpha_2` just past both rows.
 // Stands for 0x3f2f30.
 void rgba5551_odd_mmx(u32 fours)
 {

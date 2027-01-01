@@ -1,11 +1,11 @@
-// The Bink movie player: opens a movie, decodes picture and sound, and copies the picture to a surface. The game chooses a
-// sound system (movie_set_sound_system), opens a movie (movie_open), and then repeats, until the last frame:
-//   movie_decode_frame   decodes picture and sound of the frame whose data is there
-//   movie_copy           copies the picture to a surface
-//   movie_next_frame     gets the data of the next frame
-//   movie_wait           returns 1 as long as the next frame is not due
+// The Bink movie player. Halo can choose a sound system with movie_set_sound_system. It opens the movie with movie_open,
+// which requests frame 1. Each frame follows the same sequence.
+//   movie_decode_frame   decodes the current sound and picture
+//   movie_next_frame     fetches the next frame's packed data
+//   movie_copy           copies the picture if Halo got a pointer from the lock and the player does not skip it
+// Halo checks timing separately with movie_wait. It returns 1 to wait, including during a pause. An error returns 0.
 // All of these are in movie.c. Below them:
-//   movie_file.c, worker.c             the file, read ahead by a helper thread
+//   movie_file.c, worker.c             the file and the optional thread for reading ahead
 //   track_decoder.c, sound_output.c    a sound track: decoding it, and playing it through DirectSound
 //   picture_decoder.c, plane_decoder.c, lists.c, block_reader.c, transform.c    the picture
 //   convert_*                          the copy to a surface, with a set of functions for each pixel format
@@ -13,7 +13,7 @@
 // Words that all comments use:
 //   a frame       a picture with the sound that belongs to it. Frames are counted from 1
 //   a key frame   one that can be decoded without the frame before
-//   a picture     its planes one after the other: brightness, V, U. The color planes are half as wide and half as high
+//   a picture     brightness, then V and U at half width and height for color pictures. Transparency is kept separately
 //   the mask      a byte for each 16x16 pixels of the picture: 0 = they did not change
 //   a block       8x8 pixels of a plane
 //   a list        values of one kind (block types, colors, motion ...) for a row of blocks, packed by themselves
@@ -314,7 +314,7 @@ struct s_movie                     // 0x394 bytes
 	u32 largest_frame;             // 0xe8: bytes
 	u32 offset_count;              // 0xec
 	s32 track_count;               // 0xf0: tracks in the file
-	u32 second_size;               // 0xf4: bytes of the largest second, see find_largest_second
+	u32 second_size;               // 0xf4: estimated bytes in the largest second, see find_largest_second
 	u32 second_frame;              // 0xf8: where it starts; 0 = the first frame
 	s32 paused;                    // 0xfc
 	u32 unknown_100;               // 0x100: nothing uses it
@@ -376,7 +376,7 @@ struct s_movie                     // 0x394 bytes
 	void *lists[k_list_count];     // 0x318: memory for the lists of values
 	u32 late_count;                // 0x33c: late pictures, left out or copied only because of k_movie_no_skip; see movie_copy_part
 	u32 delay;                     // 0x340: how far the picture may stay behind the clock
-	u32 delay_step;                // 0x344: `delay` gets this much less with each frame
+	u32 delay_step;                // 0x344: milliseconds subtracted when a frame is due, possibly zero
 	u32 unknown_348;               // 0x348: nothing uses it
 	u32 read_round;                // 0x34c: round of the reader in which it read for this movie
 	u32 feed_round;                // 0x350: and the same for the feeder

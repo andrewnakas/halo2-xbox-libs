@@ -147,10 +147,10 @@ __forceinline void take_changes(_FPIEEE_RECORD *record, unsigned int *control)
 	}
 }
 
-// Raises an exception of the system for a floating point error (k_fault_.. in `flags`) of the mathematical function `operation`. At least
-// one flag must be set, else the code of the exception is not known; of several the last one below counts. The handler gets the record,
-// and can change three things in it, which come back in *result and *control: the result, the modes of rounding and precision, and
-// Enable. By that it can only take masks off, not set them. The two modes do not come through well, see the second `switch` of take_changes.
+// Raises a system exception for a floating-point error in `operation`. Set at least one fault flag. The
+// highest priority fault supplies the code. In descending order these are invalid operation, division by
+// zero, overflow, underflow and an inexact result. The handler can replace *result and unmask exceptions.
+// In take_changes the precision switch clears the rounding mode and can only set precision bits.
 // @retail 0x324411
 extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control, unsigned int flags,
 	unsigned int operation, const double *argument, double *result)
@@ -268,8 +268,8 @@ extern "C" void __cdecl _set_errno(int kind)
 	}
 }
 
-// Returns the kind of error (_DOMAIN, _SING, ...) that the flags (k_fault_..) stand for, or 0 if there is none. Of several flags the
-// first one below counts.
+// Returns the first matching error in order of priority (_TLOSS,
+// _DOMAIN, _SING, _OVERFLOW, _UNDERFLOW), or 0 if no fault matches.
 // @retail 0x3248ca
 extern "C" int __cdecl _errcode(unsigned int flags)
 {

@@ -1,7 +1,7 @@
-// The hard disk of the made-up console, for the files of the online library: folders and files in memory, by their paths. Capital and small letters are
-// equal. Begin with find_file. The functions have the names and the meaning of the public ones of Win32 and of the kernel, as far as the library uses
-// them. A transfer of a file that was opened with FILE_FLAG_OVERLAPPED goes on by itself for half a millisecond, as on a real disk it would. If the test
-// wants it (disk_is_refused), one request to open, read, write, delete or look for a file fails.
+// The hard disk of the made-up console, for the files of the online library: folders and files in memory. Paths ignore ASCII case.
+// Begin with find_file. The functions have the names and the meaning of the public ones of Win32 and of the kernel, as far as the library uses
+// them. A transfer copies the data at once. With FILE_FLAG_OVERLAPPED and an overlapped record, completion takes half a millisecond plus disk_delay().
+// The test can make a request to open, read, write, delete or look for a file fail (disk_is_refused).
 #include "disk.h"
 #include "kernel.h"
 #include "win32_values.h"

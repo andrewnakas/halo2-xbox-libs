@@ -7,8 +7,8 @@
 //
 // Words that all files use:
 //   the system         the console's kernel and, on top of it, src/xapilib, whose functions look like those of Windows
-//   ..._lk             a function whose name ends in this way works on a stream or file that its caller has locked. The function without this
-//                      ending takes the lock, calls it and releases the lock
+//   ..._lk             a function whose name ends in this way works on a stream or file that its caller has locked. Where there is a wrapper
+//                      without this ending, it takes the lock, calls the function and releases the lock
 //   a start function   src/xapilib/startup.cpp calls it before the program's main function: by way of its tables of initializers, and
 //                      _fpmath by way of g_floating_point_initializer. In this order: _mtinit, _ioinit, _fpmath, __onexitinit,
 //                      __initstdio, __initmbctable, install_exception_filter. Nobody looks at the results

@@ -1,5 +1,5 @@
-// The control protocol of the internet (ICMP, RFC 792): the one function icmp_receive. It has a file of its own because the
-// compiler must not see the bodies of the functions that it calls.
+// The control protocol of the internet (ICMP, RFC 792). icmp_receive handles redirects and, when k_search_answers_echo is set,
+// echo requests. The helper header_size checks the IP version in a redirect.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 #include "layout_checks.h"

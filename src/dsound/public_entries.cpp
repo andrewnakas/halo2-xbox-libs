@@ -214,7 +214,7 @@ HRESULT __stdcall IDirectSound_SetOrientation(s_device *device, float front_x, f
 	return static_cast<c_device *>(device)->set_orientation(front_x, front_y, front_z, top_x, top_y, top_z, deferred);
 }
 
-// Sets where the listener is.
+// Moves the listener to (x, y, z) immediately or on the next commit. Returns E_FAIL after shutdown.
 // @retail 0x37d598
 HRESULT __stdcall IDirectSound_SetPosition(s_device *device, float x, float y, float z, dword deferred)
 {
@@ -243,7 +243,7 @@ HRESULT __stdcall IDirectSoundBuffer_Play(s_buffer *buffer, dword unused, dword 
 	return static_cast<c_buffer *>(buffer)->play(unused, unused_2, flags);
 }
 
-// Stops a buffer at once.
+// Stops playback immediately. Returns E_FAIL after shutdown.
 // @retail 0x37b703
 HRESULT __stdcall sound_buffer_stop(s_buffer *buffer)
 {

@@ -7,9 +7,11 @@
 3808be set_flags | Sets flags in one instruction, because the interrupt also changes them. That is what the cast is for: through the volatile pointer the compiler would load, change and store them.
 3824ea keep_flags | Clears all flags but these in one instruction, because the interrupt also changes them.
 379c60 list_unlink | Takes an entry out of its list and links it to itself, so that taking it out again does no harm. Returns the entry.
-379c7f - | Allocates memory for the library's objects, filled with 0. Returns null if there is none.
+379c7f c_object::new | Allocates memory for the library's objects, filled with 0. Returns null if there is none.
 37e612 list_move_to_tail | Moves an entry of one list to the end of another.
 37f3ec list_move_first | Moves the first entry of a list to the end of another one. Returns the entry, or `from` itself if that list is empty.
+37daca _$E3 | Binds g_pool_counter to the number of bytes in use from the kernel pool.
+37dad5 _$E5 | Binds g_contiguous_counter to the number of bytes in contiguous allocations.
 37d88c sound_pool_allocate | Allocates `size` bytes from the kernel's pool and adds what the block really takes to g_pool_bytes. With `zero` the memory is filled with 0. Returns null if there is no memory.
 37d8d3 sound_pool_free | Frees memory of sound_pool_allocate and takes it off g_pool_bytes. The block must not be null.
 37d8eb sound_contiguous_allocate | Allocates `size` bytes without gaps between the physical pages, for hardware that reads memory without a page table, and adds what they really take to g_contiguous_bytes. The physical address is a multiple of `alignment`, in bytes, and `protection` is a PAGE_ number of the kernel. With `zero` the memory is filled with 0. Returns null if there is none.
@@ -24,7 +26,7 @@
 37b16f object_add_reference | Adds a reference to an object and returns the object; null stays null.
 # --- the pages that the voices can read
 38025a c_page_pool::c_page_pool | Begins with two empty lists, one of ranges and one of records that are not used; open makes the records.
-38027a c_page_pool::~c_page_pool | Frees the records.
+38027a c_page_pool::~c_page_pool | Frees the page records and resets the free page count to zero.
 3801fd c_page_pool::add_range | Fills in the record of a free range of `count` pages, from entry `first` of the page table on, and puts it into a list. Returns the record.
 38029c c_page_pool::open | Makes the records for a table of `count` pages, one more than there can be ranges. In the beginning the pages are one free range. Fails if there is no memory.
 380327 c_page_pool::take_range | Takes `count` pages out of the smallest free range that is large enough. `base` is the address of the memory that they will show. Returns the range with one reference, or null if no free range is large enough.
@@ -37,6 +39,8 @@
 # --- the heap in memory that is left over
 38049d c_shared_heap::c_shared_heap | Registers the heap as the only one, g_shared_heap. It has no memory yet.
 3804c2 c_shared_heap::~c_shared_heap | Frees the pieces of memory in whose rest the heap worked, each as a whole.
+3808a8 _$E3 | Binds g_heap_counter to g_heap_bytes at startup.
+3808b3 _$E5 | Binds g_heap_used_counter to g_heap_used at startup.
 380233 c_shared_heap::add_block | Makes a free block of `size` bytes at `memory`, with its header, and puts it into a list. Returns the block.
 380523 c_shared_heap::add_region | Adds what is left after the first `used` bytes of a piece of memory. True if the heap has taken it: then the whole piece belongs to the heap, which frees it at the end. False if too little is left to be worth it: then the piece stays with the caller.
 3805a7 c_shared_heap::allocate | Allocates `size` bytes from the smallest free block that is large enough. Returns null if there is none. What is left of the block stays free if it is worth a block of its own.
@@ -73,7 +77,7 @@
 37ca0a sound_3d_locate | Calculates again where a voice is relative to the listener, as far as a changed parameter asks for it. `voice` may be null: then only the listener's right axis is calculated. There are two sets of k_changed_ bits: `changed` has the parameters that were set and the results that have become different, `known` the results that were calculated at least once. Each step runs if something on which it depends is in `changed`, or if its own result is not known yet; if the result is different from the old one, it marks that in `changed` for the steps after it. The order is: the listener's right axis, offset and distance, the angles in which the listener hears the voice, the angle to the voice's cone, and the speed.
 37ae57 sound_3d_compute | Calculates what the 3-D parameters come to in volumes, pitch and filters. Each step runs only if a value on which it depends has changed; a new mode counts as a change of everything. In the mode DS3DMODE_DISABLE each step gives 0. If the result of a step is not what it was, it goes into `out`, and `out->dirty` gets its k_result_ bit. `reverb` and `voice_reverb` may be null: then the last step is left out.
 # --- 3-D on flat ground
-37dae0 vector_length | Returns the length of a vector.
+37dae0 vector_length | Returns the square root of the sum of the squares of x, y and z.
 37db07 rolloff_to_volume | Returns the volume that is left when the distance has grown by this factor of the minimum distance: about -600, six decibels, for 1. Below 0 it is the full volume, 0.
 37db3e share_to_volume | Turns a share of the sound's power, from 0 to 1, into a volume in hundredths of a decibel; half the power is about -300.
 37db87 cross_product | Calculates the cross product of b and a, in this order.
@@ -88,7 +92,7 @@
 37dfe1 flat_3d_front_and_rear | Shares a voice between the front and the rear speakers. Within half a meter around the listener both come closer to one half. As in the original that begins with a jump: as soon as a voice straight behind the listener is nearer than that, its rear share drops from 1 to 5/8, and its front share rises from 0 to 3/8. Without `surround` all goes to the front.
 37e112 flat_3d_center | Leaves the center speaker silent.
 37e098 flat_3d_head_filters | Chooses the two head filters of a direction, for the left and for the right ear, by the nearest multiple of three degrees. With rear speakers (`surround`) the filters of the front are also used for the rear.
-37e126 flat_3d_install | Chooses the 3-D functions of this file.
+37e126 flat_3d_install | Installs the functions for flat 3-D sound. The direction calculation sets elevation to zero.
 # --- the reverb
 37b138 reverb_convert | Calculates the parameters of the reverb effect from the listener's reverb. `program` must hold the state of the effect, as for c_reverb_converter::convert. Also works in a deferred procedure. The functions of the converter are in another file: this one does not see their bodies.
 383167 volume_to_factor | Turns a volume in hundredths of a decibel into a factor; 0 gives 1.
@@ -230,7 +234,7 @@ s_reverb_program.field_1a0 reverb_volume_2
 384bab c_hardware::open | Sets up the whole audio processor and the output, and starts both. Fails if there is no memory or if the output cannot be opened (c_output::open); what was made so far then stays until the end of the object.
 # --- the output: the bus master of an AC'97 codec
 384c17 c_output::c_output | Notes the address of the object, which is the only one of its kind, in g_output. Nothing here reads that.
-385372 c_output::~c_output | Closes the output.
+385372 c_output::~c_output | Closes the output and clears g_output.
 384c1f codec_wait | Waits until the codec can take a command. False if it still cannot after 20 milliseconds.
 384c4c codec_reset | Takes the codec out of its reset and waits until it is ready. False if it is not after 20 milliseconds.
 384cb0 codec_write | Writes a register of the codec; `number` is that of the register, a k_codec_ number. False if the codec takes no command, after 20 milliseconds.
@@ -239,14 +243,14 @@ s_reverb_program.field_1a0 reverb_volume_2
 384e11 c_output::open_channel | Makes the object of one of the two channels; `out` gets it, if it is not null. Fails if there is no memory.
 38516b c_output::handle_interrupt | Checks which channels have played a block, and handles that at once or leaves it to the deferred procedure. The result is 0 if the interrupt was not the codec's; else it has k_output_ours and a bit for each channel that has played one.
 38523f c_output::finish_interrupts | Handles the blocks that the interrupt has only counted, and looks again until no more have come. Those of a channel that has been closed in the meantime are forgotten.
-3852b5 c_output::close_channel | Closes and frees a channel.
+3852b5 c_output::close_channel | Closes and frees the channel, then clears its slot.
 3852f4 c_output::close | Gives back the interrupt, stops both channels and frees them.
 38537f c_output::open | Takes the codec into use: interrupt, power, and full volume. With k_output_at_once the interrupt itself handles the blocks that were played. Fails with k_dserr_nodriver if the codec does not get ready, and with E_FAIL if it takes no command or if the kernel does not connect the interrupt.
 384e03 output_take_interrupts | Calls take_interrupts for the kernel (KeSynchronizeExecution). The result 1 means nothing here.
 385298 output_interrupt | Handles an interrupt for the kernel. True if it was the codec's; the kernel asks because devices may share an interrupt.
 3852a9 output_dpc | Does for the kernel what the interrupt has left for later: the deferred procedure of the codec.
 385363 output_shut_down | Closes the output when the console shuts down or restarts.
-384ce5 c_output_channel::stop | Stops the channel where it is.
+384ce5 c_output_channel::stop | Stops playback by clearing the channel control register.
 384d14 c_output_channel::set_blocks | Notes which blocks are waiting, `count` from `first` on, and writes the first and the last one into the registers if asked to.
 384da4 c_output_channel::set_digital_format | Sets the status bits that a digital receiver gets with the samples. Only the digital channel has them.
 384dd5 c_output_channel::seek | Skips the first `bytes` of the current block, rounded down to whole samples of two bytes.
@@ -483,8 +487,8 @@ c_processor.pending taken_interrupts | the same, for the deferred procedure
 37be6c c_voice::attach | Ties the voice to its hardware side and its settings, with a reference to each. A voice in space also joins the device's list of these.
 37a5bb c_voice::set_pitch | Sets the pitch: 0 = 48,000 samples a second, and 4096 more or less for each octave above or below. Always returns 0.
 37a5d4 c_voice::set_volume | Sets the volume in hundredths of a decibel, 0 or below. The voice's headroom is taken off it. Always returns 0.
-37a5f0 c_voice::set_oscillator | Sets one of the two oscillators.
-37a603 c_voice::set_envelope | Sets one of the two envelopes.
+37a5f0 c_voice::set_oscillator | Sets a voice oscillator. Oscillator 0 controls volume, pitch and filter. Oscillator 1 controls only pitch.
+37a603 c_voice::set_envelope | Sets a voice envelope. Only envelope 0 uses the pitch and filter settings.
 37a616 c_voice::set_filter | Sets the filter; null = send the old one again.
 37a629 c_voice::set_headroom | Sets by how much the voice always stays below its volume, in hundredths of a decibel. The volume that the title has set stays the same. Always returns 0.
 37a64c c_voice::set_mixbin_volumes | Sets the volumes in single mix bins, in hundredths of a decibel. The mix bins to which the voice plays stay as they are.
@@ -543,8 +547,8 @@ c_processor.pending taken_interrupts | the same, for the deferred procedure
 37aded c_stream::flush_at | Stops the stream and gives its packets back; `flags` holds k_flush_ bits, which say how. Without any it happens at once, whatever the time, as in `flush`. With any it begins at `time`, or at once if that is 0 or has passed, and the packets come back later, see c_hardware_stream::stop; a stream that does not play at that time keeps them. The time is a system time in units of 100 ns; a negative one counts from now.
 37b31e c_stream::set_pitch | Sets the pitch: 0 = 48,000 samples a second, and 4096 more or less for each octave above or below.
 37b370 c_stream::set_volume | Sets the volume in hundredths of a decibel, 0 or below.
-37b3c2 c_stream::set_oscillator | Sets one of the two oscillators.
-37b414 c_stream::set_envelope | Sets one of the two envelopes.
+37b3c2 c_stream::set_oscillator | Sets the stream's voice oscillator. Returns E_FAIL after shutdown.
+37b414 c_stream::set_envelope | Sets the stream's voice envelope. Returns E_FAIL after shutdown.
 37b466 c_stream::set_filter | Sets the filter; null = send the old one again.
 37b4b8 c_stream::set_headroom | Sets by how much the stream always stays below its volume, in hundredths of a decibel.
 37b50a c_stream::set_mixbin_volumes | Sets the volumes in single mix bins, in hundredths of a decibel.
@@ -573,7 +577,7 @@ c_processor.pending taken_interrupts | the same, for the deferred procedure
 37d2e5 c_device::set_doppler_factor | Sets how strong the Doppler effect is.
 37d344 c_device::set_rolloff_factor | Sets how fast voices get quieter with the distance.
 37d3a3 c_device::set_orientation | Sets the direction in which the listener looks, and the one to the top of the head.
-37d430 c_device::set_position | Sets where the listener is.
+37d430 c_device::set_position | Sets the listener's coordinates and applies the change unless deferred. Returns E_FAIL after shutdown.
 37d72a sound_share_device | Returns the only device in `out`; the first call makes it. If its open fails the device can stay anyway: its own reference is given back only when all four buffers of silence are there. Then the next call gives out this device, which is not complete, and returns 0.
 # --- what the title calls
 37d797 DirectSoundCreate | Returns the device in `out`; the first call makes it. Fails as sound_share_device does. The other two parameters are not used.
@@ -592,7 +596,7 @@ c_processor.pending taken_interrupts | the same, for the deferred procedure
 37d52a IDirectSound_SetDopplerFactor | Sets how strong the Doppler effect is.
 37d5cd IDirectSound_SetRolloffFactor | Sets how fast voices get quieter with the distance.
 37d54e IDirectSound_SetOrientation | Sets the direction in which the listener looks, and the one to the top of the head.
-37d598 IDirectSound_SetPosition | Sets where the listener is.
+37d598 IDirectSound_SetPosition | Moves the listener to (x, y, z) immediately or on the next commit. Returns E_FAIL after shutdown.
 37d4be IDirectSound_CreateSoundBuffer | Makes a buffer, a voice that plays samples from one piece of memory. The last parameter is not used.
 37d4e2 IDirectSound_CreateSoundStream | Makes a stream, a voice that plays packets one after the other. The last parameter is not used.
 37d7de DirectSoundCreateBuffer | Makes a buffer, and the device if there is none yet. The buffer holds a reference to the device. If one of them cannot be made the function fails, and `out` stays as it was.
@@ -600,7 +604,7 @@ c_processor.pending taken_interrupts | the same, for the deferred procedure
 379f45 IDirectSoundBuffer_Release | Gives back one reference to a buffer. Returns those that are left, or E_FAIL after the shutdown.
 379f40 sound_buffer_unlock | Does nothing and returns 0. The title calls it when it has written the pieces that IDirectSoundBuffer_Lock gave it; the processor reads the memory itself.
 37b6df IDirectSoundBuffer_Play | Plays a buffer; `flags` holds k_play_ bits. The two parameters before it are not used.
-37b703 sound_buffer_stop | Stops a buffer at once.
+37b703 sound_buffer_stop | Stops playback immediately. Returns E_FAIL after shutdown.
 37b71b IDirectSoundBuffer_StopEx | Stops a buffer at a time, in the way that the k_stop_ bits say; at once if the time is 0 or has passed. The time is a system time in units of 100 ns; a negative one counts from now.
 37b73f IDirectSoundBuffer_Pause | Pauses a buffer or lets it go on; `mode` is an e_pause. For a buffer that does not play the result is `mode`.
 37b75b IDirectSoundBuffer_GetStatus | Gets what a buffer does at the moment, as k_buffer_ bits.
@@ -659,7 +663,6 @@ s_position_event.value event
 # --- the audio decoder: its two functions in this library, and what they use of src/wmadec
 3321d5 codec_choose_windows | Chooses the windows with which a block fades in and out, and sets the oscillators that calculate the same curves. Where two blocks meet the smaller one gives the size. Returns 0, or k_decoder_bad_data for a size that no window has: only 64, 128 and so on up to 2048 samples have one.
 332368 codec_dequantize_low_rate | Turns the values of a channel into its spectrum: each value times the weight of its line and the gain, divided by the largest weight. If the block has noise, every line gets some, and a band without values gets noise alone, at a level of its own. If it has none, the lines outside of the range from first_line to before last_line are 0. Always returns 0.
-38c0d5 decoder_gain_factor | Returns the factor for a gain in decibels: 10 ^ (gain / 20) from 18 on. Below that it is a rough value, which only changes every eight decibels, by a factor of 2. As in the original it is wrong for negative gains, which only noise bands have: 13 dB too small for a gain of -1 and 7 dB for -7, so that such bands are quieter than the stream says; from about -40 on it can also be too large.
 39b200 sines_by_size | sines and cosines for the windows and transforms of the audio decoder; by the number of samples / 128
 # --- a global of the reverb
 386b14 prepare_before_conversion | a switch that nothing in the executable sets; see reverb_convert

@@ -27,7 +27,7 @@ worlds: its name, its parent class and its settings.
 2. One of them is `construct_havok_world_type` ([havok_classes.cpp](havok_classes.cpp)). It calls the constructor for memory that is there
    already, as the object is a global. The constructor puts its arguments into the fields.
 3. Then it hands `destroy_havok_world_type` to `atexit` ([program_end.cpp](../libcmt/program_end.cpp)), a function of the [C
-   library](../libcmt/README.md). That adds it to the *exit list*, the functions to be called when the program ends.
+   library](../libcmt/README.md). On success that adds it to the *exit list*, the functions to be called when the program ends.
 4. After the last entry of the table `mainXapiStartup` calls the game's main function.
 5. `exit_program` ([program_end.cpp](../libcmt/program_end.cpp)) would go through the exit list, the last entry first. So what was
    registered last would be destroyed first.
@@ -39,9 +39,9 @@ Steps 5 and 6 do not happen, see below.
 `set_far_detail_distance` ([game_constants.cpp](game_constants.cpp)) stores the distance and `set_far_detail_fade_start` where the fading
 begins. Later `set_placement_fade_scale_table` divides one by the difference of the two.
 
-**Why there are so many.** If a header of the game defines such a constant, each source that includes it gets a copy of its own, and with it a function. The
-header with the angles of a camera is included 40 times: 120 functions for three numbers, of which the game reads six
-([field_of_view.cpp](field_of_view.cpp)). An object with a destructor has two functions, and the second one never runs.
+**Why there are so many.** A constant defined in a header can have a copy in each source that includes it. The three camera angles
+have 40 copies each, with 120 functions to set them. The game reads six of the copies
+([field_of_view.cpp](field_of_view.cpp)). An object with a destructor has one function for startup and one for exit.
 
 **The order counts.** `set_placement_fade_scale_table` reads the two numbers from memory, so its place in the table must be behind theirs.
 The description of a class, though, needs only the address of its parent. That is known before the program runs, so there the order does not
@@ -59,7 +59,7 @@ list, with a function that will make a part of the physics library. The game goe
 | [game_constants.cpp](game_constants.cpp) | Numbers that one source of the game defines: distances, speeds, angles, cosines. |
 | [game_tables.cpp](game_tables.cpp) | Tables and records. Which engine runs which kind of multiplayer game? |
 | [behavior_masks.cpp](behavior_masks.cpp) | In which states a character that the game controls may take which behavior. |
-| [header_constants.cpp](header_constants.cpp) | Numbers that the program has many times, because a header or several sources define them. |
+| [header_constants.cpp](header_constants.cpp) | Numbers with several copies in the program. |
 | [field_of_view.cpp](field_of_view.cpp) | The same for the angle that a camera sees. |
 | **Objects of the game** | |
 | [game_objects.cpp](game_objects.cpp) | The slots of the players, the rows of the screen after a game. Three hash tables, which the game itself makes later. |
@@ -74,7 +74,8 @@ list, with a function that will make a part of the physics library. The game goe
 ## Good to know
 
 - No `destroy_` function ever runs, as far as the calls show. The only call of `exit_program` is in `exit_program_at_once`, for fatal
-  errors, and it leaves the exit list out. If the game's main function returns, the console restarts into its menu, also without the list.
+  errors, and it leaves the exit list out. If the game's main function returns, the base library requests a restart into the menu, also
+  without the list.
 - Many `construct_` functions construct nothing: only the call of `atexit` is left. The compiler has filled in the object, or the game does
   it later.
 - What a setting of a physics class is at first does not stand here. The description of most classes has a table of callbacks, and one of
@@ -82,8 +83,7 @@ list, with a function that will make a part of the physics library. The game goe
   [havok_default_filter.cpp](../other/havok_default_filter.cpp).
 - Of the constants in [header_constants.cpp](header_constants.cpp) and [field_of_view.cpp](field_of_view.cpp) hardly any copy is ever read.
   A copy that the game reads has a name that says what for.
-- Angles stand in degrees in the source, and the compiler turns them into radians (`DEGREES`). A few cosines are calculated when the program
-  starts.
+- `DEGREES` turns degrees into radians. The cosines use radians directly, including the 45 in `set_impact_matching_normal_cosine`.
 - The first eight functions of [register_objects.cpp](register_objects.cpp) are made up. They stand in for functions of the game that are in
   halo2-decompiled, so that the compiler passes the object in the same register. The checker calls them "near", as it should.
 - There is no assembly in this folder, so `in_c/` has nothing for it.

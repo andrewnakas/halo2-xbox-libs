@@ -482,15 +482,15 @@ void *c_heap::resize(void *address, long new_size, long minimum_change, long *ac
 	long size;
 	if (active && find_allocation(address, 0, &size))
 	{
-		long moved = size < new_size ? size : new_size;         // bytes that are copied to the new allocation
+		long moved = size < new_size ? size : new_size;         // Copy only the requested bytes that fit in the old allocation.
 		if (moved > 0)
 		{
 			void *result;
-			long length;                    // of the new allocation
+			long length;                    // Compare capacities to decide whether to move. A zero minimum forbids a move.
 			if (new_size <= maximum_size)
 			{
 				c_cache *cache = get_cache(new_size);
-				length = cache->allocation_size;
+				length = cache->allocation_size;          // The cache rounds the request up to its own size.
 				long change = length - size;
 				if (must_move(change, minimum_change))
 					result = cache->new_allocation();
@@ -499,7 +499,7 @@ void *c_heap::resize(void *address, long new_size, long minimum_change, long *ac
 			}
 			else
 			{
-				long change = new_size - size;
+				long change = new_size - size;            // An external allocation has exactly the requested size.
 				if (must_move(change, minimum_change))
 				{
 					length = new_size;
@@ -508,7 +508,7 @@ void *c_heap::resize(void *address, long new_size, long minimum_change, long *ac
 				else
 					return stay(address, size, change, actual_size);
 			}
-			// the contents move, and the old allocation goes unless the caller keeps it
+			// A successful move leaves the old allocation live only with keep_old.
 			if (result != 0)
 			{
 				memcpy(result, address, moved);

@@ -71,10 +71,10 @@ long __stdcall frame_add_block(s_decoder *decoder, long after, long before, long
 }
 
 // Sets everything in s_codec that depends on the size of the current block and of its neighbors: bands, lines, where it fades in and out,
-// the windows. Returns 0, or k_decoder_bad_data if the block is smaller than the stream's smallest. As in the original an error of
-// codec_choose_windows is not noticed: it has no window for blocks of more than 2,048 samples, which only a stream gets that claims to
-// have a single byte a second (decoder_frame_samples); such a block goes on with the window of the block before, and the first one with a
-// null pointer.
+// the windows. Returns 0, or k_decoder_bad_data if the block is smaller than the stream's smallest.
+// As in the original this function ignores an error from codec_choose_windows, which has no window for a block
+// of more than 2,048 samples.
+// The window tables are in codec_setup.c.
 // @retail 0x38bdfe
 long __stdcall block_set_size(s_codec *codec)
 {

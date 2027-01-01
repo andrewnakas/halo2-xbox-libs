@@ -180,7 +180,7 @@ BOOL CXHVEngine::IsTalking(_XUID xuid)
 	return result;
 }
 
-// Chooses the mix bins of a remote talker for a port or the speakers, see c_remote_talker::set_mixbin_mapping.
+// Routes a remote talker's sound through c_chat_mode::set_mixbin_mapping. Returns E_FAIL without chat.
 // @retail 0x3329c4
 HRESULT CXHVEngine::SetMixBinMapping(_XUID xuid, DWORD port, const _DSMIXBINS *mixbins)
 {
@@ -189,7 +189,7 @@ HRESULT CXHVEngine::SetMixBinMapping(_XUID xuid, DWORD port, const _DSMIXBINS *m
 	return E_FAIL;
 }
 
-// Sets how important a remote talker is for a port, see c_remote_talker::set_playback_priority.
+// Sets a remote talker's priority through c_chat_mode::set_playback_priority. Returns E_FAIL without chat.
 // @retail 0x3329f8
 HRESULT CXHVEngine::SetPlaybackPriority(_XUID xuid, DWORD port, DWORD priority)
 {
@@ -373,7 +373,7 @@ HRESULT CXHVEngine::VoiceMailStop(DWORD port)
 	return E_FAIL;
 }
 
-// Makes a mode usable (public entry). EnableProcessingMode says when it fails.
+// Opens a mode and prepares the local talkers. An enabled mode returns 0. Enable new modes before registering talkers.
 // @retail 0x332d8f
 extern "C" HRESULT __stdcall XHVEngine_EnableProcessingMode(CXHVEngine *engine, void *mode)
 {
@@ -388,21 +388,21 @@ extern "C" HRESULT __stdcall XHVEngine_SetCallbackInterface(CXHVEngine *engine, 
 	return 0;
 }
 
-// Gives a port one of the local talkers (public entry). RegisterLocalTalker says when it fails.
+// Assigns a local talker to a port. Returns E_FAIL for a busy port, no free talker or no callback interface.
 // @retail 0x332da3
 extern "C" HRESULT __stdcall XHVEngine_RegisterLocalTalker(CXHVEngine *engine, DWORD port)
 {
 	return engine->RegisterLocalTalker(port);
 }
 
-// Puts the local talker of a port into a mode (public entry). SetProcessingMode says when it fails.
+// Selects a local talker's mode. Returns E_FAIL for an unregistered port or a disabled mode.
 // @retail 0x332da8
 extern "C" HRESULT __stdcall XHVEngine_SetProcessingMode(CXHVEngine *engine, DWORD port, void *mode)
 {
 	return engine->SetProcessingMode(port, mode);
 }
 
-// Changes the voice of a local talker (public entry). SetVoiceMask says when it fails.
+// Applies a voice mask in chat or, if chat is disabled, in loopback. Returns E_FAIL without a talker or either mode.
 // @retail 0x332dad
 extern "C" HRESULT __stdcall XHVEngine_SetVoiceMask(CXHVEngine *engine, DWORD port, const _XHV_VOICE_MASK *mask)
 {
@@ -452,14 +452,14 @@ extern "C" BOOL __stdcall XHVEngine_IsTalking(CXHVEngine *engine, _XUID xuid)
 	return engine->IsTalking(xuid);
 }
 
-// Chooses the mix bins of a remote talker for a port or the speakers (public entry). SetMixBinMapping says when it fails.
+// Routes a remote talker to a headset or the speakers. Missing chat, an unknown talker or a wrong mix bin count gives E_FAIL.
 // @retail 0x332e34
 extern "C" HRESULT __stdcall XHVEngine_SetMixBinMapping(CXHVEngine *engine, _XUID xuid, DWORD port, const _DSMIXBINS *mixbins)
 {
 	return engine->SetMixBinMapping(xuid, port, mixbins);
 }
 
-// Sets how important a remote talker is for a port (public entry). SetPlaybackPriority says when it fails.
+// Sets a remote talker's priority for a port. Missing chat, an unknown talker or a port outside the mix bin count gives E_FAIL.
 // @retail 0x332e58
 extern "C" HRESULT __stdcall XHVEngine_SetPlaybackPriority(CXHVEngine *engine, _XUID xuid, DWORD port, DWORD priority)
 {
@@ -473,22 +473,22 @@ extern "C" HRESULT __stdcall XHVEngine_SetMaxPlaybackStreamsCount(CXHVEngine *en
 	return engine->SetMaxPlaybackStreamsCount(count);
 }
 
-// Begins to record a voice mail of `duration` ms into `buffer` of `size` bytes (public entry). VoiceMailRecord says when it fails.
+// Records `duration` ms of voice mail in `size` bytes. Returns E_FAIL without a registered talker or mail mode.
 // @retail 0x332e81
 extern "C" HRESULT __stdcall XHVEngine_VoiceMailRecord(CXHVEngine *engine, DWORD port, DWORD duration, DWORD size, byte *buffer)
 {
 	return engine->VoiceMailRecord(port, duration, size, buffer);
 }
 
-// Begins to play a voice mail, `data` of `size` bytes, in the headphone or in the center speaker (public entry). VoiceMailPlay says when it
-// fails.
+// Plays `size` bytes of voice mail through the headset or center speaker. Keep `data`
+// until playback ends. Returns E_FAIL without a registered talker or mail mode.
 // @retail 0x332e8a
 extern "C" HRESULT __stdcall XHVEngine_VoiceMailPlay(CXHVEngine *engine, DWORD port, DWORD size, const byte *data, BOOL speakers)
 {
 	return engine->VoiceMailPlay(port, size, data, speakers);
 }
 
-// Ends recording or playing a voice mail (public entry). VoiceMailStop says when it fails and what the title is told.
+// Stops recording or playing voice mail. Returns E_FAIL without a registered talker or mail mode. See VoiceMailStop for notification.
 // @retail 0x332e93
 extern "C" HRESULT __stdcall XHVEngine_VoiceMailStop(CXHVEngine *engine, DWORD port)
 {

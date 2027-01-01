@@ -1,5 +1,5 @@
-; Intel's signal processing library: the tables of the Fourier transforms, and the recursion that cuts a long transform into blocks that fit
-; the cache. A transform of order n has 2^n elements. fft_make_long_tables makes the factors of a long transform, the macro start_large runs
+; Intel's signal processing library: the tables of the Fourier transforms, and the recursion that cuts a long transform into blocks.
+; A transform of order n has 2^n elements. fft_make_long_tables makes the factors of a long transform, the macro start_large runs
 ; one; both look in g_column_orders whether the vector is halved or taken as a matrix. The library's allocation of memory, ippsMalloc_8u,
 ; ippsMalloc_32u and ippsFree, is here too.
 ; The order tables say which elements change places. The twiddle factors are complex numbers of magnitude 1, which turn the elements when

@@ -125,7 +125,7 @@ extern "C" unsigned int __cdecl _controlfp(unsigned int value, unsigned int mask
 
 // ---- in the bits of the unit
 
-// Returns the status word.
+// Returns the x87 status word as a signed integer.
 // @retail 0x324bd2
 extern "C" int __cdecl _statfp()
 {

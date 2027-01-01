@@ -5,7 +5,7 @@
 //   PMC      the whole chip: which units are on, which of them interrupts       PGRAPH   the graphics engine, which draws
 //   PBUS     the bus                                                             PCRTC    the display: address of the picture, retrace
 //   PFIFO    the queue: it fetches commands from the push buffer                 PRMCIO   the display's old VGA registers, through an index
-//   PVIDEO   the video overlay, which the library does not use                   PRAMDAC  clocks and output
+//   PVIDEO   the video overlay, set up but not used to draw                     PRAMDAC  clocks and output
 //   PTIMER   the clock, in nanoseconds, with an alarm                            PRMDIO   the gamma table
 //   PFB      the memory controller, with the tiles                               PRAMIN   the instance memory: objects and states of channels
 //

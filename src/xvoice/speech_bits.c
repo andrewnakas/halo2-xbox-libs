@@ -235,7 +235,7 @@ HRESULT bits_get_numbers(const byte *data, int *position, int size, short *out, 
 	return k_wmav_ok;
 }
 
-// Empties a packet.
+// Resets the packet's bit count and read position to zero. The data stays in place.
 // @retail 0x34c64a
 void packet_clear(s_wmav_packet *packet)
 {

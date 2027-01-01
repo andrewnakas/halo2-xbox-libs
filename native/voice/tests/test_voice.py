@@ -111,6 +111,9 @@ class Player:
         return 0
 
     def microphone_data(self, this, port, size, data, talking):
+        # One 20 ms packet of 16-bit samples at 16 kHz.
+        self.g.expect(f'microphone {port} sent {size} bytes', 0 <= port < len(self.ears) and size == 640)
+        self.g.expect('speech flag already set', self.g.memory.read32(talking) == 0)
         self.g.memory.write32(talking, self.speaks)
         return 0
 
@@ -523,7 +526,8 @@ def nobody_is_there(g):
 def title_says_who_speaks(g):
     """A title that finds out itself whether somebody speaks: it gets each packet of the microphone, and only what it takes for speech is sent. The headphones
     are open in this title before their players enter a mode."""
-    player = Player(g, voice_of(200), detects=True, headphones=True)
+    # The test codec stores the peak of each group of 40 samples divided by 128.
+    player = Player(g, lambda sample: 3842, detects=True, headphones=True)
     chat = g.variable(CHAT)
     g.expect('the mode cannot be used', player.call('EnableProcessingMode', chat) == 0)
     g.expect('nobody can be there', player.call('RegisterLocalTalker', 0) == 0)
@@ -531,10 +535,18 @@ def title_says_who_speaks(g):
         player.frame()
     g.expect(f'the title is told {player.told}', player.told == [PUT_IN] and len(player.ears[0].heard) > 0)
     g.expect('nobody can enter the mode', player.call('SetProcessingMode', 0, chat) == 0)
+    status = g.place([7, 7])
     for frame in range(60):
         player.speaks = int(20 <= frame < 40)
         player.frame()
+        if frame in (15, 35, 55):
+            result = player.call('GetLocalTalkerStatus', 0, status)
+            g.expect(f'wrong local status at frame {frame}', result == 0 and g.memory.words(status, 2) == (0, player.speaks))
     g.expect(f'{len(player.packets)} packets are sent', len(player.packets) == 20)
+    # The title controls speech detection, so the spurt number stays zero.
+    first = int.from_bytes(player.packets[0][1][:2], 'little') >> 4
+    for i, (port, data) in enumerate(player.packets):
+        g.expect(f'wrong chat packet {i} on port {port}', port == 0 and data == packet(0, first + i, 30))
     player.end()
 
 
@@ -548,6 +560,15 @@ def more_players_than_places(g):
     g.expect('a fifth one has a place', player.call('RegisterRemoteTalker', 204, *others[0][1:]) == E_FAIL)
     g.expect('one is there twice', player.call('RegisterRemoteTalker', *others[0]) == E_FAIL)
     g.expect('nobody has left', player.call('UnregisterRemoteTalker', 204, *others[0][1:]) == E_FAIL)
+
+    def check_players(expected):
+        count, names = g.place([99]), g.place(bytes(48))
+        result = player.call('GetRemoteTalkers', count, names)
+        g.expect('wrong player count', result == 0 and g.memory.read32(count) == len(expected))
+        actual = [g.memory.words(names + 12 * i, 3) for i in range(len(expected))]
+        g.expect(f'wrong remote players {actual}', sorted(actual) == sorted(expected))
+
+    check_players(others)
     player.call('SetMaxPlaybackStreamsCount', 2)
 
     def priorities(*of_each):
@@ -572,7 +593,12 @@ def more_players_than_places(g):
     heard = player.heard()[-20:]
     g.expect(f'the headphone plays {heard}', min(heard) > 0)
     g.expect('it cannot leave', player.call('UnregisterRemoteTalker', *others[1]) == 0)
+    check_players(others[:1] + others[2:])
+    g.expect('the player who left is still talking', player.call('IsTalking', *others[1]) == 0)
+    data = packet(1, 140, 40)
+    g.expect('a former player sent a packet', player.call('SubmitIncomingVoicePacket', *others[1], data, len(data)) == E_FAIL)
     others[1] = player.know(204)                       # now there is a place
+    check_players(others)
     player.frame()
     player.end()
 

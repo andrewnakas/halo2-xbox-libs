@@ -23,7 +23,7 @@ s_queued_packet::s_queued_packet() : time(0), data(0), previous(0), next(0)
 {
 }
 
-// Frees the memory of the copy.
+// Frees the saved packet data if present and clears its pointer.
 // @retail 0x3361a5
 void s_last_packet::free()
 {
@@ -64,9 +64,9 @@ void c_packet_queue::set_delay(ULONGLONG time)
 }
 
 // Moves a time to a multiple of the first queue's packet time, counted from its start, so that all queues take out their packets
-// at the same moment. As in the original the time itself is compared with half a period, not the rest, so that the result is not
-// the nearest multiple but the next one: each queue starts up to 20 ms late by that, the first one always the whole 20. Only in
-// the first 10 ms after the console was started it is the multiple before.
+// at the same moment. As in the original it rounds down only if the time since startup is less than half a period,
+// otherwise up to the next multiple even at an exact boundary. As in the original the first queue with the usual 20 ms
+// period therefore adds 20 ms unless it starts in the first 10 ms.
 // @retail 0x33626e
 ULONGLONG __stdcall c_packet_queue::round_to_common_start(ULONGLONG time)
 {
@@ -329,7 +329,7 @@ void c_packet_queue::adapt_delay()
 		KeRestoreFloatingPointState(&save);
 }
 
-// Frees everything.
+// Frees the loss history, packet records, queue storage and copy of the last packet.
 // @retail 0x336782
 void c_packet_queue::shut_down()
 {

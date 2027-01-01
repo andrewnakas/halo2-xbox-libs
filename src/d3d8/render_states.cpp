@@ -330,7 +330,7 @@ void __stdcall D3DDevice_SetRenderState_MultiSampleAntiAlias(dword value)
 	device->put = d3d_push_viewport(device, push);
 }
 
-// Sets which samples are written.
+// Stores the mask of samples to write and sends the antialiasing settings to the chip.
 // @retail 0x3f5b00
 void __stdcall D3DDevice_SetRenderState_MultiSampleMask(dword value)
 {

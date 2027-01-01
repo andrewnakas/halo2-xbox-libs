@@ -239,7 +239,7 @@ HRESULT c_client::query_get_results(s_search_task *task, dword *total, dword *ro
 	return task->result;
 }
 
-// Starts a search (public entry).
+// Starts a query with the requested columns, search attributes and row limit. See query_start.
 // @retail 0x3b0254
 extern "C" HRESULT __stdcall XOnlineQuerySearch(dword field_4, dword field_8, dword field_c, dword rows, dword column_count,
 	const s_query_column *columns,

@@ -10,22 +10,23 @@
 // by a modified discrete cosine transform (MDCT). The values of the spectrum are divided by weights and rounded to whole numbers,
 // so that the ear hears as little as possible of the error. The decoder goes the other way: it reads the whole numbers,
 // multiplies them by the weights and by the gain of the block, transforms them back, and adds neighboring blocks where they
-// overlap. block_decode in decoder.c has these steps in order, up to the transform; output.c and output_fast.c add the overlaps.
+// overlap. decoder.c uses block_decode_directly for band exponents without noise and block_decode otherwise. Both include
+// the transform. output.c and output_fast.c add the overlaps.
 //
 // Words that all comments use:
 //   a header       what is in front of the content of a file, packet, payload, superframe or block and describes it
 //   a packet       the unit of the file. It carries payloads of one or more streams
 //   a payload      a piece of one stream; for audio it holds one or more superframes. A compressed payload, as ASF calls it, holds
 //                  several sub-payloads, each with a byte for its size in front
-//   a superframe   what the decoder gets at once: as many bytes as the WAVE format calls a block. In many streams it has a header
-//                  and several frames, and its last frame can go on in the next superframe. In the others it is one frame
+//   a superframe   as many bytes as the WAVE format calls a block. The decoder takes up to 128 bytes at a time. In many streams it has
+//                  a header and several frames, and its last frame can go on in the next superframe. In the others it is one frame
 //   a frame        a fixed number of samples of each channel: 512, 1,024 or 2,048, rarely more
 //   a block        the part of a frame that is transformed at once: the whole frame, a half, a quarter ...
 //   a line         one value of a block's spectrum, which stands for one frequency. A block has as many lines as samples
 //   a band         a group of neighboring lines
 //   a weight       the factor for the values of a line or of a band
 //   an exponent    the weight of a band as a whole number, in steps of 1.25 dB: 10 ^ (exponent / 16)
-//   a filter       the other source of weights, for low bit rates: ten numbers describe a filter, and the weight of each line follows
+//   a filter       the source of weights without band exponents: ten numbers describe a filter, and the weight of each line follows
 //                  from the filter's gain at the line's frequency
 //   noise          random values in place of those that were left out to save bits. From noise_line on a noise band has nothing but noise
 //   a code tree    a table of codes with different numbers of bits, few for frequent values (Huffman codes)
@@ -520,7 +521,7 @@ struct s_codec                   // 0x430 bytes
 	dword level_mask;            // 0x40: as many ones; nothing reads it
 	dword version;               // 0x44: 1 or 2
 	dword status;                // 0x48: k_codec_
-	dword field_4c;              // 1 after a loss, and if the first block was not silent; nothing reads it
+	dword single_block_drop;     // 0x4c: set for a nonsilent first block or a lost superframe. Nothing reads it.
 	dword drops_next_block;      // 0x50: after a loss: as many samples as the next block has are not heard (block_finish)
 	long sample_rate;            // 0x54: samples per second
 	word channel_count;          // 0x58: 1 or 2
@@ -573,7 +574,7 @@ struct s_codec                   // 0x430 bytes
 	long rise_end;               // 0x390
 	long fall_begin;             // 0x394: ... and out
 	long fall_end;               // 0x398
-	void *field_39c;             // memory that is freed at the end, but nothing allocates it
+	void *unused_allocation;     // 0x39c: codec_create sets it to null. Only codec_free checks and frees it.
 	s_channel *channels;         // 0x3a0
 	float *spectra;              // 0x3a4: the memory for the spectra of all channels
 	long *all_exponents;         // 0x3a8
@@ -584,7 +585,7 @@ struct s_codec                   // 0x430 bytes
 	float noise_frequency;       // 0x3bc: Hz, where the noise begins
 	long noise_band;             // 0x3c0: the first band that can be a noise band
 	long noise_line;             // 0x3c4: where the noise begins in this block
-	long field_3c8;              // 1, or 3 for streams of 11,025 and 16,000 samples a second with many bits (codec_set_up_noise); nothing reads it
+	long field_3c8;              // 1 initially. NOISE_AT_16000 sets 3 above 0.5 bits per sample, NOISE_AT_11025 at 0.9 or more. Never read.
 	long *noise_bands;           // 0x3cc: noise_band for each block size
 	byte *all_noise_flags;       // 0x3d0
 	float *all_band_levels;      // 0x3d4

@@ -1,8 +1,8 @@
 // Codes the line spectral frequencies of a superframe: begin with lsf_quantize, at the end. Frequencies are fractions of the
 // sample rate, 0 to 0.5.
 // Not they themselves are coded but what a guess misses: the mean for the last frame, a mixture of the frames around them for the two
-// before. Such a vector of differences is coded in stages: it is the sum of one entry from each stage's table, and each stage codes what the
-// ones before it miss. A path is the choice of an entry in each stage so far; the best eight paths go on from stage to stage.
+// before. Each stage codes what the ones before it miss. It scales a table entry and adds an offset before adding it to the sum.
+// A path is the choice of an entry in each stage so far. Up to eight of the best paths go on to the next stage.
 // Errors weigh more where they would be heard.
 // @flags /O1 /Oi
 // @symbol __CIpow 0x372d48

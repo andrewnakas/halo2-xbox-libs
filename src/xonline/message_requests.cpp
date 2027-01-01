@@ -104,9 +104,9 @@ struct s_recruit_request : s_message_head   // recruits a user for a team, or an
 CHECK_SIZE(s_recruit_request, 0x5c);
 #pragma pack(pop)
 
-// Ends the waiting of a friend request by name and sets the event of its task. `result` comes from the friends service, or from this file if
-// the time is over or the task is closed. A success becomes k_online_done, and the errors "exists" and "no such user" of the server get
-// their public codes.
+// Finishes a friend request by name and signals the task event. Stores
+// k_online_done on success. Translates the server errors for an existing friend and
+// an unknown user to their public codes. A timeout or close can also end the wait.
 // @retail 0x3a67ab
 void c_client::friends_request_by_name_done(s_message_task *task, HRESULT result)
 {
@@ -124,14 +124,14 @@ void c_client::friends_request_by_name_done(s_message_task *task, HRESULT result
 	SetEvent(task->event);
 }
 
-// Continues any request of this file, with a message or without, and checks the reply. A friend request by name has a second step: once the
-// request has succeeded it waits until the friends service knows the result, and lets the friends tasks run meanwhile. The 60 s for that count
-// from the start of the request, but only the second step looks at them.
-//
-// Returns 0 while it works, then the result, which later calls return, too: k_online_done, k_online_bad_reply if the reply is missing, too short
-// or another one than expected, k_e_timeout after the 60 s, or the error of the request, of the server or of a friends task. As in the original
-// an error is not the last word for a friend request by name: as long as the title does not close the task, the friends service can still put
-// its own result in the place of the error, even k_online_done.
+// Advances a request with or without an attached message and checks the reply. A
+// friend request by name then waits for the friends service and runs the friends
+// tasks. Only this second step checks the 60-second limit, measured from the
+// start of the request. Returns 0 while waiting, k_online_done on success or an
+// error from the request, server or friends tasks. A missing, short or
+// mismatched reply gives k_online_bad_reply. A timeout gives k_e_timeout. Later
+// calls return the saved result. Until the task closes, the friends service can
+// still replace an error with its own result, including success.
 // @retail 0x3a680e
 HRESULT c_client::message_request_step(s_message_task *task)
 {
@@ -233,7 +233,7 @@ done:
 	return result;
 }
 
-// Frees any request of this file; the waiting of a friend request by name ends first.
+// Ends any wait for a friend request by name, then frees the message task.
 // @retail 0x3a6f70
 void c_client::message_request_close(s_message_task *task)
 {

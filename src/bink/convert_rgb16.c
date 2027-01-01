@@ -99,7 +99,7 @@ static u32 rgb16_color_rows_both(u32 count, u32 x)
 	COLOR_ROWS(PUT_BOTH, 2)
 }
 
-// Converts one row without colors.
+// Converts a grayscale row to 16-bit RGB.
 // @retail 0x3eff80
 static void rgb16_gray_row(u32 x, u32 count)
 {
@@ -113,14 +113,14 @@ static u32 rgb16_gray_rows(u32 count, u32 x)
 	GRAY_ROWS(PUT, 1)
 }
 
-// Converts one row with colors.
+// Converts one color row to 16-bit RGB.
 // @retail 0x3f0050
 static void rgb16_color_row(u32 x, u32 count)
 {
 	COLOR_ROW(PUT, 1)
 }
 
-// Converts two rows with colors.
+// Converts two color rows to 16-bit RGB.
 // @retail 0x3f0120
 static u32 rgb16_color_rows(u32 count, u32 x)
 {

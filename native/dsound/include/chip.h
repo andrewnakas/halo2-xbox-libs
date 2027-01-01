@@ -5,7 +5,8 @@
 // The chip carries out at once what is written to it: it has no queue that could be full. What it does by itself happens once in each frame of 32
 // samples: voices go on, come to their end, and are reported. Only with `mixes` it also makes sound of them (mixer.c).
 //
-// The numbers of the registers are those of include/dsound_registers.h, whose comments are all that is known here of the real chip.
+// The numbers of the registers are those of include/dsound_registers.h. What the real chip makes of them follows from its comments, from what somebody has
+// measured on a console, and from guesses: docs/NATIVE_SOUND.md has a table of each.
 #pragma once
 #include <stdint.h>
 
@@ -63,10 +64,13 @@ typedef struct s_chip_voice
 	uint32_t stops;               // the library has stopped it: it ends with the next frame
 	uint32_t envelope_mode;       // of the envelope for the volume, the second one: 0 = it has none
 	uint32_t fraction;            // of the position, in 1/65536 of a sample
+	uint32_t step;                // by how much the position has grown with the last sample, see chip_step; 0 = it has not played yet
+	uint32_t moved;               // samples by which it has moved on since the mixer has heard it
 	uint32_t part, piece;         // of a stream: the part that plays, and the piece in it
 	uint32_t part_waits[2];       // the library has filled the part, and it was not played yet
 	uint32_t phase, phase_frames; // of the envelope, and for how many frames it has been there
 	uint32_t level, level_before; // of the envelope: now, and when the phase began
+	uint32_t waits[2], turns[2];  // of the two oscillators: frames until each begins, and how far it is, in 1/65536 of a turn
 } s_chip_voice;
 
 typedef struct s_chip
@@ -114,9 +118,25 @@ static inline uint8_t *chip_at(uint32_t physical)
 #endif
 }
 
-// For mixer.c
+#define k_oscillator_full 0x4000              // the highest place of an oscillator, and with a minus the lowest one
+
+// The mixer reads the oscillators and voice registers through these two functions.
+int32_t chip_oscillator(uint32_t voice, uint32_t which);              // where the first (0) or the second oscillator of a voice is in this frame
 uint32_t *chip_voice_registers(uint32_t voice);                       // where the registers of a voice lie in the memory, see k_voice_ below
+
+// The chip uses this step for playback and envelope release. At pitch zero it advances one source sample (65536 units) per output sample.
 uint32_t chip_step(int32_t pitch);
+
+// A place in the samples of a voice: `position` counts them from the start of a buffer, or from that of a piece of a stream.
+typedef struct s_chip_place
+{
+	uint32_t position;
+	uint32_t part, piece;                     // of a stream, as in s_chip_voice
+} s_chip_place;
+
+// Returns whether the voice has a sample at a place now. A place behind the end of a loop or of a piece is moved to where the voice goes on.
+int chip_find_sample(uint32_t voice, s_chip_place *place);
+uint32_t chip_piece(uint32_t voice, const s_chip_place *place);       // where the registers of the piece at a place lie in the memory, or 0 for a buffer
 
 // The places of a voice's registers in its 0x80 bytes of memory, in dwords. The library reads the five that are marked with * from there itself,
 // so they lie as in s_voice_registers. The places of all others are made up.

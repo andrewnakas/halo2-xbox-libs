@@ -1,7 +1,7 @@
 ; Intel's signal processing library: the largest element of a vector and its index. Output of Intel's C compiler: stack aligned through ebx,
-; arguments of calls stored to the bottom of the frame or, for functions that take them off, pushed (see fft_real.asm); `fcomi` and `fcmovnbe`, which VC
-; never makes. ippsMinIndx_32f is the name in the table of functions, though it looks for the largest, not the smallest element; C code calls it
-; vector_find_largest (ipps_lib.h).
+; arguments of calls stored to the bottom of the frame or, for functions that take them off, pushed (see fft_real.asm).
+; The comparison loops use `fcomi` and `fcmovnbe`. ippsMinIndx_32f is the name in the table of functions, though it looks for the
+; largest, not the smallest element; C code calls it vector_find_largest (ipps_lib.h).
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"

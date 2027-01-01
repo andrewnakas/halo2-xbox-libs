@@ -1,5 +1,5 @@
-// Decodes one frame of speech: begin with decoder_decode_frame, at the end. The functions before it read what a frame has
-// once: its line spectral frequencies, its mode, its pitch and its windows.
+// Decodes one frame of speech: begin with decoder_decode_frame, at the end. Three frames can share spectral frequencies.
+// The mode determines pitch coding and whether the frame has windows.
 // @flags /O1 /Oi
 #include "wmav_functions.h"
 

@@ -1,6 +1,6 @@
 ; Intel's signal processing library: the transforms of fft_radix4.asm for a complex vector in two arrays, real and imaginary parts apart.
 ; Begin with split_fft_ordered (.._to) or split_fft_in_place; the four functions are made from them at the end.
-; Hand-written assembly for the same reasons; the passes are the same macros (include/ipps_fft.inc).
+; Hand-written assembly for the same reasons. The ordered transforms use passes from include/ipps_fft.inc. The others use split_pass here.
 ;
 ; The ordered ones (.._to) read the source through the table of bit-reversed indexes, work in the buffer in groups of 4 real and 4 imaginary
 ; parts and take these apart at the end. The others work in the two arrays themselves, or in the buffer if one of them is at no multiple

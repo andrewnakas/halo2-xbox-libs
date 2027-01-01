@@ -29,19 +29,19 @@
 3cd193 closesocket | Closes a socket. A connected stream may still send what waits, see SO_LINGER.
 3cd19e shutdown | Closes one or both directions of a socket: SD_RECEIVE, SD_SEND, anything else for both.
 3cd1a9 ioctlsocket | Gets how much can be read (FIONREAD), or sets whether calls wait (FIONBIO).
-3cd1b4 setsockopt | Sets an option of a socket.
+3cd1b4 setsockopt | Sets a socket option from `value`. Numeric options use one byte if `size` is under four. Returns 0 or SOCKET_ERROR.
 3cd1c3 getsockopt | Gives an option of a socket; `size` is the room for it and becomes its size.
 3cd1d2 bind | Gives a socket the port in `address`, or any free one if that is 0. The IP address there has to be 0.
 3cd1dd connect | Connects a stream, or sets the address of the other side for datagrams.
 3cd1e8 select | Waits until a socket of the three sets has an event; the sets then hold only those that have one.
 3cd1f7 WSAGetOverlappedResult | Gives the result of an overlapped request, and waits for it if `wait` is set. True if the request was good, false if it has failed or is not done yet (WSA_IO_INCOMPLETE).
 3cd206 cancel_socket_requests | Cancels the overlapped requests of a socket. Not a call of Windows Sockets.
-3cd211 recv | Receives into one buffer. Returns 0 if a stream has ended.
+3cd211 recv | Receives up to `size` bytes. Returns the byte count, 0 at the end of a stream or SOCKET_ERROR on failure.
 3cd21c WSARecv | Receives into the first of `buffers`, if wanted as an overlapped request.
-3cd22b recvfrom | Receives into one buffer and tells the address of the sender.
-3cd23a send | Sends one buffer.
+3cd22b recvfrom | Receives up to `size` bytes and reports the sender's address. Returns the byte count or SOCKET_ERROR.
+3cd23a send | Sends up to `size` bytes to the connected peer. Ignores `flags`. Returns the byte count or SOCKET_ERROR.
 3cd245 WSASend | Sends several buffers, if wanted as an overlapped request.
-3cd254 sendto | Sends one buffer to an address.
+3cd254 sendto | Sends up to `size` bytes to `address`. Returns the byte count or SOCKET_ERROR.
 3cd263 WSASendTo | Sends several buffers to an address, if wanted as an overlapped request.
 3cd58d WSAStartup | Starts the sockets for a program, and the stack if it has no user yet. Returns 0 or SOCKET_ERROR.
 3cd688 WSACleanup | Ends what WSAStartup has begun; the last user stops the stack. Returns 0 or SOCKET_ERROR.
@@ -99,7 +99,7 @@
 3d0701 base_stop | Stops the timer and frees the heap.
 3d0a14 free_challenge | Frees the memory for the challenge of the server, if there is any.
 3d06a3 ticks_start | Starts the ticks, one every 200 ms.
-3d06c9 ticks_stop | Stops the ticks.
+3d06c9 ticks_stop | Stops the periodic ticks, cancels the timer and removes its queued callback if present.
 3d086f tick_routine | Passes a tick on to the stack. The kernel calls this (a deferred procedure call) each time its timer is due.
 3d0645 tick | Does the work of a tick, every 200 ms: calls the timers that are due, then the parts that have something to do in every tick.
 3cfefc timer_set | Sets a timer to a time of the stack's clock (c_stack::time, in ticks), or stops it with k_never. The list stays sorted by time.
@@ -109,7 +109,7 @@
 3d0265 heap_free | Gives a block back and joins it with free neighbors; does nothing for 0.
 3d031b random_start | Starts the random numbers: a stream of the cipher RC4 whose key is a digest of the bytes that the last start has saved, of the clock and of new noise. The first 256 bytes of the stream are thrown away. `start->random` gets new bytes, which the caller saves for the next start.
 3d038e random_bytes | Fills a buffer with random bytes: the next ones of the RC4 stream, combined with those that are in the buffer (exclusive or).
-3d03bb random_dword | Returns four random bytes.
+3d03bb random_dword | Returns a 32-bit number filled by random_bytes.
 3dd082 collect_noise | Collects bytes that differ from console to console and from start to start: clocks, use of memory and disk, settings, names of the disk. Returns how many.
 3dd023 add | Adds bytes if there is room for all of them, else none.
 3dcfe2 read_performance_counter | Reads the kernel's performance counter.
@@ -138,7 +138,7 @@
 3d0542 clear_payload | Returns the place where the clear part of a k_packet_secure_split begins: data that is signed but not encrypted.
 3d0821 tcp_fields | Returns the place of the TCP header after its ports (s_tcp_fields). Of a protected packet only its first 12 bytes are there, up to the checksum, in front of the trailer.
 3cfe7d add_first | Puts a packet in front of all others.
-3cfe92 add_last | Puts a packet after all others.
+3cfe92 add_last | Appends a packet and clears its next pointer. In an empty list it becomes the head too.
 3cfeae remove_first | Takes the first packet out of the list, which must not be empty.
 3cfec2 remove | Takes a packet out of the list, if it is in it.
 3d057e add_list_first | Moves all packets of another list, which must not be empty, to the front of this one.
@@ -265,7 +265,7 @@
 3d108e route_find | Finds the first route that fits an address and adds a reference to it, which route_release takes back. Returns 0 if there is none, and always for the address 0. The last answer is remembered.
 3d1114 route_add | Adds or replaces a route: packets for `destination` go to `gateway`, or for a k_route_direct straight to the machine. The list is sorted: the longest mask first, then the lowest metric. Does nothing if one of the addresses or the mask is not good, or there is no memory.
 3d1063 route_remove | Takes a route out of the list. Sockets that still keep it see that by its flag (k_route_removed).
-3d1fe7 route_remove_all | Removes all routes.
+3d1fe7 route_remove_all | Walks the routing table and removes each entry with route_remove.
 3d120e route_redirect | Adds a route for one address because the router `source` says that `gateway` is better for it. Only the router that we use for the address can say so, and only for a router on our own network. The reference that route_find gives is taken back if it is not that router. As in the original it is not taken back otherwise, even if route_add makes no new route, so that the memory of the route used so far is not freed when that one is removed.
 3d0a69 route_release | Gives back a reference to a route; the last one frees it.
 3d0846 is_host | Returns true for an address that one machine can have: not 0.x.x.x, not 127.x.x.x, not a group and not everybody.

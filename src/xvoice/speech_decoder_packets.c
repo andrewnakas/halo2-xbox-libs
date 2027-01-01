@@ -1,6 +1,6 @@
 // Reads what surrounds the superframes in the stream: the head of a packet (decoder_begin_packet), and the bit that tells
 // whether a superframe is speech or music (decoder_read_superframe_kind). The functions stream_... take the bits out of the packet.
-// decoder_read_mode_tree reads the codes of the modes from the format, when a decoder is set up.
+// At setup decoder_read_mode_tree builds the tree from the code lengths in the format.
 // @flags /O1 /Oi
 #include "wmav_functions.h"
 

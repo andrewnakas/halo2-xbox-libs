@@ -1,14 +1,16 @@
-"""Puts faults into a library at random, one at a time, and sees whether the runs notice them: `python native/run_tests.py --random-faults zlib`. Begin with
-search. docs/NATIVE_FAULTS.md says what comes of it, and how to read what it prints.
+"""Try one change per copy of a library and see which tests notice it. Start with search.
+Run `python3 native/run_tests.py --random-faults zlib` with default.xbe or add --without-the-game for checks with their own answers.
+See docs/NATIVE_FAULTS.md for setup and results.
 
-  1. native/tests/fault_places.py finds all faults that fit into the C and C++ of the library. The seed puts them into a row, in which the kinds take turns.
-  2. native/tests/reached.py says which runs come to which place.
-  3. For each fault the files that it touches are compiled, the program is linked with everything else as it is, and the runs that come to the place are
-     played, the quickest first, up to the first one that differs (try_fault). A run that takes much longer than usual counts as one that notices.
-  4. What the runs of the library do not notice is tried with those of the other libraries that contain it.
+  1. native/tests/fault_places.py finds possible changes in C and C++ files. The seed determines their order within each kind.
+  2. native/tests/reached.py records which runs reach each place. The unchanged build supplies the timings.
+  3. try_fault rebuilds the affected files and tries the quickest runs first. A timeout counts as detection.
+     The limit is 10 seconds plus ten times the run's usual duration. With --fault the search continues after the first difference.
 
-It uses clang for an x86 with 32 bits. The faulty program is compared with the right one, or for a library that only calculates with what the original has
-given, by the same rules as in the usual tests."""
+With --without-the-game, WithoutGame uses only the selected checks and their own answers with 64-bit clang.
+With the game, the first pass uses clang for 32-bit x86. The usual comparison rules apply. Groups of cases use the original's answers.
+Other runs use the build without the fault. BuiltWithChecks retries faults reached and missed in four libraries on 64-bit x86
+with five times the time limit. Other libraries that share the code can catch remaining faults. Functions in in_c/ also have their own comparison."""
 import collections
 import concurrent.futures
 import dataclasses
@@ -38,7 +40,7 @@ LEFT_OUT = 'values', 'pc', 'pc_steps', 'pc_runs', 'gamepads', 'title'
 AT_ONCE = min(12, os.cpu_count() or 1)                 # faults and runs, as in run_tests.py
 COMPILERS = multiprocessing.get_context('fork').BoundedSemaphore(build.COMPILERS)      # all processes share it, so that no more compilers run than there
 THIS_PROCESS = os.getpid()                             # several can be at work at the same time, each with folders of its own
-FIRST_SECONDS, TIMES_AS_LONG = 10, 10                  # a run may take so many seconds, and so many times as long as with the right program
+FIRST_SECONDS, TIMES_AS_LONG = 10, 10                  # fixed seconds plus a multiple of the time without a fault
 SECONDS_TO_BUILD = 900                                 # for a header that most files include
 OWN = 'fault_places.py', 'harmless_faults.py', 'children.py', 'run_tests.py'           # of this program, not of a test
 
@@ -146,10 +148,10 @@ def measure_run(report, library, part, programs):
 
 class Built:
     """A library as the tests use it, and what is needed to build it once more with a fault."""
-    name, processor, options = 'faulty', USUAL[0], ()
+    name, processor, options, workers = 'faulty', USUAL[0], (), AT_ONCE
 
     def __init__(self, library, compilers):
-        self.library, self.compilers, self.tests = library, compilers, importlib.import_module('test_' + library).TESTS
+        self.library, self.compilers = library, compilers
         self.program = build.build(library, self.processor, USUAL[1], self.options, pool=compilers)
         top = os.path.dirname(self.program)
         parts, alone, programs, around = build.compile_all(library, self.processor, USUAL[1], self.options, None, compilers, (), top)
@@ -164,6 +166,14 @@ class Built:
                 for one in build.parts_of(made):
                     self.users[os.path.normpath(one)].append((part, path, made))
         self.known, self.seconds = {}, {}              # what the right program gives, and how long a run takes with it
+
+    @functools.cached_property
+    def tests(self):
+        return importlib.import_module('test_' + self.library).TESTS
+
+    @property
+    def parts(self):
+        return self.tests.parts
 
     def has_originals(self, parts):
         """Has the original do the cases of these parts, for a library that only calculates. They stay in memory."""
@@ -258,6 +268,70 @@ class Built:
         return self.program
 
 
+def measure_check(report, built, part, programs):
+    """Check the unmodified build and collect counters from a second build of the same test."""
+    report.step(part, children.NO_LIMIT)
+    start = time.monotonic()
+    built.check(part, built.program)
+    seconds = time.monotonic() - start
+    counts = reached.counts_of(programs, lambda: built.check(part, programs[0]))
+    if not counts:
+        raise children.Broken(f'{built.library}.{part} wrote no counts')
+    return seconds, counts
+
+
+class WithoutGame(Built):
+    """A single build of the checks in without_the_game. No other build supplies expected results."""
+    name, processor, workers = 'x86-64-clang', 'x86-64', 2
+
+    def __init__(self, library, compilers):
+        import without_the_game as tests
+        self.options = tests.options_for(library)
+        super().__init__(library, compilers)
+        self.reference = tests.layouts_for(library, 'clang') if library in ('voice', 'xpp') else None
+        if library == 'values':
+            self.workers = 1  # the reader runs several programs at once
+
+    @property
+    def parts(self):
+        import without_the_game
+        import own_answers
+        if groups := own_answers.groups(self.library):
+            return list(groups)
+        if self.library == 'values' and not os.geteuid():
+            return [part for part in self.tests.parts if part != 'forbidden']
+        return without_the_game.selected(self.library, self.tests.parts)
+
+    def check(self, part, program):
+        import without_the_game
+        if self.reference:
+            without_the_game.own_checks_only()
+        errors = without_the_game.checks(self.library, {self.name: (program, [])}, parts=[part], pool=Here(), reference=self.reference)
+        if error := next(errors, ''):
+            raise children.Broken(f'{self.library}.{part}: {error}')
+
+    def measure(self):
+        program = build.build(self.library, self.processor, 'clang', [*self.options, *reached.OPTIONS], pool=self.compilers, own_files=[reached.END])
+        programs = [os.path.join(os.path.dirname(program), name) for name in build.programs_of(self.library)]
+        parts, found = self.parts, {}
+        tasks = [(self, part, programs) for part in parts]
+        for index, (seconds, counts) in children.side_by_side(measure_check, tasks, self.workers, None):
+            self.seconds[parts[index]], found[parts[index]] = seconds, counts
+        return reached.Reached(found)
+
+    def has_right_results(self, parts):
+        """measure already checked each part."""
+
+    def notices(self, part, program):
+        import struct
+        import zlib
+        try:
+            self.check(part, program)
+        except (children.Broken, subprocess.CalledProcessError, subprocess.TimeoutExpired, UnicodeDecodeError, struct.error, zlib.error):
+            return True
+        return False
+
+
 class BuiltWithChecks(Built):
     """The same with both checks of clang, for a library that has them in the usual run: they see what a calculation or an access to memory does wrong, also if
     nothing else comes of it. usual: the library as it is built without them, whose results count here, too."""
@@ -318,13 +392,15 @@ def copy_with_links(part, path, data, folder):
 
 # ---- the faults of a library
 
-def find_faults(report, library, source):
+def find_faults(report, library, source, target=None):
     """For children.side_by_side: all faults for one source and its headers."""
     report.step(source, children.NO_LIMIT)
-    there, command = build.how_to_compile(os.path.join(build.ROOT, source), library, library, os.path.join(build.OUT, 'sources'), *USUAL)
+    there, command = build.how_to_compile(os.path.join(build.ROOT, source), library, target.library if target else library,
+                                          os.path.join(build.OUT, 'sources'), target.processor if target else USUAL[0], USUAL[1],
+                                          target.options if target else ())
     own = tuple(top + os.sep for top in (copies_of(library), os.path.join(build.ROOT, 'in_c'), os.path.join(build.HERE, library)))
     with COMPILERS:
-        return fault_places.faults_in(command, there, own)
+        return fault_places.faults_in(command, there, (there,) if target else own)
 
 
 @dataclasses.dataclass(frozen=True)
@@ -363,15 +439,30 @@ def is_in_the_original(file, function):
     return os.path.basename(folder) != 'orig' or function.startswith('#define') or function in functions_from(folder)
 
 
-def all_faults(library):
+# Only these network sources participate. Leave out protected traffic, authentication and shared headers.
+NETWORK_FILES = """address arp chip dhcp icmp ip lookup packets routes socket_calls socket_options socket_select
+sockets tcp_connection tcp_data udp checksum""".split()
+
+
+def independent_sources(library):
+    for file in sources_of(library):
+        if library == 'xnet' and os.path.basename(file).split('.')[0] not in NETWORK_FILES:
+            continue
+        if library == 'values' or file.startswith(('src/', 'in_c/')):
+            yield file
+
+
+def all_faults(library, target=None):
     """All faults for a library, in the order of its files."""
-    sources = [file for file in sources_of(library) if home_of(file) == library]
+    sources = independent_sources(library) if target else [file for file in sources_of(library) if home_of(file) == library]
     found, texts = {}, {}
-    by_source = dict(children.side_by_side(find_faults, [(library, source) for source in sources], AT_ONCE, None))
+    by_source = dict(children.side_by_side(find_faults, [(library, source, target) for source in sources], target.workers if target else AT_ONCE, None))
     for number in sorted(by_source):
         for fault in by_source[number]:
             file = file_of(library, fault.file)
-            if (file.startswith('native') or home_of(file) == library) and is_in_the_original(file, fault.function):
+            if target and library == 'xnet' and re.search('key|crypt|logon|sign_in|secure|cipher|digest|signature', fault.function, re.I):
+                continue
+            if (target or file.startswith('native') or home_of(file) == library) and is_in_the_original(file, fault.function):
                 if fault.file not in texts:
                     texts[fault.file] = fault_places.Source(fault.file)
                 source = texts[fault.file]
@@ -475,9 +566,9 @@ def try_faults(built, reach, wanted, runs_all=False):
                 needed.update(runs)
                 tasks.append((number, planted, there, place[0], runs))
                 break
-    built.has_right_results([part for part in built.tests.parts if part in needed])
+    built.has_right_results([part for part in built.parts if part in needed])
     tasks = [(built, *rest, sorted(runs, key=built.seconds.get), runs_all) for *rest, runs in tasks]
-    for task, result in children.side_by_side(try_fault, tasks, AT_ONCE, stopped):
+    for task, result in children.side_by_side(try_fault, tasks, built.workers, stopped):
         shutil.rmtree(folder_for(built.library, tasks[task][1]), ignore_errors=True)
         yield tasks[task][1], result
 
@@ -515,7 +606,7 @@ def missing():
 def told(number, planted, result):
     """What there is to say about a fault, as lines."""
     ends = {SAME_CODE: 'changes nothing: the compiler makes the same code of it', NOT_REACHED: 'no run comes to this place',
-            FOUND: f'found by {result.run}' + f', which takes more than {TIMES_AS_LONG} times as long' * result.is_slow,
+            FOUND: f'found by {result.run}' + ', which timed out' * result.is_slow,
             NOT_NOTICED: f'NOT NOTICED by the {result.runs} runs that come to this place' if result.runs != 1 else 'NOT NOTICED by the one run that comes to this place'}
     harmless = harmless_faults.reason_for(planted) if result.kind in (NOT_NOTICED, NOT_REACHED) else ''
     return f'{number:4}  {planted}\n      ' + (f'changes nothing: {harmless}' if harmless else ends[result.kind])
@@ -529,35 +620,48 @@ def summary(library, results):
             f'{count[NOT_REACHED]} are in code that no run reaches, and {count[NOT_NOTICED]} are reached and not noticed')
 
 
-def search(library, seed=1, count=40, only=0):
+def search(library, seed=1, count=40, only=0, without_game=False):
     """Tries the first `count` faults of a library in the order that the seed gives. only: the number of one fault, for which all runs that notice it are named.
     Returns whether each is found or changes nothing."""
     start, results = time.monotonic(), {}
     os.makedirs(FOLDER, exist_ok=True)
     with concurrent.futures.ThreadPoolExecutor(build.COMPILERS) as compilers:
-        built = Built(library, compilers)
+        if without_game:
+            built = WithoutGame('cabinets' if library == 'xonline' else library, compilers)
+            source = 'xpp' if library == 'gamepads' else built.library
+            faults = all_faults(source, built)
+        else:
+            built = Built(library, compilers)
+            faults = all_faults(library)
+        row = in_a_row(faults, seed)
+        if only > len(row) or not row:
+            sys.exit(f'{library} has only {len(row)} possible faults.')
+        print(f'{library}: checking the unmodified programs and measuring which lines each run reaches.', flush=True)
         reach = built.measure()
-        row = in_a_row(all_faults(library), seed)
-        print(f'{library}: {len(row)} faults are possible. The first {count} in the order of seed {seed} are tried.', flush=True)
+        which = f'fault {only}' if only else f'the first {count} faults'
+        print(f'{library}: trying {which} of {len(row)} with seed {seed}.', flush=True)
         wanted, tried = {}, 0
+        if only:
+            tried, count = only - 1, 1
         while len(results) < count and tried < len(row):               # in the place of one that the compiler refuses comes the next one of the row
             wanted = dict(enumerate(row[tried:tried + count - len(results)], tried + 1))
             tried += len(wanted)
-            if only:
-                wanted = {number: planted for number, planted in wanted.items() if number == only}
             found = dict(try_faults(built, reach, wanted, bool(only)))
             results.update({number: (wanted[number], found[number]) for number in sorted(found) if found[number].kind != REFUSED})
-            if only and tried >= only:
+            if only:
+                if not results:
+                    print(f'{library}: the compiler refused fault {only}.')
+                    return False
                 break
         def left(*kinds):
             """The faults that nothing has noticed yet, and of which nobody has said that they change nothing."""
             return {number: planted for number, (planted, result) in results.items() if result.kind in kinds and not harmless_faults.reason_for(planted)}
-        if library in BuiltWithChecks.LIBRARIES and left(NOT_NOTICED):
+        if not without_game and library in BuiltWithChecks.LIBRARIES and left(NOT_NOTICED):
             for number, result in try_faults(BuiltWithChecks(built), reach, left(NOT_NOTICED), bool(only)):
                 if result.kind == FOUND:
                     result.run += ' with the checks of clang'
                     results[number] = results[number][0], result
-        for other in others_with(library):
+        for other in (() if without_game else others_with(library)):
             wanted = left(NOT_NOTICED, NOT_REACHED)
             if wanted:
                 beside = Built(other, compilers)
@@ -567,17 +671,18 @@ def search(library, seed=1, count=40, only=0):
                     result.run = f'{other}.{result.run}' if result.run else ''
                     if result.kind == FOUND or before.kind == NOT_REACHED and result.kind == NOT_NOTICED:
                         results[number] = results[number][0], result
-    tasks = [(number, planted) for number, planted in left(NOT_NOTICED, NOT_REACHED).items() if planted.file.startswith('in_c')]
+    tasks = [(number, planted) for number, planted in left(NOT_NOTICED, NOT_REACHED).items() if not without_game and planted.file.startswith('in_c')]
     for task, result in children.side_by_side(try_in_c, tasks, AT_ONCE, stopped):
         number, planted = tasks[task]
         shutil.rmtree(folder_for('in_c', number), ignore_errors=True)
         if result.kind == FOUND:
             results[number] = planted, result
     lines = [told(number, *results[number]) for number in sorted(results)]
+    log = f'{library}-{seed}' + ('-without-the-game' if without_game else '') + '.txt'
     if not only:
-        build.write_if_new(os.path.join(FOLDER, f'{library}-{seed}.txt'), '\n'.join([*lines, summary(library, results.values()), '']))
+        build.write_if_new(os.path.join(FOLDER, log), '\n'.join([*lines, summary(library, results.values()), '']))
     print('\n'.join(line for line, number in zip(lines, sorted(results)) if only or results[number][1].kind != FOUND))
     print(f'\n{summary(library, results.values())}. {time.monotonic() - start:.0f} s')
     if not only:
-        print(f'All of them are in {os.path.relpath(FOLDER, build.ROOT)}/{library}-{seed}.txt')
-    return all(result.kind in (FOUND, SAME_CODE) or harmless_faults.reason_for(planted) for planted, result in results.values())
+        print(f'All of them are in {os.path.relpath(FOLDER, build.ROOT)}/{log}')
+    return len(results) == count and all(result.kind in (FOUND, SAME_CODE) or harmless_faults.reason_for(planted) for planted, result in results.values())

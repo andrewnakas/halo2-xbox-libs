@@ -30,13 +30,13 @@ void __stdcall codec_drop_first_samples(s_codec *codec)
 				is_silent = 0;
 		}
 	}
-	codec->field_4c = 0;
+	codec->single_block_drop = 0;
 	if (is_silent)
 		codec->samples_to_drop = codec->double_frame;
 	else
 	{
 		codec->samples_to_drop = codec->block_size;
-		codec->field_4c = 1;
+		codec->single_block_drop = 1;
 	}
 }
 

@@ -1,6 +1,6 @@
 // The state of the search for a frame's excitation: how it begins for a frame (search_begin_frame) and for each mode that is
 // tried (search_begin_mode), and how the winner's state goes on to the next frame (search_hand_on) and to the next superframe
-// (search_save_memory, s_wmav_memory). The table of all modes, g_encoder_modes, is here too; search_load_mode copies a row of it.
+// (search_save_memory, s_wmav_memory). search_load_mode takes the settings of a mode from the table g_encoder_modes.
 // @flags /O1 /Oi
 // @symbol _do_nothing 0x3361a4
 #include "wmav_functions.h"

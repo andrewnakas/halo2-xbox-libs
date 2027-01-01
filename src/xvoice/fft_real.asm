@@ -4,8 +4,8 @@
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function aligns the stack to 16 through ebx (`push ebx; mov ebx, esp;
 ; and esp, -16`) and reads its arguments at [ebx + 8] on; arguments of functions that take them off are pushed, all others are stored to the bottom of
-; the frame; the small structure is cleared by a word that is built from a byte with shifts, 19 stores in a row; every way out has its own copy of the
-; epilogue; the filler in front of loops has the forms of that compiler. So it is here as assembly with the compiler's own registers and slots.
+; the frame. A word built from a byte with shifts clears the small structure in 19 stores. Some paths share an epilogue.
+; The filler in front of loops has the forms of that compiler. So it is here as assembly with the compiler's own registers and slots.
 ;
 ; spec, the description of a transform, 4ch bytes:
 ;   0  6: a transform of real numbers         4  order, the length is n = 2^order, up to 2^30
@@ -18,7 +18,7 @@
 ; The spectrum has n/2 + 1 complex numbers, each as two floats, real part first; Intel's names call this order CCS. The first and the last
 ; number are real: their real parts are floats 0 and n. The forward transform writes 0 as their imaginary parts, the inverse one does not look
 ; at these. For n = 1 there is a single number.
-; Results: 0, -6 bad length, -8 null pointer, -9 no memory, -15 bad order, -16 bad flag, -17 no such description.
+; Results: 0, -8 null pointer, -9 no memory, -15 bad order, -16 bad flag, -17 no such description.
 
 	comment ~ for the checker: this file has the addresses of the functions
 #include "ipps_lib.h"

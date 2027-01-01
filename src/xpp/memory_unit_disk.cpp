@@ -514,11 +514,11 @@ void __stdcall memory_unit_control(s_unit *unit, IRP *irp)
 	}
 }
 
-// Starts a read or a write. The request must consist of whole sectors and must not reach beyond the end of the memory unit,
-// otherwise it ends with STATUS_INVALID_PARAMETER. As long as the capacity is not known, that happens to each request with data. A
-// request for 0 bytes at a good place ends with a success. Of a write the whole erase blocks are started here, and the parts at
-// its ends are noted for later; if it has only such parts, it joins those that wait for the shared block at once. See the head of
-// this file.
+// Starts a read or write of whole sectors on a memory unit. A partial sector or a
+// request beyond the end gives STATUS_INVALID_PARAMETER. Until the capacity is
+// known, that rules out all nonempty requests. A valid zero-byte request succeeds.
+// Writes start with whole erase blocks. Partial blocks at either end wait for the
+// shared buffer. A write with only partial blocks joins that queue immediately.
 // @retail 0x40bfe8
 void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 {

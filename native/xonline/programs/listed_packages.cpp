@@ -1,6 +1,6 @@
-// The program about packages that come from a list of servers, encrypted. The calls of the online library for it are not in the game, so nothing in the
-// library starts such a package; the program does by itself what a call for it would have to do: it asks a service for the list, and lets the
-// installation, src/xonline/package.cpp, take that and go through the servers on it. Begin with listed_packages.
+// The program about packages that come from a list of servers, encrypted. Begin with listed_packages.
+// The program starts the list request with web_request_init, then starts the download with web_download_start.
+// The installation code in src/xonline/package.cpp tries the URLs on the list.
 #include "made_up_service.h"
 
 

@@ -8,15 +8,15 @@
 //   a NaN            "not a number": the result of an invalid operation, such as 0 / 0. A quiet one goes through further calculations, a
 //                    signaling one makes each of them invalid
 //   a domain error   the argument is one for which the function has no value, such as acos(2)
-//   matherr          a function that a program can have to learn of errors and to change results. This one has none (g_no_matherr)
+//   matherr          a function that a program can have to learn of errors and to change results. Here g_no_matherr can bypass the stub
 //
 // How an error is reported. A function notices it by its argument or by the exceptions in the status word. If the program has masked the
 // exception, the function returns the result that IEEE 754 asks for, the standard for floating point numbers (but it cuts off an underflow
-// and does not round it); else an exception of the system is raised, whose handler may change the result. Then matherr is asked, if there
-// is one, but not about a result that is only inexact. If that does not settle the matter, errno becomes EDOM for a domain error, and
-// ERANGE for an infinite or too large result; other errors leave errno as it is. Begin with _except1 and _87except in math_errors.cpp.
+// and does not round it); else an exception of the system is raised, whose handler may change the result. The matherr call can be skipped for
+// an unnamed operation or a result that is only inexact. If that does not settle the matter, errno becomes EDOM for a domain error, and
+// ERANGE for a singularity or overflow. Other errors leave errno as it is. Begin with _except1 and _87except in math_errors.cpp.
 //
-// The hand-written functions leave through math_exits.asm, or, if they go through the dispatcher in math_dispatch.asm, through math_finish.
+// The hand-written functions leave through math_exits.asm, or, if they go through the dispatcher in math_dispatch.asm, through _math_finish.
 // This file has the addresses of the assembly functions and of the entries inside of them; the .asm files name it in a comment for the checker.
 #pragma once
 #include <float.h>

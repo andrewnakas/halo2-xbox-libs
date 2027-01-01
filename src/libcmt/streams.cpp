@@ -354,7 +354,7 @@ extern "C" void __cdecl lock_stream(FILE *stream)
 		RtlEnterCriticalSection(LOCK_OF(stream));
 }
 
-// Unlocks a stream.
+// Releases the stream's numbered lock or, for a stream with its own lock, leaves its critical section.
 // @retail 0x324df8
 extern "C" void __cdecl unlock_stream(FILE *stream)
 {

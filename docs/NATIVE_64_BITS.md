@@ -41,8 +41,9 @@ stands for the same memory, and f there for writing without the processor's cach
 as the handle of a shader. And so does each function that a program hands to `D3DDevice_InsertCallback`: its address goes through a register of the chip and
 comes back. [short_addresses.cpp](../native/system/console/short_addresses.cpp) of the console that compares each step shows all three.
 
-The USB library asks for one thing more: the numbers from 0x80000000 up to 0x80001000 stand for a page of memory that nobody else uses. The library puts its
-first records there while it starts (`usb_allocate_at_start` in [usb_nodes.cpp](../src/xpp/usb_nodes.cpp)); on the console it is the first page of all.
+By default the USB library puts its first records in the 4 KB page at short address 0x80000000.
+[usb_allocate_at_start](../src/xpp/usb_nodes.cpp) uses the kernel pool when the space left in that page is too small.
+To use the pool from the start, set `g_start_page_left = 0` before `XInitDevices`, as [the gamepad example](../native/gamepads/console/usb_console.cpp) does.
 
 **How the tests see to it.** With 64 bits the made-up console puts its memory, the stacks of its threads and the program with its data thousands of gigabytes
 apart ([far_memory_on_linux.cpp](../native/console/far_memory_on_linux.cpp), and one for Windows). So an address that is cut leads nowhere, and one that gets
@@ -52,13 +53,18 @@ a number though it lies outside of the stretch stops the console at once.
 its runs are in Python, and they see the memory of the library: there each record with an address is longer than in the original. So none of them sees it as
 it is. One class, `WholeAddresses` in [whole_addresses.py](../native/system/tests/whole_addresses.py), stands between them and the program and gives them
 everything in the form of the console: addresses of 32 bits, and records with the members at their old places. Where a member really lies in a build, the
-compiler says ([layouts.py](../native/layouts.py)). So the runs are the same for all builds, and so is what is compared: every byte that changes, call by call.
+compiler says ([layouts.py](../native/layouts.py)). This lets the same runs work with both address sizes.
 
-For the USB library, and for the voice engine, which uses it, not every byte is. The USB library gets a few pages and cuts them into descriptors, as many as
-there is room for: with longer records there are fewer, and each lies elsewhere. With 64 bits the tests of both compare what comes out of the library, in the
-same order and at the same time: each packet for a device, each call of the kernel, of the sound library, of the codecs and of the game, each result, the
-registers of the chip and the memory of the game. What the library keeps for itself is left out, and of an address in its memory only counts that it is one
-(`as_seen_from_outside` in [usb_console.py](../native/xpp/tests/usb_console.py)).
+**USB and voice comparisons.** With larger records, fewer descriptors fit on each page. For 64-bit builds,
+`as_seen_from_outside` in [usb_console.py](../native/xpp/tests/usb_console.py) filters both logs before comparing the sequence of calls,
+results, device traffic and timing.
+
+- It keeps only writes to game memory. It skips bytes 0x10 through 0x3f of each feedback record passed to `XInputSetState`.
+  The driver keeps its request there.
+- It omits the five kernel calls listed in `ABOUT_MEMORY` for allocation, page locking and physical addresses. It drops the size argument of
+  `IoCreateDevice`. [The voice tests](../native/voice/tests/voice_console.py) also drop the size argument of `XMemAlloc`.
+- It replaces internal addresses with one marker. For the shared area and the heads of the control and bulk lists it compares only whether
+  the register is zero. It ignores the tag that pairs a memory unit command with its reply.
 
 ## The kinds
 
@@ -71,7 +77,7 @@ registers of the chip and the memory of the game. What the library keeps for its
 | Only the lowest bits of an address count | where a sample lies in its page, in [page_pool.cpp](../src/dsound/page_pool.cpp) | `ADDRESS_BITS` |
 | Two addresses are taken apart as numbers, for the room that is left | `asn1_encoder_reserve` in [asn1_coder.cpp](../src/xonline/asn1_coder.cpp) | the difference of the two pointers: `(dword)(encoder->at - old)`. It mostly gives the same code |
 | Any number of an address will do, and no other place reads it | the order of places in the push buffer, `unwrap` in [push_buffer.cpp](../src/d3d8/push_buffer.cpp) | `LOWER_HALF` |
-| Memory lies at a fixed address, because it is there before anybody could ask for some | the first page, in [usb_nodes.cpp](../src/xpp/usb_nodes.cpp) | `FROM_SHORT_ADDRESS` of the fixed number. The port sees to it that there is memory |
+| Memory lies at a fixed address, because it is there before anybody could ask for some | the first page, in [usb_nodes.cpp](../src/xpp/usb_nodes.cpp) | `FROM_SHORT_ADDRESS` of the fixed number. The port maps the page if it uses the default allocator settings |
 | A number takes the way of an address, or an address that of a number, and is none in truth | the choice between 0 and new memory on the stack, `KEEP` in [xonline_asn1.h](../include/xonline_asn1.h); the number of a packet, which a sound stream hands back as its `context`, in [remote_talker.cpp](../src/xvoice/remote_talker.cpp) | `size_t` for the number, or the parameter becomes the pointer that it is |
 | A function answers with a dword, and that is an address for some questions | `d3d_answer_question` in [textures_and_viewport.cpp](../src/d3d8/textures_and_viewport.cpp) | the whole address is written, through a pointer to one. Who asks gives room for it |
 | A type of the kernel or of the C library that is as long as an address | `SIZE_T` and `ULONG_PTR`, with which the heap counts; `size_t internal_high` in [overlapped.h](../include/overlapped.h), which the kernel writes; the handle of a file in [crt_files.h](../include/crt_files.h) | the source uses these types, or `intptr_t`, and not `dword`, also for a variable that such a value only passes through, as in [files.cpp](../src/libcmt/files.cpp): the build does not stop at a `long` there, but [the list](#step-by-step) names it. The runs of the kernel for a PC have their handles above 4 gigabytes, and find it, too. The two of the kernel have 32 bits in the header of the console and are whole in [that for native/](../native/instead/include/xboxkrnl/xboxdef.h) |
@@ -111,7 +117,7 @@ registers of the chip and the memory of the game. What the library keeps for its
 | --- | --- | --- |
 | A pointer to a method | `s_timer::callback` | none in the source. `build.py` makes an [s_method_pointer](../native/xnet/include/method_pointers.h) of it, which is as long as an address |
 | The distance of two addresses, or the place of a member, goes into a `dword` | `AROUND` in [xnet.h](../include/xnet.h) | none: both lie in one record or packet, so the number is small |
-| `long` and `unsigned long` | everywhere | none: on Linux [port.h](../native/port.h) makes 32 bits of them, and on Windows they have 32 as on the console |
+| `long` and `unsigned long` | sources built with [port.h](../native/port.h) | On 64-bit Linux the header maps `long` to `int`. Windows already uses 32 bits. zlib keeps the host type with `k_long_as_it_is`. The builder skips this header for `in_c/` |
 | Records of the cable, the disk, or a chip | `s_ip_header`, `s_settings`, `s_chip_block` | none: they have no pointers. `CHECK_SIZE` watches over them |
 | The way in which the console passes arguments | `__stdcall` | none: port.h leaves the word out, and all functions are built together |
 

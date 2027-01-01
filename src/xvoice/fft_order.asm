@@ -9,7 +9,7 @@
 ; does not read the table for fewer than 8. 0 is no power of two: with it copy_order_ would copy two elements.
 ;
 ; Hand-written assembly: the same register plan and the same table walk in all thirteen, scaled indexes as they are in the table, MASM's own
-; long filler in front of the loops. The routines of one group were surely made from macros as here.
+; long filler in front of the loops. Here the macro to_other_dwords makes copy_order_8 and copy_order_16.
 ;
 ; table: made by fft_make_swap_table (fft_tables.asm); that of fft_make_order_table is another one. An entry is twice the index of an
 ; element, and these indexes are even; so `scale`, by which the macros multiply an entry, is half the size of an element.

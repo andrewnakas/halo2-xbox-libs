@@ -1,5 +1,5 @@
-// Finds out what the encoder must know about its new input before it codes: high-pass filter, linear prediction, pitch and
-// class of every part, then of every frame. Begin with encoder_analyze_parts and encoder_classify_frames.
+// The encoder filters its input and finds the pitch and class of each part. Linear prediction waits for more input for the last
+// three parts. Begin with encoder_analyze_parts and encoder_classify_frames.
 // speech_encoder.c calls encoder_filter_input and encoder_analyze_parts for each packet, then encoder_collect_filters and
 // encoder_classify_frames for each superframe in it. part_smooth_class and part_smooth_pitch compare a part with its neighbors.
 // @flags /O1 /Oi

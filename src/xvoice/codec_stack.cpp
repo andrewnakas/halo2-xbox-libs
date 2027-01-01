@@ -1,9 +1,9 @@
-// The stack of its own on which the codecs run in a deferred call, because they need more than such a call has. Begin with
+// The separate stack for the chat codec in deferred calls and for the mail decoder. Begin with
 // codec_stack_create; then the functions call_.. run a function of a codec there.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 
-// Frees the stack of the codecs.
+// Clears the shared codec stack pointer before deleting the kernel stack.
 // @retail 0x33560e
 void __stdcall codec_stack_free()
 {

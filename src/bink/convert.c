@@ -362,7 +362,7 @@ static void convert_prepare(u32 width, u32 height, u32 flags, s_converter *conve
 		g_red_blue_swapped = 0;
 		SWAP_SLOW_TABLES
 	}
-	// this loop runs once: only for the compiler
+	// This loop runs once. Testing `again` keeps the compiler's padding before the loop body (docs/IDIOMS.md, 3e97e0).
 	do
 	{
 		again = 0;

@@ -2,7 +2,7 @@
 // finds it in the block of the processor (network_driver) and then touches no chip; xnet.h says at s_driver what each function has to do.
 //
 // The way out: the library calls `send` for each packet as long as `send_ready` allows it. The packet belongs to the driver until it has left on
-// the cable; then the driver gives it back with packet_sent. If `send_ready` had to say no, the driver calls has_room afterward.
+// the cable; then the driver gives it back with packet_sent. When space returns, send_done calls has_room unless it is flushing.
 // The way in: the driver takes only packets for this console and for everybody, and hands each to packet_received, at DISPATCH_LEVEL.
 #include "console.h"
 

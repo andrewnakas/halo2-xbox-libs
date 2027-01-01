@@ -5,7 +5,7 @@
 #include <string.h>
 #include "d3d.h"
 
-// The head of a command: how many values follow, and the register. The names are the public ones.
+// A command header holds the register number below bit 18 and the dword count starting at bit 18.
 #define METHOD(count, method) ((uint32_t)(count) << 18 | (method))
 #define NV097_SET_TRANSFORM_CONSTANT 0xb80
 #define NV097_SET_TRANSFORM_CONSTANT_LOAD 0x1ea4        // the index of the first constant that the next command sets
@@ -35,8 +35,8 @@ void set_vertex_constants(uint32_t index, const void *values, uint32_t constants
 	g_push_buffer.put = push + 3 + count;
 }
 
-// Sets any number of constants from `index` on without keeping a copy. `count` counts dwords, not constants. The chip takes 16 in one command. Room
-// is asked for at the beginning and before each further command of 16; a last one of fewer goes behind `limit`, if need be.
+// Writes `count` dwords starting at constant `index` without keeping a copy. Each full command holds 16 dwords (four constants).
+// Check for room at entry and between full commands. A short tail can use the space past `limit`. Even a zero count writes a header.
 // Stands for D3DDevice_SetVertexShaderConstants_3f7330 (0x3f7330).
 void set_many_vertex_constants(uint32_t index, const void *values, uint32_t count)
 {

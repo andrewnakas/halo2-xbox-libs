@@ -1,37 +1,42 @@
 # The libraries on a PC of today
 
-**What it is.** `native/` builds the libraries of `src/` with the clang and gcc of today, for x86 and ARM, Linux and Windows, with 32 and with 64 bits.
-What the libraries need of the console is made up: a small kernel, chips, servers, gamepads.
+**What it is.** `native/` builds the [supported parts of the libraries](#what-runs) with today's compilers. It adapts copies of the sources and
+supplies a small kernel, simulated chips, servers and gamepads.
 
-**What it proves.** Each library gets the same calls as the original, whose code is read from your `default.xbe` and runs in an emulator. All that comes out
-has to be the same: results, files, each packet with its time, each word for a chip. 4,683 of the 5,057 functions in `src/` run so. Where the last digits of a
-calculation differ, [a table](#what-runs) says by how much. The comparison is tested, too: 487 mistakes are put into copies of the libraries, one at a time, and
-each is found.
+**Tests with the game.** An emulator runs the original code from your `default.xbe`. The native library gets the same calls. The tests compare
+results, files, packets, timing and chip commands. [NATIVE_TESTS.md](NATIVE_TESTS.md#what-was-compared) lists the omissions and rounding limits.
+In the public sample the tests reached 4,683 of 5,057 functions and caught 487 faults planted one at a time.
+The [current list](NATIVE_TESTS.md#what-no-run-reaches) puts 4,684 functions in scope. The suite registers 501 planted faults.
 
-**What it does not prove:**
+**Limits of the comparison**
 
-- what [no run reaches](NATIVE_TESTS.md#what-no-run-reaches): 374 functions, most of them constructors of the game or for exceptions of C++, and
-  66,000 of the 923,000 bytes of code;
-- that the made-up chips and servers are like the real ones. Nothing here has talked to a real console or service, and nothing draws a picture;
-- that it works on a real ARM or on Windows itself: the emulator qemu and Wine stood in for them.
+- The sample missed 374 functions and about 66,000 of 923,000 bytes of code. Most missed functions construct game objects or handle C++ exceptions.
+- The tests simulate chips and servers. They draw no pictures and use no real console or service.
+- ARM tests use QEMU. Windows programs run under Wine.
 
-**Try it in five minutes,** on Linux with Python 3.9 and [clang](#what-to-type). The first two lines need no copy of the game:
+**Try it without the game** on 64-bit x86 Linux with Python 3.10 or later, clang, binutils and the C and C++ libraries.
+Build zlib for the [round trip below](#what-to-type), then run [the checks that supply their own answers](NATIVE_TESTS.md#without-the-game).
+The runner lists what it skips if you lack 32-bit support.
 
 ```
-python3 native/build.py zlib                     # builds a library, in seconds
-python3 native/run_tests.py --show stream        # two consoles on a made-up cable, packet by packet
+python3 native/build.py zlib --for x86-64
+python3 native/run_tests.py --without-the-game
+```
+
+The default build and `--show` run a 32-bit x86 program. The first two commands below work without the game.
+
+```
+python3 native/build.py zlib
+python3 native/run_tests.py --show stream        # two consoles on a simulated cable, packet by packet
 pip install -r requirements.txt                  # for the comparison; most systems want a venv for it
 export RETAIL_XBE=/path/to/default.xbe
-python3 native/run_tests.py zlib bink            # 895 cases beside the original, in a minute or two; without names all, in seven
+python3 native/run_tests.py zlib bink            # compare both libraries with the original
 python3 native/run_tests.py --faults zlib        # four mistakes, and what finds each
 ```
 
-**How it comes in.** `native/`, `in_c/` and their pages are new. `./xl` and the sources do not use them, and they change no file outside of `build/`. What
-`src/` and `include/` got for them, such as types that hold an address of 64 bits, changes no byte of a function: `./xl all` says `lost 0`.
-
-**If you want to read some of it:** `LIBRARIES` in [build.py](../native/build.py), then one test from end to end,
-[test_zlib.py](../native/zlib/tests/test_zlib.py) with [program.cpp](../native/zlib/program.cpp). Skip the made-up servers and chips: the original and the
-library get the same ones, so a mistake there hides no difference between the two.
+**Where to read the code.** Start with `LIBRARIES` in [build.py](../native/build.py). Follow one test from
+[test_zlib.py](../native/zlib/tests/test_zlib.py) to [program.cpp](../native/zlib/program.cpp). Tests that simulate devices use the same ones on both sides.
+A simulated device can hide a difference. The sound chip logs only bits 0 and 3 of register 0x3ff10.
 
 ## What you can do with them
 
@@ -41,10 +46,9 @@ library get the same ones, so a mistake there hides no difference between the tw
   [NATIVE_PC.md](NATIVE_PC.md) says how, and has [a small program](NATIVE_PC.md#sound-and-network-together) to copy that uses the sound and the network
   library together.
 - **Watch a library at work.** One command prints in words what a library says over the network, to a server, to a chip or to a gamepad.
-- **See that it is right.** The tests run each library beside the original, and compare all that comes out: [NATIVE_TESTS.md](NATIVE_TESTS.md).
+- **See that it is right.** [NATIVE_TESTS.md](NATIVE_TESTS.md) shows what each test compares with the original.
 
-You need Linux, Python 3.9 and clang (or [gcc](#what-to-type)), and for most of it `default.xbe`, the executable from your own copy of the game.
-Begin with these lines:
+For the default 32-bit x86 build and comparisons with your copy of the game, start here.
 
 ```
 python3 -m venv build/python                     # a place for the packages that the tests need; most systems want one
@@ -52,14 +56,11 @@ python3 -m venv build/python                     # a place for the packages that
 pip install -r requirements.txt
 python native/build.py zlib values               # two small libraries. It says where they are
 export RETAIL_XBE=/path/to/default.xbe
-build/native/x86-32-clang/executable_check       # tells whether that is the right file
+build/native/x86-32-clang/executable_check       # checks the file layout
 python native/run_tests.py zlib bink             # the packer and the film library beside the original, in one or two minutes
 ```
 
-**Without the executable** you can build all libraries, use `zlib` and the network library in a program of your own, and watch two consoles on a cable:
-`python native/run_tests.py --show stream`. Whatever needs it says so in one sentence.
-
-There is no picture yet and no real gamepad or headset: the chips and the devices are made up.
+You can use `zlib` and the network library in your own program without the game. The tests simulate chips, gamepads and headsets.
 
 | Page | For whom |
 | --- | --- |
@@ -78,41 +79,41 @@ Who looks for a certain file finds the way to it [further down](#what-is-where-i
 
 ## What runs
 
-| Library | What it does | Functions that run | On | Beside the original |
+| Library | What it does | Functions in scope | On | Beside the original |
 | --- | --- | --- | --- | --- |
 | [zlib](#zlib) | packs and unpacks data | 51 of 51 | all | every byte equal |
-| [libcmt](#libcmt-printing-reading-mathematics) | printing, reading, texts, sorting and mathematics of the C library | 320 of 395, with `crt` | all | every byte equal; on ARM the last places of the mathematics are not |
+| [libcmt](#libcmt-printing-reading-mathematics) | printing, reading, texts, sorting and mathematics of the C library | 321 of 395, with `crt` | all | every byte equal; on ARM the last places of the mathematics are not |
 | [bink](#bink-films) | films: pictures and their sound | 285 of 286 | all | every byte of the pictures equal, the sound at most 1 of 65,536 steps off |
-| [wmadec](#wmadec-music) | music | 136 of 136 | all | with gcc at most 1 step off, with clang a few samples up to 5 |
+| [wmadec](#wmadec-music) | music | 136 of 136 | all | some samples differ by 2 steps with gcc and up to 5 with clang |
 | [xvoice](#xvoice-voices), the codecs | pack voices and unpack them | 848 of 862, with `voice` | all | the same but for rounding, which can change what an encoder chooses |
-| [initializers](#initializers-what-runs-before-the-game), a part | constants and tables that are calculated before the game runs | 309 of 497: all that calculate | 64 | everything equal |
+| [initializers](#initializers-what-runs-before-the-game), a part | constants and tables that are calculated before the game runs | 309 of 497, including two in `other` | 64 | everything equal |
 | [d3d8](NATIVE_GRAPHICS.md) | graphics: a made-up chip notes what it is told, and draws nothing | 225 of 226 | 64 | every word equal, but for the last digits of calculated floats |
-| [dsound](NATIVE_SOUND.md) | sound: buffers, streams, sounds in space, on a made-up sound chip with a small mixer | 484 of 492 | all | everything equal that it tells the chip; with gcc a few numbers of the reverb one step off |
+| [dsound](NATIVE_SOUND.md) | buffers, streams and 3-D sound on a simulated chip with a small mixer | 484 of 492 | all | logged writes agree after [filtering](NATIVE_TESTS.md#dsound-sound). A few reverb values differ by one step with gcc |
 | [xnet](NATIVE_NETWORK.md) | the network, from the chip up to the sockets: two consoles talk on a made-up cable | 442 of 444 | all | every packet equal, and its time |
 | [xonline](NATIVE_ONLINE.md) | the online service: signing in, friends, matches, statistics, files, messages, teams, against made-up servers | 945 of 945 | all | every packet, result and file equal |
 | [xapilib](NATIVE_SYSTEM.md) | what the game calls instead of Windows: files, threads, memory, time, settings, saved games | 210 of 213 | 32; on a PC's kernel all | everything equal |
 | [libcmt](NATIVE_SYSTEM.md#the-c-library), the rest: `crt` | files and streams, the heap, the data of each thread, the start and the end of a program | counted with `libcmt` | 32; on a PC's kernel all | everything equal |
-| [xpp](NATIVE_SYSTEM.md#gamepads) | gamepads, memory units and headsets on USB | 256 of 263 | 64 | everything equal; with 64 bits all that it says to the game, the devices and the kernel |
-| [xvoice](NATIVE_SYSTEM.md#voices), the engine: `voice` | carries voices between headsets and the network, records mail | counted with the codecs | 64 | everything equal; with 64 bits all that it says to the game, the devices, the codecs and the kernel |
+| [xpp](NATIVE_SYSTEM.md#gamepads) | gamepads, memory units and headsets on USB | 256 of 263 | 64 | equal after [filtering the 64-bit logs](NATIVE_64_BITS.md#one-idea) |
+| [xvoice](NATIVE_SYSTEM.md#voices), the `voice` engine | carries voices between headsets and the network, records mail | counted with the codecs | 64 | equal after the same filtering as USB and removal of allocation sizes |
 | [other](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | a heap for the game's network code | 147 of 213 | 32; on a PC's kernel all | everything equal |
 | [xonlines](NATIVE_SYSTEM.md#the-heap-for-the-network-code-and-the-cable) | the state of the network cable; files with signatures | 19 of 19 | 32; on a PC's kernel all | everything equal |
 
-- **Functions that run**: how many functions of the original have run in all tests together, of all that the library has. `python native/run_tests.py
-  --reach` counts them. The native library gets the same calls. [NATIVE_TESTS.md](NATIVE_TESTS.md#what-no-run-reaches) says why the others do not.
-- **On**: every library runs on x86 with 32 bits, built by clang and by gcc. *all* runs besides on x86 with 64 bits and on ARM with 32 and with 64, built by
-  clang; *64* on the same, but on the ARM with 32 only [if asked](NATIVE_TESTS.md#builds-that-only-run-if-asked). *32; on a PC's kernel all* are those whose
-  test beside the original needs 32 bits; on the [kernel for a PC](NATIVE_PC.md#with-64-bits-and-for-an-arm) they run everywhere. [With 64
-  bits](#with-64-bits) says more. All this is Linux; which of them run on Windows says [a page of its own](NATIVE_WINDOWS.md).
+- **Functions in scope** counts the entries outside the exclusion list. Use `python native/run_tests.py --reach` to measure coverage
+  and check the [exclusions](NATIVE_TESTS.md#what-no-run-reaches). The native library gets the same calls.
+- **On** lists Linux targets. Every row runs on 32-bit x86 with clang and gcc. *all* adds 64-bit x86 and both ARM sizes with clang.
+  *64* adds the same targets, but 32-bit ARM runs only [on request](NATIVE_TESTS.md#builds-that-only-run-if-asked).
+  *32* needs 32-bit x86 for the standalone comparison. The [PC kernel](NATIVE_PC.md#with-64-bits-and-for-an-arm) also runs those libraries on
+  the other targets. The builder offers gcc only on x86. See also [Windows](NATIVE_WINDOWS.md) and [64-bit addresses](#with-64-bits).
+- All targets are little-endian. [values.c](../native/values/values.c) rejects other byte orders at compile time.
 - **Beside the original**: [NATIVE_TESTS.md](NATIVE_TESTS.md#what-was-compared) says what was compared for each library, and what was not.
 
-One folder of `src/` is not in the table: [src/imports](../src/imports) has nothing but 15 jumps to the kernel. Nothing was tried on a Mac, on an ARM outside of
-the emulator qemu, or on a Windows itself: the programs for Windows ran on Linux under Wine.
+[src/imports](../src/imports) contains only kernel jumps and has no native target. No tests ran on a Mac.
 
 ## What comes from your executable
 
-The sources of these libraries say what each table and each first value is, but not its numbers: these are in the executable of the game, which whoever uses this
-work has anyway. So a program with such a library opens your `default.xbe` when it starts, reads the numbers straight into their variables, and closes the file
-again. It writes nothing, and prints no number. The variable `RETAIL_XBE` of the environment says where the file is, as for `./xl`.
+Some libraries declare tables whose values are in the game. At startup the program reads those values from your `default.xbe` and closes it.
+Set `RETAIL_XBE` to the path of that file. The table applies to programs you run directly. The
+[tests without the game](NATIVE_TESTS.md#without-the-game) supply sample tables for selected runs.
 
 | When it runs, it needs the executable | It does without |
 | --- | --- |
@@ -128,59 +129,72 @@ if (wrong)
 	puts(wrong);                                              // a sentence that tells the user what to do, such as that the path is that of a folder
 ```
 
-It knows the right edition by the addresses in the header of the file. It refuses any other, and a file that is not complete. A program that cannot do without
-calls `values_read_or_end()`, which prints the sentence and ends with 2. `executable_check`, which `python native/build.py values` makes, only looks at the
-file.
+`python native/build.py values` builds `executable_check`. It checks the header, six section starts and whether the file reaches the end of each
+section. Other files can pass. To verify the edition, compare the file's SHA-256 with the one in the [README](../README.md).
+`values_read` also reads the tables your program requests. On failure `values_read_or_end()` prints the message and exits with 2.
 
-- **What is read** stands in `native/<library>/from_executable.c` (or `.cpp`): the name of each variable, how many numbers it has, of which kind, and at which
+- **What is read** stands in `native/<library>/from_executable.c` or `from_executable.cpp`: the name of each variable, how many numbers it has, of which kind, and at which
   address. [values.h](../native/values/values.h) explains the form.
 - **What is calculated** stands in `native/<library>/variables.c`: windows, sines, masks and the classes of characters follow from a formula, and come out as in
   the original to the last bit. Beside them stand the variables that begin empty, the tables of functions, and numbers of public standards, such as those of UTF-8.
-- **What is a choice of ours**: how long the network waits and how often it tries ([start_parameters.h](../native/xnet/include/start_parameters.h)), how often a
-  gamepad is asked, and by which numbers a gamepad and a headset say what they are ([variables.cpp](../native/xpp/variables.cpp) of xpp). The tests give the
-  original the same numbers.
+- **Test settings** include [network timeouts and retries](../native/xnet/include/start_parameters.h), the gamepad polling interval
+  and [gamepad and headset identifiers](../native/xpp/variables.cpp). The tests pass the same values to the original.
 - **What nobody gets** are keys, the start values of ciphers, a secret number of the C library, and the programs of the two processors in the sound chip. The sources
   leave these out on purpose, and no list has them. Where a library asks for one, the made-up consoles have something else in its place.
 
-The tests compare each variable of these lists with the original: `values` among the runs of a library. The reader itself is tried out with made-up files, among
-them a folder, the image of a disc, another edition and a part of the file: `python native/run_tests.py values`.
+The `values` runs in individual libraries check their tables against the original. To test the reader alone with invented files, run
+`python3 native/run_tests.py --without-the-game values`. For 64-bit x86 with clang alone, add `--on x86-64-clang`.
 
 ## What to type
 
-You need Linux with Python 3.9 and clang or gcc; 18.1.3 and 13.3 were used, and `CLANG` and `GCC` can name others. For x86 with 32 bits, which stands
-for the console, the compilers need their 32-bit part: on Debian or Ubuntu that is `g++-multilib`. Which libraries need the executable of the game when
-they run says [the table above](#what-comes-from-your-executable); to build one you do not need it.
+On Linux the builder takes Python 3.9 or later and clang or gcc. The builds here used clang 18.1.3 and gcc 13.3. Set `CLANG` or `GCC` to use another version.
+Building needs no game file. [This table](#what-comes-from-your-executable) says when you need one to run a program. The first command builds zlib for 64-bit x86.
 
 ```
-python native/build.py zlib                      # with clang, for x86 with 32 bits
-python native/build.py xnet --with gcc
-python native/build.py zlib --for x86-64         # or arm32, arm64, x86-64-windows, x86-32-windows
+python3 native/build.py zlib --for x86-64
 ```
 
-Each call says where the result is: `build/native/x86-32-clang/libzlib.a` is the library for your own program, and `zlib` beside it a small program
-that the tests run. For a library that reads its tables `libvalues.a` is there, too, and goes behind it in your command. This one packs a text:
+Other targets include `arm32`, `arm64`, `x86-64-windows` and `x86-32-windows`. Without `--for`, both `python3 native/build.py zlib` and
+`python3 native/build.py xnet --with gcc` target 32-bit x86. Install `g++-multilib` on Debian or Ubuntu for 32-bit support.
+Even the 64-bit XPP test build links a 32-bit program to read its record layouts. It never runs that program.
+The [gamepad example](NATIVE_SYSTEM.md#gamepads) skips that build.
+
+Link your program with `libzlib.a`. The `zlib` beside it is a test driver. The printed paths can omit dependencies. Follow `needs` in
+[build.py](../native/build.py) and link each archive before the ones it needs. For example, `dsound` needs `bink`, which needs `values`.
+
+This program packs a string and checks that it gets every byte back, including the final zero. Keep the original size for the output buffer.
 
 ```cpp
 // build/hello.cpp
 #include <stdio.h>
+#include <string.h>
 #include "../native/zlib/one_call.h"
 
 int main()
 {
 	const char text[] = "Again and again and again and again and again.";
-	Bytef packed[100];
-	uLongf size = sizeof(packed);                    // the room, then the length of the result
-	int result = compress2(packed, &size, (const Bytef *)text, sizeof(text), 9, 0, 0, 0);
+	Bytef packed[100], plain[sizeof text];
+	uLongf size = sizeof packed, got = sizeof plain;
 
-	printf("%d: %d bytes became %d\n", result, (int)sizeof(text), (int)size);
-	return result;
+	if (compress2(packed, &size, (const Bytef *)text, sizeof text, 9, 0, 0, 0) != Z_OK)
+		return 1;
+	if (uncompress(plain, &got, packed, size, 0, 0, 0) != Z_OK)
+		return 2;
+	if (got != sizeof text || memcmp(plain, text, sizeof text))
+		return 3;
+	printf("%zu -> %lu -> %lu bytes\n", sizeof text, size, got);
+	return 0;
 }
 ```
 
+Link and run the 64-bit example.
+
 ```
-clang -m32 build/hello.cpp build/native/x86-32-clang/libzlib.a -o build/hello
-build/hello                                      # 0: 47 bytes became 23
+clang -m64 build/hello.cpp build/native/x86-64-clang/libzlib.a -o build/hello
+build/hello                                      # 47 -> 23 -> 47 bytes
 ```
+
+For the default build, link with `clang -m32 build/hello.cpp build/native/x86-32-clang/libzlib.a -o build/hello`.
 
 A program that also reads headers of `include/` takes the copies that `build.py` has made for the compilers of today, and what these compilers do not
 know by themselves: `-fshort-wchar -fms-extensions -include native/port.h -I build/native/sources/<library>/include`, and `-malign-double` for the
@@ -199,8 +213,10 @@ found, and word by word, what the graphics chip is told for one triangle. [The p
 ```
 python native/run_tests.py --show one_pad
 python native/run_tests.py --show triangle
-python native/run_tests.py --show xnet           # no name of a run, so it lists those that there are
 ```
+
+`--show` needs the exact name of one run. Once the tests load and the 32-bit clang trial passes, `python native/run_tests.py --show xnet`
+lists the choices in an error message and exits with 1.
 
 ## What is where in native/
 
@@ -210,7 +226,7 @@ python native/run_tests.py --show xnet           # no name of a run, so it lists
 | how a library is built | its row in `LIBRARIES` of [build.py](../native/build.py); `class Library` in front of them says what each word of a row means |
 | how a library is compared, and how to add a run | [NATIVE_TESTS.md](NATIVE_TESTS.md#a-run-of-your-own) |
 | whether anybody would notice a mistake of yours | [NATIVE_FAULTS.md](NATIVE_FAULTS.md) |
-| a program that calls a library as a game does | `native/<library>/program.c`, or the folder `programs` there |
+| a program that calls a library as a game does | `program.c`, `program.cpp` or `programs/` in `native/<library>/` |
 | what a port has to write | `native/<library>/console` for one library. `build.py dsound --own=my/chip.c` builds with your file in the place of the one there that has its name. The functions of the kernel stand in a list in [kernel.cpp](../native/system/console/kernel.cpp) of `native/system` |
 | the console on which whole programs run | [native/console](../native/console/kernel.h). There is [another one](NATIVE_TESTS.md#two-made-up-consoles) for tests alone |
 | the kernel on the PC's own files, threads and clock | [native/pc](../native/pc/parts.h) |
@@ -223,13 +239,13 @@ Where a row leads to a header, its first lines say what each of the files beside
 
 ## How it is built
 
-The sources stay as they are. `native/build.py` copies a library to `build/native/sources`, puts C in place of the assembly, and compiles the copy.
+`native/build.py` adapts copies in `build/native/sources`. For example, `prepare` rewrites method pointers and adds `chip_wait()` to empty sound
+loops. The retail build uses the original sources.
 
 - Functions that are assembly as a whole come from [in_c](IN_C.md). For other assembly the folders `instead` have C;
   [their page](../native/instead/README.md) explains the form of these files.
-- [native/port.h](../native/port.h) is read in front of every source. It gives the words of the old compiler that others do not know. Two things in it
-  are more than words: `memcpy` is `memmove`, as in the original, because some sources move a part of an array by a few places; and `__try` catches
-  nothing, so that what stands below `__except` never runs.
+- The compiler reads [native/port.h](../native/port.h) first except for sources in `in_c/`. It defines old compiler keywords.
+  `__try` catches nothing, so `__except` never runs. It maps `memcpy` to `memmove` because some copies overlap. zlib keeps the host memory functions.
 - What only one library needs is in its own folder, `native/<library>/`. The folders and files there have the same names for all libraries:
 
 | In `native/<library>/` | What it is |
@@ -239,7 +255,7 @@ The sources stay as they are. `native/build.py` copies a library to `build/nativ
 | other `.c` and `.cpp` files, such as `rest.cpp` | what no source gives: they are built into the library |
 | `alone/`, only of libcmt | what it asks of `crt`, for a program without that: an [archive of its own](#libcmt-printing-reading-mathematics) |
 | `console/` | what the library needs of the console besides the kernel: the chip, the disk, the settings, functions of other libraries. This is what a port replaces |
-| `program.c`, or the folder `programs/` | programs that call the library as a game does: the best example of how that is done. For sound begin with `tune.cpp`, for the graphics library with the runs in [device_runs.py](../native/d3d8/tests/device_runs.py) |
+| `program.c`, `program.cpp` or `programs/` | examples of the calls a game makes. For sound start with `tune.cpp`. For graphics see [device_runs.py](../native/d3d8/tests/device_runs.py) |
 | files that begin with `program_` | belong to that program: `program_calls.cpp` lists the functions that a test calls by themselves |
 | `tests/` | what `run_tests.py` runs |
 
@@ -263,7 +279,8 @@ If you build a library in your own way, take these options along. Without them t
 | `-fc++-abi=itanium` (clang, for an ARM with 32 bits) | in front of an array of objects with a destructor stands only its length. The rules of this processor want the size of an object there as well, and then each object lies further back than on the console |
 | `-ffp-eval-method=double` (clang), `-mfpmath=387 -fno-tree-pre -fno-tree-vectorize` (gcc) | for `src/`, not for `in_c/`: expressions keep 53 bits, see [Rounding](#rounding). In a loop that works on several numbers at once gcc keeps only 24, and with `-O3` the speech codec then has other voices |
 
-`long` has 32 bits in all sources. Where it has 64, port.h makes it an `int`. On an x86 every thread that calculates calls `round_as_the_console` of
+Where `long` has 64 bits, `port.h` maps it to a 32-bit `int`. zlib sets `k_long_as_it_is` to keep the host type.
+On an x86 every thread that calculates calls `round_as_the_console` of
 [rounding.h](../native/include/rounding.h) first: it tells the coprocessor how many bits a result has. For gcc these are 53, and for clang all 64, because
 clang only takes it for the mathematics of the C library.
 
@@ -275,10 +292,13 @@ Two rules of the compilers of today are not those of the old one, and no option 
 
 ## zlib
 
-**Built:** all of [src/zlib](../src/zlib/README.md) that the executable has. The entries `compress2` and `uncompress` have more parameters than those
-of zlib itself: [one_call.h](../native/zlib/one_call.h) declares them.
+The build includes the parts of [zlib](../src/zlib/README.md) in the game. Use [one_call.h](../native/zlib/one_call.h) in place of zlib.h.
+The [wrappers](../src/zlib/one_call.cpp) take three extra arguments for
+allocation, release and their context. Pass three zeros for `calloc` and `free`.
 
-**A port gives** two functions for memory, or none: then zlib takes `calloc` and `free`.
+For each call keep the input length and output capacity within `UINT_MAX` bytes. Both become `uInt` even where `uLongf` has 64 bits.
+Each length passed by address starts as a capacity. On success `compress2` writes the packed size there, and `uncompress` writes the
+unpacked size. The [example](#what-to-type) passes only the packed bytes to `uncompress`.
 
 ## bink: films
 
@@ -464,20 +484,20 @@ first floating point number. An error of the mathematics is in `*_errno()`, not 
 
 ## initializers: what runs before the game
 
-**Built:** of [src/initializers](../src/initializers/README.md) the five files that calculate: 307 functions for constants, angles, masks and tables. The others make
-objects of the game and records of the physics library; a port that builds the game gets those from its own compiler. One of these files,
-`library_objects.cpp`, is built with the library `other`, whose classes it uses.
+The native build uses five [initializer files](../src/initializers/README.md). Their 307 functions calculate constants, angles,
+masks and tables. The `other` library builds `library_objects.cpp` for its own classes. The game compiler supplies the remaining
+game objects and physics records in a port.
 
-**A port gives** the variables that they fill, and those of the game that 81 of them read, mostly the number of a behavior to make a mask of it
-([behavior_masks.cpp](../src/initializers/behavior_masks.cpp)). It calls the functions before the game runs, in the order of the original's own list, as
-[test_initializers.py](../native/initializers/tests/test_initializers.py) does. The test reads the variables of the game in place from your executable.
+Supply the destination variables and the game variables read by 81 functions. Most of these use a behavior number to build a mask
+([behavior_masks.cpp](../src/initializers/behavior_masks.cpp)). Call the functions before the game starts, in the original order.
+[test_initializers.py](../native/initializers/tests/test_initializers.py) reads that order and the game variables from your executable.
 
 ## Rounding
 
 The original calculates on the coprocessor of the x86, which rounds each step to 53 bits, the digits of a `double`, also where the source says
 `float`. Now and then it writes a number to memory, and there it gets the 24 bits of a `float`. When that happens the old compiler decided, and no
 option makes another compiler decide the same. With `-ffp-eval-method=double` clang keeps 53 bits inside of an expression and rounds what goes into a
-variable. gcc uses the coprocessor itself, also for variables, and comes closer. All clang builds give the same bits, on x86 and on ARM.
+variable. gcc uses the coprocessor itself, also for variables, and comes closer. Even with clang the [C library math results](NATIVE_TESTS.md#libcmt-printing-reading-mathematics) can differ between x86 and ARM.
 
 ## With 64 bits
 

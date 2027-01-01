@@ -102,7 +102,7 @@ static u32 rgba4444_color_rows_both(u32 count, u32 x)
 	COLOR_ROWS(PUT_BOTH, 2)
 }
 
-// Converts one row without colors.
+// Converts a grayscale row to RGBA with four bits per channel.
 // @retail 0x3f13a0
 static void rgba4444_gray_row(u32 x, u32 count)
 {
@@ -116,14 +116,14 @@ static u32 rgba4444_gray_rows(u32 count, u32 x)
 	GRAY_ROWS(PUT, 1)
 }
 
-// Converts one row with colors.
+// Converts one color row to RGBA with four bits per channel.
 // @retail 0x3f14c0
 static void rgba4444_color_row(u32 x, u32 count)
 {
 	COLOR_ROW_ONCE
 }
 
-// Converts two rows with colors.
+// Converts two color rows to RGBA with four bits per channel.
 // @retail 0x3f15b0
 static u32 rgba4444_color_rows(u32 count, u32 x)
 {
@@ -159,15 +159,15 @@ static s_converter g_rgba4444_converter =
 };
 #pragma data_seg()
 
-// Copies a part of a picture to a surface of this format.
+// Converts a rectangle of the movie to RGBA with four bits per channel.
 // @retail 0x3f1700
 void __stdcall movie_copy_picture_rgba4444(PICTURE_PARAMETERS)
 {
 	COPY_PICTURE(g_rgba4444_converter)
 }
 
-// Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover,
-// see convert_blocks.
+// Converts changed 16 by 16 blocks and uncovered edges to
+// RGBA with four bits per channel. See convert_blocks.
 // @retail 0x3f1750
 void __stdcall movie_copy_blocks_rgba4444(BLOCKS_PARAMETERS)
 {

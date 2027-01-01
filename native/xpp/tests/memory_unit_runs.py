@@ -60,7 +60,10 @@ def memory_unit(g):
     g.expect('the first bytes', g.call('memory_unit_read_header', 0, 0, out, 0, 16) == 0 and g.memory.read(out, 16) == kept[:16])
     device = mounted(g)
     g.expect('the size is not known yet', read_disk(g, device, 0, SECTOR)[0] == status.INVALID_PARAMETER)
-    ask_disk(g, GEOMETRY, device)
+    result, out = ask_disk(g, GEOMETRY, device)
+    # One track per cylinder, one erase block per track. FixedMedia is 12.
+    geometry = (len(kept) // TOGETHER, 0, 12, 1, TOGETHER // SECTOR, SECTOR)
+    g.expect('wrong disk geometry', result == 0 and g.memory.words(out, 6) == geometry)
     result, out = ask_disk(g, PARTITION, device)
     g.expect('its size', result == 0 and g.memory.read32(out + 8) == len(kept))
     r = random.Random('blocks')
@@ -73,10 +76,14 @@ def memory_unit(g):
         g.expect('it cannot be written', write_disk(g, device, place * SECTOR, data) == 0)
         kept[place * SECTOR:(place + count) * SECTOR] = data
         g.expect('something else was written', disk.data == kept)
-    for place, size in ((5, 512), (0, 0), (len(kept) - SECTOR, 2 * SECTOR)):       # no whole sector; nothing; more than there is
-        read_disk(g, device, place, size)
-    g.disk('IoSynchronousDeviceIoControlRequest', VERIFY, device, g.place([0, 0, 0x10000, 0]), 16, 0, 0, 0, 0)
-    ask_disk(g, 0x12345, device)
+    # Check the start and length separately. An empty read can start just past the last sector.
+    for place, size in ((1, SECTOR), (0, SECTOR - 1), (len(kept) - SECTOR, 2 * SECTOR)):
+        g.expect(f'accepted {size} bytes at {place}', read_disk(g, device, place, size)[0] == status.INVALID_PARAMETER)
+    for place in (0, len(kept)):
+        g.expect(f'empty read at {place} failed', read_disk(g, device, place, 0)[0] == 0)
+    result = g.disk('IoSynchronousDeviceIoControlRequest', VERIFY, device, g.place([0, 0, 0x10000, 0]), 16, 0, 0, 0, 0)
+    g.expect('cannot verify the first 64 KB', result == 0)
+    g.expect('wrong status for an unknown request', ask_disk(g, 0x12345, device)[0] == status.INVALID_DEVICE_REQUEST)
     g.call('memory_unit_unmount', 0, 0)
     g.expect('the first bytes', g.call('memory_unit_read_header', 0, 0, out, 0x100, 16) == 0)
     g.expect('there is none', g.call('memory_unit_read_header', 1, 1, out, 0, 16) != 0)

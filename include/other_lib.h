@@ -5,16 +5,16 @@
 //
 // Words used here:
 //   allocation       a piece of memory that the heap gives away; also the place for one in a page as long as it is free
-//   page             a piece of memory divided into allocations of one length. All pages but those of the external cache
-//                    are a power of two long. The header of a page (c_page) is elsewhere. In it is the bit vector, two
+//   page             a piece of memory divided into allocations of one length. The length of an ordinary page in bytes is a power of two.
+//                    External pages have the requested length. The header of a page (c_page) is elsewhere. In it is the bit vector, two
 //                    bits for each allocation.
 //   chunk            a part of a page. Allocations that do not divide the page evenly can be packed into chunks; what is left
 //                    at the end of a chunk is lost.
 //   bucket           the pages of one length of allocations that have room, sorted by address
-//   cache            what serves one length of allocations: a bucket with two stacks in front, one of allocations that are
+//   cache            what serves one length of allocations: a bucket with two optional stacks, one of allocations that are
 //                    ready to be handed out and one of deleted ones that still have to go back to their pages. A request goes
 //                    to the cache with the shortest allocations that are long enough.
-//   parent, child    The memory of a page is an allocation of another cache with longer allocations. That cache is the parent,
+//   parent, child    An ordinary page below the top gets its memory from a cache with longer allocations. That cache is the parent,
 //                    the cache with the page is its child. The allocation is `split`.
 //   top cache        the one at the end of that chain. Its pages, of one allocation each, are areas.
 //   external cache   the one for all that is too long for the others. An external allocation is one of these: it has a page of
@@ -26,12 +26,12 @@
 //                    version and can see later whether it is still the same page.
 //   claim, release   to take a lock and give it back. A heap can be made without locks; c_thread_safe then claims
 //                    nothing, and only a page table that grows still takes its own lock.
-//   to report        to call report_failure (heap_failures.cpp), which prints a message and raises an exception. The callers do
-//                    not expect it to return.
+//   to report        to call report_failure (heap_failures.cpp), which raises an exception and can print a message first.
+//                    The callers do not expect it to return.
 //
-// The game makes one such heap, for its network code (network_memory_initialize at 0x81780, in halo2-decompiled): with 31 lengths
-// from 4 to 960 bytes and 16 from 1024 to 65536, the top cache and the external cache among them, without stacks, without locks,
-// without a shared page table, and with a source of its own. So much of what is here never runs in the game.
+// Halo builds its network heap in network_memory_initialize at 0x81780 (halo2-decompiled). It supplies memory and two size tables.
+// Of 31 small and 16 large entries, the third from the end sets the ordinary limit of 32,768 bytes. The two 65,536 entries
+// are the top and external caches. Halo uses no stacks or shared page table. Only page table growth still takes a lock.
 #pragma once
 #include "xl.h"
 #include "win32_values.h"

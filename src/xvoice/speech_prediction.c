@@ -1,6 +1,6 @@
-// Linear prediction, which guesses each sample from the ones before it: the autocorrelation of windowed samples
-// (autocorrelate_windowed), and from that the filter with the smallest error (levinson_durbin). encoder_analyze_parts calls
-// both. The filter is made step by step, with one coefficient more each time; the new one is called the reflection coefficient of
+// Linear prediction, which guesses each sample from the ones before it. encoder_analyze_parts calls autocorrelate_windowed,
+// then levinson_durbin. The latter keeps the previous filter for weak signals or an unstable result.
+// The filter is made step by step, with one coefficient more each time; the new one is called the reflection coefficient of
 // that step, and the filter is stable only if all of these lie between -1 and 1.
 // @flags /O1 /Oi
 #include "wmav_functions.h"

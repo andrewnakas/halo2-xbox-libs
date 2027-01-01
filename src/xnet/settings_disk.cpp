@@ -1,5 +1,5 @@
-// The network settings on the hard disk, with the lease and the PPP session of the last connection. Begin with load_settings and
-// save_settings; save_connection keeps what a connection has found for the next start.
+// The network settings on the hard disk, including the lease and an optional PPP session. Begin with load_settings and
+// save_settings. On shutdown save_connection clears the saved PPP session.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
 #include "layout_checks.h"

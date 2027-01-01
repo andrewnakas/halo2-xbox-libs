@@ -4,6 +4,7 @@
 408a4c input_start | Works out how many may be open at once, allocates their records and reports what they need of USB (driver start of the input devices). Two drivers have this start, one for each class that input devices come with; the second call does nothing.
 4096f6 headset_allocate_voice_streams | Allocates the voice streams, one for each communicator that may be open, and links them into the free list. It does not check whether there was memory.
 40975d headset_start | Works out how many microphones and headphones may be open at a time, at most four of each, reports what they need of USB and allocates their voice streams (driver start of the headsets). Ordinary and wide microphones count together. Two drivers have this start; the second call does nothing.
+40af96 c_needs::c_needs | Records the requested USB device types and clears the counts and memory requirements.
 408c57 usb_start | Starts USB. `types` lists `count` device types, each with the number of devices that the title wants. Without a list (0) the drivers get memory for as many devices as the console can have.
 408cd0 usb_add_controller | Makes the record of a host controller, with `size` bytes after it for its s_host, and the node of its root hub, and starts the hardware. If there is no memory it does nothing, and the console has no USB.
 408d4d preallocated_count | Returns how many devices of a type the title wants; 0 if the type is not in its list or if there is no list.
@@ -61,6 +62,7 @@
 40abf2 input_open_at | Opens the device of a type in a slot, asks for its first report and, with k_polling_automatic, starts to poll it. If the request for the first report fails, or the type has k_input_type_no_first_report, the first data is that of the type; this is no failure. Returns 0 or a Win32 error: ERROR_DEVICE_NOT_CONNECTED if there is none or if it is taken out meanwhile, ERROR_SHARING_VIOLATION if it is open already, ERROR_OUTOFMEMORY if the title has as many open as it asked for or the function `open` of the type has failed, or the error of an endpoint. After a failure `out` is 0 and everything is closed again.
 40ae42 input_attach | Takes a free record for a new input device and asks the device for its descriptor (driver attach). Refuses the device if all records are used. It does not check that the device has an interrupt endpoint for its reports; without one it uses a null pointer.
 # --- memory units
+40a04a _$E1 | Installs the kernel handler for requests the memory unit driver does not support.
 409c12 memory_unit_take | Takes an s_unit out of the free list and returns it, or 0 if all are in use.
 409c2d memory_unit_free | Clears an s_unit, except for its device object and its index, and puts it into the free list.
 409c55 memory_unit_attach | Finds the two bulk endpoints of a new memory unit and notes them in its socket (driver attach). Refuses the memory unit if one is missing or has packets of another size.
@@ -89,7 +91,7 @@
 40be19 memory_unit_read_capacity | Asks the memory unit for its capacity and returns STATUS_PENDING; memory_unit_capacity_read then completes the request. Returns STATUS_INSUFFICIENT_RESOURCES if there is no memory for the answer. The second parameter is not used.
 40be76 memory_unit_begin_partial_write | Puts a write into the list of those that need the shared block, after its whole blocks were written or because it has none. If the shared block is free, the first step begins at once; otherwise memory_unit_start_next_partial_write starts it later. `status` is the result of writing the whole blocks; the request ends with it if it is an error.
 40bf18 memory_unit_control | Answers a request for the partition or the geometry, or starts to verify a range. For the first two the memory unit is asked for its capacity if that is not known yet. Any other control request ends with STATUS_INVALID_DEVICE_REQUEST.
-40bfe8 memory_unit_read_write | Starts a read or a write. The request must consist of whole sectors and must not reach beyond the end of the memory unit, otherwise it ends with STATUS_INVALID_PARAMETER. As long as the capacity is not known, that happens to each request with data. A request for 0 bytes at a good place ends with a success. Of a write the whole erase blocks are started here, and the parts at its ends are noted for later; if it has only such parts, it joins those that wait for the shared block at once. See the head of this file.
+40bfe8 memory_unit_read_write | Starts a read or write of whole sectors on a memory unit. A partial sector or a request beyond the end gives STATUS_INVALID_PARAMETER. Until the capacity is known, that rules out all nonempty requests. A valid zero-byte request succeeds. Writes start with whole erase blocks. Partial blocks at either end wait for the shared buffer. A write with only partial blocks joins that queue immediately.
 40c178 memory_unit_start_request | Starts a disk request of a memory unit; the kernel calls this when it is the turn of the request. If the console is about to be restarted or switched off, the request ends with STATUS_REQUEST_ABORTED.
 40cfec memory_unit_timed_out | Cancels the requests that are under way when the timer has run out. Their callbacks then see an error: after a command the recovery begins, and a recovery ends with the reset of the device, unless that is gone already.
 40d027 memory_unit_begin_recovery | Begins the recovery after a command has failed with `status`: clears the halt of the input endpoint, on our side and in the device. memory_unit_recovery_step goes on. If the memory unit was taken out, the command ends here instead.
@@ -103,6 +105,7 @@
 40d70e memory_unit_run_command | Sends the command in unit->transfer. If the memory unit is gone, the command ends at once with STATUS_DEVICE_NOT_CONNECTED.
 41136f memory_unit_read_header | Copies `length` bytes from `offset` in the first block of a memory unit to `to`, if the memory unit has the console's file system. It does not check that they lie inside that block. If the memory unit is not mounted, it is mounted for this and unmounted again. Returns 0 or a Win32 error, for example that of STATUS_UNRECOGNIZED_VOLUME for another file system. The only caller, in xonline/accounts.cpp, takes the result for an HRESULT, in which such an error counts as a success.
 # --- nodes and enumeration
+40c251 c_node::c_node | Marks a USB node free with no parent, child or sibling.
 40aff0 take_node | Takes a node out of the free list and clears its links. It does not notice an empty list and never returns 0, though its callers test for that; c_needs::sum_needs has to count enough nodes.
 40b040 usb_finish_request | Calls the callback of a request, if it has one. The caller has set the status before.
 40b054 usb_bus_time | Returns how much of a frame a packet of `size` bytes takes, in bit times. For a slow device that is eight times as much. For a control or bulk endpoint it is 0, because these only get what the others leave of a frame.
@@ -133,7 +136,7 @@
 40c37b usb_port_reset_done | Lets a device rest for 10 ms after the reset of its port; then usb_ask_packet_size goes on. `status` is the result of the reset: k_usb_reset_low_speed for a slow device, 0 for any other, below 0 for a failure, after which the port is disabled.
 40c3cc usb_address_zero_closed | Gives the device 2 ms to take its new address, now that the endpoint at address 0 is closed. Then usb_ask_configuration goes on.
 40c3f7 usb_take_address | Takes a free device address, 1 to 127, and returns it, or 0 if there is none, for which the caller does not test.
-40c428 usb_free_address | Gives a device address back.
+40c428 usb_free_address | Clears the device's address bit in the controller's table of addresses in use.
 40c45c usb_hub_count_active | Counts one more external hub as active.
 40c463 usb_hub_count_idle | Counts one external hub less as active.
 40c46a usb_root_port_connected | Enumerates a device that was connected to a port of the root hub.
@@ -243,6 +246,8 @@
 40e805 usb_hub_configuration_read | Opens the interrupt endpoint, which it finds in the descriptor of the hub's configuration, and selects the configuration. The hub is closed if the descriptor has not come, is longer than our room for it or has no endpoint, or if the endpoint cannot be opened.
 40e92b usb_hub_attach | Takes a free record for a new hub and asks for the descriptor of its configuration (driver attach). Refuses the hub if all records are used.
 # --- headsets
+41130f _$E1 | Constructs the microphone objects at startup.
+41133f _$E3 | Constructs the headphone objects at startup.
 4104a8 headset_attach | Accepts one interface of a headset (driver attach). It is a microphone if it has an isochronous endpoint to the console, or else a headphone if it has one from the console. Refuses unknown subclasses, a wide headphone, and a headset in the second socket of a gamepad.
 41058f add_reference | Counts one more user of the communicator and returns how many there are now.
 4105ab get_info | Tells the title whether the communicator gives or takes packets, and the size of the smallest one: ten frames of 1 ms, without the one sample more that some frames have at some rates. Always returns 0. The communicator must be open.

@@ -1,4 +1,5 @@
-// What the programs of a console say about themselves: note writes a line of text, as printf does, and hands it to `tell`.
+// What the programs of a console say about themselves: note writes a line of text, as printf does, and hands it to `tell`,
+// and with it what has changed in the memory of the libraries.
 #include "console.h"
 #include <stdarg.h>
 
@@ -51,6 +52,7 @@ void note(const char *format, ...)
 	}
 	va_end(more);
 	tell('N', text, out - text);
+	tell_kept_memory();
 }
 
 // Notes bytes as hexadecimal digits, at most 200.

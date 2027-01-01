@@ -18,11 +18,11 @@ library, and crt, what of it needs the system: files, memory and threads; xapili
 USB; other, the heap for the network code of the game; xonlines, signature files; and initializers, constants that are calculated before the game starts.
 Two are no libraries. title is a small program that uses four of them at the same time, see docs/NATIVE_TITLE.md. gamepads is xpp with a console for a program
 that has gamepads of its own to offer, see docs/NATIVE_GAME.md. The result is in build/native/x86-32-clang, or as the processor and the compiler are called:
-libzlib.a for your own program, and zlib, the program that the tests run. It prints the names. A second run compiles only what has changed.
+libzlib.a for your own program, and zlib, the program that the tests run. The printed paths can omit dependencies. Follow needs in LIBRARIES for those.
 
-The sources of src/ are built as they are, but for their assembly: .asm files and functions that are assembly have C versions in in_c/, and for each
-other piece of assembly the folders `instead` have C, which assembly.py puts in its place in a copy of the source (prepare). native/port.h is read in front of
-every file. A file whose name ends in _on_linux or _on_windows is only built for that system. What only one library needs is in the folder with its name:
+prepare adapts copies of src/ for the host compiler. C replaces assembly, with whole functions from in_c/ and smaller pieces from the folders named instead.
+The compiler reads native/port.h first except for in_c/. A file whose name ends in _on_linux or _on_windows is only built for that system.
+What only one library needs is in the folder with its name:
 
   program.c or .cpp                 the program that tries it out; more of it is in files whose names begin with program_
   console/                          a made-up console around the library, for one that needs more than memory and data: what a port replaces. The
@@ -191,7 +191,7 @@ LIBRARIES = {
                       needs=['values']),
     # with the sound output of bink
     'dsound': Library(['*.cpp', '../libcmt/audio_flags.cpp', '../bink/sound_output.c'], options=[*EIGHTS, WITHOUT_LOCKS],
-                      whole_addresses=True, needs=['bink'], also=['tune', 'in_a_program'], waits='chip_wait();'),
+                      whole_addresses=True, needs=['bink'], also=['tune', 'in_a_program', 'chip_alone'], waits='chip_wait();'),
     # files, threads, memory, time, saved games: what the game calls instead of Windows
     'xapilib': Library(['*.cpp'], options=EIGHTS, header='base_names.h', needs=['libcmt'], only_32_bits=True, whole_addresses=True, fixed_places=True,
                        on_system=True, not_on=C_NAMES),
@@ -249,7 +249,7 @@ LIBRARIES = {
     # memory, and so lies where the graphics library expects it: with 32 bits at the address in `symbols`, with 64 at that in the layout
     'title': Library(options=EIGHTS, header='method_pointers.h', needs=['xonline', 'dsound', 'd3d8'],
                      layout=[*CHIP_WITH_64_MB, '-Dk_chip_has_a_place=0x200092340000'], whole_addresses=True, method_pointers=True,
-                     console=['console/*.cpp', *(f'xnet/console/{name}.cpp' for name in ('main', 'notes', 'system', 'ciphers', 'cable_driver')),
+                     console=['console/*.cpp', *(f'xnet/console/{name}.cpp' for name in ('main', 'notes', 'kept_memory', 'system', 'ciphers', 'cable_driver')),
                               'xonline/console/*.cpp', 'dsound/console/chip.c', 'dsound/console/mixer.c', 'd3d8/chip/*.c', 'title/console/*.c*'],
                      symbols={'g_chip': 0x80000000}),
 }
@@ -573,13 +573,13 @@ def not_installed(tool):
 
 
 @functools.lru_cache
-def try_compiler(processor, compiler):
-    """Builds and runs a small program. Returns what is missing for it."""
+def try_compiler(processor, compiler, run=True):
+    """Return the reason a trial fails, or an empty string. For record layouts, only compile and link."""
     clang, gcc, runner = PROCESSORS[processor]
     options = clang if compiler == 'clang' else gcc
     if options is None:
         return f'{compiler} is not used for {processor}'
-    for tool in (compiler_name(compiler, processor), 'nm', *(word for word in runner if not word.startswith('-'))):
+    for tool in (compiler_name(compiler, processor), 'nm', *(word for word in runner if run and not word.startswith('-'))):
         if not shutil.which(tool):
             return not_installed(tool)
     if processor in MINGW and not shutil.which(MINGW[processor][0] + '-ld'):
@@ -590,13 +590,23 @@ def try_compiler(processor, compiler):
         source, program = os.path.join(folder, 'trial.cpp'), os.path.join(folder, 'trial' + suffix(processor))
         with open(source, 'w') as f:
             f.write('#include <math.h>\n#include <stdio.h>\nint main() { return puts("yes") < 0 || sqrt(4.0) != 2.0; }\n')
-        for command in ([compiler_name(compiler, processor), *options, *static(processor), source, '-lm', '-o', program],
-                        [*runner, program]):
-            done = subprocess.run(command, capture_output=True, text=True)
+        compile_and_link = [compiler_name(compiler, processor), *options, *static(processor), source,
+                            '-lm', *LIBRARIES_OF[system_of(processor)], '-o', program]
+        hint = f' (on Debian or Ubuntu the build needs {PARTS[processor]})'
+        trials = [(compile_and_link, 'compiling or linking failed', hint)]
+        if run:
+            trials.append(([*runner, program], 'linked but execution failed', ''))
+        for command, stage, advice in trials:
+            problem = f'{compiler} trial for {processor}: {stage}'
+            try:
+                done = subprocess.run(command, capture_output=True, text=True)
+            except OSError as error:
+                return f'{problem}: {error}{advice}'
             if done.returncode:
-                lines = done.stderr.strip().splitlines() or ['it ends with an error']
+                status = f'signal {-done.returncode}' if done.returncode < 0 else f'exit status {done.returncode}'
+                lines = done.stderr.strip().splitlines() or ['no diagnostic on standard error']
                 said = next((line for line in lines if 'error' in line), lines[0])          # the lines in front only say which file was read from where
-                return f'{compiler} cannot build or run a program for {processor} here; on Debian or Ubuntu that takes {PARTS[processor]}: {said}'
+                return f'{problem} ({status}): {said}{advice}'
     return ''
 
 
@@ -747,6 +757,7 @@ def build(library, processor='x86-32', compiler='clang', options=(), fault=None,
             if options:                 # they change no record, but without optimization the compiler describes no function that is only called
                 shutil.copy2(build(library, processor, compiler, pool=pool, own_files=own_files) + '.layouts', program + '.layouts')
                 continue
+            # layouts.write reads the console's record layouts from this 32-bit program. It never runs the program.
             as_on_the_console = build(library, 'x86-32', compiler, [*DESCRIBE_RECORDS[compiler], ONLY_DESCRIBED], pool=pool)
             layouts.write(program, as_on_the_console, program + '.layouts', addresses_of_variables(library))
     return os.path.join(top, library + suffix(processor))

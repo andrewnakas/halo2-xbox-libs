@@ -183,11 +183,11 @@ __forceinline long get_old_band_end(long band, long *edges, long bands, long log
 
 // Turns the values of a channel into its spectrum: each one, with a little noise added, times the factor of its band. Noise bands get
 // noise alone, at the level of the band. The exponents, and with them the factors, may come from an older block with bands of its own: so
-// `band` runs through the bands of the current block and old_band through those of the older one. Returns 0. As in the original it
-// divides by zero, so that the program stops, if a damaged stream says that a block keeps the old exponents before any block has brought
-// some; channel_read_spectrum, which takes its place in streams without noise, has a check for that. As in the original a noise band
-// whose exponent lies 72 steps below the largest one gets a weight that is 17 dB too small: exponent_weight cuts off only from 73 steps
-// on, and for 72 it reads the entry after the end of its table. As in the original the last line of an older band gets the factor of the
+// `band` runs through the bands of the current block and old_band through those of the older one. Returns 0.
+// The first set of exponents must be available before a block can reuse it.
+// As in the original a noise band whose exponent lies 72 steps below the largest one gets a weight that is 17 dB
+// too small. The cutoff in exponent_weight begins at 73 steps.
+// As in the original the last line of an older band gets the factor of the
 // next one if a band of the current block ends right in front of it, because LOOK_AHEAD then leaves the older band one line too early.
 // @retail 0x39091b
 long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *unused)

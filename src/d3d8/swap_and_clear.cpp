@@ -399,9 +399,9 @@ __forceinline void next_picture(s_device *device)
 	device->swap_count++;
 }
 
-// Shows the finished picture, by exchanging the buffers or by drawing it into the front buffer: see the first lines of this file. The k_swap_ bits
-// divide this into steps; 0 does all. If the buffers are exchanged, only k_swap_finish does. Returns the number of swaps until now, this one
-// included; if a copy is done in several calls, the first counts. The tool that films the screen (film.cpp) gets its turn in each call.
+// Shows a frame by copying it to the front buffer or flipping buffers. Zero flags request both drawing
+// and completion. Returns the swap count. A copy increments it for k_swap_draw or k_swap_target, a
+// flip for k_swap_finish. An active capture tool runs before the swap and again at completion.
 // @retail 0x3f9d00
 dword __stdcall D3DDevice_Swap(dword flags)
 {

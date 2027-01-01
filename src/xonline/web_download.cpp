@@ -6,7 +6,7 @@
 // to three tasks that run before the request, for a block, and at the end. The callback `full` says when the task for a block gets what is in the
 // buffer, which need not be full for that.
 //
-// Each step returns 0 also when it has failed: the error goes into request->result and the state to k_download_end, so that step 7 closes the
+// Most steps return 0 even on failure. They put the error in request->result and go to k_download_end so that step 7 closes the
 // connection. If step 4 fails it goes to k_download_done at once, and only the clean-up closes the connection. web_request_run_steps returns the
 // error as soon as the state is k_download_done. Only step 1, which is the same function for both kinds of requests (web_request_wait_delay),
 // returns its error itself.

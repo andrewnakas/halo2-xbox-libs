@@ -6,7 +6,7 @@ from base_console import BaseConsole, wide
 from beside import VARIABLES
 from compare_values import run_of_values
 from runs import Runs, runs_into
-from status import ACCESS_DENIED, IO_DEVICE_ERROR
+from status import ACCESS_DENIED, IO_DEVICE_ERROR, SUCCESS
 
 RUNS = {}
 READ_ONLY, WRITE_ONLY, READ_AND_WRITE, APPEND, CREATE, EMPTY, NEW, AS_TEXT, AS_BYTES = 0, 1, 2, 8, 0x100, 0x200, 0x400, 0x4000, 0x8000      # for _sopen
@@ -17,21 +17,31 @@ BAD_NUMBER = 9                                         # a value of errno
 OF_THE_LOCALE = 0xfffffffc                             # in place of the number of a code page
 FAILED = 0xffffffff
 AT_THE_END = range(20, 60)                             # numbers of functions of the game that run at the end of the program
+MAKE_LOCK = 60                                         # and of one that makes the locks
 NAMES = ('exit_program', '_amsg_exit', '_msize', '_sopen', '_close', '_read', '_write', '_lseek', '_commit', '_get_osfhandle', '_isatty', '_fcloseall',
          '_flushall', '_errno', '__doserrno', 'malloc', 'free', 'realloc', 'calloc', 'fopen', 'fclose', 'fseek', 'ftell', 'fflush', 'atexit', 'rand', 'srand',
-         'time', 'fread', 'fwrite', 'fgets', 'fscanf', 'printf', 'strtok', '_lseeki64_lk', '_setmode_lk', '_setmbcp')
+         'time', 'fread', 'fwrite', 'fgets', 'fscanf', 'printf', 'strtok', '_lseek_lk', '_lseeki64_lk', '_chsize_lk', '_setmode_lk', '_setmbcp', '_getptd',
+         '_dosmaperr')
 
 
 class CConsole(BaseConsole):
     leaves_arguments = (*NAMES, 'new', 'delete')
     addresses = {'new': 0x3202bb, 'delete': 0x321379}
-    callbacks = {**BaseConsole.callbacks, **{number: 0 for number in AT_THE_END}}
-    without_result = (*BaseConsole.without_result, '_rtinit', '_cinit', 'free', 'delete', 'srand', 'exit_program', '_lock', '_unlock', '_amsg_exit')
+    callbacks = {**BaseConsole.callbacks, **{number: 0 for number in AT_THE_END}, MAKE_LOCK: 2}
+    without_result = (*BaseConsole.without_result, '_rtinit', '_cinit', 'free', 'delete', 'srand', 'exit_program', '_lock', '_unlock', '_amsg_exit',
+                      '_dosmaperr')
 
 
 def start(g):
-    """Starts the base library and the C library."""
-    for name in ('XapiInitProcess', '_rtinit', '_cinit'):
+    """Starts the base library and the C library. Before that the free memory of the heap gets something else than 0, as in a program that runs for a while: so
+    it shows if the library counts on a 0 that it has not written."""
+    g.call('XapiInitProcess')
+    used = [g.call('malloc', 3000) for _ in range(12)]
+    for block in used:
+        g.memory.write(block, b'used' * 750)
+    for block in used:
+        g.call('free', block)
+    for name in '_rtinit', '_cinit':
         g.call(name)
 
 
@@ -106,6 +116,58 @@ def new_handler(g):
     for name, *arguments in (('malloc', 0x90000), ('realloc', 0, 0x90000), ('realloc', block, 0x90000), ('calloc', 1, 0x90000)):
         g.kernel.rooms, asked = 0, len(answers)
         g.expect(f'{name} has not asked', g.call(name, *arguments) == 0 and len(answers) == asked + 1)
+
+
+@run
+def heap_kinds(g):
+    """A program may choose how malloc rounds the sizes up, and a heap for small blocks, which this one does not have: then all comes from the usual heap."""
+    for kind in 1, 3, 0:
+        g.memory.write32(VARIABLES['g_heap_kind'], kind)
+        for size in 0, 1, 15, 16, 17, 1000:
+            blocks = [g.call('malloc', size), g.call('calloc', 1, size), g.call('calloc', size, 3), g.call('realloc', 0, size)]
+            for block in blocks:
+                g.expect('there is no memory', block != 0)
+                g.call('_msize', block)
+            blocks[0] = g.call('realloc', blocks[0], size + 1)
+            g.expect('it has become shorter', g.call('_msize', blocks[0]) > size)
+            for block in blocks:
+                g.call('free', block)
+
+
+@run
+def no_memory_left(g):
+    """The heap is full up to small pieces, and comes free block by block: each call that needs memory says so, and takes nothing with it."""
+    data = g.memory.read32(VARIABLES['g_multibyte_data'])
+    g.kernel.rooms, blocks = 0, []
+    for size in 0x4000, 0x400, 0x80, 0x10:
+        while block := g.call('malloc', size):
+            blocks.append(block)
+    for count in range(len(blocks)):
+        g.memory.write32(data, 1)                      # s_multibyte_data::users: a thread still has the tables, so others need memory of their own
+        page, stream = g.call('_setmbcp', 932 + 4 * (count % 2)), g.call('fopen', 'T:\\new.txt', 'w')
+        errno(g)
+        g.expect('nothing was refused', count or (page, stream) == (FAILED, 0))
+        if stream:
+            g.call('fclose', stream)
+        if page == 0 and stream:
+            break
+        g.call('free', blocks.pop())
+
+
+@run
+def locks_refused(g):
+    """Files and streams each need a lock, and the system cannot make it. The next time it can: then the library finds the function for that anew."""
+    function, file, streams = VARIABLES['g_create_lock'], FAILED, []
+    for number in range(19):                           # the last ones are streams for which the library has no place from the start
+        g.memory.write32(function, g.function(MAKE_LOCK, lambda lock, spins: 0))
+        refused = g.call('fopen', f'T:\\{number}.txt', 'w')
+        errno(g)
+        if not number:
+            file = g.call('_sopen', 'T:\\log.txt', CREATE | WRITE_ONLY | AS_BYTES, ALL_MAY, MAY_BE_WRITTEN)
+        g.memory.write32(function, 0)
+        streams.append(g.call('fopen', f'T:\\{number}.txt', 'w'))
+        g.expect('it has a lock', refused == 0 != streams[-1] and file == FAILED)
+    g.expect('not all are closed', g.call('_fcloseall') == 19)
 
 
 @run
@@ -283,6 +345,14 @@ def files_refused(g):
             errno(g)
     g.expect('the kernel was not asked', g.refuse_each_in_turn(work, IO_DEVICE_ERROR) > 20)
     g.refuse_each_in_turn(work, ACCESS_DENIED, 'NtReadFile', 'NtWriteFile')
+    # all streams are written out with one call, and the disk refuses the first one
+    streams = [g.call('fopen', f'T:\\{number}.txt', 'w') for number in range(2)]
+    for stream in streams:
+        g.call('fwrite', b'more', 1, 4, stream)
+    g.refuse_next(IO_DEVICE_ERROR, 'NtWriteFile')
+    g.expect('nobody hears of the disk', g.call('fflush', 0) == FAILED and on_disk(g, '1.txt') == b'more')
+    for stream in streams:
+        g.call('fclose', stream)
 
 
 @run
@@ -302,6 +372,73 @@ def read_piece_by_piece(g):
 
 
 @run
+def file_without_a_position(g):
+    """The library knows files that have no position, such as the other end of a cable, and the console, though it never opens one. What it has read too early of
+    these it keeps for the next time."""
+    block, without_position, console = g.memory.read32(VARIABLES['g_file_handles']), 8, 0x40
+    for kind in without_position, console:
+        for text in b'a\r\nb\rc\r\r\nd\r', b'\r\n\r\n', b'ab\x1acd', b'\n\r':
+            g.kernel.file('\\??\\T:\\old.txt', text)
+            for size in 1, 2, 3:
+                file, buffer = g.call('_sopen', 'T:\\old.txt', READ_ONLY | AS_TEXT, ALL_MAY, 0), g.place(bytes(4))
+                flags = block + 0x28 * file + 4        # s_file_handle::flags
+                g.memory.write(flags, bytes([g.memory.read(flags, 1)[0] | kind]))
+                for _ in range(12):
+                    g.call('_read', file, buffer, size)
+                g.call('_isatty', file)
+                g.call('_close', file)
+
+
+@run
+def disk_that_takes_less(g):
+    """The system says that all is well and has written less than it got, or nothing: then the disk is full. Only a console may refuse the end mark."""
+    for most in 0, 1, 3, 5:
+        for way in AS_TEXT, AS_BYTES:
+            for console in 0, 0x40:
+                file = g.call('_sopen', 'T:\\full.txt', CREATE | EMPTY | WRITE_ONLY | way, ALL_MAY, MAY_BE_WRITTEN)
+                flags = g.memory.read32(VARIABLES['g_file_handles']) + 0x28 * file + 4
+                g.memory.write(flags, bytes([g.memory.read(flags, 1)[0] | console]))
+                g.kernel.write_bytes = lambda opened, place, buffer, size: (SUCCESS, min(size, most))
+                for text in b'one\ntwo\n', b'\x1a', b'\n':
+                    g.call('_write', file, text, len(text))
+                    errno(g)
+                    g.memory.read32(g.call('__doserrno'))
+                del g.kernel.write_bytes
+                g.call('_close', file)
+
+
+def change_length(g, size, way=AS_BYTES):
+    """Opens a file of 8 bytes and changes its length, by an inner function for whoever has locked it. Returns its result and the position after it."""
+    g.kernel.file('\\??\\T:\\log.txt', b'one\ntwo\n')
+    file = g.call('_sopen', 'T:\\log.txt', READ_AND_WRITE | way, ALL_MAY, 0)
+    if file != FAILED:
+        g.call('_lseek', file, 3, BEGIN)
+        result = g.call('_chsize_lk', file, size)
+        errno(g)
+        g.call('__doserrno')
+        place = g.call('_lseek', file, 0, CURRENT)
+        g.call('_write', file, b'\n', 1)
+        g.call('_close', file)
+        return result, place
+
+
+@run
+def lengths(g):
+    """A file is cut or gets zeros at its end, and the position stays."""
+    for size in 0, 1, 7, 8, 9, 8 + 0xfff, 8 + 0x1000, 8 + 0x1001, 9000:
+        for way in AS_BYTES, AS_TEXT:
+            g.expect('the length', change_length(g, size, way) == (0, 3) and len(on_disk(g, 'log.txt')) == max(size, 4 + (way == AS_TEXT)))
+
+
+@run
+def lengths_refused(g):
+    """The same, and the disk refuses a call, each time a later one."""
+    for size in 4, 20, 9000:
+        for answer in IO_DEVICE_ERROR, ACCESS_DENIED:
+            g.refuse_each_in_turn(lambda: change_length(g, size), answer)
+
+
+@run
 def files_by_number(g):
     """The calls under the streams: a number stands for an open file."""
     file = g.call('_sopen', 'T:\\log.txt', CREATE | EMPTY | WRITE_ONLY | AS_TEXT, ALL_MAY, MAY_BE_WRITTEN)
@@ -318,6 +455,15 @@ def files_by_number(g):
     g.call('_close', file)
     for name, *arguments in (('_read', buffer, 1), ('_write', buffer, 1), ('_lseek', 0, BEGIN), ('_close',)):
         g.expect(f'{name} takes a closed file', g.call(name, file, *arguments) == FAILED and errno(g) == BAD_NUMBER)
+    g.expect('a closed file has a position', g.call('_lseek_lk', file, 0, BEGIN) == FAILED and errno(g) == BAD_NUMBER)
+
+
+@run
+def error_numbers(g):
+    """Each error of the system becomes one of C: those of a table, two ranges of others, and one number for all the rest."""
+    for error in (*range(210), 214, 215, 216, 1815, 1816, 1817, 0xffffffff):
+        g.call('_dosmaperr', error)
+        errno(g)
 
 
 @run
@@ -384,6 +530,13 @@ def many_streams(g):
     for number, stream in enumerate(streams):
         g.call('fwrite', str(number).encode(), 1, len(str(number)), stream)
     g.expect('how many are written out', g.call('_flushall') >= 40 and on_disk(g, '39.txt') == b'39')
+    # those that were written last go to the disk, and those that were read last stay as they are
+    for stream in streams[:3]:
+        g.call('fwrite', b'more', 1, 4, stream)
+    reading = g.call('fopen', 'T:\\5.txt', 'r+')
+    g.call('fread', g.place(bytes(4)), 1, 1, reading)
+    g.expect('it is not written', g.call('fflush', 0) == 0 and on_disk(g, '2.txt') == b'2more')
+    g.call('fclose', reading)
     g.call('fclose', streams.pop(7))
     g.expect('the free place is not taken', g.call('fopen', 'T:\\again.txt', 'w') != 0)
     g.expect('how many were closed', g.call('_fcloseall') == 40)
@@ -415,6 +568,23 @@ def threads(g):
 
 
 @run
+def end_of_a_thread(g):
+    """What the library keeps for a thread goes with it: buffers for which it has places, though nothing here fills them, and a table of its own."""
+    places, blocks = (0x24, 0x2c, 0x34, 0x3c, 0x44, 0x48, 0x54), []                 # the buffers and the exception_actions of s_thread_data
+
+    def work(me):
+        data = yield '_getptd',
+        for place in places[me - 1::2]:
+            blocks.append((yield 'malloc', 100))
+            g.memory.write32(data + place, blocks[-1])
+    start = g.function(1, work)
+    for me in 1, 2:
+        g.call('CreateThread', 0, 0, start, me, 0, 0)
+        g.wait(50)
+    g.expect('there was no memory', len(blocks) == len(places) and 0 not in blocks)
+
+
+@run
 def clock(g):
     """The seconds since 1970, by the clock of the console."""
     out = g.place([0])
@@ -439,6 +609,15 @@ def fatal_error(g):
     """The library cannot go on: it tells the debugger why, and the console stops."""
     g.call('_amsg_exit', 18)
     g.expect('it goes on', g.restarts)
+
+
+@run
+def fatal_error_without_a_text(g):
+    """The same for a number that has no text. The program hears of it first."""
+    heard = []
+    g.memory.write32(VARIABLES['g_message_hook'], g.function(AT_THE_END[0], lambda: heard.append(1)))
+    g.call('_amsg_exit', 1000)
+    g.expect('it goes on', g.restarts and heard)
 
 
 run(run_of_values('crt', 'libcmt', 'xapilib'), start=False)

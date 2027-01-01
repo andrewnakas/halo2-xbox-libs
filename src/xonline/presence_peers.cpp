@@ -1,5 +1,5 @@
-// Online library: the list of watched players: pool, groups by game, sort order, request; and small helpers of other requests. A
-// peer (s_peer) comes from the pool of the list, is in a slot, and belongs to the group of those who are in the same game. Begin reading
+// Online library: the list of watched players: pool, groups by session, sort order, request; and small helpers of other requests. A
+// peer (s_peer) comes from the pool and gets a slot. join_group counts peers with the same session together. Begin reading
 // with presence_list.cpp, which calls the functions here; logon_check_user and message_get_method serve other files, too.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
@@ -163,7 +163,7 @@ HRESULT c_client::notification_continue(s_service_task *task)
 	return result;
 }
 
-// Frees the body of a request.
+// Frees the presence request body and clears its pointer.
 // @retail 0x3a5ecd
 void c_client::presence_free_body(s_service_task *task)
 {

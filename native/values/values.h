@@ -25,7 +25,7 @@ void values_read_or_end(void);
 static inline void values_read_or_end(void) {}
 #endif
 
-// Tells whether this is the executable that the libraries need, and reads no value. Returns null, or the sentence of values_read.
+// Checks the layout of the file without loading the tables. Returns null on success or a message on failure.
 const char *values_check_executable(const char *path);
 
 // The head of a function that runs by itself before `main`. A library calculates in one what follows from a formula to the last bit; that needs no executable.

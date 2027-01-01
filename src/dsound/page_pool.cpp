@@ -24,7 +24,7 @@ c_page_pool::c_page_pool() : free_count(&g_free_pages)
 	LIST_INIT(unused);
 }
 
-// Frees the records.
+// Frees the page records and resets the free page count to zero.
 // @retail 0x38027a
 c_page_pool::~c_page_pool()
 {

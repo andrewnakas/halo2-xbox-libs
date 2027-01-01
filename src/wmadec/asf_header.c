@@ -259,9 +259,9 @@ dword __stdcall asf_read_file_properties(s_stream *stream, dword size, dword loa
 // Reads the properties of a stream. An audio stream becomes the one that is played; of several it is the last one. Its WAVE format says how
 // to decode it. Other streams are passed over. Returns 0, k_asf_failed for a format that is not version 1 or 2 of the codec or is too short
 // for it, for an unknown error correction and for data that is really spread over several packets, or k_asf_read_failed if the object is
-// too short or not there. An audio stream without a format keeps the numbers of the audio stream before it. As in the original a damaged
-// file can stop the program here: if its format has a superframe size of 0, or if its first audio stream has no format, this divides by
-// zero. `load_attributes` is not used.
+// too short or not there. As in the original an audio stream without a format keeps the numbers of the audio stream
+// before it. The first audio stream must supply its format.
+// `load_attributes` is not used.
 // @retail 0x388e8a
 dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword load_attributes)
 {
@@ -377,8 +377,8 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 	}
 
 // Reads the object about protection: secret data, the kind of protection, the name of the key. The address where one gets a license is
-// passed over. Returns 0, or k_asf_read_failed if a part is not there. As in the original the lengths of the first three parts are tested
-// against the object only, and if the file ends inside the address for licenses the last loop does not end, so that the program hangs.
+// passed over. Returns 0, k_asf_bad_argument for a null stream or k_asf_read_failed. As in the original the lengths of the
+// first three parts are tested against the object only.
 // @retail 0x389181
 dword __stdcall asf_read_protection(s_stream *stream, dword size)
 {
@@ -459,10 +459,10 @@ dword __stdcall asf_read_text_sizes(s_stream *stream, dword size)
 		done += got; \
 	} while (total > 0);
 
-// Reads the list of names with values (extended content description); only the first such object counts. asf_close frees the list. Returns
-// 0, k_asf_no_memory, or k_asf_read_failed if a part is not there. As in the original the length of a name is tested against the object
-// only. As in the original asf_close does not know that an error has left the list half filled, and takes all of its entries for good ones,
-// so that a damaged file can crash the program when it is closed.
+// Reads the list of names with values (extended content description). Only the first such object counts. asf_close frees
+// the list. Returns 0, k_asf_bad_argument for a null stream, k_asf_no_memory or k_asf_read_failed.
+// As in the original the reader records the number of entries before filling them in. It checks each name length
+// against the object.
 // @retail 0x389427
 dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 {
@@ -602,7 +602,7 @@ dword __stdcall asf_read_extra(s_stream *stream, dword size)
 
 // Reads the whole header, object by object; unknown ones are passed over. If `load_attributes` is 0 the names with values are passed over
 // too. At the end first_packet and data_start are the position of the first packet. Returns 0 or the first error of a part, which ends it.
-// As in the original an object of an unknown kind that has a size of 0 is read again and again, so that such a file hangs the program.
+// As in the original the reader skips unknown objects using only the low 32 bits of their size.
 // @retail 0x38985a
 dword __stdcall asf_read_header(s_stream *stream, dword load_attributes)
 {

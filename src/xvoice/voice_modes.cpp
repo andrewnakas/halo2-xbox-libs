@@ -168,7 +168,7 @@ HRESULT c_mode::open()
 	return result;
 }
 
-// Frees the list of local talkers.
+// Frees the list of local talkers and clears its pointer.
 // @retail 0x333211
 void c_mode::shut_down()
 {

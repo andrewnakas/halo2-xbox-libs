@@ -50,7 +50,10 @@ bool play_tone(const char *path)
 	for (dword i = 0; i < k_period; i++)
 		samples[i] = (short)(16384 * sin(2 * M_PI * i / k_period));    // half as loud as it can be
 	IDirectSoundBuffer_SetBufferData(tone, samples, k_period * sizeof(short));
+	// the library makes each sound softer to leave room for others, by itself and in the mix bins that lead to the speakers. Here it is the only one
 	IDirectSoundBuffer_SetHeadroom(tone, 0);
+	IDirectSound_SetMixBinHeadroom(device, _mixbin_front_left, 0);
+	IDirectSound_SetMixBinHeadroom(device, _mixbin_front_right, 0);
 	IDirectSoundBuffer_Play(tone, 0, 0, k_play_looping);
 
 	Sleep(20);                                          // until the tone is there

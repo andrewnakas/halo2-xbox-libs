@@ -95,7 +95,7 @@ void c_stack::route_remove(s_route *route)
 	route_release(route);
 }
 
-// Removes all routes.
+// Walks the routing table and removes each entry with route_remove.
 // @retail 0x3d1fe7
 void c_stack::route_remove_all()
 {

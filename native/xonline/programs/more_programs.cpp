@@ -8,7 +8,8 @@
 	DO(messages_of_friends) DO(matches) DO(many_sessions) DO(statistics) DO(statistics_with_a_file) DO(rounds) DO(storage) DO(messages) \
 	DO(new_content) DO(new_content_elsewhere) DO(update_from_the_disk) DO(update_from_the_disc) DO(teams) DO(questions) DO(single_calls) DO(rare_calls) \
 	DO(next_program) DO(all_services) DO(ticket_messages) DO(second_player_joins) DO(spoken_messages) \
-	DO(answers_to_invitations) DO(too_early) DO(next_evening) DO(account_on_a_memory_unit) DO(folder_and_back) DO(storage_of_a_team)
+	DO(answers_to_invitations) DO(too_early) DO(next_evening) DO(account_on_a_memory_unit) DO(folder_and_back) DO(storage_of_a_team) \
+	DO(coded_values)
 
 #define DECLARATION(name) void name();
 #define ROW(name) { #name, name },

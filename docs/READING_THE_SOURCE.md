@@ -7,14 +7,20 @@ uses the library, here the game.
 
 ## Where to start
 
-Who has a question begins with [README.md](README.md) in this folder: it names the function that decides, and leads to the pages of the
-libraries. Such a page, `src/<library>/README.md`, says in plain words how the library works and what each of its files is for.
+Start with [the question index](README.md). It points to the function that decides each question and to the library's
+`src/<library>/README.md`. That page explains the library and lists its files.
 
-Each library has a folder in `src/` and, but for the two small ones `imports` and `zlib`, at least one header in `include/`. The way in is always
-the same: read the head of the header, which explains the words that all files of the library use; then the file named below, whose first lines
-say what is in it and with which function to begin. `docs/files/<library>.txt` lists all files of a library with their subjects,
-`docs/words/<library>.txt` all functions with a sentence for each; xvoice has two of either, for the engine with the chat codec and for the speech
-codec.
+Each library has a folder in `src/`. All except `imports` and `zlib` have headers in `include/`. Read the opening comment
+in the header for common terms. Then open the source file named below. Its first lines tell you where to begin.
+
+Look up a file by subject in `docs/files/<library>.txt`. The numbers give function addresses or ranges of addresses. Look up an address
+in `docs/words/<library>.txt` for the function name and what it does. Several names can share one address. The lists use one name per
+address and shorten `operator new` and `operator delete` to `new` and `delete`. Use `@symbol` to find names beginning with
+`??` or `_$`.
+
+For xvoice, use `xvoice_engine.txt` for the engine and chat, and `xvoice_speech.txt` for voice mail compression. The lists for three libraries continue
+in separate files. See [Bink support files](files/bink_parts.txt), [heap objects](words/other_objects.txt) and the zlib
+[files](files/zlib_orig.txt) and [functions](words/zlib_orig.txt) in `orig/`.
 
 To see in one file how the source reads, take [src/xpp/usb_hub.cpp](../src/xpp/usb_hub.cpp), the driver of USB hubs.
 
@@ -22,9 +28,12 @@ To see in one file how the source reads, take [src/xpp/usb_hub.cpp](../src/xpp/u
 [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled), and 19 of `src/` are missing in it, because that project counts them as its own: 11 of
 zlib, and 8 in `register_objects.cpp`.
 
-308 functions are assembly in `src/`. For reading and for ports 268 of them stand a second time in plain C in `in_c/`; the other 40 do what C cannot
-say, such as a jump to the kernel: [IN_C.md](IN_C.md). The libraries also run on a PC of today, from the sources as they are: [NATIVE.md](NATIVE.md).
-[NATIVE_TITLE.md](NATIVE_TITLE.md) shows a program that uses four of them.
+Of the 308 assembly functions in `src/`, 268 also have C versions in `in_c/` for reading and porting. [IN_C.md](IN_C.md) explains why the other 40
+need assembly, for example to jump to the kernel.
+
+[NATIVE.md](NATIVE.md#what-to-type) shows how to build a library on a PC. The builder adapts copies of the sources. [Its table](NATIVE.md#what-runs)
+lists the supported parts and targets. The kernel jumps in `imports` have no native target. [NATIVE_TITLE.md](NATIVE_TITLE.md) shows a program
+that uses four libraries. To check the sources with clang without the game, see [SECOND_COMPILER.md](SECOND_COMPILER.md).
 
 ### What a game sees of the console
 
@@ -102,17 +111,19 @@ say, such as a jump to the kernel: [IN_C.md](IN_C.md). The libraries also run on
 
 ### Where the values of the tables are
 
-Most tables and first values are only declared: the source says what they hold, the values are in the executable. A native program takes them from there
-when it starts, or calculates them where a formula gives every bit: [NATIVE.md](NATIVE.md#what-comes-from-your-executable).
-`native/<library>/from_executable.c` lists the names, addresses and sizes of those that it reads. Keys, the first values of ciphers, a secret number of the C
+Most tables and initial values are declared here. The executable holds the numbers. At startup a native program
+[reads them](NATIVE.md#what-comes-from-your-executable) or calculates them when a formula reproduces every bit.
+Look for names, addresses and sizes in `native/<library>/from_executable.c` or `from_executable.cpp`.
+Keys, the first values of ciphers, a secret number of the C
 runtime and the programs for the two signal processors of the audio chip are on no list: the source declares them and says `left out on purpose`.
 
-`config/globals.csv` has the address of each variable, but for some that only one function sees: a line `// @symbol` in the source has these.
+Look up variable addresses in [globals.csv](../config/globals.csv). Some variables local to one function have only a `// @symbol` line.
 
 ### Finding one thing
 
 To find a function by its address, search for `@retail 0x40e92b`, or look it up in [RENAMES.tsv](RENAMES.tsv), which also has the file it
-stood in before the files were sorted by subject (`-` if it had no line of its own then). Named globals are in [config/globals.csv](../config/globals.csv).
+stood in before the files were sorted by subject. A dash means it had no separate entry. Fields and parameters have no retail address. Look for
+`record.member` or `function.parameter` at `0x000000`.
 
 The names were chosen here from what the code does, or are public ones. They are not the original developers' names, except where a public
 interface has them (`CreateFileA`, `XNetStartup`). [PROVENANCE.md](../PROVENANCE.md) has the rules.

@@ -1,12 +1,13 @@
-"""The sound library on a made-up chip: random rows of the calls that a game makes. After each call these are compared: what it returns, what it
-writes into the registers of the chip, in order, what the memory looks like that library and chip share, and the states of the effects.
-native/dsound/program.cpp makes the calls, on both sides; for the original it runs in the emulator (original_sound.py)."""
+"""The sound tests compare call results, ordered register writes, shared memory checksums and effect states.
+See with_64_bits for what the 64-bit builds omit. native/dsound/program.cpp makes the calls on both sides.
+The original runs in the emulator (original_sound.py)."""
 import os
 import random
 import re
 import struct
 import subprocess
 
+import chip_rules
 import entries
 from beside import ROOT, block, cases, number
 from compare_values import values_of
@@ -880,15 +881,7 @@ def tune(o, r, turn):
     return 'the tune', b'', [('sound', o.answer(b'', 'tune'))]
 
 
-@cases(1, program='in_a_program')
-def in_a_program(o, r, turn):
-    """What native/dsound/in_a_program.cpp hears, which has threads and memory of its own. The original has no part in this: the words follow from what the
-    program plays, 1,000 blocks of 64 samples in the long packet. Each sample is one step below its level because the mixer cuts off what is behind the point."""
-    return 'the program', b'', [('words', b'a sound: left 7999 to 7999, right 0 to 0\n'
-                                          b'two channels: left 7999 to 7999, right 7999 to 7999\n'
-                                          b'its echo: left 0 to 0, right 3999 to 3999\n'
-                                          b'a long packet: 64000 samples of the same level\n'
-                                          b'two threads: left 999 to 999, right 1999 to 1999\n')]
+from sound_output import in_a_program
 
 
 # ---- comparing
@@ -969,13 +962,12 @@ def effects_near(calls):
     return judge
 
 
-def with_64_bits(judge, what):
-    """The same for builds with 64 bits. There the objects of the library are larger, so that everything after them lies at another address, and the pages
-    of memory are others: `what` takes that out of a block."""
+def with_64_bits(judge, keep):
+    """Apply the same filter to both answers before comparing them. Larger objects change addresses and memory use."""
     def judge_rest(pairs):
-        pairs = [(case, what(a), what(b)) for case, a, b in pairs]
+        pairs = [(case, keep(a), keep(b)) for case, a, b in pairs]
         good, said = judge(pairs)
-        return good, said or 'equal but for addresses'
+        return good, said or 'equal after the 64-bit exclusions'
     return judge_rest
 
 
@@ -985,16 +977,17 @@ def all_equal(pairs):
 
 
 def without_memory(block):
-    """Results without those of `caps`, which say how much memory and how many pages the library has taken."""
+    """Keep only the call number for `caps`. Keep all results for other calls."""
     return block[:4] if CALLS[words(block)[0]] == 'caps' else block
 
 
 RESULTS_NEAR = effects_near(r'\(get_effect|\(set_effect_units')
 JUDGES = {'writes': writes_equal, 'effects': effects_near(''), 'results': RESULTS_NEAR,
-          'sound': samples_near(1, 0)}
+          'sound': samples_near(1, 0), 'levels': chip_rules.NEAR, 'rough levels': chip_rules.ROUGHLY}
 for name in ('x86-64-clang', 'x86-64-gcc', 'arm64-clang', 'x86-64-windows', 'x86-64-windows-gcc'):
     JUDGES['writes', name] = with_64_bits(writes_equal, without_addresses)
-    JUDGES['memory', name] = with_64_bits(all_equal, lambda block: block[:4] + block[-4:])          # only the time
+    # Keep the call number and time. Drop shared memory checksums, bytes in use, page counts and event counts.
+    JUDGES['memory', name] = with_64_bits(all_equal, lambda block: block[:4] + block[-4:])
     JUDGES['results', name] = with_64_bits(RESULTS_NEAR, without_memory)
 
 
@@ -1017,7 +1010,8 @@ class Sounds(Calculations):
 
 
 TESTS = Sounds('dsound', [short_sound, device, without_device, forced_ends, late_ends, no_memory, no_memory_for_the_device, output_in_two_steps, told_at_places, too_many_pages, buffers, space, streams, streams_in_space,
-                          movie_sound, movie_without_sound, effects, images, everything, tune, in_a_program, values_of('dsound')], JUDGES, alone=True,
+                          movie_sound, movie_without_sound, effects, images, everything, tune, in_a_program, *chip_rules.RULES, values_of('dsound')],
+                         JUDGES, alone=True,
                          emulator=OriginalSound)
 # source file, a text in it, what stands there instead, and what that does
 FAULTS = [
@@ -1058,6 +1052,27 @@ FAULTS = [
     ('dsound/console/mixer.c', 'uint32_t place = start + source->channels * 4 + i / 8', 'uint32_t place = start + source->channels * 4 + (i + 1) % 64 / 8',
      'one in eight steps of a compressed block is taken from the next eight'),
     ('dsound/console/mixer.c', '!in_space && !stereo)', '!in_space)', 'filter mode 3 is a low-pass filter for sounds of two channels as well'),
+    # the rules of the chip, each as it was guessed before somebody measured it, or nearly so
+    ('dsound/console/mixer.c', 'return tap & 0x80 ? -size : size;', 'return (tap & 0x80 ? -1.0f : 1.0f) * (tap & 0x7f) / 256.0f;',
+     'a tap of a filter for an ear counts as a whole number'),
+    ('dsound/console/mixer.c', '? ears[i / k_routes_to_an_ear]', '? ears[i % 2]', 'the second route of a sound in space leads to the right ear'),
+    ('dsound/console/mixer.c', '1.0f / (1 << headroom)', '1.0f', 'the headroom of a mix bin has no effect'),
+    ('dsound/console/mixer.c', '\tif (fraction)\n\t\tweigh(fraction, weights);',
+     '\tmemset(weights, 0, sizeof(weights));\n\tweights[3] = 1.0f - fraction / 65536.0f;\n\tweights[4] = fraction / 65536.0f;',
+     'between two samples lies a straight line'),
+    ('dsound/console/mixer.c', 'decibels >= k_softest)', 'decibels >= k_nothing)',
+     'the softest volumes sink on, and do not come to silence on a straight line'),
+    ('dsound/console/mixer.c', 'return from == to ? to :', 'return 1 ? to :', 'what changes while a sound plays jumps'),
+    ('dsound/console/chip.c', '(from + ((int64_t)step - from) * (t + 1) / k_chip_frame)', '(step + 0 * from)', 'a new pitch counts at once'),
+    ('dsound/console/chip.c', 'return t < line ? level : level * (end - t) / (end - line);', 'return level;', 'the release of an envelope ends with a jump'),
+    ('dsound/console/mixer.c', '? frequency + higher : frequency > 0', '? frequency : frequency > 0', 'an oscillator does not move the frequency of a filter'),
+    ('dsound/console/chip.c', '#define k_oscillator_pitch 32 ', '#define k_oscillator_pitch 16 ', 'an oscillator moves the pitch half as far'),
+    ('dsound/console/mixer.c', '(1 << k_filter_quality(registers[k_voice_modes]))', '1', 'the equalizer is always as wide as it can be'),
+    ('dsound/console/mixer.c', 'in_24_bits(g_bins[k_mixbins - 1][t])', 'g_bins[k_mixbins - 1][t]',
+     'sounds that are too loud together at one place are not cut off there'),
+    ('dsound/console/mixer.c', '\tif (t == 0)\n', '\tif (0)\n', 'a voice that gets another position still plays the samples that it has read'),
+    ('dsound/console/mixer.c', 'memset(&voice->row[channel][k_points_before], 0,', 'if (0) memset(&voice->row[channel][k_points_before], 0,',
+     'behind the last sample of a voice come some that it has played before'),
     ('dsound/from_executable.c', 'g_head_filters, 3904, 0x385a58', 'g_head_filters, 3904, 0x385a78', 'each ear hears what the other one should'),
     ('dsound/from_executable.c', 'g_echo_times, 8,', 'g_echo_times, 6,', 'the last two echoes come at once'),
     ('dsound/from_executable.c', 'NUMBERS(uint32_t, g_default_reverb,', 'NUMBERS(uint16_t, g_default_reverb,', 'half of the values of a room is read'),

@@ -118,7 +118,7 @@ void set_voice_processing_mode_table()
 struct s_voice_channel                  // 0x170 bytes
 {
 	bool active;                    // 0x0: it takes speech
-	byte unknown_1[0x16f];          // the pieces of speech that wait to be sent, and to whom
+	byte pending_speech[0x16f];     // speech waiting to go out and its recipients
 };
 CHECK_SIZE(s_voice_channel, 0x170);
 struct s_voice_channels

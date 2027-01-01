@@ -14,7 +14,7 @@ extern "C"
 // s_team.flags, s_team_member.flags
 #define k_team_recruits 1                       // a recruiting message of this team or member is here
 #define k_team_invites 2                        // a game invitation of it is here
-#define k_team_member_4 4                       // of a member: s_member_entry.field_9 is 0. The game treats it like k_team_recruits
+#define k_team_member_4 4                       // The game treats this bit like k_team_recruits.
 
 #pragma pack(push, 1)
 struct s_team                     // 0x6a2 bytes, what the game reads
@@ -247,7 +247,7 @@ HRESULT c_client::teams_get_member_details(s_member_list *list, s_user_id id, s_
 			{
 				result = teams_unpack_member(list->index[i].entry, member);
 				member->flags = list->index[i].flags;
-				if (list->index[i].entry->field_9 == 0)
+				if (list->index[i].entry->suppress_member_flag_4 == 0)
 					member->flags |= k_team_member_4;
 				break;
 			}

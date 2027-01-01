@@ -120,14 +120,14 @@ TAG = re.compile(f'(: (?:{COMMAND}|{ITS_STATUS}))((?: [0-9a-f]{{2}}){{4}})')    
 
 
 def as_seen_from_outside(log, sizes):
-    """What a build with 64 bits has in common with the original: all that the library says to the game, to the devices and to the kernel. Its records are
-    longer, so it cuts its memory into other pieces, and has another number of descriptors for the chip. What it keeps there is left out, and an address of it
-    is only known to be one."""
+    """Filter both logs for a 64-bit comparison. Larger records change allocations and the number of descriptors per page.
+    Skip the kernel calls in ABOUT_MEMORY and the size arguments in sizes. Replace internal addresses with a common marker."""
     def value(number):
         return OF_THE_LIBRARY if isinstance(number, int) and (HEAP[0] <= number < GAME or PHYSICAL[0] <= number < sum(PHYSICAL)) else number
-    orders = set()                                     # records of the game for the motors of a gamepad
+    orders = set()                                     # every feedback record passed to XInputSetState so far
     for entry in log:
         kind, *rest = entry
+        # Compare only game memory. Skip the driver's request in each feedback record, even after the request ends.
         if kind == 'memory' and GAME <= rest[0] < PHYSICAL[0]:
             for at in range(0, len(rest[1]), 4):
                 if not any(REQUEST[0] <= rest[0] + at - record < REQUEST[1] for record in orders):

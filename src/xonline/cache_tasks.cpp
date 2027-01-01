@@ -693,7 +693,7 @@ HRESULT c_cache_task::start_write_data()
 	return result;
 }
 
-// Writes the data piece by piece.
+// Writes the data in parts after any required read. Returns 0 while waiting, then the last result or an error.
 // @retail 0x3c0c8b
 HRESULT c_cache_task::run_write_data()
 {

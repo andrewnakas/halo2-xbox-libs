@@ -95,7 +95,7 @@ static u32 rgb32_color_rows_both(u32 count, u32 x)
 	COLOR_ROWS(PUT_BOTH, 2)
 }
 
-// Converts one row without colors. GRAY_ROW does not fit here, nor GRAY_ROWS in the next function: the pointers move after the store.
+// Converts a grayscale row to 32-bit RGB. The pointers advance after each store.
 // @retail 0x3ed8e0
 static void rgb32_gray_row(u32 x, u32 count)
 {
@@ -126,14 +126,14 @@ static u32 rgb32_gray_rows(u32 count, u32 x)
 	return x + count;
 }
 
-// Converts one row with colors.
+// Converts one color row to 32-bit RGB.
 // @retail 0x3ed9c0
 static void rgb32_color_row(u32 x, u32 count)
 {
 	COLOR_ROW(PUT, 1)
 }
 
-// Converts two rows with colors.
+// Converts two color rows to 32-bit RGB.
 // @retail 0x3eda80
 static u32 rgb32_color_rows(u32 count, u32 x)
 {
@@ -185,15 +185,15 @@ static s_converter g_rgb32_converter =
 };
 #pragma data_seg()
 
-// Copies a part of a picture to a surface of this format.
+// Converts a rectangle of the movie to 32-bit RGB with a zero high byte.
 // @retail 0x3edb70
 void __stdcall movie_copy_picture_rgb32(PICTURE_PARAMETERS)
 {
 	COPY_PICTURE(g_rgb32_converter)
 }
 
-// Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover,
-// see convert_blocks.
+// Converts changed 16 by 16 blocks and uncovered edges to
+// 32-bit RGB with a zero high byte. See convert_blocks.
 // @retail 0x3edbc0
 void __stdcall movie_copy_blocks_rgb32(BLOCKS_PARAMETERS)
 {

@@ -179,7 +179,7 @@ HRESULT __stdcall c_stream::set_volume(long volume)
 	return c_voice::set_volume(volume);
 }
 
-// Sets one of the two oscillators.
+// Sets the stream's voice oscillator. Returns E_FAIL after shutdown.
 // @retail 0x37b3c2
 HRESULT __stdcall c_stream::set_oscillator(const s_oscillator *oscillator)
 {
@@ -189,7 +189,7 @@ HRESULT __stdcall c_stream::set_oscillator(const s_oscillator *oscillator)
 	return c_voice::set_oscillator(oscillator);
 }
 
-// Sets one of the two envelopes.
+// Sets the stream's voice envelope. Returns E_FAIL after shutdown.
 // @retail 0x37b414
 HRESULT __stdcall c_stream::set_envelope(const s_envelope *envelope)
 {

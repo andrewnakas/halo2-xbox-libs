@@ -1,11 +1,11 @@
-// What the C versions of the signal functions share: complex numbers, the ways a vector lies in memory, the description of a transform,
-// and the functions that call each other across files. docs/IN_C.md says what these files are.
+// Complex vectors, Fourier transform tables and the functions shared by the signal routines. See docs/IN_C.md.
 //
-// Words. j is the imaginary unit. exp(j*a) stands for cos(a) + j*sin(a), a complex number of magnitude 1: to multiply by it turns a number
-// about 0 by the angle a, so such numbers are called turns here (in textbooks: twiddle factors). A transform is a Fourier transform: of the
-// numbers x[0] to x[n - 1] it makes the n sums over i of x[i] * w^(i*k), k = 0 to n - 1, where w = exp(-2*pi*j/n), the turn by one n-th of a
-// circle. This is the forward one; the inverse one has exp(+2*pi*j/n). It turns samples of a sound into the strengths of its frequencies, and
-// back. Nothing divides by n unless a function says so, so there and back multiplies by n.
+// A forward Fourier transform converts n samples x[i] to n frequency bins. Bin k is the sum of x[i] * w^(i*k)
+// over i from 0 to n - 1, with w = exp(-2*pi*j/n). Here j is the imaginary unit. The inverse transform uses
+// exp(+2*pi*j/n) to recover the samples. Unless a function scales the result, a round trip multiplies each sample by n.
+//
+// Multiplying by exp(j*a) = cos(a) + j*sin(a) rotates a complex number by the angle a in radians. These factors are called
+// turns here and twiddle factors in textbooks.
 //
 // The chat codec (src/xvoice/chat_fft.c) transforms 64 to 512 real numbers. The library can do more, up to 2^30, but nothing in this program
 // asks for it.

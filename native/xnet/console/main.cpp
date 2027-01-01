@@ -25,7 +25,7 @@ struct s_outbox
 {
 	dword size;                   // of what follows
 	int64 next_time __attribute__((packed));
-	byte entries[0x20000];
+	byte entries[0x240000];       // twice the pool, for the first time that it is told (kept_memory.cpp), and some more
 };
 EXPORTED { s_outbox g_outbox; }
 

@@ -90,7 +90,8 @@ static inline void *calloc_32(unsigned int count, unsigned int size) { return ca
 #endif
 
 // The block behind __try catches what the processor reports, such as an access to an address that is not there. That is a matter of the system:
-// here nothing is caught, and the block behind __except never runs. The one behind __finally always does.
+// here nothing is caught, and the block behind __except never runs. The one behind __finally always does, unless a `return` leaves the block behind __try: that
+// is so at one place, for which native/crt/instead/locks.cpp has a line more.
 #undef __try
 #undef __except
 #undef __finally

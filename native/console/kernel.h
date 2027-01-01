@@ -111,4 +111,5 @@ extern dword g_allocations_left;                       // after so many the memo
 extern dword g_locked_pages;                           // pages that are locked so that a chip can read them
 void kernel_count_memory(dword *blocks, dword *bytes); // blocks of the pool that a library or a program has now
 dword kernel_count_pages();                            // whole pages that were given out
+void kernel_each_block(void (*look)(const void *memory, dword size, dword tag));      // calls `look` for each block of the pool that is in use
 void kernel_name_blocks(void (*tell)(const char *name, dword size));       // calls `tell` for each block that is in use, with its tag as a text

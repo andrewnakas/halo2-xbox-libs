@@ -104,7 +104,7 @@ extern "C" int __cdecl atexit(exit_function function)
 	return _onexit((_onexit_t)function) == 0 ? -1 : 0;
 }
 
-// Takes the lock of the exit list.
+// Acquires k_lock_exit_list to protect the list of exit handlers.
 // @retail 0x3242d6
 void lock_exit_list()
 {

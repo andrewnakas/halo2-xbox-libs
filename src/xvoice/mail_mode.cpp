@@ -1,5 +1,5 @@
-// The mail mode of the voice engine: recording and playing voice mail. record_mail and play_mail begin, process_frame queues
-// the work every 20 ms, and do_work, in the title's thread, does it.
+// Voice mail. Begin with record_mail and play_mail. Every 20 ms process_frame can queue work for do_work.
+// The stream asks c_remote_talker::mail_packet_done for playback samples.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;
@@ -97,7 +97,7 @@ void c_mail_mode::do_work()
 	}
 }
 
-// Returns the number of this mode.
+// Returns k_mode_mail, the voice mail mode number.
 // @retail 0x334304
 DWORD c_mail_mode::get_id()
 {

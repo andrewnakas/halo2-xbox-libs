@@ -1,6 +1,6 @@
 # OTHER: the heap library (329d20..330310, include/other_lib.h), two functions that only hand over, and the end of the physics library's code.
 # Class names and a few words (claim, engage, chunk, stride, top cache, bit vector, data page) come from the error messages that the heap library
-# has in the executable; all other names say what the code does. Constructors and destructors have their sentence in the source.
+# has in the executable. See other_objects.txt for constructors, destructors and the locks of the shared page table.
 # --- data
 462cc0 heap_use_prefetch | true: the processor can load cache lines ahead. Nothing changes it
 480118 havok_allocator | where the objects of the physics library get their memory

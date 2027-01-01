@@ -521,7 +521,7 @@ done:
 	return result;
 }
 
-// Frees what the mail mode needed.
+// Closes the stream, deletes the mail decoder and frees the packet and sample buffers.
 // @retail 0x335fc8
 void c_remote_talker::shut_down_mail()
 {
@@ -563,8 +563,8 @@ done:
 	return result;
 }
 
-// Makes what the mail mode needs. An error of a step is returned after everything was freed. `packet` is not needed in this
-// mode; it is only cleared, here and by `reset`.
+// Opens a stream for three frames, creates a mail decoder and allocates a
+// 187-byte packet. On failure, releases the resources and returns the error.
 // @retail 0x336116
 HRESULT c_remote_talker::prepare_mail(_DSMIXBINS *in)
 {

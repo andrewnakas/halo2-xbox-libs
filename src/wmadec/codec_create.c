@@ -98,7 +98,7 @@ s_codec *codec_create(void)
 	codec->level_mask = 0x1ff;
 	codec->version = 0;
 	codec->status = k_codec_clear;
-	codec->field_4c = 0;
+	codec->single_block_drop = 0;
 	codec->drops_next_block = 0;
 	codec->sample_rate = 0;
 	codec->channel_count = 0;
@@ -162,7 +162,7 @@ s_codec *codec_create(void)
 	codec->fall_begin = 0;
 	codec->falling.old_cosine = 0.0f;
 	codec->fall_end = 0;
-	codec->field_39c = 0;
+	codec->unused_allocation = 0;
 	codec->channels = 0;
 	codec->falling.step = 0.0f;
 	codec->spectra = 0;
@@ -207,7 +207,7 @@ void __stdcall codec_free(s_codec *codec)
 	RELEASE(codec->all_band_levels);
 	RELEASE(codec->all_band_gains);
 	RELEASE(codec->all_unused_band_values);
-	RELEASE(codec->field_39c);
+	RELEASE(codec->unused_allocation);
 	decoder_free_memory(codec);
 }
 

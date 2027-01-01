@@ -27,7 +27,7 @@ c_output::c_output()
 	g_output = this;
 }
 
-// Closes the output.
+// Closes the output and clears g_output.
 // @retail 0x385372
 c_output::~c_output()
 {
@@ -177,7 +177,7 @@ HRESULT c_output::open_channel(dword index, c_output_channel **out)
 	return result;
 }
 
-// Closes and frees a channel.
+// Closes and frees the channel, then clears its slot.
 // @retail 0x3852b5
 void c_output::close_channel(dword index)
 {
@@ -344,7 +344,7 @@ void c_output_channel::start(dword bytes)
 	CHANNEL_BYTE(k_channel_control) = k_channel_control_interrupts | k_channel_control_run;
 }
 
-// Stops the channel where it is.
+// Stops playback by clearing the channel control register.
 // @retail 0x384ce5
 void c_output_channel::stop()
 {

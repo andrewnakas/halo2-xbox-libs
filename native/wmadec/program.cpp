@@ -115,7 +115,7 @@ struct s_sound_file_fields
 	s_stream_info info;
 	s_stream *stream;
 	byte *buffer;
-	void *field_3c;
+	void *unused_allocation;
 	dword buffer_position, wanted_position;
 	void *callback, *callback_context, *pause_event, *paused_event;
 	dword silence_left;
@@ -241,7 +241,7 @@ static void read_from_disk(s_sound_file_fields *object, const s_file *file, cons
 	object->file = k_disk;
 	object->keep_file = playing->is_kept;
 	object->buffer = (byte *)XMemAlloc(playing->buffer_size, 0);
-	object->field_3c = XMemAlloc(1, 0);
+	object->unused_allocation = XMemAlloc(1, 0);
 	object->buffer_size = playing->buffer_size;
 }
 

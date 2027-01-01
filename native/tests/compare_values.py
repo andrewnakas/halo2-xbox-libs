@@ -9,7 +9,7 @@ import struct
 import subprocess
 
 import build
-from beside import block, cases, number, original
+from beside import block, cases, number
 
 SIZES = {'char': 1, 'uint8_t': 1, 'int8_t': 1, 'uint16_t': 2, 'int16_t': 2, 'uint32_t': 4, 'int32_t': 4, 'int': 4, 'float': 4, 'double': 8}
 MEMBERS = {'b': 1, 'w': 2, 'd': 4, 'a': 4, 't': 4}
@@ -18,7 +18,10 @@ NAME, COUNT, ADDRESS = r'(\w+)', r'([^,()]+)', r'(0x[0-9a-f]+)'
 
 class Executable:
     """The user's executable. It is read in the same way as the memory of the original while that runs, because the functions below take either."""
-    read = staticmethod(original.image.rd)
+    @staticmethod
+    def read(address, size):
+        from beside import original
+        return original.image.rd(address, size)
 
 
 @functools.lru_cache(None)
@@ -127,7 +130,7 @@ def run_of_values(*folders):
         for name, count, size, form, address in (line for folder in folders for line in lines_of(folder)):
             place = known_addresses().get(name, address)
             if size:
-                same = g.side.read(place, count * size) == original.image.rd(place, count * size)
+                same = g.side.read(place, count * size) == Executable.read(place, count * size)
             else:
                 same = g.side.is_whole or bytes_of(g.side, place, count, size, form) == bytes_of(Executable, place, count, size, form)
             g.expect(f'{name} is not that of the original', same)

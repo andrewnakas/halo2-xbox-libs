@@ -1,6 +1,5 @@
 # The Bink movie player (36d220..372030, 3e0400..3f5230). The words "movie", "track", "feeder", "reader", "plane", "block", "list" and
-# "converter" are explained at the head of include/bink_lib.h. The functions 36d450..371ea0 are Takuya Ooura's FFT package under its own
-# names; src/bink/fft.c says what each one does.
+# "converter" are explained in include/bink_lib.h. The transforms below are in orig/fftsg.c, included by fft.c.
 # --- memory
 36d220 movie_memory_reserve | Reserves a block of `size` bytes: the next movie_memory_allocate_reserved allocates it and stores its address where `pointer` points. The size is rounded up further than needed, so that the blocks do not all begin at the same place in the cache, where they would push each other out: counted from the first block they begin at the places 0, 1, 3, 7, 15, 31. As in the original all from the sixth on begin at place 31, so that these do push each other out. Whether there was memory for longer lists is not checked; the player never reserves so many blocks that it needs them.
 36d300 movie_memory_reserved_size | Returns how many bytes all blocks need that are reserved at the moment.
@@ -8,6 +7,38 @@
 36d390 movie_memory_set_functions | Sets the functions that allocate and free memory from now on. If `allocate` is null, malloc and free are used; if not, `release` must not be null either. Blocks that exist already are freed by the function that was set when they were made.
 36d3b0 movie_memory_allocate | Allocates `size` bytes at an address that is a multiple of 32. Asks the game's function first, and malloc if that returns null; if it returns -1, malloc is not tried. Returns 0 if there is no memory, or for a size of 0 or -1. movie_memory_free frees the block.
 36d420 movie_memory_free | Frees a block of movie_memory_allocate or movie_memory_allocate_reserved. Null is allowed.
+# --- Fourier and cosine transforms. The two kinds of step use different factors, as described in fft.c.
+36d450 makewt | Builds the sine and cosine tables for complex transforms and their shorter stages.
+36d5a0 makect | Builds the table of factors for the real Fourier and cosine transforms.
+36d620 bitrv2 | Reorders complex values by reversing the bits of each index.
+36da60 bitrv2conj | Reverses the index bits and changes the sign of each imaginary part.
+36df20 bitrv216 | Reorders 16 complex values by reversing the bits of their indexes.
+36e000 bitrv216neg | Puts 16 complex values in the order needed for the backward transform.
+36e130 bitrv208 | Reorders eight complex values by reversing the bits of their indexes.
+36e180 bitrv208neg | Puts eight complex values in the order needed for the backward transform.
+36e200 cftf1st | Combines values a quarter of the array apart to start a forward transform.
+36ea60 cftb1st | Combines values a quarter of the array apart to start a backward transform.
+36f2e0 cftmdl1 | Applies a middle step of the first kind to four quarters of the array.
+36f6b0 cftmdl2 | Applies a middle step of the second kind to four quarters of the array.
+36fc20 cftf161 | Transforms 16 complex values in a step of the first kind.
+3701b0 cftf162 | Transforms 16 complex values in a step of the second kind.
+370800 cftf081 | Transforms eight complex values in a step of the first kind.
+3709f0 cftf082 | Transforms eight complex values in a step of the second kind.
+370c10 cftf040 | Computes a forward transform of four complex values in place.
+370cb0 cftb040 | Computes a backward transform of four complex values in place.
+370d50 rftfsub | Combines pairs of frequency bins to finish a forward transform of real samples.
+370e10 rftbsub | Prepares pairs of frequency bins for a backward transform to real samples.
+370ed0 dctsub | Combines opposite ends of the array to convert between real Fourier and cosine transforms.
+3710b0 cftfx41 | Finishes a transform of 32 or 64 complex values in four groups.
+371120 cftexp1 | Finishes a transform of the first kind in successive stages without recursion.
+371520 cftexp2 | Finishes a transform of the second kind in successive stages without recursion.
+3719c0 cftrec1 | Splits a long transform into four parts of kinds 1, 2, 1 and 1 and transforms each in turn.
+371a60 cftrec2 | Splits a long transform into four parts of kinds 1, 2, 1 and 2 and transforms each in turn.
+371b00 cftfsub | Computes a forward complex Fourier transform and puts the results in order.
+371c30 cftbsub | Computes a backward complex Fourier transform and puts the results in order.
+371d60 rdft | Transforms real samples to a packed spectrum or back, depending on the sign of isgn.
+371ea0 ddct | Computes a cosine transform in either direction using the real Fourier transform.
+# --- processor features
 372030 movie_choose_mmx | Sets g_movie_uses_mmx: to 1 if the processor has MMX and `flags` does not forbid it (k_movie_no_mmx), else to 0. The processor is only asked the first time.
 # --- the movie
 3e0400 movie_allocate | Allocates a block with all reserved ones after it, and counts the bytes in movie->allocated_size. Returns 0 if there is no memory.
@@ -22,14 +53,14 @@
 3e0a00 reader_run | Reads one part of the file ahead: the reader's work for a movie.
 3e0a20 reader_lock | Waits until no other thread works with the file of this movie, and locks it.
 3e0a40 reader_try_lock | Locks the file of this movie if no other thread works with it. Returns 1 if that went well, else 0.
-3e0a60 reader_unlock | Unlocks the file of this movie.
+3e0a60 reader_unlock | Releases the lock on the movie's read job.
 3e0a80 reader_yield | Lets other threads run that wait for the processor.
 3e0a90 feeder_get_urgency | Returns how urgently the feeder should feed the tracks of this movie. Each movie gets one turn in a round, first the one whose last turn was the longest ago; after its turn the result is 0, not at all.
 3e0ab0 feeder_run | Moves the decoded sound of a movie into the sound system: the feeder's work.
 3e0af0 movie_open | Opens a movie and gets the data of its first frame. `name` is the file's name, or with a flag an open file or the movie itself in memory, which must stay until movie_close. Returns 0 on failure and keeps a text that says why; a file that the game had opened stays open then. A first frame that cannot be read whole is no failure here: movie_decode_frame returns 1 for it. A track that cannot be played is left out, and is no failure. As in the original some things are not checked: a frame rate divisor of 0 in the file is a division by zero here, a frame rate of 0 is one in movie_decode_frame, and a track that has no memory for its decoder is kept all the same, until track_decoder_decode reads from address 0. Two threads must not open movies at the same time, because all movies share the settings for the next one and the list of memory_reserve.c.
-3e1a10 movie_copy_part | Copies a part of the current picture to a surface, to the place `x`, `y`. Returns 1 if the picture was left out because it is late, or was late and copied only because of k_movie_no_skip; else 0.  The part (from_x, from_y, width, height) is given in pixels of the enlarged picture. `flags` holds the pixel format (k_surface_..., another number copies nothing) and flags of movie_copy. `pitch` is the number of bytes from row to row, less than 0 for a surface that is upside down; only then to_height, the number of its rows, is used.  If enough blocks stayed the same, only the changed ones are copied, and the edges that whole blocks do not cover. The surface must still hold the last picture then, and the part should begin at multiples of 16 pixels of the packed picture, which are counted before it is enlarged; with k_size_half_rows more is needed, see convert_blocks. Or k_movie_copy_all must be set: that copies the whole part.  If a track plays, and the movie has a frame rate and is not paused, a picture is late when the next frame was due more than two frames ago. What movie_wait has allowed (movie->delay) does not count: so after a slow disc no picture is late at first. A late one is left out, unless k_movie_no_skip is set. After three late pictures the next late one is copied all the same, and the count begins again. It also begins again with a picture that comes when the next frame is due, but by two frames at most; not with one that comes earlier. With k_movie_no_skip a late picture that is copied in parts counts once for each part.
+3e1a10 movie_copy_part | Copies a part of the current picture to a surface, to the place `x`, `y`. Returns 1 if the picture was left out because it is late, or was late and copied only because of k_movie_no_skip; else 0.  The part (from_x, from_y, width, height) is given in pixels of the enlarged picture. `flags` holds the pixel format (k_surface_..., another number copies nothing) and flags of movie_copy. `pitch` is the number of bytes from row to row, less than 0 for a surface that is upside down; only then to_height, the number of its rows, is used.  If enough blocks stayed the same, only the changed ones are copied, and the edges that whole blocks do not cover. The surface must still hold the last picture then, and the part should begin at multiples of 16 pixels of the packed picture, which are counted before it is enlarged; with k_size_half_rows more is needed, see convert_blocks. Or k_movie_copy_all must be set: that copies the whole part.  With sound and a frame rate, an unpaused movie checks how late the next frame is after subtracting movie->delay. More than two frames late, it skips the picture unless k_movie_no_skip is set. It always copies the fourth late picture and resets the count. A frame due now or up to two frames ago also resets the count. An early frame leaves it alone. With k_movie_no_skip each part of a late picture counts separately when the caller copies it in parts. The time and the allowance are in milliseconds.
 3e22d0 movie_end_frame | Measures how long the last decoded frame took, from the start of its decoding up to `time`. If that is one of the two longest times, keeps it together with movie->frame, which after movie_next_frame is the number of the frame after it. Does nothing if the frame was measured already.
-3e2330 movie_wait | Returns 1 as long as the next frame is not due, and uses the time to read ahead; else 0. The clock does not count in these cases, of which the first one that fits decides: no movie, or an error                                  0 no frame was decoded yet, and the movie is not paused  0 the movie is paused, or its sound is turned off        1 the movie has no frame rate                            0 If the frame was due more than two frames ago, the clock starts over if no track plays. If one does, the picture may stay behind the clock (movie->delay), a little less with each frame: the next frames come a little faster, until it has caught up after about a second.
+3e2330 movie_wait | Returns 1 as long as the next frame is not due, and uses the time to read ahead; else 0. The clock does not count in these cases, of which the first one that fits decides: no movie, or an error                                  0 no frame was decoded yet, and the movie is not paused  0 the movie is paused, or its sound is turned off        1 the movie has no frame rate                            0 If the next frame is over two frames late, a silent movie restarts its clock. With sound, the remaining lateness replaces movie->delay. Each time a frame is due the player subtracts delay_step, which can round down to zero milliseconds.
 3e2530 movie_pause | Pauses the movie with its sound if `pause` is not 0, else lets it go on; its clock starts over then. Returns `pause`, or 0 without a movie.
 3e25f0 movie_find_track_by_id | Returns the number i of the playing track that has this id in the file, -1 if none has.
 3e2630 movie_set_mixbins | Sets the mix bins that a track goes to: `count` numbers in `bins`, see sound_output_set_mixbins. `id` is the track's id in the file. Does nothing if the track does not play.
@@ -149,12 +180,12 @@
 3ed580 rgb32_color_rows_high | Converts two rows with colors, doubled in height.
 3ed6a0 rgb32_color_row_both | Converts one row with colors, doubled in width and height.
 3ed790 rgb32_color_rows_both | Converts two rows with colors, doubled in width and height.
-3ed8e0 rgb32_gray_row | Converts one row without colors. GRAY_ROW does not fit here, nor GRAY_ROWS in the next function: the pointers move after the store.
+3ed8e0 rgb32_gray_row | Converts a grayscale row to 32-bit RGB. The pointers advance after each store.
 3ed930 rgb32_gray_rows | Converts two rows without colors.
-3ed9c0 rgb32_color_row | Converts one row with colors.
-3eda80 rgb32_color_rows | Converts two rows with colors.
-3edb70 movie_copy_picture_rgb32 | Copies a part of a picture to a surface of this format.
-3edbc0 movie_copy_blocks_rgb32 | Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover, see convert_blocks.
+3ed9c0 rgb32_color_row | Converts one color row to 32-bit RGB.
+3eda80 rgb32_color_rows | Converts two color rows to 32-bit RGB.
+3edb70 movie_copy_picture_rgb32 | Converts a rectangle of the movie to 32-bit RGB with a zero high byte.
+3edbc0 movie_copy_blocks_rgb32 | Converts changed 16 by 16 blocks and uncovered edges to 32-bit RGB with a zero high byte. See convert_blocks.
 3edc20 rgb32_mmx | Converts two rows with colors, 4 pixels at a time.
 3ede70 rgb32_odd_mmx | Converts two rows with colors that begin with an odd column, 4 pixels at a time.
 # rgba32
@@ -170,12 +201,12 @@
 3ee850 rgba32_color_rows_high | Converts two rows with colors, doubled in height.
 3ee990 rgba32_color_row_both | Converts one row with colors, doubled in width and height.
 3eea90 rgba32_color_rows_both | Converts two rows with colors, doubled in width and height.
-3eec00 rgba32_gray_row | Converts one row without colors. GRAY_ROW does not fit here, nor GRAY_ROWS in the next function: the pointers move after the store.
+3eec00 rgba32_gray_row | Converts a grayscale row to 32-bit RGBA with alpha in the high byte. The pointers advance after each store.
 3eec70 rgba32_gray_rows | Converts two rows without colors.
-3eed30 rgba32_color_row | Converts one row with colors.
-3eee10 rgba32_color_rows | Converts two rows with colors.
-3eef40 movie_copy_picture_rgba32 | Copies a part of a picture to a surface of this format.
-3eef90 movie_copy_blocks_rgba32 | Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover, see convert_blocks.
+3eed30 rgba32_color_row | Converts one color row to 32-bit RGBA.
+3eee10 rgba32_color_rows | Converts two color rows to 32-bit RGBA.
+3eef40 movie_copy_picture_rgba32 | Converts a rectangle of the movie to 32-bit RGBA.
+3eef90 movie_copy_blocks_rgba32 | Converts changed 16 by 16 blocks and uncovered edges to 32-bit RGBA. See convert_blocks.
 3eeff0 rgba32_mmx | Converts two rows with colors, 4 pixels at a time.
 3ef290 rgba32_odd_mmx | Converts two rows with colors that begin with an odd column, 4 pixels at a time.
 # rgb16
@@ -191,10 +222,10 @@
 3efbe0 rgb16_color_rows_wide | Converts two rows with colors, doubled in width.
 3efd10 rgb16_color_row_both | Converts one row with colors, doubled in width and height.
 3efe10 rgb16_color_rows_both | Converts two rows with colors, doubled in width and height.
-3eff80 rgb16_gray_row | Converts one row without colors.
+3eff80 rgb16_gray_row | Converts a grayscale row to 16-bit RGB.
 3effd0 rgb16_gray_rows | Converts two rows without colors.
-3f0050 rgb16_color_row | Converts one row with colors.
-3f0120 rgb16_color_rows | Converts two rows with colors.
+3f0050 rgb16_color_row | Converts one color row to 16-bit RGB.
+3f0120 rgb16_color_rows | Converts two color rows to 16-bit RGB.
 3f0230 movie_copy_picture_rgb16 | Copies a part of a picture to a surface with 16 bits for each pixel. That is each such format but k_surface_yuy2; k_surface_5551 and k_surface_4444 only if no transparency is decoded. convert_set_surface must have been called for it.
 3f0280 movie_copy_blocks_rgb16 | Copies the blocks that changed in a part of a picture to a surface with 16 bits for each pixel, and the edges that whole blocks do not cover, see convert_blocks. movie_copy_picture_rgb16 says which formats that are.
 3f02e0 rgb16_mmx | Converts two rows with colors, 4 pixels at a time.
@@ -212,12 +243,12 @@
 3f0f90 rgba4444_color_rows_wide | Converts two rows with colors, doubled in width.
 3f10f0 rgba4444_color_row_both | Converts one row with colors, doubled in width and height.
 3f1200 rgba4444_color_rows_both | Converts two rows with colors, doubled in width and height.
-3f13a0 rgba4444_gray_row | Converts one row without colors.
+3f13a0 rgba4444_gray_row | Converts a grayscale row to RGBA with four bits per channel.
 3f1400 rgba4444_gray_rows | Converts two rows without colors.
-3f14c0 rgba4444_color_row | Converts one row with colors.
-3f15b0 rgba4444_color_rows | Converts two rows with colors.
-3f1700 movie_copy_picture_rgba4444 | Copies a part of a picture to a surface of this format.
-3f1750 movie_copy_blocks_rgba4444 | Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover, see convert_blocks.
+3f14c0 rgba4444_color_row | Converts one color row to RGBA with four bits per channel.
+3f15b0 rgba4444_color_rows | Converts two color rows to RGBA with four bits per channel.
+3f1700 movie_copy_picture_rgba4444 | Converts a rectangle of the movie to RGBA with four bits per channel.
+3f1750 movie_copy_blocks_rgba4444 | Converts changed 16 by 16 blocks and uncovered edges to RGBA with four bits per channel. See convert_blocks.
 3f17b0 rgba4444_mmx | Converts two rows with colors, 4 pixels at a time.
 3f1a10 rgba4444_odd_mmx | Converts two rows with colors that begin with an odd column, 4 pixels at a time.
 # rgba5551
@@ -233,12 +264,12 @@
 3f2490 rgba5551_color_rows_wide | Converts two rows with colors, doubled in width.
 3f2600 rgba5551_color_row_both | Converts one row with colors, doubled in width and height.
 3f2710 rgba5551_color_rows_both | Converts two rows with colors, doubled in width and height.
-3f28c0 rgba5551_gray_row | Converts one row without colors.
+3f28c0 rgba5551_gray_row | Converts a grayscale row to RGB with five bits per color and one alpha bit.
 3f2920 rgba5551_gray_rows | Converts two rows without colors.
-3f29d0 rgba5551_color_row | Converts one row with colors.
-3f2ac0 rgba5551_color_rows | Converts two rows with colors.
-3f2c20 movie_copy_picture_rgba5551 | Copies a part of a picture to a surface of this format.
-3f2c70 movie_copy_blocks_rgba5551 | Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover, see convert_blocks.
+3f29d0 rgba5551_color_row | Converts one color row to RGB with five bits per color and one alpha bit.
+3f2ac0 rgba5551_color_rows | Converts two color rows to RGB with five bits per color and one alpha bit.
+3f2c20 movie_copy_picture_rgba5551 | Converts a rectangle of the movie to five bits per color and one bit of alpha.
+3f2c70 movie_copy_blocks_rgba5551 | Converts changed 16 by 16 blocks and uncovered edges to five bits per color and one bit of alpha. See convert_blocks.
 3f2cd0 rgba5551_mmx | Converts two rows with colors, 4 pixels at a time.
 3f2f30 rgba5551_odd_mmx | Converts two rows with colors that begin with an odd column, 4 pixels at a time. As in the original the second row does not take its own transparency: it goes on reading where the first row has stopped. ALPHA stays where it was, and ALPHA_2 gets the place after both rows. The next two rows are found from there (NEXT_TWO_ROWS in convert.c), so that their transparency comes from the wrong places, too.
 # yuy2
@@ -254,12 +285,12 @@
 3f38a0 yuy2_color_rows_wide | Converts two rows with colors, doubled in width.
 3f39a0 yuy2_color_row_high | Converts one row with colors, doubled in height.
 3f3a20 yuy2_color_rows_high | Converts two rows with colors, doubled in height.
-3f3b00 yuy2_gray_row | Converts one row without colors.
+3f3b00 yuy2_gray_row | Converts a grayscale row to YUY2 pixel pairs.
 3f3b50 yuy2_gray_rows | Converts two rows without colors.
-3f3be0 yuy2_color_row | Converts one row with colors.
-3f3c50 yuy2_color_rows | Converts two rows with colors.
-3f3d10 movie_copy_picture_yuy2 | Copies a part of a picture to a surface of this format. Only whole pairs of pixels are copied: a first column that is odd, on the surface or in the picture, moves on by one, and the width becomes even.
-3f3d90 movie_copy_blocks_yuy2 | Copies the blocks that changed in a part of a picture to a surface of this format, and the edges that whole blocks do not cover, see convert_blocks. Nothing here makes the columns and the width even: the caller must give even ones.
+3f3be0 yuy2_color_row | Converts one color row to YUY2 pixel pairs.
+3f3c50 yuy2_color_rows | Converts two color rows to YUY2 pixel pairs.
+3f3d10 movie_copy_picture_yuy2 | Copies a rectangle to YUY2 in pixel pairs. Each odd starting column advances by one. The width rounds down to an even number.
+3f3d90 movie_copy_blocks_yuy2 | Converts changed blocks and uncovered edges to YUY2. Both starting columns and the width must be even.
 3f3df0 yuy2_mmx | Converts two rows with colors, 8 pixels at a time.
 3f3ee0 yuy2_wide_gray_mmx | Converts two rows without colors, doubled in width, 4 pixels at a time.
 3f3f80 yuy2_wide_mmx | Converts two rows with colors, doubled in width, 4 pixels at a time.

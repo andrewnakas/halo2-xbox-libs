@@ -39,6 +39,28 @@ static void make_team(const char *motto)
 	close_request(&g_task);
 }
 
+// Each text of a team as long as it may be, and one letter longer, and as much data as there may be, and a byte more. The requests are closed at once, so that
+// none of these teams comes to the server.
+static void try_lengths()
+{
+	static s_team_properties team;
+	s_member_properties owner = { 0xff, 0, { 0 } };
+	wchar *const texts[] = { team.name, team.description, team.motto, team.url };
+	for (dword i = 0; i < 5; i++)
+		for (dword more = 0; more < 2; more++)
+		{
+			memset(&team, 0, sizeof(team));
+			dword longest = i == 0 ? sizeof(team.name) / sizeof(wchar) - 1 : sizeof(team.motto) / sizeof(wchar) - 1;
+			if (i < 4)
+				for (dword at = 0; at < longest + more; at++)
+					texts[i][at] = 'x';
+			else
+				team.size = (word)(sizeof(team.data) + more);
+			note("text %u with %u more: %x", i, more, XOnlineTeamCreate(0, &team, &owner, 16, g_logon_event, TASK(s_team_create)));
+			close_request(&g_task);
+		}
+}
+
 // Lists the teams of the player and notes each. Returns the last one.
 static s_user_id note_teams()
 {
@@ -108,6 +130,7 @@ void teams()
 		s_member_properties rights = { 3, 2, { 1, 2 } };
 		static const qword k_round[2] = { 0x1234567801020304LL, 5 };
 		play(100);                                     // until the messages are there
+		try_lengths();
 		make_team("a forbidden word");
 		make_team("always forward");
 		s_user_id team = note_teams();

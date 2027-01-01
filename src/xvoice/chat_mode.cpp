@@ -1,6 +1,6 @@
 // The chat mode of the voice engine: who is heard, and the queue of frames to encode and to decode. Begin with process_frame,
-// which fills the queue every 20 ms, and run_work, which empties it. Local talkers are encoded for the title, which sends the
-// packets; remote talkers are decoded for the headphones.
+// which schedules work every 20 ms, and run_work, which takes the last entry first. Local talkers are encoded for the title
+// to send over the network. Remote talkers are decoded for headphones or speakers.
 // @flags /O1 /Oi
 #include "xhv_lib.h"
 using namespace XHVNamespace;

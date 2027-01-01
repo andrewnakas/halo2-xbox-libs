@@ -1,6 +1,6 @@
 // Chat codec: where a frame is encoded and decoded, and what makes and frees a codec. Begin with chat_codec_encode and
-// chat_codec_decode. The calls from outside come through the entries in chat_codec_entries.cpp and at the beginning of this
-// file.
+// chat_codec_decode. The voice engine calls chat_codec_encode_16khz and chat_codec_decode here. Two more entries are in
+// chat_codec_entries.cpp.
 // @flags /O2
 #include "chat_codec.h"
 

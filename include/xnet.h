@@ -1,5 +1,5 @@
 // XNet, the network stack: one object (c_stack) with everything from the network chip up to the sockets of the program.
-// Used by every file of src/xnet. Begin with c_stack in the last third of this file: first the fields, then the functions, sorted by source
+// Used by the C++ files of src/xnet. Begin with c_stack in the last third of this file: first the fields, then the functions, sorted by source
 // file. The comment above s_packet shows how a protected packet is built. What the words mean:
 //   channel          a protected connection to another console or to a server of the online service. Every packet in it is signed, and all
 //                    of its data is encrypted but for the part that the program itself wants to be readable. The program and the sockets
@@ -729,7 +729,7 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte request_tries;           // 0x1b
 	byte inform_tries;            // 0x1c
 	byte lease_seconds;           // 0x1d: between the messages for a lease
-	byte unknown_1e;              // nothing reads it
+	byte unknown_1e;              // 0 stands for the default, 1 to 255 are kept. Nothing here uses the result.
 	byte renew_seconds;           // 0x1f
 	byte min_lease_minutes;       // 0x20
 	byte max_lease_days;          // 0x21
@@ -748,7 +748,7 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte guess_tries;             // 0x2e
 	byte guess_time;              // 0x2f: in fifths of a second, as the next one
 	byte check_time;              // 0x30
-	byte unknown_31;              // nothing reads it
+	byte unknown_31;              // 0 stands for the default, 1 to 255 are kept. Nothing here uses the result.
 	byte max_send_kilobytes;      // 0x32
 	byte max_receive_kilobytes;   // 0x33
 	byte wait_seconds;            // 0x34: half of the time that a closed stream waits for late packets
@@ -769,7 +769,7 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte keep_alive_seconds;      // 0x43
 	byte lost_time;               // 0x44: after which a silent channel counts as lost, in units of k_lost_time_unit
 	byte max_replies;             // 0x45: consoles that a listener answers at the same time
-	byte unknown_46;              // nothing reads it
+	byte unknown_46;              // 0 stands for the default, 1 to 255 are kept. Nothing here uses the result.
 	byte listen_kilobits;         // 0x47: rate for the answers, if the program gives none
 	byte reply_seconds;           // 0x48: how long a listener waits for the second probe of a pair
 	byte probe_kilobits;          // 0x49: rate for probes, if the program gives none
@@ -777,14 +777,14 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte invite_tries;            // 0x4b
 	byte probe_seconds;           // 0x4c: between two probes for the same target
 	byte probe_tries;             // 0x4d: probes without any answer
-	byte unknown_4e;              // nothing reads it
+	byte unknown_4e;              // 0 stands for the default, 1 to 255 are kept. Nothing here uses the result.
 	byte data_tries;              // 0x4f: probes for the data only
 };
 
 struct s_start                    // what all start functions get
 {
 	const s_parameters *parameters;    // 0 for the defaults
-	void *field_4;                // the second parameter of start_stack, which is always 0; nothing reads it
+	void *unused_argument;        // start_stack saves its second argument here. Both callers pass null.
 	LARGE_INTEGER counter;        // 0x8: the performance counter
 	dword random[5];              // 0x10: from the settings on the disk; new ones for the next start come back
 };
@@ -1381,7 +1381,7 @@ enum
 {
 	k_chip_interrupts = 0x0,          // k_interrupt_...; writing a bit clears it
 	k_chip_interrupt_mask = 0x4,
-	k_chip_unknown_08 = 0x8,
+	k_chip_unknown_08 = 0x8,          // chip.cpp writes 0. Nothing here reads it.
 	k_chip_duplex = 0x80,             // k_chip_half_duplex
 	k_chip_send = 0x84,               // 1 = on
 	k_chip_send_status = 0x88,        // k_chip_busy
@@ -1401,7 +1401,7 @@ enum
 	k_chip_send_blocks = 0x100,       // physical address of the blocks
 	k_chip_receive_blocks = 0x104,
 	k_chip_block_counts = 0x108,      // of both, minus one
-	k_chip_unknown_10c = 0x10c,
+	k_chip_unknown_10c = 0x10c,       // chip.cpp writes 0. Nothing here reads it.
 	k_chip_speed = 0x110,
 	k_chip_setup_13c = 0x13c,
 	k_chip_setup_140 = 0x140,
@@ -1410,7 +1410,7 @@ enum
 	k_chip_cable_mask = 0x184,
 	k_chip_adapter = 0x188,
 	k_chip_cable_clock = 0x18c,
-	k_chip_unknown_200 = 0x200,
+	k_chip_unknown_200 = 0x200,       // chip.cpp writes 0. Nothing here reads it.
 
 	k_chip_busy = 1,                  // in k_chip_send_status and k_chip_receive_status
 	k_chip_half_duplex = 2,           // in k_chip_duplex: only one side can send at a time

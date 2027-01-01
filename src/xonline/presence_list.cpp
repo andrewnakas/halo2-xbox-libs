@@ -4,7 +4,7 @@
 //   XOnlinePresenceAdd, then presence_submit   the title names the players and makes them the watched ones
 //   presence_step      the run of the list; the news goes through read_news and update_peer
 //   presence_get_latest   gives the title the peers with an order number
-//   presence_message_changed, presence_invite_details   listen to the messages, for the marks "has invited us" and so on
+//   presence_message_changed   updates marks. presence_invite_details asks for the session before the details task has finished.
 //   presence_close     frees all
 // The pool, the groups and the sort order are in presence_peers.cpp. The file is apart from it only for the compiler: it must not see
 // the bodies of presence_add_names and presence_clear_names.

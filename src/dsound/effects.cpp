@@ -14,7 +14,7 @@ struct s_effect_program           // the head of the program, from 0x800 of the 
 	dword from;                   // 0x808: where it comes from: in bytes, in the shared memory
 	dword data_count;             // 0x80c: dwords of data
 	volatile dword command;       // 0x810: a k_effect_command_ number; the program sets it to 0 when it is done
-	dword field_14;               // 0x814: comes with the image; nothing here reads it
+	dword last_header_dword;      // 0x814: load_image copies it unchanged. The library never interprets it.
 	byte code[1];                 // 0x818
 };
 CHECK_SIZE(s_effect_program, 0x1c);
@@ -90,7 +90,7 @@ HRESULT c_effects::start_image(byte *)
 		code += layout->entries[i].code_size;
 		// the new addresses: the code goes after the default image, the data into the processor's own memories
 		layout->entries[i].code += image->size + (k_effect_code_address - k_effect_code_offset);
-		layout->entries[i].data_2 += k_effect_data_2_address;
+		layout->entries[i].second_data_address += k_effect_data_2_address;
 		layout->entries[i].state += (long)(k_effect_data_address - k_effect_code_offset) / 4 - memory->program.code_count;
 		layout->entries[i].scratch += SHORT_ADDRESS(processor->scratch.address) - k_effects_memory_size;
 	}
@@ -179,7 +179,7 @@ HRESULT c_effects::load_image(void *in, dword size, void **out)
 	program->code_count = from->code_count;
 	program->from = from->from;
 	program->data_count = from->data_count;
-	program->field_14 = from->field_14;
+	program->last_header_dword = from->last_header_dword;
 	processor->write(k_effect_code_offset, from->code, size - k_effect_code_offset);
 	HRESULT result = start_image((byte *)in);
 	if (SUCCEEDED(result))

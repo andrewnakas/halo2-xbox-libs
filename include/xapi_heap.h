@@ -3,13 +3,13 @@
 //
 // A heap has up to 64 segments. A segment is a piece of reserved address space of which a part, or all, is committed, that is, has
 // memory behind it. The ranges of a segment say which parts have none. The committed memory is divided into blocks without gaps.
-// A block begins with its header, and its size counts in units of 16 bytes, the header included.
+// A block in a segment begins with its header. Its size counts in units of 16 bytes, the header included.
 //
 // Free blocks hang in lists. There is one for each size below 128 units, and a bit for each of these says whether it has blocks.
 // All longer blocks are in the first list, the shortest first, which needs no bit.
 //
 // A block of 128 units or more that is also longer than direct_threshold gets memory of its own straight from the kernel, if the heap
-// may grow; else it is refused. Such a direct block has an s_heap_direct in front.
+// may grow; else it is refused. Such a direct block has an s_heap_direct in front. Its size field counts the excess bytes.
 #pragma once
 #include "xapi_lib.h"
 #include "layout_checks.h"

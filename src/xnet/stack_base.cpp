@@ -137,7 +137,7 @@ void c_stack::ticks_start()
 	KeSetTimerEx(&timer, due, k_tick_milliseconds, &timer_dpc);
 }
 
-// Stops the ticks.
+// Stops the periodic ticks, cancels the timer and removes its queued callback if present.
 // @retail 0x3d06c9
 void c_stack::ticks_stop()
 {
@@ -393,7 +393,7 @@ void c_stack::random_bytes(void *data, dword size)
 	irql.lower();
 }
 
-// Returns four random bytes.
+// Returns a 32-bit number filled by random_bytes.
 // @retail 0x3d03bb
 dword c_stack::random_dword()
 {

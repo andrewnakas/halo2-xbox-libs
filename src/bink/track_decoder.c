@@ -191,8 +191,8 @@ static void track_read_lines(float *out, u32 count, s_bits *stream, const float 
 	}
 
 // Decodes a block of all channels into 16-bit samples. The parameters are the fields of s_track_decoder. Returns the number of
-// bytes that it took from `in`, a multiple of 4. As in the original nothing checks where the data ends, or whether the exponents
-// of its numbers are in g_float_scales: a damaged file is read past its end, or gives wrong sound.
+// bytes that it took from `in`, a multiple of 4. As in the original the decoder takes a whole block without a length
+// argument and expects the exponents to be indices into g_float_scales.
 // @retail 0x3e4a40
 static u32 track_decode_block(u32 transform_size, float scale, u32 spectrum_count, s32 *work, float *table, s16 *out, u8 *in,
 	u32 band_count, const u32 *bands, s32 type)

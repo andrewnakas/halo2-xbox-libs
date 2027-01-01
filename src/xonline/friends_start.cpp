@@ -1,6 +1,6 @@
 // Online library: start of all tasks of the friends service, those for blocked users too; the lists after a logon, a change of the
 // players. friends_make_task makes the tasks with the record s_friends_task. The logon calls friends_lists_start, whose task
-// (friends_lists_run) fetches the lists of all new users, and friends_change_players when other users come. The title starts friends_start,
+// (friends_lists_run) fetches new players' lists, skipping guests, and friends_change_players when other users come. The title starts friends_start,
 // then friends_enumerate_start for each player, and blocked_start and blocked_get_start; the run of the first task is here, those of the
 // others are in friends_player_task.cpp and blocked_users.cpp.
 // @flags /O1 /Oi

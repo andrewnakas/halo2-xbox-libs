@@ -4,11 +4,19 @@
 
 of the name of a function, what it returns, and a function that makes its arguments; single_case makes a case of it. An argument is a whole number, a float,
 Double or Qword for one of 64 bits, bytes, Floats or Record for an array, whose address the function gets, or Within for a place in an array in front of it. Hidden is an
-array that is no argument, and Address puts the address of one into another, for records that hold some. NewAddress says where the function puts one."""
+array that is no argument, and Address puts the address of one into another, for records that hold some. NewAddress says where the function puts one.
+
+Besides the made-up arguments single_case tries some that lie just at a number with which the source of the function compares something, and beside it: see
+at_the_borders."""
+import functools
+import glob
 import math
+import os
+import random
+import re
 import struct
 
-from beside import AT, block, number, original
+from beside import AT, ROOT, block, number, original
 
 
 class Floats(bytes):
@@ -138,9 +146,92 @@ def single_call(o, name, returns, arguments, pops=0, where=AT):
     return b''.join(message) + number(0), found
 
 
-def single_case(o, r, table, turn, letter, times=12, where=AT):
-    """A case for the function with this number in the table, called some times. letter: with which the program knows such a message; where: see single_call."""
+# ---- arguments at the numbers with which the source compares
+
+@functools.lru_cache(None)
+def constants():
+    """The constants of the headers that are plain numbers, by name."""
+    found = {}
+    for path in glob.glob(os.path.join(ROOT, 'include', '*.h')):
+        with open(path, encoding='utf-8') as file:
+            for name, value in re.findall(r'\b(k_\w+)\s*=?\s*(-?(?:0x[0-9a-f]+|\d+\.?\d*))f?\b', file.read()):
+                found[name] = value_of(value)
+    return found
+
+
+def value_of(text):
+    """A number of the source, or None for anything else."""
+    try:
+        return int(text, 0)
+    except ValueError:
+        try:
+            return float(text.rstrip('f'))
+        except ValueError:
+            return None
+
+
+@functools.lru_cache(None)
+def texts_by_address():
+    """The source of each function, by its address in the original."""
+    found = {}
+    for path in glob.glob(os.path.join(ROOT, 'src', '*', '*.c*')):
+        with open(path, encoding='utf-8') as file:
+            _, *parts = re.split(r'^// @retail 0x([0-9a-f]+)', file.read(), flags=re.M)
+        found.update({int(address, 16): text for address, text in zip(parts[::2], parts[1::2])})
+    return found
+
+
+@functools.lru_cache(None)
+def borders_of(address):
+    """The numbers with which the source of the function at this address compares something."""
+    number_or_name = r'(-?\b(?:0x[0-9a-f]+|\d+\.?\d*f?|k_\w+))'
+    text, found = texts_by_address().get(address, ''), set()
+    for after, before in re.findall(rf'(?:[<>]=?|[!=]=)\s*{number_or_name}|{number_or_name}\s*(?:[<>]=?|[!=]=)', text):
+        value = constants().get(after or before, value_of(after or before))
+        if value is not None:
+            found.add(value)
+    return sorted(found)
+
+
+def ranges_of(make):
+    """Between which numbers each argument lies, over many calls: {place: (lowest, highest)}. Left out are records, addresses, and whole numbers that only have a
+    few values: nobody says that the function takes one between them."""
+    r, found = random.Random(1), {}
+    for _ in range(50):
+        for place, argument in enumerate(make(r)):
+            if type(argument) is Floats:
+                found.setdefault(place, set()).update(struct.unpack(f'<{len(argument) // 4}f', argument))
+            elif type(argument) in (int, float):
+                found.setdefault(place, set()).add(argument)
+    return {place: (min(values), max(values)) for place, values in found.items() if len(values) > 5 or any(type(value) is float for value in values)}
+
+
+def at_the_borders(r, make, address, times):
+    """Yields arguments in which one number, by itself or in an array of floats, is one of borders_of, or lies just beside it. It stays between the numbers that
+    the function gets otherwise, so that all arguments still fit each other."""
+    ranges = ranges_of(make)
+    choices = [(place, border) for place, (low, high) in ranges.items() for border in borders_of(address) if low <= border <= high]
+    for _ in range(times if choices else 0):
+        place, border = r.choice(choices)
+        arguments, (low, high) = list(make(r)), ranges[place]
+        if type(arguments[place]) is int:
+            arguments[place] = int(min(max(border + r.choice((-1, 0, 0, 1)), low), high))
+        elif type(arguments[place]) is float:
+            arguments[place] = float(border) * r.choice((1, 1, 0.99, 1.01))
+        elif type(arguments[place]) is Floats and arguments[place]:
+            values = list(struct.unpack(f'<{len(arguments[place]) // 4}f', arguments[place]))
+            for _ in range(r.choice((1, 2, 5))):
+                values[r.randrange(len(values))] = float(border)
+            arguments[place] = Floats(values)
+        yield arguments
+
+
+def single_case(o, r, table, turn, letter, times=12, where=AT, without_borders=()):
+    """A case for the function with this number in the table, called some times, and then with arguments at the borders, if there are any. letter: with which the
+    program knows such a message; where: see single_call; without_borders: functions whose arguments depend on each other, so that none can change alone."""
     name = list(table)[turn]
     returns, make, *more = table[name]
-    messages, found = zip(*(single_call(o, name, returns, make(r), *more, where=where) for _ in range(times)))
+    usual = [make(r) for _ in range(times)]
+    messages, found = zip(*(single_call(o, name, returns, arguments, *more, where=where) for arguments in
+                            (*usual, *at_the_borders(r, make, where[name], 0 if name in without_borders else min(4 * times, 200)))))
     return name, b''.join(number(letter) + message for message in messages), sum(found, [])

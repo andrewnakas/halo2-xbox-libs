@@ -34,7 +34,7 @@ extern "C" int __cdecl abs(int);
 	else \
 		take function(codec, &block, effect);
 
-// Closes the codec.
+// Closes the chat encoder if present and clears the codec pointer.
 // @retail 0x336d51
 void c_chat_encoder::close()
 {
@@ -140,7 +140,7 @@ BOOL c_chat_encoder::detect_voice(byte *data)
 	return input.talking;
 }
 
-// Closes the codec.
+// Deletes the speech encoder if present and clears the codec pointer.
 // @retail 0x336f12
 void c_mail_encoder::close()
 {
@@ -244,8 +244,8 @@ DWORD c_mail_encoder::write_header(byte *out, DWORD)
 	return k_mail_header_size;
 }
 
-// Writes the size of the mail into its header. As in the original the sizes count the 92 bytes of the header twice, because
-// `size` contains them already; so a decoder takes up to 92 bytes behind the end for a part of the mail.
+// Writes the size of the mail into its header. As in the original the sizes count the 92 bytes of the header twice,
+// because `size` contains them already.
 // @retail 0x3370b6
 void c_mail_encoder::write_sizes(byte *out, DWORD size)
 {
@@ -285,7 +285,7 @@ HRESULT c_mail_encoder::open(BOOL restart)
 	return result;
 }
 
-// Closes the codec.
+// Closes the chat decoder if present and clears the codec pointer.
 // @retail 0x337157
 void c_chat_decoder::close()
 {
@@ -330,7 +330,7 @@ HRESULT c_chat_decoder::open()
 	return result;
 }
 
-// Closes the codec.
+// Deletes the speech decoder if present and clears the codec pointer.
 // @retail 0x337262
 void c_mail_decoder::close()
 {

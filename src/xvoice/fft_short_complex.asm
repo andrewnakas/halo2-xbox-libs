@@ -3,7 +3,7 @@
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function, also those that keep nothing on the stack, begins with
 ; `push ebx; mov ebx, esp; and esp, -16` and reads its arguments at [ebx + 8] on; the filler between the functions has the forms of that compiler
-; (`8d742600`, `8db600000000`, `8dbf00000000`); scalar SSE code interleaved by a scheduler, with loads from slots stored a few lines before. So it is
+; (`8d742600`, `8db600000000`, `8dbf00000000`); scalar SSE sums mix with loads from earlier stack stores. So it is
 ; here as assembly with the compiler's own registers and slots.
 ;
 ; The transforms take (const float *from, float *to) and, the `scaled` ones, a factor; a number is two floats, real part first. The first step

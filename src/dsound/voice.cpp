@@ -119,14 +119,14 @@ HRESULT __stdcall c_voice::set_output(s_buffer *in)
 	return result;
 }
 
-// Sets one of the two oscillators.
+// Sets a voice oscillator. Oscillator 0 controls volume, pitch and filter. Oscillator 1 controls only pitch.
 // @retail 0x37a5f0
 HRESULT __stdcall c_voice::set_oscillator(const s_oscillator *oscillator)
 {
 	return voice->set_oscillator(oscillator);
 }
 
-// Sets one of the two envelopes.
+// Sets a voice envelope. Only envelope 0 uses the pitch and filter settings.
 // @retail 0x37a603
 HRESULT __stdcall c_voice::set_envelope(const s_envelope *envelope)
 {

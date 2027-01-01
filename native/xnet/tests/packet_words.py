@@ -108,7 +108,9 @@ def told(log, devices):
     """A log of world.py as texts, one for each entry. devices: for a console with more devices, a kind of entry -> (a name, a function that makes lines of
     the entry); such a text has several lines."""
     for time, name, kind, data in log:
-        if kind in devices:
+        if kind == 'M':
+            text = f'  {len(data) // 8} words in the memory of the libraries have changed'
+        elif kind in devices:
             device, lines = devices[kind]
             text = '\n        '.join([f'  {device}:', *lines(data)])
         else:

@@ -7,8 +7,9 @@ A test has groups of cases. A group is a function that makes one of its cases; t
     def packing(o, r, turn): ... return name, message, answer
 
 It gets an Emulator whose memory is free, random numbers that belong to this case, and the number of the case. So the cases do not depend on each
-other, and run side by side. @cases(1, program='tune') is for a group with another program of the library, which reads nothing and whose whole output
-is the answer; @cases(24, not_with_64_bits='why') leaves the group out where addresses have 64 bits. `message` is what the program reads (message.h).
+other, and run side by side. @cases(1, program='tune') is for a group with another program of the library, which gets the message of its one case and
+whose whole output is the answer; @cases(24, not_with_64_bits='why') leaves the group out where addresses have 64 bits. `message` is what the program reads
+(message.h).
 `answer` is what the original has done, as a list of (what it is, value): a whole number, or bytes. The program has to write the same values in the same
 order.
 
@@ -27,11 +28,8 @@ import traceback
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.dirname(os.path.dirname(HERE))
 sys.path.insert(0, os.path.join(ROOT, 'in_c', 'tests'))
-import original  # noqa: E402  (in_c/tests/original.py)
-import ported  # noqa: E402  (in_c/tests/ported.py)
-import unicorn  # noqa: E402
+import build  # noqa: E402
 
-CALLBACKS = original.RETURN + 0x100         # addresses of functions that only the test has; each takes 16 bytes
 TIME_LIMIT = 100                            # seconds for a run of a native program
 AT_ONCE = 4                                 # programs that one process has run at the same time, if each case gets one
 
@@ -48,9 +46,7 @@ def addresses(first='', only=''):
 
 
 AT = addresses()
-VARIABLES = ported.addresses()               # global variables by name, from config/globals.csv
-# the functions and variables of the kernel by name: where the executable has the address of each
-IMPORTS = {name.lstrip('@').split('@')[0]: place for place, name in original.image.IMPORTS.items()}
+VARIABLES = build.addresses_of_variables('values')               # global variables by name, from config/globals.csv
 # what the libraries read by themselves in the record of the processor, to which fs points: its distance from the beginning
 BEHIND_FS = {'g_interrupt_level': 0x24, 'g_running_thread': 0x28, 'g_in_deferred_call': 0x58}
 MEMORY_OF_THE_GAME = {'XMemAlloc': 0x12280, 'XMemFree': 0x122c0}      # functions of the game from which the libraries take their memory
@@ -74,59 +70,24 @@ def block(data):
     return number(len(data)) + bytes(data)
 
 
-class Emulator(original.Original):
-    """The original, whose functions for memory are answered here: fresh memory is full of the byte cd, or of 0 where the function promises that. Each
-    case finds the variables as they are when the game starts, and each group of cases gets an emulator of its own."""
-    control = original.CONTROL_WORD               # with which the coprocessor begins
-    variables = b''                               # what is in the sections with the variables, from the address `first_variable` on
+def __getattr__(name):
+    """Keep the emulator out of tests that only need addresses, messages or the comparison."""
+    if name in ('Emulator', 'original', 'ported', 'IMPORTS', 'CALLBACKS'):
+        import emulated_cases
+        return getattr(emulated_cases, name)
+    raise AttributeError(name)
 
-    @staticmethod
-    def prepare():
-        """Runs once before the emulators start side by side: for one that needs something built."""
-
-    def __init__(self):
-        super().__init__()
-        self.replace(AT['calloc'], lambda a: self.allocate(a(0) * a(1), clear=True))
-        self.replace(AT['free'], lambda a: 0)
-        sections = {name: (address, address + size) for name, address, size, _, _ in original.image.SECS}
-        self.first_variable = sections['.data'][0]
-        self.variables = self.read(self.first_variable, sections['BINKDATA'][1] - self.first_variable)
-        # nothing may change the code and the constants, which come before the variables
-        self.uc.mem_protect(original.IMAGE_FIRST, self.first_variable // 0x1000 * 0x1000 - original.IMAGE_FIRST, unicorn.UC_PROT_READ | unicorn.UC_PROT_EXEC)
-
-    def call(self, *arguments, **options):
-        return super().call(*arguments, **{'control': self.control, **options})
-
-    def forget(self):
-        """Frees all memory and the addresses of callback(), and puts the variables back."""
-        super().forget()
-        self.callbacks = 0
-        if self.variables:
-            self.write(self.first_variable, self.variables)
-
-    def allocate(self, size, clear=False):
-        """Gives out memory. Nothing is ever taken back before forget()."""
-        return self.place((b'\0' if clear else b'\xcd') * size, align=16) if size else self.place(b'\0', align=16)
-
-    def callback(self, function, pops):
-        """Has a Python function answer calls of the original. Returns the address to give it, see Original.replace."""
-        address = CALLBACKS + 16 * self.callbacks
-        self.callbacks += 1
-        self.replace(address, function, pops)
-        return address
-
-
-# ---- the comparison
 
 EMULATORS = {}
 
 
 def original_case(library, group, turn, options):
     """What the original does in one case, in one of several processes that run at the same time. A process keeps its emulator for the cases of a group."""
+    from emulated_cases import Emulator, original
     tests = importlib.import_module('test_' + library).TESTS
     if (library, group) not in EMULATORS:
         EMULATORS.clear()
-        EMULATORS[library, group] = tests.emulator()
+        EMULATORS[library, group] = (tests.emulator or Emulator)()
     emulator = EMULATORS[library, group]
     try:
         emulator.forget()
@@ -197,7 +158,7 @@ def compared(library, group, name, found, program, runner):
     other = tests.groups[group].program
     if other:
         own = os.path.join(os.path.dirname(program), other + '.exe' * program.endswith('.exe'))
-        done = subprocess.run([*runner, own], capture_output=True, timeout=TIME_LIMIT)
+        done = subprocess.run([*runner, own], input=found[0][1], capture_output=True, timeout=TIME_LIMIT)
         return tests.weigh(name, found, [[done.stdout]], f'it ended with {done.returncode}' if done.returncode else '')
     ours, stopped = answers([*runner, program], [message for _, message, _ in found], [answer for _, _, answer in found], tests.alone)
     return tests.weigh(name, found, ours, stopped)
@@ -209,7 +170,7 @@ class Cases:
     words. Without a judge the values have to be equal. alone: each case gets a program of its own. emulator: the class for the original."""
     unit = 'cases'
 
-    def __init__(self, library, groups, judges=(), alone=False, emulator=Emulator):
+    def __init__(self, library, groups, judges=(), alone=False, emulator=None):
         self.library, self.groups, self.judges, self.alone, self.emulator = library, {g.__name__: g for g in groups}, dict(judges), alone, emulator
         self.parts = list(self.groups)
         self.originals = {}                       # group -> its cases, once they have run
@@ -241,7 +202,8 @@ class Cases:
     def run(self, pool, parts, programs, has_original=True):
         """Runs these groups. programs: the name of a build -> (its program, the command in front of it or an empty list).
         Yields for each group its name, how many cases it has, and a dictionary: the name of a build -> (whether it is good, what is to say)."""
-        self.emulator.prepare()
+        if self.emulator:
+            self.emulator.prepare()
         waiting = {group: self.ask_original(pool, group) for group in parts if group not in self.originals}
         later = {}
         for group in parts:

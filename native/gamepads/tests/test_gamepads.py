@@ -16,7 +16,8 @@ def gamepads(o, r, turn):
                                           b'the last report: player 0, report 2, buttons 10 0, sticks 0 0 0 0\n'
                                           b'player 0 has no gamepad\n'
                                           b'back again: player 0, report 0, buttons 00 0, sticks 0 0 0 0\n'
-                                          b'pressed: player 0, report 1, buttons 10 255, sticks 32767 -32768 100 -100\n')]
+                                          b'pressed: player 0, report 1, buttons 10 255, sticks 32767 -32768 100 -100\n'
+                                          b'pressures 0 32 33 255, motors 0 65535\n')]
 
 
 TESTS = Cases('gamepads', [gamepads], alone=True)

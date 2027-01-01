@@ -1,26 +1,26 @@
 // The low-rate speech codec of voice chat: 8000 samples of 16 bits per second become 3200 bits per second. A frame of 160 samples (20 ms)
 // is sent as 8 bytes. The encoder describes the voice instead of its samples, and the decoder makes a voice from the description:
 //
-//   pitch      the period of the voice, always given in samples: 80 is 100 Hz. Two for a frame, but only the second one is sent
+//   pitch      the period of the voice in samples. At 8000 samples per second, 80 is 100 Hz. Two for a frame, but only the second one is sent
 //   voicing    0 (a hiss, as in s or f) to 1 (a pure voice). Two for a frame
 //   gain       loudness of the frame, a binary logarithm
 //   filter     of linear prediction: 12 factors with which a sample can be estimated from the 12 samples before it. They describe the
 //              resonances of mouth and throat
-//   reflection coefficients  the same filter as 12 numbers between -1 and 1, which can be rounded without harm
-//   spectrum parameters      the arc sines of these; they are what is sent
+//   reflection coefficients  the same filter as 12 numbers between -1 and 1
+//   spectrum parameters      the arc sines of these. The encoder sends codes for pairs of them.
 //   half       a frame has two halves of 80 samples, each with its own pitch and voicing
 //   block      80 samples, what the decoder makes at once: one for each half
 //   spectrum   how strong each frequency from 0 to 4000 Hz is, at 256 places or, in the decoder, 64. Its values are called energies when
 //              they are squares, else levels; those are often binary logarithms. Phases go with them
 //   envelope   a smooth curve over the peaks of the spectrum: the resonances without the pitch
 //   cepstrum   the logarithm of an envelope put together from cosines; its values say how much of each cosine
-//   harmonics  the multiples of the voice's frequency; the decoder adds up a sine for each, or several for one without voice
+//   harmonics  the multiples of the voice's frequency; the decoder can split an unvoiced harmonic into several sines
 //   creak      a voice in which every second pulse is weak, so that its period seems to be twice as long
-//   code book  a table; what is sent is the number of its nearest entry
+//   code book  a table of values. The encoder sends the index of the entry it chooses.
 //   onset      where in the frame the voice changes; the encoder moves its window away from it
 //   effect     a change the encoder makes to the voice. It can change pitch or resonances, make a robot voice or make a whisper.
-//              The title calls this a voice mask. Each of its four settings ranges from 0 to 1. A negative value stands for no such
-//              change.
+//              The title calls this a voice mask. The four settings run from 0 to 1. Larger values act like 1.
+//              A negative value stands for no such change.
 //
 // chat_codec_encode and chat_codec_decode (chat_codec.c) do a frame each; begin there. The voice engine calls chat_codec_encode_16khz, which
 // takes a frame with twice as many samples and leaves out every second one.

@@ -7,7 +7,7 @@ import struct
 from ciphers import cipher
 from consoles import Consoles, Failed, Runs, mac
 from machines import (ACK, DISCOVER, EVERYBODY, IP, NAK, OFFER, OPTIONS, REQUEST, DhcpServer, NameServer, Neighbor, Router, address as to_bytes, checksum,
-                      ip_packet)
+                      dhcp_options, ip_packet)
 from online_service import ALIVE, CLOSE, PASS_ON, PRESENCE, PROBE, HomeRouter, Internet, Server
 from ppp_server import PppServer
 import trouble_runs
@@ -45,6 +45,11 @@ def lease(t):
     t.run(900)
     # 20 minutes are too few to be kept on the disk, so after the new start it asks from the beginning
     t.expect('a', SAME_LEASE, 'still in use: 0', SAME_LEASE, SAME_LEASE, 'still in use: 0')
+    # DHCP option 55 requests the mask, routers and name servers. Option 61 identifies the Ethernet client.
+    for _, frame in t.packets('a', lambda f: f[34:38] == b'\0D\0C'):
+        options = dhcp_options(frame[42:])
+        if options.get(55) != bytes([1, 3, 6]) or options.get(61) != b'\x01' + mac(1):
+            raise Failed('wrong parameter list or client identifier')
     if dhcp_kinds(t, 'a') != [DISCOVER, DISCOVER, REQUEST, DISCOVER, REQUEST, REQUEST]:
         raise Failed(f'the console has sent {dhcp_kinds(t, "a")}')
 
@@ -186,20 +191,43 @@ def ppp_server_gone(t):
 
 @run
 def ppp_offers(t):
-    """Only a list of the servers."""
-    t.world.add_machine(PppServer(mac(80), {}, NAMES))
+    """Only a list of the servers. The library keeps some names of services, each up to a longest length."""
+    server = PppServer(mac(80), {}, NAMES)
+    server.more_services = [(bytes(range(97, 123)) * 3)[:length] for length in (38, 39, 40, 41)]
+    t.world.add_machine(server)
     t.console('a')
     t.run(100)
-    t.expect('a', '1 offers', "made-up: 1 services, ''")
+    t.expect('a', '1 offers', "services, ''", "and 'abcdefgh")
 
 
 # ---- datagrams
+
+def check_transport(t, protocol, port):
+    """Check both directions on the wire, even when both consoles agree on a wrong packet."""
+    for name in ('a', 'b'):
+        packets = t.packets(name, lambda f: f[12:14] == b'\x08\x00' and f[23] == protocol)
+        if not packets:
+            raise Failed(f'{name} sent no packets for IP protocol {protocol}')
+        for _, frame in packets:
+            size = int.from_bytes(frame[16:18], 'big')
+            head = frame[14:14 + 4 * (frame[14] & 15)]
+            body = frame[14 + len(head):14 + size]
+            if len(head) + len(body) != size or checksum(head):
+                raise Failed(f'{name} sent a wrong IP length or checksum')
+            pseudo = head[12:20] + struct.pack('>HH', protocol, len(body))
+            if checksum(pseudo + body):
+                raise Failed(f'{name} sent a wrong transport checksum')
+            source, target = struct.unpack_from('>HH', body)
+            if (source if name == 'a' else target) != port or (protocol == 17 and (source != target or int.from_bytes(body[4:6], 'big') != len(body))):
+                raise Failed(f'{name} sent from {source} to {target} with {len(body)} bytes')
+
 
 @run
 def datagrams(t):
     """The two consoles find each other by ARP, and datagrams go both ways."""
     t.two()
     t.run(60)
+    check_transport(t, 17, 5000)
     t.expect('b', "'to myself' from port 5000", 'so many come as they were sent: 32', "'one' from port 5000", "'two' from port 5000",
              'the largest one: 1364', '1364 bytes come back, equal: 1', 'one byte more: -1, error 10040', 'an empty one: 0', 'it comes back: 0',
              'nothing received, error 10060')
@@ -254,6 +282,7 @@ def stream(t):
     """Ten thousand bytes each way; the console that has connected closes first."""
     t.two()
     t.run(200)
+    check_transport(t, 6, 6000)
     t.expect('a', 'a connection from 192.0.2.2', GOOD, 'the other side has closed: 0', 'closes, too: 0', 'still in use: 0')
     t.expect('b', 'connected', GOOD, 'closes: 0', 'the other side has closed, too: 0', 'still in use: 0')
 
@@ -377,6 +406,19 @@ def split(t):
 
 
 @run
+def many_packets(t):
+    """Datagrams whose numbers pass 65,536, and of which so many are lost in a row that the console has to move on the 32 bits by which it knows what has come: by
+    one less than all of them, by all, by nearly twice as many, and by more."""
+    gaps = 30, 31, 32, 61, 62, 63, 64
+    t.two()
+    t.world.run(1.2)
+    t.world.fate('b', '.' * 20 + ''.join('L' * gap + '...' for gap in gaps) + '.' * 200)
+    t.run(60)
+    t.expect('a', 'after ', f'{400 - sum(gaps)} have come', 'still in use: 0')
+    t.expect('b', 'still in use: 0')
+
+
+@run
 def shut_down(t):
     """Two consoles have a channel, and one of them is switched off. The other one learns it from its last packet, long before lost_time is over."""
     t.two()
@@ -452,7 +494,16 @@ def options(t):
     """The options of sockets, and the calls that no other run uses."""
     t.console('a')
     t.run(60)
-    t.expect('a', "13 bytes sent, received 'in two pieces'", 'a part of a datagram: -1, error 10040', 'sendto after that: -1, error 10058', 'still in use: 0')
+    t.expect('a', *(f"address of '{text}': 192.0.2.1" for text in ('192.0.2.1', ' 0300.0.0x201 ', '192.513', '0xC0000201')),
+             "address of '0': 0.0.0.0", *(f"address of '{text}': 255.255.255.255" for text in ('1..2', '0x', '1.2.3.4.5')))
+    # Four bytes for the send timeout. The receive timeout has room for just the low byte of 800.
+    t.expect('a', 'getsockopt 20 of the datagrams: 0, size 1, 55555501',
+             'getsockopt 1005 of the datagrams: 0, size 4, 2bc', 'getsockopt 1005 of the stream: 0, size 4, 2bc',
+             'getsockopt 1006 of the datagrams: 0, size 1, 55555520', 'getsockopt 1006 of the stream: 0, size 1, 55555520',
+             'getsockopt 1008 of the datagrams: 0, size 4, 2', 'getsockopt 1008 of the stream: 0, size 4, 1',
+             "13 bytes sent, received 'in two pieces'", 'a part of a datagram: -1, error 10040', 'sendto after that: -1, error 10058',
+             'recv after that: -1, error 10058', 'type 0 with protocol 6: 1', 'type 0 with protocol 17: 1',
+             'type 1 with protocol 17: 0', 'type 2 with protocol 6: 0', 'still in use: 0')
 
 
 @run

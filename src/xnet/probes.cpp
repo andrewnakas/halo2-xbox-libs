@@ -1,5 +1,5 @@
 // Probes: they measure the way to other consoles and to servers: the time there and back, and the rate in both directions. A set
-// of probes has several targets; this file makes the sets and sends. Begin with start_probe, then probe_send_next, which decides
+// of probes can have several targets; this file makes the sets and sends. Begin with start_probe, then probe_send_next, which decides
 // who is next. The answers come to probe_results.cpp; the other side is in probe_listener.cpp.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"

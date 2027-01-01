@@ -114,7 +114,7 @@ struct c_memory_reader
 {
 	void *vtable;
 	dword type;                   // 0x4: not k_reader_is_audio_file
-	byte unknown_08[0x34 - 8];
+	byte unknown_08[0x34 - 8];    // read skips all five unknown ranges.
 	byte *buffer;                 // 0x34: a ring
 	dword position;               // 0x38: in the stream, where was read last
 	byte unknown_3c[0x40 - 0x3c];
@@ -148,7 +148,7 @@ struct c_audio_file               // 0xcc bytes
 	s_stream_info info;           // 0xc
 	s_stream *stream;             // 0x34
 	byte *buffer;                 // 0x38: a part of the file
-	void *field_3c;               // memory that is freed at the end, but nothing allocates it
+	void *unused_allocation;      // 0x3c: null at construction. The destructor frees it if set.
 	dword buffer_position;        // 0x40: where the buffer begins in the file
 	dword wanted_position;        // 0x44: where the parser read last; stays 0 with a callback
 	read_callback callback;       // 0x48: null = there is a file
@@ -514,8 +514,8 @@ c_audio_file::~c_audio_file()
 		asf_close(&stream);
 	if (buffer)
 		XMemFree(buffer, k_buffer_memory);
-	if (field_3c)
-		XMemFree(field_3c, k_other_memory);
+	if (unused_allocation)
+		XMemFree(unused_allocation, k_other_memory);
 	if (file != INVALID_HANDLE_VALUE && !keep_file)
 		CloseHandle(file);
 	if (stop_event)
@@ -693,7 +693,7 @@ c_audio_file::c_audio_file()
 	file = INVALID_HANDLE_VALUE;
 	buffer = 0;
 	field_a8 = 0;
-	field_3c = 0;
+	unused_allocation = 0;
 	is_asynchronous = 0;
 	keep_file = 0;
 	references = 0;

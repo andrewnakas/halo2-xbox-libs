@@ -25,7 +25,11 @@
 	X(sharelock_end, "_ZN11c_sharelockD1Ev") \
 	X(sharelock_wake, "_ZN11c_sharelock4wakeEv") \
 	X(sharelock_wait_shared, "_ZN11c_sharelock11wait_sharedEl") \
-	X(sharelock_wait_exclusive, "_ZN11c_sharelock14wait_exclusiveEl")
+	X(sharelock_wait_exclusive, "_ZN11c_sharelock14wait_exclusiveEl") \
+	X(spinlock_make, "_ZN10c_spinlockC1Ell") \
+	X(spinlock_end, "_ZN10c_spinlockD1Ev") \
+	X(spinlock_wait, "_ZN10c_spinlock4waitEl") \
+	X(spinlock_wake, "_ZN10c_spinlock4wakeEv")
 
 #define DECLARE(name, symbol) void method_##name() __asm__(symbol);
 extern "C" { EACH_METHOD(DECLARE) }

@@ -364,7 +364,7 @@ HRESULT __stdcall c_device::set_orientation(float front_x, float front_y, float 
 	return 0;
 }
 
-// Sets where the listener is.
+// Sets the listener's coordinates and applies the change unless deferred. Returns E_FAIL after shutdown.
 // @retail 0x37d430
 HRESULT __stdcall c_device::set_position(float x, float y, float z, dword deferred)
 {

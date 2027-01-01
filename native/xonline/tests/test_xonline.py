@@ -2,10 +2,9 @@
 has to find out. The runs of the whole library are in the files runs_*.py, one for each subject. The programs are in native/xonline/programs, under the same
 names."""
 import datetime
-import hashlib
 
 from compare_values import compare_in
-from consoles import DATE, Consoles, Failed, Runs, mac
+from consoles import DATE, Consoles, Runs, mac
 import runs_friends
 import runs_matches
 import runs_messages
@@ -20,7 +19,7 @@ import runs_storage
 import runs_teams
 import runs_ticket_messages
 import runs_updates
-from packed_file import ALIGNED, PLAIN, VERBATIM, Packer, PackageServer, made_up_file, repeating_file
+import test_cabinets
 from texts import TextServer
 
 SUBJECTS = (runs_signing_in, runs_friends, runs_matches, runs_statistics, runs_rounds, runs_storage, runs_packages, runs_messages, runs_updates, runs_teams,
@@ -62,34 +61,16 @@ def web_heads(t):
 
 
 @run
-def packages(t):
-    """A packed file, with each kind of block of LZX, is unpacked block by block."""
-    plain = made_up_file(5 * 0x8000 + 12345)
-    packer = Packer(plain, [(VERBATIM, 40001), (ALIGNED, 30000), (PLAIN, 1001), (VERBATIM, 9), (PLAIN, 50000), (ALIGNED, len(plain) - 121011)], calls=True)
-    ways = {(kind, way) for kind in (VERBATIM, ALIGNED) for way in (0, 1, 2, 'far')}
-    if ways - packer.used:
-        raise Failed(f'the packer has not used all ways to write a distance: {ways - packer.used}')
-    t.world.add_machine(PackageServer(mac(88), packer))
+def coded_values(t):
+    """The coder of the ticket messages by itself (ASN.1): tags, numbers, strings, bits and times on both sides of each limit at which they take a byte more, written
+    and read again."""
     t.console('a')
-    t.run(120)
-    t.expect('a', '6 blocks, the unpacker is ready: 1', *(f'block {i}: 1, {32768 if i < 5 else 12345} bytes' for i in range(6)),
-             'SHA-1 of the whole file: ' + hashlib.sha1(plain).hexdigest(), f'{len(plain)} bytes', 'still in use: 0')
+    t.run(60)
+    # by ITU-T X.690: 128 as a number has a 0 in front, 128 as a length has a byte that says how many follow
+    t.expect('a', 'a tag: 1', 'two numbers: 02020080', 'a structure: 1, error 0, 133 bytes', 'joined: ', 'bits in parts: ', 'a time: 180f32303034313130393030303030305a')
 
 
-@run
-def packages_of_repeats(t):
-    """A packed file without long matches, so that the code for them is empty. Behind each block that is not packed the next one goes on with the distances that are
-    written in front of its bytes."""
-    t.name = 'packages'
-    plain = repeating_file(2 * 0x8000 + 1000)
-    packer = Packer(plain, [(VERBATIM, 12000), (PLAIN, 3000), (VERBATIM, 9000), (PLAIN, 2001), (ALIGNED, 20000), (PLAIN, 500), (VERBATIM, len(plain) - 46501)],
-                    calls=False)
-    t.world.add_machine(PackageServer(mac(88), packer))
-    t.console('a')
-    t.run(120)
-    t.expect('a', '3 blocks, the unpacker is ready: 1', 'SHA-1 of the whole file: ' + hashlib.sha1(plain).hexdigest(), f'{len(plain)} bytes', 'still in use: 0')
-
-
+run.update(test_cabinets.run)
 for subject in SUBJECTS:
     run.update(subject.run)
 

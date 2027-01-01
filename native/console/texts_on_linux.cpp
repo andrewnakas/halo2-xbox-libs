@@ -1,5 +1,5 @@
-// Functions that the libraries ask of the C library, and that Linux has under other names or not at all. The C library of Windows has them. They compare texts and
-// take a capital letter of ASCII for its small one: the result is less than 0, 0 or more than 0, as for strcmp.
+// Functions that the libraries ask of the C library, and that Linux has under other names or not at all. The C library of Windows has them. The comparisons ignore case.
+// _wcsnicmp folds only ASCII letters. _atoi64 reads a signed 64-bit integer.
 #include "xl.h"
 
 extern "C"

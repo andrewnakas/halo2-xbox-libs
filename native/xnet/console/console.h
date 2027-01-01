@@ -11,6 +11,7 @@
 //   online_client.cpp  stands for the online library
 //   main.cpp           takes the orders of the test and gives the answers
 //   notes.cpp          texts for the test
+//   kept_memory.cpp    what the libraries have in their memory, for the test
 //
 // The programs that run on it are in native/xnet/programs.
 // The same files are built a second time around the original library, for the emulator (native/xnet/tests/original_console.py). So they use
@@ -45,6 +46,11 @@ void frame_goes_out(const void *data, dword size);     // a packet leaves on the
 long take_from_test(void *to);                         // the next piece that the test has given to the program, up to k_most_from_test bytes; returns its
                                                        // size, -1 = there is none
 void tell(char kind, const void *data, dword size);    // an entry for the test, see there
+
+// ---- kept_memory.cpp
+
+void keep_memory_in_sight(const void *pool);           // from now on the test hears of each change in the blocks of this pool
+void tell_kept_memory();                               // of all since the last time
 
 // ---- system.cpp
 

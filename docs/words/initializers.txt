@@ -1,6 +1,16 @@
 # Start-up and exit code of the game's file-scope objects and constants (3762e0..379c4a). The names of the globals are those of
 # halo2-decompiled where it has one that fits; "ours" stands at the others. The sources are written with these names; the list was not applied.
 # --- functions
+# --- stand-ins for game functions in register_objects.cpp
+01c4a0 shader_cache_constructor | Stands in for the shader cache constructor.
+058e70 session_states_constructor | Stands in for the session state constructor.
+0815e0 network_objects_constructor | Stands in for the constructor of the game's network objects.
+0816f0 network_objects_destructor | Stands in for the destructor of the game's network objects.
+0b5cd0 http_connection_constructor | Stands in for the upload connection constructor.
+0b62b0 http_upload_initialize | Stands in for the function that prepares an upload.
+147645 window_manager_constructor | Stands in for the window manager constructor.
+2135c0 cache_file_table_constructor | Stands in for the map cache file table constructor.
+# --- startup and exit
 3762e0 construct_unknown_object_1 | Registers destroy_unknown_object_1, which does nothing.
 3762f0 construct_shader_cache | Constructs the renderer's cache of vertex programs and vertex streams.
 376300 construct_transparent_plane_table | Registers the function that frees the table of the planes by which transparent parts of a level are sorted.
@@ -349,6 +359,7 @@
 378ad0 register_havok_object_name_registry | Registers the registry that keeps names for objects.
 378af0 register_havok_startup_hook | Registers the object that is told once that the library starts. The usual one does nothing.
 378b10 register_havok_timing_buffer | Registers the owner of the buffer into which the library writes the times that it measures.
+378b30 _$E1 | Builds the CinfoFunctions descriptor for a class's callbacks.
 378b60 construct_havok_descriptor_type | Constructs the descriptor of hkClass, the class of these descriptors themselves. 8 settings: name, cinfoFunctions, parent, sizeCinfo and others.
 378ba0 register_havok_processor_clock | Registers the clock that counts the processor's cycles.
 378bc0 construct_havok_swept_shape_type | Constructs the descriptor of hkConvexSweepShape, the class of swept shapes. Settings: childShape, maxLinearVelocity, linearVelocityClipDiff.
@@ -442,6 +453,7 @@
 379910 destroy_havok_swept_shape_type | Destroys the descriptor of hkConvexSweepShape: takes it out of the registry of names, if it is there.
 379920 destroy_havok_rounded_shape_type | Destroys the descriptor of hkConvexShape: takes it out of the registry of names, if it is there.
 379930 destroy_havok_rounded_shape_parent_type | Destroys the descriptor of hkSphereRepShape: takes it out of the registry of names, if it is there.
+379900 _$E2 | Destroys the CinfoFunctions descriptor at exit.
 379940 destroy_havok_shape_base_type | Destroys the descriptor of hkShape: takes it out of the registry of names, if it is there.
 379950 destroy_havok_capsule_type | Destroys the descriptor of hkCapsuleShape: takes it out of the registry of names, if it is there.
 379960 destroy_havok_sphere_type | Destroys the descriptor of hkSphereShape: takes it out of the registry of names, if it is there.

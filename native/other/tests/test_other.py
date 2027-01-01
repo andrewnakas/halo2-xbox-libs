@@ -15,7 +15,8 @@ METHODS = {'heap_make': 0x32a850, 'heap_end': 0x32ac90, 'source_make': 0x329d20,
                'new_allocation', 'delete_allocation', 'resize', 'multiple_new', 'multiple_delete', 'new_permanent', 'get_allocation_size', 'is_allocated',
                'contains', 'next_allocation', 'delete_all', 'trim', 'lock_all', 'unlock_all')},
            'source_end': 0x329e10, 'sharelock_make': 0x32fea0, 'sharelock_end': 0x3300d0,
-           **{'sharelock_' + name: AT['c_sharelock::' + name] for name in ('wake', 'wait_shared', 'wait_exclusive')}}
+           **{'sharelock_' + name: AT['c_sharelock::' + name] for name in ('wake', 'wait_shared', 'wait_exclusive')},
+           'spinlock_make': 0x32ae90, 'spinlock_end': 0x32b070, **{'spinlock_' + name: AT['c_spinlock::' + name] for name in ('wait', 'wake')}}
 DELETE_AREA, PAGE_SIZE, NEW_AREA = 30, 31, 32          # numbers of the methods of the game's source of memory
 NEW_BLOCK = 33                                         # of a method of the physics library's allocator
 
@@ -63,10 +64,10 @@ class HeapConsole(BaseConsole):
     callback_bytes = {DELETE_AREA: [3], NEW_AREA: [3]}
     methods = DELETE_AREA, PAGE_SIZE, NEW_AREA, NEW_BLOCK
     without_result = (*BaseConsole.without_result, 'heap_make', 'heap_end', 'source_make', 'delete_all', 'lock_all', 'unlock_all', 'source_end',
-                      'sharelock_make', 'sharelock_end', 'sharelock_wake', 'havok_construct_default_filter_settings', 'construct_heap_area_source',
+                      'sharelock_make', 'sharelock_end', 'sharelock_wake', 'spinlock_make', 'spinlock_end', 'spinlock_wake', 'havok_construct_default_filter_settings', 'construct_heap_area_source',
                       'destroy_heap_area_source', 'stop_in_debugger')
     one_byte = (*BaseConsole.one_byte, 'delete_allocation', 'multiple_new', 'multiple_delete', 'get_allocation_size', 'is_allocated', 'contains',
-                'next_allocation', 'trim', 'sharelock_wait_shared', 'sharelock_wait_exclusive')
+                'next_allocation', 'trim', 'sharelock_wait_shared', 'sharelock_wait_exclusive', 'spinlock_wait')
 
 
 def start(g):
@@ -268,6 +269,14 @@ def small_things(g):
     g.expect('a piece without a length', heap.call('new_allocation', 0, heap.out, 0) != 0 and g.memory.read32(heap.out) == 4)
     g.expect('nothing', heap.call('is_allocated', 0, heap.out) == 1 and heap.call('is_allocated', piece + 4, 0) == 0)
     g.expect('none', heap.call('multiple_delete', 0, heap.out, 0) == 0 and heap.call('new_permanent', PAGE) == 0)
+    # and with less than nothing
+    g.expect('there is such a length', heap.call('new_allocation', -1, heap.out, 0) == 0 == heap.call('resize', piece, -1, 0, heap.out, 0, 0))
+    g.expect('there are some', heap.call('multiple_new', 0, heap.out, 2, -1, 0, 0) == 0 == heap.call('multiple_new', 0, heap.out, -1, 40, 0, 0))
+    for stays in 0x20000, 0xffff, -1, -0x20000:        # bytes, of three or more free pages of 0x10000, each for two pieces
+        large = [heap.call('new_allocation', 0x8000, heap.out, 0) for _ in range(6)]
+        for address in large:
+            heap.call('delete_allocation', address, 0)
+        g.expect('a piece is lost', heap.call('trim', stays) == 1)
     heap.end()
 
 
@@ -429,10 +438,44 @@ def readers_and_writers(g):
 
 
 @run
+def one_at_a_time(g):
+    """The lock for one thread: with none, one or several that sleep, each call wakes one of them, and the others go on sleeping. The run claims the lock itself."""
+    claimed, waiting = 0xc, 0x10                       # places in c_spinlock
+    lock, got = g.place(bytes(0x14)), []
+
+    def other(parameter):
+        got.append((yield 'spinlock_wait', lock, 0xffffffff))
+    g.call('spinlock_make', lock, 10, 4)
+    g.call('spinlock_wake', lock)
+    g.expect('it is taken', g.call('spinlock_wait', lock, 0) == 1 and g.memory.read32(lock + claimed) == 1)
+    for i in range(3):
+        g.call('CreateThread', 0, 0, g.function(i + 1, other), 0, 0, 0)
+        g.wait(3)
+    g.expect('they do not sleep', not got and g.memory.read32(lock + waiting) == 3)
+    for i in range(3):
+        g.memory.write32(lock + claimed, 0)
+        g.call('spinlock_wake', lock)
+        g.wait(3)
+        g.expect(f'{len(got)} have come in', len(got) == i + 1 and g.memory.read32(lock + waiting) == 2 - i)
+    # one that gives up stays counted; then more were woken than slept, and the next one wakes at once
+    g.expect('it has come in', g.call('spinlock_wait', lock, 5) == 0 and g.memory.read32(lock + waiting) == 1)
+    for count in 0, -1, -3:
+        g.memory.write32(lock + waiting, count & 0xffffffff)
+        g.call('spinlock_wake', lock)
+        g.expect('another number', g.memory.read32(lock + waiting) == count & 0xffffffff)
+    g.call('spinlock_end', lock)
+
+
+@run
 def reports(g):
     """What the heap says of a number that cannot be: a line for the debugger, and an exception, which nobody catches here."""
     for spins, readers in ((0, 1), (1, 0), (1, 0x101), (0, 0)):
         g.call('sharelock_make', g.place(bytes(0x20)), spins, readers)
+    lock = g.place(bytes(0x14))
+    g.call('spinlock_make', lock, 10, 4)
+    g.memory.write32(lock + 0x10, 1)                   # somebody is counted, but there is nothing on which a thread can sleep
+    g.call('spinlock_wake', lock)
+    Heap(g, small=[0] * 4)                             # no cache for short pieces
 
 
 @run

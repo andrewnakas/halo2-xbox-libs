@@ -491,9 +491,9 @@ done:
 
 // Sets up a codec for a format: what the options say, the sizes of frames and blocks, the memory, which code trees and which functions do
 // the work. sample_rate is in samples and byte_rate in bytes per second, superframe_size in bytes; frame_samples counts one channel.
-// Returns 0, k_decoder_unsupported for more than two channels or if must_be_zero is not 0, or E_OUTOFMEMORY. As in the original a stream
-// that claims to have no channel is not refused: if its blocks have several sizes this divides by zero, so that the program stops. The same
-// goes for fewer than 128 samples in a frame, see decoder_set_up.
+// Returns 0, k_decoder_unsupported for more than two channels or if must_be_zero is not 0, or E_OUTOFMEMORY.
+// As in the original the test for the channel count sets only an upper limit. The caller supplies one or two channels
+// and at least 128 samples in a frame, see decoder_set_up.
 // @retail 0x38caf0
 long __stdcall codec_set_up(s_codec *codec, dword version, long frame_samples, dword sample_rate, word channels,
 	dword byte_rate, dword superframe_size, word options, word must_be_zero)

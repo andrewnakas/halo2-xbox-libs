@@ -244,7 +244,7 @@ void s_packet_list::add_first(s_packet *packet)
 	head = packet;
 }
 
-// Puts a packet after all others.
+// Appends a packet and clears its next pointer. In an empty list it becomes the head too.
 // @retail 0x3cfe92
 void s_packet_list::add_last(s_packet *packet)
 {

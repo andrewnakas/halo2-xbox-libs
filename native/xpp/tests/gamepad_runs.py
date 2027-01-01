@@ -21,6 +21,12 @@ def one_pad(g):
     g.wait(20)
     error, number, data = state_of(g, handle)
     g.expect('the button is not pressed', error == 0 and number == 1 and data[2] == 200)
+    # Only analog buttons below 32 are filtered. Reading the same report twice keeps its number.
+    pad.press(digital=0x80, b0=31, b1=32, b2=33, b7=255, sticks=(-32768, 32767, -1, 1))
+    g.wait(20)
+    expected = bytes([0x80, 0, 0, 32, 33, 0, 0, 0, 0, 255]) + bytes.fromhex('00 80 ff 7f ff ff 01 00')
+    for _ in range(2):
+        g.expect('wrong button, stick or report number', state_of(g, handle) == (0, 2, expected))
     g.call('XInputClose', handle)
 
 

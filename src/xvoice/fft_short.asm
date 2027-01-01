@@ -5,8 +5,8 @@
 ;
 ; Output of Intel's C compiler, not of VC and not written by hand: every function aligns the stack to 16 through ebx (`push ebx; mov ebx, esp;
 ; and esp, -16`), also those that keep nothing there, and reads its arguments at [ebx + 8] on; `sub esp, 12` after one saved register only keeps the
-; alignment; values are copied with `movss` between registers (VC takes `movaps`), and a scheduler has moved the stores between the
-; sums. VC 7.1 makes an ebp frame or none for the same C. So it is here as assembly with the compiler's own registers.
+; alignment. The code copies values between registers with `movss` and interleaves the stores with the sums.
+; So it is here as assembly with the compiler's own registers.
 ;
 ; A transform of four begins with a0 +- a2 and a1 +- a3; forward, element 1 is (a0 - a2) - i (a1 - a3), inverse with + i.
 ; A transform of eight does this twice. fft_split_.. keeps the results in the destination: that of elements 0, 2, 4, 6 as results 0, 2, 1, 3 at

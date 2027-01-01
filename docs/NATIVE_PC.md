@@ -1,7 +1,7 @@
 # Your program on the PC's own system
 
 This page is for somebody who wants to put the libraries of `src/` under a program of their own, on the real files, threads, memory and clock of a PC.
-The other pages on `native/` run the libraries on a made-up console, where time stands still until a test lets it go on. Here what is below the
+In many tests the libraries run on a made-up console, where the test sets the clock. Here what is below the
 libraries is [native/pc](../native/pc/parts.h): it has the functions of the console's *kernel*, the small system that each game stands on, and does what
 they ask for with what Linux or Windows has.
 
@@ -20,7 +20,7 @@ graphics library, no gamepad and no window: [what is not there, and where it wou
 
 ## What to type
 
-You need an x86 with Linux, Python 3.9, and clang with what it takes for programs of 32 bits: on Debian or Ubuntu `clang` and `g++-multilib`. The console
+For the default build you need an x86 with Linux, Python 3.9 or later, and clang with what it takes for programs of 32 bits: on Debian or Ubuntu `clang` and `g++-multilib`. The console
 has 32 bits, and so has the program, if you do not [ask for 64](#with-64-bits-and-for-an-arm). If you have gcc and no clang, put
 `--with gcc` behind each call of `build.py`; the results are then in `build/native/x86-32-gcc`.
 
@@ -30,7 +30,7 @@ what is missing, and the program ends with 1.
 
 ```
 export RETAIL_XBE=/path/to/default.xbe
-python native/build.py pc                        # some seconds; only the first call takes longer
+python native/build.py pc
 build/native/x86-32-clang/pc build/drives        # the example. The folder will have its drives; it is made if it is not there
 ```
 
@@ -137,7 +137,7 @@ games, [NATIVE_SOUND.md](NATIVE_SOUND.md) for sound and [NATIVE_NETWORK.md](NATI
 | What you call | Header in `include/` |
 | --- | --- |
 | files, events, semaphores, waiting, `Sleep`, and the numbers for them | `win32_functions.h`, `win32_values.h` |
-| other functions of the base library, such as `CreateThread`, `CreateDirectoryA`, `XCreateSaveGame` | none that goes together with those of other libraries. Declare what you need yourself, as [the example](../native/pc/example/example.cpp) does; `xapi_lib.h` has all of them |
+| other functions of the base library, such as `CreateThread`, `CreateDirectoryA`, `XCreateSaveGame` | none that goes together with those of other libraries. Declare what you need yourself, as [the example](../native/pc/example/example.cpp) does; `xapi_lib.h` declares the first two. For `XCreateSaveGame` see `saved_games.cpp` |
 | locks (`RtlEnterCriticalSection`), timers (`KeSetTimer`) | `xboxkrnl/xboxkrnl.h`: a game asks the kernel for these directly |
 | `XMemAlloc`, `XMemFree` | `title_memory.h` |
 | sound | `dsound_entries.h` |
@@ -145,7 +145,7 @@ games, [NATIVE_SOUND.md](NATIVE_SOUND.md) for sound and [NATIVE_NETWORK.md](NATI
 | the C library | the headers of your system. Only `sprintf`, `strchr` and the functions for wide characters are not declared by them here: declare what you need, or take `snprintf`, or those of the console, [whose names begin with `crt_`](NATIVE.md#libcmt-printing-reading-mathematics) |
 | the network | `xnet.h`, `network_functions.h`, `start_parameters.h`. They do not go together with the one for sound: a file for each |
 
-Three things in the library give way if you have your own: the function `sound_goes_out`, which gets the sound; the variable `g_own_title`; and `main`, for
+Among the things you can provide yourself are the function `sound_goes_out`, which gets the sound; the variable `g_own_title`; and `main`, for
 a program that begins in its own way. It calls `kernel_start_here` and then `program_starts`, as [main.cpp](../native/pc/main.cpp) does.
 
 ## In a program that you have already
@@ -216,8 +216,8 @@ use. So `-lstdc++` stands in front of the archives above, on Windows as well: th
 
 **Two functions with one name.** The libraries have a `CreateFileA`, a `Sleep` and a `socket`, and so has Windows. Both are in your program, and the headers
 decide which one a file gets: with those of Windows that of Windows, with those from here that of the console. So no file may read both. Compile the files
-that you have already as before, like the one above. A file that you give to `build.py` with `--own=` reads `pc.h`, and then
-[windows_functions.h](../native/include/windows_functions.h) in place of the headers of Windows.
+that you have already as before, like the one above. In an `--own=` file that calls Windows, include `pc.h` and then
+[windows_functions.h](../native/include/windows_functions.h). It includes the Windows headers for you.
 
 On Linux it is only the sockets, and there those of the library count in the whole program. A file that wants those of the system has to
 ask it through `syscall`, as [system_on_linux.cpp](../native/pc/system_on_linux.cpp) does.
@@ -265,23 +265,22 @@ Your own files go in with `--own=` as before. Who builds without `build.py` find
   | `T:`, `U:` | `partition1/TDATA/number`, `partition1/UDATA/number` | what your title keeps, and its saved games |
   | `Z:` | `partition3` to `partition5` | temporary files, after `XMountUtilityDrive`. It is emptied when another title needs the room |
 
-  A file that becomes longer (`SetEndOfFile`) has its room on the disk from then on, as on the console, or the call fails with 112, the disk is full. Not under
-  Wine, where such a file has a hole until something is written there.
+  When `SetEndOfFile` makes a file longer, Linux tries to reserve the room. A full disk gives error 112. If the disk cannot reserve room,
+  the file can grow without it. On Windows the program asks the system to set the end of the file.
 
   A name such as `..` or one with a `/` is an error (123), so no path leads out of that folder. The exception is a link that you put there yourself. The
-  program follows it, and what it deletes behind it is gone; only when `Z:` is emptied does the link go alone. A path that has 260 characters or more on the
-  PC, with the one of your folder in front, gives the same error: keep that one short.
-- **Memory.** There are 64 MB for all that the program takes, as on the console. `g_most_pages` in [memory.cpp](../native/pc/memory.cpp) gives more to the
-  heaps, up to 256 MB. What the sound chip reads has to come from `XPhysicalAlloc`, or from `XMemAlloc` with `k_attribute_physical` as in `tone.cpp`, or
+  program follows it, and what it deletes behind it is gone; only when `Z:` is emptied does the link go alone. Both the console path and the PC path with your folder in front must fit in 260 bytes each, including the final zero.
+- **Memory.** There are 64 MB for all that the program takes, as on the console. You can raise `g_most_pages` in [memory.cpp](../native/pc/memory.cpp).
+  The heaps and other ranges share 256 MB of addresses. What the sound chip reads has to come from `XPhysicalAlloc`, or from `XMemAlloc` with `k_attribute_physical` as in `tone.cpp`, or
   the program stops and says so. Of this kind there are 48 MB at most.
 - **The end.** `program_ends(code)` ends the program. If `title_main` returns, or a library restarts the console, the exit code is 3: whoever started
   the program may start the next one on the same folder, and it finds what this one left with `XLaunchNewImageA`. 1 is the end of a program that broke a
   rule of the kernel, with the reason in the last line of the log.
-- **The log** goes to the standard error output. A call that makes no sense on a PC, such as switching the console off, writes one line that begins with
+- **The log** goes to the standard error output. A call that makes no sense on a PC, such as switching the console off, writes one line with the time and then
   `not on a PC`, and returns what [NATIVE_SYSTEM.md](NATIVE_SYSTEM.md) names for it.
-- **The mathematics of the C library** (`crt_pow` and the others) has the digits of the console if clang has built the program. gcc calculates everything on
-  the coprocessor with the 53 bits that the libraries want, and there these results are up to some hundred steps of the last place away.
-- **Exceptions.** `__try` catches nothing, and `new` ends the program if there is no memory.
+- **The mathematics of the C library** (`crt_pow` and the others) has the digits of the console if clang has built the program. With gcc the builder asks for the coprocessor
+  for the sources of `src/`. The C versions in `in_c/` have their own rounding. With gcc these results can be up to some hundred steps of the last place away.
+- **Exceptions.** `__try` catches nothing, and the console's `new` ends the program if it cannot get memory even with the new handler.
 - **Settings and keys** are made up: English, the time of Greenwich, two speakers. They stand in [settings.cpp](../native/pc/settings.cpp).
 - **What is left.** `what_is_left` counts handles, objects, threads and memory. Two looks at it, as at the end of the example, show what your program
   has not given back.
@@ -290,7 +289,7 @@ Your own files go in with `--own=` as before. Who builds without `build.py` find
 
 | Missing | Where it goes in |
 | --- | --- |
-| **A sound device** | `sound_goes_out` in [pc.h](../native/pc/include/pc.h) gets what the sound chip has played: 32 samples for each of two speakers, 1,500 times a second. A function of your own with this name takes the place of the empty one: [the duet](#sound-and-network-together) has one for Linux and one for Windows, and `tone.cpp` one that keeps the sound for a file. Many sound devices ask for sound from a thread of their own: put the samples into a ring in memory, and let that thread take them from there. |
+| **A sound device** | `sound_goes_out` in [pc.h](../native/pc/include/pc.h) gets what the sound chip has played: 32 samples for each of two speakers per call. Once the chip is in use, a second of sound takes 1,500 calls, often several together. A function of your own with this name takes the place of the empty one: [the duet](#sound-and-network-together) has one for Linux and one for Windows, and `tone.cpp` one that keeps the sound for a file. Many sound devices ask for sound from a thread of their own: put the samples into a ring in memory, and let that thread take them from there. |
 | **A picture** | The graphics library writes to registers and memory at fixed addresses. [NATIVE_GRAPHICS.md](NATIVE_GRAPHICS.md#what-a-port-gives) says what has to be there, and [the page on the title](NATIVE_TITLE.md#what-to-replace-and-where) where a function that draws belongs. Its chip then stands beside the sound chip in [devices.cpp](../native/pc/devices.cpp): `devices_work` lets it go on, `devices_interrupt` says when it wants something, and `devices_next_time` when it has to be looked after. |
 | **A gamepad** | The shortest way leaves out the USB library: write the seven functions that [a game calls](NATIVE_SYSTEM.md#gamepads) with what your system has for gamepads. Who keeps the library puts a USB chip into `devices.cpp`; [there is one in C](NATIVE_SYSTEM.md#a-program-of-your-own-with-gamepads-or-voices). |
 | **Another PC on the cable** | `system_cable_open`, `system_cable_send` and `system_cable_take` in [system.h](../native/pc/system.h) carry whole Ethernet packets. They lead to 127.0.0.1 on purpose: the keys in `settings.cpp` stand in public, so what goes over this cable is no secret. |
@@ -298,11 +297,11 @@ Your own files go in with `--own=` as before. Who builds without `build.py` find
 
 ## Another system
 
-Everything that is different from system to system stands in one file for each: [system_on_linux.cpp](../native/pc/system_on_linux.cpp) and
-[system_on_windows.cpp](../native/pc/system_on_windows.cpp). [system.h](../native/pc/system.h) lists what they have, 34 functions: a clock, threads and
+The kernel asks each system for the same functions. They are in [system_on_linux.cpp](../native/pc/system_on_linux.cpp) and
+[system_on_windows.cpp](../native/pc/system_on_windows.cpp). [system.h](../native/pc/system.h) lists them. Count them with `grep -c 'system_.*(' native/pc/system.h`. They provide a clock, threads and
 signals, memory in pages, files and folders, the cable, and random numbers. For a third system
 
-1. write a file with these functions. No other file of the folder has a `#ifdef` or a header of a system;
+1. write a file with these functions. The other kernel files use standard headers and can depend on the size of an address.
 2. add the system to `PROCESSORS`, `system_of`, `for_system` and `LIBRARIES_OF` in [build.py](../native/build.py), where the names of such files are chosen;
 3. see whether its C library lacks functions of [texts_on_linux.cpp](../native/console/texts_on_linux.cpp), or has names that the libraries define, too, as
    that of Windows does: [names_on_windows.h](../native/libcmt/include/names_on_windows.h).

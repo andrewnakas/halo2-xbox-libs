@@ -278,6 +278,9 @@ int main()
 		kernel_pass_time(60 * 1000 * k_100ns_per_millisecond);
 	if (FAILED(DirectSoundCreate(0, &device, 0)))
 		give_up("there is no device");
+	// the library leaves room in each mix bin for the sounds that come together there, and so each is softer. Here only one plays at a time
+	for (dword mixbin = 0; mixbin < k_mixbin_count; mixbin++)
+		IDirectSound_SetMixBinHeadroom(device, mixbin, 0);
 	g_taken = g_chip.frames;                      // the start has taken some time, too
 
 	// 1. Samples in the memory of the program

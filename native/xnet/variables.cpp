@@ -40,13 +40,14 @@ extern const int64 g_oldest_time = 146462 * 86400LL * 10000000;
 
 // ---- what a program may set, and what is only for the console
 
-// The parameters of a program that gives none, and the limits for those that one gives: here every value is allowed.
+// The parameters of a program that gives none, and the limits for those that one gives. Here every value is allowed; only the first byte, in which a program
+// says how long its record is, is kept as 0, as on the console.
 extern const s_parameters g_default_parameters = k_start_parameters;
 extern const byte g_lowest_parameters[sizeof(s_parameters)] = { 0 };
 extern const byte g_highest_parameters[sizeof(s_parameters)] =
 {
 #define EIGHT 255, 255, 255, 255, 255, 255, 255, 255
-	EIGHT, EIGHT, EIGHT, EIGHT, EIGHT, EIGHT, EIGHT, EIGHT, EIGHT, 255, 255, 255, 255,
+	0, 255, 255, 255, 255, 255, 255, 255, EIGHT, EIGHT, EIGHT, EIGHT, EIGHT, EIGHT, EIGHT, EIGHT, 255, 255, 255, 255,
 };
 
 // The disc drive, for the challenge of the logon server

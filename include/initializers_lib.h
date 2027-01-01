@@ -1,11 +1,11 @@
 // Start-up and exit code of the game's global objects and constants (src/initializers).
 //
 // The compiler makes a function without parameters for each global object that a constructor fills, and for each constant that is not
-// finished at compile time. The C library calls them all, in the order of the table g_cpp_initializers (_cinit in
+// finished at compile time. The base library calls them in the order of the table g_cpp_initializers (_cinit in
 // src/xapilib/startup.cpp), before the main function of the title, that is, of the game, runs. If the object has a destructor, the
 // function also hands a second function to atexit, which would call the destructor at the end of the title. It never gets that far: the
 // only call of exit_program (src/libcmt/program_end.cpp) leaves the functions of atexit out, and if the main function comes back, the
-// console goes to the dashboard without them.
+// base library asks for a restart into the dashboard without them.
 // Nine entries of the table belong to the sound, graphics, USB and heap libraries and are in their folders; all others are here.
 // In the original the compiler has made these functions. Here each is written out, with a name, but for the two of
 // g_havok_callbacks_type (havok_classes.cpp), which the compiler makes here as well:
@@ -20,8 +20,8 @@
 // halo2-decompiled, the sister project that has the code of the game itself. Where it has no name, or one that misleads, the name is ours
 // and says what the code shows.
 //
-// "Copy 3" of a constant: a header of the game defines the constant for each source that includes it, so the executable has it many
-// times. The copies are counted by their addresses. Hardly any of them is ever read.
+// "Copy 3" of a constant: the third of several copies in the executable. A definition in a header can give each source its own
+// copy. The copies are counted by their addresses. Hardly any of them is ever read.
 #pragma once
 #include "xl.h"
 #include "layout_checks.h"

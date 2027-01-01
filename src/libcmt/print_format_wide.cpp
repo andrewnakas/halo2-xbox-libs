@@ -103,7 +103,7 @@ plain:
 			print_wide_character(c, stream, &written);
 			break;
 
-		case _after_percent:       // a new conversion
+		case _after_percent:       // Reset the field settings. text and length survive until a conversion replaces them.
 			prefix_length = width = no_output = upper_case = 0;
 			flags = 0;
 			precision = k_no_precision;
@@ -185,7 +185,7 @@ plain:
 			}
 			break;
 
-		case _at_type:             // makes the text of the argument, and prints it
+		case _at_type:             // The type selects the argument. With no matching case, the old text is read as bytes.
 			switch (c)
 			{
 			case 'C':              // %C is %c for a byte, %S is %s for a string of bytes
@@ -412,7 +412,7 @@ integer:
 			}
 			}
 
-			// prints the text: in front of it the sign or 0x, and spaces or zeros up to `width` on one of its sides
+			// All conversions share this output step. %n sets no_output after saving the count.
 			if (!no_output)
 			{
 				if (flags & _format_signed)
@@ -433,13 +433,13 @@ integer:
 						prefix_length = 1;
 					}
 				}
-				padding = width - length - prefix_length;
+				padding = width - length - prefix_length;     // Spaces precede the prefix or follow the text. Zeros follow the prefix.
 				if (!(flags & (_format_left | _format_zeros)))
 					print_wide_repeated(' ', padding, stream, &written);
 				print_wide_text(prefix, prefix_length, stream, &written);
 				if ((flags & _format_zeros) && !(flags & _format_left))
 					print_wide_repeated('0', padding, stream, &written);
-				if (!is_wide && length > 0)
+				if (!is_wide && length > 0)     // Convert byte text one character at a time. Wide text goes straight to the stream.
 				{
 					char *p = text.bytes;
 					int left = length;

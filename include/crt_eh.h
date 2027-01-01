@@ -10,7 +10,7 @@
 //                    the handler, runs if the filter takes an exception out of the first
 //   a filter         the expression in __except, with constants from excpt.h: EXCEPTION_EXECUTE_HANDLER (1) takes the exception,
 //                    EXCEPTION_CONTINUE_SEARCH (0) leaves it to somebody further outward, and with EXCEPTION_CONTINUE_EXECUTION (-1)
-//                    the program goes on where the exception happened
+//                    the program can resume there if the exception allows it
 //   a handler frame  a record on the stack with the address of a handler. fs:[0] points to the newest one, and each one to the one
 //                    before it. A function with catch blocks, with objects to destroy or with __try has one in its frame
 //   to unwind        to leave functions before their end. The system calls the handlers of their frames once more, with a flag in the
@@ -24,8 +24,8 @@
 //   a guard          a handler frame that is put in front of the function's own while a catch block or a translator runs
 //   the marker       the guard in front of which an exception was thrown: frames are unwound only up to there. Null: up to the
 //                    function's own handler frame
-//   a translator     a function of the program that gets each exception of the system that is not from C++, except a breakpoint, and may
-//                    throw one of C++ in its place. Each thread can have one
+//   a translator     a function that can turn a system exception into a C++ exception during the search for a catch block.
+//                    The search skips breakpoints and does not call the translator recursively. Each thread can have one
 #pragma once
 #include "crt_lib.h"
 #include "layout_checks.h"

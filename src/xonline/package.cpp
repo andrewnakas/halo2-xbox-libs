@@ -4,7 +4,7 @@
 //
 // A package is a cabinet that comes with one download (s_install is the download with the package after it). While it is installed,
 // cache.xcd in its folder keeps the front of the cabinet and how far the installation has come, for another attempt that asks only for the
-// rest; storage_download deletes it before each start, though. The package is the task that the download runs before the request, after each
+// rest. For a stored folder, storage_download first tries to delete it. The package is the task that the download runs before the request, after each
 // received part, and at the end:
 //   before   0 waits for the server list or the request for a plain package. 1 looks for a cache file.
 //            With a usable cache, 2 reads it, 15 checks the file list and 5 finds the first file of the unfinished folder.

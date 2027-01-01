@@ -205,6 +205,66 @@ void split()
 	stop_network();
 }
 
+// As if so many packets had gone through each open channel already that the next ones pass the number 0x10000, of which only the lower half goes along.
+static void count_up_channels()
+{
+	const dword k_last_number = 0xffe0;
+	s_channel *channel = g_network_stack->channels;
+	for (dword count = g_network_stack->parameters.max_channels; count > 0; count--, channel++)
+		if (channel->state >= k_channel_open)
+		{
+			channel->sent_count = k_last_number;
+			channel->received_number = k_last_number - (k_received_count - 1);
+			channel->received_bits = 0xffffffff;
+		}
+}
+
+// many_packets: one datagram after the other through a channel. The test loses so many in a row that the console has to move the bits on by which it knows what
+// has come.
+void many_packets()
+{
+	s_block8 key_id;
+	s_socket_address from;
+	const dword k_count = 400, k_pause = 10;
+	start_here();
+	dword address = agree_on_key(&key_id);
+	dword handle = open_socket(SOCK_DGRAM, 1000, _protected);
+	set_option(handle, SO_RCVTIMEO, 5000);
+	if (!first())
+		send_text(handle, "hello", address, 1000);
+	else if (receive_text(handle, &from) != SOCKET_ERROR)
+		send_text(handle, "welcome", from.address, 1000);
+	if (!first())
+		receive_text(handle, &from);
+	count_up_channels();
+	Sleep(1000);
+	if (first())
+	{
+		dword number, count = 0, before = 0;
+		long size = sizeof(from);
+		while (recvfrom(handle, (char *)&number, sizeof(number), 0, &from, &size) == sizeof(number))
+		{
+			if (number != before + 1)
+				note("after %u comes %u", before, number);
+			before = number;
+			count++;
+		}
+		note("%u have come", count);
+	}
+	else
+	{
+		s_socket_address to = place(address, 1000);
+		for (dword number = 1; number <= k_count; number++)
+		{
+			sendto(handle, (char *)&number, sizeof(number), 0, &to, sizeof(to));
+			Sleep(k_pause);
+		}
+		Sleep(5000);
+	}
+	closesocket(handle);
+	stop_network();
+}
+
 // How often a game looks at the network: once for each picture that it draws.
 const dword k_pictures_per_second = 30, k_picture_time = 1000 / k_pictures_per_second;      // the time in milliseconds
 

@@ -17,9 +17,9 @@ c_thread_safe::c_thread_safe(bool needed)
 
 // Claims the lock of the heap and waits for it if necessary. True if the thread did not have it before: then it has to claim the
 // other locks and call engage_global. False if there is nothing more to do: the heap has no locks, or this thread has the lock
-// already, which is counted. As in the original the result of the waiting is not looked at: if it fails, which without a time
-// limit only a broken semaphore can cause, the thread counts as the owner all the same, and two threads can work in the heap at
-// once.
+// already, which is counted. As in the original claim_global ignores the result of lock.claim() and records the thread as
+// owner even if the wait failed. Two threads can then work in the heap at once.
+// The wait has no time limit.
 // @retail 0x32ec50
 bool c_thread_safe::claim_global()
 {

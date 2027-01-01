@@ -1,6 +1,6 @@
-// Chat codec: the pitches of a frame that are worth a closer look. pitch_list_candidates gives all 89 pitches of the table a
-// score, by the peaks of the spectrum, and lists the best; a higher score is better. The two functions that make the scores
-// were hand-written SSE in the original: one block of inline assembly each.
+// Chat codec: pitches worth a closer look. pitch_list_candidates gives all 89 pitches of the table a
+// score from the peaks of the spectrum. It refines the two ends of the list and the preferred pitch. Higher is better.
+// The two functions that make the scores were hand-written SSE in the original: one block of inline assembly each.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 

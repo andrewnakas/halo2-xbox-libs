@@ -34,6 +34,24 @@ HRESULT speech_encoder_flush(void *handle, byte *packet, dword packet_size, dwor
 HRESULT speech_decoder_decode(s_wmav_decoder *decoder, byte *data, dword size, dword *used, int new_packet, int64 time, dword *samples);
 HRESULT speech_decoder_get_samples(s_wmav_decoder *decoder, dword *samples, short *out, dword size, dword *written, int64 *time);
 HRESULT speech_decoder_begin_flush(s_wmav_decoder *decoder);
+void window_search_extra_pulse(const float *target, const float *response, short count, float *code_vectors, short *index, float *gain, short pitch,
+	const float *pitch_code, float energy, short part, const short *counts, short start, short window, const float *pitch_filtered,
+	const float *target_filtered, float cross, short no_pitch, short *next, short *no_first_window);
+void window_code_3_pulses(float *out, short *coded, const short *signs, short code, short count, const short *positions, short pitch);
+void window_code_4_pulses(float *out, short *coded, const short *signs, short code, short count, const short *positions, short pitch);
+void two_pulse_code(float *out, short code, short count);
+void pulse_guess_signs(short *signs, const float *unweighted, const float *correlation, short count);
+void epoch_quantize(short *epoch, short *index);
+void window_search(const float *target, const float *unweighted, const float *target_for_signs, const float *filter, short count, float *codes, short *index,
+	float *gains, short start, short window, const float *pitch_code, float energy, float cross, short pitch, short wrap_around, short no_pitch);
+void two_pulse_search(const float *filter, short count, float *codes, short *index, float *gains, float energy, float cross,
+	const float *with_pitch, const float *with_target, short no_pitch);
+void epoch_follow(short epoch, const word *pitches, short *out, int after_voiced, short previous, word count);
+void epoch_restart(const float *energies, short window, short epoch, const word *pitches, short *out, int after_voiced, short previous, word count);
+void epoch_find_new(const float *energies, short first, const word *pitches, short *position, float *value, short last, short window, word count);
+void epoch_find_next(const float *energies, short first, const word *pitches, short *position, float *value, short last, short window, word count);
+void warp_check_pulse(short *has_pulse, const float *residual, short count, const float *energy, const s_shift_limits *limits);
+void warp_interpolate(float *out, const float *in, float lag);
 }
 #define F(name) SINGLE(name)
 #define SINGLE_FUNCTIONS \
@@ -62,5 +80,7 @@ HRESULT speech_decoder_begin_flush(s_wmav_decoder *decoder);
 	F(speech_convolve), F(convolve_sparse), F(float_sum), F(float_max), F(float_max_allow_empty), F(float_dot_product), F(speech_dot_product), \
 	F(float_magnitude), F(float_add), F(float_sub), F(float_mul), F(float_muladd), F(float_copy), F(float_clear), F(float_fill), F(short_copy), \
 	F(short_fill), F(mean_magnitude), F(samples_to_short), F(part_classify), F(sample_ring_put), F(sample_ring_get), F(onset_find), F(creak_detect), \
-	F(creak_note_frame)
+	F(creak_note_frame), F(window_search_extra_pulse), F(window_code_3_pulses), F(window_code_4_pulses), F(two_pulse_code), F(pulse_guess_signs), \
+	F(epoch_quantize), F(window_search), F(two_pulse_search), F(epoch_follow), F(epoch_restart), F(epoch_find_new), F(epoch_find_next), \
+	F(warp_energy_contour), F(warp_lag_contour), F(warp_update_shift), F(warp_check_pulse), F(warp_interpolate), F(warp_make_target)
 #include "single_calls.h"

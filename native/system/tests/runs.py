@@ -111,6 +111,7 @@ class Console:
     instructions = ()                                  # of the original that the test carries out: (address of the function, name of the first such one, name
                                                        # of the function in the kernel, registers with its arguments, registers for its result)
     more_variables = {}                                # of the library, by name, which config/globals.csv does not have
+    record_changes = True                              # the memory log is needed only when comparing two runs
     quiet = ()                                         # functions of the kernel that only one side calls: they are not written down
 
     def __init__(self, command, reference, log=None, **setup):
@@ -326,6 +327,8 @@ class Console:
 
     def note_changes(self, quietly=False):
         """Writes down which bytes have changed there."""
+        if not self.record_changes:
+            return
         memory = self.side.memory
         for first, end in self.compared():
             for start in range(first, end, AT_ONCE):
@@ -532,12 +535,12 @@ class Runs:
         """Compares two lists. Returns where they differ, in words, or an empty text; and a remark on what is allowed to differ and does."""
         return first_difference(ours, theirs, self.words_of), ''
 
-    def run(self, pool, parts, programs, has_original=True):
+    def run(self, pool, parts, programs, has_original=True, reference=None):
         """Runs these runs with each build and with the original. programs: the name of a build -> (its program, the command in front of it or an empty list).
         Yields for each run its name, how many entries it has, and a dictionary: the kind -> (whether it is good, what is to say)."""
         kinds = {name: [*runner, program] for name, (program, runner) in programs.items()}
         reference = next((program for program, _ in programs.values() if not program.endswith('.exe') and not has_long_addresses(program)),
-                         None) or build.build(self.library)
+                         None) or reference or build.build(self.library)
         if has_original:
             self.prepare()
             kinds['original'] = None

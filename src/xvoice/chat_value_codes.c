@@ -51,7 +51,7 @@ int voicing_quantize(float previous, float first, float second)
 	return code + near_second * k_voicing_count;
 }
 
-// Gives the voicing of both halves for this number.
+// Decodes the second half's voicing. The first half keeps the previous value unless bit 3 selects the new one.
 // @retail 0x348180
 void voicing_dequantize(int code, float previous, float *first, float *second)
 {

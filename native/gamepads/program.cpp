@@ -1,5 +1,5 @@
-// The USB library inside a program of the PC that has threads and a clock of its own, such as a port of a game: what the program has to write itself so that
-// the game gets its gamepads from the library. docs/NATIVE_GAME.md has a chapter on it.
+// A PC program that gives the USB library simulated gamepads. For real gamepads, replace the actions in main with input from your devices
+// and send them the speeds from gamepad_motors. console/usb_console.h declares the six functions the program uses to drive the console.
 //
 // The library belongs to a console on which one thing happens after the other. So a lock lets one thread of the program in at a time: begin with c_in_library.
 // The clock of the console follows that of the program, which has gamepads of the PC and says what they do (gamepad_press). One thing has to be known: the
@@ -208,5 +208,14 @@ int main()
 	gamepad_press(0, &pressed);
 	play_picture();
 	tell("pressed", 0);
+
+	// 7. A light press, one just at the threshold and one above it. The last button is fully pressed.
+	const s_gamepad_data light = { 0, 0, { 31, 32, 33, 0, 0, 0, 0, 255 } };
+	gamepad_press(0, &light);
+	set_motors(0, 0, 65535);
+	play_picture();
+	const s_gamepad_data *data = (const s_gamepad_data *)g_players[0].state.data;
+	gamepad_motors(0, &left, &right);
+	printf("pressures %u %u %u %u, motors %u %u\n", data->analog[0], data->analog[1], data->analog[2], data->analog[7], left, right);
 	return 0;
 }

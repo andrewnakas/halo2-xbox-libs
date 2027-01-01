@@ -89,7 +89,7 @@ void c_local_talker::shut_down_chat()
 	packets = 0;
 }
 
-// Deletes the mail encoder.
+// Deletes the microphone's voice mail encoder if present and clears its pointer.
 // @retail 0x334b7e
 void c_local_talker::shut_down_mail()
 {

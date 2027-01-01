@@ -180,8 +180,8 @@ void synthesis_filter(float *to, const float *from, const float *filter, float *
 			movsx eax, word ptr order
 			cmp eax, 0
 			je done
-			// as in the original `count` is not compared with 0, and the jump looks at the order again: a count of 0 would not
-			// end here, the loops below would run on through memory; no caller has it
+			// As in the original the second jump tests the order again because loading `count` leaves the flags unchanged.
+			// All callers here give a positive count.
 			movsx eax, word ptr count
 			je done
 			movsx eax, word ptr load

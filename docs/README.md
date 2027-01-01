@@ -1,12 +1,10 @@
 # Where is the answer?
 
-These pages explain the source of the libraries inside the Xbox game Halo 2: Direct3D, sound, the network and the others. What the project is,
-and how far it is, says its [README](../README.md). The libraries also run on a PC of today: who wants to use one, to port a game or to see one at work
-begins with [NATIVE.md](NATIVE.md).
+Use the table to find the function that answers a question and the file that defines it. Bold rows link to library guides.
+Each guide explains what the library does, where to start and how the files fit together. The xapilib guide also covers `src/imports`.
+The xonline guide covers `src/xonlines`.
 
-Nearly every folder of `src/` has a page: what the library does for the game, where to begin, how a few things go from end to end, and what
-each file is for. The page of xapilib also has the one file of `src/imports`, that of xonline the two of `src/xonlines`. This index begins
-with questions. Beside each stands the function that decides the matter, and the file it is in. The bold rows lead to the pages.
+See the [project README](../README.md) for the retail build. To run a library on a PC or port a game, start with [NATIVE.md](NATIVE.md).
 
 | Question | Who decides |
 | --- | --- |
@@ -20,12 +18,12 @@ with questions. Beside each stands the function that decides the matter, and the
 | How does the echo of a room come about, and what sets it? | An effect on the sound chip makes it ([Good to know](../src/dsound/README.md#good-to-know)): `XAudioSetEffectData` takes the room ([effect_parameters.cpp](../src/dsound/effect_parameters.cpp)), `c_reverb_converter::convert` turns it into the effect's numbers ([reverb.cpp](../src/dsound/reverb.cpp)) |
 | What happens to a long sound when its next piece is not there yet? | `c_hardware_stream::poll` ([hardware_stream.cpp](../src/dsound/hardware_stream.cpp)) |
 | **[bink](../src/bink/README.md), movies** | |
-| How is the sound of a film kept in step with its pictures? | `movie_wait` says when a picture is due, `movie_copy_part` leaves out one that comes too late ([movie.c](../src/bink/movie.c)) |
-| The disc is too slow. What does the film do? | `movie_next_frame` reads from the file itself, and turns the sound off if that has run dry; `movie_wait` lets the picture catch up ([movie.c](../src/bink/movie.c)) |
+| How is the sound of a film kept in step with its pictures? | `movie_wait` says when a picture is due, `movie_copy_part` can skip a picture more than two frames late while sound plays. It copies the fourth late one and honors `k_movie_no_skip` ([movie.c](../src/bink/movie.c)) |
+| The disc is too slow. What does the film do? | `movie_next_frame` stops sound if a track runs dry during playback, tries to refill the ring, resets the clock and restarts sound ([movie.c](../src/bink/movie.c)) |
 | Two movies are open. For which one is the file read first? | `reader_get_urgency` says how much each needs it ([movie.c](../src/bink/movie.c)), `worker_run_jobs` chooses ([worker.c](../src/bink/worker.c)) |
 | The file has several sound tracks. Which one plays? | `choose_tracks` ([movie.c](../src/bink/movie.c)) |
 | Can a film be stopped for a while? | `movie_pause` ([movie.c](../src/bink/movie.c)) |
-| Which part of a film's frame is decoded first? | The sound: `movie_decode_frame` ([movie.c](../src/bink/movie.c)). Of the picture the transparency, if there is one, then the brightness: `picture_decode` ([picture_decoder.c](../src/bink/picture_decoder.c)) |
+| Which part of a film's frame is decoded first? | `movie_decode_frame` ([movie.c](../src/bink/movie.c)) starts with sound. Before brightness, `picture_decode` decodes the optional transparency plane on request and skips it otherwise ([picture_decoder.c](../src/bink/picture_decoder.c)) |
 | How is a square of the picture packed? | `plane_decode` ([plane_decoder.c](../src/bink/plane_decoder.c)) |
 | **[d3d8](../src/d3d8/README.md), pictures** | |
 | Which settings does the graphics chip get before something is drawn? | `d3d_send_changes_and_streams` ([state_changes.cpp](../src/d3d8/state_changes.cpp)) |
@@ -33,7 +31,7 @@ with questions. Beside each stands the function that decides the matter, and the
 | What happens between a call to draw and the chip? | `D3DDevice_DrawIndexedVertices` writes commands into the push buffer, `d3d_kick` lets the chip read them ([push_buffer.cpp](../src/d3d8/push_buffer.cpp)) |
 | Who puts the pixels of a texture into the order that the chip wants? | Whoever has made the file, or the game. The number of the format, which `D3DDevice_SetTexture` sends, only says how they lie ([textures_and_viewport.cpp](../src/d3d8/textures_and_viewport.cpp)) |
 | Where does the chip find the pixels of a texture? | `D3DResource_Register` makes an address of the place in the file ([inlined.cpp](../src/d3d8/inlined.cpp)), `D3DDevice_SetTexture` sends it ([textures_and_viewport.cpp](../src/d3d8/textures_and_viewport.cpp)) |
-| The machine has another graphics chip. What has to be written anew? | Not only the driver, which `s_miniport::start` ([miniport.cpp](../src/d3d8/miniport.cpp)) begins: most functions write commands of this chip (what the game needs: [Good to know](../src/d3d8/README.md#good-to-know)) |
+| The machine has another graphics chip. What has to be written anew? | A port can replace the [calls the game needs](../src/d3d8/README.md#good-to-know) or handle the commands in software as in `step` ([graphics_chip.c](../native/d3d8/chip/graphics_chip.c)) |
 | How does a program for the vertices get into the chip? | `d3d_load_shader` ([shaders_and_targets.cpp](../src/d3d8/shaders_and_targets.cpp)) |
 | Why does the processor wait for the chip while it draws? | `d3d_make_space` ([push_buffer.cpp](../src/d3d8/push_buffer.cpp)) |
 | When may the game write into a texture that was drawn with? | `d3d_wait_for_resource` ([push_buffer.cpp](../src/d3d8/push_buffer.cpp)) |
@@ -58,13 +56,13 @@ with questions. Beside each stands the function that decides the matter, and the
 | Why does a request wait although the network is free? | `c_client::web_request_begin_call` ([web_request_frame.cpp](../src/xonline/web_request_frame.cpp)) |
 | A download broke off. Does the next one go on from there? | `c_client::storage_download` ([storage_download.cpp](../src/xonline/storage_download.cpp)) |
 | **[xvoice](../src/xvoice/README.md), voices** | |
-| Does somebody speak at this moment? | `c_chat_encoder::detect_voice` ([voice_codecs.cpp](../src/xvoice/voice_codecs.cpp)) |
+| Does somebody speak at this moment? | `c_microphone_input::detect_voice` ([microphone_input.cpp](../src/xvoice/microphone_input.cpp)) takes the caller's answer or asks `c_chat_encoder::detect_voice` ([voice_codecs.cpp](../src/xvoice/voice_codecs.cpp)) |
 | Many players speak at once. Who is heard? | `c_chat_mode::schedule_remote_talkers` ([chat_mode.cpp](../src/xvoice/chat_mode.cpp)) |
 | How long does a voice packet wait before it is played? | `c_packet_queue::is_delay_over`; `c_packet_queue::adapt_delay` changes the time ([packet_queue.cpp](../src/xvoice/packet_queue.cpp)) |
 | What is heard if a packet is lost? | `c_packet_queue::take_packet` ([packet_queue.cpp](../src/xvoice/packet_queue.cpp)) |
 | How is a player muted? | `c_remote_talker::set_playback_priority` ([remote_talker.cpp](../src/xvoice/remote_talker.cpp)) |
 | How is a voice disguised, and at which console? | At the speaker's, before it is sent: `encoder_find_parameters` moves its resonances, `voice_effect_apply` changes pitch and voice ([chat_encoder.c](../src/xvoice/chat_encoder.c)) |
-| What is left of 20 ms of speech on the wire? | Ten bytes: `frame_quantize` makes the 15 numbers in eight of them ([chat_codes.c](../src/xvoice/chat_codes.c)), `c_chat_encoder::encode` puts the number of the frame in front ([voice_codecs.cpp](../src/xvoice/voice_codecs.cpp)) |
+| What is left of 20 ms of speech on the wire? | Ten bytes. `frame_quantize` packs 15 numbers into eight bytes ([chat_codes.c](../src/xvoice/chat_codes.c)). `c_chat_encoder::encode` puts the spurt number and frame number in front ([voice_codecs.cpp](../src/xvoice/voice_codecs.cpp)) |
 | What happens when a headset is pulled out? | `c_local_talker::apply_device_changes` ([local_talker.cpp](../src/xvoice/local_talker.cpp)) |
 | **[wmadec](../src/wmadec/README.md), music** | |
 | Which bytes of the file are sound? | `asf_next_payload` ([asf_stream.c](../src/wmadec/asf_stream.c)) |
@@ -102,7 +100,7 @@ with questions. Beside each stands the function that decides the matter, and the
 | **[zlib](../src/zlib/README.md), packing data** | |
 | Is a repeated piece of data taken at once, or is a longer one looked for? | `deflate_slow` ([deflate.c](../src/zlib/orig/deflate.c)) |
 | Which kind of codes does a block get? | `_tr_flush_block` ([trees.c](../src/zlib/orig/trees.c)) |
-| Can another version of zlib take its place? | `compress2` and `uncompress` use only what every version offers ([one_call.cpp](../src/zlib/one_call.cpp)) |
+| Can another version of zlib take its place? | `compress2` and `uncompress` need the `deflate` and `inflate` stream interfaces. Keep the three extra arguments for memory management ([one_call.cpp](../src/zlib/one_call.cpp)) |
 | How is damaged data noticed? | `inflate` ([inflate.c](../src/zlib/orig/inflate.c)) |
 | **[other](../src/other/README.md), a heap for the network code** | |
 | Which length does a piece of memory really get? | `c_heap::new_allocation` ([heap.cpp](../src/other/heap.cpp)) |
@@ -111,19 +109,19 @@ with questions. Beside each stands the function that decides the matter, and the
 | Only the address is known. To which page does it belong? | `c_find::delete_allocation` ([heap_find.cpp](../src/other/heap_find.cpp)) |
 | A piece is given back twice. Who notices? | `c_page::delete_allocation` ([heap_page.cpp](../src/other/heap_page.cpp)) |
 | **[initializers](../src/initializers/README.md), what runs before the game** | |
-| What runs before the main function, and in which order? | `mainXapiStartup`, then `_cinit` ([startup.cpp](../src/xapilib/startup.cpp)) |
-| Why are there so many functions that run before the game? | Each source that includes a header gets copies of its constants, and with them functions such as `set_camera_default_fov` ([field_of_view.cpp](../src/initializers/field_of_view.cpp)) |
+| What runs before the main function, and in which order? | `mainCRTStartup` starts a thread at `mainXapiStartup`. It calls `_rtinit`, then `_cinit`, then `main` ([startup.cpp](../src/xapilib/startup.cpp)) |
+| Why are there so many functions that run before the game? | Each source that includes the camera header gets copies of its field of view constants, and with them functions such as `set_camera_default_fov` ([field_of_view.cpp](../src/initializers/field_of_view.cpp)) |
 | Which kinds of multiplayer games have the same engine? | `set_game_engine_table` ([game_tables.cpp](../src/initializers/game_tables.cpp)) |
 | How far away are the small things of a level still drawn? | `set_near_detail_distance` and the two like it ([game_constants.cpp](../src/initializers/game_constants.cpp)) |
 
 ## More than one library
 
 - [READING_THE_SOURCE.md](READING_THE_SOURCE.md) says where things are and what the names mean, [IN_C.md](IN_C.md) what `in_c/` is.
-- [RENAMES.tsv](RENAMES.tsv) has the address, the name and the file of each function: with it one finds a function of which only the address
-  is known.
+- [RENAMES.tsv](RENAMES.tsv) has the addresses, names and files of functions here. For those built from the game, look for `upstream:` in
+  [status.csv](../config/status.csv).
 - [AS_IN_THE_ORIGINAL.md](AS_IN_THE_ORIGINAL.md) lists what a reader would not expect, probably mistakes of the original.
-- `docs/words/` has a sentence for each function that stands in the source with its address. Of zlib it has only the two entries; the head
-  of [one_call.cpp](../src/zlib/one_call.cpp) has the others. `docs/files/` has the subject of each file.
+- Find files by subject in `docs/files/` and functions by address in `docs/words/`. For zlib see the
+  [wrappers](../src/zlib/one_call.cpp) and [original functions](words/zlib_orig.txt).
 - What the game does with an answer is not here. The code of the game is in
   [halo2-decompiled](https://github.com/kirklandsig/halo2-decompiled).
 - Many tables are only declared here, and what is in them is in the executable. [globals.csv](../config/globals.csv) says where. A native program

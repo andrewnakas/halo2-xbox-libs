@@ -1,4 +1,4 @@
-// Between IP and the chip: every packet that comes in, the queue of those that go out, and the ring that keeps the last ones.
+// Between IP and the chip: incoming packets, the output queue and an optional ring of recent packets in both directions.
 // Begin with receive_packet for the way in, and with output_add and output_run for the way out.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"

@@ -10,13 +10,13 @@ retail's bytes.
 Words:
 
 - *retail* is the executable of the game, *ours* what the compiler makes of this source.
-- An entry begins with the address of the function in retail, then its file in `src/`. After a change to the function
+- Most entries begin with the address of the function in retail, then its file in `src/`. After a change to the function
   `./xl check FILE ADDRESS` shows where the two codes differ, side by side.
 - A *row* is a line of that comparison, one instruction. "9 rows" means: with the plain wording so many instructions differ.
 - A *temporary* is a value that the compiler keeps for itself while it works out an expression, a *slot* the place of a variable on the stack.
   The *scheduler* is the part of the compiler that puts instructions into their final order, a *node* one step in its plan.
 - "Why" is what a comment in the source or [IDIOMS.md](IDIOMS.md) records, a collection of what this compiler does with which wording.
-- The *small link* is the graphics library, or another library that needs it, linked by itself: there the linker, not the compiler, makes the
+- The *small link* links a group of sources with stand-ins for everything outside. With link-time code generation the linker makes the
   machine code. The link with the whole game is made by `tools/gamelink.py`.
 - *Plausible* marks a wording that a programmer could well have chosen; the others look like nobody's code.
 
@@ -38,7 +38,7 @@ A read or write is forced to happen, or to happen at its place, for data that ne
 - 3834f3 `dsound/reverb.cpp`: `*(volatile long *)&high_volume != 0` on a parameter. Why: retail reads the parameter from the stack twice. Tried: constant first, doubling in place, the test in two steps, one or more returns, inline functions for the test, the doubling and the calculation, the two volumes as a record, other functions in front of it, about 1,100 mixtures: 8 rows stay.
 - 3d480f `xnet/channel_messages.cpp`: `((s_service_session *volatile &)session)->private_number`, one of two reads of a local in one call. Why: retail loads the pointer twice (5 rows). IDIOMS: "the natural spelling is not known". Tried: names for the two numbers, inline functions that take the session or give one number, a null test in between, the session got in other steps, about 200 forms: 5 rows stay.
 - 3d6726 `xnet/chip.cpp`: `*(volatile dword *)&physical_offset`, the second of two uses of a member in a row (the register it is written to is real hardware, the member is not). Why: only the order of two loads (2 rows). The inline function `installed_driver` reads a member of the processor block in assembly of its own. Why: with `current_processor()` the same two loads turn round (2 rows).
-- 3ff920 `d3d8/state_changes.cpp`: `dword bits = *(volatile dword *)&most`, the bits of the local float `most`. Why: reason not recorded. Tried: three stores of the float or its bits, a chain, a union, inline functions that take the float by value, reference or pointer, the header and the load at other places, about 180 forms: 2 rows stay.
+- 3ff920 `d3d8/state_changes.cpp`: `dword bits = *(volatile dword *)&most`. The volatile read asks the compiler to load the difference between the point size limits once for all three stores. Tried: three stores of the float or its bits, a chain, a union, inline functions that take the float by value, reference or pointer, the header and the load at other places, about 180 forms: 2 rows stay.
 - 400a20 `d3d8/state_changes.cpp`: three times `const volatile float *v` on a local array (`direction` twice, `position` once). That the *push buffer* is written through volatile pointers is genuine; the arrays are not shared with anybody. One component of the last group is read without it. Why: loads and stores stay in the order of the source and the copies go through the x87 stack. The plain form costs 15 rows. Tried: inline functions for one or three floats: 15 rows; each vector copied as a record: 21; d3d_transform_vector in an object of its own, so that the compiler does not know what it does with the array: 45.
 - 403360 `d3d8/combiners.cpp`: `*(volatile dword *)&g_device.flags |= k_device_stages_use_specular`. Why: retail loads, changes and stores in three instructions; a plain `|=` gives `or [m],40h`, and load and store by hand change the registers of the whole function. Tried: an inline function that sets the flag, the device by a pointer, a named copy, a bit field: 56 rows or more. With `flags` volatile in s_device this function matches, but 16 others do not.
 
@@ -100,7 +100,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 3f7600 `d3d8/shaders_and_targets.cpp`: the body of `pitch_of` written out a second time. Why: with a call of it 21 rows differ, and seven other functions of the library get other registers; the same if the inline functions read the format from the surface at each use, as retail does here.
 - 3f7ca0 `d3d8/textures_and_viewport.cpp`: `format > k_format_dxt3 - 1 && format <= k_format_dxt5` for `>= k_format_dxt3`. Why: retail compares with the number below (2 rows). The range is what the compiler makes of the `switch` in `is_compressed`, but with a call of that 111 to 159 rows differ, in 27 forms; the same line in 3fde00 is such a call now.
 - 3f8320 `d3d8/textures_and_viewport.cpp`: the pitch is taken out of `size` with the bits masked first, not with `LINEAR_PITCH`. Why: 79 rows with that.
-- 3f8760 `d3d8/textures_and_viewport.cpp`: the rectangle is addressed by how far the *push buffer* has been written: `(byte *)rectangles + ((byte *)push - (byte *)start) - 20`. Why: retail reads the array at the distance of the write position. No programmer is likely to have written it; `rectangles[i]` is what is meant (38 rows with that, with a pointer that moves along, or with an inline function for a rectangle; 40 to 96 in other forms, 17 in all).
+- 3f8760 `d3d8/textures_and_viewport.cpp`: the rectangle is addressed by how far the *push buffer* has been written: `(const byte *)rectangles + ((byte *)push - (byte *)start) - 20`. Why: retail reads the array at the distance of the write position. No programmer is likely to have written it; `rectangles[i]` is what is meant (38 rows with that, with a pointer that moves along, or with an inline function for a rectangle; 40 to 96 in other forms, 17 in all).
 - 3faed0 `d3d8/push_buffer.cpp`: `header = push + 2; *header = ..` for one of a row of stores. Plausible. Why: the store comes one place too late otherwise. Tried: a step of the pointer: 8 rows, the plain form 2.
 - 3fcf80 `d3d8/math.cpp`: the first step of the reciprocal square root is an `__asm` block, the second is C. Plausible (small float functions around it are assembly too). Why: this compiler does not make retail's `mov eax,K; sub eax,[value]` and the masking through one stack slot from C. A C form was not looked for beyond that.
 - 3fd180 `d3d8/math.cpp`: in the inverse of a matrix the column w lies in the variables of the column y, and the rows 0 and 1 of the result lie in those of z and y; macros give each its own name. Why: the order of the slots on the stack (16 rows with C++ references in place of the macros, 208 with variables of their own for the two rows alone, 325 before any were shared; IDIOMS.md tells how it was found). Plausible in hand-written mathematics.
@@ -159,7 +159,7 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 - 40bc9e `xpp/memory_unit_disk.cpp`: in its three steps the length is reached through `unit->transfer`, all else through the local pointer `transfer`. Why: 10 rows with `transfer->length` in any of them. Tried: all mixtures of `unit` and `transfer` here and in the callers (with `unit` throughout 2 rows of each are left), one pointer for all steps (48 rows). The step in the middle fits without the pointer, too; the first needs it only for `buffer`, the last for `direction`, `buffer_from` and one of the other two.
 - 33c400 `xvoice/chat_encoder.c`: `*out = envelope[(short)(i * scale)];` though `from` has this index already. Why: 4 rows with `from`. Tried: the index written out at every place, `from` as an int, a name for the value (4 to 7 rows). That a value is stored here at all, and again in the next lines, is the original's doing.
 - 3459f0 `xvoice/speech_decode_frame.c`: the arrays `window_counts` and `window_starts` as one list, `window_numbers`, for the first half of the frame, while the second half names its array; and the pitch of the second half is set inside of the condition of its loop. Why: retail does not share the pitch that the last test has loaded, and the loop is entered by a jump (9 rows with a pointer to `window_starts`, 14 to 28 with the arrays by name, in 350 forms of the two loops).
-- 34685d `xvoice/speech_decode_frame.c`: `short codes[9]`, a size chosen to fit the frame (with 5 to 10 elements 26 to 118 rows differ); `gain_factor = 1.0f` set before `gain = 0.0f` (6 rows), and `(float)(gain * gain_factor)` (122). Why: place of slots, order of a product. Tried: parentheses in place of the cast, which match but say no more.
+- 34685d `xvoice/speech_decode_frame.c`: `short codes[9]`, a size chosen to fit the frame (with other sizes tried from 5 to 10 elements, 26 to 118 rows differ); `gain_factor = 1.0f` set before `gain = 0.0f` (6 rows), and `(float)(gain * gain_factor)` (122). Why: place of slots, order of a product. Tried: parentheses in place of the cast, which match but say no more.
 - 347bf0 `xvoice/chat_spectrum_codes.c`: `residual[i] = spectrum[i] - (double)mean[i]`. Why: shifts the numbers by which factors are sorted. Tried: a plain difference, parentheses, a cast to `float`, a name: 6 rows stay; in two steps more than 100; an inline function or a macro for the four loops over a vector, about 350 mixtures: 5 or 6.
 - 34ccbf `xvoice/speech_post_filter.c`: all loops count with one `i`, but the macro `CLEAR_VALUES` has an index of its own; `join_overlap` is an inline function, and the part for silence, which also adds the overlap, stands in the function. Plausible. Why: 20 to 40 rows with other rules for the index, 21 to 35 with that part as a function, too. The number of the temporaries decides in three loops which of two registers is the base.
 - 34b8bf `xvoice/speech_residual_pieces.c`, 357440 `xvoice/chat_pitch_refine.c`: a `MAX` and a `MIN` that ask `(a) < (b)` and `(a) > (b)`, the other way round than those of the headers. Plausible. Why: with the usual ones 10 and 8 rows differ.
@@ -174,10 +174,10 @@ IDIOMS.md records that the choice matters far away from the place, or only throu
 
 The stand-ins are not in retail; they replace parts of the game or of a library that the small link does not contain.
 
-- d3d8 as a whole (`d3d8/d3d8.cpp`, `inlined.cpp`): `@nopin`, i.e. functions called from outside are not given the standard convention; `inlined.cpp` holds public functions without an address in retail, so that their callees have callers.
+- d3d8 as a whole (`d3d8/d3d8.cpp`, `inlined.cpp`): `@nopin`, i.e. the link need not keep the standard convention for functions called from outside; `inlined.cpp` holds public functions without an address in retail, so that their callees have callers.
 - 3762f0, 376a20, 377f00, 379720, 376a50, 3772f0, 376bf0 `initializers/register_objects.cpp`: the callees 01c4a0, 058e70, 2135c0, 0815e0, 0816f0, 147645, 0b62b0, 0b5cd0 have made-up bodies (they are the game's and match there; here they show as "near", because their code differs from the original, as it must), with calls of a function `outside` that is not defined anywhere, and `@nopin`. Why: the callers pass the object in the same register only if the callee uses it in the same way; without the calls 4 of the 7 differ.
 - zlib as a whole (`zlib/one_call.cpp`, 51 functions): `@nopin` and the undocumented option `/d2inlT40`. The zlib sources themselves are unchanged according to the file's comment (not compared). Why the option: without it seven functions contain others that retail calls, such as `read_buf` in `fill_window`. All values from 30 to 40 give the same code; 20 is too low, 45 too high.
-- `/QIf` on most files of the chat codec in `xvoice` (`chat_*.c`): an undocumented switch that turns the alignment of the stack off. Why: without it functions that fill a local array align the stack, retail never does. Plausible as a flag of the original, which had one set for the whole codec: four of the 24 files need it (`chat_encoder.c`, `chat_envelope.c`, `chat_harmonics.c`, `chat_peaks.c`).
+- `/QIf` on most files of the chat codec in `xvoice` (`chat_*.c`): an undocumented switch that turns the alignment of the stack off. Why: without it functions that fill a local array align the stack, retail never does. Plausible as a flag of the original, which had one set for the whole codec: four files need it (`chat_encoder.c`, `chat_envelope.c`, `chat_harmonics.c`, `chat_peaks.c`).
 
 ## Doubtful `volatile`, not counted
 
@@ -220,10 +220,10 @@ which functions the compiler can see in the same file, in which order they stand
 
 ## Functions counted as assembly
 
-308 functions carry `@asm`: 239 as hand-written in retail, 69 as output of Intel's compiler. They are given as assembly (`.asm` files or
+The table counts `@asm` by its tag. `intel` marks output of Intel's compiler. The rest include the linker's jumps. They are given as assembly (`.asm` files or
 `__asm`), so they say nothing about the original source. By library (as `config/functions.csv` assigns them):
 
-| library | hand-written | Intel output |
+| library | plain tag | Intel output |
 |---|---:|---:|
 | libcmt | 93 | |
 | xvoice | 85 | 69 |
@@ -235,7 +235,11 @@ which functions the compiler can see in the same file, in which order they stand
 | wmadec | 2 | |
 | **all** | **239** | **69** |
 
-15 of the 17 "other" ones are the jumps to the kernel in `src/imports`: the linker made those, nobody wrote them.
+15 of the 17 "other" ones are the jumps to the kernel in `src/imports`: the linker made those, nobody wrote them. To count by library and tag again:
+
+```
+awk -F, 'NR==FNR {owner[$1]=$3; next} FNR>1 {n[owner["00"$1]" "$4]++} END {for (k in n) print k,n[k]}' config/functions.csv FS='\t' docs/IN_C.tsv
+```
 
 ## What this list cannot say
 

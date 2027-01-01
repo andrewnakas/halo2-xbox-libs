@@ -116,7 +116,7 @@ HRESULT c_client::service_task_run_with_result(s_service_task *task)
 	return result_in_reply(task, service_task_run(task));
 }
 
-// Frees the body of a request.
+// Frees the team request body and clears its pointer.
 // @retail 0x3ae699
 void c_client::teams_request_free_body(s_service_task *task)
 {

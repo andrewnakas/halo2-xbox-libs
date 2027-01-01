@@ -60,7 +60,7 @@ s32 __stdcall IDirectSoundBuffer_SetBufferData(void *buffer, void *data, u32 siz
 s32 __stdcall IDirectSound_CreateSoundBuffer(void *device, const s_buffer_description *description, void **out, void *unused);
 s32 __stdcall DirectSoundCreate(void *unused, void **out, void *unused_2);
 u32 __stdcall IDirectSound_Release(void *device);
-s32 __stdcall sound_buffer_unlock(void *buffer, void *data, u32 size, void *data_2, u32 size_2);
+s32 __stdcall sound_buffer_unlock(void *buffer, void *first, u32 first_size, void *second, u32 second_size);
 u32 __stdcall IDirectSoundBuffer_Release(void *buffer);
 
 #define k_no_device ((void *)-1)

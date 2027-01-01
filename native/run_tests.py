@@ -1,5 +1,16 @@
 #!/usr/bin/env python3
-"""Builds the libraries of native/build.py and runs each beside the original. Everything that comes out is compared, byte for byte.
+"""Builds the libraries of native/build.py and runs tests. See docs/NATIVE_TESTS.md for what each test checks.
+
+  python native/run_tests.py --without-the-game [LIBRARY ...]
+                                               checks with their own answers. Use whole library names. Repeat --on to select Linux x86 builds
+                                               from x86-64-clang, x86-64-gcc, x86-32-clang and x86-32-gcc. The default requires 64-bit clang.
+                                               With no game file these checks run by default with no arguments, library names or --on.
+                                               A failed build or check ends the command with 1. Skipped checks do not count as failures.
+
+  python native/run_tests.py --without-the-game --random-faults zlib --seed 12 --count 60
+                                               try faults with these checks alone, using 64-bit clang. See docs/NATIVE_FAULTS.md.
+
+Comparisons with the game and other test modes
 
   python native/run_tests.py                   all libraries, with clang and gcc for x86 with 32 bits, and with clang for the other processors and, where
                                                Wine is there, for Windows
@@ -148,8 +159,7 @@ def unread():
 
 
 def what_stops(flags, chosen, words, others):
-    """Why the runs that were asked for cannot begin, or an empty string. others: builds and options for the compilers. What only the original lacks stops
-    nothing here: run_library tells of it."""
+    """Why the requested runs cannot begin, or an empty string. For ordinary comparisons run_library reports a missing original."""
     if flags & {'--asked', '--random-faults'} and others:
         return '--asked and --random-faults have builds and options of their own: they go without --on and --option.'
     if flags & set(OF_RANDOM_FAULTS) and '--random-faults' not in flags:
@@ -158,9 +168,10 @@ def what_stops(flags, chosen, words, others):
         return '--random-faults takes the names of libraries, such as zlib.'
     for word in words:
         if not chosen_parts([word]):
-            return f'No library and no run has "{word}" in its name' + (
-                f', as far as this computer can tell. It does not know the runs of {len(unread())} libraries, because {lacking(unread()[0])}'
-                if unread() else '.')
+            unknown = unread()
+            if unknown:
+                return f'Cannot check the run name "{word}". Some tests could not load because {lacking(unknown[0])}.'
+            return f'No library or run matches "{word}".'
     if flags & {'--show', '--faults'} and build.missing('x86-32', 'clang'):
         return build.missing('x86-32', 'clang')
     if '--random-faults' in flags:
@@ -170,8 +181,13 @@ def what_stops(flags, chosen, words, others):
         if random_faults.missing():
             return random_faults.missing()
     for library in chosen:
-        if flags & {'--show', '--faults'} and not tests_of(library) or flags & {'--rounding', '--reach', '--random-faults'} and lacking(library):
+        if flags & {'--show', '--faults'} and not tests_of(library):
             return f'{library}: {lacking(library)}'
+        # A group of cases can load without the emulator, but search_faults still asks it for answers.
+        if flags & {'--rounding', '--reach', '--random-faults'} or ('--faults' in flags and tests_of(library).TESTS.unit == 'cases'):
+            reason = lacking(library)
+            if reason:
+                return f'{library}: {reason}'
     return ''
 
 
@@ -429,20 +445,33 @@ def main(words):
     numbers = {words[i]: words.pop(i + 1) for i in reversed(range(len(words) - 1)) if words[i] in OF_RANDOM_FAULTS}
     flags = {word for word in words if word.startswith('--')}
     words = [word for word in words if word not in flags]
-    chosen = chosen_parts(words)
     if '--help' in flags:
         return print(__doc__)
     for word in [*builds, *flags]:
-        if word not in (*BUILDS, '--on', '--show', '--asked', '--faults', '--random-faults', *OF_RANDOM_FAULTS, '--rounding', '--reach'):
+        if word not in (*BUILDS, '--without-the-game', '--on', '--show', '--asked', '--faults', '--random-faults', *OF_RANDOM_FAULTS, '--rounding', '--reach'):
             sys.exit(f'{word} is neither a build nor an option. The builds: {", ".join(BUILDS)}. --help says what the options do.')
-    if what_stops(flags, chosen, words, builds + options):
-        sys.exit(what_stops(flags, chosen, words, builds + options))
     if not all(numbers.get(word, '').isdigit() for word in flags & set(OF_RANDOM_FAULTS)):
         sys.exit(f'{", ".join(OF_RANDOM_FAULTS)} each take a whole number.')
+    faults = tuple(int(numbers.get(word, usual)) for word, usual in zip(OF_RANDOM_FAULTS, (1, 40, 0)))
+    if {'--without-the-game', '--random-faults'} <= flags:
+        if flags - {'--on', '--without-the-game', '--random-faults', *OF_RANDOM_FAULTS} or options:
+            sys.exit('Random faults without the game take only --seed, --count and --fault.')
+        if not faults[1] or '--fault' in flags and not faults[2]:
+            sys.exit('--count and --fault must be positive.')
+        import without_the_game
+        return without_the_game.run(words, builds, faults)
+    if '--without-the-game' in flags or (not flags - {'--on'} and not os.path.isfile(EXECUTABLE)):
+        if flags - {'--on', '--without-the-game'} or options:
+            sys.exit('Without the game, use library names and optionally --on with a Linux x86 build.')
+        import without_the_game
+        return without_the_game.run(words, builds)
+    chosen = chosen_parts(words)
+    reason = what_stops(flags, chosen, words, builds + options)
+    if reason:
+        sys.exit(reason)
     if '--random-faults' in flags:
         import random_faults
-        seed, count, fault = (int(numbers.get(word, usual)) for word, usual in zip(OF_RANDOM_FAULTS, (1, 40, 0)))
-        return 0 if all([random_faults.search(library, seed, count, fault) for library in dict.fromkeys(words)]) else 1
+        return 0 if all([random_faults.search(library, *faults) for library in dict.fromkeys(words)]) else 1
     if '--show' in flags:
         runs = [(library, part) for library, parts in chosen.items() for part in parts
                 if {part, f'{library}.{part}'} & set(words) and hasattr(tests_of(library).TESTS, 'show')]

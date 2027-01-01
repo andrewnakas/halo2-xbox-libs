@@ -22,33 +22,47 @@ IN_MEMORY = {                          # k_bytes and the others in program.c
     0x3ccfe8: struct.pack('<2d', 0.1, -2e-300),
     0x3e0402: b'number',
     TEXTS[0]: b'first\0', TEXTS[1]: b'second one\0',
+    0x408700: struct.pack('<BHIBHI', 1, 0x0302, 0x07060504, 8, 0x0a09, 0x0e0d0c0b),
     # rows as g_rows has them: a byte, a word, two addresses, a number, a byte and a gap. The first address is one of the made-up game, and the program keeps
     # its own
     0x4086c0: b''.join(struct.pack('<BxHIIIBxxx', *row) for row in ((5, 500, 0x123456, TEXTS[0], 50000, 55), (6, 600, 0, 0, 60000, 66),
                                                                     (7, 700, 0x123456, TEXTS[1], 70000, 77))),
 }
-READ, FITS = 'all values have come', 'This is the executable that the libraries need.'       # what the two programs say if all is well
+READ = 'all values have come'
+FITS = 'The file passed the layout check. Compare its SHA-256 with README.md to verify the edition.'
 
 
 def executable(sections=SECTIONS, base=BASE, count=None, letters=b'XBEH', memory=IN_MEMORY):
     """The bytes of a made-up executable. count: the number of sections that the header names, if it is not the right one."""
-    file = bytearray(FIRST_PLACE + ROOM * len(sections))
+    data_start = max(FIRST_PLACE, TABLE + 0x38 * len(sections))
+    file = bytearray(data_start + ROOM * len(sections))
     file[:4] = letters
     struct.pack_into('<I', file, 0x104, base)
     struct.pack_into('<II', file, 0x11c, len(sections) if count is None else count, base + TABLE)
     for i, address in enumerate(sections):
-        struct.pack_into('<5I', file, TABLE + 0x38 * i, 0, address, 2 * ROOM, FIRST_PLACE + ROOM * i, ROOM)
+        struct.pack_into('<5I', file, TABLE + 0x38 * i, 0, address, 2 * ROOM, data_start + ROOM * i, ROOM)
     for address, data in memory.items():
         first = max(section for section in SECTIONS if section <= address)
         i = (sections if first in sections else SECTIONS).index(first)
-        place = FIRST_PLACE + ROOM * i + address - first
+        place = data_start + ROOM * i + address - first
         file[place:place + len(data)] = data
     return bytes(file)
 
 
+def text_at_end(room):
+    """Leave exactly enough bytes for the last string and its terminator, or one too few."""
+    data = bytearray(executable())
+    index = SECTIONS.index(0x3e0400)
+    size = TEXTS[1] - SECTIONS[index] + room
+    struct.pack_into('<I', data, TABLE + index * 0x38 + 16, size)
+    return bytes(data)
+
+
 GOOD = executable()
+# The reader accepts up to 64 sections. Put one of the required sections last.
+FULL_TABLE = executable((*range(0x11000, 0x11000 + 58 * 4096, 4096), *SECTIONS))
 NOT_ONE = 'is not the executable of a game for the console: '
-OTHER = 'is the executable of another game, or of another edition of this one: '
+OTHER = 'has a different layout than the libraries expect.'
 CUT_OFF = 'is not complete: '
 LETTERS = 'my own games', 'für mich', 'мои игры', 'ゲーム'                  # names of folders: with spaces, and in German, Russian and Japanese
 DAMAGED = 'is damaged, because it does not have all of g_rows: '
@@ -88,8 +102,8 @@ def not_for_anybody(folder):
 
 # part -> what the program is given, as (a maker, a piece of the sentence that it has to say, or None if all is well)
 PARTS = {
-    'each_kind': [(file(GOOD), None)],
-    'more_sections': [(file(executable((0x11000, *SECTIONS[::-1], 0x500000))), None)],         # in any order, and with others between them
+    'each_kind': [(file(GOOD), None), (file(text_at_end(len(IN_MEMORY[TEXTS[1]]))), None)],
+    'more_sections': [(file(executable((0x11000, *SECTIONS[::-1], 0x500000))), None), (file(FULL_TABLE), None)],         # in any order, and with others between them
     'letters': [(file(GOOD, f'{name}/default.xbe'), None) for name in LETTERS],
     'no_file': [(no_file, 'There is no file ')],
     'folder': [(folder_of_the_game, 'is a folder: ')],
@@ -99,7 +113,8 @@ PARTS = {
     'another_edition': [(file(executable(tuple(address + 0x20 * (i == moved) for i, address in enumerate(SECTIONS)))), OTHER)
                         for moved in range(len(SECTIONS))],
     'not_complete': [(file(GOOD[:length]), CUT_OFF) for length in (0x100, TABLE + 0x38 * 5, FIRST_PLACE, len(GOOD) // 2, len(GOOD) - 1)],
-    'no_text': [(file(executable(memory={**IN_MEMORY, 0x4086c0 + 8: struct.pack('<I', 0x600000)})), DAMAGED)],
+    'no_text': [(file(executable(memory={**IN_MEMORY, 0x4086c0 + 8: struct.pack('<I', 0x600000)})), DAMAGED),
+                (file(text_at_end(len(IN_MEMORY[TEXTS[1]]) - 1)), DAMAGED)],
 }
 
 

@@ -164,7 +164,7 @@ dword __stdcall d3d_target_format(s_surface *target, s_surface *depth)
 	return mode;
 }
 
-// Finds the largest value that a depth buffer of this format can hold, as a float; for 24 bits with a float the library takes 1e30.
+// Writes the depth scale for the buffer format to *scale. For 24-bit floating-point depth it uses 1e30.
 // @retail 0x3fd970
 void __stdcall d3d_depth_scale(float *scale, s_surface *depth)
 {

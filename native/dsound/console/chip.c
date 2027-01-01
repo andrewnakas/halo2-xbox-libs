@@ -17,6 +17,13 @@ typedef uint8_t byte;
 #define k_position_mask  0xffffff
 #define k_pieces_per_part 16
 
+// The release of an envelope, see release_level. For each unit of its time, which has 16 frames,
+#define k_release_line 11                     // the level sinks on a curve for so many frames,
+#define k_release_end  15                     // and is 0 after so many
+
+#define k_oscillator_pitch 32                 // one unit of the depth of an oscillator, in those of a pitch: 4096 for an octave
+#define k_pitch_of_e   5909                   // that makes a sound e times as fast, where 4096 make it twice as fast: see chip_step
+
 #define APU_UNKNOWN_SWITCHES 0x3ff10          // see u_control in src/dsound/hardware.cpp
 #define k_guard_is_whole 0xcccccc             // at k_encoder_guard, as long as nothing has overwritten the program
 
@@ -126,7 +133,51 @@ static void set_envelope_phase(s_chip_voice *voice, uint32_t phase)
 	voice->level_before = voice->level;
 }
 
-// Moves the envelope for the volume on by a frame. Its times count in 16 frames, 512 samples. In each phase the level moves on a straight line.
+// Moves the two oscillators of a voice on by a frame. Each waits for its delay, and then turns by its speed in every frame.
+static void move_oscillators(s_chip_voice *voice, const uint32_t *registers)
+{
+	uint32_t i;
+
+	for (i = 0; i < 2; i++)
+	{
+		if (voice->waits[i])
+			voice->waits[i]--;
+		else
+			voice->turns[i] = (voice->turns[i] + (registers[k_voice_lfo_delta] >> (12 + i * 10) & 0x3ff)) & 0xffff;
+	}
+}
+
+// An oscillator goes up and down on straight lines, and begins in the middle, on its way up.
+int32_t chip_oscillator(uint32_t number, uint32_t which)
+{
+	int32_t turn = (int32_t)g_chip.voices[number].turns[which];
+
+	return turn < k_oscillator_full ? turn : turn < 3 * k_oscillator_full ? 2 * k_oscillator_full - turn : turn - 4 * k_oscillator_full;
+}
+
+// Returns the pitch of a voice in this frame: the one that the library has set, moved by both oscillators.
+static int32_t pitch_of(uint32_t number, const uint32_t *registers)
+{
+	int32_t pitch = (int32_t)registers[k_voice_next_and_pitch] >> 16;
+
+	pitch += (int8_t)(registers[k_voice_lfo_amount] >> 8) * k_oscillator_pitch * chip_oscillator(number, 0) / k_oscillator_full;
+	pitch += (int8_t)(registers[k_voice_lfo_amount] >> 24) * k_oscillator_pitch * chip_oscillator(number, 1) / k_oscillator_full;
+	return pitch < INT16_MIN ? INT16_MIN : pitch > INT16_MAX ? INT16_MAX : pitch;
+}
+
+// Returns the level of an envelope whose release has begun to sink `t` frames ago. It sinks as a bell dies away, by the same share of itself in each frame:
+// after 2 * `release` frames the e-th part is left, 0.37. From k_release_line * `release` frames on a straight line leads to 0.
+static uint32_t release_level(uint32_t level, uint32_t release, uint32_t t)
+{
+	uint32_t line = k_release_line * release, end = k_release_end * release, curved = t < line ? t : line;
+
+	if (t >= end)
+		return 0;
+	level = (uint32_t)((uint64_t)level * chip_step(-(int32_t)(curved * k_pitch_of_e / (2 * release))) >> 16);
+	return t < line ? level : level * (end - t) / (end - line);
+}
+
+// Moves the envelope for the volume on by a frame. Its times count in 16 frames, 512 samples. In each phase but the release the level moves on a straight line.
 static void move_envelope(s_chip_voice *voice, const uint32_t *registers)
 {
 	uint32_t attack = registers[k_voice_envelope_2_attack] & 0xfff, delay = registers[k_voice_envelope_2_attack] >> 12 & 0xfff;
@@ -141,7 +192,13 @@ static void move_envelope(s_chip_voice *voice, const uint32_t *registers)
 	case _envelope_attack:  length = attack * 16;  to = k_envelope_full; break;
 	case _envelope_hold:    length = hold * 16;    to = k_envelope_full; break;
 	case _envelope_decay:   length = decay * 16;   to = sustain;         break;
-	case _envelope_release: length = release * 16; to = 0;               break;
+	case _envelope_release:                       // it holds its level for one frame, and then begins to sink
+		now = voice->phase_frames++;
+		if (now > 0)
+			voice->level = release_level(voice->level_before, release, now);
+		if (now > 0 && now >= k_release_end * release)
+			set_envelope_phase(voice, _envelope_ended);
+		return;
 	default:
 		return;               // it stays at its level
 	}
@@ -151,7 +208,7 @@ static void move_envelope(s_chip_voice *voice, const uint32_t *registers)
 	else
 	{
 		voice->level = to;
-		set_envelope_phase(voice, voice->phase == _envelope_release ? _envelope_ended : voice->phase + 1);
+		set_envelope_phase(voice, voice->phase + 1);
 	}
 }
 
@@ -176,13 +233,65 @@ static void next_piece(uint32_t number, s_chip_voice *voice, const uint32_t *reg
 	}
 }
 
+// Returns where a buffer goes on that has come to a position behind its last sample and plays a loop.
+static uint32_t back_in_loop(const uint32_t *registers, uint32_t position)
+{
+	uint32_t start = registers[k_voice_loop_start], last = registers[k_voice_last_sample];
+
+	return last >= start ? start + (position - last - 1) % (last - start + 1) : start;
+}
+
+uint32_t chip_piece(uint32_t number, const s_chip_place *place)
+{
+	const uint32_t *registers = chip_voice_registers(number);
+
+	if (!(registers[k_voice_format] & k_format_stream))
+		return 0;
+	return REGISTER(APU_PIECES_ADDRESS) + ((registers[k_voice_part_0 + place->part] >> 8) + place->piece) * 8;
+}
+
+int chip_find_sample(uint32_t number, s_chip_place *place)
+{
+	const s_chip_voice *voice = &g_chip.voices[number];
+	const uint32_t *registers = chip_voice_registers(number);
+
+	if (!(registers[k_voice_format] & k_format_stream))
+	{
+		if (place->position > registers[k_voice_last_sample])
+		{
+			if (!(registers[k_voice_format] & k_format_loops))
+				return 0;
+			place->position = back_in_loop(registers, place->position);
+		}
+		return 1;
+	}
+	for (;;)
+	{
+		if (!voice->part_waits[place->part])
+			return 0;
+		if (place->piece >= (registers[k_voice_part_0 + place->part] & 0xff))
+		{
+			if (place->part != voice->part)       // behind the other part comes this one, but with new pieces that are not there yet
+				return 0;
+			place->part ^= 1;
+			place->piece = 0;
+			continue;
+		}
+		uint32_t length = *dword_at(chip_piece(number, place) + 4) & 0xffff;
+		if (place->position < length)
+			return 1;
+		place->position -= length;
+		place->piece++;
+	}
+}
+
 // Plays 32 samples of a voice: moves its position on, and lets the mixer hear each place if somebody wants to hear the chip.
 static void play_voice(uint32_t number)
 {
 	s_chip_voice *voice = &g_chip.voices[number];
 	uint32_t *registers = chip_voice_registers(number);
 	uint32_t format = registers[k_voice_format], position = registers[k_voice_position] & k_position_mask;
-	uint32_t step = chip_step((int32_t)registers[k_voice_next_and_pitch] >> 16), t, piece = 0;
+	uint32_t step, from, t, piece = 0;
 
 	registers[k_voice_state] &= ~(uint32_t)k_state_new;
 	if (voice->stops && !g_chip.ignores_stops)
@@ -193,18 +302,27 @@ static void play_voice(uint32_t number)
 	if (voice->paused)
 		return;
 	move_envelope(voice, registers);
+	step = chip_step(pitch_of(number, registers));
+	from = voice->step ? voice->step : step;
+	voice->step = step;
 	for (t = 0; t < k_chip_frame && voice->runs && !(format & k_format_mixes); t++)
 	{
 		if ((format & k_format_stream) && !stream_plays(voice, registers, &piece))
 		{
 			if (!(format & k_format_stays))
 				end_voice(number);
-			break;                // it waits for the next part
+			voice->moved = 0;     // it waits for the next part
+			break;
 		}
 		if (g_chip.mixes)
-			mixer_hear(number, t, piece, position, voice->fraction);
-		voice->fraction += step;
-		position += voice->fraction >> 16;
+		{
+			const s_chip_place place = { position, voice->part, voice->piece };
+
+			mixer_hear(number, t, &place, voice->moved, voice->fraction);
+		}
+		voice->fraction += (uint32_t)(from + ((int64_t)step - from) * (t + 1) / k_chip_frame);           // on a straight line to the new pitch
+		voice->moved = voice->fraction >> 16;
+		position += voice->moved;
 		voice->fraction &= 0xffff;
 		if (format & k_format_stream)
 		{
@@ -217,11 +335,7 @@ static void play_voice(uint32_t number)
 		else if (position > registers[k_voice_last_sample])
 		{
 			if (format & k_format_loops)
-			{
-				uint32_t start = registers[k_voice_loop_start], last = registers[k_voice_last_sample];
-
-				position = last >= start ? start + (position - last - 1) % (last - start + 1) : start;
-			}
+				position = back_in_loop(registers, position);
 			else
 				end_voice(number);
 		}
@@ -229,6 +343,7 @@ static void play_voice(uint32_t number)
 	registers[k_voice_position] = position;
 	if (g_chip.mixes)
 		mixer_voice(number);
+	move_oscillators(voice, registers);
 	if (voice->phase == _envelope_ended && voice->runs && !(format & k_format_stays) && !g_chip.ignores_stops)
 		end_voice(number);
 }
@@ -288,7 +403,10 @@ static void start_voice(uint32_t value)
 	registers[k_voice_state] |= k_state_new;
 	registers[k_voice_position] = 0;
 	voice->runs = 1;
-	voice->stops = voice->fraction = voice->part = voice->piece = 0;
+	voice->stops = voice->fraction = voice->step = voice->moved = voice->part = voice->piece = 0;
+	voice->waits[0] = registers[k_voice_lfo_delay] & 0x7fff;
+	voice->waits[1] = registers[k_voice_lfo_delay] >> 16 & 0x7fff;
+	voice->turns[0] = voice->turns[1] = 0;
 	voice->envelope_mode = value >> 28;
 	voice->level = voice->envelope_mode ? 0 : k_envelope_full;
 	set_envelope_phase(voice, voice->envelope_mode == 0 ? _envelope_sustain : voice->envelope_mode == 1 ? _envelope_delay : _envelope_attack);
@@ -320,7 +438,7 @@ static int write_voice(uint32_t offset, uint32_t value)
 			value = (value & ~(uint32_t)k_voice_number_mask) | (registers[k_voice_next_and_pitch] & k_voice_number_mask);
 		registers[places[i].place] = value;
 		if (offset == APU_VOICE_POSITION)
-			g_chip.voices[number].fraction = 0;
+			g_chip.voices[number].fraction = g_chip.voices[number].moved = 0;
 		if (offset == APU_VOICE_PART_0 || offset == APU_VOICE_PART_1)
 			g_chip.voices[number].part_waits[offset == APU_VOICE_PART_1] = (value & 0xff) != 0;
 		return 1;

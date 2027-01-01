@@ -77,6 +77,7 @@ void secure();
 void voices();
 void secure_stream();
 void split();
+void many_packets();
 void shut_down();
 void match();
 void back_again();

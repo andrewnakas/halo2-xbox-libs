@@ -1,5 +1,5 @@
-"""The USB library: gamepads, memory units and headsets on a made-up USB chip, plugged in and taken out. Everything is compared that the library tells the
-chip, asks of the kernel, returns and remembers. The runs of one kind of device are in the files whose names end with _runs; here everything happens at once."""
+"""Plug gamepads, memory units and headsets into a simulated USB controller and take them out. Files ending in _runs test one kind of device.
+Here the devices share the controller. With 64 bits, as_seen_from_outside in usb_console.py filters both logs before comparison."""
 import random
 
 import gamepad_runs  # noqa: F401

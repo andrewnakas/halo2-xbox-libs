@@ -1,7 +1,7 @@
 // sinh, cosh, tanh, exp and fmod.
 //
-// The C version of src/libcmt/math_entries.asm, and of the jump tables that choose the code for each class of argument. Each function has a second
-// entry there for arguments in registers, which compiled code uses; in C both are the same.
+// The C version of src/libcmt/math_entries.asm, and of the jump tables that choose the code for each class of argument. The register entries
+// for sinh, cosh, tanh and fmod share their C implementations with the stack entries.
 #include <math.h>
 #include "math_parts.h"
 
@@ -69,8 +69,8 @@ double crt_exp(double x)
 	return math_exp(x);
 }
 
-// Returns the remainder of x / y, with the sign of x. As in the original an infinite y is a domain error, where the C standard asks for x; and an x
-// of -0 gives 0.
+// Returns the remainder of x / y with the sign of x. A zero dividend gives +0 for finite nonzero y.
+// After handling NaNs, the original reports a domain error for a zero divisor or either infinity.
 // Stands for fmod (0x373b60) and __CIfmod (0x373b6a).
 double crt_fmod(double x, double y)
 {

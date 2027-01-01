@@ -21,7 +21,7 @@ double cosine(double value)
 	return cos(value);
 }
 
-// Raises a number to a power.
+// Returns pow(value, exponent) in double precision.
 // @retail 0x34b7ea
 double power(double value, double exponent)
 {

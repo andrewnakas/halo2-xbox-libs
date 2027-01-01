@@ -365,7 +365,7 @@ static void load_effects()
 
 			result(entry->code - APU_BASE);
 			result(SHORT_ADDRESS(entry->state) - APU_BASE);
-			result(entry->data_2 - APU_BASE);
+			result(entry->second_data_address - APU_BASE);
 			result(entry->scratch - description->entries[0].scratch);
 			// and it is an address of our memory
 			result((size_t)(FROM_SHORT_ADDRESS(byte, entry->scratch) - g_chip.memory) < k_chip_memory_size);

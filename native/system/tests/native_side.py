@@ -159,6 +159,9 @@ class NativeSide(Side):
     With 64 bits the program knows other addresses than the test, and `memory` turns one kind into the other: see whole_addresses.py. This class has only
     those of the test, but for the values in a message."""
 
+    # Tests without the game leave external variables empty and keep shared memory with their other scratch files.
+    sample_folder = None
+
     def __init__(self, command, reference, hardware, kernel, more=(), records_for=None):
         self.hardware = hardware
         self.variables, _, foreign = map_of(reference, kernel, more)
@@ -173,7 +176,7 @@ class NativeSide(Side):
         kinds = [('variables', pages), ('records', [LONGER] if self.is_whole else []), ('memory', hardware.memory_at), ('registers', hardware.registers_at),
                  ('mirror', [(address, PHYSICAL[1]) for address in hardware.mirrors_at])]
         more = [f'{kind}:{address:x}-{address + size:x}' for kind, places in kinds for address, size in places]      # see map_memory in console.h
-        with tempfile.NamedTemporaryFile(dir='/dev/shm' if os.path.isdir('/dev/shm') else None) as shared:         # memory, not a disk
+        with tempfile.NamedTemporaryFile(dir=self.sample_folder or ('/dev/shm' if os.path.isdir('/dev/shm') else None)) as shared:         # memory, not a disk
             if self.is_whole:
                 self.memory = WholeAddresses(command[-1], variables, {there: at for there, (at, _) in self.functions.items()}, pages, hardware,
                                              shared.fileno(), records_for)
@@ -189,8 +192,9 @@ class NativeSide(Side):
             self.send(COPY, 0, start + callbacks, 8 * 64)
             self.take(self.message.size)
             self.memory.begin(start, struct.unpack('<64Q', self.take(8 * 64)))
-        for name in foreign:                           # they begin with what they have in the original
-            self.memory.write(self.variables[name][0], initial_bytes(*self.variables[name]))
+        if not self.sample_folder:
+            for name in foreign:                       # they begin with what they have in the original
+                self.memory.write(self.variables[name][0], initial_bytes(*self.variables[name]))
 
     def send(self, kind, thread, *values, name=''):
         """Sends a message, see console.h. The thread is the running one from then on."""

@@ -20,7 +20,7 @@ struct s_input_descriptor
 	byte subtype;                 // 0x5
 	byte in_size;                 // 0x6: bytes of a report from the device, with its header
 	byte out_size;                // 0x7: the same of a report to it
-	word unknown_08[4];           // nothing here looks at them
+	word optional_tail[4];        // The driver accepts a descriptor without these last eight bytes.
 };
 CHECK_SIZE(s_input_descriptor, 0x10);
 #pragma pack(pop)

@@ -261,8 +261,8 @@ void s_device::close()
 	}
 	if (device->notifiers != 0)
 		free_memory(device->notifiers, _memory_notifier);
-	if (device->field_7a4 != 0)
-		free_memory(device->field_7a4, _memory_header);
+	if (device->unused_header_memory != 0)
+		free_memory(device->unused_header_memory, _memory_header);
 	// at last the chip
 	if (miniport->registers != 0)
 	{

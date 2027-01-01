@@ -24,15 +24,14 @@ blocks, and a checksum.
 2. `inflate` ([orig/inflate.c](orig/inflate.c)) checks the header of two bytes and passes the rest to `inflate_blocks`
    ([orig/infblock.c](orig/infblock.c)). If the header asks for a *dictionary*, data that both sides must have, it stops with `Z_NEED_DICT`;
    the game never packs in that way.
-3. Three bits in front of each block say whether it is the last one, and of which kind: bytes as they are, codes that zlib knows already, or
-   codes of its own.
-4. For codes of its own a block says how many bits each code has. These numbers are packed with a third, small code, which
-   `inflate_trees_bits` ([orig/inftrees.c](orig/inftrees.c)) prepares. Then `inflate_trees_dynamic` makes tables from the numbers. With them
-   the next bits lead to a value in one or a few steps.
-5. `inflate_codes` ([orig/infcodes.c](orig/infcodes.c)) takes code after code. A single byte is written. For a match it goes back by the
-   distance and copies from there, byte by byte, so that a match may also use bytes that it has just written itself. A code of its own ends
-   the block. `inflate_fast` ([orig/inffast.c](orig/inffast.c)) does the same more quickly, as long as neither the input nor the room is
-   nearly used up.
+3. In [orig/infblock.c](orig/infblock.c), `TYPE` reads the last-block bit and two bits for the kind. For raw bytes, `LENS` checks the
+   length and `STORED` copies the bytes. For fixed codes, `inflate_trees_fixed` supplies the tables.
+4. Dynamic codes start at `TABLE`. The block gives the length of each code in bits. A smaller code packs those lengths.
+   `inflate_trees_bits` ([orig/inftrees.c](orig/inftrees.c)) builds the table to read them. Then `inflate_trees_dynamic` builds the two
+   tables for the block.
+5. Fixed and dynamic codes share `inflate_codes` ([orig/infcodes.c](orig/infcodes.c)). A literal gives one byte. For a match, the decoder goes back
+   by the given distance and copies forward one byte at a time. It can read a byte it just wrote. A special code ends the block.
+   `inflate_fast` ([orig/inffast.c](orig/inffast.c)) does the same more quickly while enough input and output space remain.
 6. All of this is written into the *window*, the last 32 KB of the result, where the next matches are looked up. `inflate_flush`
    ([orig/infutil.c](orig/infutil.c)) copies it to the caller and adds it to the checksum.
 7. At the end `inflate` compares the checksum with the one in the data. If it differs, the result is `Z_DATA_ERROR`.
@@ -40,8 +39,9 @@ blocks, and a checksum.
 **A stream is packed.** `deflate` ([orig/deflate.c](orig/deflate.c)) finds places where the same three bytes may have been before, in a
 table by a number calculated from them, and `longest_match` compares the bytes there. The level decides the rest: 0 only copies, 1 to 3 take
 what they find (`deflate_fast`), 4 to 9 first look one byte further on for a longer match, unless the first one is long enough
-(`deflate_slow`). At the end of a block `_tr_flush_block` ([orig/trees.c](orig/trees.c)) makes codes from how often each value has occurred.
-It calculates how long the block would be with these, with the codes that zlib knows, and as it is, and takes the shortest.
+(`deflate_slow`). Above level 0, `_tr_flush_block` ([orig/trees.c](orig/trees.c)) makes codes from how often each value has occurred.
+It compares the byte counts for these and the fixed codes. It can store the bytes as they are if they are still in the window and their
+count plus four is no larger than the better estimate.
 
 **The room is too small.** Both calls then return `Z_BUF_ERROR`, and so does `uncompress` if the packed data ends too early.
 

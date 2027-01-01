@@ -1,6 +1,6 @@
 // Finds where the pitch pulses of a frame lie: begin with search_find_epoch, at the end. An epoch is the place of a pulse,
 // counted from the start of the frame. There are two candidates: a pulse near the place where the last frame lets one expect
-// it, and a new one. From the better one the way goes back to the first pulse of the frame.
+// it, and a new one. The choice depends on their distance, their strength and the previous frame's class.
 // `previous` and `last` are the last pulse of the frame before, counted from the start of this frame and so below 0;
 // k_no_epoch after a frame without pitch. A pitch later the next pulse is expected.
 // @flags /O1 /Oi

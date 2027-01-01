@@ -96,7 +96,7 @@ extern "C" {
 #undef compress2
 #undef uncompress
 
-// Fills in what zlib has to know before it begins: the packed or unpacked data, the room for the result, and the functions for its memory.
+// Sets the buffers and memory functions. Keep the input length and output capacity within UINT_MAX. Both become uInt even on a 64-bit host.
 static __forceinline void stream_prepare(z_stream &stream, Bytef *target, uLong target_size, const Bytef *source, uLong source_length,
 	alloc_func allocate, free_func release, voidpf opaque)
 {
@@ -109,14 +109,14 @@ static __forceinline void stream_prepare(z_stream &stream, Bytef *target, uLong 
 	stream.opaque = opaque;
 }
 
-// Packs a piece of memory. *target_length is the room at `target` in bytes, and becomes the length of the result. `level` goes from 0 (the
-// bytes stay as they are, in blocks) to 9 (mostly the smallest result, the slowest way), or is Z_DEFAULT_COMPRESSION, which means 6. For its
-// working memory zlib calls allocate(opaque, count, size of one) and release(opaque, address); where one of the two is null it calls calloc
-// or free. If `allocate` is null, `release` gets a null instead of `opaque` too. Returns Z_OK, Z_BUF_ERROR if there was not enough room,
-// Z_MEM_ERROR if `allocate` has returned null, or Z_STREAM_ERROR for any other level or a null `source`. After a failure *target_length is
-// unchanged, but `target` may hold a part of the result. As in the original, if only a later call of `allocate` fails, the memory of the
-// earlier ones is usually not released: deflateEnd looks at a status that is not set yet, and does nothing unless it happens to have a value
-// that it knows.
+// Packs a buffer. *target_length gives the room at `target` in bytes. On success it holds the packed byte count and the call returns Z_OK.
+// Level 0 stores the bytes in blocks. Level 9 is slowest and usually packs them tightest. Z_DEFAULT_COMPRESSION selects level 6.
+// zlib calls allocate(opaque, count, size of one) and release(opaque, address). A null function selects calloc or free respectively.
+// If `allocate` is null, `release` gets null for `opaque` too. Returns Z_BUF_ERROR for too little room and Z_MEM_ERROR if allocation fails.
+// An invalid level, a null target or a null source with nonzero length gives Z_STREAM_ERROR. A null source is valid for empty input.
+// On failure *target_length stays unchanged, but `target` may hold part of the result.
+// As in the original, if a later allocation fails, earlier allocations usually remain. deflateEnd checks a status that has yet to be set
+// and frees memory only if that status happens to have a value it recognizes.
 // @retail 0x2cb510
 int compress2(Bytef *target, uLongf *target_length, const Bytef *source, uLong source_length, int level,
 	alloc_func allocate, free_func release, voidpf opaque)
@@ -139,12 +139,12 @@ int compress2(Bytef *target, uLongf *target_length, const Bytef *source, uLong s
 	return result;
 }
 
-// Unpacks what compress2 has packed. *target_length is the room at `target` in bytes, and becomes the length of the result. source_length
-// may count bytes after the end of the packed data; they must be readable, but do not matter. `allocate`, `release` and `opaque` are
-// those of compress2. Returns Z_OK, Z_BUF_ERROR if the room or the packed data ended too early, Z_DATA_ERROR if the data is damaged,
-// Z_MEM_ERROR if `allocate` has returned null, or Z_STREAM_ERROR for a null `source`. Data from elsewhere may need a dictionary that both
-// sides know: then the result is Z_NEED_DICT, which is above 0, so compare with Z_OK. After a failure *target_length is unchanged, but
-// `target` may hold a part of the result.
+// Unpacks what compress2 has packed. *target_length gives the room at `target` in bytes. On success it holds the unpacked byte count.
+// The comments in orig/zlib.h and orig/uncompr.c call it the compressed size by mistake. source_length may include readable trailing bytes.
+// The three memory arguments work as in compress2. Returns Z_OK on success, Z_BUF_ERROR if the room or the packed data ended too early,
+// Z_DATA_ERROR for invalid data, Z_MEM_ERROR if allocation fails, or Z_STREAM_ERROR for a null source.
+// Data from elsewhere may need a shared dictionary. That gives Z_NEED_DICT, a positive result, so test for Z_OK.
+// On failure *target_length stays unchanged, but `target` may hold part of the result.
 // @retail 0x2cb5b0
 int uncompress(Bytef *target, uLongf *target_length, const Bytef *source, uLong source_length,
 	alloc_func allocate, free_func release, voidpf opaque)
@@ -153,7 +153,7 @@ int uncompress(Bytef *target, uLongf *target_length, const Bytef *source, uLong 
 	int result;
 
 	stream_prepare(stream, target, *target_length, source, source_length, allocate, release, opaque);
-	result = inflateInit(&stream);
+	result = inflateInit(&stream);         // DEF_WBITS defaults to MAX_WBITS for unpacking too (15 here, a 32 KB window).
 	if (result != Z_OK)
 		return result;
 	result = inflate(&stream, Z_FINISH);    // Z_FINISH: all of the result must fit into `target`

@@ -278,8 +278,8 @@ __forceinline long hand_over(s_codec *codec, short *to, short *count, dword unus
 
 // Writes up to `count` samples of both channels of a stereo stream to `to`, left and right alternating; `count` gets the number for each.
 // SSE does four of each channel at once. If the number that is wanted of an overlap is no multiple of 16, write_samples does the samples
-// before that place once more and all later calls. Returns 0. As in the original its loop counts down from 0 if fewer than 16 samples are
-// wanted of one half of an overlap, which the game never does, so that it goes on past the end of the buffer until the program crashes.
+// before that place once more and all later calls. Returns 0. The game asks for samples of each half of the overlap
+// in groups of 16.
 // As in the original write_samples begins without the `emms` that it needs after the MMX code here: its first loads fail, the window of
 // the left channel is not a number then, and the samples of that channel in the overlap come out as -32,768.
 // @asm 0x38ea85

@@ -132,7 +132,7 @@ CHECK_SIZE(c_havok_empty_pair_agent, 0xc);
 struct s_havok_contact                  // what the three contacts have in common
 {
 	const t_method *methods;        // 0x0: what a real contact uses
-	byte unknown_4[0x10c];          // the two bodies, the points where they touch, and more
+	byte contact_data[0x10c];       // includes the bodies and their points of contact
 };
 CHECK_SIZE(s_havok_contact, 0x110);
 struct c_havok_mass_scaled_contact : s_havok_contact { c_havok_mass_scaled_contact(); ~c_havok_mass_scaled_contact(); };

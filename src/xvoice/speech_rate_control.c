@@ -1,7 +1,7 @@
 // Decides how many bits a superframe and its frames may have: begin with rate_control_plan_superframe, at the end. The
-// encoder must fill its packets evenly, though loud speech costs more than silence, so it saves bits up in a buffer of some
-// packets. Each class of speech has a list of modes, and a level is the place in it: the levels go up while the buffer has
-// room and down when it gets full.
+// encoder must fill its packets evenly, though different classes of speech can cost different numbers of bits. It saves bits
+// in a buffer of several packets. Each class of speech has a list of modes, and a level is the place in it. The encoder adjusts
+// the levels according to how full it expects the buffer to be.
 // encoder_cut_superframes, which divides the input into superframes, is here too.
 // @flags /O1 /Oi
 #include "wmav_functions.h"

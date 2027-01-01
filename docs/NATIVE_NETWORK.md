@@ -1,14 +1,12 @@
 # The network library runs
 
-[src/xnet](../src/xnet/README.md) is the whole network of the console, from the chip up to the sockets of the game. This page is for those who
-want to use it on another system. On Linux two consoles with it find each other, open streams and protected channels, and lose packets on the way. The
-cable between them is a program, and so is the clock: nothing here opens a socket of your computer, and every run is the same each time.
+[src/xnet](../src/xnet/README.md) handles the network from the chip to the game's sockets. On Linux two simulated consoles
+find each other, open streams and protected channels, and lose packets. A simulated clock and cable make runs repeatable.
+No test packet goes through a host socket.
 
-The original does all of this a second time in an emulator, with the same kernel under it and the same cable. Each packet that goes out, each
-result that a program sees and the time of both are compared. They are equal.
-
-[NATIVE.md](NATIVE.md) says what to type, which options the compiler needs, and how the library is built. The runs of the tests can be looked at one
-by one: `python native/run_tests.py --show NAME` prints what goes over the cable, in words.
+The emulator runs the original with the same kernel and cable. Outgoing packets, logged results and their times match.
+For build options see [NATIVE.md](NATIVE.md). With 32-bit x86 Clang, `python native/run_tests.py --show NAME`
+prints the traffic for one run.
 
 - [What a port has to give](#what-a-port-has-to-give): a few changes, a driver, a kernel
 - [What goes over the cable](#what-goes-over-the-cable): the runs, one after the other
@@ -28,7 +26,7 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
 
 ### What no option helps with
 
-- **A pointer to a method is two addresses long** in gcc and clang, and one in the original; its records have no more room.
+- **A pointer to a method is two addresses long** in these gcc and clang builds. The original reserves room for one address.
   [method_pointers.h](../native/xnet/include/method_pointers.h) has a type of one address that is called in the same way, and `build.py` puts it in the
   place of each such pointer.
 - **The names of the sockets are taken.** The library defines `socket`, `send`, `recv`, `select`, `bind`, `connect` and `shutdown`, and so does
@@ -46,21 +44,23 @@ by one: `python native/run_tests.py --show NAME` prints what goes over the cable
 
 A program can have its data and its stack anywhere: the records that it shares with the library, such as `s_buffer`, have whole addresses. Two places keep
 32 bits for one: the handle of a socket, and the blocks of the chip. A port for such a processor gives two functions, `short_address` and
-`from_short_address`, which turn an address into such a number and back. [short_addresses.cpp](../native/console/short_addresses.cpp) has them in ten lines.
+`from_short_address`, which turn an address into such a number and back. [short_addresses.cpp](../native/console/short_addresses.cpp) has them.
 [NATIVE_64_BITS.md](NATIVE_64_BITS.md#one-idea) says what they count on: the memory that the library takes from the kernel lies in one stretch.
 
 ### Parameters
 
-How long the network waits, how often it tries and how much memory it takes, a program can say when it calls `XNetStartup`; for each value that is 0
-the default of the library counts. `s_parameters` in [xnet.h](../include/xnet.h) has them all. The defaults of the original are not in the sources; those
-of the library built here are values of our own, [start_parameters.h](../native/xnet/include/start_parameters.h). The programs of the runs give the same
-values to the original, so the times on this page are not those of the game.
+Pass an `s_parameters` record ([xnet.h](../include/xnet.h)) to `XNetStartup` to set timeouts, retries and memory limits.
+Zero selects the default for that field. The library clamps other values to their limits. It accepts the old and current record sizes.
+Any other size selects defaults for the whole record.
+
+This build uses [test settings](../native/xnet/include/start_parameters.h). The tests pass the same values to the original.
+Times here describe those runs. The game's defaults are absent from the sources.
 
 ### A driver for the network chip
 
-Every port has to write this, because no other machine has this chip. [cable_driver.cpp](../native/xnet/console/cable_driver.cpp) is a whole one in
-200 lines. It is an object with the functions of `s_driver` ([xnet.h](../include/xnet.h)), and the library finds it in `network_driver` in the
-block of the processor. Then it touches no register. The first line builds a [title that runs alone](../native/title/alone/main.cpp) with a driver of your
+Supply your own driver or simulate the chip for `chip.cpp`. The [cable driver](../native/xnet/console/cable_driver.cpp)
+implements `s_driver` ([xnet.h](../include/xnet.h)). The library finds it through `network_driver` in the processor block
+and leaves the registers alone. The first line builds a [title that runs alone](../native/title/alone/main.cpp) with a driver of your
 own, in a file with the same name, in place of that one. The title looks for an address as soon as it starts. To run it you need your executable:
 
 ```
@@ -75,14 +75,14 @@ What a driver has to do:
 - **Give every packet back.** `send` hands over a packet with its Ethernet header. Its memory stays in use until the driver calls `packet_sent`.
   `stop` has to give back those that are still on their way, too, or their memory is lost.
 - **Call `has_room`** after `send_ready` has said no, as soon as there is room again. The library asks before each packet and otherwise waits.
-- **Bring short packets to 60 bytes**, the shortest that Ethernet allows. The library sends shorter ones, and drops what comes in with less than 42.
+- **Bring short packets to 60 bytes** before the Ethernet checksum. In the tests `world.py` adds the zeros. The cable driver drops packets shorter than 42 bytes or longer than 1,518.
 - **Choose what comes in.** Pass on what goes to the console's own hardware address and to everybody, and nothing else. `packet_received` gets
   the data behind the Ethernet header, and `k_driver_broadcast` for a packet to everybody.
 - **Leave two bytes in front of a packet that comes in**, so that the IP header behind the 14 bytes of the Ethernet header lies at a multiple of 4.
 - **Call the library at the interrupt level `DISPATCH_LEVEL`**, never above it. An interrupt of the chip queues a deferred call, and that one
   does the work.
-- **`set_mac`** changes the hardware address, and writes the new one to `*old` as well. The library puts that into its packets, and does not
-  change it itself.
+- **`set_mac`** changes the hardware address and writes it to `*old` as well. The library calls it with the second magic number and version 1 or later.
+  From version 2 on it can also call `flush` to finish all sends.
 
 Who wants to keep [chip.cpp](../src/xnet/chip.cpp) can: [made_up_chip.cpp](../native/xnet/console/made_up_chip.cpp) is the chip in software, with its
 registers and its two rings of blocks, as far as the library uses it. The runs `informed`, `long_stream`, `cable_of_the_chip` and `rare_moments_of_the_chip`
@@ -93,12 +93,12 @@ can change when a packet leaves.
 
 The library asks for the functions and variables below. Each has the name and the meaning of the public ones of Windows NT and Win32, but for the
 ciphers. [native/console](../native/console), on which the sound library runs, too, [system.cpp](../native/xnet/console/system.cpp),
-[devices.cpp](../native/xnet/console/devices.cpp) and [ciphers.cpp](../native/xnet/console/ciphers.cpp) have them all, 2,000 lines together.
+[devices.cpp](../native/xnet/console/devices.cpp) and [ciphers.cpp](../native/xnet/console/ciphers.cpp) provide them.
 
 | What | Names | What the library counts on |
 | --- | --- | --- |
 | The clock | `KeTickCount`, `KeQuerySystemTime`, `KeQueryPerformanceCounter`, `KeQueryPerformanceFrequency` | `KeTickCount` counts milliseconds and may start over. The date tells whether a kept lease still holds; one before 2002 does not count. The counter times the probes, and gives each stream its first number. |
-| The interrupt level | `KeRaiseIrqlToDpcLevel`, `KfLowerIrql` | At `DISPATCH_LEVEL` nothing else runs that touches the network: no thread, no deferred call. When the level goes down, the queued calls run before the thread goes on. |
+| The interrupt level | `KeRaiseIrqlToDpcLevel`, `KfLowerIrql` | At `DISPATCH_LEVEL` nothing else runs that touches the network: no thread, no deferred call. When the level goes below `DISPATCH_LEVEL`, the queued calls run before the thread goes on. |
 | Deferred calls | `KeInitializeDpc`, `KeInsertQueueDpc`, `KeRemoveQueueDpc` | One after the other, in their order, at `DISPATCH_LEVEL`. A call that is in the queue is not queued twice. |
 | Timers | `KeInitializeTimerEx`, `KeSetTimerEx`, `KeCancelTimer` | One timer every 200 milliseconds is the heart of the library: repeating, renewing, and ending what is silent. |
 | Waiting | `KeSetEvent`, `KeWaitForSingleObject`, `KeWaitForMultipleObjects`, `WaitForSingleObject`, `Sleep`, `ObReferenceObjectByHandle`, `ObfDereferenceObject`, `ExEventObjectType` | Only events, and only until any one of several is set. The library makes and clears the events in its own records itself, by the fields of `KEVENT`. |
@@ -127,10 +127,10 @@ because without them the 20 bytes are what lies on the stack, too.
 
 ### Good to know for the program above it
 
-- `listen` and `accept` are not in the executable, because the game never waits for a stream.
-  [listen_and_accept.cpp](../native/xnet/console/listen_and_accept.cpp) has both in 30 lines.
+- `listen` and `accept` are missing from the library.
+  [listen_and_accept.cpp](../native/xnet/console/listen_and_accept.cpp) provides `stream_listen` and `stream_accept`.
 - An ordinary socket talks only to the console itself, to everybody on the local network, and through channels. One that is to talk to any
-  machine needs the option `k_option_plain` with the address of the online library's object `c_client` as its value. Four bytes are read there.
+  machine needs the option `k_option_plain` with the address of the online library's object `c_client` as its value. Give 4 as the size. The library checks the address itself. A split socket refuses this option.
 - To hear packets to everybody a socket needs `SO_BROADCAST`, too, not only to send them.
 - A stream with data in both directions sends some packets twice though nothing was lost, because it takes data for confirmations that bring nothing
   new (`c_stack::tcp_receive_ack` in [tcp_data.cpp](../src/xnet/tcp_data.cpp)). In the run `stream` that happens to b's first packet. The other
@@ -160,35 +160,37 @@ seconds   console a                                              DHCP server
   4.2     ARP to everybody: who has 192.0.2.1? --------------->
           one second of silence
   5.2     ARP to everybody: 192.0.2.1 is me    --------------->
-          half of the 20 minutes later
+          the network starts again and takes a new lease
+          halfway through that lease
           REQUEST, to the server alone         --------------->
                                                <---------------  ACK: another 20 minutes
 ```
 
-If the server does not answer that last question, the console repeats it after half of the time that is left, but not more than once a minute, and asks
-everybody when seven eighths of the 20 minutes are over. At their end the address is gone (`lease_ends`).
+Until seven eighths of the lease have elapsed, the console asks only the server. Then it broadcasts until expiration.
+In each phase it waits half the remaining time before retrying, at least a minute unless the phase ends sooner.
+Without an answer the console loses the address (`lease_ends`).
 
-A lease of an hour or more is kept on the disk. After a new start the console only asks whether it still holds (`impossible_leases` begins with that), and
-if the server refuses, it begins with DISCOVER again (`lease_refused`). If somebody answers the ARP question, the console gives the address back with
-DECLINE, and begins anew after ten seconds (`lease_taken`).
+In these tests the console saves up to seven days of a lease if at least an hour remains and the year is 2002 or later.
+On restart it asks whether the lease still holds (`impossible_leases`). A refusal starts DISCOVER again (`lease_refused`).
+If another machine answers ARP, the console sends DECLINE and starts over after ten seconds (`lease_taken`).
 
-**Without a server** (`address`). DISCOVER goes out five times, one every four seconds. Then the console chooses an address of its own, which begins
-with 169.254. It asks by ARP whether somebody has it, once a second: four times, then four times more, now already in the name of the new address. The
-choice comes from the hardware address, so two consoles can choose the same: when each hears the other ask for it, both choose again (`both_choose`).
+**Without a server** (`address`). In this run the console sends DISCOVER five times at four-second intervals.
+The flag `k_parameters_choose_without_dhcp` lets it choose a 169.254 address. Without that flag or a saved lease, the search fails.
+The console sends four ARP queries a second apart, then four more using the new address. It bases the first choice on the hardware
+address. Two consoles can choose the same address (`both_choose`). The next choice is random.
 
 **By PPP over Ethernet** (`ppp`), the way to dial in. The console looks for a server and opens a session. Both say what they want for the link and
-refuse what they do not know. The server sends a number, the console sends a digest of it with the password, and gets its address. Every 30
-seconds it asks for a sign of life; when none has come for 100 seconds, the connection is over (`ppp_server_gone`).
+refuse what they do not know. The server sends a number, the console sends a digest of it with the password, and gets its address. In `ppp_server_gone` the console waits more than 30 seconds of silence\nbefore probing the server. It waits over 30 seconds between probes and disconnects after more than 100 seconds of silence.
 
 **From the program** (`informed`). The settings can fix the address and even the hardware address. Then a DHCP server is only asked for the name servers
-(INFORM). Without a cable the search ends at once, with an error (the second console of `address`).
+(INFORM), and only if these are not fixed as well. Without a cable the search ends at once, with an error (the second console of `address`).
 
 ### Two consoles find each other, and datagrams
 
 **ARP and UDP** (`datagrams`). b wants to send to 192.0.2.1 and does not know its hardware address. It asks everybody "who has 192.0.2.1?", a answers
 "that is me" straight to b, and the packet that has waited goes out. a needs no question for the way back: it has learned b's address from the
 question. Datagrams are not confirmed. If one is lost, nobody notices; if two change places or one comes twice, the program gets them so
-(`datagrams_out_of_order`). 1,364 bytes fit into one; one byte more is an error. For an address that nobody has, the question goes out four times,
+(`datagrams_out_of_order`). Here 1,364 bytes fit into one. One byte more is an error. A channel allows 1,304 bytes. For an address that nobody has, the question goes out four times,
 one a second.
 
 **To everybody** (`broadcast`). An ordinary socket sends a protected packet: any console with the same program can read it, others cannot. In front of
@@ -214,7 +216,7 @@ gives 10048, because the library takes the socket itself for an old stream to th
 In `one_way_stream` only b sends, 40,000 bytes, and the program of a begins to read three seconds later. a confirms every second full packet at once,
 and says each time how much room it still has, its *window*. When that is too small for another packet, b waits. It goes on when a's program reads.
 
-`stream_with_losses` does the same on a bad cable. This is what happens to one lost piece; the numbers count a's bytes from 0, and what b sends of
+`stream_with_losses` repeats the two-way run `stream` on a bad cable. This is what happens to one lost piece; the numbers count a's bytes from 0, and what b sends of
 its own is left out:
 
 ```
@@ -273,8 +275,8 @@ the digests, one for the cipher, and a start value for the encryption.
   both ask for the state of the channel in each picture, 30 times a second, and send a datagram, as the game does; after three seconds they send only once a
   second. At 4.0 the cable of b comes out. a goes on sending, and nothing tells it that nobody hears that: only when nothing has come for `lost_time`, here
   a minute, does `XNetGetConnectStatus` say 3, no channel, and not 2.
-- `nobody_answers`: the same without the other console. a asks for a channel eleven times, a second apart (`connect_tries` is 10 here), and a second
-  after the last question the state is 3.
+- `nobody_answers` uses the test setting `connect_tries` of 10. Console a asks eleven times, a second apart.
+  If nobody answers, the state becomes 3 after the last question.
 - `back_again`: the power of b goes, so nothing tells a that it has left, and ten seconds later b is on again and asks for a channel. a still has the old
   one. It answers, and closes the old channel in the same moment: `XNetGetConnectStatus` of a says 3 in the next picture, not after `lost_time`. A question
   with a new random number is how the library sees that the other console has begun anew (`c_stack::receive_console_message` in

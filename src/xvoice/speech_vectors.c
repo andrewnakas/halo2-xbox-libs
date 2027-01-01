@@ -138,7 +138,7 @@ void speech_convolve(float *out, const float *a, const float *b, short count)
 	convolve_start(out, a, b, count);
 }
 
-// Adds up some values.
+// Returns the sum of `count` floats, or 0 for an empty vector.
 // @retail 0x3423bb
 float float_sum(const float *values, word count)
 {
@@ -222,7 +222,7 @@ void speech_muladd(const float *a, float factor, const float *b, float *out, wor
 	ADD_MULTIPLE(0.0f)
 }
 
-// Copies 16-bit values.
+// Copies `count` shorts from `from` to `to` in forward order.
 // @retail 0x34253d
 void short_copy(const short *from, short *to, word count)
 {
@@ -254,7 +254,7 @@ float speech_dot_product(const float *a, const float *b, word count)
 	return float_dot_product(a, b, count);
 }
 
-// Multiplies a vector by a number.
+// Writes a[i] times `factor` to out[i] for each of `count` floats.
 // @retail 0x3425b8
 void float_mul(const float *a, float factor, float *out, word count)
 {
@@ -269,7 +269,7 @@ void speech_mul(const float *a, float factor, float *out, word count)
 		*out++ = factor * *a++;
 }
 
-// Sets values to 0.
+// Sets the first `count` floats in `values` to zero.
 // @retail 0x3425de
 void float_clear(float *values, word count)
 {
@@ -377,14 +377,14 @@ float float_dot_product(const float *a, const float *b, short count)
 	}
 }
 
-// Copies values.
+// Copies `count` floats from `from` to `to` with memcpy.
 // @retail 0x34778b
 void float_copy(const float *from, float *to, short count)
 {
 	memcpy(to, from, count * sizeof(float));
 }
 
-// Adds one vector to another.
+// Writes the sum of each pair a[i] and b[i] to out[i].
 // @retail 0x3477ae
 void float_add(const float *a, const float *b, float *out, short count)
 {
@@ -394,7 +394,7 @@ void float_add(const float *a, const float *b, float *out, short count)
 		*out++ = *a++ + *b++;
 }
 
-// Sets 16-bit values to a number.
+// Fills the first `count` shorts in `to` with `value`.
 // @retail 0x3477db
 void short_fill(short *to, short value, word count)
 {
@@ -404,7 +404,7 @@ void short_fill(short *to, short value, word count)
 		*to++ = value;
 }
 
-// Sets values to a number.
+// Fills the first `count` floats in `to` with `value`.
 // @retail 0x347807
 void float_fill(float *to, float value, word count)
 {

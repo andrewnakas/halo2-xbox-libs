@@ -117,17 +117,17 @@
 341f63 encoder_synthesize_frame | Makes the samples of a frame from its excitation, as the decoder will: through the synthesis filter and the post filter. Without `wants_output`, or for an order that is not 2 to 16, it does nothing. Errors of the post filter are not passed on.
 342263 convolve_start | Gives the first `count` samples of the convolution of `a` with `b`, the output of the filter `b` for the input `a`; the C code at the end shows it best. The code for SSE needs a count that is a multiple of 4 and at least 8, and makes four sums at a time (`block`): the products with the last four values of `a` that they need come from the processor's stack of floats, those with each earlier value of `a` are added to all four at once (`next`).
 3423b6 speech_convolve | Gives the first `count` values of the convolution of `a` and `b`, see convolve_start.
-3423bb float_sum | Adds up some values.
+3423bb float_sum | Returns the sum of `count` floats, or 0 for an empty vector.
 3423db float_max_allow_empty | Finds the largest value and its place, the last one of equals. Without values it gives k_lowest_float and place 0.
 342413 float_max | Finds the largest value and its place, the last one of equals. There must be at least one value: it is read in any case.
 34244c float_sub | Subtracts one vector from another.
 342479 float_muladd | Adds a multiple of a vector to another one: out = factor * a + b.
 3424db speech_muladd | Adds a multiple of a vector to another one: out = factor * a + b. float_muladd does the same.
-34253d short_copy | Copies 16-bit values.
+34253d short_copy | Copies `count` shorts from `from` to `to` in forward order.
 342562 mean_magnitude | Gives the mean of the magnitudes of `size` values in `mean`, or 1 if it is less. `size` must not be 0.
 3425b3 speech_dot_product | Returns the sum of the products of two vectors. float_dot_product does the same.
-3425b8 float_mul | Multiplies a vector by a number.
-3425de float_clear | Sets values to 0.
+3425b8 float_mul | Writes a[i] times `factor` to out[i] for each of `count` floats.
+3425de float_clear | Sets the first `count` floats in `values` to zero.
 3425f6 float_magnitude | Returns the magnitude of a number.
 34260a high_pass_filter | Takes the lowest frequencies out of the encoder's input. The sample rate chooses the coefficients; an unknown one gets those of 8000 Hz.
 342674 convolve_sparse | Gives the first `count` samples of the convolution of `a` with `b`, like convolve_start, but fast if most values of `b` are 0.
@@ -187,18 +187,17 @@
 
 # vectors and bits
 3476eb float_dot_product | Returns the sum of the products of two vectors.
-34778b float_copy | Copies values.
-3477ae float_add | Adds one vector to another.
-3477db short_fill | Sets 16-bit values to a number.
-347807 float_fill | Sets values to a number.
+34778b float_copy | Copies `count` floats from `from` to `to` with memcpy.
+3477ae float_add | Writes the sum of each pair a[i] and b[i] to out[i].
+3477db short_fill | Fills the first `count` shorts in `to` with `value`.
+347807 float_fill | Fills the first `count` floats in `to` with `value`.
 347821 bits_for_count | Returns how many bits a number needs that is smaller than `value`; at most 32.
-347840 dot_product | Returns a[0] * b[0] + a[1] * b[1] + ..., `count` products. The same as float_dot_product, which it calls.
 347855 bits_get | Reads a number of up to 32 bits at a bit position, the highest bit first.
 3478aa bits_get_tree_code | Reads the code that a tree describes, a word for each node. A leaf has its top bit set and the value in its lower 12 bits; any other node has the number of bits to read next (3 bits) and the distance to its children (12 bits). The first step reads 2 bits. `depth` limits the steps; if there is no leaf by then, the lower 12 bits of the last node are the value. Returns k_wmav_need_data if the bits end first; `position` is past the last complete step.
 347920 bits_get_numbers | Reads `count` numbers from `low` to `high`, each with as many bits as this range needs; if it is no power of two, bits that no encoder writes give a number above `high`. Returns k_wmav_need_data if they are not all there; then nothing is read.
 34b7dc absolute | Returns the magnitude of a number.
 34b7e3 cosine | Returns the cosine of an angle in radians.
-34b7ea power | Raises a number to a power.
+34b7ea power | Returns pow(value, exponent) in double precision.
 34b7f8 square_root | Returns the square root of a number.
 
 # encoder: the residual is shifted until its pitch runs evenly
@@ -214,7 +213,7 @@
 34c226 search_warp_residual | Shifts the residual of a frame so that its pitch follows the line that the decoder draws, and makes the speech that belongs to it, which the search must meet (k_work_speech). Modes without `warp` only shift it as a whole, by whole samples. A frame without pitch keeps its residual. The shift goes on from frame to frame.
 
 # packets of bits
-34c64a packet_clear | Empties a packet.
+34c64a packet_clear | Resets the packet's bit count and read position to zero. The data stays in place.
 34c65d packet_put_numbers | Appends numbers from `low` to `high` to a packet, each less `low` and with as many bits as this range needs. It does not check whether there is room.
 34c6c3 packet_copy | Copies a packet: the bytes that its bits fill and the one after them, as far as the buffer goes.
 34c70c packet_join | Makes `out` of a packet and, after it, next->bits bits of another one, from its position `read` on, which is always 0 here; returns the number of bits. Bits for which k_wmav_superframe_bytes has no room are lost. As in the original the last bit that fits is written but not counted; that would need 40,000 bits, and the longest superframe has little more than 1,000.

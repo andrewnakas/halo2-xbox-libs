@@ -1,5 +1,5 @@
 // The voice engine: it carries the voices of the players between their headsets and the network, and records and plays voice
-// mail. The title drives it: CXHVEngine::DoWork must be called often, a timer does the rest every 20 ms.
+// mail. The title calls CXHVEngine::DoWork often. The engine's timer starts a frame every 20 ms.
 //
 // Words used here:
 //   title            the game, the program that uses this library
@@ -8,12 +8,12 @@
 //   remote talker    a player on another console, known by its XUID
 //   mode             what the voice of a local talker is used for: nothing, back to its own headphone (loopback), talk with others
 //                    (chat) or voice mail. The title enables modes, and puts each local talker into one of them.
-//   frame            20 ms of sound, the step of all work
+//   frame            20 ms of sound
 //   packet           a frame, as sound or encoded; to the network go 10 bytes: 2 of numbers and 8 of the codec
-//   spurt            the packets of one talker from the beginning of speech until 200 ms of silence; after 30 seconds a new one begins
-//                    in any case. The receiver changes its delay between two spurts, because silence can be made longer or shorter
-//                    without being heard. If the title itself finds out who speaks, all packets belong to one spurt, and the delay stays.
-//   delay            how long the receiver keeps a packet before it plays it, so that late packets are still in time
+//   spurt            a run of speech from one talker. The engine counts up to ten quiet frames (200 ms) as speech. It advances
+//                    the spurt number on the next quiet frame or once the run exceeds 30 seconds. The receiver may adjust its delay
+//                    when the number changes. If the title itself finds out who speaks, all packets belong to one spurt, and the delay stays.
+//   delay            how far playback trails the frame times, to allow for late packets
 //   mix bin          one of the 32 sums into which the sound processor mixes what it plays; each headphone has one for itself, the
 //                    speakers have others
 //   effect           a program for the sound processor, from an image that the title has loaded. One for each headphone takes what
@@ -24,9 +24,9 @@
 // that there are none. "The error of a step" is the one that the function called there has returned. Two functions of voice mail
 // also return more than 0: c_microphone_input::start_mail a size, c_mail_decoder::decode k_mail_over.
 //
-// The code runs in two places: DoWork in the title's thread, and deferred procedure calls, functions that the kernel calls when a timer has
-// expired, in the middle of whatever thread is running: that of the engine's timer every 20 ms (DoDPCWork), and in between that of the
-// chat mode's own timer (c_chat_mode::run_work), which decodes and encodes on a stack of its own. The headsets and the sound streams also
+// DoWork runs in the title's thread. When a timer expires, the kernel runs a deferred procedure call in the middle of whatever
+// thread is running. The engine's timer calls DoDPCWork every 20 ms. Between frames the chat timer calls c_chat_mode::run_work,
+// which decodes and encodes on a stack of its own. The headsets and the sound streams also
 // call functions of the engine when a packet is done. KeRaiseIrqlToDpcLevel keeps deferred calls away while something is changed that both
 // places use; KfLowerIrql lets them in again. A deferred call must save the state of the floating point unit before it computes with it.
 //
@@ -163,8 +163,8 @@ struct _DSEFFECTMAP             // 0x20 bytes: where an effect is, the same as s
 	DWORD code_size;
 	SHORT_POINTER(s_effect_state) state;    // 0x8
 	DWORD state_size;
-	DWORD data_2;
-	DWORD data_2_size;
+	DWORD second_data_address;    // 0x10: see s_effect_entry in dsound_hardware.h
+	DWORD second_data_size;
 	SHORT_POINTER(void) scratch; // 0x18  of a headphone's effect: the ring that it writes, 32 bits for a sample
 	DWORD scratch_size;          // 0x1c
 };
@@ -205,7 +205,7 @@ struct ITitleXHV                // what the title implements
 {
 	virtual HRESULT __stdcall packet_ready(DWORD port, DWORD size, void *data) = 0;
 	virtual HRESULT __stdcall device_changed(DWORD port, DWORD event) = 0;
-	virtual HRESULT __stdcall unknown_08() = 0;    // nothing here calls it; the function that the game gives (0x55630) takes three parameters
+	virtual HRESULT __stdcall unknown_08() = 0;    // No caller here. The game supplies a three-argument function that returns E_NOTIMPL (0x55630).
 	virtual HRESULT __stdcall microphone_data(DWORD port, DWORD size, void *data, BOOL *talking) = 0;
 	virtual HRESULT __stdcall mail_recorded(DWORD port, DWORD duration, DWORD size) = 0;
 	virtual HRESULT __stdcall mail_stopped(DWORD port) = 0;
@@ -860,8 +860,8 @@ public:
 	virtual void reset_talker(c_local_talker *);
 	virtual void do_work();
 	virtual HRESULT submit_packets(_XUID, void *, DWORD size);
-	virtual HRESULT unknown_40(DWORD);    // nothing here calls this one and the next
-	virtual DWORD unknown_44();
+	virtual HRESULT unknown_40(DWORD);    // No caller here. All modes return E_FAIL.
+	virtual DWORD unknown_44();   // No caller here. All modes return 0.
 	virtual BOOL is_talking(_XUID);
 	virtual HRESULT set_mixbin_mapping(_XUID, DWORD port, const _DSMIXBINS *);
 	virtual HRESULT set_mixbin_volumes(_XUID, const _DSMIXBINS *);

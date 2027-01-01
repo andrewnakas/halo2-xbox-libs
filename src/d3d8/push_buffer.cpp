@@ -659,7 +659,7 @@ void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word
 	dword unaligned = (32 - ADDRESS_BITS(push, 31)) / 4 & 7;      // dwords up to the next multiple of 32 bytes, 0 if it is at one
 	if (count >= unaligned * 2 + k_fewest_for_blocks)
 	{
-		// the small command
+		// Use a short command to align the next header to 32 bytes.
 		if (unaligned != 0)
 		{
 			unaligned--;      // the header takes one of them, a pair of indices each of the others
@@ -669,7 +669,7 @@ void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word
 			indices += unaligned * 2;
 			count -= unaligned * 2;
 		}
-		// the large ones; how much the first takes, see first_large_command
+		// Each large command fills whole 64-byte blocks, including its header.
 		dword pairs = first_large_command(count);       // of indices in the next command, a dword each
 		do
 		{
@@ -685,7 +685,7 @@ void __stdcall D3DDevice_DrawIndexedVertices(dword type, dword count, const word
 		while (count >= k_indices_in_command);
 		__asm emms
 	}
-	// the rest
+	// Three indices come straight here. The first two share a dword and the third gets its own command.
 	dword pairs = count >> 1;
 	*push = REPEATED_METHOD(pairs, NV097_ARRAY_ELEMENT16);
 	copy_pairs(push, indices, pairs);

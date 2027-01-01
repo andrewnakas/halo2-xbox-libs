@@ -80,7 +80,7 @@ HRESULT c_client::service_task_run(s_service_task *task)
 	return result;
 }
 
-// Ends the request, calls task->close and frees the task (cleanup function of the task).
+// Ends the request, runs the close callback if present and frees the task. A null task does nothing.
 // @retail 0x3c65ae
 void c_client::service_task_close(s_service_task *task)
 {

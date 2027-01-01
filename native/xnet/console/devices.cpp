@@ -16,6 +16,7 @@ void devices_start(const s_console_setup *setup)
 {
 	const s_console_memory memory = { g_memory, k_pages_size, g_memory + k_pages_size, k_pool_size };
 	kernel_start(&memory, setup->date, setup->first_tick);
+	keep_memory_in_sight(memory.pool);
 	if (!setup->chip)
 		g_processor.network_driver = cable_driver();
 	else if (!network_chip_start())

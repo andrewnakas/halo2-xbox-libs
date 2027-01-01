@@ -191,11 +191,11 @@ dword __stdcall asf_get_info(s_stream *stream, s_stream_info *info)
 
 // Goes to the packet for a time in milliseconds, calculated as if all packets lasted equally long; a time after the end goes to the end. In
 // place of a packet whose number is a multiple of 16, other than 0, it takes the one after it. Returns the time that was reached: that of
-// the object in the packet's first payload, of whatever stream it is, less the preroll. At the end, and if the packet does not tell its
-// time, because it cannot be read, has opaque data or begins with a compressed payload, the result is the duration of the stream. Errors
-// look like times, see c_audio_file::seek. As in the original a duration that is not 0, but has fewer milliseconds than there are packets,
-// makes this divide by zero, so that the program stops; and if the payload does not tell its time the result is k_asf_unknown_time less the
-// preroll, a time of about 49 days.
+// the object in the packet's first payload, of whatever stream it is, less the preroll. At the end, on a read failure,
+// with opaque correction data or with a compressed first payload, the result is the duration of the stream.
+// As in the original a payload with an unknown object time can give k_asf_unknown_time less the preroll, about 49 days.
+// The calculation uses whole milliseconds per packet.
+// Errors look like times, see c_audio_file::seek.
 // @retail 0x388463
 dword __stdcall asf_seek(s_stream *stream, dword time)
 {
@@ -442,8 +442,8 @@ dword __stdcall asf_take_samples(s_stream *stream, short *left, short *right, dw
 // it comes the result is 0 instead of k_data_new_superframe, so that the decoder does not learn that a superframe begins, and loses it or
 // takes its header for sound. As in the original an ordinary payload that follows on a compressed one is only found and brings nothing in
 // this call; the next call brings its data, but if it is in the last packet asf_decode_block takes the empty call for the end of the
-// stream, and that sound is not heard. As in the original nothing checks whether the byte with the size of a sub-payload is there: if the
-// file ends in front of it, this reads through a null pointer unless the reader has set the pointer all the same.
+// stream, and that sound is not heard. As in the original the reader expects a size byte at the start of each
+// sub-payload.
 // @retail 0x388777
 long __stdcall asf_feed_decoder(byte **out, dword *size, void *context, byte *copy)
 {

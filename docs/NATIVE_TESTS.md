@@ -1,26 +1,58 @@
 # How the libraries are proven
 
-This page is for whoever tests the native libraries, changes one of them, or wants to judge how far the proof goes. Who only uses them does not need it: that
-begins with [NATIVE.md](NATIVE.md).
+To use a library, start with [NATIVE.md](NATIVE.md). To test a change, run that library first, then the whole suite. Some libraries share files.
+A *run* is a small program with a simulated server or gamepad, for example, or a group of cases with invented inputs.
+A *planted fault* is a deliberate change to a copy of a library. [NATIVE_FAULTS.md](NATIVE_FAULTS.md) lists the changes the tests miss.
 
-The same calls go to the original and to the library that a compiler of today has built, and all that comes out is compared. The original's code is read in
-place from your executable and runs in the emulator Unicorn; the native library runs as a program of its own. Two words come back on the whole page. A *run*
-is a small made-up program with all that is around it, such as a server or a gamepad, or a row of cases with made-up input. A *planted fault* is a mistake
-that the tests put into a copy of a library on purpose, to see that some run notices it; [NATIVE_FAULTS.md](NATIVE_FAULTS.md) says which mistakes none notices.
+- [Without the game](#without-the-game), [with the game](#what-to-type), [adding a run](#a-run-of-your-own) and [optional builds](#builds-that-only-run-if-asked)
+- [Two made-up consoles](#two-made-up-consoles) and [how to recognize rounding](#is-it-rounding)
+- [What no run reaches](#what-no-run-reaches) and [what was compared](#what-was-compared), library by library
 
-- [What to type](#what-to-type), [how a run is added](#a-run-of-your-own), and [builds that only run if asked](#builds-that-only-run-if-asked)
-- [Two made-up consoles](#two-made-up-consoles) on which the libraries run, and [how rounding is told from a fault](#is-it-rounding)
-- [What no run reaches](#what-no-run-reaches)
-- [What was compared](#what-was-compared), library by library, and what was not
+## Without the game
+
+On 64-bit x86 Linux you can run native programs and check their results without an emulator or game files.
+Use Python 3.10 or later, clang, binutils and the C and C++ libraries. On Ubuntu install `clang binutils g++`. Add `g++-multilib` for 32 bits.
+
+```
+python3 native/run_tests.py --without-the-game
+python3 native/run_tests.py --without-the-game xnet gamepads dsound
+python3 native/run_tests.py --without-the-game values --on x86-64-clang
+```
+
+The first command tries every library. To narrow the list, give whole library names. Use `--random-faults` to [measure which changes
+these checks catch](NATIVE_FAULTS.md#without-the-game) with 64-bit clang. For ordinary checks, repeat `--on` for several builds.
+Choose from `x86-64-clang`, `x86-64-gcc`, `x86-32-clang` and `x86-32-gcc`.
+The runner looks for the file named by `RETAIL_XBE` or, if unset, `default.xbe` one folder above the checkout. If the file is missing,
+these checks are the default with no arguments, library names or `--on`. Use `--without-the-game` to ignore an existing file.
+
+By default [the runner](../native/without_the_game.py) requires 64-bit clang. It also uses gcc and 32-bit builds where available.
+It compares packet logs across builds and picks one build for slower tests. PASS and FAIL list the builds and checks. SKIP gives the reason.
+The command exits with 1 if a build or check fails or no requested build can run. Skips alone give 0.
+
+| Library | What the tests check |
+| --- | --- |
+| values | The reader and layout checker give the expected results and messages for invented files. |
+| zlib, libcmt | Python and native zlib unpack each other's streams. Tests cover flushes, errors, integer conversions, printing, scanning, strings, math and sorting. |
+| xnet, xonline | Simulated machines exchange packets. Cabinet tests check frame lengths, file size and digest, and rejection of a short block. |
+| gamepads, dsound | The printed reports, motor speeds, sound levels and sample count match the expected output. |
+| pc, pc_runs | The example tests cover saved files, sound and messages. Each selected `pc_runs` test checks an output line and the exit code. With a 32-bit reference and a second build it also compares logs and files. |
+| xpp, voice | Simulated USB devices, headsets and codecs exercise the drivers and voice engine. The 64-bit tests need to link a 32-bit program for record layouts. They never run it. |
+| xapilib, crt, other, xonlines, pc_steps | These need a runnable 32-bit build. They check files, memory, settings, threads and cable status. Some runs compare the PC and simulated kernels. |
+
+A [temporary file](../native/tests/sample_values.py) supplies drive names, heap sizes and sound formats. Only tests with the game can
+verify its tables and compare results with its code. The runner always skips six targets in this mode. The decoders in bink, wmadec and xvoice need tables
+and reference output. Graphics startup in d3d8 and title needs game data. The initializers test reads the order of constructors from the game.
+
+`python3 docs/check_second_compiler.py src/dsound --show new` [checks syntax and lists new warnings](SECOND_COMPILER.md) without running the library.
 
 ## What to type
 
-What has to be installed says [NATIVE.md](NATIVE.md#what-to-type).
+For comparisons with the game, follow [the setup instructions](NATIVE.md#what-to-type). Unicorn runs the original code from your executable.
+The native library runs in a separate program. Both get the same calls. Each test decides [which results to compare](#what-was-compared).
 
 ```
 python native/run_tests.py                       # all, in seven minutes, the first time in nine, with building; for Windows, too, if Wine is there
-python native/run_tests.py zlib secure           # one library, and the runs of the network with this word in their names. Several such
-                                                 # calls can run side by side
+python native/run_tests.py zlib secure           # zlib and runs with secure in the name. Several commands can run side by side
 python native/run_tests.py bink --on x86-32-gcc  # one build
 python native/run_tests.py --asked               # the builds that only run if somebody asks: see below
 python native/run_tests.py --faults zlib         # puts faults into copies of the library, one after the other, and says which tests find each
@@ -28,14 +60,10 @@ python native/run_tests.py --random-faults zlib  # the same with faults that a p
 python native/run_tests.py --reach zlib          # says how many functions of the original have run meanwhile, and names the others
 ```
 
-After a change to a function run its library, then all of them, because some files belong to more than one. A library whose tests do without something that
-stands only in the executable says so in one line after its runs.
-
-For the ARM builds the tests need clang with `lld`, `qemu-user`, and the libraries of C and C++ for ARM (`libstdc++-13-dev-armhf-cross`,
-`libstdc++-13-dev-arm64-cross`, where 13 is the version of gcc). A build that your PC cannot make is NOT RUN, with the reason. [Windows](NATIVE_WINDOWS.md)
-needs clang, MinGW and Wine; without them one sentence for 64 bits and one for 32 say so, and the rest goes on. The tests end with 1 if a result differs by
-more than this page allows, if a check of clang names a place that is [not known](#builds-that-only-run-if-asked), or if the original or one of the two builds
-for x86 with 32 bits was not run.
+Libraries whose tests omit executable data report that after their runs. ARM builds need clang, `lld`, `qemu-user` and the ARM C and C++
+libraries (`libstdc++-13-dev-armhf-cross` and `libstdc++-13-dev-arm64-cross` for gcc 13). [Windows](NATIVE_WINDOWS.md) needs clang, MinGW and Wine.
+Unavailable builds get a NOT RUN line with a reason. Exit status 1 means a result exceeds tolerance, clang reports an
+[unlisted finding](#builds-that-only-run-if-asked), or the original or either 32-bit x86 build could not run.
 
 ## A run of your own
 
@@ -80,39 +108,28 @@ of a variable. The language gives that no meaning, and the bytes ask for it. The
 
 ## Two made-up consoles
 
-A library that needs more than memory and data is tried out on a made-up console, and there are two of these:
-
-- **[native/console](../native/console/kernel.h) is for running programs.** Its kernel is C++ and part of the program, so whole programs work on it, and a
-  port can begin with it. The network, the online library and the sound library use it, and so does [a small title](NATIVE_TITLE.md) that calls these three
-  and the graphics library at the same time. Compared is what comes out: packets, results, files, and what the chips are told.
-- **[native/system](../native/system/console/console.h) is for comparing each step.** There the test, in Python, is the kernel and the chips, for the library
-  and for the original alike. It sees every call of the kernel with its arguments, every register and every byte of memory that changes, so it finds more. But
-  no program runs on it without the test. The graphics library, USB, the base library and what is built on that use it.
+- **[native/console](../native/console/kernel.h)** supplies a C++ kernel for programs and ports. The network, online and sound libraries use it.
+  The [sample title](NATIVE_TITLE.md) adds graphics. Tests compare packets, results, files and chip commands. On 32-bit builds each program
+  note triggers a [comparison](../native/xnet/console/kept_memory.cpp) of changed words in network and online allocations since the last note.
+- **[native/system](../native/system/console/console.h) is for comparing each step.** The Python test supplies the kernel and chips to both builds.
+  It logs kernel calls, arguments, registers and changes to memory. [USB and voice](#the-base-library-the-c-library-usb-voices-the-heap)
+  filter those logs for 64-bit comparisons. The graphics and base libraries also use this console. It runs only inside a test.
 
 In both the threads take turns, and the clock only goes on when it is told to, so that each run is the same again.
 
 ## Is it rounding?
 
-A native library can have [another last bit](NATIVE.md#rounding). That a difference is that and no fault shows the original itself: `--rounding` runs its
-code once more with a coprocessor that rounds to 24 bits, and compares the two.
-
-```
-python native/run_tests.py --rounding xvoice wmadec
-```
-
-It changes the same kinds of results, in part the very same byte of the same packet. Where it changes nothing, as in the pictures of the films, the
-native libraries differ nowhere.
+`python native/run_tests.py --rounding xvoice wmadec` compares the original at [two precisions](NATIVE.md#rounding).
+Rounding to 24 bits can change the same packet bytes as the native build. Movie pictures match at both precisions and across builds.
 
 ## What no run reaches
 
-Of the 5,057 functions in these folders 4,683 have run beside the original. No run reaches the other 374: 188 of them make objects of the game or records of
-the physics library, which a port that builds the game gets from its own compiler; 129 belong to exceptions of C++, which each compiler throws, catches and
-cleans up after in its own way; and 13 to music in the codec for speech, for which this executable has no tables. The other 44 are mostly code that nothing
-calls here. [not_reached.py](../native/tests/not_reached.py) names them all, with a reason for each. `--reach` tells these from a function that only waits for
-a run, and ends with 1 if one of them has run after all.
+The sample comparison reached 4,683 of 5,057 functions. The current [exclusion list](../native/tests/not_reached.py) leaves
+4,684 in scope. Of the 373 exclusions, 188 cover game objects and physics records, 128 involve C++ exceptions and 13 require
+missing music tables in the speech codec. Most of the other 44 have no caller here. `--reach` lists unexpected gaps and exits
+with 1 if an excluded function runs.
 
-That a function has run does not mean that each way through it has. Of the 923,000 bytes of machine code 66,000 lie in ways that no run takes, at most
-1,500 of them in the functions that the game calls itself. This is what stands in them:
+A call can skip branches. The sample missed about 66,000 of 923,000 code bytes, at most 1,500 in functions the game calls directly.
 
 | Library | Bytes | What no run takes |
 | --- | --- | --- |
@@ -173,13 +190,16 @@ the other is refused.
 
 ### xvoice, the codecs
 
-All variables that come from the executable or are calculated, and 200 cases with made-up speech: encoded with and without a disguise, also one
-beyond its highest values, in all formats, and decoded with packets that are lost, doubled, cut off, or altered in a few or in many bits; once also in pieces,
-as the voice engine takes a mail. The decoder refuses a packet with music. Three of the pieces last 4.2 seconds. 39 cases encode what is no usual speech:
-clicks, tones, a voice with short gaps, one that swells, and soft sounds in silence. 20 more call functions that the codecs have, but do not use with the
-settings of the voice engine, and 168 call nearly all others by themselves, a dozen times or more with made-up numbers: what one function counts a little wrong
-mostly leads the encoder to the same packet. In 84 cases a codec is made while one of its requests for memory is refused, in 48 the chat codec gets arguments that
-it does not take, and in 7 the speech codec checks a format that is wrong in one place after the other. All results are the same but for [rounding](NATIVE.md#rounding):
+The tests check every variable read from the executable or calculated at startup. They use 213 cases of synthetic speech.
+They encode every format with and without a disguise, including one beyond the highest settings. The decoder gets lost, duplicate
+and truncated packets and packets with a few or many bits changed. One test feeds it voice mail in pieces as the engine does.
+It rejects a music packet. Three pieces last 4.2 seconds. Another 39 cases cover clicks, tones, voices that pause or swell and soft sounds in silence.
+
+Twenty cases call functions unused with the voice engine's settings. Another 186 test nearly all other functions individually.
+Each gets at least a dozen invented inputs. Where possible, the tests also try values near limits in the source.
+A small error often leaves the encoded packet unchanged. In 13 cases the 32-bit tests compare codec memory and reuse the decoder.
+During codec creation, 84 cases refuse an allocation. The chat codec rejects arguments in 48 cases.
+Seven cases give the speech codec a format with one error at a time. Results agree except for [rounding](NATIVE.md#rounding).
 
 - The decoders: with gcc no sample is off by more than 2 of 65,536 steps. With clang 2,521 of 826,555 are, by 281 at most: one value was rounded another way,
   and the voice is built upon it. After such a stretch the two agree again. Mails with less than 16,000 samples a second have none.
@@ -195,9 +215,9 @@ All variables that come from the executable or are calculated, and 5,864 cases. 
 precisions, sizes and arguments, into buffers that are sometimes too small, by seven functions: three of them take a list of arguments, as the game prints
 nearly all of its texts; 1,500 texts read with one to four conversions of `scanf`; 141 cases with forms of both that are rare; whole numbers; 1,200 rows of
 calls of the functions for strings; 60 arrays that are sorted, with every question that `qsort` asks; 600 changes of the control word, which says how the
-coprocessor rounds; 7,200 results of the mathematics with their errors; and 28 functions by themselves, 250 calls of each: those of which the numbers for `printf`
-and `scanf` are made, and those for numbers that need care. The texts and what is read are equal everywhere, and the mathematics on x86. On
-ARM with 64 bits 24 of the 7,200 results differ in their last place. On ARM with 32 bits a `long double` has no more bits than a `double`: a quarter of the
+coprocessor rounds; 7,200 results of the mathematics with their errors; and individual tests of 28 functions
+for `printf`, `scanf` and special values. Each gets 250 calls plus inputs near comparison limits where possible.
+Text and scan results agree on all processors. Math results agree on x86. On 64-bit ARM, 24 of the 7,200 results differ in their last place. On ARM with 32 bits a `long double` has no more bits than a `double`: a quarter of the
 results differ, by up to 482 in the last place, and what is above 8.9e307 becomes infinite.
 
 A program can ask that an error of the mathematics raises an exception, and 60 cases do. Its handler gives another result, and asks for more exceptions,
@@ -208,20 +228,20 @@ cannot. The game never asks for it.
 
 ### initializers
 
-Each function that calculates, and each byte that it writes, in two runs: as the program finds its variables, and with something else in all of them that are
-0 at the start. gcc calculates constants of the kind `float` with fewer bits than the original, which matters in one of them, `k_sound_delay_per_unit`:
-[header_constants.cpp](../native/initializers/instead/header_constants.cpp) says how it is written instead.
+The tests run each startup calculation twice and compare every byte written. The second run replaces initially zero values.
+GCC uses fewer bits for `float` constants. Only `k_sound_delay_per_unit` changes.
+[header_constants.cpp](../native/initializers/instead/header_constants.cpp) shows the replacement.
 
 ### xnet, the network
 
-Each run happens with the original on both consoles, with each build on both, and with the original on one and a build on the other: that of clang for x86
-with 32 bits, and those with 64. The builds are those of clang and gcc for x86 with 32 bits, and of clang for x86 with 64, for ARM with 32 and with 64, and
-for Windows with 32 and with 64. All packets, results and times are equal, also those of the runs with the chip.
+Runs pair two originals, two copies of each build and mixed pairs. Mixed pairs use the original with 32-bit x86 clang or a 64-bit build.
+Tests use clang and gcc on 32-bit x86, plus clang on 64-bit x86, both ARM sizes and both Windows sizes.
+Packets, results and times agree, including runs with the chip.
 In the emulator the network library is the one of the executable. Under it is the same kernel, built from the same files. So a difference is a fault of
 a C version, a fault of a source that its bytes have hidden, or a missing compiler option. What our kernel does wrong can be the same on both sides; so
 each run also looks at the results themselves, and `kernel_ciphers` at the ciphers.
 
-The runs go through 442 of the 444 functions of `src/xnet`. What they never reach:
+The tests reach 442 of 444 functions in `src/xnet`. The following remain outside the comparison.
 
 - the challenge of the logon server that brings code of its own along (`run_server_code`);
 - `s_packet_list::free_all`, which frees packets without a word to their owners. Its two callers are the end of the network and of the list of neighbors, and
@@ -237,6 +257,7 @@ These runs are not on the [page of the library](NATIVE_NETWORK.md#what-goes-over
 | `tested_address` | Tests the address of the settings: is it free, is the router there? Only then it answers a ping. |
 | `ppp_plain_password`, `ppp_wrong_plain_password`, `ppp_offers` | The password as it is, with losses; a password that is refused; only the list of servers |
 | `split` | Datagrams with a part that everybody can read |
+| `many_packets` | Datagrams whose numbers pass 65,536, and up to 64 of them lost in a row |
 | `waits`, `options` | All ways to wait for a datagram, or not to wait; all options of a socket |
 | `probes` | Measures the way to the other console: small packets in pairs, and the time between them when they arrive |
 | `search` | Asks three targets at once, as a game does that looks for others: one that answers, an address where nobody is, and a console that does not know the key. First for their data only, then with eight pairs. The first one has answered in the next picture, with the pairs after 0.6 seconds; the others are given up when all tries were in vain, here after 5 seconds. With the data only there are no times: both are 65,535 |
@@ -283,18 +304,15 @@ That each function runs does not mean that each of its branches does. The runs d
 
 ### d3d8, graphics
 
-51 runs with made-up calls, in rows that are random but the same each time. After each call these are compared between the original and each build: the
-commands that it has written, the registers, the calls of the kernel, the result, all variables of the library, and the memory of the library and of the
-game; at the end also the memory that the chip can read. That makes 678,896 entries, and 225 of the 226 functions of the original run meanwhile. Everything is
-equal but the last digits of calculated floats.
+Each run makes a repeatable sequence of random calls. After each call the tests compare the commands, registers, kernel calls, result,
+library variables and memory of the library and game. At the end they also compare the memory that the chip can read.
+The tests reach 225 of 226 functions. Only the last digits of calculated floats differ.
 
-**Rounding.** [NATIVE.md](NATIVE.md#rounding) says why these differ. Here they stand in matrices, fog, points, light and highlights, and nowhere else. The
-largest difference is one part in a million of the largest number beside it, and in inverse matrices, by gcc, one part in 13,000. The limits of the tests are
-one in a million and one in 10,000.
+**[Rounding](NATIVE.md#rounding)** affects matrices, fog, points, lights and highlights. The largest differences are one part in a million
+of the largest nearby value and, for gcc inverse matrices, one in 13,000. The limits are one in a million and one in 10,000.
 
-**The link.** The original was built with link-time code generation: the compiler saw all functions at once and chose for all together. One could think
-that this makes the last digits. It does not: [one_by_one.py](../native/d3d8/tests/one_by_one.py) builds the same sources with the old compiler, but each file
-by itself, and in all runs the result is that of the original, to the last bit.
+**The link.** The original compiler optimized across files. [one_by_one.py](../native/d3d8/tests/one_by_one.py) builds each file
+separately with that compiler. All results still match the original bit for bit.
 
 ```
 python native/d3d8/tests/one_by_one.py           # needs the old compiler, see README.md
@@ -330,17 +348,25 @@ They run 484 of the 492 functions of the library. The other eight are such as th
 class. For three things there is no public call, so that the program goes into the library: events that are set when a buffer passes a place
 (`told_at_places`), and an output that leaves the work of its interrupt for later or begins in the middle of a block (`output_in_two_steps`).
 
-After each call the tests compare:
+After each call the tests check the following on 32-bit builds.
 
-- **In order:** every write into a register of the chip or the codec, with its size. The order can be heard: `VOICE` chooses the voice for all writes
-  after it, and a voice that is started before its volume is set begins with the old one.
-- **As a state:** the memory that both share, that is the registers that the chip keeps of each voice, the page tables, the pieces of the streams, the
-  notifications and the memory of the two processors. The chip only looks at it once in a frame, so nobody hears in which order it was filled. The
-  states of the effects are compared number by number, everything else by a checksum.
-- What the call has returned, which packets came back with which status, how much memory and how many pages the library has, and the time.
+- They compare register writes to the chip and codec in order, including the size of each write. Order matters.
+  `VOICE` selects the voice for later writes. If it starts before the volume changes, it starts at the old volume.
+- They compare effect states number by number. Checksums cover shared memory, including voice registers, page tables, stream data and notifications.
+- They check return values, completed packets and their status, memory use, page and event counts, and time.
 
-The tune is compared as well: played by the original it is the same WAV file, no sample more than one step of 65,536 off. For `in_a_program` there is no
-original: its threads, its samples in memory of its own and its echo have to sound as loud as the numbers in it say.
+**On 64-bit builds** the tests drop address writes and keep only the call number for `caps`. From each memory block they keep only the call
+number and time. This drops the checksums, allocation, page and event counts. They skip `no_memory` because larger objects exhaust memory sooner.
+See [test_dsound.py](../native/dsound/tests/test_dsound.py).
+
+The tune allows one step per 16-bit sample. When run directly, `tune`, `dsound` and `in_a_program` load tables from `default.xbe`.
+[Without the game](#without-the-game), the runner supplies tables for `in_a_program` alone. Both modes use
+[sound_output.py](../native/tests/sound_output.py) for expected levels and sample count.
+
+Both sides use the same simulated chip. In [chip_rules.py](../native/dsound/tests/chip_rules.py), ten cases from `rule_of_the_taps`
+to `rule_of_the_mix_bins` write registers directly and compare bins with hand calculations based on
+[console measurements](NATIVE_SOUND.md#what-was-measured-on-a-console). Three more check simulation assumptions.
+`what_comes_back` checks effects after one frame, `phases_of_the_envelope` checks levels and `compressed_samples` checks the public format.
 
 If something differs, the test names the row, the call and the first other write:
 
@@ -359,26 +385,48 @@ three variables and always writes the right number. No row of the tests has both
 
 ### The base library, the C library, USB, voices, the heap
 
-Each run is a small game that calls the library, on a made-up console. After each step these are compared between the original and both builds: the calls
-of the kernel with their parameters, what each chip was told, the results, the memory of the library, of the game and of the kernel, and the time.
+Each run plays a small game on a simulated console. The tests compare the logs step by step. With 32 bits they check kernel calls and arguments,
+chip commands, results, time and changes to library, game and kernel memory.
 
-| Library | Runs | Steps |
-| --- | --- | --- |
-| [xpp](../native/xpp/tests/test_xpp.py) | 29 | 449,939 |
-| [xapilib](../native/xapilib/tests/test_xapilib.py) | 60 | 115,817 |
-| [crt](../native/crt/tests/test_crt.py), a part of libcmt | 18 | 33,018 |
-| [voice](../native/voice/tests/test_voice.py), the engine of xvoice | 18 | 853,945 |
-| [other](../native/other/tests/test_other.py) | 13 | 77,425 |
-| [xonlines](../native/xonlines/tests/test_xonlines.py) | 4 | 5,939 |
-| [initializers](../native/initializers/tests/test_initializers.py) | 1 | 634 |
+**With 64 bits** [USB](../native/xpp/tests/test_xpp.py) and the [voice engine](../native/voice/tests/test_voice.py) compare filtered logs.
+They omit private memory, the driver's part of each feedback record and five kinds of memory calls. Some sizes and addresses also drop out.
+[The 64-bit guide](NATIVE_64_BITS.md#one-idea) gives the details.
 
-Everything is equal. The table in [NATIVE.md](NATIVE.md) says how many functions run meanwhile. `python native/run_tests.py --faults` puts small faults
-into copies of the libraries, seven to 32 into each of these, and each is found.
+The first count includes every registered run. The last two columns give runs and steps in a sample comparison with the game.
 
-Some runs are there for what goes wrong: `heap_without_memory` and those whose names end with "refused" let the kernel refuse one call after the other, or
-have memory for one piece more each time (`refuse_each_in_turn` and `run_out_of_memory` in [runs.py](../native/system/tests/runs.py)); in
-`an_order_is_refused` a device refuses each order of USB once; and the voice engine has no memory, no listener, packets that come twice or late, and a title
-that calls it too seldom.
+| Library | Registered runs | Sample runs | Sample steps |
+| --- | ---: | ---: | ---: |
+| [USB](../native/xpp/tests/test_xpp.py) | 30 | 29 | 449,939 |
+| [Base library](../native/xapilib/tests/test_xapilib.py) | 61 | 61 | 125,957 |
+| [C runtime](../native/crt/tests/test_crt.py) | 32 | 31 | 58,053 |
+| [Voice engine](../native/voice/tests/test_voice.py) | 19 | 18 | 853,945 |
+| [Heap](../native/other/tests/test_other.py) | 15 | 14 | 82,963 |
+| [xonlines](../native/xonlines/tests/test_xonlines.py) | 8 | 8 | 8,486 |
+| [Startup calculations](../native/initializers/tests/test_initializers.py) | 2 | 1 | 634 |
+
+To count registrations without playing the runs, install the test packages and set `RETAIL_XBE`. Loading the tests reads that file.
+The last two lines separate shared runs from PC-only runs.
+
+```sh
+PYTHONPATH=native python - <<'PY'
+import run_tests
+from test_pc_steps import LIBRARIES, OWN, TESTS
+counts = {}
+for name in (*LIBRARIES, 'xpp', 'voice', 'initializers', 'd3d8', 'pc_runs'):
+    counts[name] = len(run_tests.tests_of(name).TESTS.parts)
+    print(name, counts[name])
+own = sum(run.startswith(OWN + '.') for run in TESTS.parts)
+print('On both kernels', len(TESTS.parts) - own, 'of', sum(counts[name] for name in LIBRARIES))
+print('PC only', own)
+PY
+```
+
+For step counts, run one library, for example `python native/run_tests.py xpp`. Each row gives the steps in that run. The last line gives
+the total. [NATIVE.md](NATIVE.md#what-runs) gives the number of functions reached.
+
+`heap_without_memory` and runs ending in `refused` test failures one call or allocation at a time. See `refuse_each_in_turn`
+and `run_out_of_memory` in [runs.py](../native/system/tests/runs.py). In `an_order_is_refused` a USB device refuses each order once.
+Voice tests cover missing memory or listeners, duplicate or late packets and infrequent calls.
 
 **Not compared:**
 
@@ -423,43 +471,35 @@ python native/run_tests.py pc pc_runs --on x86-64-windows       # both under Win
 python native/run_tests.py pc pc_steps --on x86-32-windows
 ```
 
-The first and the third need what the example needs. The others play the runs of the libraries, and need what those need:
-[NATIVE.md](NATIVE.md#what-to-type). A processor for which your PC has no compiler or no emulator is NOT RUN, with the reason. `pc` runs on the clock of
-your PC: if that has very much else to do, a program in the emulator for an ARM can come too late. Then run it once more by itself.
+The first and third commands need the example's setup. The others need the [library test setup](NATIVE.md#what-to-type).
+Missing compilers or emulators give NOT RUN with a reason. On a busy PC, retry late ARM runs alone. `pc` uses wall time.
 
-**The example** ([test_pc.py](../native/pc/tests/test_pc.py)) runs alone, as two consoles, as two of which one is the build for an x86 with 32 bits, and
-alone while it is stopped for a tenth of a second again and again, as if the PC had much else to do. All builds take part. The test looks at the times that
-it has waited, at the saved game, at the sockets, whose ends are both at 127.0.0.1, and measures the tone in the WAV file: 440.01 Hz, and the level of
-16,384 that was asked for, but for 0.1 percent. That is so, too, if the PC holds the program up for longer than the sound chip keeps what it has played, 43
-milliseconds. At its end the program has nothing more than at its start. And the program of [NATIVE_PC.md](NATIVE_PC.md) is taken from there, built, and
-does what the page says; so is the one that you have already, with the commands of its chapter, for each row of its table but the last. There only a program
-in C was tried, by hand, which starts the thread with the functions of Windows.
+**The example** ([test_pc.py](../native/pc/tests/test_pc.py)) runs each build alone, paired, paired with 32-bit x86 and with repeated 0.1 s pauses.
+Checks cover waits, saved games, loopback sockets, resource cleanup and WAV output. The tone stays within 0.1% of 440.01 Hz and level 16,384
+even when pauses exceed the chip's 43 ms buffer. Tests build the [documented examples](NATIVE_PC.md) and check their output.
+Only a manual C test covers the last row, starting a thread through Windows.
 
-**The duet** runs in all builds, too. What comes out of each copy has to be the notes that the other one has told. No sound leaves the PC meanwhile: on
-Linux the test puts an `aplay` of its own in the way, which only writes a file, and on Windows it has [another
-loudspeaker](../native/pc/tests/duet/loudspeaker_on_windows.cpp). That of Windows itself was only tried without a sound device.
+**The duet** checks that each copy plays the other's notes in every build. On Linux a stand-in for `aplay` writes a file.
+On Windows the tests use a [substitute speaker](../native/pc/tests/duet/loudspeaker_on_windows.cpp). The Windows output ran only without a sound device.
 
-**The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)): the made-up console has 105 runs of the base library, the C library, the heap
-`other` and `xonlines`, which were compared with the original call by call. 84 of them are played on both kernels. After each call of the game the
-result has to be the same, the memory of the game, which of its functions were called, and the time that has passed. Two things are not compared: the
-times of files and how much room is free, because these are the PC's. Handles, addresses and numbers of threads may be others, but have to stand for the
-same thing each time.
+**The kernel** ([test_pc_steps.py](../native/pc/tests/test_pc_steps.py)) replays runs of `xapilib`, `crt`, `other` and `xonlines` on both kernels.
+Of the 116 registered runs for those four libraries, 88 run on both kernels. The other 28 need the simulated console.
+The [counts](#the-base-library-the-c-library-usb-voices-the-heap) use Linux selections. Each call must match in result, game memory,
+callbacks and elapsed time. File times and free space depend on the PC. Handles, addresses and thread IDs must map consistently.
 
-Twenty-one runs cannot be played on a PC: they fill the disk up to its last byte, need a disk that is slow or a kernel that refuses, use longer paths than the PC
-has room for, or ask for what only the program of the game has. `NOT_ON_A_PC` in [test_pc_steps.py](../native/pc/tests/test_pc_steps.py) names each with its reason.
+A full disk, slow disk, refused requests and long paths can require simulation. Other runs need the game or modify variables
+at fixed addresses. [test_pc_steps.py](../native/pc/tests/test_pc_steps.py) gives each reason in `NOT_ON_A_PC`.
 
-Three are played, and what they demand themselves is met, but their steps come in another order: in `xapilib.thread_of_its_own` the more important of
-two threads goes first here, while the made-up kernel has all take turns; in `other.many_pages` and `other.two_heaps` the heap goes through its pages by
-their addresses, and those are others. On Windows the runs of `other` are left out, because the test cannot call the methods of that heap there.
+`NOT_COMPARED` runs check their own results but allow reordered steps. In `xapilib.thread_of_its_own` the PC runs the higher-priority
+thread first. The simulated kernel alternates. In `other.many_pages` and `other.two_heaps` traversal follows page addresses, which differ.
+Windows skips `other` because the test cannot call the heap methods there.
 
-36 more runs are only for this kernel ([own_runs.py](../native/pc/tests/own_runs.py)). Each says in a sentence what it demands. They are about names that
-would lead out of a drive, the disc, links of the owner, the rights of a file on the PC, files that two have open, when a file is deleted, what may be
-emptied, how large a partition is, a file that becomes longer than the disk, second handles and closed ones, which thread goes first, waiting for several
-objects, timers, pauses, the fast counter and the date, a PC that has much else to do, more memory than there is, blocks that become shorter, the end and what
-is left for the next program, and the log.
+[own_runs.py](../native/pc/tests/own_runs.py) adds 36 PC-only runs for drive boundaries, discs, links, file rights, sharing, deletion,
+directory cleanup, partition sizes, disk limits, handles, thread priority, waits, timers, clocks, system load, memory limits,
+shrinking blocks, program exit, persistent state and logging.
 
 **Each processor** ([test_pc_runs.py](../native/pc/tests/test_pc_runs.py)): the runs above share the memory of the game with the test, at addresses of 32
-bits, so they stay with the x86 that has these, on Linux and on Windows. A [program](../native/pc/tests/runs/runs.h) with 18 runs goes further: files,
+bits, so they stay with the x86 that has these, on Linux and on Windows. A [program](../native/pc/tests/runs/runs.h) compares the builds across processors. It covers files,
 folders, saved games, signatures, content and its signature files, threads, locks, pages, 5,700 random steps with the two heaps, streams and texts of the C
 library and its mathematics, a tone, and the network. It says in words what comes of each step. These 6,200 lines, and all files that are left, have to be
 those of the build for an x86 with 32 bits. Among them are each packet that the network library sends, with the same key for its random numbers, and each

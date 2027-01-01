@@ -234,6 +234,10 @@ void options()
 {
 	start_here();
 	dword datagram = open_socket(SOCK_DGRAM, 5000, _protected), stream = open_socket(SOCK_STREAM, 0, _protected);
+	// The last part of an Internet address fills the remaining bytes.
+	static const char *const names[] = { "192.0.2.1", " 0300.0.0x201 ", "192.513", "0xC0000201", "0", "1..2", "0x", "1.2.3.4.5" };
+	for (dword i = 0; i < sizeof(names) / sizeof(names[0]); i++)
+		note("address of '%s': %a", names[i], inet_addr(names[i]));
 	try_options(datagram, stream);
 	send_to_a_fixed_address(datagram);
 	send_by_requests(datagram);

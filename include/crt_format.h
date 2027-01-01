@@ -1,8 +1,8 @@
 // The C library: what the interpreters of format strings share: _output and _woutput (printf), _input (scanf).
 //
-// A conversion is a piece of a format string from % to a letter, the type: %-08.3lf. Between the two are for printf, in this order,
+// A conversion usually goes from % to a type letter, as in %-08.3lf. Between the two are for printf, in this order,
 // flags, the width, the precision after a point, and the size of the argument; for scanf a * if the value is not wanted, the width, and
-// the size of the argument, and in place of the letter there can be a set of characters in [].
+// the size of the argument, and in place of the letter there can be a set of characters in []. %% stands for %.
 #pragma once
 #include "crt_lib.h"
 #include "layout_checks.h"

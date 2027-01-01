@@ -7,6 +7,7 @@
 //   5  one function of the list in program_calls.cpp
 //   6  a codec is made while there is not enough memory
 //   7  the chat codec is called with an argument that it refuses
+//   8  whether the runs of the speech codec behind this one also tell all memory that the codec has, see put_kept
 #include "message.h"
 #include "rounding.h"
 #include "compare_values.h"
@@ -17,7 +18,9 @@
 
 // Blocks that were given out and have not come back, and how many more requests there are up to the one that is refused; 0: none is.
 static uint32_t g_blocks, g_until_refusal;
-static void *g_given_out[256];                 // their addresses
+static void *g_given_out[256];                 // their addresses, the oldest first
+static uint32_t g_sizes[256];                  // and their sizes
+static uint32_t g_tells_kept;                  // see part 8
 
 // What a port gives: memory. The sources clear it themselves where they need zeros.
 void *XMemAlloc(unsigned long size, unsigned long attributes)
@@ -31,6 +34,7 @@ void *XMemAlloc(unsigned long size, unsigned long attributes)
 	if (block == NULL || g_blocks >= 256)
 		give_up("no memory");
 	memset(block, 0xcd, size);
+	g_sizes[g_blocks] = size;
 	g_given_out[g_blocks++] = block;
 	return block;
 }
@@ -50,8 +54,37 @@ void XMemFree(void *memory, unsigned long attributes)
 		g_strange_addresses += memory != NULL;
 		return;
 	}
-	g_given_out[i] = g_given_out[--g_blocks];
+	g_blocks--;
+	memmove(&g_given_out[i], &g_given_out[i + 1], (g_blocks - i) * sizeof(g_given_out[0]));
+	memmove(&g_sizes[i], &g_sizes[i + 1], (g_blocks - i) * sizeof(g_sizes[0]));
 	free(memory);
+}
+
+// Answers with all blocks that are in use, if the test wants that: their number, the address and the size of each, and what is in them. The test knows by these
+// addresses which words of a block are addresses, too.
+static void put_kept(void)
+{
+	uint32_t i, size = sizeof(uint32_t), *kept;
+	unsigned char *to;
+
+	if (!g_tells_kept)
+		return;
+	for (i = 0; i < g_blocks; i++)
+		size += 2 * sizeof(uint32_t) + g_sizes[i];
+	kept = (uint32_t *)malloc(size);
+	if (kept == NULL)
+		give_up("no memory");
+	kept[0] = g_blocks;
+	to = (unsigned char *)&kept[1 + 2 * g_blocks];
+	for (i = 0; i < g_blocks; i++)
+	{
+		kept[1 + 2 * i] = (uint32_t)(size_t)g_given_out[i];
+		kept[2 + 2 * i] = g_sizes[i];
+		memcpy(to, g_given_out[i], g_sizes[i]);
+		to += g_sizes[i];
+	}
+	put_block(kept, size);
+	free(kept);
 }
 
 void call_single(void);
@@ -196,6 +229,7 @@ static void run_speech_encoder(void)
 		done += written;
 		heard += output_written;
 	}
+	put_kept();
 	while (result >= 0 && done + format.packet_size <= room)
 	{
 		dword written = 0, output_written = 0;
@@ -217,24 +251,15 @@ static void run_speech_encoder(void)
 	free(output);
 }
 
-// The message: the format, the most samples that may come, and the blocks. A block may be shorter than the format says at the end. As the voice
-// engine does it, the decoder is asked to give what it still holds when all blocks are used up.
-static void run_speech_decoder(void)
+// Decodes blocks with a decoder that is there, `most` samples at most. piece: 0, or how many bytes the caller has room for in each call.
+static void decode_blocks(s_wmav_decoder *decoder, s_wmav_format *format, unsigned char *blocks, uint32_t size, uint32_t most, uint32_t piece)
 {
-	uint32_t size, most, piece, taken = 0, heard = 0, steps = 0;       // piece: 0, or how many bytes the caller has room for in each call; taken: in the last
-	s_wmav_format *format = (s_wmav_format *)take_block(&size);
-	unsigned char *blocks;
-	short *output;
-	s_wmav_decoder *decoder = NULL;          // else speech_decoder_create would free what it points to
+	uint32_t taken = 0, heard = 0, steps = 0;       // taken: how many bytes the caller has got in the last call
+	short *output = (short *)calloc(most + 2048, sizeof(short));
 	uint32_t at = 0, chunk = 0;
 	int is_ending = 0, is_new = 0;
 	HRESULT result;
 
-	most = take_number();
-	piece = take_number();
-	blocks = take_block(&size);
-	output = (short *)calloc(most + 2048, sizeof(short));
-	put_number((uint32_t)speech_decoder_create(&decoder));
 	put_number((uint32_t)(result = speech_decoder_init(decoder, format)));
 	if (result != k_wmav_ok)
 		result = k_wmav_fail;
@@ -296,10 +321,33 @@ static void run_speech_decoder(void)
 	put_number((uint32_t)result);
 	put_number(steps);
 	put_block(output, heard * 2);
+	free(output);
+}
+
+// The message: the format, the most samples that may come, and the blocks. A block may be shorter than the format says at the end. As the voice
+// engine does it, the decoder is asked to give what it still holds when all blocks are used up. If the test wants to see what the decoder keeps, the decoder is
+// set up again and gets the same blocks once more: that it begins anew then is its own work.
+static void run_speech_decoder(void)
+{
+	uint32_t size, most, piece;
+	s_wmav_format *format = (s_wmav_format *)take_block(&size);
+	unsigned char *blocks;
+	s_wmav_decoder *decoder = NULL;          // else speech_decoder_create would free what it points to
+
+	most = take_number();
+	piece = take_number();
+	blocks = take_block(&size);
+	put_number((uint32_t)speech_decoder_create(&decoder));
+	decode_blocks(decoder, format, blocks, size, most, piece);
+	put_kept();
+	if (g_tells_kept)
+	{
+		decode_blocks(decoder, format, blocks, size, most, piece);
+		put_kept();
+	}
 	speech_decoder_delete(decoder);
 	free(format);
 	free(blocks);
-	free(output);
 }
 
 // Takes a block of floats.
@@ -456,10 +504,15 @@ static void run_single_function(void)
 	fft_free_tables();
 }
 
+static void run_tells_kept(void)
+{
+	g_tells_kept = take_number();
+}
+
 int main(void)
 {
 	static void (*const parts[])(void) = { run_chat_encoder, run_chat_decoder, run_speech_encoder, run_speech_decoder, run_what_nothing_calls,
-		run_single_function, run_without_memory, run_refusal };
+		run_single_function, run_without_memory, run_refusal, run_tells_kept };
 	uint32_t part;
 
 	round_as_the_console();

@@ -212,6 +212,7 @@ static const s_program g_programs[] = {
 	{ "voices", voices },
 	{ "secure_stream", secure_stream },
 	{ "split", split },
+	{ "many_packets", many_packets },
 	{ "shut_down", shut_down },
 	{ "match", match },
 	{ "back_again", back_again },

@@ -167,7 +167,7 @@ extern "C" int __cdecl _lock_fhandle(int file)
 	return 1;
 }
 
-// Unlocks a file handle.
+// Leaves the critical section for the numbered file handle.
 // @retail 0x326698
 extern "C" void __cdecl _unlock_fhandle(int file)
 {

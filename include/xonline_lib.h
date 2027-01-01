@@ -2,7 +2,7 @@
 // src/xonline.
 // The ASN.1 coder with the Kerberos messages has xonline_asn1.h besides, the cache files have xonline_cache.h.
 //
-// Begin with s_task and c_client below: nearly every function is a method of the one c_client, and nearly all work is done by tasks.
+// Begin with s_task and c_client below: more than half the functions are methods of the one c_client, and nearly all work is done by tasks.
 // Then read src/xonline/api.cpp, the functions that the title calls, and task.cpp, which lets a task go on. logon_start.cpp and
 // logon.cpp log on, which comes before nearly everything else; web_request.cpp brings most requests of the other parts to the
 // servers.
@@ -12,8 +12,8 @@
 //   a task             a record that stands for work under way. It begins with two pointers to methods: `run` and `cleanup`
 //   run, a step        whoever has started a task calls its `run` again and again (task_continue), and each call does one step, mostly without
 //                      waiting; a few steps run a small task of their own to its end. 0 = not finished, call again; below 0 = it has failed;
-//                      k_online_done = it has ended well. Other results above 0 are listed below with their meaning, or in the one file that
-//                      has them (content.cpp); most of them are news from a task that goes on, such as k_online_logged_on from the logon,
+//                      k_online_done = it has ended well. Other positive results are listed below or in files such as content.cpp and
+//                      storage_lookup.cpp. Some signal news from a task that goes on, such as k_online_logged_on from the logon,
 //                      which has to be called further on to notice a lost connection
 //   clean-up           `cleanup` ends a task at any time and frees it, or only what it has open if the task is part of another record
 //                      (task_close). Some parts of larger tasks have no `cleanup`; the larger task ends them itself
@@ -1413,7 +1413,7 @@ struct s_attributes { word count; word used; union { word key; s_message_attribu
 struct s_message_reply            // the reply with one message
 {
 	dword type;
-	byte unknown_04[0x1c];        // 0x4: where a request has the rest of its s_message_head; nothing here looks at it
+	byte header_tail[0x1c];       // 0x4: the bytes between type and result. The client skips them.
 	HRESULT result;               // 0x20
 	s_message message;            // 0x24
 	s_attributes attributes;      // 0x58, then the data that they refer to
@@ -1956,7 +1956,7 @@ struct s_peer_news                // news about the peers
 {
 	dword type;
 	dword size;                   // 0x4
-	byte unknown_08[0x2a - 8];    // 0x8: what s_friends_news has here: sequence, online id, user and kind
+	byte news_header_fields[0x2a - 8];  // 0x8: sequence, online ID, user and kind in s_friends_news. Skipped here.
 	HRESULT result;               // 0x2a
 	byte unknown_2e[6];           // nothing here looks at it
 	word entry_count;             // 0x34
@@ -1990,8 +1990,8 @@ struct s_query_attribute          // 0x10 bytes: a property of a session
 struct s_search_body              // the request
 {
 	dword title_id;
-	dword field_4;                // 0x4: these three come from the title; what the server does with them does not show
-	dword field_8;                // 0x8: the only search of the game has 0xaaaa, 1 and 0
+	dword field_4;                // 0x4: query_start copies these three arguments in order. The client does not interpret them.
+	dword field_8;                // 0x8: the game sends 0xaaaa, 1 and 0 when it asks for upload servers.
 	dword field_c;
 	dword rows;                   // 0x10: the most rows of an answer
 	dword column_count;           // 0x14
@@ -2038,7 +2038,7 @@ struct s_member_entry             // one member in the reply of the server
 {
 	qword id;
 	byte name_size;               // 0x8
-	dword field_9;                // 0x9: 0 sets k_team_member_4
+	dword suppress_member_flag_4;  // 0x9: teams_get_member_details adds k_team_member_4 only for zero.
 	dword privileges;             // 0xd
 	word size;                    // 0x11
 	s_time joined;                // 0x13
@@ -2047,7 +2047,7 @@ struct s_member_entry             // one member in the reply of the server
 
 struct s_member_reply             // the members of a team
 {
-	byte unknown_00[0x20];        // 0x0: the head; nothing here looks at it
+	byte reply_header[0x20];      // 0x0: the client starts reading at result.
 	HRESULT result;               // 0x20
 	byte unknown_24[8];           // nothing here looks at it
 	word count;                   // 0x2c
@@ -2114,7 +2114,7 @@ struct s_upload_head              // 0x90 bytes: what the server gets in front o
 	dword title_id;
 	dword title_version;          // 0x4
 	byte user_country;            // 0x8: from the user's flags
-	byte field_9;                 // 0x9: always 0; s_file_head.field_19 seems to be the same value
+	byte field_9;                 // 0x9: callers pass 0. The download also has a byte before packing.
 	dword packing;                // 0xa: k_packing_..
 	byte hash[k_digest_size];     // 0xe: of a cabinet the SHA-1 of its signature, of a block the signature
 	byte field_22[100];           // 0x22: always 0
@@ -2258,7 +2258,7 @@ struct s_walk_task                // 0x378 bytes: walks through a tree of folder
 	char *target;                 // 0x1c: a second path that moves along
 	dword target_length;          // 0x20
 	dword capacity;               // 0x24: room in each path
-	dword field_28;               // 0x28: from the caller, who gives 0; not used
+	dword unused_walk_argument;   // 0x28: folder_walk_init saves the fourth argument. The walk never reads it.
 	s_find_data found;            // 0x2c
 	dword depth;                  // 0x16c
 	void *finds[k_most_folder_depth]; // 0x170: the search in the folder of each depth
@@ -3086,7 +3086,7 @@ struct c_client
 	dword query_pack_attributes(byte *out, dword count, const s_query_attribute *attributes, dword *written);
 	dword query_attributes_size(dword count, const s_query_attribute *attributes);
 	HRESULT query_start(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_query_column *columns, dword count,
-		const s_query_attribute *attributes, void *event, s_search_task **out);
+		const s_query_attribute *attributes, void *event, s_search_task **out);  // The first three arguments go straight into s_search_body.
 	HRESULT query_get_results(s_search_task *task, dword *total, dword *rows, dword *size, byte *out);
 	HRESULT match_touch_session(qword session, long add);
 	HRESULT match_forget_session(qword session);
@@ -3131,7 +3131,7 @@ struct c_client
 	HRESULT delete_folder(const char *path, dword size, void *buffer, dword buffer_size, void *event, s_folder_task *task);
 	HRESULT make_folder(const char *path, dword size, void *event, s_folder_task *task);
 	HRESULT start_file_list(s_package *package, dword size);
-	HRESULT storage_put_upload_head(s_files_task *task, byte field_9, dword packing, byte *out, dword *out_size);
+	HRESULT storage_put_upload_head(s_files_task *task, byte field_9, dword packing, byte *out, dword *out_size);  // field_9 goes before packing. The caller passes 0.
 	HRESULT storage_upload_count_file(s_file_callback *callback);
 	HRESULT storage_upload_list_files(s_files_task *task);
 	HRESULT storage_upload_wait_before(s_files_task *task);
@@ -3202,11 +3202,11 @@ struct c_client
 	HRESULT storage_check_block_head(s_request *request);
 	HRESULT storage_download(long facility, dword user, const wchar *name, const char *folder, dword, void *event, s_install **out);
 	HRESULT storage_download_to_memory(long facility, dword user, const wchar *name, void *buffer, dword size, dword flags, void *event, s_file_task **out);
-	HRESULT storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *out_8, s_time *out_86);
+	HRESULT storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *first_detail, s_time *second_detail);
 	HRESULT package_check_plain_head(s_install *task, const byte *data);
 	HRESULT storage_check_facility(dword facility);
 	HRESULT storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword disk_size,
-		dword data_size, const s_time *time, const byte *hash, byte *out, dword *size);
+		dword data_size, const s_time *time, const byte *hash, byte *out, dword *size);  // On a write, field_9 goes before packing. All callers pass 0.
 	HRESULT storage_get_folder(dword facility, const char *name, char *out, dword *size);
 	HRESULT storage_get_server(void *task, s_service_address *out);
 	HRESULT storage_file_request_run(s_file_request *task);
@@ -3243,7 +3243,7 @@ struct c_client
 	HRESULT folder_walk_end(s_walk_task *task);
 	HRESULT folder_walk_run(s_walk_task *task);
 	void folder_walk_close(s_walk_task *task);
-	HRESULT folder_walk_init(char *path, char *target, dword capacity, dword field_28, void *folder_task, void *file_task, void *event, s_walk_task *task);
+	HRESULT folder_walk_init(char *path, char *target, dword capacity, dword unused_walk_argument, void *folder_task, void *file_task, void *event, s_walk_task *task);
 	HRESULT content_hash_start(const byte *key, dword key_size, dword size, dword plain, const s_digest *digest, s_hash *hash);
 	HRESULT content_hash_add(s_hash *hash, byte *data, dword size);
 	HRESULT content_hash_check(s_hash *hash);
@@ -3513,7 +3513,7 @@ struct s_team_entry               // one team in the reply of the server
 
 struct s_team_reply               // the teams of a user
 {
-	byte unknown_00[0x20];        // 0x0: the head; nothing here looks at it
+	byte reply_header[0x20];      // 0x0: the client starts reading at result.
 	HRESULT result;               // 0x20
 	dword count;                  // 0x24
 	byte entries[0x3fa8 - 0x28];  // 0x28

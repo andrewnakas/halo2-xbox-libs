@@ -55,7 +55,7 @@ long __stdcall start_stack(c_stack **stack_pointer, void *unused, const s_parame
 		s_start start;
 		s_settings settings;
 		start.parameters = parameters;
-		start.field_4 = unused;
+		start.unused_argument = unused;
 		read_performance_counter(&start.counter);
 		stack->disk = open_settings_disk();
 		load_settings(&settings);

@@ -31,7 +31,7 @@ typedef struct s_section               // 0x38 bytes: as the file has it
 } s_section;
 _Static_assert(sizeof(s_section) == 0x38, "s_section");
 
-// The executable that the sources of this project are from is known by the addresses at which some of its sections begin. Each is that of a function in
+// Six section starts that the libraries expect. Each is the address of a function in
 // config/functions.csv: the first one of the sound library, the music decoder, the online library, the network, the films and the devices.
 static const unsigned int k_known_sections[] = { 0x379c60, 0x3873a0, 0x3a0620, 0x3ccfe0, 0x3e0400, 0x4086c0 };
 
@@ -94,11 +94,12 @@ static int section_begins_at(unsigned int address)
 	return 0;
 }
 
-// Reads the table of the sections. Returns 0 with a sentence if the file is something else than the executable that the sources are from, or a part of it.
+// Checks the header, six section starts and the last byte of each nonempty section in the file. Returns 0 with a message on failure.
+// Other files can have the same layout. This check does not identify the edition.
 static int read_sections(void)
 {
 	const char *not_complete = "%s is not complete: copy it from your own copy of the game once more.";
-	const char *another = "%s is the executable of another game, or of another edition of this one: the one that fits has the SHA-256 that README.md names.";
+	const char *another = "%s has a different layout than the libraries expect. Check the SHA-256 in README.md.";
 	unsigned char header[k_header_size];
 	unsigned int base, sections;
 

@@ -162,13 +162,13 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 			return;
 		}
 	}
-	// multiply; the fraction is at bytes 0..9 of a number in the long form, with the highest 16 bits at bytes 8 and 9
+	// The five passes add 5, 4, 3, 2 and 1 products. Each pass starts one 16-bit word higher in product.
 	first_word = 0;               // of a
 	carry_word = &product.bytes[4];
 	for (pairs = 5; pairs > 0; pairs--)
 	{
 		int a_byte = first_word << 1;
-		int b_byte = 8;
+		int b_byte = 8;           // Start at the high word of b's fraction. Walk down b as we walk up a.
 		for (j = pairs; j > 0; j--)
 		{
 			unsigned long part = (unsigned long)*(unsigned short *)&a->bytes[a_byte] * (unsigned long)*(unsigned short *)&b->bytes[b_byte];
@@ -204,9 +204,9 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 				product.words[0] |= 1;               // for the rounding: not exactly in the middle
 		}
 	}
-	// Round away the lowest 16 bits; from the middle to the even number. A carry goes through all the bits above, and one out of the
-	// highest makes the fraction 1.0 and the exponent one more. `product` is all fraction still: what its record calls the exponent are the
-	// highest 16 bits
+	// Round the upper 80 bits using product.words[0], with ties going to even. A carry can reach product.number.exponent,
+	// which still holds the top 16 fraction bits. If those overflow, the fraction becomes 1.0 and the separate exponent
+	// increases by one.
 	bool round_up = product.words[0] > k_rounding_middle || (product.parts[0] & k_rounding_mask) == k_rounding_middle_odd;
 	if (round_up)
 	{
@@ -237,10 +237,10 @@ extern "C" void __cdecl __ld12mul(u_long_double *a, u_long_double *b)
 		a->parts[0] = 0;
 		return;
 	}
-	a->words[0] = product.words[1];
+	a->words[0] = product.words[1];          // Discard word 0. Words 1 through 5 become the fraction in a.
 	a->number.low = product.parts[1];
 	a->number.high = product.parts[2];
-	a->words[5] = exponent | sign;
+	a->words[5] = exponent | sign;            // Only now does the high word hold the exponent and sign.
 }
 
 // Multiplies a number in the long form by 10 to the power of `power`. If `keep_extra` is 0, its fraction is cut to 64 bits first; but with

@@ -230,8 +230,8 @@ void __stdcall flat_3d_cone_volume(dword inside, dword outside, long outside_vol
 }
 
 // Shares a voice between the front and the rear speakers. Within half a meter around the listener both come closer to one half.
-// As in the original that begins with a jump: as soon as a voice straight behind the listener is nearer than that, its rear share drops
-// from 1 to 5/8, and its front share rises from 0 to 3/8. Without `surround` all goes to the front.
+// As in the original a voice straight behind the listener with surround sound jumps from all rear at half a meter to
+// just under 5/8 rear and just over 3/8 front just inside that distance. Without `surround` all goes to the front.
 // @retail 0x37dfe1
 void __stdcall flat_3d_front_and_rear(float distance_factor, float distance, float azimuth, float elevation, dword surround, long *front, long *rear)
 {
@@ -307,7 +307,7 @@ void __stdcall flat_3d_head_filters(float azimuth, float elevation, dword surrou
 	}
 }
 
-// Chooses the 3-D functions of this file.
+// Installs the functions for flat 3-D sound. The direction calculation sets elevation to zero.
 // @retail 0x37e126
 void flat_3d_install()
 {

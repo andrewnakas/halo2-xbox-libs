@@ -36,7 +36,7 @@
 3f5a60 D3DDevice_SetRenderState_MultiSampleMode | Sets how many samples the back buffer has for a pixel (a k_samples_ number); see d3d_update_scale.
 3f5a90 D3DDevice_SetRenderState_MultiSampleRenderTargetMode | Sets how many samples every other render target has for a pixel (a k_samples_ number). A swizzled one always has one, whatever is set.
 3f5ac0 D3DDevice_SetRenderState_MultiSampleAntiAlias | Switches antialiasing. If the target has several samples for a pixel, the viewport moves by half a pixel with it.
-3f5b00 D3DDevice_SetRenderState_MultiSampleMask | Sets which samples are written.
+3f5b00 D3DDevice_SetRenderState_MultiSampleMask | Stores the mask of samples to write and sends the antialiasing settings to the chip.
 3f5b20 D3DDevice_SetRenderState_SampleAlpha | Sets how alpha becomes a mask of samples.
 3f5b40 D3DDevice_SetRenderState_LogicOp | Sets the logic operation between old and new pixel; 0 = none.
 3f5ba0 D3DDevice_SetRenderState_FillMode | Sets how polygons are filled: points, lines or area. The back gets its own mode only with two-sided lighting.
@@ -98,7 +98,7 @@
 3fd780 d3d_linear_format | Returns the format with the same pixels that is stored line by line; others come back as they are.
 3fd820 d3d_tile_pitch | Returns the smallest pitch that a tile can have for a surface of `width` pixels, in bytes; if none is large enough, the plain pitch, rounded up to 64.
 3fd860 d3d_target_format | Returns formats and arrangement of render target and depth buffer in the chip's form. Without a depth buffer it takes a format of 32 bits if the target has 32 bits for a pixel, else one of 16.
-3fd970 d3d_depth_scale | Finds the largest value that a depth buffer of this format can hold, as a float; for 24 bits with a float the library takes 1e30.
+3fd970 d3d_depth_scale | Writes the depth scale for the buffer format to *scale. For 24-bit floating-point depth it uses 1e30.
 3fd9c0 d3d_level_size | Calculates size, pitch and bytes of one level of a surface; of a volume the bytes of one slice. The pitch of a compressed one is that of a line of blocks. A linear surface has only one level, so `level` is not looked at.
 3fdb20 d3d_describe_level | Fills in the title's description of one level of a surface. The samples are those of the device if its pixels are those of the back buffer, else one.
 3fdbc0 d3d_find_level | Finds one level of one face of a texture: its address for the processor, pitch and bytes (of a volume those of one slice), and the header words of a surface for it. A linear one has only one level and face, so the two numbers are not looked at.
@@ -173,7 +173,7 @@
 3f8c70 D3DDevice_SetSoftDisplayFilter | Switches the soft filter of the video encoder, if it is not set already.
 3f8d20 d3d_answer_question | Tells a debugger about the device: a render state, a texture stage state, a palette or a pointer, by number. The answer is one dword or the address, of a tile an s_tile, of the gamma table k_gamma_bytes bytes, of a palette the number of colors and the colors; k_question_finish has none. Returns E_INVALIDARG for questions that it does not know; the number of a render state is not checked.
 # --- showing the picture
-3f9d00 D3DDevice_Swap | Shows the finished picture, by exchanging the buffers or by drawing it into the front buffer: see the first lines of this file. The k_swap_ bits divide this into steps; 0 does all. If the buffers are exchanged, only k_swap_finish does. Returns the number of swaps until now, this one included; if a copy is done in several calls, the first counts. The tool that films the screen (film.cpp) gets its turn in each call.
+3f9d00 D3DDevice_Swap | Shows a frame by copying it to the front buffer or flipping buffers. Zero flags request both drawing and completion. Returns the swap count. A copy increments it for k_swap_draw or k_swap_target, a flip for k_swap_finish. An active capture tool runs before the swap and again at completion.
 3f98f0 d3d_swap_by_copy | Does the steps of a swap by copy that `flags` names. k_swap_target makes the front buffer the target, so that the title can draw the picture into it. k_swap_draw does the same and draws the back buffer into it. k_swap_finish restores the title's targets; without it the title has to call again with it. With three buffers the picture goes into a hidden front buffer, which k_swap_finish orders to be shown.
 3f9a70 d3d_swap_by_flip | Passes the pictures on from buffer to buffer and orders the front one to be shown at the right retrace. The memory of the back buffer goes to the front buffer, that of the front buffer to the third one if there is one, and that of the last one to the back buffer.
 3f98b0 d3d_flip_command | Returns the software command that shows the picture at `address`, see flip_command.

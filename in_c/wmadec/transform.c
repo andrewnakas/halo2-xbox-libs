@@ -1,7 +1,5 @@
-// The Fourier transform inside of the audio decoder.
-//
-// The C version of the assembly in src/wmadec/transform.c. (fourier_transform there is C already and gives the same, but for the last bits and for
-// two numbers alone, see below.)
+// The audio decoder's forward Fourier transform. See fourier_transform_sse in src/wmadec/transform.c.
+
 #include <math.h>
 #include "decoder.h"
 
@@ -55,11 +53,10 @@ static void exchange(float *p, float *q)
 	q[1] = im;
 }
 
-// Calculates the Fourier transform of n = 2^bits complex numbers z in place, each a real part and then an imaginary part: result number m is the sum
-// of z[k] * e^(-2*pi*j*k*m/n) over all k, where j is the imaginary unit.
-// Stands for fourier_transform_sse (0x3911d1). That one hands over to fourier_transform if `values` is at no multiple of 16 bytes, so there the last
-// bits differ from these. As in the original two numbers (bits = 1) at a multiple of 16 stay as they are, which is not their transform; the smallest
-// block has 64.
+// Computes the forward Fourier transform of 2^bits complex numbers in place. Each real part precedes its imaginary part.
+// Bin k is the sum of values at indices i times exp(-2*pi*j*i*k/count), where j is the imaginary unit.
+// Stands for fourier_transform_sse (0x3911d1). For input between 16-byte boundaries the original calls fourier_transform, whose last bits can differ.
+// Both this function and the original leave two numbers unchanged at a 16-byte boundary. The smallest audio block has 64.
 void fourier_transform_sse(float *values, int bits)
 {
 	int count = 1 << bits, step, i, j;
@@ -70,10 +67,8 @@ void fourier_transform_sse(float *values, int bits)
 		return;
 	}
 
-	// Each pass makes of the transform of a block of `step` numbers two transforms of half as many. Of two numbers that lie half a block apart the
-	// sum goes to the first half, whose transform gives the block's results with even numbers, and the difference to the second one, which gives
-	// those with odd numbers. The difference of the pair j is turned clockwise by j parts of a circle of `step`, so for the next pass the angle is
-	// twice as large.
+	// Pair numbers half a block apart. Sums feed the even frequencies. Differences feed the odd frequencies
+	// after a clockwise rotation of j / step turns. Halving the block doubles the angle between successive pairs.
 	for (step = count; step > 2; step /= 2)
 	{
 		int half = step / 2;
@@ -115,8 +110,7 @@ void fourier_transform_sse(float *values, int bits)
 		sum_and_difference(values + 2 * i, values + 2 * (i + 1));
 	}
 
-	// The results lie in bit-reversed order now: each goes to the place whose number has the same bits backward. j is i backward: it is counted up
-	// from its highest bit.
+	// Restore frequency order. Increment j from the high bit down so its bits mirror i. Swap each pair just once.
 	for (i = 0, j = 0; i < count; i++)
 	{
 		int bit = count / 2;

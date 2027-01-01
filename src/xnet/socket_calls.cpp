@@ -1,5 +1,5 @@
 // The calls of Windows Sockets: the public entries, and `call_...`, the methods that do the work or hand it on to sockets.cpp.
-// Begin with acquire_socket and call_socket; all other methods are built alike. Options and `select` have files of their own,
+// Begin with acquire_socket and call_socket; most other methods acquire the socket. Options and `select` have files of their own,
 // socket_options.cpp and socket_select.cpp.
 // @flags /O1 /Oi /Ob1
 #include "xnet.h"
@@ -42,7 +42,7 @@ long __stdcall ioctlsocket(dword handle, long command, dword *argument)
 	return g_network_stack->call_ioctlsocket(handle, command, argument);
 }
 
-// Sets an option of a socket.
+// Sets a socket option from `value`. Numeric options use one byte if `size` is under four. Returns 0 or SOCKET_ERROR.
 // @retail 0x3cd1b4
 long __stdcall setsockopt(dword handle, long level, long option, const void *value, long size)
 {
@@ -92,7 +92,7 @@ long __stdcall cancel_socket_requests(dword handle)
 	return g_network_stack->call_cancel_requests(handle);
 }
 
-// Receives into one buffer. Returns 0 if a stream has ended.
+// Receives up to `size` bytes. Returns the byte count, 0 at the end of a stream or SOCKET_ERROR on failure.
 // @retail 0x3cd211
 long __stdcall recv(dword handle, char *data, dword size, dword flags)
 {
@@ -106,14 +106,14 @@ long __stdcall WSARecv(dword handle, s_buffer *buffers, dword count, dword *byte
 	return g_network_stack->call_wsa_recv(handle, buffers, count, bytes, flags, overlapped, completion);
 }
 
-// Receives into one buffer and tells the address of the sender.
+// Receives up to `size` bytes and reports the sender's address. Returns the byte count or SOCKET_ERROR.
 // @retail 0x3cd22b
 long __stdcall recvfrom(dword handle, char *data, dword size, dword flags, s_socket_address *address, long *address_size)
 {
 	return g_network_stack->call_recvfrom(handle, data, size, flags, address, address_size);
 }
 
-// Sends one buffer.
+// Sends up to `size` bytes to the connected peer. Ignores `flags`. Returns the byte count or SOCKET_ERROR.
 // @retail 0x3cd23a
 long __stdcall send(dword handle, const char *data, dword size, dword flags)
 {
@@ -127,7 +127,7 @@ long __stdcall WSASend(dword handle, s_buffer *buffers, dword count, dword *byte
 	return g_network_stack->call_wsa_send(handle, buffers, count, bytes, flags, overlapped, completion);
 }
 
-// Sends one buffer to an address.
+// Sends up to `size` bytes to `address`. Returns the byte count or SOCKET_ERROR.
 // @retail 0x3cd254
 long __stdcall sendto(dword handle, char *data, dword size, dword flags, const s_socket_address *address, long address_size)
 {

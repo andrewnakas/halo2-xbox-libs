@@ -488,8 +488,8 @@ struct s_effect_entry             // 0x20 bytes
 	dword code_size;              // 0x4: bytes
 	SHORT_POINTER(dword) state;   // 0x8: in the first of its own data memories; the parameters are in it
 	dword state_size;             // 0xc: bytes
-	dword data_2;                 // 0x10: in the second of the processor's own data memories
-	dword data_2_size;            // 0x14: bytes
+	dword second_data_address;    // 0x10: offset in the second data memory until start_image adds its base
+	dword second_data_size;            // 0x14: bytes
 	dword scratch;                // 0x18: in the memory of allocate_scratch
 	dword scratch_size;           // 0x1c: bytes
 };

@@ -1,0 +1,57 @@
+# zlib 1.1.4. The addresses are in one_call.cpp and the definitions in orig/.
+# --- deflate.c
+2cb640 deflateInit2_ | Checks the compression options and allocates the stream state and buffers. Returns Z_MEM_ERROR if allocation fails.
+2cb850 deflateReset | Resets the counters, checksum and match tables for a new stream using the same buffers.
+2cb8c0 putShortMSB | Writes a 16-bit number with the high byte first.
+2cb8f0 flush_pending | Copies as many pending bytes as fit in the caller's output buffer.
+2cb960 deflate | Compresses input and writes pending output. Returns Z_STREAM_END once the final bytes have gone out.
+2cbbf0 deflateEnd | Frees the compressor's buffers and state. Returns Z_DATA_ERROR for an unfinished busy stream.
+2cbc90 read_buf | Copies input into a buffer and updates the checksum for a stream with a zlib header.
+2cbd00 lm_init | Clears the match table and sets the search limits for the compression level.
+2cbd90 longest_match | Searches a chain of earlier strings for a longer match, up to the limits for this level.
+2cbf00 fill_window | Slides the window when necessary and reads more input for the match search.
+2cc020 deflate_stored | Writes uncompressed blocks at level 0.
+2cc170 deflate_fast | Encodes a match as soon as it finds one, without looking ahead for a better one.
+2cc470 deflate_slow | Checks whether a match starting one byte later is longer before committing to a short match.
+# --- inflate.c
+2cc850 inflateReset | Resets the input and output counts and the block reader for a new stream.
+2cc890 inflateEnd | Releases the block reader, its window and the stream state.
+2cc8d0 inflateInit2_ | Checks the window size and allocates the decoder and its window. Returns Z_MEM_ERROR if allocation fails.
+2cc9d0 inflate | Unpacks a stream and checks its checksum when present. Returns Z_STREAM_END when complete.
+# --- trees.c
+2ccdc0 _tr_init | Sets up the Huffman trees and bit buffer and starts the first block.
+2cce20 init_block | Resets symbol counts for a block and counts its end marker once.
+2cce90 pqdownheap | Moves a node down the heap to restore the order by frequency.
+2ccf60 gen_bitlen | Assigns code lengths to tree nodes and adjusts them to fit the length limit.
+2cd1a0 gen_codes | Assigns Huffman codes from the lengths and reverses their bits for output.
+2cd220 build_tree | Builds a Huffman tree by repeatedly joining the two least frequent nodes.
+2cd410 scan_tree | Counts the symbols needed to describe a tree's code lengths, including runs of equal lengths.
+2cd4f0 send_tree | Writes the code lengths of one tree, using repeat codes for runs.
+2cda00 build_bl_tree | Builds the tree that encodes the lengths of the literal and distance codes.
+2cda70 send_all_trees | Writes the three sets of code lengths at the start of a block with its own codes.
+2cdce0 _tr_stored_block | Writes an uncompressed block with its length and the complement of that length.
+2cdd80 _tr_align | Writes one or two empty blocks so the decoder can finish the preceding block on a partial flush.
+2cdf70 _tr_flush_block | Ends a block and writes it uncompressed, with fixed codes or with its own codes.
+2ce140 compress_block | Writes single bytes and matches with the chosen codes, followed by the end marker.
+2ce570 set_data_type | Estimates whether the input is text from the frequencies of the byte values.
+2ce600 bi_flush | Writes whole bytes from the bit buffer and keeps any remaining bits.
+2ce680 bi_windup | Empties the bit buffer, padding the last byte as needed.
+2ce6f0 copy_block | Copies bytes after aligning the output to a byte boundary and optionally writing the length and its complement.
+# --- zutil.c and adler32.c
+2ce780 zcalloc | Allocates zeroed memory with calloc when the caller supplies no allocator.
+2ce7a0 zcfree | Releases memory with free when the caller supplies no release function.
+2ce7b0 adler32 | Updates the Adler-32 checksum of the unpacked bytes.
+# --- infblock.c
+2ce8e0 inflate_blocks_reset | Releases temporary state for an unfinished block and empties the window.
+2ce950 inflate_blocks_new | Allocates the block reader, decoding tables and window. Returns null if allocation fails.
+2ce9e0 inflate_blocks | Reads block headers and unpacks stored bytes or coded data until the last block or a pause.
+2cf480 inflate_blocks_free | Releases the window, decoding tables and block reader.
+# --- inftrees.c
+2cf4f0 huft_build | Builds lookup tables for decoding Huffman codes from their lengths.
+2cf9e0 inflate_trees_bits | Builds the table that decodes the lengths of the other codes.
+2cfa80 inflate_trees_dynamic | Builds the literal and distance tables for a block with its own codes.
+# --- infutil.c, infcodes.c and inffast.c
+2cfbf0 inflate_flush | Copies as much of the sliding window as fits in the output and updates the checksum when present.
+2cfd30 inflate_codes_new | Allocates a code reader for a pair of decoding tables. Returns null on failure.
+2cfd70 inflate_codes | Decodes single bytes and copies matches from earlier in the window.
+2d0460 inflate_fast | Decodes bytes and matches in a loop while at least 10 input bytes and 258 bytes of window space remain.

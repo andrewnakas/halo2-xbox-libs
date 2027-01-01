@@ -1,6 +1,6 @@
-// Bends the residual of a frame until its pitch follows a straight line, so that one pitch is enough for the frame.
-// search_warp_residual calls the functions of speech_residual_pieces.c for both halves. It stands alone because the compiler
-// makes other code of it with all of them in front.
+// search_warp_residual can shift the residual of a frame so that one pitch describes it. Silence and unvoiced frames
+// keep their residual. For the other frames it calls warp_half_frame in speech_residual_pieces.c twice, once for each half.
+// Then it runs the residual through the synthesis filter, part by part.
 // @flags /O1 /Oi
 #include "wmav_functions.h"
 

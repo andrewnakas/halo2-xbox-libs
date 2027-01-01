@@ -1,7 +1,7 @@
-// The post filter, which hides the noise of the codec: begin with post_filter_block, at the end. It raises the harmonics of
-// the pitch and the formants (the peaks of the spectrum that the mouth forms) of the decoded speech and keeps its loudness.
+// The post filter, which hides the noise of the codec: begin with post_filter_block, at the end. When enabled, it adjusts loudness
+// and raises the formants except in silence. Only k_post_filter_pitch also raises the harmonics of the pitch.
 // The formant filter works in the spectrum, on 128 values: up to 80 of them are the block, the rest is room for the end of
-// the filter's response, which is added to the next block (the overlap).
+// the filter's response, which can overlap one or more later blocks.
 // @flags /O1 /Oi
 #include "wmav_functions.h"
 

@@ -22,10 +22,9 @@ extern const int g_column_orders[20];
 
 #define k_memory_alignment 32
 
-// Allocates memory for `count` elements of `size` bytes at a multiple of 32; what malloc returned stands in front of it. Returns null without
-// memory, for a count below 1, or if a size_t cannot say how much it is.
-// Stands for ippsMalloc_8u (0x35e6b4), size 1, and ippsMalloc_32u (0x35e6f4), size 4. In the original count * 4 can overflow its 32 bits, and then it
-// allocates too little.
+// Allocates `count` elements of `size` bytes each, aligned to 32 bytes. Supply a positive size.
+// Returns null for a nonpositive count, an unrepresentable allocation size or allocation failure.
+// Stands for ippsMalloc_8u (0x35e6b4), size 1, and ippsMalloc_32u (0x35e6f4), size 4.
 void *signal_allocate(int count, int size)
 {
 	unsigned char *block, *memory;
@@ -39,6 +38,7 @@ void *signal_allocate(int count, int size)
 	{
 		return 0;
 	}
+	// Round up after reserving a pointer slot. signal_free reads the original malloc address from that slot.
 	memory = block + sizeof block + k_memory_alignment - 1;
 	memory -= (uintptr_t)memory % k_memory_alignment;
 	memcpy(memory - sizeof block, &block, sizeof block);
@@ -73,9 +73,9 @@ static int reversed(int index, int bits)
 	return result;
 }
 
-// Makes the table for swap_order and copy_order (fft_order.c): the pairs of indexes that change places, a 0, the indexes that stay, a 0. It
-// covers the indexes below a quarter of the length, and an entry is four times such an index i, which is twice the index 2i of an element. For
-// orders below 2 there is one entry without a value. Returns null if there is no memory.
+// Builds the swap_order and copy_order table. Reverse the middle index bits, leaving the outer two bits to the caller.
+// Store 4*i because the represented element is 2*i and the table counts floats in complex pairs.
+// Orders below 2 get one unused slot. Returns null on allocation failure.
 // Stands for fft_make_swap_table (0x35cdc4), which allocates four times as much as it needs. So does fft_make_order_table.
 int *fft_make_swap_table(int order)
 {
@@ -88,7 +88,7 @@ int *fft_make_swap_table(int order)
 		return table;
 	}
 
-	// The pairs go in from the front, the indexes that stay from the back, so the latter fall.
+	// Write pairs from the front and fixed indices from the back. Index zero separates the lists.
 	for (i = 1; i < count; i++)
 	{
 		int reverse = reversed(i, order - 2);
@@ -108,8 +108,8 @@ int *fft_make_swap_table(int order)
 	return table;
 }
 
-// Makes the table for fft_radix4_to: for each index below a quarter of the length twice the index with its bits reversed, then a 0. For orders
-// below 2 there is one entry without a value. Returns null if there is no memory.
+// Builds the input order for fft_radix4_to. Reverse the low (order - 2) bits of each index in the first quarter,
+// double the result and append a final zero. Orders below 2 get one unused slot. Returns null on allocation failure.
 // Stands for fft_make_order_table (0x35cec4).
 int *fft_make_order_table(int order)
 {
@@ -131,8 +131,8 @@ int *fft_make_order_table(int order)
 
 // ---- the sines and the turns ----
 
-// Makes a table of sin(2*pi*k / 2^order) for a quarter of a circle, both ends included, or for the orders 0 and 1, which have no quarter, only of
-// sin(0). The upper half comes from the cosine of the rest, since the result is most exact for small angles. Returns null if there is no memory.
+// Tabulates sin(2*pi*k / 2^order) from zero through a quarter turn. Above an eighth turn, use the cosine of the complementary angle.
+// Orders 0 and 1 need only sin(0). Returns null on allocation failure.
 // Stands for fft_make_sine_table (0x35cf74), which has the coprocessor calculate sine and cosine.
 float *fft_make_sine_table(int order)
 {
@@ -151,15 +151,15 @@ float *fft_make_sine_table(int order)
 	return sine;
 }
 
-// Gives the turn by `angle` parts of a circle of 2^order parts, less than the whole circle. The table of sines ends at a quarter of a circle, so
-// the angle is looked up by its distance from the quarters before and after it.
+// Returns a clockwise rotation by angle / 2^order turns. Reflect the first quadrant to cover the circle.
+// `step` converts one angle unit to a stride in the finer sine table.
 static s_complex turn_by(int angle, int order, const float *sine, int sine_order)
 {
 	int step = 1 << (sine_order - order), quarter = (1 << order) / 4, rest = angle % quarter;
 	float rising = sine[rest * step], falling = sine[(quarter - rest) * step];
 	s_complex turn;
 
-	// 0 - x, not -x: a zero of the table stays +0.
+	// Subtract from zero to preserve +0 at quadrant boundaries.
 	switch (angle / quarter)
 	{
 	case 0:
@@ -182,9 +182,8 @@ static s_complex turn_by(int angle, int order, const float *sine, int sine_order
 	return turn;
 }
 
-// Makes the turns for the passes of fft_radix4, the shortest pass first. The passes make blocks of 16, 64 and so on if `order` is even, and of 32,
-// 128 and so on if it is odd. For a pass with blocks of n numbers and each k below n/4 the table has the turns by k, 2k and 3k n-ths of a circle.
-// Orders up to 3 need none and get memory without values. Returns null if there is no memory.
+// Builds rotations for successive radix-4 passes. Even orders start at length 16, odd orders at 32. Each pass quadruples the length.
+// For each k below n/4, store rotations of k/n, 2k/n and 3k/n turns. Orders up to 3 get one unused slot. Returns null on allocation failure.
 // Stands for fft_make_pass_factors (0x35e1d4).
 s_complex *fft_make_pass_factors(int order, const float *sine, int sine_order)
 {
@@ -229,10 +228,9 @@ static s_complex *fft_make_joining_factors(int order, const float *sine, int sin
 	return factors;
 }
 
-// Makes the turns of a long transform seen as a matrix, and of all levels below it. The matrix has 2^column_order rows, which are transformed
-// first. Then the element in row r and column c, whose rows are in bit-reversed order, is turned by reversed(r) * c parts of a circle of 2^order.
-// The table has these turns for four columns at a time, row by row, as fft_columns_to_rows takes them. Returns 0, or a number below 0 without
-// memory; what was made by then stays in the spec.
+// Builds rotation tables for this matrix and any smaller matrices needed for its rows. The row transforms run first.
+// Rows are in bit-reversed order, so the rotation at row r and column c is reversed(r) * c / 2^order turns.
+// Store four columns at a time in row order. On success return 0. On allocation failure return -9 and keep completed tables in the spec.
 // Stands for fft_make_matrix_factors (0x35d584).
 static int fft_make_matrix_factors(s_fft_spec *spec, int order, const float *sine, int sine_order, int level)
 {
@@ -299,8 +297,8 @@ static int fft_make_matrix_factors(s_fft_spec *spec, int order, const float *sin
 	return k_signal_ok;
 }
 
-// Makes the turns of a transform of order 11 and more; spec->work_bytes becomes the size of the largest buffer that four columns need. Returns 0,
-// or a number below 0 without memory.
+// Builds tables for orders 11 and above. With matrix transforms, record the largest four-column buffer in spec->work_bytes.
+// Returns 0 on success or -9 on allocation failure.
 // Stands for fft_make_long_tables (0x35da74).
 int fft_make_long_tables(s_fft_spec *spec, int order, const float *sine, int sine_order)
 {
@@ -376,8 +374,8 @@ void fft_scale(const s_fft_spec *spec, s_complex *vector, int count, int directi
 	}
 }
 
-// Transforms `count` numbers, 2048 or more: first both halves, by itself down to 1024 numbers, then it joins them. factors: from
-// fft_make_joining_factors, those for this length first.
+// Transforms at least 2048 bit-reversed inputs. Halve recursively down to 1024, scale each leaf once, then join the halves.
+// The first count/4 factors belong to this join. Both halves reuse the factors that follow.
 // Stands for fft_forward_halves (0x35d264) and fft_inverse_halves (0x35d3a4), and with spec->joining_factors for fft_forward_by_halves (0x35d4e4)
 // and fft_inverse_by_halves (0x35d534).
 void fft_halves(const s_fft_spec *spec, s_complex *vector, int count, const s_complex *factors, int direction)
@@ -399,8 +397,8 @@ void fft_halves(const s_fft_spec *spec, s_complex *vector, int count, const s_co
 	fft_join_halves(vector_of_pairs(vector), count, factors, direction);
 }
 
-// Transforms 2^order numbers as a matrix: first its rows, one after the other, then its columns, four at a time in `buffer`, which holds four
-// columns. level: 0 for the whole vector, 1 for its rows if they are a matrix too, and so on.
+// Transforms rows first, then columns in groups of four. The buffer holds four full columns.
+// Level 0 describes the whole vector. Each deeper level treats one row as a smaller matrix.
 // Stands for fft_forward_matrix (0x35db14) and fft_inverse_matrix (0x35de74).
 void fft_matrix(const s_fft_spec *spec, s_complex *vector, int order, int level, s_complex *buffer, int direction)
 {

@@ -7,8 +7,8 @@
 // Words that all comments use:
 //   the title         the game
 //   the owner         whoever has set up the console: the settings that can be chosen in the dashboard are the owner's
-//   a status          a result of the kernel (NTSTATUS), negative if something failed. XapiSetLastNTError turns it into an error code
-//   an error code     a number of Win32, 0 if all is well
+//   a status          a kernel result (NTSTATUS). Warnings and errors are negative. XapiSetLastNTError turns it into an error code
+//   an error code     a Win32 number. Even a successful call can set one, for instance ERROR_ALREADY_EXISTS
 //   the last error    the error code that the thread has set last; GetLastError returns it
 //   the dashboard     the console's own program, which runs when no title does
 //   a debug monitor   a program that watches the title. On an ordinary console there is none

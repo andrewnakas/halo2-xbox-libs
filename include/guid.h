@@ -1,5 +1,5 @@
-// A GUID, a number of 16 bytes that is made only once in the world, so that everybody can make one without asking the others: Windows and
-// its files name kinds of things by such numbers. The usual spelling has five parts, {data_1-data_2-data_3-..}: the last two are the first
+// A GUID is a 16-byte number intended to be unique. Windows and its files use GUIDs to name kinds of things.
+// The usual spelling has five parts, {data_1-data_2-data_3-..}: the last two are the first
 // two bytes of data_4 and its other six.
 #pragma once
 #include "layout_checks.h"

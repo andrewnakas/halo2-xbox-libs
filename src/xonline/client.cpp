@@ -1,5 +1,5 @@
-// Online library: the client, the one object that everything belongs to. XOnlineStartup makes it and starts the network, XOnlineCleanup
-// frees it; both are called by the title. In between are the functions that they need, those that close the cache files, and small questions
+// Online library: the client, the one object that everything belongs to. XOnlineStartup starts the sockets and makes or reuses the client.
+// The last XOnlineCleanup frees it. In between are the functions that they need, those that close the cache files, and small questions
 // about the logon that the title and other files ask: its result, its users, the kind of router. The logon itself is in logon_start.cpp.
 // @flags /O1 /Oi
 #include "xonline_lib.h"

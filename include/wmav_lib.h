@@ -1,22 +1,22 @@
 // The speech codec "wmav", Windows Media Audio Voice (encoder, decoder, rate control): formats, tables and states shared by its C sources.
 //
-// The words. A packet holds some superframes, a superframe three frames of 160 samples, whatever the sample rate is, a frame one, two, four
-// or eight parts of equal length; speech_format.c finds the row of a format in the tables. A superframe is speech or music. Everything that
-// belongs to music goes through tables of functions which are empty in this build, so only speech works.
+// The words. A superframe can span packets. A speech superframe has three frames of 160 samples at any sample rate. A frame has one,
+// two, four or eight parts of equal length. speech_format.c finds the row of a format in the tables. A superframe is speech or music.
+// Only speech works here. The tables of functions for encoding and decoding music are empty.
 // Speech is coded as an excitation that goes through a filter with poles (the synthesis filter). The filter comes from linear prediction,
 // which guesses each sample from the ones before it; what it misses is the residual, and the excitation stands in for that. The filter travels
-// as line spectral frequencies (lsf), one set for each frame, or one joint code for a superframe; between frames it is interpolated. The excitation
-// of a part is the sum of two vectors, each with a gain: the old excitation a pitch lag ago (the adaptive code, "pitch part"), and
-// a new one from a code book (k_code_...): noise, or a few pulses. A pitch, or a lag, is a number of samples.
+// as line spectral frequencies (lsf), one set for each frame, or one joint code for a superframe; between frames it is interpolated. Each part
+// gets noise or a few pulses from a code book (k_code_...), with a gain. A part with pitch also adds the old excitation a pitch lag
+// ago (the adaptive code, "pitch part") with its own gain. A pitch, or a lag, is a number of samples.
 // A frame's mode says how its bits are spent: parts, pitch coding, code book, pulses. The encoder first gives each part and frame a class
-// (k_class_...), then the rate control decides how many bits the frame may have, then the search codes it in some modes that fit, and
-// encoder_pick_mode takes one: depending on the bit rate the cheapest that sounds good enough, the first or the last. An epoch is the place of a
-// pitch pulse; in the mode with windows the new pulses are only close to the epochs.
+// (k_class_...), then the rate control decides how many bits the frame may have, then the search tries one or more modes.
+// For voice mail encoder_pick_mode takes the cheapest mode above a quality threshold, or the best if none passes. Other formats can
+// take the first or last mode tried. An epoch is the place of a pitch pulse. The window mode looks for pulses near epochs and also
+// codes an extra pulse. A half frame without a window gets two pulses before the extra one.
 // The encoder needs samples after the packet that it codes, the lookahead.
-// For modes with one pitch for the frame the encoder can shift the residual a little ("warp"), until its pitch follows a straight line. The
-// search compares the speech after a weighting filter, so that errors count less where the speech itself hides them. The post filter works
-// on the decoded speech and hides noise: it raises the harmonics of the pitch and the formants, which are the peaks that the filter gives
-// the spectrum. Tilt is the slope of a spectrum from low to high frequencies.
+// For modes with one pitch for the frame the encoder can shift the residual a little ("warp"), until its pitch follows a straight line.
+// The search compares the speech after a weighting filter, so that errors count less where the speech itself hides them. The optional
+// post filter can raise formants (spectral peaks) and pitch harmonics. Tilt is the slope of a spectrum from low to high frequencies.
 // Begin with speech_encoder_create and speech_encoder_encode, or with speech_decoder_create and speech_decoder_decode.
 #pragma once
 #include "layout_checks.h"
@@ -583,7 +583,7 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 		word part_pitches_from_1[1 + k_most_frame_parts]; // 0x143a  pitch of each part, counted from 1; nothing uses [0]
 		struct
 		{
-			word unknown_143a;
+			word unused_pitch_slot;     // part_pitches_from_1[0]
 			union
 			{
 				word part_pitch;        // 0x143c  of the first part

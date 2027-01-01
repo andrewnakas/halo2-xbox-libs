@@ -15,8 +15,7 @@ int d3d_float_to_int(float value)
 	return value >= -2147483648.0f && value < 2147483648.0f ? (int)value : INT32_MIN;
 }
 
-// Returns e to the power of `value`: 2 to the power of value * log2(e). As in the original the result for an infinite value is a NaN, not infinity
-// or 0: that one calculates with the part behind the point, which is infinity minus infinity then.
+// Returns e raised to `value`. Either infinity gives NaN because the original subtracts the integer part from the exponent.
 // Stands for d3d_exponential (0x3fcf10).
 float d3d_exponential(float value)
 {
@@ -30,10 +29,9 @@ float d3d_logarithm(float value)
 	return (float)logl(value);
 }
 
-// Returns about 1 / sqrt(value), at most 0.006 percent too small, for a positive number of the usual range (from 1.2e-38 on); for 0 it is 3.05e19.
-// The first guess comes from the bits of the number: read as an integer they grow about like its logarithm, so half of the difference between a
-// constant and them belongs to 1 over the root. Then two steps make it better. The second one is that of Newton,
-// guess * (3 - value * guess^2) / 2; the first has other factors, which suit the error of the first guess.
+// Estimates 1 / sqrt(value) for positive normal floats. For +0 the result is about 3.05e19.
+// The float bits approximate (127 + log2(value)) * 2^23. Subtract from 0xbe800000 (3 * 127 * 2^23) and halve to get the first guess.
+// The first correction uses 1.47 and 0.47. The second is a Newton step.
 // Stands for d3d_inverse_square_root (0x3fcf80).
 float d3d_inverse_square_root(float value)
 {
@@ -42,7 +40,7 @@ float d3d_inverse_square_root(float value)
 
 	memcpy(&bits, &value, sizeof bits);
 	bits = 0xbe800000 - bits;
-	bits = bits >> 1 | (bits & 0x80000000);
+	bits = bits >> 1 | (bits & 0x80000000);        // Copy the sign bit as an arithmetic right shift would.
 	memcpy(&guess, &bits, sizeof guess);
 	guess = fabsf((float)((1.47f - 0.47f * (double)value * ((double)guess * guess)) * guess));
 	return (float)(guess * (3.0 - (double)guess * guess * value) * 0.5);

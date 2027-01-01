@@ -69,6 +69,14 @@ def spectrum(r, count, loudness=1.0):
     return Floats([values[0], 0.0, *values[2:]])
 
 
+def some_spectrum(r):
+    """The real parts of a spectrum: with many peaks, or each third time with none to four, where the search for them takes other ways."""
+    if r.randrange(3):
+        return noise(r, SPECTRUM + 1, 99)
+    peaks = r.sample(range(3, SPECTRUM - 2), r.randrange(5))
+    return Floats([1000.0 - i + 9999.0 * (i in peaks) for i in range(SPECTRUM + 1)])
+
+
 def whole_turns(r, count):
     return Floats([r.uniform(0, 6.28) for _ in range(count)])
 
@@ -151,6 +159,90 @@ def ring(r, size, samples):
     return [struct.pack('<iiI', size, r.randrange(size), 0), Hidden((samples,)), Address((0, 8, 1))]
 
 
+# ---- the searches of the speech codec for the pulses of a frame, and for the places where a pitch period begins
+
+HALF, WIDE, NARROW, NO_EPOCH = 80, 24, 16, -255        # k_half_frame, k_wide_window, k_narrow_window and k_no_epoch of include/wmav_lib.h
+
+
+def pulses_in_a_window(r, window, pulses):
+    """A code of window_search, and what makes the pulses of it."""
+    places = [r.choice((-1, r.randrange(HALF))) for _ in range(window)]
+    return [Floats([0] * HALF), shorts([0]), shorts([r.choice((-1, 1)) for _ in range(window)]), r.randrange(512 if pulses == 3 else 256), HALF, shorts(places),
+            r.randrange(20, 148)]
+
+
+def window_to_search(r):
+    """All places of the window are in the half frame, those in front of it a pitch later: a pulse that is left out makes several codes equally good."""
+    window = r.choice((WIDE, NARROW))
+    start = r.randrange(-window + 1, HALF - window + 1)
+    return [noise(r, HALF, 9), noise(r, HALF, 9), noise(r, HALF, 9), falling(r, HALF), HALF, Floats([0] * 4 * HALF), shorts([0] * 16), Floats([0] * 4),
+            start, window, noise(r, HALF), r.uniform(1, 99), r.uniform(-9, 9), r.randrange(WIDE, 148 if start >= 0 else HALF - window), 0, r.randrange(2)]
+
+
+def extra_pulse(r):
+    """Four code vectors with three pulses each, and a window in this half of the frame or none."""
+    vectors, window = [0.0] * 4 * HALF, r.choice((WIDE, NARROW))
+    for vector in range(4):
+        for place in r.sample(range(HALF), 3):
+            vectors[vector * HALF + place] = r.choice((-1.0, 1.0))
+    start = r.choice((NO_EPOCH, r.randrange(-window + 1, HALF)))
+    return [noise(r, HALF, 9), falling(r, HALF), HALF, Floats(vectors), shorts([r.randrange(512) for _ in range(16)]), Floats([0]), r.randrange(20, 148), noise(r, HALF),
+            r.uniform(1, 99), r.randrange(2), shorts([r.randrange(2), r.randrange(3)]), start, window, noise(r, HALF, 9), noise(r, HALF, 9), r.uniform(-9, 9),
+            r.randrange(2), shorts([r.randrange(HALF)]), shorts([0])]
+
+
+def energies_of_pulses(r, first, count, period):
+    """Energies with a pulse in each period, as an array that is not an argument and the address of sample 0 in it. The first samples lie before the frame."""
+    values = [r.uniform(0, 9) + (i % period < 3) * r.uniform(50, 999) for i in range(count + 400)]
+    return [Hidden((Floats(values),)), Within((0, 4 * 100)), first]
+
+
+def first_epochs(r, with_window):
+    """The arguments of epoch_follow, and with a window those of epoch_restart."""
+    period, count = r.randrange(20, 80), 160
+    energies = energies_of_pulses(r, 0, count, period)[:2] if with_window else []
+    return [*energies, *[r.randrange(5, 30)] * with_window, r.randrange(count), struct.pack('<2H', period, period + r.randrange(-3, 4)), shorts([0]), r.randrange(2),
+            r.randrange(-60, 10), count]
+
+
+def epochs_to_find(r):
+    period, count, first = r.randrange(20, 80), 160, r.choice((0, -r.randrange(1, 60)))
+    return [*energies_of_pulses(r, first, count, period), struct.pack('<2H', period, period + r.randrange(-3, 4)), shorts([0]), Floats([0]), r.randrange(-60, 10),
+            r.randrange(5, 30), count]
+
+
+def shift_limits(r):
+    """An s_shift_limits for 8000 samples a second."""
+    return Record(struct.pack('<11H2xf', HALF, 10, 2 * HALF, r.randrange(2, 9), 7, 4, 2, 10, r.choice((20, 30)), 2, 5, r.choice((3.5, r.uniform(0.5, 8)))))
+
+
+SEARCHES = {
+    'window_search_extra_pulse': (None, extra_pulse),
+    'window_code_3_pulses': (None, lambda r: pulses_in_a_window(r, WIDE, 3)),
+    'window_code_4_pulses': (None, lambda r: pulses_in_a_window(r, NARROW, 4)),
+    'two_pulse_code': (None, lambda r: [noise(r, HALF), r.randrange(-3, 512), r.choice((HALF, HALF // 2))]),
+    'pulse_guess_signs': (None, lambda r: [shorts([0] * HALF), noise(r, HALF, r.choice((0.01, 9))), noise(r, HALF, 9), r.choice((HALF, HALF // 2))]),
+    'epoch_quantize': (None, lambda r: [shorts([r.choice((r.randrange(-60, 200), 17, 18))]), shorts([0])]),
+    'window_search': (None, window_to_search),
+    'two_pulse_search': (None, lambda r: [falling(r, HALF), HALF, Floats([0] * 4 * HALF), shorts([0] * 16), Floats([0] * 4), r.uniform(1, 99), r.uniform(-9, 9),
+                                          noise(r, HALF, 9), noise(r, HALF, 9), r.randrange(2)]),
+    'epoch_follow': (None, lambda r: first_epochs(r, False)),
+    'epoch_restart': (None, lambda r: first_epochs(r, True)),
+    'epoch_find_new': (None, epochs_to_find),
+    'epoch_find_next': (None, epochs_to_find),
+    'warp_energy_contour': (None, lambda r: [noise(r, 180, 99), noise(r, 180), r.choice((160, 170)), shift_limits(r)]),
+    'warp_lag_contour': (None, lambda r: [noise(r, 100), r.uniform(20, 147), r.uniform(20, 147), HALF, shift_limits(r)]),
+    'warp_update_shift': (None, lambda r: [r.randrange(1, 6), r.choice((0.1, 0.4, r.random())), Floats([r.uniform(18, 150)]),
+                                           Floats([r.choice((r.uniform(-32, 32), 2.0, -2.0, 5.0, -5.0, 20.0))]), shorts([r.randrange(-1, 2)]), shorts([9]), 20, 147,
+                                           shift_limits(r)]),
+    'warp_check_pulse': (None, lambda r: [shorts([1]), noise(r, 90, 9), r.choice((r.randrange(1, 91), 4, 5, 6)), positive(r, 90, 1, 999), shift_limits(r)]),
+    'warp_interpolate': (None, lambda r: [Floats([0]), Hidden((noise(r, 300),)), Within((1, 4 * 200)), r.choice((-1, 1, 1)) * r.randrange(0, 720) / 8 + r.uniform(0, 0.1)]),
+    'warp_make_target': (None, lambda r: [Hidden((noise(r, 300),)), Within((0, 4 * 200)), Floats([r.uniform(20, 147) for _ in range(90)]), shift_limits(r)]),
+}
+
+
+# the arguments of these depend on each other, or the last bit of a sum decides at a border
+WITHOUT_BORDERS = 'post_filter_block', 'voicing_find', 'onset_find', 'harmonics_synthesize', 'lag_search'
 # without records that hold addresses
 CHAT = {
     'vector_dot_product': (float, lambda r: [noise(r, 40), noise(r, 40), r.randrange(1, 41)]),
@@ -213,8 +305,7 @@ CHAT = {
     'spectrum_to_envelope': (None, lambda r: [noise(r, ORDER, 1.0), r.uniform(-2, 9), noise(r, LEVELS + 1), noise(r, LEVELS + 1), noise(r, ORDER), noise(r, 13)]),
     'envelope_sharpen': (None, lambda r: [noise(r, LEVELS + 1, 6), r.uniform(-2, 9), noise(r, ORDER, 0.9)]),
     'cepstrum_to_envelope': (None, lambda r: [noise(r, 44, 0.4), r.choice((13, 44)), r.choice((6, 7)), noise(r, 130)]),
-    'spectrum_find_peaks': (None, lambda r: [noise(r, SPECTRUM + 1, 99), noise(r, SPECTRUM + 1, 99), noise(r, SPECTRUM + 1), noise(r, 100), noise(r, 100),
-                                             whole([0])]),
+    'spectrum_find_peaks': (None, lambda r: [some_spectrum(r), noise(r, SPECTRUM + 1, 0.01), noise(r, SPECTRUM + 1), noise(r, 100), noise(r, 100), whole([0])]),
     'fft_forward': (None, lambda r: [noise(r, 514), r.randrange(5, 11)]),
     'fft_centered': (None, lambda r: [noise(r, 261), r.randrange(161, 262), noise(r, 514), 9]),
     'pitch_find': (float, lambda r: [spectrum(r, 514, 10.0), Floats([r.uniform(20, 160), r.uniform(0, 6)])]),
@@ -366,17 +457,24 @@ def prepare_calls(o):
 @cases(len(CHAT))
 def functions_of_the_chat_codec(o, r, turn):
     prepare_calls(o)
-    return single_case(o, r, CHAT, turn, CALL, where=WHERE)
+    return single_case(o, r, CHAT, turn, CALL, where=WHERE, without_borders=WITHOUT_BORDERS)
 
 
 @cases(len(SPEECH))
 def functions_of_the_speech_codec(o, r, turn):
     prepare_calls(o)
-    return single_case(o, r, SPEECH, turn, CALL, where=WHERE)
+    return single_case(o, r, SPEECH, turn, CALL, where=WHERE, without_borders=WITHOUT_BORDERS)
+
+
+@cases(len(SEARCHES))
+def searches_of_the_speech_codec(o, r, turn):
+    """The searches by themselves: inside of the encoder a wrong number in one of them mostly leads to the same choice."""
+    prepare_calls(o)
+    return single_case(o, r, SEARCHES, turn, CALL, times=60, where=WHERE, without_borders=SEARCHES)
 
 
 @cases(len(RECORDS), not_with_64_bits='these records hold addresses, and are longer there')
 def functions_with_records(o, r, turn):
     """Functions that get a record with addresses."""
     prepare_calls(o)
-    return single_case(o, r, RECORDS, turn, CALL, times=1000 if turn == 0 else 100, where=WHERE)
+    return single_case(o, r, RECORDS, turn, CALL, times=1000 if turn == 0 else 100, where=WHERE, without_borders=WITHOUT_BORDERS)

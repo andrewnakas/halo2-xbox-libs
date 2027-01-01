@@ -28,7 +28,7 @@ void *c_client::memory_allocate_cleared(dword size, dword tag)
 	return memory;
 }
 
-// Gives memory back to the title.
+// Passes the allocation and its tag to online_free.
 // @retail 0x3c20d2
 void c_client::memory_free(void *memory, dword tag)
 {

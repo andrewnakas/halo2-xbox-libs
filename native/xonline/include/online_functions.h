@@ -1,7 +1,7 @@
 // The public functions of the online library (src/xonline): all 93 that a title can call, by subject. docs/NATIVE_ONLINE.md shows for each subject what
-// goes over the cable. What a function does stands above its definition: most are in api.cpp, the others in files whose names begin like the subject.
+// goes over the cable. What a function does stands above its definition: 45 are in api.cpp. Look for the rest under the subject.
 //
-// A function with `out` as its last parameter starts a request and puts the task of it there. `event` is set when it is worth calling the task again; it
+// Calls that start a task usually put it in `out`. Other calls use `out` for results or a message draft. `event` is set when it is worth calling the task again; it
 // may be 0, because a title calls its tasks in each frame anyway. `player` is the place of a player who is signed in, 0 to 3.
 #pragma once
 #include "xonline_lib.h"
@@ -92,8 +92,8 @@ extern "C"
 		void *event, void **out);
 	HRESULT __stdcall XOnlineStorageDownloadToMemory(dword facility, dword user, const wchar *name, void *buffer, dword size, dword flags, void *event,
 		s_file_task **out);
-	HRESULT __stdcall XOnlineStorageDownloadToMemoryGetResults(s_file_task *task, void **data, dword *size, dword *total, s_time *first_time,
-		s_time *second_time);
+	HRESULT __stdcall XOnlineStorageDownloadToMemoryGetResults(s_file_task *task, void **data, dword *size, dword *total, s_time *first_detail,
+		s_time *second_detail);
 	HRESULT __stdcall XOnlineStorageDownload(dword facility, dword user, const wchar *name, const char *directory, dword flags, void *event,
 		s_install **out);
 	HRESULT __stdcall XOnlineStorageGetProgress(void *task, dword *percent, qword *done, qword *total);

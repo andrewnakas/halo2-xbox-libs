@@ -8,10 +8,9 @@
 #define k_block 2048                // elements of which the largest is found at once
 #define k_fewest_for_blocks 34
 
-// Returns the largest element of a long vector; *index gets its place. Up to an address that is a multiple of 16 and behind the last multiple of 8
-// elements it looks at them one by one. In between it finds the largest element of a block of up to 2048 first, and looks up its bits if it is larger
-// than the one before. So, as in the original, the place can be that of a later element if the largest is 0 and the vector has -0, too; and if there
-// is a NaN, the result depends on where. (A signaling NaN, which never comes from a calculation, may make the original search without end.)
+// Returns the maximum and stores its index. Scan singles up to a 16-byte boundary, then blocks of up to 2048 floats,
+// then the remaining singles. Search a winning block for the first exact bit match. With both signs of zero this can
+// select a later zero. NaN results depend on the comparison order.
 // Stands for find_largest_float (0x356ec4). count is at least 34.
 float find_largest_float(const float *vector, int count, int *index)
 {
@@ -28,11 +27,12 @@ float find_largest_float(const float *vector, int count, int *index)
 	}
 	for (end = i + (count - i) / 8 * 8; i < end; i += k_block)
 	{
-		float of_block = extreme_float_of_blocks(vector + i, end - i < k_block ? end - i : k_block, 1);
+		float block_max = extreme_float_of_blocks(vector + i, end - i < k_block ? end - i : k_block, 1);
 
-		if (!(best >= of_block))
+		// An unordered comparison also selects the block.
+		if (!(best >= block_max))
 		{
-			best = of_block;
+			best = block_max;
 			best_index = i;
 			while (memcmp(&vector[best_index], &best, sizeof best) != 0)
 			{
@@ -52,9 +52,9 @@ float find_largest_float(const float *vector, int count, int *index)
 	return best;
 }
 
-// Finds the largest element, *result, and its place, *index: that of the first one that is as large, but for what find_largest_float says. `index` may
-// be null if only the value is wanted. Returns 0, or a number below 0 for a null pointer or a count below 1. The table of functions of the original
-// calls it MinIndx, though it looks for the largest, not the smallest element.
+// Stores the maximum in *result despite the original name MinIndx. Pass a null index for the value alone.
+// Otherwise store the first matching index, subject to the block search rules above. Return 0 on success,
+// -8 for a null vector or result, or -6 for a count below 1.
 // Stands for ippsMinIndx_32f (0x356e24).
 int ippsMinIndx_32f(const float *vector, int count, float *result, int *index)
 {

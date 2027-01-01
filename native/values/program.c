@@ -22,6 +22,10 @@ NUMBERS(double, g_doubles, 2, 0x3ccfe8)
 NUMBERS(char, g_letters, 6, 0x3e0402)
 WRITABLE(struct s_row, g_rows, 3) = { { .place = &k_ours }, { .place = 0 }, { .place = &k_ours } };
 RECORDS(g_rows, 3, 0x4086c0, "bwatdb")
+// In a packed record the word follows the byte immediately. The next record starts seven bytes later.
+typedef unsigned char packed_row[7];
+WRITABLE(packed_row, g_packed, 2);
+RECORDS(g_packed, 2, 0x408700, "pbwd")
 
 // What the test puts there: IN_MEMORY in test_values.py.
 static const unsigned char k_bytes[3] = { 1, 2, 250 };
@@ -29,6 +33,7 @@ static const unsigned short k_words[5] = { 10, 20, 30, 40, 50000 };
 static const float k_floats[4] = { 0.5f, -1.25f, 3, 1e10f };
 static const double k_doubles[2] = { 0.1, -2e-300 };
 static const char k_letters[6] = { 'n', 'u', 'm', 'b', 'e', 'r' };
+static const packed_row k_packed[2] = { { 1, 2, 3, 4, 5, 6, 7 }, { 8, 9, 10, 11, 12, 13, 14 } };
 static const struct s_row k_rows[3] = { { 5, 500, &k_ours, "first", 50000, 55 }, { 6, 600, 0, 0, 60000, 66 }, { 7, 700, &k_ours, "second one", 70000, 77 } };
 
 static int is_same_row(const struct s_row *a, const struct s_row *b)
@@ -61,6 +66,7 @@ int main(int count, char **arguments)
 	LOOK_AT(g_floats, k_floats);
 	LOOK_AT(g_doubles, k_doubles);
 	LOOK_AT(g_letters, k_letters);
+	LOOK_AT(writable_g_packed, k_packed);
 	for (int i = 0; i < 3; i++)
 		look_at("g_rows", is_same_row(&writable_g_rows[i], &k_rows[i]));
 	if (g_others == 0)

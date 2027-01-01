@@ -1,7 +1,7 @@
 // Chat codec: finds the parameters of a frame. Begin with encoder_analyze_frame at the end. It finds the pitch, chooses a window to fit it, and
 // uses its spectrum to find the envelope and voicing of the second half.
 // A voice effect can change the envelope here. The encoder then finds the pitch and voicing of the first half.
-// Finally it applies the effect to the pitch and voicing of the second half and to the gain of the frame.
+// Finally an active effect adjusts the second half's pitch or voicing and the gain of the frame.
 // @flags /O2 /QIf
 #include "chat_codec.h"
 

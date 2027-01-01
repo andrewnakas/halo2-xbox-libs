@@ -179,6 +179,13 @@ void kernel_count_memory(dword *blocks, dword *bytes)
 		}
 }
 
+void kernel_each_block(void (*look)(const void *memory, dword size, dword tag))
+{
+	for (s_pool_block *block = first_block(); block->size != 0; block = next_block(block))
+		if (block->used)
+			look(block + 1, block->asked, block->tag);
+}
+
 void kernel_name_blocks(void (*tell)(const char *name, dword size))
 {
 	for (s_pool_block *block = first_block(); block->size != 0; block = next_block(block))

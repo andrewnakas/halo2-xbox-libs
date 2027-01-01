@@ -3,7 +3,7 @@
 //                                package_steps.cpp)
 //   storage_download_to_memory   brings one block of memory; storage_download_get_result copies it to the caller
 // Both return a task that the title lets go on; the entries for the title are in storage_calls.cpp. The two forms are not
-// interchangeable: a file of the other form gives k_storage_wrong_packing. The rest of the file are callbacks: package_check_plain_head,
+// interchangeable: a file of the other form gives k_storage_wrong_packing. The callbacks include package_check_plain_head,
 // storage_limit_run and storage_download_close for the installation, storage_check_block_head for the block.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
@@ -42,12 +42,12 @@ CHECK_SIZE(s_storage_install, 0x2a2fc);
 struct s_file_head                // 0x94 bytes: what the server puts in front of a file
 {
 	byte unknown_00[8];           // nothing here looks at it
-	s_time field_8;               // 0x8: the title gets this one and field_86; the game does not look at them
+	s_time first_detail;          // 0x8: first of two eight-byte outputs. The game reads neither.
 	byte unknown_10[9];           // nothing here looks at it
-	byte field_19;                // 0x19: must be 0 for a package; it seems to be s_upload_head.field_9, which is in front of the packing, too
+	byte field_19;                // 0x19: must be 0 for a cabinet. The block check only tests packing.
 	long packing;                 // 0x1a: k_packing_..
 	byte unknown_1e[0x86 - 0x1e]; // nothing here looks at it
-	s_time field_86;              // 0x86: see field_8
+	s_time second_detail;         // 0x86: second eight-byte output of storage_download_get_result
 	byte unknown_8e[6];           // nothing here looks at it
 };
 CHECK_SIZE(s_file_head, 0x94);
@@ -325,12 +325,12 @@ done:
 	return result;
 }
 
-// Copies what has arrived into the memory that was named at the start. Gives its address, how many bytes were copied, the size of the whole
-// block, and two values of 8 bytes from its head (0 as long as the whole head has not come); each of them only if it is asked for.
-// Returns k_e_insufficient_buffer if the block is larger than what was copied, because the memory is too small or not all has come yet. After a
-// failed request its error, and k_storage_wrong_packing if a package was found instead of a block; then nothing is copied.
+// Copies a block to the buffer supplied at the start. The caller can ask for its address, the number of bytes copied, the total size
+// and two eight-byte values from the header. Each output is optional. An incomplete header gives two zeros.
+// Returns k_e_insufficient_buffer if only part of the block fits or has arrived. A failed request returns its error. A package
+// in place of a block gives k_storage_wrong_packing. Neither of these last two cases copies data.
 // @retail 0x3c70c5
-HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *out_8, s_time *out_86)
+HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dword *size, dword *total, s_time *first_detail, s_time *second_detail)
 {
 	HRESULT result = 0;
 	if (FAILED(task->request.result))
@@ -347,22 +347,22 @@ HRESULT c_client::storage_download_get_result(s_file_task *task, void **data, dw
 			result = k_storage_wrong_packing;
 			goto done;
 		}
-		if (out_8 != 0)
-			*out_8 = head->field_8;
-		if (out_86 != 0)
-			*out_86 = head->field_86;
+		if (first_detail != 0)
+			*first_detail = head->first_detail;
+		if (second_detail != 0)
+			*second_detail = head->second_detail;
 	}
 	else
 	{
-		if (out_8 != 0)
+		if (first_detail != 0)
 		{
-			out_8->low = 0;
-			out_8->high = 0;
+			first_detail->low = 0;
+			first_detail->high = 0;
 		}
-		if (out_86 != 0)
+		if (second_detail != 0)
 		{
-			out_86->low = 0;
-			out_86->high = 0;
+			second_detail->low = 0;
+			second_detail->high = 0;
 		}
 	}
 	// the bytes

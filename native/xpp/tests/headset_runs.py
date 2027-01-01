@@ -22,7 +22,15 @@ def open_voice(g, kind, port, hertz=16000, count=4, function=None):
     out = g.place([0])
     result = g.call('headset_open', g.variable(kind), port, count, g.place(struct.pack('<HHI', 1, 1, hertz)), function or 0, 0x77, out)
     g.expect(f'the headset cannot be opened: {result:x}', result == 0)
-    return g.memory.read32(out)
+    device, info, status = g.memory.read32(out), g.place([7] * 4), g.place([7])
+    # Ten whole millisecond frames of 16-bit samples. The microphone supplies data and the headphone takes it.
+    size = 10 * (hertz // 1000) * 2
+    expected = (5, size, 0, 0) if kind == HEADPHONE else (9, 0, size, 0)
+    result = g.call('c_communicator::get_info', device, info)
+    g.expect(f'wrong packet sizes at {hertz} Hz', result == 0 and g.memory.words(info, 4) == expected)
+    result = g.call('c_communicator::get_status', device, status)
+    g.expect('not ready for the first packet', result == 0 and g.memory.read32(status) == (1 if kind == HEADPHONE else 2))
+    return device
 
 
 @run(number=0xfac0)
@@ -37,8 +45,6 @@ def headset(g):
     came = []
     microphone = open_voice(g, MICROPHONE, 0, function=g.function(1, lambda context, packet, status: came.append((packet, status))))
     headphone = open_voice(g, HEADPHONE, 0)
-    g.call('c_communicator::get_info', microphone, g.place([0] * 4))
-    g.call('c_communicator::get_info', headphone, g.place([0] * 4))
     spoken = b''
     for turn in range(4):
         hears = voice_packets(g, 3, 640)
@@ -47,15 +53,24 @@ def headset(g):
             g.call('c_communicator::add_packet', microphone, 0, record)
             g.call('c_communicator::add_packet', headphone, other, 0)
             spoken += g.memory.read(data, 640)
-        g.call('c_communicator::get_status', microphone, g.place([0]))
+        ready = g.place([0])
+        g.call('c_communicator::get_status', microphone, ready)
+        g.expect('no space for a fourth packet', g.memory.read32(ready) == 2)
         g.wait(75)
         for _, _, done, status in hears + plays:
             g.expect('a packet is not done', g.memory.words(done, 2) == (640, 0))
     g.expect('the game was not told', len(came) == 12)
     g.expect('it has heard something else', ear.heard == spoken)
     extra = voice_packets(g, 6, 640)
-    for record, *_ in extra:                           # more than there is room for
-        g.call('c_communicator::add_packet', headphone, record, 0)
+    for i, (record, _, done, _) in enumerate(extra):
+        result = g.call('c_communicator::add_packet', headphone, record, 0)
+        if i < 4:
+            g.expect(f'packet {i} refused', result == 0)
+        else:
+            # ERROR_BUSY (170) in the return value and E_FAIL in the packet.
+            g.expect('wrong reply for a full queue', result == 0x800700aa and g.memory.words(done, 2) == (0, 0x80004005))
+    g.call('c_communicator::get_status', headphone, ready)
+    g.expect('room in a full queue', g.memory.read32(ready) == 0)
     g.call('c_communicator::flush', headphone)
     g.call('c_communicator::end_after_packets', headphone)
     g.call('c_communicator::add_reference', headphone)

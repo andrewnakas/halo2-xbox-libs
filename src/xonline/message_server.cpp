@@ -1,8 +1,8 @@
 // Online library: listing, deleting and sending messages, and keeping the lists up to date. Begin with messages_step, which the logon
-// calls again and again: it learns of new and removed messages and starts the requests of the library itself, one at a time.
-// Their runs are messages_list_step (the whole list), messages_fetch_step (one new message) and messages_details_step (attributes, in
-// message_list.cpp). What the title asks for goes through messages_enumerate, messages_delete, messages_send and messages_details; the
-// public functions are after these. message_task_new_carrier is for message_requests.cpp.
+// calls again and again. It checks each player's pending request and can start one new fetch when the lists are idle.
+// messages_list_step gets the list and messages_fetch_step one new message. For attributes see messages_details_step in message_list.cpp.
+// For deletion see messages_delete_step in message_tasks.cpp. The public calls lead to messages_enumerate, messages_delete,
+// messages_send and messages_details. message_task_new_carrier is for message_requests.cpp.
 // @flags /O1 /Oi
 #include "xonline_lib.h"
 #include "message_small.cpp"
@@ -25,7 +25,7 @@
 struct s_list_reply               // all messages of a user
 {
 	dword type;
-	byte unknown_04[k_message_head - sizeof(dword)];    // 0x4: where a request has the rest of its s_message_head; nothing here looks at it
+	byte header_tail[k_message_head - sizeof(dword)];   // 0x4: the bytes between type and result. The client skips them.
 	HRESULT result;               // 0x20
 	word count;                   // 0x24
 	s_message messages[1];        // 0x26

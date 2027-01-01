@@ -16,8 +16,8 @@ from runs of both builds, by clang and by gcc, beside the original.
 - [The heap for the network code, and the cable](#the-heap-for-the-network-code-and-the-cable)
 - [NATIVE_TESTS.md](NATIVE_TESTS.md#the-base-library-the-c-library-usb-voices-the-heap): what was compared, and what was not
 
-[NATIVE.md](NATIVE.md) says what to type to build the libraries. This prints a run in words, with each call of the game and each call of the kernel. It needs
-`default.xbe` from your own copy of the game, whose path is in the variable `RETAIL_XBE`:
+Start with the [build instructions](NATIVE.md#what-to-type). To trace game and kernel calls,
+use 32-bit x86 clang and set `RETAIL_XBE` to the path of your own `default.xbe`.
 
 ```
 python native/run_tests.py --show one_pad                # any run of the tests below
@@ -78,9 +78,9 @@ python native/build.py xpp
 clang -c -m32 -malign-double -fshort-wchar -fms-extensions -w -include native/port.h -I build/native/sources/xpp/include build/pads.cpp -o build/pads.o
 ```
 
-With this program you link, in the order of the table, the file with your port and the libraries. As long as something is missing the linker names it: about
-fifty functions for the USB library, and some twenty more for the voice engine. They are those in *The port gives* under [Gamepads](#gamepads) and
-[Voices](#voices).
+Link the object with your port and the libraries in the order below. For a complete gamepad example, see
+[the kernel](../native/console/kernel.h) and [usb_console.cpp](../native/gamepads/console/usb_console.cpp). The latter supplies stubs for
+memory units and headsets. [Gamepads](#gamepads) and [Voices](#voices) describe what a port supplies.
 
 | Behind `clang -m32 build/pads.o` | Why |
 | --- | --- |
@@ -89,24 +89,29 @@ fifty functions for the USB library, and some twenty more for the voice engine. 
 | `-Wl,-T,native/xpp/lists.ld` | [puts that list together](../native/xpp/lists.ld), which the old linker did by itself. The base library has one, too: [native/xapilib](../native/xapilib/lists.ld) |
 | `-lstdc++ -lm -o build/pads` | `delete`, and the mathematics of the codecs |
 
-With 64 bits `-m32 -malign-double` goes, and the folder is `x86-64-clang`. The port then has two functions more, for
-[short addresses](NATIVE_64_BITS.md#one-idea).
+For 64 bits build with `--for x86-64`, replace `-m32 -malign-double` with `-m64` and use the folder `x86-64-clang`.
+Supply the two functions for [short addresses](NATIVE_64_BITS.md#one-idea).
 
-**Before `XInitDevices`** there has to be a page of 4 KB at the address 0x80000000, where the library puts its first records; on the console it is the first
-page of all memory. On Linux `mmap` gives it with `MAP_FIXED_NOREPLACE`. With 64 bits it may lie anywhere, and the two functions say where.
+**Startup memory.** By default `XInitDevices` uses space in the 4 KB page at 0x80000000. On Linux you can map it with
+`MAP_FIXED_NOREPLACE`. With 64 bits your short address functions can point to a page elsewhere. To use the kernel pool instead, set
+`g_start_page_left = 0` before `XInitDevices`, as `gamepads_start` does.
 
-**A real gamepad** says in its descriptor which kind of input device it is, a real headset which class it has. These numbers are not here:
-[variables.cpp](../native/xpp/variables.cpp) of the library has made-up ones, `k_our_gamepad_kind` and `k_our_headset_class`. For a chip of your own any will
-do, as long as your devices say the same; for real devices put theirs there.
+**Device identifiers.** [variables.cpp](../native/xpp/variables.cpp) uses invented values for `k_our_gamepad_kind` and
+`k_our_headset_class`. The simulated devices report the same values. For physical USB devices, use the input kind and
+interface class from their descriptors.
 
-**With a port that is there already.** [native/gamepads](../native/gamepads/program.cpp) is such a program: one with threads and a clock of its own that knows
-what the players do, such as a port of a game, and gives the library a console for four gamepads. `python native/build.py gamepads` builds it, for each
-processor, and it says in words what a game sees when a gamepad is put in, used, pulled out and put back. To copy are these parts:
+**Try the supplied port.** [program.cpp](../native/gamepads/program.cpp) plugs in a gamepad, moves the sticks, runs the motors,
+unplugs the gamepad and reconnects it. These commands need no game file or physical controller.
+
+```
+python3 native/build.py gamepads --for x86-64
+build/native/x86-64-clang/gamepads
+```
 
 | Part | What it is |
 | --- | --- |
 | [usb_chip.c and usb_gamepads.c](../native/xpp/chip/usb_chip.h) | the USB chip in C with a gamepad at each port: the program says what the player does, and reads how fast the motors shall run |
-| [usb_console.cpp](../native/gamepads/console/usb_console.cpp) | the kernel around it, from [native/console](../native/console/kernel.h). `g_start_page_left = 0` does without the page at 0x80000000 |
+| [usb_console.cpp](../native/gamepads/console/usb_console.cpp) | connects the USB chip to [native/console](../native/console/kernel.h) |
 | `c_in_library` in [program.cpp](../native/gamepads/program.cpp) | the lock that lets one thread at a time into the library |
 
 `XInputOpen` and `XInputClose` wait until the gamepad has answered, and only a thread of the console can wait: `gamepads_wait_for` has one do it. A program
@@ -293,14 +298,23 @@ The first three streams have no file: what a program prints with `printf` appear
 
 ## Gamepads
 
-The game knows seven functions. Each port of the console has a *slot*, 0 to 3, whatever was plugged in first. A gamepad has two sockets: what is in the
-first one has the slot of the gamepad, what is in the second one 16 more.
+**To feed real controller input to simulated USB**, start with the six functions in [usb_console.h](../native/gamepads/console/usb_console.h)
+and the [working example](#a-program-of-your-own-with-gamepads-or-voices). Replace the scripted actions in
+[program.cpp](../native/gamepads/program.cpp) with your device input.
+
+1. Call `gamepads_start`, then `XInitDevices`. Allow one thread at a time into the library and the console.
+2. Assign each controller a slot from 0 to 3. Report connections and removals with `gamepad_plug`. Pass button and stick changes to `gamepad_press`.
+3. Advance the clock with `gamepads_pass_time` in elapsed milliseconds. Use `gamepads_wait_for` to open and close gamepads on a console thread.
+4. Read both speeds with `gamepad_motors` and send them to the controller.
+
+**XPP supplies the seven calls below.** Each console port has a fixed slot. The first accessory socket uses the gamepad's slot number.
+The second adds 16.
 
 | Call | What the game may rely on |
 | --- | --- |
-| `XInitDevices` | starts USB, with a list of what the game wants: here 4 gamepads, 4 microphones and 4 headphones. It does not wait for them: one that is there from the start is found about 140 ms later |
+| `XInitDevices` | starts USB with a list of devices the game wants and returns before detection. The [direct connection below](#one-gamepad-packet-by-packet) takes about 140 ms. The example with a hub checks every 33 ms and sees the gamepad at 330 ms |
 | `XGetDeviceChanges` | returns 1 if something has changed since the last call, with a bit for each slot: what was put in and what was taken out. A gamepad that was exchanged for another is in both. One that was put in and taken out between two calls is in none |
-| `XInputOpen` | waits until the first report has come, a few milliseconds. Without a gamepad the error is 1167, for one that is open already 32. A last parameter of 0 leaves it to the library how often the gamepad is asked: here every 4 ms, a choice of ours |
+| `XInputOpen` | waits until the first report has come, a few milliseconds. Without a gamepad the error is 1167, for one that is open already 32. A final argument of 0 selects the polling interval in `variables.cpp`. This build uses 4 ms |
 | `XInputGetState` | never waits. Gives the newest report and a number that grows with each. If the gamepad is gone it returns 1167 and the last report, so a pressed button stays pressed until the game looks at the result |
 | `XInputSetState` | sends the speeds of the two motors, and never waits. The record belongs to the library until its first field is no longer 997. A port that is done at once writes 0 there |
 | `XInputGetCapabilities` | asks the gamepad which buttons it has: a set bit means that this bit of a report is used |
@@ -316,13 +330,16 @@ Linux:
 | 2 to 9 | how far each is pressed, 0 to 255: A, B, X, Y, black, white, the left trigger, the right trigger. The library makes a 0 of everything below 32 |
 | 10 to 17 | four numbers of 16 bits with a sign: the left stick across and up, then the right one |
 
-**The port gives**, if it keeps the library: the registers of the chip at 0xfed00000 and what it does with the lists in memory (it is an OHCI, for which
-there is a public description; [usb_chip.py](../native/xpp/tests/usb_chip.py) has all that the library needs); an interrupt (`HalGetInterruptVector`,
-`KeInitializeInterrupt`, `KeConnectInterrupt`) and the deferred calls of it (`KeInitializeDpc`, `KeInsertQueueDpc`); timers; memory in one piece and its
-physical address (`MmAllocateContiguousMemory`, `MmGetPhysicalAddress`); `KeRaiseIrqlToDpcLevel` and `KfLowerIrql`; `KeSetEvent` and
-`KeWaitForSingleObject`; and, for memory units, the calls of the kernel for disks. Of other libraries it calls `SetLastError` and
-`XAutoPowerDownResetTimer`, which starts the six hours anew when somebody plays; `XMemAlloc` and `XMemFree`; and for headsets `sound_packet_begin` and
-`sound_packet_finish`. A port that writes the seven functions anew needs none of this.
+**To replace the simulated console**, use [usb_console.cpp](../native/gamepads/console/usb_console.cpp) as a list of the functions
+specific to USB. The [kernel](../native/console/kernel.h) supplies the common ones. If you implement the seven game calls yourself, you can skip this layer.
+
+- The OHCI controller has registers at 0xfed00000 and reads lists in memory. See [the controller in C](../native/xpp/chip/usb_chip.h).
+- Interrupts use `HalGetInterruptVector`, `KeInitializeInterrupt` and `KeConnectInterrupt`. Deferred calls use `KeInitializeDpc` and `KeInsertQueueDpc`.
+  The timers in [deferred_calls.cpp](../native/console/deferred_calls.cpp) use `KeInitializeTimerEx`, `KeSetTimer` and `KeCancelTimer`.
+- Other kernel calls include `MmAllocateContiguousMemory`, `MmGetPhysicalAddress`, `KeRaiseIrqlToDpcLevel`, `KfLowerIrql`, `KeSetEvent`
+  and `KeWaitForSingleObject`. Memory units also use disk calls.
+- Other libraries supply `SetLastError`, `XMemAlloc`, `XMemFree` and `XAutoPowerDownResetTimer`, which restarts the six-hour timer when someone plays.
+  Headsets use `sound_packet_begin` and `sound_packet_finish`.
 
 ## One gamepad, packet by packet
 

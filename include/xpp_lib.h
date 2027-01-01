@@ -9,8 +9,8 @@
 //   isochronous endpoint  for sound: has a fixed share of each frame, and a lost packet is not sent again
 //   endpoint address      the number of an endpoint, plus k_endpoint_in if its data goes to the console
 //   interface             a part of a device with a purpose and endpoints of its own. A device may have several, each with its own driver
-//   DATA0, DATA1          the packets of an endpoint are marked with these two in turn, so that a repeated packet is noticed. The data
-//                         toggle says which one is next
+//   DATA0, DATA1          bulk and interrupt endpoints alternate these marks on successive successful packets. The toggle says which
+//                         comes next. Isochronous transfers do not use it
 //   halt                  the state of an endpoint after an error: nothing moves until the halt is cleared, in the device with a request
 //                         to it and on our side with k_usb_set_state
 //   enumeration           what is done with a new device: it gets an address, is asked for its descriptors and is given to a driver
@@ -28,17 +28,17 @@
 //   a device type         a kind of device as the title knows it (s_device_type)
 //   a descriptor          in the ohci_ files a transfer descriptor, which tells the controller what to move: one packet, or up to eight of
 //                         an isochronous endpoint. Elsewhere a record with which a device describes itself
-//   to finish a request   to set its status and call its callback
+//   to finish a request   to set its status and call its callback if it has one
 //   a deferred procedure  a function that the kernel calls soon after an interrupt or when a timer has run out. Until it returns, no other
 //                         one runs and no thread. Code that raises the interrupt level to DPC level (deferred procedure call) is not
 //                         interrupted by them either
 //
-// Begin with s_request: a driver asks for everything that it wants from USB with such a record. This is the way of a request:
-//   a driver               fills it with one of the SET_ macros at the end of this header and calls
+// Begin with s_request, the record of a USB request. Control, bulk and interrupt transfers follow this path.
+//   a driver               fills the request with one of the SET_ macros at the end of this header and calls
 //   c_node::send_request   (usb_nodes.cpp), which adds what the node knows, such as the address of the device, and hands it to
 //   ohci_dispatch_request  (ohci_requests.cpp), which calls the function for its kind; a transfer goes on to
-//   ohci_transfer          (ohci_transfers.cpp), which puts it into a queue and cuts it into descriptors for the controller.
-//   ohci_interrupt_dpc     (ohci_interrupt.cpp) finds the descriptors that are done, and usb_finish_request calls the driver's callback.
+//   ohci_transfer          (ohci_transfers.cpp), which queues it if it fits. Descriptors tell the controller what to move.
+//   ohci_interrupt_dpc     (ohci_interrupt.cpp) finds the descriptors that are done, and usb_finish_request calls the callback if present.
 // usb_enumeration.cpp shows how a new device gets its driver.
 #pragma once
 #include <stddef.h>
@@ -1076,8 +1076,8 @@ struct s_driver                   // a driver for a class of devices or interfac
 {
 	byte kind;                    // k_driver_of_devices or k_driver_of_interfaces
 	byte class_code;              // 0x1
-	byte field_02;                // 0x2: this one and the next are 0xff in the drivers of interfaces and 0 in that of the hubs. Nothing reads them;
-	byte field_03;                // 0x3: a descriptor has subclass and protocol there (see u_driver_key in usb_enumeration.cpp)
+	byte subclass_slot;           // 0x2: these two bytes line up with u_driver_key. usb_find_driver ignores both.
+	byte protocol_slot;           // 0x3: nothing here looks at them
 	void (__stdcall *start)(c_needs *);    // 0x4: called once at the start; tells what the driver needs
 	void (__stdcall *attach)(c_node *);    // 0x8: a new device; the driver answers with c_node::attach_done
 	void (__stdcall *detach)(c_node *);    // 0xc: it was taken out; the answer is c_node::detach_done

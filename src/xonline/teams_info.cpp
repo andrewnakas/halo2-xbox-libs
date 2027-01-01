@@ -20,7 +20,7 @@ struct s_teams_answer             // the teams of a user, as the server gives th
 	dword type;                   // 0x0: k_teams_for_request_reply
 	dword size;                   // 0x4
 	dword user;                   // 0x8
-	byte unknown_0c[0x20 - 0xc];  // 0xc: where the request has the online id; nothing here looks at it
+	byte header_tail[0x20 - 0xc];  // 0xc: the request carries the online ID here. The client skips these bytes.
 	HRESULT result;               // 0x20
 	byte unknown_24[8];           // nothing here looks at it
 	word count;                   // 0x2c

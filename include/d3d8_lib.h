@@ -3,16 +3,16 @@
 //
 // How it works. The processor writes commands into the push buffer, a ring in memory; the chip reads them there on its own. A command is a
 // header with a method (what to do) and a count, and then as many values: METHOD(2, NV097_SET_CLIP_MIN), near, far. `put` in the device is
-// the next free place; begin_push makes sure that there is room and returns it, the function writes, and stores the new `put`. The chip gets to
-// know of it when d3d_kick is called, or at the latest when a new segment of the push buffer begins.
+// the next free place; begin_push checks for room and returns the write position. The function writes and updates `put`. d3d_kick tells the chip
+// how far it may read. While recording, space is not guaranteed and the chip sees only the position saved before recording.
 //
 // Words:
 //   the title      the game, which calls the library
 //   header         of a command: the dword in front of its values; of a resource: the record that says where its memory is and what it holds
 //                  (s_resource)
 //   fence          a command that writes a number to memory. The numbers are odd and grow by 2: device->time is the number of the next fence,
-//                  *gpu_time the last one that the chip has written. Variables for such a number are called time. A resource keeps the number of the
-//                  fence after its last use in `lock`: when the chip has written that number, it is done with that use. No fence has the number 0:
+//                  *gpu_time the last one that the chip has written. Variables for such a number are called time. A resource or its parent keeps
+//                  the fence after its last use in `lock`: when the chip has written that number, it is done with that use. No fence has the number 0:
 //                  0 in `lock` means that no use is noted. The device may still hold the resource then (k_resource_uses).
 //   segment        a part of the push buffer; a new one begins with a fence, which is also in a list of its own. If it begins in the middle of a
 //                  primitive, the fence waits until the primitive ends.
@@ -32,7 +32,7 @@
 //                  The push buffer names an object by a small number, its handle.
 //   channel        one user of the chip, with a push buffer and a state of its own; the library uses only channel 0. A channel has eight
 //                  subchannels, each of which sends its commands to one object.
-//   retrace        the moment at which the display goes back to the top; pictures are exchanged then
+//   retrace        the moment at which the display goes back to the top. A late picture can be shown without waiting for it
 //   pitch          the bytes from the start of one line of pixels to the start of the next, or of one line of blocks in a compressed format
 //   tile           a piece of memory that the chip reads and writes faster, because it knows the pitch
 //
@@ -40,9 +40,9 @@
 //   primitive      what one command draws: triangles, lines or points (k_draw_)
 //   w              the fourth coordinate of a point. The chip divides the other three by it. After an ordinary projection it is the distance from the
 //                  viewer: that is why distant things are small. A projection that leaves w alone (k_device_affine) does not have this effect.
-//   viewport       the rectangle of the target into which the picture goes. The scissors are up to eight rectangles that limit drawing in its place.
-//   level          a texture has its picture in several sizes, each half as wide and high as the one before, and the chip takes the one that fits the
-//                  size on the screen. "mip" in a name means these levels.
+//   viewport       the rectangle of the target into which the picture goes. Up to eight scissor rectangles say where to draw or where to leave gaps.
+//   level          a texture can have several sizes. Each level halves each dimension down to one pixel. A linear texture has one level.
+//                  "mip" in a name means these levels.
 //   filter         how the chip makes one color from the pixels of a texture: the nearest one (point), a mean of those around (linear), or a mean of
 //                  more of them in the direction in which the surface leans away from the viewer (anisotropic)
 //   alpha          the fourth value of a color, after red, green and blue: mostly how much of what lies behind is covered
@@ -361,11 +361,11 @@ struct s_registers          // the graphics chip; the driver reaches the other r
 	dword dwords[0x3240 / 4];
 	volatile dword queue_put;                 // NV_PFIFO_CACHE1_DMA_PUT
 	volatile dword queue_get;                 // NV_PFIFO_CACHE1_DMA_GET
-	byte unknown_3248[0x100410 - 0x3248];     // other registers, as are the two unknown members below
+	byte registers_from_fifo_reference[0x100410 - 0x3248];  // NV_PFIFO_CACHE1_REF through the bytes before NV_PFB_WBC
 	volatile dword write_buffer;              // NV_PFB_WBC
-	byte unknown_100414[0x400700 - 0x100414];
+	byte registers_before_graphics_status[0x400700 - 0x100414];  // includes NV_PGRAPH_INTR and the context switches
 	volatile dword graphics_status;           // NV_PGRAPH_STATUS, 0 = idle
-	byte unknown_400704[0x400b10 - 0x400704];
+	byte registers_from_trapped_address[0x400b10 - 0x400704];  // NV_PGRAPH_TRAPPED_ADDR up to the fence mark
 	volatile dword mark;                      // NV_PGRAPH_PATT_COLOR0. No pattern is ever used; the fences leave their place here
 };
 CHECK_SIZE(s_registers, 0x400b14);
@@ -587,7 +587,7 @@ struct s_device
 	dword vertex_shader_handle;
 	dword program_start;         // first instruction of the vertex program
 	s_resource *indices;
-	void *field_7a4;             // memory that s_device::close frees; nothing here takes any
+	void *unused_header_memory;  // 0x7a4: close frees it as _memory_header. Nothing here allocates it.
 	dword unknown_7a8;           // nothing uses it
 	const struct s_light *lights[k_light_count];
 	dword light_kinds;           // two bits for each light (NV097_SET_LIGHT_ENABLE_MASK), 0 = off
@@ -673,7 +673,7 @@ struct s_device
 	float program_clip_far;
 	byte clip_flags;             // k_clip_ bits
 	byte pad_1c19[3];
-	dword field_1c1c;            // nothing sets it, but a debugger may ask for it (d3d_answer_question)
+	dword field_1c1c;            // d3d_answer_question returns it for 0x88000014. Nothing here sets it.
 	s_channel *channel;
 	dword pad_1c24;
 	s_miniport miniport;

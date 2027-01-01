@@ -40,7 +40,7 @@ class World:
         self.fates = {}                     # name of a sender -> its row
         self.sent = {}                      # how many packets it has sent
         self.log = []                       # (time, name, what, bytes or text): what is F, a packet, with its fate; N, a note; C, the cable; and for a
-                                            # title G and S, what its graphics chip and its sound chip were told
+                                            # title G and S, what its graphics chip and its sound chip were told; M, see kept_memory.py
         self.stopped = None
 
     # ---- what a test sets up
@@ -122,7 +122,7 @@ class World:
             if kind == 'F':
                 self.send(entry[0], entry[3], data, time)
             else:
-                self.log.append((time, entry[0], kind, data if kind in 'GS' else data.decode()))
+                self.log.append((time, entry[0], kind, data if kind in 'GSM' else data.decode()))
                 if kind == 'X':
                     self.stopped = f'{entry[0]}: {data.decode()}'
 

@@ -5,17 +5,17 @@ messages, teams. On Linux all of it runs against a service that is made up. This
 what the service answers, in which order, and what a program has to call until it is done.
 
 **Everything here is made up**: the servers, the players, their accounts and keys. The addresses are those that are set aside for documentation.
-The servers are written in Python from the public descriptions of the protocols and from the comments of the sources; only the names of the
-ticket servers and of the pages come from your executable. No packet leaves your PC, and nothing here has been tried with a real service.
+The servers are written in Python from the public descriptions of the protocols and from the comments of the sources. The tests read names
+and paths from your executable, including the names of the ticket servers, the pages and the storage folders.
+No packet leaves your PC, and nothing here has been tried with a real service.
 
 [online_functions.h](../native/xonline/include/online_functions.h) declares all 93 functions that a program can call, by subject.
 
-The original does all of it a second time in an emulator, with the same clock, the same cable and the same servers. Every packet, every result,
-every block of memory that the library gives back, and the files on the disk at the end are compared. They are equal.
-[NATIVE_TESTS.md](NATIVE_TESTS.md#xonline-the-online-service) says how, and [NATIVE.md](NATIVE.md#what-to-type) what to type. `python
-native/run_tests.py --show signing_in` prints one run with all its packets; each run below can stand in the place of `signing_in`. That needs
-`default.xbe` from your own copy of the game, whose path is in the variable `RETAIL_XBE`: the library [takes its tables
-from it](NATIVE.md#what-comes-from-your-executable).
+The native library and the original in an emulator share a simulated clock, cable and servers. The tests compare packet logs and
+program output, including timing, selected results, data and file digests. See [test coverage](NATIVE_TESTS.md#xonline-the-online-service)
+and [setup](NATIVE.md#what-to-type). Set `RETAIL_XBE` to your own `default.xbe` for the [tables](NATIVE.md#what-comes-from-your-executable).
+With 32-bit x86 support and clang, `python native/run_tests.py --show signing_in` prints the packets for one run.
+Replace `signing_in` with another run name to inspect it.
 
 - [How a program uses the library](#how-a-program-uses-the-library), and [how a request travels](#how-a-request-travels)
 - [Signing in](#signing-in), and [the home router](#the-home-router)
@@ -29,15 +29,15 @@ from it](NATIVE.md#what-comes-from-your-executable).
 
 | Folder | What it is |
 | --- | --- |
-| [native/xonline/programs](../native/xonline/programs) | The programs, which call the library as a game does, one file for each subject. Begin with [starting.cpp](../native/xonline/programs/starting.cpp). |
+| [native/xonline/programs](../native/xonline/programs) | The programs that call the library. A file can cover several runs. Begin with [starting.cpp](../native/xonline/programs/starting.cpp). |
 | [native/xonline/console](../native/xonline/console) | The hard disk, and what else the library asks of the console. |
 | [native/xonline/tests](../native/xonline/tests) | The servers, and the runs: which program meets which servers, and what has to come out. Begin with [online_world.py](../native/xonline/tests/online_world.py). |
 
 ## How a program uses the library
 
-A call that needs a server does not wait for it. It gives back a *task*, and the program calls `XOnlineTaskContinue` with it, usually once in
-each frame of the game, until the result is no longer 0. The logon is such a task, too, and has to be called as long as anybody is signed in: it
-keeps the connection, and brings the news.
+A call that needs a server does not wait for it. It gives back a *task* or adds work to one that is already running.
+The program calls `XOnlineTaskContinue` with it, usually once in each frame of the game.
+Keep calling the logon task while anyone is signed in. It maintains the connection and delivers news.
 
 ```cpp
 static bool sign_in(const dword *services, long service_count, void *event)
@@ -58,14 +58,15 @@ static bool sign_in(const dword *services, long service_count, void *event)
 }
 ```
 
-Every other request goes the same way:
+For a single request such as a match search, follow these steps.
 
-1. Call the function, such as `XOnlineMatchSearch`. An error comes at once if something about the call is wrong. Else there is a task.
+1. Call `XOnlineMatchSearch`. On error, close any task it returned and stop.
 2. In each frame call `XOnlineTaskContinue`, for the task of the logon and for each other one.
-3. When the result is not 0, take what has come with the function for it, here `XOnlineMatchSearchGetResults`. The results lie in the task.
+3. On success, here `k_online_done`, take the results with `XOnlineMatchSearchGetResults`. The results lie in the task.
 4. Call `XOnlineTaskClose`. It also ends a task that is still at work. Closing the task of the logon signs out.
 
-Some tasks, such as the list of friends, have no end. They return `k_online_news` when there is something new, and 0 otherwise.
+The friends list returns `k_online_news` for a change. After you ask it to finish, keep calling it until it returns `k_online_done` or an error.
+The friends service can return `k_online_idle` while it waits for work.
 
 | Result | What it says |
 | --- | --- |
@@ -74,27 +75,25 @@ Some tasks, such as the list of friends, have no end. They return `k_online_news
 | `0x1500f1`, `k_online_news` | something is new; the task goes on |
 | `0x1510f0`, `k_online_logged_on` | somebody is signed in; the task goes on |
 | `0x8007042a` | the server has said that it cannot do it |
-| `0x800705b4` | no answer has come for a long time; for stored files the library waits longer |
+| `0x800705b4` | A step timed out. The wait depends on the operation. File transfers in memory and service tasks have longer limits. |
 | `0x80072746` | the connection broke off in the middle of the answer |
 | `0x80151004`, `k_online_connection_lost` | nobody is signed in any longer |
 
-The library itself does not try again when a request has failed, but for the few cases that this page names. A game does, as the programs here
-do.
+A program can try a failed request again. Some downloads try another address on their own.
 
 ## How a request travels
 
 Signing in opens a protected channel to the service ([NATIVE_NETWORK.md](NATIVE_NETWORK.md#the-secure-session) shows how). It stays open.
-Everything goes through it, in one of three forms:
+The console talks to the service in three ways. Downloads from a package's list of web servers use ordinary sockets.
 
-- **A web request**, the usual form. The library opens a stream inside of the channel to the port of the service, sends one request of HTTP, the
-  protocol of the web, with the question in it as bytes, and ends its own side of the stream. The answer comes the same way back, and then the
-  stream is over. The next request has a stream of its own.
-- **A single datagram** with the text of the request, for something small that is in a hurry: more time for a round.
-- **A small message of the channel itself**: the console tells what its players do, and the service says that there is news. Such a *notice* does
-  not say what the news is, only for whom, and of which kinds. The console then fetches it with a web request.
+- **Web requests** usually travel over a new stream inside the channel. The library sends one HTTP request and usually closes
+  its end for writing. The reply comes back on the same stream.
+- **Datagrams** carry short requests such as a round extension. A report can also go this way.
+- **Channel messages** report player activity and deliver notices. A notice can include the numbers, types and flags of the
+  last three messages. The console can then fetch a message or a list.
 
-A server can want some time between two requests of the same kind: it says how much in the line `X-Delay` of an answer. If a program asks earlier, the
-library waits with most kinds, and the task takes longer; some it refuses.
+A server can request a delay between calls of the same kind in the `X-Delay` response header. For an early call, the method's
+flags decide whether it waits, replaces the previous call, fails or proceeds.
 
 ## Signing in
 
@@ -147,6 +146,7 @@ tickets are asked for again. The result of the task goes back to `0x1510f0` afte
 | `probe_is_refused` | The ticket server refuses the service that tests the home router. The logon goes on, and `XOnlineGetNatType` says that the router is open. |
 | `everybody_is_slow` | All servers answer late or never, but each still in time by its own rule. A logon ends 90 seconds after it has begun: `0x80151001`. |
 | `ticket_messages` | Messages that a logon could have, but none of these has: tickets that are forwarded, a request with everything in it, answers whose values come in parts. The console has to write the same bytes as Python. |
+| `coded_values` | The ASN.1 coder writes and reads tags, numbers, strings, bits and times on both sides of each limit that adds a byte. |
 
 ### The home router
 
@@ -189,20 +189,20 @@ seconds   console                                            presence server
  13.1     yes to 3002                               ------>  and so on, each time with a notice, and the news
 ```
 
-An answer to a request only says that it has come. The list changes with the news; for what the player does here the library changes its own copy
-at once.
+If you decline a friend request, the entry disappears from the game's copy as soon as the request starts.
+If you accept, the entry changes with the next update from the server.
 
 **The program** calls `XOnlineFriendsStartup` and `XOnlineFriendsEnumerate`, which give two tasks for the whole time. When the second one returns
 `k_online_news`, `XOnlineFriendsGetLatest` copies the list. `XOnlineNotificationSetState` tells what the player does. `XOnlineFriendsRequestEx`
-and `XOnlineFriendsRequestByNameEx` ask somebody, each with a task of its own; `XOnlineFriendsAnswerRequest` and `XOnlineFriendsRemove` leave the
-sending to the task of the service. Before the end, `XOnlineFriendsEnumerateFinish` and a last look at the task.
+and `XOnlineFriendsRequestByNameEx` each start a separate task. The service task handles requests from
+`XOnlineFriendsAnswerRequest` and `XOnlineFriendsRemove`. After `XOnlineFriendsEnumerateFinish`, keep calling the list task until it ends.
 
-- `friends`: asking by number and by name, saying yes and no, and the end of a friendship. A name that nobody has gives `0x80152008`. A friend who
-  hides is shown as if the friend were off.
+- `friends`: asking by number and by name, saying yes and no, and the end of a friendship. A name that nobody has gives `0x80152008`. A hidden friend
+  appears offline unless the friend invited us or accepted our invitation.
 - `blocked_users`: whom the player does not want to hear. The list came with the logon; `XOnlineMutelistGet` reads it from the console, and
   `XOnlineMutelistAdd` and `XOnlineMutelistRemove` tell the server. `many_blocked_users`: the same with 250, as many as the console keeps.
 - `watched_players`: a game shows for its last opponents what they do now, friends or not. `XOnlinePresenceAdd` collects them,
-  `XOnlinePresenceSubmit` sends the list, and the news come like those of friends. A player who hides is shown as if there were no game.
+  `XOnlinePresenceSubmit` sends the list, and the news come like those of friends. Hidden players follow the same invitation rule as friends.
 
 `friends_in_trouble` is `friends` on an evening on which things go wrong: packets of the service are lost, late or doubled, the server refuses one request,
 and leaves another one without an answer. Six of the following runs have such a second one, too.
@@ -222,12 +222,12 @@ seconds   console                                            presence server
  10.0     what is new?                              ------>
                                                     <------  the next one, to session 78 of another game
  13.8     yes: the library keeps it on the hard disk, for the other game
-          the other game starts, and finds it there
+          the program changes the game number and reads it back
 ```
 
 **The program** calls `XOnlineGameInviteSend`, with a task, and looks into the list of friends for the answers. `XOnlineFriendsAnswerGameInvite`
-says no, `XOnlineFriendsJoinGame` yes. If the session is one of another game, the program starts that game, which calls
-`XOnlineFriendsGetAcceptedGameInvite`: the result is 0 once, and 1 after that.
+sends a no here. It can also send a yes. `XOnlineFriendsJoinGame` saves the second invitation for another game without sending an answer.
+The program switches the game number and calls `XOnlineFriendsGetAcceptedGameInvite` twice. It gets 0, then 1.
 
 An invitation can also come as a [message](#messages), from somebody who is no friend. In `invited_by_message` the program reads the session out
 of its details, and answers with `XOnlineGameInviteAnswer`. `XOnlineSaveLogonState` writes down who is signed in and for which services, for the
@@ -248,25 +248,25 @@ seconds   console a                 server for matches              console b
   4.3     <---------------------------------------->  both open a channel to each other, with that key
   4.3     hears 'let me in', and
           says 'welcome'            <-------------->  is in the game
-  4.4     one place less            ------>
+  4.4     two fewer open places     ------>
   8.4                                        <------  what is session ... now?
-                                             ------>  two of eight places are taken
+                                             ------>  two of eight public and one of two private places are taken
   8.5                                                 says goodbye
+          two places open again     ------>
   8.6     there is no session now   ------>
 ```
 
 **The program** that offers calls `XOnlineMatchSessionCreate`, and when that is done `XOnlineMatchSessionGetInfo` for number and key. It gives
-both to the network library with `XNetRegisterKey`, so that others can open a channel. `XOnlineMatchSessionUpdate` sends only what has changed.
+both to the network library with `XNetRegisterKey`, so that others can open a channel.
+`XOnlineMatchSessionUpdate` sends all four place counts and only the attributes marked as changed.
 At the end come `XOnlineMatchSessionDelete` and `XNetUnregisterKey`.
 
 The one that searches calls `XOnlineMatchSearch`, or `XOnlineMatchSessionFindFromID` for a known number, then `XOnlineMatchSearchGetResults` for
 the rows, and `XOnlineMatchSearchParse`, which reads the attributes of one into a record of the game. Then `XNetRegisterKey`, and
 `XNetXnAddrToInAddr`, which gives an address for the sockets.
 
-The library remembers the last four sessions that this console has offered or changed, and refuses to change any other one: `many_sessions` offers
-five.
-
-A session that this console has not made gives `0x80155100` before anything is sent.
+The library remembers the last four sessions that this console has offered or changed. `many_sessions` offers five.
+Trying to update or delete a session outside that list gives `0x80155100` before anything is sent.
 
 ## Statistics
 
@@ -281,7 +281,7 @@ seconds   console                                            server for statisti
           wants to keep a recording                 ------>
                                                     <------  written, and send me a file with this name
   2.4     read: these columns of 1001 and 3001      ------>
-                                                    <------  the values, only those that there are
+                                                    <------  one entry per column, type 0 for a missing value
 ```
 
 **The program** calls `XOnlineStatWrite` and `XOnlineStatWriteGetResult`. The result `0x159203` means: written, but the server wants a file. Its
@@ -292,8 +292,8 @@ gets the type 0. The columns come in any order: they are found by their numbers.
 
 ## Rounds and their arbitration
 
-In a round between strangers each console could claim to have won. So every one tells a server how the round has ended, and that server can
-compare what they say before it changes the statistics. That is the *arbitration*.
+In *arbitration*, each console reports the outcome of a round to the same server. The test server records the reports and the proposed
+changes to the statistics.
 
 ```
 seconds   console                                            server for arbitration
@@ -317,8 +317,8 @@ during the round `XOnlineArbitrationExtendRound`, and at the end `XOnlineArbitra
 for a team, for two who have played against each other, and tests on which other changes depend. The members of a team go out in rising order,
 however the game lists them.
 
-Two of these requests the library repeats by itself. The datagram goes out four times, a second apart, and then the result is `0x8015b101`. A
-report that gets no answer goes out once more, as a datagram.
+The library asks for more time by datagram. If a report cannot start as a web request or fails before an HTTP status arrives, it too goes by
+datagram. After more than a second without an answer the library sends again, up to three retries. A final timeout gives `0x8015b101`.
 
 ## Stored files
 
@@ -355,15 +355,15 @@ signature. Before the server for signatures has said that the head is good, noth
 `XOnlineStorageDownload`, which installs a folder on the hard disk. While one of these is at work, `XOnlineStorageGetProgress` says how far it
 is. Too little memory gives `0x8007007a` and as much as there is room for, a name that nobody has stored `0x8015c004`.
 
-Files that belong to statistics or messages go to `t:\$y`, a folder for each. Before the library installs another one it removes the oldest, until
-there are twenty of them.
+For statistics the library counts the folders in `t:\$y` before it requests the file. If there are more than twenty, it removes the oldest
+first until twenty remain. Message downloads skip this check.
 
-In `storage_in_trouble` the connection breaks off after 700 bytes of a block, and after 20,000 of a folder. The next attempt begins from the
+In `storage_in_trouble` the block and folder replies break off after 700 and 20,000 bytes, including the HTTP headers. The next attempt begins from the
 first byte again. Then the server for signatures fails, and the installation ends. In the end the same files are on the disk as in the run
 without trouble.
 
-A server of your own has to send the head of its answer and the record in front of a file, `s_file_head`, in one piece. The head alone may come in several. If
-the record does, the original puts it together wrongly and refuses the file, `0x8015c00e` (`storage_in_pieces`).
+The HTTP header can arrive in pieces. In `storage_in_pieces` the first read succeeds. The second splits `s_file_head`, the record before the
+file, and gives `0x8015c00e`. The reader counts some bytes twice when it continues a partial record.
 
 `packages` and `packages_of_repeats` try out by themselves how the library unpacks a cabinet that is packed by LZX.
 
@@ -384,21 +384,24 @@ seconds   console                                            server for messages
   5.7     all of message 4                          ------>
                                                     <------  its text, its values, the name of its file
   5.9     storage: that file                        <----->  3,000 bytes
-  6.2     delete message 4                          ------>
+          read message 4 and its file again         <----->
+          delete message 4                          ------>
                                                     <------  good
+          delete message 1 and block the sender     ------>
 ```
 
 Messages have attributes: numbers, texts, bytes, and files, which are stored apart. Each has a key that says its type. Some keys mean the same in
 all games, such as the text and its language.
 
-**The program** learns of a new message by `XOnlineGetNotificationEx`, and `XOnlineMessageEnumerate` lists those that wait; it needs no task,
-because the heads are in the console. The result `0x155a01` says that not all of them have come yet. `XOnlineMessageDetails` fetches one,
-`XOnlineMessageDetailsGetResultsProperty` reads an attribute, `XOnlineMessageDownloadAttachmentToMemory` a file. To write one:
+**The program** learns of messages through `XOnlineGetNotificationEx`. `XOnlineMessageEnumerate` uses cached headers and needs no task.
+The result `0x155a01` means the list is still loading. A zero can also follow a failed load.
+`XOnlineMessageDetails` fetches one message. `XOnlineMessageDetailsGetResultsProperty` reads an attribute.
+`XOnlineMessageDownloadAttachmentToMemory` reads a file. To write a message, call
 `XOnlineMessageCreate`, `XOnlineMessageSetProperty` for each attribute, `XOnlineMessageSend`, `XOnlineMessageDestroy`. `XOnlineMessageDelete`
-takes a message out of the list at once, and tells the server later.
+starts or queues the request, then removes the message from the list without waiting for an answer.
 
-A message also leaves a mark at its sender, in the list of friends and in that of the watched players. It goes when the message is deleted, but only
-with the last one of its kind (`messages_of_friends`).
+Some messages mark the sender in the list of watched players. A competition request keeps its mark until the last such request from that player
+goes. Deleting one game invitation clears its mark in both lists (`messages_of_friends`).
 
 In `messages_in_trouble` the server refuses to delete. Then the library reads the whole list again, and the message is back. If only some of the
 players could be reached, the result of the sending is 1.
@@ -415,7 +418,7 @@ seconds   console                                            service
 
 **The program** calls `XOnlineOfferingIsNewContentAvailable`. That works before anybody has signed in: the library then signs the console in by itself. A file
 on the disk can hold an earlier answer, which forbids to ask before some time, or says from when on content is new. Nothing in this library writes such an
-answer, so the program `new_content` puts one there. The question names the country of the console, which decides what is new for it. A console that has none
+answer, so the program `new_content` puts one there. The question names the country of the console. A console that has none
 takes that of the first player whose ticket tells it, and keeps it on the disk (`new_content_elsewhere`).
 
 If the ticket server says at the logon that this version of the game is too old, the logon ends with its error, and the program calls
@@ -428,13 +431,13 @@ compare what the console is told to start.
 ```
 seconds   console                                            servers
   3.8     content: where is this package?           ------>
-                                                    <------  its size, its keys, and three web servers that have it
-  4.2     the first two of them: the package        ------>
+                                                    <------  its size, its keys, and three URLs to try
+  4.2     the first two URLs: the package           ------>
                                                     <------  not here (404)
-  4.3     the third one: the package                ------>
+  4.3     the third URL: the package                ------>
                                                     <------  breaks off in the last folder
   4.9     content: where is this package?           ------>  as above
-  5.2     the third one: the rest, from the
+  5.2     the third URL: the rest, from the
           beginning of the last folder on           ------>
                                                     <------  the rest (206)
 ```
@@ -443,59 +446,69 @@ A package is a cabinet, as the stored files of a folder are, but encrypted with 
 no channel, and need not be trusted: the head of the package is signed, and holds the digests of all the rest. The signature is made up here, see
 [the ciphers](NATIVE_NETWORK.md#what-a-port-has-to-give).
 
-While the library unpacks the files into the folder `t:\$c` and the number of the package, it keeps the head and the number of the folder that it is
-at in the file `cache.xcd` beside them. The next attempt finds this file and asks for the rest only. If the server then sends the whole package,
-because the file there is newer, the library gives up what it has, and as in the original this attempt ends with an error (0x8007000d); the one
-after it installs the package. When all is there `cache.xcd` goes away, and a further call only fetches the list. A package for which the disk has no
-room ends at once with 0x80070070.
+The library unpacks into a folder named for the package under `t:\$c`. It saves the header and current folder number in `cache.xcd`.
+The next attempt requests just the rest. If the server sends the whole package, as in `changed`, the library discards the partial copy
+and returns `0x8007000d`. The next attempt installs the package. Installation removes `cache.xcd`. A later call only fetches the list.
+The library checks disk space when the list arrives. Too little room gives `0x80070070`.
 
-**The program** has to take the steps itself, because no call of this library starts such a package:
-[listed_packages.cpp](../native/xonline/programs/listed_packages.cpp) prepares the installation with `package_init` and the request for the list with
-`web_request_init`, and starts both with `web_download_start`. From there on it is a task like any other.
+**The program** [listed_packages.cpp](../native/xonline/programs/listed_packages.cpp) prepares the installation with `package_init`.
+It starts the list request with `web_request_init`, then starts the download with `web_download_start`. From there on it is a task like any other.
 
 ## Teams
 
 ```
 seconds   console                                            servers
-  4.2     texts: are this name, motto and address
-          allowed?                                  ------>
+  4.2     texts: are this name, description,
+          motto and address allowed?                ------>
                                                     <------  the motto is not: 0x8015210f, and no team
   4.3     the same with another motto               ------>
                                                     <------  all allowed
   4.5     teams: make this team                     ------>
-                                                    <------  number 5001
+                                                    <------  good
+          teams: which teams am I on?               ------>
+                                                    <------  team 5001
   4.7     teams: ask 3001 to join; the same for a
           player by name                            ------>
-                                                    <------  taken; each gets a message
-  5.0     teams: of which teams are my players?     ------>
+                                                    <------  both join at once
+          teams: who belongs to team 5001?          ------>
+                                                    <------  three members
+  5.0     teams: which teams go with my players?    ------>
                                                     <------  5001
   5.1     arbitration: I take part in this round,
           with a player of team 5001                ------>
                                                     <------  who else has registered
 ```
 
-**The program** calls `XOnlineTeamCreate`, `XOnlineTeamMemberRecruit` and `XOnlineTeamMemberRecruitByName`; to look at teams
-`XOnlineTeamEnumerateByUserXUID` with `XOnlineTeamEnumerateGetResults` and `XOnlineTeamGetDetails`, and the same three for members;
-`XOnlineTeamMemberSetProperties` for the rights of a member, `XOnlineTeamMemberRemove` and `XOnlineTeamDelete`. Who was asked says yes or no with
-`XOnlineTeamMemberAnswerRecruit`; without a message of that team this gives `0x8015210b` before anything is sent.
+**The program** calls `XOnlineTeamCreate`, `XOnlineTeamMemberRecruit` and `XOnlineTeamMemberRecruitByName`.
+To list teams it calls `XOnlineTeamEnumerateByUserXUID`, `XOnlineTeamEnumerateGetResults` and `XOnlineTeamGetDetails`.
+For members it calls `XOnlineTeamMembersEnumerate`, `XOnlineTeamMembersEnumerateGetResults` and `XOnlineTeamMemberGetDetails`.
+It sets rights with `XOnlineTeamMemberSetProperties`, removes a member with `XOnlineTeamMemberRemove` and deletes the team with
+`XOnlineTeamDelete`. The invited player answers with `XOnlineTeamMemberAnswerRecruit`. Without a recruitment message for that team
+this gives `0x8015210b` before anything is sent.
 
 ## Searches, names of games, feedback
 
 ```
 seconds   console                                            servers
-  2.2     searches: question 100 of this game, with
+  2.2     searches: find up to four rows with
           these values                              ------>
-                                                    <------  two rows
+                                                    <------  two rows out of 100
+          the same search again                     <----->  the same two rows
   2.5     texts: the names of these three games     ------>
                                                     <------  two names
- 10.5     feedback: player 3001 plays well          ------>
+ 10.5     feedback about player 3001, kind 2        ------>
                                                     <------  thanks
+          feedback about player 3001, kind 3        <----->  thanks
 ```
 
-**The program** calls `XOnlineQuerySearch`, and `XOnlineQuerySearchGetResults` once without memory, to learn how much it takes, and once with it.
-`XOnlineFriendsGetTitleName` has no task: it gives an empty name until the names have come, up to four with one request, which the library
-repeats once if it fails. The names stay on the disk, and are not asked for again. `XOnlineFeedbackSend` sends the same about the same player only
-once. The second call is done at once, and nothing goes out, also if the server had refused the first one.
+**The program** calls `XOnlineQuerySearch`, then `XOnlineQuerySearchGetResults` with room for 10 bytes. It tries again with the requested 160 bytes.
+
+`XOnlineFriendsGetTitleName` gives an empty name until the friends task finds it. One request can ask for four names in the same language.
+After two consecutive failures the library leaves missing names empty.
+When the program restarts the library, it reads two names from disk and asks again for the third.
+
+`XOnlineFeedbackSend` keeps a list for each player. It records kinds 0 through 7 for up to 20 people before sending.
+A repeat gets a task that finishes on its first call without sending, even if the server refused the first request.
 
 ## What a port has to give
 
@@ -506,20 +519,21 @@ once. The second call is done at once, and nothing goes out, also if the server 
 - **Events, memory, dates and texts** of Win32: [stand_ins.cpp](../native/xonline/console/stand_ins.cpp). What the C library of Linux lacks is in
   `texts_on_linux.cpp` of [native/xonline](../native/xonline/texts_on_linux.cpp) and of [native/console](../native/console/texts_on_linux.cpp).
 - **Keys.** The sources leave them out on purpose. [keys.cpp](../native/xonline/console/keys.cpp) has made-up ones.
-- **A service.** Whoever wants to write one finds each message in the comments of the sources, and read once more in the servers here.
+- **A service.** The programs and servers here show how to send and read the messages used in these runs.
 
 ### With 64 bits
 
 The library runs on x86-64 and on ARM with 64 bits, too, with the same packets, results and files, also when a console with the original and one with 64 bits
-are on the same cable. A program has to be built with [xonline_lib.h](../include/xonline_lib.h): a task or a list with an address in it is longer there
-than on the console. No message to a server and no file has an address in it, so all of these keep their form.
+are on the same cable. A program has to be built with [xonline_lib.h](../include/xonline_lib.h): a task or a list with a pointer in it is longer there
+than on the console. The messages and files in these runs keep the same layout.
 [NATIVE_64_BITS.md](NATIVE_64_BITS.md) says what a port gives for the few numbers that stand for an address.
 
 gcc and clang take all 77 files of the library, and the two of [src/xonlines](../src/xonlines). What was in the way:
 
-- **`online_print` goes through its arguments by their addresses.** That only works where all of them lie on the stack, one after the other.
-  [instead/web_request_head.cpp](../native/xonline/instead/web_request_head.cpp) has it with `va_start`.
-- **A request to a home router says a version of its own**, because it belongs to no service: in the original 0.2573. The same file puts this number there.
+- **`online_print`** uses `va_start` in [web_request_head.cpp](../src/xonline/web_request_head.cpp).
+  [instead/web_request_head.cpp](../native/xonline/instead/web_request_head.cpp) only removes the declaration of `atol`.
+- **A request to a home router** takes its version from entry zero of `g_online_versions_from_one_before`.
+  [records_from_executable.cpp](../native/xonline/records_from_executable.cpp) reads the table from the executable.
 - **`compare_exchange` is assembly** in [ticket_request.cpp](../src/xonline/ticket_request.cpp):
   [instead/ticket_request.cpp](../native/xonline/instead/ticket_request.cpp).
 - **`%I64u` in formats** is `%llu` elsewhere. The C library of Linux takes the 64 for the width of the number, and says nothing.

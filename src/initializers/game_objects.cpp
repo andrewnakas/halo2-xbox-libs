@@ -21,9 +21,9 @@ void construct_player_slots()
 	player_slots_construct(&g_player_slots);
 }
 
-struct s_postgame_player { byte unknown_0[0x114]; };   // a row: name, place, score, kills and medals of a player
+struct s_postgame_player { byte player_row[0x114]; };  // name, place, score, kills and medals
 CHECK_SIZE(s_postgame_player, 0x114);
-struct s_postgame_team { byte unknown_0[0x84]; };      // a row: name, score, place and color of a team
+struct s_postgame_team { byte team_row[0x84]; };       // name, score, place and color
 CHECK_SIZE(s_postgame_team, 0x84);
 extern s_postgame_player g_postgame_players[16];
 extern s_postgame_team g_postgame_teams[16];
@@ -64,7 +64,7 @@ struct c_data_allocator
 CHECK_SIZE(c_data_allocator, 0x4);
 struct s_hash_table
 {
-	byte unknown_0[0x34];           // its name, its sizes, and the functions that hash and compare keys
+	byte table_header[0x34];        // name, sizes and functions for hashing and comparison
 	c_data_allocator *allocator;    // 0x34: where its memory came from
 };
 CHECK_SIZE(s_hash_table, 0x38);

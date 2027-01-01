@@ -112,7 +112,7 @@ static void addresses()
 {
 	static const char *const k_texts[] = { "192.0.2.1", "0", "", "255.255.255.255", "1.2.3", "1.2", "127.1", "0x7f.1", "0x7f000001", "017.1", "08",
 		" 1 . 2 . 3 . 4",
-		"1.2.3.4.5", "1.2.3.4 ", "300.1.1.1", "1.2.3.x", "a", "0x", "4294967296", "1..2" };
+		"1.2.3.4.5", "1.2.3.4 ", "300.1.1.1", "1.2.3.x", "a", "0x", "4294967296", "1..2", "0xC0.0X0.0xaB.0xfF", "0xABCDEF01", "0x9a", "0xG1", "0x1g" };
 	for (dword i = 0; i < sizeof(k_texts) / sizeof(k_texts[0]); i++)
 		note("inet_addr(\"%s\"): %x", k_texts[i], inet_addr(k_texts[i]));
 	for (dword i = 0; i < 2000; i++)

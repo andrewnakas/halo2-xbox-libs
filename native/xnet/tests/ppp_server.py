@@ -31,6 +31,7 @@ class PppServer(Machine):
     """users: name -> password. plain: it wants the password as it is, else a digest of it. silent_after: it says nothing more after this time."""
     name = 'ppp server'
     challenge = bytes(range(16))
+    more_services = ()                      # the names of services that it has besides the usual one
 
     def __init__(self, own_mac, users, names, plain=False, silent_after=None):
         self.mac, self.users, self.plain, self.silent_after = own_mac, users, plain, silent_after
@@ -61,8 +62,9 @@ class PppServer(Machine):
             at += 4 + size
         if code not in (WHO_IS_THERE, OPEN):
             return []
-        back = {SERVICE: tags[SERVICE], SERVER_NAME: b'made-up', OF_THE_CONSOLE: tags[OF_THE_CONSOLE], COOKIE: b'cookie'}
-        made = b''.join(struct.pack('>HH', tag, len(value)) + value for tag, value in back.items())
+        back = [(SERVICE, tags[SERVICE]), *((SERVICE, name) for name in self.more_services), (SERVER_NAME, b'made-up'),
+                (OF_THE_CONSOLE, tags[OF_THE_CONSOLE]), (COOKIE, b'cookie')]
+        made = b''.join(struct.pack('>HH', tag, len(value)) + value for tag, value in back)
         answer, session = (OFFER, 0) if code == WHO_IS_THERE else (OPENED, self.session)
         return [struct.pack('>HBBHH', SEARCH, 0x11, answer, session, len(made)) + made]
 

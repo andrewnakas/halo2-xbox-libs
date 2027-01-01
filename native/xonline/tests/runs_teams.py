@@ -33,14 +33,16 @@ def with_teams(t):
 
 @run
 def teams(t):
-    """A team is made, joined, listed, changed and deleted, and another one is joined. The guest beside the player has no teams."""
+    """A team is made, joined, listed, changed and deleted, and another one is joined. Before that the library refuses what is a letter or a byte too long. The guest
+    beside the player has no teams."""
     tickets, services, server, rounds = with_teams(t)
     t.run(200)
     sound(tickets, services)
     server.expect(*ALL)
     # the teams of the player go along with the registration: a head, the player, one team, three bytes about it
     rounds.expect(('register', 8, 0x1234567801020304, 600, struct.pack('<HHHQHHQ', 1, 25, 1, ONE, 1, 3, REDS) + b'abc'))
-    t.expect('a', 'it ends: ' + MOTTO_REFUSED, 'it ends: ' + DONE, 'teams: 1', f'team 5001 has 1 members, flags {INVITED}', 'its name: ' + 'the reds'.encode('utf-16le').hex(),
+    t.expect('a', *[f'text {text} with {more} more: {(0, "80070057")[more]}' for text in range(5) for more in (0, 1)], 'it ends: ' + MOTTO_REFUSED,
+             'it ends: ' + DONE, 'teams: 1', f'team 5001 has 1 members, flags {INVITED}', 'its name: ' + 'the reds'.encode('utf-16le').hex(),
              'members: 3', 'player one, 1001: rights ffffffff', 'the data: 0708', f'anna, 3001: rights 3, flags {INVITED}', 'the data: 0102', 'carla, 3003: rights 3',
              'XOnlineArbitrationRegister: 0', 'it ends: ' + DONE, 'members: 2', 'anna, 3001: rights 11', 'XOnlineTeamMemberAnswerRecruit: 0', 'it ends: ' + DONE,
              'has not asked: ' + NOT_ASKED, 'XOnlineTeamDelete: 0', 'it ends: ' + DONE, 'teams: 1', f'team 9001 has 2 members, flags {ASKED}', 'still in use: 0')

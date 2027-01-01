@@ -1,7 +1,7 @@
 // The C library: floating point numbers from and to text (float_to_text.cpp, text_to_float.cpp, float_80_bits.cpp).
 //
 // Words:
-//   the fraction       the digits of a floating point number in binary, 1.xxx..., without the exponent of 2 that belongs to it
+//   the fraction       the digits of a floating point number in binary, 1.xxx... for a normal number, without its exponent
 //   the long form      how a number is kept between text and double (s_long_double): 12 bytes, 80 bits of them the fraction. The
 //                      floating point unit works with numbers of 10 bytes (s_long_double_10), whose fraction has 64 bits; with the 16
 //                      more less is lost by rounding

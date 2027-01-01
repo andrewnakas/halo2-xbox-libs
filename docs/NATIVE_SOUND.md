@@ -1,208 +1,228 @@
-# The sound library on a PC of today
+# DirectSound on a PC
 
-On the console a sound chip mixes the sounds. The library in [src/dsound](../src/dsound/README.md) calculates no sample: it writes voices, tables and
-small programs into the registers of that chip and into memory that both read. So a port needs two things: the library, built for its processor, and
-something in place of the chip. This page is about both. The library is built from its sources as they are and runs on a chip made up for this purpose;
-the original runs on the same made-up chip in an emulator, and every write into a register is compared.
-
-| Build | Beside the original, with 30,825 calls and 384,875 writes into registers |
-| --- | --- |
-| clang, x86 and ARM with 32 bits | every write, every result and all shared memory equal |
-| gcc, x86 with 32 bits | the same; but of the numbers that the reverb gets a few are one step apart, see [Rounding](#rounding) |
-| clang, x86 and ARM with 64 bits | equal but for addresses, see [With 64 bits](#with-64-bits) |
-
-[NATIVE_TESTS.md](NATIVE_TESTS.md#dsound-sound) says what was compared. How the libraries are built, which compilers are needed and which options matter
-stands in [NATIVE.md](NATIVE.md). For this one `-malign-double` counts, too, on x86 with 32 bits, so that the records have the sizes that they have on the
-console. `-fno-threadsafe-statics` leaves out a lock that would need the library of C++.
+[DirectSound](../src/dsound/README.md) tells the chip what to play, at what speed and where. On a PC the simulated chip's
+[mixer](#the-mixer) plays buffers and streams in stereo at 48,000 samples per second, including spatial sound. You supply effects.
 
 ## What to type
 
+On x86-64 Linux with clang, the first two commands need no game, emulator or sound card. The second gives `in_a_program` sample tables to test levels, echo, a long compressed packet and playback from two threads.
+
 ```
-export RETAIL_XBE=/path/to/default.xbe                        # your own copy of the game: the library takes its tables from it
-python native/build.py dsound                                 # with clang, for x86 with 32 bits; --with gcc, --for arm64 ..
-build/native/x86-32-clang/tune > build/tune.wav               # a made-up tune of seven seconds, as a WAV file
-python native/run_tests.py --show short_sound                 # what the chip is told for one short sound, write by write
-python native/run_tests.py dsound                             # beside the original, in less than a minute
+python3 native/build.py dsound --for x86-64
+python3 native/run_tests.py --without-the-game dsound --on x86-64-clang
+
+# For a seven-second WAV file, use your copy of the game.
+export RETAIL_XBE=/path/to/default.xbe
+build/native/x86-64-clang/tune > build/tune.wav
 ```
 
-`build.py` gives you `libdsound.a`, the library alone, and three programs. The last two lines need the Python packages that
-[NATIVE.md](NATIVE.md#what-to-type) names. To start a port, read [tune.cpp](../native/dsound/tune.cpp): it makes the device, a buffer, a stream and a sound in
-space, as a game does, and shows what has to happen below the library meanwhile. For a program that has threads and memory of its own there is
-[in_a_program.cpp](../native/dsound/in_a_program.cpp). [NATIVE_TITLE.md](NATIVE_TITLE.md) has a title that uses the library beside those for graphics and the
-network.
+For live sound, see [sound.cpp](../native/pc/duet/sound.cpp). The [PC kernel](NATIVE_PC.md#sound-and-network-together)
+passes signed 16-bit pairs, left first, to `sound_goes_out`. In [loudspeaker_on_linux.cpp](../native/pc/duet/loudspeaker_on_linux.cpp), `loudspeaker_start` opens a pipe to `aplay` (alsa-utils) and `loudspeaker_end` closes it.
+
+[Comparisons](NATIVE.md#what-to-type) need 32-bit x86 and the Python packages. Inspect a native trace with `python3 native/run_tests.py --show short_sound` or compare with `python3 native/run_tests.py dsound`.
 
 ## The parts
 
-| File | What it is |
+[build.py](../native/build.py) adapts copies of the sources. It builds `libdsound.a`, its dependencies `libbink.a` and
+`libvalues.a`, and four programs. On 32-bit x86 Linux, `-malign-double` preserves the console's record layout. `-fno-threadsafe-statics` omits the C++ runtime lock for initializing local statics.
+
+| Program | Where to start |
 | --- | --- |
-| [chip.c](../native/dsound/console/chip.c), [chip.h](../native/dsound/include/chip.h) | the made-up chip: registers and memory as arrays, a log of each write, and what the voices do by themselves |
-| [mixer.c](../native/dsound/console/mixer.c) | makes sound of the voices |
-| [native/console](../native/console) | the part of the console's kernel that the library calls, the same as for the network: memory, interrupts, deferred calls, and a clock that only goes on when it is told to. Begin with [kernel.h](../native/console/kernel.h) |
-| [system.cpp](../native/dsound/console/system.cpp), [one_file.cpp](../native/dsound/console/one_file.cpp) | the memory that kernel and chip share, the sound setting of the console, and a file with effects |
-| [chip_registers.h](../native/dsound/include/chip_registers.h) | makes `APU(VOICE) = 3` in the sources a call of `chip_write`, and each read one of `chip_read` |
-| [dsound_entries.h](../native/dsound/include/dsound_entries.h) | the public functions of the library, for the program that calls it |
-| [rest.cpp](../native/dsound/rest.cpp), [speaker_setting.cpp](../native/dsound/speaker_setting.cpp) | room for the programs of the chip, which the sources leave out; and the question which speakers are connected |
+| [tune.cpp](../native/dsound/tune.cpp) | `tune` plays two buffers and a stream. One buffer circles the listener. `play_for` advances time and writes samples. |
+| [in_a_program.cpp](../native/dsound/in_a_program.cpp) | `in_a_program` shares the library across threads and adds an effect. |
+| [program.cpp](../native/dsound/program.cpp) | `dsound` logs call results, register writes, memory checks and effect states. |
+| [chip_alone.cpp](../native/dsound/chip_alone.cpp) | `chip_alone` takes register commands and reports mix bin samples without the library or game tables. |
+
+Run directly, the first three load [tables](../native/dsound/from_executable.c) at startup. [NATIVE_TITLE.md](NATIVE_TITLE.md) combines sound, graphics and networking.
+
+| File | Role |
+| --- | --- |
+| [dsound_entries.h](../native/dsound/include/dsound_entries.h) | Declares the functions a game calls. |
+| [chip_registers.h](../native/dsound/include/chip_registers.h) | Turns a register assignment like `APU(VOICE) = 3` into a call to `chip_write`. Reads call `chip_read`. |
+| [chip.c](../native/dsound/console/chip.c), [chip.h](../native/dsound/include/chip.h) | Store registers and memory, log writes, advance voices and raise interrupts. |
+| [mixer.c](../native/dsound/console/mixer.c) | Reads samples, applies filters and mixes voices. |
+| [native/console](../native/console) | Supplies memory, interrupts, deferred calls and a clock. Start with [kernel.h](../native/console/kernel.h). |
+| [system.cpp](../native/dsound/console/system.cpp), [one_file.cpp](../native/dsound/console/one_file.cpp) | Connect the kernel to the chip, supply speaker settings and present one effects image as a file or executable section. |
+| [rest.cpp](../native/dsound/rest.cpp), [speaker_setting.cpp](../native/dsound/speaker_setting.cpp) | Reserve space for the omitted signal processor programs and forward the speaker settings query. |
 
 ## What a port has to give
 
-**In place of the chip** three functions, see [chip.h](../native/dsound/include/chip.h):
+Follow `main` and `play_for` in [tune.cpp](../native/dsound/tune.cpp).
 
-- `chip_write` and `chip_read` get each access to a register, with the address that the register has on the console.
-- `chip_wait` is called in each round of an empty loop in which the library waits for the chip. On the console the chip changes the register or the
-  memory meanwhile; without this call such a loop never ends. `native/build.py` puts the call into the copies of the sources. A port with a thread for
-  the sound can let the thread that waits sleep there.
+1. Call `round_as_the_console`, `values_read_or_end` and `system_start`. Set `g_chip.mixes` to 1. For 3-D sound select `DirectSoundUseLightHRTF4Channel`. Create the device and record `g_chip.frames`.
+2. Keep samples in chip-accessible memory until the buffer releases it or the stream returns the packet. For 64 bits see `room_for` in [in_a_program.cpp](../native/dsound/in_a_program.cpp).
+3. Advance time with `kernel_pass_time`. At 1,500 frames per second each channel gets 32 samples per frame.
+   Read `g_chip.sound[frame % k_chip_sound]` before the ring wraps at 64 frames. Call `DirectSoundDoWork` for events, every 10 ms in `tune`.
 
-`python native/build.py dsound --own=my/chip.c` builds the tune with a file of yours in the place of the made-up chip.c. It also needs what the made-up
-console calls: `g_chip`, `chip_reset`, `chip_go_to`, which counts the frames, `chip_interrupts` and `chip_sum`. A chip that does no more than that, always
-has room for commands and always has a codec that is ready, brings the tune to its end in silence. It takes 20 lines.
+Interrupts run as time advances. Lock calls and clock updates together as `c_in_library` and `take_sound` do in `in_a_program.cpp`.
 
-**In place of the kernel** what [native/console](../native/console), [system.cpp](../native/dsound/console/system.cpp) and
-[one_file.cpp](../native/dsound/console/one_file.cpp) have:
+**Replacing the chip.** `chip_read` and `chip_write` take a register address and byte count. The library also accesses shared memory.
+The builder inserts `chip_wait` in empty loops to advance one frame. [Queue waits](../include/dsound_hardware.h) poll `QUEUE_ROOM` directly. The simulated queue always has room.
 
-- Memory: `ExAllocatePoolWithTag`, `ExQueryPoolBlockSize`, `ExFreePool`, `MmAllocateContiguousMemoryEx`, `MmQueryAllocationSize`,
-  `MmFreeContiguousMemory`, `MmLockUnlockBufferPages`. Everything that the chip reads needs a physical address of 32 bits (`MmGetPhysicalAddress`), also the
-  samples that the game hands over. A mixer of your own can take any number for it from which it finds the memory again. Compressed samples need memory
-  without a gap between the physical addresses of its pages: the library plays whole blocks only, and a packet with a block that lies in two places does not go
-  on there (`c_hardware_stream::add_to_part`), in the original as well.
-- An interrupt: `KeInitializeInterrupt`, `KeConnectInterrupt`, `KeSynchronizeExecution`, `KeDisconnectInterrupt`, `HalGetInterruptVector`. When
-  `chip_interrupts` says so the routine that the library has connected has to run, and soon afterward its *deferred call*, the part that may take longer; the
-  sources say deferred procedure (`KeInitializeDpc`, `KeInsertQueueDpc`, `KeRemoveQueueDpc`). While the library has raised the interrupt level
-  (`KfRaiseIrql`, `KfLowerIrql`), no deferred call may run. It reads two variables itself: `g_interrupt_level` and `g_in_deferred_call`.
-- A timer and the time of day in units of 100 nanoseconds (`KeInitializeTimerEx`, `KeSetTimer`, `KeCancelTimer`, `KeQuerySystemTime`,
-  `KeStallExecutionProcessor`). The library asks for the time in loops, so it has to go on. A program can also wait without
-  looking at the clock: `sound_output_turn_on` of the player of movies asks for the status of a buffer until it has stopped. If the chip has no thread
-  of its own, some time has to pass there, too; here that happens after 100 such questions (`look_at_clock`).
-- Locks (`RtlEnterCriticalSection`, `RtlLeaveCriticalSection`), events (`NtSetEvent`), the sound setting of the console (`ExQueryNonVolatileSetting`,
-  `HalBootSMCVideoMode`), and a file or a section of the executable with effects (`CreateFileA` and `XGetSectionHandleA`, with those that go with them).
-- Three that may do nothing but return 0: `HalRegisterShutdownNotification`, `KeSaveFloatingPointState`, `KeRestoreFloatingPointState`.
+`python3 native/build.py dsound --for x86-64 --own=my/chip.c` replaces `chip.c` throughout the build. See [chip.h](../native/dsound/include/chip.h).
+The console and tests use `g_chip`, `chip_reset`, `chip_go_to`, `chip_interrupts` and `chip_sum`. The mixer calls `chip_voice_registers`, `chip_piece`, `chip_find_sample` and `chip_oscillator`.
 
-All of that runs one after the other, as on a console with one processor: the interrupt routine and the game's calls change the same lists. In a program with
-several threads a lock lets one of them in at a time, around each call and around the clock, in which the interrupts run.
-[in_a_program.cpp](../native/dsound/in_a_program.cpp) has this lock and is one of the tests; the game of
-[NATIVE_GAME.md](NATIVE_GAME.md#the-libraries-in-the-game) has played in this way.
+**Replacing the kernel.** Start with `native/console`, `system.cpp` and `one_file.cpp` above.
 
-**Again and again** the game calls `DirectSoundDoWork`, and something calls the chip, 1,500 times a second: a *frame* of the chip is 32 samples.
+| Service | Calls and data |
+| --- | --- |
+| Memory | `ExAllocatePoolWithTag`, `ExQueryPoolBlockSize`, `ExFreePool`, `MmAllocateContiguousMemoryEx`, `MmQueryAllocationSize`, `MmFreeContiguousMemory`, `MmLockUnlockBufferPages`, `MmGetPhysicalAddress` |
+| Interrupts | `HalGetInterruptVector`, `KeInitializeInterrupt`, `KeConnectInterrupt`, `KeSynchronizeExecution`, `KeDisconnectInterrupt`. Run the handlers for the processor and codec lines reported by `chip_interrupts`. |
+| Deferred work | `KeInitializeDpc`, `KeInsertQueueDpc`, `KeRemoveQueueDpc`, `KfRaiseIrql`, `KfLowerIrql`, `g_interrupt_level`, `g_in_deferred_call`. When the level drops below `DISPATCH_LEVEL`, run queued procedures at `DISPATCH_LEVEL`. |
+| Time | `KeInitializeTimerEx`, `KeSetTimer`, `KeCancelTimer`, `KeQuerySystemTime`. System time counts 100 ns units. `KeStallExecutionProcessor` takes microseconds. |
+| Locks, events and shutdown | `RtlEnterCriticalSection`, `RtlLeaveCriticalSection`, `NtSetEvent`, `HalRegisterShutdownNotification` |
+| Floating-point state | `KeSaveFloatingPointState` and `KeRestoreFloatingPointState` just return success here. |
+| Settings and effects | `ExQueryNonVolatileSetting` and `HalBootSMCVideoMode` supply the audio setting and cable type. [one_file.cpp](../native/dsound/console/one_file.cpp) shows the file and section calls. |
+
+Samples need 32-bit physical addresses. Buffers use a page table. Each stream block needs contiguous physical memory.
+For compressed packets, keep the whole packet contiguous. See `c_hardware_stream::add_to_part` in [hardware_stream.cpp](../src/dsound/hardware_stream.cpp).
+
+Advance time during polling. For example, `sound_output_turn_on` in [sound_output.c](../src/bink/sound_output.c) polls buffer status. After 100 checks at one instant, `look_at_clock` advances time.
 
 ## What the library asks the chip
 
-The library reads little. These are all answers that it needs, and what the made-up chip says:
-
-| Question | Answer of the made-up chip | Who asks |
+| Query | Simulated response | Caller |
 | --- | --- | --- |
-| Is there room in the queue of commands? | always: a command is carried out at once | `wait_for_room`, `APU_WAIT` ([dsound_hardware.h](../include/dsound_hardware.h)) |
-| Has the chip come to this mark? | at once | `c_processor::wait_for_marks` ([processor.cpp](../src/dsound/processor.cpp)) |
-| Does it pass over the voices now? | at once | `c_hardware::set_idle` ([hardware.cpp](../src/dsound/hardware.cpp)) |
-| Why does it interrupt? | a voice has ended, or a part of a stream was played | `c_processor::handle_interrupt` ([processor_events.cpp](../src/dsound/processor_events.cpp)) |
-| Which voice has ended? | one after the other, each with an interrupt of its own | `c_processor::handle_front_end`, there |
-| Which notifications were written? | those of the parts that were played and of voices that have ended | `c_notifier::is_done` ([hardware_voice_helpers.cpp](../src/dsound/hardware_voice_helpers.cpp)) |
-| Has it begun with this voice? | in the next frame | `c_hardware_buffer::play_from`, `set_position`; `c_hardware_voice::play_position_bytes` |
-| Where in the samples is it? | the position after the last frame | `c_hardware_voice::play_position_bytes` ([hardware_voice.cpp](../src/dsound/hardware_voice.cpp)) |
-| Which volumes and pitch has it? | those that were written | `c_hardware_voice::get_levels` ([hardware_voice_sound.cpp](../src/dsound/hardware_voice_sound.cpp)) |
-| At which voice of the list is it, and which comes next? | some voice of the list, another one each time | `c_hardware_voice::unlink` ([hardware_voice.cpp](../src/dsound/hardware_voice.cpp)) |
-| Has the program of the effects done its order? | in the next frame | `c_effects::start_image`, `commit` ([effects.cpp](../src/dsound/effects.cpp)) |
-| What is in the state of an effect? | what was copied there | `c_effects::get_data`, there |
-| Is the program of the encoder whole? | yes: 0xcccccc | `c_processor::run_events` ([processor_events.cpp](../src/dsound/processor_events.cpp)) |
-| Is the codec ready? | as soon as its reset is over | `codec_reset`, `codec_wait` ([output.cpp](../src/dsound/output.cpp)) |
-| Has the codec played a block? | after as many samples as the block has | `c_output::handle_interrupt`, there |
+| Queue space | Always full capacity | `wait_for_room`, `APU_WAIT` ([dsound_hardware.h](../include/dsound_hardware.h)) |
+| Queue mark | Written immediately on release of hold | `c_processor::wait_for_marks` ([processor.cpp](../src/dsound/processor.cpp)) |
+| Idle | Immediate acknowledgment | `c_hardware::set_idle` ([hardware.cpp](../src/dsound/hardware.cpp)) |
+| Processor interrupt | Voice or stream part ended | `c_processor::handle_interrupt` ([processor_events.cpp](../src/dsound/processor_events.cpp)) |
+| Ended voices | One at a time, oldest first | `c_processor::handle_front_end` |
+| Notifications | Completed parts and ended voices | `c_notifier::is_done` ([hardware_voice_helpers.cpp](../src/dsound/hardware_voice_helpers.cpp)) |
+| Voice started | First pass clears the new flag even when paused | `c_hardware_buffer::play_from`, `c_hardware_buffer::set_position`, `c_hardware_voice::play_position_bytes` |
+| Position | Sample after the last frame | `c_hardware_voice::play_position_bytes` ([hardware_voice.cpp](../src/dsound/hardware_voice.cpp)) |
+| Volume and pitch | Register values before oscillator and envelope changes | `c_hardware_voice::get_levels` ([hardware_voice_sound.cpp](../src/dsound/hardware_voice_sound.cpp)) |
+| Current and next voice | Current slot cycles by frame through four list positions. Missing slots read as empty | `c_hardware_voice::unlink` |
+| Effects command | Running processor copies data and clears command next frame | `c_effects::start_image`, `c_effects::commit` ([effects.cpp](../src/dsound/effects.cpp)) |
+| Effect state | Last bytes written or copied | `c_effects::get_data` |
+| Encoder guard | Set at encoder startup | `c_processor::run_events` |
+| Codec ready | Usually immediate on setting run bit | `codec_reset`, `codec_wait` ([output.cpp](../src/dsound/output.cpp)) |
+| Output complete | Each active channel consumes 128 bytes per frame and interrupts at block end | `c_output::handle_interrupt` |
 
-One thing the chip has to do unasked. When the library closes, it has the chip pass over the voices (`VOICES_ON` = 0), and when it opens again, it does
-not take that back. So a chip has to go on with them after `RUN` = 0, the first write of a new device; else the second device of a program is silent.
-
-The *encoder* is the program of a second processor in the chip, which writes the finished mix; the *codec* turns that into sound.
+Shutdown can clear `VOICES_ON`. When `c_hardware::init_registers` writes `RUN = 0`, the chip restores it so a second device can play.
 
 ## What the chip is told when a sound begins
 
-A short sound of one channel, 16 bits and 22,050 samples a second, from the first call to its end. `--show short_sound` prints these writes, and the
-original gives the same.
+`short_sound` plays 0.1 s of silence, 2,205 mono 16-bit samples at 22,050 Hz. `--show short_sound` runs the first case
+natively and summarizes calls with at least 100 writes, including device creation. Compare with `python3 native/run_tests.py dsound.short_sound`.
+
+The trace groups writes in order. Addresses and page numbers vary. Voices 0 through 63 require a special request. Four looping silence buffers occupy voices 64 through 67.
 
 ```
- game                      library                                              chip
-  |                           |                                                   |
-  | IDirectSound_CreateSoundBuffer                                                |
-  |-------------------------->| voice 68 is free: the first 64 are kept for       |
-  |                           | sounds in space                                   |
-  |                           |-- VOICE = 0x44 ---------------------------------->| what follows is for voice 68:
-  |                           |-- VOICE_FORMAT = 0x5000e0e6 --------------------->| samples of 16 bits, one channel
-  |                           |-- envelopes, oscillators, filter: 10 writes ----->| all off
-  |                           |-- VOICE_MIXBINS = 0x14830820 -------------------->| it plays into the sums 0 and 1, front left
-  |                           |-- VOICE_VOLUMES_0 = 0x180f180f ------------------>| and right, each 0x180 / 64 = 6 decibels
-  |                           |-- VOICE_VOLUMES_1, _2 = 0xffffffff -------------->| below full strength, and into no other
-  |                           |-- VOICE_PITCH = 0xee0b0000 ---------------------->| 2 ^ (-4597 / 4096) = 22,050 / 48,000
-  |                           |-- VOICE_HEAD_FILTER = 0xffff -------------------->| no filter for each ear
-  |                           |                                                   |
-  | IDirectSoundBuffer_SetBufferData                                              |
-  |-------------------------->|-- PAGE = 1, PAGE_ADDRESS = 0xffa000 ------------->| where each page of 4,096 bytes with the
-  |                           |-- PAGE = 2, PAGE_ADDRESS = 0xffb000 ------------->| samples lies in the memory
-  |                           |                                                   |
-  | IDirectSoundBuffer_Play   |                                                   |
-  |-------------------------->|-- VOICE = 0x44, VOICE_LOCK = 1 ------------------>| voice 68; leave it alone for now
-  |                           |-- VOICE_SAMPLES = 0x1ea0 ------------------------>| the samples begin in page 1, at byte 0xea0
-  |                           |-- VOICE_LAST_SAMPLE = 0x89c --------------------->| the last one has the number 2,204
-  |                           |-- VOICE_LOOP_START = 0 -------------------------->| does not count: VOICE_FORMAT has no loop
-  |                           |-- VOICE_LOCK = 0 -------------------------------->|
-  |                           |-- VOICE = 0x44, VOICE_LOCK = 1 ------------------>|
-  |                           |-- VOICE_PLACE = 0x1ffff ------------------------->| it goes to the head of the first list,
-  |                           |-- VOICE_START = 0x44 ---------------------------->| and begins
-  |                           |-- VOICE_PAUSE = 0x44 ---------------------------->| without a pause
-  |                           |-- VOICE_LOCK = 0 -------------------------------->| now
-  |                           |                                                   |
-  |                           |                                                   | plays 2,205 samples in a tenth of a second
-  |                           |                                                   |
-  |                           |<- interrupt: voice 68 has ended ------------------|
-  |                           |-- INTERRUPTS = 0x51 ----------------------------->| the library has seen it
-  |                           |-- LIST_TOP = 0x43 ------------------------------->| the list begins with voice 67 again
-  |                           |-- FRONT_END = 0x1f8f, then 0x1f0f --------------->| the chip goes on
-  | IDirectSoundBuffer_GetStatus: it no longer plays                              |
+IDirectSound_CreateSoundBuffer
+  VOICE=0x44  VOICE_FORMAT=0x5000e0e6    Voice 68, mono, 16 bits
+  VOICE_MODES and nine more zeros        No envelope, oscillator or filter
+  VOICE_MIXBINS=0x14830820               First routes to bins 0 and 1
+  VOICE_VOLUMES_0=0x180f180f             Front left and right, 6 dB down
+  VOICE_VOLUMES_1=0xffffffff  VOICE_VOLUMES_2=0xffffffff    Six silent routes
+  VOICE_PITCH=0xee0b0000                 Pitch -4597, about 22050/48000 speed
+  VOICE_HEAD_FILTER=0xffff               No ear filters
+IDirectSoundBuffer_SetBufferData         Two 4,096-byte pages
+  PAGE=1  PAGE_ADDRESS=0xffa000
+  PAGE=2  PAGE_ADDRESS=0xffb000
+IDirectSoundBuffer_Play
+  VOICE=0x44  VOICE_LOCK=1  VOICE_FORMAT=0x5000e0e6    Single pass
+  VOICE_SAMPLES=0x1ea0  VOICE_LAST_SAMPLE=0x89c        Page 1, offset 0xea0, last index 2204
+  VOICE_LOOP_START=0  VOICE_LOCK=0                     No loop
+  VOICE=0x44  VOICE_LOCK=1  VOICE_FORMAT=0x5000e0e6
+  VOICE_PLACE=0x1ffff  VOICE_START=0x44                Head of first list
+  VOICE_PAUSE=0x44  VOICE_LOCK=0                       Play
+Output block ends twice    analog status=8  digital status=8  codec global status=0x50
+Voice 68 ends
+  INTERRUPTS=0x51  LIST_TOP=0x43         Acknowledge, voice 67 first again
+  FRONT_END=0x1f8f  FRONT_END=0x1f0f     Resume
+Deferred procedure
+  HOLD=1  MARK_ADDRESS=0x9000  MARK_VALUE=1  HOLD=0    Check completion
+IDirectSoundBuffer_GetStatus             Stopped, no writes
 ```
 
-Other changes are as short: a volume is VOICE_VOLUMES_0 to 2, a new pitch only VOICE_PITCH. A move in space gives new volumes, and a set of 16 values
-for the two filters of the ears in HEAD_FILTER_VALUES. A stream has no VOICE_SAMPLES: its packets become entries of a table (PIECE,
-PIECE_ADDRESS, PIECE_FORMAT), and VOICE_PART_0 or VOICE_PART_1 says which of them are ready to be played.
+Volume changes lock the selected voice and write three registers. Pitch changes select it and write `VOICE_PITCH`. For direction changes `update_head_filter` packs both filters and the signed delay into 16 words and selects the set.
+Streams set `PIECE`, `PIECE_ADDRESS` and `PIECE_FORMAT` per piece. `VOICE_PART_0` and `VOICE_PART_1` specify each part's first piece and count.
 
 ## The mixer
 
-[mixer.c](../native/dsound/console/mixer.c) plays what was written, 32 samples of all voices at a time. For each voice it finds the samples in the
-memory (8, 16 and 32 bits, and compressed ones), takes them at the voice's pitch with straight lines between them, and applies the envelope for the
-volume, the low-pass filter that the game sets, and the volume in each mix bin. A sound in space goes through a filter for each ear, which is where left and right
-come from: the ear that is turned away hears it a little later and with less of the high tones.
+[mixer.c](../native/dsound/console/mixer.c) mixes one frame at a time.
 
-It is a start, not a copy of the real chip. Missing are:
+1. `mixer_hear` interpolates at playback speed. Buffers use the page table and streams use physical addresses. Both support 8-, 16- and 32-bit PCM and IMA ADPCM. Buffers also accept 24 bits in four bytes.
+   Each ADPCM block yields 64 samples per channel. The header supplies one and 63 use four bits each. The last nibble is unused.
+2. `mixer_voice` applies the filter and volume envelope. Eight routes with individual levels feed 32 *mix bins*.
+   Stereo routes alternate left and right from route zero. Voices 0 through 63 follow the spatial rules below. `k_voice_mixes` reads and clears bin 31.
+3. `mixer_frame` clips sums to 24 bits, calls optional effects, saves returns and mixes bins 0 through 9 into stereo in `g_chip.sound`. The codec tracks block timing separately.
 
-- the effects of a game, among them the reverb: they are programs for a processor of the chip. There is a place for yours, `g_mixer_effects` in
-  [mixer.h](../native/dsound/console/mixer.h), a function that gets the sums of all mix bins once in a frame. What it leaves in the mix bins 11 to 30 is what
-  buffers with `k_voice_plays_return` play in the next frame. Without such a function these sums come back as they are;
-- the encoded sound for a digital receiver;
-- the two oscillators, the envelope for pitch and filter, and the equalizer (filter mode 2, and half of mode 3, which leaves sounds of two channels as they are);
-- the headroom of the mix bins: the sources do not show its unit. The level of the filters for the ears is chosen by ear, for the same reason.
+**Effects.** The chip loads images and copies data without executing effects or encoder programs. The mixer omits digital encoding
+and the pitch and filter envelope. Set `g_mixer_effects` in [mixer.h](../native/dsound/console/mixer.h) to process all 32 bins each frame.
+Bins 0 through 9 affect stereo immediately. Bins 11 through 30 return 24-bit samples next frame, unchanged without a callback.
+Buffers use `k_voice_plays_return` or `k_voice_plays_return_only`. In `in_a_program.cpp`, `echo` adds half of bin 10 to bin 11.
 
-The sources do not say how many samples a compressed block has behind its head. It is 63: the head has the first of 64, and the last four bits belong to none.
-The game's own sounds show it, because with one sample more there is a click at nearly every border of two blocks. And it is a guess that an envelope with mode 1
-begins with its delay, and one with any other mode with its attack. Only mode 2 is known from the game.
+### What was measured on a console
+
+raddad772 measured the chip on a console for xemu. See [xemu pull request 3105](https://github.com/xemu-project/xemu/pull/3105).
+The first ten [chip cases](../native/dsound/tests/chip_rules.py) send invented samples and register writes to `chip_alone` and compare bins with hand calculations.
+
+| What | Rule used by the mixer |
+| --- | --- |
+| Ear filters | Each ear has 31 taps, one weight per sample. A byte holds sign, three exponent bits e and four mantissa bits m. Magnitude is m/2048 for e = 0, otherwise (16 + m) × 2^(e − 1)/2048. Weights stay unnormalized. The simulated chip accepts up to 42 samples of delay (`k_latest` in `mixer.c`). |
+| Spatial routes | First channel only. Routes 0 and 1 feed the left ear, 2 and 3 the right. Routes 4 through 7 bypass ear filters. |
+| Headroom | Each bin attenuates its inputs. `HEADROOM_32` has no effect. |
+| Interpolation | Eight-point Lagrange interpolation uses three samples before the current one and four after. Weights round to the nearest 1/65,536. |
+| Volume | Each step attenuates by 1/64 dB. Amplitude varies linearly between whole decibels through 48 dB, then falls linearly to zero at 63 dB. |
+| Frame changes | Ear filter outputs, delay, volume factors, rate and filter steps move linearly to their new values by the last sample. |
+| Release | Level holds one frame. After t more frames the remaining fraction approximates exp(−t/(2R)) for positive release R. From 11R to 15R frames it falls linearly to zero. |
+| Filters | Low-pass preserves steady levels. Equalization adds G × q × band, with q = 2^(−Q) and G = gain/8192. The signed center multiplier is 1 + G. |
+| Oscillators | Both triangle waves rise from zero. At full swing each depth unit shifts pitch 1/128 octave. The first also shifts volume 1/8 dB and filter frequency 1/16 octave per unit. |
+| Mix bins | Bin 31 clips to signed 24 bits before a mixing voice applies its level. |
+
+### What is still a guess
+
+Check these assumptions by recording the console's digital output.
+
+| Mixer assumption | What to listen for | Test |
+| --- | --- | --- |
+| Each headroom unit halves bin input amplitude. | Overall level | Play a tone at settings 0, 1 and 2. |
+| Each side sums its front and rear bins including spatial sound, plus 0.7 times center and bass. Clamp to ±1 and multiply by 32,767. | Speech, bass, clipping | Play individual bins, then several loud bins. |
+| A mixing buffer hears earlier voices in list order within the same frame as direct playback. | Hollow echo | Send a click both ways. |
+| Spatial routes select bins. The mixer ignores `SPACE_MIXBINS` set by `c_hardware::init_voices`. | Wrong speaker | Change one voice's bins. |
+| Spatial voices use separate one-pole filters before ear filtering and on routes 4 through 7. Divide pole settings by 65,536. | Duller direct sound or echo | Play noise behind a wall with and without reverb. |
+| Step is 2^(f/4096) for signed f. Zero gives 1 at 8,000 Hz. Low-pass damping uses the upper half-word divided by 32,768. | Cutoff and resonance | Sweep settings with noise. |
+| Signed equalizer gain below −1 reverses center phase. | Boost during a cut | Compare tone level and phase across gains. |
+| Mode 3 applies low-pass then equalization only to ordinary mono voices. | Speech tone | Compare mono, stereo and spatial noise. |
+| Oscillators start after their delay and ignore restart bits. Positive volume depth rises first to full scale at most. | First swell timing and direction | Start a slow cycle twice. |
+| Envelope modes start at full level (0), delay (1) or attack (others). Delay, attack, hold and decay use 16-frame units. Attack and decay are linear. | Swell timing | Compare modes with long attack. |
+| Voices stop on the last release frame unless `k_format_stays` applies. | End time | Time a looping buffer's notification. |
+| Interpolation uses silence outside available samples and reads ahead from loop start at a wrap. | Clicks at changed rates | Compare a loud onset with and without looping. |
+| Pitch, volumes and filters start at current settings. Damping and equalizer gain changes take one frame. | Clicks | Start a tone and change its filter. |
+| One signed delay selects the ear. Fractional delays interpolate adjacent samples linearly. | Brief treble loss | Move a high tone across center. |
+| Each mixing voice headroom unit halves level again. The library sets zero. | Level change only with direct writes | Set the field manually. |
+| Effects return one frame later. | Roughly 0.67 ms timing shift | Pass a click through unchanged. |
 
 ## Rounding
 
-What rounding means here stands in [NATIVE.md](NATIVE.md#rounding). In the sound library it matters in two places:
+- [reverb.cpp](../src/dsound/reverb.cpp) uses 24-bit filter fractions. At 24,000 Hz it truncates delays to samples, then rounds
+  to groups of four. Only remainder three rounds up. One boundary crossing moves a delay four samples (16 bytes).
+- [flat_3d.cpp](../src/dsound/flat_3d.cpp) normalizes horizontal offset and estimates direction. [sound_3d.cpp](../src/dsound/sound_3d.cpp)
+  compares angles. Rounding can repeat a filter write or switch pairs midway between three-degree directions.
 
-- **The reverb.** Its filters are fractions of 24 bits. With gcc about one in 2,000 of the numbers in the effects is off by one in the last place. The
-  delays are cut to whole samples and rounded to four of them, so now and then one is off by four samples. With clang all are equal.
-- **The direction of a sound in space.** The compiler of the original left some of the floats in [flat_3d.cpp](../src/dsound/flat_3d.cpp) unrounded, such
-  as the length of a way and one over it. The source calls them floats all the same: with doubles that compiler makes other code than the original
-  has. clang rounds them, gcc some others, so an angle can be off by one in its last place. That only counts if a sound comes back to the same
-  direction, which may then count as a new one, or if it lies exactly between two directions for which there are filters, such as 43.5 degrees.
+`python3 native/run_tests.py dsound --rounding` compares the original with itself at [53 and 24 bits of precision](NATIVE.md#rounding).
 
-No row of the tests has a case of the second kind. In 3,000 other rows clang had one, a filter that was written once more with the same values, and
-gcc had one number of the reverb that was further off, because a volume lay next to a whole hundredth of a decibel.
+## What the tests compare
 
-`python native/run_tests.py dsound --rounding` lets the original round to 24 bits. That changes the numbers of the reverb a little, and in one row the
-volumes of a sound at exactly 45 degrees are not written a second time; everything else stays the same.
+The native library and the [original in the emulator](../native/dsound/tests/original_sound.py) use the same simulated chip. The [chip cases](#what-was-measured-on-a-console) check the mixer separately.
+
+On 32-bit builds, [program.cpp](../native/dsound/program.cpp) reports ordered writes with addresses, sizes and values.
+At register offset `0x3ff10` only bits 0 and 3 enter the log. The tests also compare call results, packet information,
+effect states, shared memory checksums, bytes in use, page and event counts and time. Checksums skip the effect states, the effects table and entries 14 through 16 of the encoder table. The tests compare effect states separately.
+
+The [judges](../native/dsound/tests/test_dsound.py) allow a difference of one step per 16-bit sample in the tune.
+For effect states and selected effect results, fewer than 1% of the words may differ. Each difference must be one unit
+or 16 bytes from a 16-byte-aligned original value below 1 MiB. See [NATIVE_TESTS.md](NATIVE_TESTS.md#dsound-sound).
 
 ## With 64 bits
 
-The library builds and plays the same tune, and the effects of a game run, too. Its objects are longer there and lie at other addresses, so the tests
-compare all but those. One group is left out, `no_memory`: with longer objects the memory is used up at another time.
+Buffer and stream descriptions use native pointers. Each `s_effect_entry` in [dsound_hardware.h](../include/dsound_hardware.h)
+keeps its 32-byte layout. `short_address` and `from_short_address` translate pointers to and from [32-bit numbers](NATIVE_64_BITS.md#one-idea).
 
-The table of a game's effects comes from a file and keeps its form: `s_effect_entry` in [dsound_hardware.h](../include/dsound_hardware.h) has short
-addresses, numbers of 32 bits that stand for places in the memories of the signal processor. [NATIVE_64_BITS.md](NATIVE_64_BITS.md#one-idea) explains
-them, and what a port gives for them. The descriptions of buffers and streams that a program makes have whole pointers.
+Larger objects change memory use and addresses. Tests skip `no_memory` because allocations can fail at different points.
+They filter both answers. They drop writes to `*_ADDRESS`, `PAGE` and `VOICE_SAMPLES`. Only the call number survives for `caps`.
+Memory blocks retain only call number and clock, dropping checksums, bytes in use, page counts and event counts.
 
-Not tried: macOS, a real ARM, and a sound card. The programs write files.
+The tune and effect state comparisons still run with the game.

@@ -1,5 +1,5 @@
 // Chat codec: the 12 spectrum parameters become numbers (spectrum_quantize) and come back (spectrum_dequantize): vector quantization. They
-// are taken in six pairs, each predicted from those before it. The first four pairs have a code book with two stages, see
+// are taken in six pairs. After the first, each is predicted from those before it. The first four pairs have a code book with two stages, see
 // chat_pair_codes.c. The last two pairs have a small book with one stage.
 // @flags /O2 /QIf
 #include "chat_codec.h"

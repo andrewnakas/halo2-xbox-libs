@@ -27,6 +27,8 @@ OWN = 'pc'                                             # own_runs.py: only for t
 # runs that a PC cannot play, and why
 NOT_ON_A_PC = {
     'crt.values': 'it looks for each variable where the original has it. In a program for a PC they lie elsewhere',
+    **dict.fromkeys(('crt.heap_kinds', 'crt.locks_refused', 'crt.file_without_a_position', 'crt.fatal_error_without_a_text'),
+                    'it changes a variable where the original has it'),
     'xapilib.overlapped': 'the disk of the run takes five milliseconds for each transfer. That of the PC is done when the call comes back',
     'xapilib.files_in_other_ways': 'the same',
     'xapilib.space': 'the run fills the disk up to its last byte',
@@ -39,7 +41,8 @@ NOT_ON_A_PC = {
     'xonlines.signed_for_the_network': 'the run stands for the online library, which this program does not have, nor the variables that lead there',
     'other.single_functions': 'it asks for functions of the physics library and of the start of the game, which this program does not have',
     **dict.fromkeys(('xapilib.heap_without_memory', 'xapilib.saved_games_refused', 'xapilib.content_refused', 'xapilib.files_refused', 'xapilib.drives_refused',
-                     'xapilib.objects_refused', 'xapilib.launches_refused', 'xapilib.updates_refused', 'crt.files_refused', 'crt.file_that_does_not_close'),
+                     'xapilib.objects_refused', 'xapilib.launches_refused', 'xapilib.updates_refused', 'crt.files_refused', 'crt.file_that_does_not_close',
+                     'crt.lengths_refused', 'crt.no_memory_left', 'crt.disk_that_takes_less'),
                     'the kernel of the run refuses one call after the other, or has no memory at that moment. That of a PC does what it is asked for'),
 }
 FILE_TIMES = 0x01c30000, 0x02000000                    # upper halves of times since 1601: of the made-up console in 2003, and of a PC up to the year 2057
@@ -192,7 +195,7 @@ class Steps:
         """Plays these runs on the made-up kernel and with each program. Yields for each run its name, how many entries it has, and what is to say of each.
         The program `right`, which run_tests.py has beside one with a fault, is not needed: the made-up kernel stands for it."""
         programs = {kind: program for kind, program in programs.items() if kind != 'right'}
-        reference = {library: build.build(library) for library in LIBRARIES}
+        reference = {library: build.build_to_compare_with(library) for library in LIBRARIES}
         shape = next((program for program, _ in programs.values() if not program.endswith('.exe')), None) or build.build('pc_steps')
         waiting = {}
         for name in parts:

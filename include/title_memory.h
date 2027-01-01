@@ -1,4 +1,4 @@
-// The title's allocator: two functions of the game, from which the libraries take their memory (they are in src/xmemalloc_overrides.cpp of
+// The title's allocator: two functions of the game, from which the libraries take their memory (src/memory/xmemalloc_overrides.cpp in
 // halo2-decompiled). What they do if the title has none of its own is in XMemAllocDefault and XMemFreeDefault, src/xapilib/memory.cpp; Direct3D
 // asks these directly, but gives the headers of resources and its list of segments back with XMemFree.
 // `attributes` says which kind of memory is wanted, and who wants it. The upper byte has the bits below. The byte after it names the library: 0x80

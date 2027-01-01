@@ -5,8 +5,8 @@
 
 #define k_complex_numbers 63
 
-// Multiplies a spectrum by another one. As the real transform leaves them, the first and the last value are real, with 63 complex ones between
-// them: 0 is the first value, 1 is not used, then come pairs, and 128 is the last value.
+// Multiplies corresponding frequency bins in place. Floats 0 and 128 are real. Leave float 1 alone.
+// Floats 2 through 127 hold 63 complex bins, real part first.
 // Stands for spectrum_multiply (0x34c802).
 void spectrum_multiply(float *spectrum, const float *factor)
 {

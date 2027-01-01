@@ -8,6 +8,7 @@ import importlib
 import traceback
 
 import build
+import kept_memory
 from native_console import NativeConsole, setup_record
 from packet_words import told
 from world import World
@@ -105,11 +106,23 @@ def one_run(library, name, command, around=None):
     return failed, run.world.log, has_others
 
 
+def words_at(entry, place):
+    """A word of an entry of the kind M, as a text."""
+    word = kept_memory.pairs_of(entry[3]).get(place)
+    return 'nothing new' if word is None else f'{word:#x}'
+
+
 def first_difference(ours, theirs, devices):
     """Where two logs differ first, in words. For a packet with the first byte that is not the same, for another device with the first line. devices: see
     told() in packet_words.py."""
+    consoles = kept_memory.Consoles(), kept_memory.Consoles()
     for place in range(max(len(ours), len(theirs))):
         a, b = (log[place] if place < len(log) else None for log in (ours, theirs))
+        if a and b and a[:3] == b[:3] and a[2] == 'M':
+            other = kept_memory.differs(a[1], a[3], b[3], consoles)
+            if other is None:
+                continue
+            return f'entry {place + 1}: {next(told([a], devices))}, but not in the same way: the first is at {other:#x} of the pool, {words_at(a, other)} and {words_at(b, other)}'
         if a != b:
             texts = [next(told([entry], devices)).split('\n') if entry else ['nothing more'] for entry in (a, b)]
             line = next((i for i, (x, y) in enumerate(zip(*texts)) if i and x != y), min(map(len, texts)))
@@ -152,6 +165,8 @@ class Consoles:
             results = {}
             for kind, (failed, log) in found.items():
                 other = found[right][1]
+                if build.has_64_bits(built.get(kind, kind)):           # these tell nothing of their memory
+                    log, other = ([entry for entry in one if entry[2] != 'M'] for one in (log, other))
                 difference, remark = first_difference(log, other, self.devices), ''
                 if difference and build.has_64_bits(built.get(kind, kind)):
                     difference, remark = first_difference(self.without_addresses(log), self.without_addresses(other), self.devices), 'equal but for addresses'
@@ -159,7 +174,7 @@ class Consoles:
                 if difference:
                     said.append(f'differs from {right} at {difference}')
                 results[kind] = not said, '; '.join(said) or remark
-            yield name, len(found[right][1]), results
+            yield name, sum(entry[2] != 'M' for entry in found[right][1]), results
 
     def without_addresses(self, log):
         """A log without what may be another number with 64 bits: addresses behind records of a library, which are longer then. Here there are none."""

@@ -4,7 +4,7 @@
 #include "dsound_lib.h"
 #include "layout_checks.h"
 
-// The register 0x3ff10; nothing here shows what its bits do.
+// Register 0x3ff10. init_effects sets bit 0 and clears bit 3. What the bits control is unknown.
 union u_control { dword value; struct { dword field_0_0 : 1; dword field_0_1 : 2; dword field_0_3 : 1; dword rest : 28; }; };
 CHECK_SIZE(u_control, 0x4);
 
@@ -317,7 +317,7 @@ HRESULT c_hardware::init_effects()
 	}
 	u_control control;
 	APU(EFFECTS_RESET) = k_signal_processor_halted;
-	// only these two bits are set, the others are whatever lies on the stack, in the executable as well
+	// The other bits keep their stack values, as in the original.
 	control.field_0_3 = 0;
 	control.field_0_0 = 1;
 	APU_AT(0x3ff10) = control.value;

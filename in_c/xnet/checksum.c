@@ -3,13 +3,10 @@
 // The C version of src/xnet/checksum.asm.
 #include "sums.h"
 
-// Adds up data as 16-bit words, the lower byte first: the sum that the protocols of the internet use as a checksum (RFC 1071), where carries are
-// added again. The sum begins with the low half of `start`, so that data in several pieces can be added up: each call gets the result of the one
-// before. All pieces but the last must then have an even number of bytes, because each call begins with a new word. The result is the bare sum: a
-// packet gets its complement, and the sum over a packet with a good checksum in it is ffffh.
+// Returns the sum for the Internet checksum before complementing it (RFC 1071). Add little-endian 16-bit words and fold carries back into the low half.
+// To continue, pass the previous sum in the low 16 bits of `start`. Only the final piece may have an odd byte count.
+// Store the complement in the packet. Including it in the sum gives 0xffff.
 // Stands for checksum_add_3dfe90 (0x3dfe90) and checksum_exits_3dfe80 (0x3dfe80), the jumps by which that one ends early for a short piece.
-//
-// The original adds 32 bits at a time and folds the sum in the end. That gives the same, because both are the sum modulo ffffh.
 uint32_t checksum_add(uint32_t start, const void *data, uint32_t size)
 {
 	const uint8_t *bytes = (const uint8_t *)data;
@@ -24,6 +21,7 @@ uint32_t checksum_add(uint32_t start, const void *data, uint32_t size)
 	{
 		sum += bytes[size - 1];        // as if a 0 came after it
 	}
+	// Fold until only one word remains. Adding the starting word can then produce just one more carry.
 	while (sum > 0xffff)
 	{
 		sum = (sum & 0xffff) + (sum >> 16);
