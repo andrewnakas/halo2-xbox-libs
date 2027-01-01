@@ -10,19 +10,19 @@
 // All settings of the owner at once, as the kernel gives them for XC_MAX_OS. They are not in the order of the XC_ numbers.
 struct s_user_settings                       // 0x100 bytes
 {
-	DWORD unknown_0;                         // nothing here looks at it, nor at the other members with numbers
+	DWORD unused_0;                          // the kernel supplies the full record for XC_MAX_OS
 	LONG bias;                               // 0x4: minutes, as in s_time_zone
 	BYTE standard_name[4];                   // 0x8
 	BYTE daylight_name[4];                   // 0xc
-	DWORD unknown_10[2];
+	DWORD unused_10[2];
 	BYTE standard_date[4];                   // 0x18: month, day, day of the week, hour
 	BYTE daylight_date[4];                   // 0x1c
-	DWORD unknown_20[2];
+	DWORD unused_20[2];
 	LONG standard_bias;                      // 0x28
 	LONG daylight_bias;                      // 0x2c
 	DWORD other_settings[10];                // 0x30: XC_LANGUAGE to XC_ONLINE_SUBNET_ADDRESS
 	DWORD flags;                             // 0x58: XC_MISC
-	DWORD unknown_5c[41];
+	DWORD unused_5c[41];
 };
 CHECK_SIZE(s_user_settings, 0x100);
 

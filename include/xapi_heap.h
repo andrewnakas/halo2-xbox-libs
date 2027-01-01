@@ -81,10 +81,10 @@ CHECK_SIZE(s_heap_block, 0x10);
 
 struct s_heap_extra                          // more about a block, 16 bytes: in its last unit, or for a direct block in its s_heap_direct
 {
-	WORD unknown_0;                          // nothing uses it
+	WORD unused_0;
 	WORD tag;                                // see k_heap_tag_shift and k_extra_tag_stays
 	DWORD carried_value;                     // 0x4: goes along when the block moves, if the new block has such a record too
-	DWORD unknown_8[2];                      // nothing uses them
+	DWORD unused_8[2];
 };
 CHECK_SIZE(s_heap_extra, 0x10);
 
@@ -98,7 +98,7 @@ struct s_heap_direct                         // in front of memory straight from
 };
 CHECK_SIZE(s_heap_direct, 0x30);
 
-struct s_heap_notify { void *memory; SIZE_T size; DWORD field_8; };   // debug monitor. Size is in bytes, 0 on free. field_8 is always 0
+struct s_heap_notify { void *memory; SIZE_T size; DWORD reserved_8; };  // the monitor gets the size in bytes (0 on free) and a final zero
 CHECK_SIZE(s_heap_notify, 0xc);
 
 struct s_heap_range                          // reserved memory that is not committed
@@ -106,7 +106,7 @@ struct s_heap_range                          // reserved memory that is not comm
 	s_heap_range *next;                      // with a higher address, or the next record that is not in use
 	ULONG_PTR address;
 	SIZE_T size;                             // bytes from address
-	DWORD unknown_c;                         // nothing uses it
+	DWORD unused_c;
 };
 CHECK_SIZE(s_heap_range, 0x10);
 
@@ -115,7 +115,7 @@ struct s_heap_range_page                     // memory for the records of ranges
 	s_heap_range_page *next;
 	SIZE_T reserved;                         // bytes for this group of records
 	SIZE_T committed;                        // bytes committed so far, including this header
-	DWORD unknown_c;                         // nothing uses it
+	DWORD unused_c;
 };
 CHECK_SIZE(s_heap_range_page, 0x10);
 
@@ -133,9 +133,9 @@ struct s_heap_segment                        // 0x48 bytes
 	DWORD uncommitted_pages;                 // 0x30
 	DWORD range_count;                       // 0x34
 	s_heap_range *ranges;                    // 0x38: uncommitted ranges in order of increasing address
-	DWORD unknown_3c;                        // nothing uses it
+	DWORD unused_3c;
 	s_heap_block *last;                      // 0x40: where to look first for a block with k_block_last: the newest one, or `first`
-	DWORD unknown_44;                        // nothing uses it
+	DWORD unused_44;
 };
 CHECK_SIZE(s_heap_segment, 0x48);
 
@@ -158,7 +158,7 @@ struct s_heap                                // 0x590 bytes
 	WORD field_38;                           // set to 0; nothing reads it
 	WORD header_size;                        // 0x3a: bytes of this record with ranges and tags, without the lock; never read
 	void *field_3c;                          // set to 0; nothing reads it
-	DWORD unknown_40[2];                     // nothing uses them
+	DWORD unused_40[2];
 	s_heap_range_page *range_pages;          // 0x48
 	s_heap_range *unused_ranges;             // 0x4c: records of ranges that are not in use
 	DWORD alignment_round;                   // 0x50: 31, for a header and rounding up
@@ -167,12 +167,12 @@ struct s_heap                                // 0x590 bytes
 	s_heap_segment *segments[k_heap_segments];  // 0x60
 	BYTE free_bits[16];                      // 0x160: which free lists have blocks; says nothing about the first one
 	WORD field_170;                          // set to 0xffff; nothing reads it
-	WORD unknown_172[5];                     // nothing uses them
+	WORD unused_172[5];
 	void *tag_records;                       // 0x17c: 0 without k_heap_debug_tags
 	LIST_ENTRY free_lists[k_free_lists];     // 0x180
 	RTL_CRITICAL_SECTION *lock;              // 0x580: 0 with HEAP_NO_SERIALIZE
 	NTSTATUS (__stdcall *commit)(s_heap *heap, void **address, SIZE_T *size);   // 0x584: the caller's way to commit memory, or 0
-	DWORD unknown_588[2];                    // nothing uses them
+	DWORD unused_588[2];
 };
 CHECK_SIZE(s_heap, 0x590);
 

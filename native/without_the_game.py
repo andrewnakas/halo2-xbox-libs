@@ -5,6 +5,7 @@ import multiprocessing
 import os
 import sys
 import tempfile
+from dataclasses import replace
 from unittest.mock import patch
 
 import build
@@ -14,11 +15,6 @@ from sample_values import sample
 
 
 NEED_GAME = {
-    'bink': 'the original supplies the movie tables and decoded frames',
-    'wmadec': 'the original supplies the transform tables and decoded samples',
-    'xvoice': 'the original supplies the codec tables and speech samples',
-    'd3d8': 'device startup needs the graphics tables and commands of the game',
-    'initializers': 'the order of constructors comes from the game',
     'title': 'the title needs the graphics and online startup data of the game',
 }
 
@@ -43,7 +39,12 @@ VOICE = {'with_the_real_codecs', 'over_the_network'}
 
 # Each line also names the builds. All comparisons against the original are left out.
 CHECKS = {
-    'values': 'all 12 reader checks on made-up files' if os.geteuid() else '11 reader checks, root can read the forbidden file',
+    'd3d8': 'draw commands, shaders and textures, skip device startup and state presets that need graphics tables',
+    'initializers': 'constants, records and physics descriptors, skip constructor order and objects supplied by the game',
+    'bink': 'packed tiles, surfaces, workers and stereo with invented tables',
+    'wmadec': 'ASF, file and queue reads, coded frames with invented tables and Fourier tones',
+    'xvoice': 'voice mail, chat, pitch and PCM with invented codebooks',
+    'values': 'reader and layout checks on made-up files' + ('' if os.geteuid() else ', skip forbidden because root can read the file'),
     'zlib': 'Python zlib, stored blocks, flushes and error returns',
     'xnet': f'{len(NETWORK)} address, lease, PPP, packet and cable runs, skip protected traffic, online services and stress runs',
     'xonline': 'cabinet blocks with made-up LZX tables, skip services that start the online client',
@@ -63,6 +64,40 @@ CHECKS = {
 KINDS = ['x86-64-clang', 'x86-64-gcc', 'x86-32-clang', 'x86-32-gcc']
 
 
+PC_RULES = {
+    'other': 'live blocks, resizing, shared pages, short batches and cleanup',
+    'crt': 'streams, allocation, code pages and thread state, skip full error tables',
+    'xapilib': 'drives, files, Unicode, waits, clocks and memory, skip content that needs game data',
+}
+
+
+def rule_builds():
+    """Direct calls need no 32-bit record layouts. The three system libraries share one PC kernel."""
+    direct = {name: replace(build.LIBRARIES[name], on_system=False, fixed_places=False, whole=False,
+                            console=[f'{name}/tests/rules.cpp']) for name in ('d3d8', 'initializers')}
+    start = direct['initializers']
+    start.storage_for = ('initializers',)
+    # The smaller library builds only the calculations. Add the constructors called by the tests.
+    objects = ['game_objects.cpp', 'simulation_entities.cpp', 'havok_objects.cpp']
+    built = {os.path.basename(path) for path in build.paths('initializers')}
+    start.sources = [*start.sources, *(file for file in objects if file not in built)]
+    if 'havok_classes.cpp' in built:
+        start.console.append('initializers/tests/physics.cpp')
+    else:
+        # The descriptor declarations are in the source itself. Compile it with the test that uses them.
+        start.shared = [*start.shared, 'initializers/tests/physics.cpp']
+        start.options = [*start.options, '-Dk_include_havok_classes', '-Datexit=title_atexit', '-Dhtons=title_htons']
+    direct['d3d8'].console.append('d3d8/tests/resources.cpp')
+    console = ['tests/system_rules.cpp', 'pc/tests/clock_of_a_test.cpp', *(f'{name}/tests/rules.cpp' for name in PC_RULES)]
+    system = build.Library(needs=['other', 'pc'], layout=build.CHIP_WITH_64_MB, whole_addresses=True, console=console, asked=build.CLOCK,
+                           storage_for=('other',))
+    return dict(direct, system_rules=system)
+
+
+def target(library):
+    return 'system_rules' if library in PC_RULES else library
+
+
 def cabinets():
     """Link the two unpacking routines with the test server and the network console."""
     includes = ['-I' + os.path.join(build.HERE, path) for path in
@@ -79,6 +114,14 @@ def own_checks_only():
 
 
 def options_for(library):
+    # Keep direct tests in their own build folder. Their main replaces the usual console.
+    if library in ('initializers', 'd3d8'):
+        return ['-UNDEBUG']
+    if library == 'wmadec':
+        return ['-O0', '-Dk_count_decoder_blocks', '-Wl,--wrap=malloc', '-Wl,--wrap=free']
+    # Ask for the format interpreters up front so the linker takes them from crt before scanning libcmt.
+    if library == 'system_rules':
+        return ['-Wl,-u,_output,-u,_woutput']
     # The record descriptions of the system tests depend on optimization.
     return [] if library in ('xpp', 'voice', *SYSTEM) else ['-O0']
 
@@ -87,7 +130,7 @@ def checks(library, programs, *, parts=None, pool=None, reference=None):
     if library == 'pc_runs':
         yield from own_answers.pc_runs(programs)
         return
-    groups = own_answers.groups(library)
+    groups = {} if library in PC_RULES and not any(build.has_64_bits(k) for k in programs) else own_answers.groups(library)
     if groups or library == 'dsound':
         for kind, (program, _) in programs.items():
             if library == 'dsound':
@@ -182,11 +225,20 @@ def kinds_for(library, available, requested):
     return {one: kinds[one]}, ''
 
 
-def try_library(name, available, requested):
+def try_library(name, available, requested, system_programs):
     """Return success and one line, including the first difference on failure."""
     if name in NEED_GAME:
         return True, f'SKIP {NEED_GAME[name]}'
     library = 'cabinets' if name == 'xonline' else name
+    wide = {k: pair for k, pair in available.items() if build.has_64_bits(k)}
+    if name in PC_RULES and wide:
+        kinds, _ = kinds_for(target(name), wide, requested)
+        ok, line = try_builds(name, target(name), kinds, PC_RULES[name], system_programs)
+        narrow = {k: pair for k, pair in available.items() if k not in wide}
+        if narrow:
+            also, more = try_library(name, narrow, requested, system_programs)
+            return ok and also, line + ' / ' + more
+        return ok, line
     kinds, why = kinds_for(library, available, requested)
     if why:
         return True, 'SKIP ' + why
@@ -196,13 +248,20 @@ def try_library(name, available, requested):
         note += ', compare files and logs' if compare else ', file comparison needs two builds including one with 32 bits'
     if name in (*SYSTEM, 'pc_steps'):
         note = 'made-up startup data for ' + note
-    programs = {}
+    return try_builds(name, library, kinds, note)
+
+
+def try_builds(name, library, kinds, note, programs=None):
+    if programs is None:
+        programs = {}
     options = options_for(library)
     try:
         for kind, (processor, compiler) in kinds.items():
+            if kind in programs:
+                continue
             with concurrent.futures.ThreadPoolExecutor(3 if compiler == 'clang' else 2) as pool:
                 programs[kind] = build.build(library, processor, compiler, options, pool=pool), []
-        errors = list(checks(library, programs))
+        errors = list(checks(name if library == 'system_rules' else library, programs))
         if name in own_answers.EXAMPLES and 'x86-64-clang' in kinds:
             note += ', docs/NATIVE.md example with 64-bit clang'
             if wrong := own_answers.example(name):
@@ -213,14 +272,22 @@ def try_library(name, available, requested):
     return not errors, f'{result} ({", ".join(kinds)}) {note}'
 
 
-FAULTS = 'xnet', 'xonline', 'voice', 'xpp', 'zlib', 'libcmt', 'gamepads', 'values'
+FAULTS = 'd3d8', 'initializers', *PC_RULES, 'bink', 'wmadec', 'xvoice', 'xnet', 'xonline', 'voice', 'xpp', 'zlib', 'libcmt', 'gamepads', 'values'
 
 
-def run(words, builds, faults=None):
-    if faults:
+def run(words, builds, faults=None, reach=False):
+    if reach:
+        import own_reach
+        words = words or own_reach.LIBRARIES
+        if set(words) - set(own_reach.LIBRARIES) or set(builds) - {'x86-64-clang'}:
+            sys.exit('Without the game, --reach uses 64-bit clang. Choose from ' + ', '.join(own_reach.LIBRARIES))
+    elif faults:
         import random_faults
         if not words or set(words) - set(FAULTS) or set(builds) - {'x86-64-clang'}:
             sys.exit('Random faults without the game use 64-bit clang. Name libraries from ' + ', '.join(FAULTS))
+    elif words == ['whole']:
+        words = []
+    if reach or faults:
         builds = ['x86-64-clang']
         import reached
         if reason := reached.missing():
@@ -240,24 +307,27 @@ def run(words, builds, faults=None):
         first = (builds or KINDS)[0]
         sys.exit(f'Cannot run {first}. ' + build.missing(*first.rsplit('-', 1)))
 
-    # Keep the temporary input and the smaller build of xonline local to this command.
+    # Keep the temporary input and the test programs local to this command.
     failed = False
     with (tempfile.NamedTemporaryFile(dir=build.OUT) as values,
           patch.dict(os.environ, RETAIL_XBE=values.name),
-          patch.dict(build.LIBRARIES, cabinets=cabinets()),
+          patch.dict(build.LIBRARIES, cabinets=cabinets(), **rule_builds()),
           patch.object(build, 'COMPILERS', 2),
           patch.object(NativeSide, 'sample_folder', build.OUT)):
         values.write(sample())
         values.flush()
+        if reach:
+            return own_reach.report(libraries)
+        system_programs = {}
         for name in libraries:
             if faults:
                 library = 'cabinets' if name == 'xonline' else name
-                _, why = kinds_for(library, available, builds)
+                _, why = kinds_for(target(library), available, builds)
                 if why:
                     sys.exit(f'{name} could not run: {why}')
                 failed |= not random_faults.search(name, *faults, without_game=True)
                 continue
-            ok, line = try_library(name, available, builds)
+            ok, line = try_library(name, available, builds, system_programs)
             print(name, line, flush=True)
             failed |= not ok
     return int(failed)

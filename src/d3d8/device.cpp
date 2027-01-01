@@ -76,7 +76,7 @@ struct s_debug_data          // what a debugger wants to know about the device; 
 	dword *swap_count;
 	s_surface *front_buffer;
 	s_miniport *miniport;
-	dword unknown_10;            // the library does not fill it in
+	dword unused_10;             // the debugger supplies this record
 	volatile dword *command;     // `tool_command` of the device
 	dword *arguments;            // `tool_data`
 	void *question;              // d3d_answer_question
@@ -171,7 +171,7 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 	miniport->create_memory_object(_object_reports, NV_DMA_IN_MEMORY, k_cached_address, k_physical_bits + 1, &reports);
 	miniport->create_memory_object(_object_fence, NV_DMA_IN_MEMORY, SHORT_ADDRESS(device->gpu_time), k_notifier_size, &fence);
 	miniport->create_memory_object(_object_push_buffer, NV_DMA_FROM_MEMORY, 0, k_last_of_memory, &push_buffer);
-	miniport->open_channel(&push_buffer, &channel);
+	miniport->open_channel(&push_buffer, &channel);      // Register the objects before commands refer to them.
 	miniport->register_object(&push_buffer);
 	miniport->register_object(&reports);
 	miniport->register_object(&notifier);
@@ -198,7 +198,7 @@ HRESULT __stdcall d3d_open_device(s_device *device, const s_parameters *paramete
 		d3d_surface_pitch(device->front_buffer));
 	if (FAILED(hr))
 		return hr;
-	d3d_set_fence(0);
+	d3d_set_fence(0);      // Wait for the channel to go idle before sending the initial drawing state.
 	while (channel_busy())
 		;
 	device->vertex_shader = &g_format_shader;

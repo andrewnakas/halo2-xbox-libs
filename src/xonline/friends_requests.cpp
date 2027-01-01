@@ -24,14 +24,14 @@ CHECK_SIZE(s_reply_parts, 0x48);
 
 struct s_presence_reply           // the answer that friends_request_run waits for; nothing in the game asks for it
 {
-	byte unknown_00[0x28];        // nothing here looks at it
+	byte reply_prefix[0x28];      // the client copies only the seven parts that follow
 	s_reply_parts parts;          // 0x28
 };
 CHECK_SIZE(s_presence_reply, 0x70);
 
 struct s_reply_copy               // the parts in the buffer of the task
 {
-	byte unknown_00[0xc];         // nothing here sets it
+	byte unused_00[0xc];          // the copy starts at parts
 	s_reply_parts parts;          // 0xc
 };
 CHECK_SIZE(s_reply_copy, 0x54);

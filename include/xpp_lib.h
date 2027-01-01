@@ -878,19 +878,19 @@ struct __declspec(align(32)) s_isochronous_descriptor
 	void *context;                // 0x28
 	byte index;                   // 0x2c: its place in the ring
 	byte previous;                // 0x2d: place of the one before it
-	word unknown_2e;              // nothing uses it
+	word unused_2e;
 	word saved[k_isochronous_packets_most];    // 0x30: the offsets as they were, for a ring that repeats
 };
 CHECK_SIZE(s_isochronous_descriptor, 0x40);
 
 struct s_resources                // where the host controller sits
 {
-	byte unknown_00[0x10];        // nothing here looks at it
+	byte unused_00[0x10];
 	byte type;                    // 0x10: 3 = memory
 	dword address;                // 0x14: of its registers
 	dword length;                 // 0x18: of their range in memory, in bytes
 	dword vector;                 // 0x1c: of its interrupt
-	dword unknown_20;             // nothing here looks at it
+	dword unused_20;
 	KIRQL irql;                   // 0x24: interrupt level
 };
 CHECK_SIZE(s_resources, 0x28);
@@ -922,7 +922,7 @@ CHECK_SIZE(u_frame_interval, 0x4);
 
 struct s_interval                 // a place in the tree of intervals: endpoints that are polled in the same frames
 {
-	word unknown_00;              // nothing uses it
+	word unused_00;
 	word own;                     // 0x2: bandwidth of its endpoints, in bit times like the next two
 	word below;                   // 0x4: of the fuller one of its two branches
 	word above;                   // 0x6: of all places above it, which share its frames
@@ -958,17 +958,17 @@ struct s_host                     // the state of a host controller
 	s_request *flushed;           // 0x430: to flush an endpoint
 	s_request *closed;            // 0x434: and to close one
 	dword interrupts;             // 0x438: k_interrupt_ bits left for ohci_interrupt_dpc
-	dword unknown_43c;            // nothing uses it
+	dword unused_43c;
 	KDPC interrupt_dpc;           // 0x440
 	dword index;                  // 0x45c: from 0
 	byte port_count;              // 0x460
 	byte connected;               // 0x461: ports whose device was reported, bit 0 for port 1
-	byte unknown_462[0x470 - 0x462]; // nothing uses it
+	byte unused_462[0x470 - 0x462];
 	port_callback port_done;      // 0x470: of the port that is being reset, or 0
 	void *port_context;           // 0x474
 	KTIMER port_timer;            // 0x478
 	KDPC port_dpc;                // 0x4a0
-	byte unknown_4bc[4];          // nothing uses it
+	byte unused_4bc[4];
 	HAL_SHUTDOWN_REGISTRATION shutdown;   // 0x4c0
 	// for ohci_follow_sound_clock:
 	long clock_offset;            // 0x4d0: how far the sound clock was behind when it was measured, in samples; 0 = not measured yet
@@ -986,15 +986,15 @@ struct s_host_globals             // the memory shared with the controller, and 
 	s_transfer_descriptor *descriptors;       // 0xc: free ones
 	s_transfer_descriptor *first_descriptor;  // 0x10: of all
 	s_transfer_descriptor *last_descriptor;   // 0x14: last descriptor in memory, inclusive
-	dword field_18;               // 0x18: set to 0 at the start; nothing here reads it
-	dword field_1c;               // 0x1c: set to 1000 at the start; nothing here reads it
+	dword unused_18;              // 0x18: set to 0 at startup
+	dword unused_1c;              // 0x1c: set to 1000 at startup
 	word control_limit;           // 0x20: descriptors for control requests: all,
 	word control_left;            // 0x22: and those that are not reserved
 	word bulk_limit;              // 0x24: the same for bulk requests
 	word bulk_left;               // 0x26
 	void *isochronous_endpoints;  // 0x28: free blocks, each a ring with its endpoint
 	dword ring_size;              // 0x2c: number of descriptors in a ring
-	byte unknown_30[0x10];        // nothing uses it
+	byte unused_30[0x10];
 	KINTERRUPT interrupts[1];     // 0x40
 };
 CHECK_SIZE(s_host_globals, 0xb0);
@@ -1132,7 +1132,7 @@ struct s_input_device;
 struct s_report { byte size; void *initial; };    // the data of a report: how many bytes, without the header, and the first values
 CHECK_SIZE(s_report, 0x5);
 
-struct s_polling { byte flags; byte in_interval; byte out_interval; byte unknown_03; };   // the intervals in frames; nothing uses unknown_03
+struct s_polling { byte flags; byte in_interval; byte out_interval; byte unused_03; };    // intervals in frames. Both default records end in zero.
 CHECK_SIZE(s_polling, 0x4);
 
 struct s_input_type               // what the library knows of a kind of input device. The title links in those that it wants
@@ -1182,7 +1182,7 @@ CHECK_SIZE(s_input_device, 0x16);
 struct s_input                    // an open input device, as the title has it
 {
 	s_input_device *device;       // 0x0: 0 once its endpoints are closed; before that a device that was taken out has k_input_device_removed
-	dword field_4;                // 0x4: set to 0 after each good report; nothing here reads it
+	dword unused_4;               // 0x4: cleared after each successful report
 	dword packet_number;          // 0x8: counts the reports, but not the first one, which input_open_at asks for
 	void *in_endpoint;            // 0xc: 0 = not open
 	void *out_endpoint;           // 0x10
@@ -1321,7 +1321,7 @@ struct s_unit                     // a mounted memory unit: the extension of its
 	};
 	dword flags;                  // 0xc: k_unit_unmounting .. k_unit_step
 	IRP *irp;                     // 0x10: the disk request that is being worked on
-	dword unknown_14;             // nothing uses it
+	dword unused_14;
 	dword first_part;             // 0x18: of a write: bytes up to the end of the erase block in which it begins
 	union
 	{
@@ -1339,7 +1339,7 @@ struct s_unit                     // a mounted memory unit: the extension of its
 	};
 	KTIMER timer;                 // 0x70
 	KDPC dpc;                     // 0x98
-	dword unknown_b4;             // nothing uses it
+	dword unused_b4;
 	s_request request;            // 0xb8
 	s_transfer_request second_request;    // 0xe8: the data of a command moves in two requests at a time
 	s_close_request close_request;    // 0x110

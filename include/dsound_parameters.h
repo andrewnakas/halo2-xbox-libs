@@ -271,7 +271,7 @@ extern s_mixbins g_space_mixbins;               // those that a voice in space p
 struct s_effect_map               // which effects of the title's image have a purpose for the library
 {
 	dword reverb;                 // number of the effect that is the listener's reverb, or k_effect_none
-	dword unknown_4;              // the title gives it, k_effect_none without a map; nothing here reads it
+	dword unused_4;               // copied with the map, k_effect_none without one
 };
 CHECK_SIZE(s_effect_map, 0x8);
 #define k_effect_none 0xffffffff

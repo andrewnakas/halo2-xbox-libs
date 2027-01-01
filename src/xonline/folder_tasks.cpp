@@ -340,7 +340,7 @@ HRESULT c_client::folder_delete_step(s_folder_task *task)
 		}
 	}
 done:                      // two labels at one place, only for the compiler: with one it merges other ends of the branches
-out:
+out:                // Removal errors and the end of a directory search share this exit.
 	task->result = result;
 	return result;
 }
@@ -596,10 +596,10 @@ HRESULT c_client::folder_walk_next(s_walk_task *task)
 			task->state = k_walk_file;
 	}
 	return 0;
-failed:
+failed:             // A search error stays with the task for the caller.
 	task->result = result;
 	return result;
-up:
+up:                 // An empty or exhausted folder sends the walk up one level, or ends it at the root.
 	if (depth == 0)
 	{
 		task->state = k_walk_end;

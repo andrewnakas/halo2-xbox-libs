@@ -32,7 +32,7 @@ extern "C"
 #pragma pack(push, 4)
 struct s_mirror_list              // the answer to a question for servers
 {
-	word unknown_0;               // nothing here looks at it
+	word unused_0;
 	word count;                   // 0x2
 	dword size;                   // 0x4: of the package
 	dword needed;                 // 0x8: room on the disk, in clusters
@@ -299,7 +299,7 @@ HRESULT c_client::package_read_server_list(s_install *task, const byte *data, dw
 					}
 					else
 					{
-						out->field_0 = mirror->field_0;
+						out->copied_prefix = mirror->copied_prefix;
 						out->length = mirror->length;
 						strncpy(out->url, url, mirror->length + 1);
 						out++;

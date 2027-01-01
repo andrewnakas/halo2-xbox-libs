@@ -94,14 +94,14 @@ void __stdcall channel_noise_levels(s_codec *codec, s_channel *channel, long *ed
 	last = codec->last_line;
 	noise_flag = noise_flags + first_band;
 	edge = edges + first_band;
-	for (;;)
+	for (;;)      // Visit bands from the noise threshold up to the last coded line. Only flagged bands get a level.
 	{
 		begin = *edge > first ? *edge : first;
 		if (begin >= last)
 			break;
 		if (*noise_flag == 1)
 		{
-			old_begin = (begin << ratio.log) >> k_ratio_bits;
+			old_begin = (begin << ratio.log) >> k_ratio_bits;      // Locate the first line in the older bands.
 			while (old_edges[old_first_band + 1] <= old_begin)
 				old_first_band++;
 			if (uses_one_exponent)
@@ -134,7 +134,7 @@ void __stdcall channel_noise_levels(s_codec *codec, s_channel *channel, long *ed
 		noise_flag++;
 		edge++;
 	}
-	for (k = 0; k < count - 1; k++)
+	for (k = 0; k < count - 1; k++)      // Express every level relative to the last noise band, whose level is one.
 	{
 		if (uses_one_exponent)
 			levels[k] = exponent_weight(band_exponents[k] - band_exponents[count - 1]);
@@ -207,6 +207,7 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 	double gain;
 	float scale, weight;
 
+	// Match frequencies across the two block sizes before measuring the noise bands.
 	ratio.ratio = (codec->exponents_size << k_ratio_bits) / codec->this_frame.sizes[codec->block_index];
 	GET_LOG(log, ratio.ratio);
 	ratio.log = log;
@@ -248,6 +249,7 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 			weight = TIMES(decoder_gain_factor(gains[noise_band]), levels[noise_band]);
 			edge = &edges[band + 1];
 			band_end = *edge < codec->last_line ? *edge : codec->last_line;
+			// Keep this band's gain and scale each stretch of noise by the older band's exponent.
 			while (line < band_end)
 			{
 				scale = exponent_weight(exponents[old_band] - largest) * weight;
@@ -261,6 +263,7 @@ long __stdcall channel_make_spectrum(s_codec *codec, s_channel *channel, float *
 		}
 		else
 		{
+			// For coded values, stop at whichever band ends first so the next pass can choose a new weight.
 			FIND_OLD_BAND
 			old_band_end = get_old_band_end(old_band, old_edges, ratio.bands, log, codec->last_line);
 			edge = &edges[band + 1];

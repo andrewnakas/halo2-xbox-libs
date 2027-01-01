@@ -121,7 +121,7 @@ extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, i
 	if (size > 0)
 	{
 		used = 0;
-		do
+		do          // Read one sequence per pass. Stop if the remaining bytes fail the length check.
 		{
 			letter = 0;
 			// `more` is how many bytes follow the first one. The cases go on into each other and put all of them together
@@ -155,7 +155,7 @@ extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, i
 				used++;
 			}
 			letter -= g_utf8_offsets[more];  // takes the marks out again that say how the bytes belong together
-			if (letter <= g_utf16_last_single)
+			if (letter <= g_utf16_last_single)   // Use a pair beyond the single-word range or a replacement above the limit.
 			{
 				PUT_WORD(letter)
 			}
@@ -171,7 +171,7 @@ extern "C" int WINAPI UTF8ToUnicode(const char *text, int size, WCHAR *result, i
 			}
 		} while (used < size);
 	}
-
+	// A zero capacity asks only for the count. Otherwise the entire result must fit.
 	if (result_size != 0)
 	{
 		if (result_size < count)

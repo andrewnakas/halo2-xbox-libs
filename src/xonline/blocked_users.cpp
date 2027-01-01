@@ -155,15 +155,15 @@ HRESULT c_client::blocked_get_run(s_friends_task *task)
 		done = 1;
 		break;
 	}
-finish:
+finish:             // A busy file leaves the task pending until the next call.
 	if (SUCCEEDED(result) && !done)
 	{
 		result = 0;
 		goto over;
 	}
-clean_up:
+clean_up:           // Completion and errors both release the file and any list still held.
 	friends_task_clean_up(task);
-over:
+over:               // A pending task returns here with its work intact.
 	return result;
 }
 
@@ -276,7 +276,7 @@ HRESULT c_client::blocked_keeper_run(s_friends_task *task)
 		break;
 	}
 	result = 0;
-finish:
+finish:             // After a file step, distinguish a wait from a keeper with no work left.
 	if (SUCCEEDED(result))
 	{
 		result = 0;
@@ -284,8 +284,8 @@ finish:
 			result = k_online_idle;
 		goto over;
 	}
-clean_up:
+clean_up:           // A file error ends the keeper and releases its resources.
 	friends_task_clean_up(task);
-over:
+over:               // An idle keeper returns here too, ready for later changes.
 	return result;
 }

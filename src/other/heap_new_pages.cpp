@@ -198,6 +198,7 @@ c_page *c_new_pages::create_page(c_cache *cache, long size)
 		void *address;
 		c_cache *parent = cache->parent;
 		page = c_page::from_new_page_link(group->unused.first);
+		// Set a header aside while the lock is free and the page gets its memory.
 		page->new_page_link.remove(&group->unused);
 		release();
 
@@ -214,6 +215,7 @@ c_page *c_new_pages::create_page(c_cache *cache, long size)
 			address = new_area(mask, size, true);
 		}
 
+		// With the lock back, register the page with the cache and the lookup table or return its header.
 		claim();
 		if (address != 0)
 		{

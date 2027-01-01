@@ -2,7 +2,7 @@
 import hashlib
 
 from consoles import Consoles, Failed, Runs, mac
-from packed_file import ALIGNED, PLAIN, VERBATIM, Packer, PackageServer, made_up_file, repeating_file
+from packed_file import ALIGNED, FRAME, PLAIN, VERBATIM, Packer, PackageServer, made_up_file, put_lengths, repeating_file
 
 run = Runs()
 
@@ -18,16 +18,19 @@ def packages(t):
     unpack(t, packer)
 
 
-def unpack(t, packer, success=True):
-    """Check each frame as well as the file. A refused first frame contributes no bytes."""
+def unpack(t, packer, success=True, distances=None):
+    """Every frame counts once. Only a successful frame advances the file position."""
     t.name = 'packages'
     t.world.add_machine(PackageServer(mac(88), packer))
     t.console('a')
     t.run(120)
     plain = packer.plain if success else b''
-    frames = [f'block {i}: {int(success)}, {len(plain[i * 32768:(i + 1) * 32768])} bytes from {len(data)}'
-              for i, data in enumerate(packer.frames)]
-    t.expect('a', f'{len(frames)} blocks, the unpacker is ready: 1', *frames,
+    frames = []
+    for i, data in enumerate(packer.frames):
+        end = min(len(plain), (i + 1) * FRAME)
+        frames.append(f'block {i}: {int(success)}, {end - i * FRAME} bytes from {len(data)}')
+        frames.append(f'frame {i + 1}, position {end}, distances ' + (distances or ''))
+    t.expect('a', f'{len(packer.frames)} blocks, the unpacker is ready: 1', 'initial lengths 0 0, error 0, translation size 0', *frames,
              'SHA-1 of the whole file: ' + hashlib.sha1(plain).hexdigest(), f'{len(plain)} bytes', 'still in use: 0')
 
 
@@ -52,6 +55,40 @@ def first_distances(t):
 
     # Each match ends at a block boundary. The new codes must preserve the distance history.
     unpack(t, Repeats(b'x' * 270, [(VERBATIM, 4), (ALIGNED, 9), (VERBATIM, 257)], calls=False))
+
+
+@run
+def plain_distances(t):
+    """A plain block stores three little-endian 32-bit distances even if no match uses them."""
+    packer = Packer(b'ab', [(PLAIN, 2)], calls=False)
+    # The first four bytes hold the stream flag, block type, size and padding.
+    fields = bytes.fromhex('01 00 01 00  02 00 00 01  03 01 00 00')
+    packer.frames[0] = packer.frames[0][:4] + fields + b'ab'
+    unpack(t, packer, distances='65537 16777218 259')
+
+
+@run
+def longest_literals(t):
+    """Two 16-bit literal codes can share their first 15 bits. The last bit selects the byte."""
+    class Literals(Packer):
+        def packed_bytes(self, kind, symbols, main, long, low):
+            # 0, 10, 110, ... up to fifteen ones followed by 0 or 1. No matches.
+            put_lengths(self.bits, [*range(1, 16), 16, 16] + [0] * 239, self.main[:256])
+            put_lengths(self.bits, self.main[256:], self.main[256:])
+            put_lengths(self.bits, self.long, self.long)
+            self.bits.put(0xfffe, 16)
+            self.bits.put(0xffff, 16)
+            self.end_of_frame()
+
+    unpack(t, Literals(b'\x0f\x10', [(VERBATIM, 2)], calls=False))
+
+
+@run
+def reserved_block(t):
+    """Only LZX block types 1 through 3 carry data. Type zero must fail without writing a byte."""
+    packer = Packer(b'ab', [(PLAIN, 2)], calls=False)
+    packer.frames[0] = b'\0\0' + packer.frames[0][2:]
+    unpack(t, packer, success=False)
 
 
 @run

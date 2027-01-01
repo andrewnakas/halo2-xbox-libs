@@ -54,6 +54,7 @@ HRESULT __stdcall XAudioDownloadEffectsImage(const char *name, const s_effect_ma
 		if (flags & k_image_in_section)
 		{
 
+			// A section supplies its own storage. Get its size before loading it.
 			handle = XGetSectionHandleA(name);
 			if (handle == INVALID_HANDLE_VALUE)
 				result = HRESULT_FROM_WIN32(GetLastError());
@@ -73,6 +74,7 @@ HRESULT __stdcall XAudioDownloadEffectsImage(const char *name, const s_effect_ma
 		else
 		{
 
+			// A file needs a temporary buffer large enough for the entire image.
 			handle = CreateFileA(name, GENERIC_READ, FILE_SHARE_READ, 0, OPEN_EXISTING, 0, 0);
 			if (handle == INVALID_HANDLE_VALUE)
 				result = HRESULT_FROM_WIN32(GetLastError());
@@ -94,6 +96,7 @@ HRESULT __stdcall XAudioDownloadEffectsImage(const char *name, const s_effect_ma
 			}
 		}
 	}
+	// Once either read succeeds, the device gets the image and the number of bytes available.
 	if (SUCCEEDED(result))
 		result = g_sound_device->load_effects_image(image, size, map, description);
 	// the processor has a copy now, or there was an error: section or memory and file are given back in both cases

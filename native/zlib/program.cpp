@@ -1,6 +1,7 @@
 // The zlib test driver reads one request at a time from standard input. See tests/test_zlib.py and message.h.
 // For 0 (unpack) or 1 (pack), main writes status, length, the whole output buffer and the allocation balance.
 // For 2, run_pieces reports each deflate and inflate step as well as the packed and unpacked bytes.
+// For 3, run_reset reports the counters and checksum before and after resetting an unfinished stream.
 #include "message.h"
 #define NO_DUMMY_DECL                     // zlib.h leaves it to deflate.h to say what is in the state
 #include "one_call.h"
@@ -139,6 +140,34 @@ static void run_pieces(void)
 	free(unpacked);
 }
 
+// inflateReset must start a fresh checksum even if the previous block was incomplete.
+static void run_reset()
+{
+	uint32_t size;
+	unsigned char *data = take_block(&size), out[16];
+	z_stream stream = {};
+	stream.zalloc = allocate;
+	stream.zfree = release;
+	stream.opaque = k_owner;
+	int status = inflateInit(&stream);
+	put_number(status);
+	if (status == Z_OK)
+	{
+		give_piece(&stream, data, size, size, out, sizeof(out));
+		put_number(inflate(&stream, Z_NO_FLUSH));
+		put_number(stream.total_in);
+		put_number(stream.total_out);
+		put_number(stream.adler);
+		put_number(inflateReset(&stream));
+		put_number(stream.total_in);
+		put_number(stream.total_out);
+		put_number(stream.adler);
+		put_number(inflateEnd(&stream));
+	}
+	put_number(g_left_behind);
+	free(data);
+}
+
 int main()
 {
 	uint32_t pack;
@@ -146,6 +175,11 @@ int main()
 	while (read_number(&pack))
 	{
 		g_left_behind = 0;
+		if (pack == 3)
+		{
+			run_reset();
+			continue;
+		}
 		if (pack == 2)
 		{
 			run_pieces();

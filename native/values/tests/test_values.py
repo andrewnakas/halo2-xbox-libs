@@ -58,6 +58,18 @@ def text_at_end(room):
     return bytes(data)
 
 
+def table_at_base(address):
+    """The layout check accepts a section table at the base address. One byte below it fails."""
+    # At file offset zero the first flags spell XBEH. Entry six overlaps the count and table address.
+    # Give it no file bytes and put the last required section in entry seven.
+    data = bytearray(executable((*SECTIONS[:5], 7, SECTIONS[5])))
+    data[:7 * 0x38] = data[TABLE:TABLE + 7 * 0x38]
+    data[:4] = b'XBEH'
+    struct.pack_into('<I', data, 0x104, BASE)
+    struct.pack_into('<4I', data, 0x11c, 7, address, 0, 0)
+    return bytes(data)
+
+
 GOOD = executable()
 # The reader accepts up to 64 sections. Put one of the required sections last.
 FULL_TABLE = executable((*range(0x11000, 0x11000 + 58 * 4096, 4096), *SECTIONS))
@@ -104,6 +116,7 @@ def not_for_anybody(folder):
 PARTS = {
     'each_kind': [(file(GOOD), None), (file(text_at_end(len(IN_MEMORY[TEXTS[1]]))), None)],
     'more_sections': [(file(executable((0x11000, *SECTIONS[::-1], 0x500000))), None), (file(FULL_TABLE), None)],         # in any order, and with others between them
+    'table_address': [(file(table_at_base(BASE)), None), (file(table_at_base(BASE - 1)), OTHER)],
     'letters': [(file(GOOD, f'{name}/default.xbe'), None) for name in LETTERS],
     'no_file': [(no_file, 'There is no file ')],
     'folder': [(folder_of_the_game, 'is a folder: ')],
@@ -158,6 +171,16 @@ def named_by_nobody(command):
     return ask(command, '', None, 'set the variable RETAIL_XBE of the environment to the path of its file default.xbe', READ)
 
 
+def long_name(command):
+    """The Linux reader can show 12,287 bytes of a missing path and still has room for the terminator."""
+    for length in (12287, 12288):
+        path = 'x' * length
+        message = 'There is no file ' + 'x' * 12287 + ':'
+        if wrong := ask(command, path, build.OUT, message, READ):
+            return f'wrong diagnostic for a path of {length} bytes'
+    return ''
+
+
 class Values:
     unit, parts = 'files', [*PARTS, 'named_by_nobody']
 
@@ -169,8 +192,12 @@ class Values:
                 for name, (program, runner) in programs.items():
                     place, ending = os.path.dirname(program), os.path.splitext(program)[1]
                     command, check = [*runner, program], [*runner, os.path.join(place, 'executable_check' + ending)]
-                    waiting[part, name] = ([threads.submit(named_by_nobody, command)] if part == 'named_by_nobody'
-                                           else [threads.submit(play, command, check, *one) for one in PARTS[part]])
+                    if part == 'named_by_nobody':
+                        waiting[part, name] = [threads.submit(named_by_nobody, command)]
+                    else:
+                        waiting[part, name] = [threads.submit(play, command, check, *one) for one in PARTS[part]]
+                    if part == 'no_file' and not ending:
+                        waiting[part, name].append(threads.submit(long_name, command))
             for part in parts:
                 if part in PARTS and not PARTS[part]:
                     skipped = part == 'forbidden' and os.geteuid() == 0

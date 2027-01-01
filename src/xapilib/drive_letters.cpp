@@ -143,6 +143,7 @@ NTSTATUS WINAPI XapiMapLetterToDirectory(OBJECT_STRING *letter, OBJECT_STRING *d
 					else if (status == STATUS_OBJECT_NAME_COLLISION)
 						status = 0;
 				}
+				// Copy any images the title supplied before making the folder visible through its drive letter.
 				if (NT_SUCCESS(status) && title_image != INVALID_HANDLE_VALUE)
 					status = XapiCopySectionToFile(title_image, path, sizeof(path), "\\TitleImage.xbx");
 				if (NT_SUCCESS(status) && save_image != INVALID_HANDLE_VALUE)

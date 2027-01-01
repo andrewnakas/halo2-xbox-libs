@@ -259,7 +259,7 @@ open_track sound_output_system(void *parameter) { give_up("sound_output_system i
 
 // Memory, filled with a number so that nothing works by chance. If a case says so, the game has none now and then: with 0 the player asks malloc, and -1 says
 // that nobody has any.
-static u32 g_block_count;
+static u32 g_block_count, g_outstanding;
 
 static void *allocate(u32 size)
 {
@@ -273,12 +273,16 @@ static void *allocate(u32 size)
 	block = malloc(size);
 
 	if (block != NULL)
+	{
+		g_outstanding++;
 		memset(block, 0xcd, size);
+	}
 	return block;
 }
 
 static void release(void *block)
 {
+	g_outstanding -= block != NULL;
 	free(block);
 }
 
@@ -445,7 +449,7 @@ enum
 	_action_work,                  // time goes by, as if the computer had something else to do
 	_action_until_due,             // waits for the next picture
 	_action_disc,                  // from now on less of the file can be read
-	_action_sound_system
+	_action_sound_system, _action_read_stats, _action_outstanding
 };
 typedef struct s_step
 {
@@ -568,6 +572,11 @@ static void play(const s_step *steps, u32 count, u32 sound_room, u8 *surface, s3
 		case _action_work:           g_ticks += step->flags; break;
 		case _action_until_due:      wait_until_due(movie); break;
 		case _action_disc:           g_file_size = step->flags; break;
+		case _action_read_stats:
+			put_number(movie->io.ring_size);
+			put_number(movie->io.frame_time);
+			break;
+		case _action_outstanding:    put_number(g_outstanding); break;
 		case _action_sound_system:   put_number(movie_set_sound_system(systems[step->flags], 0)); break;
 		}
 		put_sound();

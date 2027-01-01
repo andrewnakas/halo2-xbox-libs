@@ -122,7 +122,7 @@ long __stdcall bits_fetch(s_bit_reader *bits, dword *left)
 		bits->size -= n >> 3;
 		previous = bits->number;
 		bits->number = bits->header >> 28;
-		if (bits->is_first == 0)
+		if (bits->is_first == 0)      // A gap in the sequence leaves the first data bits ready for recovery.
 		{
 			distance = bits->number - previous;
 			if (distance != 1 && distance + 16 != 1)   // 0 follows on 15
@@ -140,7 +140,7 @@ long __stdcall bits_fetch(s_bit_reader *bits, dword *left)
 			bits->is_first = 0;
 	}
 	// fill `bits`
-	while (bits->size > 0 && bits->bits_left <= 24)
+	while (bits->size > 0 && bits->bits_left <= 24)      // Take whole bytes after any partial byte left by the header.
 	{
 		value = *bits->data++;
 		bits->size--;
@@ -149,7 +149,7 @@ long __stdcall bits_fetch(s_bit_reader *bits, dword *left)
 		skip = 0;
 	}
 	*left = bits->size;
-done:
+done:      // Read errors, empty input and a sequence gap skip the usual count of bytes left.
 	return result;
 }
 

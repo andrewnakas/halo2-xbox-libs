@@ -121,7 +121,7 @@ void autocorrelate_windowed(const float *samples, float *correlation, int lag_co
 			mov edx, correlation
 			lea esi, work
 			lea edi, work
-		one_lag:
+		one_lag:    // Without SSE, sum the overlapping samples backward for one lag at a time.
 			cmp ecx, lag_count
 			jge ready
 			mov eax, ebx

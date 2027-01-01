@@ -127,6 +127,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 	}
 	else
 	{
+		// Expand an update or dashboard path before writing it to the launch page.
 		if ((path[0] == 'T' || path[0] == 't') && path[1] == ':' && path[2] == '\\' && path[3] == '$'
 			&& (path[4] == 'U' || path[4] == 'u') && path[5] == '\\')
 		{
@@ -150,6 +151,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 	status = XWriteTitleInfoNoReboot(launch_path, launch_drive, with_d_drive, data != 0 ? type : LDT_NONE, title_id, data);
 	if (!on_d_drive || data != 0)
 		XapipUpdateSaveDDriveMappingToLaunchPage(d_drive, path);
+	// Flush the online files only after the next program's launch data is in place.
 	if (NT_SUCCESS(status))
 	{
 		if (g_online_client != 0)
@@ -158,7 +160,7 @@ dword __stdcall online_launch_image(const char *path, s_launch_data *data, dword
 		HalReturnToFirmware(HalQuickRebootRoutine);
 	}
 	return RtlNtStatusToDosError(status);
-invalid:
+invalid:            // An unknown drive or a path that did not fit prevents the restart.
 	return ERROR_INVALID_PARAMETER;
 }
 
@@ -199,7 +201,7 @@ HRESULT c_client::title_update_start(dword number)
 	page.parameter_1 = 0;
 	page.parameter_2 = 0;
 	page.title_id = title_id;
-	page.field_14 = 0;
+	page.reserved_14 = 0;
 	page.version = title_version;
 	online_launch_title_update(&page);
 	return 0;

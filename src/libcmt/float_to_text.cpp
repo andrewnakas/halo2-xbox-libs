@@ -486,6 +486,6 @@ extern "C" int __cdecl $I10_OUTPUT(s_long_double_10 value, int digits, unsigned 
 		out->length = (char)(p - out->digits + 1);
 		out->digits[out->length] = 0;
 	}
-done:
+done:               // A quiet NaN already has its spelling and skips the decimal conversion.
 	return result;
 }

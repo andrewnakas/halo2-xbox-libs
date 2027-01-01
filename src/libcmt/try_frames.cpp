@@ -121,7 +121,7 @@ extern "C" __declspec(naked) int __cdecl _except_handler3()
 		mov [ebx - 4], eax
 		mov esi, [ebx + 12]            // current block
 		mov edi, [ebx + 8]             // the scope table
-	next_block:
+	next_block:     // Try filters from the current block outward until one accepts the exception or resumes execution.
 		cmp esi, -1
 		je not_handled
 		lea ecx, [esi + esi*2]
@@ -165,7 +165,7 @@ extern "C" __declspec(naked) int __cdecl _except_handler3()
 		xor esi, esi
 		xor edi, edi
 		call eax
-	outer_block:
+	outer_block:    // A finally block or a filter that returned zero leaves the decision to the enclosing block.
 		mov edi, [ebx + 8]
 		lea ecx, [esi + esi*2]
 		mov esi, [edi + ecx*4]
@@ -176,7 +176,7 @@ extern "C" __declspec(naked) int __cdecl _except_handler3()
 	not_handled:
 		mov eax, _continue_search
 		jmp finish
-	unwinding:
+	unwinding:      // An unwind runs the remaining cleanup blocks without consulting the filters.
 		push ebp
 		lea ebp, [ebx + 16]
 		push -1

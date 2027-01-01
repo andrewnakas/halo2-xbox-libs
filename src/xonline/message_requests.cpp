@@ -35,7 +35,7 @@ struct s_game_invite              // 0x34 bytes: an invitation as the title give
 	dword title_id;               // 0x1c
 	qword session;                // 0x20
 	qword invitation_data;        // 0x28: goes into s_friend.invitation_data
-	dword unknown_30;             // nothing here looks at it
+	dword unused_30;
 };
 CHECK_SIZE(s_game_invite, 0x34);
 
@@ -162,7 +162,7 @@ HRESULT c_client::message_request_step(s_message_task *task)
 				result = k_online_bad_reply;
 				goto store_result;
 			}
-			switch (*reply_words)
+			switch (*reply_words)   // The reply kind tells which team operation supplied the result after the header.
 			{
 			case k_reply_team_recruit:         // apart from the next one only for the compiler
 				if (size < k_message_head + sizeof(HRESULT))
@@ -197,7 +197,7 @@ HRESULT c_client::message_request_step(s_message_task *task)
 	}
 	else if (SUCCEEDED(result) && info->time != 0)   // a friend request by name that still waits
 	{
-		if (friends_task != 0)
+		if (friends_task != 0)   // Let both friends tasks process incoming news before checking the timeout.
 		{
 			result = task_continue(friends_task);
 			if (FAILED(result))
@@ -227,9 +227,9 @@ HRESULT c_client::message_request_step(s_message_task *task)
 			result = info->result;
 	}
 	goto done;
-store_result:
+store_result:       // A final reply or an error replaces the saved result.
 	info->result = result;
-done:
+done:               // A request still waiting for news leaves the saved result alone.
 	return result;
 }
 
@@ -341,7 +341,7 @@ HRESULT c_client::game_invite_send(long user, dword count, s_user_id *targets, q
 		result = messages_draft_set(draft, k_attribute_session, sizeof(session), &session, 0);
 		if (FAILED(result))
 			goto done;
-check:
+check:              // A draft that already named the session skips straight to the checks.
 		result = messages_check_nothing("XOnlineGameInviteSend", user, draft, count, targets);
 		if (FAILED(result))
 			goto done;
@@ -367,6 +367,7 @@ check:
 			goto done;
 		hand_over(this, task, own_draft);
 		players[user].last_session = session;
+		// Mark the invited friends locally once the request is under way.
 		if (friends_task != 0 && friends_task_exists(user))
 		{
 			for (i = 0; i < count; i++)
@@ -380,7 +381,7 @@ check:
 		*out = task;
 		task = 0;
 	}
-done:
+done:               // A failed start leaves any private draft and unfinished task here for cleanup.
 	FREE_WHAT_IS_LEFT;
 	return result;
 }
@@ -604,7 +605,7 @@ HRESULT c_client::friends_request_by_name(long user, const char *name, s_draft *
 	}
 	else
 		result = E_INVALIDARG;
-done:
+done:               // A failed request leaves the task or its private draft here for cleanup.
 	FREE_WHAT_IS_LEFT;
 	return result;
 }

@@ -40,7 +40,7 @@ struct s_private_data             // what the title has attached to a resource
 {
 	s_private_data *next;
 	s_resource *owner;
-	byte unknown_8[0x14];  // nothing here looks at it
+	byte unused_8[0x14];
 	dword flags;
 	struct s_unknown *object;
 };
@@ -116,7 +116,7 @@ dword __stdcall d3d_set_fence(dword flags)
 		device->segments[segment].time = time;
 		device->segments[segment].push = push;
 	}
-	device->field_3c = 0;
+	device->unused_3c = 0;
 	device->time += 2;
 	if (!(flags & k_fence_no_kick))
 		d3d_kick(device);
@@ -917,7 +917,7 @@ void __stdcall d3d_bind_objects()
 	push += 10;
 	push_1(push, METHOD_ON(k_subchannel_memory_copy, 1, NV039_SET_CONTEXT_DMA_NOTIFIES), _object_copy_notifier);
 	push_1(push + 2, METHOD_ON(k_subchannel_blit, 1, NV09F_SET_OPERATION), NV09F_SET_OPERATION_SRCCOPY);
-	memset(device->field_194c, 0, sizeof(device->field_194c));
+	memset(device->unused_194c, 0, sizeof(device->unused_194c));
 	memset(device->copy_state, 0, sizeof(device->copy_state));
 	device->copy_state[0] = 0;
 	device->copy_state[1] = NV09F_SET_OPERATION_SRCCOPY;

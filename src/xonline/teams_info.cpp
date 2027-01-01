@@ -22,7 +22,7 @@ struct s_teams_answer             // the teams of a user, as the server gives th
 	dword user;                   // 0x8
 	byte header_tail[0x20 - 0xc];  // 0xc: the request carries the online ID here. The client skips these bytes.
 	HRESULT result;               // 0x20
-	byte unknown_24[8];           // nothing here looks at it
+	byte unused_24[8];
 	word count;                   // 0x2c
 	word data_size;               // 0x2e; then the ids of the teams and the data
 };
@@ -267,7 +267,7 @@ HRESULT c_client::teams_ask_step(s_teams_task *task)
 			target->size, target->flags);
 	}
 	result = k_online_done;
-done:
+done:               // An incomplete request line stops the rebuild and returns the error here.
 	return result;
 }
 

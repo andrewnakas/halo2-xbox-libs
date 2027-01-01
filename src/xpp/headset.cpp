@@ -526,6 +526,7 @@ void __stdcall headset_voice_transfer_done(void *transfer_result, void *context)
 	if (communicator->input)
 	{
 		byte *data = transfer->split ? stream->block : transfer->data;
+		// Repair short microphone frames before dividing the transfer between packets.
 		for (dword i = 0; i < result->count; i++)
 		{
 			long size = stream->frame_size;        // what the frame should have
@@ -579,6 +580,7 @@ void __stdcall headset_voice_transfer_done(void *transfer_result, void *context)
 		*stream->next_packet->completed += stream->next_bytes;
 	dword last = transfer->last;
 	stream->idle |= transfer->bit;
+	// Return the packet record to the free list before the callback can ask for another.
 	if (last != 0)
 	{
 		dword done = 0;
@@ -695,6 +697,7 @@ long __stdcall headset_create(s_device_type *type, dword port, dword count, cons
 	// the place of the rate in the table
 	if (format != 0)
 	{
+		// Stop at the requested rate even if this device cannot use it.
 		for (rate = 0; rate < k_rate_count; rate++)
 		{
 			if (format->rate == g_voice_rates[rate].hertz)
@@ -754,6 +757,7 @@ long __stdcall headset_create(s_device_type *type, dword port, dword count, cons
 			communicator = 0;
 			result = k_headset_not_connected;
 		}
+		// Only a working stream counts against the title's supply of microphones or headphones.
 		if (communicator != 0)
 		{
 			if (communicator->input)

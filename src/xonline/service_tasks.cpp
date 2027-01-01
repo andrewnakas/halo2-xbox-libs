@@ -211,10 +211,10 @@ HRESULT c_client::datagram_start(dword method, const void *body, dword size, voi
 	task->own_event = own_event;
 	network_set_timer(&task->timer, task->send.overlapped.event, delay);
 	return 0;
-failed:
+failed:             // On failure close a private socket. A shared socket stays with the caller.
 	if (socket != INVALID_SOCKET && shared_socket == 0)
 		closesocket(socket);
-done:
+done:               // An early error may still leave a private event to close.
 	if (own_event != 0)
 		CloseHandle(own_event);
 	return result;
@@ -294,6 +294,7 @@ HRESULT c_client::datagram_run(s_datagram *task)
 			result = socket_transfer_get_result(&task->receive, &received, &flags, &buffers);
 			if (FAILED(result))
 				break;
+			// A raw reply needs only a byte count. Other replies carry a header with the server's result.
 			if (task->raw)
 			{
 				size = received;

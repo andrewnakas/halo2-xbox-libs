@@ -173,11 +173,11 @@ void cable_driver_receives(const void *data, dword size)
 }
 
 // The functions of the interface itself. Nobody calls them, but a class needs them.
-void s_driver::function_00() {}
+void s_driver::unused_00() {}
 long s_driver::start(dword, dword, s_mac *, dword *) { return 0; }
 void s_driver::run(void *) {}
 void s_driver::stop() {}
-void s_driver::function_10() {}
+void s_driver::unused_10() {}
 void s_driver::send(s_packet *, void *, dword) {}
 long s_driver::send_ready() { return 0; }
 void s_driver::set_mac(const s_mac *, const s_mac *) {}

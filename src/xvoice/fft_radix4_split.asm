@@ -60,7 +60,7 @@ work	textequ <[esp + 48]>
 	mov edx, work
 	mov eax, [ebx]
 	align 16
-loop_two:
+loop_two:                             ;; Take two neighbors from each quarter until the order table returns to zero.
 	lea ecx, [esi + eax*4]
 	lea eax, [edi + eax*4]
 	load_two xmm0, 0
@@ -115,7 +115,7 @@ loop_two:
 	lea edx, _g_eighth_turns
 	mov esi, work
 	align 16
-loop_radix2:
+loop_radix2:                          ;; Join pairs of four-point results before the remaining radix-4 passes.
 	movaps xmm2, [edx]
 	movaps xmm4, [esi + 32]
 	mulps xmm2, xmm4
@@ -142,7 +142,7 @@ loop_radix2:
 	passes_after_8
 	jmp finish
 
-power_of_4:
+power_of_4:                           ;; A power of four can go straight to the next radix-4 pass.
 	shr eax, 4
 	mov ebx, eax
 	mov esi, work
@@ -150,7 +150,7 @@ power_of_4:
 	radix4_blocks 32, 1, 0
 	passes_after_16
 
-finish:
+finish:                               ;; Separate the real and imaginary arrays, choosing stores that suit both addresses.
 	mov ebx, count
 	mov esi, dest_re
 	mov edi, dest_im
@@ -291,7 +291,7 @@ buffer	textequ <[esp + 44]>
 	jne use_buffer
 	test edi, 0fh
 	je in_place
-use_buffer:
+use_buffer:                           ;; An unaligned array sends both parts of the transform through the buffer.
 	mov esi, buffer
 	mov work_re, esi
 	lea esi, [esi + eax*4]
@@ -307,7 +307,7 @@ in_place:
 	mov ecx, work_re
 	mov ebp, work_im
 	align 16
-loop_8:
+loop_8:                               ;; Combine the first two passes in groups of eight.
 	load_four xmm3, xmm4, xmm5, 16, 0
 	half_step xmm3, xmm4, xmm5
 	load_four xmm0, xmm1, xmm2, 0, 0
@@ -322,7 +322,7 @@ loop_8:
 	split_pass 512, 32, 960
 	jmp finish
 
-by_16:
+by_16:                                ;; A power of four starts with two radix-4 passes over each group of sixteen.
 	shr eax, 4
 	mov ebx, eax
 	lea edx, [ebp]
@@ -371,7 +371,7 @@ loop_16:
 	split_pass 256, 16, 480
 	split_pass 1024, 64, 2016, read_factors_ahead
 
-finish:
+finish:                               ;; Copy back both arrays only when the transform used the buffer.
 	mov esi, work_re
 	mov edi, re
 	cmp edi, esi

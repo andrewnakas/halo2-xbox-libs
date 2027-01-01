@@ -11,7 +11,7 @@ struct s_accepted
 	s_friend sender;
 	word pad_56;
 	qword user_id;
-	dword unknown_60;
+	dword reserved_60;
 	int64 time;
 	s_user_id users[k_most_users];
 };
@@ -23,7 +23,7 @@ struct s_game_invite
 	dword title_id;
 	qword session;
 	qword invitation_data;
-	dword unknown_30;
+	dword unused_30;
 };
 #pragma pack(pop)
 CHECK_SIZE(s_accepted, 0x9c);

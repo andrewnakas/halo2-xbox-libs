@@ -669,6 +669,7 @@ bool __stdcall lzx_make_table(s_unpacker *, dword count, const byte *lengths, by
 			short *place = &table[code >> unused_bits];
 			byte left = length - bits;
 			code <<= bits;                // its next bit is the highest one of 16 now
+			// Follow one branch per remaining bit, sharing nodes with earlier codes that have the same prefix.
 			do
 			{
 				if (*place == 0)

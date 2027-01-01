@@ -257,5 +257,6 @@ long __stdcall channel_read_spectrum(s_codec *codec, s_decoder *decoder, s_chann
 		((long *)spectrum)[i] = 0;
 	memset(spectrum + codec->last_line, 0, (codec->block_samples - codec->last_line) * sizeof(float));
 done:
+	// Size errors and failed reads skip the final clearing of the uncoded lines.
 	return result;
 }

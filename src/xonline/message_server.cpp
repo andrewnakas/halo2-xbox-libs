@@ -263,7 +263,7 @@ HRESULT c_client::messages_send(long user, s_draft *draft, dword count, const s_
 		*out = task;
 		task = 0;
 	}
-done:
+done:               // A failed upload or send leaves the new task here to close.
 	if (task != 0)
 		message_task_close(task);
 	return result;
@@ -496,7 +496,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 						word wanted_size;
 						message = messages;
 						entry = list->messages;
-						for (i = 0; i < *count; message++, i++)
+						for (i = 0; i < *count; message++, i++)   // Skip expired messages and stop when the local list fills.
 						{
 							if (!online_message_is_over(message, (const int64 *)&now))
 							{
@@ -529,7 +529,7 @@ HRESULT c_client::messages_list_step(s_message_task *task)
 					result = k_online_bad_reply;
 			}
 		}
-finished:
+finished:           // A failed reply check ends the task here without asking for details.
 		task->request.result = result;
 		task->state = k_task_finished;
 		break;

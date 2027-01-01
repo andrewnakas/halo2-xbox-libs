@@ -140,9 +140,10 @@ The forms are those of [halo2-decompiled](https://github.com/kirklandsig/halo2-d
 | `NAME` | a constant of a public document (Win32, NT, the chip's registers), or a macro that stands for code |
 | `g_name` | a global variable |
 | `g_<address>` | a global whose purpose is unclear |
-| `data_<address>` | a global that the title uses, too, under its own name; `d3d8_lib.h` gives it a name for the sources here |
-| `field_1c` | a member of unclear purpose at that byte offset in hex, which some code or table sets or reads; the remark beside it says what is known |
-| `unknown_40` | a member at that offset that nothing here names: at most it is copied or cleared together with the whole record |
+| `data_<address>` | a global of Direct3D that the title uses, too, and that a linker knows by its address only; `d3d8_lib.h` gives it a name for the sources here |
+| `field_1c`, `unknown_20` | a member whose purpose is unclear. The number gives its byte offset in hex. The comment says what is known. |
+| `unused_40` | the libraries never use the value at this offset or call this virtual method. They may still initialize the field or copy the record. |
+| `reserved_22` | the library writes a fixed value here. The comment gives the value. |
 | `format_field_24` | a copy of `field_24` of another record, here of the format |
 | `pad_3a` | a gap at that offset: it only brings the next member, or the end of the record, to a multiple of its size |
 

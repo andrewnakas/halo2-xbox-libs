@@ -224,7 +224,7 @@ void c_client::router_split_attributes(char *text, char **names, char **values, 
 	char *end = text + strlen(text);
 	if (text == end)
 		return;
-	for (; at <= end; at++)
+	for (; at <= end; at++)   // Split the text in place through its final zero or until the last slot fills.
 	{
 		switch (*at)
 		{
@@ -268,7 +268,7 @@ void c_client::router_split_attributes(char *text, char **names, char **values, 
 			}
 			else if (at == start)
 				empty = 1;
-			else
+			else    // A name without an equals sign gets the empty string at the separator as its value.
 			{
 				names[*count] = start;
 				values[*count] = at;
@@ -417,7 +417,7 @@ HRESULT c_client::router_split_url(char *url, const dword *address, word port, s
 		}
 	}
 	result = 0;
-done:
+done:               // Even a failed address conversion must put back the character after the host.
 	if (host_ended)
 		*at = saved;
 	return result;
@@ -634,7 +634,7 @@ void c_client::router_read_xml(char *text, s_search *search, s_answer *answer)
 	long single = 0;              // the tag ends its element itself: <name/>
 	char *at;
 	s_element elements[k_most_depth];   // those that are open now
-	for (at = text; *at != 0; at++)
+	for (at = text; *at != 0; at++)   // Scan tags until a reply or service is accepted, a tag fails or the text ends.
 	{
 		switch (*at)
 		{
@@ -718,13 +718,13 @@ void c_client::router_read_xml(char *text, s_search *search, s_answer *answer)
 				}
 			}
 			depth--;
-next:
+next:               // An opening tag with a separate closing tag leaves its element on the stack.
 			start = 0;
 			break;
 		}
 	}
 	return;
-bad:
+bad:                // Unmatched brackets, mismatched names and excessive nesting all reject the answer.
 	answer->result = k_router_error_bad_answer;
 }
 

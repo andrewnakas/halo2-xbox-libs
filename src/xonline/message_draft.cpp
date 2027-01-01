@@ -231,7 +231,7 @@ HRESULT c_client::messages_get_attribute(s_message_task *task, word key, dword s
 			}
 		}
 	}
-done:
+done:               // The first matching ID ends the search even if the type or size was wrong.
 	return result;
 }
 
@@ -388,13 +388,13 @@ HRESULT c_client::messages_draft_new(byte type, word limit, word capacity, qword
 	*out = draft;
 	result = 0;
 	goto exit;
-done:
+done:               // Validation and allocation errors leave no draft for the caller.
 	if (FAILED(result))
 	{
 		if (draft != 0)
 			memory_free(draft, k_friends_body_tag);    // as in the original: a wrong tag, which matters only to a title that counts memory by tags
 	}
-exit:
+exit:               // A complete draft skips cleanup because the caller owns it.
 	return result;
 }
 
@@ -500,7 +500,7 @@ HRESULT c_client::messages_draft_set(s_draft *draft, word key, dword value_size,
 			*(byte *)&item->offset = 0;
 		break;
 	}
-check:
+check:              // A blob joins the other values here once its size is known.
 	if (size > 0)
 	{
 		// more memory if it does not fit
@@ -557,7 +557,7 @@ check:
 	draft->attributes.count++;
 	draft->attributes.used += size;
 	result = 0;
-done:
+done:               // File limits and allocation errors leave the new entry out of the count.
 	return result;
 }
 
@@ -576,6 +576,7 @@ HRESULT c_client::messages_draft_get(s_draft *draft, word key, dword size, void 
 	dword file_flags = 0;
 	word count = draft->attributes.count;
 	s_message_attribute *attribute = &draft->attributes.items[0].attribute;
+	// Stop at the first matching ID, even if its type differs from the one requested.
 	for (word i = 0; i < count; attribute++, i++)
 	{
 		if (attribute->id == (byte)key)
@@ -643,7 +644,7 @@ HRESULT c_client::messages_draft_get(s_draft *draft, word key, dword size, void 
 		}
 	}
 	result = k_messages_no_attribute;
-done:
+done:               // A match skips the missing attribute error even when the value did not fit.
 	return result;
 }
 

@@ -14,6 +14,26 @@
 static uint32_t g_allocations_until_failure;   // Fail the Nth request. Zero disables the countdown.
 static uint32_t g_blocks;                      // Outstanding allocations.
 
+#ifdef k_count_decoder_blocks
+// The decoder uses ordinary malloc as well as the file object's application allocator.
+static uint32_t g_heap_blocks;
+extern "C" void *__real_malloc(size_t);
+extern "C" void __real_free(void *);
+
+extern "C" void *__wrap_malloc(size_t size)
+{
+	void *block = __real_malloc(size);
+	g_heap_blocks += block != NULL;
+	return block;
+}
+
+extern "C" void __wrap_free(void *block)
+{
+	g_heap_blocks -= block != NULL;
+	__real_free(block);
+}
+#endif
+
 // What a port gives. Memory, with zeros if the attributes ask for them:
 extern "C" void *XMemAlloc(unsigned long size, unsigned long attributes)
 {
@@ -121,11 +141,11 @@ struct s_sound_file_fields
 	dword silence_left;
 	void *stop_event, *file;
 	s_overlapped overlapped;
-	dword field_78;
+	dword unused_78;
 	RTL_CRITICAL_SECTION lock;
 	void *thread;
 	long references, total_queued;
-	dword buffer_size, field_a8;
+	dword buffer_size, unused_a8;
 	LIST_ENTRY free_packets, queued_packets;
 	dword keep_file, needs_block, is_asynchronous, yield_period;
 };
@@ -139,16 +159,16 @@ struct s_memory_reader_fields
 {
 	void *methods;
 	dword type;
-	byte unknown_08[0x34 - 8];
+	byte unused_08[0x34 - 8];
 	byte *buffer;
 	dword position;
-	byte unknown_3c[0x40 - 0x3c];
+	byte unused_3c[0x40 - 0x3c];
 	dword flags;
-	byte unknown_44[0x4c - 0x44];
+	byte unused_44[0x4c - 0x44];
 	dword stream_begin, buffer_size;
-	byte unknown_54[0x5c - 0x54];
+	byte unused_54[0x5c - 0x54];
 	dword stream_end;
-	byte unknown_60[0x88 - 0x60];
+	byte unused_60[0x88 - 0x60];
 	dword has_no_spare;
 };
 CHECK_SIZE(s_memory_reader_fields, 0x8c);
@@ -184,7 +204,9 @@ enum
 	_way_from_disk,                    // the object is changed into one that reads from the disk
 	_way_with_a_queue,                 // the same, and it only queues the buffers, for a thread that fills them
 	_way_of_any_number,                // write arbitrary sample counts, then check decoder helpers
-	_way_into_the_header               // the header is read from a ring in memory, and the parser tells what it keeps of it
+	_way_into_the_header,              // the header is read from a ring in memory, and the parser tells what it keeps of it
+	_way_silent_frames,                // count samples and packets for the silent stream test
+	_way_ring                          // read only from a ring with a known stream length
 };
 
 #define k_queue_size 2                 // records for packets that wait
@@ -349,6 +371,8 @@ static void play(c_sound_file *sound, const s_playing *playing, const uint32_t *
 		dword reached = 0;
 
 		f->buffer = (byte *)calloc(playing->bytes, 1);
+		if (playing->way == _way_silent_frames)
+			memset(f->buffer, 0xcd, playing->bytes);
 		f->packet.data = f->buffer, f->packet.size = playing->bytes, f->packet.completed = &f->completed, f->packet.status = &f->status;
 		if (steps[i] == k_step_starts_over)
 		{
@@ -367,7 +391,15 @@ static void play(c_sound_file *sound, const s_playing *playing, const uint32_t *
 		put_number(sound->add_packet(NULL, &f->packet));
 		put_number(reached);
 	}
-	if (playing->way != _way_of_the_game)
+	if (playing->way == _way_silent_frames)
+	{
+		put_number(object->stream->packet_count);
+		put_number(object->info.packet_size);
+		put_number(object->info.first_packet);
+		put_number(object->info.last_packet);
+		put_number(object->stream->samples_done);
+	}
+	else if (playing->way != _way_of_the_game)
 		ask_object(sound);
 	if (playing->way == _way_with_a_queue)
 		drop_queue();
@@ -419,6 +451,30 @@ static void run_file(s_file *file, const s_playing *playing)
 	free(steps);
 }
 
+// Supply one full turn of a ring. The logical stream lasts two turns.
+static void read_ring(s_file *file)
+{
+	s_memory_reader_fields reader = { };
+	reader.buffer = file->data;
+	reader.buffer_size = file->size;
+	reader.has_no_spare = take_number();
+	reader.flags = 0x10;
+	reader.stream_end = 2 * file->size;
+	if (file->size < 32)
+		give_up("need a full turn");
+	if (!reader.has_no_spare)
+		memcpy(file->data + file->size, file->data, 32);
+	for (uint32_t left = take_number(); left; left--)
+	{
+		byte *found = NULL;
+		uint32_t at = take_number();
+		uint32_t size = take_number();
+		uint32_t used = asf_read(NULL, &reader, at, size, &found);
+		put_number(reader.position);
+		put_block(found, used);
+	}
+}
+
 // Reads the header from a ring in memory, which holds the whole file, and tells what the parser keeps of it. Then come single reads: for each a position and
 // a size, and the answer is how many bytes there are, and where in the ring.
 static void run_header(s_file *file)
@@ -468,6 +524,9 @@ static void run_without_memory(void)
 	uint32_t refused = take_number(), size;
 	s_file file = { take_block(&size), 0 };
 
+#ifdef k_count_decoder_blocks
+	uint32_t before = g_heap_blocks;
+#endif
 	file.size = size - k_spare;
 	g_blocks = 0;
 	g_allocations_until_failure = refused;
@@ -477,9 +536,29 @@ static void run_without_memory(void)
 	if (sound != NULL)
 		put_number(sound->release());
 	put_number(g_blocks);
+#ifdef k_count_decoder_blocks
+	put_number(g_heap_blocks - before);
+#endif
 	free(file.data);
 }
 
+// Start after the codebook lookup with a spectrum supplied by the test.
+static void run_spectrum(void)
+{
+	s_codec codec = { };
+	uint32_t bytes;
+	float *lines = (float *)take_block(&bytes);
+	long result = -1;
+
+	codec.block_samples = bytes / sizeof(float);
+	codec.fourier_transform = fourier_transform_sse;
+	put_number(inverse_transform(&codec, lines, 1.0f, &result));
+	put_number(result);
+	put_block(lines, bytes);
+	free(lines);
+}
+
+#define k_spectrum 0xfffffffc
 #define k_single_call 0xfffffffe        // instead of the size of a file: a call of a single function, see single_calls.h
 #define k_without_memory 0xfffffffd     // the same: see run_without_memory
 
@@ -490,12 +569,21 @@ int main()
 	uint32_t size;
 
 	round_as_the_console();
+#ifdef k_count_decoder_blocks
+	// Keep the first write from allocating a standard output buffer during the count.
+	setvbuf(stdout, NULL, _IONBF, 0);
+#endif
 	values_read_or_end();
 	while (read_number(&size))
 	{
 		if (size == (uint32_t)k_compare_values)
 		{
 			compare_values();
+			continue;
+		}
+		if (size == k_spectrum)
+		{
+			run_spectrum();
 			continue;
 		}
 		if (size == k_single_call)
@@ -514,7 +602,9 @@ int main()
 		if (file.data == NULL || fread(file.data, 1, size, stdin) != size)
 			give_up("the file does not come");
 		playing.way = take_number();
-		if (playing.way == _way_into_the_header)
+		if (playing.way == _way_ring)
+			read_ring(&file);
+		else if (playing.way == _way_into_the_header)
 			run_header(&file);
 		else
 		{

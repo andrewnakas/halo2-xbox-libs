@@ -365,9 +365,9 @@ struct s_cache_table                         // 0x200 bytes
 	DWORD magic;                             // k_cache_table_magic
 	DWORD version;                           // k_cache_table_version
 	s_cache_partition entries[k_most_cache_partitions];   // 0x8, one for each partition
-	DWORD unknown_1f4;                       // nothing here uses it
+	DWORD unused_1f4;
 	DWORD end;                               // 0x1f8: k_cache_table_end
-	DWORD unknown_1fc;                       // nothing here uses it
+	DWORD unused_1fc;
 };
 CHECK_SIZE(s_cache_table, 0x200);
 

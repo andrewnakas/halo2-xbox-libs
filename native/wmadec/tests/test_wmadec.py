@@ -384,7 +384,7 @@ def cut_off(o, r, turn):
     format."""
     prepare(o)
     name, head, packets, form, _ = made_up_file(o, r, turn)
-    form_begins, names_begin = (head.find(sound_stream.GUIDS[one]) for one in ('stream properties', 'extended description'))
+    form_begins, names_begin = (head.find(sound_stream.game_guids()[one]) for one in ('stream properties', 'extended description'))
     ends = [r.randrange(names_begin if names_begin > 0 else len(head)) for _ in range(4)] + [form_begins + r.randrange(24, 110) for _ in range(2)]
     _, messages, found = zip(*(run(o, name, head[:end], 2 * form.channels * 2048, [GOES_ON]) for end in ends))
     return f'{name}, {ends} bytes', b''.join(messages), sum(found, [])

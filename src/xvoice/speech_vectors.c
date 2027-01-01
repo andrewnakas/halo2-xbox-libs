@@ -119,7 +119,7 @@ void convolve_start(float *to, const float *a, const float *b, short count)
 		const float *a_backwards, *b_forwards;
 		float *sum = to;
 		short i, j;
-
+		// Without SSE, each new output includes one more pair of samples than the last.
 		for (i = 0; i < count; i++, sum++)
 		{
 			*sum = 0.0f;

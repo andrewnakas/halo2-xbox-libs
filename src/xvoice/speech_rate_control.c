@@ -265,7 +265,7 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 			goto done;
 		case _adjust_measure_raise:
 			added = 0;
-			for (i = 0; i < k_classes; i++)
+			for (i = 0; i < k_classes; i++)   // Measure the extra bits for voiced and transition parts before raising either level.
 			{
 				switch (i)
 				{
@@ -400,7 +400,7 @@ int rate_control_adjust_levels(s_wmav_encoder *encoder, int *levels, int first, 
 			break;
 		}
 	}
-done:
+done:               // Stop here when the adjustment is complete or a higher level adds no bits.
 	return result;
 }
 
@@ -545,7 +545,7 @@ HRESULT rate_control_choose_modes(s_wmav_encoder *encoder, int superframe, int e
 	}
 	else if (encoder->samples_per_second == 8000 && encoder->bytes_per_second == 1000)
 	{
-		for (i = 0; i < encoder->superframe_frames; i++)
+		for (i = 0; i < encoder->superframe_frames; i++)   // Voiced and transition frames may try a second mode.
 		{
 			CHOOSE_ONE
 			if (encoder->frame_types[i] == k_class_voiced || encoder->frame_types[i] == k_class_transition)
@@ -631,7 +631,7 @@ int encoder_cut_superframes(s_wmav_encoder *encoder)
 	int count = 0;
 	int last_type = k_superframe_speech;
 	int i;
-
+	// Give the first frame a predecessor. With no input, mark one speech superframe ready.
 	if (encoder->state == k_encoder_new)
 	{
 		encoder->superframes[-1].type = (byte)encoder->first_type;
@@ -657,7 +657,7 @@ int encoder_cut_superframes(s_wmav_encoder *encoder)
 	encoder->superframes[0].type = k_superframe_speech;
 	encoder->superframes[0].music_offset = k_no_music_offset;
 	encoder->superframes[0].is_transition = 0;
-	while (input_position < encoder->input_end)
+	while (input_position < encoder->input_end)   // Stop when the input ends or too little lookahead remains.
 	{
 		if (last_type == k_superframe_music)
 		{

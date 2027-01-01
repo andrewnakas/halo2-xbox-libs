@@ -71,29 +71,29 @@ struct s_thread_data              // 0x88 bytes, from _getptd
 	long handle;                  // 0x4: -1, nothing here sets another
 	int error;                    // 0x8: errno
 	unsigned long os_error;       // 0xc: the last error of the system that this library has noted, *__doserrno(). GetLastError has its own
-	unsigned int unknown_10;      // nothing here uses it
+	unsigned int unused_10;
 	unsigned int random_seed;     // 0x14
 	unsigned char *next_token;    // 0x18: where strtok goes on
-	unsigned int unknown_1c[2];   // nothing here uses them
+	unsigned int unused_1c[2];
 	void *buffer_24;              // 0x24: this one and those below are freed with the thread; nothing here fills them
-	int unknown_28;               // nothing here uses it
+	int unused_28;
 	void *buffer_2c;
-	int unknown_30;               // nothing here uses it
+	int unused_30;
 	void *buffer_34;
-	int unknown_38;               // nothing here uses it
+	int unused_38;
 	void *buffer_3c;
-	int unknown_40;               // nothing here uses it
+	int unused_40;
 	void *buffer_44;
 	void *buffer_48;
-	unsigned int unknown_4c[2];   // nothing here uses them
+	unsigned int unused_4c[2];
 	void *exception_actions;      // 0x54: the table g_exception_actions, or a copy of the thread's own; null in the first thread, see _mtinit
-	unsigned int unknown_58[2];   // nothing here uses them
+	unsigned int unused_58[2];
 	s_multibyte_data *multibyte_data;                   // 0x60: nothing here sets it
-	int unknown_64;               // nothing here uses it
+	int unused_64;
 	void (__cdecl *terminate_handler)();                // 0x68: what `terminate` calls first; 0: nothing
-	int unknown_6c;               // nothing here uses it
+	int unused_6c;
 	void (__cdecl *translator)(unsigned int, void *);   // 0x70: turns exceptions of the system into C++ ones
-	int unknown_74;               // nothing here uses it
+	int unused_74;
 	EHExceptionRecord *current_exception;               // 0x78: that of the innermost catch block
 	void *current_context;        // 0x7c: the processor's registers at the time of that exception, see crt_eh.h
 	int unwinding;                // 0x80: number of unwinds under way

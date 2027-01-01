@@ -206,7 +206,7 @@ void __stdcall input_report_done(s_request *request, void *context)
 		device->type->new_data(input);
 		input->flags |= k_input_new_data;
 		input->packet_number++;
-		input->field_4 = 0;
+		input->unused_4 = 0;
 		request->length = device->in_size;
 		if (input->flags & k_input_polls)
 			device->node->send_request(request);
@@ -694,7 +694,7 @@ dword __fastcall input_open_at(s_input_type *type, dword slot, s_input **out, s_
 		}
 	}
 	result = usb_win32_error(status);
-done:
+done:               // On failure close any partially opened device after lowering the interrupt level.
 	KfLowerIrql(irql);
 	if (must_close)
 		input_close(input);

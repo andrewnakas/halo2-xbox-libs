@@ -194,6 +194,7 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 				if (data->count >= 1)
 				{
 					word failed = 0;
+					// Count the failed recipients unless a zero result ends the loop early.
 					for (word i = 0; i < data->count; i++)
 					{
 						if (data->users[i].result & 0x80000000)   // an error
@@ -209,7 +210,7 @@ HRESULT c_client::messages_send_step(s_message_task *task)
 				}
 			}
 		}
-bad:
+bad:                // A zero result joins missing and malformed replies here.
 		result = k_online_bad_reply;
 		goto finished;
 	case k_task_uploading:   // the last of `uploads` is being stored; when it is there, comes the one in front of it or the request
@@ -305,7 +306,7 @@ bad:
 		result = task->request.result;
 		break;
 	}
-done:
+done:               // Pending requests return here with the draft still in use.
 	return result;
 finished:                                                      // the end in all cases, well or not
 	release_draft(task);

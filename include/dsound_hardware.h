@@ -69,7 +69,7 @@ public:
 	s_shared_memory *page_table;  // 0xc
 	s_shared_memory *memory;      // 0x10: block mapped at the start of the page table
 	s_shared_memory scratch;      // 0x14, more memory for the effects of the title
-	dword unknown_24;             // nothing uses it
+	dword unused_24;
 
 	c_signal_processor(long kind);
 	dword first_reserved() const { return end - reserved; }   // number of an entry in the page table
@@ -153,7 +153,7 @@ public:
 	byte count;                   // 0x24, blocks in the list, with the one that is played
 	byte first;                   // 0x25, the one that is played
 	dword digital_format;         // 0x28: k_digital_ bits for the digital output
-	dword field_2c;               // 0x2c: set to 0 with a new position; nothing reads it
+	dword unused_2c;              // cleared with each new position
 
 	OBJECT_MEMORY
 	c_output_channel(dword in_index, class c_output *in_output) : index(in_index), digital_format(k_digital_48000) { output = in_output; }
@@ -360,12 +360,12 @@ struct s_voice_registers                       // 0x80 bytes, a voice as the pro
 {
 	volatile dword mixbins;       // 0x0: these two as the registers APU_VOICE_MIXBINS and APU_VOICE_FORMAT
 	volatile dword format;        // 0x4
-	dword unknown_08[8];          // other registers of the voice
+	dword registers_before_volumes[8];  // 0x08 to 0x27
 	volatile dword volumes[3];    // 0x28: eight 12-bit attenuations in units of 1/64 dB, packed by compute_volumes
-	dword unknown_34[8];          // other registers
+	dword registers_before_state[8];  // 0x34 to 0x53
 	volatile dword state;         // 0x54: k_voice_state_new
 	volatile dword position;      // 0x58: samples per channel in the low 24 bits (k_voice_position_bits)
-	dword unknown_5c[8];          // other registers
+	dword registers_before_next_and_pitch[8];  // 0x5c to 0x7b
 	volatile dword next_and_pitch;   // 0x7c: next voice in the low half, signed pitch in the high half, 4096 per octave
 };
 CHECK_SIZE(s_voice_registers, 0x80);
@@ -436,9 +436,9 @@ public:
 	s_list timers;                // 0x4a8, in the order of their time
 	s_list events;                // 0x4b0, timers without a time
 	dword interrupts;             // 0x4b8: k_interrupt_ bits accumulated for the deferred procedure
-	dword unknown_4bc;            // nothing uses it
+	dword unused_4bc;
 	dword taken_interrupts;       // 0x4c0: bits taken from interrupts. k_interrupt_voices calls for a poll
-	dword unknown_4c4;            // nothing uses it
+	dword unused_4c4;
 	KDPC dpc;                     // 0x4c8
 	KTIMER timer;                 // 0x4e8
 	KDPC timer_dpc;               // 0x510
@@ -527,8 +527,8 @@ public:
 	dword returns;                // byte offset of the page for the mix bins that the effects return
 	c_signal_processor *processor;   // 0x8
 	s_effect_image *image;        // 0xc
-	dword field_10;               // set to 0; nothing reads it
-	dword field_14;               // set to 0x1000; nothing reads it
+	dword unused_10;              // set to 0
+	dword unused_14;              // set to 0x1000
 	dword changed;                // 0x18: first byte in shared memory to copy at commit, k_effect_unchanged for none
 	dword changed_size;           // 0x1c: bytes to copy including gaps. Overlaps count twice and commit drops a partial dword
 	s_effects_layout *description;   // 0x20: where the effects are, for the title, too
@@ -551,7 +551,7 @@ CHECK_SIZE(c_effects, 0x3c);
 
 struct s_reverb_filter            // out = in * gain + (the last out) * pole
 {
-	dword field_0;                // set to 0; nothing here reads it
+	dword reserved_0;             // set to 0 for each filter
 	dword pole;
 	dword gain;
 };
@@ -584,9 +584,9 @@ enum                                           // s_reverb_program::filters
 // The state of the reverb effect in the memory of its processor. The effect calculates with fractions of 24 bits.
 struct s_reverb_program           // 0x220 bytes
 {
-	byte unknown_00[0x10];        // nothing here uses it
+	byte state_before_flags[0x10];  // 0x00 to 0x0f
 	dword flags;                  // 0x10: k_reverb_changed asks the effect to read the parameters
-	byte unknown_14[0xa8 - 0x14]; // nothing here uses it
+	byte state_before_lines[0xa8 - 0x14];  // 0x14 to 0xa7
 	struct { dword start, end; } lines[k_reverb_lines];   // 0xa8: end comes in as bytes and leaves convert as the last sample index
 	union
 	{
@@ -611,7 +611,7 @@ struct s_reverb_program           // 0x220 bytes
 			dword reflections_volumes[k_reverb_reflection_lines];   // 0x18c
 			dword reverb_volume;            // 0x19c
 			dword reverb_volume_2;          // 0x1a0: always the same
-			dword field_1a4;                // 0x1a4: set to 4; nothing here reads it
+			dword reserved_1a4;             // 0x1a4: set to 4
 			s_reverb_filter filters[k_reverb_filters];    // 0x1a8
 		};
 	};
@@ -931,7 +931,7 @@ struct s_stream_packet            // 0x30 bytes
 	s_media_packet packet;        // 0x8
 	dword position;               // 0x20: where the next part goes on, in bytes from the start. Only counts while the packet waits
 	dword completion_status;      // 0x24: E_PENDING while waiting, then 0 for played or E_ABORT for flushed
-	dword unknown_28[2];          // nothing uses them
+	dword unused_28[2];
 };
 CHECK_SIZE(s_stream_packet, 0x30);
 // a list of `count` pieces with `bytes` bytes, and the packets that end in them
@@ -964,7 +964,7 @@ public:
 	s_list free;                  // 0xb0: records without a packet
 	s_list finished;              // 0xb8: packets that the title has not got back yet
 	s_stream_packet *packets;     // 0xc0: all records
-	dword unknown_c4[2];          // nothing uses them
+	dword unused_c4[2];
 	s_voice_timer timers[k_stream_timer_count];   // 0xd0
 	dword part;                   // 0x190: index 0 or 1 of the part to check first, even when both are empty
 	dword parts_filled;           // 0x194: 0 to 2

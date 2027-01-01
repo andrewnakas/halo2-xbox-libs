@@ -120,6 +120,7 @@ HRESULT s_miniport::choose_video_mode(dword width, dword height, dword refresh, 
 		interlace &= ~k_show_interlaced;
 	if (cable == AV_PACK_HDTV)
 		allowed_high = settings & k_mode_high_definition;
+	// The requested rate is in hertz. A timer can supply that rate while the display runs at the other one.
 	switch (refresh)
 	{
 	case 50:
@@ -144,6 +145,7 @@ HRESULT s_miniport::choose_video_mode(dword width, dword height, dword refresh, 
 	dword video = 0;
 	if (cable != AV_PACK_NONE)
 	{
+		// Stop at the first matching mode or the end of this cable group.
 		for (; (mode->flags & k_mode_cable) == first_cable; mode++)
 		{
 			if (cable == AV_PACK_HDTV && !(allowed_high & mode->flags) && (mode->flags & k_mode_high_definition))
@@ -163,6 +165,7 @@ HRESULT s_miniport::choose_video_mode(dword width, dword height, dword refresh, 
 		}
 		return E_FAIL;
 found:
+		// Check the first match against the console settings. A rejection ends the search.
 		video = mode->mode;
 		if (video == 0)
 			return E_FAIL;
@@ -173,6 +176,7 @@ found:
 		if (video == 0)
 			return E_FAIL;
 	}
+	// Queue the mode and its gamma table together.
 	display_format = format;
 	display_pitch = pitch;
 	display_mode = video;

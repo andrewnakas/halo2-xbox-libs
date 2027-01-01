@@ -423,7 +423,7 @@ HRESULT c_packet_queue::open(s_queue_settings *in)
 		for (i = 0; i < loss_count; i++)
 			losses[i] = wanted_loss;
 	}
-done:
+done:               // A failed allocation closes the partially built queue.
 	if (FAILED(result))
 		shut_down();
 	return result;

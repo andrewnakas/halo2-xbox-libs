@@ -359,7 +359,7 @@ HRESULT c_client::web_download_received(s_web_request *request)
 	}
 	RECEIVE_MORE(request, result)
 	return 0;
-failed:
+failed:             // Receive and callback errors end the download with the first error saved.
 	request->result = result;
 	request->state = k_download_done;     // as in the original not k_download_end: the connection stays open until the clean-up
 	return 0;

@@ -32,7 +32,7 @@
 struct s_match_row                // a session that was found
 {
 	dword size;                   // bytes, with the attributes
-	byte unknown_04[0x50 - 4];    // nothing here looks at it
+	byte session_details[0x50 - 4];  // the title reads the session ID, host address and player counts here
 	dword count;                  // 0x50
 	dword offsets[1];             // 0x54: of its attributes, from the start of the row; these follow
 };

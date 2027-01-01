@@ -227,8 +227,8 @@ int s_miniport::open_channel(s_graphics_object *object, s_channel **channel)
 {
 	channel_number = 0;
 	dma_channels = 0;
-	field_110 = 0;
-	field_118 = 0;
+	unused_110 = 0;
+	unused_118 = 0;
 	dword instance = next_instance;
 	next_instance = instance + INSTANCE(k_channel_state_size);
 	context_instance = instance;
@@ -317,7 +317,7 @@ int s_miniport::set_tile(dword index, dword memory, dword size, dword pitch, dwo
 {
 	s_registers *registers = this->registers;
 	dword saved;
-	stop_pusher(&saved);
+	stop_pusher(&saved);      // Pause commands until both units agree on the tile.
 	dword second_bank = flags & k_tile_second_bank;
 	dword tile_place = RDI_TILE(index);
 	dword limit_place = RDI_TILE_LIMIT(index);
@@ -373,7 +373,7 @@ int s_miniport::set_tile(dword index, dword memory, dword size, dword pitch, dwo
 			WRITE(registers, NV_PGRAPH_RDI_DATA, value);
 		}
 		while (READ(registers, NV_PFB_ZCOMP + index * 4) != READ(registers, NV_PGRAPH_ZCOMP + index * 4));
-		if (depth_offset != 0)
+		if (depth_offset != 0)      // A separate pair of registers ties a nonzero depth offset to this tile.
 		{
 			value = index | depth_offset | k_zcomp_valid;
 			do
@@ -385,7 +385,7 @@ int s_miniport::set_tile(dword index, dword memory, dword size, dword pitch, dwo
 			while (READ(registers, k_pfb_zcomp_offset) != READ(registers, k_pgraph_zcomp_offset));
 		}
 	}
-	WRITE(registers, NV_PFIFO_CACHE1_DMA_PUSH, saved);
+	WRITE(registers, NV_PFIFO_CACHE1_DMA_PUSH, saved);      // Resume from the saved state.
 	return 1;
 }
 

@@ -1,9 +1,22 @@
 """Startup data for native tests. The file has the header of test_values and one section of our own. Nothing is executable.
 Numbers not set here start at zero. Only runs independent of the missing tables may use it."""
 import struct
+from uuid import UUID
 
 from compare_values import lines_of
 from test_values import FIRST_PLACE, SECTIONS, TABLE, executable
+
+# Public ASF object identifiers, in the byte order of a Windows GUID.
+ASF = {name: UUID(value).bytes_le for name, value in {
+    'header': '75b22630-668e-11cf-a6d9-00aa0062ce6c',
+    'data': '75b22636-668e-11cf-a6d9-00aa0062ce6c',
+    'file properties': '8cabdca1-a947-11cf-8ee4-00c00c205365',
+    'stream properties': 'b7dc0791-a9b7-11cf-8ee6-00c00c205365',
+    'audio': 'f8699e40-5b4d-11cf-a8fd-00805f5c442b',
+    'audio spread': 'bfc3cd50-618f-11cf-8bb2-00aa00b4e220',
+    'extended description': 'd2d0a440-e307-11d2-97f0-00a0c95ea850',
+    'content description': '75b22633-668e-11cf-a6d9-00aa0062ce6c',
+}.items()}
 
 
 def sample():
@@ -13,7 +26,7 @@ def sample():
     for index, address in enumerate((*SECTIONS, base)):
         size = end - base if address == base else 0
         struct.pack_into('<5I', data, TABLE + 0x38 * index, 0, address, size, FIRST_PLACE, size)
-    places = {name: address for folder in ('xapilib', 'libcmt', 'crt', 'cabinets', 'dsound', 'xvoice')
+    places = {name: address for folder in ('d3d8', 'xapilib', 'libcmt', 'crt', 'cabinets', 'dsound', 'xvoice', 'bink', 'wmadec')
               for name, _, _, _, address in lines_of(folder)}
     free = end - 4096
 
@@ -66,13 +79,44 @@ def sample():
     put('g_powers_of_ten', powers(1))
     put('g_negative_powers_of_ten', powers(-1))
 
-    # The simulated mail codec packs twelve 20 ms frames into one block.
-    # At 8 kHz and 625 bytes per second, that is 1920 samples and 150 bytes.
-    put('g_speech_rates', struct.pack('<IHH', 8000, 1, 1))
-    put('g_rates_8k', struct.pack('<IHH12xH', 5000, 150, 5, 5))
-    put('g_layout_8k', struct.pack('<4H', 160, 3, 4, 1))
-    words('g_speech_post_filters_8k', 5000, 1)
-    words('g_speech_mode_trees_8k', 5000, 1)
+    # Graphics formats from d3d8_lib.h. DXT1 stores 16 pixels in eight bytes.
+    properties = bytearray(66)
+    properties[6], properties[12] = 32 | 1, 4
+    properties[17], properties[18] = 16 | 2, 32 | 2 | 128
+    properties[46] = 32 | 2 | 64  # linear 24-bit depth and 8-bit stencil
+    put('g_format_properties', properties)
+    words('g_coordinate_counts', 2, 3, 4, 1)
+    words('g_whole_viewport', 0, 0, 640, 480, 0, 0x3f800000)
+    # Mark changed texture units, combiners, lights and points in this test device.
+    words('g_changes_of_stage_states', *([1] * 12 + [0x800] * 9 + [0x400]))
+    words('g_changes_of_render_states', *([0x2000] * 6))
+    words(places['g_changes_of_render_states'] + (102 - 92) * 4, 0x1000, 0x1000)
+    # At power one the highlight is linear. Give the next entry a different offset.
+    put('g_specular_offsets', struct.pack('<ff', 0, -0.25))
+    words(places['g_changes_of_render_states'] + (116 - 92) * 4, 0x100)
+    words('g_minification_filters', *(i << 16 for i in (1, 3, 5, 2, 4, 6)))
+    words('g_palette_sizes', 1024, 512, 256, 128)
+
+    # Our movie alphabet reverses the numbers of the 16 symbols. Each code takes four bits.
+    put('g_codes_0', bytes(4 << 4 | (15 - code) for code in range(16)))
+
+    put('g_codes_1', bytes(64 + code % 16 for code in range(32)))
+
+    # The first scan visits pixels in row order. A unit DC term raises every pixel by one.
+    put('g_pixel_orders', bytes(range(64)))
+    for table in ('g_transform_factors', 'g_transform_factors_moved'):
+        put(table, struct.pack('<64i', *([2048 * 256] * 64)))
+
+    import media_tables
+    media_tables.audio(put)
+    for name, identifier in ASF.items():
+        if name == 'audio':
+            name = 'audio media'
+        if name != 'data':
+            put('g_asf_' + name.replace(' ', '_'), identifier)
+
+    media_tables.chat(put)
+    media_tables.mail(put, words)
 
     # The distance slots for a 64 KB cabinet window come from the test's own packer.
     from packed_file import EXTRA, FIRST

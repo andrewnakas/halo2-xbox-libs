@@ -746,7 +746,7 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 	movie = (s_movie *)movie_allocate(&local, sizeof(s_movie));
 	if (movie == 0)
 		goto no_memory;
-
+	// Point the file reader back at the permanent movie before reading its tables.
 	*movie = local;
 	movie->io.movie = movie;
 	movie->sound_times[0] = 0;
@@ -811,7 +811,7 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 		}
 		else
 		{
-			movie_memory_reserve(&movie->frame_data, movie->largest_frame);
+			movie_memory_reserve(&movie->frame_data, movie->largest_frame);      // Reserve one frame alongside the ring.
 			movie->ring = movie_allocate(movie, movie->ring_size);
 			if (movie->ring == 0)
 				movie->ring_size = 0;
@@ -830,7 +830,7 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 	movie_read_frame(movie, 1);          // Set frame and frame_data before the optional ring fill. No picture is decoded yet.
 	movie->open_time = movie_get_time() - movie->open_time;
 	movie->tracks[0].frame_stretch = k_normal_stretch;          // the clock uses it even if no track plays
-	choose_tracks(movie);
+	choose_tracks(movie);      // Open the selected tracks before starting the threads that use them.
 	open_tracks(movie, &local);
 	start_helpers(movie);
 	// fills the ring of the file. If the reader is at work with it, the result is -1 and the loop asks again
@@ -841,11 +841,11 @@ s_movie *__stdcall movie_open(const char *name, u32 flags)
 	}
 	return movie;
 
-free_movie:
+free_movie:      // Picture or preload allocation failed.
 	movie_memory_free(movie);
-no_memory:
+no_memory:      // Failure to allocate the movie skips the first cleanup step.
 	movie_set_error("Out of memory.");
-failed:
+failed:      // Header and allocation errors both come here to close the file if one was opened.
 	if (!(flags & k_movie_in_memory))
 		local.io.close(&local.io);
 	return 0;
@@ -1042,11 +1042,13 @@ s32 __stdcall movie_copy_part(s_movie *movie, u8 *to, s32 pitch, u32 to_height, 
 		else
 		{
 on_time:
+			// Both early pictures and those within the delay allowance clear the mask on the next decode.
 			movie->keep_mask = 0;
 		}
 	}
 	read_more(movie);
 	movie->copy_flags = flags;
+	// Use the mask only when enough blocks stayed unchanged and the caller allows a partial copy.
 	whole = (flags & k_movie_copy_all) || movie->unchanged_blocks < movie->many_unchanged;
 	if (whole)
 		COPY_IN_FORMAT(PICTURE, picture)
@@ -1375,6 +1377,7 @@ s32 __stdcall movie_decode_frame(s_movie *movie)
 			u32 left = *(u32 *)in;
 
 			in += sizeof(u32);
+			// Lock the feeder once for all the playing tracks, starting with the first one that has data.
 			if (!locked)
 			{
 				locked = 1;
@@ -1440,7 +1443,7 @@ s32 __stdcall movie_decode_frame(s_movie *movie)
 	// this frame is done: the clock, and how long sound and picture took
 	if (movie->playing_count != 0)
 		movie_feed_sounds(movie);
-	movie->field_b4 = -1;
+	movie->unused_b4 = -1;
 	movie->decoded_count++;
 	movie_start_clock(movie);
 	now = movie_get_time();

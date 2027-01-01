@@ -19,11 +19,18 @@ void packages()
 	start_client();
 	s_question question = { k_no_block, 0 };
 	dword count = ask_server(k_package_port, &question, sizeof(question), blocks, sizeof(blocks)) / sizeof(blocks[0]);
+	// A new folder starts with zero code lengths and no error, even when the caller reuses the unpacker.
+	memset(unpacker.main_lengths, 8, sizeof(unpacker.main_lengths));
+	memset(unpacker.length_lengths, 7, sizeof(unpacker.length_lengths));
+	unpacker.failed = true;
+	unpacker.translated_size = 123;
 	note("%u blocks, the unpacker is ready: %u", count, g_online.lzx_init(window, sizeof(window), &unpacker));
+	note("initial lengths %u %u, error %u, translation size %u", unpacker.main_lengths[0], unpacker.length_lengths[0],
+		unpacker.failed, unpacker.translated_size);
 	XcSHAInit_2d6f90(&sha);
 	for (question.block = 0; question.block < count; question.block++)
 	{
-		dword size = blocks[question.block].packed, written = 0;
+		dword size = blocks[question.block].packed, written = k_block;
 		for (question.offset = 0; question.offset < size;)
 		{
 			dword received = ask_server(k_package_port, &question, sizeof(question), packed + question.offset, k_piece);
@@ -35,6 +42,8 @@ void packages()
 		XcSHAUpdate_2d6f8a(&sha, plain, written);
 		total += written;
 		note("block %u: %u, %u bytes from %u", question.block, good, written, size);
+		note("frame %u, position %u, distances %u %u %u", unpacker.frame, unpacker.position,
+			unpacker.last_offsets[0], unpacker.last_offsets[1], unpacker.last_offsets[2]);
 	}
 	XcSHAFinal_2d6f84(&sha, digest);
 	note_bytes("SHA-1 of the whole file", digest, sizeof(digest));

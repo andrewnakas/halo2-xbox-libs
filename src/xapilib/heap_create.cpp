@@ -225,6 +225,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 		list++;
 	}
 	InitializeListHead(&heap->direct_blocks);
+	// Set up the lock before handing the remaining space to the first segment.
 	if (lock == k_own_lock)
 	{
 		lock = header_end;
@@ -236,6 +237,7 @@ HANDLE WINAPI RtlCreateHeap(ULONG flags, void *base, SIZE_T reserve, SIZE_T comm
 	heap->field_38 = 0;
 	heap->segment_reserve = settings.segment_reserve;
 	heap->segment_commit = settings.segment_commit;
+	// The block lists count heap units. The caller gave the thresholds in bytes.
 	heap->decommit_block_threshold = settings.decommit_block_threshold / k_unit;
 	heap->decommit_total_threshold = settings.decommit_total_threshold / k_unit;
 	heap->maximum_size = settings.maximum_size;

@@ -79,7 +79,7 @@ void __stdcall fourier_transform(float *values, long bits)
 			q[-1] = TIMES(a, odd_cosine) - TIMES(b, odd_sine);
 			q[0] = TIMES(a, odd_sine) + TIMES(b, odd_cosine);
 		}
-		for (j = 4; j < half; j += 4)
+		for (j = 4; j < half; j += 4)      // Reuse each new pair of angles across all groups.
 		{
 			long i;
 
@@ -159,7 +159,7 @@ void __stdcall fourier_transform(float *values, long bits)
 			q = &values[j + count];
 			SWAP_COMPLEX
 			k = middle;
-			while (k <= j)
+			while (k <= j)      // Carry from the high bit down to advance the reversed index.
 			{
 				j -= k;
 				k /= 2;

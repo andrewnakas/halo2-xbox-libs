@@ -377,7 +377,7 @@ void c_output_channel::clear(long forget_position)
 	if (forget_position)
 	{
 		position = 0;
-		field_2c = 0;
+		unused_2c = 0;
 	}
 }
 
@@ -439,7 +439,7 @@ void c_output_channel::set_blocks(byte in_first, byte in_count, long set_first, 
 void c_output_channel::seek(dword bytes)
 {
 	CHANNEL_WORD(k_channel_samples_left) = (word)blocks[first].count - (word)(bytes / sizeof(short));
-	field_2c = 0;
+	unused_2c = 0;
 }
 
 // Sets the status bits that a digital receiver gets with the samples. Only the digital channel has them.

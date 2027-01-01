@@ -27,7 +27,7 @@ _strstr	proc near
 	mov dh, [ecx + 1]
 	test dh, dh
 	je part_is_byte
-next_start:
+next_start:                           ; A mismatch after the first two characters restarts one byte past the candidate.
 	mov esi, edi
 	mov ecx, [esp + 20]
 	mov al, [edi]
@@ -36,7 +36,7 @@ next_start:
 	je first_equal
 	test al, al
 	je not_found
-find_first:
+find_first:                           ; Seek the first character of the pattern or the end of the string.
 	mov al, [esi]
 	add esi, 1
 compare_first:
@@ -50,7 +50,7 @@ not_found:
 	pop edi
 	xor eax, eax
 	ret
-first_equal:
+first_equal:                          ; A failed second character can itself start the next match.
 	mov al, [esi]
 	add esi, 1
 	cmp al, dh

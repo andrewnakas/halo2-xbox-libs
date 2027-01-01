@@ -107,7 +107,7 @@ class Player:
         self.told.append(('headset', port, event))
         return 0
 
-    def unknown_08(self, this, *arguments):
+    def unused_08(self, this, *arguments):
         return 0
 
     def microphone_data(self, this, port, size, data, talking):
@@ -416,7 +416,7 @@ def what_modes_cannot_do(g):
     bins, data, count = g.place([1, g.place([CENTER, 0])]), packet(1, 1, 40), g.place([5])
     for mode in (inactive, loopback, mail):
         for name, arguments in (('register_remote', xuid), ('get_remotes', (count, 0)), ('submit_packets', (*xuid, data, len(data))),
-                                ('set_mixbin_volumes', (*xuid, bins)), ('unknown_40', (1,))):
+                                ('set_mixbin_volumes', (*xuid, bins)), ('unused_40', (1,))):
             g.expect(f'a mode can {name}', g.call('mode_' + name, mode, *arguments) == E_FAIL)
         g.expect('somebody talks', g.call('mode_is_talking', mode, *xuid) == 0)
     for name, arguments in (('unregister_remote', xuid), ('set_mixbin_mapping', (*xuid, 0, bins)), ('set_playback_priority', (*xuid, 0, 0)),

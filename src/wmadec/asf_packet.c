@@ -58,6 +58,7 @@ dword __stdcall asf_read_packet_header(s_stream *stream)
 
 	if (stream == 0)
 		return k_asf_bad_argument;
+	// Skip correction data to find the flags. An opaque packet needs no further parsing.
 	if (READ_PACKET(stream->packet, 1) != 1)
 		return k_asf_read_failed;
 	header->has_opaque_data = 0;
@@ -93,6 +94,7 @@ dword __stdcall asf_read_packet_header(s_stream *stream)
 	header->sequence_type = (value >> 1) & 3;
 	header->has_many_payloads = value & 1;
 	header->parse_offset++;
+	// The second flag byte gives the widths of the fields in each payload header.
 	READ_PACKET(stream->packet + header->parse_offset, 1);
 	value = *data;
 	header->offset_size = 4;
@@ -119,12 +121,14 @@ dword __stdcall asf_read_packet_header(s_stream *stream)
 	READ_FIELD(header->sequence_type, stream->packet + header->parse_offset, header->sequence, MOVE_ON)
 	header->padding_offset = header->parse_offset;
 	READ_FIELD(header->padding_type, stream->packet + header->parse_offset, header->padding, MOVE_ON)
+	// The send time and duration have fixed widths even when the preceding fields vary.
 	if (READ_PACKET(header->parse_offset + stream->packet, k_send_time_size) != k_send_time_size)
 		return k_asf_read_failed;
 	header->send_time = *(dword *)data;
 	header->parse_offset += 4;
 	header->send_duration = *(word *)(data + 4);
 	header->parse_offset += 2;
+	// Only packets that allow several payloads carry a separate count and length format.
 	header->payload_length_type = 0;
 	header->payload_length_size = 0;
 	header->payload_flags_offset = 0;
@@ -199,11 +203,13 @@ dword __stdcall asf_read_payload_header(s_stream *stream)
 	}
 	else if (value >= k_object_info_size)
 	{
+		// An ordinary object can supply its size and time directly.
 		READ_PACKET(stream->packet + header->parse_offset + offset + 1, k_object_info_size);
 		payload->object_size = *(dword *)data;
 		payload->object_time = *(dword *)(data + 4);
 		payload->is_compressed = 0;
 	}
+	// Use the packet's length format to separate this payload from the next one.
 	payload->payload_total_size = header->offset_size + payload->replicated_size + 3;    // the three fields that are a byte each
 	if (header->has_many_payloads)
 	{
@@ -221,6 +227,7 @@ dword __stdcall asf_read_payload_header(s_stream *stream)
 	payload->payload_size = (word)size;
 	payload->payload_total_size += (word)(header->payload_length_size + size);
 	payload->sub_payload_total = sub_payload_total;
+	// Advance past both header and data before checking whether another payload can follow.
 	header->parse_offset += payload->payload_total_size;
 	if (header->parse_offset > stream->packet_size
 		|| (header->parse_offset == stream->packet_size && stream->payload_index < header->payload_count - 1))

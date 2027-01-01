@@ -123,6 +123,7 @@ class Library:
     console: list = ()                       # the files of its console, as patterns in native/, for one that is put together from parts of others
     on_system: bool = False                  # it runs on the console of native/system, and not on that of native/console
     fixed_places: bool = False               # use original addresses on 32-bit targets and compiler layouts on 64-bit targets
+    storage_for: tuple = ()                  # archives whose external variables need storage in a direct test
     more_places: dict = dataclasses.field(default_factory=dict)       # addresses of variables that config/globals.csv does not have
     symbols: dict = dataclasses.field(default_factory=dict)           # addresses at which its console itself puts a variable
     own_is_all: bool = False                 # the files of --own stand in place of its whole program, and not only of those with the same names
@@ -451,7 +452,9 @@ def others_variables(library, archives, path):
         if found and found[2] in known:
             (only_used if found[1] == 'U' else defined).add(found[2])
     after = dict(zip(sorted(known.values()), sorted(known.values())[1:]))
-    lines = [f'\t\t. = ALIGN(8); PROVIDE({name} = .); . += {2 * min(after.get(known[name], known[name] + 4) - known[name], 0x4000):#x};'
+    # Direct tests can load arrays such as the icosahedron corners with aligned vector instructions.
+    alignment = 16 if LIBRARIES[library].storage_for else 8
+    lines = [f'\t\t. = ALIGN({alignment}); PROVIDE({name} = .); . += {2 * min(after.get(known[name], known[name] + 4) - known[name], 0x4000):#x};'
              for name in sorted(only_used - defined)]
     if not lines:
         return []
@@ -684,7 +687,12 @@ def scripts_for_the_linker(library, processor, archives, top, build_for_linux):
         there = os.path.dirname(build_for_linux())                       # archives for Windows do not say how long a variable is; those for Linux do
         fixed = [os.path.join(there, os.path.basename(archive)) for archive in fixed]
     path = os.path.join(top, f'places-{library}.ld')
-    at = others_variables(library, fixed, path) if is_described(library, processor) else fixed_addresses(library, fixed, processor, path)
+    if parts := LIBRARIES[library].storage_for:
+        at = others_variables(library, [archives[part] for part in parts], path)
+    elif is_described(library, processor):
+        at = others_variables(library, fixed, path)
+    else:
+        at = fixed_addresses(library, fixed, processor, path)
     if LIBRARIES[library].fixed_places and not is_described(library, processor):       # then the script for the variables has the lists, too
         return at
     lists = [os.path.join(HERE, part, 'lists.ld') for part in with_needs(library)]

@@ -299,7 +299,7 @@ __ctrandisp2	endp
 	public _math_finish
 _math_finish	proc near
 	and call_flags, 0ffh - FROM_REGISTERS
-look_for_errors::
+look_for_errors::                     ; The outcome selects an error already known or a test still to make on the result.
 	cmp _g_skip_math_errors, 0
 	jne leave_function
 	fst result_copy
@@ -315,7 +315,7 @@ look_for_errors::
 	movsx eax, al
 	mov error_kind, eax
 	jmp report
-look_at_precision:
+look_at_precision:                    ; Check the precision flag only if the caller left that exception unmasked.
 	mov ax, saved_control
 	and ax, PRECISION_LOST
 	jne leave_function
@@ -329,7 +329,7 @@ leave_function:
 	fldcw saved_control
 	wait
 	ret
-look_at_size:
+look_at_size:                         ; The exponent distinguishes underflow and overflow from an ordinary result.
 	mov ax, result_high_word
 	and ax, EXPONENT_WORD
 	or ax, ax
@@ -343,7 +343,7 @@ look_at_large:
 	cmp ax, EXPONENT_WORD
 	je overflow
 	jmp look_at_precision
-underflow:
+underflow:                            ; Scale a tiny result up before testing whether it can be reported as nonzero.
 	mov error_kind, ERROR_UNDERFLOW
 	fld _g_dispatch_scale_up
 	fxch
@@ -358,7 +358,7 @@ underflow:
 	jae report
 	fmul _g_dispatch_zero   ; too small even so: 0
 	jmp report
-overflow:
+overflow:                             ; Scale a large result down before deciding whether it still needs infinity.
 	mov error_kind, ERROR_OVERFLOW
 	fld _g_dispatch_scale_down
 	fxch

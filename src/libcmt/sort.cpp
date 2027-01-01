@@ -60,7 +60,7 @@ extern "C" void __cdecl qsort(void *base, size_t count, size_t width, compare_fu
 	ranges = 0;
 	low = (char *)base;
 	high = (char *)base + width * (count - 1);
-sort:
+sort:               // A smaller partition or a range taken off the stack starts a new sort here.
 	size = (high - low) / width + 1;
 	if (size <= k_short_range)
 		selection_sort(low, high, width, compare);
@@ -145,6 +145,7 @@ sort:
 			}
 		}
 	}
+	// With this range finished, resume the most recent one that had to wait.
 	ranges--;
 	if (ranges >= 0)
 	{

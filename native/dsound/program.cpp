@@ -343,7 +343,7 @@ static void load_effects()
 	uint32_t flags = take_number(), code_count, data_count;
 
 	map.reverb = take_number();
-	map.unknown_4 = k_effect_none;
+	map.unused_4 = k_effect_none;
 	g_system.file = take_bytes(&g_system.file_size);
 	memcpy(&code_count, g_system.file + k_program_code_count, 4);
 	memcpy(&data_count, g_system.file + k_program_data_count, 4);

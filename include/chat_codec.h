@@ -147,9 +147,9 @@ CHECK_SIZE(s_chat_codec_io, 0x18);
 
 typedef struct s_chat_codec_info       // 0x4c bytes: what the codec is, see chat_codec_get_info. Nothing here asks for it
 {
-	word field_0;                      // 4; what this constant and those below without a name say is not known
+	word field_0;                      // chat_codec_get_info always writes 4
 	char version[34];                  // 0x2
-	dword field_24, field_28;          // k_chat_codec_field_4 and k_chat_codec_field_8
+	dword field_24, field_28;          // 0x24  same two constants as in the encoder, see s_chat_codec
 	word samples_per_second;           // 0x2c
 	word bits_per_sample;              // 0x2e
 	word samples_per_frame;            // 0x30
@@ -171,7 +171,7 @@ typedef struct s_voice_effect          // 0x54 bytes: a voice effect as the enco
 	word version[2];                   // 0x8   0x100, 3
 	float pitch_factor;                // 0xc   0.5 to 3.5: the voice's frequency is multiplied by it
 	float unset_0, unset_1, unset_2, unset_3, unset_4, unset_5, unset_6;    // 0x10  copied with the effect. No setting changes these values
-	dword unknown_2c[3];               // nothing uses them, and the caller's form does not have them
+	dword unused_2c[3];                // the caller's record omits these three words
 	float envelope_scale;              // 0x38  0.65 to 1.5: the envelope is read at the frequency times this, so above 1 the resonances
 	                                   //       move down
 	float gain_change;                 // 0x3c  what that does to the gain, as a factor of its logarithm
@@ -296,7 +296,7 @@ typedef struct s_encoder_state         // 0x54 bytes
 	s_sample_ring *input;              // 0x0
 	s_high_pass *preprocess;           // 0x4
 	float voicing_state;               // 0x8   what voicing_find found in the last frame
-	int unknown_c;                     // nothing uses it
+	int unused_c;
 	s_pitch_finder *pitch_state;       // 0x10
 	s_creak_detector *creak;           // 0x14
 	s_onset_finder *onset;             // 0x18
@@ -312,7 +312,7 @@ typedef struct s_encoder_state         // 0x54 bytes
 	dword codec_field_18;              // 0x40  s_chat_codec::field_18; nothing reads it
 	int uses_effect;                   // 0x44   the caller supplied an effect, even if all changes are off
 	s_voice_effect *effect;            // 0x48
-	int unknown_4c[2];                 // nothing uses them
+	int unused_4c[2];
 } s_encoder_state;
 CHECK_SIZE(s_encoder_state, 0x54);
 
@@ -350,12 +350,12 @@ typedef struct s_decoder_state         // 0x94 bytes
 	float last_first_pitch;            // 0x24   pitch of the first half of the previous frame. Nothing reads it
 	s_half_frame last_half;            // 0x28  the second half of the last frame
 	dword codec_field_18;              // 0x50  s_chat_codec::field_18; nothing reads it
-	int unknown_54;                    // nothing uses it
+	int unused_54;
 	float next_time_scale;             // 0x58  always 1; another value would make the voice slower or faster
 	float time_scale;                  // 0x5c
 	int needs_frame;                   // 0x60  the parameters are used up
 	float position;                    // 0x64  in the frame, samples: the end of the block that is made next, at first 80
-	int unknown_68;                    // nothing uses it
+	int unused_68;
 	int restart_requested;             // 0x6c  the phases start over with the next frame; never set
 	int last_restart_requested;        // 0x70  its value for this frame; nothing reads it
 	int next_frame_marked;             // 0x74  a mark that nothing sets, see decoder_begin_frame
@@ -369,7 +369,7 @@ CHECK_SIZE(s_decoder_state, 0x94);
 
 struct s_codec_setup                   // what the caller may attach to a codec
 {
-	byte unknown_00[0x44];             // nothing here reads it
+	byte unused_00[0x44];
 	int *steps;                        // 0x44  where a frame may end: steps in bytes, tried one after the other, 0 at the end
 };
 
@@ -396,10 +396,10 @@ typedef struct s_chat_codec            // 0x2c bytes
 		s_encoder_state *encoder;
 		s_decoder_state *decoder;
 	} state;                           // 0x10
-	int unknown_14;                    // nothing uses it
-	dword field_18;                    // handed on to the state, where nothing reads it; nothing sets it, so it is 0
+	int unused_14;
+	dword field_18;                    // passed to the encoder or decoder state as zero. Neither uses the copy.
 	s_chat_codec_io *io;               // 0x1c  of the last call of the decoder
-	int unknown_20;                    // nothing uses it
+	int unused_20;
 	s_chat_codec_functions *functions; // 0x24   filled by chat_codec_list_functions. No caller here uses the table
 	struct s_codec_setup *setup;       // 0x28  null here, so chat_codec_seek uses g_frame_steps
 } s_chat_codec;

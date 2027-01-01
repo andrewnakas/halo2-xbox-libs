@@ -556,6 +556,7 @@ static s32 __stdcall sound_output_open(s_track *track, u32 rate, s32 bits, s32 c
 	else
 		movie_bytes = OUTPUT(track)->chunk_size;
 
+	// Give DirectSound the player's ring as backing memory for the new buffer.
 	OUTPUT(track)->memory = movie_memory_allocate(OUTPUT(track)->size);
 	memset(&description, 0, sizeof(description));
 	description.size = sizeof(description);

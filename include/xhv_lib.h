@@ -147,12 +147,12 @@ CHECK_SIZE(_DSMIXBINS, 0x8);
 
 struct s_effect_state           // the parameter block of one effect in the sound processor's image
 {
-	byte unknown_00[0x14];       // nothing here looks at it
+	byte state_before_mixbin[0x14];  // the first 20 bytes of the effect state
 	DWORD mixbin_offset;         // 0x14  address of the mix bin that the voices for this headphone are played into, see MIXBIN_AT
-	byte unknown_18[4];          // nothing here looks at it
+	byte unused_18[4];
 	DWORD field_1c;              // set to 3 for the effects of the headphones; nothing here reads it
 	DWORD gain;                  // 0x20  how loud, k_effect_one = 1; set_headphone_gain writes it through the sound library
-	byte unknown_24[0x10];       // nothing here looks at it
+	byte unused_24[0x10];
 	DWORD position;              // 0x34  where in its ring the effect writes next, bytes
 };
 CHECK_SIZE(s_effect_state, 0x38);
@@ -179,7 +179,7 @@ struct _XHV_RUNTIME_PARAMS      // 0x24 bytes
 	DWORD max_remote_talkers;    // 0x0
 	DWORD max_local_talkers;     // 0x4
 	DWORD max_packets;           // 0x8  encoded packets that are kept for the title between two calls of DoWork, for each port
-	DWORD unknown_0c;            // the game gives 0; nothing reads it
+	DWORD unused_0c;             // the game supplies zero
 	s_effects_layout *effects;   // 0x10
 	DWORD first_effect;          // 0x14  number of the headphones' effects in `effects`: this one for port 0, the next for port 1 and so on
 	DWORD max_out_of_range;      // see s_queue_settings
@@ -205,7 +205,7 @@ struct ITitleXHV                // what the title implements
 {
 	virtual HRESULT __stdcall packet_ready(DWORD port, DWORD size, void *data) = 0;
 	virtual HRESULT __stdcall device_changed(DWORD port, DWORD event) = 0;
-	virtual HRESULT __stdcall unknown_08() = 0;    // No caller here. The game supplies a three-argument function that returns E_NOTIMPL (0x55630).
+	virtual HRESULT __stdcall unused_08() = 0;     // No library call. The game takes three arguments and returns E_NOTIMPL at 0x55630.
 	virtual HRESULT __stdcall microphone_data(DWORD port, DWORD size, void *data, BOOL *talking) = 0;
 	virtual HRESULT __stdcall mail_recorded(DWORD port, DWORD duration, DWORD size) = 0;
 	virtual HRESULT __stdcall mail_stopped(DWORD port) = 0;
@@ -624,7 +624,7 @@ public:
 	DWORD port;                  // 0x0  k_not_used or 0 to 3
 	c_media_object *microphone;  // 0x4
 	c_media_object *headphone;   // 0x8
-	DWORD unknown_0c;            // nothing uses it
+	DWORD unused_0c;
 	byte *microphone_buffer;     // 0x10
 	byte *headphone_buffer;      // 0x14
 	c_microphone_input *input;   // 0x18
@@ -860,8 +860,8 @@ public:
 	virtual void reset_talker(c_local_talker *);
 	virtual void do_work();
 	virtual HRESULT submit_packets(_XUID, void *, DWORD size);
-	virtual HRESULT unknown_40(DWORD);    // No caller here. All modes return E_FAIL.
-	virtual DWORD unknown_44();   // No caller here. All modes return 0.
+	virtual HRESULT unused_40(DWORD);     // All modes return E_FAIL. Only the native test calls this slot.
+	virtual DWORD unused_44();    // All modes return zero.
 	virtual BOOL is_talking(_XUID);
 	virtual HRESULT set_mixbin_mapping(_XUID, DWORD port, const _DSMIXBINS *);
 	virtual HRESULT set_mixbin_volumes(_XUID, const _DSMIXBINS *);
@@ -1068,7 +1068,7 @@ public:
 	DWORD last_headphones;       // 0x60
 	DWORD field_64;              // set to 0, nothing reads it
 	LARGE_INTEGER next_time;     // 0x68  absolute system time of the next timer expiration, in 100 ns units
-	DWORD unknown_70[2];         // nothing uses them
+	DWORD unused_70[2];
 	LONG references;             // 0x78
 };
 CHECK_SIZE(CXHVEngine, 0x80);

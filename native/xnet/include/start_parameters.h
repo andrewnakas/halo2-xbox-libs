@@ -36,7 +36,7 @@ static const s_parameters k_start_parameters =
 	4,                 // request_tries
 	3,                 // inform_tries
 	4,                 // lease_seconds: RFC 2131, for the first repetition
-	1,                 // unknown_1e: nothing uses it
+	1,                 // unused_1e: nothing uses it, and 0 would ask for the default
 	60,                // renew_seconds: RFC 2131
 	2,                 // min_lease_minutes
 	30,                // max_lease_days
@@ -57,7 +57,7 @@ static const s_parameters k_start_parameters =
 	3,                 // guess_tries: RFC 3927
 	5,                 // guess_time: RFC 3927
 	10,                // check_time: RFC 3927
-	1,                 // unknown_31: nothing uses it
+	1,                 // unused_31: nothing uses it, and 0 would ask for the default
 	// streams
 	63,                // max_send_kilobytes: the most that a window can say
 	63,                // max_receive_kilobytes
@@ -81,7 +81,7 @@ static const s_parameters k_start_parameters =
 	6,                 // lost_time
 	// probes
 	4,                 // max_replies
-	1,                 // unknown_46: nothing uses it
+	1,                 // unused_46: nothing uses it, and 0 would ask for the default
 	64,                // listen_kilobits
 	1,                 // reply_seconds
 	128,               // probe_kilobits
@@ -89,6 +89,6 @@ static const s_parameters k_start_parameters =
 	4,                 // invite_tries
 	1,                 // probe_seconds
 	4,                 // probe_tries
-	1,                 // unknown_4e: nothing uses it
+	1,                 // unused_4e: nothing uses it, and 0 would ask for the default
 	4,                 // data_tries
 };

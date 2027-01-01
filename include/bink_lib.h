@@ -181,7 +181,7 @@ typedef struct s_track_output      // 0x100 bytes: the part of a track that belo
 	u32 bins[k_most_bins];         // 0x64
 	u32 volume_bins[k_most_bins];  // 0x84: the mix bins of bin_volumes
 	s32 bin_volumes[k_most_bins];  // 0xa4: hundredths of a decibel
-	u8 unknown_c4[0x100 - 0xc4];   // 0xc4: nothing uses it
+	u8 unused_c4[0x100 - 0xc4];
 } s_track_output;
 CHECK_SIZE(s_track_output, 0x100);
 
@@ -207,7 +207,7 @@ struct s_track                     // 0x17c bytes
 	s32 to_8_bits;                 // 0x44: the decoder gives 16 bits, the track plays 8
 	s32 ending_frame;              // 0x48: last frame with the usual minimum write. The last 3/4 second at the file rate follows
 	u32 silence_size;              // 0x4c: this many bytes should be decoded before the sound starts over; else silence is put in front
-	u32 unknown_50;                // 0x50: nothing uses it
+	u32 unused_50;
 	u32 wanted_size;               // 0x54: decoded bytes must exceed this through ending_frame before any are handed over
 	u32 size_mask;                 // 0x58: mask for output bytes through ending_frame. Opening replaces 0 with 0xffffffff for any size
 	s32 ran_dry;                   // 0x5c: the time or free space reached the limit for restarting with silence
@@ -260,7 +260,7 @@ struct s_movie_io                  // 0x13c bytes
 	void (__stdcall *unlock)(s_movie_io *);                        // 0xf4
 	void (__stdcall *yield)(s_movie_io *);                         // 0xf8: lets other threads run
 	s_job job;                     // 0xfc: the reader's job for this movie
-	u8 unknown_114[0x13c - 0x114]; // 0x114: nothing uses it
+	u8 unused_114[0x13c - 0x114];
 };
 CHECK_SIZE(s_movie_io, 0x13c);
 
@@ -299,8 +299,8 @@ struct s_movie                     // 0x394 bytes
 	u32 flags;                     // 0x20: k_movie_...
 	u32 file_flags;                // 0x24: original flags. k_movie_alpha means the file has an alpha plane even if decoding it is off
 	u32 file_size;                 // 0x28: without the first 8 bytes
-	u8 unknown_2c[0xb4 - 0x2c];    // 0x2c: nothing uses it
-	s32 field_b4;                  // 0xb4: set to -1 with each frame; nothing reads it
+	u8 unused_2c[0xb4 - 0x2c];
+	s32 unused_b4;                 // 0xb4: set to -1 for each frame
 	u32 shown;                     // 0xb8: slot 0 or 1 of the last picture decoded, even after frame advances
 	void *pictures[2];             // 0xbc: the same one twice if all frames are key frames
 	void *alphas[2];               // 0xc4: their transparency
@@ -317,7 +317,7 @@ struct s_movie                     // 0x394 bytes
 	u32 second_size;               // 0xf4: estimated bytes in the largest second, see find_largest_second
 	u32 second_frame;              // 0xf8: where it starts; 0 = the first frame
 	s32 paused;                    // 0xfc
-	u32 unknown_100;               // 0x100: nothing uses it
+	u32 unused_100;
 	u8 *frame_data;                // 0x104: packed data of the frame
 	u8 *preloaded;                 // 0x108: all frames, if the whole movie is in memory
 	u32 *offsets;                  // 0x10c: byte offsets from the movie start, then the end offset. Bit 0 marks a key frame
@@ -330,7 +330,7 @@ struct s_movie                     // 0x394 bytes
 	u32 *track_sizes;              // 0x260: for each track of the file: bytes that its ring should have
 	u32 *track_types;              // 0x264: low 16 bits for rate, high bits for transform, sample size and channels (TRACK_RATE and flags below)
 	u32 *track_ids;                // 0x268
-	u32 unknown_26c;               // 0x26c: nothing uses it
+	u32 unused_26c;
 	u32 decoded_count;             // 0x270: frames decoded so far
 	u32 first_time;                // 0x274: when the first one began
 	u32 start_time;                // 0x278: when the decoding of this frame began
@@ -377,11 +377,11 @@ struct s_movie                     // 0x394 bytes
 	u32 late_count;                // 0x33c: late pictures, even with k_movie_no_skip. The fourth forces a copy and resets the count
 	u32 delay;                     // 0x340: how far the picture may stay behind the clock
 	u32 delay_step;                // 0x344: milliseconds subtracted when a frame is due, possibly zero
-	u32 unknown_348;               // 0x348: nothing uses it
+	u32 unused_348;
 	u32 read_round;                // 0x34c: last round the reader tried, even if no bytes came in
 	u32 feed_round;                // 0x350: last round the feeder tried
 	s_job feed_job;                // 0x354
-	u8 unknown_36c[0x394 - 0x36c]; // 0x36c: nothing uses it
+	u8 unused_36c[0x394 - 0x36c];
 };
 CHECK_SIZE(s_movie, 0x394);
 

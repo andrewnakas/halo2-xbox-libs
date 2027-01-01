@@ -70,7 +70,7 @@ depth = 0
 	shl ecx, 3
 	test eax, 7
 	jne odd
-whole:
+whole:                                ;; Fill entire blocks of repeated values before handling the short remainder.
 	cmp ecx, 64
 	jl tail
 	sub ecx, 64
@@ -106,7 +106,7 @@ no_32:
 	store [eax + 8], mm0
 	jne did_16
 	jmp done
-tail:
+tail:                                 ;; Use the largest remaining store that fits, down to a single value.
 	sub ecx, 32
 	jl no_32
 	store [eax], mm0
@@ -167,7 +167,7 @@ whole:
 	cmp ecx, 64
 	jl tail
 	sub ecx, 64
-loop_64:
+loop_64:                              ;; Repeat the real and imaginary parts in alternating stores for each full block.
 	store [eax], mm0
 	store [eax + 8], mm1
 	store [eax + 16], mm0
@@ -198,7 +198,7 @@ no_32:
 	store [eax + 8], mm1
 	jmp done
 	align 8
-tail:
+tail:                                 ;; Finish with the pairs left over after the larger stores.
 	sub ecx, 32
 	jl no_32
 	store [eax], mm0
@@ -677,7 +677,7 @@ even_address:
 	add ecx, edx
 	cmp ecx, 64
 	jl tail
-aligned:
+aligned:                              ; Fill complete blocks first, then use the remaining byte count to choose the smaller stores.
 	sub ecx, 64
 	fill_by_64 movq
 	add ecx, 64
@@ -746,7 +746,7 @@ no_32:
 	movq [eax + 8], mm0
 	jne did_16
 	jmp done
-tail:
+tail:                                 ; Try 32 bytes first. Each smaller step takes half as many.
 	sub ecx, 32
 	jl no_32
 	movq [eax], mm0
@@ -790,7 +790,7 @@ depth = 0
 	shl ecx, 2
 	test eax, 3
 	jne odd
-whole:
+whole:                                ; For a long fill, one leading word can bring the destination to an eight-byte boundary.
 	cmp ecx, 64
 	jl tail
 	test eax, 4
@@ -800,7 +800,7 @@ whole:
 	sub ecx, 4
 	cmp ecx, 64
 	jl tail
-aligned:
+aligned:                              ; Repeat the pattern in complete blocks of 64 bytes.
 	sub ecx, 64
 	fill_by_64 movq
 	add ecx, 64
@@ -848,7 +848,7 @@ no_32:
 	movq [eax + 8], mm0
 	jne did_16
 	jmp done
-tail:
+tail:                                 ; Write the largest pieces of the remainder first.
 	sub ecx, 32
 	jl no_32
 	movq [eax], mm0
@@ -857,7 +857,7 @@ tail:
 	movq [eax + 24], mm0
 	jne did_32
 	jmp done
-odd:
+odd:                                  ; At an uneven byte offset, rotate the pattern to match the aligned stores.
 	align_dword_fill
 done:
 	emms
@@ -987,7 +987,7 @@ depth = 0
 	sub edx, 8
 	sub eax, edx
 	add ecx, edx
-aligned:
+aligned:                              ; Clear complete blocks of 64 bytes with streaming stores.
 	cmp ecx, 64
 	jl tail
 	sub ecx, 64
@@ -998,7 +998,7 @@ aligned:
 	align 16
 did_4:
 	add eax, 4
-clear_remaining_bytes:
+clear_remaining_bytes:                ; A short range can finish one byte at a time.
 	xor edx, edx
 	dec ecx
 	jl done
@@ -1062,7 +1062,7 @@ no_32:
 	movntq [eax + 8], mm0
 	jne did_16
 	jmp done
-tail:
+tail:                                 ; Try the largest remaining piece first, then halve the store size.
 	sub ecx, 32
 	jl no_32
 	movntq [eax], mm0
@@ -1106,7 +1106,7 @@ depth = 0
 	sub edx, 8
 	sub eax, edx
 	add ecx, edx
-aligned:
+aligned:                              ; Use streaming stores for complete blocks of 64 bytes.
 	cmp ecx, 64
 	jl tail
 	sub ecx, 64
@@ -1118,7 +1118,7 @@ aligned:
 did_4:
 	add eax, 4
 	movd edx, mm0
-fill_remaining_bytes:
+fill_remaining_bytes:                 ; A short fill can finish one byte at a time.
 	dec ecx
 	jl done
 	mov [eax], dl
@@ -1181,7 +1181,7 @@ no_32:
 	movntq [eax + 8], mm0
 	jne did_16
 	jmp done
-tail:
+tail:                                 ; Work down from 32 bytes, skipping each size that no longer fits.
 	sub ecx, 32
 	jl no_32
 	movntq [eax], mm0
@@ -1227,7 +1227,7 @@ even_address:
 	sub edx, 8
 	sub eax, edx
 	add ecx, edx
-aligned:
+aligned:                              ; Write whole blocks of repeated words until fewer than 64 bytes remain.
 	cmp ecx, 64
 	jl tail
 	sub ecx, 64
@@ -1239,7 +1239,7 @@ aligned:
 did_4:
 	add eax, 4
 	movd edx, mm0
-fill_remaining_words:
+fill_remaining_words:                 ; Finish the short remainder in individual words.
 	sub ecx, 2
 	jl done
 	mov [eax], dx
@@ -1300,7 +1300,7 @@ no_32:
 	movntq [eax + 8], mm0
 	jne did_16
 	jmp done
-tail:
+tail:                                 ; Take the largest pieces that fit, from 32 bytes down.
 	sub ecx, 32
 	jl no_32
 	movntq [eax], mm0
@@ -1347,7 +1347,7 @@ depth = 0
 	shl ecx, 2
 	test eax, 3
 	jne odd
-whole:
+whole:                                ; Align the repeated pattern before the first streaming store.
 	cmp ecx, 8
 	jl try_8
 	test eax, 7
@@ -1358,7 +1358,7 @@ whole:
 	sub edx, 8
 	sub eax, edx
 	add ecx, edx
-aligned:
+aligned:                              ; Stream whole blocks while at least 64 bytes remain.
 	cmp ecx, 64
 	jl tail
 	sub ecx, 64
@@ -1410,7 +1410,7 @@ no_32:
 	movntq [eax + 8], mm0
 	jne did_16
 	jmp done
-tail:
+tail:                                 ; Fill the remainder from the largest piece down to a single four-byte value.
 	sub ecx, 32
 	jl no_32
 	movntq [eax], mm0
@@ -1419,7 +1419,7 @@ tail:
 	movntq [eax + 24], mm0
 	jne did_32
 	jmp done
-odd:
+odd:                                  ; A misaligned destination needs both ends written before rotating the pattern.
 	align_dword_fill
 done:
 	sfence

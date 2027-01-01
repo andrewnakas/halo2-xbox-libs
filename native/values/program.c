@@ -20,6 +20,10 @@ NUMBERS(unsigned short, g_words, 5, 0x3873a2)
 NUMBERS(float, g_floats, 4, 0x3a0630)
 NUMBERS(double, g_doubles, 2, 0x3ccfe8)
 NUMBERS(char, g_letters, 6, 0x3e0402)
+// Byte fields need no padding. The next record starts at an odd address.
+typedef char triple[3];
+WRITABLE(triple, g_triples, 2);
+RECORDS(g_triples, 2, 0x3e0402, "bbb")
 WRITABLE(struct s_row, g_rows, 3) = { { .place = &k_ours }, { .place = 0 }, { .place = &k_ours } };
 RECORDS(g_rows, 3, 0x4086c0, "bwatdb")
 // In a packed record the word follows the byte immediately. The next record starts seven bytes later.
@@ -60,12 +64,16 @@ int main(int count, char **arguments)
 		printf("%s\n", wrong);
 		return 1;
 	}
+	// A layout check always needs a file. A second read can use the values already loaded.
+	look_at("empty path", values_check_executable("") != NULL);
+	look_at("cached values", values_read("") == NULL);
 #define LOOK_AT(name, right) look_at(#name, sizeof(name) == sizeof(right) && memcmp(name, right, sizeof(right)) == 0)
 	LOOK_AT(g_bytes, k_bytes);
 	LOOK_AT(g_words, k_words);
 	LOOK_AT(g_floats, k_floats);
 	LOOK_AT(g_doubles, k_doubles);
 	LOOK_AT(g_letters, k_letters);
+	LOOK_AT(writable_g_triples, k_letters);
 	LOOK_AT(writable_g_packed, k_packed);
 	for (int i = 0; i < 3; i++)
 		look_at("g_rows", is_same_row(&writable_g_rows[i], &k_rows[i]));

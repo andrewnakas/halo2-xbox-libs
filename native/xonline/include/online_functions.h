@@ -134,7 +134,7 @@ extern "C"
 
 	// ---- Searches, names of titles, feedback, new content
 	HRESULT __stdcall XOnlineQuerySearch(dword field_4, dword field_8, dword field_c, dword rows, dword column_count, const s_query_column *columns,
-		dword count, const s_query_attribute *attributes, void *event, s_search_task **out);
+		dword count, const s_query_attribute *attributes, void *event, s_search_task **out);  // The first three arguments go into s_search_body unchanged.
 	HRESULT __stdcall XOnlineQuerySearchGetResults(s_search_task *task, dword *total, dword *rows, dword *size, byte *out);
 	HRESULT __stdcall XOnlineFriendsGetTitleName(dword title_id, dword language, dword size, wchar *out);
 	long __stdcall XOnlineTitleIdIsSameTitle(dword other);

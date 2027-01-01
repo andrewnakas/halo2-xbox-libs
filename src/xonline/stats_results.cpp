@@ -216,6 +216,6 @@ HRESULT c_client::stats_read_get_result(s_stats_task *task, dword count, s_stats
 			}
 		}
 	}
-done:
+done:               // A mismatch or a short buffer stops the reply at the first affected row.
 	return result;
 }

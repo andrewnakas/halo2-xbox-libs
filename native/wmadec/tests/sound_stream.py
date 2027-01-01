@@ -1,18 +1,26 @@
 """Build ASF files for test_wmadec.py. Use file_header for the stream description and packets for the encoded superframes.
 Trees reads the code tables from the game. Shape reads the decoder settings after the original opens a file with one zero-filled packet.
 The field names follow include/wmadec_lib.h."""
+import functools
 import math
 import struct
 
 from beside import VARIABLES
 from compare_values import in_the_executable
 
-GUIDS = {name: in_the_executable(variable) for name, variable in {
-    'header': 'g_asf_header', 'file properties': 'g_asf_file_properties', 'stream properties': 'g_asf_stream_properties',
-    'content description': 'g_asf_content_description', 'content encryption': 'g_asf_content_encryption', 'extended description': 'g_asf_extended_description',
-    'audio': 'g_asf_audio_media', 'audio spread': 'g_asf_audio_spread', 'other stream properties': 'g_asf_other_stream_properties',
-    'extra': 'g_asf_extra'}.items()}                         # the last one is in no public description
-GUIDS['data'] = bytes([GUIDS['header'][0] + 6]) + GUIDS['header'][1:]          # it has the number of the header but for the first byte
+
+@functools.cache
+def game_guids():
+    """Only the comparison with the game needs the identifiers from its file."""
+    ids = {name: in_the_executable(variable) for name, variable in {
+        'header': 'g_asf_header', 'file properties': 'g_asf_file_properties', 'stream properties': 'g_asf_stream_properties',
+        'content description': 'g_asf_content_description', 'content encryption': 'g_asf_content_encryption', 'extended description': 'g_asf_extended_description',
+        'audio': 'g_asf_audio_media', 'audio spread': 'g_asf_audio_spread', 'other stream properties': 'g_asf_other_stream_properties',
+        'extra': 'g_asf_extra'}.items()}                         # the last one is in no public description
+    ids['data'] = bytes([ids['header'][0] + 6]) + ids['header'][1:]          # it has the number of the header but for the first byte
+    return ids
+
+
 EXPONENTS, HEADERS, BLOCK_SIZES, DOUBLINGS_SHIFT, WEIGHTS_BY_BLOCK = 1, 2, 4, 3, 0x20     # k_option_
 CODE_IN_FULL, CODE_END, CODE_PAIRS = 0, 1, 2
 FIXED_HEADER_BITS = 11
@@ -35,34 +43,39 @@ class Format:
 
 # ---- the header of the file
 
-def asf_object(name, data):
-    return GUIDS[name] + struct.pack('<Q', 24 + len(data)) + data
+def asf_object(name, data, ids=None):
+    return (ids or game_guids())[name] + struct.pack('<Q', 24 + len(data)) + data
 
 
-def file_header(form, packet_size, packets, duration, preroll, texts=(), names=(), more=(), stream='stream properties'):
+def file_header(form, packet_size, packets, duration, preroll, texts=(), names=(), more=(), stream='stream properties', ids=None):
     """All that comes before the first packet. duration and preroll in ms; texts: up to five; names: pairs of a text and bytes; more: further objects;
     stream: which of the two objects tells about the stream."""
+    ids = ids or game_guids()
+
+    def part(name, data):
+        return asf_object(name, data, ids)
+
     samples = 0                                                      # of a superframe: the decoder has no use for them
     wave = struct.pack('<HHIIHH', 0x15f + form.version, form.channels, form.rate, form.byte_rate, form.superframe_size, 16)
     wave += struct.pack('<HHH', 4, samples, form.options) if form.version == 1 else struct.pack('<HIHI', 10, samples, form.options, 0)
     spread = struct.pack('<BHHBH', 1, form.superframe_size, form.superframe_size, 0, 0)[:8]
     parts = [
-        asf_object('file properties', bytes(32) + struct.pack('<QQQQIIII', packets, (duration + preroll) * 10000, duration * 10000, preroll, 2,
+        part('file properties', bytes(32) + struct.pack('<QQQQIIII', packets, (duration + preroll) * 10000, duration * 10000, preroll, 2,
                                                               packet_size, packet_size, form.byte_rate * 8)),
-        asf_object(stream, GUIDS['audio'] + GUIDS['audio spread'] + struct.pack('<QIIHI', 0, len(wave), len(spread), 1, 0) + wave + spread)]
+        part(stream, ids['audio'] + ids['audio spread'] + struct.pack('<QIIHI', 0, len(wave), len(spread), 1, 0) + wave + spread)]
     if texts:
         coded = [text.encode('utf-16-le') + b'\0\0' for text in texts] + [b''] * (5 - len(texts))
-        parts.append(asf_object('content description', struct.pack('<5H', *map(len, coded)) + b''.join(coded)))
+        parts.append(part('content description', struct.pack('<5H', *map(len, coded)) + b''.join(coded)))
     if names:
         coded = b''
         for name, value in names:
             name = name.encode('utf-16-le') + b'\0\0'
             coded += struct.pack('<H', len(name)) + name + struct.pack('<HH', 1, len(value)) + value
-        parts.append(asf_object('extended description', struct.pack('<H', len(names)) + coded))
+        parts.append(part('extended description', struct.pack('<H', len(names)) + coded))
     parts += more
     inside = b''.join(parts)
-    return (GUIDS['header'] + struct.pack('<QIBB', 30 + len(inside), len(parts), 1, 2) + inside
-            + GUIDS['data'] + struct.pack('<Q', 50 + packets * packet_size) + bytes(16) + struct.pack('<QH', packets, 0x101))
+    return (ids['header'] + struct.pack('<QIBB', 30 + len(inside), len(parts), 1, 2) + inside
+            + ids['data'] + struct.pack('<Q', 50 + packets * packet_size) + bytes(16) + struct.pack('<QH', packets, 0x101))
 
 
 # ---- what the original knows

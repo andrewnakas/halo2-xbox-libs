@@ -406,6 +406,7 @@ void s_miniport::run_command(dword data)
 		flips[index].address = address;
 		flips_ordered++;
 		show_due_pictures();
+		// Report the scheduled retrace even when the picture is still waiting.
 		if (swap_callback != 0)
 		{
 			s_swap swap;
@@ -418,6 +419,7 @@ void s_miniport::run_command(dword data)
 		}
 		break;
 	}
+	// Device patches use an index. The other patch commands supply the address.
 	case k_command_patch_of_device:
 		g_device.patches_waiting--;
 		d3d_run_patches(&g_device.patches[argument]);
@@ -435,6 +437,7 @@ void s_miniport::run_command(dword data)
 	case k_command_callback:
 	case k_command_callback_idle:
 	{
+		// The depth register holds the function to call and the color register holds its argument.
 		title_callback callback = (title_callback)FROM_SHORT_ADDRESS(void, REGISTER(registers, NV_PGRAPH_ZSTENCILCLEARVALUE));
 		callback(REGISTER(registers, NV_PGRAPH_COLORCLEARVALUE));
 		break;

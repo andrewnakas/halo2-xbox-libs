@@ -143,8 +143,12 @@ def headset_pulled_out(g):
         g.wait(600)
     ear.refused.add((0x41, 3))
     out = g.place([0])
-    g.call('headset_open', g.variable(HEADPHONE), 0, 4, g.place(struct.pack('<HHI', 1, 1, 8000)), 0, 0, out)
-    g.call('headset_open', g.variable(HEADPHONE), 0, 4, 0, 0, 0, out)
+    # A refused rate leaves the headset free to negotiate a different rate on the next open.
+    result = g.call('headset_open', g.variable(HEADPHONE), 0, 4, g.place(struct.pack('<HHI', 1, 1, 8000)), 0, 0, out)
+    g.expect('a refused rate took a slot', result >> 31 and g.memory.read8(g.variable('g_headset_open_counts')) == 0)
+    ear.refused.clear()
+    headphone = open_voice(g, HEADPHONE, 0, 16000)
+    g.call('c_communicator::release', headphone)
 
 
 @run(samples=48.02, number=0x7000)

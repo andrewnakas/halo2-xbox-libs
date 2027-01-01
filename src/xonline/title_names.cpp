@@ -485,13 +485,13 @@ HRESULT c_title_names::run_names_task(s_title_names_task *task)
 	default:
 		return 0;
 	}
-done:
+done:               // A file read or server reply can leave new names to report while the task continues.
 	if (FAILED(result))
 		goto failed;
 	if (found)
 		return k_online_news;
 	return 0;
-failed:
+failed:             // Errors leave the task idle so it can start again.
 	close_file_and_request(this);
 	state = k_title_names_idle;
 	return 0;

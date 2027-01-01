@@ -464,7 +464,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm6, xmm2
 	movss xmm0, xmm3
 	addss xmm0, xmm4
-	mulss xmm0, _g_root_half
+	mulss xmm0, _g_root_half          ; Rotate odd result 1 clockwise by an eighth turn for outputs 1 and 5.
 	subss xmm4, xmm3
 	mulss xmm4, _g_root_half
 	movss xmm2, even_1_i
@@ -497,7 +497,7 @@ odd_3_i	textequ <[esp + 48]>
 	movss xmm0, xmm6
 	movss xmm1, odd_3_i
 	subss xmm0, xmm1
-	mulss xmm0, _g_minus_root_half
+	mulss xmm0, _g_minus_root_half    ; Odd result 3 needs three eighths of a turn for outputs 3 and 7.
 	addss xmm1, xmm6
 	mulss xmm1, _g_minus_root_half
 	movss [edx + 16], xmm3
@@ -648,7 +648,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm6, xmm2
 	movss xmm0, xmm3
 	subss xmm0, xmm4
-	mulss xmm0, _g_root_half
+	mulss xmm0, _g_root_half          ; Rotate odd result 1 counterclockwise by an eighth turn for outputs 1 and 5.
 	addss xmm4, xmm3
 	mulss xmm4, _g_root_half
 	movss xmm2, even_1_i
@@ -681,7 +681,7 @@ odd_3_i	textequ <[esp + 48]>
 	movss xmm0, xmm6
 	movss xmm1, odd_3_i
 	addss xmm0, xmm1
-	mulss xmm0, _g_minus_root_half
+	mulss xmm0, _g_minus_root_half    ; Odd result 3 needs three eighths of a turn for outputs 3 and 7.
 	subss xmm1, xmm6
 	mulss xmm1, _g_minus_root_half
 	movss [edx + 16], xmm3
@@ -811,7 +811,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm4, xmm6
 	movss xmm2, xmm7
 	addss xmm2, xmm1
-	mulss xmm2, _g_root_half
+	mulss xmm2, _g_root_half          ; Rotate the scaled odd result clockwise by an eighth turn for outputs 1 and 5.
 	subss xmm1, xmm7
 	mulss xmm1, _g_root_half
 	movss [edx], xmm3
@@ -844,7 +844,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm0, xmm2
 	movss xmm2, xmm6
 	subss xmm2, xmm3
-	mulss xmm2, _g_minus_root_half
+	mulss xmm2, _g_minus_root_half    ; The last rotation spans three eighths of a turn for outputs 3 and 7.
 	addss xmm3, xmm6
 	mulss xmm3, _g_minus_root_half
 	movss [edx + 16], xmm4
@@ -974,7 +974,7 @@ odd_3_i	textequ <[esp + 48]>
 	subss xmm4, xmm6
 	movss xmm2, xmm7
 	subss xmm2, xmm1
-	mulss xmm2, _g_root_half
+	mulss xmm2, _g_root_half          ; Rotate the scaled odd result counterclockwise by an eighth turn for outputs 1 and 5.
 	addss xmm1, xmm7
 	mulss xmm1, _g_root_half
 	movss [edx], xmm3
@@ -1007,7 +1007,7 @@ odd_3_i	textequ <[esp + 48]>
 	addss xmm0, xmm2
 	movss xmm2, xmm6
 	addss xmm2, xmm3
-	mulss xmm2, _g_minus_root_half
+	mulss xmm2, _g_minus_root_half    ; The last rotation spans three eighths of a turn for outputs 3 and 7.
 	subss xmm3, xmm6
 	mulss xmm3, _g_minus_root_half
 	movss [edx + 16], xmm4

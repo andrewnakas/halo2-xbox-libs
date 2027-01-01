@@ -12,7 +12,7 @@ typedef struct s_processor_features    // 0x2c bytes
 	dword cache_a;                     // 0x14  eax and edx after cpuid 2: codes of the caches
 	dword cache_d;                     // 0x18
 	int mmx;                           // 0x1c  this, `sse` and `sse2`: 0 or 1
-	int unknown_20;                    // nothing sets or reads it
+	int unused_20;
 	int sse;                           // 0x24
 	int sse2;                          // 0x28
 } s_processor_features;

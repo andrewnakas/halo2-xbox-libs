@@ -57,6 +57,7 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 	int commit_given = 0;
 	int access_given = 0;
 	int go_on, file;
+	// The first letter sets both the file access and the direction of the stream.
 	switch (*mode)
 	{
 	case 'r':                      // read
@@ -75,6 +76,7 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 		return 0;
 	}
 	go_on = 1;
+	// Take modifiers up to the first unknown, repeated or conflicting choice. Keep the choices so far.
 	while (*++mode && go_on)
 	{
 		switch (*mode)
@@ -155,6 +157,7 @@ extern "C" FILE *__cdecl _openfile(const char *name, const char *mode, int shari
 			break;
 		}
 	}
+	// Open with the caller's sharing rules before changing the stream.
 	if ((file = _sopen(name, open_flags, sharing, k_new_file_permissions)) < 0)
 		return 0;
 	g_stream_changes++;

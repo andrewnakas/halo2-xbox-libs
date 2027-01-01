@@ -440,6 +440,7 @@ extern "C" int __cdecl _write_lk(int file, const void *buffer, unsigned int coun
 	{
 		from = (const char *)buffer;
 		os_error = 0;
+		// Stop at the first short or failed write, even if more text is waiting.
 		while ((unsigned int)(from - (const char *)buffer) < count)
 		{
 			to = text;

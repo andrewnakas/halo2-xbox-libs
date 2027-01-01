@@ -155,6 +155,7 @@ void __stdcall d3d_copy_rectangles(s_surface *source, const s_rectangle *rectang
 				one_point[i].y = rectangle->top;
 			}
 		}
+		// A whole copy replaces the source rectangle only after its origin has served as the default destination.
 		if (whole)
 		{
 			for (dword i = 0; i < part; i++)

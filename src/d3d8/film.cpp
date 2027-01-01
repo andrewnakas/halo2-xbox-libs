@@ -57,9 +57,9 @@ struct s_picture_file        // in front of each picture
 {
 	int64 time;              // clock and rate of QueryPerformanceCounter
 	int64 frequency;
-	dword unknown_10[2];     // nothing here sets or reads them
+	dword unused_10[2];      // part of the frame on disk
 	long frame;              // its number; counts down when the film is played
-	byte unknown_1c[0x40 - 0x1c]; // nor this
+	byte unused_1c[0x40 - 0x1c];  // the rest of the 64-byte header
 };
 CHECK_SIZE(s_picture_file, 0x40);
 
@@ -186,12 +186,14 @@ void __stdcall d3d_film_frame()
 	make_frame_surface(width, height, shift, true_color, SHORT_ADDRESS(device->tool_data) + sizeof(s_picture_file) & k_physical_bits, &target);
 	d3d_draw_scaled_copy(&target, front, scales[shift]);
 	D3DResource_Release(front);
+	// Wait for the chip to finish the copy before recording its time.
 	d3d_wait_for_fence(g_current_device->time, k_wait_for_all);
 	LARGE_INTEGER *times = (LARGE_INTEGER *)device->tool_data;
 	QueryPerformanceCounter(times);
 	times++;
 	QueryPerformanceFrequency(times);
 	((s_picture_file *)(times - 1))->frame = g_film_frame_count;
+	// Round a file write up to whole sectors. Otherwise the tool takes the frame from memory.
 	if (g_film_options & k_film_to_file)
 	{
 		dword bytes = ROUND_TO_SECTORS(g_film_frame_size);
@@ -385,6 +387,7 @@ void __stdcall d3d_film_after_swap()
 		break;
 	}
 	case k_tool_wait:
+		// Wait for the tool to clear its command, then handle a frame in this same call.
 		while (command != 0)
 		{
 			Sleep(1);

@@ -345,7 +345,7 @@ c_heap::c_heap(c_cache **small_caches, c_cache **large_caches, long free_bytes_k
 						report_failure("Parent bucket is invalid", true);
 				}
 				external_cache->connect_cache(this, pages, top_cache, own_find, shared_find);
-				new_pages->top_cache = top_cache;
+				new_pages->top_cache = top_cache;   // The page sizes now give the masks for both lookup tables.
 				own_find->set_masks(top_cache->allocation_size - 1, smallest_page_mask);
 				if (shared_find != 0)
 					shared_find->set_masks(top_cache->allocation_size - 1, smallest_page_mask);

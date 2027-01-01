@@ -287,7 +287,7 @@ struct s_stream                  // 0x160 bytes: the parser. Positions are in by
 	word rating_size;            // 0xa4
 	word pad_a6;
 	s_attribute_list *attributes;   // 0xa8
-	byte unknown_ac[0xb4 - 0xac];   // nothing uses it
+	byte unused_ac[0xb4 - 0xac];
 	dword extra_size;            // 0xb4: bytes
 	byte *extra;                 // 0xb8: the contents of an object of unknown purpose (asf_read_extra)
 	word stream_number;          // 0xbc: of the audio stream that is played. The header keeps seven bits, payloads only two
@@ -384,9 +384,9 @@ typedef struct s_blocks          // 0xd0 bytes: how a frame is cut into blocks
 	long count;                  // 0x0: blocks that are known so far
 	long sizes[16];              // 0x4: samples
 	long starts[16];             // 0x44: samples from the beginning of the frame
-	long field_84;               // -1 from the set-up on, as is the next one; nothing reads them
-	long field_88;
-	dword unknown_8c;            // nothing uses it
+	long unused_84;              // decoder.c sets both words to -1 before copying the frame
+	long unused_88;
+	dword unused_8c;
 	long has_own_weights[16];    // 0x90: 1 = the block brings exponents or a filter of its own, 0 = it keeps the last ones
 } s_blocks;
 CHECK_SIZE(s_blocks, 0xd0);
@@ -561,7 +561,7 @@ struct s_codec                   // 0x430 bytes
 	dword tree_index;            // 0x33c: k_tree_
 	float noise_level;           // 0x340: k_noise_share or k_noise_share_filters; channel_make_spectrum takes it only below first_line
 	dword gain;                  // 0x344: of the block, dB
-	float field_348;             // set to 0.5; nothing reads it
+	float unused_348;            // set to 0.5
 	float scale;                 // 0x34c: factor of the transform in version 1; version 2 takes 2 / block_samples
 	long band_count;             // 0x350: bands of the block
 	long *band_edges;            // 0x354: first line of each band, followed by the line just past the last band
@@ -585,24 +585,24 @@ struct s_codec                   // 0x430 bytes
 	float noise_frequency;       // 0x3bc: Hz, where the noise begins
 	long noise_band;             // 0x3c0: the first band that can be a noise band
 	long noise_line;             // 0x3c4: where the noise begins in this block
-	long field_3c8;              // 1 initially. NOISE_AT_16000 sets 3 above 0.5 bits per sample, NOISE_AT_11025 at 0.9 or more. Never read.
+	long unused_noise_setting;   // starts at 1. NOISE_AT_16000 sets 3 above 0.5 bits per sample, NOISE_AT_11025 at 0.9 or more.
 	long *noise_bands;           // 0x3cc: noise_band for each block size
 	byte *all_noise_flags;       // 0x3d0
 	float *all_band_levels;      // 0x3d4
 	long *all_band_gains;        // 0x3d8
 	dword *all_unused_band_values; // 0x3dc
-	dword field_3e0;             // set to 0, as are 0x3f0 and 0x404; nothing reads them
+	dword unused_3e0;            // set to 0
 	float *all_weights;          // 0x3e4
 	dword frame_count;           // 0x3e8: frames begun so far; nothing reads it
 	// Turns the values of a channel into its spectrum: channel_make_spectrum or codec_dequantize_low_rate. 0 = block_decode_directly
 	// does without it.
 	long (__stdcall *dequantize)(s_codec *codec, s_channel *channel, float *weights);   // 0x3ec
-	dword field_3f0;             // 0, see field_3e0
+	dword unused_3f0;            // set to 0
 	long (__stdcall *read_pair)(s_decoder *decoder, s_channel *channel, dword *bits_counted);   // 0x3f4: channel_read_pair
 	long (__stdcall *write_samples)(s_codec *codec, short *to, short *count, dword unused);    // 0x3f8: one of the three in output*.c
 	long (__stdcall *transform)(s_codec *codec, float *values, float scale, long *out);    // 0x3fc: inverse_transform
 	void (__stdcall *fourier_transform)(float *values, long bits);   // 0x400: with SSE or without
-	dword field_404;             // 0, see field_3e0
+	dword unused_404;            // set to 0
 	s_noise noise;               // 0x408
 	const float *windows[k_window_count];   // 0x410: tables for overlaps of 2048, 1024 ... 64 samples
 	const float *rising_window;  // 0x428: the next value of the window at the beginning of the block
@@ -666,8 +666,8 @@ struct s_decoder                 // 0x1a0 bytes
 	long is_at_end;              // 0x28: data_callback had no data the last time
 	dword is_frame_done;         // 0x2c: the block is the last one of its frame
 	s_bit_reader bits;           // 0x30
-	dword field_168, field_16c, field_170, field_174, field_178, field_17c, field_180;     // cleared; nothing else uses them
-	dword field_184, field_188, field_18c, field_190, field_194;   // the same
+	dword unused_168, unused_16c, unused_170, unused_174, unused_178, unused_17c, unused_180;  // cleared with the next five
+	dword unused_184, unused_188, unused_18c, unused_190, unused_194;
 	// Many functions have a parameter `bits_counted`: they add the number of bits that they read, but not for all parts. Nothing uses it.
 	long (__stdcall *decode_block)(s_decoder *decoder, dword *bits_counted);   // 0x198: block_decode or block_decode_directly
 	long (__stdcall *read_values)(s_decoder *decoder, s_channel *channels, dword *bits_counted);   // 0x19c: channel_read_values for one

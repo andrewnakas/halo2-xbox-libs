@@ -111,6 +111,7 @@ dword __stdcall d3d_send_combiners(s_device *device, dword changed)
 {
 	if (device->pixel_shader != 0)
 		return changed;
+	// Rebuild the stage flags as the inputs are chosen. Keep the old flags to see what else needs updating.
 	dword old_flags = device->flags;
 	device->flags &= ~(k_device_bump_stages | k_device_stages_use_specular);
 	dword first = 0;
@@ -123,12 +124,14 @@ dword __stdcall d3d_send_combiners(s_device *device, dword changed)
 	dword flags = first | k_first_stage;
 	const dword *states = g_stage_states[first];
 	dword operation = states[_ts_color_operation];
+	// Stop at the first disabled color stage. Even a disabled first stage has to pass the diffuse color on.
 	do
 	{
 		dword argument0 = states[_ts_color_argument_0];
 		dword argument1 = states[_ts_color_argument_1];
 		dword argument2 = states[_ts_color_argument_2];
 		dword usual_output = states[_ts_result] == _argument_temporary ? k_output_temporary : k_output_current;
+		// Build the color half first. Skip the alpha pass when the color operation supplies both.
 		for (;;)
 		{
 			dword output = usual_output;
@@ -171,6 +174,7 @@ dword __stdcall d3d_send_combiners(s_device *device, dword changed)
 				// falls through to the next case
 			case _op_modulate:
 modulate:
+				// The fourfold scale joins the other two here to form the same product.
 				part = d3d_combiner_input(k_input_a, flags, argument1);
 				input = part | d3d_combiner_input(k_input_b, flags, argument2);
 				break;
@@ -193,6 +197,7 @@ modulate:
 				part |= d3d_combiner_input(k_input_c | k_input_complement, flags, argument1);
 				input = part | d3d_combiner_input(k_input_d, flags, argument2);
 				break;
+			// Weight the two arguments by one alpha and its complement.
 			case _op_blend_diffuse_alpha:
 			case _op_blend_current_alpha:
 			case _op_blend_texture_alpha:
@@ -237,6 +242,7 @@ modulate:
 			case _op_modulate_inverse_color_add_alpha:
 				place = k_input_a | k_input_complement;
 add_alpha:
+				// Plain and inverted color both use the first argument's alpha for the addition.
 				part = d3d_combiner_input(place, flags, argument1);
 				part |= d3d_combiner_input(k_input_b, flags, argument2);
 				input = part | d3d_combiner_input(k_input_c | k_input_alpha, flags, argument1) | k_d_one;
@@ -247,6 +253,7 @@ add_alpha:
 				device->flags |= k_device_bump_stages;
 				break;
 			case _op_dot_product:
+				// The dot product also supplies alpha, so clear the separate alpha operation.
 				part = d3d_combiner_input(k_input_a | k_input_signed, flags, argument1);
 				input = part | d3d_combiner_input(k_input_b | k_input_signed, flags, argument2);
 				output = (usual_output | k_output_dot_product) >> 4;
@@ -301,6 +308,7 @@ add_alpha:
 	}
 	while (operation != _op_disable);
 finish:
+	// The diffuse pass and the last active stage both leave color_input at the first slot to clear.
 	dword count = stage - first;
 	dword i = k_combiner_count - count;
 	do
@@ -312,6 +320,7 @@ finish:
 		color_input++;
 	}
 	while (--i != 0);
+	// Send the active count followed by all four groups, including the cleared slots.
 	combiners.color_inputs_header = METHOD(k_combiner_count, NV097_SET_COMBINER_COLOR_ICW);
 	combiners.color_outputs_header = METHOD(k_combiner_count, NV097_SET_COMBINER_COLOR_OCW);
 	combiners.alpha_inputs_header = METHOD(k_combiner_count, NV097_SET_COMBINER_ALPHA_ICW);

@@ -461,7 +461,7 @@ void dfct(int n, double *a, double *t, int *ip, double *w)
     int j, k, l, m, mh, nw, nc;
     double xr, xi, yr, yi;
     
-    nw = ip[0];
+    nw = ip[0];      /* Grow the rotation tables if this transform needs more entries. */
     if (n > (nw << 3)) {
         nw = n >> 3;
         makewt(nw, ip, w);
@@ -471,7 +471,7 @@ void dfct(int n, double *a, double *t, int *ip, double *w)
         nc = n >> 1;
         makect(nc, ip, w + nw);
     }
-    m = n >> 1;
+    m = n >> 1;      /* Keep differences of mirrored samples in a and combine their sums in t. */
     yi = a[m];
     xi = a[0] + a[n];
     a[0] -= a[n];
@@ -492,7 +492,7 @@ void dfct(int n, double *a, double *t, int *ip, double *w)
         }
         t[mh] = a[mh] + a[n - mh];
         a[mh] -= a[n - mh];
-        dctsub(m, a, nc, w + nw);
+        dctsub(m, a, nc, w + nw);      /* Transform the differences first. They give the odd output positions. */
         if (m > 4) {
             cftfsub(m, a, ip + 2, nw, w);
             rftfsub(m, a, nc, w + nw);
@@ -501,13 +501,13 @@ void dfct(int n, double *a, double *t, int *ip, double *w)
         }
         a[n - 1] = a[0] - a[1];
         a[1] = a[0] + a[1];
-        for (j = m - 2; j >= 2; j -= 2) {
+        for (j = m - 2; j >= 2; j -= 2) {      /* Write backward to preserve unread inputs. */
             a[2 * j + 1] = a[j] + a[j + 1];
             a[2 * j - 1] = a[j] - a[j + 1];
         }
         l = 2;
         m = mh;
-        while (m >= 2) {
+        while (m >= 2) {      /* Halve the length and double the spacing of the even outputs. */
             dctsub(m, t, nc, w + nw);
             if (m > 4) {
                 cftfsub(m, t, ip + 2, nw, w);
@@ -525,7 +525,7 @@ void dfct(int n, double *a, double *t, int *ip, double *w)
             }
             l <<= 1;
             mh = m >> 1;
-            for (j = 0; j < mh; j++) {
+            for (j = 0; j < mh; j++) {      /* Fold the unused half of t into pairs for the next pass. */
                 k = m - j;
                 t[j] = t[m + k] - t[m + j];
                 t[k] = t[m + k] + t[m + j];
@@ -533,7 +533,7 @@ void dfct(int n, double *a, double *t, int *ip, double *w)
             t[mh] = t[m + mh];
             m = mh;
         }
-        a[l] = t[0];
+        a[l] = t[0];      /* Finish the midpoint and both ends from the last three values. */
         a[n] = t[2] - t[1];
         a[0] = t[2] + t[1];
     } else {
@@ -554,7 +554,7 @@ void dfst(int n, double *a, double *t, int *ip, double *w)
     int j, k, l, m, mh, nw, nc;
     double xr, xi, yr, yi;
     
-    nw = ip[0];
+    nw = ip[0];      /* Reuse the rotation tables if they already cover this transform length. */
     if (n > (nw << 3)) {
         nw = n >> 3;
         makewt(nw, ip, w);
@@ -567,7 +567,7 @@ void dfst(int n, double *a, double *t, int *ip, double *w)
     if (n > 2) {
         m = n >> 1;
         mh = m >> 1;
-        for (j = 1; j < mh; j++) {
+        for (j = 1; j < mh; j++) {      /* Keep sums of mirrored samples in a and combinations of their differences in t. */
             k = m - j;
             xr = a[j] + a[n - j];
             xi = a[j] - a[n - j];
@@ -581,7 +581,7 @@ void dfst(int n, double *a, double *t, int *ip, double *w)
         t[0] = a[mh] - a[n - mh];
         a[mh] += a[n - mh];
         a[0] = a[m];
-        dstsub(m, a, nc, w + nw);
+        dstsub(m, a, nc, w + nw);      /* Transform the sums first. They give the odd output positions. */
         if (m > 4) {
             cftfsub(m, a, ip + 2, nw, w);
             rftfsub(m, a, nc, w + nw);
@@ -590,13 +590,13 @@ void dfst(int n, double *a, double *t, int *ip, double *w)
         }
         a[n - 1] = a[1] - a[0];
         a[1] = a[0] + a[1];
-        for (j = m - 2; j >= 2; j -= 2) {
+        for (j = m - 2; j >= 2; j -= 2) {      /* Write backward to preserve unread inputs. */
             a[2 * j + 1] = a[j] - a[j + 1];
             a[2 * j - 1] = -a[j] - a[j + 1];
         }
         l = 2;
         m = mh;
-        while (m >= 2) {
+        while (m >= 2) {      /* Fill the even positions in passes, doubling the spacing as the transform length halves. */
             dstsub(m, t, nc, w + nw);
             if (m > 4) {
                 cftfsub(m, t, ip + 2, nw, w);
@@ -614,7 +614,7 @@ void dfst(int n, double *a, double *t, int *ip, double *w)
             }
             l <<= 1;
             mh = m >> 1;
-            for (j = 1; j < mh; j++) {
+            for (j = 1; j < mh; j++) {      /* Fold the unused half of t into pairs for the next pass. */
                 k = m - j;
                 t[j] = t[m + k] + t[m + j];
                 t[k] = t[m + k] - t[m + j];
@@ -811,6 +811,7 @@ void bitrv2(int n, int *ip, double *a)
     ip[0] = 0;
     l = n;
     m = 1;
+    /* Build offsets with the high bits in reverse order, one bit per pass. */
     while ((m << 3) < l) {
         l >>= 1;
         for (j = 0; j < m; j++) {
@@ -819,7 +820,9 @@ void bitrv2(int n, int *ip, double *a)
         m <<= 1;
     }
     m2 = 2 * m;
+    /* Two middle bits remain in this case. Reversal exchanges them. */
     if ((m << 3) == l) {
+        /* Visit each pair once and swap all four combinations of the middle bits. */
         for (k = 0; k < m; k++) {
             for (j = 0; j < k; j++) {
                 j1 = 2 * j + ip[k];
@@ -863,6 +866,7 @@ void bitrv2(int n, int *ip, double *a)
                 a[k1] = xr;
                 a[k1 + 1] = xi;
             }
+            /* On the diagonal only the two inner values trade places. */
             j1 = 2 * k + m2 + ip[k];
             k1 = j1 + m2;
             xr = a[j1];
@@ -875,6 +879,7 @@ void bitrv2(int n, int *ip, double *a)
             a[k1 + 1] = xi;
         }
     } else {
+        /* A single middle bit stays put, so each pair needs two swaps and the diagonal needs none. */
         for (k = 1; k < m; k++) {
             for (j = 0; j < k; j++) {
                 j1 = 2 * j + ip[k];
@@ -911,6 +916,7 @@ void bitrv2conj(int n, int *ip, double *a)
     ip[0] = 0;
     l = n;
     m = 1;
+    /* Build offsets with the high bits in reverse order, one bit per pass. */
     while ((m << 3) < l) {
         l >>= 1;
         for (j = 0; j < m; j++) {
@@ -919,7 +925,9 @@ void bitrv2conj(int n, int *ip, double *a)
         m <<= 1;
     }
     m2 = 2 * m;
+    /* Two middle bits remain in this case. Reversal exchanges them. */
     if ((m << 3) == l) {
+        /* Visit each pair once, swapping and conjugating all four combinations of the middle bits. */
         for (k = 0; k < m; k++) {
             for (j = 0; j < k; j++) {
                 j1 = 2 * j + ip[k];
@@ -963,6 +971,7 @@ void bitrv2conj(int n, int *ip, double *a)
                 a[k1] = xr;
                 a[k1 + 1] = xi;
             }
+            /* On the diagonal only the two inner values trade places. All four still need conjugation. */
             k1 = 2 * k + ip[k];
             a[k1 + 1] = -a[k1 + 1];
             j1 = k1 + m2;
@@ -979,6 +988,7 @@ void bitrv2conj(int n, int *ip, double *a)
             a[k1 + 1] = -a[k1 + 1];
         }
     } else {
+        /* With one middle bit, conjugate the first two fixed values before the swaps. */
         a[1] = -a[1];
         a[m2 + 1] = -a[m2 + 1];
         for (k = 1; k < m; k++) {
@@ -1004,6 +1014,7 @@ void bitrv2conj(int n, int *ip, double *a)
                 a[k1] = xr;
                 a[k1 + 1] = xi;
             }
+            /* Conjugate both diagonal values in place. */
             k1 = 2 * k + ip[k];
             a[k1 + 1] = -a[k1 + 1];
             a[k1 + m2 + 1] = -a[k1 + m2 + 1];
@@ -1206,6 +1217,7 @@ void cftf1st(int n, double *a, double *w)
     double x0r, x0i, x1r, x1i, x2r, x2i, x3r, x3i, 
         y0r, y0i, y1r, y1i, y2r, y2i, y3r, y3i;
     
+    /* Combine the first complex value of each quarter. These four need no table factors. */
     mh = n >> 3;
     m = 2 * mh;
     j1 = m;
@@ -1235,8 +1247,10 @@ void cftf1st(int n, double *a, double *w)
     wd3r = 1;
     wd3i = 0;
     k = 0;
+    /* Work inward from both ends of each quarter, two complex values at a time. */
     for (j = 2; j < mh - 2; j += 4) {
         k += 4;
+        /* Derive the intervening factors from consecutive table entries. */
         wk1r = csc1 * (wd1r + w[k]);
         wk1i = csc1 * (wd1i + w[k + 1]);
         wk3r = csc3 * (wd3r + w[k + 2]);
@@ -1245,6 +1259,7 @@ void cftf1st(int n, double *a, double *w)
         wd1i = w[k + 1];
         wd3r = w[k + 2];
         wd3i = -w[k + 3];
+        /* Combine matching positions on the near side of all four quarters. */
         j1 = j + m;
         j2 = j1 + m;
         j3 = j2 + m;
@@ -1288,6 +1303,7 @@ void cftf1st(int n, double *a, double *w)
         x0i = y1i - y3r;
         a[j3 + 2] = wd3r * x0r + wd3i * x0i;
         a[j3 + 3] = wd3r * x0i - wd3i * x0r;
+        /* Exchange the real and imaginary parts of each factor for the far side. */
         j0 = m - j;
         j1 = j0 + m;
         j2 = j1 + m;
@@ -1333,6 +1349,7 @@ void cftf1st(int n, double *a, double *w)
         a[j3 - 2] = wd3i * x0r + wd3r * x0i;
         a[j3 - 1] = wd3i * x0i - wd3r * x0r;
     }
+    /* Three positions remain in each quarter. Start just before the midpoint. */
     wk1r = csc1 * (wd1r + wn4r);
     wk1i = csc1 * (wd1i + wn4r);
     wk3r = csc3 * (wd3r - wn4r);
@@ -1361,6 +1378,7 @@ void cftf1st(int n, double *a, double *w)
     x0i = x1i - x3r;
     a[j3 - 2] = wk3r * x0r + wk3i * x0i;
     a[j3 - 1] = wk3r * x0i - wk3i * x0r;
+    /* At the midpoint the sine and cosine have equal magnitude. */
     x0r = a[j0] + a[j2];
     x0i = a[j0 + 1] + a[j2 + 1];
     x1r = a[j0] - a[j2];
@@ -1381,6 +1399,7 @@ void cftf1st(int n, double *a, double *w)
     x0i = x1i - x3r;
     a[j3] = -wn4r * (x0r + x0i);
     a[j3 + 1] = -wn4r * (x0i - x0r);
+    /* Finish just past the midpoint with the factors from the near side. */
     x0r = a[j0 + 2] + a[j2 + 2];
     x0i = a[j0 + 3] + a[j2 + 3];
     x1r = a[j0 + 2] - a[j2 + 2];
@@ -1412,6 +1431,7 @@ void cftb1st(int n, double *a, double *w)
     double x0r, x0i, x1r, x1i, x2r, x2i, x3r, x3i, 
         y0r, y0i, y1r, y1i, y2r, y2i, y3r, y3i;
     
+    /* Combine the quarter starts with the imaginary signs for the backward transform. */
     mh = n >> 3;
     m = 2 * mh;
     j1 = m;
@@ -1441,8 +1461,10 @@ void cftb1st(int n, double *a, double *w)
     wd3r = 1;
     wd3i = 0;
     k = 0;
+    /* Work inward from both ends of each quarter, two complex values at a time. */
     for (j = 2; j < mh - 2; j += 4) {
         k += 4;
+        /* Derive the intervening factors from consecutive table entries. */
         wk1r = csc1 * (wd1r + w[k]);
         wk1i = csc1 * (wd1i + w[k + 1]);
         wk3r = csc3 * (wd3r + w[k + 2]);
@@ -1451,6 +1473,7 @@ void cftb1st(int n, double *a, double *w)
         wd1i = w[k + 1];
         wd3r = w[k + 2];
         wd3i = -w[k + 3];
+        /* Form the two pairs of sums and differences on the near side. */
         j1 = j + m;
         j2 = j1 + m;
         j3 = j2 + m;
@@ -1494,6 +1517,7 @@ void cftb1st(int n, double *a, double *w)
         x0i = y1i - y3r;
         a[j3 + 2] = wd3r * x0r + wd3i * x0i;
         a[j3 + 3] = wd3r * x0i - wd3i * x0r;
+        /* Reflect the positions and exchange the factor components for the far side. */
         j0 = m - j;
         j1 = j0 + m;
         j2 = j1 + m;
@@ -1539,6 +1563,7 @@ void cftb1st(int n, double *a, double *w)
         a[j3 - 2] = wd3i * x0r + wd3r * x0i;
         a[j3 - 1] = wd3i * x0i - wd3r * x0r;
     }
+    /* Three positions remain in each quarter. Start just before the midpoint. */
     wk1r = csc1 * (wd1r + wn4r);
     wk1i = csc1 * (wd1i + wn4r);
     wk3r = csc3 * (wd3r - wn4r);
@@ -1567,6 +1592,7 @@ void cftb1st(int n, double *a, double *w)
     x0i = x1i - x3r;
     a[j3 - 2] = wk3r * x0r + wk3i * x0i;
     a[j3 - 1] = wk3r * x0i - wk3i * x0r;
+    /* At the midpoint the sine and cosine have equal magnitude. */
     x0r = a[j0] + a[j2];
     x0i = -a[j0 + 1] - a[j2 + 1];
     x1r = a[j0] - a[j2];
@@ -1587,6 +1613,7 @@ void cftb1st(int n, double *a, double *w)
     x0i = x1i - x3r;
     a[j3] = -wn4r * (x0r + x0i);
     a[j3 + 1] = -wn4r * (x0i - x0r);
+    /* Finish just past the midpoint with the factors from the near side. */
     x0r = a[j0 + 2] + a[j2 + 2];
     x0i = -a[j0 + 3] - a[j2 + 3];
     x1r = a[j0 + 2] - a[j2 + 2];
@@ -1733,6 +1760,7 @@ void cftmdl1(int n, double *a, double *w)
     double wn4r, wk1r, wk1i, wk3r, wk3i;
     double x0r, x0i, x1r, x1i, x2r, x2i, x3r, x3i;
     
+    /* Combine the first value in each quarter without a rotation. */
     mh = n >> 3;
     m = 2 * mh;
     j1 = m;
@@ -1756,12 +1784,14 @@ void cftmdl1(int n, double *a, double *w)
     a[j3 + 1] = x1i - x3r;
     wn4r = w[1];
     k = 0;
+    /* Take one position from each end of the quarter until they meet. */
     for (j = 2; j < mh; j += 2) {
         k += 4;
         wk1r = w[k];
         wk1i = w[k + 1];
         wk3r = w[k + 2];
         wk3i = -w[k + 3];
+        /* Store the sums first and rotate the differences for the last two quarters. */
         j1 = j + m;
         j2 = j1 + m;
         j3 = j2 + m;
@@ -1785,6 +1815,7 @@ void cftmdl1(int n, double *a, double *w)
         x0i = x1i - x3r;
         a[j3] = wk3r * x0r + wk3i * x0i;
         a[j3 + 1] = wk3r * x0i - wk3i * x0r;
+        /* Use the same factors with their components exchanged on the far side. */
         j0 = m - j;
         j1 = j0 + m;
         j2 = j1 + m;
@@ -1810,6 +1841,7 @@ void cftmdl1(int n, double *a, double *w)
         a[j3] = wk3i * x0r + wk3r * x0i;
         a[j3 + 1] = wk3i * x0i - wk3r * x0r;
     }
+    /* The midpoint needs just one set of four values. */
     j0 = mh;
     j1 = j0 + m;
     j2 = j1 + m;
@@ -1843,6 +1875,7 @@ void cftmdl2(int n, double *a, double *w)
     double wn4r, wk1r, wk1i, wk3r, wk3i, wd1r, wd1i, wd3r, wd3i;
     double x0r, x0i, x1r, x1i, x2r, x2i, x3r, x3i, y0r, y0i, y2r, y2i;
     
+    /* Combine the quarter starts. A quarter turn swaps the two components and negates one of them. */
     mh = n >> 3;
     m = 2 * mh;
     wn4r = w[1];
@@ -1871,6 +1904,7 @@ void cftmdl2(int n, double *a, double *w)
     a[j3 + 1] = x1i - y0r;
     k = 0;
     kr = 2 * m;
+    /* Walk toward the midpoint as the two sets of factors approach each other in the table. */
     for (j = 2; j < mh; j += 2) {
         k += 4;
         wk1r = w[k];
@@ -1882,6 +1916,7 @@ void cftmdl2(int n, double *a, double *w)
         wd1r = w[kr + 1];
         wd3i = w[kr + 2];
         wd3r = -w[kr + 3];
+        /* Rotate the two pairs separately before combining them at this position. */
         j1 = j + m;
         j2 = j1 + m;
         j3 = j2 + m;
@@ -1909,6 +1944,7 @@ void cftmdl2(int n, double *a, double *w)
         a[j2 + 1] = y0i + y2i;
         a[j3] = y0r - y2r;
         a[j3 + 1] = y0i - y2i;
+        /* Exchange the factor components for the matching position on the far side. */
         j0 = m - j;
         j1 = j0 + m;
         j2 = j1 + m;
@@ -1938,6 +1974,7 @@ void cftmdl2(int n, double *a, double *w)
         a[j3] = y0r - y2r;
         a[j3 + 1] = y0i - y2i;
     }
+    /* The midpoint pairs with itself, so it needs only one pass. */
     wk1r = w[m];
     wk1i = w[m + 1];
     j0 = mh;
@@ -2022,9 +2059,11 @@ void cftf161(double *a, double *w)
         y8r, y8i, y9r, y9i, y10r, y10i, y11r, y11i, 
         y12r, y12i, y13r, y13i, y14r, y14i, y15r, y15i;
     
+    /* Build the rotation from the table before combining the four quarters. */
     wn4r = w[1];
     wk1i = wn4r * w[2];
     wk1r = wk1i + w[2];
+    /* Combine the quarter starts. The four results head four groups of y values. */
     x0r = a[0] + a[16];
     x0i = a[1] + a[17];
     x1r = a[0] - a[16];
@@ -2041,6 +2080,7 @@ void cftf161(double *a, double *w)
     y8i = x1i + x3r;
     y12r = x1r + x3i;
     y12i = x1i - x3r;
+    /* The next position needs different rotations for the last two groups. */
     x0r = a[2] + a[18];
     x0i = a[3] + a[19];
     x1r = a[2] - a[18];
@@ -2061,6 +2101,7 @@ void cftf161(double *a, double *w)
     x0i = x1i - x3r;
     y13r = wk1i * x0r - wk1r * x0i;
     y13i = wk1i * x0i + wk1r * x0r;
+    /* At the midpoint the two components of the rotation have equal magnitude. */
     x0r = a[4] + a[20];
     x0i = a[5] + a[21];
     x1r = a[4] - a[20];
@@ -2081,6 +2122,7 @@ void cftf161(double *a, double *w)
     x0i = x1i - x3r;
     y14r = wn4r * (x0r + x0i);
     y14i = wn4r * (x0i - x0r);
+    /* Exchange the components for the last position in each quarter. */
     x0r = a[6] + a[22];
     x0i = a[7] + a[23];
     x1r = a[6] - a[22];
@@ -2101,6 +2143,7 @@ void cftf161(double *a, double *w)
     x0i = x1i - x3r;
     y15r = wk1r * x0r - wk1i * x0i;
     y15i = wk1r * x0i + wk1i * x0r;
+    /* Finish the four groups in reverse order, writing each result over the original inputs. */
     x0r = y12r - y14r;
     x0i = y12i - y14i;
     x1r = y12r + y14r;
@@ -2133,6 +2176,7 @@ void cftf161(double *a, double *w)
     a[21] = x1i + x3r;
     a[22] = x1r + x3i;
     a[23] = x1i - x3r;
+    /* The group starting at y4 needs an extra rotation for its odd positions. */
     x0r = y5r - y7i;
     x0i = y5i + y7r;
     x2r = wn4r * (x0r - x0i);
@@ -2181,6 +2225,7 @@ void cftf162(double *a, double *w)
         y8r, y8i, y9r, y9i, y10r, y10i, y11r, y11i, 
         y12r, y12i, y13r, y13i, y14r, y14i, y15r, y15i;
     
+    /* Load the rotations for a transform of the second kind. */
     wn4r = w[1];
     wk1r = w[4];
     wk1i = w[5];
@@ -2188,6 +2233,7 @@ void cftf162(double *a, double *w)
     wk3i = w[7];
     wk2r = w[8];
     wk2i = w[9];
+    /* Combine matching positions from the four quarters. Each position contributes to four groups of y values. */
     x1r = a[0] - a[17];
     x1i = a[1] + a[16];
     x0r = a[8] - a[25];
@@ -2208,6 +2254,7 @@ void cftf162(double *a, double *w)
     y8i = x1i + x2r;
     y12r = x1r + x2i;
     y12i = x1i - x2r;
+    /* Rotate the next position with wk1 and wk3. */
     x0r = a[2] - a[19];
     x0i = a[3] + a[18];
     x1r = wk1r * x0r - wk1i * x0i;
@@ -2232,6 +2279,7 @@ void cftf162(double *a, double *w)
     y9i = x1i - x2i;
     y13r = x1r + x2r;
     y13i = x1i + x2i;
+    /* The middle position uses wk2 with its components in both orders. */
     x0r = a[4] - a[21];
     x0i = a[5] + a[20];
     x1r = wk2r * x0r - wk2i * x0i;
@@ -2256,6 +2304,7 @@ void cftf162(double *a, double *w)
     y10i = x1i - x2i;
     y14r = x1r + x2r;
     y14i = x1i + x2i;
+    /* The last position uses the same factors as the second, in reverse order. */
     x0r = a[6] - a[23];
     x0i = a[7] + a[22];
     x1r = wk3r * x0r - wk3i * x0i;
@@ -2280,6 +2329,7 @@ void cftf162(double *a, double *w)
     y11i = x1i + x2i;
     y15r = x1r - x2r;
     y15i = x1i - x2i;
+    /* Finish each group of four in place, starting at the front of the array. */
     x1r = y0r + y2r;
     x1i = y0i + y2i;
     x2r = y1r + y3r;
@@ -2296,6 +2346,7 @@ void cftf162(double *a, double *w)
     a[5] = x1i + x2r;
     a[6] = x1r + x2i;
     a[7] = x1i - x2r;
+    /* The second and fourth groups need an extra rotation for their odd positions. */
     x1r = y4r - y6i;
     x1i = y4i + y6r;
     x0r = y5r - y7i;

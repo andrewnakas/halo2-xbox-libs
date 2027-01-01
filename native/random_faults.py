@@ -286,8 +286,9 @@ class WithoutGame(Built):
 
     def __init__(self, library, compilers):
         import without_the_game as tests
-        self.options = tests.options_for(library)
-        super().__init__(library, compilers)
+        self.subject = library
+        self.options = tests.options_for(tests.target(library))
+        super().__init__(tests.target(library), compilers)
         self.reference = tests.layouts_for(library, 'clang') if library in ('voice', 'xpp') else None
         if library == 'values':
             self.workers = 1  # the reader runs several programs at once
@@ -296,7 +297,7 @@ class WithoutGame(Built):
     def parts(self):
         import without_the_game
         import own_answers
-        if groups := own_answers.groups(self.library):
+        if groups := own_answers.groups(self.subject):
             return list(groups)
         if self.library == 'values' and not os.geteuid():
             return [part for part in self.tests.parts if part != 'forbidden']
@@ -306,7 +307,7 @@ class WithoutGame(Built):
         import without_the_game
         if self.reference:
             without_the_game.own_checks_only()
-        errors = without_the_game.checks(self.library, {self.name: (program, [])}, parts=[part], pool=Here(), reference=self.reference)
+        errors = without_the_game.checks(self.subject, {self.name: (program, [])}, parts=[part], pool=Here(), reference=self.reference)
         if error := next(errors, ''):
             raise children.Broken(f'{self.library}.{part}: {error}')
 
@@ -446,6 +447,10 @@ sockets tcp_connection tcp_data udp checksum""".split()
 
 def independent_sources(library):
     for file in sources_of(library):
+        if library == 'xapilib' and os.path.basename(file) in ('content.cpp', 'find_content.cpp', 'signatures.cpp', 'title_update.cpp'):
+            continue
+        if library == 'other' and not os.path.basename(file).startswith('heap'):
+            continue
         if library == 'xnet' and os.path.basename(file).split('.')[0] not in NETWORK_FILES:
             continue
         if library == 'values' or file.startswith(('src/', 'in_c/')):
@@ -460,8 +465,9 @@ def all_faults(library, target=None):
     for number in sorted(by_source):
         for fault in by_source[number]:
             file = file_of(library, fault.file)
-            if target and library == 'xnet' and re.search('key|crypt|logon|sign_in|secure|cipher|digest|signature', fault.function, re.I):
-                continue
+            if target and library in ('xnet', 'xapilib', 'crt', 'initializers', 'd3d8', 'other'):
+                if re.search('key|crypt|logon|sign_in|secure|cipher|digest|signature|construct_player_slots', fault.function, re.I):
+                    continue
             if (target or file.startswith('native') or home_of(file) == library) and is_in_the_original(file, fault.function):
                 if fault.file not in texts:
                     texts[fault.file] = fault_places.Source(fault.file)
@@ -628,7 +634,7 @@ def search(library, seed=1, count=40, only=0, without_game=False):
     with concurrent.futures.ThreadPoolExecutor(build.COMPILERS) as compilers:
         if without_game:
             built = WithoutGame('cabinets' if library == 'xonline' else library, compilers)
-            source = 'xpp' if library == 'gamepads' else built.library
+            source = 'xpp' if library == 'gamepads' else built.subject
             faults = all_faults(source, built)
         else:
             built = Built(library, compilers)

@@ -247,7 +247,7 @@ void __stdcall d3d_send_fog(s_device *device)
 		dword source = (g_render_states[_rs_fog_by_range] == 0) + 1;      // 0 = the alpha of the specular color, 1 = distance, 2 = depth
 		dword formula;
 		float bias, scale;
-		if (mode == k_fog_from_vertex)
+		if (mode == k_fog_from_vertex)      // Vertex fog takes its factor directly from the specular alpha.
 		{
 			bias = 1.0f;
 			scale = 1.0f;
@@ -263,7 +263,7 @@ void __stdcall d3d_send_fog(s_device *device)
 		}
 		else
 		{
-			if (mode == k_fog_exp)
+			if (mode == k_fog_exp)      // Exponential fog uses density in place of the start and end distances.
 			{
 				bias = 1.5f;
 				formula = NV097_SET_FOG_MODE_V_EXP;
@@ -276,14 +276,14 @@ void __stdcall d3d_send_fog(s_device *device)
 				scale = density * -0.212330028f;      // - 1 / (2 * sqrt(ln 256))
 			}
 		}
-		push_dword *push = begin_push(device);
+		push_dword *push = begin_push(device);      // Send the formula and its parameters together.
 		push_2(push, METHOD(2, NV097_SET_FOG_GEN_MODE), source, 1);
 		push_1(push + 3, METHOD(1, NV097_SET_FOG_MODE), formula);
 		push[5] = METHOD(3, NV097_SET_FOG_PARAMS);
 		((float *)push)[6] = bias;
 		((float *)push)[7] = scale;
 		push[8] = 0;
-		if (device->pixel_shader != 0 && device->final_combiner != 0)
+		if (device->pixel_shader != 0 && device->final_combiner != 0)      // Keep the shader's own blend if it supplies one.
 			device->put = push + 9;
 		else
 		{
@@ -294,7 +294,7 @@ void __stdcall d3d_send_fog(s_device *device)
 	}
 	else
 	{
-		push_dword *push = begin_push(device);
+		push_dword *push = begin_push(device);      // Restore the ordinary blend unless the shader supplies it.
 		push_1(push, METHOD(1, NV097_SET_FOG_ENABLE), 0);
 		if (device->pixel_shader != 0 && device->final_combiner != 0)
 			device->put = push + 2;
@@ -343,7 +343,7 @@ struct s_light                // the fields through phi are the public D3DLIGHT8
 	float range, falloff;
 	float attenuation[3];
 	float theta, phi;
-	dword unknown_68;         // unused here
+	dword unused_68;
 	float back_direction[3];  // against the direction of the light
 	float spot_falloff[3];
 	float cone_scale, cone_offset;

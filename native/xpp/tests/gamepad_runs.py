@@ -1,5 +1,6 @@
 """Runs of the USB library: gamepads that are plugged in, used and taken out, other devices, hubs, and how USB starts."""
 import random
+import struct
 
 from kernel_records import STATE
 from usb_console import (HEADPHONE, IN_PROGRESS, MEMORY_UNIT, MICROPHONE, NOT_CONNECTED, PAD, SECOND, SHARING, changes, open_pad, port_of, run,
@@ -28,6 +29,75 @@ def one_pad(g):
     for _ in range(2):
         g.expect('wrong button, stick or report number', state_of(g, handle) == (0, 2, expected))
     g.call('XInputClose', handle)
+
+
+@run
+def refused_first_report(g):
+    """If GET_REPORT stalls, the pad opens with its type's initial state until the first poll succeeds."""
+    pad = Gamepad()
+    pad.refused.add((0xa1, 1))
+    g.hardware.plug(port_of(0), pad)
+    start(g)
+    g.wait(300)
+    initial = b'\x04\0\x7f' + bytes(15)
+    # Give s_input_type::in a packed s_report with our own button presses.
+    report = g.place(struct.pack('<BI', len(initial), g.place(initial)))
+    g.memory.write32(g.variable('g_gamepad_input_type') + 8, report)
+    handle = open_pad(g)
+    g.expect('wrong fallback state', state_of(g, handle) == (0, 0, initial))
+    pad.press(digital=8)
+    g.wait(20)
+    g.expect('first poll did not replace the fallback', state_of(g, handle) == (0, 1, b'\x08' + bytes(17)))
+    # Clearing a halted interrupt endpoint restarts polling with DATA0.
+    pad.errors = 1
+    pad.press(digital=2)
+    g.wait(50)
+    g.expect('no report after the halt', state_of(g, handle) == (0, 2, b'\x02' + bytes(17)))
+    g.call('XInputClose', handle)
+
+
+@run
+def hub_startup(g):
+    """A hub that refuses SET_CONFIGURATION must never get a request for its hub descriptor."""
+    hub = gamepad_with_sockets(Gamepad())
+    hub.refused.add((0, 9))
+    g.hardware.plug(port_of(0), hub)
+    start(g)
+    g.wait(900)
+    notes = [entry[1] for entry in g.log if entry[0] == 'note']
+    g.expect('no configuration request', any('use configuration 1' in text for text in notes))
+    g.expect('requested a descriptor after refusal', not any('send descriptor of the hub' in text for text in notes))
+    g.hardware.plug(port_of(0), None)
+    g.wait(100)
+    # Removing an empty hub cancels the wait for its first change report.
+    g.hardware.plug(port_of(0), Hub())
+    pending = g.variable('g_new_hub')
+    for _ in range(60):
+        g.wait(5)
+        if g.memory.read32(pending):
+            break
+    g.expect('no new hub', g.memory.read32(pending) != 0)
+    g.hardware.plug(port_of(0), None)
+    g.wait(50)
+    g.expect('still waiting for a removed hub', g.memory.read32(pending) == 0)
+
+
+@run
+def hub_removed(g):
+    """Removing a hub disconnects all three children, including the second memory unit socket."""
+    hub = gamepad_with_sockets(Gamepad(), Headset(), MemoryUnit(bytes(TOGETHER)))
+    g.hardware.plug(port_of(2), hub)
+    start(g)
+    g.wait(1500)
+    # Once the hub reports a change the driver no longer waits for its first report.
+    g.expect('still waiting for the hub', g.memory.read32(g.variable('g_new_hub')) == 0)
+    devices = [(PAD, 4), (MICROPHONE, 4), (HEADPHONE, 4), (MEMORY_UNIT, 4 << SECOND)]
+    for kind, mask in devices:
+        g.expect(f'missing {kind}', changes(g, kind) == (mask, 0))
+    g.hardware.plug(port_of(2), None)
+    g.wait(60)
+    for kind, mask in devices:
+        g.expect(f'still connected to {kind}', changes(g, kind) == (0, mask))
 
 
 @run
@@ -307,8 +377,10 @@ def hubs_with_faults(g):
     start(g)
     g.wait(900)
     g.expect('it was not found', changes(g) == (1, 0))
-    hub.errors = 1
-    g.wait(100)
+    # Three consecutive stalls are retried. The fourth triggers the reset checked below.
+    hub.errors = 3
+    g.wait(120)
+    g.expect('premature hub reset', not hub.errors and changes(g) == (0, 0))
     hub.own_changes = 3
     hub.plug(0, None)
     g.wait(100)

@@ -57,7 +57,7 @@ __forceinline s_packet *first_packet(const s_packet_list *list)
 	return list->head;
 }
 
-struct s_adapter_address { word unknown_00; s_mac mac; dword address; };       // nothing here sets unknown_00
+struct s_adapter_address { word unused_00; s_mac mac; dword address; };        // get_address leaves the first word alone
 CHECK_SIZE(s_adapter_address, 0xc);
 
 // The header of 8 bytes that is after an Ethernet header with a size in the place of the type (RFC 1042).

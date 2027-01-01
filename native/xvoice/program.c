@@ -8,6 +8,8 @@
 //   6  a codec is made while there is not enough memory
 //   7  the chat codec is tested with both accepted and refused arguments
 //   8  whether the runs of the speech codec behind this one also tell all memory that the codec has, see put_kept
+//   9  frame and packet sizes for voice mail
+//  10  collect speech before the first packet and read empty packets
 #include "message.h"
 #include "rounding.h"
 #include "compare_values.h"
@@ -17,7 +19,7 @@
 #include "wmav_lib.h"
 
 // Blocks that were given out and have not come back, and how many more requests there are up to the one that is refused; 0: none is.
-static uint32_t g_blocks, g_until_refusal;
+static uint32_t g_blocks, g_until_refusal, g_noise_bytes;
 static void *g_given_out[256];                 // their addresses, the oldest first
 static uint32_t g_sizes[256];                  // and their sizes
 static uint32_t g_tells_kept;                  // see part 8
@@ -27,7 +29,8 @@ void *XMemAlloc(unsigned long size, unsigned long attributes)
 {
 	void *block;
 
-	(void)attributes;
+	if ((attributes & 0xffff) == k_chat_memory_noise)
+		g_noise_bytes = size;
 	if (g_until_refusal != 0 && --g_until_refusal == 0)
 		return NULL;
 	block = malloc(size);
@@ -89,6 +92,9 @@ static void put_kept(void)
 
 void call_single(void);
 int chat_encoder_create(s_chat_codec **codec, dword mode);
+int __stdcall chat_decoder_open(s_chat_codec **codec, dword want_parameters);
+int __stdcall chat_encoder_close(s_chat_codec **codec);
+int __stdcall chat_decoder_close(s_chat_codec **codec);
 int chat_codec_get_info(s_chat_codec_info *info);
 
 HRESULT speech_encoder_create(s_wmav_encoder **out);
@@ -104,6 +110,7 @@ HRESULT speech_decoder_init(s_wmav_decoder *decoder, s_wmav_format *format);
 HRESULT speech_decoder_decode(s_wmav_decoder *decoder, byte *data, dword size, dword *used, int new_packet, int64 time, dword *samples);
 HRESULT speech_decoder_get_samples(s_wmav_decoder *decoder, dword *samples, short *out, dword size, dword *written, int64 *time);
 HRESULT speech_decoder_begin_flush(s_wmav_decoder *decoder);
+HRESULT __stdcall speech_decoder_reset(s_wmav_decoder *decoder);
 void speech_decoder_delete(s_wmav_decoder *decoder);
 dword speech_samples_to_bits(dword samples, dword samples_per_second, dword bits_per_second);
 void lag_search_candidates(const float *target, const float *excitation, const float *filter, int count, int low, int high, float *lags, int number,
@@ -149,7 +156,7 @@ static void run_chat_encoder(void)
 		io.size = k_packet;
 		errors += (is_8khz ? chat_codec_encode : chat_codec_encode_16khz)(codec, &io, &effect);
 	}
-	chat_encoder_delete(&codec);
+	chat_encoder_close(&codec);
 	put_number(errors);
 	put_block(packets, count * k_packet);
 	free(mask);
@@ -170,7 +177,7 @@ static void run_chat_decoder(void)
 	count = size / k_packet;
 	samples = (short *)calloc(count + 1, k_chat_codec_frame * sizeof(short));
 	parameters = (float *)calloc(count + 1, k_most_parameters * sizeof(float));
-	put_number((uint32_t)chat_decoder_create(&codec, want_parameters));
+	put_number((uint32_t)chat_decoder_open(&codec, want_parameters));
 	for (i = 0; i < count; i++)
 	{
 		unsigned char ring[k_packet + 1];
@@ -186,7 +193,7 @@ static void run_chat_decoder(void)
 		io.size = k_packet + 1;
 		errors += chat_codec_decode(codec, &io, parameters + i * k_most_parameters);
 	}
-	chat_decoder_delete(&codec);
+	chat_decoder_close(&codec);
 	put_number(errors);
 	put_block(samples, count * k_chat_codec_frame * sizeof(short));
 	if (want_parameters)
@@ -510,10 +517,78 @@ static void run_tells_kept(void)
 	g_tells_kept = take_number();
 }
 
+// Report sizes for an 8 kHz mono mail stream. No samples need encoding.
+static void run_formats(void)
+{
+	s_wmav_format mail = { 0 };
+	uint32_t packets = take_number(), samples = take_number();
+	HRESULT result;
+
+	result = speech_encoder_init_format(&mail, 8000, 1, 625, packets, k_wmav_speech_only);
+	put_number(result);
+	if (result == 0)
+	{
+		put_number(mail.frame_samples);
+		put_number(mail.superframe_frames);
+		put_number(mail.packet_superframes);
+		put_number(mail.packet_size);
+		put_number(mail.buffer_packets);
+		put_number(mail.lookahead_samples);
+		put_number(mail.flags);
+		put_number(speech_check_format(&mail));
+		put_number(speech_samples_to_bits(samples, mail.samples_per_second, mail.bytes_per_second * 8));
+	}
+}
+
+// The caller can stop recording while the encoder is still collecting input. A new decoder can receive
+// packets that start no superframes. Report the counts and whether both objects gave back their storage.
+static void run_mail_buffers(void)
+{
+	s_wmav_encoder *encoder = NULL;
+	s_wmav_decoder *decoder = NULL;
+	s_chat_codec *chat = NULL;
+	s_wmav_format format = { 0 };
+	byte packet[150] = { 0 };
+	short input[11520] = { 0 };
+	dword used = 7, written = 7, count = take_number();
+	int i;
+
+	if (count >= 11520)
+		give_up("too many samples");
+	put_number(speech_encoder_init_format(&format, 8000, 1, 625, 5, k_wmav_speech_only));
+	put_number(speech_encoder_create(&encoder));
+	put_number(speech_encoder_set_up(encoder, &format));
+	put_number(speech_encoder_encode(encoder, input, count * 2, &used, 0, packet, sizeof(packet), &written, NULL, NULL, NULL, 0, NULL, NULL));
+	put_number(used);
+	put_number(written);
+	speech_encoder_delete(encoder);
+
+	format.tag = k_wmav_tag;
+	put_number(speech_decoder_create(&decoder));
+	put_number(speech_decoder_init(decoder, &format));
+	for (i = 0; i < 2; i++)
+	{
+		packet[0] = i << 4;
+		put_number(speech_decoder_decode(decoder, packet, sizeof(packet), &used, 1, 0, &written));
+		put_number(used);
+		put_number(written);
+	}
+	put_number(speech_decoder_begin_flush(decoder));
+	put_number(speech_decoder_reset(decoder));
+	speech_decoder_delete(decoder);
+	put_number(g_blocks);
+	put_number(g_strange_addresses);
+	// The decoder keeps one spectrum for concealing gaps. Observe the tag and size at the application allocator.
+	g_noise_bytes = 0;
+	put_number(chat_decoder_open(&chat, 0));
+	put_number(g_noise_bytes);
+	chat_decoder_close(&chat);
+}
+
 int main(void)
 {
 	static void (*const parts[])(void) = { run_chat_encoder, run_chat_decoder, run_speech_encoder, run_speech_decoder, run_what_nothing_calls,
-		run_single_function, run_without_memory, run_refusal, run_tells_kept };
+		run_single_function, run_without_memory, run_refusal, run_tells_kept, run_formats, run_mail_buffers };
 	uint32_t part;
 
 	round_as_the_console();

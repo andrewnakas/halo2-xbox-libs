@@ -16,7 +16,7 @@ extern "C"
 struct s_reflection
 {
 	float volume;
-	float unknown_04;             // nothing reads it
+	float unused_04;
 	float delay;                  // as a part of the delay of the late reverb
 	float line_delay;             // of its tap in the lines 4 to 7, in seconds: this,
 	float line_delay_slope;       // and this much more for each second of the late reverb's delay
@@ -178,7 +178,7 @@ void __stdcall sound_3d_reverb(float distance, float room_rolloff, float hf_refe
 }
 
 // Prepares the parameters that came from the effect: turns the ends of the delay lines from bytes into samples, four bytes each,
-// sets field_1a4 and clears field_0 of the filters. Must run only once for the same parameters, because it changes the ends in
+// sets reserved_1a4 and clears reserved_0 of the filters. Must run only once for the same parameters, because it changes the ends in
 // place.
 // @retail 0x3833e9
 void c_reverb_converter::prepare()
@@ -190,9 +190,9 @@ void c_reverb_converter::prepare()
 		program->lines[i].end >>= 2;
 		program->lines[i].end++;
 	}
-	program->field_1a4 = 4;
+	program->reserved_1a4 = 4;
 	for (i = 0; i < k_reverb_filters; i++)
-		program->filters[i].field_0 = 0;
+		program->filters[i].reserved_0 = 0;
 }
 
 // Sets the low-pass filter in front of the reverb: `volume` is that of the sound at `frequency`, 0 at 0 Hz.

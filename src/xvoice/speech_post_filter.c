@@ -612,6 +612,6 @@ HRESULT post_filter_block(const float *input, float *out, const float *filter, f
 	}
 	// The residual moves on: its end is the past of the next block
 	float_copy(&residual[count - history], residual - history, history);
-done:
+done:               // Filter and transform errors also return success.
 	return k_wmav_ok;
 }

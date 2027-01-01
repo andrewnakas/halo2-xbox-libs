@@ -21,7 +21,7 @@ static void ask_for_content()
 static void store_answer(qword not_before, qword since)
 {
 #pragma pack(push, 4)
-	struct { dword title_id; byte country; dword unknown_8; qword since, not_before; } answer;       // s_content_record in src/xonline/content.cpp
+	struct { dword title_id; byte country; dword reserved_8; qword since, not_before; } answer;      // s_content_record in src/xonline/content.cpp
 #pragma pack(pop)
 	const byte k_america = 0x67;
 	c_cache *file;
@@ -131,7 +131,7 @@ extern "C"
 	{
 		const s_launch_data *page = (const s_launch_data *)data;
 		note("next comes %s on %s, %d, of the type %u, from %x", path, d_drive != 0 ? d_drive : "its own drive", with_d_drive, type, title_id);
-		note("it gets %u, %u, %u, %u, %x, %u, %u", page->type, page->number, page->parameter_1, page->parameter_2, page->title_id, page->field_14, page->version);
+		note("it gets %u, %u, %u, %u, %x, %u, %u", page->type, page->number, page->parameter_1, page->parameter_2, page->title_id, page->reserved_14, page->version);
 		return 0;
 	}
 

@@ -30,14 +30,14 @@ struct s_friends_news             // 0x3e bytes: news about the friends of a use
 	qword user_id;                // 0x20
 	word kind;                    // 0x28: k_news_..
 	HRESULT result;               // 0x2a
-	byte unknown_2e[6];           // nothing here looks at it
+	byte request_limits_slot[6];  // 0x2e: most and room in s_news_request. The reply reader skips both.
 	word entry_count;             // 0x34
-	dword unknown_36;             // nothing here looks at it
+	dword unused_36;
 	dword counter_count;          // 0x3a: in dwords
 };                                // the counters follow (see player_events.cpp), then the entries
 CHECK_SIZE(s_friends_news, 0x3e);
 
-struct s_entry_header { dword unknown_00; word size; };   // in front of each entry, whose size it has; nothing here looks at unknown_00
+struct s_entry_header { dword type_slot; word size; };    // as in s_peer_entry_head. The reader uses only the size in bytes.
 CHECK_SIZE(s_entry_header, 0x6);
 
 struct s_change_entry             // a change of the list of friends
@@ -72,7 +72,7 @@ struct s_invite_entry             // 0x1c bytes: a friend invites the user
 };
 CHECK_SIZE(s_invite_entry, 0x1c);
 
-struct s_answer_entry { qword id; byte unknown_08[0x10]; word accepted; }; // a friend's answer to the user; nothing here looks at unknown_08
+struct s_answer_entry { qword id; byte unused_08[0x10]; word accepted; };  // a friend's answer to the user
 CHECK_SIZE(s_answer_entry, 0x1a);
 #pragma pack(pop)
 
@@ -243,10 +243,11 @@ HRESULT c_client::friends_take_news(s_friends_news *notice, qword size)
 				goto done;
 			}
 		}
+		// The last entry must also end exactly at the end of the reply.
 		if (data != end)
 			result = k_online_wrong_size;
 	}
-done:
+done:               // A failed check in the header or any entry ends the whole list.
 	return result;
 }
 
@@ -415,7 +416,7 @@ HRESULT c_client::friends_player_run(s_friends_task *task)
 		goto finish;
 	}
 	result = 0;
-finish:
+finish:             // A successful step can report news only while the task is in the running state.
 	if (SUCCEEDED(result))
 	{
 		// the title gets one report for all changes since the last time
@@ -430,8 +431,8 @@ finish:
 		players[task->player].busy = task->state != k_friends_state_running;
 		goto over;
 	}
-clean_up:
+clean_up:           // Final closure and errors end the task and release its resources.
 	friends_task_clean_up(task);
-over:
+over:               // The news and busy checks skip cleanup while the task is running.
 	return result;
 }

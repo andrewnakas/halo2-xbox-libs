@@ -120,8 +120,33 @@ def ports(program):
     return ''
 
 
+def constants(program):
+    """Initializers must set the expected fields and register the matching callbacks."""
+    done = subprocess.run([program], capture_output=True, timeout=TIME_LIMIT)
+    if done.returncode or done.stdout != b'checked\n':
+        return f'exit {done.returncode}, {done.stderr[-300:].decode(errors="replace")}'
+    return ''
+
+
 def groups(library):
     """Named checks for a single program, shared by the ordinary run and the fault search."""
+    if library == 'd3d8':
+        from own_picture import picture
+        return {'picture': picture}
+    if library == 'initializers':
+        return {'constants': constants}
+    if library in ('crt', 'xapilib', 'other'):
+        import own_system
+        test = {'crt': own_system.streams, 'xapilib': own_system.files, 'other': own_system.heap}[library]
+        return {test.__name__: test}
+    if library in ('bink', 'wmadec', 'xvoice'):
+        import importlib
+        import own_media
+        tests = importlib.import_module('own_' + library).CHECKS
+        if library == 'bink':
+            import movie_stream
+            tests += movie_stream.CHECKS
+        return {test.__name__: own_media.check(test) for test in tests}
     if library == 'libcmt':
         import own_numbers
         tests = (own_numbers.printing, own_numbers.scanning, own_numbers.strings, own_numbers.buffers,
@@ -129,7 +154,10 @@ def groups(library):
         return {'numbers_and_sorting': numbers_and_sorting, **{test.__name__: lambda program, f=test: cases(program, f) for test in tests}}
     if library == 'zlib':
         import own_streams
-        return {'compression': compression, 'streams': lambda program: own_streams.check(program, answer)}
+        tests = (own_streams.literals, own_streams.filtered, own_streams.across_window, own_streams.restart,
+                 own_streams.invalid_headers, own_streams.split_output, own_streams.match_search, own_streams.literal_blocks)
+        return {'compression': compression, 'streams': lambda program: own_streams.check(program, answer),
+                **{test.__name__: lambda program, f=test: f(program, answer) for test in tests}}
     if library == 'gamepads':
         from test_gamepads import gamepads
         return {'gamepads': lambda program: words(program, gamepads), 'ports': ports}

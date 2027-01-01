@@ -220,7 +220,7 @@ sum	textequ <[ebp + 20]>
 aligned:
 	sub ecx, 16
 	jl rest
-loop_16:
+loop_16:                              ; Accumulate four partial sums across each group of sixteen products.
 	movaps xmm0, [esi]
 	add esi, 64
 	mulps xmm0, [edi]
@@ -256,7 +256,7 @@ store:
 	pop esi
 	leave
 	ret
-loop_rest:
+loop_rest:                            ; Add the last few products one at a time before combining the sums.
 	movss xmm0, [esi]
 	mulss xmm0, [edi]
 	addps xmm7, xmm0
@@ -269,7 +269,7 @@ align_a:
 	test esi, 0fh
 	jne loop_align
 	align 16
-b_unaligned:
+b_unaligned:                          ; Only the first vector is aligned. Read the second with unaligned loads.
 	sub ecx, 16
 	jl rest
 loop_16_b:
@@ -341,7 +341,7 @@ sum	textequ <[ebp + 20]>
 	test eax, 0fh
 	jne loop_2_unaligned
 	align 16
-loop_2:
+loop_2:                               ; Accumulate two complex products at a time, keeping the cross products separate.
 	addps xmm6, xmm0
 	movaps xmm0, [esi]
 	add esi, 16
@@ -353,7 +353,7 @@ loop_2:
 	sub ecx, 2
 	mulps xmm1, [esi - 16]
 	jge loop_2
-rest:
+rest:                                 ; An odd count leaves one complex product for both sums.
 	add ecx, 2
 	je store
 	addps xmm6, xmm0
@@ -366,7 +366,7 @@ rest:
 	xorps xmm1, xmm1
 	movhlps xmm1, xmm0
 	shufps xmm0, xmm1, 0e4h
-store:
+store:                                ; The real part uses a difference and the imaginary part a sum of cross products.
 	addps xmm6, xmm0
 	addps xmm7, xmm1
 	movhlps xmm0, xmm6
@@ -386,7 +386,7 @@ store:
 	leave
 	ret
 	align 16
-loop_2_unaligned:
+loop_2_unaligned:                     ; Unaligned vectors supply each pair in two loads.
 	addps xmm6, xmm0
 	movlps xmm0, [esi]
 	movhps xmm0, [esi + 8]
@@ -432,7 +432,7 @@ sum	textequ <[ebp + 20]>
 	xorps xmm3, xmm3
 	test eax, 0fh
 	jne loop_8_unaligned
-loop_8:
+loop_8:                               ; Multiply eight complex elements at a time, repeating each real input for both components.
 	movaps xmm0, [esi]
 	add esi, 32
 	movaps xmm1, xmm0
@@ -455,12 +455,12 @@ loop_8:
 	jge loop_8
 	addps xmm6, xmm2
 	addps xmm7, xmm3
-rest:
+rest:                                 ; Combine the running sums before adding any leftover elements.
 	mov edx, sum
 	add ecx, 8
 	addps xmm7, xmm6
 	jne loop_rest
-store:
+store:                                ; Fold the two remaining complex sums into one pair.
 	movaps xmm6, xmm7
 	movhlps xmm7, xmm7
 	addps xmm7, xmm6
@@ -480,7 +480,7 @@ loop_rest:
 	addps xmm7, xmm0
 	jg loop_rest
 	jmp store
-loop_8_unaligned:
+loop_8_unaligned:                     ; Load both inputs separately when either one is unaligned.
 	movups xmm0, [esi]
 	add esi, 32
 	movaps xmm1, xmm0

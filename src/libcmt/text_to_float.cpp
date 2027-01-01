@@ -195,6 +195,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 			}
 			break;
 
+		// Each whole digit beyond the buffer adds a power of ten to the digits kept.
 		case _in_number:
 			any_digits = 1;
 			for (; IS_DIGIT(c); c = *p++)
@@ -213,6 +214,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 				state = after_digits(c, p);
 			break;
 
+		// Leading fractional zeros move the point without taking up space in the buffer.
 		case _in_decimals:
 			any_digits = 1;
 			has_point = 1;
@@ -247,6 +249,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 			}
 			break;
 
+		// The exponent letter needs a digit, possibly after a sign.
 		case _after_e:
 			fallback = p - 2;
 			if (c >= '1' && c <= '9')
@@ -312,6 +315,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 				int value;
 				has_exponent = 1;
 				value = 0;
+				// Once the exponent is out of range, skip the remaining digits to find the end of the number.
 				for (; IS_DIGIT(c); c = *p++)
 				{
 					value = value * 10 + (c - '0');
@@ -329,6 +333,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 			}
 			break;
 
+		// A sign alone can introduce the exponent if the caller allows the short form.
 		case _after_digits_sign:
 			if (short_exponent)
 			{
@@ -417,6 +422,7 @@ extern "C" unsigned int __cdecl __strgtold12(s_long_double *number, const char *
 		high = 0;
 		low = 0;
 	}
+	// Set the magnitude to infinity or zero on a range error, then apply the sign even to zero.
 	if (overflow)
 	{
 		stored_exponent = k_long_double_special;

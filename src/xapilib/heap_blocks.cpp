@@ -100,7 +100,7 @@ __forceinline void notify_monitor(DWORD code, void *memory, SIZE_T size)
 	s_heap_notify notify;
 	notify.memory = memory;
 	notify.size = size;
-	notify.field_8 = 0;
+	notify.reserved_8 = 0;
 	s_debug_monitor *monitor = current_processor()->monitor;
 	if (monitor != 0)
 		monitor->notify(code, &notify);
@@ -518,7 +518,7 @@ void *WINAPI RtlAllocateHeap(HANDLE handle, ULONG flags, SIZE_T size)
 		}
 		else
 			status = STATUS_BUFFER_TOO_SMALL;
-failed:
+failed:             // A failed extension joins requests that could not get a direct block.
 		if (flags & HEAP_GENERATE_EXCEPTIONS)
 			RAISE_NO_MEMORY(record, bytes)
 		result = 0;
@@ -585,7 +585,7 @@ found:
 		}
 		if (block_flags & k_block_last)
 			busy->flags |= k_block_last;
-allocated:
+allocated:          // Exact fits and split blocks both put the caller's data just past the header.
 		result = busy + 1;
 		if (locked)
 		{
@@ -594,7 +594,7 @@ allocated:
 		}
 		if (flags & HEAP_ZERO_MEMORY)
 			memset(result, 0, size);
-done:
+done:               // Direct allocations and failures leave the lock for the final cleanup.
 		;
 	}
 	__finally

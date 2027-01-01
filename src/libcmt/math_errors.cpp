@@ -181,6 +181,7 @@ extern "C" void __cdecl _raise_exc(_FPIEEE_RECORD *record, unsigned int *control
 extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned int control)
 {
 	unsigned int left = flags & k_faults_of_unit;
+	// Handle the first masked fault in priority order. Loss of precision gets a separate check below.
 	if ((flags & k_fault_invalid) && (control & _x87_invalid))
 	{
 		_set_statfp(_x87_invalid);
@@ -194,6 +195,7 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 	else if ((flags & k_fault_overflow) && (control & _x87_overflow))
 	{
 		_set_statfp(_x87_overflow);
+		// The rounding direction and sign decide between infinity and the largest finite magnitude.
 		switch (control & k_x87_rounding)
 		{
 		case k_x87_toward_zero: *result = *result > 0.0 ? g_largest_double : -g_largest_double; break;
@@ -212,6 +214,7 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 		{
 			int scaled_exponent, exponent, negative;
 			u_double_parts x;
+			// Undo the exception scaling before deciding whether any significant bits can survive.
 			x.value = _decomp(*result, &scaled_exponent);
 			exponent = scaled_exponent - k_exception_scale;
 			if (exponent < k_underflow_exponent)
@@ -223,6 +226,7 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 			{
 				negative = x.value < 0.0;
 				x.words[3] = (x.words[3] & k_double_top_fraction) | k_double_unstored;
+				// Each bit shifted out can turn an exact result into an inexact one.
 				for (; exponent < k_smallest_normal_exponent; exponent++)
 				{
 					if ((x.low & 1) && !inexact)
@@ -243,6 +247,7 @@ extern "C" int __cdecl _handle_exc(unsigned int flags, double *result, unsigned 
 			_set_statfp(_x87_underflow);
 		left &= ~k_fault_underflow;
 	}
+	// A masked precision fault can accompany any of the faults above.
 	if ((flags & k_fault_inexact) && (control & _x87_inexact))
 	{
 		_set_statfp(_x87_inexact);

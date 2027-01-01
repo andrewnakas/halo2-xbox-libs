@@ -489,7 +489,7 @@ struct c_bucket : c_connections         // 0x58 bytes
 	typedef void *(c_bucket::*address_function)(byte *address, long index);
 	typedef long (c_bucket::*index_function)(long offset, bool *exact);
 
-	long unknown_18;                // nothing here touches it
+	long unused_18;
 	long allocation_size;           // 0x1c: bytes, as the next two
 	long chunk_size;                // 0x20
 	long page_size;                 // 0x24
@@ -673,7 +673,7 @@ struct c_find : c_system_limits, c_sizes  // 0x7c bytes
 	s_recent_page *recent;          // 0x34: the table of recent addresses; is after the page table in the same area
 	c_area_source *source;          // 0x38
 	c_thread_safe *thread_safe;     // 0x3c: the lock of the heap, or g_heap_table_guard for the table that heaps share
-	long unknown_40;                // nothing here touches it
+	long unused_40;
 	c_sharelock sharelock;          // 0x44: guards both tables
 	c_spinlock spinlock;            // 0x64: claimed while the tables grow
 	long page_count;                // 0x78: pages in the page table
@@ -743,7 +743,7 @@ struct c_heap : c_system_limits, c_sizes  // 0x58 bytes
 	c_cache **caches;               // 0x34: by size; the last two are the top cache and the external cache
 	c_cache *external_cache;        // 0x38
 	c_new_pages *new_pages;         // 0x3c
-	long unknown_40;                // nothing here touches it
+	long unused_40;
 	c_find *own_find;               // 0x44: the page table of this heap
 	c_find *shared_find;            // 0x48: the one that heaps share; 0 if this heap does not
 	c_area_source *source;          // 0x4c

@@ -377,6 +377,7 @@ void c_stack::tcp_receive_ack(s_socket *socket, dword confirmed)
 		if (socket->measured_time != 0 && is_after(confirmed, socket->measured_sequence))
 			tcp_measure_round_trip(socket);
 		s_stream_packet *packet = first_packet(socket);
+		// Stop at the first unsent packet or one whose last byte is still unconfirmed.
 		while (packet != 0)
 		{
 			if (packet->tries == 0 || is_before(confirmed, packet->end_sequence))

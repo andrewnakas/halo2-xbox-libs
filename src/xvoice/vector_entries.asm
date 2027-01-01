@@ -110,7 +110,7 @@ rest	textequ <[esp + 24]>
 	test al, 7
 	je aligned
 	fill 12
-loop_align:
+loop_align:                           ; Copy single bytes up to an aligned destination or the end of the input.
 	mov al, [ebp]
 	inc ebp
 	mov [esi], al
@@ -119,7 +119,7 @@ loop_align:
 	je only_head
 	test esi, 7
 	jne loop_align
-aligned:
+aligned:                              ; Short copies can go straight to the streaming routine.
 	cmp edi, 5000h
 	jge by_pages
 	mov [esp], ebp
@@ -159,7 +159,7 @@ at_page:
 	mov pages, eax
 	mov rest, edx
 	fill 3
-loop_page:
+loop_page:                            ; Bring each full page into cache just before copying it.
 	mov [esp], ebp
 	mov dword ptr [esp + 4], 1000h
 	call _prefetch_for_one_use
@@ -174,7 +174,7 @@ loop_page:
 	cmp edi, eax
 	jl loop_page
 	mov edx, rest
-last_part:
+last_part:                            ; The last partial page needs no separate prefetch.
 	test edx, edx
 	je done
 	mov [esp], ebp

@@ -33,7 +33,7 @@ extern "C"
 	HRESULT mode_submit_packets(c_mode *mode, _XUID xuid, void *data, DWORD size) { return mode->submit_packets(xuid, data, size); }
 	BOOL mode_is_talking(c_mode *mode, _XUID xuid) { return mode->is_talking(xuid); }
 	HRESULT mode_set_mixbin_volumes(c_mode *mode, _XUID xuid, const _DSMIXBINS *mixbins) { return mode->set_mixbin_volumes(xuid, mixbins); }
-	HRESULT mode_unknown_40(c_mode *mode, DWORD number) { return mode->unknown_40(number); }
+	HRESULT mode_unused_40(c_mode *mode, DWORD number) { return mode->unused_40(number); }
 	HRESULT mode_unregister_remote(c_mode *mode, _XUID xuid) { return mode->unregister_remote(xuid); }
 	HRESULT mode_set_mixbin_mapping(c_mode *mode, _XUID xuid, DWORD port, const _DSMIXBINS *mixbins) { return mode->set_mixbin_mapping(xuid, port, mixbins); }
 	HRESULT mode_set_playback_priority(c_mode *mode, _XUID xuid, DWORD port, DWORD priority) { return mode->set_playback_priority(xuid, port, priority); }
@@ -54,7 +54,7 @@ static const s_function k_functions[] = {
 	FUNCTION(XHVEngine_SubmitIncomingVoicePacket), FUNCTION(XHVEngine_IsTalking), FUNCTION(XHVEngine_SetMixBinMapping),
 	FUNCTION(XHVEngine_SetPlaybackPriority), FUNCTION(XHVEngine_SetMaxPlaybackStreamsCount), FUNCTION(XHVEngine_VoiceMailRecord),
 	FUNCTION(XHVEngine_VoiceMailPlay), FUNCTION(XHVEngine_VoiceMailStop), FUNCTION(mode_register_remote), FUNCTION(mode_get_remotes),
-	FUNCTION(mode_submit_packets), FUNCTION(mode_is_talking), FUNCTION(mode_set_mixbin_volumes), FUNCTION(mode_unknown_40),
+	FUNCTION(mode_submit_packets), FUNCTION(mode_is_talking), FUNCTION(mode_set_mixbin_volumes), FUNCTION(mode_unused_40),
 	FUNCTION(mode_unregister_remote), FUNCTION(mode_set_mixbin_mapping), FUNCTION(mode_set_playback_priority), FUNCTION(mode_set_max_streams),
 	FUNCTION(mode_set_voice_mask), FUNCTION(mode_record_mail), FUNCTION(mode_play_mail), FUNCTION(mode_stop_mail), FUNCTION(inactive_mode_check_enabled),
 	FUNCTION(chat_mode_set_mixbin_volumes),

@@ -430,10 +430,10 @@ HRESULT __stdcall speech_encoder_set_up(void *handle, s_wmav_format *format)
 		music_delay = delay;
 		superframe_blocks = blocks;
 	}
-	encoder->field_71a8 = 0;
+	encoder->unused_71a8 = 0;
 	encoder->unused_music_samples = (word)music_delay;
 	for (i = 0; i < 32; i++)
-		encoder->field_91b0[i] = 0;
+		encoder->unused_91b0[i] = 0;
 	// 9. The output, with the past that the filters need in front
 	encoder->superframe_length = encoder->frame_samples * encoder->superframe_frames;
 	encoder->music_samples = music_delay;
@@ -503,6 +503,7 @@ void __stdcall speech_encoder_delete(s_wmav_encoder *encoder)
 	FREE(encoder->raw_input_buffer);
 	FREE(encoder->input_buffer);
 	FREE(encoder->filtered_buffer);
+	// Free each frame's prediction data before freeing the arrays that point to it.
 	for (i = 0; i < encoder->superframe_frames; i++)
 	{
 		if (encoder->filters && encoder->filters[i])
@@ -521,6 +522,7 @@ void __stdcall speech_encoder_delete(s_wmav_encoder *encoder)
 	FREE(encoder->reflections);
 	FREE(encoder->quantized_lsfs);
 	FREE(encoder->lsfs);
+	// Release the input analysis, bit budgets and buffered output shared by the frames.
 	FREE(encoder->part_analyses);
 	FREE(encoder->frame_pitches);
 	FREE(encoder->frame_types);

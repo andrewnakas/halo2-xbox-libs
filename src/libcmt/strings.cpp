@@ -108,7 +108,7 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, s
 		shr ecx, 2
 		jne copy_words
 		jmp copy_tail
-	align_source:
+	align_source:   // Copy up to the first aligned word unless the string or the count ends first.
 		mov al, [esi]
 		add esi, 1
 		mov [edi], al
@@ -122,7 +122,7 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, s
 		mov ebx, ecx
 		shr ecx, 2
 		jne copy_words
-	last_bytes:
+	last_bytes:     // A short remainder after the whole words goes through the byte loop.
 		and ebx, 3
 		je full
 	copy_tail:
@@ -168,7 +168,7 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, s
 		pop edi
 		ret
 
-	store_word:
+	store_word:     // A word with no zero can be copied intact.
 		mov [edi], edx
 		add edi, 4
 		sub ecx, 1
@@ -207,7 +207,7 @@ extern "C" __declspec(naked) char *__cdecl strncpy(char *to, const char *from, s
 	zero_in_0:
 		xor edx, edx
 		mov [edi], edx
-	word_with_end:
+	word_with_end:   // The word containing the terminator is complete. Fill any remaining words with zeros.
 		add edi, 4
 		xor eax, eax
 		sub ecx, 1

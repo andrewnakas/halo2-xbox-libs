@@ -278,7 +278,7 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 	if (READ_HEADER(stream->packet, k_stream_properties_size) != k_stream_properties_size)
 		return k_asf_read_failed;
 	offset = k_stream_properties_size;            // of the error correction data; without a format it comes here
-	GET_GUID(type);
+	GET_GUID(type);      // The two identifiers name the stream type and the correction method.
 	GET_GUID(correction);
 	data += 8;                                    // a time offset
 	GET_DWORD(type_size);                         // of what comes next: the WAVE format ...
@@ -297,7 +297,7 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 			if (count != type_size)
 				return k_asf_read_failed;
 			offset = count + k_stream_properties_size;
-			switch (*(word *)data)
+			switch (*(word *)data)      // The format tag selects the layout of the fields after the common WAVE header.
 			{
 			case k_wave_version_1:
 				if (type_size < k_wave_version_1_size)
@@ -350,7 +350,7 @@ dword __stdcall asf_read_stream_properties(s_stream *stream, dword size, dword l
 		// from here on it counts the bytes of the decoded samples
 		stream->spread_size = stream->spread_size / stream->superframe_size * stream->channels * stream->superframe_samples * k_bytes_per_sample;
 	}
-	stream->packet += size;
+	stream->packet += size;      // Skip to the next object even when this stream carries no audio.
 	return 0;
 }
 
@@ -493,6 +493,7 @@ dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 		list->items = (s_attribute *)malloc(count * sizeof(s_attribute));
 		if (list->items == 0)
 			return k_asf_no_memory;
+		// Read the entries in file order. Stop at the first short read or allocation failure.
 		for (i = 0; i < count; i++)
 		{
 			// the size of the name; `left` counts what is left of the object
@@ -539,6 +540,7 @@ dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 			if (list->items[i].value == 0)
 				return k_asf_no_memory;
 
+			// Copy the value as raw bytes, in pieces if it exceeds one read.
 			total = list->items[i].value_size;
 			if (total > k_piece_size)
 			{
@@ -556,6 +558,7 @@ dword __stdcall asf_read_attributes(s_stream *stream, dword size)
 			left -= list->items[i].value_size;
 		}
 	}
+	// A second visit skips the whole object because the stream already has the list.
 	stream->packet += size;
 	return 0;
 }
@@ -619,6 +622,7 @@ dword __stdcall asf_read_header(s_stream *stream, dword load_attributes)
 	stream->copyright_size = 0;
 	stream->description_size = 0;
 	stream->rating_size = 0;
+	// Use the outer header size to locate the data object before visiting the objects inside.
 	error = asf_read_header_object(stream, load_attributes);
 	if (error != 0)
 		return error;
@@ -655,6 +659,7 @@ dword __stdcall asf_read_header(s_stream *stream, dword load_attributes)
 			if (error != 0)
 				return error;
 		}
+		// Skip the extended attributes as a unit unless the caller wants their values.
 		else if (SAME(id, g_asf_extended_description))
 		{
 			if (load_attributes)

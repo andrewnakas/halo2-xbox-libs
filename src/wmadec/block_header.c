@@ -162,6 +162,7 @@ long __stdcall block_set_size(s_codec *codec)
 	}
 	codec_choose_windows(codec);
 done:
+	// An unknown size skips the spectrum and window setup.
 	return result;
 }
 
@@ -304,6 +305,7 @@ long __stdcall block_read_noise_bands(s_decoder *decoder, dword *bits_counted)
 	long first, last;
 	dword value, count, code;
 
+	// Read the flags for all coded channels before their gains. The saved state selects the pass.
 	switch (decoder->header_state)
 	{
 	case _header_noise_bands:
@@ -360,6 +362,7 @@ long __stdcall block_read_noise_bands(s_decoder *decoder, dword *bits_counted)
 				gains = channel->band_gains;
 				if (noise_flags[0] > 0)
 				{
+					// Read the first gain in full. Each later code gives the change from the previous noise band.
 					if (*index == 0)
 					{
 						result = bits_read(&decoder->bits, k_gain_bits, &value);
@@ -387,6 +390,7 @@ long __stdcall block_read_noise_bands(s_decoder *decoder, dword *bits_counted)
 		}
 	}
 done:
+	// A failed read leaves the channel and index at the unfinished part.
 	return result;
 }
 
@@ -485,6 +489,7 @@ long __stdcall block_read_header(s_decoder *decoder, dword *bits_counted)
 	long *has_own, *exponents;
 	s_channel *channel;
 
+	// Resume at the unfinished part. Each completed part sets the starting point for the next read.
 	switch (decoder->header_state)
 	{
 	case _header_sizes:
@@ -497,6 +502,7 @@ long __stdcall block_read_header(s_decoder *decoder, dword *bits_counted)
 			result = bits_need(&decoder->bits, 3 * k_size_bits + 3);     // three sizes, and the three flags below
 			if (result < 0)
 				goto done;
+			// At the start, read all three sizes. Later blocks need only the next size.
 			if (codec->reads_three_sizes)
 			{
 				result = bits_read(&decoder->bits, bits, &value);
@@ -681,11 +687,13 @@ long __stdcall block_read_header(s_decoder *decoder, dword *bits_counted)
 			result = block_read_filters(decoder, bits_counted);
 			if (result < 0)
 				goto done;
+			// Noise levels depend on the weights just read or carried over.
 			if (codec->has_noise == 1)
 				block_noise_levels(decoder);
 		}
 	}
 	decoder->header_state = _header_done;
 done:
+	// Read errors leave the unfinished part selected. Silent blocks join the other completed headers here.
 	return result;
 }

@@ -36,8 +36,8 @@ c_effects::c_effects()
 {
 	processor = 0;
 	image = 0;
-	field_14 = 0x1000;
-	field_10 = 0;
+	unused_14 = 0x1000;
+	unused_10 = 0;
 	changed = k_effect_unchanged;
 	changed_size = 0;
 }

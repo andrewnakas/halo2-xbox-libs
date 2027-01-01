@@ -37,9 +37,8 @@ def build_to_measure(library, pool):
     return build.build(library, options=OPTIONS, pool=pool, own_files=[END])
 
 
-def counts_of(programs, run):
-    """Calls run(), which starts some of these programs. Returns file -> {region: whether it has run}, where a region is (first line, column, last line,
-    column); an empty dictionary if no nonempty profile was written."""
+def functions_of(programs, run):
+    """Run the programs and return their function counts and regions from llvm-cov."""
     with tempfile.TemporaryDirectory(dir=build.OUT) as folder:
         os.environ['LLVM_PROFILE_FILE'] = os.path.join(folder, '%p.profraw')          # where each program writes its counts
         try:
@@ -48,7 +47,7 @@ def counts_of(programs, run):
             del os.environ['LLVM_PROFILE_FILE']
         written = [path for path in glob.glob(os.path.join(folder, '*.profraw')) if os.path.getsize(path)]
         if not written:
-            return {}
+            return []
         lines, merged = os.path.join(folder, 'written'), os.path.join(folder, 'merged')
         with open(lines, 'w') as file:
             file.write('\n'.join(written))
@@ -56,8 +55,14 @@ def counts_of(programs, run):
         others = [word for program in programs[1:] for word in ('-object', program)]
         said = subprocess.run([tool('llvm-cov'), 'export', '-format=text', '-skip-expansions', '-instr-profile=' + merged, programs[0], *others],
                               check=True, capture_output=True).stdout
+    return json.loads(said)['data'][0]['functions']
+
+
+def counts_of(programs, run):
+    """Calls run(), which starts some of these programs. Returns file -> {region: whether it has run}, where a region is (first line, column, last line,
+    column); an empty dictionary if no nonempty profile was written."""
     found = collections.defaultdict(dict)
-    for function in json.loads(said)['data'][0]['functions']:
+    for function in functions_of(programs, run):
         for first, column, last, end, count, file, _, kind in function['regions']:
             if kind == CODE:                           # one function can be in several objects: it counts if any of them has run
                 regions, region = found[os.path.relpath(function['filenames'][file], build.ROOT)], (first, column, last, end)

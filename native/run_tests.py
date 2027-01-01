@@ -2,13 +2,18 @@
 """Builds the libraries of native/build.py and runs tests. See docs/NATIVE_TESTS.md for what each test checks.
 
   python native/run_tests.py --without-the-game [LIBRARY ...]
-                                               checks with their own answers. Use whole library names. Repeat --on to select Linux x86 builds
+                                               checks with their own answers. Omit names or use whole for all libraries.
+                                               Repeat --on to select Linux x86 builds
                                                from x86-64-clang, x86-64-gcc, x86-32-clang and x86-32-gcc. The default requires 64-bit clang.
                                                With no game file these checks run by default with no arguments, library names or --on.
                                                A failed build or check ends the command with 1. Skipped checks do not count as failures.
 
   python native/run_tests.py --without-the-game --random-faults zlib --seed 12 --count 60
                                                try faults with these checks alone, using 64-bit clang. See docs/NATIVE_FAULTS.md.
+
+  python native/run_tests.py --without-the-game --reach [LIBRARY ...]
+                                               list uncalled functions by reason with 64-bit clang. Choose from bink, wmadec, xvoice,
+                                               d3d8, other, xapilib, crt and initializers. Omit names for all eight.
 
 Comparisons with the game and other test modes
 
@@ -478,10 +483,10 @@ def main(words):
         import without_the_game
         return without_the_game.run(words, builds, faults)
     if '--without-the-game' in flags or (not flags - {'--on'} and not os.path.isfile(EXECUTABLE)):
-        if flags - {'--on', '--without-the-game'} or options:
+        if flags - {'--on', '--without-the-game', '--reach'} or options:
             sys.exit('Without the game, use library names and optionally --on with a Linux x86 build.')
         import without_the_game
-        return without_the_game.run(words, builds)
+        return without_the_game.run(words, builds, reach='--reach' in flags)
     chosen = chosen_parts(words)
     if reason := what_stops(flags, chosen, words, builds + options):
         sys.exit(reason)

@@ -518,6 +518,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 		list_read_runs(&runs, &stream);
 		for (pixels_left = width; pixels_left != 0; pixels_left -= 8)
 		{
+			// The type tells how to reconstruct this block and which lists to draw from.
 			switch (*types.read++)
 			{
 			case k_block_same:
@@ -532,6 +533,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				// row are marked, and the first is passed over here, the second after the switch like any other block
 				if (!(y & 8))
 				{
+					// The second type tells how to make the pixels that will be doubled.
 					switch (*doubled_types.read++)
 					{
 					case k_block_runs:
@@ -570,6 +572,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				const u8 *order;
 				BITS_LOCALS;
 
+				// Read the path through the block before filling it with runs of color.
 				BITS_LOAD(&stream);
 				BITS_GET(value, u32, 4, 15);
 				order = g_pixel_orders[value];
@@ -620,6 +623,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 			}
 			case k_block_moved_transformed:
 				mask[column >> 1] = 1;
+				// Start from the displaced block in the old picture and add the decoded differences.
 				moved = MOVED(old_block);
 				GET_PIXELS(moved, pitch);
 				READ_COEFFICIENTS(first_differences);
@@ -636,6 +640,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				REPEAT_PIXEL(first);
 				REPEAT_PIXEL(second);
 				line = to;
+				// Each pattern selects between the two colors for one row. Fill rows in pairs.
 				for (j = 0; j < 4; j++)
 				{
 					PATTERN_8(line, line_2);
@@ -649,6 +654,7 @@ static const u8 *plane_decode(u8 *to_start, const u8 *from_start, u8 *mask_start
 				colors.read += 64;
 				break;
 			}
+			// Advance both pictures together so a later motion offset starts at the matching block.
 			column += step;
 			to += 8;
 			old_block += 8;

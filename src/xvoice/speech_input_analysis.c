@@ -628,7 +628,7 @@ void part_smooth_pitch(s_wmav_encoder *encoder, s_wmav_part *part)
 			TAKE_OTHER(second)
 		}
 	}
-chosen:
+chosen:             // The start, middle and end of speech now have two candidates to compare.
 	// 4. If the other pitch is a whole fraction of the first, that one may be a multiple only: the shorter lag wins if it correlates better,
 	// or very well, or nearly as well and goes on from the last pitch
 	result = pitch;

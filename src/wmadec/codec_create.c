@@ -79,6 +79,7 @@ s_codec *codec_create(void)
 
 	if (codec == 0)
 		return 0;
+	// Start with no superframe in progress and no partly decoded value.
 	memset(&codec->gain_factor, 0, sizeof(codec->gain_factor));
 	codec->superframe_number = 0;
 	codec->carry_bits = 0;
@@ -105,6 +106,7 @@ s_codec *codec_create(void)
 	codec->block_samples = 0;
 	codec->has_superframe_headers = 0;
 	codec->has_block_sizes = 0;
+	// With variable block sizes, the first header must describe both neighbors as well as this block.
 	codec->block_index = 0;
 	codec->reads_three_sizes = 1;
 	codec->exponents_size = 0;
@@ -124,6 +126,7 @@ s_codec *codec_create(void)
 	codec->double_frame = 0;
 	codec->frame_samples = 0;
 	codec->half_frame = 0;
+	// Leave the range of coded lines empty until the frame size is known.
 	codec->first_line = 0;
 	codec->last_line = 0;
 	codec->frame_first_line = 0;
@@ -133,14 +136,15 @@ s_codec *codec_create(void)
 	codec->tree_index = 0;
 	codec->noise_level = k_noise_share_filters;
 	codec->gain = 0x40;
-	codec->field_348 = 0.5f;
+	codec->unused_348 = 0.5f;
 	codec->scale = 0.0f;
 	codec->band_count = 0;
 	codec->band_edges = 0;
+	// Clear the oscillators and table pointers for the fades between blocks.
 	codec->rising.sine = 0.0f;
 	codec->rising.cosine = 0.0f;
 	codec->rising.old_sine = 0.0f;
-	codec->field_3c8 = 1;
+	codec->unused_noise_setting = 1;
 	codec->rising.old_cosine = 0.0f;
 	codec->windows[_window_2048] = 0;
 	codec->windows[_window_1024] = 0;
@@ -162,6 +166,7 @@ s_codec *codec_create(void)
 	codec->fall_begin = 0;
 	codec->falling.old_cosine = 0.0f;
 	codec->fall_end = 0;
+	// Leave the shared buffers empty until codec_allocate knows the channel and band counts.
 	codec->unused_allocation = 0;
 	codec->channels = 0;
 	codec->falling.step = 0.0f;
@@ -179,12 +184,12 @@ s_codec *codec_create(void)
 	codec->all_band_levels = 0;
 	codec->all_band_gains = 0;
 	codec->all_unused_band_values = 0;
-	codec->field_3e0 = 0;
+	codec->unused_3e0 = 0;
 	codec->all_weights = 0;
 	codec->frame_count = 0;
-	codec->field_404 = 0;
+	codec->unused_404 = 0;
 	codec->dequantize = channel_make_spectrum;
-	codec->field_3f0 = 0;
+	codec->unused_3f0 = 0;
 	codec->read_pair = 0;
 	noise_start(&codec->noise);
 	return codec;
@@ -198,7 +203,7 @@ void __stdcall codec_free(s_codec *codec)
 	RELEASE(codec->overlap_memory);
 	decoder_free_aligned(codec->spectra);
 	RELEASE(codec->all_weights);
-	codec->field_3e0 = 0;
+	codec->unused_3e0 = 0;
 	RELEASE(codec->band_counts);
 	RELEASE(codec->all_band_edges);
 	RELEASE(codec->all_exponents);

@@ -366,6 +366,7 @@ void c_find::grow()
 				recent_mask = (1 << new_recent_bits) - 1;
 				hash = new_hash;
 				recent = new_recent;
+				// Rehash every page by address using the link for this table, private or shared.
 				for (i = 0; i < old_hash_size; i++)
 				{
 					c_list *list = &old_hash[i];

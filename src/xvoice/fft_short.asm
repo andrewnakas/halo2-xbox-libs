@@ -448,7 +448,7 @@ to_im	textequ <[ebx + 20]>
 	and esp, 0fffffff0h
 	push edi
 	sub esp, 12
-	mov ecx, from_re
+	mov ecx, from_re                  ; Transform the even inputs first, leaving the odd inputs in place for the next pass.
 	mov eax, to_re
 	movss xmm4, [ecx]
 	movss xmm0, [ecx + 16]
@@ -545,7 +545,7 @@ to_im	textequ <[ebx + 20]>
 	subss xmm1, xmm4
 	subss xmm2, xmm6
 	movss xmm6, [eax + 20]
-	movss xmm7, _g_root_half
+	movss xmm7, _g_root_half          ; An eighth turn clockwise gives the odd contribution to outputs 1 and 5.
 	movss xmm4, xmm6
 	addss xmm4, xmm3
 	mulss xmm4, xmm7
@@ -579,7 +579,7 @@ to_im	textequ <[ebx + 20]>
 	addss xmm3, xmm5
 	movss xmm7, [eax + 28]
 	movss xmm4, [edi + 28]
-	movss xmm5, _g_minus_root_half
+	movss xmm5, _g_minus_root_half    ; Three eighths of a turn give the contribution to outputs 3 and 7.
 	movss xmm6, xmm7
 	subss xmm6, xmm4
 	mulss xmm6, xmm5
@@ -623,7 +623,7 @@ to_im	textequ <[ebx + 20]>
 	and esp, 0fffffff0h
 	push edi
 	sub esp, 12
-	mov eax, from_re
+	mov eax, from_re                  ; Transform the even inputs first, leaving the odd inputs in place for the next pass.
 	mov ecx, to_re
 	movss xmm4, [eax]
 	movss xmm0, [eax + 16]
@@ -720,7 +720,7 @@ to_im	textequ <[ebx + 20]>
 	subss xmm4, xmm0
 	subss xmm1, xmm5
 	movss xmm0, [ecx + 20]
-	movss xmm7, _g_root_half
+	movss xmm7, _g_root_half          ; An eighth turn counterclockwise gives the odd contribution to outputs 1 and 5.
 	movss xmm5, xmm0
 	subss xmm5, xmm6
 	mulss xmm5, xmm7
@@ -754,7 +754,7 @@ to_im	textequ <[ebx + 20]>
 	subss xmm4, xmm5
 	movss xmm5, [ecx + 28]
 	movss xmm0, [edi + 28]
-	movss xmm6, _g_minus_root_half
+	movss xmm6, _g_minus_root_half    ; Three eighths of a turn give the contribution to outputs 3 and 7.
 	movss xmm7, xmm5
 	addss xmm7, xmm0
 	mulss xmm7, xmm6
@@ -799,7 +799,7 @@ factor	textequ <[ebx + 24]>
 	and esp, 0fffffff0h
 	push edi
 	sub esp, 12
-	mov eax, from_re
+	mov eax, from_re                  ; Scale the sums and differences of even inputs as the first transform takes shape.
 	mov edx, to_re
 	movss xmm6, factor
 	movss xmm5, [eax]
@@ -913,7 +913,7 @@ factor	textequ <[ebx + 24]>
 	subss xmm2, xmm5
 	subss xmm3, xmm6
 	movss xmm6, [edx + 20]
-	movss xmm7, _g_root_half
+	movss xmm7, _g_root_half          ; Rotate the first odd result after the constant term clockwise by an eighth turn.
 	movss xmm5, xmm6
 	addss xmm5, xmm4
 	mulss xmm5, xmm7
@@ -947,7 +947,7 @@ factor	textequ <[ebx + 24]>
 	addss xmm4, xmm5
 	movss xmm0, [edx + 28]
 	movss xmm5, [edi + 28]
-	movss xmm6, _g_minus_root_half
+	movss xmm6, _g_minus_root_half    ; The last odd result needs three eighths of a turn.
 	movss xmm7, xmm0
 	subss xmm7, xmm5
 	mulss xmm7, xmm6
@@ -991,7 +991,7 @@ factor	textequ <[ebx + 24]>
 	and esp, 0fffffff0h
 	push edi
 	sub esp, 12
-	mov edx, from_re
+	mov edx, from_re                  ; Scale the sums and differences of even inputs as the first transform takes shape.
 	mov ecx, to_re
 	movss xmm6, factor
 	movss xmm5, [edx]
@@ -1105,7 +1105,7 @@ factor	textequ <[ebx + 24]>
 	subss xmm5, xmm0
 	subss xmm2, xmm1
 	movss xmm1, [ecx + 20]
-	movss xmm6, _g_root_half
+	movss xmm6, _g_root_half          ; Rotate the first odd result after the constant term counterclockwise by an eighth turn.
 	movss xmm0, xmm1
 	subss xmm0, xmm7
 	mulss xmm0, xmm6
@@ -1139,7 +1139,7 @@ factor	textequ <[ebx + 24]>
 	subss xmm5, xmm1
 	movss xmm6, [ecx + 28]
 	movss xmm1, [edi + 28]
-	movss xmm7, _g_minus_root_half
+	movss xmm7, _g_minus_root_half    ; The last odd result needs three eighths of a turn.
 	movss xmm0, xmm6
 	addss xmm0, xmm1
 	mulss xmm0, xmm7
@@ -1465,7 +1465,7 @@ even_3	textequ <[esp + 4]>
 	sub esp, 16
 	mov eax, from
 	mov edx, to
-	movss xmm3, [eax]
+	movss xmm3, [eax]                 ; Combine the two real endpoints with frequency 2 to recover the even frequencies' contribution.
 	movss xmm0, [eax + 4]
 	movss xmm6, xmm3
 	addss xmm6, xmm0
@@ -1485,7 +1485,7 @@ even_3	textequ <[esp + 4]>
 	movss [edx + 16], xmm0
 	movss even_3, xmm3
 	movss [edx + 20], xmm3
-	movss xmm7, [eax + 8]
+	movss xmm7, [eax + 8]             ; Frequencies 1 and 3 supply the other half of the calculation.
 	movss xmm3, [eax + 24]
 	movss xmm2, xmm7
 	addss xmm2, xmm3
@@ -1504,7 +1504,7 @@ even_3	textequ <[esp + 4]>
 	mulss xmm5, _g_root_two
 	addss xmm7, xmm4
 	mulss xmm7, _g_minus_root_two
-	movss xmm4, xmm0
+	movss xmm4, xmm0                  ; Sums and differences give pairs of samples four places apart.
 	addss xmm4, xmm5
 	subss xmm0, xmm5
 	movss xmm5, xmm1
@@ -1544,7 +1544,7 @@ factor	textequ <[ebx + 16]>
 	and esp, 0fffffff0h
 	mov edx, from
 	mov eax, to
-	movss xmm5, [edx]
+	movss xmm5, [edx]                 ; Scale pairs of even samples four places apart before combining them.
 	movss xmm2, [edx + 16]
 	movss xmm4, xmm5
 	addss xmm4, xmm2
@@ -1565,7 +1565,7 @@ factor	textequ <[ebx + 16]>
 	movss [eax], xmm4
 	movss [eax + 8], xmm5
 	movss [eax + 24], xmm3
-	movss xmm1, [edx + 4]
+	movss xmm1, [edx + 4]             ; Repeat for odd samples while the even results wait in the destination.
 	movss xmm2, [edx + 20]
 	movss xmm0, xmm1
 	addss xmm0, xmm2
@@ -1583,7 +1583,7 @@ factor	textequ <[ebx + 16]>
 	subss xmm2, xmm0
 	addss xmm0, xmm6
 	movss [eax + 20], xmm2
-	movss xmm2, xmm4
+	movss xmm2, xmm4                  ; Pack the two real endpoints together before finishing the complex pairs.
 	addss xmm2, xmm0
 	movss [eax + 12], xmm1
 	subss xmm4, xmm0
@@ -1626,7 +1626,7 @@ even_3	textequ <[esp + 4]>
 	sub esp, 16
 	mov eax, from
 	mov edx, to
-	movss xmm3, [eax]
+	movss xmm3, [eax]                 ; Scale the sum and difference of the two real endpoints before adding frequency 2.
 	movss xmm0, [eax + 4]
 	movss xmm1, xmm3
 	addss xmm1, xmm0
@@ -1650,7 +1650,7 @@ even_3	textequ <[esp + 4]>
 	movss [edx + 16], xmm0
 	movss even_3, xmm3
 	movss [edx + 20], xmm3
-	movss xmm7, [eax + 8]
+	movss xmm7, [eax + 8]             ; Combine frequencies 1 and 3 to recover the contribution from odd frequencies.
 	movss xmm3, [eax + 24]
 	movss xmm2, xmm7
 	addss xmm2, xmm3
@@ -1673,7 +1673,7 @@ even_3	textequ <[esp + 4]>
 	movss [edx + 12], xmm3
 	mulss xmm5, _g_root_two
 	mulss xmm7, _g_minus_root_two
-	movss xmm4, xmm0
+	movss xmm4, xmm0                  ; Add and subtract the two contributions to recover samples four places apart.
 	addss xmm4, xmm5
 	subss xmm0, xmm5
 	movss xmm5, xmm1

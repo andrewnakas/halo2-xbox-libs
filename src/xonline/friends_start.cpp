@@ -404,9 +404,9 @@ finish:
 clean_up:
 	friends_task_clean_up(task);
 	goto done;
-still_running:
+still_running:      // A pending file operation or a request just sent needs another call.
 	result = 0;
-done:
+done:               // Cleanup leaves the final result intact.
 	return result;
 }
 
@@ -628,10 +628,11 @@ HRESULT c_client::friends_change_players(const s_user *unused_old_users, s_user 
 			network_poll_logon(body->online_id, 0);
 			body->user_id = id;
 			task->count++;
-next:
+next:               // A player who stayed skips the departure notice.
 			;
 		}
 	}
+	// With all the moves settled, request lists for the new lineup.
 	result = friends_lists_start(users, event, &task->lists_task);
 	if (SUCCEEDED(result))
 	{
@@ -639,7 +640,7 @@ next:
 		SetEvent(task->event);
 		task = 0;
 	}
-done:
+done:               // A failed start leaves the task here to close.
 	if (task != 0)
 		friends_leave_end(task);
 	return result;
@@ -793,13 +794,13 @@ HRESULT c_client::friends_enumerate_start(long player, void *event, s_friends_ta
 	*out = task;
 	players[player].task = task;
 	goto done;
-failed:
+failed:             // A failed start closes any task it has already made.
 	if (task != 0)
 	{
 		task->state = k_friends_state_done;
 		friends_player_task_end(task);
 	}
-done:
+done:               // Only a successful start leaves a new task with the player.
 	return result;
 }
 

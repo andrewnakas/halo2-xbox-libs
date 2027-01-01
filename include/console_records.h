@@ -58,7 +58,7 @@ struct s_executable
 	dword stack_size;                        // 0x130: bytes, for each thread that does not ask for another size
 	dword heap_reserve;                      // 0x134: bytes, for the process heap
 	dword heap_commit;                       // 0x138: how much of these is committed at once
-	byte unknown_13c[0x184 - 0x13c];         // no library looks at it
+	byte unused_13c[0x184 - 0x13c];
 };
 CHECK_SIZE(s_executable, 0x184);
 
@@ -76,9 +76,9 @@ CHECK_SIZE(s_executable, 0x184);
 
 struct s_debug_monitor                       // how the libraries talk to a debug monitor, which only development consoles have
 {
-	byte unknown_00[0x14];                             // no library looks at it
+	byte unused_00[0x14];
 	int (__stdcall *notify)(dword code, void *data);   // 0x14: a k_monitor_ code
-	byte unknown_18[8];                                // no library looks at it
+	byte unused_18[8];
 	void *graphics_data;                     // 0x20: s_debug_data of src/d3d8/device.cpp, or 0
 	struct s_monitor_startup { byte valid; dword tls_offset; } *startup;   // 0x24: where a thread's last error is, in bytes from its TlsData on
 };
@@ -92,7 +92,7 @@ CHECK_SIZE(s_debug_monitor, 0x28);
 struct s_processor
 {
 	struct _KTHREAD *thread;                 // the running one
-	byte unknown_04[0x24c - 4];              // the kernel's own
+	byte kernel_data[0x24c - 4];             // includes idle_ticks at 0x1c in src/xnet/output.cpp
 	void *network_driver;                    // 0x24c: a driver that other code has installed, s_driver of xnet.h; the network library then uses it
 	                                         // in place of its own. 0 if there is none
 	s_debug_monitor *monitor;                // 0x250: 0 if there is none

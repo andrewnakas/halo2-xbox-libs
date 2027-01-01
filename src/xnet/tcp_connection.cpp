@@ -161,7 +161,7 @@ void c_stack::tcp_receive_packet(s_packet *packet, s_ip_header *ip, s_port sourc
 			tcp_send_ack(socket);
 	}
 	return;
-reject:
+reject:             // Missing sockets and failed connection checks share the reset path.
 	// a reset, but not for a reset. Its number is the one that the packet has confirmed; if there is none, it confirms the packet itself
 	byte asked = tcp->flags;
 	if (!(asked & k_tcp_rst))
@@ -227,6 +227,7 @@ long c_stack::tcp_connect(s_socket *socket, dword address, s_port port, long ans
 	// an old connection between the same ports may be ending: it has to go
 	{
 		s_socket *other = next_socket(0);
+		// Check every matching socket. A connection still in use stops the attempt immediately.
 		while (other != 0)
 		{
 			s_socket *following = next_socket(other);
@@ -258,7 +259,7 @@ long c_stack::tcp_connect(s_socket *socket, dword address, s_port port, long ans
 	}
 	socket->receive_window = socket->receive_size;
 	result = tcp_send_syn(socket, answer);
-done:
+done:               // Setup errors and the result of the SYN attempt both return through this exit.
 	irql.lower();
 	return result;
 }

@@ -437,8 +437,8 @@ HARMLESS = {
     ],
     'nothing reads this number': [
         ('src/wmadec/decoder.c', 'decoder_set_up',
-         'codec->last_frame.field_88 = -1;',
-         'codec->last_frame.field_88 = (1);'),
+         'codec->last_frame.unused_88 = -1;',
+         'codec->last_frame.unused_88 = (1);'),
         ('src/wmadec/codec_setup.c', 'codec_set_up',
          'codec->superframe_bits = superframe_size << 3;',
          'codec->superframe_bits = superframe_size << ((3) + 1);'),

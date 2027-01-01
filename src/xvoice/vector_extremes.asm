@@ -34,7 +34,7 @@ depth = 8
 	jne unaligned
 	test esi, 0ch
 	je at_16
-loop_1:
+loop_1:                               ;; Compare single elements until the next aligned group or the end of the vector.
 	take_1 xmm0, [esi]
 	add esi, 4
 	dec eax
@@ -58,7 +58,7 @@ by_16:
 	movaps xmm3, xmm0
 	jmp loop_16
 	align 16
-loop_16:
+loop_16:                              ;; Keep four running sets of extremes, one for each load.
 	take_4 xmm0, [esi]
 	take_4 xmm1, [esi + 16]
 	prefetcht0 byte ptr [esi + 80h]
@@ -71,7 +71,7 @@ loop_16:
 	take_4 xmm0, xmm2
 	take_4 xmm1, xmm3
 	take_4 xmm0, xmm1
-last_15:
+last_15:                              ;; Process any complete groups of four before the final single elements.
 	add eax, 12			; 16 too many were taken off: now it is the number of elements left, less 4
 	jl last_3
 loop_4:

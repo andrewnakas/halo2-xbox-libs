@@ -284,11 +284,13 @@ void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 	else
 		step = k_ends_done;
 	unit->flags = unit->flags & ~k_unit_step | step;
+	// Each partial block takes two commands. Read the untouched bytes before writing the whole block.
 	switch (step)
 	{
 	case k_ends_done:
 		finish_partial_write(unit, irp, stack, status);
 		return;
+	// The last block needs the bytes after the caller's data.
 	case k_ends_read_last:
 		{
 			s_transfer *transfer = &unit->transfer;
@@ -311,6 +313,7 @@ void __stdcall memory_unit_partial_write_step(s_unit *unit, long status)
 			offset = stack->offset - unit->last_part + stack->length;
 		}
 		break;
+	// The first block uses the saved bytes as a prefix instead.
 	case k_ends_write_first:
 		{
 			s_transfer *transfer = &unit->transfer;
@@ -556,6 +559,7 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 		if (into_block != 0)
 		{
 			unit->first_part = unit->erase_block_bytes - into_block;
+			// A write that ends inside this same block must preserve both ends.
 			if (unit->first_part > length)
 			{
 				unit->flags |= k_unit_part_inside;
@@ -580,6 +584,7 @@ void __fastcall memory_unit_read_write(s_unit *unit, IRP *irp)
 			memory_unit_begin_partial_write(unit, 0);
 			return;
 		}
+		// Write whole blocks first. Their completion starts any work still needed at the ends.
 		if (unit->flags & k_unit_parts)
 			unit->transfer.done = memory_unit_begin_partial_write;
 		else

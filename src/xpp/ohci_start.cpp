@@ -197,8 +197,8 @@ void s_pool_need::allocate_memory()
 	}
 	g_host_memory.last_descriptor = last;
 	// nothing here reads these two
-	g_host_memory.field_18 = 0;
-	g_host_memory.field_1c = 1000;
+	g_host_memory.unused_18 = 0;
+	g_host_memory.unused_1c = 1000;
 	// How many descriptors each kind of request may use. Those that the last page has beyond the number needed go to bulk and control
 	// requests. Bulk gets half rounded down if any driver needs bulk requests. Control gets the rest.
 	g_host_memory.control_limit = control_descriptors;

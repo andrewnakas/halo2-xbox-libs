@@ -6,7 +6,7 @@ import struct
 
 import build
 import status
-from kernel_records import IRP_STATUS, STATE
+from kernel_records import DEVICE_EXTENSION, IRP_STATUS, STATE
 from runs import plain_bytes
 from usb_console import MEMORY_UNIT, PAD, SECOND, changes, open_pad, port_of, run, start
 from usb_devices import BLOCK, TOGETHER, Gamepad, MemoryUnit, gamepad_with_sockets
@@ -66,6 +66,12 @@ def memory_unit(g):
     g.expect('wrong disk geometry', result == 0 and g.memory.words(out, 6) == geometry)
     result, out = ask_disk(g, PARTITION, device)
     g.expect('its size', result == 0 and g.memory.read32(out + 8) == len(kept))
+    # A partial write allows 80 ms for status even right after a capacity query, which allows 100 ms.
+    unit_address = g.memory.read32(device + DEVICE_EXTENSION)
+    timeout = unit_address + 0x28 + 0xc  # s_unit.transfer.timeout_10ms
+    g.expect('wrong capacity timeout', g.memory.read16(timeout) == 10)
+    g.expect('partial write failed', write_disk(g, device, SECTOR, kept[SECTOR:2 * SECTOR]) == 0)
+    g.expect('wrong write timeout', g.memory.read16(timeout) == 8)
     r = random.Random('blocks')
     for place, count in ((0, 1), (3, 5), (8, 4), (31, 1), (0, 32)):
         result, buffer = read_disk(g, device, place * SECTOR, count * SECTOR)
@@ -85,7 +91,10 @@ def memory_unit(g):
     g.expect('cannot verify the first 64 KB', result == 0)
     g.expect('wrong status for an unknown request', ask_disk(g, 0x12345, device)[0] == status.INVALID_DEVICE_REQUEST)
     g.call('memory_unit_unmount', 0, 0)
-    g.expect('the first bytes', g.call('memory_unit_read_header', 0, 0, out, 0x100, 16) == 0)
+    # The offset counts bytes from the start of the header. A read can end at its last byte.
+    for offset in (0x100, SECTOR - 16):
+        result = g.call('memory_unit_read_header', 0, 0, out, offset, 16)
+        g.expect(f'wrong header at {offset}', result == 0 and g.memory.read(out, 16) == kept[offset:offset + 16])
     g.expect('there is none', g.call('memory_unit_read_header', 1, 1, out, 0, 16) != 0)
 
 

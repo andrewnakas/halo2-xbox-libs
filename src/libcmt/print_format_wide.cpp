@@ -90,6 +90,7 @@ extern "C" int __cdecl _woutput(FILE *stream, const wchar_t *format, va_list arg
 	written = 0;
 	allocated = 0;
 	state = _in_text;
+	// Read through the format until it ends or a write leaves the count negative.
 	while ((c = *format++) != 0 && written >= 0)
 	{
 		// every character belongs to one part of a conversion, or to the text between two of them
@@ -98,7 +99,7 @@ extern "C" int __cdecl _woutput(FILE *stream, const wchar_t *format, va_list arg
 		switch (state)
 		{
 		case _in_text:             // is printed as it is
-plain:
+plain:              // An unrecognized I modifier prints as plain text.
 			is_wide = 1;           // without effect: the next conversion sets it again
 			print_wide_character(c, stream, &written);
 			break;
@@ -121,6 +122,7 @@ plain:
 			}
 			break;
 
+		// A negative width from an argument moves the padding to the right.
 		case _in_width:
 			if (c == '*')          // the width is an argument
 			{
@@ -135,6 +137,7 @@ plain:
 				width = width * 10 + (c - '0');
 			break;
 
+		// A dot alone gives zero precision. A negative argument cancels the precision.
 		case _after_dot:
 			precision = 0;
 			break;
@@ -150,6 +153,7 @@ plain:
 				precision = precision * 10 + (c - '0');
 			break;
 
+		// The size letter tells how to read the argument when its type arrives.
 		case _in_size:
 			switch (c)
 			{
@@ -238,6 +242,7 @@ plain:
 				// falls through to the next case
 			case 's':
 			{
+				// Count characters up to the precision or the end. A pair of bytes can count as one.
 				int left = precision == k_no_precision ? INT_MAX : precision;
 				text.bytes = va_arg(arguments, char *);
 				if (flags & _format_short)
@@ -338,7 +343,7 @@ plain:
 				goto hexadecimal;
 			case 'x':
 				digit_offset = 'a' - '9' - 1;
-hexadecimal:
+hexadecimal:        // Pointers and both hex letters share the prefix rule.
 				radix = 16;
 				if (flags & _format_alternate)
 				{
@@ -351,7 +356,7 @@ hexadecimal:
 				radix = 8;
 				if (flags & _format_alternate)
 					flags |= _format_octal_zero;
-integer:
+integer:            // All integer bases share the conversion from magnitude to digits.
 			{
 				unsigned __int64 number;
 				int digit;

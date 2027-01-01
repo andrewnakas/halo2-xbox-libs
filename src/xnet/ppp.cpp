@@ -412,6 +412,7 @@ void c_stack::pppoe_receive(s_packet *packet, dword type)
 			dword left = size - k_pppoe_head_size;
 			dword tag_size;
 			dword wanted_size = strlen(ppp_service);
+			// Read tags until the end marker or the last byte. Reject the message if a tag fails.
 			while (left > 0)
 			{
 				const char *content;
@@ -458,6 +459,7 @@ void c_stack::pppoe_receive(s_packet *packet, dword type)
 				}
 				tag = (s_tag *)((byte *)(tag + 1) + tag_size);
 			}
+			// Match the transaction before considering the server and service in an offer.
 			if (number == 0)
 			{
 				link_state |= k_pppoe_no_number;
@@ -486,6 +488,7 @@ void c_stack::pppoe_receive(s_packet *packet, dword type)
 					link_state |= k_pppoe_other_server;
 					return;
 				}
+				// A search for several servers saves the offer without starting a session.
 				if (state_flags & k_search_collects_servers)
 				{
 					keep_offer(this, text, text_size, first, total, left, tag_size);
@@ -500,6 +503,7 @@ void c_stack::pppoe_receive(s_packet *packet, dword type)
 				return;
 			}
 
+			// A session confirmation starts the link. Offers returned above.
 			begin_session(this, message);
 			return;
 		}

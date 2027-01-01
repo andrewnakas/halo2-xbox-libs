@@ -41,7 +41,7 @@ struct s_content_record           // 0x1c bytes: an earlier answer
 {
 	dword title_id;
 	byte country;                 // 0x4
-	dword unknown_8;              // 0x8: stays 0
+	dword reserved_8;             // 0x8: set_record_key clears the entire record
 	qword since;                  // 0xc: what the next question starts from
 	qword not_before;             // 0x14: no question before this time
 };
@@ -169,7 +169,7 @@ HRESULT c_client::content_run(s_content_task *task)
 		while (again);
 	}
 	result = task->result;
-done:
+done:               // Only a nonzero result ends the task, including an early error.
 	if (result != 0)
 	{
 		task->result = result;

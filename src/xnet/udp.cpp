@@ -211,6 +211,7 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 	word port;
 	s_route **route;
 	const s_socket_address *to = request->address;
+	// Use the route saved on the socket only when sending to its usual peer.
 	if (to != 0)
 	{
 		address.value = to->address;
@@ -265,6 +266,7 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 		if (socket->flags & k_socket_plain)
 			flags |= k_packet_plain;
 	}
+	// Check the combined length against the limit for this destination before allocating the packet.
 	if (address.is_made_up())
 	{
 		if (clear_size + size > k_channel_data_limit)
@@ -287,6 +289,7 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 	packet->socket = socket;
 	packet->references = 2;       // the list of the socket, and whoever sends it
 	packet->set_ports(socket->port, port);
+	// Gather the data from the caller's buffers. A broadcast can supply its own title information.
 	if (size > 0)
 		buffers_read(request->buffers, request->buffer_count, start, packet->payload(), size);
 	if (clear_size > 0)
@@ -296,6 +299,7 @@ long c_stack::udp_send(s_socket *socket, s_send_request *request, long flags)
 		else
 			buffers_read(request->buffers, request->buffer_count, start + size, packet->clear_payload(), clear_size);
 	}
+	// Account for the packet on the socket before handing it to IP.
 	s_irql irql;
 	irql.raise();
 	socket->sending_size += request->size;

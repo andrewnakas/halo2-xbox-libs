@@ -7,7 +7,7 @@
 struct s_capture_entry { dword size; dword time; };    // in front of each packet: the size with this header, and milliseconds since the start
 CHECK_SIZE(s_capture_entry, 0x8);
 
-struct s_processor_block { byte unknown_00[0x1c]; dword idle_ticks; };    // the front of the block of a processor; only the ticks count here
+struct s_processor_block { byte before_idle_ticks[0x1c]; dword idle_ticks; };  // the block starts with the running thread, see s_processor in console_records.h
 CHECK_SIZE(s_processor_block, 0x20);
 
 // Returns the block of the processor that runs this.

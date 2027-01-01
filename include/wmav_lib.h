@@ -275,7 +275,7 @@ typedef struct s_wmav_rate      // 0x20 bytes: one bit rate
 	dword bits_per_second;              // 0x0
 	word packet_size;                   // 0x4  bytes
 	word most_buffer_packets;           // 0x6  the largest s_wmav_format::buffer_packets
-	dword field_8;                      // 0x8  no code here reads this entry in the rate table
+	dword unused_8;                     // 0x8: skipped in each rate table entry
 	word superframe_count_width;        // 0xc  bits of the count of superframes in a packet's header
 	int left_bits_width;                // 0x10  bits of the count of bits that belong to the packet before
 	word most_lookahead_packets;        // 0x14  packets that the encoder looks ahead
@@ -397,11 +397,11 @@ CHECK_SIZE(s_wmav_part, 0x138);
 typedef struct s_wmav_encoder_functions // 0x18 bytes: entries of a music encoder, all empty here
 {
 	void *(*create)(void);              // 0x0
-	void *field_4;                      // 0x4  this one and the next two with numbers are never called
+	void *field_4;                      // 0x4  encoder_clear_music_functions sets this slot to null
 	HRESULT (*init)(void *encoder, dword samples_per_second, word channels, word sample_bytes, dword bytes_per_second,
 		int *delay, int *blocks, int *music_buffer_size, word *unused_music_value_count);   // 0x8
-	void *field_c;
-	void *field_10;
+	void *field_c;                 // 0xc  always null
+	void *field_10;                // 0x10  always null
 	void (*free)(void *encoder);        // 0x14
 } s_wmav_encoder_functions;
 CHECK_SIZE(s_wmav_encoder_functions, 0x18);
@@ -411,8 +411,8 @@ typedef struct s_wmav_decoder_functions // 0x20 bytes: entries of a music decode
 	void *(*create)(void);              // 0x0
 	HRESULT (*init)(void *decoder, int, dword samples_per_second, word channels, dword bytes_per_second, word packet_size, int, int,
 		word music_options, int flag_20, int, int *music_frame_samples); // 0x4  what the four without a name are for is not known
-	HRESULT (*decode)(void *decoder, word *samples, int restart, int *done, short *skipped, int *field_f60, int *field_f64,
-		byte **read, byte **data, int *left, int *size, dword *bits, int *field_18, dword *bit_count, int *field_1c, int is_last); // 0x8
+	HRESULT (*decode)(void *decoder, word *samples, int restart, int *done, short *skipped, int *field_f60, int *field_f64,  // f60 and f64 also go to get_pcm.
+		byte **read, byte **data, int *left, int *size, dword *bits, int *field_18, dword *bit_count, int *field_1c, int is_last);  // 0x8  0x18 and 0x1c are in the stream.
 	HRESULT (*get_pcm)(void *decoder, int music_samples, int *produced, short *samples, int room, int *unused, int *field_f60,
 		int *field_f64);                // 0xc  `room` is in bytes
 	HRESULT (*reset)(void *decoder);    // 0x10
@@ -452,7 +452,7 @@ typedef struct s_wmav_stream    // 0x24 bytes: the bit stream of a packet
 	dword bits;         // 0x10  the lowest bit_count bits are taken from the packet and not used yet
 	dword bit_count;    // 0x14
 	int field_18;       // 0x18  this one and the next: 0 at the start; only the music decoder gets their addresses
-	int field_1c;       // 0x1c
+	int field_1c;       // 0x1c  also starts at zero and goes to decode by address
 	int is_last;        // 0x20  1 = no more data follows
 } s_wmav_stream;
 CHECK_SIZE(s_wmav_stream, 0x24);
@@ -475,7 +475,7 @@ CHECK_SIZE(s_wmav_mode_set, 0x38);
 
 typedef struct s_wmav_rate_control // 0x13c bytes: how many bits speech may have now, see speech_rate_control.c
 {
-	int unknown_0;              // nothing uses it
+	int unused_0;
 	float bits_per_sample;      // 0x4
 	int buffer_bits;            // 0x8  bits that may be saved up
 	int packet_bits;            // 0xc  bits of a packet at the bit rate
@@ -577,7 +577,7 @@ typedef struct s_wmav_search    // 0x3fa8 bytes: one frame while its excitation 
 	                                    //         modes with eight parts, the next field as the eighth. Only streams of 8000 Hz have
 	                                    //         such modes, and their order is 10
 	float eighth_quantized_filter[15];  // 0x13fc
-	word unknown_1438;                  // nothing uses it
+	word unused_1438;
 	union
 	{
 		word part_pitches_from_1[1 + k_most_frame_parts]; // 0x143a  pitch of each part, counted from 1; nothing uses [0]
@@ -670,10 +670,10 @@ typedef struct s_pulses         // 0x94 bytes: the pulses of a part that the sea
 	short count;                 // 0x28  pulses chosen so far
 	int signs[k_most_pulses];               // 0x2c  1 or -1 for each pulse
 	float correlation;           // 0x7c  of the pulses with the target
-	int unknown_80[2];           // never used
+	int unused_80[2];
 	float energy;                // 0x88  of the filtered pulses
 	float ratio;                 // 0x8c  correlation * correlation / energy
-	int unknown_90;              // never used
+	int unused_90;
 } s_pulses;
 CHECK_SIZE(s_pulses, 0x94);
 
@@ -755,31 +755,31 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int music_buffer_bytes;                 // 0x4628  bytes of the music encoder's own buffer that count as full
 	int most_music_buffer_bytes;            // 0x462c  the most that music_buffer_bytes may be
 	int speech_position;                    // 0x4630  arrivals counted for loss, even late or out of range. Rejected duplicates are subtracted
-	void *field_4634;                       // 0x4634  nothing allocates it or the unnamed ones up to 0x4668; those are freed only if
-	                                        //         the mode has music
+	void *field_4634;                       // 0x4634  checked for release in every mode. Never allocated here.
+	                                        // Only music modes check field_463c through field_4668 for release. None is allocated here.
 	void *unused_lookahead_values;          // 0x4638  allocated, never used
 	void *field_463c;                       // 0x463c
 	void *field_4640;                       // 0x4640
 	void *field_4644;                       // 0x4644
 	void *field_4648;                       // 0x4648
 	void *field_464c;                       // 0x464c
-	byte unknown_4650[4];                   // nothing uses it
+	byte unused_4650[4];
 	void *field_4654;                       // 0x4654
 	void *field_4658;                       // 0x4658
 	void *field_465c;                       // 0x465c
 	void *field_4660;                       // 0x4660
 	void *field_4664;                       // 0x4664
 	void *field_4668;                       // 0x4668
-	byte unknown_466c[4];                   // nothing uses it
+	byte unused_466c[4];
 	int first_type;                         // 0x4670  k_superframe_..., what counts as the superframe before the first one
-	byte unknown_4674[0x50];                // nothing uses it
+	byte unused_4674[0x50];
 	s_wmav_rate_control *rate_control;      // 0x46c4
 	s_wmav_mode_choice mode_choices[k_most_superframe_frames]; // 0x46c8  one per frame
 	void *unused_frame_values;              // 0x4704  allocated, never used
 	dword *most_frame_bits;                 // 0x4708  most bits for each frame of the superframe
 	dword *frame_bits;                      // 0x470c  bits wanted for each frame
 	int *frame_bit_limits;                  // 0x4710  bits that a frame must not exceed if the frames after it are to get their frame_bits
-	byte unknown_4714[0x10];                // nothing uses it
+	byte unused_4714[0x10];
 	int silence_at_music_level;             // 0x4724  1 = silence has the music_level of its s_wmav_mode_set; only in k_wmav_music_mode_2
 	int unvoiced_at_music_level;            // 0x4728  the same for unvoiced speech
 	float enough_signal_to_noise;           // 0x472c  dB with which a mode sounds good enough, so that no richer one is taken
@@ -827,7 +827,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	float average_pitches[5];               // 0x5948  [1] to [4]: the last clear pitches, [0]: their mean
 	float last_frame_pitch;                 // 0x595c  samples, 0: none
 	float *frame_pitches;                   // 0x5960  pitch of each frame, samples
-	byte unknown_5964[4];                   // nothing uses it
+	byte unused_5964[4];
 	float *frame_correlations;              // 0x5968  correlation of each frame at its pitch
 	byte *part_types;                       // 0x596c  k_class_... of old and new parts, moved on with each packet in k_wmav_music_mode_2; nothing
 	                                        //         else reads it
@@ -839,7 +839,7 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int pitched_count;                      // 0x5984  preceding run of voiced or transition parts, up to k_most_counted_parts
 	float *part_energies;                   // 0x5988  dB, of the same parts as part_types
 	float last_part_energy;                 // 0x598c  dB
-	byte unknown_5990[4];                   // nothing uses it
+	byte unused_5990[4];
 	int history_samples;                    // 0x5994  max_lag + k_lag_margin
 	s_wmav_memory memory[1];                // 0x5998  state of the excitation search
 	s_wmav_search *searches;                // 0x7150  one, or four at 8000 Hz
@@ -864,17 +864,17 @@ typedef struct s_wmav_encoder   // 0xc468 bytes: state of the encoder
 	int music_buffer_size;                  // 0x71a0  bytes of the music encoder's own buffer
 	word unused_music_value_count;          // 0x71a4  of unused_music_values, from the music encoder
 	byte pad_71a6[2];
-	int field_71a8;                         // 0x71a8  set to 0; nothing reads it
+	int unused_71a8;                        // 0x71a8  set to 0 at setup
 	word music_overlap;                     // 0x71ac  samples in which music fades to speech
 	word unused_music_samples;              // 0x71ae  the same as music_samples; not used
 	float music_end[0x800];                 // 0x71b0  end of the music
-	int field_91b0[32];                     // 0x91b0  cleared; nothing reads them
+	int unused_91b0[32];                    // 0x91b0  all 32 entries start at zero
 	void *unused_music_values;              // 0x9230  allocated, never used
-	byte unknown_9234[0x10];                // nothing uses it
+	byte unused_9234[0x10];
 	dword superframe_length;                // 0x9244  samples of a superframe
 	int music_samples;                      // 0x9248  samples of a superframe of music, 0 here
 	int music_superframe_blocks;            // 0x924c  blocks of it
-	byte unknown_9250[4];                   // nothing uses it
+	byte unused_9250[4];
 	void *forward_fft;                      // 0x9254  fourier_transform_real
 	void *inverse_fft;                      // 0x9258  fourier_inverse_real
 	s_wmav_time_stamp *time_stamps;         // 0x925c  times that the caller gave for its input; [-1] is the last one before the packet
@@ -903,9 +903,9 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	dword format_field_24;              // 0x10  s_wmav_format::field_24; nothing reads it
 	int with_music;                     // 0x14  1 if k_wmav_flag_music is set, else 0
 	int unused_packet_size;             // 0x18  a copy of packet_size, not used
-	int field_1c;                       // 0x1c  set to 0 with the format, as are the next two; nothing reads them
-	int field_20;                       // 0x20
-	int field_24;                       // 0x24
+	int field_1c;                       // 0x1c  cleared at format setup. Nothing reads it.
+	int field_20;                       // 0x20  cleared with field_1c and never read
+	int field_24;                       // 0x24  cleared with field_1c and never read
 	int state;                          // 0x28  k_decoder_...
 	int next_step;                      // 0x2c  k_step_...: what comes next in the packet
 	int music;                          // 0x30  1 = the current superframe is music
@@ -1029,10 +1029,10 @@ typedef struct s_wmav_decoder   // 0xfc8 bytes: state of the decoder
 	byte pad_f5a[2];
 	void *music_decoder;                // 0xf5c
 	int field_f60;                      // 0xf60  this one and the next: 0 at the start; only the music decoder gets their addresses
-	int field_f64;                      // 0xf64
+	int field_f64;                      // 0xf64  also starts at zero and goes to decode and get_pcm by address
 	int music_frame_samples;            // 0xf68  samples of a frame of music, 0: there is no music decoder
 	int music_samples;                  // 0xf6c  samples of the superframe of music that was decoded
-	int unknown_f70;                    // nothing uses it
+	int unused_f70;
 	void *forward_fft;                  // 0xf74  fourier_transform_real
 	void *inverse_fft;                  // 0xf78  fourier_inverse_real
 	int pad_f7c;

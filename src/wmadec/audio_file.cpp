@@ -114,17 +114,17 @@ struct c_memory_reader
 {
 	void *vtable;
 	dword type;                   // 0x4: not k_reader_is_audio_file
-	byte unknown_08[0x34 - 8];    // read skips all five unknown ranges.
+	byte unused_08[0x34 - 8];     // read skips the five unused ranges
 	byte *buffer;                 // 0x34: a ring
 	dword position;               // 0x38: in the stream, where was read last
-	byte unknown_3c[0x40 - 0x3c];
+	byte unused_3c[0x40 - 0x3c];
 	dword flags;                  // 0x40: k_stream_size_known; other bits are not known
-	byte unknown_44[0x4c - 0x44];
+	byte unused_44[0x4c - 0x44];
 	dword stream_begin;           // this and stream_end: only their difference is used, the size of the stream; what they count from does not show
 	dword buffer_size;            // 0x50: bytes of the ring
-	byte unknown_54[0x5c - 0x54];
+	byte unused_54[0x5c - 0x54];
 	dword stream_end;
-	byte unknown_60[0x88 - 0x60];
+	byte unused_60[0x88 - 0x60];
 	dword has_no_spare;           // 0x88: 0 = the first k_spare_bytes of the ring are once more after its end
 
 	dword read(dword position, dword size, byte **out);
@@ -159,13 +159,13 @@ struct c_audio_file               // 0xcc bytes
 	void *stop_event;             // 0x5c: the thread is to end
 	void *file;                   // 0x60: INVALID_HANDLE_VALUE with a callback
 	s_overlapped overlapped;      // 0x64
-	dword field_78;               // set to 0; nothing reads it
+	dword unused_78;              // set to 0
 	RTL_CRITICAL_SECTION lock;    // 0x7c
 	void *thread;                 // 0x98: works on the queue; nothing here makes it
 	long references;              // 0x9c
 	long total_queued;            // 0xa0: all packets that were ever queued; nothing reads it
 	dword buffer_size;            // 0xa4: bytes; 0 with a callback
-	dword field_a8;               // set to 0; nothing reads it
+	dword unused_a8;              // set to 0
 	LIST_ENTRY free_packets;      // 0xac: records that are not in use
 	LIST_ENTRY queued_packets;    // 0xb4
 	dword keep_file;              // 0xbc: the file is not closed at the end
@@ -692,7 +692,7 @@ c_audio_file::c_audio_file()
 {
 	file = INVALID_HANDLE_VALUE;
 	buffer = 0;
-	field_a8 = 0;
+	unused_a8 = 0;
 	unused_allocation = 0;
 	is_asynchronous = 0;
 	keep_file = 0;
@@ -704,7 +704,7 @@ c_audio_file::c_audio_file()
 	callback_context = 0;
 	thread = 0;
 	stop_event = 0;
-	field_78 = 0;
+	unused_78 = 0;
 	is_discontinuous = 0;
 	pause_event = 0;
 	paused_event = 0;

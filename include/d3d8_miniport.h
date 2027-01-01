@@ -255,7 +255,7 @@ struct s_fifo_context
 	volatile dword acquire_value, acquire_time, acquire_timeout;      // ACQUIRE_VALUE, .._TIMESTAMP, .._TIMEOUT
 	volatile dword semaphore;
 	volatile dword subroutine;             // DMA_SUBROUTINE
-	dword unknown_34[3];                   // nothing here uses them
+	dword unused_34[3];                    // open_fifo_channel clears the whole context
 };
 CHECK_SIZE(s_fifo_context, k_fifo_context_size);
 

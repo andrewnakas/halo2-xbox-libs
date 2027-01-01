@@ -729,7 +729,7 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte request_tries;           // 0x1b
 	byte inform_tries;            // 0x1c
 	byte lease_seconds;           // 0x1d: between the messages for a lease
-	byte unknown_1e;              // base_start keeps nonzero values. Zero selects the default. Nothing here uses the result.
+	byte unused_1e;               // 0x1e: base_start replaces 0 with 10
 	byte renew_seconds;           // 0x1f
 	byte min_lease_minutes;       // 0x20
 	byte max_lease_days;          // 0x21
@@ -748,7 +748,7 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte guess_tries;             // 0x2e
 	byte guess_time;              // 0x2f: in fifths of a second, as the next one
 	byte check_time;              // 0x30
-	byte unknown_31;              // base_start keeps nonzero values. Zero selects the default. Nothing here uses the result.
+	byte unused_31;               // 0x31: base_start replaces 0 with 5
 	byte max_send_kilobytes;      // 0x32
 	byte max_receive_kilobytes;   // 0x33
 	byte wait_seconds;            // 0x34: half of the time that a closed stream waits for late packets
@@ -769,7 +769,7 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte keep_alive_seconds;      // 0x43
 	byte lost_time;               // 0x44: after which a silent channel counts as lost, in units of k_lost_time_unit
 	byte max_replies;             // 0x45: consoles that a listener answers at the same time
-	byte unknown_46;              // base_start keeps nonzero values. Zero selects the default. Nothing here uses the result.
+	byte unused_46;               // 0x46: base_start replaces 0 with 4
 	byte listen_kilobits;         // 0x47: thousands of bits per second for answers if the program gives no rate
 	byte reply_seconds;           // 0x48: how long a listener waits for the second probe of a pair
 	byte probe_kilobits;          // 0x49: thousands of bits per second for probes if the program gives no rate
@@ -777,7 +777,7 @@ struct s_parameters               // 0x4c bytes: how the program wants the stack
 	byte invite_tries;            // 0x4b
 	byte probe_seconds;           // 0x4c: between two probes for the same target
 	byte probe_tries;             // 0x4d: probes without any answer
-	byte unknown_4e;              // base_start keeps nonzero values. Zero selects the default. Nothing here uses the result.
+	byte unused_4e;               // 0x4e: base_start replaces 0 with 2
 	byte data_tries;              // 0x4f: probes for the data only
 };
 
@@ -1442,16 +1442,16 @@ struct s_chip_block { dword address; dword control; };    // physical address an
 
 // A driver of other code in the place of our own (s_processor::network_driver in console_records.h). If there is one, the stack does not touch the
 // chip but calls these functions, and the driver calls those of s_adapter: packet_received, packet_sent, has_room and get_address. chip.cpp has
-// the numbers that `magic` and `more_magic` must have. Nothing here calls function_00 and function_10.
+// the numbers that magic and more_magic must have. The stack skips two virtual methods at offsets 0 and 0x10.
 struct s_driver
 {
-	virtual void function_00();
+	virtual void unused_00();
 	// `receives` and `sends`: s_parameters::max_receives and max_sends. `mac` gets the hardware address of the console, `connected` whether there
 	// is a cable. Returns 0 or a status below 0
 	virtual long start(dword receives, dword sends, s_mac *mac, dword *connected);
 	virtual void run(void *adapter);    // the stack is ready: from now on packets may come in. `adapter` is the stack's s_adapter
 	virtual void stop();
-	virtual void function_10();
+	virtual void unused_10();
 	virtual void send(s_packet *packet, void *data, dword size);    // `data`: the packet from its Ethernet header on, `size` bytes
 	virtual long send_ready();    // is there room for one more packet? If not, has_room tells when there is
 	// `mac` may be 0: then the console's own. `old` is the address that the stack writes into its packets, and the stack leaves it to the driver to put
@@ -1581,7 +1581,7 @@ struct s_probe_target             // 0xac bytes
 	byte secret_address[sizeof(s_console_address)];    // 0x6c: with the next field the encrypted part of s_probe_message, made once
 	dword secret_zero;            // 0x90
 	s_channel *channel;           // 0x94
-	dword unknown_98;             // nothing uses it
+	dword unused_98;
 	byte *data;                   // 0x9c
 	dword sent;                   // 0xa0: tries, each a pair of probes or a single one
 	dword received;               // 0xa4: pairs whose two answers arrived in order

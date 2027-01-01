@@ -131,6 +131,7 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 			result = 0;
 			goto done;
 		}
+		// Stop at the first outstanding invitation among the named friends, or among all friends if none were named.
 		if (count != 0)
 		{
 			for (i = 0; i < count; i++)
@@ -192,7 +193,7 @@ HRESULT c_client::friends_withdraw_invitations(long player, qword session, dword
 	}
 	else
 		result = k_friends_not_started;
-done:
+done:               // An empty withdrawal returns success here without contacting the server.
 	return result;
 }
 
@@ -270,7 +271,7 @@ HRESULT c_client::friends_answer_request(long player, const s_user_id *who, long
 		}
 		tell_friends_changed(this, player);
 	}
-done:
+done:               // An error before or during the send skips the local list update.
 	return result;
 }
 

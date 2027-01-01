@@ -183,6 +183,7 @@ long c_client::messages_are_details_valid(dword size, s_attributes *attributes, 
 		if (!online_message_key_is_valid(message->type, key))
 			return 0;
 		dword length;
+		// The high byte of the attribute key gives the kind of value and how to measure it.
 		switch ((byte)(key >> 8))
 		{
 		case k_attribute_nothing:

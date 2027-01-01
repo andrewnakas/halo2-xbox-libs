@@ -49,7 +49,7 @@ CHECK_SIZE(s_find_content, 0x114);
 struct s_find_other                          // nothing in this library makes one
 {
 	DWORD magic;                             // k_find_other
-	DWORD unknown_4[2];                      // nothing here looks at them
+	DWORD unused_4[2];
 	HANDLE find;                             // 0xc
 };
 CHECK_SIZE(s_find_other, 0x10);
@@ -161,7 +161,7 @@ process:
 				seen |= k_has_default_value;
 			}
 		}
-next_line:
+next_line:          // Newly read text and the remainder after a complete line both need a line ending.
 		if (at_end)
 			return (seen & k_has_default_value) != 0;
 		// looks for the end of the next line, from after the one before

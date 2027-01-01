@@ -44,7 +44,7 @@ void s_miniport::claim_instance_memory()
 	s_registers *registers = this->registers;
 	saved_config_0 = READ(registers, NV_PFB_CFG0);
 	saved_config_1 = READ(registers, NV_PFB_CFG1);
-	field_b0 = ((READ(registers, 0x1218) & 0x100) != 0x100) + 2;      // a register of the bus without a public name
+	unused_b0 = ((READ(registers, 0x1218) & 0x100) != 0x100) + 2;     // a register of the bus without a public name
 	SIZE_T offset;
 	dword end = SHORT_ADDRESS(MmClaimGpuInstanceMemory(k_instance_memory_size, &offset));
 	instance_memory = end - k_instance_memory_size;
@@ -138,7 +138,7 @@ void s_miniport::reset_fifo()
 {
 	s_registers *registers = this->registers;
 	fifo_delay = 0xff;
-	field_124 = 0x800000;
+	unused_124 = 0x800000;
 	fifo_interrupts = NV_PFIFO_INTR_0_CACHE_ERROR | NV_PFIFO_INTR_0_RUNOUT | NV_PFIFO_INTR_0_RUNOUT_OVERFLOW | NV_PFIFO_INTR_0_DMA_PUSHER |
 		NV_PFIFO_INTR_0_DMA_PT | NV_PFIFO_INTR_0_SEMAPHORE | NV_PFIFO_INTR_0_ACQUIRE_TIMEOUT;      // all of them
 	WRITE(registers, NV_PFIFO_CACHE1_PUT, 0);

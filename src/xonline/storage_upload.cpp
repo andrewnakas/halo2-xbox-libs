@@ -178,7 +178,7 @@ done:
 // room in bytes and becomes the size that is needed. Returns k_e_insufficient_buffer if that is more. Returns k_storage_bad_name if the name is
 // damaged, and *out_size becomes 0 then; k_online_no_user if the user in it is not logged on anymore, and *out_size stays.
 // @retail 0x3ab8c8
-HRESULT c_client::storage_put_upload_head(s_files_task *task, byte field_9, dword packing, byte *out, dword *out_size)
+HRESULT c_client::storage_put_upload_head(s_files_task *task, byte reserved_9, dword packing, byte *out, dword *out_size)
 {
 	dword size = 0;
 	HRESULT result = online_storage_check_file_name(&task->name);
@@ -205,14 +205,14 @@ HRESULT c_client::storage_put_upload_head(s_files_task *task, byte field_9, dwor
 			s_upload_head *head = (s_upload_head *)out;
 			head->title_id = task->title_id;
 			head->title_version = title_version;
-			head->field_9 = field_9;
+			head->reserved_9 = reserved_9;
 			head->packing = packing;
 			head->disk_size = task->disk_size;
 			head->size = task->cabinet.size;
 			head->user_country = (byte)users[i].country;
-			head->field_8a = 0;
+			head->reserved_8a = 0;
 			memcpy(head->hash, task->names, sizeof(head->hash));      // storage_upload_end_cabinet has put it there
-			memset(head->field_22, 0, sizeof(head->field_22));
+			memset(head->reserved_22, 0, sizeof(head->reserved_22));
 		}
 		if (size > *out_size)
 			result = k_e_insufficient_buffer;

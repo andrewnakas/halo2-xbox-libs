@@ -117,8 +117,8 @@ void __stdcall D3DDevice_SetPixelShaderProgram(const dword *definition)
 	s_device *device = g_current_device;
 	if (definition != 0)
 	{
-		device->own_shader.field_0 = 1;
-		device->own_shader.field_4 = 0;
+		device->own_shader.unused_0 = 1;
+		device->own_shader.unused_4 = 0;
 		device->own_shader.definition = definition;
 		D3DDevice_SetPixelShader(&device->own_shader);
 	}

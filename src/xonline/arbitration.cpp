@@ -118,8 +118,8 @@ struct s_arbitration_body         // the message
 };
 CHECK_SIZE(s_arbitration_body, 0x1b);
 
-// The answer to a registration: a word with the number of machines, then these, each followed by its users. Nothing here looks at unknown_8
-struct s_arbitration_machine { qword id; byte unknown_8; byte user_count; };
+// The registration reply starts with a count of machines. Each machine record precedes its users.
+struct s_arbitration_machine { qword id; byte unused_8; byte user_count; };
 CHECK_SIZE(s_arbitration_machine, 0xa);
 
 struct s_arbitration_user { qword id; dword flags; };
@@ -335,6 +335,7 @@ HRESULT c_client::arbitration_report_step(s_arbitration_task *task)
 				result = web_request_get_results(&task->request, &data, &size, &received, &total, &status, 0);
 			else
 				status = task->request.status;
+			// Retry by datagram only when the web request failed before any status came back.
 			if (FAILED(result) && status == 0)
 			{
 				// switch to the flags and length calculated for the datagram
@@ -371,6 +372,7 @@ HRESULT c_client::arbitration_report_step(s_arbitration_task *task)
 			else
 				result = datagram_get_result(&task->datagram, (const void **)&data, &length);
 		}
+		// Save the final result for later calls once either transport finishes.
 		if (task->datagram_open)
 		{
 			datagram_close(&task->datagram, 1);
@@ -789,7 +791,7 @@ HRESULT c_client::arbitration_report_start(const s_round_id *id, dword change_co
 	task->state = k_arbitration_waits;
 	*out = task;
 	task = 0;
-done:
+done:               // On failure close any task still waiting to be handed to the caller.
 	if (task != 0)
 		arbitration_close(task);
 	return result;

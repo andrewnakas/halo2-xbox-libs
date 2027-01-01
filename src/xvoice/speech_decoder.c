@@ -81,6 +81,7 @@ HRESULT speech_take_samples(s_wmav_decoder *decoder, dword *samples, short *out,
 				goto done;
 		}
 
+		// Return only the music that fits and keep the rest for the next call.
 		if (decoder->sample_read < decoder->sample_count)
 		{
 			if (count >= (dword)(decoder->sample_count - decoder->sample_read))
@@ -94,13 +95,14 @@ HRESULT speech_take_samples(s_wmav_decoder *decoder, dword *samples, short *out,
 		else
 			goto fail;
 	}
+	// Report the time of the first sample before advancing the clock.
 	if (time)
 		*time = decoder->samples_since_time * k_time_units_per_second / decoder->samples_per_second + decoder->time;
 	decoder->samples_since_time += *samples;
 	goto done;
-fail:
+fail:               // Missing music output or a different sample count fails the read.
 	result = k_wmav_fail;
-done:
+done:               // Errors from the decoder come here with their own status.
 	return result;
 }
 
@@ -355,10 +357,12 @@ HRESULT decoder_decode_next(s_wmav_decoder *decoder, dword *samples)
 		result = k_wmav_bad_argument;
 		goto done;
 	}
+	// Return any samples still waiting before reading more bits.
 	*samples = 0;
 	decoder_waiting_samples(decoder, samples);
 	if (*samples > 0)
 		goto done;
+	// Resume at the saved step until it asks to stop, fails or hands the stream to the music decoder.
 	for (;;)
 	{
 		int stop;
@@ -406,7 +410,7 @@ HRESULT decoder_decode_next(s_wmav_decoder *decoder, dword *samples)
 			goto decode;
 		}
 	}
-decode:
+decode:             // The music data step hands control of the bit stream to the decoder below.
 	{
 		// The music decoder reads the stream by itself. After a packet was lost, it tells with its first superframe how many samples it left
 		// out, which gives the time again. If only a part of the last superframe counts (music_length), the caller hears only of that part
@@ -433,6 +437,7 @@ decode:
 					decoder->after_loss = 0;
 				}
 			}
+			// Keep the full sample count internally even when only part of the music reaches the caller.
 			decoder->music_samples = *samples;
 			if (decoder->music_length > 0 && *samples > 0)
 				*samples = decoder->music_length;
@@ -456,7 +461,7 @@ decode:
 		result = decoder_check_music_flush(decoder);
 	else
 		decoder->bits_used = (decoder->stream.size - decoder->stream.left) * 8;
-done:
+done:               // A pause in decoding and an error both leave the loop here.
 	return result;
 }
 
@@ -551,7 +556,7 @@ HRESULT __stdcall speech_decoder_decode(s_wmav_decoder *decoder, byte *data, dwo
 		else
 			decoder->state = k_decoder_decoded;
 	}
-done:
+done:               // Even an early stop reports the bytes taken from this packet.
 	*used = decoder->stream.size - decoder->stream.left;
 	return result;
 }

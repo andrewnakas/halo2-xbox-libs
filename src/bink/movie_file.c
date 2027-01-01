@@ -22,7 +22,7 @@ typedef struct s_file
 	volatile u32 player_position;  // 0x54: what the player gets next; what lies between the two is in the ring
 	u8 *volatile read;             // 0x58: where the player reads in the ring
 	volatile u32 free;             // 0x5c: free bytes in the ring
-	u32 unknown_60;                // 0x60: nothing uses it
+	u32 unused_60;
 	u8 *volatile start;            // 0x64: the ring
 	u8 *volatile end;              // 0x68
 	u8 *volatile write;            // 0x6c: where the next part goes
@@ -123,7 +123,7 @@ static u32 __stdcall movie_file_read_frame(s_movie_io *io, u32 frame, u32 offset
 			FILE(io)->write = FILE(io)->start;
 		}
 	}
-again:
+again:      // Check the ring on entry and again after taking the lock.
 	// what is in the ring, in two pieces where it ends
 	part = io->used;
 	if (part != 0)
@@ -152,6 +152,7 @@ again:
 		add_to(&FILE(io)->free, part);
 	}
 copied:
+	// A copy ending at the ring boundary skips the second piece and checks for bytes still needed.
 	if (size != 0)
 	{
 		if (!locked)
@@ -178,6 +179,7 @@ copied:
 	}
 	else
 		io->frame_time += movie_get_time() - start;
+	// Limit future read-ahead to the bytes left in the movie.
 	bytes = FILE(io)->size - FILE(io)->player_position;
 	io->capacity = bytes < io->ring_size ? bytes : io->ring_size;
 	// no room or no data for another whole part: the ring does not get fuller than it is

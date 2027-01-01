@@ -234,7 +234,7 @@ bad:                                   // the later states jump here, too
 		}
 		break;
 	}
-done:
+done:               // Network errors also reach this exit. Only a nonzero result settles the port status.
 	if (task->result != 0)
 	{
 		if (task->result == k_online_done)

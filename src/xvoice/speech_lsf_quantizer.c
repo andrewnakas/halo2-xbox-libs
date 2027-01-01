@@ -683,6 +683,7 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, short 
 		return k_wmav_fail;
 	if (order <= 1 || order > 16)
 		return k_wmav_fail;
+	// The sample rate selects the row of mean frequencies.
 	switch (samples_per_second)
 	{
 	case 8000:
@@ -750,6 +751,7 @@ HRESULT lsf_quantize(short samples_per_second, short order, word *widths, short 
 			previous_difference[n] = previous[n] - g_lsf_means[rate_index][n];
 		least_error = k_huge_distance;
 		best_mixture = 0;
+		// Keep the mixture with the least weighted error over both frames.
 		for (i = 0; i < g_lsf_mixture_count; i++)
 		{
 			int n;

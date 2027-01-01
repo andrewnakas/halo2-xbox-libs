@@ -158,6 +158,7 @@ dword __stdcall inet_addr(const char *name)
 	const byte *text = (const byte *)name;
 	dword parts[4];
 	dword count = 0;
+	// Read up to four numbers. Spaces can surround a number and the separating dot is optional.
 	for (;;)
 	{
 		while (*text == ' ')
@@ -216,7 +217,7 @@ dword __stdcall inet_addr(const char *name)
 	}
 	if (*text != 0)
 		return INADDR_NONE;
-done:
+done:               // The end of the text can finish an address with fewer than four parts.
 	// puts the numbers together; the last one fills all bytes that are left
 	dword address;
 	switch (count)

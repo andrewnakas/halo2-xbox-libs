@@ -205,7 +205,7 @@ void c_stack::ip_receive_piece(s_packet *, s_ip_header *ip, dword header_size, d
 		result->checksum = ~checksum_add_3dfe90(0, result, PART->header_size);
 		ip_receive_packet(whole);
 	}
-free_whole:
+free_whole:         // Discard the saved pieces after delivery or on the first conflict.
 	reassembly_free(whole);
 }
 

@@ -84,7 +84,7 @@ long c_stack::call_getsockopt(dword handle, long level, long option, char *value
 		}
 		break;
 	}
-store:
+store:              // The listening test joins the other numeric options here.
 	// gives it back, in one byte or in four
 	if (*size < sizeof(dword))
 	{
@@ -97,9 +97,9 @@ store:
 		*size = sizeof(dword);
 	}
 	goto done;
-unsupported:
+unsupported:        // An unknown option and one that needs another socket type give the same error.
 	error = WSAENOPROTOOPT;
-done:
+done:               // The linger record comes straight here because it has its own size.
 	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;
@@ -120,12 +120,14 @@ long c_stack::call_setsockopt(dword handle, long level, long option, const char 
 	if (socket == 0)
 		return SOCKET_ERROR;
 	long number = size < (long)sizeof(dword) ? *(const byte *)value : *(const long *)value;
+	// The level selects options for the socket as a whole or for TCP alone.
 	switch (level)
 	{
 	case SOL_SOCKET:
 	{
 		s_irql irql;
 		irql.raise();
+		// Change socket settings at raised interrupt level. Each early exit must lower it again.
 		switch (option)
 		{
 		default:
@@ -147,6 +149,7 @@ long c_stack::call_setsockopt(dword handle, long level, long option, const char 
 			}
 			socket->change(k_socket_broadcast, number ? k_socket_broadcast : 0);
 			break;
+		// A second request to enable the same address flag counts as an invalid value.
 		case SO_REUSEADDR:
 			if ((socket->flags & k_socket_reuse) && number)
 			{
@@ -171,6 +174,7 @@ long c_stack::call_setsockopt(dword handle, long level, long option, const char 
 			}
 			socket->linger_on = number == 0;
 			break;
+		// Resize one buffer at a time, keeping the size of the other.
 		case SO_SNDBUF:
 			error = socket_set_sizes(socket, number, socket->receive_size);    // a status, in `error` only for the compiler (docs/STEERED.md)
 			if (FAILED(error))
@@ -207,7 +211,7 @@ long c_stack::call_setsockopt(dword handle, long level, long option, const char 
 		break;
 	}
 	default:
-invalid:
+invalid:            // Unknown levels, repeated address flags and rejected sizes share this error.
 		error = WSAEINVAL;
 		break;
 	case k_protocol_tcp:
@@ -224,9 +228,9 @@ invalid:
 		break;
 	}
 	goto done;
-bad_option:
+bad_option:         // Unknown options and options for the wrong kind of socket meet here.
 	error = WSAENOPROTOOPT;
-done:
+done:               // Release the socket before reporting either kind of error.
 	let_go(socket);
 	if (report_error(error))
 		return SOCKET_ERROR;

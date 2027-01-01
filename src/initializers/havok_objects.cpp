@@ -122,7 +122,7 @@ void construct_havok_game_allocator()
 struct c_havok_empty_pair_agent
 {
 	const t_method *methods;        // 0x0
-	long unknown_4;                 // 0x4: nothing here sets it
+	long unused_4;
 	void *contact_manager;          // 0x8: 0, for there are no contacts
 	c_havok_empty_pair_agent();
 	~c_havok_empty_pair_agent();

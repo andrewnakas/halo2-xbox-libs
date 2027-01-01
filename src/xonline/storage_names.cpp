@@ -145,7 +145,7 @@ HRESULT c_client::storage_check_facility(dword facility)
 // here already, or 0. *size is the room in bytes and becomes the size needed. Too little room gives k_e_insufficient_buffer. If the first
 // part fits, a missing list gives k_online_no_user and an index out of range gives k_online_no_such_user. Both leave *size alone.
 // @retail 0x3c7394
-HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte field_9, dword packing, dword disk_size,
+HRESULT c_client::storage_write_name(long facility, word action, dword user, const char *name, byte reserved_9, dword packing, dword disk_size,
 	dword data_size, const s_time *time, const byte *hash, byte *out, dword *size)
 {
 	HRESULT result = 0;
@@ -216,17 +216,17 @@ HRESULT c_client::storage_write_name(long facility, word action, dword user, con
 			{
 				head->title_id = storage_title_id;
 				head->title_version = title_version;
-				head->field_9 = field_9;
+				head->reserved_9 = reserved_9;
 				head->packing = packing;
 				head->disk_size = disk_size;
 				head->size = data_size;
 				head->user_country = (byte)users[user].country;
-				head->field_8a = 0;
+				head->reserved_8a = 0;
 				if (hash != 0)
 					memcpy(head->hash, hash, sizeof(head->hash));
 				else
 					memset(head->hash, 0, sizeof(head->hash));
-				memset(head->field_22, 0, sizeof(head->field_22));
+				memset(head->reserved_22, 0, sizeof(head->reserved_22));
 			}
 		}
 		break;
@@ -623,11 +623,11 @@ HRESULT c_client::storage_block_start(long facility, dword user, s_file_task *ta
 	if (FAILED(result))
 		goto failed;
 	goto done;
-failed:
+failed:             // If any start fails, close the lookup and team tasks that got this far.
 	if (file_request->name_task != 0)
 		task_close(file_request->name_task);
 	if (file_request->teams_task != 0)
 		task_close(file_request->teams_task);
-done:
+done:               // A successful start leaves both tasks with the request.
 	return result;
 }

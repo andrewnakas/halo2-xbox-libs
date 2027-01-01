@@ -352,6 +352,7 @@ c_front_end::c_front_end(const s_cache_description *small_sizes, const s_cache_d
 			memory += sizeof(c_find);
 			new (own_find) c_find(hash_size, recent_size, recent_threshold, false, true, source, thread_safe);
 
+			// Only the first heap to use the shared table constructs it.
 			if (use_shared_find)
 			{
 				g_heap_table_lock.claim();

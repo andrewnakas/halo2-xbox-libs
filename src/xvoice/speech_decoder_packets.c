@@ -291,9 +291,9 @@ HRESULT decoder_begin_packet(s_wmav_decoder *decoder, byte *unused_data, dword u
 	else
 		goto fail;
 	goto done;
-fail:
+fail:               // A missing packet, a bad header or too many bits to join gives the same error.
 	result = k_wmav_fail;
-done:
+done:               // All ways of joining or skipping the remaining bits return here.
 	return result;
 }
 

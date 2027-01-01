@@ -41,14 +41,14 @@ CHECK_SIZE(s_storage_install, 0x2a2fc);
 #pragma pack(push, 1)
 struct s_file_head                // 0x94 bytes: what the server puts in front of a file
 {
-	byte unknown_00[8];           // nothing here looks at it
+	byte unused_00[8];
 	s_time first_detail;          // 0x8: first of two eight-byte outputs. The game reads neither.
-	byte unknown_10[9];           // nothing here looks at it
+	byte unused_10[9];
 	byte field_19;                // 0x19, must be 0 for a cabinet. The block check ignores this byte.
 	long packing;                 // 0x1a: k_packing_..
-	byte unknown_1e[0x86 - 0x1e]; // nothing here looks at it
+	byte unused_1e[0x86 - 0x1e];
 	s_time second_detail;         // 0x86: second eight-byte output of storage_download_get_result
-	byte unknown_8e[6];           // nothing here looks at it
+	byte unused_8e[6];
 };
 CHECK_SIZE(s_file_head, 0x94);
 #pragma pack(pop)

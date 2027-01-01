@@ -199,6 +199,7 @@ long __stdcall filter_to_weights(s_codec *codec, float *coefficients, s_channel 
 		sine = next_sine;
 	}
 
+	// Choose the divisor from this block alone, even when the weights cover a whole frame.
 	most = 0.0f;
 	for (i = 0; i < codec->block_samples; i++)
 	{

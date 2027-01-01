@@ -7,7 +7,7 @@
 // all numbers behind that are named after the kind that uses them.
 #pragma pack(push, 4)
 struct s_round { qword session, round; };
-struct s_change_value { long type; dword pad_4; union { dword value; qword value64; const wchar *text; }; dword unknown_10[2]; };
+struct s_change_value { long type; dword pad_4; union { dword value; qword value64; const wchar *text; }; dword unused_10[2]; };
 struct s_change
 {
 	word kind;

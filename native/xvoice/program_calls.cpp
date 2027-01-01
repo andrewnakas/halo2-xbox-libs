@@ -1,4 +1,4 @@
-// The functions of the two voice codecs that the test calls one by one: tests/single_functions.py has their arguments.
+// Single calls to the two voice codecs. See tests/single_functions.py and tests/own_xvoice.py.
 extern "C"
 {
 #include "chat_codec.h"
@@ -82,5 +82,15 @@ void warp_interpolate(float *out, const float *in, float lag);
 	F(short_fill), F(mean_magnitude), F(samples_to_short), F(part_classify), F(sample_ring_put), F(sample_ring_get), F(onset_find), F(creak_detect), \
 	F(creak_note_frame), F(window_search_extra_pulse), F(window_code_3_pulses), F(window_code_4_pulses), F(two_pulse_code), F(pulse_guess_signs), \
 	F(epoch_quantize), F(window_search), F(two_pulse_search), F(epoch_follow), F(epoch_restart), F(epoch_find_new), F(epoch_find_next), \
-	F(warp_energy_contour), F(warp_lag_contour), F(warp_update_shift), F(warp_check_pulse), F(warp_interpolate), F(warp_make_target)
+	F(warp_energy_contour), F(warp_lag_contour), F(warp_update_shift), F(warp_check_pulse), F(warp_interpolate), F(warp_make_target), \
+	F(frame_codes_pack), F(frame_codes_unpack), F(encoder_make_mode_codes), F(lsf_read_16), F(quantize_one_spectrum)
+
+// Pass one frame to the order-16 encoder. The caller gets the widths and indices before they go into a packet.
+static HRESULT quantize_one_spectrum(float *lsf, word *widths, short *indices)
+{
+	float out[16], filter[16], lpc[16] = { 0 };
+	float *quantized = out, *coefficients = filter, *input = lpc;
+
+	return lsf_quantize(16000, 16, widths, indices, 1, &lsf, &quantized, &input, &coefficients, 0);
+}
 #include "single_calls.h"

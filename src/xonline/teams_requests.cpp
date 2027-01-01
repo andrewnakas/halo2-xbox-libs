@@ -316,7 +316,7 @@ HRESULT c_client::teams_create_start(long user, s_team_properties *team, s_membe
 		goto done;
 	teams_forget_info(user);
 	*out = create;
-done:
+done:               // An error at either step closes any task already created.
 	if (FAILED(result) && create != 0)
 		teams_create_close(create);
 	return result;

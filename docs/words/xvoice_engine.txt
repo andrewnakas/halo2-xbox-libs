@@ -62,7 +62,7 @@
 333108 c_mode::get_id | Returns the number of the inactive mode, which has no function of its own for it.
 33310b c_mode::is_talking | Returns false: only the chat mode plays remote talkers.
 333110 c_mode::submit_packets | Fails with E_FAIL: only the chat mode takes packets.
-333118 c_mode::unknown_40 | Fails with E_FAIL. No mode has a function of its own at this place of the table, and nothing calls it, so its purpose is not known.
+333118 c_mode::unused_40 | All modes return E_FAIL. Only the native test calls this slot.
 333120 c_mode::set_mixbin_volumes | Fails with E_FAIL: only the chat mode has remote talkers with volumes.
 333128 c_mode::get_remotes | Fails with E_FAIL: only the chat mode has remote talkers.
 333130 c_mode::uses_headphone | Returns true if the engine feeds the headphones in this mode: here if the title wanted that, see _XHV_RUNTIME_PARAMS::headphone.

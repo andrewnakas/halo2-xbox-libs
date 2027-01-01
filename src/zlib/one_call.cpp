@@ -125,6 +125,8 @@ int compress2(Bytef *target, uLongf *target_length, const Bytef *source, uLong s
 	int result;
 
 	stream_prepare(stream, target, *target_length, source, source_length, allocate, release, opaque);
+	// deflateInit2_ checks the format and level before allocating the window and the chains used to find matches.
+	// Pending output shares storage with the distances and literals. deflateReset prepares the first block.
 	result = deflateInit(&stream, level);
 	if (result != Z_OK)
 		return result;
@@ -156,6 +158,11 @@ int uncompress(Bytef *target, uLongf *target_length, const Bytef *source, uLong 
 	result = inflateInit(&stream);         // DEF_WBITS defaults to MAX_WBITS for unpacking too (15 here, a 32 KB window).
 	if (result != Z_OK)
 		return result;
+	// In inflate, METHOD and FLAG check the header. The DICT states read a dictionary checksum if present.
+	// BLOCKS calls inflate_blocks for the block sequence. Stored blocks copy bytes straight into the window.
+	// Fixed blocks share tables. For dynamic blocks, BTREE builds the table that DTREE uses to read both sets of code lengths.
+	// CODES reads literals and matches until the block ends. DRY flushes the window after the last block.
+	// Back in inflate, the CHECK states compare the checksum of the unpacked bytes with the trailer.
 	result = inflate(&stream, Z_FINISH);    // Z_FINISH: all of the result must fit into `target`
 	if (result != Z_STREAM_END)
 	{

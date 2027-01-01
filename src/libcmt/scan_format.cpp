@@ -397,6 +397,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 	const unsigned char *listed;   // the next character between [ and ]
 	char *text;
 
+	// Match the format in order. A mismatch ends the scan and leaves earlier assignments in place.
 	while (*format)
 	{
 		if (IS_CLASS(*format, _SPACE))         // stands for any white space, also none
@@ -415,6 +416,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 			wide = to_wide = done = suppressed = negative = inverted = 0;
 			size = 1;
 			is_64 = 0;
+			// Read the field width and size before taking a destination. A suppressed field needs none.
 			read_modifiers(format, type, width_given, width, size, wide, suppressed, is_64, number_64, done);
 			if (!suppressed)
 			{
@@ -430,6 +432,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 					wide--;
 			}
 			type = *format | 0x20;             // a small letter; '[' becomes '{'
+			// Look ahead one character except for %n. Only %c and a set take leading spaces as data.
 			if (type != 'n')
 			{
 				if (type != 'c' && type != '{')
@@ -483,7 +486,7 @@ extern "C" int __cdecl _input(FILE *stream, const unsigned char *format, va_list
 						goto finish;
 					if (type == '{')
 						format = listed;
-read_text:
+read_text:          // Characters, strings and sets share the same test for an empty match.
 					// `target` and `start` differ as soon as something was found
 					start = target;
 					copy_text(target, start, c, type, set, inverted, suppressed, to_wide, width_given, width, position, stream);
@@ -517,7 +520,7 @@ read_text:
 				case 'u':
 				case 'd':
 					read_sign(c, negative, done, width_given, width, position, stream);
-read_number:
+read_number:        // All integer conversions arrive here after the sign and any prefix.
 					if (is_64)
 					{
 						read_digits(number_64, c, type, done, digits_seen, width_given, width, position, stream);
@@ -537,7 +540,7 @@ read_number:
 					if (!suppressed)
 					{
 						assigned++;
-store_number:
+store_number:       // %n joins the integers here without counting as an assignment.
 						store_value(target, size, is_64, number, number_64);
 					}
 					break;
@@ -607,7 +610,7 @@ store_number:
 		if (c == EOF && (*format != '%' || format[1] != 'n'))      // at the end of the input only %n can follow
 			break;
 	}
-finish:
+finish:             // Free the set even when a mismatch ends the scan early.
 	if (set_allocated == 1)
 		free(set);
 	if (c == EOF)
